@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/store"
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
 )
 
@@ -166,6 +167,52 @@ func TestManagerProcessIdentity(t *testing.T) {
 				t.Fatalf("close scanned process: exit=%+v err=%v", exit, err)
 			}
 		})
+	}
+}
+
+// Invariant: a real program that hides its input asks the operator, and the answer stays secret.
+// Owner/canonical suite: terminal manager with a real PTY and the running watcher.
+func TestManagerDetectsHiddenPrompt(t *testing.T) {
+	t.Parallel()
+	const secret = "hunter2-secret"
+	manager, _, _ := newTestManager(t, DefaultSettings(), WithPTY(terminalpty.New()))
+	if err := manager.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	script := `stty -echo; printf 'Password: '; read answer; stty echo; printf '\ngot:%s\n' "${#answer}"; read hold`
+	result, err := manager.Exec(t.Context(), ExecRequest{
+		WS: "workspace-a", Command: "sh", Args: []string{"-c", script},
+		Visible: true, Actor: testAgentActor(), Approval: "allowlisted", YieldMs: 250,
+	})
+	if err != nil || result.TerminalID == nil {
+		t.Fatalf("Exec() = %+v, %v, want a live terminal", result, err)
+	}
+	handle, err := manager.Handle(t.Context(), "workspace-a", "profile-a", *result.TerminalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitCtx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	early, err := handle.Wait(waitCtx, WaitCondition{Until: "exit", ReturnOnInput: true})
+	if err != nil || !early.InputPending {
+		t.Fatalf("Wait() = %+v, %v, want pending input", early, err)
+	}
+	request := waitForInputRequests(t, manager, "workspace-a", store.ReadScope{ProfileID: "profile-a"}, 1)[0]
+	if request.Source != InputSourceDetected || !request.Redacted || request.PromptExcerpt != "Password:" {
+		t.Fatalf("detected request = %+v, want a hidden password prompt", request)
+	}
+	human := Actor{Kind: ActorKindHuman, ID: "operator", ProfileID: "profile-a"}
+	if _, err := handle.AnswerInput(waitCtx, human, request.ID, InputAnswer{Input: []byte(secret)}); err != nil {
+		t.Fatalf("AnswerInput() error = %v", err)
+	}
+	want := fmt.Sprintf("got:%d", len(secret))
+	if matched, err := handle.Wait(waitCtx, WaitCondition{Until: "match", Pattern: want}); err != nil ||
+		matched.Reason != "match" {
+		t.Fatalf("Wait(answer length) = %+v, %v", matched, err)
+	}
+	read, err := handle.Screen(t.Context(), ReadOptions{View: "tail"})
+	if err != nil || strings.Contains(read.Content, secret) {
+		t.Fatalf("Screen(tail) = %+v, %v, want no secret", read, err)
 	}
 }
 

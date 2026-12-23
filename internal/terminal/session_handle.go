@@ -47,6 +47,15 @@ func (s *session) Screen(ctx context.Context, options ReadOptions) (*ReadResult,
 		}
 	}
 	s.touch()
+	result, err := s.readView(ctx, view, options)
+	if err != nil {
+		return nil, err
+	}
+	result.InputPending = s.manager.inputs.hasPending(s)
+	return result, nil
+}
+
+func (s *session) readView(ctx context.Context, view string, options ReadOptions) (*ReadResult, error) {
 	switch view {
 	case terminalViewScreen:
 		snapshot, modes, err := s.readScreen(ctx, options.IncludeModes)
@@ -222,6 +231,7 @@ func (s *session) runEnded(actor Actor) bool {
 		return false
 	}
 	s.info.BoundRun = nil
+	s.runEndedAt = s.manager.now()
 	s.mu.Unlock()
 	s.supersedeInputRequests(s.ctx, actor)
 	return true

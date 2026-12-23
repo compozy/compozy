@@ -4,6 +4,8 @@ package pty
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/compozy/compozy/internal/procutil"
@@ -54,4 +56,22 @@ func (p *windowsProc) ProcessActivity(ctx context.Context) ProcessActivity {
 		return ProcessActivity{}
 	}
 	return ProcessActivity{Verified: true, Subprocess: count > 1}
+}
+
+// TerminalState counts the processes of the job with one call. ConPTY has no foreground group,
+// and a read of the console mode must start a helper process. Both facts stay unknown here.
+func (p *windowsProc) TerminalState() (TerminalState, error) {
+	p.job.mu.Lock()
+	defer p.job.mu.Unlock()
+	if p.job.handle == 0 {
+		return TerminalState{}, errors.New("terminal pty: job object is closed")
+	}
+	count, err := procutil.ActiveJobProcesses(p.job.handle, p.pid)
+	if err != nil {
+		return TerminalState{}, fmt.Errorf("terminal pty: count job processes: %w", err)
+	}
+	if count == 0 {
+		return TerminalState{}, errors.New("terminal pty: job object has no process")
+	}
+	return TerminalState{Foreground: count > 1}, nil
 }

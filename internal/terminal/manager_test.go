@@ -25,6 +25,7 @@ import (
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
 
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
@@ -1538,6 +1539,105 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 			t.Fatalf("second marker nonce = %q, want unique non-empty value", second.MarkerNonce())
 		}
 	})
+
+	t.Run("Should keep the owner session of a subagent after its run ends", func(t *testing.T) {
+		t.Parallel()
+		type call struct{ workspaceID, profileID, sessionID string }
+		calls := make(chan call, 1)
+		manager, starter, _ := newTestManager(t, DefaultSettings(), WithSessionHomeResolver(
+			func(_ context.Context, workspaceID, profileID, sessionID string) (string, error) {
+				calls <- call{workspaceID, profileID, sessionID}
+				return "session-root", nil
+			},
+		))
+		target, _ := openAgentShell(t, manager, starter)
+		if got, want := <-calls, (call{"workspace-a", "profile-a", "session-child"}); got != want {
+			t.Fatalf("lineage read = %+v, want %+v", got, want)
+		}
+		want := Owner{SessionID: "session-child", HomeSessionID: "session-root", OpenedBy: ActorKindAgent}
+		if info := target.Info(); info.Owner == nil || *info.Owner != want || info.BoundRun == nil {
+			t.Fatalf("Info() = %+v, want owner %+v and a bound run", info, want)
+		}
+		if ended := manager.SessionRunEnded(
+			t.Context(), "workspace-a", "profile-a", "session-child", "run-a", 1,
+		); ended != 1 {
+			t.Fatalf("SessionRunEnded() = %d, want 1", ended)
+		}
+		if info := target.Info(); info.Owner == nil || *info.Owner != want || info.BoundRun != nil {
+			t.Fatalf("Info(after run) = %+v, want owner %+v and no bound run", info, want)
+		}
+	})
+
+	t.Run("Should own an agent terminal by its own session when the lineage read fails", func(t *testing.T) {
+		t.Parallel()
+		manager, starter, _ := newTestManager(
+			t, DefaultSettings(), withTestSessionHome("", errors.New("catalog unavailable")),
+		)
+		target, _ := openAgentShell(t, manager, starter)
+		want := Owner{SessionID: "session-child", HomeSessionID: "session-child", OpenedBy: ActorKindAgent}
+		if owner := target.Info().Owner; owner == nil || *owner != want {
+			t.Fatalf("Owner = %+v, want %+v", owner, want)
+		}
+	})
+
+	t.Run("Should verify the session that an operator names before the shell starts", func(t *testing.T) {
+		t.Parallel()
+		unavailable := errors.New("catalog unavailable")
+		for _, tc := range []struct {
+			name      string
+			sessionID string
+			home      string
+			err       error
+			want      *Owner
+			wantErr   error
+			wantCode  ErrorCode
+		}{
+			{
+				name: "Should own the terminal by a verified session", sessionID: " session-child ", home: "session-root",
+				want: &Owner{SessionID: "session-child", HomeSessionID: "session-root", OpenedBy: ActorKindHuman},
+			},
+			{
+				name: "Should keep a verified session when a parent is unreadable", sessionID: "session-child",
+				home: "session-parent", err: unavailable,
+				want: &Owner{SessionID: "session-child", HomeSessionID: "session-child", OpenedBy: ActorKindHuman},
+			},
+			{name: "Should leave a terminal without a session unowned"},
+			{
+				name: "Should reject a session of another scope", sessionID: "session-foreign", err: ErrSessionScope,
+				wantErr: ErrSessionScope, wantCode: ErrorCodeProfileSessionConflict,
+			},
+			{
+				name: "Should reject a session that it cannot verify", sessionID: "session-child", err: unavailable,
+				wantErr: ErrServiceUnavailable,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				manager, starter, _ := newTestManager(t, DefaultSettings(), withTestSessionHome(tc.home, tc.err))
+				handle, err := manager.Open(t.Context(), OpenRequest{
+					WS: "workspace-a", Shell: "sh", SessionID: tc.sessionID,
+					Actor:        Actor{Kind: ActorKindHuman, ID: "operator", ProfileID: "profile-a"},
+					Capabilities: Capabilities{Interactive: true},
+				})
+				if tc.wantErr != nil {
+					if !errors.Is(err, tc.wantErr) || terminalErrorCode(err) != string(tc.wantCode) {
+						t.Fatalf("Open() error = %v, want %v with code %q", err, tc.wantErr, tc.wantCode)
+					}
+					if starts := starter.starts.Load(); starts != 0 {
+						t.Fatalf("shell starts = %d, want none", starts)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("Open() error = %v", err)
+				}
+				owner := handle.Info().Owner
+				if (owner == nil) != (tc.want == nil) || owner != nil && *owner != *tc.want {
+					t.Fatalf("Owner = %+v, want %+v", owner, tc.want)
+				}
+			})
+		}
+	})
 }
 
 func TestManagerCwdAndShell(t *testing.T) {
@@ -2568,6 +2668,144 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 			ErrExpired,
 		) {
 			t.Fatalf("Handle(after reap) error = %v, want expired", err)
+		}
+	})
+
+	t.Run("Should close only a verified idle shell that an agent left behind", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name       string
+			ttl        time.Duration
+			human      bool
+			keepRun    bool
+			viewer     bool
+			processes  terminalpty.ProcessActivity
+			freshPrint bool
+			wantClosed bool
+		}{
+			{
+				name: "Should close an idle shell", ttl: time.Minute, wantClosed: true,
+				processes: terminalpty.ProcessActivity{Verified: true},
+			},
+			{
+				name: "Should keep a shell that runs a program", ttl: time.Minute,
+				processes: terminalpty.ProcessActivity{Verified: true, Foreground: true},
+			},
+			{
+				name: "Should keep a shell with a background job", ttl: time.Minute,
+				processes: terminalpty.ProcessActivity{Verified: true, Subprocess: true},
+			},
+			{name: "Should keep a shell that it cannot verify", ttl: time.Minute},
+			{
+				name: "Should keep a shell that somebody views", ttl: time.Minute, viewer: true,
+				processes: terminalpty.ProcessActivity{Verified: true},
+			},
+			{
+				name: "Should keep a shell with an open run", ttl: time.Minute, keepRun: true,
+				processes: terminalpty.ProcessActivity{Verified: true},
+			},
+			{
+				name: "Should keep a shell that printed within the period", ttl: time.Minute, freshPrint: true,
+				processes: terminalpty.ProcessActivity{Verified: true},
+			},
+			{
+				name: "Should keep a shell that a human opened", ttl: time.Minute, human: true,
+				processes: terminalpty.ProcessActivity{Verified: true},
+			},
+			{name: "Should keep every shell when the rule is off", processes: terminalpty.ProcessActivity{Verified: true}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				clock := newTestClock()
+				bus := NewNotifier(nil)
+				closed := make(chan Event, 1)
+				bus.Observe(func(_ context.Context, event Event) {
+					if event.Kind == EventKindClosed {
+						closed <- event
+					}
+				})
+				settings := DefaultSettings()
+				settings.AgentIdleTTL, settings.DetachedTTL = tc.ttl, time.Hour
+				manager, starter, _ := newTestManager(t, settings, WithClock(clock.Now), WithNotifier(bus))
+				var target *session
+				if tc.human {
+					target = openTestTerminal(t, manager, "workspace-a", "profile-a").(*session)
+				} else {
+					target, _ = openAgentShell(t, manager, starter)
+				}
+				proc := starter.latest()
+				proc.mu.Lock()
+				proc.processActivity = tc.processes
+				proc.mu.Unlock()
+				target.consumeMarkerFacts([]MarkerFacts{{Kind: "P", Cwd: "/tmp"}})
+				if tc.viewer {
+					viewer, err := target.Attach(t.Context(), AttachOptions{
+						Mode: "read", Actor: Actor{Kind: ActorKindHuman, ID: "viewer", ProfileID: "profile-a"},
+					})
+					if err != nil {
+						t.Fatalf("Attach() error = %v", err)
+					}
+					defer func() {
+						if err := viewer.Close(); err != nil {
+							t.Errorf("Close(viewer) error = %v", err)
+						}
+					}()
+				}
+				if !tc.keepRun && !tc.human {
+					manager.SessionRunEnded(t.Context(), "workspace-a", "profile-a", "session-child", "run-a", 1)
+				}
+				clock.advance(59 * time.Second)
+				manager.reap(t.Context())
+				if target.exited() {
+					t.Fatal("reaper closed a shell before the period ended")
+				}
+				if tc.freshPrint {
+					emitPrompt(t, target, proc, "$ ", "$")
+				}
+				clock.advance(2 * time.Second)
+				manager.reap(t.Context())
+				if target.exited() != tc.wantClosed {
+					t.Fatalf("exited = %t, want %t", target.exited(), tc.wantClosed)
+				}
+				if tc.wantClosed {
+					event := receiveTerminalEvent(t, closed)
+					if event.Reason != closeReasonAgentIdle || event.Actor.Kind != ActorKindSystem ||
+						event.Actor.ID != reaperActorID {
+						t.Fatalf("closed event = %+v, want reason agent_idle from the reaper", event)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("Should close the idle shells of a session that ends and keep the busy ones", func(t *testing.T) {
+		t.Parallel()
+		manager, starter, _ := newTestManager(t, DefaultSettings())
+		open := func(activity terminalpty.ProcessActivity) *session {
+			t.Helper()
+			target, proc := openAgentShell(t, manager, starter)
+			proc.mu.Lock()
+			proc.processActivity = activity
+			proc.mu.Unlock()
+			target.consumeMarkerFacts([]MarkerFacts{{Kind: "P", Cwd: "/tmp"}})
+			return target
+		}
+		idle := open(terminalpty.ProcessActivity{Verified: true})
+		busy := open(terminalpty.ProcessActivity{Verified: true, Foreground: true})
+		unverified := open(terminalpty.ProcessActivity{})
+		human := openTestTerminal(t, manager, "workspace-a", "profile-a").(*session)
+		if closed, err := manager.CloseIdleSessionTerminals(t.Context(), "session-other"); err != nil || closed != 0 {
+			t.Fatalf("CloseIdleSessionTerminals(other) = %d, %v, want none", closed, err)
+		}
+		closed, err := manager.CloseIdleSessionTerminals(t.Context(), "session-child")
+		if err != nil || closed != 1 {
+			t.Fatalf("CloseIdleSessionTerminals() = %d, %v, want one", closed, err)
+		}
+		if !idle.exited() || busy.exited() || unverified.exited() || human.exited() {
+			t.Fatalf(
+				"exited idle/busy/unverified/human = %t/%t/%t/%t, want only idle",
+				idle.exited(), busy.exited(), unverified.exited(), human.exited(),
+			)
 		}
 	})
 }
@@ -5692,6 +5930,289 @@ func TestSessionTypingGrantAndInputRequestLifecycle(t *testing.T) {
 			t.Fatalf("SessionRunEnded(second) = %d, want 0", got)
 		}
 	})
+}
+
+// TestTerminalWatch covers the facts that the daemon reads from a live terminal without a caller:
+// the foreground program, and a program that waits for the operator.
+func TestTerminalWatch(t *testing.T) {
+	t.Parallel()
+	human := Actor{Kind: ActorKindHuman, ID: "operator", ProfileID: "profile-a"}
+	scope := store.ReadScope{ProfileID: "profile-a"}
+	setup := func(t *testing.T) (*Service, *session, *fakeProc, *testClock, chan Event) {
+		t.Helper()
+		clock, bus, events := newTestClock(), NewNotifier(nil), make(chan Event, 32)
+		bus.Observe(func(_ context.Context, event Event) {
+			if event.Kind == EventKindActivityChanged || event.Kind == EventKindInputRequested {
+				events <- event
+			}
+		})
+		manager, starter, _ := newTestManager(
+			t, DefaultSettings(), WithClock(clock.Now), WithNotifier(bus), withTestSessionHome("session-root", nil),
+			WithProfileNameResolver(profileNameMap{"profile-a": "marketing"}),
+		)
+		manager.inspectProcess = func(pid int) (procutil.ScannedProcess, error) {
+			names := map[int]string{42: "vim", 43: "/usr/bin/node"}
+			return procutil.ScannedProcess{PID: pid, KernelName: names[pid], StartedAt: time.Unix(int64(pid), 0)}, nil
+		}
+		target, proc := openAgentShell(t, manager, starter)
+		return manager, target, proc, clock, events
+	}
+	tick := func(t *testing.T, manager *Service, clock *testClock, step time.Duration) {
+		t.Helper()
+		clock.advance(step)
+		manager.watchTerminals(t.Context(), nil)
+	}
+	noEvent := func(t *testing.T, events chan Event) {
+		t.Helper()
+		select {
+		case event := <-events:
+			t.Fatalf("unexpected event %+v", event)
+		default:
+		}
+	}
+	// detectHidden leaves one detected request for a hidden prompt.
+	detectHidden := func(
+		t *testing.T, manager *Service, target *session, proc *fakeProc, clock *testClock,
+	) PendingInputRequest {
+		t.Helper()
+		proc.setForeground(42)
+		proc.hideInputEcho()
+		emitPrompt(t, target, proc, "\r\nPassword: ", "Password:")
+		tick(t, manager, clock, hiddenPromptQuiet)
+		waitForInputRequests(t, manager, "workspace-a", scope, 0)
+		tick(t, manager, clock, hiddenPromptQuiet)
+		return waitForInputRequests(t, manager, "workspace-a", scope, 1)[0]
+	}
+
+	t.Run("Should publish the foreground program only when it changes", func(t *testing.T) {
+		t.Parallel()
+		manager, target, proc, clock, events := setup(t)
+		tick(t, manager, clock, activityWatchPeriod)
+		noEvent(t, events)
+		for _, step := range []struct {
+			group   int
+			command string
+		}{{42, "vim"}, {43, "node"}, {0, ""}} {
+			proc.setForeground(step.group)
+			tick(t, manager, clock, activityWatchPeriod)
+			event := receiveTerminalEvent(t, events)
+			if event.Kind != EventKindActivityChanged || event.Info == nil || event.ProfileName != "marketing" ||
+				event.TerminalID != target.Info().ID {
+				t.Fatalf("event = %+v, want a complete activity event", event)
+			}
+			for source, foreground := range map[string]*Foreground{
+				"event": event.Info.Foreground, "info": target.Info().Foreground,
+			} {
+				if step.command == "" {
+					if foreground != nil {
+						t.Fatalf("%s foreground = %+v, want none", source, foreground)
+					}
+					continue
+				}
+				want := Foreground{Command: step.command, StartedAt: time.Unix(int64(step.group), 0).UTC()}
+				if foreground == nil || *foreground != want {
+					t.Fatalf("%s foreground = %+v, want %+v", source, foreground, want)
+				}
+			}
+			proc.failTerminalState(errors.New("read failed"))
+			tick(t, manager, clock, activityWatchPeriod)
+			proc.failTerminalState(nil)
+			tick(t, manager, clock, activityWatchPeriod)
+			noEvent(t, events)
+		}
+	})
+
+	t.Run("Should ask again after a wrong hidden answer", func(t *testing.T) {
+		t.Parallel()
+		manager, target, proc, clock, events := setup(t)
+		first := detectHidden(t, manager, target, proc, clock)
+		if first.Source != InputSourceDetected || !first.Redacted || first.PromptExcerpt != "Password:" ||
+			first.ExpiresAt != nil || first.SessionID != "session-child" || first.HomeSessionID != "session-root" {
+			t.Fatalf("detected request = %+v, want a hidden prompt of session-child", first)
+		}
+		if event := receiveTerminalEvent(t, events); event.Kind != EventKindActivityChanged {
+			t.Fatalf("first event = %+v, want the foreground program", event)
+		}
+		asked := receiveTerminalEvent(t, events)
+		if asked.Kind != EventKindInputRequested || asked.Detail == nil || asked.Detail.RequestID != first.ID ||
+			!asked.Detail.Redacted {
+			t.Fatalf("second event = %+v, want one input request", asked)
+		}
+		tick(t, manager, clock, time.Minute)
+		noEvent(t, events)
+
+		answer, err := target.AnswerInput(t.Context(), human, first.ID, InputAnswer{Input: []byte("wrong-secret")})
+		if err != nil || answer.Outcome != InputResolutionOutcomeAnswered {
+			t.Fatalf("AnswerInput() = %+v, %v, want answered", answer, err)
+		}
+		if got := proc.inputString(); got != "wrong-secret\n" {
+			t.Fatalf("delivered input = %q", got)
+		}
+		for range 3 {
+			tick(t, manager, clock, time.Minute)
+		}
+		waitForInputRequests(t, manager, "workspace-a", scope, 0)
+
+		second := detectHidden(t, manager, target, proc, clock)
+		if second.ID == first.ID || second.Source != InputSourceDetected {
+			t.Fatalf("second request = %+v, want a new detected request", second)
+		}
+		resolved, err := manager.ResolvedInputRequests(t.Context(), "workspace-a", scope, "")
+		if err != nil {
+			t.Fatalf("ResolvedInputRequests() error = %v", err)
+		}
+		encoded, err := json.Marshal(map[string]any{"resolved": resolved, "pending": second, "event": asked})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(encoded, []byte("wrong-secret")) {
+			t.Fatalf("hidden answer leaked into %s", encoded)
+		}
+	})
+
+	t.Run("Should interrupt the program when the operator rejects a detected prompt", func(t *testing.T) {
+		t.Parallel()
+		manager, target, proc, clock, _ := setup(t)
+		request := detectHidden(t, manager, target, proc, clock)
+		if err := target.RejectInput(t.Context(), human, request.ID, "not now"); err != nil {
+			t.Fatalf("RejectInput() error = %v", err)
+		}
+		if got := proc.inputString(); got != "\x03" {
+			t.Fatalf("delivered input = %q, want one interrupt", got)
+		}
+		for range 3 {
+			tick(t, manager, clock, time.Minute)
+		}
+		waitForInputRequests(t, manager, "workspace-a", scope, 0)
+	})
+
+	t.Run("Should let an agent request replace a detected request", func(t *testing.T) {
+		t.Parallel()
+		manager, target, proc, clock, _ := setup(t)
+		detected := detectHidden(t, manager, target, proc, clock)
+		requestCtx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			_, err := target.RequestInput(requestCtx, testAgentActor(), InputRequest{Reason: "password", Redact: true})
+			done <- err
+		}()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			_, err := target.PendingInput(detected.ID)
+			if errors.Is(err, ErrInputSuperseded) {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("PendingInput(detected) error = %v, want superseded", err)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		pending := waitForInputRequests(t, manager, "workspace-a", scope, 1)[0]
+		if pending.Source != InputSourceAgent || pending.ExpiresAt == nil || pending.SessionID != "session-child" ||
+			pending.HomeSessionID != "session-root" {
+			t.Fatalf("pending request = %+v, want the agent request with an expiry", pending)
+		}
+		for range 3 {
+			tick(t, manager, clock, time.Second)
+		}
+		if again := waitForInputRequests(t, manager, "workspace-a", scope, 1)[0]; again.ID != pending.ID {
+			t.Fatalf("pending request = %+v, want only %q", again, pending.ID)
+		}
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatalf("RequestInput() error = %v, want canceled", err)
+		}
+	})
+
+	t.Run("Should withdraw a detected request when the program stops waiting", func(t *testing.T) {
+		t.Parallel()
+		for name, stop := range map[string]func(*fakeProc){
+			"echo returns":        (*fakeProc).showInputEcho,
+			"the program ends":    func(proc *fakeProc) { proc.setForeground(0) },
+			"another one follows": func(proc *fakeProc) { proc.setForeground(43) },
+		} {
+			t.Run("Should withdraw it when "+name, func(t *testing.T) {
+				t.Parallel()
+				manager, target, proc, clock, _ := setup(t)
+				request := detectHidden(t, manager, target, proc, clock)
+				stop(proc)
+				tick(t, manager, clock, activityWatchPeriod)
+				waitForInputRequests(t, manager, "workspace-a", scope, 0)
+				if _, err := target.PendingInput(request.ID); !errors.Is(err, ErrInputSuperseded) {
+					t.Fatalf("PendingInput() error = %v, want superseded", err)
+				}
+			})
+		}
+	})
+
+	t.Run("Should ask for a visible prompt only when the line reads like a question", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			line string
+			want bool
+		}{
+			{"Overwrite the file? [y/N]", true},
+			{"Are you sure you want to continue connecting (yes/no/[fingerprint])?", true},
+			{"Username for 'https://github.com':", true},
+			{"Press any key to continue . . .", true},
+			{"Listening on http://localhost:3000", false},
+			{"Compiling 12 of 40", false},
+		} {
+			t.Run(tc.line, func(t *testing.T) {
+				t.Parallel()
+				manager, target, proc, clock, _ := setup(t)
+				proc.setForeground(42)
+				emitPrompt(t, target, proc, "\r\n"+tc.line+" ", tc.line)
+				tick(t, manager, clock, visiblePromptQuiet)
+				waitForInputRequests(t, manager, "workspace-a", scope, 0)
+				manager.SessionRunEnded(t.Context(), "workspace-a", "profile-a", "session-child", "run-a", 1)
+				tick(t, manager, clock, activityWatchPeriod)
+				if !tc.want {
+					waitForInputRequests(t, manager, "workspace-a", scope, 0)
+					return
+				}
+				request := waitForInputRequests(t, manager, "workspace-a", scope, 1)[0]
+				if request.Redacted || request.PromptExcerpt != tc.line || request.Source != InputSourceDetected {
+					t.Fatalf("request = %+v, want the visible prompt %q", request, tc.line)
+				}
+			})
+		}
+	})
+
+	t.Run("Should never ask for the terminal of a human", func(t *testing.T) {
+		t.Parallel()
+		clock := newTestClock()
+		manager, starter, _ := newTestManager(t, DefaultSettings(), WithClock(clock.Now))
+		target, proc := openTestTerminal(t, manager, "workspace-a", "profile-a").(*session), starter.latest()
+		proc.setForeground(42)
+		proc.hideInputEcho()
+		emitPrompt(t, target, proc, "Password: ", "Password:")
+		for range 4 {
+			tick(t, manager, clock, time.Minute)
+		}
+		waitForInputRequests(t, manager, "workspace-a", scope, 0)
+	})
+}
+
+// TestTerminalWatchAllocations is not parallel, because testing.AllocsPerRun counts every goroutine.
+func TestTerminalWatchAllocations(t *testing.T) {
+	manager, starter, _ := newTestManager(t, DefaultSettings())
+	manager.inspectProcess = func(pid int) (procutil.ScannedProcess, error) {
+		return procutil.ScannedProcess{PID: pid, KernelName: "node"}, nil
+	}
+	target, proc := openAgentShell(t, manager, starter)
+	manager.SessionRunEnded(t.Context(), "workspace-a", "profile-a", "session-child", "run-a", 1)
+	proc.setForeground(42)
+	emitPrompt(t, target, proc, "Listening on port 3000", "Listening on port 3000")
+	target.mu.Lock()
+	target.outputAt = manager.now().Add(-time.Minute)
+	target.mu.Unlock()
+	items := manager.watchTerminals(t.Context(), nil)
+	if allocations := testing.AllocsPerRun(100, func() {
+		items = manager.watchTerminals(t.Context(), items)
+	}); allocations != 0 {
+		t.Fatalf("allocations per unchanged tick = %v, want 0", allocations)
+	}
 }
 
 func waitForInputRequests(

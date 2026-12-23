@@ -117,3 +117,7 @@ Release review regressions (#893): a PTY attachment that ends before painting an
 its recorded output. Attached/resized frames must retain the eight-row transcript display height.
 Recorded previews must size wide characters, combining marks, tabs, and OSC hyperlinks by terminal
 cells rather than JavaScript string length. Exercise these alongside the live-to-exit walk above.
+
+2026-12-23 qa-impact (terminal UX): each agent terminal names its session and its topmost parent session. The session
+header lists the terminals of both. Walk the section Session button of
+[ET-session-terminals-beside-chat](ET-session-terminals-beside-chat.md).

@@ -13,6 +13,8 @@ Os registros do terminal informam `capabilities.interactive`. Os clientes devem 
 
 O macOS, o Linux e o Windows oferecem todos os recursos do terminal local. O Windows usa ConPTY. Um Job Object controla a árvore de processos para que o fechamento do terminal encerre também os descendentes.
 
+No macOS e no Linux, um sinal `INT` vai para o programa em primeiro plano, como faz o Ctrl-C. O Windows não detecta prompts sozinho. Nele, os agentes precisam enviar uma solicitação de entrada explícita.
+
 ## Shell padrão
 
 Quando você abre um terminal sem especificar um shell, ele executa `[terminal].default_shell`, se configurado. Caso contrário, o macOS e o Linux usam o shell de login registrado para a conta, escolhido com `chsh`. O macOS consulta os serviços de diretório e o Linux consulta a base passwd. Isso vale mesmo quando o app desktop ou um gerenciador de serviços inicia o daemon com outro valor de `SHELL`. Se o shell estiver ausente ou não for executável, o CompozyOS tenta `$SHELL` e depois `zsh`, `bash` e `sh`. O Windows usa `COMSPEC`, seguido por PowerShell 7, Windows PowerShell e `cmd.exe`.

@@ -32,6 +32,12 @@ Desconectar uma transmissão ou fechar o navegador também mantém o trabalho em
 Uma janela gerenciada fechada não reabre automaticamente para o mesmo terminal.
 Terminais com pipe permanecem no catálogo como painéis de log somente para leitura.
 
+O CompozyOS fecha os shells ociosos que os agentes deixam abertos. Um shell fecha após 10 minutos sem saída, sem visualizador e sem execução.
+Defina `[terminal].agent_idle_ttl` para mudar o tempo, ou use `0s` para desativar.
+Os shells ociosos de um agente também fecham quando a sessão dele é parada ou arquivada.
+Cada fechamento exige um prompt ocioso confirmado, então um programa em execução nunca é fechado assim.
+Os terminais que você mesmo abre não são afetados.
+
 Para clientes HTTP e UDS, `GET /api/workspaces/{workspace_id}/terminals/{id}/activity` consulta um único perfil.
 A resposta inclui estado de atividade, motivos, revisão e o último diretório de trabalho informado, quando disponível.
 Para encerrar apenas o mesmo shell ocioso, envie `signal: "HUP"` e `if_idle_revision` no corpo do DELETE do terminal.
@@ -68,6 +74,10 @@ A ferramenta `terminal_write` segue a política geral de ferramentas nativas. El
 Qualquer operador ou agente autorizado no mesmo workspace e perfil pode escrever, responder, redimensionar, enviar sinais ou fechar o terminal enquanto outros continuam conectados. Cada gravação é atômica e mantém os bytes juntos. O daemon aplica as gravações na ordem de recebimento. O vínculo com uma execução registra a origem da ação e não concede exclusividade. A verificação da geração do runtime continua a recusar ações de agentes de gerações anteriores.
 
 ## Solicitações de entrada
+
+A pergunta aparece na conversa da sessão, acima do campo de mensagem, com o programa que pergunta e o prompt dele. Responda ali ou abra o terminal ao lado do chat. O sino, a notificação e a marca na sessão levam à mesma pergunta. Se outra pessoa responder primeiro, a pergunta fecha e informa isso.
+
+No macOS e no Linux, o CompozyOS também encontra esses prompts sozinho nos terminais de agentes, como uma senha oculta do `sudo`, uma pergunta `[y/N]` ou um pedido para pressionar Enter. Um prompt detectado não tem limite de tempo. Ele fecha quando o programa para de esperar. **Parar comando** envia Ctrl-C ao programa. Enquanto um programa espera, as operações de leitura e espera retornam `input_pending: true`, para que o agente saiba que precisa esperar por você. Os agentes nunca recebem uma resposta oculta.
 
 Use `compozy__terminal_request_input` quando um programa aguardar uma entrada do operador. A solicitação pertence ao perfil, aparece no indicador do Terminal e exige resposta ou recusa explícita. Marque entradas secretas para ocultação. O processo recebe os bytes ocultos, mas o histórico de rolagem, o diário e as gravações não os armazenam. Essas superfícies mantêm apenas o marcador confiável `hidden input · N characters`. Se o shell imprimir o mesmo texto, a saída continuará sem confiabilidade.
 

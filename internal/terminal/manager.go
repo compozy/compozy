@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/store"
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
 	"github.com/compozy/compozy/internal/toolruntime"
@@ -62,6 +63,8 @@ type Service struct {
 	closeProbeTimeout    time.Duration
 	agentNiceness        int
 	accountShell         AccountShellResolver
+	sessionHome          SessionHomeResolver
+	inspectProcess       func(pid int) (procutil.ScannedProcess, error)
 
 	mu                  sync.RWMutex
 	terminals           map[terminalKey]*session
@@ -77,6 +80,8 @@ type Service struct {
 	closing             bool
 	reaperStop          chan struct{}
 	reaperDone          chan struct{}
+	watcherCancel       context.CancelFunc
+	watcherDone         chan struct{}
 	shutdownDone        chan struct{}
 	shutdownErr         error
 	inputs              *inputRegistry
@@ -132,8 +137,12 @@ func (m *Service) Start(ctx context.Context) error {
 	m.reaperStop = make(chan struct{})
 	reaperStop := m.reaperStop
 	m.reaperDone = make(chan struct{})
+	watchCtx, cancelWatch := context.WithCancel(ctx)
+	watcherDone := make(chan struct{})
+	m.watcherCancel, m.watcherDone = cancelWatch, watcherDone
 	m.mu.Unlock()
 	go m.reaper(ctx, reaperStop, defaultReaperPeriod)
+	go m.watcher(watchCtx, watcherDone, activityWatchPeriod)
 	return nil
 }
 
@@ -232,7 +241,7 @@ func (m *Service) Close(
 	if err := session.authorizeClose(actor); err != nil {
 		return nil, err
 	}
-	return session.close(ctx, signal, "operator_close", actor)
+	return session.close(ctx, signal, closeReasonOperator, actor)
 }
 
 // CloseProcess closes only the exact process captured by a session-process snapshot.
@@ -255,7 +264,7 @@ func (m *Service) CloseProcess(
 	if target.proc.PID() != pid || !matches {
 		return nil, errors.New("terminal: process identity changed")
 	}
-	return target.close(ctx, signal, "operator_close", actor)
+	return target.close(ctx, signal, closeReasonOperator, actor)
 }
 
 func (m *Service) Journal() Journal { return m.journal }
@@ -372,10 +381,13 @@ func (m *Service) waitForShutdown(ctx context.Context, done <-chan struct{}) err
 	}
 }
 
+// drain runs after closing is set, so Start cannot replace the loops that it stops.
 func (m *Service) drain(ctx context.Context, reaperStop chan struct{}) {
 	if reaperStop != nil {
+		m.watcherCancel()
 		close(reaperStop)
 		<-m.reaperDone
+		<-m.watcherDone
 	}
 	closeErrors := []error{m.archiveTerminals(ctx, "shutdown", "daemon-shutdown", func(terminalKey) bool {
 		return true

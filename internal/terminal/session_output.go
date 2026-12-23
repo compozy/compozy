@@ -110,6 +110,8 @@ func (s *session) acceptOutput(input []byte) {
 	s.ring.SetModePreamble(input)
 	start, end := s.ring.Append(input)
 	s.lastActivity = s.manager.now()
+	s.outputAt = s.lastActivity
+	s.outputs++
 	s.bumpRevisionLocked()
 	subscribers := make([]*subscription, 0, len(s.subscribers))
 	for _, subscriber := range s.subscribers {
@@ -177,6 +179,7 @@ func (s *session) acceptFilteredOutput() {
 	s.manager.observeJournalOutput(s.Info(), nil)
 	s.mu.Lock()
 	s.lastActivity = s.manager.now()
+	s.outputAt = s.lastActivity
 	s.bumpRevisionLocked()
 	s.mu.Unlock()
 }
@@ -185,6 +188,9 @@ func (s *session) programTitleChanged(title string) {
 	if title == "" {
 		return
 	}
+	// Lock order: eventMu, then mu. See publishForeground.
+	s.eventMu.Lock()
+	defer s.eventMu.Unlock()
 	s.mu.Lock()
 	if s.titlePinned || s.info.Title == title {
 		s.mu.Unlock()

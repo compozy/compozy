@@ -98,6 +98,35 @@ func TestTerminalCatalogShouldReplayExactlyOnceAndResetOldCursors(t *testing.T) 
 					"recording_id": "rec-a", "at": time.Date(2026, 8, 28, 12, 5, 0, 0, time.UTC),
 				},
 			},
+			{
+				name: "activity", event: terminalpkg.Event{
+					Kind: terminalpkg.EventKindActivityChanged, ProfileName: "Profile A", Info: &terminalpkg.Info{
+						ID: "term-a", WS: "workspace-a", ProfileID: "profile-a",
+						Owner: &terminalpkg.Owner{
+							SessionID: "sess-a", HomeSessionID: "sess-home", OpenedBy: terminalpkg.ActorKindAgent,
+						},
+						Foreground: &terminalpkg.Foreground{Command: "vim", StartedAt: time.Unix(1, 0).UTC()},
+					},
+				},
+				wantName: "terminal.updated",
+				wantPayload: gin.H{"terminal": terminalInfoPayload{
+					ID: "term-a", WorkspaceID: "workspace-a", ProfileID: "profile-a", ProfileName: "Profile A",
+					Owner: &contract.TerminalOwnerPayload{
+						SessionID: "sess-a", HomeSessionID: "sess-home", OpenedBy: "agent",
+					},
+					Foreground: &contract.TerminalForegroundPayload{Command: "vim", StartedAt: time.Unix(1, 0).UTC()},
+				}},
+			},
+			{
+				name: "input requested", event: terminalpkg.Event{
+					Kind: terminalpkg.EventKindInputRequested, WorkspaceID: "workspace-a", ProfileID: "profile-a",
+					TerminalID: "term-a",
+				},
+				wantName: "terminal.input_changed",
+				wantPayload: gin.H{
+					"workspace_id": "workspace-a", "profile_id": "profile-a", "terminal_id": terminalpkg.ID("term-a"),
+				},
+			},
 		}
 		for _, testCase := range testCases {
 			t.Run("Should project "+testCase.name, func(t *testing.T) {
@@ -110,6 +139,86 @@ func TestTerminalCatalogShouldReplayExactlyOnceAndResetOldCursors(t *testing.T) 
 				}
 			})
 		}
+	})
+
+	t.Run("Should stream session and activity changes only on request", func(t *testing.T) {
+		t.Parallel()
+		// Invariant: a released client gets the released events and fields, and its cursor still moves.
+		info := terminalpkg.Info{
+			ID: "term-a", WS: "workspace-a", ProfileID: store.DefaultProfileID,
+			Owner: &terminalpkg.Owner{
+				SessionID: "sess-a", HomeSessionID: "sess-a", OpenedBy: terminalpkg.ActorKindAgent,
+			},
+			Foreground: &terminalpkg.Foreground{Command: "vim", StartedAt: time.Unix(1, 0).UTC()},
+		}
+		contextOnly := []string{
+			"event: terminal.updated", "event: terminal.input_changed", `"owner"`, `"foreground"`,
+		}
+		for _, testCase := range []struct {
+			name, query, cursor string
+			present, absent     []string
+		}{
+			{name: "released replay", cursor: "1", absent: contextOnly,
+				present: []string{"event: terminal.created", "event: terminal.title_changed", "id: 5"}},
+			{name: "replay with context", query: "&include_context=true", cursor: "1", present: contextOnly},
+			{name: "released snapshot", absent: contextOnly, present: []string{"event: terminal.snapshot"}},
+			{name: "snapshot with context", query: "&include_context=true",
+				present: []string{"event: terminal.snapshot", `"owner"`, `"foreground"`}},
+		} {
+			t.Run("Should write the "+testCase.name, func(t *testing.T) {
+				t.Parallel()
+				requestContext, cancelRequest := context.WithCancel(t.Context())
+				t.Cleanup(cancelRequest)
+				provider := &terminalProviderStub{Manager: terminalManagerStub{
+					infos: []terminalpkg.Info{info}, activeRecordingQuery: &terminalRecordingQuery{cancel: cancelRequest},
+				}}
+				handlers := NewBaseHandlers(&BaseHandlerConfig{TransportName: "udsapi", Terminal: provider})
+				for _, event := range []terminalpkg.Event{
+					{Kind: terminalpkg.EventKindDeleted},
+					{Kind: terminalpkg.EventKindOpened, Info: &info},
+					{Kind: terminalpkg.EventKindActivityChanged, Info: &info},
+					{Kind: terminalpkg.EventKindInputRequested},
+					{Kind: terminalpkg.EventKindTitleChanged, Detail: &terminalpkg.EventDetail{Title: "build"}},
+				} {
+					event.WorkspaceID, event.ProfileID, event.TerminalID = info.WS, info.ProfileID, info.ID
+					provider.emit(event)
+				}
+				router := gin.New()
+				router.GET("/api/workspaces/:workspace_id/terminals/stream", handlers.StreamTerminalCatalog)
+				request := httptest.NewRequestWithContext(requestContext, http.MethodGet,
+					"/api/workspaces/workspace-a/terminals/stream?profile=default"+testCase.query, http.NoBody)
+				if testCase.cursor != "" {
+					request.Header.Set("Last-Event-ID", testCase.cursor)
+				}
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, request)
+				assertTerminalStreamBody(t, response.Body.String(), testCase.present, testCase.absent)
+			})
+		}
+
+		t.Run("Should gate the All projects replay", func(t *testing.T) {
+			t.Parallel()
+			replay := []terminalCatalogEvent{
+				{Sequence: 2, Event: terminalpkg.Event{Kind: terminalpkg.EventKindOpened, Info: &info}},
+				{Sequence: 3, Event: terminalpkg.Event{Kind: terminalpkg.EventKindActivityChanged, Info: &info}},
+				{Sequence: 4, Event: terminalpkg.Event{Kind: terminalpkg.EventKindInputProvided}},
+			}
+			for _, withContext := range []bool{false, true} {
+				response := httptest.NewRecorder()
+				stream := &terminalAggregateStream{writer: response, fingerprint: "p1", withContext: withContext}
+				if err := stream.write(replay, false, 4); err != nil {
+					t.Fatalf("write(context=%t) error = %v", withContext, err)
+				}
+				present, absent := []string{"event: terminal.created"}, contextOnly
+				if withContext {
+					present, absent = contextOnly, nil
+				}
+				assertTerminalStreamBody(t, response.Body.String(), present, absent)
+				if stream.after != 4 {
+					t.Fatalf("cursor(context=%t) = %d, want 4", withContext, stream.after)
+				}
+			}
+		})
 	})
 
 	t.Run("Should synchronize active recordings after fresh subscribe and reconnect", func(t *testing.T) {
@@ -261,6 +370,20 @@ func TestTerminalCatalogShouldReplayExactlyOnceAndResetOldCursors(t *testing.T) 
 			t.Fatalf("stale cursor replay/reset/fence/changed = %#v/%v/%d/%v", replay, reset, fence, changed)
 		}
 	})
+}
+
+func assertTerminalStreamBody(t *testing.T, body string, present, absent []string) {
+	t.Helper()
+	for _, want := range present {
+		if !strings.Contains(body, want) {
+			t.Fatalf("stream = %q, want %s", body, want)
+		}
+	}
+	for _, unwanted := range absent {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("stream = %q, want no %s", body, unwanted)
+		}
+	}
 }
 
 func TestTerminalCatalogAggregateSelection(t *testing.T) {

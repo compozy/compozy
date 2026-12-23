@@ -81,3 +81,8 @@ raw answers, length-only journal/stream data, and echo-enabled rejection. The ex
 time in nested bash without a redaction opcode. Existing secret-output-sink tests passed with
 `-race`. This slice changes no Web layout or hostile-output filtering behavior. Linux and Windows
 runtime parity is owned by the PR CI lanes.
+
+2026-12-23 qa-impact (terminal UX): a hidden prompt of an agent terminal now opens a question without an agent request,
+and the operator answers in the conversation. Add the question card, its toast and the system notification to the
+surfaces that must never show the answer. Walk the section Password in the conversation of
+[ET-session-terminals-beside-chat](ET-session-terminals-beside-chat.md).

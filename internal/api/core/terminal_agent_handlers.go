@@ -132,7 +132,9 @@ func (h *BaseHandlers) WaitTerminal(c *gin.Context) {
 	}
 	result, err := handle.Wait(
 		c.Request.Context(),
-		terminalpkg.WaitCondition{Until: request.Until, Pattern: request.Pattern, TimeoutMs: request.TimeoutMs},
+		terminalpkg.WaitCondition{
+			Until: request.Until, Pattern: request.Pattern, TimeoutMs: request.TimeoutMs, ReturnOnInput: withContext,
+		},
 	)
 	if err != nil {
 		h.respondTerminalError(c, err)
