@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -430,6 +431,9 @@ func TestGeneralSettingsPayloadRoundTripPreservesRedactionGate(t *testing.T) {
 			if !settings.PreserveTerminalAppearance {
 				t.Fatal("legacy client must preserve terminal appearance")
 			}
+			if !settings.PreserveTerminalAgentIdleTTL {
+				t.Fatal("legacy client must preserve the agent idle ttl")
+			}
 			if settings.Terminal != terminal {
 				t.Fatalf("GeneralSettings.Terminal = %#v, want %#v", settings.Terminal, terminal)
 			}
@@ -454,6 +458,51 @@ func TestTerminalAppearancePayload(t *testing.T) {
 			t.Fatalf("terminal appearance round trip = %#v, %v, want %#v", got, err, terminal)
 		}
 	})
+}
+
+func TestTerminalAgentIdleTTLPayload(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range []struct {
+		name, raw string
+		want      time.Duration
+		preserve  bool
+		wantErr   bool
+	}{
+		{name: "Should carry a configured value", raw: "30m", want: 30 * time.Minute},
+		{name: "Should carry zero as the off value", raw: "0s"},
+		{name: "Should keep the stored value when the key is absent", preserve: true,
+			want: compozyconfig.DefaultTerminalAgentIdleTTL},
+		{name: "Should reject an invalid duration", raw: "soon", wantErr: true},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			payload := contract.SettingsGeneralConfigPayload{
+				Limits:         contract.SettingsLimitsPayload{MaxConcurrentAgents: 2},
+				Permissions:    contract.SettingsPermissionsPayload{Mode: contract.SettingsPermissionModeApproveReads},
+				SessionTimeout: "30m",
+				HTTP:           contract.SettingsHTTPPayload{Host: "127.0.0.1", Port: 2123},
+				Daemon:         contract.SettingsDaemonPayload{Socket: "/tmp/compozy.sock"},
+				Terminal: settingsGeneralConfigPayload(settingspkg.GeneralSettings{
+					Terminal: compozyconfig.DefaultTerminalConfig(),
+				}).Terminal,
+			}
+			payload.Terminal.AgentIdleTTL = testCase.raw
+			got, err := generalSettingsFromPayload(payload, true)
+			if testCase.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "general.config.terminal.agent_idle_ttl") {
+					t.Fatalf("generalSettingsFromPayload() error = %v, want the agent_idle_ttl path", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("generalSettingsFromPayload() error = %v", err)
+			}
+			if got.Terminal.AgentIdleTTL != testCase.want || got.PreserveTerminalAgentIdleTTL != testCase.preserve {
+				t.Fatalf("agent idle ttl = %s preserve=%t, want %s preserve=%t", got.Terminal.AgentIdleTTL,
+					got.PreserveTerminalAgentIdleTTL, testCase.want, testCase.preserve)
+			}
+		})
+	}
 }
 
 func TestBrowserSettingsPayload(t *testing.T) {

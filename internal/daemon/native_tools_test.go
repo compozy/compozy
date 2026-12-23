@@ -587,6 +587,25 @@ func TestNativeTerminalBodiesShouldCoverEveryUnregisteredOperation(t *testing.T)
 	if err != nil || timedOut.Preview != "terminal wait timed out" {
 		t.Fatalf("terminalWait(timeout) = %#v, %v", timedOut, err)
 	}
+	// An agent that waits must learn that only the operator can continue the program.
+	handle.wait = &terminalpkg.WaitResult{Reason: "still_running", Screen: "Password:", InputPending: true}
+	waiting, err := adapter.terminalWait(t.Context(), scope, normalizedRequest(toolspkg.CallRequest{
+		ToolID: toolspkg.ToolIDTerminalWait,
+		Input:  json.RawMessage(`{"terminal_id":"term-aaaaaaaaaaaa","until":"exit"}`),
+	}))
+	if err != nil || !handle.condition.ReturnOnInput || waiting.Preview != "terminal waits for operator input" {
+		t.Fatalf("terminalWait(input pending) = %#v, %v, condition %#v", waiting, err, handle.condition)
+	}
+	requireNativeStructuredContains(t, waiting, []byte(`"input_pending":true`))
+	handle.read = &terminalpkg.ReadResult{Content: "Password:", InputPending: true}
+	pendingRead, err := adapter.terminalRead(t.Context(), scope, normalizedRequest(toolspkg.CallRequest{
+		ToolID: toolspkg.ToolIDTerminalRead,
+		Input:  json.RawMessage(`{"terminal_id":"term-aaaaaaaaaaaa"}`),
+	}))
+	if err != nil {
+		t.Fatalf("terminalRead(input pending) error = %v", err)
+	}
+	requireNativeStructuredContains(t, pendingRead, []byte(`"input_pending":true`))
 	adapter.deps.Workspaces = apitest.StubWorkspaceService{GetFn: func(
 		_ context.Context,
 		id string,
@@ -979,6 +998,7 @@ type terminalNativeHandleStub struct {
 	info        terminalpkg.Info
 	read        *terminalpkg.ReadResult
 	wait        *terminalpkg.WaitResult
+	condition   terminalpkg.WaitCondition
 	inputResult *terminalpkg.InputOutcome
 	writeActor  terminalpkg.Actor
 	writeInput  []byte
@@ -1002,7 +1022,11 @@ func (h *terminalNativeHandleStub) Screen(context.Context, terminalpkg.ReadOptio
 	h.screenCalls++
 	return h.read, nil
 }
-func (h *terminalNativeHandleStub) Wait(context.Context, terminalpkg.WaitCondition) (*terminalpkg.WaitResult, error) {
+func (h *terminalNativeHandleStub) Wait(
+	_ context.Context,
+	condition terminalpkg.WaitCondition,
+) (*terminalpkg.WaitResult, error) {
+	h.condition = condition
 	return h.wait, nil
 }
 func (h *terminalNativeHandleStub) RequestInput(
