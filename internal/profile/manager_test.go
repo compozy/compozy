@@ -1259,6 +1259,12 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 				(purge_id,partition,profile_id,workspace_id,profile_gen,status,requested_at)
 				VALUES('retire','jar',?,'',1,'pending',1)`,
 			`INSERT INTO vault_browser_policies VALUES(?,'vault:browser/shared','[]',1,1)`,
+			`INSERT INTO browser_login_imports(profile_id,created_at,updated_at) VALUES(?,1,1)`,
+			`INSERT INTO browser_login_import_sites(profile_id,browser_profile,runtime,site,status,updated_at)
+				VALUES(?,'qa','desktop','one.test','imported',1)`,
+			`INSERT INTO browser_login_records
+				(profile_id,browser_profile,site,sealed,revision,fingerprint,profile_gen,updated_at)
+				VALUES(?,'qa','one.test',x'01','r1',x'02',1,1)`,
 		} {
 			if _, err := db.ExecContext(ctx, q, p.ID); err != nil {
 				t.Fatal(err)
@@ -1276,6 +1282,9 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 			SELECT profile_id FROM browser_profiles UNION ALL SELECT profile_id FROM browser_recent_urls
 			UNION ALL SELECT profile_id FROM browser_profile_retirements UNION ALL SELECT profile_id FROM browser_profile_resets
 			UNION ALL SELECT profile_id FROM vault_browser_policies
+			UNION ALL SELECT profile_id FROM browser_login_imports
+			UNION ALL SELECT profile_id FROM browser_login_import_sites
+			UNION ALL SELECT profile_id FROM browser_login_records
 		) WHERE profile_id=?`, p.ID).Scan(&n)
 		if err != nil || n != 0 {
 			t.Fatalf("orphaned browser records=%d, error=%v", n, err)
