@@ -278,7 +278,11 @@ describe("TerminalWindowApp — S1 states", () => {
         ...SSH_STAGING_TERMINAL,
         cwd: "/work/feature",
         shell: "ssh",
-        owner: { session_id: "sess-atlas", home_session_id: "sess-atlas" },
+        owner: {
+          session_id: "sess-atlas",
+          home_session_id: "sess-atlas",
+          opened_by: "agent" as const,
+        },
       };
       vi.spyOn(terminalAPI, "fetchTerminalActivity").mockResolvedValue({
         state: "unknown",

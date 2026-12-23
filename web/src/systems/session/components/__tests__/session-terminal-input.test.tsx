@@ -10,7 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
-import { setProfileView } from "@/systems/profiles";
+import { resetProfileViews, setProfileView } from "@/systems/profiles";
 import {
   AGENT_SUDO_TERMINAL,
   DETECTED_PASSWORD_REQUEST,
@@ -163,7 +163,7 @@ describe("SessionTerminalInputDock", () => {
 
   it("Should only show the prompt in All profiles, which does not write", async () => {
     setProfileView({ kind: "aggregate" });
-    onTestFinished(() => setProfileView({ kind: "profile", profile: TERMINAL_FIXTURE_PROFILE }));
+    onTestFinished(resetProfileViews);
     renderConversation();
 
     expect(
