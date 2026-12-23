@@ -17,6 +17,7 @@ export {
   CodeViewer,
   type CodeViewerMatch,
   type CodeViewerProps,
+  type CodeViewerSelection,
 } from "../components/files/code-viewer";
 export {
   DiffViewer,

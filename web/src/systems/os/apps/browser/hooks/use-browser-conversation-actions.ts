@@ -15,33 +15,11 @@ import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 import { useAttentionJump } from "../../../hooks/use-attention-jump";
 import { useDesktop } from "../../../hooks/use-desktop";
 import { useOsShell } from "../../../hooks/use-os-shell";
-import { matchSessionInstance } from "../../../lib/app-catalog";
-import type { OsDesktopRuntimeStore, OsWindow } from "../../../lib/os-types";
-import { sessionWindowRouteComputer } from "../../../lib/session-window-identity";
+import { sessionWindowsBeside } from "../../../lib/session-windows";
 
 interface ScreenshotRequest {
   tab: BrowserTab;
   sessionId: string;
-}
-
-type DesktopWindows = Pick<OsDesktopRuntimeStore, "windows" | "client">;
-
-/** The session windows in the desktop tab of a Browser window, the last used one first. */
-function sessionWindowsBeside(
-  { windows, client }: DesktopWindows,
-  windowId: string,
-  computerId: string
-): Array<{ window: OsWindow; sessionId: string }> {
-  const tabId = windows[windowId]?.tabId;
-  if (!tabId) return [];
-  const ordered = new Set([...(client?.focusOrder ?? []), ...Object.keys(windows)]);
-  return [...ordered].flatMap(id => {
-    const window = windows[id];
-    if (window?.app !== "session" || window.tabId !== tabId) return [];
-    if (sessionWindowRouteComputer(window.route) !== computerId) return [];
-    const sessionId = matchSessionInstance(window.route.pathname);
-    return sessionId ? [{ window, sessionId }] : [];
-  });
 }
 
 /** The composer tile and the agent read this name, so it says which page the image shows. */

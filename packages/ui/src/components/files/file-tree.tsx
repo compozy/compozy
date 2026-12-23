@@ -8,7 +8,7 @@ import * as React from "react";
 import { cn } from "../../lib/utils";
 import type { FileTreeDecorations } from "./file-tree-model";
 import { FileTreeRowMenu } from "./file-tree-row-menu";
-import { useFileTreeModel } from "./hooks/use-file-tree-model";
+import { fileTreeRow, fileTreeRowPath, useFileTreeModel } from "./hooks/use-file-tree-model";
 
 export { fileTreeRowPath } from "./hooks/use-file-tree-model";
 export type { FileTreeDecoration, FileTreeDecorations, FileTreeStatus } from "./file-tree-model";
@@ -92,6 +92,11 @@ export interface FileTreeProps extends Omit<
    * return `null` for a row without a menu.
    */
   rowMenu?: (item: FileTreeRowMenuItem, controls: FileTreeRowMenuControls) => React.ReactNode;
+  /**
+   * Makes the rows draggable out of the tree; it puts the row's data on the drag. The tree itself
+   * takes no drop, so a drag never moves a file.
+   */
+  onRowDragStart?: (path: string, dataTransfer: DataTransfer) => void;
   /** Changing it replaces the whole model (root switch or full refresh). */
   resetKey?: string | number;
   /**
@@ -118,6 +123,7 @@ function FileTree({
   filterEmpty,
   empty,
   rowMenu,
+  onRowDragStart,
   resetKey,
   surface = "canvas",
   className,
@@ -150,6 +156,16 @@ function FileTree({
       data-surface={surface}
       className={cn("relative flex h-full min-h-0 flex-col", className)}
       onClickCapture={handleClickCapture}
+      // Pierre's own drag support moves files inside the tree and stops while a filter is set, so
+      // the pressed row becomes a plain native drag source instead.
+      onMouseDownCapture={event => {
+        const row = onRowDragStart ? fileTreeRow(event.nativeEvent) : null;
+        if (row) row.draggable = true;
+      }}
+      onDragStart={event => {
+        const path = fileTreeRowPath(event.nativeEvent);
+        if (path) onRowDragStart?.(path, event.dataTransfer);
+      }}
       onMouseMove={event => {
         handleHover(event);
         onMouseMove?.(event);

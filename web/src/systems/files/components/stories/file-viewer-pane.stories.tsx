@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { HttpResponse } from "msw";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { Button, CodeHighlightPoolProvider } from "@compozy/ui";
 import { ArrowLeft, ArrowRight } from "@compozy/ui/icons";
@@ -11,6 +11,7 @@ import { compozyApiMock } from "@/storybook/openapi-msw";
 import type { CompozyShellBridge } from "@/systems/os";
 
 import type { FileContentResponse, FilesRootRef } from "../../adapters/files-api";
+import { FilesAddToChatContext } from "../../contexts/files-add-to-chat-context";
 import { viewerWrapStore } from "../../hooks/use-viewer-wrap";
 import { fileViewerTarget } from "../../lib/file-viewer-target";
 import {
@@ -201,6 +202,32 @@ export const Smallest: Story = {
     await expect(canvas.getByTestId("file-viewer-copy-path")).toBeVisible();
   },
 };
+
+/** Selected lines offer Add to chat, where the viewer is in a window that can add. */
+export const AddLinesToChat: Story = {
+  tags: ["play-fn"],
+  args: { width: 420 },
+  decorators: [
+    Story => (
+      <FilesAddToChatContext value={fn()}>
+        <Story />
+      </FilesAddToChatContext>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const line = (number: number) =>
+      canvasElement
+        .querySelector("diffs-container")
+        ?.shadowRoot?.querySelector<HTMLElement>(`[data-line="${number}"]`);
+    await waitFor(() => expect(line(6)).toBeTruthy());
+    document.getSelection()?.setBaseAndExtent(line(5)!, 0, line(6)!, 1);
+    await expect(
+      await within(canvasElement).findByRole("button", { name: "Add to chat" })
+    ).toBeVisible();
+  },
+};
+
+export const AddLinesToChatLight: Story = { ...AddLinesToChat, globals: { theme: "light" } };
 
 export const GoToLine: Story = {
   tags: ["play-fn"],

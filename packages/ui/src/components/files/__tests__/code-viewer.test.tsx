@@ -1,5 +1,5 @@
-import { act, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CodeHighlightPoolProvider } from "../code-highlight-pool";
 import { CodeViewer } from "../code-viewer";
@@ -128,6 +128,118 @@ describe("CodeViewer", () => {
     const { container } = render(<CodeViewer path="internal/a.go" text={sourceText(40)} />);
     await waitFor(() => expect(renderedLine(container, 1)).not.toBeNull());
     expect(container.querySelector('[data-slot="code-viewer-plain"]')).toBeNull();
+  });
+
+  // Invariant: the action of a selection names the selected source lines from the rows, waits for
+  // the end of the selection, never covers it, and goes away with Escape. Boundary: jsdom has no
+  // layout and no shadow selection, so both are stubbed.
+  describe("Selection action", () => {
+    async function renderSelectable(viewHeight = 400) {
+      const onAdd = vi.fn();
+      const { container } = render(
+        <CodeViewer
+          path="internal/a.go"
+          text={sourceText(40)}
+          selectionAction={(selection, dismiss) => (
+            <button
+              type="button"
+              onClick={() => {
+                onAdd(selection);
+                dismiss();
+              }}
+            >
+              Add
+            </button>
+          )}
+        />
+      );
+      await waitFor(() => expect(renderedLine(container, 12)).not.toBeNull());
+      // Lines are 20 px high, the first one at the top of the viewer.
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+        this: Element
+      ) {
+        const line = Number(this.getAttribute("data-line") ?? 0);
+        return line > 0
+          ? new DOMRect(60, (line - 1) * 20, 500, 20)
+          : new DOMRect(0, 0, 800, viewHeight);
+      });
+      const source = container.querySelector<HTMLElement>('[data-slot="code-viewer-source"]')!;
+      /** Selects from the start of `from` to the start of `to`. */
+      const select = (from: number, to: number) => {
+        const range = document.createRange();
+        range.setStart(renderedLine(container, from)!, 0);
+        range.setEnd(renderedLine(container, to)!, 0);
+        Object.defineProperty(
+          container.querySelector("diffs-container")!.shadowRoot!,
+          "getSelection",
+          {
+            configurable: true,
+            value: () => ({ rangeCount: 1, isCollapsed: false, getRangeAt: () => range }),
+          }
+        );
+      };
+      const press = (type: "pointerdown" | "pointerup") =>
+        act(() => {
+          source.dispatchEvent(new MouseEvent(type, { bubbles: true, composed: true, button: 0 }));
+        });
+      return { onAdd, press, select, source };
+    }
+
+    it("Should offer the selected lines once the selection ends, and end it with its use", async () => {
+      const { onAdd, press, select } = await renderSelectable();
+      press("pointerdown");
+      select(5, 8);
+      fireEvent(document, new Event("selectionchange"));
+      expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+
+      press("pointerup");
+      fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+      // The selection stops before the first character of line 8.
+      expect(onAdd).toHaveBeenCalledExactlyOnceWith({ startLine: 5, endLine: 7 });
+      expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    });
+
+    it("Should sit above the selection, below it at the top, and under the code when it fills the view", async () => {
+      const place = async (from: number, to: number, height?: number) => {
+        const { press, select, source } = await renderSelectable(height);
+        press("pointerdown");
+        select(from, to);
+        press("pointerup");
+        await screen.findByRole("button", { name: "Add" });
+        const slot = source.querySelector<HTMLElement>(
+          '[data-slot="code-viewer-selection-action"]'
+        )!;
+        const found = { top: slot.style.top, docked: slot.hasAttribute("data-docked") };
+        cleanup();
+        vi.restoreAllMocks();
+        return found;
+      };
+      // Line 5 starts at 80 px, and the action's row takes 40 px.
+      expect(await place(5, 8)).toEqual({ top: "46px", docked: false });
+      // Lines 1 to 3 end at 60 px.
+      expect(await place(1, 4)).toEqual({ top: "66px", docked: false });
+      expect(await place(1, 11, 200)).toEqual({ top: "", docked: true });
+    });
+
+    it("Should hide on Escape until the selection changes", async () => {
+      const { press, select, source } = await renderSelectable();
+      press("pointerdown");
+      select(5, 8);
+      press("pointerup");
+      await screen.findByRole("button", { name: "Add" });
+      const onEscape = vi.fn();
+      document.addEventListener("keydown", onEscape);
+      onTestFinished(() => document.removeEventListener("keydown", onEscape));
+
+      fireEvent.keyDown(source, { key: "Escape" });
+      expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+      // This Escape is spent: Find or a dialog behind the viewer does not see it.
+      expect(onEscape).not.toHaveBeenCalled();
+
+      select(5, 9);
+      fireEvent(document, new Event("selectionchange"));
+      expect(await screen.findByRole("button", { name: "Add" })).toBeInTheDocument();
+    });
   });
 
   // Invariant: a refresh of the open file keeps the reader's place; only a new jump scrolls.

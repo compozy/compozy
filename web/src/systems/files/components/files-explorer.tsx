@@ -12,6 +12,7 @@ import {
 import type { FilesRootRef } from "../adapters/files-api";
 import { useFilesExplorer, type FilesExplorerModel } from "../hooks/use-files-explorer";
 import type { FilesTreeView } from "../hooks/use-files-tree-view";
+import { treeRowReference, writeFileReferenceDrag } from "../lib/file-reference-drag";
 import type { FileViewerTarget, ViewerFindSeed } from "../lib/file-viewer-target";
 import { folderGlob } from "../lib/search-globs";
 import { ExplorerHead } from "./explorer-head";
@@ -115,6 +116,9 @@ function TreeBody({
               </TreeMessage>
             }
             resetKey={explorer.showIgnored ? "all" : "visible"}
+            onRowDragStart={(path, transfer) =>
+              writeFileReferenceDrag(transfer, treeRowReference(root, path))
+            }
             rowMenu={item => (
               <FilesTreeRowMenu
                 root={root}

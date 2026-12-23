@@ -18,6 +18,7 @@ import {
   outsideViewerTarget,
   type FileViewerTarget,
 } from "../../lib/file-viewer-target";
+import { FilesAddToChatContext } from "../../contexts/files-add-to-chat-context";
 import { fileViewerModeStore } from "../../hooks/use-file-viewer-mode";
 import { viewerWrapStore } from "../../hooks/use-viewer-wrap";
 import { FileViewerPane } from "../file-viewer-pane";
@@ -612,6 +613,47 @@ describe("FileViewerPane", () => {
       await userEvent.keyboard("{Escape}");
       fireEvent.keyDown(screen.getByTestId("file-viewer-focus"), altZ);
       expect(viewerWrapStore.getSnapshot().context.wrap).toBe(true);
+    });
+
+    it("Should add the selected lines to a chat with their source text", async () => {
+      stubText();
+      const addToChat = vi.fn();
+      const { container } = renderPane(
+        <FilesAddToChatContext value={addToChat}>
+          <FileViewerPane root={ROOT} target={fileViewerTarget("a.ts")} />
+        </FilesAddToChatContext>
+      );
+      await screen.findByTestId("file-viewer-text");
+      const line = (number: number) =>
+        container
+          .querySelector("diffs-container")
+          ?.shadowRoot?.querySelector<HTMLElement>(`[data-line="${number}"]`) ?? null;
+      await waitFor(() => expect(line(3)).not.toBeNull());
+      // jsdom has no layout and no selection in a shadow root.
+      const rects = vi
+        .spyOn(Element.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: Element) {
+          const row = Number(this.getAttribute("data-line") ?? 0);
+          return row > 0 ? new DOMRect(60, row * 20, 500, 20) : new DOMRect(0, 0, 800, 400);
+        });
+      try {
+        const range = document.createRange();
+        range.setStart(line(2)!, 0);
+        range.setEnd(line(3)!, line(3)!.childNodes.length);
+        Object.defineProperty(line(2)!.getRootNode(), "getSelection", {
+          configurable: true,
+          value: () => ({ rangeCount: 1, isCollapsed: false, getRangeAt: () => range }),
+        });
+        fireEvent(document, new Event("selectionchange"));
+        fireEvent.click(await screen.findByRole("button", { name: "Add to chat" }));
+      } finally {
+        rects.mockRestore();
+      }
+      expect(addToChat).toHaveBeenCalledExactlyOnceWith({
+        root: ROOT,
+        path: "a.ts",
+        lines: { start: 2, end: 3, text: "second line\nthird" },
+      });
     });
 
     it("Should go to a line and column with Ctrl+G and report a line past the end", async () => {

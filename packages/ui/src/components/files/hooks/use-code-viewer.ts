@@ -137,5 +137,6 @@ export function useCodeViewer({
     painted,
     selectedLines,
     target,
+    version,
   };
 }

@@ -1,9 +1,11 @@
 import { useLocale } from "@compozy/i18n/react";
 import { MenuTreeItems, type MenuTreeHost } from "@compozy/ui";
+import { use } from "react";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { FilesRootRef } from "../adapters/files-api";
+import { FilesAddToChatContext } from "../contexts/files-add-to-chat-context";
 import { useFileMenuFacts } from "../hooks/use-file-menu-facts";
 import { useOpenHtmlPreview } from "../hooks/use-open-html-preview";
 import { useOpenIn } from "../hooks/use-open-in";
@@ -15,7 +17,7 @@ import { absolutePath, isAbsoluteFilePath, pathName } from "../lib/root-path";
 
 export interface FileMenuItemsProps extends Omit<
   FileMenuInput,
-  "openIn" | "onOpenPreview" | "copy" | "onDownload"
+  "openIn" | "onOpenPreview" | "copy" | "onDownload" | "onAddToChat"
 > {
   host: MenuTreeHost;
   root: FilesRootRef;
@@ -58,6 +60,7 @@ function FileMenuTree({ host, root, selectedLine, ...input }: FileMenuTreeProps)
   const inRoot = path !== "" && !isAbsoluteFilePath(path);
   const isFile = inRoot && input.request.directory !== true;
   const base = useRootPath(root);
+  const addToChat = use(FilesAddToChatContext);
   const onOpenPreview = useOpenHtmlPreview(root, isFile ? path : null);
   const { contents, downloadable } = useFileMenuFacts(root, path, isFile);
   const absolute = isAbsoluteFilePath(path)
@@ -68,6 +71,9 @@ function FileMenuTree({ host, root, selectedLine, ...input }: FileMenuTreeProps)
   const nodes = fileMenuNodes(
     {
       ...input,
+      onAddToChat: addToChat
+        ? () => addToChat({ root, path, directory: input.request.directory === true })
+        : undefined,
       onOpenPreview,
       copy: {
         relative: inRoot ? path : undefined,

@@ -15,6 +15,7 @@ import { useOsShell } from "../../hooks/use-os-shell";
 import { useWorkspaceSetupDefaults } from "../../hooks/use-workspace-setup-defaults";
 import { FILES_APP_PATH, filesAppRoute, matchFilesInstance } from "../../lib/app-catalog";
 import { registerWindowCloseHandler } from "../../lib/window-close-handlers";
+import { FilesAddToChatProvider } from "./files-add-to-chat";
 
 const BARE_FILES_ROUTE = { pathname: FILES_APP_PATH, search: {} } as const;
 
@@ -55,12 +56,18 @@ export function FilesWindow({ windowId }: { windowId: string }) {
   if (workspaceId !== null) {
     return (
       <ComputerScopeContext value={computerId}>
-        <FilesAppWindow
-          key={`${computerId}:${workspaceId}`}
+        <FilesAddToChatProvider
           computerId={computerId}
+          windowId={windowId}
           workspaceId={workspaceId}
-          onSwitchProject={rebind}
-        />
+        >
+          <FilesAppWindow
+            key={`${computerId}:${workspaceId}`}
+            computerId={computerId}
+            workspaceId={workspaceId}
+            onSwitchProject={rebind}
+          />
+        </FilesAddToChatProvider>
       </ComputerScopeContext>
     );
   }

@@ -1,18 +1,22 @@
 import * as m from "@compozy/i18n/messages/files";
 import { useLocale } from "@compozy/i18n/react";
-import type { ReactNode } from "react";
+import { use, type ReactNode } from "react";
 
 import {
+  Button,
   CodeViewer,
   FileImagePreview,
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
 } from "@compozy/ui";
+import { MessageSquarePlus } from "@compozy/ui/icons";
 
 import type { FileContentResponse, FilesRootRef } from "../adapters/files-api";
+import { FilesAddToChatContext } from "../contexts/files-add-to-chat-context";
 import { useFileTextView } from "../hooks/use-file-text-view";
 import type { TextPreviewKind } from "../lib/file-preview";
+import { sourceLines } from "../lib/file-reference";
 import type { ViewerFindSeed } from "../lib/file-viewer-target";
 import { FileTextPreview } from "./file-text-preview";
 import type { FileViewerControls } from "./file-viewer-header";
@@ -104,6 +108,7 @@ export function FileTextView({
 }: FileTextViewProps) {
   const locale = useLocale();
 
+  const addToChat = use(FilesAddToChatContext);
   const view = useFileTextView({ text, previewKind, line, column, findSeed });
   const { mode, wrap, find, lineBar, viewerRef, onKeyDown } = view;
   const shown = { line: view.line, column: view.column };
@@ -146,6 +151,28 @@ export function FileTextView({
           { value: requested.toLocaleString(locale), value2: last.toLocaleString(locale) },
           { locale }
         )
+      }
+      selectionAction={
+        addToChat
+          ? ({ startLine: start, endLine: end }, dismiss) => (
+              <Button
+                type="button"
+                variant="quiet"
+                size="xs"
+                data-testid="file-viewer-add-selection-to-chat"
+                // Keep the selection: a press would collapse it before the click lands.
+                onMouseDown={event => event.preventDefault()}
+                onClick={() => {
+                  const lines = { start, end, text: sourceLines(text, start, end) };
+                  addToChat({ root, path, lines });
+                  dismiss();
+                }}
+              >
+                <MessageSquarePlus aria-hidden data-icon="inline-start" />
+                {m.files_add_to_chat({}, { locale })}
+              </Button>
+            )
+          : undefined
       }
       data-testid="file-viewer-text"
     />

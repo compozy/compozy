@@ -10,6 +10,7 @@ import type { CompozyShellBridge, OpenTarget } from "@/systems/os";
 import { workspaceDetailOptions } from "@/systems/workspace";
 
 import type { FileContentResponse, FilesRootRef } from "../../adapters/files-api";
+import { FilesAddToChatContext } from "../../contexts/files-add-to-chat-context";
 import { fileContentOptions } from "../../lib/query-options";
 import { FilesTreeRowMenu } from "../files-tree-row-menu";
 import { OpenInButton } from "../open-in-button";
@@ -316,6 +317,37 @@ describe("FilesTreeRowMenu", () => {
   it("Should keep every verb but the desktop targets in the browser (US-006.AC-6)", async () => {
     const { container } = renderTree();
     expect(labels(await openRowMenu(container, "README.md"))).toEqual(["Open", ...TEXT_FILE_ITEMS]);
+  });
+
+  it("Should add a file or a folder to a chat where the window can (Files app UX D6)", async () => {
+    const addToChat = vi.fn();
+    const { container } = renderWith(
+      <FilesAddToChatContext value={addToChat}>
+        <div style={{ height: 300 }}>
+          <FileTree
+            aria-label="Project files"
+            paths={["web/", "README.md"]}
+            rowMenu={item => (
+              <FilesTreeRowMenu
+                root={ROOT}
+                item={item}
+                onOpenFile={vi.fn()}
+                onCollapseFolder={vi.fn()}
+                onSearchInFolder={vi.fn()}
+              />
+            )}
+          />
+        </div>
+      </FilesAddToChatContext>
+    );
+    const file = await openRowMenu(container, "README.md");
+    fireEvent.click(within(file).getByRole("menuitem", { name: "Add to chat" }));
+    expect(addToChat).toHaveBeenLastCalledWith({ root: ROOT, path: "README.md", directory: false });
+
+    fireEvent.contextMenu(treeRow(container, "web/"));
+    const folder = await screen.findByRole("menu", { name: "Actions for web" });
+    fireEvent.click(within(folder).getByRole("menuitem", { name: "Add to chat" }));
+    expect(addToChat).toHaveBeenLastCalledWith({ root: ROOT, path: "web", directory: true });
   });
 
   it("Should offer Copy contents only for a whole text and no Download for a sensitive file", async () => {

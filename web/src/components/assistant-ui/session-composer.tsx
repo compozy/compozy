@@ -8,6 +8,7 @@ import { SessionMessageEditContext } from "./session-message-edit-context";
 
 import { Button, InputGroup } from "@compozy/ui";
 
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { notifyUser } from "@/lib/user-feedback";
 import { cn } from "@/lib/utils";
 import {
@@ -18,6 +19,7 @@ import {
   type SessionSendOutcome,
   type UnconfirmedSend,
 } from "@/systems/session";
+import { appendToSessionComposer } from "@/systems/session/lib/session-composer-append";
 import { SESSION_FOCUS_TARGET } from "@/systems/session/lib/session-focus-target";
 import type { SessionPromptCapability } from "@/systems/session/lib/session-prompt-capability";
 import { commandItemPresentation } from "./session-command-menu-model";
@@ -232,6 +234,7 @@ function SessionComposerEditor() {
   const state = useSessionComposerStateContext();
   const meta = useSessionComposerMetaContext();
   const mentionWorkspaceId = useMentionWorkspaceId();
+  const computerId = useCurrentComputerId();
   const refusal = useSessionPromptRefusal(meta.sessionId);
   return (
     <ComposerPrimitive.Unstable_TriggerPopoverRoot>
@@ -249,7 +252,18 @@ function SessionComposerEditor() {
           recents={state.mentionRecents}
         />
       ) : null}
-      <SessionComposerDropRoot disabled={!meta.canPrompt || !meta.attachments}>
+      <SessionComposerDropRoot
+        disabled={!meta.canPrompt || !meta.attachments}
+        fileReferences={
+          meta.canPrompt && mentionWorkspaceId
+            ? {
+                sessionId: meta.sessionId,
+                workspaceId: mentionWorkspaceId,
+                onText: text => appendToSessionComposer(meta.sessionId, computerId, text),
+              }
+            : undefined
+        }
+      >
         <InputGroup variant="composer">
           <ComposerPrimitive.Root
             className="flex min-w-0 flex-col gap-transcript-inline-gap"

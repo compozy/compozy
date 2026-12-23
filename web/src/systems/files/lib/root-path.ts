@@ -70,3 +70,17 @@ export function pathName(path: string): string {
       .at(-1) ?? ""
   );
 }
+
+/**
+ * `path` relative to `base`, with `/` between its segments; null when it is not below `base`. Both
+ * are absolute paths of one computer.
+ */
+export function pathBelow(base: string, path: string): string | null {
+  const windows = /^([A-Za-z]:([\\/]|$)|\\\\)/.test(base);
+  const plain = (value: string) => (windows ? value.replaceAll("\\", "/") : value);
+  const folder = `${plain(base).replace(/\/+$/, "")}/`;
+  const target = plain(path);
+  return target.startsWith(folder) && target.length > folder.length
+    ? target.slice(folder.length)
+    : null;
+}

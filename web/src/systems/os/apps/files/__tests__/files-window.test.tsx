@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Suite: the Files app window controller (file-explorer US-002, EC-1).
@@ -32,6 +33,10 @@ vi.mock("../../../components/desktop-shell-dialogs", () => ({
 }));
 vi.mock("@/systems/workspace", () => ({
   useActiveWorkspace: (options?: { enabled?: boolean }) => useActiveWorkspace(options),
+}));
+// The session choice has its own suite (files-add-to-chat.test.tsx).
+vi.mock("../files-add-to-chat", () => ({
+  FilesAddToChatProvider: ({ children }: { children: ReactNode }) => children,
 }));
 const closeActiveFilesTab = vi.fn((..._scope: unknown[]) => true);
 vi.mock("@/systems/files", () => ({

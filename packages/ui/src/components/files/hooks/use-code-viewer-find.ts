@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { renderedLines } from "../code-viewer-selection";
 import {
   FIND_DIRECT_PAINT_LIMIT,
   FIND_PAINT_BUDGET,
@@ -83,16 +84,6 @@ function mergedSpans(entries: readonly { match: CodeViewerMatch }[]): [number, n
     else spans.push([match.start, match.end]);
   }
   return spans;
-}
-
-/** Rendered content lines (`[data-line]`) inside the viewer's Pierre shadow roots. */
-function renderedLines(container: HTMLElement): Element[] {
-  const lines: Element[] = [];
-  for (const host of container.querySelectorAll("diffs-container")) {
-    const root = host.shadowRoot ?? host;
-    lines.push(...root.querySelectorAll("[data-line]"));
-  }
-  return lines;
 }
 
 /**

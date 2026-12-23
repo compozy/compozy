@@ -35,6 +35,18 @@ export { OpenInButton } from "./components/open-in-button";
 export { FileMenuItems } from "./components/open-in-menu-items";
 export { canListOpenTargets, canOpenInTargets } from "./lib/open-in-targets";
 export { copyFilePath } from "./lib/copy-file-path";
+export { FilesAddToChatContext, type FilesAddToChat } from "./contexts/files-add-to-chat-context";
+export {
+  lineReferenceText,
+  type FileReference,
+  type FileReferenceLines,
+} from "./lib/file-reference";
+export {
+  hasFileReferenceDrag,
+  readFileReferenceDrag,
+  writeFileReferenceDrag,
+} from "./lib/file-reference-drag";
+export { absolutePath, loadRootPaths, pathBelow } from "./lib/root-path";
 export {
   FilesAppNoProjects,
   FilesAppWindow,

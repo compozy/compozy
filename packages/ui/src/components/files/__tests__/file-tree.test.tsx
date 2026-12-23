@@ -115,6 +115,29 @@ describe("FileTree", () => {
     await waitFor(() => row(container, "web/src/main.tsx"));
   });
 
+  // Invariant: a pressed row is a plain native drag source for its caller, filter or not.
+  it("Should hand a dragged row's path and transfer to its caller", async () => {
+    const onRowDragStart = vi.fn();
+    const { container } = render(
+      <FileTree
+        aria-label="Project files"
+        paths={["web/", "README.md"]}
+        onRowDragStart={onRowDragStart}
+      />
+    );
+    await waitFor(() => row(container, "web/"));
+    const dataTransfer = { setData: vi.fn() };
+    for (const path of ["web/", "README.md"]) {
+      fireEvent.mouseDown(row(container, path));
+      expect(row(container, path).draggable).toBe(true);
+      fireEvent.dragStart(row(container, path), { dataTransfer });
+    }
+    expect(onRowDragStart.mock.calls).toEqual([
+      ["web/", dataTransfer],
+      ["README.md", dataTransfer],
+    ]);
+  });
+
   it("Should open the row menu at a right-clicked row and close it after an action", async () => {
     const onCopy = vi.fn();
     const { container } = render(
