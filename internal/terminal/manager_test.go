@@ -6184,16 +6184,19 @@ func TestTerminalWatch(t *testing.T) {
 
 	t.Run("Should withdraw a detected request when the program stops waiting", func(t *testing.T) {
 		t.Parallel()
-		for name, stop := range map[string]func(*fakeProc){
-			"echo returns":        (*fakeProc).showInputEcho,
-			"the program ends":    func(proc *fakeProc) { proc.setForeground(0) },
-			"another one follows": func(proc *fakeProc) { proc.setForeground(43) },
+		for name, stop := range map[string]func(*testing.T, *session, *fakeProc){
+			"echo returns":        func(_ *testing.T, _ *session, proc *fakeProc) { proc.showInputEcho() },
+			"the program ends":    func(_ *testing.T, _ *session, proc *fakeProc) { proc.setForeground(0) },
+			"another one follows": func(_ *testing.T, _ *session, proc *fakeProc) { proc.setForeground(43) },
+			"the program asks a second question": func(t *testing.T, target *session, proc *fakeProc) {
+				emitPrompt(t, target, proc, "\r\nToken: ", "Token:")
+			},
 		} {
 			t.Run("Should withdraw it when "+name, func(t *testing.T) {
 				t.Parallel()
 				manager, target, proc, clock, _ := setup(t)
 				request := detectHidden(t, manager, target, proc, clock)
-				stop(proc)
+				stop(t, target, proc)
 				tick(t, manager, clock, activityWatchPeriod)
 				waitForInputRequests(t, manager, "workspace-a", scope, 0)
 				if _, err := target.PendingInput(request.ID); !errors.Is(err, ErrInputSuperseded) {
@@ -6206,9 +6209,14 @@ func TestTerminalWatch(t *testing.T) {
 	t.Run("Should send nothing when the prompt ended before its answer", func(t *testing.T) {
 		t.Parallel()
 		// The line editor of a shell also has no echo, so an answer that arrives late would run there.
-		atShell := func(proc *fakeProc) {
+		atShell := func(_ *testing.T, _ *session, proc *fakeProc) {
 			proc.setForeground(0)
 			proc.startLineEditing()
+		}
+		atProgram := func(_ *testing.T, _ *session, proc *fakeProc) { proc.setForeground(43) }
+		// The first hidden read timed out, and the same program reads another credential.
+		atSecondPrompt := func(t *testing.T, target *session, proc *fakeProc) {
+			emitPrompt(t, target, proc, "\r\nToken: ", "Token:")
 		}
 		answer := func(ctx context.Context, target *session, id InputRequestID) error {
 			_, err := target.AnswerInput(ctx, human, id, InputAnswer{Input: []byte("late-secret")})
@@ -6218,20 +6226,24 @@ func TestTerminalWatch(t *testing.T) {
 			return target.RejectInput(ctx, human, id, "")
 		}
 		for name, tc := range map[string]struct {
-			end     func(*fakeProc)
+			end     func(*testing.T, *session, *fakeProc)
 			resolve func(context.Context, *session, InputRequestID) error
 		}{
 			"an answer finds the shell":           {atShell, answer},
-			"an answer finds another program":     {func(proc *fakeProc) { proc.setForeground(43) }, answer},
+			"an answer finds another program":     {atProgram, answer},
+			"an answer finds a second question":   {atSecondPrompt, answer},
 			"a rejection finds the shell":         {atShell, reject},
-			"a rejection finds another program":   {func(proc *fakeProc) { proc.setForeground(43) }, reject},
-			"the shell takes the terminal itself": {(*fakeProc).startLineEditing, answer},
+			"a rejection finds another program":   {atProgram, reject},
+			"a rejection finds a second question": {atSecondPrompt, reject},
+			"the shell takes the terminal itself": {
+				func(_ *testing.T, _ *session, proc *fakeProc) { proc.startLineEditing() }, answer,
+			},
 		} {
 			t.Run("Should send nothing when "+name, func(t *testing.T) {
 				t.Parallel()
 				manager, target, proc, clock, _ := setup(t)
 				request := detectHidden(t, manager, target, proc, clock)
-				tc.end(proc)
+				tc.end(t, target, proc)
 				if err := tc.resolve(t.Context(), target, request.ID); !errors.Is(err, ErrInputSuperseded) {
 					t.Fatalf("error = %v, want superseded", err)
 				}

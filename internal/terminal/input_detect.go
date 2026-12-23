@@ -89,7 +89,7 @@ func (s *session) detectInput(ctx context.Context, state terminalpty.TerminalSta
 			watch.request, watch.hiddenSamples = nil, 0
 			return
 		}
-		if !s.promptRemains(ctx, state, facts) {
+		if !s.stillAsks(watch.request, state, facts) {
 			s.manager.inputs.supersede(watch.request, s.watchActor())
 			watch.request, watch.hiddenSamples = nil, 0
 		}
@@ -137,24 +137,17 @@ func (s *session) detectVisiblePrompt(ctx context.Context, state terminalpty.Ter
 	})
 }
 
-// promptRemains reports whether the program that asked still waits for the same kind of input.
-func (s *session) promptRemains(ctx context.Context, state terminalpty.TerminalState, facts promptFacts) bool {
-	watch := &s.watch.input
-	if !s.stillAsks(watch.request, state) {
-		return false
-	}
-	return watch.request.projection.Redacted || !s.readPromptLine(ctx, facts) || watch.lineMatches
-}
-
-// stillAsks reports whether the program behind a detected request still reads the same kind of line.
-func (s *session) stillAsks(pending *pendingInput, state terminalpty.TerminalState) bool {
+// stillAsks reports whether the program still waits at the prompt that opened a detected request.
+// New output ends the request, because the same program can print a second question that reads the
+// same kind of line. A prompt that remains then opens a new request with its own text.
+func (s *session) stillAsks(pending *pendingInput, state terminalpty.TerminalState, facts promptFacts) bool {
 	return s.programReads(state) && pending.group == state.ForegroundGroup &&
-		pending.projection.Redacted != state.Echo
+		pending.projection.Redacted != state.Echo && pending.outputs == facts.outputs
 }
 
-// admitAnswer is the last check before the bytes of an answer. The program can end between two
-// ticks of the watcher, and the answer would then reach the shell as a command. The caller holds
-// inputMu. Lock order: session.inputMu, then inputs.mu.
+// admitAnswer is the last check before the bytes of an answer. Between two ticks of the watcher the
+// program can end, and the answer would then reach the shell as a command. It can also ask a second
+// question. The caller holds inputMu. Lock order: session.inputMu, then inputs.mu.
 func (s *session) admitAnswer(pending *pendingInput) error {
 	if pending.projection.Source != InputSourceDetected {
 		return nil
@@ -170,7 +163,7 @@ func (s *session) admitAnswer(pending *pendingInput) error {
 	if err != nil {
 		return fmt.Errorf("terminal: read the prompt before the answer: %w", err)
 	}
-	if !s.stillAsks(pending, state) {
+	if !s.stillAsks(pending, state, s.promptFacts()) {
 		return errPromptEnded
 	}
 	return nil
@@ -323,7 +316,7 @@ func (r *inputRegistry) createDetected(
 	pending := newPendingInput(
 		session, info, id, InputRequest{PromptExcerpt: prompt.excerpt}, prompt.hidden, requester, InputSourceDetected,
 	)
-	pending.group = prompt.group
+	pending.group, pending.outputs = prompt.group, prompt.outputs
 	if err := session.admitDetectedInput(prompt.outputs); err != nil {
 		return nil, err
 	}

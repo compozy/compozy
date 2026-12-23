@@ -117,8 +117,9 @@ lead to the same question. If someone else answers first, the question closes an
 
 On macOS and Linux, CompozyOS also finds these prompts by itself in agent terminals: a hidden password prompt such as
 `sudo`, a `[y/N]` question, and a request to press Enter. A detected prompt has no time limit. It closes when the
-program stops waiting. **Stop command** sends Ctrl-C to the program. While a program waits, terminal reads and waits
-return `input_pending: true`, so the agent knows that it must wait for you. Agents never receive a hidden answer.
+program stops waiting or prints new output, so an answer never reaches a later question. **Stop command** sends
+Ctrl-C to the program. While a program waits, terminal reads and waits return `input_pending: true`, so the agent
+knows that it must wait for you. Agents never receive a hidden answer.
 
 Use `compozy__terminal_request_input` when a program is waiting for operator input. The request is
 profile-scoped, appears in the Terminal badge, and must be answered or rejected explicitly. Mark

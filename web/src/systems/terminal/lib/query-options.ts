@@ -58,6 +58,23 @@ function consecutiveFailures(query: {
   return errorUpdateCount - streak.firstError + 1;
 }
 
+const STREAM_FALLBACK_INTERVAL_MS = 5000;
+
+/**
+ * Polls a read that the catalog stream keeps current, only while that stream is not open. An answer
+ * that cannot recover in place stops the polling.
+ */
+export function terminalStreamFallbackInterval(live: boolean) {
+  return (query: {
+    state: Pick<QueryState, "status" | "error" | "dataUpdateCount" | "errorUpdateCount">;
+  }): number | false => {
+    if (live) return false;
+    return query.state.status === "error"
+      ? terminalActivityRetryInterval(query.state.error, consecutiveFailures(query))
+      : STREAM_FALLBACK_INTERVAL_MS;
+  };
+}
+
 /** Display only. Closing always obtains a fresh revision outside the query cache. */
 export function terminalActivityQuery(
   scope: TerminalProfileQueryScope,

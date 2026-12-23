@@ -297,8 +297,9 @@ a tool call from the agent. It finds two kinds:
 request ends a wait only one time, so the next wait blocks as usual.
 
 A detected request has the requester `{kind: system, id: terminal-watch}` and the source `detected`. It does
-not expire while the program waits. It resolves as `superseded` when the program stops waiting. An explicit
-agent request replaces a detected one. When the operator rejects a detected request, CompozyOS sends Ctrl-C to
+not expire while the program waits. It resolves as `superseded` when the program stops waiting or prints new
+output. A prompt that remains after new output opens a new request. An explicit agent request replaces a
+detected one. When the operator rejects a detected request, CompozyOS sends Ctrl-C to
 the program. After an answer, CompozyOS asks again only when the program prints new output. A wrong password
 therefore opens a new request. The hook `terminal.input_requested` runs for both sources.
 

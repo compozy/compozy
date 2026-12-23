@@ -47,6 +47,10 @@ overlaps: ET-terminal-browser-lifecycle; ET-terminal-redaction-boundaries; ET-te
 7. Create three questions. Expect one card and a row that shows the others.
 8. Select Stop command. Expect Ctrl-C in the program and no new question until it prints again.
 9. While the program waits, call `compozy__terminal_read`. Expect `input_pending: true` and no hidden text.
+10. Ask the agent to run `bash -c 'read -rst 20 -p "First: " a; echo; read -rs -p "Second: " b'`. Do not answer the
+    first question. Expect its card to close after 20 seconds, and a new card for the second question.
+11. In a session on a remote computer, block its WebSocket connection. Repeat step 1. Expect the question in about
+    five seconds more.
 
 ## Idle shells
 

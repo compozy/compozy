@@ -6,9 +6,11 @@ import {
   terminalCatalogQuery,
   terminalInputRequestsQuery,
   terminalScope,
+  terminalStreamFallbackInterval,
 } from "../lib/query-options";
 import { sessionTerminals, type SessionTerminals } from "../lib/session-terminals";
 import type { TerminalInputRequest } from "../types";
+import { useTerminalCatalogLive } from "./use-terminal-catalog-live";
 import { useTerminalCatalogStream } from "./use-terminal-catalog-stream";
 
 export interface SessionTerminalsScope {
@@ -29,7 +31,7 @@ export interface SessionTerminalsResult extends SessionTerminals {
  * The terminals of one session and its subagents, with their open questions.
  *
  * The catalog stream keeps both reads current, and it is shared per scope, so each caller costs
- * no extra connection and nothing polls.
+ * no extra connection. The reads poll only while that stream is not open.
  */
 export function useSessionTerminals(
   scope: SessionTerminalsScope,
@@ -44,8 +46,17 @@ export function useSessionTerminals(
     computerId: scope.computerId,
     enabled: active,
   });
-  const catalog = useQuery({ ...terminalCatalogQuery(queryScope), enabled: active });
-  const input = useQuery({ ...terminalInputRequestsQuery(queryScope), enabled: active });
+  const refetchInterval = terminalStreamFallbackInterval(useTerminalCatalogLive(queryScope));
+  const catalog = useQuery({
+    ...terminalCatalogQuery(queryScope),
+    enabled: active,
+    refetchInterval,
+  });
+  const input = useQuery({
+    ...terminalInputRequestsQuery(queryScope),
+    enabled: active,
+    refetchInterval,
+  });
   const model = sessionTerminals(catalog.data ?? [], input.data?.pending ?? [], sessionId);
   const owned = new Set(model.terminals.map(row => row.terminal.id));
   return {

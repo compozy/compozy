@@ -28,6 +28,8 @@ type pendingInput struct {
 	terminalResolution *inputTerminalResolution
 	// group is the foreground process group that a detected request belongs to.
 	group int
+	// outputs is the output counter of the session when a detected request opened.
+	outputs uint64
 	// reported is true after a wait returned early for this detected request.
 	reported bool
 }

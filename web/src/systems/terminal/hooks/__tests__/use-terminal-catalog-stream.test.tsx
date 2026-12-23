@@ -1,16 +1,23 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
 import { terminalScope } from "../../lib/catalog-query";
 import { terminalKeys } from "../../lib/query-keys";
 import type { TerminalRecordingMap } from "../../lib/terminal-recording-state";
-import { DEV_SERVER_TERMINAL, PSQL_TERMINAL } from "../../mocks/terminal-fixtures";
+import {
+  AGENT_SUDO_TERMINAL,
+  DETECTED_PASSWORD_REQUEST,
+  DEV_SERVER_TERMINAL,
+  PSQL_TERMINAL,
+  TERMINAL_FIXTURE_SESSION,
+} from "../../mocks/terminal-fixtures";
 import type { TerminalInfo } from "../../types";
 import { terminalAggregateScope, type TerminalAggregateScope } from "../../lib/aggregate-query";
+import { useSessionTerminals } from "../use-session-terminals";
 import { useTerminalAggregateStream } from "../use-terminal-aggregate-stream";
 import { useTerminalCatalogLive } from "../use-terminal-catalog-live";
 import { useTerminalCatalogStream } from "../use-terminal-catalog-stream";
@@ -619,6 +626,72 @@ describe("useTerminalCatalogStream", () => {
 
     expect(invalidate).not.toHaveBeenCalled();
     expect(catalog(client, "work")).toEqual([DEV_SERVER_TERMINAL]);
+  });
+});
+
+// Invariant: the questions of a session on another computer stay current. The open stream does it,
+// and the reads poll only while that stream is not open.
+describe("useSessionTerminals", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("Should poll a remote session only while its stream is not open", async () => {
+    vi.useFakeTimers();
+    const scope = { workspaceId: WORKSPACE, profile: "work", computerId: "studio" };
+    const fake = createFakeSource();
+    const eventSourceFactory = () => fake.source as unknown as StreamEventSource;
+    let pending = [DETECTED_PASSWORD_REQUEST];
+    let reads = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.includes("/input-requests")) {
+        return Response.json({ terminals: [AGENT_SUDO_TERMINAL] });
+      }
+      reads += 1;
+      return Response.json({ pending, resolved: [] });
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result, unmount } = renderHook(
+      () => {
+        useTerminalCatalogStream({
+          workspaceId: scope.workspaceId,
+          profileKey: scope.profile,
+          computerId: scope.computerId,
+          eventSourceFactory,
+        });
+        return useSessionTerminals(scope, TERMINAL_FIXTURE_SESSION);
+      },
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+    const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    await wait(100);
+    expect(result.current.requests.map(request => request.id)).toEqual([
+      DETECTED_PASSWORD_REQUEST.id,
+    ]);
+
+    pending = [];
+    await wait(6_000);
+    expect(result.current.requests).toEqual([]);
+
+    act(() => fake.emit("open", {}));
+    await wait(100);
+    const settled = reads;
+    await wait(30_000);
+    expect(reads).toBe(settled);
+
+    pending = [DETECTED_PASSWORD_REQUEST];
+    act(() => {
+      (fake.source as unknown as StreamEventSource).onerror?.(new Event("error"));
+    });
+    await wait(6_000);
+    expect(result.current.requests).toHaveLength(1);
+    unmount();
   });
 });
 
