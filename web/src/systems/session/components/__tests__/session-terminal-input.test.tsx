@@ -230,6 +230,12 @@ describe("the caret of a terminal request", () => {
   async function arrive(options: { draft?: string; focused?: boolean; caretIn?: string }) {
     daemonHolds([]);
     const view = renderConversation(options);
+    // The empty read must end first: a query that has no data yet joins the read in progress.
+    await waitFor(() => {
+      expect(fetchTerminalInputRequestProjection).toHaveBeenCalled();
+      expect(fetchTerminals).toHaveBeenCalled();
+      expect(view.client.isFetching()).toBe(0);
+    });
     if (options.caretIn) {
       act(() =>
         (options.caretIn === "composer"

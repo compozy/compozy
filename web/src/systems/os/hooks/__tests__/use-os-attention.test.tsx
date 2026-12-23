@@ -33,8 +33,9 @@ vi.mock("@/systems/session/adapters/session-attention-api", async importOriginal
   fetchSessionAttentionSummary: vi.fn(),
 }));
 
-vi.mock("@/systems/profiles", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/systems/profiles")>()),
+// The module itself, not the barrel: the barrel imports this hook's own module in a cycle, and a
+// mock that loads the original barrel would hand the real scope to the hook under test.
+vi.mock("@/systems/profiles/hooks/use-profile-read-scope", () => ({
   useProfileReadScope: vi.fn(),
 }));
 vi.mock("@/systems/session/hooks/use-session-catalog", () => ({ useSessionCatalog: vi.fn() }));
