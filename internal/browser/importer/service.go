@@ -106,6 +106,8 @@ type Service struct {
 	operations map[string]*operation
 	// failed has the open jars whose last removal failed, per CompozyOS profile.
 	failed map[string][]browserdata.LoginJar
+	// checked has the time of the last check that found no change, per CompozyOS profile.
+	checked map[string]int64
 }
 
 // New returns a service whose imports end with ctx or with Close.
@@ -114,6 +116,7 @@ func New(ctx context.Context, config Config) *Service {
 	return &Service{
 		Config: config, ctx: ctx, cancel: cancel, now: time.Now,
 		operations: make(map[string]*operation), failed: make(map[string][]browserdata.LoginJar),
+		checked: make(map[string]int64),
 	}
 }
 
@@ -201,8 +204,8 @@ func (s *Service) status(ctx context.Context, profileID string) (LoginImportStat
 		details.SourceProfile = &LoginImportSourceProfile{ID: row.SourceProfile, Name: row.SourceProfileName}
 		details.AllSites = &row.AllSites
 		details.SiteCount, details.KeptCount = int(counts.Sites), int(row.KeptCount)
-		if row.LastSyncedAt > 0 {
-			synced := time.UnixMilli(row.LastSyncedAt).UTC()
+		if last := s.lastSynced(row); last > 0 {
+			synced := time.UnixMilli(last).UTC()
 			details.LastSyncedAt = &synced
 		}
 	}
