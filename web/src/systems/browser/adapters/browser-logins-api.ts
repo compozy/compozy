@@ -19,11 +19,11 @@ export const browserLoginsApi = {
     return json<BrowserLoginImportStatus>(scope, root, { signal });
   },
   /** Reads the names of the Chrome profiles. Call it only after a click of the operator. */
-  async sources(scope: BrowserProfileScope, headers: BrowserWindowProof) {
+  async sources(scope: BrowserProfileScope, headers: BrowserWindowProof, signal?: AbortSignal) {
     const { source_profiles } = await json<Result<"browserLoginImportSourceProfiles", 200>>(
       scope,
       root + "/source-profiles",
-      { method: "POST", headers }
+      { method: "POST", headers, signal }
     );
     return source_profiles;
   },
