@@ -5240,6 +5240,9 @@
           "request_kind": {
             "type": "string"
           },
+          "resource": {
+            "type": "string"
+          },
           "run_id": {
             "type": "string"
           },

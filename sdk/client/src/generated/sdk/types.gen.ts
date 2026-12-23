@@ -1415,6 +1415,7 @@ export type AttentionNotificationPayload = {
   occurred_at: string;
   redacted: boolean;
   request_kind?: string;
+  resource?: string;
   run_id?: string;
   session_type?: string;
   source_id: string;
