@@ -13,17 +13,29 @@ import (
 // always-on main ids. A hierarchy child of a member joins the thread. A
 // continuation joins when its source is a member other than a main: its tree
 // parent is then that source's tree parent, already in the thread. A fork, and a
-// continuation of a main, are new top-level sessions and stay outside. UNION
-// visits each member once, so a malformed cycle terminates.
-// ponytail: a continuation whose source row was deleted is not followed through
-// session_derivations receipts; it stays outside the thread.
-var sessionInstanceThreadMembers = fmt.Sprintf(`WITH RECURSIVE instance_thread(id, seed) AS (
- SELECT CAST(value AS TEXT), 1 FROM json_each(?)
+// continuation of a main, are new top-level sessions and stay outside.
+// A deleted continuation of a member joins through its retained derivation
+// receipt in the member's workspace and profile, so its own continuations in that
+// scope keep their place, as the renderer's receipt traversal places them.
+// kind is 1 for a seed, 0 for a saved member and 2 for a deleted continuation.
+// UNION visits each member once, so a malformed cycle terminates.
+var sessionInstanceThreadMembers = fmt.Sprintf(`WITH RECURSIVE instance_thread(id, kind, ws, profile) AS (
+ SELECT CAST(seed.value AS TEXT), 1, main.workspace_id, main.profile_id FROM json_each(?) AS seed
+ LEFT JOIN sessions AS main ON main.id = CAST(seed.value AS TEXT)
  UNION
- SELECT child.id, 0 FROM instance_thread
+ SELECT child.id, 0, child.workspace_id, child.profile_id FROM instance_thread
  JOIN sessions AS child ON child.parent_session_id = instance_thread.id
- WHERE child.lineage_kind NOT IN ('%[1]s', '%[2]s')
-  OR (child.lineage_kind = '%[1]s' AND instance_thread.seed = 0)
+ WHERE (instance_thread.kind <> 2 AND (child.lineage_kind NOT IN ('%[1]s', '%[2]s')
+   OR (child.lineage_kind = '%[1]s' AND instance_thread.kind = 0)))
+  OR (instance_thread.kind = 2 AND child.lineage_kind = '%[1]s'
+   AND child.workspace_id = instance_thread.ws AND child.profile_id = instance_thread.profile)
+ UNION
+ SELECT receipt.child_session_id, 2, receipt.workspace_id, receipt.profile_id FROM instance_thread
+ JOIN session_derivations AS receipt ON receipt.source_session_id = instance_thread.id
+  AND receipt.kind = '%[1]s' AND receipt.child_deleted_at IS NOT NULL
+  AND receipt.workspace_id = instance_thread.ws AND receipt.profile_id = instance_thread.profile
+ WHERE instance_thread.kind <> 1
+  AND NOT EXISTS (SELECT 1 FROM sessions AS live WHERE live.id = receipt.child_session_id)
 ) SELECT id FROM instance_thread`,
 	store.LineageKindContinue,
 	store.LineageKindFork,

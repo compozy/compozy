@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -276,12 +277,30 @@ func TestSessionCatalogInstanceThreads(t *testing.T) {
 	nest("sess-child-continued", "sess-child", 2, store.LineageKindContinue)
 	nest("sess-fork", main.MainSessionID, 1, store.LineageKindFork)
 	nest("sess-fork-child", "sess-fork", 2, store.LineageKindProvenance)
+	// A continuation whose source continuation was deleted keeps its place through
+	// the retained receipt, but only a receipt in the member's workspace and profile,
+	// and never one that continues the main itself.
+	receipt := func(source, deleted, profile string) {
+		t.Helper()
+		f.exec(t, "INSERT INTO session_derivations(workspace_id,idempotency_key,profile_id,request_fingerprint,"+
+			"source_session_id,child_session_id,kind,outcome_json,created_at,child_deleted_at) "+
+			"VALUES(?,?,?,'hash',?,?,'continue','{}','2026-11-01T12:00:00Z','2026-11-02T12:00:00Z')",
+			catalogWorkspace, "key-"+deleted, profile, source, deleted)
+	}
+	receipt("sess-child", "sess-gone", store.DefaultProfileID)
+	nest("sess-after-gone", "sess-gone", 3, store.LineageKindContinue)
+	receipt("sess-child", "sess-foreign-gone", "other-profile")
+	nest("sess-after-foreign-gone", "sess-foreign-gone", 3, store.LineageKindContinue)
+	receipt(main.MainSessionID, "sess-main-gone", store.DefaultProfileID)
+	nest("sess-after-main-gone", "sess-main-gone", 2, store.LineageKindContinue)
 
 	// Membership is the invariant, so pages and expectations compare as sorted sets.
 	thread := slices.Sorted(slices.Values([]string{
-		main.MainSessionID, "sess-child", "sess-child-continued", "sess-subagent",
+		main.MainSessionID, "sess-after-gone", "sess-child", "sess-child-continued", "sess-subagent",
 	}))
-	operator := slices.Sorted(slices.Values([]string{"sess-fork", "sess-fork-child", "sess-ordinary"}))
+	operator := slices.Sorted(slices.Values([]string{
+		"sess-after-foreign-gone", "sess-after-main-gone", "sess-fork", "sess-fork-child", "sess-ordinary",
+	}))
 	everything := slices.Sorted(slices.Values(append(slices.Clone(thread), operator...)))
 	ids := func(page *contract.SessionCatalogResponse) []string {
 		out := make([]string, 0, len(page.Sessions))
@@ -344,6 +363,11 @@ func TestSessionCatalogInstanceThreads(t *testing.T) {
 		f.Engine.ServeHTTP(response, request)
 		if response.Code != http.StatusBadRequest {
 			t.Fatalf("replayed cursor = %d %s, want 400", response.Code, response.Body.String())
+		}
+		var payload contract.ErrorPayload
+		decodeJSON(t, response.Body.Bytes(), &payload)
+		if !strings.Contains(payload.Error, session.ErrListCursorInvalid.Error()) {
+			t.Fatalf("replayed cursor error = %q, want %q", payload.Error, session.ErrListCursorInvalid)
 		}
 	})
 }
