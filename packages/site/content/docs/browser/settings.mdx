@@ -42,16 +42,16 @@ This requires a persistent tab and a local desktop app that is connected or runs
 - Select the trash icon beside a named profile. Confirm with **Delete profile** to remove the profile and its site data.
 - In the Browser start view, select **Incognito** for a temporary tab. It does not save Journal entries.
 
-### Import cookies for agents
+### Use your Chrome logins
 
-This option requires a host with an import adapter. The bundled host cannot import cookies.
-An import can give agents access to the accounts you select. Browser never copies your sign-ins to **Agents** automatically.
+On a Mac with Google Chrome, you can import your Chrome logins into **Default** and **Agents**.
+Find **Chrome logins** in **Profiles and sign-ins**.
 
-1. In **Profiles and sign-ins**, set **Enable cookie import** to on. Select **Save changes**.
-2. Select **Import cookies from another browser…**. Under **Source**, choose **Browser and profile**.
-3. Use **Host filter** to limit access to one site.
-4. Under **Destination**, check the computer and profile. Select **Agents** in **Browser profile**.
-5. Select **Review import**. Check the source, host filter and destination before you select **Allow and import**.
+- Before an import, select **Import from Chrome**.
+- After an import, check the Chrome profile, the number of sites and the last sync.
+- Use **Keep in sync**, **Choose sites** or **Remove imported logins** to change what CompozyOS keeps.
+
+See [Chrome logins](/docs/browser/chrome-logins) for the requirements and the limits of the protection.
 
 ### Authorize a site
 
@@ -143,10 +143,10 @@ Profile overrides, workspace overrides and agent writes cannot change them.
 Changes to `executable_path` and `sandbox` apply at the next Chromium launch.
 An empty `vault_allowed_origins` list adds no restriction. Each secret still requires an explicit origin policy.
 
-**Enable cookie import** in **Profiles and sign-ins** applies to the entire computer.
-The import is on by default. With `false`, the host returns `browser_cookie_import_disabled` (HTTP 403).
-The bundled host can list source metadata but cannot import cookies.
-If you enable import without an adapter, the host returns `browser_import_unavailable` (HTTP 503) before consent.
+**Enable cookie import** in **Profiles and sign-ins** applies to the entire computer. It is on by default.
+If you turn it off, the sync stops and the import actions disappear. The imported logins stay until you remove them.
+A request to import then returns `browser_cookie_import_disabled` (HTTP 403).
+If your `config.toml` already has `cookie_import_enabled = false`, an update keeps this value.
 
 ## Remote Computers
 

@@ -274,6 +274,9 @@ Check the operation's `outcome` before you decide what to do next.
 Call `compozy__browser_request_login` with `tab_id` and `reason` for sign-in, MFA or CAPTCHA.
 The operator completes the request in **Needs you**. A tab accepts one pending request.
 The default timeout is 900 seconds. Only `completed` indicates that the operator confirmed the handoff.
+The operator can also answer with an [import of the Chrome login](/docs/browser/chrome-logins#answer-a-sign-in-request).
+The page then loads again, and the agent receives the same `completed`. Obtain a new snapshot and check the page.
+Agents cannot start an import. `compozy__browser_status` returns only `supported` and `state` in `login_import`.
 
 For a Vault fill, first store a test secret under `vault:browser/`.
 An operator must authorize the receiving frame's origin in the current CompozyOS profile.
