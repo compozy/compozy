@@ -1693,7 +1693,8 @@ type jarState struct {
 	login  string
 }
 
-// loginLab runs the real Manager on real stores. Only the browsers and the record key are fakes.
+// loginLab runs the real Manager on real stores. Only the browsers and the record key are fakes. A test with a
+// real headless browser sets the pool.
 type loginLab struct {
 	t          *testing.T
 	ctx        context.Context
@@ -1709,6 +1710,8 @@ type loginLab struct {
 	jars       map[LoginJar]*testJar
 	pages      []*loginTestPage
 	signInDone int
+	// pool replaces the fake headless browsers with real ones.
+	pool func() *headless.Pool
 }
 
 func newLoginLab(t *testing.T) *loginLab {
@@ -1747,7 +1750,7 @@ func newLoginLab(t *testing.T) *loginLab {
 
 func (l *loginLab) start() {
 	r := l.base.cfg.Runtime
-	l.m = NewService(&ServiceConfig{
+	cfg := ServiceConfig{
 		Runtime: RuntimeConfig{
 			Catalog: r.Catalog, Purges: r.Purges, ProfileIDs: r.ProfileIDs,
 			Cipher:  checkpointCipher{r.Cipher, &l.leaked},
@@ -1771,7 +1774,11 @@ func (l *loginLab) start() {
 			defer jar.mu.Unlock()
 			return testJarClient{jar: jar, process: jar.process}, jar.process != nil
 		},
-	})
+	}
+	if l.pool != nil {
+		cfg.Pool, cfg.OpenPage, cfg.OpenIdleJar = l.pool(), nil, nil
+	}
+	l.m = NewService(&cfg)
 }
 
 func (l *loginLab) stop() {

@@ -33,6 +33,18 @@ func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 	return chromiumServiceWithSiteIsolation(t, false)
 }
 
+func chromiumInstaller(t *testing.T) *headless.Installer {
+	t.Helper()
+	installer := headless.NewInstaller("", "")
+	if installer.Status().State != "installed" {
+		if os.Getenv("GITHUB_ACTIONS") == "true" {
+			t.Fatal("The Chromium cache is empty.")
+		}
+		t.Skip("Install the pinned Chromium binary to run this suite.")
+	}
+	return installer
+}
+
 func chromiumServiceWithSiteIsolation(t *testing.T, sitePerProcess bool) (*Manager, Actor, *workspacedb.DB) {
 	t.Helper()
 	ctx := t.Context()
@@ -44,13 +56,7 @@ func chromiumServiceWithSiteIsolation(t *testing.T, sitePerProcess bool) (*Manag
 		ProfileID:     "profile",
 		WorkspaceID:   "ws-browser",
 	}
-	installer := headless.NewInstaller("", "")
-	if installer.Status().State != "installed" {
-		if os.Getenv("GITHUB_ACTIONS") == "true" {
-			t.Fatal("The Chromium cache is empty.")
-		}
-		t.Skip("Install the pinned Chromium binary to run this suite.")
-	}
+	installer := chromiumInstaller(t)
 	db, err := workspacedb.Open(
 		ctx,
 		workspacedb.Options{HomeDir: t.TempDir(), WorkspaceID: actor.WorkspaceID, WorkspaceRoot: t.TempDir()},
