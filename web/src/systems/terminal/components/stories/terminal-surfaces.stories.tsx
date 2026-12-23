@@ -5,7 +5,6 @@ import { buildTerminalQuote } from "../../lib/terminal-quote";
 import {
   ANSWERED_PASSWORD_REQUEST,
   CONFIRMATION_REQUEST,
-  DETECTED_PASSWORD_REQUEST,
   DEV_SERVER_TERMINAL,
   EXPIRED_PASSWORD_REQUEST,
   JOURNAL_FIXTURES,
@@ -87,22 +86,6 @@ export const InputRequestPlain: Story = {
         onAnswer={NOOP}
         onReject={NOOP}
         request={CONFIRMATION_REQUEST}
-      />
-    </TerminalVisualStage>
-  ),
-};
-
-/** A prompt that the daemon found: no agent to name, no countdown, and Ctrl-C to refuse. */
-export const InputRequestDetected: Story = {
-  name: "Detected prompt",
-  args: {},
-  render: () => (
-    <TerminalVisualStage>
-      <TerminalInputRequestCard
-        now={ONE_MINUTE_IN}
-        onAnswer={NOOP}
-        onReject={NOOP}
-        request={DETECTED_PASSWORD_REQUEST}
       />
     </TerminalVisualStage>
   ),
