@@ -350,82 +350,48 @@ test("pointer diagnostics", async ({ launchDesktop }) => {
   await product.waitForTimeout(1_000);
   await probe(plain, plainContents, "plain first show");
 
-  const away = async () => {
-    await showDesktopPage(product, browser, plain, "/plain");
-    await product.waitForTimeout(700);
+  const hidden = '[data-browser-guest][style*="-100000px"]';
+  const styles = {
+    "opacity, off screen": "",
+    "visibility, off screen": `${hidden} { visibility: hidden !important; }`,
+    "visibility, in place": `${hidden} { visibility: hidden !important; left: 61px !important; top: 185px !important; }`,
+    "opacity, in place": `${hidden} { left: 61px !important; top: 185px !important; }`,
   };
-  const back = async () => {
-    await showDesktopPage(product, browser, outer, "/outer");
-    await product.waitForTimeout(300);
-  };
-  const inFrame = (index: number, code: string) =>
-    desktop.app.evaluate(
-      ({ webContents }, options) =>
-        webContents
-          .fromId(options.contents)
-          ?.mainFrame.framesInSubtree[options.index]?.executeJavaScript(options.code),
-      { contents: outerContents, index, code }
-    );
-  const flash = `(() => { const box = document.createElement("div");
-    box.style.cssText = "position:fixed;left:0;top:0;width:9px;height:9px;background:red;pointer-events:none";
-    document.body.append(box); return true; })()`;
-  const repairs: Record<string, () => Promise<unknown>> = {
-    wait: () => product.waitForTimeout(3_000),
-    "emulate focus": () => emulate(outerContents, true),
-    "paint inner": () => inFrame(1, flash),
-    "paint outer": () => inFrame(0, flash),
-    "paint host": () => product.evaluate(flash),
-    "resize inner": () => inFrame(0, `document.querySelector("iframe").style.width = "99%"; true`),
-    "resize guest": () =>
-      guestFor(outer).evaluate(async node => {
-        node.style.width = "90%";
-        await new Promise(done => setTimeout(done, 200));
-        node.style.width = "";
-      }),
-    "hide and show": () =>
-      guestFor(outer).evaluate(async node => {
-        const stage = node.parentElement;
-        if (!stage) return;
-        stage.style.visibility = "hidden";
-        await new Promise(done => setTimeout(done, 500));
-        stage.style.visibility = "visible";
-      }),
-    "click guest": () => guestFor(outer).click(),
-    "debugger move": () =>
-      desktop.app.evaluate(async ({ webContents }, id) => {
-        for (const x of [100, 140])
-          await webContents.fromId(id)?.debugger.sendCommand("Input.dispatchMouseEvent", {
-            type: "mouseMoved",
-            x,
-            y: 100,
-          });
-      }, outerContents),
-  };
-  for (const [name, repair] of Object.entries(repairs)) {
-    await emulate(outerContents, false);
-    await away();
-    say(name, "hidden", await inspect(outerContents));
-    await back();
-    await probe(outer, outerContents, `${name}: returned`);
-    await repair();
-    await product.waitForTimeout(400);
-    say(name, "repair alone", await inspect(outerContents));
-    await probe(outer, outerContents, `${name}: repaired`);
-  }
-  // The same change of page with the focus emulation on, as before this branch.
-  await emulate(outerContents, true);
-  await away();
-  await back();
-  await probe(outer, outerContents, "emulated: returned");
-  await emulate(outerContents, false);
-  await away();
-  await guestFor(plain).click();
-  await pressCommand({ desktop, product }, "W");
-  await desktopPageOnScreen(product, outer, "/outer");
-  await product.waitForTimeout(300);
-  await probe(outer, outerContents, "closed the other page");
-  await product.waitForTimeout(3_000);
-  await probe(outer, outerContents, "closed the other page, later");
+  const count = () =>
+    desktop.app.evaluate(async ({ webContents }, id) => {
+      const frames = webContents.fromId(id)?.mainFrame.framesInSubtree ?? [];
+      return [
+        await frames[0]?.executeJavaScript("tags.splice(0).length"),
+        await frames[1]?.executeJavaScript("inner"),
+      ] as number[];
+    }, outerContents);
+  await product.evaluate(() => {
+    const sheet = document.createElement("style");
+    sheet.id = "pointer-diagnostics";
+    document.head.append(sheet);
+  });
+  for (let round = 0; round < 2; round++)
+    for (const [name, css] of Object.entries(styles)) {
+      await product.evaluate(text => {
+        const sheet = document.getElementById("pointer-diagnostics");
+        if (sheet) sheet.textContent = text;
+      }, css);
+      const results: string[] = [];
+      for (let turn = 0; turn < 8; turn++) {
+        await showDesktopPage(product, browser, plain, "/plain");
+        await product.waitForTimeout(400);
+        await showDesktopPage(product, browser, outer, "/outer");
+        await product.waitForTimeout(300);
+        const [, before = 0] = await count();
+        const guest = guestFor(outer);
+        await guest.hover({ position: { x: 12, y: 12 } });
+        await guest.hover();
+        await product.waitForTimeout(300);
+        const [document = 0, after = 0] = await count();
+        results.push(`${document}/${after - before}`);
+      }
+      say("moves in the document / in the frame", round, name, results);
+    }
 });
 
 // E2E-010, the page of the app
