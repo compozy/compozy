@@ -477,9 +477,12 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 		m.checkpointRuntime(ctx, time.Now().Add(10*time.Second)),
 		m.closeRuntime(),
 		m.closeMatching(ctx, func(*liveTab) bool { return true }, false),
-		// This is the last try to take the imported logins out of the files of the headless browsers.
-		m.sweepIdleLogins(ctx),
 	)
+	// This is the last try to take the imported logins out of the files of the headless browsers. A canceled
+	// shutdown must not skip it.
+	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), idleLoginTimeout)
+	defer cancel()
+	err = errors.Join(err, m.sweepIdleLogins(clean))
 	if m.cfg.Pool != nil {
 		err = errors.Join(err, m.cfg.Pool.Close())
 	}
