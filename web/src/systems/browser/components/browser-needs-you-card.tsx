@@ -74,19 +74,11 @@ export function BrowserNeedsYouCard({
   request,
   appearance,
   countLabel,
-  readOnly,
-  pending,
   login,
-  onImport,
-  onOpenTab,
-  onDecline,
-  onDismiss,
+  ...actions
 }: BrowserNeedsYouCardProps) {
   const locale = useLocale();
   const active = request.outcome === "pending";
-  // Another surface can run an import at the same time. This request does not wait for that one.
-  const importing = Boolean(login?.active && login.busy);
-  const disabled = readOnly || pending || importing;
   const title = browserSignInTitle(request, locale);
   return (
     <section
@@ -125,33 +117,52 @@ export function BrowserNeedsYouCard({
           <span className="text-micro text-subtle tabular-nums">{countLabel}</span>
         ) : null}
         {active ? (
-          <>
-            <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={onDecline}>
-              {m.browser_decline({}, { locale })}
-            </Button>
-            {login && onImport && offersImport(login) ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                disabled={disabled}
-                onClick={onImport}
-              >
-                {login.phase === "starting" ? <Spinner aria-hidden className="size-3.5" /> : null}
-                {m.browser_login_import_import_from_chrome({}, { locale })}
-              </Button>
-            ) : null}
-            <Button type="button" size="sm" disabled={disabled} onClick={onOpenTab}>
-              {m.browser_open_tab({}, { locale })}
-            </Button>
-          </>
-        ) : onDismiss ? (
-          <Button type="button" size="sm" variant="ghost" onClick={onDismiss}>
-            {m.browser_dismiss({}, { locale })}
-          </Button>
-        ) : null}
+          <PendingActions login={login} {...actions} />
+        ) : (
+          <EndedActions onDismiss={actions.onDismiss} />
+        )}
       </div>
     </section>
+  );
+}
+
+function PendingActions({
+  readOnly,
+  pending,
+  login,
+  onImport,
+  onOpenTab,
+  onDecline,
+}: Omit<BrowserNeedsYouCardProps, "request" | "appearance" | "countLabel">) {
+  const locale = useLocale();
+  // Another surface can run an import at the same time. This request does not wait for that one.
+  const importing = Boolean(login?.active && login.busy);
+  const disabled = readOnly || pending || importing;
+  return (
+    <>
+      <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={onDecline}>
+        {m.browser_decline({}, { locale })}
+      </Button>
+      {login && onImport && offersImport(login) ? (
+        <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={onImport}>
+          {login.phase === "starting" ? <Spinner aria-hidden className="size-3.5" /> : null}
+          {m.browser_login_import_import_from_chrome({}, { locale })}
+        </Button>
+      ) : null}
+      <Button type="button" size="sm" disabled={disabled} onClick={onOpenTab}>
+        {m.browser_open_tab({}, { locale })}
+      </Button>
+    </>
+  );
+}
+
+function EndedActions({ onDismiss }: Pick<BrowserNeedsYouCardProps, "onDismiss">) {
+  const locale = useLocale();
+  if (!onDismiss) return null;
+  return (
+    <Button type="button" size="sm" variant="ghost" onClick={onDismiss}>
+      {m.browser_dismiss({}, { locale })}
+    </Button>
   );
 }
 

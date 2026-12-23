@@ -18,6 +18,8 @@ import (
 type Records interface {
 	LoginImport(ctx context.Context, profileID string) (browserdata.LoginImport, error)
 	SaveLoginImport(ctx context.Context, row browserdata.LoginImport) (browserdata.LoginImport, error)
+	// ActiveLoginImports returns the import of each CompozyOS profile whose sync runs.
+	ActiveLoginImports(ctx context.Context) ([]browserdata.LoginImport, error)
 	LoginCounts(ctx context.Context, profileID string) (browserdata.LoginCounts, error)
 	Logins(ctx context.Context, profileID, browserProfile string) (browserdata.LoginRows, error)
 }
@@ -39,6 +41,8 @@ type SignIns interface {
 type RecordKey interface {
 	// Prepare gives a key that works. It opens no prompt.
 	Prepare(ctx context.Context) error
+	// State reads silently, at most every 30 seconds while the key is locked. It opens no prompt.
+	State(ctx context.Context) browser.LoginKeyState
 	// Known returns the last answer and reads nothing.
 	Known() browser.LoginKeyState
 }
@@ -163,7 +167,9 @@ func (s *Service) Summary(ctx context.Context, profileID string) (*browser.Login
 	if err != nil {
 		return nil, err
 	}
-	return &browser.LoginImportSummary{Supported: status.Supported, State: string(status.State)}, nil
+	return &browser.LoginImportSummary{
+		Supported: status.Supported, Enabled: status.Enabled, State: string(status.State),
+	}, nil
 }
 
 func (s *Service) coarse(ctx context.Context, profileID string) (LoginImportStatus, error) {

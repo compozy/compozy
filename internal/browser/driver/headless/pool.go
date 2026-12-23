@@ -243,14 +243,35 @@ func (p *Pool) release(key Profile, proc *process, failed bool) error {
 		return nil
 	}
 	proc.refs--
-	if proc.refs == 0 {
-		if key.Ephemeral || failed {
-			delete(p.processes, key)
-			return proc.stop()
-		}
-		proc.idle = time.Now()
+	// An open jar can hold the last reference, so each page that leaves sets the idle time.
+	proc.idle = time.Now()
+	if proc.refs == 0 && (key.Ephemeral || failed) {
+		delete(p.processes, key)
+		return proc.stop()
 	}
 	return nil
+}
+
+// OpenJar returns the cookie store of a browser that runs without a page. It never starts a browser. The
+// browser cannot stop before the caller releases the jar.
+func (p *Pool) OpenJar(profile Profile) (*Jar, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	proc := p.processes[profile.key()]
+	if proc == nil || p.closed {
+		return nil, false
+	}
+	select {
+	case <-proc.client.Done():
+		return nil, false
+	default:
+	}
+	proc.refs++
+	return &Jar{proc: proc, release: func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		proc.refs--
+	}}, true
 }
 
 // CloseIdleProcess lets the daemon reaper close a profile only if its last tab has left.
