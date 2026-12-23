@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -36,12 +35,12 @@ var (
 		Kind:        browser.ActorHuman,
 		ID:          "operator",
 		ProfileID:   store.DefaultProfileID,
-		WorkspaceID: "ws",
+		WorkspaceID: workspaceaccess.UserSelector,
 		IsOperator:  true,
 	}
 	loginImportAgent = browser.Actor{
 		Kind: browser.ActorAgent, ID: "session-1", RunID: "run-1", RunGeneration: 1,
-		ProfileID: store.DefaultProfileID, WorkspaceID: "ws",
+		ProfileID: store.DefaultProfileID, WorkspaceID: workspaceaccess.UserSelector,
 	}
 	loginImportWindow = importer.Caller{
 		Kind: importer.CallerOperator, ProfileID: store.DefaultProfileID, AppWindow: true, ID: "window-1",
@@ -228,9 +227,8 @@ func newLoginImportHome(t *testing.T, answer macsectest.Answer) *loginImportHome
 			t.Error(err)
 		}
 	})
-	pool, err := workspacedb.NewPool(h.dir, func(_ context.Context, id string) (workspacedb.ResolvedRoot, error) {
-		root := filepath.Join(h.dir, "roots", id)
-		return workspacedb.ResolvedRoot{RootDir: root, WorkspaceID: id}, os.MkdirAll(root, 0o700)
+	pool, err := workspacedb.NewPool(h.dir, func(context.Context, string) (workspacedb.ResolvedRoot, error) {
+		return workspacedb.ResolvedRoot{}, errors.New("this home has only the User scope")
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -241,16 +239,15 @@ func newLoginImportHome(t *testing.T, answer macsectest.Answer) *loginImportHome
 		}
 	})
 	h.db, h.pool = db, pool
-	// The first desktop app of a home creates Agents. Without it, an agent opens its pages in Default.
-	catalog := &globaldb.BrowserCatalog{DB: db.DB()}
-	if err := catalog.InsertBrowserProfile(t.Context(), browserdata.BrowserProfile{
-		ProfileID: store.DefaultProfileID, ID: loginImportAgents, Name: "Agents", PartitionHash: "agents",
-	}); err != nil {
-		t.Fatal(err)
-	}
 	h.journal = &browserJournal{pool: pool, days: func() int { return 30 }}
 	h.start(t)
 	t.Cleanup(func() { h.stop(t) })
+	// A change with no login creates Agents. Before that, an agent opens its pages in Default.
+	if _, err := h.runtime.ApplyLogins(t.Context(), store.DefaultProfileID, browser.LoginChange{
+		Targets: []string{loginImportAgents},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	return h
 }
 
