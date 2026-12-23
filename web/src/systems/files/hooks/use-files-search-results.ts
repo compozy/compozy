@@ -11,7 +11,8 @@ export type SearchResultRow =
 
 type MatchRow = Extract<SearchResultRow, { kind: "match" }>;
 
-const ROW_HEIGHT = 24;
+/** The tree's row height, so the two panes keep one rhythm. */
+const ROW_HEIGHT = 26;
 
 function resultRows(
   files: readonly FileSearchFile[],

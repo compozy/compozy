@@ -106,7 +106,7 @@ export function FileViewerHeader({
     >
       <div className="flex min-h-9 min-w-0 items-center gap-2 px-3 py-1">
         {history ? <div className="-ms-1.5 flex shrink-0 items-center">{history}</div> : null}
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-baseline gap-2">
           <ContextMenu>
             <ContextMenuTrigger className="min-w-0">
               <FileViewerPath path={path} onCopyPath={onCopyPath} onRevealFolder={onRevealFolder} />
@@ -135,7 +135,7 @@ export function FileViewerHeader({
             <FileViewerModeToggle mode={mode} onModeChange={onModeChange} />
           </div>
         ) : null}
-        {openIn ? <div className="hidden shrink-0 @xl/head:block">{openIn}</div> : null}
+        {openIn ? <div className="hidden shrink-0 @xl/head:flex">{openIn}</div> : null}
         <FileViewerActionsMenu
           root={root}
           path={path}

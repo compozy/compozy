@@ -29,9 +29,12 @@ const NO_MATCHES: readonly CodeViewerMatch[] = [];
  */
 const CODE_LAYOUT = { paddingTop: 12, paddingBottom: 48, gap: 8 };
 
-/** A brand edge on the target line's number, so the line reads at a glance in both themes. */
-const TARGET_LINE_CSS =
-  "[data-column-number][data-selected-line] { box-shadow: inset 2px 0 0 var(--color-brand); }";
+/** What Pierre leaves to its host: the mark of the target line and the colour of a selection. */
+const VIEWER_CSS = [
+  "[data-column-number][data-selected-line] { box-shadow: inset 2px 0 0 var(--color-brand); color: var(--color-brand-strong); }",
+  // The page's 10 % tint is lost on the dark canvas, and selected lines are what Add to chat takes.
+  "::selection { background-color: color-mix(in srgb, var(--color-brand) 30%, transparent); }",
+].join("\n");
 
 export function useCodeViewer({
   cacheKey,
@@ -121,7 +124,7 @@ export function useCodeViewer({
       layout: CODE_LAYOUT,
       overflow: wrap ? ("wrap" as const) : ("scroll" as const),
       onPostRender,
-      unsafeCSS: `${TARGET_LINE_CSS}\n${unsafeCSS}`,
+      unsafeCSS: `${VIEWER_CSS}\n${unsafeCSS}`,
     }),
     [themeType, wrap, onPostRender, unsafeCSS]
   );

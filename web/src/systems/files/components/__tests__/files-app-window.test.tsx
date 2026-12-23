@@ -478,7 +478,10 @@ describe("FilesAppWindow", () => {
 
     requests.length = 0;
     fireEvent.click(screen.getByTestId("files-view-menu"));
-    fireEvent.click(await screen.findByTestId("files-refresh"));
+    const refresh = await screen.findByTestId("files-refresh");
+    // A folder is open, and Collapse all has its own button: the menu does not repeat it.
+    expect(screen.queryByRole("menuitem", { name: "Collapse all" })).toBeNull();
+    fireEvent.click(refresh);
     await waitFor(() => expect(requests).toHaveLength(2));
     expect(requests).toEqual(
       expect.arrayContaining([

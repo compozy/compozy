@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { DropdownMenuItem } from "../../dropdown-menu";
 import { FileTree, type FileTreeHandle, type FileTreeProps } from "../file-tree";
+import { FileTypeIcon } from "../file-type-icon";
 import {
   buildRowDecoration,
   planPathSync,
@@ -447,6 +448,26 @@ describe("FileTree", () => {
       { path: `web/${UNLOADED_CHANGES_ENTRY}`, status: "modified" },
       { path: "go.mod", status: "modified" },
     ]);
+  });
+
+  // Invariant: a file has one icon in the product. A tab or a list names the type the tree names.
+  it("Should give a file outside the tree the type that its row has", async () => {
+    const paths = ["README.md", "archive.bin", "main.go", "view.tsx"];
+    const { container } = render(
+      <>
+        <FileTree aria-label="Project files" paths={paths} />
+        {paths.map(path => (
+          <FileTypeIcon key={path} path={path} data-testid={path} />
+        ))}
+      </>
+    );
+    await waitFor(() => row(container, "main.go"));
+    for (const path of paths) {
+      const token = row(container, path).querySelector<SVGElement>("[data-icon-token]");
+      expect(screen.getByTestId(path)).toHaveAttribute("data-file-type", token?.dataset.iconToken);
+    }
+    expect(screen.getByTestId("main.go")).toHaveAttribute("data-file-type", "go");
+    expect(screen.getByTestId("archive.bin")).toHaveAttribute("data-file-type", "default");
   });
 
   // Reduced motion: the loading mark keeps its shape but never spins (UI guide, motion).

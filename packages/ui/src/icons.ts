@@ -378,6 +378,7 @@ export {
   WholeWord,
   WifiOff,
   Workflow,
+  WrapText,
   Wrench,
   WrenchIcon,
   X,

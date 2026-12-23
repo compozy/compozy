@@ -5,7 +5,6 @@ import {
   CodeHighlightPoolProvider,
   Empty,
   SkeletonRegion,
-  SkeletonRows,
   useTopbarSlot,
 } from "@compozy/ui";
 import { Archive, FolderTree, FolderX, Plus } from "@compozy/ui/icons";
@@ -20,6 +19,7 @@ import { useFilesHistoryInput } from "../hooks/use-files-history-input";
 import { FilesProjectSwitcher, FilesRootPicker } from "./files-app-pickers";
 import { FilesExplorer } from "./files-explorer";
 import { FilesHistoryButtons } from "./files-history-buttons";
+import { FilesTreeSkeleton } from "./files-tree-skeleton";
 
 export interface FilesAppWindowProps {
   /** The window's project; one Files window per project (US-002.AC-5). */
@@ -88,10 +88,10 @@ export function FilesAppWindow({
     return (
       <SkeletonRegion
         label={m.files_loading_files_2({}, { locale })}
-        className="p-3"
+        className="p-2"
         data-testid="files-app-loading"
       >
-        <SkeletonRows count={8} />
+        <FilesTreeSkeleton />
       </SkeletonRegion>
     );
   }

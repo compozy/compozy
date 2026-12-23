@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/files";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
-import { Button, Empty, SkeletonText } from "@compozy/ui";
+import { Button, Empty, FileTypeIcon, SkeletonText } from "@compozy/ui";
 import {
   AlertCircle,
   Ban,
@@ -10,7 +10,6 @@ import {
   FileX,
   FolderTree,
   FolderX,
-  ImageIcon,
   Lock,
   RefreshCw,
   type LucideIcon,
@@ -59,7 +58,10 @@ export function FileViewerOutsideState({ path, openIn }: { path: string; openIn?
   );
 }
 
-/** A file the viewer cannot show: its icon and name, what it is, and what still helps. */
+/**
+ * A file that the viewer cannot show: its name, the reason, and what still helps.
+ * `icon` names a problem. Without it the state shows the icon of the file type.
+ */
 function UnshownFileState({
   icon,
   name,
@@ -68,7 +70,7 @@ function UnshownFileState({
   action,
   testId,
 }: {
-  icon: LucideIcon;
+  icon?: LucideIcon;
   name: string;
   reason: string;
   detail: ReactNode;
@@ -77,7 +79,7 @@ function UnshownFileState({
 }) {
   return (
     <Empty
-      icon={icon}
+      icon={icon ?? <FileTypeIcon path={name} className="size-5" />}
       titleAs="p"
       title={<bdi dir="ltr">{name}</bdi>}
       description={
@@ -186,7 +188,6 @@ export function FileViewerBinaryState({ name, size, action }: UnshownFileProps) 
 
   return (
     <UnshownFileState
-      icon={File}
       name={name}
       reason={m.files_binary_file({}, { locale })}
       detail={m.files_count_no_preview({ count: formatFileSize(size, locale) }, { locale })}
@@ -201,7 +202,6 @@ export function FileViewerImageTooLargeState({ name, size, action }: UnshownFile
 
   return (
     <UnshownFileState
-      icon={ImageIcon}
       name={name}
       reason={m.files_image_too_large_to_preview({}, { locale })}
       detail={formatFileSize(size, locale)}

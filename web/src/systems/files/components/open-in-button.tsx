@@ -1,7 +1,13 @@
 import * as m from "@compozy/i18n/messages/files";
 import { useLocale } from "@compozy/i18n/react";
 import { createElement, type ReactNode } from "react";
-import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@compozy/ui";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+  SplitButton,
+} from "@compozy/ui";
 import { ChevronDown } from "@compozy/ui/icons";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -61,26 +67,46 @@ function OpenTargetButton({
 
   const openIn = useOpenIn(root);
   const primary = openIn.primary;
+  const menuLabel = m.files_choose_application({}, { locale });
+  const items = (
+    <FileMenuItems
+      host="dropdown"
+      root={root}
+      openIn={openIn}
+      request={request}
+      selectedLine={selectedLine}
+      shortcuts={copyPathShortcuts()}
+    />
+  );
+  if (primary) {
+    return (
+      <SplitButton
+        size="sm"
+        variant="outline"
+        icon={createElement(openTargetIcon(primary), {
+          "aria-hidden": "true",
+          className: "size-3.5",
+        })}
+        label={openTargetActionLabel(primary, locale)}
+        disabled={openIn.busy}
+        menuLabel={menuLabel}
+        menuProps={{ className: "w-auto max-w-none" }}
+        onAction={() => void openIn.open(primary, request)}
+        data-testid="open-in-split-button"
+      >
+        {items}
+      </SplitButton>
+    );
+  }
   return (
-    <div className="flex items-center" data-testid="open-in-split-button">
-      {primary ? (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={openIn.busy}
-          onClick={() => void openIn.open(primary, request)}
-        >
-          {createElement(openTargetIcon(primary), { "aria-hidden": "true", className: "size-4" })}
-          {openTargetActionLabel(primary, locale)}
-        </Button>
-      ) : null}
+    <div data-testid="open-in-split-button">
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
             <Button
-              size="sm"
+              size="icon-sm"
               variant="outline"
-              aria-label={m.files_choose_application({}, { locale })}
+              aria-label={menuLabel}
               disabled={openIn.busy}
             />
           }
@@ -88,14 +114,7 @@ function OpenTargetButton({
           <ChevronDown />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto">
-          <FileMenuItems
-            host="dropdown"
-            root={root}
-            openIn={openIn}
-            request={request}
-            selectedLine={selectedLine}
-            shortcuts={copyPathShortcuts()}
-          />
+          {items}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

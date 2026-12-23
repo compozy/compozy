@@ -2,7 +2,8 @@ import * as m from "@compozy/i18n/messages/files";
 import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 
-import { ChevronRight, File } from "@compozy/ui/icons";
+import { FileTypeIcon } from "@compozy/ui";
+import { ChevronRight } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
 
@@ -31,7 +32,7 @@ function FileRow({
       data-testid="files-search-file"
       data-path={file.path}
       title={file.path}
-      className="flex h-full w-full min-w-0 cursor-pointer items-center gap-1.5 px-2 text-start text-xs hover:bg-hover focus-visible:shadow-focus-inset"
+      className="flex h-full w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-xs px-1.5 text-start text-xs hover:bg-hover focus-visible:shadow-focus-inset"
     >
       <ChevronRight
         aria-hidden
@@ -40,7 +41,7 @@ function FileRow({
           !collapsed && "rotate-90"
         )}
       />
-      <File aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+      <FileTypeIcon path={file.path} />
       <bdi dir="ltr" className="min-w-0 truncate font-medium text-fg">
         {name}
       </bdi>
@@ -79,9 +80,9 @@ function MatchRow({
       data-testid="files-search-match"
       data-line={match.line}
       className={cn(
-        "flex h-full min-w-0 cursor-pointer items-center gap-2 pe-2 ps-3 font-mono text-xs text-fg-2 hover:bg-hover",
+        "flex h-full min-w-0 cursor-pointer items-center gap-2 rounded-xs pe-1.5 ps-2.5 font-mono text-xs text-fg-2 hover:bg-hover",
         selected &&
-          "bg-selected text-fg hover:bg-selected [&_mark]:bg-brand [&_mark]:text-brand-ink"
+          "bg-selected text-fg group-focus-visible/results:shadow-focus-inset hover:bg-selected [&_mark]:bg-brand [&_mark]:text-brand-ink"
       )}
     >
       <span
@@ -137,7 +138,8 @@ export function FilesSearchResults({ files, dimmed, onOpenMatch }: FilesSearchRe
       onKeyDown={onKeyDown}
       data-testid="files-search-results"
       className={cn(
-        "min-h-0 flex-1 overflow-auto outline-none focus-visible:shadow-focus-inset",
+        // The match that has the arrow keys draws the ring; the list draws it only while none has.
+        "group/results min-h-0 flex-1 overflow-auto outline-none focus-visible:not-has-aria-selected:shadow-focus-inset",
         dimmed && "opacity-60"
       )}
     >
@@ -148,7 +150,7 @@ export function FilesSearchResults({ files, dimmed, onOpenMatch }: FilesSearchRe
           return (
             <div
               key={item.key}
-              className="absolute inset-x-0 top-0"
+              className="absolute inset-x-2 top-0"
               style={{ height: item.size, transform: `translateY(${item.start}px)` }}
             >
               {row.kind === "file" ? (
@@ -165,7 +167,7 @@ export function FilesSearchResults({ files, dimmed, onOpenMatch }: FilesSearchRe
                   onOpen={() => open(row)}
                 />
               ) : (
-                <p className="flex h-full items-center ps-13 text-xs text-muted-foreground">
+                <p className="flex h-full items-center ps-12.5 text-xs text-muted-foreground">
                   {m.files_100_in_this_file({}, { locale })}
                 </p>
               )}

@@ -13,6 +13,7 @@ export {
   type FileTreeStatus,
 } from "../components/files/file-tree";
 export { fileTreeRowPath } from "../components/files/file-tree-row";
+export { FileTypeIcon, type FileTypeIconProps } from "../components/files/file-type-icon";
 export {
   CodeViewer,
   type CodeViewerMatch,

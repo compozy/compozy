@@ -10,6 +10,7 @@ import * as React from "react";
 import {
   ancestorDirectories,
   buildRowDecoration,
+  FILE_ICON_SET,
   isDirectoryPath,
   parentDirectory,
   planPathSync,
@@ -134,8 +135,7 @@ export function useFileTreeModel({
     itemHeight: ITEM_HEIGHT,
     search: false,
     fileTreeSearchMode: "hide-non-matches",
-    // `complete` is the only built-in set that Pierre colours by file type.
-    icons: { set: "complete", colored: true, spriteSheet: TREE_SPRITE_SHEET },
+    icons: { set: FILE_ICON_SET, colored: true, spriteSheet: TREE_SPRITE_SHEET },
     composition: { contextMenu: { triggerMode: "right-click" } },
     unsafeCSS: TREE_UNSAFE_CSS,
     renderRowDecoration: ({ item }) =>

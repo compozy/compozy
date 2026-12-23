@@ -51,7 +51,7 @@ function CodeViewerPlainText({ text, lineCount, targetLine, wrap }: CodeViewerPl
     <div
       data-slot="code-viewer-plain"
       aria-busy="true"
-      className="absolute inset-0 overflow-hidden bg-canvas pt-5 font-mono text-code-block leading-5 text-fg-2"
+      className="absolute inset-0 overflow-hidden bg-canvas pt-5 font-mono text-code-block leading-5 tracking-normal text-fg-2"
     >
       {lines.map((line, index) => {
         const number = first + index;

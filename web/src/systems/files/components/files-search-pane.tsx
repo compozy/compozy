@@ -12,7 +12,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@compozy/ui";
-import { CaseSensitive, ListFilter, Regex, WholeWord } from "@compozy/ui/icons";
+import { CaseSensitive, ListFilter, Regex, Search, WholeWord } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
 
@@ -96,9 +96,12 @@ export function FilesSearchPane({ root, focusToken, onOpenMatch }: FilesSearchPa
       className="@container/search flex min-h-0 min-w-0 flex-1 flex-col"
       data-testid="files-search"
     >
-      <div className="flex shrink-0 flex-col gap-1.5 border-b border-line-soft px-2 pb-2">
+      <div className="flex shrink-0 flex-col gap-1.5 border-b border-line-soft px-2 py-1.25">
         <div className="flex flex-wrap items-center gap-1">
           <InputGroup className="h-control-compact flex-1 @max-[14rem]/search:basis-full">
+            <InputGroupAddon>
+              <Search aria-hidden className="size-3 text-subtle" />
+            </InputGroupAddon>
             <InputGroupInput
               ref={inputRef}
               dir={options.regex ? "ltr" : "auto"}

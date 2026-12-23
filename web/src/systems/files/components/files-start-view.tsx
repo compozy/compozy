@@ -3,8 +3,8 @@ import * as m from "@compozy/i18n/messages/files";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
-import { Button, Eyebrow, Kbd, cn } from "@compozy/ui";
-import { FileSearch } from "@compozy/ui/icons";
+import { Button, Eyebrow, FileTypeIcon, Kbd, cn } from "@compozy/ui";
+import { FileSymlink } from "@compozy/ui/icons";
 
 import type { FilesRootRef } from "../adapters/files-api";
 import { useChangedFiles } from "../hooks/use-changed-files";
@@ -68,11 +68,14 @@ function StartFile({
         className="w-full justify-start gap-2 px-2 font-normal"
         onClick={() => onOpen(path)}
       >
-        <span className="max-w-3/5 shrink-0 truncate text-small-body text-fg">
-          {path.slice(cut + 1)}
+        <FileTypeIcon path={path} />
+        <span className="flex min-w-0 flex-1 items-baseline gap-2">
+          <span className="max-w-3/5 shrink-0 truncate text-small-body text-fg">
+            {path.slice(cut + 1)}
+          </span>
+          <FolderPath folder={path.slice(0, Math.max(cut, 0))} />
+          {trail}
         </span>
-        <FolderPath folder={path.slice(0, Math.max(cut, 0))} />
-        {trail}
       </Button>
     </li>
   );
@@ -125,7 +128,7 @@ export function FilesStartView({
           data-testid="files-start-go-to-file"
           onClick={onGoToFile}
         >
-          <FileSearch aria-hidden />
+          <FileSymlink aria-hidden />
           {m.files_go_to_file({}, { locale })}
           <Kbd className="ms-auto">{primaryKey}P</Kbd>
         </Button>
@@ -148,7 +151,10 @@ export function FilesStartView({
                     role="img"
                     aria-label={STATUS_NAMES[status](locale)}
                     title={STATUS_NAMES[status](locale)}
-                    className={cn("w-4 shrink-0 text-center text-meta", STATUS_INK[status])}
+                    className={cn(
+                      "w-4 shrink-0 text-center text-meta font-medium",
+                      STATUS_INK[status]
+                    )}
                   >
                     {changeLetter(status)}
                   </span>

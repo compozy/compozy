@@ -1,13 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/files";
 import { useLocale } from "@compozy/i18n/react";
-import {
-  FileTree,
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-  SkeletonRows,
-} from "@compozy/ui";
+import { FileTree, ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@compozy/ui";
 
 import type { FilesRootRef } from "../adapters/files-api";
 import { useFilesExplorer, type FilesExplorerModel } from "../hooks/use-files-explorer";
@@ -23,6 +17,7 @@ import { FileTreeNotes } from "./file-tree-notes";
 import { FileViewerPane } from "./file-viewer-pane";
 import { FilesStartView } from "./files-start-view";
 import { FilesTreeRowMenu } from "./files-tree-row-menu";
+import { FilesTreeSkeleton } from "./files-tree-skeleton";
 import { FilesViewerPanel, type FilesViewerTabs } from "./files-viewer-panel";
 
 export interface FilesExplorerProps {
@@ -74,7 +69,7 @@ function TreeBody({
     case "loading":
       return (
         <div className="p-2" data-testid="files-tree-loading" aria-busy>
-          <SkeletonRows count={8} />
+          <FilesTreeSkeleton />
         </div>
       );
     case "unavailable":

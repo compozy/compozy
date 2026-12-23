@@ -6,6 +6,7 @@ import { Topbar, TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
 import { storybookMswParameters } from "@/storybook/msw";
 import { storyWorkspaceIds, storyWorkspaceNames } from "@/storybook/fintech-scenario";
 
+import { FilesAddToChatContext } from "../../contexts/files-add-to-chat-context";
 import { fileViewerModeStore } from "../../hooks/use-file-viewer-mode";
 import { filesAppPlaceStore } from "../../hooks/use-files-app-place";
 import { recordRecentFile } from "../../hooks/use-files-search-prefs";
@@ -19,6 +20,7 @@ import {
 } from "../../mocks/files-handlers";
 import { FilesRootPicker } from "../files-app-pickers";
 import { FilesAppWindow } from "../files-app-window";
+import { treeRow, withDesktopTargets } from "./files-story-helpers";
 
 const WORKSPACE_ID = storyWorkspaceIds.hq;
 
@@ -205,6 +207,50 @@ export const TabsMissingAndEqualNames: Story = {
     await expect(canvas.getByRole("tab", { name: /README.md, web/ })).toBeVisible();
   },
 };
+
+/**
+ * The one file menu as the Files window gives it in the desktop app: a known root path, Add to
+ * chat, tabs and the Open in targets.
+ */
+export const RowMenu: Story = {
+  tags: ["play-fn"],
+  decorators: [
+    Story => (
+      <FilesAddToChatContext value={fn()}>
+        <Story />
+      </FilesAddToChatContext>
+    ),
+  ],
+  beforeEach: () => {
+    placeFile("web/src/main.tsx");
+    return withDesktopTargets();
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => treeRow(canvasElement, "go.mod"));
+    const row = treeRow(canvasElement, "go.mod");
+    const box = row.getBoundingClientRect();
+    row.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+        clientX: box.left + 24,
+        clientY: box.top + box.height / 2,
+      })
+    );
+    const menu = await within(canvasElement.ownerDocument.body).findByRole("menu");
+    for (const name of [
+      "Open in new tab",
+      "Add to chat",
+      /^Copy relative path/,
+      /^Copy absolute path/,
+    ]) {
+      await expect(await within(menu).findByRole("menuitem", { name })).toBeVisible();
+    }
+  },
+};
+
+export const RowMenuLight: Story = { ...RowMenu, globals: { theme: "light" } };
 
 /** No open file: the recent files, the changed files, and the way to any other file. */
 export const Start: Story = {

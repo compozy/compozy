@@ -43,6 +43,8 @@ interface DecorationPart {
 
 export type FileTreeDecorations = Readonly<Record<string, FileTreeDecoration>>;
 
+/** The one built-in set that Pierre colours by file type; `FileTypeIcon` draws from it too. */
+export const FILE_ICON_SET = "complete";
 export const TREE_SPINNER_ICON = "compozy-tree-spinner";
 /** The same arc without motion, for reduced-motion users. */
 export const TREE_SPINNER_STATIC_ICON = "compozy-tree-spinner-static";
@@ -88,6 +90,12 @@ export const TREE_SPRITE_SHEET = [
  */
 export const TREE_UNSAFE_CSS = [
   '[data-item-section="decoration"] { flex: 1 0 auto; }',
+  // The chevron guides the eye to a folder. It is quieter than the folder's name.
+  '[data-icon-name="file-tree-icon-chevron"] { width: 12px; height: 12px; color: var(--color-subtle); }',
+  // A lock or a link is a note: the size and weight of the status letter, in the letter's lane while
+  // the row has no letter.
+  '[data-item-section="decoration"] svg { width: 12px; height: 12px; color: var(--color-subtle); }',
+  '[data-item-section="decoration"]:has(svg):has(+ [data-item-section="git"]:empty) { margin-inline-end: calc(-1 * (var(--trees-git-lane-width) + var(--trees-item-row-gap))); }',
   // The name's huge shrink factor makes it take the whole shortfall until it hits its minimum,
   // so rows keep their true depth unless the name would otherwise vanish. (A sub-1 factor on
   // the indent instead would let flexbox absorb only that fraction of the shortfall.)

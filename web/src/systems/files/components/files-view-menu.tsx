@@ -28,7 +28,7 @@ export interface FilesViewMenuProps {
   changedOnly: boolean;
   onChangedOnlyChange: (next: boolean) => void;
   onRefresh: () => void;
-  /** Absent while no folder is expanded. */
+  /** Only while the head has no room for its own button, and a folder is expanded. */
   onCollapseAll?: () => void;
 }
 
@@ -84,7 +84,7 @@ export function FilesViewMenu({
           onCheckedChange={onShowIgnoredChange}
           data-testid="files-show-ignored"
         >
-          <Eye aria-hidden />
+          <Eye aria-hidden className="size-3 text-subtle" />
           {m.files_show_ignored({}, { locale })}
         </DropdownMenuCheckboxItem>
         <DropdownMenuCheckboxItem
@@ -92,12 +92,12 @@ export function FilesViewMenu({
           onCheckedChange={onChangedOnlyChange}
           data-testid="files-changed-only"
         >
-          <FileDiff aria-hidden />
+          <FileDiff aria-hidden className="size-3 text-subtle" />
           {m.files_show_changed_only({}, { locale })}
         </DropdownMenuCheckboxItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onRefresh} data-testid="files-refresh">
-          <RefreshCw aria-hidden />
+          <RefreshCw aria-hidden className="size-3" />
           {m.files_refresh({}, { locale })}
         </DropdownMenuItem>
         <DropdownMenuSeparator />

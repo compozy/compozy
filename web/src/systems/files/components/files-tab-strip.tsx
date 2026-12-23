@@ -6,11 +6,11 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
+  FileTypeIcon,
   MenuTreeItems,
   TabStrip,
   TabStripTab,
 } from "@compozy/ui";
-import { File } from "@compozy/ui/icons";
 
 import type { FilesRootRef } from "../adapters/files-api";
 import { useMissingFiles } from "../hooks/use-missing-files";
@@ -28,9 +28,8 @@ export interface FilesTabStripProps {
 }
 
 /**
- * The open files in one row over the viewer. The preview tab is in italics. The row and the viewer
- * header (37 px) are together as high as the two bands over the tree (75 px), so the one line under
- * each side meets the other at the splitter. The row draws no line of its own.
+ * The open files in one row over the viewer. The preview tab is in italics. The row has the size
+ * and the hairline of every other band of the explorer, so it meets the bands over the tree.
  */
 export function FilesTabStrip({
   root,
@@ -46,7 +45,11 @@ export function FilesTabStrip({
   const missing = useMissingFiles(root, paths);
   const folders = tabFolders(paths);
   return (
-    <div dir="ltr" className="flex h-9.5 shrink-0 items-center px-2" data-testid="files-tabs">
+    <div
+      dir="ltr"
+      className="box-content flex h-9 shrink-0 items-center border-b border-line-soft px-2"
+      data-testid="files-tabs"
+    >
       <TabStrip
         label={m.files_open_files({}, { locale })}
         stops={paths.map(value => ({ value }))}
@@ -71,7 +74,7 @@ export function FilesTabStrip({
                     title={title}
                     label={label.filter(Boolean).join(", ")}
                     detail={folder}
-                    icon={<File aria-hidden className="size-3.5" />}
+                    icon={<FileTypeIcon path={path} />}
                     preview={!kept}
                     missing={gone}
                     active={path === active}

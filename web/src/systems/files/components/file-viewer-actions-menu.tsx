@@ -14,7 +14,16 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@compozy/ui";
-import { Ellipsis, FolderTree, Hash, RefreshCw } from "@compozy/ui/icons";
+import {
+  Code2,
+  Columns2,
+  Ellipsis,
+  Eye,
+  FolderTree,
+  Hash,
+  RefreshCw,
+  WrapText,
+} from "@compozy/ui/icons";
 
 import type { FilesRootRef } from "../adapters/files-api";
 import { FILE_VIEWER_MODES, fileViewerModeLabel, isFileViewerMode } from "../lib/file-viewer-modes";
@@ -25,6 +34,9 @@ import {
 } from "../lib/files-shortcuts";
 import type { FileViewerControls } from "./file-viewer-header";
 import { FileMenuItems } from "./open-in-menu-items";
+
+/** Every row has an icon, so the labels stay in one column. */
+const MODE_ICONS = { source: Code2, preview: Eye, split: Columns2 } as const;
 
 export interface FileViewerActionsMenuProps {
   root: FilesRootRef;
@@ -78,11 +90,15 @@ export function FileViewerActionsMenu({
                 if (isFileViewerMode(next)) onModeChange(next);
               }}
             >
-              {FILE_VIEWER_MODES.map(value => (
-                <DropdownMenuRadioItem key={value} value={value} closeOnClick>
-                  {fileViewerModeLabel(value, locale)}
-                </DropdownMenuRadioItem>
-              ))}
+              {FILE_VIEWER_MODES.map(value => {
+                const ModeIcon = MODE_ICONS[value];
+                return (
+                  <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+                    <ModeIcon aria-hidden className="size-3 text-subtle" />
+                    {fileViewerModeLabel(value, locale)}
+                  </DropdownMenuRadioItem>
+                );
+              })}
             </DropdownMenuRadioGroup>
             <DropdownMenuSeparator />
           </>
@@ -93,6 +109,7 @@ export function FileViewerActionsMenu({
             onCheckedChange={onWrapChange}
             closeOnClick
           >
+            <WrapText aria-hidden className="size-3 text-subtle" />
             {m.files_word_wrap({}, { locale })}
             <DropdownMenuShortcut>{wrapShortcutLabel()}</DropdownMenuShortcut>
           </DropdownMenuCheckboxItem>
