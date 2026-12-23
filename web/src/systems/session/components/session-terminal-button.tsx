@@ -76,6 +76,11 @@ export function SessionTerminalButton({
                   aria-label={[name, open, ...lines].filter(Boolean).join(", ")}
                   aria-pressed={shown}
                   className={cn("shrink-0", unavailable && "text-muted-foreground")}
+                  // With one terminal a click toggles it, so the list needs its own way in.
+                  onContextMenu={event => {
+                    event.preventDefault();
+                    onListOpenChange(true);
+                  }}
                 />
               }
             />

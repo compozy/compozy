@@ -418,7 +418,7 @@ describe("useSessionWindowController", () => {
             ...session,
             profile_name: "work",
             worktree_id: "wt-1",
-            archived_at: archived ? "2026-12-01T12:00:00Z" : undefined,
+            archived_at: archived ? "2026-12-01T12:00:00Z" : null,
           },
           liveDataEnabled: true,
         }),

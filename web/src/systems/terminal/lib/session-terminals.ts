@@ -39,19 +39,26 @@ export function sessionTerminalState(
   return terminal.foreground || terminal.mode === "pipe" ? "running" : "idle";
 }
 
+/** The last folder of the working directory, on any computer. */
+export function terminalFolderName({ cwd }: Pick<TerminalInfo, "cwd">): string | undefined {
+  return cwd
+    .split(/[\\/]/u)
+    .filter(segment => segment !== "")
+    .at(-1);
+}
+
 /** The program on screen, else the given title, else the folder, else the shell. */
 export function sessionTerminalTitle(terminal: TerminalInfo, locale: Locale = getLocale()): string {
   const command = terminal.state === "running" ? terminal.foreground?.command.trim() : undefined;
   if (command) return command;
   if (terminal.title.trim()) return terminal.title.trim();
-  const folder = terminal.cwd.split(/[\\/]/u).findLast(segment => segment !== "");
-  return folder ?? terminalDisplayTitle(terminal, locale);
+  return terminalFolderName(terminal) ?? terminalDisplayTitle(terminal, locale);
 }
 
 /** True when the session, or one of its subagents, opened the terminal. */
 export function terminalBelongsToSession(terminal: TerminalInfo, sessionId: string): boolean {
   const owner = terminal.owner;
-  return owner !== undefined && [owner.session_id, owner.home_session_id].includes(sessionId);
+  return owner != null && [owner.session_id, owner.home_session_id].includes(sessionId);
 }
 
 /** Joins catalog rows with their open questions and puts what needs a person first. */

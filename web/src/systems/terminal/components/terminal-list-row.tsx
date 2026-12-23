@@ -15,7 +15,11 @@ import type { ComponentProps } from "react";
 
 import { useSecondClock } from "@/hooks/use-second-clock";
 
-import { sessionTerminalTitle, type SessionTerminal } from "../lib/session-terminals";
+import {
+  sessionTerminalTitle,
+  terminalFolderName,
+  type SessionTerminal,
+} from "../lib/session-terminals";
 import { terminalIndicator } from "../lib/terminal-badge";
 import type { TerminalInfo } from "../types";
 
@@ -48,7 +52,7 @@ function terminalMark(
 
 /** The name of the folder, unless the title already says it. */
 function terminalFolder(terminal: TerminalInfo, title: string): string | undefined {
-  const folder = terminal.cwd.split(/[\\/]/u).findLast(segment => segment !== "");
+  const folder = terminalFolderName(terminal);
   return folder === title ? undefined : folder;
 }
 

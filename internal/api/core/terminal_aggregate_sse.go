@@ -35,11 +35,7 @@ func (h *BaseHandlers) StreamTerminalAggregate(c *gin.Context) {
 		h.respondTerminalError(c, err)
 		return
 	}
-	fingerprint, err := listcursor.Fingerprint(struct {
-		Breadth     WorkspaceBreadth
-		Scope       store.ReadScope
-		WithContext bool `json:",omitempty"`
-	}{breadth, scope, withContext})
+	fingerprint, err := terminalAggregateFingerprint(breadth, scope, withContext)
 	if err != nil {
 		h.respondTerminalError(c, err)
 		return
@@ -96,6 +92,20 @@ func (h *BaseHandlers) StreamTerminalAggregate(c *gin.Context) {
 			return
 		}
 	}
+}
+
+// terminalAggregateFingerprint binds a cursor to its selection and payload shape. A cursor from a
+// stream without context keeps the fingerprint that released clients hold.
+func terminalAggregateFingerprint(
+	breadth WorkspaceBreadth,
+	scope store.ReadScope,
+	withContext bool,
+) (string, error) {
+	return listcursor.Fingerprint(struct {
+		Breadth     WorkspaceBreadth
+		Scope       store.ReadScope
+		WithContext bool `json:",omitempty"`
+	}{breadth, scope, withContext})
 }
 
 // terminalAggregateStream writes one aggregate terminal SSE stream and tracks its replay position.

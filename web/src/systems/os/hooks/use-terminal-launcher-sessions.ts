@@ -103,9 +103,9 @@ export function useTerminalLauncherAttach(
       await openSessionTerminal({
         workspaceId: terminal.workspace_id,
         terminalId: terminal.id,
-        siblingIds: terminals
-          .filter(other => other.id !== terminal.id && other.owner?.home_session_id === home)
-          .map(other => other.id),
+        siblingIds: terminals.flatMap(other =>
+          other.id !== terminal.id && other.owner?.home_session_id === home ? [other.id] : []
+        ),
       });
     };
     void openBeside().catch(() => notifyUser({ message: failure, tone: "error" }));

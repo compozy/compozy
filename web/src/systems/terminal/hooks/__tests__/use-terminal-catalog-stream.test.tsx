@@ -1,16 +1,18 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
+import { terminalScope } from "../../lib/catalog-query";
 import { terminalKeys } from "../../lib/query-keys";
 import type { TerminalRecordingMap } from "../../lib/terminal-recording-state";
 import { DEV_SERVER_TERMINAL, PSQL_TERMINAL } from "../../mocks/terminal-fixtures";
 import type { TerminalInfo } from "../../types";
 import { terminalAggregateScope, type TerminalAggregateScope } from "../../lib/aggregate-query";
 import { useTerminalAggregateStream } from "../use-terminal-aggregate-stream";
+import { useTerminalCatalogLive } from "../use-terminal-catalog-live";
 import { useTerminalCatalogStream } from "../use-terminal-catalog-stream";
 
 /**
@@ -419,6 +421,29 @@ describe("useTerminalCatalogStream", () => {
     });
   });
 
+  // Invariant: a reader may stop its poll only while the stream of its own scope is open.
+  it("Should report its scope as live only between the open and the loss of its source", () => {
+    const { opened, unmount } = renderStream("work");
+    const live = renderHook(() => useTerminalCatalogLive(terminalScope(WORKSPACE, "work")));
+    const other = renderHook(() => useTerminalCatalogLive(terminalScope(WORKSPACE, "personal")));
+    const source = opened[0].fake.source as unknown as StreamEventSource;
+    expect(live.result.current).toBe(false);
+
+    act(() => opened[0].fake.emit("open", {}));
+    expect(live.result.current).toBe(true);
+    expect(other.result.current).toBe(false);
+
+    act(() => {
+      source.onerror?.(new Event("error"));
+    });
+    expect(live.result.current).toBe(false);
+
+    act(() => opened[0].fake.emit("open", {}));
+    expect(live.result.current).toBe(true);
+    act(() => unmount());
+    expect(live.result.current).toBe(false);
+  });
+
   it("Should write a started recording into the scope's recordings cache", () => {
     const { opened, client } = renderStream("work");
 
@@ -616,7 +641,7 @@ describe("useTerminalAggregateStream", () => {
   it("Should reread the input requests of every project when one of them changes", () => {
     const { opened, client } = renderSelection(terminalAggregateScope([], "work", false));
     const requests = terminalKeys.inputRequests({ workspaceId: "ws-b", profileKey: "work" });
-    client.setQueryData(requests, { pending: [], history: [] });
+    client.setQueryData(requests, { pending: [], resolved: [] });
 
     opened[0].fake.emit("terminal.input_changed", {
       terminal_id: DEV_SERVER_TERMINAL.id,

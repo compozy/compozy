@@ -5,6 +5,7 @@ import {
   sessionTerminalTitle,
   type SessionTerminal,
   type SessionTerminals,
+  type SessionTerminalsResult,
 } from "@/systems/terminal/parts";
 
 /** What the session header says about the terminals of one session and its subagents. */
@@ -42,6 +43,36 @@ export function sessionTerminalSummary(
     running: titles("running"),
     unavailable,
   };
+}
+
+/** What the header can do with the catalog that it has: the live rows, or no answer yet. */
+export function sessionTerminalAvailability({
+  terminals,
+  pending,
+  error,
+}: Pick<SessionTerminalsResult, "terminals" | "pending" | "error">) {
+  const unavailable = error !== null && terminals.length === 0;
+  const status: "loading" | "failed" | "ready" = pending
+    ? "loading"
+    : unavailable
+      ? "failed"
+      : "ready";
+  return {
+    status,
+    live: terminals.filter(row => row.state !== "exited"),
+    idle: terminals.filter(row => row.state === "idle"),
+    unavailable,
+    unknown: pending || unavailable,
+  };
+}
+
+/** The terminal that a toggle shows: the last hidden one, else what needs the operator first. */
+export function sessionTerminalToToggle(
+  live: readonly SessionTerminal[],
+  hiddenId: string | null
+): string | undefined {
+  const row = live.find(({ terminal }) => terminal.id === hiddenId) ?? live[0];
+  return row?.terminal.id;
 }
 
 /** Every live terminal, then the newest few that ended. */

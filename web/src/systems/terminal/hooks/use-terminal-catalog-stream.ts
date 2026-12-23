@@ -16,6 +16,7 @@ import {
   TERMINAL_STREAM_EVENTS,
 } from "../lib/terminal-catalog-stream";
 import { terminalKeys } from "../lib/query-keys";
+import { trackTerminalCatalogSource } from "../lib/terminal-catalog-live";
 import {
   acquireCatalogStreamLease,
   defaultEventSourceFactory,
@@ -77,6 +78,8 @@ function openTerminalCatalogStream(
   const queryKey = keys.catalog({ workspaceId, profileKey });
   const inputQueryKey = keys.inputRequests({ workspaceId, profileKey });
   const recordingsKey = keys.recordings({ workspaceId, profileKey });
+  // Several owners share an aggregate scope, so one open source does not cover it.
+  const live = aggregate ? null : trackTerminalCatalogSource(inputQueryKey);
   let closed = false;
   const refreshCatalog = () => {
     void queryClient.invalidateQueries({ queryKey, exact: true });
@@ -147,6 +150,7 @@ function openTerminalCatalogStream(
   // recording after the snapshot or replay. The terminal list rereads from REST.
   const handleOpen: EventListener = () => {
     if (closed) return;
+    live?.opened();
     dropRecordingsForStream();
     refreshFromREST();
   };
@@ -161,7 +165,11 @@ function openTerminalCatalogStream(
   const source = eventSourceFactory(
     terminalCatalogStreamPath(workspaceId, streamProfile, computerId)
   );
+  // The source tears its listeners down before a retry, but always calls `onerror` first.
+  source.onerror = () => live?.closed();
   const detach = () => {
+    live?.closed();
+    source.onerror = null;
     source.removeEventListener("open", handleOpen);
     for (const entry of listeners) {
       source.removeEventListener(entry.name, entry.listener);

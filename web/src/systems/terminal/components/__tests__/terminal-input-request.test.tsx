@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   ANSWERED_PASSWORD_REQUEST,
   CONFIRMATION_REQUEST,
+  DETECTED_PASSWORD_REQUEST,
   EXPIRED_PASSWORD_REQUEST,
   PASSWORD_REQUEST,
   PSQL_TERMINAL,
@@ -22,7 +23,9 @@ import { TerminalInputRequestCard, TerminalInputResolvedRow } from "../terminal-
  * Invariant: the pin names the requester the daemon published, a redacted
  * answer never reaches the DOM as readable text, every interactive viewer can
  * answer directly, expired requests omit the write row, and each frozen outcome
- * renders its own copy including "by you" when a human resolved it.
+ * renders its own copy including "by you" when a human resolved it. The daemon
+ * owns the deadline: a prompt it found has none, and only an older daemon that
+ * states neither falls back to 15 minutes.
  */
 
 const ONE_MINUTE_IN = Date.parse(PASSWORD_REQUEST.requested_at) + 60_000;
@@ -71,6 +74,68 @@ describe("TerminalInputRequestCard", () => {
     expect(
       screen.queryByTestId(`terminal-input-request-decline-${PASSWORD_REQUEST.id}`)
     ).not.toBeInTheDocument();
+  });
+
+  it("Should take the deadline from the daemon when it states one", () => {
+    const stated = {
+      ...PASSWORD_REQUEST,
+      expires_at: new Date(ONE_MINUTE_IN + 3 * 60_000).toISOString(),
+    };
+    const { rerender } = render(
+      <TerminalInputRequestCard
+        now={ONE_MINUTE_IN}
+        onAnswer={vi.fn()}
+        onReject={vi.fn()}
+        request={stated}
+      />
+    );
+    const expiry = screen.getByTestId(`terminal-input-request-expiry-${PASSWORD_REQUEST.id}`);
+    expect(expiry).toHaveTextContent("expires in 3m");
+
+    rerender(
+      <TerminalInputRequestCard
+        now={ONE_MINUTE_IN + 4 * 60_000}
+        onAnswer={vi.fn()}
+        onReject={vi.fn()}
+        request={stated}
+      />
+    );
+    expect(expiry).toHaveTextContent("expired");
+  });
+
+  it("Should keep a detected prompt answerable without a countdown and offer to stop it", async () => {
+    const onReject = vi.fn();
+    render(
+      <TerminalInputRequestCard
+        now={Date.parse(DETECTED_PASSWORD_REQUEST.requested_at) + 60 * 60_000}
+        onAnswer={vi.fn()}
+        onReject={onReject}
+        request={DETECTED_PASSWORD_REQUEST}
+      />
+    );
+
+    // The requester is the daemon's watcher, which is no one the person knows.
+    expect(screen.queryByText(/terminal-watch/u)).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId(`terminal-input-request-expiry-${DETECTED_PASSWORD_REQUEST.id}`)
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Stop command" }));
+    expect(onReject).toHaveBeenCalledOnce();
+  });
+
+  it("Should forget the typed answer when the request leaves the screen", async () => {
+    const { unmount } = render(
+      <TerminalInputRequestCard
+        now={ONE_MINUTE_IN}
+        onAnswer={vi.fn()}
+        onReject={vi.fn()}
+        request={PASSWORD_REQUEST}
+      />
+    );
+    const field = screen.getByTestId(`terminal-input-request-field-${PASSWORD_REQUEST.id}`);
+    await userEvent.type(field, "hunter2");
+    unmount();
+    expect(field).toHaveValue("");
   });
 
   it("Should mask a redacted answer and never expose it as readable text", async () => {
