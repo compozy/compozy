@@ -11,6 +11,8 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -65,39 +67,72 @@ func New(tb testing.TB) Folder {
 	return folder
 }
 
+// Seed writes one profile, "Default", with its cookies. It is for a program that has no testing.TB.
+func (f Folder) Seed(ctx context.Context, cookies ...Cookie) (err error) {
+	if err := f.writeProfiles("Default", map[string]string{"Default": "Person 1"}); err != nil {
+		return err
+	}
+	db, err := f.open(ctx, "Default")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	for i := range cookies {
+		if err := put(ctx, db, &cookies[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // WriteProfiles writes the profile list, and creates each profile folder.
 func (f Folder) WriteProfiles(tb testing.TB, lastUsed string, names map[string]string) {
 	tb.Helper()
+	if err := f.writeProfiles(lastUsed, names); err != nil {
+		tb.Fatal(err)
+	}
+}
+
+func (f Folder) writeProfiles(lastUsed string, names map[string]string) error {
 	cache := make(map[string]any, len(names))
 	for id, name := range names {
 		cache[id] = map[string]any{"name": name}
 		if err := os.MkdirAll(filepath.Join(string(f), id), 0o700); err != nil {
-			tb.Fatalf("create the profile folder: %v", err)
+			return fmt.Errorf("create the profile folder: %w", err)
 		}
 	}
 	data, err := json.Marshal(map[string]any{"profile": map[string]any{"last_used": lastUsed, "info_cache": cache}})
 	if err != nil {
-		tb.Fatalf("encode the profile list: %v", err)
+		return fmt.Errorf("encode the profile list: %w", err)
 	}
 	if err := os.WriteFile(filepath.Join(string(f), "Local State"), data, 0o600); err != nil {
-		tb.Fatalf("write the profile list: %v", err)
+		return fmt.Errorf("write the profile list: %w", err)
 	}
+	return nil
 }
 
 // Open opens the cookie store of a profile and creates its tables.
 func (f Folder) Open(tb testing.TB, profile string) *sql.DB {
 	tb.Helper()
-	dsn := url.URL{Scheme: "file", Path: filepath.Join(string(f), profile, "Cookies")}
-	db, err := sql.Open("sqlite", dsn.String())
+	db, err := f.open(tb.Context(), profile)
 	if err != nil {
-		tb.Fatalf("open the cookie store: %v", err)
+		tb.Fatal(err)
 	}
-	db.SetMaxOpenConns(1)
 	tb.Cleanup(func() {
 		if err := db.Close(); err != nil {
 			tb.Errorf("close the cookie store: %v", err)
 		}
 	})
+	return db
+}
+
+func (f Folder) open(ctx context.Context, profile string) (*sql.DB, error) {
+	dsn := url.URL{Scheme: "file", Path: filepath.Join(string(f), profile, "Cookies")}
+	db, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return nil, fmt.Errorf("open the cookie store: %w", err)
+	}
+	db.SetMaxOpenConns(1)
 	// Source: CreateV24Schema in net/extras/sqlite/sqlite_persistent_cookie_store.cc, read on 2026-12-23.
 	for _, statement := range []string{
 		`CREATE TABLE IF NOT EXISTS meta(key LONGVARCHAR NOT NULL UNIQUE PRIMARY KEY, value LONGVARCHAR)`,
@@ -112,10 +147,14 @@ func (f Folder) Open(tb testing.TB, profile string) *sql.DB {
 		`CREATE UNIQUE INDEX IF NOT EXISTS cookies_unique_index ON cookies(host_key, top_frame_site_key,
 			has_cross_site_ancestor, name, path, source_scheme, source_port)`,
 	} {
-		Exec(tb, db, statement)
+		if err := exec(ctx, db, statement); err != nil {
+			return nil, errors.Join(err, db.Close())
+		}
 	}
-	Exec(tb, db, `INSERT OR IGNORE INTO meta(key, value) VALUES ('version', ?)`, Schema)
-	return db
+	if err := exec(ctx, db, `INSERT OR IGNORE INTO meta(key, value) VALUES ('version', ?)`, Schema); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	return db, nil
 }
 
 // WriteCookies adds cookies to a profile, or replaces equal ones.
@@ -135,14 +174,27 @@ type Executor interface {
 // Exec runs one statement.
 func Exec(tb testing.TB, db Executor, statement string, args ...any) {
 	tb.Helper()
-	if _, err := db.ExecContext(tb.Context(), statement, args...); err != nil {
-		tb.Fatalf("change the synthetic store: %v", err)
+	if err := exec(tb.Context(), db, statement, args...); err != nil {
+		tb.Fatal(err)
 	}
+}
+
+func exec(ctx context.Context, db Executor, statement string, args ...any) error {
+	if _, err := db.ExecContext(ctx, statement, args...); err != nil {
+		return fmt.Errorf("change the synthetic store: %w", err)
+	}
+	return nil
 }
 
 // Put writes one row.
 func Put(tb testing.TB, db Executor, cookie *Cookie) {
 	tb.Helper()
+	if err := put(tb.Context(), db, cookie); err != nil {
+		tb.Fatal(err)
+	}
+}
+
+func put(ctx context.Context, db Executor, cookie *Cookie) (err error) {
 	path := cookie.Path
 	if path == "" {
 		path = "/"
@@ -154,10 +206,12 @@ func Put(tb testing.TB, db Executor, cookie *Cookie) {
 	case cookie.Plain:
 		plain = cookie.Value
 	default:
-		encrypted = Encrypt(tb, cookie.Host, cookie.Value, cookie.EmptyKey)
+		if encrypted, err = encrypt(cookie.Host, cookie.Value, cookie.EmptyKey); err != nil {
+			return err
+		}
 	}
 	persistent := !cookie.Expires.IsZero()
-	Exec(tb, db, `INSERT OR REPLACE INTO cookies(creation_utc, host_key, top_frame_site_key, name, value,
+	return exec(ctx, db, `INSERT OR REPLACE INTO cookies(creation_utc, host_key, top_frame_site_key, name, value,
 		encrypted_value, path, expires_utc, is_secure, is_httponly, last_access_utc, has_expires, is_persistent,
 		priority, samesite, source_scheme, source_port, last_update_utc, source_type, has_cross_site_ancestor)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1, ?, 2, 443, ?, 1, ?)`,
@@ -169,24 +223,32 @@ func Put(tb testing.TB, db Executor, cookie *Cookie) {
 // Encrypt seals a value as Chrome does on macOS.
 func Encrypt(tb testing.TB, host, value string, emptyKey bool) []byte {
 	tb.Helper()
+	sealed, err := encrypt(host, value, emptyKey)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return sealed
+}
+
+func encrypt(host, value string, emptyKey bool) ([]byte, error) {
 	phrase, iterations := Phrase, 1003
 	if emptyKey {
 		phrase, iterations = "", 1
 	}
 	key, err := pbkdf2.Key(sha1.New, phrase, []byte("saltysalt"), iterations, 16)
 	if err != nil {
-		tb.Fatalf("derive the synthetic key: %v", err)
+		return nil, fmt.Errorf("derive the synthetic key: %w", err)
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
-		tb.Fatalf("create the synthetic cipher: %v", err)
+		return nil, fmt.Errorf("create the synthetic cipher: %w", err)
 	}
 	bound := sha256.Sum256([]byte(host))
 	padding := aes.BlockSize - (len(bound)+len(value))%aes.BlockSize
 	// #nosec G115 -- the padding is at most one block.
 	data := slices.Concat(bound[:], []byte(value), bytes.Repeat([]byte{byte(padding)}, padding))
 	cipher.NewCBCEncrypter(block, bytes.Repeat([]byte{' '}, aes.BlockSize)).CryptBlocks(data, data)
-	return append([]byte("v10"), data...)
+	return append([]byte("v10"), data...), nil
 }
 
 func chromeTime(at time.Time) int64 {
