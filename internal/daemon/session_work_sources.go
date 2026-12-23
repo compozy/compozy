@@ -80,6 +80,7 @@ func (s sessionWorkSources) children(ctx context.Context, id string) ([]session.
 	if err != nil {
 		return nil, err
 	}
+	cooperativeGrace := s.state.currentConfig().Session.Stop.CooperativeGrace
 	result := make([]session.WorkSignal, 0)
 	for i := range rows {
 		row := &rows[i]
@@ -123,7 +124,7 @@ func (s sessionWorkSources) children(ctx context.Context, id string) ([]session.
 			if !ok {
 				return nil, errors.New("stopping child has no live stop episode")
 			}
-			until = child.StoppingDeadline(s.state.currentConfig().Session.Stop.CooperativeGrace)
+			until = child.StoppingDeadline(cooperativeGrace)
 			if until.IsZero() {
 				return nil, errors.New("stopping child has no stop deadline")
 			}

@@ -75,10 +75,11 @@ func (d *Daemon) bootSessionSupervision(ctx context.Context, state *bootState, c
 		state.logger.Error("session supervision failed", "error", err)
 	}
 	interval := toolruntime.SweepInterval
+	supervision := &state.currentConfig().Session.Supervision
 	for _, bound := range []time.Duration{
-		state.currentConfig().Session.Supervision.ActivityHeartbeatInterval,
-		state.currentConfig().Session.Supervision.QuietAfter,
-		state.currentConfig().Session.Supervision.StopGrace,
+		supervision.ActivityHeartbeatInterval,
+		supervision.QuietAfter,
+		supervision.StopGrace,
 	} {
 		if bound > 0 && bound < interval {
 			interval = bound

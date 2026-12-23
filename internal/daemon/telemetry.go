@@ -113,9 +113,10 @@ func (d *Daemon) bootTelemetry(ctx context.Context, state *bootState, cleanup *b
 	if state.providerVault != nil {
 		refs = state.providerVault
 	}
+	cfg := state.currentConfig()
 	runtime, err := d.initTelemetry(
 		ctx,
-		state.currentConfig().Observability,
+		cfg.Observability,
 		refs,
 		telemetryRegistries(ctx, state),
 		version.Current(),
@@ -128,7 +129,7 @@ func (d *Daemon) bootTelemetry(ctx context.Context, state *bootState, cleanup *b
 	// Writes record into the global providers Init just installed; like them, the observer is process-wide. Only a
 	// started export gets one, so a daemon that exports nothing adds no work to the write path.
 	if runtime.Status().State == telemetry.StateOK {
-		slowDBWriteMS := state.currentConfig().Observability.OTel.SlowDBWriteMS
+		slowDBWriteMS := cfg.Observability.OTel.SlowDBWriteMS
 		store.SetWriteObserver(func(ctx context.Context, write store.WriteObservation) {
 			telemetry.RecordDBWrite(ctx, telemetry.DBWrite(write), slowDBWriteMS)
 		})
