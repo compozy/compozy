@@ -1,5 +1,6 @@
 import { HttpResponse, type HttpHandler } from "msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
+import { loginStatusFixture } from "@/systems/browser/mocks/browser-login-import";
 import {
   browserStatusFixture,
   browserTabPageFixture,
@@ -22,6 +23,10 @@ export const browserHandlers: HttpHandler[] = [
         },
       })
     )
+  ),
+  // The operator already answered the offer, so the start view shows no card.
+  compozyApiMock.get("/api/browser/logins", () =>
+    HttpResponse.json(loginStatusFixture({ offer: false }))
   ),
   compozyApiMock.get("/api/workspaces/{workspace_id}/browser-profiles", () =>
     HttpResponse.json({

@@ -44,6 +44,8 @@ type LoginImportTarget struct {
 type LoginImportSummary struct {
 	Supported bool   `json:"supported"`
 	State     string `json:"state"`
+	// Enabled is browser.cookie_import_enabled. It only decides if a sign-in request offers an import.
+	Enabled bool `json:"-"`
 }
 
 // LoginImportSummaryFunc returns nil if the caller must not learn the state.

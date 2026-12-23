@@ -137,12 +137,12 @@ Somente um operador pode definir estas chaves de `[browser]` no escopo do daemon
 | `max_tabs_daemon`       | `32`    | Limita o total de abas de todos os workspaces a um valor entre 1 e 64.                                             |
 | `max_browser_processes` | `8`     | Permite de 1 a 16 processos persistentes do Chromium.                                                              |
 | `vault_allowed_origins` | `[]`    | Se necessário, restrinja as origens de cada [política do Vault](/docs/browser/automation#login-handoff-and-vault). |
-| `cookie_import_enabled` | `false` | Permite que o operador autorize a importação de cookies em hosts com um adaptador de importação.                   |
+| `cookie_import_enabled` | `true`  | Permite que o operador importe e sincronize os logins do Chrome. `false` interrompe a sincronização.               |
 
 As alterações em `executable_path` e `sandbox` entram em vigor na próxima inicialização do Chromium. Uma lista `vault_allowed_origins` vazia não impõe restrições adicionais. Cada segredo ainda exige uma política de origem explícita.
 
 A opção **Ativar importação de cookies** em **Perfis e logins** vale para todo o computador.
-A importação de cookies vem desativada por padrão. Hosts com a importação desativada retornam `browser_cookie_import_disabled` (HTTP 403). O host incluído pode listar os metadados de origem, mas não pode importar cookies. Se você ativar a importação sem um adaptador, o host retornará `browser_import_unavailable` (HTTP 503) antes de solicitar consentimento.
+A importação vem ativada por padrão. Com `false`, o host retorna `browser_cookie_import_disabled` (HTTP 403). O host incluído pode listar os metadados de origem, mas não pode importar cookies. Se você ativar a importação sem um adaptador, o host retornará `browser_import_unavailable` (HTTP 503) antes de solicitar consentimento.
 
 ## Computadores remotos
 

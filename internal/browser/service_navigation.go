@@ -214,7 +214,7 @@ func (t *liveTab) navigationResult(
 			if err := t.read(ctx, "document.readyState", &state); err != nil {
 				return false, err
 			}
-			return (state == "complete" || state == "interactive" && r.Readiness == "domcontentloaded") &&
+			return (state == "complete" || state == "interactive" && r.Readiness == readinessContent) &&
 				(r.Readiness != "network_idle" || t.idle()), nil
 		}); err != nil {
 			return result, err
@@ -244,6 +244,15 @@ func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRe
 	if r.NavigationID != 0 {
 		return out, invalidAction()
 	}
+	return m.navigatePage(ctx, a, t, r)
+}
+
+func (m *Manager) navigatePage(
+	ctx context.Context,
+	a Actor,
+	t *liveTab,
+	r NavigateRequest,
+) (out NavigateResult, err error) {
 	err = t.mutatePage(ctx, a, func(ctx context.Context, epoch uint64) error {
 		var err error
 		out, err = t.navigate(ctx, epoch, r, m.cfg.Guard)
