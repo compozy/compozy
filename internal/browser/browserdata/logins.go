@@ -112,18 +112,14 @@ type LoginCounts struct {
 type LoginRows struct {
 	// Generation is the current generation of the browser profile.
 	Generation int64
-	Import     LoginImport
 	Sites      []LoginSite
-	// Records have no Sealed value here.
-	Records []LoginRecord
+	Records    []LoginRecord
 }
 
 // LoginWrites changes the rows that the same transaction read.
 type LoginWrites struct {
 	// Generation is the profile generation that the caller knows. The store rejects another one.
-	Generation int64
-	// Import also changes the import of the CompozyOS profile. It compares UpdatedAt as SaveLoginImport does.
-	Import      *LoginImport
+	Generation  int64
 	PutSites    []LoginSite
 	DropSites   []LoginSite
 	PutRecords  []LoginRecordWrite

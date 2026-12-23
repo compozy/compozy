@@ -138,7 +138,7 @@ func (q *Queries) DeleteWaitingBrowserLoginSites(ctx context.Context, profileID 
 
 const detachBrowserLoginSites = `-- name: DetachBrowserLoginSites :exec
 UPDATE browser_login_import_sites SET
-  status = CASE WHEN runtime = 'headless' THEN 'removing' ELSE 'imported' END,
+  status = CASE WHEN runtime = 'headless' THEN 'removing' ELSE 'imported' END, replace = 0,
   updated_at = ?1
 WHERE profile_id = ?2 AND status IN ('applying', 'imported')
 `
@@ -151,24 +151,6 @@ type DetachBrowserLoginSitesParams struct {
 // The desktop jar keeps its logins after the key is lost. A headless jar has no other copy of them.
 func (q *Queries) DetachBrowserLoginSites(ctx context.Context, arg DetachBrowserLoginSitesParams) error {
 	_, err := q.db.ExecContext(ctx, detachBrowserLoginSites, arg.UpdatedAt, arg.ProfileID)
-	return err
-}
-
-const endBrowserLoginImport = `-- name: EndBrowserLoginImport :exec
-UPDATE browser_login_imports SET
-  source = '', source_profile = '', source_profile_name = '', all_sites = 0, keep_in_sync = 0,
-  state = 'none', paused_reason = '', last_error_code = '', kept_count = 0, last_synced_at = 0,
-  updated_at = max(CAST(?1 AS INTEGER), updated_at + 1)
-WHERE profile_id = ?2
-`
-
-type EndBrowserLoginImportParams struct {
-	Now       int64  `json:"now"`
-	ProfileID string `json:"profile_id"`
-}
-
-func (q *Queries) EndBrowserLoginImport(ctx context.Context, arg EndBrowserLoginImportParams) error {
-	_, err := q.db.ExecContext(ctx, endBrowserLoginImport, arg.Now, arg.ProfileID)
 	return err
 }
 
@@ -279,6 +261,36 @@ func (q *Queries) ListActiveBrowserLoginImports(ctx context.Context) ([]BrowserL
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBrowserLoginProfiles = `-- name: ListBrowserLoginProfiles :many
+SELECT browser_profile FROM browser_login_import_sites AS s WHERE s.profile_id = ?1
+UNION
+SELECT browser_profile FROM browser_login_records AS r WHERE r.profile_id = ?1
+ORDER BY browser_profile
+`
+
+func (q *Queries) ListBrowserLoginProfiles(ctx context.Context, profileID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listBrowserLoginProfiles, profileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var browser_profile string
+		if err := rows.Scan(&browser_profile); err != nil {
+			return nil, err
+		}
+		items = append(items, browser_profile)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -577,21 +589,6 @@ WHERE browser_login_imports.profile_id = ?1 AND browser_login_imports.state <> '
 // The count is not a change of the import, so it keeps the version of the row.
 func (q *Queries) RefreshBrowserLoginKeptCount(ctx context.Context, profileID string) error {
 	_, err := q.db.ExecContext(ctx, refreshBrowserLoginKeptCount, profileID)
-	return err
-}
-
-const removeImportedBrowserLoginSites = `-- name: RemoveImportedBrowserLoginSites :exec
-UPDATE browser_login_import_sites SET status = 'removing', replace = 0, updated_at = ?1
-WHERE profile_id = ?2 AND status IN ('applying', 'imported')
-`
-
-type RemoveImportedBrowserLoginSitesParams struct {
-	UpdatedAt int64  `json:"updated_at"`
-	ProfileID string `json:"profile_id"`
-}
-
-func (q *Queries) RemoveImportedBrowserLoginSites(ctx context.Context, arg RemoveImportedBrowserLoginSitesParams) error {
-	_, err := q.db.ExecContext(ctx, removeImportedBrowserLoginSites, arg.UpdatedAt, arg.ProfileID)
 	return err
 }
 

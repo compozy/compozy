@@ -35,13 +35,6 @@ UPDATE browser_login_imports SET
   updated_at = max(CAST(sqlc.arg(now) AS INTEGER), updated_at + 1)
 WHERE profile_id = sqlc.arg(profile_id) AND state <> 'none';
 
--- name: EndBrowserLoginImport :exec
-UPDATE browser_login_imports SET
-  source = '', source_profile = '', source_profile_name = '', all_sites = 0, keep_in_sync = 0,
-  state = 'none', paused_reason = '', last_error_code = '', kept_count = 0, last_synced_at = 0,
-  updated_at = max(CAST(sqlc.arg(now) AS INTEGER), updated_at + 1)
-WHERE profile_id = sqlc.arg(profile_id);
-
 -- name: PauseBrowserLoginImportForLostKey :exec
 UPDATE browser_login_imports SET
   state = 'paused', paused_reason = 'key_lost',
@@ -65,6 +58,12 @@ ORDER BY site, runtime;
 SELECT * FROM browser_login_import_sites
 WHERE profile_id = sqlc.arg(profile_id)
 ORDER BY browser_profile, site, runtime;
+
+-- name: ListBrowserLoginProfiles :many
+SELECT browser_profile FROM browser_login_import_sites AS s WHERE s.profile_id = sqlc.arg(profile_id)
+UNION
+SELECT browser_profile FROM browser_login_records AS r WHERE r.profile_id = sqlc.arg(profile_id)
+ORDER BY browser_profile;
 
 -- name: CountBrowserLoginSites :one
 SELECT count(DISTINCT site) FROM browser_login_import_sites
@@ -97,14 +96,10 @@ WHERE profile_id = sqlc.arg(profile_id) AND browser_profile = sqlc.arg(browser_p
 -- name: DeleteWaitingBrowserLoginSites :exec
 DELETE FROM browser_login_import_sites WHERE profile_id = sqlc.arg(profile_id) AND status = 'waiting';
 
--- name: RemoveImportedBrowserLoginSites :exec
-UPDATE browser_login_import_sites SET status = 'removing', replace = 0, updated_at = sqlc.arg(updated_at)
-WHERE profile_id = sqlc.arg(profile_id) AND status IN ('applying', 'imported');
-
 -- The desktop jar keeps its logins after the key is lost. A headless jar has no other copy of them.
 -- name: DetachBrowserLoginSites :exec
 UPDATE browser_login_import_sites SET
-  status = CASE WHEN runtime = 'headless' THEN 'removing' ELSE 'imported' END,
+  status = CASE WHEN runtime = 'headless' THEN 'removing' ELSE 'imported' END, replace = 0,
   updated_at = sqlc.arg(updated_at)
 WHERE profile_id = sqlc.arg(profile_id) AND status IN ('applying', 'imported');
 

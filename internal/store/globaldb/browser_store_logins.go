@@ -14,7 +14,7 @@ import (
 
 // BrowserLogins stores the browser login import: its state, the site status per jar and the sealed records.
 // Every method that takes a profile ID reads and changes only the rows of that CompozyOS profile.
-type BrowserLogins struct{ DB *sql.DB }
+type BrowserLogins struct{ DB, ReadDB *sql.DB }
 
 func browserLoginError(op string, err error) error {
 	if err != nil {
@@ -67,7 +67,7 @@ func browserLoginSites(rows []sqlcgen.BrowserLoginImportSite) []browserdata.Logi
 // LoginImport returns the import of a CompozyOS profile. A profile with no row has the state "none" and
 // UpdatedAt 0, which SaveLoginImport accepts for the first write.
 func (d *BrowserLogins) LoginImport(ctx context.Context, profile string) (browserdata.LoginImport, error) {
-	row, err := loadBrowserLoginImport(ctx, sqlcgen.New(d.DB), profile)
+	row, err := loadBrowserLoginImport(ctx, sqlcgen.New(d.ReadDB), profile)
 	return row, browserLoginError("read import", err)
 }
 
@@ -85,7 +85,7 @@ func loadBrowserLoginImport(
 
 // ActiveLoginImports returns each import with an active sync, in all CompozyOS profiles. The sync loop owns it.
 func (d *BrowserLogins) ActiveLoginImports(ctx context.Context) ([]browserdata.LoginImport, error) {
-	rows, err := sqlcgen.New(d.DB).ListActiveBrowserLoginImports(ctx)
+	rows, err := sqlcgen.New(d.ReadDB).ListActiveBrowserLoginImports(ctx)
 	if err != nil {
 		return nil, browserLoginError("list active imports", err)
 	}
@@ -183,7 +183,7 @@ func (d *BrowserLogins) LoginSites(
 	ctx context.Context,
 	profile, browserProfile string,
 ) ([]browserdata.LoginSite, error) {
-	q := sqlcgen.New(d.DB)
+	q := sqlcgen.New(d.ReadDB)
 	var rows []sqlcgen.BrowserLoginImportSite
 	var err error
 	if browserProfile == "" {
@@ -199,20 +199,31 @@ func (d *BrowserLogins) LoginSites(
 	return browserLoginSites(rows), nil
 }
 
-// LoginRecords returns the sealed records of one browser profile. It leaves out a record of another generation.
-func (d *BrowserLogins) LoginRecords(
+// Logins returns the rows of one browser profile from one snapshot. The records include the sealed value,
+// and a record of another generation is left out.
+func (d *BrowserLogins) Logins(
 	ctx context.Context,
 	profile, browserProfile string,
-) ([]browserdata.LoginRecord, error) {
-	rows, err := sqlcgen.New(d.DB).ListBrowserLoginRecords(ctx, sqlcgen.ListBrowserLoginRecordsParams{
+) (rows browserdata.LoginRows, err error) {
+	const op = "read logins"
+	tx, err := d.ReadDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return rows, browserLoginError(op, err)
+	}
+	defer func() { joinCleanupError(&err, rollbackTx(tx, op)) }()
+	q := sqlcgen.New(tx)
+	if rows, err = loadLoginSites(ctx, q, profile, browserProfile); err != nil {
+		return rows, browserLoginError(op, err)
+	}
+	records, err := q.ListBrowserLoginRecords(ctx, sqlcgen.ListBrowserLoginRecordsParams{
 		ProfileID: profile, BrowserProfile: browserProfile,
 	})
 	if err != nil {
-		return nil, browserLoginError("list records", err)
+		return rows, browserLoginError(op, err)
 	}
-	out := make([]browserdata.LoginRecord, len(rows))
-	for i, row := range rows {
-		out[i] = browserdata.LoginRecord{
+	rows.Records = make([]browserdata.LoginRecord, len(records))
+	for i, row := range records {
+		rows.Records[i] = browserdata.LoginRecord{
 			BrowserProfile: row.BrowserProfile,
 			Site:           row.Site,
 			Sealed:         row.Sealed,
@@ -222,18 +233,18 @@ func (d *BrowserLogins) LoginRecords(
 			UpdatedAt:      row.UpdatedAt,
 		}
 	}
-	return out, nil
+	return rows, nil
 }
 
 // HasLoginRecords says if any CompozyOS profile has a record, so a missing key means a lost key.
 func (d *BrowserLogins) HasLoginRecords(ctx context.Context) (bool, error) {
-	owners, err := sqlcgen.New(d.DB).ListBrowserLoginRecordOwners(ctx)
+	owners, err := sqlcgen.New(d.ReadDB).ListBrowserLoginRecordOwners(ctx)
 	return len(owners) > 0, browserLoginError("list record owners", err)
 }
 
 // LoginCounts returns the numbers of the status. Imported sites and kept sites can overlap between jars.
 func (d *BrowserLogins) LoginCounts(ctx context.Context, profile string) (browserdata.LoginCounts, error) {
-	q := sqlcgen.New(d.DB)
+	q := sqlcgen.New(d.ReadDB)
 	sites, err := q.CountBrowserLoginSites(ctx, profile)
 	if err != nil {
 		return browserdata.LoginCounts{}, browserLoginError("count sites", err)
