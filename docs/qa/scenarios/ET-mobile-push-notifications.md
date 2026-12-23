@@ -34,8 +34,10 @@ Walk (E2E-011, US-020–US-023, real push; Maestro covers only the simulator pat
    hold routing IDs and states, and no title or body. IT-016 checks each byte that the cloud and
    APNs receive.
 3. Tap the notification. App lock asks for biometrics. The app opens the exact permission card.
-   Swipe the app away from the app switcher and repeat: the cold start opens the same card. Do not
-   use Android **Force stop**. Android then blocks push until the next launch.
+   Swipe the app away from the app switcher and repeat: the cold start opens the same card. On
+   Android, also leave the app with **Home**, run `adb shell am kill <package>`, and repeat: the app
+   stays in the app switcher without a process, and the tap opens the same card. Do not use Android
+   **Force stop**. Android then blocks push until the next launch.
 4. Trigger three requests in one session within 30 seconds. One notification updates in place. The
    second and third make no sound or vibration.
 5. Trigger requests in two sessions, then answer one on the desktop. Only that session's
