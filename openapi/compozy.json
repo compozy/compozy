@@ -5184,6 +5184,9 @@
       },
       "AttentionNotificationPayload": {
         "properties": {
+          "action": {
+            "type": "string"
+          },
           "agent_name": {
             "type": "string"
           },

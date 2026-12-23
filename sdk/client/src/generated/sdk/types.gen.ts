@@ -1400,6 +1400,7 @@ export type AttachSessionRequest = {
 };
 
 export type AttentionNotificationPayload = {
+  action?: string;
   agent_name?: string;
   badge?: string;
   detail: string;

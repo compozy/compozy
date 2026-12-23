@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"time"
 
@@ -23,6 +22,10 @@ const (
 	// browserLoginResource opens the login settings from a notice. The Journal needs a tab, and an import has
 	// none, so its entries also have this ID.
 	browserLoginResource = "browser_logins"
+
+	// The app translates a notice of the logins from its action.
+	browserLoginImported      = "import"
+	browserLoginSourceChanged = "source_change"
 )
 
 func (s *bootState) browserLoginService() core.BrowserLoginService {
@@ -110,43 +113,34 @@ type browserLoginReports struct {
 }
 
 func (r browserLoginReports) report(ctx context.Context, event importer.Event) {
-	sites := fmt.Sprintf("%d sites", event.Sites)
-	if event.Sites == 1 {
-		sites = "1 site"
+	kind := browserLoginImportKind
+	if event.Kind == importer.EventRemoved {
+		kind = browserLoginRemovalKind
 	}
-	// The app translates the kind and reads the number in the summary.
-	entry := browser.JournalEntry{Kind: browserLoginImportKind, Summary: sites}
-	title := "Chrome logins imported"
-	switch event.Kind {
-	case importer.EventSourceChanged:
-		entry.Summary = sites + " from a different Chrome profile"
-		title = "Logins imported from a different Chrome profile"
-	case importer.EventRemoved:
-		entry.Kind = browserLoginRemovalKind
-		title = ""
-	}
-	if err := r.record(ctx, event, entry); err != nil {
+	if err := r.record(ctx, event, kind); err != nil {
 		r.logger.WarnContext(ctx, "Cannot write the login import in the Journal.", "error", err)
 	}
-	if title == "" {
+	if event.Kind == importer.EventRemoved {
 		return
 	}
-	body := "CompozyOS has the logins of " + sites + ". Agents can use them. To remove them, open Settings, Browser."
-	if err := r.notify(ctx, event.ProfileID, title, body); err != nil {
+	if err := r.notify(ctx, event); err != nil {
 		r.logger.WarnContext(ctx, "Cannot store the notice of the login import.", "error", err)
 	}
 }
 
 // record writes in the User scope, because the logins belong to the CompozyOS profile and not to a project.
-func (r browserLoginReports) record(ctx context.Context, event importer.Event, entry browser.JournalEntry) error {
-	entry.TabTitle, entry.CreatedAt = "Chrome logins", r.now().UTC()
+// The app has a label for the kind, so the entry has no summary.
+func (r browserLoginReports) record(ctx context.Context, event importer.Event, kind string) error {
 	return r.journal.Record(ctx, browser.Actor{
 		Kind: browser.ActorHuman, ID: event.CallerID, ProfileID: event.ProfileID,
 		WorkspaceID: workspaceaccess.UserSelector,
-	}, &browser.TabSnapshot{TabID: browserLoginResource, BrowserProfile: "default"}, nil, entry)
+	}, &browser.TabSnapshot{TabID: browserLoginResource, BrowserProfile: "default"}, nil, browser.JournalEntry{
+		Kind: kind, TabTitle: "Chrome logins", CreatedAt: r.now().UTC(),
+	})
 }
 
-func (r browserLoginReports) notify(ctx context.Context, profileID, title, body string) error {
+// notify adds the facts that the app translates. The title and the body are for an app that does not know them.
+func (r browserLoginReports) notify(ctx context.Context, event importer.Event) error {
 	if r.outbox == nil {
 		return errors.New("the notice outbox is unavailable")
 	}
@@ -154,8 +148,13 @@ func (r browserLoginReports) notify(ctx context.Context, profileID, title, body 
 	if err != nil {
 		return err
 	}
+	action, title := browserLoginImported, "Chrome logins imported"
+	if event.Kind == importer.EventSourceChanged {
+		action, title = browserLoginSourceChanged, "Logins imported from a different Chrome profile"
+	}
 	return r.outbox.EnqueueOperatorNotice(ctx, notifications.OperatorNotice{
-		Kind: "browser_login_import", Resource: browserLoginResource, NotificationID: id, ProfileID: profileID,
-		Title: title, Body: body, At: r.now().UTC(),
+		Kind: "browser_login_import", Action: action, Resource: browserLoginResource,
+		NotificationID: id, ProfileID: event.ProfileID, Title: title,
+		Body: "Agents can use these accounts. To remove them, open Settings, Browser.", At: r.now().UTC(),
 	})
 }

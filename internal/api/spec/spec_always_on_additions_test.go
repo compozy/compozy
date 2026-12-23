@@ -154,8 +154,8 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/paths/~1api~1sessions~1catalog-stream", []string{"action", "kind", "resource"}},
 	// #2141: the attention bell can carry the repair target of an ended MCP OAuth grant.
 	{"#/components/schemas/AttentionNotificationPayload", []string{"mcp_auth"}},
-	// The attention bell can open the resource of a notice that has no session.
-	{"#/components/schemas/AttentionNotificationPayload", []string{"resource"}},
+	// The attention bell can name and open the subject of a notice that has no session.
+	{"#/components/schemas/AttentionNotificationPayload", []string{"action", "resource"}},
 }
 
 // addAlwaysOnHardeningSchemas copies exactly the approved fields from the current document into

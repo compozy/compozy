@@ -28,7 +28,8 @@ type AttentionNotificationPayload struct {
 	SessionType string                `json:"session_type,omitempty"`
 	InstanceID  string                `json:"instance_id,omitempty"`
 	MCPAuth     *MCPAuthNoticePayload `json:"mcp_auth,omitempty"`
-	// Resource names what an operator notice is about, as the live notice event does.
+	// Action and Resource say what an operator notice is about, as the live notice event does.
+	Action   string `json:"action,omitempty"`
 	Resource string `json:"resource,omitempty"`
 }
 

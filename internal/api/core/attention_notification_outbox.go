@@ -32,7 +32,7 @@ func (h *BaseHandlers) queuedOperatorNotificationItems(
 		items = append(items, contract.AttentionNotificationPayload{
 			ID: notice.NotificationID, Kind: "operator-notice", SourceID: notice.SessionID,
 			WorkspaceID: notice.WorkspaceID, Title: notice.Title, Detail: notice.Body, OccurredAt: notice.At,
-			Resource: notice.Resource,
+			Action: notice.Action, Resource: notice.Resource,
 		})
 	}
 	return items, nil
