@@ -5,6 +5,7 @@ import type { Unstable_DirectiveFormatter, Unstable_TriggerItem } from "@assista
 import { humanizeAgentSlug } from "@compozy/client-core/identity";
 import { agentIdentityOf } from "@/systems/agent/lib/agent-identity";
 import { isAgentCommandPrefix } from "@/systems/session/lib/agent-command-syntax";
+import { pathMentionToken } from "@/systems/session/lib/path-mention-token";
 import type { AgentPayload } from "@/systems/agent";
 import type {
   SessionFileEntry,
@@ -18,6 +19,7 @@ export {
   parseAgentCommandMessage,
   type AgentCommandMessage,
 } from "@/systems/session/lib/agent-command-syntax";
+export { pathMentionToken };
 
 /** Directive type of every `@` mention chip; skills keep their own type. */
 export const MENTION_DIRECTIVE_TYPE = "session-mention";
@@ -58,26 +60,6 @@ export function detectMentionTrigger(text: string, cursor: number): SessionMenti
     return { offset: index, query: upToCursor.slice(index + 1) };
   }
   return null;
-}
-
-/** The daemon trims these from an unquoted token's end (Business Rule 2). */
-const TRIMMED_TRAILING_RE = /[.,;:!?)\]}'"]$/u;
-
-/** Unquoted, these leading characters change what the daemon reads the token as. */
-const RESERVED_PATH_PREFIXES = ["@", "session:"] as const;
-
-/**
- * The token a picked path serializes to. A path the daemon would split at
- * whitespace, trim at its end, or read as something else (`@@notes.md` is no
- * token, `@session:notes.md` is a session lookup) is quoted, so the sent text
- * always names exactly the picked target (US-002.EC-1).
- */
-export function pathMentionToken(path: string): string {
-  const quote =
-    WHITESPACE_RE.test(path) ||
-    TRIMMED_TRAILING_RE.test(path) ||
-    RESERVED_PATH_PREFIXES.some(prefix => path.startsWith(prefix));
-  return quote ? `@"${path}"` : `@${path}`;
 }
 
 export function sessionMentionToken(sessionId: string): string {

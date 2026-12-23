@@ -1,6 +1,7 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/files";
 import {
+  apiClient,
   apiClientFor,
   apiErrorCode,
   apiRequestFailed,
@@ -14,6 +15,8 @@ import { apiErrorDetails, remoteRejectionMessage } from "@/lib/remote-error-copy
 export type FileEntriesResponse = OperationResponse<"listSessionFileEntries", 200>;
 export type FileEntry = FileEntriesResponse["entries"][number];
 export type FileContentResponse = OperationResponse<"readSessionFileContent", 200>;
+/** A page URL for one HTML file; anyone who holds it can load the page until it expires. */
+export type FilePreviewGrant = OperationResponse<"createFilePreview", 200>["preview"];
 export type FileRootPayload = FileEntriesResponse["root"];
 export type FileFindResponse = OperationResponse<"findSessionFiles", 200>;
 export type FileFindMatch = FileFindResponse["results"][number];
@@ -138,6 +141,41 @@ export async function readFileContent(
     throwFilesError(result.response, result.error, fallback);
   }
   return requireResponseData(result.data, result.response, fallback);
+}
+
+/**
+ * Creates or renews the page URL of one HTML file. Only the daemon on this computer serves
+ * preview pages, so the request never goes to a remote computer.
+ */
+export async function createFilePreview(
+  root: { workspaceId: string; worktreeId?: string },
+  path: string,
+  options: { allProfiles?: boolean } = {},
+  signal?: AbortSignal
+): Promise<FilePreviewGrant> {
+  const fallback = m.files_couldnt_load_the_preview({}, { locale: getLocale() });
+  const query = options.allProfiles ? { all_profiles: true } : {};
+  const result = root.worktreeId
+    ? await apiClient.POST(
+        "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/files/previews",
+        {
+          params: {
+            path: { workspace_id: root.workspaceId, worktree_id: root.worktreeId },
+            query,
+          },
+          body: { path },
+          signal,
+        }
+      )
+    : await apiClient.POST("/api/workspaces/{workspace_id}/files/previews", {
+        params: { path: { workspace_id: root.workspaceId }, query },
+        body: { path },
+        signal,
+      });
+  if (apiRequestFailed(result.response, result.error)) {
+    throwFilesError(result.response, result.error, fallback);
+  }
+  return requireResponseData(result.data, result.response, fallback).preview;
 }
 
 /** Ranks the root's paths by fuzzy name match on the daemon (ADR-005); `q` is never empty. */

@@ -3,58 +3,14 @@ import { useLocale } from "@compozy/i18n/react";
 import type { KeyboardEvent } from "react";
 import { useEffect, useRef } from "react";
 
-import {
-  Button,
-  InputGroup,
-  InputGroupInput,
-  Kbd,
-  Toggle,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@compozy/ui";
+import { InputGroup, InputGroupInput } from "@compozy/ui";
 import { CaseSensitive, ChevronDown, ChevronUp, X } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
 
 import type { UseViewerFindResult } from "../hooks/use-viewer-find";
 import { findCountLabel } from "../lib/find-in-text";
-
-function BarAction({
-  label,
-  shortcut,
-  onClick,
-  disabled,
-  children,
-}: {
-  label: string;
-  shortcut: string;
-  onClick: () => void;
-  disabled?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            type="button"
-            variant="quiet"
-            size="icon-sm"
-            aria-label={label}
-            disabled={disabled}
-            onClick={onClick}
-          />
-        }
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>
-        {label} <Kbd>{shortcut}</Kbd>
-      </TooltipContent>
-    </Tooltip>
-  );
-}
+import { FilesIconButton } from "./files-icon-button";
 
 export interface ViewerFindBarProps {
   find: UseViewerFindResult;
@@ -95,7 +51,7 @@ export function ViewerFindBar({ find, truncated, onClose }: ViewerFindBarProps) 
       <search
         aria-label={m.files_find_in_file({}, { locale })}
         data-testid="viewer-find-bar"
-        className="@container/find flex w-full flex-col gap-1 border-b border-line bg-popover p-1 @md/viewer:absolute @md/viewer:top-2 @md/viewer:end-3 @md/viewer:w-96 @md/viewer:rounded-md @md/viewer:border @md/viewer:shadow-pop"
+        className="@container/find flex min-h-9 w-full flex-col justify-center gap-1 border-b border-line-soft bg-popover px-2 py-1 @md/viewer:absolute @md/viewer:end-2 @md/viewer:top-2 @md/viewer:min-h-0 @md/viewer:w-96 @md/viewer:rounded-md @md/viewer:border @md/viewer:border-line @md/viewer:p-1 @md/viewer:shadow-pop"
       >
         <div className="flex flex-wrap items-center gap-0.5">
           <InputGroup className="h-control-compact min-w-0 flex-1 @max-xs/find:basis-full">
@@ -121,41 +77,36 @@ export function ViewerFindBar({ find, truncated, onClose }: ViewerFindBarProps) 
           >
             <bdi dir="ltr">{label}</bdi>
           </span>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Toggle
-                  size="sm"
-                  aria-label={m.files_match_case({}, { locale })}
-                  pressed={find.matchCase}
-                  onPressedChange={find.setMatchCase}
-                  className="h-6 min-w-6 rounded-xxs px-1"
-                />
-              }
-            >
-              <CaseSensitive aria-hidden className="size-3.5" />
-            </TooltipTrigger>
-            <TooltipContent>{m.files_match_case({}, { locale })}</TooltipContent>
-          </Tooltip>
-          <BarAction
+          <FilesIconButton
+            label={m.files_match_case({}, { locale })}
+            active={find.matchCase}
+            onClick={() => find.setMatchCase(!find.matchCase)}
+          >
+            <CaseSensitive aria-hidden />
+          </FilesIconButton>
+          <FilesIconButton
             label={m.files_previous_match({}, { locale })}
             shortcut="Shift+Enter"
             onClick={find.previous}
             disabled={find.matches.length === 0}
           >
-            <ChevronUp aria-hidden className="size-3.5" />
-          </BarAction>
-          <BarAction
+            <ChevronUp aria-hidden />
+          </FilesIconButton>
+          <FilesIconButton
             label={m.files_next_match({}, { locale })}
             shortcut="Enter"
             onClick={find.next}
             disabled={find.matches.length === 0}
           >
-            <ChevronDown aria-hidden className="size-3.5" />
-          </BarAction>
-          <BarAction label={m.files_close_find({}, { locale })} shortcut="Esc" onClick={onClose}>
-            <X aria-hidden className="size-3.5" />
-          </BarAction>
+            <ChevronDown aria-hidden />
+          </FilesIconButton>
+          <FilesIconButton
+            label={m.files_close_find({}, { locale })}
+            shortcut="Esc"
+            onClick={onClose}
+          >
+            <X aria-hidden />
+          </FilesIconButton>
         </div>
         {truncated ? (
           <p className="px-1.5 text-xs text-muted-foreground" data-testid="viewer-find-truncated">

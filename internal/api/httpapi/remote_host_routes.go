@@ -78,7 +78,7 @@ func newRemoteOperatorRouter(handlers *Handlers, browser bool) *gin.Engine {
 func buildRemoteRoutes(browser bool, register func(*RemoteRoutes)) *gin.Engine {
 	router := ginutil.NewEngine()
 	router.RedirectTrailingSlash = false
-	router.Use(gin.Recovery(), remoteOperatorBoundary(browser), core.ProfileLabels)
+	router.Use(filePreviewBoundary(), gin.Recovery(), remoteOperatorBoundary(browser), core.ProfileLabels)
 	ginutil.QuietDebug(func() {
 		register(&RemoteRoutes{router})
 	})

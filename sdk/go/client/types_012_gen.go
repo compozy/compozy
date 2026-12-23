@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// HeartbeatMutationResponse is a daemon API value.
+type HeartbeatMutationResponse struct {
+	Heartbeat HeartbeatPolicyPayload   `json:"heartbeat"`
+	Revision  HeartbeatRevisionPayload `json:"revision"`
+}
+
 // HeartbeatPolicyPayload is a daemon API value.
 type HeartbeatPolicyPayload struct {
 	Actions          []ActionDecl                       `json:"actions"`
@@ -438,11 +444,3 @@ type InputRefKind string
 
 // InputType is a daemon API value.
 type InputType string
-
-// InspectRequest is a daemon API value.
-type InspectRequest struct {
-	Protocol     string `json:"protocol"`
-	ControllerID string `json:"controller_computer_id"`
-	SessionID    string `json:"session_id"`
-	RequestID    string `json:"request_id,omitempty"`
-}

@@ -86,6 +86,34 @@ func (c *Client) CreateAutomationTrigger(ctx context.Context, params CreateAutom
 	return &out, nil
 }
 
+// CreateFilePreviewParams carries the path, query, and header parameters.
+type CreateFilePreviewParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// CreateFilePreview Create or renew the isolated preview of a project HTML file
+func (c *Client) CreateFilePreview(ctx context.Context, params CreateFilePreviewParams, body FilePreviewRequest) (*FilePreviewResponse, error) {
+	path := "/api/workspaces/{workspace_id}/files/previews"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out FilePreviewResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // CreateLoopParams carries the path, query, and header parameters.
 type CreateLoopParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -297,6 +325,36 @@ func (c *Client) CreateWorktree(ctx context.Context, params CreateWorktreeParams
 	return &out, nil
 }
 
+// CreateWorktreeFilePreviewParams carries the path, query, and header parameters.
+type CreateWorktreeFilePreviewParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	WorktreeID  string  `url:"worktree_id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// CreateWorktreeFilePreview Create or renew the isolated preview of a worktree HTML file
+func (c *Client) CreateWorktreeFilePreview(ctx context.Context, params CreateWorktreeFilePreviewParams, body FilePreviewRequest) (*FilePreviewResponse, error) {
+	path := "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/files/previews"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{worktree_id}", url.PathEscape(params.WorktreeID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out FilePreviewResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // CurateProviderModelParams carries the path, query, and header parameters.
 type CurateProviderModelParams struct {
 	ProviderID string `url:"provider_id"`
@@ -386,53 +444,5 @@ func (c *Client) DeleteAgent(ctx context.Context, params DeleteAgentParams) (*De
 // DeleteAgentHeartbeatParams carries the path, query, and header parameters.
 type DeleteAgentHeartbeatParams struct {
 	Name    string  `url:"name"`
-	Profile *string `url:"profile"`
-}
-
-// DeleteAgentHeartbeat Delete HEARTBEAT.md through managed authoring
-func (c *Client) DeleteAgentHeartbeat(ctx context.Context, params DeleteAgentHeartbeatParams, body HeartbeatDeleteByPathRequest) (*HeartbeatMutationResponse, error) {
-	path := "/api/agents/{name}/heartbeat"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out HeartbeatMutationResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteAgentSoulParams carries the path, query, and header parameters.
-type DeleteAgentSoulParams struct {
-	Name    string  `url:"name"`
-	Profile *string `url:"profile"`
-}
-
-// DeleteAgentSoul Delete SOUL.md through managed authoring
-func (c *Client) DeleteAgentSoul(ctx context.Context, params DeleteAgentSoulParams, body AgentSoulDeleteByPathRequest) (*AgentSoulMutationResponse, error) {
-	path := "/api/agents/{name}/soul"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentSoulMutationResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteAutomationJobParams carries the path, query, and header parameters.
-type DeleteAutomationJobParams struct {
-	ID      string  `url:"id"`
 	Profile *string `url:"profile"`
 }

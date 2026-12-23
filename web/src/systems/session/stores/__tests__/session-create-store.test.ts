@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ADVANCED_DEFAULTS } from "../../lib/session-create-draft";
+import { primarySessionFixture } from "../../mocks/fixtures";
 import { createSessionCreateStore } from "../session-create-store";
 
 // Suite: session-create store transitions
@@ -74,6 +75,33 @@ describe("session-create store", () => {
     store.trigger.environmentSelected({ environment: { kind: "root" } });
 
     expect(store.getSnapshot().context.pendingSubmit).toBeNull();
+  });
+
+  it("Should hand the created session once to the surface that opened the dialog", async () => {
+    const store = createSessionCreateStore();
+    const onCreated = vi.fn();
+    const create = async () => {
+      store.trigger.submissionRequested({
+        agentName: "general",
+        execute: async () => primarySessionFixture,
+        navigate: async () => {},
+        workspaceId: "ws_alpha",
+      });
+      await vi.waitFor(() =>
+        expect(store.getSnapshot().context.operation).toEqual({ status: "idle" })
+      );
+    };
+    store.trigger.dialogOpened({ agentName: "general", workspaceId: "ws_alpha", onCreated });
+    await create();
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith(primarySessionFixture, "local");
+
+    // A later session belongs to the surface that asks for it.
+    store.trigger.dialogOpened({ agentName: "general", workspaceId: "ws_alpha" });
+    await create();
+    store.trigger.dialogOpened({ agentName: "general", workspaceId: "ws_alpha", onCreated });
+    store.trigger.dialogOpenChanged({ open: false });
+    await create();
+    expect(onCreated).toHaveBeenCalledOnce();
   });
 
   it("Should keep palette fallback on submitting then idle without dialog navigation [RA0262]", () => {

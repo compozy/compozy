@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// LoopNoProgress is a daemon API value.
+type LoopNoProgress struct {
+	Window int `json:"window"`
+}
+
 // LoopNodeAmendRequest is a daemon API value.
 type LoopNodeAmendRequest struct {
 	Generation int                      `json:"generation,omitzero"`

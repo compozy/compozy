@@ -99,12 +99,19 @@ function rootPrefix(root: FilesRootRef): string {
  * session scope query does not survive that resolution, so callers rewrite asset URLs through
  * `rawAssetUrl`.
  */
-export function rawFileUrl(root: FilesRootRef, path: string, version?: number): string {
+export function rawFileUrl(root: FilesRootRef, path: string, version?: string): string {
   const url = new URL(`${rootPrefix(root)}/files/raw/${encodePath(path)}`, window.location.origin);
   // Session reads look the session up across profiles, like every other session files read.
   if (root.kind === "session") url.searchParams.set("all_profiles", "true");
   // A new version is a new URL, so media, PDF and image elements request the bytes again.
-  if (version) url.searchParams.set("v", String(version));
+  if (version) url.searchParams.set("v", version);
+  return url.href;
+}
+
+/** The raw-bytes URL that saves the file: the daemon answers it as an attachment. */
+export function rawDownloadUrl(root: FilesRootRef, path: string): string {
+  const url = new URL(rawFileUrl(root, path));
+  url.searchParams.set("download", "1");
   return url.href;
 }
 
