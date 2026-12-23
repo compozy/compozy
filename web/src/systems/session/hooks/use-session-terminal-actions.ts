@@ -16,6 +16,7 @@ import {
   listedSessionTerminals,
   sessionTerminalAvailability,
   sessionTerminalSummary,
+  sessionTerminalToToggle,
 } from "../lib/session-terminal-summary";
 import { subscribeSessionTerminalToggle } from "../lib/session-terminal-toggle-request";
 import { useSessionTerminalControls } from "./use-session-terminal-controls";
@@ -41,6 +42,23 @@ function useTerminalAgentName(workspaceId: string, sessionId: string) {
   };
 }
 
+/** Answers the keymap action for this session window, and for the terminals that it shows. */
+function useTerminalToggleShortcut(
+  windowId: string,
+  { toggle, holds }: { toggle: () => void; holds: (windowId: string) => boolean }
+) {
+  const onToggle = useEffectEvent(toggle);
+  const onHolds = useEffectEvent(holds);
+  useEffect(
+    () =>
+      subscribeSessionTerminalToggle(windowId, {
+        toggle: () => onToggle(),
+        holds: id => onHolds(id),
+      }),
+    [windowId]
+  );
+}
+
 export function useSessionTerminalActions({
   windowId,
   scope,
@@ -61,7 +79,7 @@ export function useSessionTerminalActions({
 
   const terminalIds = [...new Set([...model.terminals.map(row => row.terminal.id), ...created])];
   const shown = useShownTerminals(terminalIds);
-  const { live, idle, unavailable, unknown } = sessionTerminalAvailability(model);
+  const { live, idle, status, unavailable, unknown } = sessionTerminalAvailability(model);
   const opensList = unknown || live.length > 1 || (live.length === 0 && !canOperate);
 
   const open = (terminalId: string) => {
@@ -81,25 +99,16 @@ export function useSessionTerminalActions({
       hide();
       return;
     }
-    const last = live.find(row => row.terminal.id === windows.hiddenId) ?? live[0];
-    const target = last?.terminal.id ?? runningCreated();
+    const target = sessionTerminalToToggle(live, windows.hiddenId) ?? runningCreated();
     if (target) open(target);
     else if (unknown) setListOpen(true);
     else createAndOpen();
   };
 
-  const onToggle = useEffectEvent(toggle);
-  const holds = useEffectEvent((id: string) =>
-    windows.shownNow(terminalIds).some(window => window.id === id)
-  );
-  useEffect(
-    () =>
-      subscribeSessionTerminalToggle(windowId, {
-        toggle: () => onToggle(),
-        holds: id => holds(id),
-      }),
-    [windowId]
-  );
+  useTerminalToggleShortcut(windowId, {
+    toggle,
+    holds: id => windows.shownNow(terminalIds).some(window => window.id === id),
+  });
 
   const nothingToShow = !canOperate && !unknown && model.terminals.length === 0;
   if (!windows.available || nothingToShow) return null;
@@ -109,6 +118,12 @@ export function useSessionTerminalActions({
       terminalScope(scope.workspaceId, scope.profile, false, scope.computerId)
     );
     void queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true });
+  };
+  const operatorActions = {
+    onStop: (row: SessionTerminal) => stop.mutate(row),
+    onCreate: createAndOpen,
+    onCloseIdle:
+      idle.length > 1 ? () => closeIdle.mutate(idle.map(row => row.terminal.id)) : undefined,
   };
   return {
     summary: sessionTerminalSummary(model, unavailable, locale),
@@ -124,18 +139,13 @@ export function useSessionTerminalActions({
         detail: agentName(row),
         current: shown.has(row.terminal.id),
       })),
-      status: model.pending ? "loading" : unavailable ? "failed" : "ready",
+      status,
       stopping,
       creating: create.isPending,
       closingIdle: closeIdle.isPending,
       onRetry: retry,
       onOpen: open,
-      onStop: canOperate ? (row: SessionTerminal) => stop.mutate(row) : undefined,
-      onCreate: canOperate ? createAndOpen : undefined,
-      onCloseIdle:
-        canOperate && idle.length > 1
-          ? () => closeIdle.mutate(idle.map(row => row.terminal.id))
-          : undefined,
+      ...(canOperate ? operatorActions : {}),
       onHide: shown.size > 0 ? hide : undefined,
     },
   } as const;
