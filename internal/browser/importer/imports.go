@@ -154,7 +154,8 @@ func (s *Service) announced(ctx context.Context, announced bool) error {
 
 func (p importPlan) actor() browser.Actor {
 	return browser.Actor{
-		Kind: browser.ActorHuman, ID: p.caller.ID, ProfileID: p.caller.ProfileID, WorkspaceID: p.signIn.WorkspaceID,
+		Kind: browser.ActorHuman, IsOperator: true, ID: p.caller.ID,
+		ProfileID: p.caller.ProfileID, WorkspaceID: p.signIn.WorkspaceID,
 	}
 }
 

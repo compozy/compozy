@@ -92,6 +92,22 @@ bun run --cwd desktop build
 Local packages are unsigned unless signing credentials are supplied. The production release job
 requires signing; it does not silently publish an unsigned Windows package.
 
+## macOS signing check
+
+Use this check to test a signed macOS app before a release. For example, macOS keychain access depends on the signature.
+
+1. Dispatch Release with `macos_signing_check=true` and the intended release ref, version, and channel.
+   Leave `windows_signing_check` off. Together, the two checks leave no app to build.
+2. Confirm `Verify macOS provenance and updater archive` passed.
+3. Download the run artifact `macos-signing-check-<version>`. GitHub keeps it for seven days.
+
+The check builds, signs, and notarizes only the macOS arm64 app. It creates no release or tag and
+uploads no release artifacts. A second run with the same version from the same branch cancels the first.
+
+The artifact contains the app archive and `web-dist.zip`. The app embeds the pinned web assets, which can be
+older than the release ref. To test the web UI of that ref, extract `web-dist.zip` and set
+`COMPOZY_WEB_DIST_DIR` to its `dist` folder before you start the daemon.
+
 ## Publish a generation
 
 ```bash
