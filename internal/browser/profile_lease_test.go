@@ -236,6 +236,8 @@ type testJar struct {
 	accept int
 	// deaf pages do not see the end of their browser process.
 	deaf bool
+	// hold keeps the driver of each new page in its close until the test closes the channel.
+	hold chan struct{}
 }
 
 func (j *testJar) connect() testJarClient {
@@ -410,6 +412,7 @@ type loginTestPage struct {
 	servicePage
 	testJarClient
 	deaf    bool
+	hold    chan struct{}
 	address string
 	// loaded has the logins of the jar at the first request of the page, and at each new address.
 	loaded map[string]string
@@ -417,6 +420,17 @@ type loginTestPage struct {
 }
 
 func (p *loginTestPage) Runtime() RuntimeKind { return RuntimeKind(p.jar.runtime) }
+
+func (p *loginTestPage) Close(ctx context.Context) error {
+	if p.hold != nil {
+		select {
+		case <-p.hold:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return p.servicePage.Close(ctx)
+}
 
 func (p *loginTestPage) Call(
 	ctx context.Context, sid string, epoch uint64, method string, params, out any,
@@ -718,7 +732,7 @@ func (l *loginLab) jar(profile string, runtime LoginRuntime) *testJar {
 }
 
 func (l *loginLab) newPage(jar *testJar) *loginTestPage {
-	page := &loginTestPage{testJarClient: jar.connect(), deaf: jar.deaf}
+	page := &loginTestPage{testJarClient: jar.connect(), deaf: jar.deaf, hold: jar.hold}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.pages = append(l.pages, page)
@@ -1719,6 +1733,40 @@ func TestImportedLogins(t *testing.T) {
 		}
 		l.require("repeat", profileDefault, jarDesktop, alphaSite, jarState{})
 		l.require("repeat", profileDefault, jarDesktop, betaSite, jarState{login: ownOne})
+	})
+	t.Run("Should give a new page the changes that came while the last page was closing", func(t *testing.T) {
+		t.Parallel()
+		for _, runtime := range []LoginRuntime{jarDesktop, jarHeadless} {
+			l := newLoginLab(t)
+			jar := l.jar(profileDefault, runtime)
+			hold := make(chan struct{})
+			jar.hold = hold
+			old := l.open(profileDefault, runtime)
+			jar.hold = nil
+			l.importAll(profileDefault,
+				chromeLogin(alphaSite, chromeOne), chromeLogin(betaSite, chromeOne), chromeLogin(gammaSite, chromeOne))
+			requireOK(t, l.m.Close(l.ctx, l.actor, old))
+			// The site renews this login after the last checkpoint. The record has the old value.
+			jar.put(testLogin(gammaSite, chromeTwo))
+			l.sync(profileDefault, chromeLogin(betaSite, chromeTwo))
+			result := l.apply(LoginChange{Targets: []string{profileDefault}, Remove: []string{alphaSite}})
+			if len(result.Failed) != 0 || len(result.Waiting) != 2 {
+				t.Errorf(
+					"The removal names %d waiting and %d failed browsers.",
+					len(result.Waiting),
+					len(result.Failed),
+				)
+			}
+			l.require("closing page", profileDefault, runtime, alphaSite, jarState{siteRemoving, chromeOne})
+			tab := l.open(profileDefault, runtime)
+			l.requireLoaded("new page", tab, map[string]string{betaSite: chromeTwo, gammaSite: chromeTwo})
+			l.require("new page", profileDefault, runtime, alphaSite, jarState{})
+			l.require("new page", profileDefault, runtime, betaSite, jarState{siteImported, chromeTwo})
+			close(hold)
+			l.m.cleanup.Wait()
+			l.checkpointTab(tab)
+			l.requireRecord("checkpoint", profileDefault, gammaSite, chromeTwo)
+		}
 	})
 	t.Run("Should end the sync and forget the logins of a cleared browser profile", func(t *testing.T) {
 		t.Parallel()

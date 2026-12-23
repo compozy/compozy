@@ -19,10 +19,14 @@ func (s *runtimeState) joinJar(ctx context.Context, l *ProfileLease, tab pageKey
 	if _, ok := l.tabs[tab]; !ok {
 		return missingTab()
 	}
+	var err error
 	if j := l.logins; j == nil || !j.prepared || j.process != processOf(page) {
-		if err := s.prepareJar(ctx, l, page); err != nil {
-			return err
-		}
+		err = s.prepareJar(ctx, l, page)
+	} else if j.retry {
+		err = s.repairJar(ctx, l, page, j)
+	}
+	if err != nil {
+		return err
 	}
 	l.joinLocked(tab, page)
 	return nil
@@ -50,6 +54,19 @@ func (s *runtimeState) prepareJar(ctx context.Context, l *ProfileLease, page Coo
 		slog.WarnContext(ctx, "Cannot apply the imported logins to a new browser.", "error", err)
 	}
 	j.prepared = true
+	return ctx.Err()
+}
+
+// repairJar completes a login change that no open page took. The jar can be newer than its checkpoint and its
+// record, so it does not start again: only the sites that changed get the record.
+func (s *runtimeState) repairJar(ctx context.Context, l *ProfileLease, page CookieJar, j *loginJar) error {
+	records, err := s.clearLogins(ctx, l, page, j)
+	if err != nil {
+		return err
+	}
+	if err := s.receiveLogins(ctx, l, page, j, records); err != nil {
+		slog.WarnContext(ctx, "Cannot apply the imported logins to a new page.", "error", err)
+	}
 	return ctx.Err()
 }
 

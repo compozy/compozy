@@ -325,6 +325,10 @@ func (s *runtimeState) applyTarget(ctx context.Context, t *loginTarget, result *
 		step, cancel := context.WithTimeout(ctx, loginStepTimeout)
 		defer cancel()
 		open, err = l.withPageLocked(func(page CookieJar) error { return s.settleLogins(step, l, page, j) })
+		if !open {
+			// Each page is closing, or a new page does not have its jar yet. The new page completes the change.
+			j.retry = true
+		}
 	}
 	if err != nil {
 		slog.WarnContext(ctx, "Cannot apply the imported logins to an open browser.", "error", err)
