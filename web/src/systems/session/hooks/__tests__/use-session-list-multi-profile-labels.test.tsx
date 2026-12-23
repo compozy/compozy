@@ -2371,7 +2371,7 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
 describe("unanimousInstanceThreads", () => {
   const entry = (status: "ok" | "unavailable", mode?: "include" | "exclude" | "only") => ({
     status,
-    pages: [{ ...(mode ? { instance_threads: mode } : {}) }] as never,
+    pages: [mode ? { instance_threads: mode } : {}] as never,
   });
 
   it("Should echo a mode every answered profile applied, and none otherwise", () => {
