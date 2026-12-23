@@ -14,6 +14,8 @@ if [[ ! -r $env_file ]]; then
   echo "Copy infra/demo-computer/demo.env.example to $env_file and set its values." >&2
   exit 2
 fi
+# Only the settings file of this computer can allow the production cloud, not the calling shell.
+unset DEMO_STORE_REVIEW
 set -a
 # shellcheck source=/dev/null
 source "$env_file"
