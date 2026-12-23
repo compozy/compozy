@@ -418,6 +418,8 @@
     "browser_requested_sign_in": "Solicitou login",
     "browser_acknowledged_sign_in": "Confirmou a solicitação de login",
     "browser_answered_the_sign_in_request": "Respondeu à solicitação de login",
+    "browser_imported_chrome_logins": "Importou logins do Chrome",
+    "browser_removed_imported_logins": "Removeu os logins importados",
     "browser_an_action_failed": "Uma ação falhou",
     "browser_other_activity": "Outra atividade",
     "browser_this_computer_does_not_support_the_selected_filters": "Este computador não aceita os filtros selecionados.",

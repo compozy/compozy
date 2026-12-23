@@ -25,6 +25,9 @@ interface JournalKind {
   family: string;
 }
 
+/** The daemon writes this tab for a login import. It covers a browser profile, so it has no tab. */
+export const JOURNAL_LOGINS_TAB = "browser_logins";
+
 const kinds = new Map<string, JournalKind>([
   ["open", { label: m.browser_opened_the_tab, icon: Globe, tone: "neutral", family: "navigation" }],
   ["close", { label: m.browser_closed_the_tab, icon: X, tone: "neutral", family: "tab" }],
@@ -74,6 +77,24 @@ const kinds = new Map<string, JournalKind>([
       icon: KeyRound,
       tone: "attn",
       family: "sign-in",
+    },
+  ],
+  [
+    "login-import",
+    {
+      label: m.browser_imported_chrome_logins,
+      icon: KeyRound,
+      tone: "neutral",
+      family: "login-import",
+    },
+  ],
+  [
+    "login-remove",
+    {
+      label: m.browser_removed_imported_logins,
+      icon: KeyRound,
+      tone: "neutral",
+      family: "login-import",
     },
   ],
   [
