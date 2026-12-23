@@ -616,7 +616,7 @@ describe("useTerminalAggregateStream", () => {
   it("Should reread the input requests of every project when one of them changes", () => {
     const { opened, client } = renderSelection(terminalAggregateScope([], "work", false));
     const requests = terminalKeys.inputRequests({ workspaceId: "ws-b", profileKey: "work" });
-    client.setQueryData(requests, { pending: [], history: [] });
+    client.setQueryData(requests, { pending: [], resolved: [] });
 
     opened[0].fake.emit("terminal.input_changed", {
       terminal_id: DEV_SERVER_TERMINAL.id,

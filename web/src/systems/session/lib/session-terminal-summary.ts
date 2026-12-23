@@ -44,6 +44,17 @@ export function sessionTerminalSummary(
   };
 }
 
+/** What the header can do with the catalog that it has: the live rows, or no answer yet. */
+export function sessionTerminalAvailability({ terminals, pending, error }: SessionTerminals) {
+  const unavailable = error !== null && terminals.length === 0;
+  return {
+    live: terminals.filter(row => row.state !== "exited"),
+    idle: terminals.filter(row => row.state === "idle"),
+    unavailable,
+    unknown: pending || unavailable,
+  };
+}
+
 /** Every live terminal, then the newest few that ended. */
 export function listedSessionTerminals(terminals: readonly SessionTerminal[]): SessionTerminal[] {
   const exited = terminals.filter(row => row.state === "exited").slice(0, MAX_EXITED);

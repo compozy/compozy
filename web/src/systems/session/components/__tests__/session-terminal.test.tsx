@@ -304,6 +304,14 @@ describe("Session Terminal button", () => {
     expect(userOpen).not.toHaveBeenCalled();
   });
 
+  it("opens the list of a single terminal from the context menu, without a toggle", async () => {
+    const { user, userOpen } = renderButton({ terminals: [running] });
+    const button = await screen.findByRole("button", { name: /1 open/ });
+    await user.pointer({ keys: "[MouseRight]", target: button });
+    expect(await screen.findByRole("button", { name: "New terminal" })).toBeInTheDocument();
+    expect(userOpen).not.toHaveBeenCalled();
+  });
+
   it("puts a subagent's question first, under the agent's name", async () => {
     const { user } = renderButton({
       terminals: [running, AGENT_SUDO_TERMINAL],
