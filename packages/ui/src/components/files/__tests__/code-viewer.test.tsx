@@ -136,6 +136,17 @@ describe("CodeViewer", () => {
   describe("Selection action", () => {
     async function renderSelectable(viewHeight = 400) {
       const onAdd = vi.fn();
+      // The viewer reads its height once, when it mounts, and renders only the rows near the view.
+      // The layout must be in place before that: without a height, only lines 1 to 10 exist.
+      // Lines are 20 px high, the first one at the top of the viewer.
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+        this: Element
+      ) {
+        const line = Number(this.getAttribute("data-line") ?? 0);
+        return line > 0
+          ? new DOMRect(60, (line - 1) * 20, 500, 20)
+          : new DOMRect(0, 0, 800, viewHeight);
+      });
       const { container } = render(
         <CodeViewer
           path="internal/a.go"
@@ -154,15 +165,6 @@ describe("CodeViewer", () => {
         />
       );
       await waitFor(() => expect(renderedLine(container, 12)).not.toBeNull());
-      // Lines are 20 px high, the first one at the top of the viewer.
-      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
-        this: Element
-      ) {
-        const line = Number(this.getAttribute("data-line") ?? 0);
-        return line > 0
-          ? new DOMRect(60, (line - 1) * 20, 500, 20)
-          : new DOMRect(0, 0, 800, viewHeight);
-      });
       const source = container.querySelector<HTMLElement>('[data-slot="code-viewer-source"]')!;
       /** Selects from the start of `from` to the start of `to`. */
       const select = (from: number, to: number) => {
