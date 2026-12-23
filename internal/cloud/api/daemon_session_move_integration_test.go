@@ -1355,10 +1355,18 @@ func TestDaemonSessionMovePeerScopes(t *testing.T) {
 
 func waitMoveFixtureScopes(t *testing.T, lab moveDaemonLab, scope remoteproto.Scope) {
 	t.Helper()
+	want := []remoteproto.Scope{scope}
+	// The device patch returns when the cloud saves it. One clock advance runs one health check, so
+	// the target must apply the new scopes first or that check still accepts the old credential.
+	testutil.Eventually(t, "target applies the device scopes", 10*time.Second, func() bool {
+		return slices.ContainsFunc(remoteDaemonDevices(t, lab.target), func(device contract.RemoteDeviceResponse) bool {
+			return device.ID == lab.sourceDevice && slices.Equal(device.Scopes, want)
+		})
+	})
 	lab.cloud.clock.Advance(3 * time.Second)
 	testutil.Eventually(t, "scope update reached the active computer tunnel", 10*time.Second, func() bool {
 		view := readControllerComputer(t, lab.source, lab.targetID)
-		return slices.Equal(view.Scopes, []remoteproto.Scope{scope})
+		return slices.Equal(view.Scopes, want)
 	})
 }
 

@@ -55,21 +55,22 @@ func resolveDaemonMCPServer(
 		return resolveDaemonMCPResource(ctx, state, source, name, definitionOwner)
 	}
 
-	// The publisher owns current declarations; boot config is only a fallback without it.
+	cfg := state.currentConfig()
+	// The publisher owns current declarations; the active config is only a fallback without it.
 	if state.toolMCPResources == nil {
-		for _, server := range state.cfg.MCPServers {
+		for _, server := range cfg.MCPServers {
 			if strings.TrimSpace(server.Name) == name {
 				return userResolvedMCPServer(server), nil
 			}
 		}
 	}
-	providerNames := make([]string, 0, len(state.cfg.Providers))
-	for providerName := range state.cfg.Providers {
+	providerNames := make([]string, 0, len(cfg.Providers))
+	for providerName := range cfg.Providers {
 		providerNames = append(providerNames, providerName)
 	}
 	slices.Sort(providerNames)
 	for _, providerName := range providerNames {
-		for _, server := range state.cfg.Providers[providerName].MCPServers {
+		for _, server := range cfg.Providers[providerName].MCPServers {
 			if strings.TrimSpace(server.Name) == name {
 				return userResolvedMCPServer(server), nil
 			}
@@ -341,7 +342,8 @@ func daemonMCPSources(ctx context.Context, state *bootState) ([]toolspkg.SourceR
 	if state == nil {
 		return nil, nil
 	}
-	sources := make([]toolspkg.SourceRef, 0, len(state.cfg.MCPServers))
+	cfg := state.currentConfig()
+	sources := make([]toolspkg.SourceRef, 0, len(cfg.MCPServers))
 	seen := map[string]struct{}{}
 	add := func(name string, source toolspkg.SourceRef) {
 		if name == "" {
@@ -358,19 +360,19 @@ func daemonMCPSources(ctx context.Context, state *bootState) ([]toolspkg.SourceR
 		source.RawServerName = name
 		sources = append(sources, source)
 	}
-	for _, server := range state.cfg.MCPServers {
+	for _, server := range cfg.MCPServers {
 		if state.toolMCPResources != nil && strings.TrimSpace(server.DefinitionSource) != "" {
 			continue
 		}
 		add(server.EffectiveRuntimeName(), toolspkg.SourceRef{Scope: string(mcpauth.ScopeUser)})
 	}
-	providerNames := make([]string, 0, len(state.cfg.Providers))
-	for name := range state.cfg.Providers {
+	providerNames := make([]string, 0, len(cfg.Providers))
+	for name := range cfg.Providers {
 		providerNames = append(providerNames, name)
 	}
 	slices.Sort(providerNames)
 	for _, name := range providerNames {
-		for _, server := range state.cfg.Providers[name].MCPServers {
+		for _, server := range cfg.Providers[name].MCPServers {
 			add(server.EffectiveRuntimeName(), toolspkg.SourceRef{Scope: string(mcpauth.ScopeUser)})
 		}
 	}

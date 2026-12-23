@@ -113,9 +113,10 @@ func (d *Daemon) bootTelemetry(ctx context.Context, state *bootState, cleanup *b
 	if state.providerVault != nil {
 		refs = state.providerVault
 	}
+	cfg := state.currentConfig()
 	runtime, err := d.initTelemetry(
 		ctx,
-		state.cfg.Observability,
+		cfg.Observability,
 		refs,
 		telemetryRegistries(ctx, state),
 		version.Current(),
@@ -128,7 +129,7 @@ func (d *Daemon) bootTelemetry(ctx context.Context, state *bootState, cleanup *b
 	// Writes record into the global providers Init just installed; like them, the observer is process-wide. Only a
 	// started export gets one, so a daemon that exports nothing adds no work to the write path.
 	if runtime.Status().State == telemetry.StateOK {
-		slowDBWriteMS := state.cfg.Observability.OTel.SlowDBWriteMS
+		slowDBWriteMS := cfg.Observability.OTel.SlowDBWriteMS
 		store.SetWriteObserver(func(ctx context.Context, write store.WriteObservation) {
 			telemetry.RecordDBWrite(ctx, telemetry.DBWrite(write), slowDBWriteMS)
 		})
@@ -165,7 +166,7 @@ func telemetryRegistries(ctx context.Context, state *bootState) telemetry.Regist
 		RouteTemplates: routes,
 		ACPMethods:     acp.TracedMethods(),
 		HookEvents:     hookEvents,
-		Providers:      providerMembership(state.cfg.Providers),
+		Providers:      providerMembership(state.currentConfig().Providers),
 		Agents: func(name string) bool {
 			return agents.Contains(func(agent compozyconfig.AgentDef) bool { return agent.Name == name })
 		},
@@ -202,7 +203,7 @@ func providerMembership(configured map[string]compozyconfig.ProviderConfig) func
 // telemetryModelClassifier returns the model catalog classifier, or nil (every model exports "other") without a
 // catalog. A daemon whose configuration exports nothing builds none, so it never lists the catalog for telemetry.
 func telemetryModelClassifier(state *bootState) func(provider, model string) telemetry.ModelClass {
-	if !telemetry.ExportRequested(state.cfg.Observability) {
+	if !telemetry.ExportRequested(state.currentConfig().Observability) {
 		return nil
 	}
 	classes := newTelemetryModelClasses(state.modelCatalog, state.logger)
