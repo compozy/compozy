@@ -1,5 +1,5 @@
 import { useLocale } from "@compozy/i18n/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { buildSessionListThreads } from "../lib/session-list-threads";
 import type { SessionPayload, WorkspaceFolderPayload } from "../types";
@@ -36,6 +36,7 @@ export function useSessionListSearch(
   const locale = useLocale();
 
   const local = useSessionListLocalState(view.selectionKey);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const remoteSearch = view.search !== undefined;
   const activeSearch = view.search ?? local.filter;
   const normalizedFilter = activeSearch.trim().toLocaleLowerCase();
@@ -54,5 +55,5 @@ export function useSessionListSearch(
     locale
   );
 
-  return { ...local, activeSearch, normalizedFilter, listed, threads };
+  return { ...local, activeSearch, normalizedFilter, listed, threads, searchInputRef };
 }

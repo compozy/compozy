@@ -2,11 +2,7 @@ import { useLocale } from "@compozy/i18n/react";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import type { ProfileOwner, ProfileOwnerLabel } from "@/systems/profiles";
 
-import { use } from "react";
-
-import { MessagesSquare } from "@compozy/ui/icons";
-
-import { Empty } from "@compozy/ui";
+import { use, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -55,6 +51,7 @@ import type {
 } from "../../hooks/use-session-list-partitions";
 import { SessionGroupRowsSkeleton } from "./session-list-skeleton";
 import { GroupLoadFailure } from "./session-list-group-note";
+import { SessionListEmpty } from "./session-list-search";
 import { SessionListThreadCatalog } from "./session-list-thread-catalog";
 import { SessionListThread, type SessionThreadRootLayout } from "./session-list-thread";
 import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
@@ -92,7 +89,7 @@ export interface SessionListSectionsProps {
   sessionActions: SessionLifecycleActionHandlers;
   testIdPrefix: string;
   /** `null` while the Pinned section above holds rows. */
-  emptyMessage: string | null;
+  emptyMessage: ReactNode;
 }
 
 /**
@@ -238,15 +235,7 @@ export function SessionListSections({
       >
         {renderThreads(sections.root, null)}
       </div>
-      {empty && emptyMessage !== null ? (
-        <Empty
-          className="px-3 py-8"
-          fill={false}
-          icon={MessagesSquare}
-          size="compact"
-          title={emptyMessage}
-        />
-      ) : null}
+      {empty && emptyMessage !== null ? <SessionListEmpty message={emptyMessage} /> : null}
     </>
   );
 }

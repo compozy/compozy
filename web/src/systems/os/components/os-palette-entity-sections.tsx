@@ -16,25 +16,15 @@ import { ProfileOwnerTag } from "@/systems/profiles/components/profile-owner-tag
 import { ownerFromRow } from "@/systems/profiles/lib/profile-scope";
 
 import type { OsPaletteEntities, OsPaletteWorktreeResult } from "../hooks/use-os-palette-entities";
-import { OS_APP_DESCRIPTORS } from "../lib/app-catalog";
 import {
   paletteGroupClass,
   paletteGroupFollowClass,
   paletteRowClass,
 } from "../lib/palette-view-inset";
-import { AgentIdentityLabel } from "@/systems/agent/components/agent-identity-mark";
+import { OsPaletteEntityOverflow } from "./os-palette-entity-overflow";
+import { OsPaletteSessionsGroup } from "./os-palette-sessions-group";
 
 const GROUP_CLASS = `${paletteGroupClass} ${paletteGroupFollowClass}`;
-
-function EntityOverflow({ shown, total }: { shown: number; total: number }) {
-  const locale = useLocale();
-  if (total <= shown) return null;
-  return (
-    <div className="px-3 py-1 text-eyebrow text-faint">
-      {m.shell_showing_of({ shown, total }, { locale })}
-    </div>
-  );
-}
 
 export interface OsPaletteEntitySectionsProps {
   entities: OsPaletteEntities;
@@ -177,42 +167,12 @@ export function OsPaletteEntitySections({
         onNewSessionSameSetup={onNewSessionSameSetup}
         onRewindSession={onRewindSession}
       />
-      {entities.sessions.length > 0 ? (
-        <CommandGroup
-          className={GROUP_CLASS}
-          data-testid="os-palette-section-sessions"
-          heading={m.shell_sessions({}, { locale })}
-        >
-          {entities.sessions.map(session => (
-            <CommandItem
-              className={paletteRowClass}
-              data-palette-row={`session:${session.sessionId}`}
-              data-testid={`os-palette-session-${session.sessionId}`}
-              forceMount
-              key={session.sessionId}
-              value={`session:${session.sessionId}`}
-              disabled={session.busy}
-              aria-busy={session.busy || undefined}
-              onSelect={() => {
-                if (!session.busy) onOpenSession(session);
-              }}
-            >
-              {session.owner === undefined ? (
-                <OS_APP_DESCRIPTORS.session.icon className="size-3.5 text-muted-foreground" />
-              ) : (
-                <ProfileOwnerTag compact owner={session.owner} />
-              )}
-              <span className="min-w-0 truncate leading-none">{session.title}</span>
-              <span className="ml-auto shrink-0 text-eyebrow text-subtle">
-                <AgentIdentityLabel name={session.agentName} />
-                {session.pullRequestLabel ? ` · ${session.pullRequestLabel}` : ""}
-                {session.workspaceLabel ? ` · ${session.workspaceLabel}` : ""}
-              </span>
-            </CommandItem>
-          ))}
-          <EntityOverflow shown={entities.sessions.length} total={entities.sessionTotal} />
-        </CommandGroup>
-      ) : null}
+      <OsPaletteSessionsGroup
+        onOpenSession={onOpenSession}
+        searching={entities.sessionSearch !== undefined}
+        sessions={entities.sessions}
+        total={entities.sessionTotal}
+      />
 
       {destination || entities.tabs.length === 0 ? null : (
         <CommandGroup
@@ -243,7 +203,7 @@ export function OsPaletteEntitySections({
               <span className="ml-auto shrink-0 text-eyebrow text-subtle">{tab.desktopName}</span>
             </CommandItem>
           ))}
-          <EntityOverflow shown={entities.tabs.length} total={entities.tabTotal} />
+          <OsPaletteEntityOverflow shown={entities.tabs.length} total={entities.tabTotal} />
         </CommandGroup>
       )}
 
@@ -272,7 +232,10 @@ export function OsPaletteEntitySections({
               ) : null}
             </CommandItem>
           ))}
-          <EntityOverflow shown={entities.worktrees.length} total={entities.worktreeTotal} />
+          <OsPaletteEntityOverflow
+            shown={entities.worktrees.length}
+            total={entities.worktreeTotal}
+          />
         </CommandGroup>
       )}
     </>

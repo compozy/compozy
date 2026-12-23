@@ -4,9 +4,11 @@ import * as m from "@compozy/i18n/messages/shell";
 import type { RefObject } from "react";
 
 import { Command, CommandEmpty, CommandInput, CommandList } from "@compozy/ui";
+import { Globe } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
 
+import { PALETTE_SEARCH_ALL_PROJECTS_VALUE } from "../hooks/os-palette-selection-values";
 import type { OsPaletteRootModel } from "../hooks/use-os-palette-root";
 import {
   paletteHeadClass,
@@ -14,6 +16,7 @@ import {
   paletteListClass,
 } from "../lib/palette-view-inset";
 import { acceptGhostCompletion } from "../lib/ranking/ghost";
+import { OsPaletteActionRow } from "./os-palette-action-row";
 import { OsPaletteDomainSections } from "./os-palette-domain-sections";
 import { OsPaletteEntitySections } from "./os-palette-entity-sections";
 import { OsPaletteFooter } from "./os-palette-footer";
@@ -30,6 +33,11 @@ export interface OsPaletteRootFrameProps {
   onSelectionChange: (value: string) => void;
 }
 
+/** Rows that act on a text without a result. They never count as one. */
+function isSearchAction(model: OsPaletteRootModel, value: string): boolean {
+  return value === PALETTE_SEARCH_ALL_PROJECTS_VALUE || value === model.fallback?.value;
+}
+
 /** Copy, hints, and the empty state the root frame derives from the live model. */
 function rootFrameView(
   model: OsPaletteRootModel,
@@ -40,19 +48,24 @@ function rootFrameView(
   const domainBusy = model.domainSections.some(
     section => section.loading || section.error !== null
   );
-  const empty = values.length === 0 && !domainBusy;
+  const found = values.some(value => !isSearchAction(model, value));
+  const noMatch =
+    !found && !domainBusy && !model.destination && model.entities.sessionSearch?.settled === true;
+  const empty = values.length === 0 && !domainBusy && !noMatch;
   // The actions hint is only true while there is a row to act on, and its chord
   // comes from the keymap the daemon serves.
   const paletteToggleChords = model.registry.byId.get("palette.open")?.chords ?? [];
   const actionsChord =
-    empty ||
+    !found ||
     model.destination ||
-    selected === model.fallback?.value ||
+    isSearchAction(model, selected) ||
     paletteToggleChords.length === 0
       ? undefined
       : paletteToggleChords.join(" / ");
   return {
     empty,
+    found,
+    noMatch,
     actionsChord,
     emptyCopy: rootEmptyCopy(model, locale),
     placeholder: !model.destination
@@ -138,6 +151,15 @@ export function OsPaletteRootFrame({
             {view.emptyCopy}
           </CommandEmpty>
         ) : null}
+        {view.noMatch ? (
+          <p
+            className="px-3 pt-2 pb-3 text-item-title text-subtle"
+            data-testid="os-palette-empty"
+            role="status"
+          >
+            {m.shell_no_sessions_match({ query: model.query.trim() }, { locale })}
+          </p>
+        ) : null}
         <OsPaletteResults
           fallback={model.fallback}
           fallbackPending={model.fallbackPending}
@@ -159,6 +181,17 @@ export function OsPaletteRootFrame({
           onSelectWorktree={model.selectWorktree}
         />
         <OsPaletteDomainSections onOpen={model.openDomainRow} sections={model.domainSections} />
+        {model.canSearchAllProjects ? (
+          <div className={view.found ? "mt-3" : undefined}>
+            <OsPaletteActionRow
+              icon={<Globe className="size-4" />}
+              onSelect={model.searchAllProjects}
+              value={PALETTE_SEARCH_ALL_PROJECTS_VALUE}
+            >
+              {m.shell_search_all_projects({}, { locale })}
+            </OsPaletteActionRow>
+          </div>
+        ) : null}
       </CommandList>
       <OsPaletteFooter
         {...(view.actionsChord === undefined ? {} : { actionsChord: view.actionsChord })}

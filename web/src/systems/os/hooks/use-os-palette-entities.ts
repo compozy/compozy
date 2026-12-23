@@ -7,17 +7,9 @@ import { shallowEqual } from "@xstate/store";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { useDebouncedValue } from "@/hooks/use-debounced-input";
-import {
-  getSessionDisplayTitle,
-  useSessionAgentLabelOf,
-  linkNumber,
-  useRemoteSessionsFanout,
-  useSessionCatalog,
-  type SessionPayload,
-} from "@/systems/session";
+import { useSessionAgentLabelOf, type SessionPayload } from "@/systems/session";
 import { type ProfileOwner, useProfileReadScope } from "@/systems/profiles";
 import {
-  destinationCopy,
   SHELL_WORKTREE_SCOPE,
   useScopedWorktreeFilter,
   useWorktreeAggregate,
@@ -37,6 +29,7 @@ import {
 } from "../lib/window-slot-registry";
 import { windowSessionLookup } from "../lib/window-session";
 import { composePaletteSessionPage, keepServerSessions } from "../lib/palette-session-filters";
+import { projectPaletteSessions, type PaletteSessionShelf } from "../lib/palette-session-rows";
 import { usePaletteFocusedSessionCommands } from "./use-os-palette-focused-session-commands";
 import {
   groupWorktreeAggregate,
@@ -46,6 +39,7 @@ import {
 export { groupWorktreeAggregate };
 import { applyPaletteWorktreeSelection } from "../lib/os-palette-worktree-selection";
 import { useDesktop } from "./use-desktop";
+import { useOsPaletteSessionRead } from "./use-os-palette-session-read";
 import { osWindowTitle } from "./use-os-window-title";
 import type { CmdPaletteRankSignals } from "../lib/cmd-palette-types";
 import { normalizeRankingText } from "../lib/ranking/normalize";
@@ -69,13 +63,27 @@ export interface OsPaletteSessionResult {
   owner?: ProfileOwner;
   /** `#944` when the search named this session's lead pull request. */
   pullRequestLabel?: string;
+  badge?: SessionPayload["badge"];
+  updatedAt?: string;
+  /** Set on an archived or a Later session, which only a search reaches. */
+  shelf?: PaletteSessionShelf;
   computerId?: string;
   computerName?: string;
   computerOffline?: boolean;
   route: OsWindowRoute;
 }
 
+/** The session search of the text in the field. */
+export interface OsPaletteSessionSearch {
+  /** The answer to this text is here, with or without rows. */
+  readonly settled: boolean;
+  /** One project was searched, so the same text can go to every project. */
+  readonly canWiden: boolean;
+}
+
 export interface OsPaletteEntities {
+  /** Absent while the field has no text that searches sessions. */
+  readonly sessionSearch?: OsPaletteSessionSearch;
   readonly sessions: readonly OsPaletteSessionResult[];
   readonly sessionTotal: number;
   /** Every open tab across windows and desktops (US-021); empty hides the group. */
@@ -102,6 +110,8 @@ export interface UseOsPaletteEntitiesOptions {
   readonly activeWorkspaceId: string | null;
   /** `null` while the destination is unsettled: no session read runs. */
   readonly dataScope: DataScope | null;
+  /** The operator sent the text in the field to every project. */
+  readonly searchAllProjects?: boolean;
   /** The empty tab being replaced, so it never offers itself as a destination. */
   readonly destinationWindowId: string | null;
   readonly destination: boolean;
@@ -206,6 +216,7 @@ export function useOsPaletteEntities({
   open,
   activeWorkspaceId,
   dataScope,
+  searchAllProjects = false,
   destinationWindowId,
   destination,
   query,
@@ -240,28 +251,26 @@ export function useOsPaletteEntities({
     signals,
     query: remoteQuery,
   });
-  const sessions = useSessionCatalog(
-    dataScope,
-    {
-      limit: 100,
-      q: remoteQuery,
-      search_fields: "title_agent",
-      ...(project ? { worktree: worktreeFilter.worktreeId } : {}),
-    },
-    sessionSearch.local && worktreeFilter.resolved
-  );
-  const remoteSessions = useRemoteSessionsFanout({
-    enabled: sessionSearch.remote,
-    filters: { q: remoteQuery, search_fields: "title_agent" },
+  const searchScope = paletteSearchScope(dataScope, remoteQuery, searchAllProjects);
+  const read = useOsPaletteSessionRead({
+    scope: searchScope,
+    query: remoteQuery,
+    worktree: worktreeFilter,
+    localEnabled: sessionSearch.local,
+    remoteEnabled: sessionSearch.remote,
   });
+  const sessions = read.local;
   const agentLabelOf = useSessionAgentLabelOf({ enabled: open });
   const sessionRows = mergeRemotePaletteSessions(
-    projectPaletteSessions(sessions.sessions, profile, agentLabelOf, locale, {
-      dataScope,
-      workspaces,
+    projectPaletteSessions(sessions.sessions, {
+      agentLabelOf,
+      dataScope: searchScope,
+      locale,
+      ownerOf: profile.aggregate ? profile.ownerOf : undefined,
       query: remoteQuery,
+      workspaces,
     }),
-    remoteSessions.remoteSessions,
+    read.remoteSessions,
     locale
   );
   const {
@@ -317,7 +326,14 @@ export function useOsPaletteEntities({
     signals,
     false
   );
+  const search = paletteSessionSearchState({
+    searching: query.trim() !== "" && sessionSearch.queried,
+    pending: searchPending || sessions.paging,
+    read,
+    oneProject: sessionSearch.local && !destination && searchScope?.kind === "project",
+  });
   return {
+    ...(search === undefined ? {} : { sessionSearch: search }),
     ...composePaletteSessionPage(sessionRows, rankedSessions, searchPending, sessions.paging),
     tabs: rankedTabs.rows,
     tabTotal: rankedTabs.total,
@@ -335,6 +351,35 @@ export function useOsPaletteEntities({
         entry,
       }),
   };
+}
+
+function paletteSessionSearchState({
+  searching,
+  pending,
+  read,
+  oneProject,
+}: {
+  searching: boolean;
+  /** The rows on screen answer an earlier text. */
+  pending: boolean;
+  read: Pick<ReturnType<typeof useOsPaletteSessionRead>, "local" | "loading" | "failed">;
+  oneProject: boolean;
+}): OsPaletteSessionSearch | undefined {
+  if (!searching) return undefined;
+  return {
+    settled: !pending && !read.loading && !read.failed,
+    // Offered with the first answer, so that Enter on a fast query never widens it.
+    canWiden: oneProject && !read.local.loading,
+  };
+}
+
+/** Without text there is nothing to widen: the palette reads the scope it opened on. */
+function paletteSearchScope(
+  dataScope: DataScope | null,
+  query: string,
+  searchAllProjects: boolean
+): DataScope | null {
+  return searchAllProjects && query !== "" && dataScope !== null ? { kind: "all" } : dataScope;
 }
 
 function paletteSessionSearchAvailability({
@@ -362,57 +407,6 @@ function paletteEntityQueryEnabled(
       normalizedLength >= signals.weights.min_entity_query_length &&
       normalizedLength <= signals.weights.max_query_length)
   );
-}
-
-/** `#944` when the query is that number and the session's lead carries it; never a guess. */
-function namedPullRequest(session: SessionPayload, query: string): string | undefined {
-  const lead = session.linked_work?.lead;
-  const number = lead ? linkNumber(lead) : null;
-  return number !== null && query.replace(/^#/, "") === String(number) ? `#${number}` : undefined;
-}
-
-function projectPaletteSessions(
-  sessions: readonly SessionPayload[],
-  profile: ReturnType<typeof useProfileReadScope>,
-  agentLabelOf: SessionAgentLabelOf,
-  locale: Locale,
-  {
-    dataScope,
-    workspaces,
-    query,
-  }: Pick<UseOsPaletteEntitiesOptions, "dataScope" | "workspaces" | "query">
-): OsPaletteSessionResult[] {
-  const scopedSessions = sessions.map(session => ({
-    session,
-    // Absent or empty is a User session.
-    workspaceId: session.workspace_id ?? "",
-  }));
-  const sessionRows: OsPaletteSessionResult[] = [];
-  const workspaceNameById = new Map(workspaces.map(workspace => [workspace.id, workspace.name]));
-  for (const { session, workspaceId } of scopedSessions) {
-    const agentName = session.agent_name?.trim() ?? "";
-    if (agentName === "") continue;
-    sessionRows.push({
-      sessionId: session.id,
-      title: getSessionDisplayTitle(session, agentLabelOf, locale),
-      agentName,
-      workspaceId,
-      workspaceLabel:
-        dataScope?.kind === "all"
-          ? workspaceId === ""
-            ? destinationCopy(locale).user
-            : (workspaceNameById.get(workspaceId) ?? workspaceId)
-          : undefined,
-      owner: profile.aggregate ? profile.ownerOf(session) : undefined,
-      pullRequestLabel: namedPullRequest(session, query),
-      route: {
-        pathname: `/agents/${encodeURIComponent(agentName)}/sessions/${encodeURIComponent(session.id)}`,
-        search: {},
-      },
-    });
-  }
-
-  return sessionRows;
 }
 
 const noopWindowSlotSubscribe = () => () => undefined;

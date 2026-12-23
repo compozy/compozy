@@ -111,6 +111,7 @@ export function SessionListMain({
       scope={multi.dataScope}
       scopedSource={scopedRemoteSource}
       search={search}
+      searchAll={body.searchAll}
       sessionActions={body.sessionActions}
       sources={multi.computerSources.sources}
       subagentThreads={body.subagentThreads}

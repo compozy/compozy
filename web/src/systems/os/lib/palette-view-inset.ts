@@ -27,6 +27,18 @@ export const paletteRowClass = "mt-0.5 h-control-compact gap-2 px-3 py-0 leading
 
 export const paletteRowTwoLineClass = "mt-0.5 min-h-11 gap-2 px-3 py-1.5 leading-none first:mt-0";
 
+/** Search results: a space separates the groups, not a line. */
+export const paletteResultGroupClass =
+  "p-0 not-first:mt-4 **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pt-1 **:[[cmdk-group-heading]]:pb-2 **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-subtle";
+
+/** A result has two lines or more. The selected one is a clear neutral plate in both themes. */
+export const paletteResultRowClass =
+  "items-start gap-3 rounded-lg px-3 py-2.5 leading-none aria-selected:bg-bar-fill";
+
+/** One line that acts on the search, in the column of the results. */
+export const paletteActionRowClass =
+  "h-10 gap-3 rounded-lg px-3 py-0 text-item-title leading-none aria-selected:bg-bar-fill";
+
 /** Glyphs that sit in the open (back icon, breadcrumb, footer keys). */
 export const paletteViewLeadClass = "px-4";
 

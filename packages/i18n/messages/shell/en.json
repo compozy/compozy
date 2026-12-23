@@ -298,5 +298,7 @@
     "shell_needs_input": "Needs input",
     "shell_no_session": "No session",
     "shell_one_idle_terminal": "1 idle",
-    "shell_idle_terminals": "{count} idle"
+    "shell_idle_terminals": "{count} idle",
+    "shell_search_all_projects": "Search all projects",
+    "shell_no_sessions_match": "No sessions match “{query}”"
 }

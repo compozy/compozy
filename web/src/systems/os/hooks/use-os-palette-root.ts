@@ -43,6 +43,12 @@ export interface OsPaletteRootModel {
   readonly entities: OsPaletteEntities;
   readonly domainSections: readonly OsPaletteDomainSection[];
   readonly query: string;
+  /** The text can go from the project in scope to every project. */
+  readonly canSearchAllProjects: boolean;
+  /** The text already goes to every project. */
+  readonly searchesAllProjects: boolean;
+  /** Widens the search. The text and the palette stay. */
+  searchAllProjects(): void;
   readonly ghostTail: string | null;
   setQuery(query: string): void;
   /** Pinned command ids from the rank-signal snapshot; the panel reads them. */
@@ -154,6 +160,7 @@ export function useOsPaletteRoot({
   const workspace = useActiveWorkspace();
   const { activeWorkspaceId, dataScope, registeredWorkspaces, runtimeWorkspaceId } = workspace;
   const [query, setQuery] = useState("");
+  const [searchesAllProjects, setSearchesAllProjects] = useState(false);
   const paletteIntent = useWindowPaletteIntent();
   const destination = open && paletteIntent?.kind === "destination";
   const destinationWindowId = destination ? paletteIntent.windowId : null;
@@ -162,6 +169,7 @@ export function useOsPaletteRoot({
     open,
     activeWorkspaceId,
     dataScope,
+    searchAllProjects: searchesAllProjects,
     destinationWindowId,
     destination,
     query,
@@ -249,8 +257,15 @@ export function useOsPaletteRoot({
     entities,
     domainSections,
     query,
+    canSearchAllProjects: entities.sessionSearch?.canWiden === true,
+    searchesAllProjects,
+    searchAllProjects: () => setSearchesAllProjects(true),
     ghostTail,
-    setQuery,
+    setQuery: next => {
+      // A new search starts in the scope that the palette opened on.
+      if (next.trim() === "") setSearchesAllProjects(false);
+      setQuery(next);
+    },
     pins: rankSignals.data?.pins ?? [],
     rowSources: paletteRowSources({ destination, domainSections, entities, sections }),
     destinationWindowId,

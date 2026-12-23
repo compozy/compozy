@@ -338,5 +338,8 @@
     "session_list_subagent_title_copied": "Subagent title copied",
     "session_list_copy_subagent_title_failed": "Couldn't copy the subagent title",
     "session_list_ids_copied": "IDs copied",
-    "session_list_copy_ids_failed": "Couldn't copy the IDs"
+    "session_list_copy_ids_failed": "Couldn't copy the IDs",
+    "session_list_no_sessions_match": "No sessions match “{query}”",
+    "session_list_no_archived_sessions_match": "No archived sessions match “{query}”",
+    "session_list_no_later_sessions_match": "No sessions in Later match “{query}”"
 }

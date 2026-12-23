@@ -111,9 +111,10 @@ export function matchesOf(entry: CorpusSession, query: string): SearchMatch[] {
 
 /** The match that stands for the session: your words first, then the newer ones. */
 function bestOf(entry: CorpusSession, matches: readonly SearchMatch[]) {
+  const messages = new Map(entry.messages.map(message => [message.sequence, message]));
   let best: { match: SearchMatch; score: number } | null = null;
   for (const match of matches) {
-    const message = entry.messages.find(item => item.sequence === match.sequence);
+    const message = messages.get(match.sequence);
     if (!message) continue;
     const score =
       (1 + Math.log2(1 + matches.length)) *

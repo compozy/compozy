@@ -109,6 +109,8 @@ type PaletteSessionFixture = {
   profile_icon?: string;
   profile_emoji?: string;
   profile_archived?: boolean;
+  archived_at?: string;
+  later?: { parked_at: string };
 };
 
 // The view path is the one piece of palette state a click has to move, so the
@@ -155,6 +157,7 @@ const paletteMocks = vi.hoisted(() => {
     nextCatalogPage: vi.fn(),
     previousCatalogPage: vi.fn(),
     windowSlots: new Map<string, { crumb?: string }>(),
+    worktreeId: undefined as string | undefined,
     workspaceGroups: [] as Array<{
       workspaceId: string;
       workspaceName: string;
@@ -285,7 +288,7 @@ vi.mock("@/systems/workspace", async importOriginal => ({
   useWorktrees: () => ({ data: undefined }),
   useWorktreeListings: () => ({}),
   useWorktreeAggregate: () => ({ data: undefined }),
-  useScopedWorktreeFilter: () => ({ worktreeId: undefined, resolved: true }),
+  useScopedWorktreeFilter: () => ({ worktreeId: paletteMocks.worktreeId, resolved: true }),
   useActiveWorktree: () => ({ selectedWorktreeId: null, activeWorktree: null, fallback: null }),
   useActiveWorkspace: () => ({
     activeWorkspaceId: paletteMocks.activeWorkspaceId,
@@ -765,6 +768,7 @@ function resetPaletteHarness() {
   paletteMocks.openItem.mockClear();
   paletteMocks.notifyUser.mockClear();
   paletteMocks.workspaceGroups = [];
+  paletteMocks.worktreeId = undefined;
   paletteMocks.writeViewStack([]);
   paletteMocks.windowSlots.clear();
   paletteMocks.desktop = desktopFixture({ "window:loops": windowFixture() }, "window:loops");
@@ -866,6 +870,80 @@ describe("useOsPaletteRoot", () => {
     expect(result.current.entities.sessions).toHaveLength(1);
     expect(result.current.entities.sessions[0]?.sessionId).toBe("s-home");
     expect(paletteMocks.sessionsWorkspaceId).toHaveBeenLastCalledWith(null);
+  });
+
+  it("Should search past the worktree and the shelves, then widen the same text to every project", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+    paletteMocks.worktreeId = "worktree:feature";
+    paletteMocks.sessions = [
+      paletteSession({
+        id: "s-archived",
+        name: "Gateway timeout in staging",
+        archived_at: "2026-08-19T12:00:00Z",
+      }),
+      paletteSession({
+        id: "s-later",
+        name: "Gateway timeout budget",
+        later: { parked_at: "2026-08-19T12:00:00Z" },
+      }),
+    ];
+    paletteMocks.workspaceGroups = [
+      workspaceGroup("workspace:beta", "Beta", [
+        paletteSession({
+          id: "s-beta",
+          name: "Gateway timeout retries",
+          workspace_id: "workspace:beta",
+        }),
+      ]),
+    ];
+    renderPalette(onOpenChange);
+    expect(paletteMocks.sessionsFilters).toHaveBeenLastCalledWith(
+      expect.objectContaining({ worktree: "worktree:feature" })
+    );
+    expect(screen.queryByText("Search all projects")).not.toBeInTheDocument();
+
+    const field = screen.getByPlaceholderText("Search apps, sessions, and actions…");
+    await user.type(field, "gateway timeout");
+
+    expect(await screen.findByTestId("os-palette-session-s-archived")).toHaveTextContent(
+      "Archived"
+    );
+    expect(screen.getByTestId("os-palette-session-s-later")).toHaveTextContent("Later");
+    expect(paletteMocks.sessionsWorkspaceId).toHaveBeenLastCalledWith("workspace:alpha");
+    expect(paletteMocks.sessionsFilters).toHaveBeenLastCalledWith({
+      limit: 100,
+      q: "gateway timeout",
+      archive: "include",
+      later: "include",
+    });
+
+    const widen = screen.getAllByRole("option").at(-1);
+    if (widen === undefined) throw new Error("Expected the palette to offer rows.");
+    expect(widen).toHaveTextContent("Search all projects");
+    await user.click(widen);
+
+    expect(await screen.findByTestId("os-palette-session-s-beta")).toHaveTextContent("Beta");
+    expect(paletteMocks.sessionsWorkspaceId).toHaveBeenLastCalledWith(null);
+    expect(screen.queryByText("Search all projects")).not.toBeInTheDocument();
+    expect(field).toHaveValue("gateway timeout");
+    expect(field).toHaveFocus();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("Should name the text that no session matches and still offer every project", async () => {
+    const user = userEvent.setup();
+    paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+    renderPalette();
+
+    await user.type(
+      screen.getByPlaceholderText("Search apps, sessions, and actions…"),
+      "gibberish-with-no-match"
+    );
+
+    expect(await screen.findByText("No sessions match “gibberish-with-no-match”")).toBeVisible();
+    expect(screen.getByRole("option")).toHaveTextContent("Search all projects");
   });
 
   it("Should identify root session results by owner under the aggregate profile lens", async () => {

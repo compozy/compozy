@@ -1,11 +1,9 @@
-import { type Locale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { hasMultipleLabelSections } from "../../lib/session-list-label-occurrence";
 import { useSelector } from "@xstate/store-react";
 import { useState, type ReactNode } from "react";
-
-import { SearchInput } from "@compozy/ui";
 
 import { useWorktreeScopeId } from "@/hooks/use-window-scope";
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
@@ -38,9 +36,10 @@ import {
   SESSION_LIST_PINNED_FOLD_KEY,
   sessionListPinnedToggleCount,
 } from "../../lib/session-list-pinned";
-import { buildSessionListThreads, countThreadSessions } from "../../lib/session-list-threads";
 import { getSessionListNewFolderMultiComputerNote } from "../../lib/session-list-view-helpers";
 import { SessionListLookContext } from "../../lib/session-list-look";
+import { sessionListSearchesShelf } from "../../lib/session-list-shelf";
+import { sessionListVisibleCount } from "../../lib/session-list-visible-count";
 import { sessionThreadFolds } from "../../lib/session-sidebar-scope";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import type { SessionListTarget, SessionPayload } from "../../types";
@@ -52,6 +51,7 @@ import { SessionListFooter, SessionListMain } from "./session-list-main";
 import { filterMatchesNothing, listComputerCounts } from "./session-list-computer-counts";
 import { SessionListMissingMains } from "./session-list-missing-mains";
 import { SessionListPriorityTabs } from "./session-list-needs-you";
+import { SessionListSearchAll, SessionListSearchField } from "./session-list-search";
 import {
   SessionListOfflineNotice,
   SessionListScopeRemovedNotice,
@@ -220,6 +220,7 @@ function SessionListCore({
     listed,
     normalizedFilter,
     projectFolderDialog,
+    searchInputRef,
     setFilter,
     setProjectFolderDialog,
     threads,
@@ -278,6 +279,9 @@ function SessionListCore({
       view={view}
     />
   );
+  const searchAll = sessionListSearchesShelf(view.shelf, activeSearch) ? (
+    <SessionListSearchAll inputRef={searchInputRef} setShelf={view.setShelf} />
+  ) : null;
   const folders = useSessionListFolderLayout(view, threads, filtering);
   const { layout } = folders;
   const { bulk, groupSelection, subagentActions } = useSessionListSelection({
@@ -317,7 +321,11 @@ function SessionListCore({
     <SessionLabelGroupsContext value={labelGroupsLookup}>
       <SessionMenuOpenContext value={onSelectSession}>
         <SessionListLookContext
-          value={{ archive: view.shelf === "archive", filtering: view.filtering }}
+          value={{
+            archive: view.shelf === "archive",
+            later: view.shelf === "later",
+            filtering: view.filtering,
+          }}
         >
           <SessionListSubagentActionsHost actions={subagentActions}>
             <div
@@ -343,15 +351,13 @@ function SessionListCore({
                 {...toolbarNewFolder}
                 testIdPrefix={testIdPrefix}
               />
-              <div className="px-3 pb-1.5">
-                <SearchInput
-                  value={activeSearch}
-                  onChange={view.setSearch ?? setFilter}
-                  placeholder={m.session_sidebar_filter_sessions({}, { locale })}
-                  aria-label={m.session_sidebar_filter_sessions_2({}, { locale })}
-                  containerClassName="min-w-0"
-                />
-              </div>
+              <SessionListSearchField
+                contentRef={contentRef}
+                inputRef={searchInputRef}
+                onChange={view.setSearch ?? setFilter}
+                value={activeSearch}
+                view={view}
+              />
               <SessionListFilterChipsRow testIdPrefix={testIdPrefix} view={view} />
               {scopeNotice ?? resolveScopeNotice(multi, testIdPrefix)}
               <SessionListMissingMains
@@ -378,6 +384,7 @@ function SessionListCore({
                     onSelectSession,
                     onThreadBranchChange,
                     pinnedSection,
+                    searchAll,
                     sessionActions,
                     subagentThreads,
                     testIdPrefix,
@@ -461,35 +468,4 @@ function openToolbarSession(
 ) {
   if (computerId) open({ computerId });
   else open();
-}
-
-function sessionListVisibleCount(
-  view: SessionListViewModel,
-  pinnedRead: SessionListViewModel["pinned"],
-  threads: ReturnType<typeof buildSessionListThreads>,
-  filter: string,
-  locale: Locale
-): number | null {
-  // The Pinned shelf counts pins, as its toggle does: a carried session lists under its pin.
-  if (view.shelf === "pinned")
-    return sessionListPinnedToggleCount(pinnedRead, false, locale) ?? null;
-  const pinned = pinnedRead?.sessions.length ?? 0;
-  if (view.groupBy === "none") {
-    return countThreadSessions(threads) - contextRowCount(view, threads) + pinned;
-  }
-  if (filter) return null;
-  return view.groups.reduce((sum, group) => sum + group.total, pinned);
-}
-
-/** Context rows only hold the list's rows: the archive and a filtered list leave them uncounted. */
-function contextRowCount(
-  view: SessionListViewModel,
-  threads: ReturnType<typeof buildSessionListThreads>
-): number {
-  if (view.shelf !== "archive" && !view.filtering) return 0;
-  let count = 0;
-  for (const thread of threads) {
-    for (const row of [thread.session, ...thread.childSessions]) if (row.listContext) count += 1;
-  }
-  return count;
 }

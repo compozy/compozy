@@ -10,7 +10,12 @@ import { breadthQuery, sessionCatalogBreadthParams, type DataScope } from "@/sys
 import { sessionFacetsOptions } from "../lib/session-catalog-options";
 import { computerReadFilters } from "../lib/session-list-filter";
 import type { SessionListFilters } from "../types";
-import { sessionListShelfFilters, type SessionListShelf } from "../lib/session-list-shelf";
+import {
+  sessionListSearchPopulation,
+  sessionListShelfFilters,
+  sessionListWorktree,
+  type SessionListShelf,
+} from "../lib/session-list-shelf";
 import {
   profileSessionGroups,
   projectSessionGroups,
@@ -251,11 +256,13 @@ export function sessionListFacetFilters({
     matchedWorkspaceIds.length > 0
       ? { all_workspaces: true, workspace_ids: [...matchedWorkspaceIds] }
       : sessionCatalogBreadthParams(breadthQuery(scope ?? { kind: "all" }));
+  const worktree = sessionListWorktree(worktreeId, search);
   return {
     ...breadth,
     ...(population ?? { subagents: sessionListSubagentsParam(search, shelf) }),
-    ...(worktreeId ? { worktree: worktreeId } : {}),
+    ...(worktree ? { worktree } : {}),
     ...shelfFilters,
+    ...sessionListSearchPopulation(shelf, search),
     ...(hideAutomation && !search?.trim() ? { exclude_automation: true } : {}),
     // A local Project names local workspaces: a remote read keeps its own breadth.
     ...(filterParams ? computerReadFilters(filterParams, !isRemoteComputerId(computerId)) : {}),

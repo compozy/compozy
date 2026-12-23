@@ -1140,6 +1140,45 @@ describe("useSessionListView", () => {
     resetProfileViews();
   });
 
+  // Invariant: a text on the active list also finds archived sessions and sessions in Later, in
+  // every worktree. On a shelf it stays on that shelf, and an empty field reads the list as before.
+  it("Should search every session from the active list and one shelf from a shelf", async () => {
+    const { result } = renderHook(() => useSessionListView({ worktreeId: "wt-1" }), { wrapper });
+    await waitFor(() => expect(fetchSessionCatalogPage).toHaveBeenCalled());
+    const listed = result.current.groupFilters;
+    expect(listed).toMatchObject({ worktree: "wt-1" });
+    expect(listed.archive).toBeUndefined();
+    expect(listed.later).toBeUndefined();
+
+    act(() => result.current.setSearch?.("gateway timeout"));
+    await waitFor(() => expect(result.current.groupFilters.q).toBe("gateway timeout"));
+    expect(result.current.groupFilters).toMatchObject({ archive: "include", later: "include" });
+    expect(result.current.groupFilters.worktree).toBeUndefined();
+    const searchReads = () =>
+      vi
+        .mocked(fetchSessionCatalogPage)
+        .mock.calls.flatMap(([query]) => (query?.q === "gateway timeout" ? [query] : []));
+    await waitFor(() => expect(searchReads()).not.toHaveLength(0));
+    for (const query of searchReads()) {
+      expect(query).toMatchObject({ archive: "include", later: "include" });
+      expect(query.worktree).toBeUndefined();
+    }
+
+    act(() => result.current.setShelf("archive"));
+    await waitFor(() => expect(result.current.groupFilters.archive).toBe("only"));
+    expect(result.current.groupFilters.q).toBe("gateway timeout");
+    expect(result.current.groupFilters.later).toBeUndefined();
+
+    act(() => result.current.setShelf("later"));
+    await waitFor(() => expect(result.current.groupFilters.later).toBe("only"));
+    expect(result.current.groupFilters.q).toBe("gateway timeout");
+    expect(result.current.groupFilters.archive).toBeUndefined();
+
+    act(() => result.current.setShelf("active"));
+    act(() => result.current.setSearch?.(""));
+    await waitFor(() => expect(result.current.groupFilters).toEqual(listed));
+  });
+
   it("Should preserve selected label group while catalog loads and restore prior manual order/folds only after confirmed invalidation (UT-006)", async () => {
     const user = userEvent.setup();
     shell.sort = "manual";

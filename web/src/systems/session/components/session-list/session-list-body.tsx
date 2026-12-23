@@ -1,6 +1,5 @@
 import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
-import * as m from "@compozy/i18n/messages/session_sidebar";
 import type { ReactNode } from "react";
 
 import { cn } from "@compozy/ui";
@@ -42,10 +41,14 @@ import { SessionListComputerSection } from "./session-list-computer-section";
 import { SessionListCatalogNavigation } from "./session-list-controls";
 import { SessionListGroups } from "./session-list-groups";
 import { SessionListLabelSectionsBody } from "./session-list-label-sections";
+import { SessionListNoMatch } from "./session-list-search";
 import { SessionListSections } from "./session-list-sections";
 import { SessionListSkeleton } from "./session-list-skeleton";
 import { SessionListThreadList } from "./session-list-thread-list";
-import { summarizeLabelSourceHealth } from "../../lib/session-label-source-health";
+import {
+  collectTogetherFooterExclusions,
+  summarizeLabelSourceHealth,
+} from "../../lib/session-label-source-health";
 import { computerFilterParams } from "../../lib/session-list-filter";
 import { SessionLabelSourceNotices } from "../session-labels/session-label-source-notices";
 import { SessionListTogetherLabelSectionsBody } from "./session-list-together-label-sections";
@@ -54,21 +57,26 @@ type SessionListFolderLayoutModel = ReturnType<typeof useSessionListFolderLayout
 
 /**
  * Say what is empty AND for whom: an operator in Marketing needs to know the
- * list is empty in Marketing, not on the machine (US-009.EC-3).
+ * list is empty in Marketing, not on the machine (US-009.EC-3). A text that
+ * finds nothing is named instead, once its own answer is on screen.
  */
 function emptySessionListMessage(
-  filtering: boolean,
+  search: string,
   view: SessionListViewModel,
   locale: Locale
-): string | null {
+): ReactNode {
   if (sessionListHasPriorityRows(view)) return null;
-  if (filtering)
-    return `${emptyForScope(m.session_sidebar_matching_sessions({}, { locale }), view.scopeLabel, locale)}.`;
+  if (search !== "")
+    return view.catalog?.placeholder ? null : (
+      <SessionListNoMatch search={view.search ?? search} shelf={view.shelf} />
+    );
   return `${emptyForScope(sessionListShelfNoun(view.shelf, locale), view.scopeLabel, locale)}.`;
 }
 
 export interface SessionListSingleBodyProps {
   pinnedSection: ReactNode;
+  /** The way from a shelf's search to every session, last in the list; absent when embedded. */
+  searchAll?: ReactNode;
   view: SessionListViewModel;
   threads: ReturnType<typeof buildSessionListThreads>;
   folders: SessionListFolderLayoutModel;
@@ -131,6 +139,7 @@ function SessionListGroupedBody(props: SessionListSingleBodyProps) {
       ) : (
         groupTree
       )}
+      {props.searchAll}
     </div>
   );
 }
@@ -173,11 +182,12 @@ function SessionListSectionsBody(props: SessionListSingleBodyProps) {
         selection={rowSelection}
         sessionActions={props.sessionActions}
         testIdPrefix={props.testIdPrefix}
-        emptyMessage={emptySessionListMessage(props.filtering, view, locale)}
+        emptyMessage={emptySessionListMessage(props.normalizedFilter, view, locale)}
       />
       {view.catalog && !view.partitions ? (
         <SessionListCatalogNavigation catalog={view.catalog} />
       ) : null}
+      {props.searchAll}
     </div>
   );
 }
@@ -211,10 +221,11 @@ function SessionListFlatBody(props: SessionListSingleBodyProps) {
           readOnly={readOnly}
           sessionActions={props.sessionActions}
           testIdPrefix={props.testIdPrefix}
-          emptyMessage={emptySessionListMessage(props.normalizedFilter !== "", view, locale)}
+          emptyMessage={emptySessionListMessage(props.normalizedFilter, view, locale)}
         />
       </SessionListBadgeContext>
       {view.catalog ? <SessionListCatalogNavigation catalog={view.catalog} /> : null}
+      {props.searchAll}
     </div>
   );
 }
@@ -247,6 +258,7 @@ export function SessionListSingleBody(props: SessionListSingleBodyProps) {
 
 export interface SessionListMultiComputerBodyProps {
   pinnedSection: ReactNode;
+  searchAll?: ReactNode;
   sources: readonly ComputerSessionsSource[];
   /** When set, renders this single computer with no section header (`F8`). */
   scopedSource: ComputerSessionsSource | null;
@@ -271,25 +283,8 @@ export interface SessionListMultiComputerBodyProps {
   onOpenComputerDetails?: (computerId: string) => void;
 }
 
-function collectTogetherFooterExclusions(
-  together: boolean,
-  sources: readonly ComputerSessionsSource[]
-) {
-  const footerFailedIds = new Set<string>();
-  const footerLoadingIds = new Set<string>();
-  const footerUncountedNames = new Set<string>();
-  if (together) {
-    for (const source of sources) {
-      if (source.read === "failed" || source.read === "denied") footerFailedIds.add(source.key);
-      if (source.read === "connecting") footerLoadingIds.add(source.key);
-      if (source.read !== "ok") footerUncountedNames.add(source.name);
-    }
-  }
-  return { footerFailedIds, footerLoadingIds, footerUncountedNames };
-}
-
 function SessionListMultiComputerContent(
-  props: SessionListMultiComputerBodyProps & { emptyMessage: string | null }
+  props: SessionListMultiComputerBodyProps & { emptyMessage: ReactNode }
 ) {
   const {
     sources,
@@ -453,12 +448,11 @@ export function SessionListMultiComputerBody(props: SessionListMultiComputerBody
     computersLayout,
     view,
     groupSelection,
-    filtering,
     testIdPrefix,
   } = props;
   const separate = scopedSource === null && computersLayout === "separate";
   const together = scopedSource === null && computersLayout === "together";
-  const emptyMessage = emptySessionListMessage(filtering, view, locale);
+  const emptyMessage = emptySessionListMessage(props.search.trim(), view, locale);
   const togetherLabelHealth = together
     ? summarizeLabelSourceHealth({
         labelSources: view.labelSources,
@@ -492,6 +486,15 @@ export function SessionListMultiComputerBody(props: SessionListMultiComputerBody
       <SessionListGroupSelectionContext value={groupSelection}>
         <SessionListMultiComputerContent {...props} emptyMessage={emptyMessage} />
       </SessionListGroupSelectionContext>
+      {separate && emptyMessage !== null && props.search.trim() !== "" ? (
+        // Each computer leaves the search by itself: the words show when no section is left.
+        <SessionListNoMatch
+          className="[section~&]:hidden"
+          search={props.search}
+          shelf={view.shelf}
+        />
+      ) : null}
+      {props.searchAll}
     </div>
   );
 }

@@ -3,6 +3,8 @@ import { useLocale } from "@compozy/i18n/react";
 import { Button, Icon } from "@compozy/ui";
 import { TriangleAlert } from "@compozy/ui/icons";
 
+import type { SessionCatalogResult } from "../../hooks/use-session-catalog";
+
 export function GroupNote({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-6 items-center gap-2 px-3 py-1 text-micro text-subtle">
@@ -32,5 +34,47 @@ export function GroupLoadFailure({
         </Button>
       </div>
     </GroupNote>
+  );
+}
+
+/** A failed refresh/continuation over loaded rows, and the group's own Load more footer. */
+export function GroupPager({ catalog }: { catalog: SessionCatalogResult }) {
+  const locale = useLocale();
+
+  const showRetry = catalog.failed && catalog.sessions.length > 0;
+  return (
+    <>
+      {showRetry ? (
+        <GroupNote>
+          {catalog.loadMoreFailed
+            ? m.session_sidebar_couldnt_load_more_sessions({}, { locale })
+            : m.session_sidebar_couldnt_refresh_sessions({}, { locale })}{" "}
+          <Button type="button" variant="ghost" size="sm" onClick={catalog.retry}>
+            {m.session_sidebar_retry({}, { locale })}
+          </Button>
+        </GroupNote>
+      ) : null}
+      {catalog.paging || (catalog.hasMore && !showRetry) ? (
+        <GroupNote>
+          {catalog.hasMore && !showRetry ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              aria-disabled={catalog.paging || undefined}
+              onClick={() => {
+                if (!catalog.paging) catalog.loadMore();
+              }}
+            >
+              {m.session_sidebar_load_more({}, { locale })}
+            </Button>
+          ) : null}
+          {catalog.paging ? (
+            <span role="status">{m.session_sidebar_loading_sessions_2({}, { locale })}</span>
+          ) : null}
+        </GroupNote>
+      ) : null}
+    </>
   );
 }

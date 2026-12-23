@@ -67,8 +67,8 @@ function SessionsBody() {
           <Search className="size-3.5 shrink-0" aria-hidden="true" />
           <input
             readOnly
-            placeholder="Filter sessions…"
-            aria-label="Filter sessions"
+            placeholder="Search sessions…"
+            aria-label="Search sessions"
             className="min-w-0 flex-1 bg-transparent text-small-body text-fg outline-none placeholder:text-subtle"
           />
         </label>

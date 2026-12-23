@@ -414,6 +414,7 @@ export function MultiProfileLabelSectionsBody({
       <div className={containerClass}>
         {pinnedSection}
         <SessionListSkeleton />
+        {props.searchAll}
       </div>
     );
   }
@@ -432,6 +433,7 @@ export function MultiProfileLabelSectionsBody({
           retryTestId={`${testIdPrefix}-label-groups-retry`}
           onRetry={retryFailed}
         />
+        {props.searchAll}
       </div>
     );
   }
@@ -477,6 +479,7 @@ export function MultiProfileLabelSectionsBody({
           />
         ))
       )}
+      {props.searchAll}
     </div>
   );
 }

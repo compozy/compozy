@@ -298,5 +298,7 @@
     "shell_needs_input": "Aguardando entrada",
     "shell_no_session": "Sem sessão",
     "shell_one_idle_terminal": "1 ocioso",
-    "shell_idle_terminals": "{count} ociosos"
+    "shell_idle_terminals": "{count} ociosos",
+    "shell_search_all_projects": "Buscar em todos os projetos",
+    "shell_no_sessions_match": "Nenhuma sessão corresponde a “{query}”"
 }

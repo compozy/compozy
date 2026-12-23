@@ -23,7 +23,11 @@ import type { fetchSessionFacets } from "../adapters/session-catalog-api";
 import type { SessionListFilters } from "../types";
 import { computerWorkspaceBadgeIdentity } from "./session-list-computer-filter";
 import { sessionListSortParam, type SessionListSort } from "./session-list-preferences";
-import { sessionListShelfNoun, type SessionListShelf } from "./session-list-shelf";
+import {
+  sessionListNoMatchMessage,
+  sessionListShelfNoun,
+  type SessionListShelf,
+} from "./session-list-shelf";
 import { needsYouLabel } from "./session-toolbar-copy";
 
 type SessionCatalogFacets = Awaited<ReturnType<typeof fetchSessionFacets>>;
@@ -319,13 +323,16 @@ export function sessionListGroupSignalLabel(
 
 /**
  * An empty group names itself, never the list's profile: inside the project
- * group "compozy" the empty state is "No sessions in compozy yet." (#1085).
+ * group "compozy" the empty state is "No sessions in compozy yet." (#1085). With a text the group
+ * can hold sessions, so it says that none matches.
  */
 export function sessionListGroupEmptyMessage(
   group: Pick<SessionListGroupSpec, "badge" | "owner">,
   shelf: SessionListShelf,
-  locale: Locale
+  locale: Locale,
+  search?: string
 ): string {
+  if (search?.trim()) return sessionListNoMatchMessage(shelf, search, locale);
   return m.session_list_no_value_in_detail1_yet(
     {
       value: sessionListShelfNoun(shelf, locale),

@@ -409,5 +409,21 @@ function compatibleOfflinePopulation(cached: SessionListFilters, wanted: Session
   }: SessionListFilters) => filters;
   if (wanted.subagents === "exclude" && cached.subagents !== "exclude") return false;
   if (wanted.all_profiles && !cached.profile && !cached.all_profiles) return false;
-  return JSON.stringify(population(cached)) === JSON.stringify(population(wanted));
+  return (
+    JSON.stringify(population(widenedLike(cached, wanted))) === JSON.stringify(population(wanted))
+  );
+}
+
+/**
+ * A search reads every shelf and every worktree. The rows that the narrower list left in the cache
+ * are part of that answer, so its population counts as the wider one.
+ */
+function widenedLike(cached: SessionListFilters, wanted: SessionListFilters): SessionListFilters {
+  if (!wanted.q) return cached;
+  return normalizeSessionListFilters({
+    ...cached,
+    archive: cached.archive ?? (wanted.archive === "include" ? "include" : undefined),
+    later: cached.later ?? (wanted.later === "include" ? "include" : undefined),
+    worktree: wanted.worktree ? cached.worktree : undefined,
+  });
 }

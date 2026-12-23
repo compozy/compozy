@@ -328,7 +328,6 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
     const unrelated = [
       { id: "archived-match", filters: { archive: "only" as const } },
       { id: "later-match", filters: { later: "only" as const } },
-      { id: "other-worktree", filters: { worktree: "different-worktree" } },
     ];
     for (const { id, filters } of unrelated) {
       offlineClient.setQueryData(

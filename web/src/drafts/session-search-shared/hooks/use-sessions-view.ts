@@ -97,6 +97,67 @@ export interface SessionsViewPreset {
   sequence?: number;
 }
 
+/** What the field text and the chips search for, with the word in progress read as its first filter. */
+function readField(text: string, chips: readonly SearchChip[], picked: string) {
+  const suggestions = filterSuggestions(text);
+  const suggested = suggestions.find(item => `suggest:${item.value}` === picked) ?? suggestions[0];
+  const tokens = chips.flatMap(chip => chipToken(chip) || []);
+  /** The search with one more filter in place of the word that is not finished. */
+  const queryWith = (suggestion: FilterSuggestion) =>
+    [...tokens, text.replace(/\S+$/, ""), filterToken(suggestion)].join(" ").trim();
+  const query = suggested ? queryWith(suggested) : [...tokens, text].join(" ").trim();
+  return { query, queryWith, suggested, suggestions };
+}
+
+/** The session the preview shows, with its matches and the one it is on. */
+function previewOf(
+  answer: SearchAnswer,
+  shown: string | undefined,
+  query: string,
+  sequencePick: number | null
+) {
+  const shownId = shown?.split(":")[1] ?? null;
+  const entry = shownId ? corpusSession(shownId) : undefined;
+  return {
+    shownId,
+    entry,
+    matches: entry ? matchesOf(entry, query) : [],
+    sequence: sequencePick ?? (shownId ? bestSequence(answer, shownId, query) : null),
+  };
+}
+
+/** The caret is after the last character and no modifier is down. */
+function plainAtEnd(event: KeyboardEvent<HTMLElement>, input: HTMLInputElement): boolean {
+  const modified = event.shiftKey || event.metaKey || event.ctrlKey || event.altKey;
+  return !modified && input.selectionStart === input.value.length;
+}
+
+interface FieldKeys {
+  /** Tab writes the suggestion. Absent while there is none. */
+  accept?: () => void;
+  /** ⌫ in an empty field removes the last chip. Absent with text or without chips. */
+  dropChip?: () => void;
+  /** → goes to the next match. Absent with fewer than two matches. */
+  next?: () => void;
+  /** ← returns. Absent at the first match, where it moves the caret again. */
+  previous?: () => void;
+}
+
+/** Runs one key of the field. `false` leaves the key to the list and the input. */
+function runFieldKey(event: KeyboardEvent<HTMLElement>, keys: FieldKeys): boolean {
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement) || !input.matches("[cmdk-input]")) return false;
+  const actions: Record<string, (() => void) | undefined> = {
+    Tab: keys.accept,
+    Backspace: keys.dropChip,
+    ...(plainAtEnd(event, input) ? { ArrowRight: keys.next, ArrowLeft: keys.previous } : {}),
+  };
+  const run = actions[event.key];
+  if (!run) return false;
+  run();
+  return true;
+}
+
 export function useSessionsView(preset: SessionsViewPreset) {
   const [text, setText] = useState(preset.text ?? "");
   const [chips, setChips] = useState<SearchChip[]>(() => (preset.filters ?? []).map(chipOf));
@@ -107,25 +168,22 @@ export function useSessionsView(preset: SessionsViewPreset) {
   // The list picks its first row when it mounts. A state that opens on another row keeps it.
   const touched = useRef(preset.selected === undefined);
 
-  const suggestions = filterSuggestions(text);
+  const { query, queryWith, suggested, suggestions } = readField(text, chips, picked);
   const suggesting = suggestions.length > 0;
-  const tokens = chips.flatMap(chip => chipToken(chip) || []);
-  /** The search with one more filter in place of the word that is not finished. */
-  const queryWith = (suggestion: FilterSuggestion) =>
-    [...tokens, text.replace(/\S+$/, ""), filterToken(suggestion)].join(" ").trim();
-  const suggested = suggestions.find(item => `suggest:${item.value}` === picked) ?? suggestions[0];
-  const query = suggested ? queryWith(suggested) : [...tokens, text].join(" ").trim();
   const searching = query !== "";
   const found = searching ? search(query) : ROOTS;
   const answer = narrowed(found, state);
   const results = rowsOf(answer);
   const rows = suggesting ? suggestions.map(item => `suggest:${item.value}`) : results;
   const selected = rows.includes(picked) ? picked : (rows[0] ?? "");
-  const shown = suggesting ? results[0] : selected;
-  const shownId = shown?.split(":")[1] ?? null;
-  const entry = shownId ? corpusSession(shownId) : undefined;
-  const matches = entry ? matchesOf(entry, query) : [];
-  const sequence = sequencePick ?? (shownId ? bestSequence(answer, shownId, query) : null);
+  const { shownId, entry, matches, sequence } = previewOf(
+    answer,
+    suggesting ? results[0] : selected,
+    query,
+    sequencePick
+  );
+  const at = matches.findIndex(match => match.sequence === sequence);
+  const steps = matches.length > 1;
 
   const reset = () => {
     setPicked("");
@@ -147,49 +205,33 @@ export function useSessionsView(preset: SessionsViewPreset) {
     setChips(current => merged(current, [chipOf(suggestion)]));
     setText(current => current.replace(/\S+$/, "").trimEnd());
   };
+  const dropChip = () => {
+    setChips(current => current.slice(0, -1));
+    reset();
+  };
   const select = (value: string) => {
     if (!touched.current) return;
     setPicked(value);
     setSequencePick(null);
   };
   const step = (delta: 1 | -1) => {
-    const at = matches.findIndex(match => match.sequence === sequence);
     const next = matches[(at + delta + matches.length) % matches.length];
     if (next) setSequencePick(next.sequence);
   };
+  const stepKeys = steps && !suggesting;
 
   /** Runs before the list's own keys. */
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     touched.current = true;
-    if (!(event.target instanceof HTMLInputElement) || !event.target.matches("[cmdk-input]"))
-      return;
-    const { selectionStart, value } = event.target;
-    const plain = !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey;
-    const used = () => {
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    if (suggesting && suggested && event.key === "Tab") {
-      accept(suggested);
-      used();
-      return;
-    }
-    if (event.key === "Backspace" && text === "" && chips.length > 0) {
-      setChips(current => current.slice(0, -1));
-      reset();
-      used();
-      return;
-    }
-    if (!plain || suggesting || matches.length < 2 || selectionStart !== value.length) return;
-    const at = matches.findIndex(match => match.sequence === sequence);
-    // → goes to the next match. ← returns, and at the first match it moves the caret again.
-    if (event.key === "ArrowRight") {
-      step(1);
-      used();
-    } else if (event.key === "ArrowLeft" && at > 0) {
-      step(-1);
-      used();
-    }
+    const used = runFieldKey(event, {
+      accept: suggested ? () => accept(suggested) : undefined,
+      dropChip: text === "" && chips.length > 0 ? dropChip : undefined,
+      next: stepKeys ? () => step(1) : undefined,
+      previous: stepKeys && at > 0 ? () => step(-1) : undefined,
+    });
+    if (!used) return;
+    event.preventDefault();
+    event.stopPropagation();
   };
 
   return {
@@ -223,7 +265,7 @@ export function useSessionsView(preset: SessionsViewPreset) {
     },
     state,
     step,
-    steps: matches.length > 1,
+    steps,
     suggesting,
     suggestions,
     text,

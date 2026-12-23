@@ -9,7 +9,11 @@ export interface PaletteSelectionRoot {
     readonly domainRows: readonly { readonly key: string }[];
   };
   readonly fallback: { readonly value: string } | null;
+  /** The last row while one project was searched and every project is still open. */
+  readonly canSearchAllProjects: boolean;
 }
+
+export const PALETTE_SEARCH_ALL_PROJECTS_VALUE = "search-all-projects";
 
 /** Selection keys follow the same row sources the action panel resolves. */
 export function paletteSelectionValues(root: PaletteSelectionRoot): readonly string[] {
@@ -22,5 +26,6 @@ export function paletteSelectionValues(root: PaletteSelectionRoot): readonly str
     ...sources.tabs.map(tab => `tab:${tab.windowId}`),
     ...sources.worktrees.map(entry => `worktree:${entry.key}`),
     ...sources.domainRows.map(row => row.key),
+    ...(root.canSearchAllProjects ? [PALETTE_SEARCH_ALL_PROJECTS_VALUE] : []),
   ];
 }

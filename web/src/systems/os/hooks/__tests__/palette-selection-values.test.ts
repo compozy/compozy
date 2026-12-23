@@ -1,5 +1,6 @@
 // Suite: palette selection keys
-// Invariant: selection values are derived from rowSources plus the fallback row.
+// Invariant: selection values are derived from rowSources plus the fallback row and the wider
+// search, which stays last.
 // Boundary IN: paletteSelectionValues.
 // Boundary OUT: action-panel subject resolution.
 import { describe, expect, it } from "vitest";
@@ -7,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { paletteSelectionValues } from "../os-palette-selection-values";
 
 describe("palette selection values", () => {
-  it("Should derive keys from row sources and append only the fallback [RA0302]", () => {
+  it("Should derive keys from row sources and append only the fallback and the wider search [RA0302]", () => {
     const values = paletteSelectionValues({
       rowSources: {
         commands: [{ id: "window.close" }],
@@ -18,6 +19,7 @@ describe("palette selection values", () => {
         linkRows: ["session-link"],
       },
       fallback: { value: "ask:general" },
+      canSearchAllProjects: true,
     });
 
     expect(values).toEqual([
@@ -28,6 +30,7 @@ describe("palette selection values", () => {
       "tab:w1",
       "worktree:wt1",
       "task:1",
+      "search-all-projects",
     ]);
   });
 });

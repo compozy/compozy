@@ -858,7 +858,7 @@ describe("SessionList selection", () => {
     expect(screen.queryByTestId("session-row-actions-running")).not.toBeInTheDocument();
     await user.click(screen.getByTestId("session-sidebar-session-stopped"));
     expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("2 selected");
-    await user.type(screen.getByRole("searchbox", { name: "Filter sessions" }), "Stopped");
+    await user.type(screen.getByRole("searchbox", { name: "Search sessions" }), "Stopped");
     expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent(
       "2 selected· 1 hidden"
     );
@@ -920,7 +920,7 @@ describe("SessionList selection", () => {
     "keeps editable filter shortcuts separate from bulk actions (%o)",
     modifier => {
       const { actions } = renderList();
-      const filter = screen.getByRole("searchbox", { name: "Filter sessions" });
+      const filter = screen.getByRole("searchbox", { name: "Search sessions" });
       expect(fireEvent.keyDown(filter, { key: "a", ...modifier })).toBe(true);
       fireEvent.keyUp(filter, { key: "a", ...modifier });
       expect(screen.queryByRole("toolbar", { name: "Selected sessions" })).not.toBeInTheDocument();
@@ -3503,7 +3503,7 @@ describe("SessionList Pinned", () => {
 
     await user.click(screen.getByTestId(`session-row-pin-${listed.id}`));
     await waitFor(() => expect(screen.getByText(`Pinned ${listed.name}.`)).toBeInTheDocument());
-    const filter = screen.getByRole("searchbox", { name: "Filter sessions" });
+    const filter = screen.getByRole("searchbox", { name: "Search sessions" });
     await user.click(filter);
     update([], { ...view, pinned: pinnedRead([pinnedListed, pinned]) });
 
@@ -4480,7 +4480,7 @@ describe("SessionList provider marks", () => {
     const user = userEvent.setup();
     renderList({ sessions: [row("keyed", { runtime: runtime("codex", "gpt-6.1-sol") })] });
 
-    await user.click(screen.getByRole("searchbox", { name: "Filter sessions" }));
+    await user.click(screen.getByRole("searchbox", { name: "Search sessions" }));
     while (document.activeElement !== rowButton("keyed")) await user.tab();
     const tooltip = { selector: '[data-slot="tooltip-content"]' };
     expect(await screen.findByText("Codex · GPT-6.1 Sol", tooltip)).toBeInTheDocument();
@@ -4658,8 +4658,8 @@ describe("SessionList folders and manual order", () => {
     renderList({ sessions: rows, view: { ...view, aggregate: true, scopeLabel: null } });
     await userEvent
       .setup()
-      .type(screen.getByRole("searchbox", { name: "Filter sessions" }), "unmatched query");
-    expect(screen.getByText(/No matching sessions/)).toBeVisible();
+      .type(screen.getByRole("searchbox", { name: "Search sessions" }), "unmatched query");
+    expect(screen.getByText("No sessions match “unmatched query”")).toBeVisible();
     expect(screen.queryByTestId("session-sidebar-session-r1")).not.toBeInTheDocument();
   });
 
@@ -6769,11 +6769,127 @@ describe("SessionList breadth and Group by", () => {
     update([], grouped({ totals: { needsYou: 0, working: 0, idle: 0 } }));
     expect(screen.queryByTestId("session-sidebar-totals")).not.toBeInTheDocument();
   });
+
+  // Invariant: a text keeps only the groups that hold a match, counts those matches in the header,
+  // and marks the archived and the Later rows that it finds.
+  it("Should keep the groups that match a text and mark their archived and Later rows", async () => {
+    const matches = [
+      row("raise", "ws-alpha", {
+        name: "Raise the gateway timeout",
+        later: { parked_at: "2026-10-30T09:00:00Z", pending_messages: 0 },
+      }),
+      row("runbook", "ws-alpha", {
+        name: "Runbook: gateway timeouts",
+        state: "stopped",
+        archived_at: "2026-10-28T09:00:00Z",
+      }),
+    ];
+    const reads = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (input, init) => {
+      const url = new URL((input as Request).url);
+      if (url.pathname !== "/api/sessions") return reads(input, init);
+      const found = url.searchParams.get("workspace_id") === "ws-alpha" ? matches : [];
+      return Response.json({
+        sessions: found,
+        page: { has_more: false, limit: 100, total: found.length },
+      });
+    });
+    renderList({
+      sessions: [],
+      view: grouped({
+        search: "gateway",
+        setSearch: vi.fn(),
+        groupFilters: { q: "gateway", archive: "include", later: "include", limit: 100 },
+      }),
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("session-sidebar-group-project:ws-beta")).not.toBeInTheDocument()
+    );
+    expect(screen.queryByTestId("session-sidebar-group-user")).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-group-project:ws-alpha")).toHaveTextContent("2");
+    await screen.findByTestId("session-sidebar-session-runbook");
+    const rowOf = (id: string) =>
+      within(
+        screen
+          .getByTestId(`session-sidebar-session-${id}`)
+          .closest<HTMLElement>("[data-slot=session-list-row]")!
+      );
+    expect(rowOf("runbook").getByText("Archived")).toBeVisible();
+    expect(rowOf("raise").getByText("Later")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Search all sessions" })).not.toBeInTheDocument();
+  });
+
+  it("Should name the text once when no group holds a match", async () => {
+    const reads = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (input, init) =>
+      new URL((input as Request).url).pathname === "/api/sessions"
+        ? Response.json({ sessions: [], page: { has_more: false, limit: 100, total: 0 } })
+        : reads(input, init)
+    );
+    renderList({
+      sessions: [],
+      view: grouped({
+        search: "kubernetes",
+        setSearch: vi.fn(),
+        groupFilters: { q: "kubernetes", archive: "include", later: "include", limit: 100 },
+      }),
+    });
+
+    expect(await screen.findByText("No sessions match “kubernetes”")).toBeVisible();
+    expect(screen.queryByTestId("session-sidebar-group-project:ws-alpha")).not.toBeInTheDocument();
+  });
 });
 
 // Invariant: a rail that has not answered yet says so with row-shaped placeholders under one busy
 // status. It never poses as an empty list, and a refetch over rows it already has never swaps them
 // for placeholders. Owner: SessionList through its sidebar host (the canonical suite above).
+describe("SessionList search field", () => {
+  const field = () => screen.getByRole("searchbox", { name: "Search sessions" });
+
+  // Invariant: a search on a shelf stays there, and its last row carries the text to every session.
+  it.each([
+    { shelf: "archive", none: "No archived sessions match “audit”" },
+    { shelf: "later", none: "No sessions in Later match “audit”" },
+  ] as const)("Should leave the $shelf shelf with its text", async ({ shelf, none }) => {
+    const user = userEvent.setup();
+    const setShelf = vi.fn();
+    const setSearch = vi.fn();
+    renderList({ sessions: [], view: { ...view, shelf, search: "audit", setSearch, setShelf } });
+
+    expect(screen.getByText(none)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Search all sessions" }));
+    expect(setShelf).toHaveBeenCalledExactlyOnceWith("active");
+    expect(setSearch).not.toHaveBeenCalled();
+    expect(field()).toHaveFocus();
+  });
+
+  it("Should move from the field to the first result and clear the text with Escape", async () => {
+    const user = userEvent.setup();
+    renderList();
+
+    await user.type(field(), "Stopped");
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByTestId("session-sidebar-session-stopped")).toHaveFocus();
+
+    await user.click(field());
+    await user.keyboard("{Escape}");
+    expect(field()).toHaveValue("");
+    expect(screen.getByTestId("session-sidebar-session-running")).toBeVisible();
+  });
+
+  it("Should return the list to its place when the text is cleared", () => {
+    renderList();
+    const scroller = () => document.querySelector<HTMLElement>("[data-session-list-scroll]")!;
+    scroller().scrollTop = 240;
+
+    fireEvent.change(field(), { target: { value: "Stopped" } });
+    expect(scroller().scrollTop).toBe(0);
+    fireEvent.change(field(), { target: { value: "" } });
+    expect(scroller().scrollTop).toBe(240);
+  });
+});
+
 describe("SessionList loading", () => {
   const loadingView = (overrides: Partial<SessionListViewModel> = {}) => ({
     ...view,
@@ -6793,7 +6909,7 @@ describe("SessionList loading", () => {
     ).toBeGreaterThan(3);
     expect(screen.queryByText(/^No sessions/)).not.toBeInTheDocument();
     // The rail's own controls are real and already usable while its rows load.
-    expect(screen.getByRole("searchbox", { name: "Filter sessions" })).toBeEnabled();
+    expect(screen.getByRole("searchbox", { name: "Search sessions" })).toBeEnabled();
     expect(screen.getByTestId("session-sidebar-new")).toBeEnabled();
 
     update(sessions, { ...view, catalog: sessionListCatalogFixture({ sessions }) });

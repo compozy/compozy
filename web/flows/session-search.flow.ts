@@ -33,6 +33,7 @@ export const flow = defineFlow({
     ["mine", "message", { on: "Enter" }],
     ["files", "message", { on: "Enter" }],
     ["list", "message", { on: "Click a message" }],
+    ["list", "shelf", { on: "Open Archived, then type" }],
     ["shelf", "list", { on: "Search all sessions" }],
     ["message", "last", { on: "Next match" }],
   ],

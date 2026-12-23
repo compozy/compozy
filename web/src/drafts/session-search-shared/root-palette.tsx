@@ -82,43 +82,13 @@ export function RootPalette({
             sessionLimit={ROOT_SESSIONS}
             size="root"
           />
-          {active && total === 0 && !waiting ? (
-            <p className="px-3 pt-2 pb-3 text-item-title text-subtle" role="status">
-              No sessions match “{query.trim()}”
-            </p>
-          ) : null}
           {active && !waiting ? (
-            <div className={total > 0 ? "mt-3" : undefined}>
-              {total > 0 ? (
-                <PaletteActionRow
-                  end={`${total} ${total === 1 ? "session" : "sessions"}`}
-                  icon={<MessagesSquare className={icon} />}
-                  onSelect={() => goToDraft(VIEW_SLUG, "results")}
-                  value="show-all"
-                >
-                  Show all results in Sessions
-                </PaletteActionRow>
-              ) : null}
-              {file ? (
-                <PaletteActionRow
-                  end={<span className="font-mono text-mono-id">file:{file}</span>}
-                  icon={<FileText className={icon} />}
-                  onSelect={() => goToDraft(VIEW_SLUG, "file")}
-                  value="used-file"
-                >
-                  Sessions that used {file}
-                </PaletteActionRow>
-              ) : null}
-              {project ? (
-                <PaletteActionRow
-                  icon={<Globe className={icon} />}
-                  onSelect={searchAll}
-                  value="all-projects"
-                >
-                  Search all projects
-                </PaletteActionRow>
-              ) : null}
-            </div>
+            <RootFurther
+              file={file}
+              onSearchAll={project ? searchAll : undefined}
+              query={query}
+              total={total}
+            />
           ) : null}
           {active ? null : <RootActions />}
         </CommandList>
@@ -132,6 +102,65 @@ export function RootPalette({
         <OsPaletteFooter className="shrink-0 border-line px-5 py-3" enterHint="open" />
       </Command>
     </CommandDialog>
+  );
+}
+
+/** After the results: the text that matched nothing, then the ways to go further. */
+function RootFurther({
+  file,
+  onSearchAll,
+  query,
+  total,
+}: {
+  file: string | null;
+  /** Absent under All projects. */
+  onSearchAll?: () => void;
+  query: string;
+  total: number;
+}) {
+  return (
+    <>
+      {total === 0 ? (
+        <p className="px-3 pt-2 pb-3 text-item-title text-subtle" role="status">
+          No sessions match “{query.trim()}”
+        </p>
+      ) : null}
+      <div className={total > 0 ? "mt-3" : undefined}>
+        {total > 0 ? <ShowAllRow total={total} /> : null}
+        {file ? (
+          <PaletteActionRow
+            end={<span className="font-mono text-mono-id">file:{file}</span>}
+            icon={<FileText className={icon} />}
+            onSelect={() => goToDraft(VIEW_SLUG, "file")}
+            value="used-file"
+          >
+            Sessions that used {file}
+          </PaletteActionRow>
+        ) : null}
+        {onSearchAll ? (
+          <PaletteActionRow
+            icon={<Globe className={icon} />}
+            onSelect={onSearchAll}
+            value="all-projects"
+          >
+            Search all projects
+          </PaletteActionRow>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+function ShowAllRow({ total }: { total: number }) {
+  return (
+    <PaletteActionRow
+      end={`${total} ${total === 1 ? "session" : "sessions"}`}
+      icon={<MessagesSquare className={icon} />}
+      onSelect={() => goToDraft(VIEW_SLUG, "results")}
+      value="show-all"
+    >
+      Show all results in Sessions
+    </PaletteActionRow>
   );
 }
 
