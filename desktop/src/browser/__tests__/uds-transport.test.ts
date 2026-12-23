@@ -124,11 +124,11 @@ describe("cookie encryption fuse", () => {
 });
 
 it.skipIf(process.platform === "win32").each([
-  ["encrypts its cookie store", async () => true, ["cookie-encryption"]],
-  ["does not encrypt its cookie store", async () => false, []],
+  ["encrypts its cookie store", async (): Promise<boolean> => true, ["cookie-encryption"]],
+  ["does not encrypt its cookie store", async (): Promise<boolean> => false, []],
   [
     "cannot read its fuses",
-    async () => {
+    async (): Promise<boolean> => {
       throw new Error("unreadable");
     },
     [],
