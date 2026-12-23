@@ -342,6 +342,18 @@ func TestSessionCatalogInstanceThreads(t *testing.T) {
 	nest("sess-after-foreign-gone", "sess-foreign-gone", 3, store.LineageKindContinue)
 	receipt(main.MainSessionID, "sess-main-gone", store.DefaultProfileID)
 	nest("sess-after-main-gone", "sess-main-gone", 2, store.LineageKindContinue)
+	// A child the main started in another project stays an ordinary row of that project:
+	// its drawer reads only its own project, so the thread never crosses a workspace.
+	const otherWorkspace = "ws-catalog-other"
+	if err := f.db.InsertWorkspace(t.Context(), workspacepkg.Workspace{
+		ID: otherWorkspace, Name: "other", RootDir: t.TempDir(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	nest("sess-foreign-child", main.MainSessionID, 1, store.LineageKindProvenance)
+	nest("sess-foreign-grandchild", "sess-foreign-child", 2, store.LineageKindProvenance)
+	f.exec(t, "UPDATE sessions SET workspace_id=? WHERE id IN (?, ?)",
+		otherWorkspace, "sess-foreign-child", "sess-foreign-grandchild")
 
 	// Membership is the invariant, so pages and expectations compare as sorted sets.
 	thread := slices.Sorted(slices.Values([]string{
@@ -411,6 +423,53 @@ func TestSessionCatalogInstanceThreads(t *testing.T) {
 			}
 			if got := detail.Session.InstanceThreadMainSessionID; got == nil || *got != want {
 				t.Fatalf("%s instance_thread_main_session_id = %v, want %q", id, got, want)
+			}
+		}
+	})
+
+	t.Run("Should keep a child the main started in another project out of its thread", func(t *testing.T) {
+		read := func(mode store.SessionInstanceThreads) []string {
+			t.Helper()
+			page, err := f.db.PageSessions(t.Context(), store.SessionCatalogPageQuery{
+				ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+				WorkspaceID: otherWorkspace,
+				Limit:       50,
+				Facets: &store.SessionListFacets{
+					InstanceThreads: mode, InstanceThreadMainIDs: []string{main.MainSessionID},
+				},
+			})
+			if err != nil {
+				t.Fatalf("%s page: %v", mode, err)
+			}
+			out := make([]string, 0, len(page.Sessions))
+			for i := range page.Sessions {
+				out = append(out, page.Sessions[i].ID)
+			}
+			return slices.Sorted(slices.Values(out))
+		}
+		foreign := []string{"sess-foreign-child", "sess-foreign-grandchild"}
+		if got := read(store.SessionInstanceThreadsOnly); len(got) != 0 {
+			t.Fatalf("only = %v, want none", got)
+		}
+		if got := read(store.SessionInstanceThreadsExclude); !slices.Equal(got, foreign) {
+			t.Fatalf("exclude = %v, want %v", got, foreign)
+		}
+		members, err := f.db.InstanceThreadMembers(t.Context(), []string{main.MainSessionID},
+			append([]string{"sess-child"}, foreign...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []store.SessionInstanceThreadMember{
+			{ID: "sess-child", WorkspaceID: catalogWorkspace, ProfileID: store.DefaultProfileID},
+		}
+		if !slices.Equal(members, want) {
+			t.Fatalf("members = %+v, want %+v", members, want)
+		}
+		for _, id := range foreign {
+			var detail contract.SessionResponse
+			f.read(t, "/"+id, "", false, &detail)
+			if got := detail.Session.InstanceThreadMainSessionID; got == nil || *got != "" {
+				t.Fatalf("%s instance_thread_main_session_id = %v, want empty", id, got)
 			}
 		}
 	})

@@ -251,10 +251,20 @@ type SessionCatalogAncestorReader interface {
 	SessionCatalogAncestors(ctx context.Context, query SessionCatalogPageQuery, ids []string) ([]SessionInfo, error)
 }
 
+// SessionInstanceThreadMember is one always-on instance thread member and the
+// workspace and profile its thread keeps.
+type SessionInstanceThreadMember struct {
+	ID          string
+	WorkspaceID string
+	ProfileID   string
+}
+
 // SessionInstanceThreadReader names which live sessions belong to an always-on
 // instance thread, so rows overlaid on a page follow the durable InstanceThreads rule.
 type SessionInstanceThreadReader interface {
-	InstanceThreadSessionIDs(ctx context.Context, mainIDs []string, candidateIDs []string) ([]string, error)
+	InstanceThreadMembers(
+		ctx context.Context, mainIDs []string, candidateIDs []string,
+	) ([]SessionInstanceThreadMember, error)
 }
 
 // SessionAutomationRunCandidate is one live hierarchy member the

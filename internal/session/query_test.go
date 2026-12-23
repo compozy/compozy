@@ -2915,16 +2915,21 @@ type instanceThreadRecordingSessionCatalog struct {
 	saved []string
 }
 
-func (c *instanceThreadRecordingSessionCatalog) InstanceThreadSessionIDs(
+func (c *instanceThreadRecordingSessionCatalog) InstanceThreadMembers(
 	_ context.Context, mainIDs []string, candidateIDs []string,
-) ([]string, error) {
-	ids := make([]string, 0, len(candidateIDs))
+) ([]store.SessionInstanceThreadMember, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	members := make([]store.SessionInstanceThreadMember, 0, len(candidateIDs))
 	for _, id := range candidateIDs {
 		if slices.Contains(mainIDs, id) || slices.Contains(c.saved, id) {
-			ids = append(ids, id)
+			info := c.sessions[id]
+			members = append(members, store.SessionInstanceThreadMember{
+				ID: id, WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID,
+			})
 		}
 	}
-	return ids, nil
+	return members, nil
 }
 
 func (c *automationRunRecordingSessionCatalog) AutomationRunSessionIDs(

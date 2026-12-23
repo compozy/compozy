@@ -449,6 +449,39 @@ describe("instance routes and the selected profile", () => {
     expect(result.current.failed).toBe(false);
   });
 
+  // Invariant (#2471): a hold belongs to the profile view it was armed in, so switching profiles
+  // while the retried read is still pending never lends the new profile the old failure.
+  it("Should not hold a failure for another profile while the retried read is pending", async () => {
+    setProfileView({ kind: "aggregate" });
+    const never = createDeferred<void>();
+    server.use(
+      http.get(
+        "*/api/profiles",
+        () => HttpResponse.json({ error: "profiles unavailable" }, { status: 500 }),
+        { once: true }
+      ),
+      http.get("*/api/agent-instances", async () => {
+        await never.promise;
+        return HttpResponse.json({
+          instances: [],
+          next_cursor: "",
+          max_active_instances: 10,
+          active_count: 0,
+        });
+      })
+    );
+    const { result } = renderHook(() => useAgentInstancesState(), { wrapper });
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current).toMatchObject({ settled: true, failed: true }));
+
+    await act(async () => {
+      setProfileView({ kind: "profile", profile: "work" });
+    });
+    await waitFor(() => expect(result.current).toMatchObject({ settled: false, failed: false }));
+    never.resolve();
+  });
+
   // Invariant (#2471): a retry that fails again ends its hold, so a later profile switch's pending
   // read reports no failure of its own.
   it("Should not carry a failed retry into the next profile's pending read", async () => {

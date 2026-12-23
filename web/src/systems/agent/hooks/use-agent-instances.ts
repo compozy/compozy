@@ -174,11 +174,24 @@ function retryInstancesRead(input: {
   else void input.refetchInstances();
 }
 
+/**
+ * The read a retry hold belongs to: the local profile view, or a remote computer whatever its
+ * profile names, so a hold never carries into another view's or computer's read.
+ */
+function instanceReadScopeKey(
+  remote: boolean,
+  computerId: ComputerId | undefined,
+  localKey: string
+) {
+  return remote ? `remote:${computerId ?? ""}` : `local:${localKey}`;
+}
+
 function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
   const queryClient = useQueryClient();
   const remote = isRemoteComputerId(computerId);
   const local = useProfilePerProfileScope();
-  const [retrying, setRetrying] = useState(false);
+  // The scope a failed read's retry armed the hold for, or null.
+  const [retrying, setRetrying] = useState<string | null>(null);
   const remoteProfiles = useProfiles(enabled && remote, remote ? computerId : undefined);
   const names = instanceProfileNames(remote, remoteProfiles, local.names);
   const query = useQuery({
@@ -191,10 +204,12 @@ function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
   // instances a new, pending key, and a settled-then-pending read would drop the surface showing
   // the failure and its focused Retry.
   const inFlight = query.isFetching || profileList.fetching;
-  // The hold ends once the retry's rereads stop, whether they recovered or failed again, so a later
-  // profile switch's pending read never inherits an old failure.
-  if (retrying && !(enabled && inFlight)) setRetrying(false);
-  const holding = retrying && enabled && inFlight && !state.failed;
+  // The hold ends once the retry's rereads stop, whether they recovered or failed again, and holds
+  // only the scope it was armed for, so another profile's or computer's pending read never
+  // inherits an old failure.
+  const scope = instanceReadScopeKey(remote, computerId, local.key);
+  if (retrying !== null && !(enabled && inFlight)) setRetrying(null);
+  const holding = retrying === scope && enabled && inFlight && !state.failed;
   return {
     query,
     names,
@@ -204,7 +219,7 @@ function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
       // Only a failed read arms the hold: a partial read's agents and unread profiles stay cached
       // through the reread, so its retry must not hide them behind a failure. A repeated click
       // keeps an armed hold until the rereads stop.
-      setRetrying(held => held || state.failed);
+      setRetrying(held => (state.failed ? scope : held));
       retryInstancesRead({
         remote,
         remoteProfiles,

@@ -15,7 +15,9 @@ import (
 // always-on main ids. A hierarchy child of a member joins the thread. A
 // continuation joins when its source is a member other than a main: its tree
 // parent is then that source's tree parent, already in the thread. A fork, and a
-// continuation of a main, are new top-level sessions and stay outside.
+// continuation of a main, are new top-level sessions and stay outside. Every step
+// stays in the main's workspace and profile: a child a member started in another
+// project is an ordinary row of that project, which its drawer could never seed.
 // A deleted continuation of a member joins through its retained derivation
 // receipt in the member's workspace and profile, so its own continuations in that
 // scope keep their place, as the renderer's receipt traversal places them.
@@ -35,10 +37,10 @@ func sessionInstanceThreadWalk(seeds string) string {
  SELECT child.id, instance_thread.seed, 0, child.workspace_id, child.profile_id FROM instance_thread
  JOIN sessions AS child ON child.parent_session_id = instance_thread.id
  WHERE child.id NOT IN (SELECT id FROM thread_seeds)
+  AND child.workspace_id = instance_thread.ws AND child.profile_id = instance_thread.profile
   AND ((instance_thread.kind <> 2 AND (child.lineage_kind NOT IN ('%[1]s', '%[2]s')
    OR (child.lineage_kind = '%[1]s' AND instance_thread.kind = 0)))
-  OR (instance_thread.kind = 2 AND child.lineage_kind = '%[1]s'
-   AND child.workspace_id = instance_thread.ws AND child.profile_id = instance_thread.profile))
+  OR (instance_thread.kind = 2 AND child.lineage_kind = '%[1]s'))
  UNION
  SELECT receipt.child_session_id, instance_thread.seed, 2, receipt.workspace_id, receipt.profile_id
  FROM instance_thread
@@ -65,11 +67,11 @@ var sessionInstanceThreadMainQuery = sessionInstanceThreadWalk(`(SELECT json_gro
   AND owner.archived_at IS NULL AND COALESCE(owner.main_session_id, '') <> '')`) +
 	" SELECT seed FROM instance_thread WHERE id = ? ORDER BY seed LIMIT 1"
 
-// sessionInstanceThreadCandidatesQuery keeps the candidate ids that are thread members.
-var sessionInstanceThreadCandidatesQuery = fmt.Sprintf(
-	"SELECT CAST(value AS TEXT) FROM json_each(?) WHERE CAST(value AS TEXT) IN (%s)",
-	sessionInstanceThreadMembers,
-)
+// sessionInstanceThreadCandidatesQuery keeps the candidate ids that are thread members, with
+// the workspace and profile their thread keeps. It binds the mains, then the candidates.
+var sessionInstanceThreadCandidatesQuery = sessionInstanceThreadWalk("?") +
+	" SELECT id, MIN(ws), MIN(profile) FROM instance_thread" +
+	" WHERE id IN (SELECT CAST(value AS TEXT) FROM json_each(?)) GROUP BY id"
 
 // appendSessionInstanceThreadFilter applies the catalog's instance_threads mode.
 func appendSessionInstanceThreadFilter(
@@ -98,10 +100,10 @@ func appendSessionInstanceThreadFilter(
 	return where, append(args, string(encoded)), nil
 }
 
-// InstanceThreadSessionIDs returns the candidates that belong to a thread seeded by mainIDs.
-func (g *SessionRepo) InstanceThreadSessionIDs(
+// InstanceThreadMembers returns the candidates that belong to a thread seeded by mainIDs.
+func (g *SessionRepo) InstanceThreadMembers(
 	ctx context.Context, mainIDs []string, candidateIDs []string,
-) (ids []string, err error) {
+) (members []store.SessionInstanceThreadMember, err error) {
 	if err := g.checkReady(ctx, "instance thread sessions"); err != nil {
 		return nil, err
 	}
@@ -119,7 +121,7 @@ func (g *SessionRepo) InstanceThreadSessionIDs(
 	}
 	// dynamic-sql: the thread walk is shared with the catalog page filters.
 	rows, err := g.readDB.QueryContext(ctx, sessionInstanceThreadCandidatesQuery,
-		string(encodedCandidates), string(encodedMains))
+		string(encodedMains), string(encodedCandidates))
 	if err != nil {
 		return nil, fmt.Errorf("store: query instance thread sessions: %w", err)
 	}
@@ -129,16 +131,16 @@ func (g *SessionRepo) InstanceThreadSessionIDs(
 		}
 	}()
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var member store.SessionInstanceThreadMember
+		if err := rows.Scan(&member.ID, &member.WorkspaceID, &member.ProfileID); err != nil {
 			return nil, fmt.Errorf("store: scan instance thread session: %w", err)
 		}
-		ids = append(ids, id)
+		members = append(members, member)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("store: iterate instance thread sessions: %w", err)
 	}
-	return ids, nil
+	return members, nil
 }
 
 func nonEmptyIDs(values []string) []string {

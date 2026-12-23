@@ -8639,6 +8639,25 @@ describe("Always-on shelf (#2471)", () => {
     expect(sessionListVisibleCount(shelf, read, [], "", "en")).toBe(2);
   });
 
+  it("Should list a main nested under another main as its own shelf row [#2471]", async () => {
+    const outer = main("outer-main", { name: "Lead" });
+    // The inner agent's main keeps its stored parent; the shelf still lists it on its own.
+    const inner = main("inner-main", {
+      name: "Helper",
+      tree_parent_session_id: "outer-main",
+      lineage: { kind: "spawn", parent_session_id: "outer-main", root_session_id: "outer-main" },
+    } as Partial<SessionPayload>);
+    renderList({
+      sessions,
+      view: shelfView({ shelf: "always_on", pinned: agentRead([outer, inner]) }),
+    });
+
+    // Both are rows of their own: the outer agent has no thread to fold the inner one into.
+    expect(await screen.findByTestId("session-sidebar-session-outer-main")).toBeVisible();
+    expect(screen.getByTestId("session-sidebar-session-inner-main")).toBeVisible();
+    expect(screen.queryByTestId("session-sidebar-thread-outer-main")).not.toBeInTheDocument();
+  });
+
   it("UT-063: Should show no count and offer Add always-on agent on an empty shelf", async () => {
     mockListAgentInstances.mockResolvedValue([]);
     renderList({

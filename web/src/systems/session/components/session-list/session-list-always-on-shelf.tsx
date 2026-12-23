@@ -76,7 +76,7 @@ export function SessionListAlwaysOnShelf(
   }
   return (
     <div data-testid={testId}>
-      <SessionListPinnedRows {...props} pinnedSection={false} />
+      <SessionListPinnedRows {...props} flat pinnedSection={false} />
       {omitted}
     </div>
   );

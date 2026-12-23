@@ -330,7 +330,8 @@ func (m *Manager) filterInstanceThreadMatches(
 // liveInstanceThreadMembers reports which live rows belong to a thread seeded by
 // mainIDs. The catalog answers for saved rows. A live row the catalog has not
 // saved yet, such as a derived continuation before its receipt commits, joins
-// through its thread parent, walked transitively among the live rows.
+// through its thread parent, walked transitively among the live rows, when it
+// shares that parent's workspace and profile, as the catalog walk requires.
 func (m *Manager) liveInstanceThreadMembers(
 	ctx context.Context, mainIDs []string, matches []store.SessionInfo,
 ) (map[string]bool, error) {
@@ -343,21 +344,24 @@ func (m *Manager) liveInstanceThreadMembers(
 		return nil, errors.New("session: instance thread catalog is required")
 	}
 	parents := make(map[string]string, len(matches))
+	scopes := make(map[string][2]string, 2*len(matches))
 	candidates := make([]string, 0, 2*len(matches))
 	for index := range matches {
 		parent := instanceThreadParentID(matches[index].Lineage, mainIDs)
 		parents[matches[index].ID] = parent
+		scopes[matches[index].ID] = [2]string{matches[index].WorkspaceID, matches[index].ProfileID}
 		candidates = append(candidates, matches[index].ID)
 		if parent != "" {
 			candidates = append(candidates, parent)
 		}
 	}
-	ids, err := reader.InstanceThreadSessionIDs(ctx, mainIDs, candidates)
+	saved, err := reader.InstanceThreadMembers(ctx, mainIDs, candidates)
 	if err != nil {
 		return nil, fmt.Errorf("session: read instance thread sessions: %w", err)
 	}
-	for _, id := range ids {
-		members[id] = true
+	for _, member := range saved {
+		members[member.ID] = true
+		scopes[member.ID] = [2]string{member.WorkspaceID, member.ProfileID}
 	}
 	var resolve func(id string) bool
 	resolve = func(id string) bool {
@@ -367,7 +371,7 @@ func (m *Manager) liveInstanceThreadMembers(
 			return member
 		}
 		members[id] = false // a malformed lineage cycle resolves outside the thread
-		members[id] = parent != "" && resolve(parent)
+		members[id] = parent != "" && resolve(parent) && scopes[parent] == scopes[id]
 		return members[id]
 	}
 	for id := range parents {
