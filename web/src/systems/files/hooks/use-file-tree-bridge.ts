@@ -232,15 +232,11 @@ export function useFileTreeBridge(
     },
     expanded,
     expandedChanged: (directories, treeRows, previous = expanded) => {
-      const complete = whole
-        .filter(({ path, listing }) =>
-          isCurrentListing(
-            queryClient,
-            fileEntriesOptions(root, path, showIgnored).queryKey,
-            listing
-          )
-        )
-        .map(({ path }) => (path === "" ? "" : `${path}/`));
+      const complete = whole.flatMap(({ path, listing }) => {
+        const { queryKey } = fileEntriesOptions(root, path, showIgnored);
+        if (!isCurrentListing(queryClient, queryKey, listing)) return [];
+        return [path === "" ? "" : `${path}/`];
+      });
       const rows = { shown: treeRows, listed: paths, complete };
       const merged = mergeExpansion(previous, directories, rows);
       const next = new Set(merged.map(listingPath));
