@@ -57,6 +57,19 @@ Walk (E2E-001, US-001, US-002, US-007):
     two links. It does not read the art.
 14. Select the language button at the top right, and select **Português (Brasil)**. The screen
     changes at once and fits a small phone. The choice stays after a restart.
+15. On a real iPhone and a real Android phone, install a release build and start it without an account.
+    Send the app to the background and return, three times. Sign in, and open a session so that the
+    app stores its list. Sign out from **Settings → Account**. The sign-in screen shows and answers
+    touches. Send the app to the background and return, three times. Close it from the app switcher.
+    Start it two times without an account, and send it to the background and return after each start.
+    The app does not crash and does not stop. Sign in with another account: no session, draft, or
+    setting of the former account shows. Start the app again: it opens signed in.
+
+QA impact 2026-12-22: a sign-out, a revocation, and a start without an account now empty the encrypted
+store and keep it open (step 15). Before, they freed native memory that the app still used, and the
+next return to the app could crash it. A simulator or a unit test does not prove this step. A report
+from a real iPhone also has a black screen after the sign-out. Its cause is not known: record the iOS
+version, the appearance (light or dark), and the color of the screen if it occurs. Not walked.
 
 QA impact 2026-12-22: the link rules of the app changed. Step 4 proves that the browser still returns
 to the app on Android. Not walked.
