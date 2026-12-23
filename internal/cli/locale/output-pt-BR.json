@@ -2626,7 +2626,7 @@
     "Keep in sync is on.": "A sincronização está ativada.",
     "The sync is paused (%s).": "A sincronização está pausada (%s).",
     "This removes the logins of %s from CompozyOS. Chrome does not change. Add --yes to continue.": "Isso remove do CompozyOS os logins de %s. O Chrome não muda. Adicione --yes para continuar.",
-    "Removed the logins of %s from Default and Agents. Chrome did not change.": "Os logins de %s foram removidos de Padrão e Agentes. O Chrome não mudou.",
+    "Removed the logins of %s from CompozyOS. Chrome did not change.": "Os logins de %s foram removidos do CompozyOS. O Chrome não mudou.",
     "%s (%s) finishes before its next page.": "%s (%s) termina antes da próxima página.",
     "%s (%s) failed. It tries again before its next page.": "%s (%s) falhou. A remoção é tentada de novo antes da próxima página.",
     "The daemon could not remove the logins from each destination.": "O daemon não conseguiu remover os logins de todos os destinos.",
