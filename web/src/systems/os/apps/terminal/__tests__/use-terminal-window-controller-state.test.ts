@@ -1077,6 +1077,7 @@ describe("terminal window under All projects", () => {
 
   it("Should name each running terminal's project and open it bound to that scope", () => {
     const coordinator = renderAggregate();
+    fireEvent.click(screen.getByTestId("terminal-launcher-idle"));
     const row = screen.getByTestId(`terminal-launcher-running-${DEV_SERVER_TERMINAL.id}`);
     expect(row).toHaveTextContent("atlas");
     expect(screen.getByTestId("terminal-launcher-running-term-user")).toHaveTextContent("User");
