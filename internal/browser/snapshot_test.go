@@ -321,6 +321,11 @@ func TestFormatSnapshot(t *testing.T) {
 			want[len(page.Nodes)] = ref
 			page.Nodes = append(page.Nodes, AXNode{Role: "StaticText", Name: name, Depth: 10})
 		}
+		for i, role := range []string{"Date", "DateTime", "InputTime", "ColorWell", "DisclosureTriangle"} {
+			ref := NodeRef{BackendNodeID: int64(i + 1000)}
+			page.Nodes = append(page.Nodes, AXNode{Role: role, Depth: 1, NodeRef: ref})
+			want[len(page.Nodes)] = ref
+		}
 		out, refs := FormatSnapshot(page, 1, 0, nil)
 		if len(out.Tree) > SnapshotBudget || !slices.Equal(out.Omitted, []string{"tree"}) {
 			t.Fatalf("Tree has %d bytes and omits %v", len(out.Tree), out.Omitted)

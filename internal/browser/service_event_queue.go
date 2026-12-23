@@ -29,7 +29,7 @@ func (q *eventQueue) add(e CDPEvent, runtime RuntimeKind) bool {
 		return true
 	}
 	if len(q.pending) >= maxQueuedEvents ||
-		len(q.pending) >= driverEventCapacity && q.bytes >= maxQueuedEventBytes {
+		len(q.pending) >= driverEventCapacity && q.bytes+len(e.Params) > maxQueuedEventBytes {
 		return false
 	}
 	q.pending = append(q.pending, e)

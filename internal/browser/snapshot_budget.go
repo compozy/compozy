@@ -20,6 +20,9 @@ var controlRoles = map[string]bool{
 	"menuitem": true, "menuitemcheckbox": true, "menuitemradio": true, roleTab: true, "treeitem": true,
 	"slider": true, "spinbutton": true, "combobox": true, roleTextbox: true, "searchbox": true,
 	"listbox": true, "heading": true,
+	// Chromium reports its own names for native controls without an ARIA role.
+	"Date": true, "DateTime": true, "InputTime": true, "ColorWell": true,
+	"DisclosureTriangle": true, "DisclosureTriangleGrouped": true,
 }
 
 var cellRoles = map[string]bool{

@@ -2978,6 +2978,19 @@ func TestBrowserService(t *testing.T) {
 		_, err = m.Get(ctx, a, other.TabID)
 		requireOK(t, err)
 	})
+	t.Run("Should refuse an event that takes the queue over its byte limit", func(t *testing.T) {
+		t.Parallel()
+		var q eventQueue
+		for range driverEventCapacity {
+			if !q.add(CDPEvent{Method: cdpFetchRequestPaused}, RuntimeHeadless) {
+				t.Fatal("The queue refused an event below the driver capacity.")
+			}
+		}
+		event := CDPEvent{Method: cdpFetchRequestPaused, Params: make(json.RawMessage, maxQueuedEventBytes/2+1)}
+		if !q.add(event, RuntimeHeadless) || q.add(event, RuntimeHeadless) || q.bytes != len(event.Params) {
+			t.Fatalf("The queue keeps %d bytes, want %d.", q.bytes, len(event.Params))
+		}
+	})
 	t.Run("Should retire an event worker after an invalid page event", func(t *testing.T) {
 		t.Parallel()
 		m, _, a, _ := loginService(t)
