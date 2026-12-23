@@ -31,10 +31,14 @@ type SnapshotPage struct {
 type snapshotLine struct {
 	index, depth int
 	text         string
-	ref          NodeRef
+	node         *AXNode
+	detail       snapshotDetail
 }
 
-func formatLine(n AXNode, index int, generation uint64, values *RedactedValues) snapshotLine {
+// size includes the indent and the line break.
+func (l *snapshotLine) size() int { return len(l.text) + 1 + 2*l.depth }
+
+func formatLine(n *AXNode, index int, generation uint64, values *RedactedValues) snapshotLine {
 	depth := min(max(0, n.Depth), SnapshotBudget/2)
 	text := "- " + values.Scrub(n.Role)
 	if n.Name != "" {
@@ -51,11 +55,11 @@ func formatLine(n AXNode, index int, generation uint64, values *RedactedValues) 
 	if n.BackendNodeID > 0 {
 		text += fmt.Sprintf(" [ref=%d:%d]", generation, index)
 	}
-	return snapshotLine{index: index, depth: depth, text: text, ref: n.NodeRef}
+	return snapshotLine{index: index, depth: depth, text: text, node: n}
 }
 
-// FormatSnapshot removes visible text first. It retains shallow nodes before
-// deep nodes, preserving document order and the original ref numbers.
+// FormatSnapshot removes visible text first. A tree over the budget then loses
+// wrappers and text before controls. Page order and ref numbers do not change.
 func FormatSnapshot(
 	page SnapshotPage,
 	generation uint64,
@@ -77,51 +81,33 @@ func FormatSnapshot(
 		VisibleText: values.Scrub(page.VisibleText),
 		Omitted:     []string{},
 	}
-	var lines []snapshotLine
-	cost := make(map[int]int)
-	total, maxDepth := 0, 0
-	for i, n := range page.Nodes {
-		if n.Role == "" {
-			continue
+	lines := make([]snapshotLine, 0, len(page.Nodes))
+	for i := range page.Nodes {
+		if n := &page.Nodes[i]; n.Role != "" {
+			lines = append(lines, formatLine(n, i+1, generation, values))
 		}
-		line := formatLine(n, i+1, generation, values)
-		lines = append(lines, line)
-		size := len(line.text) + 1 + 2*line.depth
-		total += size
-		cost[line.depth] += size
-		maxDepth = max(maxDepth, line.depth)
 	}
+	total := treeSize(lines)
 	if len(out.VisibleText)+max(0, total-1) > maxBytes && out.VisibleText != "" {
 		out.VisibleText = ""
 		out.Omitted = append(out.Omitted, "visible_text")
 	}
-	if total > maxBytes+1 {
+	// The last line has no line break.
+	if budget := maxBytes + 1; total > budget {
 		out.Omitted = append(out.Omitted, "tree")
-		for maxDepth > 0 && total > maxBytes+1 {
-			total -= cost[maxDepth]
-			maxDepth--
-		}
+		lines = shortenTree(lines, budget)
 	}
 	refs := make(map[int]NodeRef)
 	var tree strings.Builder
-	for _, line := range lines {
-		if line.depth > maxDepth {
-			continue
-		}
-		size := len(line.text) + 2*line.depth
-		if tree.Len() > 0 {
-			size++
-		}
-		if tree.Len()+size > maxBytes {
-			break
-		}
-		if tree.Len() > 0 {
+	for i := range lines {
+		line := &lines[i]
+		if i > 0 {
 			tree.WriteByte('\n')
 		}
 		tree.WriteString(strings.Repeat("  ", line.depth))
 		tree.WriteString(line.text)
-		if line.ref.BackendNodeID > 0 {
-			refs[line.index] = line.ref
+		if line.node.BackendNodeID > 0 {
+			refs[line.index] = line.node.NodeRef
 		}
 	}
 	out.Tree = tree.String()

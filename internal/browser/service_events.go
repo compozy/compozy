@@ -49,10 +49,12 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 	t.cancel = cancel
 	t.watchDone = life.Done()
 	t.initMedia(life, cfg)
-	events, err := t.driver.SubscribeEvents(life)
+	source, err := t.driver.SubscribeEvents(life)
 	if err != nil {
 		return err
 	}
+	events := make(chan CDPEvent)
+	t.workers.Go(func() { t.queueEvents(life, source, events) })
 	t.nav.refresh = make(chan struct{}, 1)
 	t.iconRequests = make(chan iconRequest, 1)
 	t.workers.Go(func() { t.watchIcons(life) })

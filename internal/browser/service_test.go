@@ -2922,6 +2922,57 @@ func TestBrowserService(t *testing.T) {
 		_, err = m.Get(ctx, a, view.TabID)
 		requireOK(t, err)
 	})
+	t.Run("Should close only the tab whose event queue is full", func(t *testing.T) {
+		t.Parallel()
+		m, _, a, _ := loginService(t)
+		var pages []*runtimeTestPage
+		stalled := make(chan struct{}, 1)
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			page := &runtimeTestPage{events: make(chan CDPEvent), runtime: RuntimeHeadless}
+			pages = append(pages, page)
+			return mockPage{PageDriver: page, call: func(
+				ctx context.Context, sid string, epoch uint64, method string, params, result any,
+			) error {
+				if method == "Fetch.continueRequest" {
+					stalled <- struct{}{}
+					<-ctx.Done()
+					return ctx.Err()
+				}
+				return page.Call(ctx, sid, epoch, method, params, result)
+			}}, nil
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		full, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, a, full.TabID)
+		requireOK(t, err)
+		other, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		event := CDPEvent{
+			Method: cdpFetchRequestPaused,
+			Params: json.RawMessage(`{"requestId":"1","resourceType":"Fetch","request":{"url":"https://example.org/"}}`),
+		}
+		pages[0].events <- event
+		<-stalled
+		for i := range maxQueuedEvents + 1 {
+			select {
+			case pages[0].events <- event:
+			case <-ctx.Done():
+				t.Fatalf("The queue stopped after %d events.", i)
+			}
+		}
+		select {
+		case <-tab.watchDone:
+		case <-ctx.Done():
+			t.Fatal("The full queue did not stop the tab.")
+		}
+		m.cleanup.Wait()
+		_, err = m.Get(ctx, a, full.TabID)
+		requireCloseReason(t, err, CloseCrashed)
+		_, err = m.Get(ctx, a, other.TabID)
+		requireOK(t, err)
+	})
 	t.Run("Should retire an event worker after an invalid page event", func(t *testing.T) {
 		t.Parallel()
 		m, _, a, _ := loginService(t)

@@ -8439,3 +8439,15 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   both languages.
 - **Official skill:** `skills/compozy/references/{terminal,configuration,runtime-operations}.md`.
 - **QA:** `docs/qa/scenarios/ET-session-terminals-beside-chat.md` owns the new walk.
+
+## Busy pages and long snapshots in the Browser (`browser-burst-snapshot`) — 2026-12-23
+
+- **Behavior.** Each tab keeps up to 8,192 driver events in order while its worker waits for Chromium. A page that starts hundreds of
+  requests at once stays open. A full queue still closes that tab as `crashed`, and the daemon log now names the cause.
+- **Snapshot.** The accessibility tree follows the page order. Over the budget, it loses wrappers and repeated text first, then other text,
+  and controls last. `[ref=…]` numbers follow the new order. A reference was always valid only for its own snapshot.
+- **Public surfaces (SD-013).** No field, code, flag, route or tool ID changes. `omitted` keeps its values. Only the text of `tree` changes.
+- **User state (L-040), config, hooks, extensibility and isolation.** Not affected. Every paused request still passes its guard, in order.
+- **Native tools.** `compozy__browser_snapshot` returns the new tree. `compozy__browser_open` and `compozy__browser_navigate` keep busy pages.
+- **Web, docs and skill.** No Web change. The Browser automation page and the official `browser.md` reference describe the cut.
+- **QA.** `BR-browser-inspect-checkout` gets steps 12 and 13. They are not walked.
