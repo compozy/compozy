@@ -45,20 +45,24 @@ const workingDirectory = (folder: string): string[] => [`--working-directory=${f
 export const OPEN_TERMINALS: readonly TerminalEntry[] = [
   {
     id: "terminal",
-    label: "Terminal",
+    label: /* i18n-keep: product name */ "Terminal",
     darwin: { bundle: "com.apple.Terminal", args: openFolder },
   },
-  { id: "iterm", label: "iTerm", darwin: { bundle: "com.googlecode.iterm2", args: openFolder } },
+  {
+    id: "iterm",
+    label: /* i18n-keep: product name */ "iTerm",
+    darwin: { bundle: "com.googlecode.iterm2", args: openFolder },
+  },
   {
     id: "ghostty",
-    label: "Ghostty",
+    label: /* i18n-keep: product name */ "Ghostty",
     // The macOS CLI cannot start the terminal, so only the bundle counts there.
     darwin: { bundle: "com.mitchellh.ghostty", args: openFolder },
     linux: { binary: "ghostty", args: workingDirectory },
   },
   {
     id: "warp",
-    label: "Warp",
+    label: /* i18n-keep: product name */ "Warp",
     darwin: {
       bundle: "dev.warp.Warp-Stable",
       args: (folder, app) => [
@@ -70,50 +74,54 @@ export const OPEN_TERMINALS: readonly TerminalEntry[] = [
   },
   {
     id: "wezterm",
-    label: "WezTerm",
+    label: /* i18n-keep: product name */ "WezTerm",
     darwin: { bundle: "com.github.wez.wezterm", args: openWithArgs(wezterm) },
     linux: { binary: "wezterm", args: wezterm },
   },
   {
     id: "kitty",
-    label: "kitty",
+    label: /* i18n-keep: product name */ "kitty",
     darwin: { bundle: "net.kovidgoyal.kitty", args: openWithArgs(kitty) },
     linux: { binary: "kitty", args: kitty },
   },
   {
     id: "alacritty",
-    label: "Alacritty",
+    label: /* i18n-keep: product name */ "Alacritty",
     darwin: { bundle: "org.alacritty", args: openWithArgs(alacritty) },
     linux: { binary: "alacritty", args: alacritty },
   },
   {
     id: "windows-terminal",
-    label: "Windows Terminal",
+    label: /* i18n-keep: product name */ "Windows Terminal",
     // `wt` splits its arguments at `;`, which a folder name may contain. The folder goes only
     // through the working directory.
     win32: { binary: "wt", args: () => ["-d", "."] },
   },
   {
     id: "gnome-terminal",
-    label: "GNOME Terminal",
+    label: /* i18n-keep: product name */ "GNOME Terminal",
     linux: { binary: "gnome-terminal", args: workingDirectory },
   },
   {
     id: "ptyxis",
-    label: "Ptyxis",
+    label: /* i18n-keep: product name */ "Ptyxis",
     linux: { binary: "ptyxis", args: folder => ["--new-window", ...workingDirectory(folder)] },
   },
   {
     id: "konsole",
-    label: "Konsole",
+    label: /* i18n-keep: product name */ "Konsole",
     linux: { binary: "konsole", args: folder => ["--workdir", folder] },
   },
   {
     id: "xfce4-terminal",
-    label: "Xfce Terminal",
+    label: /* i18n-keep: product name */ "Xfce Terminal",
     linux: { binary: "xfce4-terminal", args: workingDirectory },
   },
-  { id: "foot", label: "foot", linux: { binary: "foot", args: workingDirectory } },
+  {
+    id: "foot",
+    label: /* i18n-keep: product name */ "foot",
+    linux: { binary: "foot", args: workingDirectory },
+  },
 ];
 
 export function openTerminalEntry(id: string): TerminalEntry | undefined {

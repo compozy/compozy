@@ -100,7 +100,7 @@ export const OPEN_TARGETS: readonly OpenTargetEntry[] = [
   { id: "fleet", label: "Fleet", binary: "fleet", bundle: "com.jetbrains.fleet", line: "none" },
   {
     id: "vscodium",
-    label: "VSCodium",
+    label: /* i18n-keep: product name */ "VSCodium",
     binary: "codium",
     bundle: "com.vscodium",
     windowsExe: "VSCodium.exe",
@@ -109,60 +109,81 @@ export const OPEN_TARGETS: readonly OpenTargetEntry[] = [
   {
     // The IDE. `com.google.antigravity` is the agent app, which does not edit files.
     id: "antigravity",
-    label: "Antigravity IDE",
+    label: /* i18n-keep: product name */ "Antigravity IDE",
     binary: "antigravity-ide",
     bundle: "com.google.antigravity-ide",
     line: "vscode",
   },
   // No CLI: `kiro` on PATH can be the terminal agent, which takes other arguments.
-  { id: "kiro", label: "Kiro", bundle: "dev.kiro.desktop", line: "vscode" },
-  { id: "trae", label: "Trae", binary: "trae", bundle: "com.trae.app", line: "vscode" },
+  {
+    id: "kiro",
+    label: /* i18n-keep: product name */ "Kiro",
+    bundle: "dev.kiro.desktop",
+    line: "vscode",
+  },
+  {
+    id: "trae",
+    label: /* i18n-keep: product name */ "Trae",
+    binary: "trae",
+    bundle: "com.trae.app",
+    line: "vscode",
+  },
   {
     id: "clion",
-    label: "CLion",
+    label: /* i18n-keep: product name */ "CLion",
     binary: "clion",
     bundle: "com.jetbrains.CLion",
     line: "jetbrains",
   },
   {
     id: "rider",
-    label: "Rider",
+    label: /* i18n-keep: product name */ "Rider",
     binary: "rider",
     bundle: "com.jetbrains.rider",
     line: "jetbrains",
   },
   {
     id: "phpstorm",
-    label: "PhpStorm",
+    label: /* i18n-keep: product name */ "PhpStorm",
     binary: "phpstorm",
     bundle: "com.jetbrains.PhpStorm",
     line: "jetbrains",
   },
   {
     id: "rubymine",
-    label: "RubyMine",
+    label: /* i18n-keep: product name */ "RubyMine",
     binary: "rubymine",
     bundle: "com.jetbrains.rubymine",
     line: "jetbrains",
   },
   {
     id: "rustrover",
-    label: "RustRover",
+    label: /* i18n-keep: product name */ "RustRover",
     binary: "rustrover",
     bundle: "com.jetbrains.rustrover",
     line: "jetbrains",
   },
-  { id: "nova", label: "Nova", bundle: "com.panic.Nova", line: "none" },
+  {
+    id: "nova",
+    label: /* i18n-keep: product name */ "Nova",
+    bundle: "com.panic.Nova",
+    line: "none",
+  },
   {
     id: "textmate",
-    label: "TextMate",
+    label: /* i18n-keep: product name */ "TextMate",
     binary: "mate",
     bundle: "com.macromates.TextMate",
     darwinOnly: true,
     line: "mate",
   },
   // No CLI: `emacs` on PATH can be a terminal build, which shows no window here.
-  { id: "emacs", label: "Emacs", bundle: "org.gnu.Emacs", line: "none" },
+  {
+    id: "emacs",
+    label: /* i18n-keep: product name */ "Emacs",
+    bundle: "org.gnu.Emacs",
+    line: "none",
+  },
 ];
 
 export function openTargetEntry(id: string): OpenTargetEntry | undefined {

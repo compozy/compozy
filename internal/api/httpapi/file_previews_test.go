@@ -230,7 +230,10 @@ func TestFilePreviewIsolation(t *testing.T) {
 					t.Fatalf("%s as %q %s = %q, want %q", tc.path, tc.destination, name, got, want)
 				}
 			}
-			if strings.Contains(strings.Join(response.Header().Values("Content-Security-Policy"), ";"), "allow-same-origin") {
+			if strings.Contains(
+				strings.Join(response.Header().Values("Content-Security-Policy"), ";"),
+				"allow-same-origin",
+			) {
 				t.Fatalf("%s runs in the CompozyOS origin", tc.path)
 			}
 		}
@@ -289,8 +292,16 @@ func TestFilePreviewIsolation(t *testing.T) {
 			}
 			if response.Header().Get("Access-Control-Allow-Origin") != "" ||
 				strings.Contains(response.Body.String(), "SECRET") ||
-				strings.Contains(response.Body.String(), fixture.root) || strings.Contains(response.Body.String(), token) {
-				t.Fatalf("%s as %q lets the page read more than the refusal: %s", tc.path, tc.destination, response.Body)
+				strings.Contains(
+					response.Body.String(),
+					fixture.root,
+				) || strings.Contains(response.Body.String(), token) {
+				t.Fatalf(
+					"%s as %q lets the page read more than the refusal: %s",
+					tc.path,
+					tc.destination,
+					response.Body,
+				)
 			}
 		}
 	})
@@ -348,7 +359,8 @@ func TestFilePreviewIsolation(t *testing.T) {
 		if local := fixture.load(t, http.MethodGet, "/c/local"+preview.URL, "iframe"); local.Code != http.StatusOK {
 			t.Fatalf("preview through the local computer alias = %d %s", local.Code, local.Body)
 		}
-		if logs := fixture.logs.String(); !strings.Contains(logs, core.FilePreviewRoute) || strings.Contains(logs, token) {
+		if logs := fixture.logs.String(); !strings.Contains(logs, core.FilePreviewRoute) ||
+			strings.Contains(logs, token) {
 			t.Fatalf("access log misses the preview route or holds its token: %s", logs)
 		}
 	})
@@ -366,8 +378,18 @@ func TestFilePreviewIsolation(t *testing.T) {
 			}
 			token = c.Param("token")
 		})
-		performRequestWithHeaders(t, engine, http.MethodGet, contract.FilePreviewPathPrefix+"token-value/a.html?q=1", nil,
-			map[string]string{"Cookie": "a=secret", "Authorization": "Bearer secret", "Referer": "http://h/token-value"})
+		performRequestWithHeaders(
+			t,
+			engine,
+			http.MethodGet,
+			contract.FilePreviewPathPrefix+"token-value/a.html?q=1",
+			nil,
+			map[string]string{
+				"Cookie":        "a=secret",
+				"Authorization": "Bearer secret",
+				"Referer":       "http://h/token-value",
+			},
+		)
 		if token != "token-value" || len(dump) == 0 || bytes.Contains(dump, []byte("token-value")) ||
 			bytes.Contains(dump, []byte("secret")) {
 			t.Fatalf("token = %q, request dump = %s", token, dump)
