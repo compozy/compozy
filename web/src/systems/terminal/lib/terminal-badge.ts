@@ -121,7 +121,7 @@ export function terminalIndicator(
   if (bell)
     return { kind: "bell", state: "attention", label: m.terminal_activity_bell({}, { locale }) };
   const foreground =
-    terminal.foreground !== undefined ||
+    Boolean(terminal.foreground) ||
     activity?.reasons.some(reason => reason === "foreground_process" || reason === "shell_command");
   if (!foreground && !activity?.reasons.includes("subprocess")) return undefined;
   const command = terminalProgram(terminal, activity);

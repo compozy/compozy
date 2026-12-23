@@ -8,16 +8,15 @@ import {
   type TerminalSelectionRange,
   type TerminalViewHandle,
 } from "@compozy/ui";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 
-import { useTerminalAutofocus } from "../hooks/use-terminal-autofocus";
 import { useTerminalClipboard } from "../hooks/use-terminal-clipboard";
 import { terminalLinks, type TerminalFileLinks } from "../lib/terminal-links";
 import { TerminalContextMenu, type TerminalMenuActions } from "./terminal-context-menu";
 import { TerminalPasteDialog } from "./terminal-paste-dialog";
 import type { TerminalAttachment } from "../hooks/use-terminal-attachment";
 import { useTerminalAppearance } from "../hooks/use-terminal-window-host";
-import { useTerminalPaneStatus } from "../hooks/use-terminal-pane-status";
+import { useTerminalPaneSurface } from "../hooks/use-terminal-pane-surface";
 import { useTerminalSelection } from "../hooks/use-terminal-selection";
 import { terminalRetentionNote } from "../lib/terminal-exit";
 import { terminalQuoteFromSelection } from "../lib/terminal-quote";
@@ -137,20 +136,13 @@ export function TerminalPane({
   const appearance = useTerminalAppearance();
   const search = useTerminalSearch(handleRef);
   const clipboard = useTerminalClipboard(handleRef, readOnly, terminal.shell, getDroppedFilePath);
-  const display = useTerminalPaneStatus(terminal, pane);
-  const ended = display.exit !== null;
-  const { paneRef, claimFocus } = useTerminalAutofocus(handleRef, focused, ended);
-  const restart = terminal.mode === "pty" ? directory?.onRestart : undefined;
-
-  function restartOnEnter(event: KeyboardEvent<HTMLDivElement>) {
-    if (!ended || !restart || !isPlainEnter(event)) return;
-    // Only the grid answers. A button, the search field or a menu keeps its own Enter.
-    const grid = event.currentTarget.querySelector('[data-slot="terminal-view"]');
-    if (!(event.target instanceof Element) || !event.target.contains(grid)) return;
-    if (handleRef.current?.getSelection()) return;
-    event.preventDefault();
-    restart();
-  }
+  const { display, ended, paneRef, claimFocus, restart, restartOnEnter } = useTerminalPaneSurface({
+    terminal,
+    pane,
+    handleRef,
+    focused,
+    onRestart: directory?.onRestart,
+  });
 
   return (
     <div
@@ -253,15 +245,6 @@ export function TerminalPane({
   );
 }
 
-function isPlainEnter(event: KeyboardEvent): boolean {
-  return (
-    event.key === "Enter" &&
-    !event.repeat &&
-    !event.nativeEvent.isComposing &&
-    !(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
-  );
-}
-
 function TerminalPaneFooter({
   display,
   terminal,
@@ -293,7 +276,7 @@ function TerminalPaneFooter({
   return <TerminalSizeVoteBar cols={display.settledCols} rows={display.settledRows} />;
 }
 
-type TerminalPaneDisplay = ReturnType<typeof useTerminalPaneStatus>;
+type TerminalPaneDisplay = ReturnType<typeof useTerminalPaneSurface>["display"];
 
 /**
  * What the connection is doing, on top of the grid and never in its flow: a row above the grid
