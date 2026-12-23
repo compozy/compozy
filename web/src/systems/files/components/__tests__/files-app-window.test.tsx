@@ -730,8 +730,21 @@ describe("FilesAppWindow", () => {
     await waitFor(() => expect(listed).toEqual(["", ""]));
   });
 
+  // Invariant: the refresh also reads the names that the filter found in folders not listed.
+  it("Should ask for the filter's other folders again when the window gets focus", async () => {
+    const matches: { path: string; kind: "file" }[] = [{ path: "web/main.tsx", kind: "file" }];
+    stubListings({ "": [directory("web")] }, matches);
+    const { container } = renderExplorer();
+    await waitFor(() => expect(treeRow(container, "web/")).not.toBeNull());
+    fireEvent.change(screen.getByTestId("files-filter"), { target: { value: "main" } });
+    await waitFor(() => expect(treeRow(container, "web/main.tsx")).not.toBeNull());
+    matches.push({ path: "web/main.css", kind: "file" });
+    fireEvent.focus(window);
+    await waitFor(() => expect(treeRow(container, "web/main.css")).not.toBeNull());
+  });
+
   // Files app UX D4. Invariant: only a window on screen reads the disk again. The shell keeps the
-  // others mounted: a hidden one misses the trigger, and makes up for it once when it is shown.
+  // others mounted: a hidden one requests nothing, and reads once each time it is shown again.
   describe("Automatic refresh in the shell", () => {
     const SESSIONS = [...sessionKeys.lists(), "test"];
     const session = (project: string, turn: string | null) => ({
@@ -822,6 +835,7 @@ describe("FilesAppWindow", () => {
     }
     afterEach(() => {
       vi.useRealTimers();
+      vi.restoreAllMocks();
     });
 
     it("Should leave a hidden window idle and refresh it once when it is shown", async () => {
@@ -838,15 +852,70 @@ describe("FilesAppWindow", () => {
       expect(listed).toEqual(["ws_2"]);
     });
 
-    it("Should not refresh a window that comes back with nothing missed", async () => {
+    it("Should refresh a window once each time it comes back", async () => {
       const { listed, settle, show } = await openWindows({ a: "ws_1", b: "ws_2" }, ["b"]);
       show(["a"]);
       // The shell can report the focus after it shows the window.
       show(["a"], "b");
       await settle();
+      expect(listed).toEqual(["ws_2"]);
       show(["b"], "a");
       await settle();
-      expect(listed).toEqual([]);
+      expect(listed).toEqual(["ws_2", "ws_1"]);
+    });
+
+    it("Should read for the window on screen only when the page is shown again", async () => {
+      const { listed, settle } = await openWindows({ a: "ws_1", b: "ws_2" }, ["b"]);
+      let visibilityState: DocumentVisibilityState = "visible";
+      vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibilityState);
+      const turnPage = (next: DocumentVisibilityState) => {
+        visibilityState = next;
+        fireEvent(document, new Event("visibilitychange", { bubbles: true }));
+      };
+      // Older than every stale time of the listings, so Query's own trigger would read them all.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      turnPage("hidden");
+      turnPage("visible");
+      fireEvent.focus(window);
+      await settle();
+      expect(listed).toEqual(["ws_1"]);
+
+      // The browser can also send the focus first.
+      turnPage("hidden");
+      fireEvent.focus(window);
+      turnPage("visible");
+      await settle();
+      expect(listed).toEqual(["ws_1", "ws_1"]);
+
+      // With the focus inside an HTML preview's frame, this page gets no focus event.
+      turnPage("hidden");
+      turnPage("visible");
+      await settle();
+      expect(listed).toEqual(["ws_1", "ws_1", "ws_1"]);
+    });
+
+    it("Should read on a quick return only when a turn ended meanwhile", async () => {
+      const { endTurn, listed, show } = await openWindows({ a: "ws_1" });
+      const pass = (ms: number) =>
+        act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
+      fireEvent.focus(window);
+      show(["a"]);
+      await pass(100);
+      show([]);
+      await pass(100);
+      expect(listed).toEqual(["ws_1"]);
+
+      show(["a"]);
+      endTurn();
+      // The end of a turn is reported after a short debounce.
+      await pass(1_000);
+      expect(listed).toEqual(["ws_1"]);
+      show([]);
+      await waitFor(() => expect(listed).toEqual(["ws_1", "ws_1"]));
     });
 
     it("Should refresh every window of a three-way split", async () => {
@@ -856,7 +925,7 @@ describe("FilesAppWindow", () => {
       expect([...listed].sort()).toEqual(["ws_1", "ws_2", "ws_3"]);
     });
 
-    it("Should read a root once for all its windows, also for one that was hidden", async () => {
+    it("Should read a root once for all its windows", async () => {
       const windows = { a: "ws_1", b: "ws_1", c: "ws_1" };
       const { endTurn, listed, settle, show } = await openWindows(windows, ["c"]);
       endTurn();
@@ -866,7 +935,7 @@ describe("FilesAppWindow", () => {
       expect(listed).toEqual(["ws_1", "ws_1"]);
       show([], "c");
       await settle();
-      expect(listed).toEqual(["ws_1", "ws_1"]);
+      expect(listed).toEqual(["ws_1", "ws_1", "ws_1"]);
     });
 
     // Invariant: a failed refresh never takes a loaded tree away; it says that the list is old.

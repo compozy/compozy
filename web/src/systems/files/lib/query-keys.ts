@@ -21,7 +21,8 @@ export const filesKeys = {
   previewRoot: (root: FilesRootRef) => [...filesKeys.root(root), "preview"] as const,
   preview: (root: FilesRootRef, path: string, version: string, refreshes: number) =>
     [...filesKeys.previewRoot(root), path, version, refreshes] as const,
-  find: (root: FilesRootRef, q: string) => [...filesKeys.root(root), "find", q] as const,
+  findRoot: (root: FilesRootRef) => [...filesKeys.root(root), "find"] as const,
+  find: (root: FilesRootRef, q: string) => [...filesKeys.findRoot(root), q] as const,
   searchRoot: (root: FilesRootRef) => [...filesKeys.root(root), "search"] as const,
   search: (root: FilesRootRef, params: FileSearchParams) =>
     [...filesKeys.searchRoot(root), params] as const,

@@ -26,19 +26,18 @@ function rootTimes(client: QueryClient, root: FilesRootRef): RefreshTimes {
 }
 
 /**
- * Whether an automatic refresh of `root` answers for a trigger that came at `at`. A refresh reads
- * every folder and file that the root has on screen, so one is enough for all windows of the root.
+ * Whether the last automatic refresh of `root` also answers for a trigger that comes now. A refresh
+ * reads all that the root has on screen, so one is enough for all windows of the root.
  */
 export function isAutoRefreshed(
   client: QueryClient,
   root: FilesRootRef,
-  trigger: AutoRefreshTrigger,
-  at: number
+  trigger: AutoRefreshTrigger
 ): boolean {
-  return at - rootTimes(client, root)[trigger] < COVERS_MS[trigger];
+  return Date.now() - rootTimes(client, root)[trigger] < COVERS_MS[trigger];
 }
 
-/** Records a refresh that starts now. The one after a turn reads all that a focus one does. */
+/** Records a refresh that starts now. */
 export function recordAutoRefresh(
   client: QueryClient,
   root: FilesRootRef,
@@ -46,5 +45,11 @@ export function recordAutoRefresh(
 ): void {
   const times = rootTimes(client, root);
   times.focus = Date.now();
+  // A focus refresh can start just before a turn writes its last file, so it covers no turn.
   if (trigger === "turn") times.turn = times.focus;
+}
+
+/** Makes the next return read again: a turn ended and no window on screen read its files. */
+export function expireAutoRefresh(client: QueryClient, root: FilesRootRef): void {
+  rootTimes(client, root).focus = -Infinity;
 }

@@ -104,6 +104,13 @@ Walk:
     Scroll a PDF to its last page and end a turn that does not change it: the page stays and the
     Network panel shows no new request for the PDF. Let a turn write the PDF again: the new version
     takes the place of the old one at the same scroll. **Refresh** always loads it again.
+    Put another tab over Files, let a turn end and switch to another app and back: the Network panel
+    shows no Files request, also after more than 30 seconds. Create a file in a Terminal tab and go
+    back to the Files tab: the file is there after one refresh. Open Files windows of three projects
+    in one split and return to the app: each of the three refreshes. Make the listing request fail
+    (block `files/entries` in the Network panel) and return to the window: the tree keeps its rows
+    and scroll, with "Couldn't refresh the files. Showing the last loaded list." under it. Unblock the
+    request and return again: the note goes away.
 22. Viewer: click a folder in the header path (the tree reveals it) and the file name (it copies the
     relative path). Press Alt+Z (wrap, kept for every file) and Ctrl+G (`120:8`; from Preview it
     changes to Source). Zoom an image with the buttons, Cmd/Ctrl+wheel, `+`, `-` and `0`, and drag it.

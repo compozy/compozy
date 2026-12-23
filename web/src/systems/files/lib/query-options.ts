@@ -14,6 +14,12 @@ import { consumeFreshListing } from "./fresh-listings";
 import { withListingSlot } from "./listing-slots";
 import { filesKeys } from "./query-keys";
 
+/**
+ * `useFilesAutoRefresh` owns the refresh of a root's queries, and only for a window on screen.
+ * Query's own trigger would also read for the hidden windows that the shell keeps mounted.
+ */
+const OWNED_REFRESH = { refetchOnWindowFocus: false } as const;
+
 /** A fresh listing is reused on re-expand (US-001.AC-3); Refresh invalidates explicitly. */
 const ENTRIES_STALE_MS = 30_000;
 
@@ -37,6 +43,7 @@ export function fileEntriesOptions(root: FilesRootRef, path: string, showIgnored
           ),
         signal
       ),
+    ...OWNED_REFRESH,
     staleTime: ENTRIES_STALE_MS,
     gcTime: FILES_CACHE_GC_MS,
     retry: false,
@@ -51,6 +58,7 @@ export function fileContentOptions(root: FilesRootRef, path: string, reveal: boo
   return queryOptions({
     queryKey: filesKeys.content(root, path, reveal),
     queryFn: ({ signal }) => readFileContent(root, path, { reveal }, signal),
+    ...OWNED_REFRESH,
     staleTime: reveal ? 0 : ENTRIES_STALE_MS,
     gcTime: reveal ? 0 : FILES_CACHE_GC_MS,
     retry: false,
@@ -91,12 +99,14 @@ export function filePreviewOptions(
     },
     refetchIntervalInBackground: true,
     refetchOnMount: "always",
+    ...OWNED_REFRESH,
     staleTime: PREVIEW_RENEW_MAX_MS,
     gcTime: 0,
     retry: false,
   });
 }
 
+/** The apps of this computer, not files of a root: Query's own trigger keeps them current. */
 export function openTargetsOptions() {
   return queryOptions({
     queryKey: filesKeys.openTargets(),
@@ -131,6 +141,7 @@ export function fileFindOptions(root: FilesRootRef, q: string) {
   return queryOptions({
     queryKey: filesKeys.find(root, q),
     queryFn: ({ signal }) => findFiles(root, q, signal),
+    ...OWNED_REFRESH,
     staleTime: FIND_STALE_MS,
     retry: false,
   });
@@ -141,6 +152,7 @@ export function fileSearchOptions(root: FilesRootRef, params: FileSearchParams) 
   return queryOptions({
     queryKey: filesKeys.search(root, params),
     queryFn: ({ signal }) => searchFileContents(root, params, signal),
+    ...OWNED_REFRESH,
     staleTime: 0,
     gcTime: 60_000,
     retry: false,

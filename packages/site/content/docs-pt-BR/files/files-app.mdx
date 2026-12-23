@@ -56,7 +56,9 @@ A árvore, o status do Git e o arquivo aberto se atualizam sozinhos:
 - quando você volta à janela do navegador ou do app, ou à janela de Arquivos
 - quando uma sessão que trabalha nesta raiz termina um turno.
 
-O CompozyOS só percebe o fim do turno de uma sessão carregada por uma lista ou janela aberta. Vídeos e áudios não recarregam sozinhos, para não interromper a reprodução. Após um turno, um PDF só recarrega se tiver mudado, e mantém a sua página. Ele não recarrega quando você volta à janela. **Atualizar** lê os arquivos novamente a qualquer momento.
+O CompozyOS só percebe o fim do turno de uma sessão carregada por uma lista ou janela aberta. Vídeos e áudios não recarregam sozinhos, para não interromper a reprodução. Um PDF só recarrega se tiver mudado, e mantém a sua página. **Atualizar** lê os arquivos novamente a qualquer momento.
+
+Uma janela de Arquivos fora da tela não lê arquivos. Ela se atualiza uma vez quando você a mostra de novo. Em uma aba com divisões, todas as janelas de Arquivos na tela se atualizam. Se uma atualização falhar, a árvore continua como estava, com o aviso “Não foi possível atualizar os arquivos. Mostrando a última lista carregada.” O aviso some depois da próxima atualização que funcionar.
 
 ## Adicione um arquivo a uma sessão
 
