@@ -258,6 +258,18 @@ func (s *session) runEnded(actor Actor) bool {
 	return true
 }
 
+// releaseRun ends the bound run of a session that ended. A run whose provider failed never reports
+// its own end.
+func (s *session) releaseRun() {
+	info := s.Info()
+	if bound := info.BoundRun; bound != nil {
+		s.runEnded(Actor{
+			Kind: ActorKindAgent, ID: "runtime", ProfileID: info.ProfileID,
+			SessionID: bound.SessionID, RunID: bound.RunID, Generation: bound.Generation,
+		})
+	}
+}
+
 func (s *session) Signal(ctx context.Context, actor Actor, signal Signal) error {
 	if err := requestContextError(ctx, "signal"); err != nil {
 		return err

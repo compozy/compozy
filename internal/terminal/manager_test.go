@@ -2823,7 +2823,8 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 
 	t.Run("Should close the idle shells of a session that ends and keep the busy ones", func(t *testing.T) {
 		t.Parallel()
-		manager, starter, _ := newTestManager(t, DefaultSettings())
+		clock := newTestClock()
+		manager, starter, _ := newTestManager(t, DefaultSettings(), WithClock(clock.Now))
 		open := func(activity terminalpty.ProcessActivity) *session {
 			t.Helper()
 			target, proc := openAgentShell(t, manager, starter)
@@ -2835,6 +2836,7 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 		}
 		idle := open(terminalpty.ProcessActivity{Verified: true})
 		busy := open(terminalpty.ProcessActivity{Verified: true, Foreground: true})
+		busyProc := starter.latest()
 		unverified := open(terminalpty.ProcessActivity{})
 		human := openTestTerminal(t, manager, "workspace-a", "profile-a").(*session)
 		if closed, err := manager.CloseIdleSessionTerminals(t.Context(), "session-other"); err != nil || closed != 0 {
@@ -2848,6 +2850,19 @@ func TestManagerRetentionAndReaper(t *testing.T) {
 			t.Fatalf(
 				"exited idle/busy/unverified/human = %t/%t/%t/%t, want only idle",
 				idle.exited(), busy.exited(), unverified.exited(), human.exited(),
+			)
+		}
+
+		// No run end came for this session. The rule still closes the shell after its program ends.
+		busyProc.mu.Lock()
+		busyProc.processActivity = terminalpty.ProcessActivity{Verified: true}
+		busyProc.mu.Unlock()
+		clock.advance(DefaultSettings().AgentIdleTTL + time.Second)
+		manager.reap(t.Context())
+		if !busy.exited() || unverified.exited() || human.exited() {
+			t.Fatalf(
+				"exited busy/unverified/human = %t/%t/%t, want only the shell whose program ended",
+				busy.exited(), unverified.exited(), human.exited(),
 			)
 		}
 	})

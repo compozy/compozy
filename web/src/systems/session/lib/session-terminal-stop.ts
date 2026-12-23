@@ -55,13 +55,13 @@ async function readKnownActivity(scope: SessionTerminalScope, id: string) {
   }
 }
 
+function namesProgram({ reasons }: TerminalActivity): boolean {
+  return reasons.includes("foreground_process") || reasons.includes("shell_command");
+}
+
 /** False only when the daemon verified that no program runs. An unknown state can hide one. */
-function mayRunProgram({ state, reasons }: TerminalActivity): boolean {
-  return (
-    state === "unknown" ||
-    reasons.includes("foreground_process") ||
-    reasons.includes("shell_command")
-  );
+function mayRunProgram(activity: TerminalActivity): boolean {
+  return activity.state === "unknown" || namesProgram(activity);
 }
 
 async function close(
@@ -90,9 +90,14 @@ export async function closeIdleTerminal(scope: SessionTerminalScope, id: string)
   }
 }
 
+/**
+ * Whether the program ends in time. A shell without shell integration stays unknown at its prompt,
+ * so after a program was seen, two reads in a row that see none are enough.
+ */
 async function programEnds(
   scope: SessionTerminalScope,
-  { id, mode }: Pick<TerminalInfo, "id" | "mode">
+  { id, mode }: Pick<TerminalInfo, "id" | "mode">,
+  sawProgram: boolean
 ): Promise<boolean> {
   if (mode === "pipe") {
     const result = await orGone(
@@ -108,10 +113,13 @@ async function programEnds(
     return result === GONE || result.reason === "exit";
   }
   const deadline = Date.now() + TERMINAL_INTERRUPT_GRACE_MS;
+  let quietReads = 0;
   while (Date.now() < deadline) {
     await new Promise(resolve => setTimeout(resolve, ACTIVITY_INTERVAL_MS));
     const activity = await readKnownActivity(scope, id);
     if (activity === GONE || (activity && !mayRunProgram(activity))) return true;
+    quietReads = activity && !namesProgram(activity) ? quietReads + 1 : 0;
+    if (sawProgram && quietReads === 2) return true;
   }
   return false;
 }
@@ -138,7 +146,8 @@ export async function stopTerminal(
     const sent = await orGone(
       signalTerminal(workspaceId, id, "INT", { profile }, signal, computerId)
     );
-    if (sent === GONE || (await programEnds(scope, terminal))) return;
+    const sawProgram = activity !== null && namesProgram(activity);
+    if (sent === GONE || (await programEnds(scope, terminal, sawProgram))) return;
   }
   await close(scope, id, "HUP");
 }

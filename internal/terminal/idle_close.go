@@ -96,7 +96,7 @@ func (m *Service) reapIdleAgentShell(ctx context.Context, item *session) {
 
 // CloseIdleSessionTerminals closes the verified-idle shells that the agent of a session opened. It
 // serves the end of a session, so a viewer or an open run does not keep an idle shell. It returns
-// the number of closed terminals. A busy shell stays open.
+// the number of closed terminals. A busy shell stays open, and the idle rule can close it later.
 func (m *Service) CloseIdleSessionTerminals(ctx context.Context, sessionID string) (int, error) {
 	if err := requestContextError(ctx, "close idle session terminals"); err != nil {
 		return 0, err
@@ -118,6 +118,7 @@ func (m *Service) CloseIdleSessionTerminals(ctx context.Context, sessionID strin
 	closed := 0
 	var closeErrors []error
 	for _, target := range targets {
+		target.item.releaseRun()
 		err := target.item.closeVerifiedIdle(ctx, agentIdleClose(target.key.profileID, false))
 		switch {
 		case err == nil:

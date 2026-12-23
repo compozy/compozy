@@ -459,6 +459,18 @@ describe("stopTerminal", () => {
     expect(closedWith()).toEqual(["HUP"]);
   });
 
+  it("keeps a shell without shell integration open when its program ends in time", async () => {
+    vi.useFakeTimers();
+    vi.mocked(fetchTerminalActivity)
+      .mockResolvedValueOnce(BUSY_ACTIVITY)
+      .mockResolvedValue({ ...BUSY_ACTIVITY, state: "unknown", reasons: ["unverified"] });
+    const stopped = stopTerminal(scope, running);
+    await vi.advanceTimersByTimeAsync(TERMINAL_INTERRUPT_GRACE_MS);
+    await stopped;
+    expect(signalTerminal).toHaveBeenCalledOnce();
+    expect(closeTerminal).not.toHaveBeenCalled();
+  });
+
   it("waits for the exit of a command terminal", async () => {
     vi.mocked(fetchTerminalActivity).mockResolvedValue(BUSY_ACTIVITY);
     vi.mocked(waitTerminal).mockRejectedValue(
