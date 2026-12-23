@@ -6,8 +6,33 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
+
+// ValidateAgentDefinitionSoulParams carries the path, query, and header parameters.
+type ValidateAgentDefinitionSoulParams struct {
+	Name    string  `url:"name"`
+	Profile *string `url:"profile"`
+}
+
+// ValidateAgentDefinitionSoul Validate a proposed Soul body for an agent definition
+func (c *Client) ValidateAgentDefinitionSoul(ctx context.Context, params ValidateAgentDefinitionSoulParams, body AgentSoulValidateByPathRequest) (*AgentSoulPayload, error) {
+	path := "/api/agents/{name}/soul/validate"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentSoulPayload
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
 
 // ValidateAgentHeartbeatParams carries the path, query, and header parameters.
 type ValidateAgentHeartbeatParams struct {
@@ -158,9 +183,10 @@ func (c *Client) WaitForSession(ctx context.Context, params WaitForSessionParams
 
 // WaitTerminalParams carries the path, query, and header parameters.
 type WaitTerminalParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
+	WorkspaceID    string  `url:"workspace_id"`
+	ID             string  `url:"id"`
+	IncludeContext *bool   `url:"include_context"`
+	Profile        *string `url:"profile"`
 }
 
 // WaitTerminal Wait for one terminal condition
@@ -169,6 +195,9 @@ func (c *Client) WaitTerminal(ctx context.Context, params WaitTerminalParams, bo
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
+	if params.IncludeContext != nil {
+		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}

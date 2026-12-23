@@ -1,0 +1,483 @@
+// Suite: the session header's Terminal button
+// Invariant: the button shows, opens, hides, creates and stops the terminals of its own session and
+// its subagents. Hiding never ends a process, and only the daemon decides that a shell is idle.
+// Boundary IN: the button, its list, the shortcut target and the stop rules.
+// Boundary OUT: catalog projection (session-terminals.test.ts), window commands (routing coordinator).
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createAtom } from "@xstate/store";
+import { toast } from "@compozy/ui";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { OsShellContext, type OsShellHandle } from "@/systems/os";
+import { resetProfileViews, setProfileView } from "@/systems/profiles";
+import type { TerminalInfo, TerminalInputRequest } from "@/systems/terminal";
+import {
+  closeTerminal,
+  createTerminal,
+  fetchTerminalActivity,
+  fetchTerminalInputRequestProjection,
+  fetchTerminals,
+  signalTerminal,
+  TerminalApiError,
+  waitTerminal,
+} from "@/systems/terminal/adapters/terminal-api";
+import {
+  AGENT_IDLE_TERMINAL,
+  AGENT_RUNNING_TERMINAL,
+  AGENT_SUDO_TERMINAL,
+  DETECTED_PASSWORD_REQUEST,
+  TERMINAL_FIXTURE_PROFILE,
+  TERMINAL_FIXTURE_SESSION,
+  TERMINAL_FIXTURE_SUBAGENT_SESSION,
+  TERMINAL_FIXTURE_WORKSPACE,
+} from "@/systems/terminal/mocks/terminal-fixtures";
+
+import { sessionKeys } from "../../lib/query-keys";
+import { stopTerminal, TERMINAL_INTERRUPT_GRACE_MS } from "../../lib/session-terminal-stop";
+import { requestSessionTerminalToggle } from "../../lib/session-terminal-toggle-request";
+import type { SubagentRoster } from "../../lib/subagent-roster";
+import { endedTerminalFixture, idleTerminalFixture } from "../../mocks/session-terminal-fixtures";
+import { SessionTerminalActions, type SessionTerminalProps } from "../session-terminal-actions";
+
+vi.mock("@/lib/ticketed-event-source", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/ticketed-event-source")>()),
+  createStreamEventSource: () => Object.assign(new EventTarget(), { close: () => undefined }),
+}));
+
+vi.mock("@/systems/terminal/adapters/terminal-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/terminal/adapters/terminal-api")>()),
+  closeTerminal: vi.fn(),
+  createTerminal: vi.fn(),
+  fetchTerminalActivity: vi.fn(),
+  fetchTerminalInputRequestProjection: vi.fn(),
+  fetchTerminals: vi.fn(),
+  signalTerminal: vi.fn(),
+  waitTerminal: vi.fn(),
+}));
+
+const scope = {
+  workspaceId: TERMINAL_FIXTURE_WORKSPACE,
+  profile: TERMINAL_FIXTURE_PROFILE,
+  computerId: "local",
+};
+const profileScope = { profile: scope.profile };
+const running = AGENT_RUNNING_TERMINAL;
+const idle = AGENT_IDLE_TERMINAL;
+const CHAT = "chat";
+
+type Activity = Awaited<ReturnType<typeof fetchTerminalActivity>>;
+const IDLE_ACTIVITY: Activity = { state: "idle", reasons: [], revision: "rev-idle" };
+const BUSY_ACTIVITY: Activity = {
+  state: "busy",
+  reasons: ["foreground_process"],
+  revision: "rev-busy",
+};
+
+const roster: SubagentRoster = {
+  rows: [
+    {
+      id: "sub-reviewer",
+      parent_session_id: TERMINAL_FIXTURE_SESSION,
+      child_session_id: TERMINAL_FIXTURE_SUBAGENT_SESSION,
+      title: "Checkout reviewer",
+      status: "running",
+      origin: "delegated",
+      progress: "",
+      result_preview: "",
+      error: null,
+      runtime: { agent: "reviewer", provider: "codex", model: "", reasoning_effort: "", speed: "" },
+      delivery: "none",
+      created_at: "2026-12-01T12:00:00Z",
+      started_at: "2026-12-01T12:00:00Z",
+      settled_at: null,
+      updated_at: "2026-12-01T12:00:00Z",
+    },
+  ],
+  staleIds: new Set(),
+};
+
+function windowOf(terminalId: string) {
+  return {
+    id: `window:${terminalId}`,
+    app: "terminal",
+    shown: true,
+    desktopId: "desk",
+    instanceKey: terminalId,
+    route: { pathname: `/terminal/${terminalId}`, search: {} },
+  };
+}
+
+/** The button in a shell that opens and closes terminal windows, as the desktop does. */
+function renderButton(
+  {
+    terminals = [],
+    requests = [],
+  }: { terminals?: TerminalInfo[]; requests?: TerminalInputRequest[] },
+  { shown = [], ...props }: Partial<SessionTerminalProps> & { shown?: string[] } = {}
+) {
+  vi.mocked(fetchTerminals).mockResolvedValue(terminals);
+  vi.mocked(fetchTerminalInputRequestProjection).mockResolvedValue({
+    pending: requests,
+    resolved: [],
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(
+    sessionKeys.forComputer("local").subagentRoster(scope.workspaceId, TERMINAL_FIXTURE_SESSION),
+    roster
+  );
+  const projection = createAtom({
+    windows: Object.fromEntries(shown.map(id => [`window:${id}`, windowOf(id)])),
+    activeDesktopId: "desk",
+    client: { workspaceId: scope.workspaceId, focusOrder: [] },
+  });
+  const userOpen = vi.fn(async ({ instanceKey }: { instanceKey: string }) => {
+    const opened = windowOf(instanceKey);
+    act(() => {
+      projection.set(state => ({ ...state, windows: { ...state.windows, [opened.id]: opened } }));
+    });
+    return opened.id;
+  });
+  const userClose = vi.fn(async (windowId: string, _viewOnly?: boolean) => {
+    act(() => {
+      projection.set(state => ({
+        ...state,
+        windows: Object.fromEntries(
+          Object.entries(state.windows).filter(([id]) => id !== windowId)
+        ),
+      }));
+    });
+    return true;
+  });
+  const userRetarget = vi.fn().mockResolvedValue(true);
+  const userActivateWindow = vi.fn().mockResolvedValue(true);
+  const shell = {
+    projection,
+    coordinator: { userOpen, userClose, userRetarget, userActivateWindow },
+  } as unknown as OsShellHandle;
+  render(
+    <QueryClientProvider client={client}>
+      <OsShellContext value={shell}>
+        <SessionTerminalActions
+          readOnly={false}
+          scope={scope}
+          sessionId={TERMINAL_FIXTURE_SESSION}
+          windowId={CHAT}
+          {...props}
+        />
+      </OsShellContext>
+    </QueryClientProvider>
+  );
+  return {
+    user: userEvent.setup(),
+    userOpen,
+    userClose,
+    userRetarget,
+    userActivateWindow,
+  };
+}
+
+/** The button once the catalog answered with no terminals. Until then a click opens the list. */
+async function findEmptyButton() {
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Terminal" })).not.toHaveAttribute("aria-haspopup")
+  );
+  return screen.getByRole("button", { name: "Terminal" });
+}
+
+async function openList(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
+  await user.click(await screen.findByRole("button", { name }));
+  return screen.findByRole("list", { name: "Session terminals" });
+}
+
+beforeEach(() => {
+  vi.mocked(closeTerminal).mockResolvedValue(null);
+  vi.mocked(signalTerminal).mockResolvedValue(undefined);
+  vi.mocked(fetchTerminalActivity).mockResolvedValue(IDLE_ACTIVITY);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+  act(() => resetProfileViews());
+});
+
+describe("Session Terminal button", () => {
+  it.each([
+    { place: "the session's worktree", computerId: "local", worktreeId: "wt-one", search: {} },
+    {
+      place: "the computer that runs the session",
+      computerId: "cmp_devbox",
+      worktreeId: undefined,
+      search: { computer: "cmp_devbox" },
+    },
+  ])("creates the first terminal in $place and opens it", async variant => {
+    const { computerId, worktreeId, search } = variant;
+    vi.mocked(createTerminal).mockResolvedValue(idle);
+    const { user, userOpen } = renderButton({}, { scope: { ...scope, computerId }, worktreeId });
+    await user.click(await findEmptyButton());
+    await waitFor(() =>
+      expect(userOpen).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          app: "terminal",
+          instanceKey: idle.id,
+          placement: "split",
+          route: {
+            pathname: `/terminal/${idle.id}`,
+            search: expect.objectContaining(search),
+          },
+        })
+      )
+    );
+    expect(createTerminal).toHaveBeenCalledExactlyOnceWith(
+      scope.workspaceId,
+      {
+        session_id: TERMINAL_FIXTURE_SESSION,
+        ...(worktreeId ? { worktree: worktreeId } : {}),
+      },
+      profileScope,
+      null,
+      undefined,
+      computerId
+    );
+  });
+
+  it("shows why the daemon refused a new terminal", async () => {
+    const notice = vi.spyOn(toast, "error").mockReturnValue("toast");
+    const reason = "The project has 8 open terminals. Close one first.";
+    vi.mocked(createTerminal).mockRejectedValue(
+      new TerminalApiError(reason, 409, "terminal_limit_reached")
+    );
+    const { user, userOpen } = renderButton({});
+    await user.click(await findEmptyButton());
+    await waitFor(() => expect(notice).toHaveBeenCalledWith(reason));
+    expect(userOpen).not.toHaveBeenCalled();
+  });
+
+  it("toggles its only terminal and leaves the process alone", async () => {
+    const { user, userOpen, userClose, userActivateWindow } = renderButton({
+      terminals: [running],
+    });
+    const name = "Terminal, 1 open, vitest is running";
+    await user.click(await screen.findByRole("button", { name, pressed: false }));
+    expect(userOpen).toHaveBeenCalledWith(expect.objectContaining({ instanceKey: running.id }));
+
+    await user.click(await screen.findByRole("button", { name, pressed: true }));
+    await waitFor(() => expect(userActivateWindow).toHaveBeenCalledExactlyOnceWith(CHAT));
+    expect(userClose).toHaveBeenCalledExactlyOnceWith(`window:${running.id}`, true);
+    expect(closeTerminal).not.toHaveBeenCalled();
+    expect(signalTerminal).not.toHaveBeenCalled();
+
+    await user.click(await screen.findByRole("button", { name, pressed: false }));
+    expect(userOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it("toggles from the chat and from the terminal that it opened", async () => {
+    const { userOpen, userClose } = renderButton({ terminals: [running] });
+    await screen.findByRole("button", { name: /1 open/ });
+    act(() => requestSessionTerminalToggle(CHAT));
+    await screen.findByRole("button", { name: /1 open/, pressed: true });
+    expect(userOpen).toHaveBeenCalledOnce();
+
+    act(() => requestSessionTerminalToggle("window:another-terminal"));
+    expect(userClose).not.toHaveBeenCalled();
+    act(() => requestSessionTerminalToggle(`window:${running.id}`));
+    await screen.findByRole("button", { name: /1 open/, pressed: false });
+    expect(userClose).toHaveBeenCalledExactlyOnceWith(`window:${running.id}`, true);
+  });
+
+  it("lists several terminals and shows the chosen one in the window that is on screen", async () => {
+    const { user, userOpen, userRetarget, userActivateWindow } = renderButton(
+      { terminals: [running, idle] },
+      { shown: [running.id] }
+    );
+    const list = await openList(user, /2 open/);
+    await user.click(within(list).getByRole("button", { name: /^Idle/ }));
+    await waitFor(() =>
+      expect(userActivateWindow).toHaveBeenCalledExactlyOnceWith(`window:${running.id}`)
+    );
+    expect(userRetarget).toHaveBeenCalledExactlyOnceWith(
+      `window:${running.id}`,
+      expect.objectContaining({ app: "terminal", instanceKey: idle.id })
+    );
+    expect(userOpen).not.toHaveBeenCalled();
+  });
+
+  it("opens the list of a single terminal from the context menu, without a toggle", async () => {
+    const { user, userOpen } = renderButton({ terminals: [running] });
+    const button = await screen.findByRole("button", { name: /1 open/ });
+    await user.pointer({ keys: "[MouseRight]", target: button });
+    expect(await screen.findByRole("button", { name: "New terminal" })).toBeInTheDocument();
+    expect(userOpen).not.toHaveBeenCalled();
+  });
+
+  it("puts a subagent's question first, under the agent's name", async () => {
+    const { user } = renderButton({
+      terminals: [running, AGENT_SUDO_TERMINAL],
+      requests: [DETECTED_PASSWORD_REQUEST],
+    });
+    const list = await openList(
+      user,
+      /^Terminal, 2 open, sudo needs your input, vitest is running$/
+    );
+    const [first, second] = within(list).getAllByRole("listitem");
+    expect(first).toHaveTextContent("Checkout reviewer");
+    expect(second).not.toHaveTextContent("Checkout reviewer");
+  });
+
+  it("lists at most three terminals that ended and does not count them", async () => {
+    const ended = ["a", "b", "c", "d"].map(id => endedTerminalFixture(`term-${id}`));
+    const { user } = renderButton({ terminals: [...ended, running, idle] });
+    const list = await openList(user, /^Terminal, 2 open/);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(5);
+    // An ended terminal has nothing left to stop.
+    expect(within(list).getAllByRole("button", { name: /^Stop / })).toHaveLength(2);
+  });
+
+  it("interrupts the program of a row and keeps its shell", async () => {
+    vi.mocked(fetchTerminalActivity).mockResolvedValueOnce(BUSY_ACTIVITY);
+    const { user } = renderButton({ terminals: [running, idle] });
+    const list = await openList(user, /2 open/);
+    await user.click(within(list).getByRole("button", { name: "Stop vitest" }));
+    expect(await within(list).findByRole("button", { name: "Stopping vitest" })).toBeVisible();
+    expect(await within(list).findByRole("button", { name: "Stop vitest" })).toBeVisible();
+    expect(signalTerminal).toHaveBeenCalledExactlyOnceWith(
+      scope.workspaceId,
+      running.id,
+      "INT",
+      profileScope,
+      expect.any(AbortSignal),
+      "local"
+    );
+    expect(closeTerminal).not.toHaveBeenCalled();
+  });
+
+  it("closes only the shells that the daemon verifies as idle", async () => {
+    const busy = idleTerminalFixture("term-busy");
+    const late = idleTerminalFixture("term-late");
+    vi.mocked(fetchTerminalActivity).mockImplementation(async (_workspace, id) =>
+      id === busy.id ? BUSY_ACTIVITY : { ...IDLE_ACTIVITY, revision: `rev-${id}` }
+    );
+    vi.mocked(closeTerminal).mockImplementation(async (_workspace, id) => {
+      if (id === late.id) throw new TerminalApiError("The terminal changed.", 409, "conflict");
+      return null;
+    });
+    const notice = vi.spyOn(toast, "error").mockReturnValue("toast");
+    const { user, userClose } = renderButton(
+      { terminals: [idle, busy, late] },
+      { shown: [idle.id, busy.id, late.id] }
+    );
+    await openList(user, /3 open/);
+    await user.click(screen.getByRole("button", { name: "Close idle" }));
+    await waitFor(() =>
+      expect(userClose).toHaveBeenCalledExactlyOnceWith(`window:${idle.id}`, true)
+    );
+    const closed = vi.mocked(closeTerminal).mock.calls.map(([, id, , how]) => [id, how]);
+    expect(Object.fromEntries(closed)).toEqual({
+      [idle.id]: { ifIdleRevision: `rev-${idle.id}` },
+      [late.id]: { ifIdleRevision: `rev-${late.id}` },
+    });
+    expect(notice).not.toHaveBeenCalled();
+  });
+
+  it.each(["a read-only session", "all profiles"])("only reads in the view of %s", async view => {
+    if (view === "all profiles") void act(() => setProfileView({ kind: "aggregate" }));
+    const { user } = renderButton(
+      { terminals: [idle, idleTerminalFixture("term-second")] },
+      { readOnly: view === "a read-only session" }
+    );
+    const list = await openList(user, /2 open/);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /^(Stop|New terminal|Close idle)/ })).toBeNull();
+  });
+
+  it("shows no button for a read-only session that has no terminals", async () => {
+    renderButton({}, { readOnly: true });
+    await waitFor(() => expect(screen.queryByRole("button")).toBeNull());
+  });
+
+  it("offers a retry when the terminals cannot load", async () => {
+    vi.mocked(fetchTerminals).mockRejectedValueOnce(new Error("offline"));
+    const { user } = renderButton({ terminals: [running] });
+    await user.click(
+      await screen.findByRole("button", { name: "Terminal, Terminals could not load" })
+    );
+    await user.click(await screen.findByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("button", { name: /1 open/ })).toBeVisible();
+  });
+
+  it("toggles the terminal that it created on a computer that names no owner", async () => {
+    const { owner: _owner, ...unowned } = idle;
+    vi.mocked(createTerminal).mockImplementation(async () => {
+      vi.mocked(fetchTerminals).mockResolvedValue([unowned]);
+      return unowned;
+    });
+    const { user, userOpen, userClose } = renderButton({});
+    await user.click(await findEmptyButton());
+    await user.click(await screen.findByRole("button", { name: "Terminal", pressed: true }));
+    await user.click(await screen.findByRole("button", { name: "Terminal", pressed: false }));
+    await waitFor(() => expect(userOpen).toHaveBeenCalledTimes(2));
+    expect(userClose).toHaveBeenCalledOnce();
+    expect(createTerminal).toHaveBeenCalledOnce();
+  });
+});
+
+describe("stopTerminal", () => {
+  const closedWith = () => vi.mocked(closeTerminal).mock.calls.map(([, , , how]) => how);
+
+  it("closes an idle shell with its revision and sends no signal", async () => {
+    await stopTerminal(scope, idle);
+    expect(signalTerminal).not.toHaveBeenCalled();
+    expect(closedWith()).toEqual([{ ifIdleRevision: IDLE_ACTIVITY.revision }]);
+  });
+
+  it.each([
+    ["a program that ignores the interrupt", () => Promise.resolve(BUSY_ACTIVITY)],
+    [
+      "a terminal whose programs the daemon cannot verify",
+      () =>
+        Promise.resolve({
+          ...BUSY_ACTIVITY,
+          state: "unknown" as const,
+          reasons: ["unverified" as const],
+        }),
+    ],
+    [
+      "a terminal on a computer without the activity route",
+      () => Promise.reject(new TerminalApiError("Not found", 404, "not_found")),
+    ],
+  ])("closes %s after the grace period", async (_case, activity) => {
+    vi.useFakeTimers();
+    vi.mocked(fetchTerminalActivity).mockImplementation(activity);
+    const stopped = stopTerminal(scope, running);
+    await vi.advanceTimersByTimeAsync(TERMINAL_INTERRUPT_GRACE_MS / 2);
+    expect(signalTerminal).toHaveBeenCalledOnce();
+    expect(closeTerminal).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(TERMINAL_INTERRUPT_GRACE_MS);
+    await stopped;
+    expect(closedWith()).toEqual(["HUP"]);
+  });
+
+  it("keeps a shell without shell integration open when its program ends in time", async () => {
+    vi.useFakeTimers();
+    vi.mocked(fetchTerminalActivity)
+      .mockResolvedValueOnce(BUSY_ACTIVITY)
+      .mockResolvedValue({ ...BUSY_ACTIVITY, state: "unknown", reasons: ["unverified"] });
+    const stopped = stopTerminal(scope, running);
+    await vi.advanceTimersByTimeAsync(TERMINAL_INTERRUPT_GRACE_MS);
+    await stopped;
+    expect(signalTerminal).toHaveBeenCalledOnce();
+    expect(closeTerminal).not.toHaveBeenCalled();
+  });
+
+  it("waits for the exit of a command terminal", async () => {
+    vi.mocked(fetchTerminalActivity).mockResolvedValue(BUSY_ACTIVITY);
+    vi.mocked(waitTerminal).mockRejectedValue(
+      new TerminalApiError("The terminal ended.", 410, "terminal_exited")
+    );
+    await stopTerminal(scope, { ...running, mode: "pipe" });
+    expect(signalTerminal).toHaveBeenCalledOnce();
+    expect(closeTerminal).not.toHaveBeenCalled();
+  });
+});

@@ -35,6 +35,7 @@ func (s *session) RequestInput(ctx context.Context, actor Actor, request InputRe
 	if err := s.runningGate(); err != nil {
 		return nil, err
 	}
+	s.bindRun(actor)
 	info := s.Info()
 	if _, err := requireInputVisibilityProc(s.proc); err != nil {
 		return nil, err
@@ -43,11 +44,16 @@ func (s *session) RequestInput(ctx context.Context, actor Actor, request InputRe
 	if err != nil {
 		return nil, err
 	}
-	pending, err := s.manager.inputs.create(s, request, redacted, actor, func() (InputRequestID, error) {
+	pending, replaced, err := s.manager.inputs.create(s, request, redacted, actor, func() (InputRequestID, error) {
 		return newInputRequestID(s.manager.entropy)
 	})
 	if err != nil {
 		return nil, err
+	}
+	if replaced != nil {
+		s.manager.inputs.finishTerminalResolution(replaced, inputTerminalResolution{
+			outcome: InputResolutionOutcomeSuperseded, actor: actor,
+		})
 	}
 	s.manager.events.Notify(ctx, Event{
 		Kind: EventKindInputRequested, WorkspaceID: info.WS, ProfileID: info.ProfileID, ProfileName: s.profileName,
@@ -79,10 +85,15 @@ func (s *session) AnswerInput(
 		return nil, err
 	}
 	characters := utf8.RuneCount(answer.Input)
-	deliveryState, deliveryErr := s.deliverInputMode(
-		ctx, actor, answer.Input, pending.projection.Redacted, &characters, true,
-	)
+	s.requireNewOutput()
+	deliveryState, deliveryErr := s.deliverInput(ctx, actor, inputSubmission{
+		content: answer.Input, redact: pending.projection.Redacted, characters: &characters, newline: true,
+		admit: func() error { return s.admitAnswer(pending) },
+	})
 	if deliveryErr != nil {
+		if deliveryState.BytesDelivered == 0 {
+			s.allowPresentPrompt()
+		}
 		if deliveryState.BytesDelivered == 0 && errors.Is(deliveryErr, ErrInputRequiresHidden) {
 			outcome := InputOutcome{
 				Outcome: InputResolutionOutcomeSuperseded, Redacted: pending.projection.Redacted,
@@ -94,8 +105,7 @@ func (s *session) AnswerInput(
 			return nil, deliveryErr
 		}
 		if deliveryState.BytesDelivered == 0 {
-			s.manager.inputs.release(pending)
-			return nil, deliveryErr
+			return nil, s.returnRequest(pending, deliveryErr)
 		}
 		outcome := inputAnswerOutcome(pending, deliveryState)
 		if !s.manager.inputs.complete(pending, outcome, actor, "") {
@@ -139,6 +149,13 @@ func (s *session) RejectInput(ctx context.Context, actor Actor, id InputRequestI
 		return err
 	}
 	trimmedReason := strings.TrimSpace(reason)
+	// The operator declined this prompt. Do not ask again until the program prints again.
+	s.requireNewOutput()
+	if pending.projection.Source == InputSourceDetected {
+		if err := s.interruptPrompt(ctx, actor, pending); err != nil {
+			return err
+		}
+	}
 	if !s.manager.inputs.complete(
 		pending,
 		InputOutcome{Outcome: InputResolutionOutcomeRejected, Redacted: pending.projection.Redacted},
@@ -242,6 +259,6 @@ func (m *Service) resolveInputRequestsOnClose(_ context.Context, event Event) {
 
 func (s *session) supersedeInputRequests(_ context.Context, actor Actor) {
 	s.manager.inputs.resolveTerminal(s, inputTerminalResolution{
-		outcome: InputResolutionOutcomeSuperseded, actor: actor,
+		outcome: InputResolutionOutcomeSuperseded, actor: actor, agentOnly: true,
 	})
 }

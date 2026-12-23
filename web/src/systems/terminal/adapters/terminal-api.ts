@@ -56,6 +56,7 @@ import {
   TerminalProtocolError,
   parseTerminalResponse,
   readTerminalBody,
+  terminalContextQuery,
   terminalResourceURL,
   terminalResponseError,
   terminalScopeQuery,
@@ -73,7 +74,7 @@ export async function fetchTerminals(
   computerId?: ComputerId
 ): Promise<TerminalInfo[]> {
   const payload = await parseTerminalResponse(
-    withTerminalQuery(terminalWorkspaceRoot(workspaceId, computerId), terminalScopeQuery(scope)),
+    withTerminalQuery(terminalWorkspaceRoot(workspaceId, computerId), terminalContextQuery(scope)),
     terminalListResponseSchema,
     { method: "GET", signal }
   );
@@ -90,7 +91,7 @@ export async function fetchTerminalsAggregate(
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<TerminalInfo[]> {
-  const query = terminalScopeQuery(scope);
+  const query = terminalContextQuery(scope);
   query.set("all_workspaces", "true");
   for (const id of workspaceIds) query.append("workspace_ids", id);
   const payload = await parseTerminalResponse(
@@ -110,7 +111,7 @@ export async function fetchTerminal(
 ): Promise<TerminalInfo> {
   const url = terminalResourceURL(workspaceId, terminalId, "", computerId);
   const payload = await parseTerminalResponse(
-    withTerminalQuery(url, terminalScopeQuery({ profile: scope.profile })),
+    withTerminalQuery(url, terminalContextQuery({ profile: scope.profile })),
     terminalResponseSchema,
     { method: "GET", signal }
   );
@@ -143,15 +144,15 @@ export async function createTerminal(
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<TerminalInfo> {
+  const { session_id: sessionId, ...request } = input;
+  const query = terminalContextQuery({ profile: scope.profile });
+  if (sessionId) query.set("session_id", sessionId);
   const payload = await parseTerminalResponse(
-    withTerminalQuery(
-      terminalWorkspaceRoot(workspaceId, computerId),
-      terminalScopeQuery({ profile: scope.profile })
-    ),
+    withTerminalQuery(terminalWorkspaceRoot(workspaceId, computerId), query),
     terminalResponseSchema,
     {
       method: "POST",
-      body: JSON.stringify({ ...input, ...(viewer ? { client_id: viewer.id } : {}) }),
+      body: JSON.stringify({ ...request, ...(viewer ? { client_id: viewer.id } : {}) }),
       headers: viewer ? terminalViewerHeaders(viewer) : undefined,
       signal,
     }
@@ -286,7 +287,7 @@ export async function fetchTerminalInputRequestProjection(
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<TerminalInputRequestProjection> {
-  const query = terminalScopeQuery(scope);
+  const query = terminalContextQuery(scope);
   if (terminalId) query.set("terminal_id", terminalId);
   const payload = await parseTerminalResponse(
     withTerminalQuery(`${terminalWorkspaceRoot(workspaceId, computerId)}/input-requests`, query),

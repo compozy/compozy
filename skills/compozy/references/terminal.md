@@ -4,10 +4,13 @@
 
 - Activation rule
 - Activity and conditional close
+- Session owner and foreground program
+- Idle agent shells
 - Terminal window controls
 - Native toolset
 - Approval and shared input
 - Input requests
+- Detected prompts
 - Output and quotes
 - Journal and recording
 - Profile and platform boundaries
@@ -69,11 +72,49 @@ Never remove the condition to retry a refused request, including on an older dae
 The revision is opaque. An explicit termination without it can stop active work.
 The native terminal close tool remains an explicit termination. Never infer permission from the activity response.
 
+## Session Owner And Foreground Program
+
+`terminal_list` and the CLI return two optional fields for each terminal:
+
+- `owner` names the session that opened the terminal. `home_session_id` is its topmost parent session.
+  `opened_by` is `agent` or `human`. The owner stays after the run ends, and `bound_run` does not.
+- `foreground` names the program that holds the terminal and its start time. It never contains arguments.
+  It is absent at an idle prompt, after the exit, and when CompozyOS cannot read the program. An absent
+  field is not proof that a shell is idle. Use the activity read for that decision.
+
+The owner is provenance. It gives no extra authority over the terminal.
+An operator can name the owner with `compozy terminal open --session <id>`. The session must belong to the
+same workspace and profile. If it does not, the open fails with `profile_session_conflict`.
+
+HTTP and UDS clients receive these fields only with `include_context=true`. The same parameter adds
+`source`, `expires_at`, `session_id`, and `home_session_id` to input requests, and `input_pending` to read
+and wait. It also adds the events `terminal.updated` and `terminal.input_changed` to the catalog streams.
+
+## Idle Agent Shells
+
+CompozyOS closes a shell that an agent opened when all these conditions are true:
+
+- No run of its session uses it. A later run that writes to the shell uses it until that run ends.
+- No viewer is attached.
+- No input request and no recording is active.
+- A process scan proves that the shell is idle.
+- `[terminal].agent_idle_ttl` passed since the end of the run, the last output, and the last viewer.
+  The default is `10m`, and `0s` turns the rule off.
+
+A session stop or archive closes the idle agent shells of that session at once. A viewer or an open run
+does not prevent this close. Busy shells stay open. A session move, a cleared or rewound conversation, and
+the release of an inactive agent process do not close shells.
+
+A shell without shell integration never closes by these rules, because CompozyOS cannot prove that it is
+idle. A terminal that an operator opened never closes by these rules. The output of a closed terminal stays
+readable for `exit_retention`.
+Still close each terminal that your task no longer needs. Do not depend on this rule for cleanup.
+
 ## Terminal Window Controls
 
 The header shows the directory, active command, recording, and pending input when available.
 Select the input indicator to focus the request. Never copy a private answer into a quote or message.
-**Restart shell** opens a new process in the same location. It does not repeat the failed command.
+**Restart shell**, or Enter after the exit, opens a new process in the same location. It does not repeat the failed command.
 
 - Press Command+F on macOS or Ctrl+Shift+F elsewhere to search scrollback. Press Escape to return to the shell.
 - Use Command-click or Ctrl-click to open HTTP(S) links or files inside the project or worktree.
@@ -134,6 +175,9 @@ terminal IDs and originating-run provenance from tool responses instead of predi
 only terminals the task authorizes you to close. `close` is idempotent: closing an already-ended
 terminal succeeds and reports the recorded exit, while `signal` and `write` on an ended terminal
 still fail with `terminal_exited`.
+
+On macOS and Linux, `signal` with `INT` interrupts the foreground program of an interactive terminal, as
+Ctrl-C does. The shell stays open. `TERM`, `KILL`, and `HUP` go to the terminal process itself.
 
 Never wait on external work from a shell, inside or outside your turn. That covers CI, deploys, builds,
 release workflows, polling remote state, and delays. `gh pr checks --watch`, `gh run watch`, `sleep`,
@@ -231,6 +275,35 @@ from the input journal and emits length markers; it cannot prevent a program fro
 resolver are limited to `{kind,id}`; resolved rows retain outcome, timestamps, redaction, and length,
 never the submitted input. `length` counts delivered Unicode characters and excludes the transport
 newline; the answer route's `delivered_bytes` separately counts submitted UTF-8 bytes.
+
+### Detected Prompts
+
+On macOS and Linux, CompozyOS finds prompts in terminals that an agent opened. It asks the operator without
+a tool call from the agent. It finds two kinds:
+
+- A program that reads a line with echo disabled, such as `sudo`. The request is redacted.
+- A program that stops at a known question, such as `[y/N]`, `(yes/no)`, `Password:`, or
+  `Press Enter to continue`. During the run, CompozyOS waits 30 seconds before it asks, so that you can
+  answer your own command.
+
+`terminal_read`, `terminal_wait`, and a `terminal_exec` with `still_running` then return
+`input_pending: true`. The field is absent when no request is open. When you see it:
+
+1. Do not write an answer to the prompt.
+2. Do not call `compozy__terminal_request_input` for the same prompt.
+3. Continue other work, or call `terminal_wait` again.
+
+`terminal_wait` returns early with the reason `still_running` when a new detected request opens. Each
+request ends a wait only one time, so the next wait blocks as usual.
+
+A detected request has the requester `{kind: system, id: terminal-watch}` and the source `detected`. It does
+not expire while the program waits. It resolves as `superseded` when the program stops waiting or prints new
+output. A prompt that remains after new output opens a new request. An explicit agent request replaces a
+detected one. When the operator rejects a detected request, CompozyOS sends Ctrl-C to
+the program. After an answer, CompozyOS asks again only when the program prints new output. A wrong password
+therefore opens a new request. The hook `terminal.input_requested` runs for both sources.
+
+CompozyOS does not detect prompts on Windows. Use `compozy__terminal_request_input` there.
 
 ## Output And Quotes
 

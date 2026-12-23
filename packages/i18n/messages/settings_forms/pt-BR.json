@@ -366,5 +366,9 @@
     "settings_forms_terminal_contrast_auto": "Automático",
     "settings_forms_terminal_contrast_help": "O modo automático usa 4,5 nos temas claros e preserva as cores originais nos temas escuros.",
     "settings_forms_terminal_contrast_off": "Cores originais",
-    "settings_forms_terminal_ratio": "{value} para 1"
+    "settings_forms_terminal_ratio": "{value} para 1",
+    "settings_forms_close_idle_agent_terminals_after": "Fechar terminais ociosos de agentes após",
+    "settings_forms_close_idle_agent_terminals_never": "0s mantém os terminais abertos.",
+    "settings_forms_e_g_10m": "Ex.: 10m",
+    "settings_forms_enter_a_duration_or_zero": "Digite uma duração, como 10m, ou 0s para nunca fechar."
 }

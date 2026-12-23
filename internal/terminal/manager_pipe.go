@@ -76,10 +76,12 @@ func (m *Service) OpenPipe(ctx context.Context, request PipeRequest) (Handle, er
 		Argv: append([]string(nil), request.Argv...), Cwd: cwd, Env: cloneStringMap(request.Env),
 		Cols: 80, Rows: 24, Mode: terminalpty.ModePipe, MarkerNonce: nonce,
 	}
+	createdAt := m.now()
 	info := boundInfo(Info{
 		ID: id, WS: workspaceID, ProfileID: request.Actor.ProfileID,
 		Title: request.Title, Shell: request.Argv[0], Cwd: cwd, Mode: ModePipe, State: terminalStateRunning,
-		Capabilities: request.Capabilities, CreatedAt: m.now(),
+		Owner: m.agentOwner(ctx, workspaceID, request.Actor), Foreground: commandForeground(request.Argv[0], createdAt),
+		Capabilities: request.Capabilities, CreatedAt: createdAt,
 	}, request.Actor)
 	item, _, err := m.launchTerminal(ctx, &terminalLaunch{
 		spec: spec, info: info, origin: request.Actor, settings: settings, nonce: nonce, titlePinned: true,

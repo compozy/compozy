@@ -49,6 +49,41 @@ export const PSQL_TERMINAL = baseTerminal({
   viewers: 1,
 });
 
+export const TERMINAL_FIXTURE_SESSION = "sess-atlas-migration";
+export const TERMINAL_FIXTURE_SUBAGENT_SESSION = "sess-atlas-journal-check";
+
+const AGENT_OWNER = {
+  session_id: TERMINAL_FIXTURE_SESSION,
+  home_session_id: TERMINAL_FIXTURE_SESSION,
+  opened_by: "agent",
+} as const;
+
+/** An agent shell that runs a program. */
+export const AGENT_RUNNING_TERMINAL = baseTerminal({
+  id: "term-6a1c0f93be21",
+  title: "",
+  viewers: 0,
+  owner: AGENT_OWNER,
+  foreground: { command: "vitest", started_at: "2026-08-25T12:46:10Z" },
+});
+
+/** An agent shell back at its prompt. */
+export const AGENT_IDLE_TERMINAL = baseTerminal({
+  id: "term-c84d20e7f5a9",
+  title: "",
+  viewers: 0,
+  owner: AGENT_OWNER,
+});
+
+/** A subagent's `sudo`, stopped at a password prompt. */
+export const AGENT_SUDO_TERMINAL = baseTerminal({
+  id: "term-3e97b1d6480c",
+  title: "",
+  viewers: 0,
+  owner: { ...AGENT_OWNER, session_id: TERMINAL_FIXTURE_SUBAGENT_SESSION },
+  foreground: { command: "sudo", started_at: "2026-08-25T12:47:30Z" },
+});
+
 /** `make gate` — exec-born, so a read-only log rather than a prompt. */
 export const MAKE_GATE_TERMINAL = baseTerminal({
   id: "term-a03b558d21f0",
@@ -132,6 +167,23 @@ export const PASSWORD_REQUEST: TerminalInputRequest = {
   redacted: true,
   requested_at: "2026-08-25T12:44:00Z",
   requester: { kind: "agent", id: "claude-code" },
+};
+
+/** A prompt the daemon found. It has no expiry while the prompt stays on screen. */
+export const DETECTED_PASSWORD_REQUEST: TerminalInputRequest = {
+  id: "req-5d02",
+  terminal_id: AGENT_SUDO_TERMINAL.id,
+  workspace_id: TERMINAL_FIXTURE_WORKSPACE,
+  profile_id: TERMINAL_FIXTURE_PROFILE_ID,
+  profile_name: TERMINAL_FIXTURE_PROFILE,
+  reason: "",
+  prompt_excerpt: "[sudo] password for pedro:",
+  redacted: true,
+  requested_at: "2026-08-25T12:47:31Z",
+  requester: { kind: "system", id: "terminal-watch" },
+  source: "detected",
+  session_id: TERMINAL_FIXTURE_SUBAGENT_SESSION,
+  home_session_id: TERMINAL_FIXTURE_SESSION,
 };
 
 export const CONFIRMATION_REQUEST: TerminalInputRequest = {

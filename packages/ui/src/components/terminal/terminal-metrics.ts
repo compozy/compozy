@@ -5,6 +5,11 @@
  * consumer styles the container with tokens and this module translates whatever
  * CSS resolved into the shape the emulator wants, so the primitive carries no
  * product-specific type scale of its own.
+ *
+ * Line height needs a real conversion. CSS multiplies the font size; the
+ * emulator multiplies the face's own content height, which already holds the
+ * ascent and descent. Passing the CSS number through would count that space
+ * twice and leave a gap between rows, where box drawing breaks.
  */
 
 export interface TerminalTypeMetrics {
@@ -16,7 +21,9 @@ export interface TerminalTypeMetrics {
 
 const FALLBACK_FONT_FAMILY = "monospace";
 const FALLBACK_FONT_SIZE = 12;
-const FALLBACK_LINE_HEIGHT = 1.5;
+const FALLBACK_LINE_HEIGHT = 1.3;
+/** The emulator throws below this multiple. */
+const MIN_LINE_HEIGHT = 1;
 
 export function readTerminalMetrics(element: HTMLElement): TerminalTypeMetrics {
   const view = element.ownerDocument?.defaultView;
@@ -30,10 +37,13 @@ export function readTerminalMetrics(element: HTMLElement): TerminalTypeMetrics {
   }
   const computed = view.getComputedStyle(element);
   const fontSize = parsePixels(computed.fontSize) ?? FALLBACK_FONT_SIZE;
+  const fontFamily = computed.fontFamily.trim() || FALLBACK_FONT_FAMILY;
+  const rowHeight = parseLineHeight(computed.lineHeight, fontSize) * fontSize;
+  const contentHeight = measureContentHeight(fontFamily, fontSize) ?? fontSize;
   return {
-    fontFamily: computed.fontFamily.trim() || FALLBACK_FONT_FAMILY,
+    fontFamily,
     fontSize,
-    lineHeight: parseLineHeight(computed.lineHeight, fontSize),
+    lineHeight: Math.max(MIN_LINE_HEIGHT, rowHeight / contentHeight),
     letterSpacing: parsePixels(computed.letterSpacing) ?? 0,
   };
 }
@@ -56,7 +66,18 @@ function parsePixels(value: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-/** The emulator wants a unitless multiplier; CSS may answer in either form. */
+/** The height the emulator measures for one row of this face, before any multiplier. */
+function measureContentHeight(fontFamily: string, fontSize: number): number | null {
+  if (typeof OffscreenCanvas === "undefined") return null;
+  const context = new OffscreenCanvas(1, 1).getContext("2d");
+  if (!context) return null;
+  context.font = `${fontSize}px ${fontFamily}`;
+  const metrics = context.measureText("W");
+  const height = metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
+  return Number.isFinite(height) && height > 0 ? height : null;
+}
+
+/** The CSS line height as a multiple of the font size, whichever form CSS answers in. */
 function parseLineHeight(value: string, fontSize: number): number {
   const trimmed = value.trim();
   if (trimmed === "" || trimmed === "normal") return FALLBACK_LINE_HEIGHT;

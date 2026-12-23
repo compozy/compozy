@@ -10,6 +10,13 @@ import (
 	"strings"
 )
 
+// ListWorktreesParams carries the path, query, and header parameters.
+type ListWorktreesParams struct {
+	WorkspaceID    string `url:"workspace_id"`
+	Refresh        *bool  `url:"refresh"`
+	IncludeRemoved *bool  `url:"include_removed"`
+}
+
 // ListWorktrees List registered and discovered worktrees
 func (c *Client) ListWorktrees(ctx context.Context, params ListWorktreesParams) (*WorktreesResponse, error) {
 	path := "/api/workspaces/{workspace_id}/worktrees"
@@ -438,11 +445,4 @@ func (c *Client) OpenSessionPanel(ctx context.Context, params OpenSessionPanelPa
 		return nil, err
 	}
 	return &out, nil
-}
-
-// OpenSessionSideParams carries the path, query, and header parameters.
-type OpenSessionSideParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
 }

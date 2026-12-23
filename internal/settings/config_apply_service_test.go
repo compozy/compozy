@@ -259,7 +259,7 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		}
 	})
 
-	t.Run("Should apply terminal appearance live and retain it across older clients", func(t *testing.T) {
+	t.Run("Should apply terminal preferences live and retain them across older clients", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		home := testHomePaths(t)
@@ -274,16 +274,19 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 			CursorStyle: "bar", CursorBlink: false, ScrollbackLines: 15000, MinimumContrastRatio: 4.5,
 		}
 		update.Terminal.Appearance = want
+		update.Terminal.AgentIdleTTL = 0
 		req := SectionUpdateRequest{Section: SectionGeneral, General: &update, ExpectedRevision: before.Revision}
 		result, err := svc.ApplySection(ctx, req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !result.Applied || result.RestartRequired || result.Record.Lifecycle != lifecycle.Live {
-			t.Fatalf("terminal appearance apply = %#v, want live apply without restart", result)
+			t.Fatalf("terminal preferences apply = %#v, want live apply without restart", result)
 		}
 		update.Terminal.Appearance = compozyconfig.DefaultTerminalConfig().Appearance
 		update.PreserveTerminalAppearance = true
+		update.Terminal.AgentIdleTTL = compozyconfig.DefaultTerminalAgentIdleTTL
+		update.PreserveTerminalAgentIdleTTL = true
 		update.Terminal.ShellIntegration = !update.Terminal.ShellIntegration
 		req.ExpectedRevision = result.Revision
 		if _, err := svc.ApplySection(ctx, req); err != nil {
@@ -293,7 +296,8 @@ client_secret_ref = "vault:mcp/profile/foreign/repair-cloud/oauth/client-secret"
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cfg.Terminal.Appearance != want || cfg.Terminal.ShellIntegration != update.Terminal.ShellIntegration {
+		if cfg.Terminal.Appearance != want || cfg.Terminal.AgentIdleTTL != 0 ||
+			cfg.Terminal.ShellIntegration != update.Terminal.ShellIntegration {
 			t.Fatalf("legacy writer changed terminal preferences: %#v", cfg.Terminal)
 		}
 	})

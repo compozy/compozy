@@ -2,8 +2,10 @@ import { useCallback } from "react";
 
 import { useDesktopDock, type DockPreload } from "../hooks/use-desktop-dock";
 import { useBrowserDockBadges } from "../hooks/use-browser-dock-badges";
-import { useTerminalDockRunning } from "../hooks/use-terminal-dock-running";
-import { useTerminalLauncherEntry } from "../hooks/use-terminal-launcher";
+import {
+  useTerminalLauncherEntry,
+  useTerminalLauncherPreload,
+} from "../hooks/use-terminal-launcher";
 import { useShellDockPreload } from "../hooks/use-shell-dock-preload";
 import { cn } from "@compozy/ui";
 
@@ -18,8 +20,6 @@ import { TerminalLauncherDialog } from "./terminal-launcher-dialog";
 export interface DesktopDockProps {
   onNewSession: () => void;
   badges: OsAttentionBadges;
-  /** Catalog truth: a live terminal, independent of an open window. */
-  terminalLive?: boolean;
   /** Modal overlays own keyboard and pointer interaction until they close. */
   contextMenusEnabled: boolean;
   /** First run: the dock is present but asleep until setup commits. */
@@ -46,7 +46,6 @@ const WAKE =
 export function DesktopDock({
   onNewSession,
   badges,
-  terminalLive,
   contextMenusEnabled,
   dormant = false,
   profileSwitcher,
@@ -58,7 +57,6 @@ export function DesktopDock({
     useDesktopDock(badges, {
       onNewSession,
       onPreload: dormant || !contextMenusEnabled ? undefined : onPreload,
-      terminalLive,
       onOpenTerminalLauncher,
     });
   const dormancy = cn(WAKE, dormant && DORMANT);
@@ -116,18 +114,19 @@ export function DesktopDock({
 }
 
 /**
- * Production dock: Terminal's live mark reads the catalog, not window-open,
- * and under All projects, or in a project with a ready worktree, the Terminal
- * item opens the launcher dialog.
+ * Production dock: under All projects, or in a project with a ready worktree,
+ * the Terminal item opens the launcher dialog.
  * Isolated dock tests keep rendering `DesktopDock` without these reads.
  */
 export function ShellDesktopDock(
-  props: Omit<DesktopDockProps, "terminalLive" | "onPreload" | "onOpenTerminalLauncher">
+  props: Omit<DesktopDockProps, "onPreload" | "onOpenTerminalLauncher">
 ) {
   const browserBadges = useBrowserDockBadges(!props.dormant);
-  const terminalLive = useTerminalDockRunning();
   const launcher = useTerminalLauncherEntry();
-  const onPreload = useShellDockPreload();
+  const onPreload = useTerminalLauncherPreload(
+    useShellDockPreload(),
+    launcher.onOpen !== undefined
+  );
   return (
     <>
       <DesktopDock
@@ -135,7 +134,6 @@ export function ShellDesktopDock(
         badges={{ ...props.badges, ...browserBadges }}
         onOpenTerminalLauncher={launcher.onOpen}
         onPreload={onPreload}
-        terminalLive={terminalLive}
       />
       <TerminalLauncherDialog onOpenChange={launcher.setOpen} open={launcher.open} />
     </>

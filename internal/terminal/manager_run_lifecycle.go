@@ -30,17 +30,13 @@ func (m *Service) SessionRunEnded(
 		strings.TrimSpace(sessionID) == "" || strings.TrimSpace(runID) == "" || generation <= 0 {
 		return 0
 	}
-	items := m.sessionsForSession(workspaceID, profileID, sessionID)
+	actor := Actor{
+		Kind: ActorKindAgent, ID: "runtime", ProfileID: profileID,
+		SessionID: sessionID, RunID: runID, Generation: generation,
+	}
 	changed := 0
-	for _, item := range items {
-		info := item.Info()
-		if info.BoundRun == nil || info.BoundRun.RunID != runID || info.BoundRun.Generation != generation {
-			continue
-		}
-		actor := Actor{
-			Kind: ActorKindAgent, ID: "runtime", ProfileID: profileID,
-			SessionID: sessionID, RunID: runID, Generation: generation,
-		}
+	// A terminal without a bound run also learns that this run ended.
+	for _, item := range m.sessionsOpenedBy(workspaceID, profileID, sessionID) {
 		if item.runEnded(actor) {
 			changed++
 		}
@@ -76,15 +72,21 @@ func (m *Service) sessionsForRun(workspaceID, profileID, sessionID, runID string
 	return filtered
 }
 
-func (m *Service) sessionsForSession(workspaceID, profileID, sessionID string) []*session {
+func (m *Service) sessionsOpenedBy(workspaceID, profileID, sessionID string) []*session {
 	m.mu.RLock()
-	candidates := make([]*session, 0)
+	defer m.mu.RUnlock()
+	items := make([]*session, 0)
 	for key, item := range m.terminals {
-		if key.workspaceID == workspaceID && key.profileID == profileID {
-			candidates = append(candidates, item)
+		if key.workspaceID == workspaceID && key.profileID == profileID &&
+			item.origin.Kind == ActorKindAgent && item.origin.SessionID == sessionID {
+			items = append(items, item)
 		}
 	}
-	m.mu.RUnlock()
+	return items
+}
+
+func (m *Service) sessionsForSession(workspaceID, profileID, sessionID string) []*session {
+	candidates := m.sessionsOpenedBy(workspaceID, profileID, sessionID)
 	items := make([]*session, 0, len(candidates))
 	for _, item := range candidates {
 		info := item.Info()

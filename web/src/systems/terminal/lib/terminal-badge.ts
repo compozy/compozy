@@ -10,7 +10,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/terminal";
 import type { StateGlyphState } from "@compozy/ui";
-import type { TerminalInfo, TerminalInputRequest } from "../types";
+import type { TerminalExit, TerminalInfo, TerminalInputRequest } from "../types";
 import type { TerminalActivity } from "./terminal-contract-schema";
 import { terminalDisplayTitle, terminalExitCopy } from "./terminal-copy";
 
@@ -44,11 +44,6 @@ export function projectTerminalBadge(input: TerminalBadgeInput): TerminalBadgePr
   return { scopeKey: input.scopeKey, count: total === 0 ? undefined : total };
 }
 
-/** Whether any terminal in scope is alive — the dock's running dot. */
-export function terminalsRunning(terminals: readonly Pick<TerminalInfo, "state">[]): boolean {
-  return terminals.some(terminal => terminal.state === "running");
-}
-
 export interface TerminalIndicator {
   kind: "input" | "bell" | "running" | "exit";
   state: StateGlyphState;
@@ -57,11 +52,33 @@ export interface TerminalIndicator {
 }
 
 /** Display a single executable name, even if a remote daemon supplies a command line. */
+function executableName(name: string | undefined): string | undefined {
+  return name && /^[a-zA-Z0-9._+-]{1,48}$/.test(name) ? name : undefined;
+}
+
 export function activeTerminalCommand(activity: TerminalActivity | undefined) {
-  const name = activity?.command;
-  return activity?.state === "busy" && name && /^[a-zA-Z0-9._+-]{1,48}$/.test(name)
-    ? name
-    : undefined;
+  return activity?.state === "busy" ? executableName(activity.command) : undefined;
+}
+
+/**
+ * The program on screen. The catalog row carries it. A daemon that omits it answers through the
+ * activity read.
+ */
+export function terminalProgram(
+  terminal: TerminalInfo,
+  activity: TerminalActivity | undefined
+): string | undefined {
+  if (terminal.state !== "running") return undefined;
+  return executableName(terminal.foreground?.command) ?? activeTerminalCommand(activity);
+}
+
+/** The name in the head: the given title, else the program, else the shell. */
+export function terminalHeadTitle(
+  terminal: TerminalInfo,
+  program: string | undefined,
+  locale: Locale
+): string {
+  return terminal.title.trim() || program || terminalDisplayTitle(terminal, locale);
 }
 
 export function terminalTabLabel(
@@ -70,10 +87,16 @@ export function terminalTabLabel(
   directory: string | undefined,
   locale: Locale
 ) {
-  const title = terminal.title.trim();
-  if (title) return title;
-  const label = indicator?.command ?? terminalDisplayTitle(terminal, locale);
-  return directory ? `${label} · ${directory}` : label;
+  const label = terminalHeadTitle(terminal, indicator?.command, locale);
+  return directory && !terminal.title.trim() ? `${label} · ${directory}` : label;
+}
+
+/** The mark of an ended run, the same in the head, on the tab and in the exit bar. */
+export function terminalExitState(
+  exit: { cause: TerminalExit["cause"]; code?: number | null } | null | undefined
+): StateGlyphState {
+  if (exit?.cause === "signaled") return "stopped";
+  return exit?.cause === "exited" && exit.code === 0 ? "done" : "idle";
 }
 
 /** Input outranks the bell. Recording alone does not mean a command is running. */
@@ -86,15 +109,9 @@ export function terminalIndicator(
 ): TerminalIndicator | undefined {
   if (terminal.state === "exited") {
     const exit = terminal.exit;
-    const state =
-      exit?.cause === "signaled"
-        ? "stopped"
-        : exit?.cause === "exited" && exit.code === 0
-          ? "done"
-          : "idle";
     return {
       kind: "exit",
-      state,
+      state: terminalExitState(exit),
       label: exit ? terminalExitCopy(exit, locale).label : m.terminal_unknown({}, { locale }),
     };
   }
@@ -103,11 +120,11 @@ export function terminalIndicator(
   }
   if (bell)
     return { kind: "bell", state: "attention", label: m.terminal_activity_bell({}, { locale }) };
-  const foreground = activity?.reasons.some(
-    reason => reason === "foreground_process" || reason === "shell_command"
-  );
+  const foreground =
+    Boolean(terminal.foreground) ||
+    activity?.reasons.some(reason => reason === "foreground_process" || reason === "shell_command");
   if (!foreground && !activity?.reasons.includes("subprocess")) return undefined;
-  const command = activeTerminalCommand(activity);
+  const command = terminalProgram(terminal, activity);
   const label = command
     ? m.terminal_activity_command({ command }, { locale })
     : foreground

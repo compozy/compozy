@@ -9,6 +9,21 @@ import (
 	"strings"
 )
 
+// ListToolApprovalGrants List remembered native-tool approval decisions for one workspace
+func (c *Client) ListToolApprovalGrants(ctx context.Context, params ListToolApprovalGrantsParams) (*ToolApprovalGrantListResponse, error) {
+	path := "/api/tool-approval-grants"
+	query := url.Values{}
+	query.Set("workspace_id", params.WorkspaceID)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ToolApprovalGrantListResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ListToolsParams carries the path, query, and header parameters.
 type ListToolsParams struct {
 	WorkspaceID *string `url:"workspace_id"`
@@ -430,11 +445,4 @@ func (c *Client) ListWorkspacesWithParams(ctx context.Context, params ListWorksp
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListWorktreesParams carries the path, query, and header parameters.
-type ListWorktreesParams struct {
-	WorkspaceID    string `url:"workspace_id"`
-	Refresh        *bool  `url:"refresh"`
-	IncludeRemoved *bool  `url:"include_removed"`
 }

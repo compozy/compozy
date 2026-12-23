@@ -33,6 +33,7 @@ type commandKind uint8
 
 const (
 	commandScreen commandKind = iota + 1
+	commandCursorLine
 	commandResize
 )
 
@@ -109,6 +110,15 @@ func (a *Actor) WriteAt(input []byte, end uint64) (int, error) {
 }
 
 func (a *Actor) Screen(ctx context.Context) (Snapshot, error) {
+	return a.read(ctx, commandScreen)
+}
+
+// CursorLine returns only the screen row that holds the cursor. A closed actor returns its final screen.
+func (a *Actor) CursorLine(ctx context.Context) (Snapshot, error) {
+	return a.read(ctx, commandCursorLine)
+}
+
+func (a *Actor) read(ctx context.Context, kind commandKind) (Snapshot, error) {
 	if a.closed.Load() {
 		return a.finalSnapshot(), nil
 	}
@@ -116,7 +126,7 @@ func (a *Actor) Screen(ctx context.Context) (Snapshot, error) {
 		return Snapshot{Busy: true}, nil
 	}
 	response := make(chan Snapshot, 1)
-	if err := a.send(ctx, command{kind: commandScreen, snapshot: response}); err != nil {
+	if err := a.send(ctx, command{kind: kind, snapshot: response}); err != nil {
 		if errors.Is(err, ErrClosed) {
 			return a.finalSnapshot(), nil
 		}
@@ -254,12 +264,18 @@ func (a *Actor) handleActorCommand(
 	cols, rows int,
 ) (int, int) {
 	switch request.kind {
-	case commandScreen:
+	case commandScreen, commandCursorLine:
 		if a.dirty.Load() || a.rebuilding.Load() {
 			request.snapshot <- Snapshot{Seq: applied, Busy: true, Ended: ended}
-		} else {
-			request.snapshot <- Snapshot{Content: screenText(emulator), Seq: applied, Ended: ended}
+			break
 		}
+		snapshot := Snapshot{Seq: applied, Ended: ended}
+		if request.kind == commandCursorLine {
+			snapshot.Content = rowText(emulator, emulator.CursorPosition().Y)
+		} else {
+			snapshot.Content = screenText(emulator)
+		}
+		request.snapshot <- snapshot
 	case commandResize:
 		cols, rows = normalizeSize(request.cols, request.rows)
 		if ended {
@@ -379,21 +395,25 @@ func screenText(emulator *charmvt.Emulator) string {
 	}
 	lines := make([]string, 0, emulator.Height())
 	for y := range emulator.Height() {
-		var line strings.Builder
-		for x := 0; x < emulator.Width(); {
-			cell := emulator.CellAt(x, y)
-			if cell == nil {
-				line.WriteByte(' ')
-				x++
-				continue
-			}
-			line.WriteString(cell.String())
-			width := max(cell.Width, 1)
-			x += width
-		}
-		lines = append(lines, strings.TrimRight(line.String(), " "))
+		lines = append(lines, rowText(emulator, y))
 	}
 	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
+}
+
+func rowText(emulator *charmvt.Emulator, y int) string {
+	var line strings.Builder
+	for x := 0; x < emulator.Width(); {
+		cell := emulator.CellAt(x, y)
+		if cell == nil {
+			line.WriteByte(' ')
+			x++
+			continue
+		}
+		line.WriteString(cell.String())
+		width := max(cell.Width, 1)
+		x += width
+	}
+	return strings.TrimRight(line.String(), " ")
 }
 
 func normalizeSize(cols, rows int) (int, int) {

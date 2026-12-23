@@ -501,25 +501,25 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 			name:        "list with the default profile",
 			args:        []string{"terminal", "list", "--workspace", "workspace-a", "-o", "json"},
 			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
-			wantRequest: "/api/workspaces/workspace-a/terminals?profile=default",
+			wantRequest: "/api/workspaces/workspace-a/terminals?include_context=true&profile=default",
 		},
 		{
 			name:        "list with an explicit profile",
 			args:        []string{"terminal", "list", "--workspace", "workspace-a", "--profile", "work", "-o", "json"},
 			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
-			wantRequest: "/api/workspaces/workspace-a/terminals?profile=work",
+			wantRequest: "/api/workspaces/workspace-a/terminals?include_context=true&profile=work",
 		},
 		{
 			name:        "list across profiles",
 			args:        []string{"terminal", "list", "--workspace", "workspace-a", "--all-profiles", "-o", "json"},
 			wantPayload: contract.TerminalListResponse{Terminals: []contract.TerminalInfoPayload{terminalPayload}},
-			wantRequest: "/api/workspaces/workspace-a/terminals?all_profiles=true",
+			wantRequest: "/api/workspaces/workspace-a/terminals?all_profiles=true&include_context=true",
 		},
 		{
 			name:        "get with the default profile",
 			args:        []string{"terminal", "get", "--workspace", "workspace-a", "term-a", "-o", "json"},
 			wantPayload: contract.TerminalResponse{Terminal: terminalPayload},
-			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?profile=default",
+			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?include_context=true&profile=default",
 		},
 		{
 			name: "get with an explicit profile",
@@ -535,7 +535,7 @@ func TestTerminalCLIJSONShouldMatchHTTPAcrossProfileSelectors(t *testing.T) { //
 				"json",
 			},
 			wantPayload: contract.TerminalResponse{Terminal: terminalPayload},
-			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?profile=work",
+			wantRequest: "/api/workspaces/workspace-a/terminals/term-a?include_context=true&profile=work",
 		},
 		{
 			name:        "journal with the default profile",
@@ -753,19 +753,43 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 			},
 		},
 		{
+			name:   "Should open a terminal for the named session",
+			method: http.MethodPost, path: basePath,
+			query: "include_context=true&profile=work+profile&session_id=sess-child",
+			body:  `{"shell":"zsh"}`, status: http.StatusCreated,
+			response: string(mustJSON(t, contract.TerminalResponse{Terminal: contract.TerminalInfoPayload{
+				ID: terminalIDPayload,
+				Owner: &contract.TerminalOwnerPayload{
+					SessionID: "sess-child", HomeSessionID: "sess-root", OpenedBy: "human",
+				},
+			}})),
+			invoke: func(ctx context.Context, client *daemonClient) error {
+				terminal, err := client.CreateTerminal(
+					ctx, workspaceID, " sess-child ", TerminalCreateRequest{Shell: "zsh"},
+				)
+				if err == nil && (terminal.Owner == nil || terminal.Owner.SessionID != "sess-child" ||
+					terminal.Owner.HomeSessionID != "sess-root") {
+					return fmt.Errorf("terminal owner = %#v, want sess-child under sess-root", terminal.Owner)
+				}
+				return err
+			},
+		},
+		{
 			name:   "Should encode terminal read scope and filters",
 			method: http.MethodGet, path: basePath + "/term%20%2Fa/read",
-			query:  "from=2&grep=fail+%2Fnow&max_bytes=2048&profile=work+profile&since_seq=9&to=4&view=lines",
+			query: "from=2&grep=fail+%2Fnow&include_context=true&max_bytes=2048&profile=work+profile" +
+				"&since_seq=9&to=4&view=lines",
 			status: http.StatusOK,
 			response: string(mustJSON(t, contract.TerminalReadResponse{
 				Content: "screen", Seq: contract.TerminalSequence("9"), Truncated: true, Untrusted: true,
+				InputPending: true,
 			})),
 			invoke: func(ctx context.Context, client *daemonClient) error {
 				result, err := client.ReadTerminal(ctx, workspaceID, terminalID, TerminalReadOptions{
 					View: "lines", MaxBytes: 2048, SinceSeq: 9, FromLine: 2, ToLine: 4, Grep: "fail /now",
 				})
 				if err == nil && (result.Content != "screen" || result.Seq != 9 || !result.Truncated ||
-					result.Busy || !result.Untrusted) {
+					result.Busy || !result.Untrusted || !result.InputPending) {
 					return fmt.Errorf("read result = %#v, want complete screen response", result)
 				}
 				return err
@@ -782,13 +806,15 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 		{
 			name:   "Should list scoped terminal input requests",
 			method: http.MethodGet, path: basePath + "/input-requests",
-			query: "profile=work+profile&terminal_id=term+%2Fa", status: http.StatusOK,
+			query: "include_context=true&profile=work+profile&terminal_id=term+%2Fa", status: http.StatusOK,
 			response: string(mustJSON(t, contract.TerminalInputRequestsResponse{
 				Pending: []contract.TerminalPendingInputRequest{{
 					ID: requestID, TerminalID: terminalIDPayload, WorkspaceID: workspaceID,
 					ProfileID: "profile-a", ProfileName: profileName, Reason: "password",
 					PromptExcerpt: "Password:", Redacted: true, RequestedAt: requestedAt,
 					Requester: contract.TerminalInputActorPayload{Kind: "agent", ID: "agent-a"},
+					Source:    contract.TerminalInputSourceDetected, ExpiresAt: &resolvedAt,
+					SessionID: "sess-child", HomeSessionID: "sess-root",
 				}},
 				Resolved: []contract.TerminalResolvedInputRequest{{
 					ID: "resolved-a", TerminalID: terminalIDPayload, WorkspaceID: workspaceID,
@@ -807,6 +833,10 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 				)
 				if err == nil && (len(requests.Pending) != 1 || len(requests.Resolved) != 1 ||
 					requests.Pending[0].Requester.ID != "agent-a" ||
+					requests.Pending[0].Source != terminalpkg.InputSourceDetected ||
+					requests.Pending[0].ExpiresAt == nil || !requests.Pending[0].ExpiresAt.Equal(resolvedAt) ||
+					requests.Pending[0].SessionID != "sess-child" ||
+					requests.Pending[0].HomeSessionID != "sess-root" ||
 					requests.Resolved[0].Outcome != terminalpkg.InputResolutionOutcomeAnswered ||
 					requests.Resolved[0].Length != 4) {
 					return fmt.Errorf("input requests = %#v, want complete pending/resolved response", requests)
@@ -1009,6 +1039,7 @@ var errUnexpectedTerminalClientCall = errors.New("unexpected terminal client cal
 
 func (*terminalAgentCommandClient) CreateTerminal(
 	context.Context,
+	string,
 	string,
 	TerminalCreateRequest,
 ) (contract.TerminalInfoPayload, error) {

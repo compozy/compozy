@@ -147,3 +147,6 @@ No browser re-walk is claimed for this audit. The prior scenario verdict remains
 the owning root/CI run must attach its fresh receipt before claiming the changed journey passed.
 
 qa-impact: 2026-11-13 window-tabs-split S10. Minimize is retired; step 9's hidden-terminal leg now puts the terminal in a background tab (activate another tab on the tab bar) instead of minimizing it. Walk step 9 with the background tab and the backgrounded browser; the "minimized" wording in the dated 2026-10-17 note is history. Reset for the current build.
+
+2026-12-23 qa-impact (terminal UX): a reconnect shows a small mark in the corner and never changes the grid size. The first
+connection shows nothing for 150 ms, then one line at the prompt position. Keys typed before it connects arrive once and in order.

@@ -3,6 +3,7 @@ import { useSessionPageControls } from "@/hooks/routes/use-session-page-controls
 import { shallowEqual } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 
+import { useRemoteSessionGuard, useSessionWindowBindings } from "./use-session-window-bindings";
 import { useSessionWindowPullRequest } from "./use-session-window-pull-request";
 import { useSessionWindowSidebar } from "./use-session-window-sidebar";
 import {
@@ -21,7 +22,6 @@ import {
   useSessionLinkedWork,
   useSessionPromptRuntimeContext,
   sessionSuccessorId,
-  sessionTreeRootId,
   useSessionTopbarSlot,
   useSessionTransportState,
   useSessionWorktreeBinding,
@@ -30,7 +30,6 @@ import {
 } from "@/systems/session";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { findComputerById, useComputers } from "@/systems/computers";
 import { alwaysOnMainInstance, useAgentInstancesState } from "@/systems/agent";
 import { useSessionPanelToggleShortcut } from "@/systems/session-panels/right-region";
 import type { WorktreePayload } from "@/systems/workspace";
@@ -53,43 +52,6 @@ function toInspectorUsage(
         workTime: usage.work_time,
       }
     : null;
-}
-
-function useRemoteSessionGuard() {
-  const computerId = useCurrentComputerId();
-  const isRemote = isRemoteComputerId(computerId);
-  const computers = useComputers({ enabled: isRemote });
-  const remoteComputer = isRemote ? findComputerById(computers.computers, computerId) : undefined;
-  const scopes: readonly string[] = remoteComputer?.scopes ?? [];
-  return {
-    browserRead:
-      !isRemote || scopes.includes("browsers:read") || scopes.includes("browsers:operate"),
-    browserOperate: !isRemote || scopes.includes("browsers:operate"),
-    remoteOfflineComputerName:
-      isRemote && remoteComputer?.status === "offline" ? remoteComputer.name : null,
-    remoteEntitlementPausedComputerName:
-      isRemote && remoteComputer?.status === "needs_pro" ? remoteComputer.name : null,
-  };
-}
-
-type SessionBrowserBinding = NonNullable<Parameters<typeof useSessionTopbarSlot>[0]["browser"]>;
-
-function buildSessionBrowserBinding(input: {
-  enabled: boolean;
-  guard: ReturnType<typeof useRemoteSessionGuard>;
-  binding: Omit<SessionBrowserBinding, "readOnly">;
-  successorId: string | null | undefined;
-  archivedAt: string | null | undefined;
-}): SessionBrowserBinding | undefined {
-  const { guard } = input;
-  const available =
-    input.enabled &&
-    guard.browserRead &&
-    !guard.remoteOfflineComputerName &&
-    !guard.remoteEntitlementPausedComputerName;
-  if (!available) return undefined;
-  const inactive = Boolean(input.successorId || input.archivedAt);
-  return { ...input.binding, readOnly: !guard.browserOperate || inactive };
 }
 
 function buildWorktreeTopbarProps(
@@ -270,21 +232,18 @@ export function useSessionWindowController(input: {
       (summary.unread_failures_count ?? 0)
     : undefined;
 
-  const browser = buildSessionBrowserBinding({
-    enabled: liveDataEnabled,
+  const { browser, terminal } = useSessionWindowBindings({
+    windowId,
+    session,
+    workspaceId,
     guard: remoteGuard,
-    binding: {
-      windowId,
-      scope: { workspaceId, computerId, profile: session.profile_name },
-      sessionId,
-      homeSessionId: sessionTreeRootId(session),
-    },
+    enabled: liveDataEnabled,
     successorId,
-    archivedAt: session.archived_at,
   });
 
   useSessionTopbarSlot({
     browser,
+    terminal,
     session,
     pullRequestExit: pullRequest.pullRequestExit,
     pullRequestRefresh: pullRequest.pullRequestRefresh,

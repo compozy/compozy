@@ -8,13 +8,17 @@ import { useEffect, useRef, useState } from "react";
  */
 const COMPACT_WIDTH_PX = 420;
 const COMPACT_HEIGHT_PX = 280;
+/** Below this, the head has room for the owner or the folder, not for both. */
+const NARROW_WIDTH_PX = 680;
 
 export function useCompactTerminalWindow(): {
   rootRef: React.RefObject<HTMLDivElement | null>;
   compact: boolean;
+  narrow: boolean;
 } {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [compact, setCompact] = useState(false);
+  const [narrow, setNarrow] = useState(false);
 
   useEffect(() => {
     const node = rootRef.current;
@@ -26,13 +30,13 @@ export function useCompactTerminalWindow(): {
       const { width, height } = entry.contentRect;
       // An unmeasured box (jsdom, first layout) is not compact — collapsing
       // the deck on 0×0 would hide tabs the window has not yet sized.
-      setCompact(
-        width > 0 && height > 0 && (width < COMPACT_WIDTH_PX || height < COMPACT_HEIGHT_PX)
-      );
+      const measured = width > 0 && height > 0;
+      setCompact(measured && (width < COMPACT_WIDTH_PX || height < COMPACT_HEIGHT_PX));
+      setNarrow(measured && width < NARROW_WIDTH_PX);
     });
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
 
-  return { rootRef, compact };
+  return { rootRef, compact, narrow };
 }

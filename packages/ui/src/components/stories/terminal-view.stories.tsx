@@ -42,6 +42,13 @@ const SESSION_TRANSCRIPT = [
 ].join("");
 
 const PALETTE_PROBE = buildPaletteProbe();
+const BOX_DRAWING_PROBE = buildBoxDrawingProbe();
+const FULL_SCREEN_PROBE = buildFullScreenProbe();
+const SCROLLBACK_PROBE = Array.from(
+  { length: 240 },
+  (_unused, index) =>
+    `${sgr("90", String(index + 1).padStart(4, " "))} GET /api/terminals ${sgr("32", "200")} ${(index % 9) + 1}ms\r\n`
+).join("");
 
 /** Writes a fixture transcript once the emulator is attached. */
 function useSeededTerminal(payload: string) {
@@ -74,10 +81,9 @@ function TerminalStage({
 }) {
   const handleRef = useSeededTerminal(payload);
   return (
-    <div className="flex h-[420px] w-full flex-col bg-terminal-bg font-mono text-meta leading-[1.5] tracking-[0.02em]">
+    <div className="flex h-[420px] w-full flex-col bg-terminal-bg font-mono text-terminal tracking-mono">
       <TerminalView
         aria-label={label}
-        className="px-3.5 pt-2.5 pb-3"
         handleRef={handleRef}
         instanceId={instanceId}
         isHostShortcut={isHostShortcut}
@@ -159,6 +165,85 @@ export const AnsiRamp: Story = {
     />
   ),
 };
+
+export const BoxDrawing: Story = {
+  name: "Box drawing — lines join between rows",
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "A row is as tall as the CSS line height, not that height times the face's own spacing, so vertical strokes meet with either renderer.",
+      },
+    },
+  },
+  render: () => (
+    <TerminalStage
+      instanceId="story-terminal-box-drawing"
+      label="Box drawing"
+      payload={BOX_DRAWING_PROBE}
+      readOnly
+    />
+  ),
+};
+
+export const AlternateScreen: Story = {
+  name: "Alternate screen — no padding",
+  render: () => (
+    <TerminalStage
+      instanceId="story-terminal-alternate"
+      label="Full-screen program"
+      payload={FULL_SCREEN_PROBE}
+    />
+  ),
+};
+
+export const Scrollback: Story = {
+  name: "Scrollback — the bar shows while scrolling",
+  render: () => (
+    <TerminalStage
+      instanceId="story-terminal-scrollback"
+      label="Request log"
+      payload={SCROLLBACK_PROBE}
+    />
+  ),
+};
+
+function buildBoxDrawingProbe(): string {
+  return [
+    "┌──────────────┬──────────┬────────┐\r\n",
+    `│ ${sgr("1", "package")}      │ ${sgr("1", "tests")}    │ ${sgr("1", "time")}   │\r\n`,
+    "├──────────────┼──────────┼────────┤\r\n",
+    `│ @compozy/ui  │ ${sgr("32", "412 pass")} │ 3.1s   │\r\n`,
+    `│ web          │ ${sgr("32", "2.9k ok")}  │ 21.4s  │\r\n`,
+    `│ daemon       │ ${sgr("31", "1 fail")}   │ 48.0s  │\r\n`,
+    "└──────────────┴──────────┴────────┘\r\n\r\n",
+    `${sgr("36", "▁▂▃▄▅▆▇█")} ${sgr("32", "████████░░░░")} 66%\r\n`,
+  ].join("");
+}
+
+/** A process monitor that fills the screen edge to edge. */
+function buildFullScreenProbe(): string {
+  const bar = (label: string, used: number, color: string) =>
+    `${sgr("36", label)}[${sgr(color, "|".repeat(used))}${" ".repeat(24 - used)}]\r\n`;
+  const rows = [
+    ["4121", "node", "61.2", "vite --port 5173"],
+    ["4188", "go", "24.8", "go test ./internal/terminal"],
+    ["3902", "compozy", "3.4", "compozy daemon"],
+    ["611", "zsh", "0.1", "-zsh"],
+  ];
+  return [
+    `${ESC}[?1049h${ESC}[2J${ESC}[H`,
+    bar("  1", 18, "32"),
+    bar("  2", 9, "32"),
+    bar("Mem", 14, "33"),
+    "\r\n",
+    `${ESC}[30;42m${"  PID COMMAND   CPU%  ARGUMENTS"}${ESC}[K${ESC}[0m\r\n`,
+    ...rows.map(
+      ([pid, command, cpu, line], index) =>
+        `${index === 0 ? `${ESC}[30;46m` : ""}${pid.padStart(5)} ${command.padEnd(9)} ${cpu.padStart(4)}  ${line}${ESC}[K${ESC}[0m\r\n`
+    ),
+  ].join("");
+}
 
 function buildPaletteProbe(): string {
   const standard = Array.from({ length: 8 }, (_unused, index) =>

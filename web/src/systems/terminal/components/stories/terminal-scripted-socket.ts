@@ -1,3 +1,5 @@
+import { http, HttpResponse } from "msw";
+
 import type { TerminalSocket, TerminalSocketFactory } from "../../adapters/terminal-socket";
 import {
   encodeTerminalServerControlFrame,
@@ -61,9 +63,11 @@ export function scriptedSocketFactory(screen: ScriptedTerminalScreen): TerminalS
   };
 }
 
-const ESC = String.fromCharCode(27);
+/** The escape byte, for the screens that a story writes. */
+export const ESC = String.fromCharCode(27);
 
-function sgr(code: string, text: string): string {
+/** One styled run, closed after its text. */
+export function sgr(code: string, text: string): string {
   return `${ESC}[${code}m${text}${ESC}[0m`;
 }
 
@@ -114,3 +118,22 @@ export const EXITED_SCREEN = [
   `staging % exit\r\n`,
   `logout\r\n`,
 ].join("");
+
+/** An ended terminal has no stream. Its screen comes from one read. */
+export function endedScreen(content: string) {
+  return {
+    msw: {
+      handlers: [
+        http.get("/api/workspaces/:workspaceId/terminals/:terminalId/read", () =>
+          HttpResponse.json({
+            content,
+            seq: "4096",
+            truncated: false,
+            busy: false,
+            untrusted: true,
+          })
+        ),
+      ],
+    },
+  };
+}

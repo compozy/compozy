@@ -172,6 +172,26 @@ describe("TerminalSettingsSections", () => {
     expect(shell).toHaveValue("/bin/bash");
   });
 
+  it("Should accept zero as never for idle agent terminals and refuse an empty value", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={{ ...terminalSettingsFixture, agent_idle_ttl: "10m0s" }} />);
+
+    const field = screen.getByLabelText("Close idle agent terminals after");
+    expect(field).toHaveValue("10m0s");
+    await user.clear(field);
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    await user.type(field, "0s");
+    expect(field).toHaveValue("0s");
+    expect(field).not.toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("Should offer no idle agent setting when the daemon omits the key", () => {
+    render(<Harness />);
+
+    expect(screen.getByTestId("settings-terminal-detached-ttl")).toBeVisible();
+    expect(screen.queryByTestId("settings-terminal-agent-idle-ttl")).not.toBeInTheDocument();
+  });
+
   it("Should carry a limit change through to the control", async () => {
     const user = userEvent.setup();
     render(<Harness />);
@@ -196,7 +216,11 @@ describe("readTerminalSettings", () => {
   const FULL_BLOCK = { ...terminalSettingsFixture, default_shell: "/bin/zsh" };
 
   it("Should distinguish legacy responses from a malformed appearance group", () => {
-    const current = { ...FULL_BLOCK, appearance: terminalAppearanceFixture };
+    const current = {
+      ...FULL_BLOCK,
+      agent_idle_ttl: "0s",
+      appearance: terminalAppearanceFixture,
+    };
     expect(readTerminalSettings({ terminal: current }).values).toEqual(current);
     const invalid = {
       ...current,

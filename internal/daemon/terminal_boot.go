@@ -106,6 +106,7 @@ func terminalManagerOptions(
 		terminalpkg.WithWorkspaceResolver(state.workspaceResolver),
 		terminalpkg.WithExecutionRootResolver(terminalExecutionRootResolver(state)),
 		terminalpkg.WithWorktreeRootResolver(terminalWorktreeRootResolver(state)),
+		terminalpkg.WithSessionHomeResolver(terminalSessionHome(state)),
 	)
 	if state.profiles != nil {
 		options = append(
@@ -162,7 +163,7 @@ func terminalSettings(config compozyconfig.TerminalConfig) terminalpkg.Settings 
 	return terminalpkg.Settings{
 		DefaultShell: config.DefaultShell, ShellIntegration: config.ShellIntegration,
 		ScrollbackBytes: config.ScrollbackBytes, DetachedTTL: config.DetachedTTL,
-		ExitRetention: config.ExitRetention, Recording: config.Recording,
+		ExitRetention: config.ExitRetention, AgentIdleTTL: config.AgentIdleTTL, Recording: config.Recording,
 		RecordingRetentionDays: config.RecordingRetentionDays,
 		MaxPerWorkspace:        config.MaxPerWorkspace, MaxPerDaemon: config.MaxPerDaemon,
 		MaxSubscribers: config.MaxSubscribers,

@@ -180,5 +180,6 @@
     "shell_core_state_degraded": "Degradado",
     "shell_core_state_installed": "Instalado",
     "shell_core_state_unavailable": "Indisponível",
-    "shell_core_state_disabled_by_policy": "Desativado pela política"
+    "shell_core_state_disabled_by_policy": "Desativado pela política",
+    "shell_core_session_terminal_toggle": "Mostrar ou ocultar terminal da sessão"
 }

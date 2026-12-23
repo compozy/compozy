@@ -37,6 +37,12 @@ Detaching a stream or closing the browser also leaves work running.
 A closed managed window does not reopen automatically for the same terminal.
 Pipe terminals stay in the catalog as read-only log panes.
 
+CompozyOS closes the idle shells that agents leave open. A shell closes after 10 minutes without output, a viewer,
+or a run. To change the time, use **Close idle agent terminals after** in the Terminal settings or set
+`[terminal].agent_idle_ttl`. The value `0s` turns this off. Idle shells of an agent also close
+when its session stops or is archived. Each close requires a verified idle prompt, so a running program is never
+closed this way. Terminals that you open yourself are not affected.
+
 For HTTP and UDS clients, `GET /api/workspaces/{workspace_id}/terminals/{id}/activity` reads one profile.
 It returns the activity state, reasons, revision, and the last reported working directory when available.
 To close only the same idle shell, send `signal: "HUP"` and `if_idle_revision` in the terminal DELETE body.
@@ -104,6 +110,16 @@ run records provenance, not exclusive authority. Runtime generation fencing stil
 agent actions.
 
 ## Input requests
+
+The question appears in the conversation of the session, above the message field, with the program that asks and its
+prompt. Answer there, or open the terminal beside the chat. The bell, the notification, and the mark on the session
+lead to the same question. If someone else answers first, the question closes and says so.
+
+On macOS and Linux, CompozyOS also finds these prompts by itself in agent terminals: a hidden password prompt such as
+`sudo`, a `[y/N]` question, and a request to press Enter. A detected prompt has no time limit. It closes when the
+program stops waiting or prints new output, so an answer never reaches a later question. **Stop command** sends
+Ctrl-C to the program. While a program waits, terminal reads and waits return `input_pending: true`, so the agent
+knows that it must wait for you. Agents never receive a hidden answer.
 
 Use `compozy__terminal_request_input` when a program is waiting for operator input. The request is
 profile-scoped, appears in the Terminal badge, and must be answered or rejected explicitly. Mark

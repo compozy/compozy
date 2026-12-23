@@ -49,5 +49,6 @@ export function terminalAggregateStreamPath(scope: TerminalAggregateScope): stri
   for (const id of scope.workspaceIds) query.append("workspace_ids", id);
   if (scope.params.all_profiles) query.set("all_profiles", "true");
   else if (scope.params.profile) query.set("profile", scope.params.profile);
+  query.set("include_context", "true");
   return `/api/terminals/catalog-stream?${query.toString()}`;
 }

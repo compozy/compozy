@@ -205,6 +205,8 @@
      paper, and the "white" lanes become greys. ANSI 0 stays a near-black text
      lane: programs print SGR 30 as ordinary copy on a light well. */
   --terminal-bg: #f6f6f6;
+  --terminal-scrollbar: rgba(10, 10, 10, 0.2);
+  --terminal-scrollbar-hover: rgba(10, 10, 10, 0.38);
   --terminal-search-match: #ffedbb;
   --terminal-search-active: #bcdcff;
   --terminal-search-border: var(--terminal-cursor);
@@ -219,7 +221,7 @@
   --terminal-ansi-5: #6d4fd8;
   --terminal-ansi-6: #0a6f86;
   --terminal-ansi-7: #3a4852;
-  --terminal-ansi-8: #7b8a95;
+  --terminal-ansi-8: #5f6e79;
   --terminal-ansi-9: #a3221e;
   --terminal-ansi-10: #0b6e4b;
   --terminal-ansi-11: #7a4800;

@@ -38,6 +38,10 @@ func (s *session) Wait(ctx context.Context, condition WaitCondition) (*WaitResul
 		return s.waitIdle(waitCtx)
 	}
 	scan := newMatchScanner(matcher)
+	var knownPrompt *pendingInput
+	if condition.ReturnOnInput {
+		knownPrompt = s.manager.inputs.reportedPrompt(s)
+	}
 	for {
 		s.mu.RLock()
 		exit := cloneExit(s.exit)
@@ -48,11 +52,7 @@ func (s *session) Wait(ctx context.Context, condition WaitCondition) (*WaitResul
 			if until == terminalWaitExit {
 				select {
 				case <-waitCtx.Done():
-					cause := context.Cause(waitCtx)
-					if errors.Is(cause, ErrWaitTimeout) {
-						return s.waitTimeoutResult(waitCtx, cause)
-					}
-					return nil, cause
+					return s.waitInterruptedResult(waitCtx)
 				case <-s.done:
 				}
 				s.mu.RLock()
@@ -67,13 +67,12 @@ func (s *session) Wait(ctx context.Context, condition WaitCondition) (*WaitResul
 		if readerEnded && until != terminalWaitExit {
 			return s.waitStateResult(waitCtx, "stalled")
 		}
+		if condition.ReturnOnInput && s.manager.inputs.reportPrompt(s, knownPrompt) {
+			return s.waitStateResult(waitCtx, terminalWaitStillRunning)
+		}
 		select {
 		case <-waitCtx.Done():
-			cause := context.Cause(waitCtx)
-			if errors.Is(cause, ErrWaitTimeout) {
-				return s.waitTimeoutResult(waitCtx, cause)
-			}
-			return nil, cause
+			return s.waitInterruptedResult(waitCtx)
 		case <-revisionReady:
 		}
 	}
@@ -112,13 +111,9 @@ func (s *session) waitIdle(ctx context.Context) (*WaitResult, error) {
 	for {
 		select {
 		case <-ctx.Done():
-			cause := context.Cause(ctx)
-			if errors.Is(cause, ErrWaitTimeout) {
-				return s.waitTimeoutResult(ctx, cause)
-			}
-			return nil, cause
+			return s.waitInterruptedResult(ctx)
 		case <-deadline.C:
-			return s.waitStateResult(ctx, "still_running")
+			return s.waitStateResult(ctx, terminalWaitStillRunning)
 		case <-ticker.C:
 			s.mu.RLock()
 			exit := cloneExit(s.exit)
@@ -142,6 +137,15 @@ func (s *session) waitIdle(ctx context.Context) (*WaitResult, error) {
 			}
 		}
 	}
+}
+
+// waitInterruptedResult ends a wait whose context ended. Only the timeout of the wait has a result.
+func (s *session) waitInterruptedResult(ctx context.Context) (*WaitResult, error) {
+	cause := context.Cause(ctx)
+	if errors.Is(cause, ErrWaitTimeout) {
+		return s.waitTimeoutResult(ctx, cause)
+	}
+	return nil, cause
 }
 
 func (s *session) waitTimeoutResult(ctx context.Context, cause error) (*WaitResult, error) {
@@ -171,11 +175,13 @@ func (s *session) currentScreen(ctx context.Context) (string, error) {
 
 func (s *session) waitStateResult(ctx context.Context, reason string) (*WaitResult, error) {
 	screen, err := s.currentScreen(ctx)
-	return &WaitResult{Reason: reason, Screen: screen, Untrusted: true}, err
+	return &WaitResult{
+		Reason: reason, Screen: screen, Untrusted: true, InputPending: s.manager.inputs.hasPending(s),
+	}, err
 }
 
 func (s *session) waitExitResult(ctx context.Context, exit *Exit) (*WaitResult, error) {
 	result, err := s.waitStateResult(ctx, terminalWaitExit)
-	result.ExitCode = exit.Code
+	result.ExitCode, result.InputPending = exit.Code, false
 	return result, err
 }

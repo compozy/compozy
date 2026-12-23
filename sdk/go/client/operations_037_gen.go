@@ -9,6 +9,12 @@ import (
 	"strings"
 )
 
+// PutResourceParams carries the path, query, and header parameters.
+type PutResourceParams struct {
+	Kind string `url:"kind"`
+	ID   string `url:"id"`
+}
+
 // PutResource Create or replace one desired-state resource on the local operator control plane
 func (c *Client) PutResource(ctx context.Context, params PutResourceParams, body PutResourceRequest) (*ResourceResponse, error) {
 	path := "/api/resources/{kind}/{id}"

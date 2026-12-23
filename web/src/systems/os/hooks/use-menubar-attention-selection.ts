@@ -5,13 +5,13 @@ import { notifyUser } from "@/lib/user-feedback";
 import type { OsOpenTarget } from "../lib/os-types";
 import { loopRequestLocation } from "@/systems/loops";
 import { mcpAuthNoticeLocation } from "@/systems/settings";
-import { terminalAttentionLocation } from "@/systems/terminal";
 
 import type { DesktopOverlay } from "./use-desktop-overlays";
 import type { OsAttentionRow } from "../lib/attention-model";
 import { useAttentionJump } from "./use-attention-jump";
 import { useOpenTarget } from "./use-open-target";
 import { useOsShell } from "./use-os-shell";
+import { useTerminalInputJump } from "./use-terminal-input-jump";
 
 export function useMenubarAttentionSelection(
   onOverlayOpenChange: (overlay: DesktopOverlay, open: boolean) => void
@@ -20,6 +20,7 @@ export function useMenubarAttentionSelection(
   const failureMessage = m.shell_commands_couldnt_open_this_notification_try_again({}, { locale });
   const { coordinator } = useOsShell();
   const jumpToSession = useAttentionJump();
+  const jumpToTerminalInput = useTerminalInputJump();
   const openItem = useOpenTarget();
   const open = (target: OsOpenTarget) => {
     void coordinator.userOpen(target).catch(() =>
@@ -72,16 +73,7 @@ export function useMenubarAttentionSelection(
         );
         return;
       case "terminal-input":
-        // Opens in place under All projects, bound to the terminal's own scope.
-        openItem(
-          {
-            app: "terminal",
-            instanceKey: row.terminalId,
-            binding: ownerDataScope(row.workspaceId),
-            route: terminalAttentionLocation(row.terminalId),
-          },
-          failureMessage
-        );
+        jumpToTerminalInput(row);
         return;
       case "retired-hook":
         open({ app: "settings", route: { pathname: "/settings/hooks", search: {} } });

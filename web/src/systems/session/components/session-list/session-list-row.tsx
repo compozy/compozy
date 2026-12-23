@@ -2,7 +2,7 @@ import { sessionLabelPickerAnchors } from "../../lib/session-label-picker-helper
 import { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
 import { resolveSessionRowModelView } from "../../lib/session-row-model-view";
 import type { AnnotatedGroupSummary } from "../../lib/session-annotated-fold";
-import { useSessionRowRuntimeLabel } from "../../hooks/use-session-row-runtime-label";
+import { useSessionRowLive } from "../../hooks/use-session-row-live";
 import { use } from "react";
 
 import { SessionListExcludedLabelGroupContext } from "../../contexts/session-list-excluded-label-group-context";
@@ -119,7 +119,7 @@ export function SessionListRow({
     resolvedComputer,
     props.onRestoreAgent
   );
-  const runtime = useSessionRowRuntimeLabel(session);
+  const { runtime, shown } = useSessionRowLive(session);
   const modelView = group
     ? resolveSessionRowModelView(runtime, props.descendantsEscalation, group)
     : undefined;
@@ -154,7 +154,7 @@ export function SessionListRow({
       archiveShelf={props.archiveShelf ?? look.archive}
       contextRow={contextRow}
       onRestoreAgent={onRestoreAgent}
-      session={session}
+      session={shown}
       modelAccessory={modelAccessory}
       modelView={modelView}
       preloadHandlers={preloadHandlers}

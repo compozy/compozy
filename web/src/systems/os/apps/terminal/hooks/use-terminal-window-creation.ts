@@ -44,6 +44,39 @@ interface TerminalWindowCreation extends TerminalWindowCreationScope {
   binding: ReturnType<typeof windowManagerStore.getSnapshot>["context"]["binding"];
 }
 
+async function requestTerminal(input: TerminalWindowCreation) {
+  const remote = isRemoteComputerId(input.computerId);
+  const worktree = input.restart ? input.restart.worktreeId : input.worktree;
+  const sessionId = input.restart?.sessionId;
+  const create = (owner: { session_id?: string }) => {
+    const body = {
+      ...(input.restart ? { cwd: input.restart.cwd } : {}),
+      ...(!remote && worktree ? { worktree } : {}),
+      ...owner,
+    };
+    return remote
+      ? createTerminal(
+          input.workspaceId,
+          body,
+          input.destinationScope.params,
+          null,
+          undefined,
+          input.computerId
+        )
+      : createTerminal(input.workspaceId, body, input.destinationScope.params, input.identity);
+  };
+  if (!sessionId) return create({});
+  try {
+    return await create({ session_id: sessionId });
+  } catch (error) {
+    // The session was deleted or moved. The shell still restarts, without an owner.
+    const lost =
+      error instanceof TerminalApiError && error.domainCode === "profile_session_conflict";
+    if (!lost) throw error;
+    return create({});
+  }
+}
+
 /** A pending creation retains its request scope even when the shell rebinds. */
 export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
   const locale = useLocale();
@@ -72,24 +105,7 @@ export function useTerminalWindowCreation(scope: TerminalWindowCreationScope) {
   const mutation = useMutation({
     networkMode: "always",
     mutationKey: terminalWindowCreateKey(scope.windowId),
-    mutationFn: (input: TerminalWindowCreation) => {
-      const remote = isRemoteComputerId(input.computerId);
-      const worktree = input.restart ? input.restart.worktreeId : input.worktree;
-      const body = {
-        ...(input.restart ? { cwd: input.restart.cwd } : {}),
-        ...(!remote && worktree ? { worktree } : {}),
-      };
-      return remote
-        ? createTerminal(
-            input.workspaceId,
-            body,
-            input.destinationScope.params,
-            null,
-            undefined,
-            input.computerId
-          )
-        : createTerminal(input.workspaceId, body, input.destinationScope.params, input.identity);
-    },
+    mutationFn: requestTerminal,
     onSuccess: async (terminal, input) => {
       const keys = terminalKeys.forComputer(input.computerId);
       await Promise.all([

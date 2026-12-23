@@ -16,6 +16,7 @@ type terminalOverlay struct {
 	ScrollbackBytes        *int                      `toml:"scrollback_bytes"`
 	DetachedTTL            *time.Duration            `toml:"detached_ttl"`
 	ExitRetention          *time.Duration            `toml:"exit_retention"`
+	AgentIdleTTL           *time.Duration            `toml:"agent_idle_ttl"`
 	Recording              *bool                     `toml:"recording"`
 	RecordingRetentionDays *int                      `toml:"recording_retention_days"`
 	MaxPerWorkspace        *int                      `toml:"max_per_workspace"`
@@ -50,6 +51,9 @@ func (o terminalOverlay) Apply(dst *TerminalConfig) {
 	}
 	if o.ExitRetention != nil {
 		dst.ExitRetention = *o.ExitRetention
+	}
+	if o.AgentIdleTTL != nil {
+		dst.AgentIdleTTL = *o.AgentIdleTTL
 	}
 	if o.Recording != nil {
 		dst.Recording = *o.Recording
