@@ -3,7 +3,13 @@ import { useRef, useState } from "react";
 
 import type { FileViewerMode, TextPreviewKind } from "../lib/file-preview";
 import type { ViewerFindSeed } from "../lib/file-viewer-target";
-import { isFindChord, isGoToLineChord, isPreviewChord, isWrapChord } from "../lib/files-shortcuts";
+import {
+  composesText,
+  isFindChord,
+  isGoToLineChord,
+  isPreviewChord,
+  isWrapChord,
+} from "../lib/files-shortcuts";
 import type { LineTarget } from "../lib/line-target";
 import { useFileViewerMode } from "./use-file-viewer-mode";
 import { useViewerFind } from "./use-viewer-find";
@@ -65,6 +71,7 @@ export function useFileTextView({
   // Viewer-scoped: these chords only take over while focus is inside the viewer, so the
   // browser's find runs everywhere else (US-015.EC-3).
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (composesText(event)) return;
     if (isFindChord(event)) {
       event.preventDefault();
       // Find searches the source, so a rendered-only view shows it first.

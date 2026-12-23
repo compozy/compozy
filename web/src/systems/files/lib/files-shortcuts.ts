@@ -1,4 +1,5 @@
 import { primaryShortcutModifier, shortcutLabel } from "@/systems/os";
+import { isEditableTarget } from "@/systems/session";
 
 type KeyChord = Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">;
 
@@ -14,6 +15,14 @@ function primaryHeld(event: KeyChord): boolean {
 
 function keyIs(event: KeyChord, letter: string): boolean {
   return event.code === `Key${letter.toUpperCase()}` || event.key.toLowerCase() === letter;
+}
+
+/**
+ * True while a text field may turn the keys into a character. Alt composes one (Alt+Z is `ż` on a
+ * Polish Mac), and so does AltGr, which Windows reports as Ctrl+Alt. Cmd never does.
+ */
+export function composesText(event: KeyChord & Pick<KeyboardEvent, "target">): boolean {
+  return event.altKey && !event.metaKey && isEditableTarget(event.target);
 }
 
 /** Cmd/Ctrl+P: Go to file (explorer-scoped). */

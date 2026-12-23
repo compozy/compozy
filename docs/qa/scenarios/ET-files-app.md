@@ -96,6 +96,9 @@ Walk:
     create another. At the end of the turn the tree, the Git letters and the viewer update without
     **Refresh**. Edit a file outside a session and return to the window: it updates. A playing video
     does not restart.
+    Scroll a PDF to its last page and end a turn that does not change it: the page stays and the
+    Network panel shows no new request for the PDF. Let a turn write the PDF again: the new version
+    takes the place of the old one at the same scroll. **Refresh** always loads it again.
 22. Viewer: click a folder in the header path (the tree reveals it) and the file name (it copies the
     relative path). Press Alt+Z (wrap, kept for every file) and Ctrl+G (`120:8`; from Preview it
     changes to Source). Zoom an image with the buttons, Cmd/Ctrl+wheel, `+`, `-` and `0`, and drag it.

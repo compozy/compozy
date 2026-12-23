@@ -1,7 +1,6 @@
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
-import { act as localeAct } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { useState } from "react";
@@ -21,6 +20,7 @@ import {
 import { FilesAddToChatContext } from "../../contexts/files-add-to-chat-context";
 import { fileViewerModeStore } from "../../hooks/use-file-viewer-mode";
 import { viewerWrapStore } from "../../hooks/use-viewer-wrap";
+import type { FilePdfView } from "../file-pdf-view";
 import { FileViewerPane } from "../file-viewer-pane";
 import { FilesSearchResults } from "../files-search-results";
 import { OpenInButton } from "../open-in-button";
@@ -28,6 +28,13 @@ import { OpenInButton } from "../open-in-button";
 vi.mock("@tanstack/react-router", async importOriginal => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   useNavigate: () => vi.fn(),
+}));
+
+// pdf.js needs a worker and a canvas. Its own suite owns the drawing; here only the source counts.
+vi.mock("../file-pdf-view", () => ({
+  FilePdfView: ({ url, documentKey }: Parameters<typeof FilePdfView>[0]) => (
+    <div data-testid="file-viewer-pdf" data-src={url} data-document-key={documentKey} />
+  ),
 }));
 
 // Suite: file viewer states (file-explorer US-003, US-004; UT-055).
@@ -50,7 +57,7 @@ function frame(client: QueryClient, ui: ReactNode) {
 function renderPane(ui: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(frame(client, ui));
-  return { ...view, rerenderPane: (next: ReactNode) => view.rerender(frame(client, next)) };
+  return { ...view, client, rerenderPane: (next: ReactNode) => view.rerender(frame(client, next)) };
 }
 
 /** The project reads that the file menu makes for a path on disk. */
@@ -586,6 +593,63 @@ describe("FileViewerPane", () => {
     });
   });
 
+  // Suite: raw-byte views across refreshes. Invariant: only a changed file or the reader's own
+  // Refresh asks for the bytes again, so a turn never moves a PDF's page or restarts a player.
+  describe("Refresh of raw-byte views", () => {
+    const VIEWS = [
+      { path: "docs/report.pdf", kind: "binary" },
+      // An all-ASCII PDF reads as text and still draws from its bytes.
+      { path: "docs/ascii.pdf", kind: "text", text: "%PDF-1.4" },
+      { path: "media/demo.mp4", kind: "binary" },
+      { path: "media/voice.mp3", kind: "binary" },
+      { path: "shots/big.png", kind: "image", image_mime: "image/png", truncated: true },
+    ];
+
+    it.each(VIEWS)("Should load $path again only for a change or Refresh", async file => {
+      let disk = { revision: "stat:1", size: 900 };
+      const fetchMock = stubContent(() => content({ ...file, ...disk }));
+      const view = renderPane(<FileViewerPane root={ROOT} target={fileViewerTarget(file.path)} />);
+      const shown = () =>
+        view.container
+          .querySelector("[data-src], video, audio, img")
+          ?.getAttribute(file.path.endsWith(".pdf") ? "data-src" : "src");
+      await waitFor(() => expect(shown()).toContain(`/files/raw/${file.path}?`));
+      const first = shown();
+      const element = view.container.querySelector("[data-src], video, audio, img");
+      // What the end of a turn does to the open file.
+      const settleTurn = () =>
+        act(async () => {
+          await view.client.invalidateQueries();
+          // The query tells its views about the answer in a later task.
+          await new Promise(resolve => setTimeout(resolve, 0));
+        });
+      const reads = () =>
+        fetchMock.mock.calls.filter(([input]) =>
+          new URL((input as Request).url).pathname.endsWith("/files/content")
+        );
+
+      await settleTurn();
+      expect(reads()).toHaveLength(2);
+      expect(shown()).toBe(first);
+
+      disk = { revision: "stat:2", size: 900 };
+      await settleTurn();
+      await waitFor(() => expect(shown()).not.toBe(first));
+      const changed = shown();
+      // The view stays mounted, so it keeps its page, zoom and scroll.
+      expect(view.container.querySelector("[data-src], video, audio, img")).toBe(element);
+
+      // An older daemon sends one revision for every binary file; the size still tells.
+      disk = { revision: "stat:2", size: 901 };
+      await settleTurn();
+      await waitFor(() => expect(shown()).not.toBe(changed));
+      const grown = shown();
+
+      await refreshFile();
+      await waitFor(() => expect(shown()).not.toBe(grown));
+    });
+  });
+
   // Suite: viewer controls (Files UX D5). Invariant: every open file offers its path, its view
   // options and a way out, and each control changes only what it names.
   describe("Viewer controls", () => {
@@ -628,6 +692,17 @@ describe("FileViewerPane", () => {
       await userEvent.keyboard("{Escape}");
       fireEvent.keyDown(screen.getByTestId("file-viewer-focus"), altZ);
       expect(viewerWrapStore.getSnapshot().context.wrap).toBe(true);
+    });
+
+    it("Should leave Alt+Z to the text field that has the focus", async () => {
+      stubText();
+      renderPane(<FileViewerPane root={ROOT} target={fileViewerTarget("a.ts")} />);
+      const viewer = await screen.findByTestId("file-viewer-focus");
+      fireEvent.keyDown(viewer, { key: "f", code: "KeyF", metaKey: true });
+      const input = await screen.findByTestId("viewer-find-input");
+      // `fireEvent` answers false when a handler takes the key away from the field.
+      expect(fireEvent.keyDown(input, { key: "ż", code: "KeyZ", altKey: true })).toBe(true);
+      expect(screen.getByTestId("file-viewer-text")).not.toHaveAttribute("data-wrap");
     });
 
     it("Should add the selected lines to a chat with their source text", async () => {
@@ -833,13 +908,13 @@ describe("FileViewerPane", () => {
       await screen.findByText("1 of 17");
       const previous = getLocalePreference();
       try {
-        localeAct(() => {
+        act(() => {
           setLocalePreference("pt-BR");
         });
         expect(input).toHaveValue("foo");
         expect(screen.getByText("1 de 17")).toBeInTheDocument();
       } finally {
-        localeAct(() => {
+        act(() => {
           setLocalePreference(previous);
         });
       }

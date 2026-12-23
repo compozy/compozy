@@ -67,18 +67,17 @@ function ImageStage({
   const locale = useLocale();
   const view = useImageZoom();
   const { zoom, viewportRef, imageRef, viewportHandlers } = view;
-  // Dimensions come from the decoded image, so they are known only once it loads.
-  const [size, setSize] = React.useState<{ src: string; size: ImageSize } | null>(null);
-  const loaded = size?.src === src ? size.size : null;
-  const caption = [loaded ? `${loaded.width} × ${loaded.height}` : null, meta].filter(
+  // Dimensions come from the decoded image, so they are known only once it loads. The browser keeps
+  // the old image on screen until a new `src` decodes, and its size stays with it.
+  const [size, setSize] = React.useState<ImageSize | null>(null);
+  const caption = [size ? `${size.width} × ${size.height}` : null, meta].filter(
     part => part !== null && part !== undefined && part !== ""
   );
-  // A refreshed image keeps the last size until it decodes, so the zoom does not jump to fit.
   const scaled =
     zoom !== "fit" && size
       ? {
-          width: size.size.width * zoom,
-          height: size.size.height * zoom,
+          width: size.width * zoom,
+          height: size.height * zoom,
           imageRendering: zoom >= PIXELATED_FROM ? ("pixelated" as const) : undefined,
         }
       : null;
@@ -119,10 +118,7 @@ function ImageStage({
               onLoad={event => {
                 const image = event.currentTarget;
                 if (image.naturalWidth > 0 && image.naturalHeight > 0) {
-                  setSize({
-                    src,
-                    size: { width: image.naturalWidth, height: image.naturalHeight },
-                  });
+                  setSize({ width: image.naturalWidth, height: image.naturalHeight });
                 }
               }}
               onError={onLoadFailed}
@@ -135,7 +131,7 @@ function ImageStage({
             />
           </div>
         </div>
-        {loaded ? <ImageZoomControls view={view} /> : null}
+        {size ? <ImageZoomControls view={view} /> : null}
       </div>
       {/* The row keeps its height while the image decodes, so the stage never moves. */}
       <figcaption

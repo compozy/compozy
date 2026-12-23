@@ -30,6 +30,10 @@ type FileEntriesResponse struct {
 	Truncated         bool               `json:"truncated"`
 	StatusUnavailable bool               `json:"status_unavailable,omitzero"`
 }
+
+// FileContentResponse carries one file's content. Revision is opaque. It differs from the last one
+// when the returned text or image changed, or when a file that is returned without its bytes changed
+// on disk. A sensitive file that is not revealed has none.
 type FileContentResponse struct {
 	Root        FileRootPayload `json:"root"`
 	Path        string          `json:"path"`

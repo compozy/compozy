@@ -370,6 +370,26 @@ describe("FileImagePreview", () => {
     expect(zoom()).toBe("fit");
   });
 
+  // Invariant: a changed image takes the place of the old one without a reset of the reader's zoom.
+  it("Should keep the zoom and the caption while a new version of the image loads", () => {
+    const { getByRole, container, rerender } = render(
+      <FileImagePreview src="/raw/shot.png?v=1" alt="shot.png" />
+    );
+    const image = getByRole("img", { name: "shot.png" });
+    Object.defineProperty(image, "naturalWidth", { value: 1280 });
+    Object.defineProperty(image, "naturalHeight", { value: 720 });
+    fireEvent.load(image);
+    fireEvent.click(getByRole("button", { name: "100%" }));
+
+    rerender(<FileImagePreview src="/raw/shot.png?v=2" alt="shot.png" />);
+    expect(getByRole("img", { name: "shot.png" })).toBe(image);
+    expect(image).toHaveStyle({ width: "1280px" });
+    expect(getByRole("button", { name: "100%" })).toHaveAttribute("aria-pressed", "true");
+    expect(container.querySelector('[data-slot="file-image-preview-caption"]')).toHaveTextContent(
+      "1280 × 720"
+    );
+  });
+
   it("Should render the fallback for a non-previewable type or a bad payload", () => {
     const { getByText } = render(
       <FileImagePreview data="AAAA" mimeType="text/html" alt="page" fallback={<p>No preview</p>} />

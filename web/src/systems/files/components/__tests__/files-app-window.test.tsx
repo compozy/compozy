@@ -844,6 +844,14 @@ describe("FilesAppWindow", () => {
       expect(writeText).toHaveBeenLastCalledWith("web");
       fireEvent.keyDown(screen.getByTestId("files-filter"), chord);
       await waitFor(() => expect(writeText).toHaveBeenLastCalledWith("/r/docs/guide.md"));
+      // AltGr arrives as Ctrl+Alt and types `ć`, so a text field keeps it.
+      const altGrC = { key: "ć", code: "KeyC", ctrlKey: true, altKey: true };
+      const platform = vi.spyOn(window.navigator, "platform", "get").mockReturnValue("Win32");
+      expect(fireEvent.keyDown(screen.getByTestId("files-filter"), altGrC)).toBe(true);
+      expect(fireEvent.keyDown(treeRow(container, "web/")!, { ...altGrC, composed: true })).toBe(
+        false
+      );
+      platform.mockRestore();
     } finally {
       if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
       else Reflect.deleteProperty(navigator, "clipboard");

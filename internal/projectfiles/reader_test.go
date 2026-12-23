@@ -526,6 +526,44 @@ func TestReader(t *testing.T) {
 			t.Fatal("expected true: strings.HasPrefix(got.Revision,'sha256:')")
 		}
 	})
+	// Invariant: a client can tell from Revision alone whether a file it shows without its bytes changed.
+	t.Run("Should give content without a body a revision that follows the file on disk", func(t *testing.T) {
+		t.Parallel()
+		root := readerRoot(t)
+		r := NewReader()
+		written := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+		read := func(name, body string, modified time.Time) string {
+			t.Helper()
+			writeReaderFile(t, root, name, body)
+			if err := os.Chtimes(filepath.Join(root.AbsPath, name), modified, modified); err != nil {
+				t.Fatalf("os.Chtimes() error = %v", err)
+			}
+			got, err := r.Read(t.Context(), root, name, ReadOptions{})
+			if err != nil {
+				t.Fatalf("Read(%q) error = %v", name, err)
+			}
+			if got.Text != "" || len(got.ImageData) != 0 {
+				t.Fatalf("Read(%q) returned a body", name)
+			}
+			return got.Revision
+		}
+		image := "\x89PNG\r\n\x1a\n" + strings.Repeat("a", ImageLimit)
+		for name, body := range map[string]string{"clip.mp4": "a\x00b", "large.png": image} {
+			first := read(name, body, written)
+			if !strings.HasPrefix(first, "stat:") {
+				t.Fatalf("%s revision = %q, want a stat revision", name, first)
+			}
+			if again := read(name, body, written); again != first {
+				t.Fatalf("%s revision moved from %q to %q without a change", name, first, again)
+			}
+			if grown := read(name, body+"c", written); grown == first {
+				t.Fatalf("%s kept revision %q after its size changed", name, first)
+			}
+			if touched := read(name, body, written.Add(time.Second)); touched == first {
+				t.Fatalf("%s kept revision %q after a write of the same size", name, first)
+			}
+		}
+	})
 	t.Run("Should classify missing files directories and unavailable roots", func(t *testing.T) {
 		t.Parallel()
 		root := readerRoot(t)

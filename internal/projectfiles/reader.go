@@ -86,7 +86,9 @@ func (r *FileReader) Read(ctx context.Context, root Root, path string, opts Read
 	if err := ctx.Err(); err != nil {
 		return Content{}, err
 	}
-	return classifyContent(result, data, path), nil
+	result, data = classifyContent(result, data, path)
+	result.Revision = contentRevision(result, data, opened.facts())
+	return result, nil
 }
 
 // Open returns a seekable handle on one confined regular file for streaming. Sensitive files are
@@ -146,6 +148,12 @@ type confinedFile struct {
 	info      os.FileInfo
 	rel       string
 	sensitive bool
+}
+
+func (f confinedFile) facts() FileFacts {
+	return FileFacts{
+		ResolvedPath: filepath.ToSlash(f.rel), Size: f.info.Size(), ModTimeNanos: f.info.ModTime().UnixNano(),
+	}
 }
 
 // openConfined opens path beneath root and proves the descriptor is still the regular file the
@@ -214,7 +222,10 @@ func verifyOpened(confined *os.Root, root Root, path string, file *os.File) (con
 	}
 	return confinedFile{file: file, info: info, rel: currentRel, sensitive: currentSensitive}, nil
 }
-func classifyContent(result Content, data []byte, path string) Content {
+
+// classifyContent fills in the kind and body of result. It also returns the bytes result carries,
+// nil when it carries none.
+func classifyContent(result Content, data []byte, path string) (Content, []byte) {
 	mime := http.DetectContentType(data[:min(len(data), 8192)])
 	switch {
 	case strings.HasPrefix(mime, "image/") || strings.EqualFold(filepath.Ext(path), ".svg"):
@@ -242,8 +253,18 @@ func classifyContent(result Content, data []byte, path string) Content {
 		result.Text = string(data)
 		result.Language = language(path)
 	}
-	result.Revision = fmt.Sprintf("sha256:%x", sha256.Sum256(data))
-	return result
+	return result, data
+}
+
+// contentRevision names one version of the content. A body the reader returns is named by its hash.
+// A file without one (binary, or an image past ImageLimit) is named by its facts on disk, because a
+// hash would need a full read. The prefixes differ: only sha256 is a digest of the bytes.
+func contentRevision(content Content, data []byte, facts FileFacts) string {
+	if content.Kind == ContentKindBinary || (content.Kind == ContentKindImage && content.Truncated) {
+		state := fmt.Sprintf("%d:%d:%s", facts.Size, facts.ModTimeNanos, facts.ResolvedPath)
+		return fmt.Sprintf("stat:%x", sha256.Sum256([]byte(state)))
+	}
+	return fmt.Sprintf("sha256:%x", sha256.Sum256(data))
 }
 func validTextSample(data []byte, size int64) bool {
 	if int64(len(data)) < size && len(data) > 0 {

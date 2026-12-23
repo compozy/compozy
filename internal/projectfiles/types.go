@@ -60,7 +60,9 @@ type Content struct {
 	Language, Text, ImageMIME string
 	ImageData                 []byte
 	Sensitive, Truncated      bool
-	Revision                  string
+	// Revision is opaque and changes with the returned body, or with the file's size, modification
+	// time or target when there is no body. It is empty for a gated sensitive file.
+	Revision string
 }
 type Reader interface {
 	List(context.Context, Root, string, ListOptions) (Listing, error)

@@ -11,6 +11,7 @@ import type { FilesRootRef } from "../adapters/files-api";
 import { copyAbsoluteFilePath, copyFilePath } from "../lib/copy-file-path";
 import type { FileViewerTarget } from "../lib/file-viewer-target";
 import {
+  composesText,
   isCopyAbsolutePathChord,
   isCopyRelativePathChord,
   isGoToFileChord,
@@ -88,6 +89,7 @@ export function useFilesExplorer(root: FilesRootRef, target: FileViewerTarget | 
       return absolutePath(base, path);
     });
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (composesText(event)) return;
     if (isGoToFileChord(event)) {
       event.preventDefault();
       setGoToFileOpen(true);
