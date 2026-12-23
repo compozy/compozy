@@ -7933,6 +7933,8 @@ describe("Always-on drawer (#2471)", () => {
       "session-sidebar-group-project:ws-alpha-always-on-drawer-failed"
     );
     expect(failed).toHaveTextContent("Couldn’t load always-on agents");
+    // Screen readers hear the failure as a status message.
+    expect(failed).toHaveAttribute("role", "status");
     expect(screen.queryByRole("button", { name: /^Always-on agents, / })).not.toBeInTheDocument();
     const calls = mockListAgentInstances.mock.calls.length;
     mockListAgentInstances.mockResolvedValue(agents(2));

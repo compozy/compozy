@@ -96,7 +96,7 @@ export function GroupPager({
 export function AlwaysOnReadFailure({ retry, testId }: { retry: () => void; testId: string }) {
   const locale = useLocale();
   return (
-    <div data-testid={testId}>
+    <div role="status" data-testid={testId}>
       <GroupLoadFailure
         message={m.session_sidebar_always_on_read_failed({}, { locale })}
         retryTestId={`${testId}-retry`}

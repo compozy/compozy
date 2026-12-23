@@ -81,6 +81,7 @@ const webDomTsTests = [
   "src/systems/session/hooks/__tests__/use-session-derive.test.ts",
   "src/systems/session/hooks/__tests__/use-session-selection.test.ts",
   "src/systems/session/hooks/__tests__/use-session-sidebar-state.test.ts",
+  "src/systems/session/lib/__tests__/always-on-scope.test.ts",
   "src/systems/session/lib/__tests__/file-path-links.test.ts",
   "src/systems/session/lib/__tests__/query-options.test.ts",
   "src/systems/session/lib/__tests__/session-board-card.test.ts",
