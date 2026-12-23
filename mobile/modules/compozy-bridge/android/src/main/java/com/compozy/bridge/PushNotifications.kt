@@ -13,6 +13,9 @@ import android.os.Bundle
  * Draws the notifications of the app (US-020, US-022, US-023). One notification shows for each
  * computer and session: the tag is the group key of the cloud. A newer event replaces the older one.
  *
+ * The notifications of one channel are one Android group. Android makes a group by itself when the
+ * app makes none. A tap on that group opens no screen and removes every notification.
+ *
  * It never logs: the payload, the text, and the key are private.
  */
 object PushNotifications {
@@ -20,10 +23,14 @@ object PushNotifications {
   private const val CHANNEL_FINISHED = "finished"
   /** The tag separates the notifications, so one number is enough. */
   private const val NOTIFICATION_ID = 1
+  /** The summary of a group. Its tag is the group, which is the ID of the channel. */
+  private const val SUMMARY_ID = 2
   private const val EXTRA_SEQ = "com.compozy.app.push.seq"
   private const val EXTRA_REQUEST = "com.compozy.app.push.request_id"
   /** The fields that the app needs to open the exact screen. They are IDs, never content. */
   private val LINK_FIELDS = listOf("event_id", "kind", "computer_id", "workspace_id", "session_id", "request_id")
+  /** The kind in the link of a summary: `needs_you_list` or `finished_list`. */
+  private const val LIST_SUFFIX = "_list"
 
   /**
    * Android keeps the user's settings of a channel. A repeated call changes only the names, so it
@@ -39,35 +46,71 @@ object PushNotifications {
 
   @Synchronized
   fun receive(context: Context, data: Map<String, String>) {
-    val group = data["group_key"]?.takeIf { it.isNotEmpty() } ?: return
+    val tag = data["group_key"]?.takeIf { it.isNotEmpty() } ?: return
     if (data["kind"] == "resolved") {
-      dismiss(context, group, data["request_id"])
+      dismiss(context, tag, data["request_id"])
       return
     }
     if (VisibleSession.shows(data["computer_id"], data["session_id"])) return
     val seq = data["seq"]?.toLongOrNull() ?: 0
     // FCM does not keep the order. An older event must not replace a newer one.
-    if (seq < (shown(context, group)?.extras?.getLong(EXTRA_SEQ) ?: 0)) return
+    val previous = shown(context, tag)
+    if (seq < (previous?.extras?.getLong(EXTRA_SEQ) ?: 0)) return
     val words = AlertText(context)
     createChannels(context, words)
-    manager(context).notify(group, NOTIFICATION_ID, build(context, group, seq, data, words))
+    val channel = if (data["kind"] == "finished") CHANNEL_FINISHED else CHANNEL_NEEDS_YOU
+    manager(context).notify(tag, NOTIFICATION_ID, build(context, channel, seq, data, words))
+    manager(context).notify(channel, SUMMARY_ID, summary(context, channel, data["event_id"], words))
+    // A session that finished its turn left the group of the requests.
+    if (previous != null && previous.group != channel) removeEmptySummary(context, previous.group, tag)
   }
 
   /** Removes the notification only when it still shows the answered request. */
-  private fun dismiss(context: Context, group: String, requestId: String?) {
+  private fun dismiss(context: Context, tag: String, requestId: String?) {
     if (requestId.isNullOrEmpty()) return
-    if (shown(context, group)?.extras?.getString(EXTRA_REQUEST) != requestId) return
-    manager(context).cancel(group, NOTIFICATION_ID)
+    val current = shown(context, tag) ?: return
+    if (current.extras.getString(EXTRA_REQUEST) != requestId) return
+    manager(context).cancel(tag, NOTIFICATION_ID)
+    removeEmptySummary(context, current.group, tag)
   }
 
-  private fun shown(context: Context, group: String): Notification? =
-    manager(context).activeNotifications.firstOrNull { it.tag == group && it.id == NOTIFICATION_ID }?.notification
+  /**
+   * Android shows a summary without notifications as a notification. [leaving] is the tag that left
+   * the group: Android changes its list later, so the list can still hold it.
+   */
+  private fun removeEmptySummary(context: Context, group: String?, leaving: String) {
+    val used = manager(context).activeNotifications.any {
+      it.id == NOTIFICATION_ID && it.tag != leaving && it.notification.group == group
+    }
+    if (!used) manager(context).cancel(group, SUMMARY_ID)
+  }
+
+  private fun shown(context: Context, tag: String): Notification? =
+    manager(context).activeNotifications.firstOrNull { it.tag == tag && it.id == NOTIFICATION_ID }?.notification
+
+  /**
+   * The parent of a group. Android shows it only for two or more notifications, and writes most of
+   * its text from them. A tap opens the list and removes the group: the list shows the same items.
+   */
+  private fun summary(context: Context, channel: String, eventId: String?, words: AlertText): Notification {
+    val title = if (channel == CHANNEL_FINISHED) words.finishedChannel else words.needsYouChannel
+    // The app opens an event one time, so the summary needs an ID that no notification has.
+    val link = mapOf("event_id" to "list:$eventId", "kind" to channel + LIST_SUFFIX)
+    return base(context, channel, title)
+      // The name of the channel is not private.
+      .setVisibility(Notification.VISIBILITY_PUBLIC)
+      .setGroupSummary(true)
+      // The notifications make the sound, never the summary.
+      .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+      .setContentIntent(openApp(context, link))
+      .setAutoCancel(true)
+      .build()
+  }
 
   private fun build(
-    context: Context, group: String, seq: Long, data: Map<String, String>, words: AlertText,
+    context: Context, channel: String, seq: Long, data: Map<String, String>, words: AlertText,
   ): Notification {
     val kind = data["kind"].takeIf { it == "finished" || it == "test" } ?: "needs_you"
-    val channel = if (kind == "finished") CHANNEL_FINISHED else CHANNEL_NEEDS_YOU
     val generic = words.title(kind, data["computer"])
     // A test holds no text of a session, so the title of the app is complete.
     val text = if (kind == "test") null else decrypt(context, data["jwe"])
@@ -88,8 +131,8 @@ object PushNotifications {
       builder.setContentText(body).setStyle(Notification.BigTextStyle().bigText(body))
     }
     if (data["silent"] == "1") {
-      // The alert belongs to a group summary that does not exist, so no sound and no vibration.
-      builder.setGroup(group).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+      // This gives the alert to the summary, which makes none. So no sound and no vibration.
+      builder.setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
     }
     return builder.build()
   }
@@ -98,6 +141,7 @@ object PushNotifications {
     Notification.Builder(context, channel)
       .setSmallIcon(R.drawable.compozy_notification)
       .setColor(context.getColor(R.color.compozy_notification))
+      .setGroup(channel)
       .setContentTitle(title)
 
   /** Null keeps the generic title (US-022.AC-2). */

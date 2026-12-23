@@ -6,7 +6,7 @@ import { useSession } from "@/features/auth/session-context";
 import { useComputers } from "@/features/computers/use-computers";
 import { useAppLock } from "@/features/lock/app-lock-provider";
 
-import { isStartPath, notificationRoute, visibleSession } from "./notification-routes";
+import { isStartPath, notificationRoute, opensList, visibleSession } from "./notification-routes";
 import { useNotificationPermission } from "./use-notification-permission";
 
 /**
@@ -56,7 +56,8 @@ export function NotificationCoordinator() {
     if (!target) return;
     // The anchor puts the list under the card, so Back works after a cold start too.
     const options = { withAnchor: true };
-    if (inTabs) router.navigate(notificationRoute(target), options);
+    // A list goes back to its own screen: `navigate` would put a second copy above an open card.
+    if (inTabs && !opensList(target)) router.navigate(notificationRoute(target), options);
     // A sheet or a transcript covers the tabs. It closes, or a second copy of the tabs opens above it.
     else router.dismissTo(notificationRoute(target), options);
   }, [opens, pending, ready, signedOut, inTabs, router]);
