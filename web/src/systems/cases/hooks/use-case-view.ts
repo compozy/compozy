@@ -1,6 +1,7 @@
 /** What the case screen remembers while its window stays open: open groups and the selection. */
 import { useState } from "react";
 
+import { pickedStepIds } from "../lib/case-graph";
 import { agentLanes } from "../lib/case-lanes";
 import { earlierPeriodOf, findRow, pathStops, periodSteps, unlinkedSteps } from "../lib/selectors";
 import { caseMemory } from "../lib/view-memory";
@@ -25,6 +26,11 @@ export interface CaseViewModel {
   reveal: (attemptId: string) => void;
   /** How many times the reader asked where an attempt is. The same attempt counts again. */
   reveals: number;
+  /** The agent or connection that the graph view selected. It survives a change of view. */
+  graphPick: string | null;
+  pickGraph: (id: string | null) => void;
+  /** The steps of that selection, which the other views mark. */
+  pickedSteps: ReadonlySet<string>;
 }
 
 function groupIds(data: Case): string[] {
@@ -68,6 +74,8 @@ export function useCaseView(
     setOpenGroups(previous => new Set([...previous, selectedGroup]));
   }
   const [reveals, setReveals] = useState(0);
+  const [graphPick, setGraphPick] = useState<string | null>(null);
+  const pickedSteps = pickedStepIds(data, graphPick);
   const openGroupOf = (attemptId: string) => {
     const group = groupOf(data, attemptId);
     if (group) setOpenGroups(previous => new Set([...previous, group]));
@@ -85,7 +93,27 @@ export function useCaseView(
     closeAllGroups: () => setOpenGroups(new Set()),
     paging,
     selectedId,
-    select: onSelect,
+    select: attemptId => {
+      const row = findRow(data, attemptId);
+      // An attempt outside the picked agent or connection replaces that selection.
+      if (row && !pickedSteps.has(row.step.id)) setGraphPick(null);
+      onSelect(attemptId);
+    },
+    graphPick,
+    pickedSteps,
+    pickGraph: id => {
+      setGraphPick(id);
+      const steps = pickedStepIds(data, id);
+      const groups: string[] = [];
+      for (const step of data.steps) {
+        if (!steps.has(step.id)) continue;
+        for (const item of step.attempts) {
+          const group = groupOf(data, item.id);
+          if (group) groups.push(group);
+        }
+      }
+      setOpenGroups(previous => new Set([...previous, ...groups]));
+    },
     reveal: attemptId => {
       openGroupOf(attemptId);
       onSelect(attemptId);

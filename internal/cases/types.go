@@ -210,6 +210,7 @@ type MatchedSignal struct {
 type Case struct {
 	Summary
 	Steps  []Step  `json:"steps"`
+	Graph  Graph   `json:"graph"`
 	Links  []Link  `json:"links"`
 	Gaps   []Gap   `json:"gaps"`
 	Events []Event `json:"events"`

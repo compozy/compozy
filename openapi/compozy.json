@@ -6849,6 +6849,9 @@
             },
             "type": "array"
           },
+          "graph": {
+            "$ref": "#/components/schemas/CasesGraph"
+          },
           "id": {
             "type": "string"
           },
@@ -6982,6 +6985,7 @@
           "counts",
           "events",
           "gaps",
+          "graph",
           "id",
           "key_evidence",
           "links",
@@ -7130,6 +7134,27 @@
           "evidence",
           "id",
           "kind"
+        ],
+        "type": "object"
+      },
+      "CasesGraph": {
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/GraphEdge"
+            },
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/GraphNode"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "edges",
+          "nodes"
         ],
         "type": "object"
       },
@@ -13182,6 +13207,987 @@
         ],
         "type": "object"
       },
+      "DslGraph": {
+        "additionalProperties": {},
+        "properties": {
+          "edges": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "to"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "additionalProperties": {},
+              "properties": {
+                "batch_size": {
+                  "type": "integer"
+                },
+                "bind_as": {
+                  "type": "string"
+                },
+                "body": {
+                  "additionalProperties": {},
+                  "type": "object"
+                },
+                "class": {
+                  "enum": [
+                    "action",
+                    "control",
+                    "source"
+                  ],
+                  "type": "string"
+                },
+                "collection": {
+                  "type": "string"
+                },
+                "condition": {
+                  "type": "string"
+                },
+                "contract": {
+                  "additionalProperties": {},
+                  "type": "object"
+                },
+                "criteria": {
+                  "items": {
+                    "additionalProperties": {},
+                    "properties": {
+                      "agent": {
+                        "type": "string"
+                      },
+                      "check": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "type": "string"
+                      },
+                      "expect": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "inputs": {
+                        "additionalProperties": {},
+                        "type": "object"
+                      },
+                      "metric": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "direction": {
+                            "enum": [
+                              "maximize",
+                              "minimize"
+                            ],
+                            "type": "string"
+                          },
+                          "min_delta": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "direction"
+                        ],
+                        "type": "object"
+                      },
+                      "prompt": {
+                        "type": "string"
+                      },
+                      "rubric": {
+                        "type": "string"
+                      },
+                      "tool": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "deadline": {
+                  "type": "string"
+                },
+                "default": {
+                  "type": "string"
+                },
+                "events": {
+                  "items": {
+                    "properties": {
+                      "filter": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "loop.terminal",
+                          "loop.node.terminal",
+                          "loop.execution.completed",
+                          "loop.execution.failed",
+                          "automation.run.completed",
+                          "automation.run.failed",
+                          "event.post_record"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "expires": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "after": {
+                      "type": "string"
+                    },
+                    "escalate": {
+                      "items": {
+                        "oneOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "emit": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "type": "string"
+                                  },
+                                  "payload": {
+                                    "additionalProperties": {},
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "emit"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "tool": {
+                                "type": "string"
+                              },
+                              "with": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "tool"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "type": "array"
+                    },
+                    "route": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "after"
+                  ],
+                  "type": "object"
+                },
+                "filter": {
+                  "type": "string"
+                },
+                "harvest": {
+                  "additionalProperties": {},
+                  "type": "object"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "index_as": {
+                  "type": "string"
+                },
+                "input_ref": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "max_fan_out": {
+                  "type": "integer"
+                },
+                "max_parallel": {
+                  "type": "integer"
+                },
+                "max_revisions": {
+                  "type": "integer"
+                },
+                "on_cancel": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "emit": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "payload": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "emit"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "tool": {
+                            "type": "string"
+                          },
+                          "with": {
+                            "additionalProperties": {},
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "tool"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "on_error": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "allow_fail": {
+                      "type": "boolean"
+                    },
+                    "effects": {
+                      "items": {
+                        "oneOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "emit": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "type": "string"
+                                  },
+                                  "payload": {
+                                    "additionalProperties": {},
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "emit"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "tool": {
+                                "type": "string"
+                              },
+                              "with": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "tool"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "type": "array"
+                    },
+                    "route": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "on_eval_error": {
+                  "enum": [
+                    "fail",
+                    "exit"
+                  ],
+                  "type": "string"
+                },
+                "on_parent_close": {
+                  "enum": [
+                    "terminate",
+                    "abandon"
+                  ],
+                  "type": "string"
+                },
+                "on_pause": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "emit": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "payload": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "emit"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "tool": {
+                            "type": "string"
+                          },
+                          "with": {
+                            "additionalProperties": {},
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "tool"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "on_quarantine": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "emit": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "payload": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "emit"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "tool": {
+                            "type": "string"
+                          },
+                          "with": {
+                            "additionalProperties": {},
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "tool"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "on_result": {
+                  "additionalProperties": {
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "continue",
+                          "revise",
+                          "next_generation",
+                          "halt",
+                          "escalate"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "route": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "route"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "enum": [
+                              "continue",
+                              "revise",
+                              "next_generation",
+                              "escalate"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "enum": [
+                              "halt"
+                            ],
+                            "type": "string"
+                          },
+                          "terminal_status": {
+                            "enum": [
+                              "done",
+                              "no-op",
+                              "blocked",
+                              "failed",
+                              "exhausted",
+                              "stalled",
+                              "canceled"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "object"
+                },
+                "on_retry": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "emit": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "payload": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "emit"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "tool": {
+                            "type": "string"
+                          },
+                          "with": {
+                            "additionalProperties": {},
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "tool"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "on_success": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "emit": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "payload": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "emit"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "tool": {
+                            "type": "string"
+                          },
+                          "with": {
+                            "additionalProperties": {},
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "tool"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "on_timeout": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "emit": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "payload": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "emit"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "tool": {
+                            "type": "string"
+                          },
+                          "with": {
+                            "additionalProperties": {},
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "tool"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "params": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "environment": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "directory": {
+                          "type": "string"
+                        },
+                        "mode": {
+                          "enum": [
+                            "root",
+                            "worktree",
+                            "per_run",
+                            "directory"
+                          ],
+                          "type": "string"
+                        },
+                        "worktree_ref": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "mode"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "parse": {
+                  "type": "string"
+                },
+                "pattern": {
+                  "type": "string"
+                },
+                "produces": {
+                  "additionalProperties": {},
+                  "type": "object"
+                },
+                "result_contract": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "failure_field": {
+                      "type": "string"
+                    },
+                    "message_field": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "failure_field"
+                  ],
+                  "type": "object"
+                },
+                "retry": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "backoff": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "base": {
+                          "type": "string"
+                        },
+                        "max": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "max_attempts": {
+                      "type": "integer"
+                    },
+                    "non_retryable": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "on_failure": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "review": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "decisions": {
+                      "items": {
+                        "enum": [
+                          "approve",
+                          "edit",
+                          "reject",
+                          "respond"
+                        ],
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "expires": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "after": {
+                          "type": "string"
+                        },
+                        "escalate": {
+                          "items": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "emit": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string"
+                                      },
+                                      "payload": {
+                                        "additionalProperties": {},
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "emit"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "tool": {
+                                    "type": "string"
+                                  },
+                                  "with": {
+                                    "additionalProperties": {},
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "tool"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "type": "array"
+                        },
+                        "route": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "after"
+                      ],
+                      "type": "object"
+                    },
+                    "on_reject": {
+                      "additionalProperties": {},
+                      "properties": {
+                        "route": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "route"
+                      ],
+                      "type": "object"
+                    },
+                    "prompt": {
+                      "type": "string"
+                    },
+                    "responders": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "agents": {
+                          "enum": [
+                            "deny",
+                            "allow"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "when": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "routes": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "to": {
+                        "type": "string"
+                      },
+                      "when": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "to",
+                      "when"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "session": {
+                  "additionalProperties": {},
+                  "type": "object"
+                },
+                "strategy": {
+                  "oneOf": [
+                    {
+                      "enum": [
+                        "wait_all",
+                        "fail_fast",
+                        "race"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "wait_all",
+                            "fail_fast",
+                            "best_effort",
+                            "race"
+                          ],
+                          "type": "string"
+                        },
+                        "missing": {
+                          "enum": [
+                            "acceptable"
+                          ],
+                          "type": "string"
+                        },
+                        "threshold": {
+                          "oneOf": [
+                            {
+                              "pattern": "^[0-9]+%$",
+                              "type": "string"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "count": {
+                                  "minimum": 1,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "count"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "timeout": {
+                  "type": "string"
+                },
+                "verdict_policy": {
+                  "type": "string"
+                },
+                "watch": {
+                  "additionalProperties": {},
+                  "type": "object"
+                }
+              },
+              "required": [
+                "class",
+                "id",
+                "kind"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "edges",
+          "nodes"
+        ],
+        "type": "object"
+      },
       "DuplicateAgentOverrides": {
         "properties": {
           "acp_options": {
@@ -17344,984 +18350,142 @@
         ],
         "type": "object"
       },
-      "Graph": {
-        "additionalProperties": {},
+      "GraphEdge": {
         "properties": {
-          "edges": {
+          "count": {
+            "type": "integer"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "evidence_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "on_main_path": {
+            "type": "boolean"
+          },
+          "rules": {
             "items": {
-              "additionalProperties": {},
-              "properties": {
-                "from": {
-                  "type": "string"
-                },
-                "to": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "from",
-                "to"
-              ],
-              "type": "object"
+              "type": "string"
             },
             "type": "array"
           },
-          "nodes": {
+          "step_ids": {
             "items": {
-              "additionalProperties": {},
-              "properties": {
-                "batch_size": {
-                  "type": "integer"
-                },
-                "bind_as": {
-                  "type": "string"
-                },
-                "body": {
-                  "additionalProperties": {},
-                  "type": "object"
-                },
-                "class": {
-                  "enum": [
-                    "action",
-                    "control",
-                    "source"
-                  ],
-                  "type": "string"
-                },
-                "collection": {
-                  "type": "string"
-                },
-                "condition": {
-                  "type": "string"
-                },
-                "contract": {
-                  "additionalProperties": {},
-                  "type": "object"
-                },
-                "criteria": {
-                  "items": {
-                    "additionalProperties": {},
-                    "properties": {
-                      "agent": {
-                        "type": "string"
-                      },
-                      "check": {
-                        "type": "string"
-                      },
-                      "contains": {
-                        "type": "string"
-                      },
-                      "expect": {
-                        "type": "string"
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "inputs": {
-                        "additionalProperties": {},
-                        "type": "object"
-                      },
-                      "metric": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "direction": {
-                            "enum": [
-                              "maximize",
-                              "minimize"
-                            ],
-                            "type": "string"
-                          },
-                          "min_delta": {
-                            "type": "number"
-                          }
-                        },
-                        "required": [
-                          "direction"
-                        ],
-                        "type": "object"
-                      },
-                      "prompt": {
-                        "type": "string"
-                      },
-                      "rubric": {
-                        "type": "string"
-                      },
-                      "tool": {
-                        "type": "string"
-                      },
-                      "type": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "type"
-                    ],
-                    "type": "object"
-                  },
-                  "type": "array"
-                },
-                "deadline": {
-                  "type": "string"
-                },
-                "default": {
-                  "type": "string"
-                },
-                "events": {
-                  "items": {
-                    "properties": {
-                      "filter": {
-                        "type": "string"
-                      },
-                      "kind": {
-                        "enum": [
-                          "loop.terminal",
-                          "loop.node.terminal",
-                          "loop.execution.completed",
-                          "loop.execution.failed",
-                          "automation.run.completed",
-                          "automation.run.failed",
-                          "event.post_record"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "kind"
-                    ],
-                    "type": "object"
-                  },
-                  "type": "array"
-                },
-                "expires": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "after": {
-                      "type": "string"
-                    },
-                    "escalate": {
-                      "items": {
-                        "oneOf": [
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "emit": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "kind": {
-                                    "type": "string"
-                                  },
-                                  "payload": {
-                                    "additionalProperties": {},
-                                    "type": "object"
-                                  }
-                                },
-                                "required": [
-                                  "kind"
-                                ],
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "emit"
-                            ],
-                            "type": "object"
-                          },
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "tool": {
-                                "type": "string"
-                              },
-                              "with": {
-                                "additionalProperties": {},
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "tool"
-                            ],
-                            "type": "object"
-                          }
-                        ]
-                      },
-                      "type": "array"
-                    },
-                    "route": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "after"
-                  ],
-                  "type": "object"
-                },
-                "filter": {
-                  "type": "string"
-                },
-                "harvest": {
-                  "additionalProperties": {},
-                  "type": "object"
-                },
-                "id": {
-                  "type": "string"
-                },
-                "index_as": {
-                  "type": "string"
-                },
-                "input_ref": {
-                  "type": "string"
-                },
-                "kind": {
-                  "type": "string"
-                },
-                "max_fan_out": {
-                  "type": "integer"
-                },
-                "max_parallel": {
-                  "type": "integer"
-                },
-                "max_revisions": {
-                  "type": "integer"
-                },
-                "on_cancel": {
-                  "items": {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "emit": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "kind": {
-                                "type": "string"
-                              },
-                              "payload": {
-                                "additionalProperties": {},
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "kind"
-                            ],
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "emit"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "tool": {
-                            "type": "string"
-                          },
-                          "with": {
-                            "additionalProperties": {},
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "tool"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  "type": "array"
-                },
-                "on_error": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "allow_fail": {
-                      "type": "boolean"
-                    },
-                    "effects": {
-                      "items": {
-                        "oneOf": [
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "emit": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "kind": {
-                                    "type": "string"
-                                  },
-                                  "payload": {
-                                    "additionalProperties": {},
-                                    "type": "object"
-                                  }
-                                },
-                                "required": [
-                                  "kind"
-                                ],
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "emit"
-                            ],
-                            "type": "object"
-                          },
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "tool": {
-                                "type": "string"
-                              },
-                              "with": {
-                                "additionalProperties": {},
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "tool"
-                            ],
-                            "type": "object"
-                          }
-                        ]
-                      },
-                      "type": "array"
-                    },
-                    "route": {
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                },
-                "on_eval_error": {
-                  "enum": [
-                    "fail",
-                    "exit"
-                  ],
-                  "type": "string"
-                },
-                "on_parent_close": {
-                  "enum": [
-                    "terminate",
-                    "abandon"
-                  ],
-                  "type": "string"
-                },
-                "on_pause": {
-                  "items": {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "emit": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "kind": {
-                                "type": "string"
-                              },
-                              "payload": {
-                                "additionalProperties": {},
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "kind"
-                            ],
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "emit"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "tool": {
-                            "type": "string"
-                          },
-                          "with": {
-                            "additionalProperties": {},
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "tool"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  "type": "array"
-                },
-                "on_quarantine": {
-                  "items": {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "emit": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "kind": {
-                                "type": "string"
-                              },
-                              "payload": {
-                                "additionalProperties": {},
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "kind"
-                            ],
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "emit"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "tool": {
-                            "type": "string"
-                          },
-                          "with": {
-                            "additionalProperties": {},
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "tool"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  "type": "array"
-                },
-                "on_result": {
-                  "additionalProperties": {
-                    "oneOf": [
-                      {
-                        "enum": [
-                          "continue",
-                          "revise",
-                          "next_generation",
-                          "halt",
-                          "escalate"
-                        ],
-                        "type": "string"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "route": {
-                            "minLength": 1,
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "route"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "action": {
-                            "enum": [
-                              "continue",
-                              "revise",
-                              "next_generation",
-                              "escalate"
-                            ],
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "action"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "action": {
-                            "enum": [
-                              "halt"
-                            ],
-                            "type": "string"
-                          },
-                          "terminal_status": {
-                            "enum": [
-                              "done",
-                              "no-op",
-                              "blocked",
-                              "failed",
-                              "exhausted",
-                              "stalled",
-                              "canceled"
-                            ],
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "action"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  "type": "object"
-                },
-                "on_retry": {
-                  "items": {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "emit": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "kind": {
-                                "type": "string"
-                              },
-                              "payload": {
-                                "additionalProperties": {},
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "kind"
-                            ],
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "emit"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "tool": {
-                            "type": "string"
-                          },
-                          "with": {
-                            "additionalProperties": {},
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "tool"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  "type": "array"
-                },
-                "on_success": {
-                  "items": {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "emit": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "kind": {
-                                "type": "string"
-                              },
-                              "payload": {
-                                "additionalProperties": {},
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "kind"
-                            ],
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "emit"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "tool": {
-                            "type": "string"
-                          },
-                          "with": {
-                            "additionalProperties": {},
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "tool"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  "type": "array"
-                },
-                "on_timeout": {
-                  "items": {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "emit": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "kind": {
-                                "type": "string"
-                              },
-                              "payload": {
-                                "additionalProperties": {},
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "kind"
-                            ],
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "emit"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "tool": {
-                            "type": "string"
-                          },
-                          "with": {
-                            "additionalProperties": {},
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "tool"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  "type": "array"
-                },
-                "params": {
-                  "additionalProperties": {},
-                  "properties": {
-                    "environment": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "directory": {
-                          "type": "string"
-                        },
-                        "mode": {
-                          "enum": [
-                            "root",
-                            "worktree",
-                            "per_run",
-                            "directory"
-                          ],
-                          "type": "string"
-                        },
-                        "worktree_ref": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "mode"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "type": "object"
-                },
-                "parse": {
-                  "type": "string"
-                },
-                "pattern": {
-                  "type": "string"
-                },
-                "produces": {
-                  "additionalProperties": {},
-                  "type": "object"
-                },
-                "result_contract": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "failure_field": {
-                      "type": "string"
-                    },
-                    "message_field": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "failure_field"
-                  ],
-                  "type": "object"
-                },
-                "retry": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "backoff": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "base": {
-                          "type": "string"
-                        },
-                        "max": {
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    },
-                    "max_attempts": {
-                      "type": "integer"
-                    },
-                    "non_retryable": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "on_failure": {
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                },
-                "review": {
-                  "additionalProperties": {},
-                  "properties": {
-                    "decisions": {
-                      "items": {
-                        "enum": [
-                          "approve",
-                          "edit",
-                          "reject",
-                          "respond"
-                        ],
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "expires": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "after": {
-                          "type": "string"
-                        },
-                        "escalate": {
-                          "items": {
-                            "oneOf": [
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "emit": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                      "kind": {
-                                        "type": "string"
-                                      },
-                                      "payload": {
-                                        "additionalProperties": {},
-                                        "type": "object"
-                                      }
-                                    },
-                                    "required": [
-                                      "kind"
-                                    ],
-                                    "type": "object"
-                                  }
-                                },
-                                "required": [
-                                  "emit"
-                                ],
-                                "type": "object"
-                              },
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "tool": {
-                                    "type": "string"
-                                  },
-                                  "with": {
-                                    "additionalProperties": {},
-                                    "type": "object"
-                                  }
-                                },
-                                "required": [
-                                  "tool"
-                                ],
-                                "type": "object"
-                              }
-                            ]
-                          },
-                          "type": "array"
-                        },
-                        "route": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "after"
-                      ],
-                      "type": "object"
-                    },
-                    "on_reject": {
-                      "additionalProperties": {},
-                      "properties": {
-                        "route": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "route"
-                      ],
-                      "type": "object"
-                    },
-                    "prompt": {
-                      "type": "string"
-                    },
-                    "responders": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "agents": {
-                          "enum": [
-                            "deny",
-                            "allow"
-                          ],
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    },
-                    "when": {
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                },
-                "routes": {
-                  "items": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "to": {
-                        "type": "string"
-                      },
-                      "when": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "to",
-                      "when"
-                    ],
-                    "type": "object"
-                  },
-                  "type": "array"
-                },
-                "session": {
-                  "additionalProperties": {},
-                  "type": "object"
-                },
-                "strategy": {
-                  "oneOf": [
-                    {
-                      "enum": [
-                        "wait_all",
-                        "fail_fast",
-                        "race"
-                      ],
-                      "type": "string"
-                    },
-                    {
-                      "additionalProperties": false,
-                      "properties": {
-                        "kind": {
-                          "enum": [
-                            "wait_all",
-                            "fail_fast",
-                            "best_effort",
-                            "race"
-                          ],
-                          "type": "string"
-                        },
-                        "missing": {
-                          "enum": [
-                            "acceptable"
-                          ],
-                          "type": "string"
-                        },
-                        "threshold": {
-                          "oneOf": [
-                            {
-                              "pattern": "^[0-9]+%$",
-                              "type": "string"
-                            },
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "count": {
-                                  "minimum": 1,
-                                  "type": "integer"
-                                }
-                              },
-                              "required": [
-                                "count"
-                              ],
-                              "type": "object"
-                            }
-                          ]
-                        }
-                      },
-                      "required": [
-                        "kind"
-                      ],
-                      "type": "object"
-                    }
-                  ]
-                },
-                "timeout": {
-                  "type": "string"
-                },
-                "verdict_policy": {
-                  "type": "string"
-                },
-                "watch": {
-                  "additionalProperties": {},
-                  "type": "object"
-                }
-              },
-              "required": [
-                "class",
-                "id",
-                "kind"
-              ],
-              "type": "object"
+              "type": "string"
             },
             "type": "array"
+          },
+          "to": {
+            "type": "string"
           }
         },
         "required": [
-          "edges",
-          "nodes"
+          "count",
+          "evidence",
+          "evidence_counts",
+          "from",
+          "id",
+          "kind",
+          "on_main_path",
+          "step_ids",
+          "to"
+        ],
+        "type": "object"
+      },
+      "GraphNode": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "attempts_total": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "operator_requests": {
+            "type": "integer"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "path_positions": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "role": {
+            "type": "string"
+          },
+          "self_requests": {
+            "type": "integer"
+          },
+          "status_totals": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "step_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unknown_callers": {
+            "type": "integer"
+          },
+          "waiting_operator": {
+            "type": "integer"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "worst_status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempts_total",
+          "id",
+          "kind",
+          "operator_requests",
+          "path_positions",
+          "self_requests",
+          "status_totals",
+          "step_ids",
+          "unknown_callers",
+          "waiting_operator"
         ],
         "type": "object"
       },
@@ -22038,7 +22202,7 @@
             "$ref": "#/components/schemas/Contract"
           },
           "graph": {
-            "$ref": "#/components/schemas/Graph"
+            "$ref": "#/components/schemas/DslGraph"
           },
           "inputs": {
             "additionalProperties": {

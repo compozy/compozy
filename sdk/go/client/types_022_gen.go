@@ -7,6 +7,67 @@ import (
 	"time"
 )
 
+// ProviderModelCurationResponse is a daemon API value.
+type ProviderModelCurationResponse struct {
+	Model        ProviderModelPayload  `json:"model"`
+	Apply        SettingsApplyResponse `json:"apply"`
+	DefaultSpeed Speed                 `json:"default_speed,omitempty"`
+}
+
+// ProviderModelListResponse is a daemon API value.
+type ProviderModelListResponse struct {
+	Models []ProviderModelPayload `json:"models"`
+}
+
+// ProviderModelPayload is a daemon API value.
+type ProviderModelPayload struct {
+	ProviderID             string                              `json:"provider_id"`
+	ModelID                string                              `json:"model_id"`
+	DisplayName            string                              `json:"display_name,omitempty"`
+	Sources                []ModelCatalogSourceRefPayload      `json:"sources"`
+	Available              *bool                               `json:"available"`
+	AvailabilityState      string                              `json:"availability_state"`
+	Stale                  bool                                `json:"stale"`
+	RefreshedAt            string                              `json:"refreshed_at,omitempty"`
+	ContextWindow          *int64                              `json:"context_window,omitempty"`
+	MaxInputTokens         *int64                              `json:"max_input_tokens,omitempty"`
+	MaxOutputTokens        *int64                              `json:"max_output_tokens,omitempty"`
+	SupportsTools          *bool                               `json:"supports_tools,omitempty"`
+	SupportsReasoning      *bool                               `json:"supports_reasoning,omitempty"`
+	ReasoningEfforts       []Effort                            `json:"reasoning_efforts,omitempty"`
+	DefaultReasoningEffort *Effort                             `json:"default_reasoning_effort,omitempty"`
+	ConfigOptions          []SessionConfigOptionPayload        `json:"config_options,omitempty"`
+	Configurations         []ProviderModelConfigurationPayload `json:"configurations,omitempty"`
+	Cost                   *ModelCatalogCostPayload            `json:"cost,omitempty"`
+	Curated                bool                                `json:"curated"`
+	Deprecated             bool                                `json:"deprecated"`
+	Hidden                 bool                                `json:"hidden"`
+	Featured               bool                                `json:"featured"`
+	ReleaseDate            string                              `json:"release_date,omitempty"`
+	ReasoningKnown         bool                                `json:"reasoning_known,omitempty"`
+	ReasoningApply         string                              `json:"reasoning_apply,omitempty"`
+	ReasoningSource        ReasoningSource                     `json:"reasoning_source,omitempty"`
+	LastError              string                              `json:"last_error,omitempty"`
+}
+
+// ProviderModelRefreshRequest is a daemon API value.
+type ProviderModelRefreshRequest struct {
+	SourceID  string `json:"source_id,omitempty"`
+	Force     bool   `json:"force,omitzero"`
+	RequestID string `json:"request_id,omitempty"`
+}
+
+// ProviderModelRefreshResponse is a daemon API value.
+type ProviderModelRefreshResponse struct {
+	Sources []ModelCatalogSourceStatusPayload `json:"sources"`
+	Error   string                            `json:"error,omitempty"`
+}
+
+// ProviderModelStatusResponse is a daemon API value.
+type ProviderModelStatusResponse struct {
+	Sources []ModelCatalogSourceStatusPayload `json:"sources"`
+}
+
 // ProviderRecommendedAction is a daemon API value.
 type ProviderRecommendedAction string
 
@@ -381,68 +442,4 @@ type ReconfirmRequest struct {
 	ControllerID     string   `json:"controller_computer_id"`
 	WritersRevision  int64    `json:"writers_revision"`
 	ConfirmedWriters []string `json:"confirmed_writers"`
-}
-
-// Record is a daemon API value.
-type Record struct {
-	ProfileID           string          `json:"profile_id"`
-	WorkspaceID         string          `json:"workspace_id"`
-	ID                  string          `json:"id"`
-	LoopRunID           string          `json:"loop_run_id"`
-	Kind                Kind            `json:"kind"`
-	Generation          *int64          `json:"generation"`
-	NodeID              *string         `json:"node_id"`
-	ItemIndex           *int64          `json:"item_index"`
-	Attempt             int64           `json:"attempt"`
-	Status              ExecutionStatus `json:"status"`
-	SessionID           *string         `json:"session_id"`
-	TokensUsed          int64           `json:"tokens_used"`
-	QueuedAt            time.Time       `json:"queued_at"`
-	StartedAt           *time.Time      `json:"started_at"`
-	EndedAt             *time.Time      `json:"ended_at"`
-	FailureKind         string          `json:"failure_kind"`
-	Error               *string         `json:"error"`
-	HasResult           bool            `json:"has_result"`
-	PreviousExecutionID *string         `json:"previous_execution_id"`
-}
-
-// Redaction is a daemon API value.
-type Redaction struct {
-	Path   string     `json:"path"`
-	Reason ReasonCode `json:"reason"`
-	Bytes  int64      `json:"bytes,omitempty"`
-}
-
-// Ref is a daemon API value.
-type Ref struct {
-	ID     string          `json:"id"`
-	Kind   string          `json:"kind,omitempty"`
-	Script string          `json:"script,omitempty"`
-	With   json.RawMessage `json:"with,omitempty"`
-}
-
-// RejectPolicy is a daemon API value.
-type RejectPolicy struct {
-	Route NodeID `json:"route"`
-}
-
-// Relation is a daemon API value.
-type Relation struct {
-	Kind     string `json:"kind"`
-	To       string `json:"to"`
-	Evidence string `json:"evidence"`
-	Rule     string `json:"rule,omitempty"`
-}
-
-// RelayTicketRequest is a daemon API value.
-type RelayTicketRequest struct {
-	DesktopClientID string `json:"desktop_client_id"`
-	ProductWCID     int64  `json:"product_wc_id"`
-}
-
-// RelayTicketResult is a daemon API value.
-type RelayTicketResult struct {
-	Capabilities     []string `json:"capabilities,omitempty"`
-	Ticket           string   `json:"ticket"`
-	ProtectedOrigins []string `json:"protected_origins"`
 }

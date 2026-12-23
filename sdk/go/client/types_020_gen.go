@@ -7,6 +7,72 @@ import (
 	"time"
 )
 
+// PanelCommit is a daemon API value.
+type PanelCommit struct {
+	ID              string `json:"id"`
+	Title           string `json:"title"`
+	Author          string `json:"author"`
+	Status          string `json:"status"`
+	SHA             string `json:"sha,omitempty"`
+	SourceSHA       string `json:"source_sha,omitempty"`
+	SourceBranch    string `json:"source_branch,omitempty"`
+	BaseCommitID    string `json:"base_commit_id,omitempty"`
+	ConflictsWithID string `json:"conflicts_with_id,omitempty"`
+	Tag             string `json:"tag,omitempty"`
+	Trailer         string `json:"trailer,omitempty"`
+	At              *int64 `json:"at,omitempty"`
+	TimeLabel       string `json:"time_label,omitempty"`
+	Files           *int   `json:"files,omitempty"`
+	Added           *int   `json:"added,omitempty"`
+	Removed         *int   `json:"removed,omitempty"`
+	ConflictCount   *int   `json:"conflict_count,omitempty"`
+	ConflictSummary string `json:"conflict_summary,omitempty"`
+	Body            string `json:"body,omitempty"`
+}
+
+// PanelConfirmation is a daemon API value.
+type PanelConfirmation struct {
+	Title       string `json:"title"`
+	Body        string `json:"body"`
+	ActionLabel string `json:"action_label"`
+}
+
+// PanelDescriptor is a daemon API value.
+type PanelDescriptor struct {
+	ID          string      `json:"id"`
+	Title       string      `json:"title"`
+	Extension   string      `json:"extension"`
+	Icon        string      `json:"icon"`
+	DefaultSize string      `json:"default_size,omitempty"`
+	Healthy     bool        `json:"healthy"`
+	Badge       *PanelBadge `json:"badge,omitempty"`
+}
+
+// PanelEdge is a daemon API value.
+type PanelEdge struct {
+	From     string  `json:"from"`
+	To       string  `json:"to"`
+	Weight   float64 `json:"weight"`
+	Critical bool    `json:"critical,omitzero"`
+}
+
+// PanelField is a daemon API value.
+type PanelField struct {
+	ID       string          `json:"id"`
+	Type     string          `json:"type"`
+	Label    string          `json:"label"`
+	Required bool            `json:"required,omitzero"`
+	Options  []string        `json:"options,omitempty"`
+	Default  json.RawMessage `json:"default,omitempty"`
+}
+
+// PanelFileEdit is a daemon API value.
+type PanelFileEdit struct {
+	ColumnID string     `json:"column_id"`
+	Lines    PanelRange `json:"lines"`
+	Summary  string     `json:"summary,omitempty"`
+}
+
 // PanelFileEdits is a daemon API value.
 type PanelFileEdits struct {
 	Path       string          `json:"path"`
@@ -382,64 +448,3 @@ type PendingInteractionPayload struct {
 	Resolution         string        `json:"resolution,omitempty"`
 	ResolvedBy         string        `json:"resolved_by,omitempty"`
 }
-
-// PendingLogin is a daemon API value.
-type PendingLogin struct {
-	CloseReason        CloseReason     `json:"close_reason,omitempty"`
-	ID                 string          `json:"request_id"`
-	TabID              string          `json:"tab_id"`
-	SessionID          string          `json:"session_id"`
-	Status             string          `json:"status"`
-	DeliveryMode       string          `json:"delivery_mode"`
-	DeliveryState      string          `json:"delivery_state"`
-	DeadlineAt         time.Time       `json:"deadline_at"`
-	Reason             string          `json:"reason"`
-	ExpectedURLPattern string          `json:"expected_url_pattern"`
-	TimeoutSeconds     int             `json:"timeout_seconds"`
-	Agent              BrowserAgentRef `json:"agent"`
-	HomeSessionID      string          `json:"home_session_id"`
-	Tab                TabSnapshot     `json:"tab"`
-}
-
-// PendingPhase is a daemon API value.
-type PendingPhase string
-
-// Period is a daemon API value.
-type Period struct {
-	Index       int    `json:"index"`
-	StartedAt   string `json:"started_at"`
-	EndedAt     string `json:"ended_at,omitempty"`
-	OutcomeKind string `json:"outcome_kind,omitempty"`
-}
-
-// PermissionDailyRollupPayload is a daemon API value.
-type PermissionDailyRollupPayload struct {
-	Day       string `json:"day"`
-	AgentName string `json:"agent_name"`
-	Decision  string `json:"decision"`
-	Count     int64  `json:"count"`
-}
-
-// PermissionEntriesResponse is a daemon API value.
-type PermissionEntriesResponse struct {
-	Entries []PermissionEntryPayload `json:"entries"`
-}
-
-// PermissionEntryPayload is a daemon API value.
-type PermissionEntryPayload struct {
-	ID            string    `json:"id"`
-	SessionID     string    `json:"session_id"`
-	AgentName     string    `json:"agent_name"`
-	Action        string    `json:"action"`
-	Resource      string    `json:"resource"`
-	Decision      string    `json:"decision"`
-	InitiatorKind string    `json:"initiator_kind"`
-	InitiatorID   string    `json:"initiator_id"`
-	Timestamp     time.Time `json:"timestamp"`
-}
-
-// PermissionIntent is a daemon API value.
-type PermissionIntent string
-
-// PermissionMode is a daemon API value.
-type PermissionMode string

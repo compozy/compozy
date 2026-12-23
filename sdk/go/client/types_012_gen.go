@@ -88,8 +88,42 @@ type GoalVerdictSummary struct {
 
 // Graph is a daemon API value.
 type Graph struct {
-	Nodes []DslNode `json:"nodes"`
-	Edges []Edge    `json:"edges"`
+	Nodes []GraphNode `json:"nodes"`
+	Edges []GraphEdge `json:"edges"`
+}
+
+// GraphEdge is a daemon API value.
+type GraphEdge struct {
+	ID             string         `json:"id"`
+	Kind           string         `json:"kind"`
+	From           string         `json:"from"`
+	To             string         `json:"to"`
+	Count          int            `json:"count"`
+	Evidence       string         `json:"evidence"`
+	EvidenceCounts map[string]int `json:"evidence_counts"`
+	Rules          []string       `json:"rules,omitempty"`
+	OnMainPath     bool           `json:"on_main_path"`
+	StepIDs        []string       `json:"step_ids"`
+}
+
+// GraphNode is a daemon API value.
+type GraphNode struct {
+	ID              string         `json:"id"`
+	Kind            string         `json:"kind"`
+	Label           string         `json:"label,omitempty"`
+	AgentName       string         `json:"agent_name,omitempty"`
+	Role            string         `json:"role,omitempty"`
+	WorkspaceID     string         `json:"workspace_id,omitempty"`
+	StepIDs         []string       `json:"step_ids"`
+	PathPositions   []int          `json:"path_positions"`
+	AttemptsTotal   int            `json:"attempts_total"`
+	StatusTotals    map[string]int `json:"status_totals"`
+	WorstStatus     string         `json:"worst_status,omitempty"`
+	SelfRequests    int            `json:"self_requests"`
+	OperatorCalls   int            `json:"operator_requests"`
+	UnknownCallers  int            `json:"unknown_callers"`
+	WaitingOperator int            `json:"waiting_operator"`
+	Outcome         *Outcome       `json:"outcome,omitempty"`
 }
 
 // GridBody is a daemon API value.
@@ -403,45 +437,3 @@ type HeartbeatWakeByPathRequest struct {
 	DryRun         bool                `json:"dry_run,omitzero"`
 	IdempotencyKey string              `json:"idempotency_key,omitempty"`
 }
-
-// HeartbeatWakeDecisionPayload is a daemon API value.
-type HeartbeatWakeDecisionPayload struct {
-	WakeEventID       string                             `json:"wake_event_id,omitempty"`
-	Result            HeartbeatWakeResult                `json:"result"`
-	Reason            HeartbeatWakeReason                `json:"reason"`
-	PolicySnapshotID  string                             `json:"policy_snapshot_id,omitempty"`
-	PolicyDigest      string                             `json:"policy_digest,omitempty"`
-	ConfigDigest      string                             `json:"config_digest,omitempty"`
-	SyntheticPromptID string                             `json:"synthetic_prompt_id,omitempty"`
-	Diagnostics       []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
-}
-
-// HeartbeatWakeEventPayload is a daemon API value.
-type HeartbeatWakeEventPayload struct {
-	ID                string              `json:"id"`
-	WorkspaceID       string              `json:"workspace_id,omitempty"`
-	AgentName         string              `json:"agent_name,omitempty"`
-	SessionID         string              `json:"session_id,omitempty"`
-	PolicySnapshotID  string              `json:"policy_snapshot_id,omitempty"`
-	Source            HeartbeatWakeSource `json:"source"`
-	Result            HeartbeatWakeResult `json:"result"`
-	Reason            HeartbeatWakeReason `json:"reason"`
-	Detail            string              `json:"detail,omitempty"`
-	SyntheticPromptID string              `json:"synthetic_prompt_id,omitempty"`
-	CreatedAt         time.Time           `json:"created_at"`
-	ExpiresAt         time.Time           `json:"expires_at"`
-}
-
-// HeartbeatWakeReason is a daemon API value.
-type HeartbeatWakeReason string
-
-// HeartbeatWakeResponse is a daemon API value.
-type HeartbeatWakeResponse struct {
-	Decision HeartbeatWakeDecisionPayload `json:"decision"`
-}
-
-// HeartbeatWakeResult is a daemon API value.
-type HeartbeatWakeResult string
-
-// HeartbeatWakeSource is a daemon API value.
-type HeartbeatWakeSource string

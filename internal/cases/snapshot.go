@@ -35,6 +35,14 @@ type AttemptRecord struct {
 	Superseded      bool
 	DeletedAt       string
 	EndEvidence     string
+	// SenderSessionID is the session that wrote a message. Sender is set only when that writer is outside
+	// the case: an empty SenderSessionID then means the operator.
+	SenderSessionID string
+	Sender          *Sender
+	// HiddenEvidence and HiddenRule keep the entry link of an attempt for the graph counts when the reader
+	// loses the link itself, because one of its ends is inaccessible.
+	HiddenEvidence string
+	HiddenRule     string
 }
 
 type OutcomeRecord struct {

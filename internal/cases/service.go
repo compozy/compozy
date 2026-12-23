@@ -166,6 +166,7 @@ func AssembleForAccess(source *Snapshot, access AccessFilter) (Case, error) {
 	if !visible {
 		return Case{}, ErrNotFound
 	}
+	keepHiddenEntries(snapshot.Attempts, snapshot.Links, denied)
 	snapshot.Links = slices.DeleteFunc(
 		slices.Clone(snapshot.Links),
 		func(link Link) bool { return denied[link.From] || denied[link.To] },
@@ -188,15 +189,10 @@ func AssembleForAccess(source *Snapshot, access AccessFilter) (Case, error) {
 		}
 	}
 	for i := range snapshot.Links {
-		link := &snapshot.Links[i]
-		if link.Sender != nil {
-			sender := *link.Sender
-			link.Sender = &sender
-			if sender.Session != nil && !access.Allows(sender.ProfileID, sender.Session.WorkspaceID) {
-				sender.Session = &SessionRef{Accessible: false}
-				sender.Title = ""
-			}
-		}
+		snapshot.Links[i].Sender = senderForAccess(snapshot.Links[i].Sender, access)
+	}
+	for i := range snapshot.Attempts {
+		snapshot.Attempts[i].Sender = senderForAccess(snapshot.Attempts[i].Sender, access)
 	}
 	if !originAllowed {
 		snapshot.Summary.Title, snapshot.Summary.CaseKey, snapshot.Summary.KeyEvidence = "", "", ""
@@ -211,6 +207,19 @@ func AssembleForAccess(source *Snapshot, access AccessFilter) (Case, error) {
 		}
 	}
 	return Assemble(&snapshot), nil
+}
+
+// senderForAccess returns a copy of a sender that names nothing the reader cannot open.
+func senderForAccess(source *Sender, access AccessFilter) *Sender {
+	if source == nil {
+		return nil
+	}
+	sender := *source
+	if sender.Session != nil && !access.Allows(sender.ProfileID, sender.Session.WorkspaceID) {
+		sender.Session = &SessionRef{Accessible: false}
+		sender.Title = ""
+	}
+	return &sender
 }
 
 func (s *Service) Refresh(ctx context.Context, limit int) error {
@@ -269,4 +278,19 @@ func (s *Service) assemble(ctx context.Context, snapshot *Snapshot) Case {
 	value := Assemble(snapshot)
 	telemetry.RecordCaseAssembly(ctx, time.Since(started))
 	return value
+}
+
+// keepHiddenEntries copies the evidence of each link that the reader loses onto the attempt that it started.
+func keepHiddenEntries(attempts []AttemptRecord, links []Link, denied map[string]bool) {
+	hidden := map[string]Link{}
+	for _, link := range links {
+		if link.Kind != kindReturned && (denied[link.From] || denied[link.To]) {
+			hidden[link.To] = link
+		}
+	}
+	for i := range attempts {
+		if link, ok := hidden[attempts[i].ID]; ok {
+			attempts[i].HiddenEvidence, attempts[i].HiddenRule = link.Evidence, link.Rule
+		}
+	}
 }

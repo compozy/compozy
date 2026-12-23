@@ -7,6 +7,48 @@ import (
 	"time"
 )
 
+// HeartbeatWakeDecisionPayload is a daemon API value.
+type HeartbeatWakeDecisionPayload struct {
+	WakeEventID       string                             `json:"wake_event_id,omitempty"`
+	Result            HeartbeatWakeResult                `json:"result"`
+	Reason            HeartbeatWakeReason                `json:"reason"`
+	PolicySnapshotID  string                             `json:"policy_snapshot_id,omitempty"`
+	PolicyDigest      string                             `json:"policy_digest,omitempty"`
+	ConfigDigest      string                             `json:"config_digest,omitempty"`
+	SyntheticPromptID string                             `json:"synthetic_prompt_id,omitempty"`
+	Diagnostics       []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
+}
+
+// HeartbeatWakeEventPayload is a daemon API value.
+type HeartbeatWakeEventPayload struct {
+	ID                string              `json:"id"`
+	WorkspaceID       string              `json:"workspace_id,omitempty"`
+	AgentName         string              `json:"agent_name,omitempty"`
+	SessionID         string              `json:"session_id,omitempty"`
+	PolicySnapshotID  string              `json:"policy_snapshot_id,omitempty"`
+	Source            HeartbeatWakeSource `json:"source"`
+	Result            HeartbeatWakeResult `json:"result"`
+	Reason            HeartbeatWakeReason `json:"reason"`
+	Detail            string              `json:"detail,omitempty"`
+	SyntheticPromptID string              `json:"synthetic_prompt_id,omitempty"`
+	CreatedAt         time.Time           `json:"created_at"`
+	ExpiresAt         time.Time           `json:"expires_at"`
+}
+
+// HeartbeatWakeReason is a daemon API value.
+type HeartbeatWakeReason string
+
+// HeartbeatWakeResponse is a daemon API value.
+type HeartbeatWakeResponse struct {
+	Decision HeartbeatWakeDecisionPayload `json:"decision"`
+}
+
+// HeartbeatWakeResult is a daemon API value.
+type HeartbeatWakeResult string
+
+// HeartbeatWakeSource is a daemon API value.
+type HeartbeatWakeSource string
+
 // HeartbeatWakeStatePayload is a daemon API value.
 type HeartbeatWakeStatePayload struct {
 	WorkspaceID      string              `json:"workspace_id,omitempty"`
@@ -406,41 +448,3 @@ type JournalPage struct {
 
 // Kind is a daemon API value.
 type Kind string
-
-// KindDescriptor is a daemon API value.
-type KindDescriptor struct {
-	Kind         string          `json:"kind"`
-	Extension    string          `json:"extension"`
-	Title        string          `json:"title"`
-	Description  string          `json:"description,omitempty"`
-	ParamsSchema json.RawMessage `json:"params_schema,omitempty"`
-}
-
-// LineageKind is a daemon API value.
-type LineageKind string
-
-// Link is a daemon API value.
-type Link struct {
-	ID          string  `json:"id"`
-	From        string  `json:"from"`
-	To          string  `json:"to"`
-	Kind        string  `json:"kind"`
-	Evidence    string  `json:"evidence"`
-	SourceField string  `json:"source_field,omitempty"`
-	Rule        string  `json:"rule,omitempty"`
-	At          string  `json:"at,omitempty"`
-	Sender      *Sender `json:"sender,omitempty"`
-}
-
-// List is a daemon API value.
-type List struct {
-	Executions []Record      `json:"executions"`
-	Page       ExecutionPage `json:"page"`
-}
-
-// LocalComputer is a daemon API value.
-type LocalComputer struct {
-	RunAgents           bool `json:"run_agents"`
-	LoadBalancing       bool `json:"load_balancing"`
-	LoadBalancingWeight int  `json:"load_balancing_weight"`
-}

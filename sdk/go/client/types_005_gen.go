@@ -357,6 +357,7 @@ type Case struct {
 	SignalsTotal  int            `json:"signals_total,omitempty"`
 	MatchedSignal *MatchedSignal `json:"matched_signal,omitempty"`
 	Steps         []Step         `json:"steps"`
+	Graph         Graph          `json:"graph"`
 	Links         []Link         `json:"links"`
 	Gaps          []Gap          `json:"gaps"`
 	Events        []CasesEvent   `json:"events"`

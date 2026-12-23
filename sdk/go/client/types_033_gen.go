@@ -7,6 +7,55 @@ import (
 	"time"
 )
 
+// SettingsUpdateApplyStatus is a daemon API value.
+type SettingsUpdateApplyStatus string
+
+// SettingsUpdateCancelResponse is a daemon API value.
+type SettingsUpdateCancelResponse struct {
+	Status      SettingsUpdateStatusKind     `json:"status"`
+	OperationID string                       `json:"operation_id,omitempty"`
+	Message     string                       `json:"message"`
+	Holder      *SettingsUpdateHolderPayload `json:"holder,omitzero"`
+}
+
+// SettingsUpdateHolderPayload is a daemon API value.
+type SettingsUpdateHolderPayload struct {
+	PID                int                 `json:"pid"`
+	PIDStartTime       time.Time           `json:"pid_start_time"`
+	Surface            SettingsUpdateActor `json:"surface"`
+	ExecutorGeneration string              `json:"executor_generation"`
+	LeaseExpiresAt     time.Time           `json:"lease_expires_at"`
+}
+
+// SettingsUpdateInstallMethod is a daemon API value.
+type SettingsUpdateInstallMethod string
+
+// SettingsUpdateOperationPayload is a daemon API value.
+type SettingsUpdateOperationPayload struct {
+	ID           string                       `json:"id"`
+	Revision     int64                        `json:"revision"`
+	Targets      []SettingsUpdateTarget       `json:"targets"`
+	ActiveTarget *SettingsUpdateTarget        `json:"active_target,omitzero"`
+	Phase        SettingsUpdatePhase          `json:"phase"`
+	Percent      int                          `json:"percent"`
+	Holder       *SettingsUpdateHolderPayload `json:"holder"`
+	Waiting      SettingsUpdateWaitingState   `json:"waiting"`
+	StartedAt    time.Time                    `json:"started_at"`
+	LastError    string                       `json:"last_error"`
+}
+
+// SettingsUpdatePhase is a daemon API value.
+type SettingsUpdatePhase string
+
+// SettingsUpdateResponse is a daemon API value.
+type SettingsUpdateResponse struct {
+	Aggregate      SettingsUpdateStatusKind        `json:"aggregate"`
+	Operation      *SettingsUpdateOperationPayload `json:"operation"`
+	Runtime        SettingsUpdateRuntimePayload    `json:"runtime"`
+	App            *SettingsUpdateAppPayload       `json:"app"`
+	RuntimeRestart *RuntimeRestartPayload          `json:"runtime_restart,omitzero"`
+}
+
 // SettingsUpdateRuntimePayload is a daemon API value.
 type SettingsUpdateRuntimePayload struct {
 	CheckedAt       *time.Time                  `json:"checked_at,omitempty"`
@@ -398,51 +447,4 @@ type Snapshot struct {
 type SnapshotRequest struct {
 	IncludeImage bool `json:"include_image"`
 	MaxBytes     int  `json:"max_bytes"`
-}
-
-// SnapshotResult is a daemon API value.
-type SnapshotResult struct {
-	TabID       string   `json:"tab_id"`
-	Generation  uint64   `json:"generation"`
-	URL         string   `json:"url"`
-	Title       string   `json:"title"`
-	Viewport    Viewport `json:"viewport"`
-	VisibleText string   `json:"visible_text"`
-	Tree        string   `json:"tree"`
-	Omitted     []string `json:"omitted"`
-	Image       []uint8  `json:"image,omitempty"`
-}
-
-// Source is a daemon API value.
-type Source struct {
-	ID       string          `json:"id"`
-	Name     string          `json:"name"`
-	Status   ImporterStatus  `json:"status"`
-	Profiles []SourceProfile `json:"profiles"`
-}
-
-// SourceErrorCode is a daemon API value.
-type SourceErrorCode string
-
-// SourceHealth is a daemon API value.
-type SourceHealth string
-
-// SourceKind is a daemon API value.
-type SourceKind string
-
-// SourceOutcome is a daemon API value.
-type SourceOutcome struct {
-	ID         string `json:"id"`
-	Result     string `json:"result"`
-	Items      int    `json:"items"`
-	More       bool   `json:"more"`
-	DurationMS int64  `json:"duration_ms"`
-	Error      *Error `json:"error,omitempty"`
-}
-
-// SourceProfile is a daemon API value.
-type SourceProfile struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	CookieCount int    `json:"cookie_count"`
 }

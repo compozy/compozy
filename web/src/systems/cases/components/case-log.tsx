@@ -57,7 +57,10 @@ function EventList({
       key={event.id}
       onToggle={() => selection.toggle(event)}
       open={selection.openId === event.id}
-      selected={model.selectedId !== null && event.attempt_id === model.selectedId}
+      selected={
+        (model.selectedId !== null && event.attempt_id === model.selectedId) ||
+        model.pickedSteps.has(event.step_id ?? "")
+      }
     />
   );
   const fold = (item: EventItem) => {

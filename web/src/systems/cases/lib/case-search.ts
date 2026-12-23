@@ -16,8 +16,8 @@ export interface CaseListSearch {
   session?: string;
 }
 
-/** The views of one case, in the order of the switch. Graph adds its entry here. */
-export const CASE_VIEWS = ["path", "lanes", "events"] as const;
+/** The views of one case, in the order of the switch. */
+export const CASE_VIEWS = ["path", "lanes", "graph", "events"] as const;
 export type CaseViewId = (typeof CASE_VIEWS)[number];
 
 export interface CaseDetailSearch {

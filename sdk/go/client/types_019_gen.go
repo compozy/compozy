@@ -7,6 +7,63 @@ import (
 	"time"
 )
 
+// OpenAIModelListResponse is a daemon API value.
+type OpenAIModelListResponse struct {
+	Object string               `json:"object"`
+	Data   []OpenAIModelPayload `json:"data"`
+}
+
+// OpenAIModelPayload is a daemon API value.
+type OpenAIModelPayload struct {
+	ID      string                    `json:"id"`
+	Object  string                    `json:"object"`
+	Created int64                     `json:"created"`
+	OwnedBy string                    `json:"owned_by"`
+	Compozy OpenAIModelCompozyPayload `json:"compozy"`
+}
+
+// OpenAppEffect is a daemon API value.
+type OpenAppEffect struct {
+	App string `json:"app"`
+}
+
+// OpenRequest is a daemon API value.
+type OpenRequest struct {
+	Background     bool        `json:"background,omitempty"`
+	SessionID      *string     `json:"session_id,omitempty"`
+	OpenerTabID    *string     `json:"opener_tab_id,omitempty"`
+	URL            string      `json:"url"`
+	BrowserProfile string      `json:"browser_profile"`
+	Ephemeral      bool        `json:"ephemeral"`
+	Reveal         bool        `json:"reveal"`
+	ReuseExisting  bool        `json:"reuse_existing"`
+	Runtime        RuntimeKind `json:"runtime"`
+	Viewport       Viewport    `json:"viewport"`
+}
+
+// OpenSessionComponentLiveResponse is a daemon API value.
+type OpenSessionComponentLiveResponse struct {
+	ViewSession string                    `json:"view_session"`
+	StreamToken string                    `json:"stream_token"`
+	LiveToken   string                    `json:"live_token"`
+	FirstFrame  SessionComponentLiveFrame `json:"first_frame"`
+}
+
+// OpenSessionSideRequest is a daemon API value.
+type OpenSessionSideRequest struct {
+	Message        string                    `json:"message,omitempty"`
+	AgentName      string                    `json:"agent_name,omitempty"`
+	Runtime        *SideRuntimeOverrideInput `json:"runtime,omitempty"`
+	Attachments    []string                  `json:"attachments,omitempty"`
+	Name           string                    `json:"name,omitempty"`
+	IdempotencyKey string                    `json:"idempotency_key"`
+}
+
+// OpenURLEffect is a daemon API value.
+type OpenURLEffect struct {
+	URL string `json:"url"`
+}
+
 // OperatorNotificationEventPayload is a daemon API value.
 type OperatorNotificationEventPayload struct {
 	Kind           string    `json:"kind,omitempty"`
@@ -374,70 +431,4 @@ type PanelBlock struct {
 	Badge           string                     `json:"badge,omitempty"`
 	Meta            string                     `json:"meta,omitempty"`
 	Link            *PanelLink                 `json:"link,omitempty"`
-}
-
-// PanelCommit is a daemon API value.
-type PanelCommit struct {
-	ID              string `json:"id"`
-	Title           string `json:"title"`
-	Author          string `json:"author"`
-	Status          string `json:"status"`
-	SHA             string `json:"sha,omitempty"`
-	SourceSHA       string `json:"source_sha,omitempty"`
-	SourceBranch    string `json:"source_branch,omitempty"`
-	BaseCommitID    string `json:"base_commit_id,omitempty"`
-	ConflictsWithID string `json:"conflicts_with_id,omitempty"`
-	Tag             string `json:"tag,omitempty"`
-	Trailer         string `json:"trailer,omitempty"`
-	At              *int64 `json:"at,omitempty"`
-	TimeLabel       string `json:"time_label,omitempty"`
-	Files           *int   `json:"files,omitempty"`
-	Added           *int   `json:"added,omitempty"`
-	Removed         *int   `json:"removed,omitempty"`
-	ConflictCount   *int   `json:"conflict_count,omitempty"`
-	ConflictSummary string `json:"conflict_summary,omitempty"`
-	Body            string `json:"body,omitempty"`
-}
-
-// PanelConfirmation is a daemon API value.
-type PanelConfirmation struct {
-	Title       string `json:"title"`
-	Body        string `json:"body"`
-	ActionLabel string `json:"action_label"`
-}
-
-// PanelDescriptor is a daemon API value.
-type PanelDescriptor struct {
-	ID          string      `json:"id"`
-	Title       string      `json:"title"`
-	Extension   string      `json:"extension"`
-	Icon        string      `json:"icon"`
-	DefaultSize string      `json:"default_size,omitempty"`
-	Healthy     bool        `json:"healthy"`
-	Badge       *PanelBadge `json:"badge,omitempty"`
-}
-
-// PanelEdge is a daemon API value.
-type PanelEdge struct {
-	From     string  `json:"from"`
-	To       string  `json:"to"`
-	Weight   float64 `json:"weight"`
-	Critical bool    `json:"critical,omitzero"`
-}
-
-// PanelField is a daemon API value.
-type PanelField struct {
-	ID       string          `json:"id"`
-	Type     string          `json:"type"`
-	Label    string          `json:"label"`
-	Required bool            `json:"required,omitzero"`
-	Options  []string        `json:"options,omitempty"`
-	Default  json.RawMessage `json:"default,omitempty"`
-}
-
-// PanelFileEdit is a daemon API value.
-type PanelFileEdit struct {
-	ColumnID string     `json:"column_id"`
-	Lines    PanelRange `json:"lines"`
-	Summary  string     `json:"summary,omitempty"`
 }

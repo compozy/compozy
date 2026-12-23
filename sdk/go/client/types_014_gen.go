@@ -7,6 +7,44 @@ import (
 	"time"
 )
 
+// KindDescriptor is a daemon API value.
+type KindDescriptor struct {
+	Kind         string          `json:"kind"`
+	Extension    string          `json:"extension"`
+	Title        string          `json:"title"`
+	Description  string          `json:"description,omitempty"`
+	ParamsSchema json.RawMessage `json:"params_schema,omitempty"`
+}
+
+// LineageKind is a daemon API value.
+type LineageKind string
+
+// Link is a daemon API value.
+type Link struct {
+	ID          string  `json:"id"`
+	From        string  `json:"from"`
+	To          string  `json:"to"`
+	Kind        string  `json:"kind"`
+	Evidence    string  `json:"evidence"`
+	SourceField string  `json:"source_field,omitempty"`
+	Rule        string  `json:"rule,omitempty"`
+	At          string  `json:"at,omitempty"`
+	Sender      *Sender `json:"sender,omitempty"`
+}
+
+// List is a daemon API value.
+type List struct {
+	Executions []Record      `json:"executions"`
+	Page       ExecutionPage `json:"page"`
+}
+
+// LocalComputer is a daemon API value.
+type LocalComputer struct {
+	RunAgents           bool `json:"run_agents"`
+	LoadBalancing       bool `json:"load_balancing"`
+	LoadBalancingWeight int  `json:"load_balancing_weight"`
+}
+
 // LogEntry is a daemon API value.
 type LogEntry struct {
 	Seq        uint64    `json:"seq"`
@@ -406,44 +444,4 @@ type LoopEffectiveConfig struct {
 	Environment        LoopEnvironment       `json:"environment"`
 	RequestExpireAfter string                `json:"request_expire_after"`
 	Sources            map[string]string     `json:"sources,omitempty"`
-}
-
-// LoopEmitSpec is a daemon API value.
-type LoopEmitSpec struct {
-	Kind    string         `json:"kind"`
-	Payload map[string]any `json:"payload,omitempty"`
-}
-
-// LoopEnvironment is a daemon API value.
-type LoopEnvironment struct {
-	Mode        LoopEnvironmentMode `json:"mode"`
-	WorktreeRef string              `json:"worktree_ref,omitempty"`
-	Directory   string              `json:"directory,omitempty"`
-}
-
-// LoopEnvironmentMode is a daemon API value.
-type LoopEnvironmentMode string
-
-// LoopExecutionHealthPayload is a daemon API value.
-type LoopExecutionHealthPayload struct {
-	Status                 string                      `json:"status"`
-	QueueDepthTotal        int                         `json:"queue_depth_total"`
-	OldestQueuedAt         *time.Time                  `json:"oldest_queued_at,omitempty"`
-	OldestQueueAgeMilli    int64                       `json:"oldest_queue_age_ms"`
-	ActiveExecutions       int                         `json:"active_executions"`
-	ActiveOrphanExecutions int                         `json:"active_orphan_executions"`
-	StuckExecutions        []StuckLoopExecutionPayload `json:"stuck_executions,omitempty"`
-	ByStatus               map[string]int              `json:"by_status,omitempty"`
-}
-
-// LoopForkRef is a daemon API value.
-type LoopForkRef struct {
-	RunID      string `json:"run_id"`
-	Generation int64  `json:"generation"`
-}
-
-// LoopGateBlockingIssuePayload is a daemon API value.
-type LoopGateBlockingIssuePayload struct {
-	ID   string `json:"id"`
-	Note string `json:"note"`
 }

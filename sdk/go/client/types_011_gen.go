@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// ExtensionSecretsPayload is a daemon API value.
+type ExtensionSecretsPayload struct {
+	DeclaredEnv  []string                        `json:"declared_env"`
+	BoundEnvKeys []string                        `json:"bound_env_keys"`
+	Bindings     []ExtensionSecretBindingPayload `json:"bindings"`
+}
+
 // ExtensionTrustReportPayload is a daemon API value.
 type ExtensionTrustReportPayload struct {
 	Decision         string           `json:"decision"`

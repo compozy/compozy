@@ -134,7 +134,7 @@ func validateEventsQuery(q *EventsQuery) error {
 	q.Kinds = uniqueKeys(q.Kinds)
 	known := []string{
 		kindSignalCollected, "proposed", kindPicked, kindDelegated, kindReturned, statusFailed, kindRetried,
-		statusStalled, kindResumed, "waiting_operator", statusInterrupted, statusCanceled, "prompted", "rejected",
+		statusStalled, kindResumed, "waiting_operator", statusInterrupted, statusCanceled, kindPrompted, "rejected",
 		"withdrawn", kindOutcome,
 	}
 	for _, kind := range q.Kinds {

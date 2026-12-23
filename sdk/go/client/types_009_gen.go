@@ -226,6 +226,12 @@ type DrainStatusResponse struct {
 	SafeToStop                 bool       `json:"safe_to_stop"`
 }
 
+// DslGraph is a daemon API value.
+type DslGraph struct {
+	Nodes []DslNode `json:"nodes"`
+	Edges []Edge    `json:"edges"`
+}
+
 // DslNode is a daemon API value.
 type DslNode struct {
 	ID             NodeID              `json:"id"`
@@ -265,7 +271,7 @@ type DslNode struct {
 	OnResult       map[string]any      `json:"on_result,omitempty"`
 	MaxRevisions   int                 `json:"max_revisions,omitzero"`
 	Expires        *WaitExpiry         `json:"expires,omitzero"`
-	Body           *Graph              `json:"body,omitzero"`
+	Body           *DslGraph           `json:"body,omitzero"`
 	Contract       *Contract           `json:"contract,omitzero"`
 	InputRef       string              `json:"input_ref,omitempty"`
 	Pattern        string              `json:"pattern,omitempty"`
@@ -437,10 +443,4 @@ type Event struct {
 	ID    string        `json:"id"`
 	Event string        `json:"event"`
 	Data  AccountChange `json:"data"`
-}
-
-// EventSubscription is a daemon API value.
-type EventSubscription struct {
-	Kind   string `json:"kind"`
-	Filter string `json:"filter,omitempty"`
 }

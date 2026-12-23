@@ -101,6 +101,7 @@ func (l *caseAttemptLoader) add(ctx context.Context, row *sqlcgen.CaseAttempt) e
 	if err != nil {
 		return err
 	}
+	a.Sender = sender
 	l.applySubagent(row, &a)
 	l.applyQueue(row, &a)
 	l.applyTurns(row, &a)
@@ -127,6 +128,7 @@ func (l *caseAttemptLoader) record(row *sqlcgen.CaseAttempt) cases.AttemptRecord
 		Role:            row.Role,
 		CallerAttemptID: row.CallerAttemptID.String,
 		CallerSessionID: row.CallerSessionID,
+		SenderSessionID: row.CallerSessionID,
 		SessionID:       row.SessionID,
 		ProfileID:       row.ProfileID,
 		WorkspaceID:     row.WorkspaceID,

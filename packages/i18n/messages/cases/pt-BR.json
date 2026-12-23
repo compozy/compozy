@@ -369,6 +369,7 @@
     "cases_graph_asked": "{from} pediu a {to}",
     "cases_graph_led": "{from} levou a {to}",
     "cases_graph_result": "Resultado",
+    "cases_graph_on_path": "No caminho principal",
     "cases_graph_derived_of_one": "{count} de {total} derivado",
     "cases_graph_derived_of_other": "{count} de {total} derivados",
     "cases_graph_select": "Selecione um agente ou uma conexão para ver suas tentativas.",

@@ -147,7 +147,7 @@ func eventOrder(e Event) int {
 		return 0
 	case "proposed":
 		return 1
-	case kindPicked, kindDelegated, "prompted":
+	case kindPicked, kindDelegated, kindPrompted:
 		return 2
 	case kindRetried, kindResumed:
 		return 3

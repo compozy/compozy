@@ -40,6 +40,7 @@ func Assemble(snapshot *Snapshot) Case {
 	setCurrentAgent(&c, attempts, current, byID, end)
 	c.WorkspaceIDs = uniqueKeys(c.WorkspaceIDs)
 	addBoundarySteps(&c)
+	c.Graph = assembleGraph(&c, attempts, byID, c.Links, outcomes)
 	c.Events = assembleEvents(snapshot, attempts)
 	c.Idle = idleStretches(c.OpenedAt, snapshot.ReadAt, attempts, c.Gaps)
 	c.Links = append(c.Links, returnLinks(attempts, byID)...)

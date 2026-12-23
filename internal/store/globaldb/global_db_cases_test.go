@@ -828,6 +828,20 @@ func TestCaseLedgerCatalog(t *testing.T) {
 	if actual := value.Counts.Attempts; actual != 150 {
 		t.Fatalf("value.Counts.Attempts = %#v, want %#v", actual, 150)
 	}
+	// The detail pages the attempts, and the graph still counts every one of them.
+	agents := 0
+	for _, node := range value.Graph.Nodes {
+		if node.Kind != "agent" {
+			continue
+		}
+		agents++
+		if node.AttemptsTotal != 150 {
+			t.Fatalf("node.AttemptsTotal = %d, want 150", node.AttemptsTotal)
+		}
+	}
+	if agents != 1 {
+		t.Fatalf("agent nodes = %d, want 1", agents)
+	}
 }
 
 func TestCaseLedgerBackfill(t *testing.T) {

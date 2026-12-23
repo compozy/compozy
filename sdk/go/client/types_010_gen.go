@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// EventSubscription is a daemon API value.
+type EventSubscription struct {
+	Kind   string `json:"kind"`
+	Filter string `json:"filter,omitempty"`
+}
+
 // EventsPage is a daemon API value.
 type EventsPage struct {
 	Events          []CasesEvent `json:"events"`
@@ -438,11 +444,4 @@ type ExtensionSecretBindingPayload struct {
 	Stale      bool   `json:"stale"`
 	MCPServer  string `json:"mcp_server,omitempty"`
 	HeaderName string `json:"header_name,omitempty"`
-}
-
-// ExtensionSecretsPayload is a daemon API value.
-type ExtensionSecretsPayload struct {
-	DeclaredEnv  []string                        `json:"declared_env"`
-	BoundEnvKeys []string                        `json:"bound_env_keys"`
-	Bindings     []ExtensionSecretBindingPayload `json:"bindings"`
 }

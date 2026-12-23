@@ -369,6 +369,7 @@
     "cases_graph_asked": "{from} asked {to}",
     "cases_graph_led": "{from} led to {to}",
     "cases_graph_result": "Result",
+    "cases_graph_on_path": "On the main path",
     "cases_graph_derived_of_one": "{count} of {total} derived",
     "cases_graph_derived_of_other": "{count} of {total} derived",
     "cases_graph_select": "Select an agent or a connection to see its attempts.",

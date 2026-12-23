@@ -12553,6 +12553,7 @@ export interface components {
       current_step_id?: string;
       events: components["schemas"]["CasesEvent"][];
       gaps: components["schemas"]["Gap"][];
+      graph: components["schemas"]["CasesGraph"];
       id: string;
       idle?: components["schemas"]["IdleStretch"][];
       key_evidence: string;
@@ -12610,6 +12611,10 @@ export interface components {
       stated_by?: string;
       step_id?: string;
       summary?: string;
+    };
+    CasesGraph: {
+      edges: components["schemas"]["GraphEdge"][];
+      nodes: components["schemas"]["GraphNode"][];
     };
     CasesPage: {
       backfill_pending?: boolean;
@@ -14138,6 +14143,331 @@ export interface components {
       /** @enum {string} */
       state: "active" | "draining";
     };
+    DslGraph: {
+      edges: ({
+        from: string;
+        to: string;
+      } & {
+        [key: string]: unknown;
+      })[];
+      nodes: ({
+        batch_size?: number;
+        bind_as?: string;
+        body?: {
+          [key: string]: unknown;
+        };
+        /** @enum {string} */
+        class: "action" | "control" | "source";
+        collection?: string;
+        condition?: string;
+        contract?: {
+          [key: string]: unknown;
+        };
+        criteria?: ({
+          agent?: string;
+          check?: string;
+          contains?: string;
+          expect?: string;
+          id: string;
+          inputs?: {
+            [key: string]: unknown;
+          };
+          metric?: {
+            /** @enum {string} */
+            direction: "maximize" | "minimize";
+            min_delta?: number;
+          };
+          prompt?: string;
+          rubric?: string;
+          tool?: string;
+          type: string;
+        } & {
+          [key: string]: unknown;
+        })[];
+        deadline?: string;
+        default?: string;
+        events?: {
+          filter?: string;
+          /** @enum {string} */
+          kind:
+            | "loop.terminal"
+            | "loop.node.terminal"
+            | "loop.execution.completed"
+            | "loop.execution.failed"
+            | "automation.run.completed"
+            | "automation.run.failed"
+            | "event.post_record";
+        }[];
+        expires?: {
+          after: string;
+          escalate?: (
+            | {
+                emit: {
+                  kind: string;
+                  payload?: {
+                    [key: string]: unknown;
+                  };
+                };
+              }
+            | {
+                tool: string;
+                with?: {
+                  [key: string]: unknown;
+                };
+              }
+          )[];
+          route?: string;
+        };
+        filter?: string;
+        harvest?: {
+          [key: string]: unknown;
+        };
+        id: string;
+        index_as?: string;
+        input_ref?: string;
+        kind: string;
+        max_fan_out?: number;
+        max_parallel?: number;
+        max_revisions?: number;
+        on_cancel?: (
+          | {
+              emit: {
+                kind: string;
+                payload?: {
+                  [key: string]: unknown;
+                };
+              };
+            }
+          | {
+              tool: string;
+              with?: {
+                [key: string]: unknown;
+              };
+            }
+        )[];
+        on_error?: {
+          allow_fail?: boolean;
+          effects?: (
+            | {
+                emit: {
+                  kind: string;
+                  payload?: {
+                    [key: string]: unknown;
+                  };
+                };
+              }
+            | {
+                tool: string;
+                with?: {
+                  [key: string]: unknown;
+                };
+              }
+          )[];
+          route?: string;
+        };
+        /** @enum {string} */
+        on_eval_error?: "fail" | "exit";
+        /** @enum {string} */
+        on_parent_close?: "terminate" | "abandon";
+        on_pause?: (
+          | {
+              emit: {
+                kind: string;
+                payload?: {
+                  [key: string]: unknown;
+                };
+              };
+            }
+          | {
+              tool: string;
+              with?: {
+                [key: string]: unknown;
+              };
+            }
+        )[];
+        on_quarantine?: (
+          | {
+              emit: {
+                kind: string;
+                payload?: {
+                  [key: string]: unknown;
+                };
+              };
+            }
+          | {
+              tool: string;
+              with?: {
+                [key: string]: unknown;
+              };
+            }
+        )[];
+        on_result?: {
+          [key: string]:
+            | ("continue" | "revise" | "next_generation" | "halt" | "escalate")
+            | {
+                route: string;
+              }
+            | {
+                /** @enum {string} */
+                action: "continue" | "revise" | "next_generation" | "escalate";
+              }
+            | {
+                /** @enum {string} */
+                action: "halt";
+                /** @enum {string} */
+                terminal_status?:
+                  | "done"
+                  | "no-op"
+                  | "blocked"
+                  | "failed"
+                  | "exhausted"
+                  | "stalled"
+                  | "canceled";
+              };
+        };
+        on_retry?: (
+          | {
+              emit: {
+                kind: string;
+                payload?: {
+                  [key: string]: unknown;
+                };
+              };
+            }
+          | {
+              tool: string;
+              with?: {
+                [key: string]: unknown;
+              };
+            }
+        )[];
+        on_success?: (
+          | {
+              emit: {
+                kind: string;
+                payload?: {
+                  [key: string]: unknown;
+                };
+              };
+            }
+          | {
+              tool: string;
+              with?: {
+                [key: string]: unknown;
+              };
+            }
+        )[];
+        on_timeout?: (
+          | {
+              emit: {
+                kind: string;
+                payload?: {
+                  [key: string]: unknown;
+                };
+              };
+            }
+          | {
+              tool: string;
+              with?: {
+                [key: string]: unknown;
+              };
+            }
+        )[];
+        params?: {
+          environment?: {
+            directory?: string;
+            /** @enum {string} */
+            mode: "root" | "worktree" | "per_run" | "directory";
+            worktree_ref?: string;
+          };
+        } & {
+          [key: string]: unknown;
+        };
+        parse?: string;
+        pattern?: string;
+        produces?: {
+          [key: string]: unknown;
+        };
+        result_contract?: {
+          failure_field: string;
+          message_field?: string;
+        };
+        retry?: {
+          backoff?: {
+            base?: string;
+            max?: string;
+          };
+          max_attempts?: number;
+          non_retryable?: string[];
+          on_failure?: string;
+        };
+        review?: {
+          decisions?: ("approve" | "edit" | "reject" | "respond")[];
+          expires?: {
+            after: string;
+            escalate?: (
+              | {
+                  emit: {
+                    kind: string;
+                    payload?: {
+                      [key: string]: unknown;
+                    };
+                  };
+                }
+              | {
+                  tool: string;
+                  with?: {
+                    [key: string]: unknown;
+                  };
+                }
+            )[];
+            route?: string;
+          };
+          on_reject?: {
+            route: string;
+          } & {
+            [key: string]: unknown;
+          };
+          prompt?: string;
+          responders?: {
+            /** @enum {string} */
+            agents?: "deny" | "allow";
+          };
+          when?: string;
+        } & {
+          [key: string]: unknown;
+        };
+        routes?: {
+          to: string;
+          when: string;
+        }[];
+        session?: {
+          [key: string]: unknown;
+        };
+        strategy?:
+          | ("wait_all" | "fail_fast" | "race")
+          | {
+              /** @enum {string} */
+              kind: "wait_all" | "fail_fast" | "best_effort" | "race";
+              /** @enum {string} */
+              missing?: "acceptable";
+              threshold?:
+                | string
+                | {
+                    count: number;
+                  };
+            };
+        timeout?: string;
+        verdict_policy?: string;
+        watch?: {
+          [key: string]: unknown;
+        };
+      } & {
+        [key: string]: unknown;
+      })[];
+    } & {
+      [key: string]: unknown;
+    };
     DuplicateAgentOverrides: {
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
       appearance?: {
@@ -15323,330 +15653,39 @@ export interface components {
         | "timeout"
         | "invalid_output";
     };
-    Graph: {
-      edges: ({
-        from: string;
-        to: string;
-      } & {
-        [key: string]: unknown;
-      })[];
-      nodes: ({
-        batch_size?: number;
-        bind_as?: string;
-        body?: {
-          [key: string]: unknown;
-        };
-        /** @enum {string} */
-        class: "action" | "control" | "source";
-        collection?: string;
-        condition?: string;
-        contract?: {
-          [key: string]: unknown;
-        };
-        criteria?: ({
-          agent?: string;
-          check?: string;
-          contains?: string;
-          expect?: string;
-          id: string;
-          inputs?: {
-            [key: string]: unknown;
-          };
-          metric?: {
-            /** @enum {string} */
-            direction: "maximize" | "minimize";
-            min_delta?: number;
-          };
-          prompt?: string;
-          rubric?: string;
-          tool?: string;
-          type: string;
-        } & {
-          [key: string]: unknown;
-        })[];
-        deadline?: string;
-        default?: string;
-        events?: {
-          filter?: string;
-          /** @enum {string} */
-          kind:
-            | "loop.terminal"
-            | "loop.node.terminal"
-            | "loop.execution.completed"
-            | "loop.execution.failed"
-            | "automation.run.completed"
-            | "automation.run.failed"
-            | "event.post_record";
-        }[];
-        expires?: {
-          after: string;
-          escalate?: (
-            | {
-                emit: {
-                  kind: string;
-                  payload?: {
-                    [key: string]: unknown;
-                  };
-                };
-              }
-            | {
-                tool: string;
-                with?: {
-                  [key: string]: unknown;
-                };
-              }
-          )[];
-          route?: string;
-        };
-        filter?: string;
-        harvest?: {
-          [key: string]: unknown;
-        };
-        id: string;
-        index_as?: string;
-        input_ref?: string;
-        kind: string;
-        max_fan_out?: number;
-        max_parallel?: number;
-        max_revisions?: number;
-        on_cancel?: (
-          | {
-              emit: {
-                kind: string;
-                payload?: {
-                  [key: string]: unknown;
-                };
-              };
-            }
-          | {
-              tool: string;
-              with?: {
-                [key: string]: unknown;
-              };
-            }
-        )[];
-        on_error?: {
-          allow_fail?: boolean;
-          effects?: (
-            | {
-                emit: {
-                  kind: string;
-                  payload?: {
-                    [key: string]: unknown;
-                  };
-                };
-              }
-            | {
-                tool: string;
-                with?: {
-                  [key: string]: unknown;
-                };
-              }
-          )[];
-          route?: string;
-        };
-        /** @enum {string} */
-        on_eval_error?: "fail" | "exit";
-        /** @enum {string} */
-        on_parent_close?: "terminate" | "abandon";
-        on_pause?: (
-          | {
-              emit: {
-                kind: string;
-                payload?: {
-                  [key: string]: unknown;
-                };
-              };
-            }
-          | {
-              tool: string;
-              with?: {
-                [key: string]: unknown;
-              };
-            }
-        )[];
-        on_quarantine?: (
-          | {
-              emit: {
-                kind: string;
-                payload?: {
-                  [key: string]: unknown;
-                };
-              };
-            }
-          | {
-              tool: string;
-              with?: {
-                [key: string]: unknown;
-              };
-            }
-        )[];
-        on_result?: {
-          [key: string]:
-            | ("continue" | "revise" | "next_generation" | "halt" | "escalate")
-            | {
-                route: string;
-              }
-            | {
-                /** @enum {string} */
-                action: "continue" | "revise" | "next_generation" | "escalate";
-              }
-            | {
-                /** @enum {string} */
-                action: "halt";
-                /** @enum {string} */
-                terminal_status?:
-                  | "done"
-                  | "no-op"
-                  | "blocked"
-                  | "failed"
-                  | "exhausted"
-                  | "stalled"
-                  | "canceled";
-              };
-        };
-        on_retry?: (
-          | {
-              emit: {
-                kind: string;
-                payload?: {
-                  [key: string]: unknown;
-                };
-              };
-            }
-          | {
-              tool: string;
-              with?: {
-                [key: string]: unknown;
-              };
-            }
-        )[];
-        on_success?: (
-          | {
-              emit: {
-                kind: string;
-                payload?: {
-                  [key: string]: unknown;
-                };
-              };
-            }
-          | {
-              tool: string;
-              with?: {
-                [key: string]: unknown;
-              };
-            }
-        )[];
-        on_timeout?: (
-          | {
-              emit: {
-                kind: string;
-                payload?: {
-                  [key: string]: unknown;
-                };
-              };
-            }
-          | {
-              tool: string;
-              with?: {
-                [key: string]: unknown;
-              };
-            }
-        )[];
-        params?: {
-          environment?: {
-            directory?: string;
-            /** @enum {string} */
-            mode: "root" | "worktree" | "per_run" | "directory";
-            worktree_ref?: string;
-          };
-        } & {
-          [key: string]: unknown;
-        };
-        parse?: string;
-        pattern?: string;
-        produces?: {
-          [key: string]: unknown;
-        };
-        result_contract?: {
-          failure_field: string;
-          message_field?: string;
-        };
-        retry?: {
-          backoff?: {
-            base?: string;
-            max?: string;
-          };
-          max_attempts?: number;
-          non_retryable?: string[];
-          on_failure?: string;
-        };
-        review?: {
-          decisions?: ("approve" | "edit" | "reject" | "respond")[];
-          expires?: {
-            after: string;
-            escalate?: (
-              | {
-                  emit: {
-                    kind: string;
-                    payload?: {
-                      [key: string]: unknown;
-                    };
-                  };
-                }
-              | {
-                  tool: string;
-                  with?: {
-                    [key: string]: unknown;
-                  };
-                }
-            )[];
-            route?: string;
-          };
-          on_reject?: {
-            route: string;
-          } & {
-            [key: string]: unknown;
-          };
-          prompt?: string;
-          responders?: {
-            /** @enum {string} */
-            agents?: "deny" | "allow";
-          };
-          when?: string;
-        } & {
-          [key: string]: unknown;
-        };
-        routes?: {
-          to: string;
-          when: string;
-        }[];
-        session?: {
-          [key: string]: unknown;
-        };
-        strategy?:
-          | ("wait_all" | "fail_fast" | "race")
-          | {
-              /** @enum {string} */
-              kind: "wait_all" | "fail_fast" | "best_effort" | "race";
-              /** @enum {string} */
-              missing?: "acceptable";
-              threshold?:
-                | string
-                | {
-                    count: number;
-                  };
-            };
-        timeout?: string;
-        verdict_policy?: string;
-        watch?: {
-          [key: string]: unknown;
-        };
-      } & {
-        [key: string]: unknown;
-      })[];
-    } & {
-      [key: string]: unknown;
+    GraphEdge: {
+      count: number;
+      evidence: string;
+      evidence_counts: {
+        [key: string]: number;
+      };
+      from: string;
+      id: string;
+      kind: string;
+      on_main_path: boolean;
+      rules?: string[];
+      step_ids: string[];
+      to: string;
+    };
+    GraphNode: {
+      agent_name?: string;
+      attempts_total: number;
+      id: string;
+      kind: string;
+      label?: string;
+      operator_requests: number;
+      outcome?: components["schemas"]["Outcome"] | null;
+      path_positions: number[];
+      role?: string;
+      self_requests: number;
+      status_totals: {
+        [key: string]: number;
+      };
+      step_ids: string[];
+      unknown_callers: number;
+      waiting_operator: number;
+      workspace_id?: string;
+      worst_status?: string;
     };
     GridBody: {
       sections: components["schemas"]["GridSection"][];
@@ -16740,7 +16779,7 @@ export interface components {
       apiVersion: string;
       concurrency?: string;
       contract: components["schemas"]["Contract"];
-      graph: components["schemas"]["Graph"];
+      graph: components["schemas"]["DslGraph"];
       inputs?: {
         [key: string]: components["schemas"]["Input"];
       };

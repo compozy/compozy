@@ -1,7 +1,7 @@
 /** One case: the header stays, and the view below it changes. */
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 
-import { PageContent } from "@compozy/ui";
+import { PageContent, Skeleton } from "@compozy/ui";
 
 import type { CaseViewModel } from "../hooks/use-case-view";
 import { useShowSelection } from "../hooks/use-show-selection";
@@ -16,6 +16,11 @@ import { CaseViewOptions } from "./case-view-options";
 import { CaseViewSwitch } from "./case-view-switch";
 import { EvidenceLegend } from "./evidence";
 import { PathStrip } from "./path-strip";
+
+// The canvas and layout libraries load with the graph view only.
+const CaseGraph = lazy(() =>
+  import("./case-graph").then(module => ({ default: module.CaseGraph }))
+);
 
 function jump(region: HTMLElement | null, stepId: string) {
   const chapter = region?.querySelector<HTMLElement>(`[data-chapter="${CSS.escape(stepId)}"]`);
@@ -69,6 +74,10 @@ export function CaseScreen({
               </>
             ) : view === "lanes" ? (
               <CaseLanes model={model} now={now} />
+            ) : view === "graph" ? (
+              <Suspense fallback={<Skeleton className="h-60 w-full rounded-md" />}>
+                <CaseGraph model={model} />
+              </Suspense>
             ) : (
               <CaseLog kinds={kinds} model={model} onKinds={onKinds} />
             )}

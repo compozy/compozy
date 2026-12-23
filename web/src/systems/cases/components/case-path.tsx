@@ -297,7 +297,8 @@ function Chapter({
   const selected = attempt !== null && model.selectedId === attempt.id;
   return (
     <li
-      className="group/chapter grid scroll-mt-6 grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 @2xl/case:grid-cols-[calc(3rem*var(--user-text-scale,1))_1.75rem_minmax(0,1fr)] @2xl/case:gap-x-4"
+      aria-current={model.pickedSteps.has(step.id) ? "true" : undefined}
+      className="group/chapter aria-[current]:bg-selected grid scroll-mt-6 grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 @2xl/case:grid-cols-[calc(3rem*var(--user-text-scale,1))_1.75rem_minmax(0,1fr)] @2xl/case:gap-x-4"
       data-chapter={step.id}
       tabIndex={-1}
     >

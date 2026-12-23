@@ -116,12 +116,20 @@ export function caseFixture(overrides: Partial<Case> = {}): Case {
     ],
     gaps: [],
     events: [],
+    graph: { nodes: [], edges: [] },
     ...overrides,
   };
 }
 
 export function caseSummaryFixture(overrides: Partial<CaseSummary> = {}): CaseSummary {
-  const { steps: _steps, links: _links, gaps: _gaps, events: _events, ...summary } = caseFixture();
+  const {
+    steps: _steps,
+    links: _links,
+    gaps: _gaps,
+    graph: _graph,
+    events: _events,
+    ...summary
+  } = caseFixture();
   return { ...summary, ...overrides };
 }
 

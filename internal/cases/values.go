@@ -13,6 +13,7 @@ const (
 	kindOutcome         = "outcome"
 	kindPick            = "pick"
 	kindPicked          = "picked"
+	kindPrompted        = "prompted"
 	kindPullRequest     = "pull_request"
 	kindResumed         = "resumed"
 	kindRetried         = "retried"
