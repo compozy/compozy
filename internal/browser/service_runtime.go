@@ -76,6 +76,8 @@ type RuntimeConfig struct {
 	Purges           PurgeRepository
 	Cipher           CookieCipher
 	ProfileIDs       func(context.Context) ([]string, error)
+	// Logins connects the imported logins. An empty value turns them off.
+	Logins LoginImportConfig
 	// LoginImport reports the coarse import state in the browser status.
 	LoginImport LoginImportSummaryFunc
 	state       *runtimeState

@@ -1,8 +1,17 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BrowserApiError } from "../../adapters/browser-http";
+import { browserLoginsApi } from "../../adapters/browser-logins-api";
+import {
+  importedLoginStatusFixture,
+  LOGIN_SOURCES,
+  loginStatusFixture,
+} from "../../mocks/browser-login-import";
 import { browserSignInOutcome, type BrowserSignInRequest } from "../../lib/browser-sign-in";
 import { BrowserNeedsYouCard } from "../browser-needs-you-card";
+import { BrowserSignInCard } from "../browser-sign-in-card";
 
 const request: BrowserSignInRequest = {
   id: "login",
@@ -63,7 +72,7 @@ describe("BrowserNeedsYouCard", () => {
   });
 
   it.each([
-    ["completed", "You signed in from another window. Checkout reviewer continues."],
+    ["completed", "The sign-in is complete. Checkout reviewer continues."],
     [
       "canceled",
       "You declined the request from another window. Checkout reviewer continued without this page.",
@@ -80,5 +89,125 @@ describe("BrowserNeedsYouCard", () => {
     expect(onDismiss).toHaveBeenCalledOnce();
     expect(onOpenTab).not.toHaveBeenCalled();
     expect(onDecline).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["import", "Checkout reviewer continues with your Chrome login"],
+    ["operator", "You signed in from another window. Checkout reviewer continues."],
+  ] as const)("says that the %s completed the request", (completedBy, text) => {
+    card({ outcome: "completed", completedBy });
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+});
+
+describe("BrowserSignInCard", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const scope = { workspaceId: "ws-one", profile: "work" };
+  const importAction = { name: "Import from Chrome" };
+
+  function signIn({
+    logins = loginStatusFixture(),
+    tabId = "brw_staging",
+    readOnly = false,
+    ...overrides
+  }: Partial<BrowserSignInRequest> & {
+    logins?: ReturnType<typeof loginStatusFixture>;
+    tabId?: string;
+    readOnly?: boolean;
+  } = {}) {
+    const status = vi.spyOn(browserLoginsApi, "status").mockResolvedValue(logins);
+    vi.spyOn(browserLoginsApi, "sources").mockResolvedValue(LOGIN_SOURCES.slice(0, 1));
+    const run = vi
+      .spyOn(browserLoginsApi, "start")
+      .mockResolvedValue({ ...logins, state: "importing", operation_id: "op_1" });
+    const operation = vi
+      .spyOn(browserLoginsApi, "operation")
+      .mockResolvedValue({ operation_id: "op_1", result: "running" });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BrowserSignInCard
+          scope={scope}
+          tabId={tabId}
+          request={{ ...request, loginImport: "available", ...overrides }}
+          readOnly={readOnly}
+          onOpenTab={vi.fn()}
+          onDecline={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+    return { status, run, operation, user: userEvent.setup() };
+  }
+
+  it.each<[string, Parameters<typeof signIn>[0]]>([
+    ["the site is imported already", { loginImport: "imported" }],
+    ["the page cannot use an import", { loginImport: "unavailable" }],
+    ["the daemon does not say it", { loginImport: undefined }],
+    ["the request ended", { outcome: "expired" }],
+    ["the viewer cannot act", { readOnly: true }],
+    ["the page is not known yet", { tabId: "" }],
+  ])("offers no import and reads no import state when %s", async (_name, input) => {
+    const { status } = signIn(input);
+    expect(screen.getByRole("region")).toBeInTheDocument();
+    expect(screen.queryByRole("button", importAction)).toBeNull();
+    expect(status).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["before the first import", loginStatusFixture(), true, "Default"],
+    ["after an earlier import", importedLoginStatusFixture(), false, "Default"],
+  ])("imports only the site of the request %s", async (_name, logins, first, source_profile) => {
+    const { run, user } = signIn({ logins });
+    const action = await screen.findByRole("button", importAction);
+    const region = screen.getByRole("region");
+    expect(region).toHaveTextContent(
+      "Your Chrome login for staging.shop.example goes to Default and Agents."
+    );
+    expect(screen.queryAllByRole("checkbox", { name: "Keep in sync" })).toHaveLength(first ? 1 : 0);
+    expect(screen.queryAllByText(/^macOS will ask once/)).toHaveLength(first ? 1 : 0);
+    await user.click(action);
+    await screen.findByRole("status");
+    expect(run.mock.calls.map(([, body]) => body)).toEqual([
+      {
+        source_profile,
+        sites: null,
+        keep_in_sync: first ? true : null,
+        prompt_announced: first,
+        login_request: { workspace_id: "ws-one", tab_id: "brw_staging", request_id: "login" },
+      },
+    ]);
+    for (const name of ["Import from Chrome", "Open tab", "Decline"])
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+  });
+
+  it("keeps the request open when Chrome has no login for the site", async () => {
+    const { operation, user } = signIn({ browserProfile: "staging" });
+    operation.mockResolvedValue({
+      operation_id: "op_1",
+      result: "failed",
+      error: { code: "browser_import_empty", message: "" },
+    });
+    const action = await screen.findByRole("button", importAction);
+    expect(screen.getByRole("region")).toHaveTextContent(
+      "Your Chrome login for staging.shop.example goes to staging."
+    );
+    await user.click(action);
+    expect(
+      await screen.findByText("Chrome has no login for staging.shop.example")
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open tab" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Decline" })).toBeEnabled();
+  });
+
+  it("says that another import runs and lets the operator try again", async () => {
+    const { run, user } = signIn();
+    run.mockRejectedValueOnce(new BrowserApiError("Busy", 409, "browser_login_import_busy"));
+    await user.click(await screen.findByRole("button", importAction));
+    expect(await screen.findByText(/^Another import is running/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", importAction));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
   });
 });

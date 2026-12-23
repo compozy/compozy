@@ -1,6 +1,7 @@
 package macsec_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -177,7 +178,7 @@ func TestSystemOwnItem(t *testing.T) {
 			t.Fatalf("Create(again) error = %v, want ErrExists", err)
 		}
 		got, err := system.ReadSilent(t.Context(), item)
-		if err != nil || string(got) != string(secret) {
+		if err != nil || !bytes.Equal(got, secret) {
 			t.Fatalf("ReadSilent() = %d bytes, %v", len(got), err)
 		}
 		if err := system.Delete(t.Context(), item); err != nil {

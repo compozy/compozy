@@ -60,10 +60,10 @@ func (m *Manager) executeLogin(ctx context.Context, a Actor, op, id string, raw 
 	if err != nil {
 		return nil, err
 	}
-	return m.loginResult(a, op, id, r), nil
+	return m.loginResult(ctx, a, op, id, r)
 }
 
-func (m *Manager) loginResult(a Actor, op, id string, r LoginRequestRecord) any {
+func (m *Manager) loginResult(ctx context.Context, a Actor, op, id string, r LoginRequestRecord) (any, error) {
 	out := LoginResult{LoginRequestRecord: r}
 	if r.Status != loginPending {
 		out.Outcome = r.Status
@@ -79,9 +79,12 @@ func (m *Manager) loginResult(a Actor, op, id string, r LoginRequestRecord) any 
 		if r.CloseReason != "" {
 			result["close_reason"] = string(r.CloseReason)
 		}
-		return result
+		return result, nil
 	}
-	return out
+	if err := m.setLoginImports(ctx, a, &out.LoginRequestRecord); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (m *Manager) ListVaultPolicies(ctx context.Context, a Actor) ([]VaultBrowserPolicy, error) {

@@ -122,6 +122,7 @@ const (
 
 const (
 	loginPending      = "pending"
+	loginCompleted    = "completed"
 	loginDelivered    = "delivered"
 	loginAcknowledged = "acknowledged"
 )
@@ -147,6 +148,7 @@ const (
 	blankURL            = "about:blank"
 	targetPage          = "page"
 	readinessNone       = "none"
+	readinessContent    = "domcontentloaded"
 	targetIFrame        = "iframe"
 	resourceDocument    = "Document"
 	mimePDF             = "application/pdf"
