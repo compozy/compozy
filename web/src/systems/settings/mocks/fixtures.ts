@@ -47,7 +47,11 @@ export const settingsGeneralSectionFixture: SettingsGeneralSection = {
     redact: { enabled: true },
     session_timeout: "0s",
     idle_release_after: "30m0s",
-    terminal: { ...terminalSettingsFixture, appearance: terminalAppearanceFixture },
+    terminal: {
+      ...terminalSettingsFixture,
+      agent_idle_ttl: "10m0s",
+      appearance: terminalAppearanceFixture,
+    },
   },
   config_paths: {
     daemon_info: "/tmp/daemon.json",
