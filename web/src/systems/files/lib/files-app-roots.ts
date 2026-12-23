@@ -13,9 +13,13 @@ export interface FilesAppRootOption {
 const filesProjectRootLabelForLocale = (locale = getLocale()) =>
   m.files_project_root({}, { locale });
 
-/** The checkout first, then every worktree whose checkout is on disk, by name (US-002.AC-3). */
+/**
+ * The checkout first, then every worktree whose checkout is on disk, by name (US-002.AC-3).
+ * `checkoutBranch` comes from the checkout's own listing: the workspace does not name it.
+ */
 export function filesAppRootOptions(
   worktrees: readonly WorktreePayload[] | undefined,
+  checkoutBranch: string | null,
   locale = getLocale()
 ): FilesAppRootOption[] {
   const ready: FilesAppRootOption[] = [];
@@ -26,7 +30,7 @@ export function filesAppRootOptions(
   }
   ready.sort((left, right) => left.label.localeCompare(right.label));
   return [
-    { worktreeId: null, label: filesProjectRootLabelForLocale(locale), branch: null },
+    { worktreeId: null, label: filesProjectRootLabelForLocale(locale), branch: checkoutBranch },
     ...ready,
   ];
 }

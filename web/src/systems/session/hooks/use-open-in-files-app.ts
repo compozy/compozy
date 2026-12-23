@@ -31,7 +31,7 @@ export function useOpenInFilesApp(scope: SessionScope): OpenInFilesApp | null {
           target,
           computerId
         );
-        openFiles(workspaceId, computerId);
+        openFiles(workspaceId, computerId, sessionId);
       });
     };
   }, [computerId, openFiles, queryClient, sessionId, workspaceId]);

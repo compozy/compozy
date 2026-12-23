@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, waitFor } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import { FileImagePreview } from "../file-image-preview";
 import { PNG_BASE64, SVG_WITH_SCRIPT } from "./files-fixtures";
@@ -51,6 +51,45 @@ export const SvgAsImage: Story = {
     );
     await expect(canvasElement.querySelector("svg script")).toBeNull();
   },
+};
+
+/** Wider than the pane, with transparent areas that show the grid. */
+const TRANSPARENT_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><circle cx="500" cy="450" r="320" fill="#0f9d78"/><circle cx="1050" cy="450" r="320" fill="#3a7bd5" fill-opacity="0.6"/></svg>';
+
+export const TransparentFit: Story = {
+  name: "Transparent, fitted",
+  args: { data: btoa(TRANSPARENT_SVG), mimeType: "image/svg+xml", alt: "badge.svg", meta: "248 B" },
+};
+
+export const ActualSize: Story = {
+  name: "Actual size, pans",
+  tags: ["play-fn"],
+  args: TransparentFit.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "100%" }));
+    const viewport = canvas.getByRole("region", { name: "Image viewer: badge.svg" });
+    await expect(canvas.getByRole("img", { name: "badge.svg" }).getBoundingClientRect().width).toBe(
+      1600
+    );
+    await expect(viewport.scrollWidth).toBeGreaterThan(viewport.clientWidth);
+    // Zoom from the fitted view keeps the centre of the image in the centre of the pane.
+    await expect(viewport.scrollLeft).toBeGreaterThan(0);
+  },
+};
+
+export const NarrowLight: Story = {
+  name: "Narrow, light",
+  args: TransparentFit.args,
+  globals: { theme: "light" },
+  decorators: [
+    Story => (
+      <div className="flex w-[280px] flex-col">
+        <Story />
+      </div>
+    ),
+  ],
 };
 
 export const Unsupported: Story = {

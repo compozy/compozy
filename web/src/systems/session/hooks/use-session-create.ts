@@ -9,7 +9,10 @@ import { parseTerminalQuote } from "@/systems/terminal/parts";
 
 import { SessionCreateContext } from "../contexts/session-create-context-value";
 import { clearPendingTerminalQuote, holdPendingTerminalQuote } from "../lib/session-terminal-quote";
-import type { SessionCreateOpenOptions } from "../lib/session-create-target";
+import type {
+  SessionCreatedListener,
+  SessionCreateOpenOptions,
+} from "../lib/session-create-target";
 import type { SessionCreateStore } from "../stores/session-create-store";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useWorktreeScopeId } from "@/hooks/use-window-scope";
@@ -66,6 +69,7 @@ export function useSessionCreateActions() {
       ...(options.computerId ? { computerId: options.computerId } : {}),
       ...(options.fixedComputer ? { fixedComputer: true } : {}),
       ...(options.folderId ? { folderId: options.folderId } : {}),
+      ...(options.onCreated ? { onCreated: options.onCreated } : {}),
       ...(options.workspaceId || options.profile
         ? { target: { project: options.workspaceId, profile: options.profile } }
         : {}),
@@ -118,7 +122,12 @@ export function useSessionCreateActions() {
    * Starts session creation already pointed at one worktree, so the operator is
    * never asked to re-pick the environment they just came from.
    */
-  const openForWorktree = (workspaceId: string, worktreeId: string, computerId?: ComputerId) => {
+  const openForWorktree = (
+    workspaceId: string,
+    worktreeId: string,
+    computerId?: ComputerId,
+    onCreated?: SessionCreatedListener
+  ) => {
     if (workspaceId.trim() === "") {
       toast.error(m.session_actions_choose_a_workspace_before_starting_a_session({}, { locale }));
       return;
@@ -143,6 +152,7 @@ export function useSessionCreateActions() {
             target: { project: workspaceId, remoteWorktreeId: worktreeId },
           }
         : { environment: { kind: "worktree", worktreeId } }),
+      ...(onCreated ? { onCreated } : {}),
     });
   };
 

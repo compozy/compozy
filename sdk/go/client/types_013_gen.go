@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+// InputRef is a daemon API value.
+type InputRef struct {
+	Kind InputRefKind `json:"kind"`
+}
+
+// InputRefKind is a daemon API value.
+type InputRefKind string
+
+// InputType is a daemon API value.
+type InputType string
+
+// InspectRequest is a daemon API value.
+type InspectRequest struct {
+	Protocol     string `json:"protocol"`
+	ControllerID string `json:"controller_computer_id"`
+	SessionID    string `json:"session_id"`
+	RequestID    string `json:"request_id,omitempty"`
+}
+
 // Inspection is a daemon API value.
 type Inspection struct {
 	ChainRoot     MoveIdentity
@@ -426,20 +445,3 @@ type LoginResult struct {
 
 // LoginRuntime is a daemon API value.
 type LoginRuntime string
-
-// LogsListResponse is a daemon API value.
-type LogsListResponse struct {
-	Events []LogEventPayload `json:"events"`
-}
-
-// LogsResult is a daemon API value.
-type LogsResult struct {
-	HasMore          bool       `json:"has_more"`
-	TabID            string     `json:"tab_id"`
-	Entries          []LogEntry `json:"entries"`
-	NextAfterSeq     uint64     `json:"next_after_seq"`
-	DroppedBeforeSeq uint64     `json:"dropped_before_seq"`
-}
-
-// LookupState is a daemon API value.
-type LookupState string

@@ -7,6 +7,23 @@ import (
 	"time"
 )
 
+// LoopGenerationOutput is a daemon API value.
+type LoopGenerationOutput struct {
+	Generation      int64                `json:"generation,omitzero"`
+	NodeID          string               `json:"node_id"`
+	ItemIndex       int                  `json:"item_index,omitzero"`
+	Status          string               `json:"status"`
+	OutputRef       string               `json:"output_ref,omitempty"`
+	ExecutionID     string               `json:"execution_id,omitempty"`
+	SessionID       string               `json:"session_id,omitempty"`
+	ChildLoopRunID  string               `json:"child_loop_run_id,omitempty"`
+	ResolvedRuntime *LoopResolvedRuntime `json:"resolved_runtime,omitzero"`
+	Attempt         int                  `json:"attempt,omitzero"`
+	NextAttemptAt   *time.Time           `json:"next_attempt_at,omitempty"`
+	FailureClass    string               `json:"failure_class,omitempty"`
+	Disposition     string               `json:"disposition,omitempty"`
+}
+
 // LoopGenerationPayload is a daemon API value.
 type LoopGenerationPayload struct {
 	Generation       int64                    `json:"generation"`
@@ -423,20 +440,3 @@ type LoopRunProgress struct {
 	StepsDone  int `json:"steps_done"`
 	StepsTotal int `json:"steps_total"`
 }
-
-// LoopRunResponse is a daemon API value.
-type LoopRunResponse struct {
-	Run                  LoopRunPayload             `json:"run"`
-	ExecutedDefinition   *LoopDefinitionDocument    `json:"executed_definition,omitzero"`
-	MaterializedContract LoopContract               `json:"materialized_contract"`
-	EffectiveConfig      LoopEffectiveConfig        `json:"effective_config"`
-	Generations          []LoopGenerationPayload    `json:"generations,omitempty"`
-	NodeControls         []LoopNodeControlPayload   `json:"node_controls"`
-	Waits                []LoopNodeWaitPayload      `json:"waits"`
-	Requests             []LoopRequestPayload       `json:"requests"`
-	Amendments           []LoopNodeAmendmentPayload `json:"amendments"`
-	WatchEvents          *LoopWatchEventsState      `json:"watch_events,omitzero"`
-}
-
-// LoopRunStatus is a daemon API value.
-type LoopRunStatus string

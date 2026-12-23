@@ -148,13 +148,25 @@ describe("product preload contract", () => {
     expect(open({ path: "~//host/x", roots: [] })).toBe(false);
   });
 
-  it("Should accept only the three open results and the six error codes", () => {
+  it("Should accept only the four open target kinds", () => {
+    const list = (value: unknown) => validProductResponse("files.list_open_targets", value);
+    const target = { id: "x", label: "X", supportsLine: false };
+    const kinds = ["editor", "default", "terminal", "reveal"];
+    expect(list(kinds.map(kind => ({ ...target, kind })))).toBe(true);
+    expect(list([{ ...target, kind: "browser" }])).toBe(false);
+    expect(list([{ ...target, kind: "editor", bundle: "com.example" }])).toBe(false);
+  });
+
+  it("Should accept only the three open results and the declared error codes", () => {
     const result = (value: unknown) => validProductResponse("files.open_in_editor", value);
     expect(result({ status: "opened" })).toBe(true);
     expect(result({ status: "cancelled" })).toBe(true);
     for (const code of [
       "not_found",
       "not_a_file",
+      "unsafe_file",
+      "target_unknown",
+      "target_unavailable",
       "editor_invalid",
       "editor_unavailable",
       "editor_not_configured",

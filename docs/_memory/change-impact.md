@@ -1,3 +1,67 @@
+## Files app: live HTML, tabs, one file menu and Add to chat — 2026-12-23
+
+- **Behavior.** Files keeps files in tabs with a history and a start view. The tree filter also finds files in folders that were never
+  opened. The tree, the Git status and the open file refresh on focus and at the end of a turn. One menu serves the tree, the viewer and
+  the Changes header. Add to chat fills a session composer and never sends. Files stays read-only.
+- **HTML preview.** `POST .../files/previews` gives a capability URL for one HTML file. The daemon serves the page in an opaque origin
+  (CSP `sandbox` without `allow-same-origin`), so its scripts have no access to the app, the API or a credential. The page loads assets from its
+  root and data files from its own folder and below. `revision` moves when one of the first 256 files that it loaded changes.
+- **Public surfaces.** New HTTP operations `createFilePreview`, `createWorktreeFilePreview` and `readFilePreview`. The raw-bytes routes get
+  `?download=1`. OpenAPI and both SDK clients carry them. No CLI verb changes. UDS does not mount the preview routes.
+- **Security headers.** The app CSP changes `frame-src` from `'none'` to `'self'`. Every response except a preview has
+  `X-Frame-Options: DENY`. The preview token never reaches a log or a trace, and the read route drops cookies and `Authorization`.
+- **Remote tunnel.** The remote boundary refuses both mint routes and the read route with `404 route_not_remote`. A remote computer
+  and a hosted address keep the static preview without scripts.
+- **Desktop.** Open in gets more editors, terminals and Default app. Default app refuses programs, scripts, installers and shortcuts, and asks
+  for an unknown type. A desktop app from before this change shows its own shorter list. On macOS, an app counts as installed only when its
+  real path is below `/System/Applications`, `/Applications` or `~/Applications`, so a bundle in a project is never listed or launched.
+- **User state (SD-013, L-040).** No SQLite, `config.toml` or layout migration. Browser storage only: `compozy:files:v1:*` gets `roots` with the
+  tabs and keeps `worktreeId` and `path`, so an older client still opens the last file. New keys are `compozy:files:tree:v1` and
+  `compozy:files:viewer-wrap:v1`. `compozy:files:viewer-mode:v1` gets `htmlWidth`. Preview URLs are in daemon memory only.
+- **Compatibility.** The HTTP change is additive. In the Files menus, **Copy relative path** replaces **Copy path**.
+- **Native tools.** Not affected. No tool reads, lists or previews a file.
+- **Extensibility, hooks and config.** No new hook, permission or key. App tokens cannot mint a preview. An extension panel is not a preview
+  and does not change. A page that framed the CompozyOS app from another site was already refused by `frame-ancestors`.
+- **Isolation.** The mint route uses the profile and workspace checks of the other file routes. A preview is confined to its root, refuses
+  sensitive files, and ends when its workspace or worktree is removed or moved. A mention to a session outside the file's root becomes
+  an absolute path in plain text. A drag between computers is refused.
+- **Web and docs.** Both site locales update the Files pages, except the Review panel page. The official skill updates `SKILL.md`,
+  `runtime-operations.md` and `app-sdk.md`.
+- **QA.** `ET-files-app` gets steps 14–25, `ET-files-search` steps 15 and 16, and `APP-open-in-targets` steps 11–13.
+  `ET-transcript-paths-files-app` and `APP-open-transcript-paths-in-editor` carry an impact note. No new step is walked.
+
+## Import of Chrome logins in the Browser (`browser-login-import`, PR #2508) — 2026-12-23
+
+- **Behavior.** On a Mac, the operator imports Chrome logins into **Default** and **Agents** from the start view, Settings or a sign-in
+  request. **Keep in sync** copies later changes from Chrome every 30 seconds. **Remove imported logins** deletes them from each jar.
+- **User state / SQLite (L-040).** Migration `00266` adds `browser_login_imports`, `browser_login_import_sites` and
+  `browser_login_records`. No existing row changes. The keychain record key seals each record. `app_metadata` gains three
+  `browser.login.*` keys. The deletion of a CompozyOS profile deletes its rows.
+- **Desktop cookie store.** The signed macOS app encrypts a cookie at its next write. This change is one-way: an earlier app cannot read
+  these cookies and can damage the store. The release note says so. The `macos_signing_check` input of the release workflow builds and signs
+  the app without a publication.
+- **Config.** `browser.cookie_import_enabled` is `true` by default. An explicit `false` stays, stops the sync and hides the import. Agents
+  still cannot write it.
+- **HTTP, UDS and CLI.** `/api/browser/logins*` and `compozy browser logins status|sync|remove` are new. An import starts only in a
+  registered app window. A sign-in request gains `login_import` and `completed_by`. An attention notice gains `resource` and `action`.
+- **Compatibility (SD-013).** `compozy browser profiles import`, `compozy browser profiles import-sources` and their routes stay for one
+  release. They still parse the old fields, import nothing and name the replacement. **Delete them, their contract types and the shim in
+  v0.10.0.** No shipped host could complete an import with them.
+- **Native tools.** `compozy__browser_status` gains `login_import` with `supported` and `state`. `compozy__browser_request_login` keeps its
+  outcomes. An import returns `completed`.
+- **Permissions and isolation.** One import belongs to one CompozyOS profile. Projects and User share its jars. Agents read only the coarse
+  state. Extensions and app tokens get `browser_operator_only`. Remote clients get `browser_login_import_local_only`. Only the local
+  operator sees sites and Chrome profile names. Logs, errors, events, notices and Journal entries name none of them.
+- **Accepted risk.** A process of the same macOS user is not an isolation boundary. The site page lists this limit and the others of ADR-005.
+- **Hooks, extensions and SDKs.** No new hook, permission or extension method. The generated clients gain the new routes and fields.
+- **Web.** The start card, the site list, the request card, the Settings row, the Journal labels and the notice text are new in English and
+  Brazilian Portuguese. The consent wizard of the cookie import is gone.
+- **Docs and skill.** The page `browser/chrome-logins` is new in both languages. The Browser and `desktop-release` pages, the glossary entry
+  **Login import** and the official `browser.md` reference change. The anchor `#import-cookies-for-agents` is gone.
+- **QA.** `BR-browser-import-chrome-logins` owns the new walk. `BR-browser-bind-import-consent` now covers the retired commands and routes.
+  `BR-browser-resolve-login` and `BR-browser-isolate-accounts` get new sections. They are not walked. The macOS prompt needs the operator and
+  a signed build.
+
 ## Phone app links and remote updates — 2026-12-22
 
 - **Links.** A link from another app or a web page no longer opens a screen of the phone app. A link that launches the app shows the first

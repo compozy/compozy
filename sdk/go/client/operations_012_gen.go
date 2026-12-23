@@ -10,6 +10,63 @@ import (
 	"strings"
 )
 
+// DeleteSessionFolder Delete a session folder; its sessions return to the workspace root
+func (c *Client) DeleteSessionFolder(ctx context.Context, params DeleteSessionFolderParams) (*SessionFoldersResponse, error) {
+	path := "/api/workspaces/{workspace_id}/session-folders/{folder_id}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{folder_id}", url.PathEscape(params.FolderID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionFoldersResponse
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteSessionSideParams carries the path, query, and header parameters.
+type DeleteSessionSideParams struct {
+	WorkspaceID            string  `url:"workspace_id"`
+	SessionID              string  `url:"session_id"`
+	SideID                 string  `url:"side_id"`
+	ExpectedFamilyRevision string  `url:"expected_family_revision"`
+	Profile                *string `url:"profile"`
+}
+
+// DeleteSessionSide Delete a side chat, its replaced predecessors and their delegated subagents
+func (c *Client) DeleteSessionSide(ctx context.Context, params DeleteSessionSideParams) (*DeleteSideFamilyResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{side_id}", url.PathEscape(params.SideID))
+	query := url.Values{}
+	query.Set("expected_family_revision", params.ExpectedFamilyRevision)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out DeleteSideFamilyResponse
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteSettingsHookParams carries the path, query, and header parameters.
+type DeleteSettingsHookParams struct {
+	Name        string  `url:"name"`
+	Scope       *string `url:"scope"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
 // DeleteSettingsHook Delete one settings-backed hook declaration
 func (c *Client) DeleteSettingsHook(ctx context.Context, params DeleteSettingsHookParams) (*SettingsApplyResponse, error) {
 	path := "/api/settings/hooks/{name}"
@@ -380,66 +437,4 @@ type DisableSkillParams struct {
 	Workspace *string `url:"workspace"`
 	Profile   *string `url:"profile"`
 	ForAgent  *string `url:"for_agent"`
-}
-
-// DisableSkill Disable one skill
-func (c *Client) DisableSkill(ctx context.Context, params DisableSkillParams) (*SkillActionResponse, error) {
-	path := "/api/skills/{name}/disable"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.ForAgent != nil {
-		query.Set("for_agent", *params.ForAgent)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SkillActionResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DismissAccountSignInNotices Dismiss sign-in notices on this installation
-func (c *Client) DismissAccountSignInNotices(ctx context.Context) error {
-	path := "/api/account/sign-in-notices/dismiss"
-	return c.doContent(ctx, "POST", path, nil, nil, nil, "", "")
-}
-
-// DismissAgentInstanceProposalParams carries the path, query, and header parameters.
-type DismissAgentInstanceProposalParams struct {
-	ID       string  `url:"id"`
-	ReportID string  `url:"report_id"`
-	Profile  *string `url:"profile"`
-}
-
-// DismissAgentInstanceProposal Dismiss an instance proposal
-func (c *Client) DismissAgentInstanceProposal(ctx context.Context, params DismissAgentInstanceProposalParams, body AgentInstancePickRequest) (*AgentInstanceDispositionResponse, error) {
-	path := "/api/agent-instances/{id}/reports/{report_id}/dismiss"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	path = strings.ReplaceAll(path, "{report_id}", url.PathEscape(params.ReportID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceDispositionResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DismissAutomationSuggestionParams carries the path, query, and header parameters.
-type DismissAutomationSuggestionParams struct {
-	WorkspaceID  string `url:"workspace_id"`
-	SuggestionID string `url:"suggestion_id"`
 }

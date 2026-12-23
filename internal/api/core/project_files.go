@@ -18,6 +18,7 @@ type FileTreeReader interface {
 	List(context.Context, projectfiles.Root, string, projectfiles.ListOptions) (projectfiles.Listing, error)
 	Read(context.Context, projectfiles.Root, string, projectfiles.ReadOptions) (projectfiles.Content, error)
 	Open(context.Context, projectfiles.Root, string) (projectfiles.OpenedFile, error)
+	Stat(context.Context, projectfiles.Root, []string) ([]projectfiles.FileFacts, error)
 }
 
 func (h *BaseHandlers) ListFileEntries(c *gin.Context)        { h.listProjectFiles(c) }

@@ -1,8 +1,9 @@
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { useState } from "react";
 
 import {
   filesErrorCode,
+  type FileEntriesResponse,
   type FileEntry,
   type FileRootPayload,
   type FilesRootRef,
@@ -16,13 +17,20 @@ import {
 import { requestFreshListing, requestFreshListings } from "../lib/fresh-listings";
 import { pruneCollapsedListings } from "../lib/listing-cache";
 import { filesKeys } from "../lib/query-keys";
-import { fileEntriesOptions } from "../lib/query-options";
+import { ENTRIES_STALE_MS, fileEntriesOptions } from "../lib/query-options";
+import { mergeExpansion } from "../lib/tree-expansion";
 
 export type FileTreeRootState =
   | { status: "loading" }
   | { status: "unavailable" }
   | { status: "error"; message: string; retry: () => void }
-  | { status: "ready"; root: FileRootPayload; statusUnavailable: boolean };
+  | {
+      status: "ready";
+      root: FileRootPayload;
+      statusUnavailable: boolean;
+      /** The latest read of a folder on screen failed: its rows are the last loaded ones. */
+      stale: boolean;
+    };
 
 export interface FileTreeBridge {
   root: FileTreeRootState;
@@ -37,8 +45,18 @@ export interface FileTreeBridge {
   failed: FileTreeFolderFailure[];
   /** The tree asked for a directory's children (`dir/`). */
   expand: (directory: string) => void;
-  /** The tree's expanded directories (`dir/`) changed, collapses included. */
-  expandedChanged: (directories: readonly string[]) => void;
+  /** Expanded directories (`dir/`), those that are not listed yet included. */
+  expanded: readonly string[];
+  /**
+   * The tree's expanded directories changed, collapses included. `shown` is every row the tree
+   * holds, and `previous` is the expansion that keeps the directories it does not show (by
+   * default the current one). The answer is the whole expansion.
+   */
+  expandedChanged: (
+    directories: readonly string[],
+    shown: readonly string[],
+    previous?: readonly string[]
+  ) => string[];
   refresh: () => void;
 }
 
@@ -52,6 +70,25 @@ function addListings(current: readonly string[], next: readonly string[]): reado
   const known = new Set(current);
   const missing = next.filter(path => !known.has(path));
   return missing.length === 0 ? current : [...current, ...missing];
+}
+
+/**
+ * Whether `listing` still tells what its folder holds: the last read brought it, no other read is
+ * on the way, and it is fresh. An older one can lack a folder that was created after it.
+ */
+function isCurrentListing(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  listing: FileEntriesResponse
+): boolean {
+  const query = queryClient.getQueryCache().find({ queryKey });
+  return (
+    query !== undefined &&
+    query.state.data === listing &&
+    query.state.status === "success" &&
+    query.state.fetchStatus === "idle" &&
+    !query.isStaleByTime(ENTRIES_STALE_MS)
+  );
 }
 
 /** Listing paths shown now: the root, the open file's ancestors, and every open requested folder. */
@@ -82,12 +119,22 @@ function shownListings(
  */
 export function useFileTreeBridge(
   root: FilesRootRef,
-  options: { showIgnored: boolean; revealPath?: string | null }
+  options: {
+    showIgnored: boolean;
+    revealPath?: string | null;
+    /** Directories (`dir/`) left expanded last time: they list together with the root. */
+    initialExpanded?: readonly string[];
+  }
 ): FileTreeBridge {
   const { showIgnored, revealPath } = options;
   const queryClient = useQueryClient();
-  const [requested, setRequested] = useState<readonly string[]>([""]);
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const [requested, setRequested] = useState<readonly string[]>(() => [
+    "",
+    ...(options.initialExpanded ?? []).map(listingPath),
+  ]);
+  const [open, setOpen] = useState<ReadonlySet<string>>(
+    () => new Set((options.initialExpanded ?? []).map(listingPath))
+  );
   // The open file's ancestors load with the tree, so a link click reveals it (US-005.AC-1).
   const shown = shownListings(requested, open, revealPath ? ancestorListings(revealPath) : []);
   const results = useQueries({
@@ -99,6 +146,13 @@ export function useFileTreeBridge(
   const truncated: string[] = [];
   const empty: string[] = [];
   const failed: FileTreeFolderFailure[] = [];
+  const outdated: string[] = [];
+  // Listings that name all that their folder held when they were read.
+  const whole: { path: string; listing: FileEntriesResponse }[] = [];
+  const addListing = (path: string, listing: FileEntriesResponse) => {
+    entries.push(...listing.entries);
+    if (showIgnored && !listing.truncated) whole.push({ path, listing });
+  };
   let statusUnavailable = false;
   shown.forEach((path, index) => {
     const result = results[index];
@@ -118,44 +172,57 @@ export function useFileTreeBridge(
       });
     }
     if (!result.data) return;
-    entries.push(...result.data.entries);
+    if (result.isError) outdated.push(path);
+    addListing(path, result.data);
     if (result.data.truncated) truncated.push(path);
     if (result.data.entries.length === 0 && path !== "") empty.push(path);
-    statusUnavailable ||= result.data.status_unavailable === true;
+    if (result.data.status_unavailable === true) statusUnavailable = true;
   });
   // Collapsed folders keep their cached rows (filter, re-expansion) without an observer.
   const shownSet = new Set(shown);
   for (const path of requested) {
     if (shownSet.has(path)) continue;
     const cached = queryClient.getQueryData(fileEntriesOptions(root, path, showIgnored).queryKey);
-    if (cached) entries.push(...cached.entries);
+    if (cached) addListing(path, cached);
   }
 
+  const paths = entries.map(treePath);
+  // A saved or open folder that its parent does not list was deleted, or is an ignored one that the
+  // view leaves out: no note is about it.
+  const listed = new Set(paths);
+  const isUnlisted = (path: string) => {
+    const parent = path.split("/").slice(0, -1).join("/");
+    const answered = results[shown.indexOf(parent)]?.data !== undefined;
+    return answered && !truncated.includes(parent) && !listed.has(`${path}/`);
+  };
   const rootResult = results[0];
+  const rootGone = filesErrorCode(rootResult?.error) === "root_unavailable";
   let rootState: FileTreeRootState;
   if (!rootResult || rootResult.isPending) {
     rootState = { status: "loading" };
-  } else if (rootResult.isError) {
-    rootState =
-      filesErrorCode(rootResult.error) === "root_unavailable"
-        ? { status: "unavailable" }
-        : {
-            status: "error",
-            message: rootResult.error.message,
-            retry: () => void rootResult.refetch(),
-          };
+  } else if (rootGone) {
+    rootState = { status: "unavailable" };
+  } else if (rootResult.data) {
+    // A failed refresh keeps the tree, and with it the scroll and the open folders.
+    const stale = outdated.some(path => path === "" || !isUnlisted(path));
+    rootState = { status: "ready", root: rootResult.data.root, statusUnavailable, stale };
   } else {
-    rootState = { status: "ready", root: rootResult.data.root, statusUnavailable };
+    rootState = {
+      status: "error",
+      message: rootResult.error?.message ?? "",
+      retry: () => void rootResult.refetch(),
+    };
   }
 
+  const expanded = [...open].map(path => `${path}/`);
   return {
     root: rootState,
-    paths: entries.map(treePath),
+    paths,
     loadingPaths,
     decorations: entriesDecorations(entries),
     truncated,
-    empty,
-    failed,
+    empty: empty.filter(path => !isUnlisted(path)),
+    failed: failed.filter(failure => !isUnlisted(failure.path)),
     expand: directory => {
       const path = listingPath(directory);
       // Re-expanding a folder whose listing failed asks again; `retry: false` never would.
@@ -163,12 +230,21 @@ export function useFileTreeBridge(
       if (failure) failure.retry();
       else setRequested(current => addListings(current, [path]));
     },
-    expandedChanged: directories => {
-      const next = new Set(directories.map(listingPath));
+    expanded,
+    expandedChanged: (directories, treeRows, previous = expanded) => {
+      const complete = whole.flatMap(({ path, listing }) => {
+        const { queryKey } = fileEntriesOptions(root, path, showIgnored);
+        if (!isCurrentListing(queryClient, queryKey, listing)) return [];
+        return [path === "" ? "" : `${path}/`];
+      });
+      const rows = { shown: treeRows, listed: paths, complete };
+      const merged = mergeExpansion(previous, directories, rows);
+      const next = new Set(merged.map(listingPath));
       setOpen(current => (sameSet(current, next) ? current : next));
       // Keep the collapsed-folder cache bounded; forgotten folders list again when reopened.
       const dropped = new Set(pruneCollapsedListings(queryClient, root));
       if (dropped.size > 0) setRequested(current => current.filter(path => !dropped.has(path)));
+      return merged;
     },
     // Only shown folders refetch, each bypassing the daemon's status snapshot; collapsed ones
     // are just marked stale (`invalidateQueries` refetches active queries only).

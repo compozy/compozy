@@ -6,6 +6,7 @@ import {
   withSessionMentionRecent,
   writeSessionMentionRecents,
 } from "@/systems/session";
+import { canMentionPath } from "@/systems/session/lib/path-mention-token";
 
 import { createSessionCommandFormatter } from "../session-command-formatter";
 import { agentMentionDirectives, sessionMentionDirectives } from "../session-directive-registry";
@@ -144,6 +145,16 @@ describe("mention tokens", () => {
     expect(pathMentionToken("@notes.md")).toBe('@"@notes.md"');
     expect(pathMentionToken("session:notes.md")).toBe('@"session:notes.md"');
     expect(pathMentionToken("docs/session:notes.md")).toBe("@docs/session:notes.md");
+  });
+
+  it("Should refuse a path that no token of the daemon's grammar can name", () => {
+    for (const path of ['my "a".ts', '"a".ts', 'src/"a"', "a\nb.ts", "a\rb.ts"]) {
+      expect(canMentionPath(path)).toBe(false);
+    }
+    // Without quotes around it, a quote inside a path is an ordinary character.
+    for (const path of ['src/a"b.ts', "docs/My Notes.md", "src/a.ts"]) {
+      expect(canMentionPath(path)).toBe(true);
+    }
   });
 
   it("Should label chips by name, folder with a slash, untitled session by id", () => {

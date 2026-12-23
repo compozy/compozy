@@ -1,6 +1,10 @@
 package ginutil
 
 import (
+	"net/http"
+	"strings"
+
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/telemetry"
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
@@ -16,7 +20,13 @@ func traceRequests() gin.HandlerFunc {
 		otelgin.WithMeterProvider(telemetry.MeterProvider()),
 		otelgin.WithPropagators(telemetry.Propagator()),
 		otelgin.WithSpanNameFormatter(requestSpanName),
+		otelgin.WithFilter(traceable),
 	)
+}
+
+// traceable skips preview reads: a span records the URL path, and theirs carries a credential.
+func traceable(request *http.Request) bool {
+	return !strings.HasPrefix(request.URL.Path, contract.FilePreviewPathPrefix)
 }
 
 // requestSpanName is "<METHOD> <route template>", or "HTTP <METHOD>" when no route matched.
