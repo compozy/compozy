@@ -186,7 +186,7 @@ func (s *DriverSnapshotSource) AXTree(ctx context.Context) ([]AXNode, error) {
 					n.Password = p.Value.text() == cdpTrue
 				}
 			}
-			if n.Role == "textbox" && n.Value != "" && !n.Password {
+			if n.Role == roleTextbox && n.Value != "" && !n.Password {
 				n.Password = s.passwordField(ctx, n.NodeRef)
 			}
 			nodes = append(nodes, n)

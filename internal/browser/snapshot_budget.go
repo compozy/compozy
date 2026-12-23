@@ -16,9 +16,9 @@ const (
 
 // Controls and cells take their name from their content. Their child text repeats it.
 var controlRoles = map[string]bool{
-	"button": true, "link": true, "checkbox": true, "radio": true, "switch": true, "option": true,
-	"menuitem": true, "menuitemcheckbox": true, "menuitemradio": true, "tab": true, "treeitem": true,
-	"slider": true, "spinbutton": true, "combobox": true, "textbox": true, "searchbox": true,
+	roleButton: true, roleLink: true, "checkbox": true, "radio": true, "switch": true, "option": true,
+	"menuitem": true, "menuitemcheckbox": true, "menuitemradio": true, roleTab: true, "treeitem": true,
+	"slider": true, "spinbutton": true, "combobox": true, roleTextbox: true, "searchbox": true,
 	"listbox": true, "heading": true,
 }
 
