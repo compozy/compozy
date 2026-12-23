@@ -71,13 +71,14 @@ func selectedSites(hosts []string) ([]string, error) {
 }
 
 const (
-	defaultDestination = "default"
+	// DefaultDestination is the browser profile of the operator.
+	DefaultDestination = "default"
 	agentsDestination  = "compozy_agents"
 )
 
 // destinationProfiles serves the operator and the agents with one import (ADR-003).
 func destinationProfiles() []string {
-	return []string{defaultDestination, agentsDestination}
+	return []string{DefaultDestination, agentsDestination}
 }
 
 // identity is equal for two clicks on the same action. The notice is not part of the action.
