@@ -1,0 +1,111 @@
+---
+id: BR-browser-import-chrome-logins
+area: BR
+title: Import Chrome logins, keep them in sync and remove them
+persona: Dora
+journey: J-integrated-browser
+expected: One import gives Default and Agents the chosen logins. Accounts in use stay, the sync never opens a macOS prompt, and a removal takes every imported login back.
+entry_points: Browser start view; Settings → Browser → Profiles and sign-ins → Chrome logins; compozy browser logins
+qa_status: untested
+bug_ids:
+fix_status:
+retest_status:
+fix_commits:
+evidence:
+last_report:
+overlaps: BR-browser-resolve-login; BR-browser-isolate-accounts
+---
+
+Browser login import · US-001 to US-003 · US-005 to US-007 · E2E-001 to E2E-003
+
+## Safety
+
+- Use a synthetic Chrome folder, synthetic cookies and fixture sites. Point `COMPOZY_BROWSER_CHROME_USER_DATA_DIR` at that folder.
+- Never read a personal Chrome profile. Never open a keychain prompt on a shared Mac.
+- Use a daemon with a synthetic key for every step outside **Check the macOS prompt**.
+- Only the operator walks **Check the macOS prompt**, with a signed build and a disposable macOS account.
+- Keep cookie values, site names and Chrome profile names out of the evidence.
+
+## Import all sites
+
+1. Open **Browser** with no earlier import. Check **Stay signed in to your sites** on the start view.
+   Before any click, check the destinations, the sentence about agents and the sentence about accounts in use.
+2. Sign in to one fixture site in **Agents** with a different account.
+3. Select **Import from Chrome**. With two Chrome profiles, check that a selector appears before the import starts.
+   Check that the last used Chrome profile is the default.
+4. Verify the number of imported sites. Verify that one site kept its account.
+5. Open an imported site in **Default** and in **Agents**. Expect the synthetic Chrome account in both.
+   Open the site of step 2 in **Agents**. Expect the account of step 2.
+6. Open the start view again. Verify that the card does not return. Repeat on a new CompozyOS profile with **Not now**.
+   Verify that **Settings → Browser** keeps **Import from Chrome**.
+7. Repeat with no open page. Verify that **Settings** names each waiting destination.
+   Restart the daemon, then open an imported site. Verify the account on the first load.
+8. Select the import twice. Expect one import. Start a different import during it and expect the busy message.
+
+## Choose sites
+
+1. Select **Choose sites**. Verify that every site is selected. Search for one site.
+2. Clear every site. Verify that the import action is not available.
+3. Select all sites except one, then import. Verify that the cleared site asks for a sign-in in both destinations.
+4. Sign in to a chosen site with a different account and import it again. Verify that the Chrome account replaces it.
+5. Add a new site to the synthetic Chrome folder. Verify that the sync does not add it.
+6. Repeat with at least 2,000 sites. Verify that the list scrolls and the search responds without a delay.
+
+## Keep in sync
+
+1. Import all sites with **Keep in sync** selected. Change one login in the synthetic Chrome folder.
+   Verify the change in both destinations within two minutes.
+2. Add a site to the folder. Verify that the sync adds it.
+3. Delete a login from the folder. Verify that both destinations keep it.
+4. Stop CompozyOS, change a login and start CompozyOS. Verify the change without an action.
+5. Clear **Keep in sync** in Settings, then change a login. Verify that nothing changes in CompozyOS.
+   Run `compozy browser logins status`. Compare the state with Settings.
+6. Select **Clear cookies and cache** for **Agents**. Verify that **Keep in sync** turns off and that no login returns there.
+
+## Review each paused state
+
+1. Refuse the synthetic key. Verify the reason and **Allow sync** in Settings. Run `compozy browser logins sync on`.
+   Expect `browser_login_import_needs_app`.
+2. Lock the synthetic keychain. Verify that a headless page opens without the imported logins.
+   Unlock it. Verify that the sync continues and the logins return.
+3. Delete the synthetic key of the imported logins. Verify the text about the reset keychain and the new import action.
+4. Remove the Chrome profile from the folder. Verify the reason. Verify that the imported logins stay.
+5. Use an unknown cookie format. Verify the update message and that nothing changes.
+
+## Remove the imported logins
+
+1. Import into **Default**, **Agents** and one named profile. Use a sign-in request for the named profile.
+2. Select **Remove imported logins**. Check the sentence about data outside cookies. Confirm.
+3. Verify that each imported site asks for a sign-in in all three profiles. Verify that other sites keep their accounts.
+4. Verify that the synthetic Chrome folder did not change.
+5. Repeat with the desktop app closed. Verify that Settings and the CLI name the waiting destination.
+   Open the app. Verify that the login is gone before the first page loads.
+6. Remove, then import from a different Chrome profile while **Agents** is closed. Expect only the new account.
+
+## Check who can use the import
+
+1. Set `browser.cookie_import_enabled = false`. Verify that every import action disappears and the sync stops.
+   Verify that the imported logins stay and that a removal works.
+2. As an agent, call `compozy__browser_status`. Expect only `supported` and `state` in `login_import`.
+   Call the import, sync, site list and removal routes. Expect `browser_operator_only`.
+3. Open CompozyOS from a phone and from a Remote Computer. Verify that no import action appears.
+   Call a login route from the remote client. Expect `browser_login_import_local_only`.
+4. Start an import from the CLI identity through HTTP. Expect `browser_login_import_needs_app`.
+5. Set `browser.executable_path`. Verify the message about the custom browser path.
+
+## Check the reports
+
+1. Verify one notice for each import. Select it and check that **Settings → Browser** opens. Repeat in Brazilian Portuguese.
+2. Select **User** in the Journal. Verify one entry for each import and each removal, with a localized label.
+3. Search the logs, events, notices and Journal for a synthetic cookie name, value, site and Chrome profile name. Expect no match.
+
+## Check the macOS prompt
+
+The operator walks this section with a signed build.
+
+1. Start CompozyOS, restart it and have an agent open a page. Verify that no keychain prompt opens.
+2. Select **Import from Chrome**. Verify that the card explains **Always Allow** before the click.
+3. Select **Deny**. Verify that nothing was imported and that **Try again** is available.
+4. Select **Try again**, then **Allow**. Verify the import, the paused sync and **Allow sync** in Settings.
+5. Select **Allow sync**, then **Always Allow**. Verify that the sync continues.
+6. Restart the daemon. Verify that the sync continues with no prompt.
