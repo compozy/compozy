@@ -25,6 +25,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/workspacedb"
+	"github.com/compozy/compozy/internal/vault"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -258,6 +259,8 @@ func (h *loginImportHome) start(t *testing.T) {
 	t.Helper()
 	state := &bootState{registry: h.db, logger: discardLogger()}
 	state.cfg.Browser.Enabled, state.cfg.Browser.CookieImportEnabled = true, true
+	// The key file of this home. The checkpoints never use a keychain here.
+	noEnv := func(string) (string, bool) { return "", false }
 	app := new(desktoprelay.Hub)
 	app.ReportApp([]string{desktoprelay.CapabilityCookieEncryption})
 	parts := newBrowserLogins(
@@ -268,7 +271,7 @@ func (h *loginImportHome) start(t *testing.T) {
 		Runtime: browser.RuntimeConfig{
 			Catalog: &globaldb.BrowserCatalog{DB: h.db.DB()},
 			Purges:  browserPurges{db: h.db.DB()},
-			Cipher:  newBrowserCookieCipher(h.dir),
+			Cipher:  browserCookieCipher{keys: vault.NewFileKeyProvider(h.dir, noEnv)},
 			Logins:  parts.config(),
 		},
 		OpenPage: func(_ context.Context, profile headless.Profile) (browser.PageDriver, error) {
