@@ -138,7 +138,7 @@ export function PageNote({
   onLoad: () => void;
 }) {
   const locale = useLocale();
-  return steps.map(step => {
+  const notes = steps.map(step => {
     if (!step.next_cursor) return null;
     const state = model.paging.stateOf(step.id);
     return (
@@ -176,6 +176,7 @@ export function PageNote({
       </div>
     );
   });
+  return <>{notes}</>;
 }
 
 /** When the group's attempts ran, from the step totals: the first page does not change it. */
