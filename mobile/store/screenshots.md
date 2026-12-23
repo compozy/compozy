@@ -24,15 +24,15 @@ Store Connect needs no iPad shots.
 
 ## Shots
 
-| #   | Screen (`_uiux.md`)                     | State to show                                                                              | Caption en-US                    | Caption pt-BR                             |
-| --- | --------------------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------- | ----------------------------------------- |
-| 1   | M7 Needs you queue + M8 Permission card | Two permission cards: a `go test` command with the choices of the agent, and a file change | Answer your agents from anywhere | Responda aos agentes de qualquer lugar    |
-| 2   | M4 Sessions list                        | Rows from two or more projects and two computers. The tab badge shows the open requests.   | Every session on every computer  | Todas as sessões de todos os computadores |
-| 3   | M5 Session transcript + composer        | A live agent reply with tool calls                                                         | Follow the work as it happens    | Acompanhe o trabalho ao vivo              |
-| 4   | M9 Question card (inline in M5)         | A question with three choices and the free-text field                                      | Reply in a tap                   | Responda com um toque                     |
-| 5   | M6 New session sheet                    | Computer, project, and agent pickers filled. Prompt typed.                                 | Start a session on your computer | Inicie uma sessão no seu computador       |
-| 6   | M10 Computers list                      | The demo computer Online. A second computer Offline.                                       | Your computers stay in charge    | Seus computadores continuam no comando    |
-| 7   | M12 Settings → Devices                  | The device list with "This phone" marked and a second phone that can be revoked            | Revoke a device at any time      | Revogue um celular a qualquer momento     |
+| #   | Screen (`_uiux.md`)                     | State to show                                                                               | Caption en-US                    | Caption pt-BR                             |
+| --- | --------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------- |
+| 1   | M7 Needs you queue + M8 Permission card | The two live requests of the demo: a permission card for a file change, and a question card | Answer your agents from anywhere | Responda aos agentes de qualquer lugar    |
+| 2   | M4 Sessions list                        | Rows from two or more projects and two computers. The tab badge shows the open requests.    | Every session on every computer  | Todas as sessões de todos os computadores |
+| 3   | M5 Session transcript + composer        | A live agent reply with tool calls                                                          | Follow the work as it happens    | Acompanhe o trabalho ao vivo              |
+| 4   | M9 Question card (inline in M5)         | A question with three choices and the free-text field                                       | Reply in a tap                   | Responda com um toque                     |
+| 5   | M6 New session sheet                    | Computer, project, and agent pickers filled. Prompt typed.                                  | Start a session on your computer | Inicie uma sessão no seu computador       |
+| 6   | M10 Computers list                      | The demo computer Online. A second computer Offline.                                        | Your computers stay in charge    | Seus computadores continuam no comando    |
+| 7   | M12 Settings → Devices                  | The device list with "This phone" marked and a second phone that can be revoked             | Revoke a device at any time      | Revogue um celular a qualquer momento     |
 
 Do not use the paywall (M2) as a store shot. Do not show prices in any shot. Do not show the name of
 another mobile platform or its devices in an App Store shot (guideline 2.3.10).
