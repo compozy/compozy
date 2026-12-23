@@ -154,9 +154,12 @@ func (l *ProfileLease) current(rows browserdata.LoginRows) bool {
 	return rows.Generation > 0 && uint64(rows.Generation) == l.generation
 }
 
+// loginReceives says if a site with a record takes it in this lease. A removed site that the operator imported
+// again waits for the record after its deletion.
 func loginReceives(status LoginSiteStatus) bool {
 	switch status {
-	case browserdata.LoginSiteWaiting, browserdata.LoginSiteApplying, browserdata.LoginSiteImported:
+	case browserdata.LoginSiteWaiting, browserdata.LoginSiteApplying, browserdata.LoginSiteImported,
+		browserdata.LoginSiteRemoving:
 		return true
 	}
 	return false
