@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -139,6 +140,53 @@ func (f *instanceCatalogFixture) read(t *testing.T, path, query string, peer boo
 		t.Fatalf("GET %s: %d %s", request.URL, response.Code, response.Body.String())
 	}
 	decodeJSON(t, response.Body.Bytes(), result)
+}
+
+func TestSessionCatalogNestedInstanceThreads(t *testing.T) {
+	t.Parallel()
+
+	f := newInstanceCatalogFixture(t)
+	// The outer main's id sorts before the inner main's, so only nearness can pick the inner one.
+	outer, inner := f.adopt(t, "coder"), f.adopt(t, "reviewer")
+	nest := func(id, parent, agent string, depth int) {
+		t.Helper()
+		if id != inner.MainSessionID {
+			f.register(t, id, agent)
+		}
+		f.exec(t, "UPDATE sessions SET parent_session_id=?, root_session_id=?, spawn_depth=?, lineage_kind=? "+
+			"WHERE id=?", parent, outer.MainSessionID, depth, string(store.LineageKindProvenance), id)
+	}
+	nest(inner.MainSessionID, outer.MainSessionID, "reviewer", 1)
+	nest("sess-outer-child", outer.MainSessionID, "coder", 1)
+	nest("sess-inner-child", inner.MainSessionID, "reviewer", 2)
+	nest("sess-inner-grandchild", "sess-inner-child", "reviewer", 3)
+	owners := map[string]string{
+		outer.MainSessionID: outer.MainSessionID, "sess-outer-child": outer.MainSessionID,
+		inner.MainSessionID: inner.MainSessionID, "sess-inner-child": inner.MainSessionID,
+		"sess-inner-grandchild": inner.MainSessionID,
+	}
+
+	t.Run("Should name the nearest main on the detail read whatever the ids sort", func(t *testing.T) {
+		for id, want := range owners {
+			var detail contract.SessionResponse
+			f.read(t, "/"+id, "", false, &detail)
+			if got := detail.Session.InstanceThreadMainSessionID; got == nil || *got != want {
+				t.Fatalf("%s instance_thread_main_session_id = %v, want %q", id, got, want)
+			}
+		}
+	})
+
+	t.Run("Should keep every nested session in the instance threads", func(t *testing.T) {
+		var page contract.SessionCatalogResponse
+		f.read(t, "", "&instance_threads=only", false, &page)
+		got := make([]string, 0, len(page.Sessions))
+		for i := range page.Sessions {
+			got = append(got, page.Sessions[i].ID)
+		}
+		if want := slices.Sorted(maps.Keys(owners)); !slices.Equal(slices.Sorted(slices.Values(got)), want) {
+			t.Fatalf("instance_threads=only page = %v, want %v", got, want)
+		}
+	})
 }
 
 func TestSessionCatalogInstanceAuthority(t *testing.T) {

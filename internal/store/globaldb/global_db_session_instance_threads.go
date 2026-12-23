@@ -21,20 +21,24 @@ import (
 // scope keep their place, as the renderer's receipt traversal places them.
 // kind is 1 for a seed, 0 for a saved member and 2 for a deleted continuation;
 // seed carries the main a member was reached from. seeds is the SQL expression
-// for the JSON array of main ids. UNION visits each member once per main, so a
-// malformed cycle terminates.
+// for the JSON array of main ids. A walk stops at another seed, so a main nested
+// under another main owns its own subtree, as the client's parent walk stops at
+// the nearest main. UNION visits each member once per main, so a malformed cycle
+// terminates.
 func sessionInstanceThreadWalk(seeds string) string {
-	return fmt.Sprintf(`WITH RECURSIVE instance_thread(id, seed, kind, ws, profile) AS (
- SELECT CAST(seed.value AS TEXT), CAST(seed.value AS TEXT), 1, main.workspace_id, main.profile_id
- FROM json_each(%[3]s) AS seed
- LEFT JOIN sessions AS main ON main.id = CAST(seed.value AS TEXT)
+	return fmt.Sprintf(`WITH RECURSIVE thread_seeds(id) AS (
+ SELECT CAST(value AS TEXT) FROM json_each(%[3]s)
+), instance_thread(id, seed, kind, ws, profile) AS (
+ SELECT thread_seeds.id, thread_seeds.id, 1, main.workspace_id, main.profile_id
+ FROM thread_seeds LEFT JOIN sessions AS main ON main.id = thread_seeds.id
  UNION
  SELECT child.id, instance_thread.seed, 0, child.workspace_id, child.profile_id FROM instance_thread
  JOIN sessions AS child ON child.parent_session_id = instance_thread.id
- WHERE (instance_thread.kind <> 2 AND (child.lineage_kind NOT IN ('%[1]s', '%[2]s')
+ WHERE child.id NOT IN (SELECT id FROM thread_seeds)
+  AND ((instance_thread.kind <> 2 AND (child.lineage_kind NOT IN ('%[1]s', '%[2]s')
    OR (child.lineage_kind = '%[1]s' AND instance_thread.kind = 0)))
   OR (instance_thread.kind = 2 AND child.lineage_kind = '%[1]s'
-   AND child.workspace_id = instance_thread.ws AND child.profile_id = instance_thread.profile)
+   AND child.workspace_id = instance_thread.ws AND child.profile_id = instance_thread.profile))
  UNION
  SELECT receipt.child_session_id, instance_thread.seed, 2, receipt.workspace_id, receipt.profile_id
  FROM instance_thread
