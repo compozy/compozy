@@ -114,7 +114,7 @@ Still close each terminal that your task no longer needs. Do not depend on this 
 
 The header shows the directory, active command, recording, and pending input when available.
 Select the input indicator to focus the request. Never copy a private answer into a quote or message.
-**Restart shell** opens a new process in the same location. It does not repeat the failed command.
+**Restart shell**, or Enter after the exit, opens a new process in the same location. It does not repeat the failed command.
 
 - Press Command+F on macOS or Ctrl+Shift+F elsewhere to search scrollback. Press Escape to return to the shell.
 - Use Command-click or Ctrl-click to open HTTP(S) links or files inside the project or worktree.

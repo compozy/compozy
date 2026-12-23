@@ -760,7 +760,7 @@ func TestTerminalAgentHTTPClientShouldHonorBoundaryContract(t *testing.T) {
 			response: string(mustJSON(t, contract.TerminalResponse{Terminal: contract.TerminalInfoPayload{
 				ID: terminalIDPayload,
 				Owner: &contract.TerminalOwnerPayload{
-					SessionID: "sess-child", HomeSessionID: "sess-root", OpenedBy: contract.TerminalActorKindHuman,
+					SessionID: "sess-child", HomeSessionID: "sess-root", OpenedBy: "human",
 				},
 			}})),
 			invoke: func(ctx context.Context, client *daemonClient) error {

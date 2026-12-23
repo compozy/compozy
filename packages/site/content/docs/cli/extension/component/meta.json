@@ -1,4 +1,7 @@
 {
     "title": "Component",
-    "pages": ["index", "render"]
+    "pages": [
+        "index",
+        "render"
+    ]
 }

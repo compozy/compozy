@@ -38,7 +38,8 @@ A closed managed window does not reopen automatically for the same terminal.
 Pipe terminals stay in the catalog as read-only log panes.
 
 CompozyOS closes the idle shells that agents leave open. A shell closes after 10 minutes without output, a viewer,
-or a run. Set `[terminal].agent_idle_ttl` to change the time, or to `0s` to turn this off. Idle shells of an agent also close
+or a run. To change the time, use **Close idle agent terminals after** in the Terminal settings or set
+`[terminal].agent_idle_ttl`. The value `0s` turns this off. Idle shells of an agent also close
 when its session stops or is archived. Each close requires a verified idle prompt, so a running program is never
 closed this way. Terminals that you open yourself are not affected.
 

@@ -68,8 +68,13 @@ removed.
 
 ## Navigate a terminal
 
-The header shows the worktree, current directory, and active command when available. A custom window title stays in place.
+The header shows the active command, the current directory, and the worktree when available. A custom window title stays in place.
+For a terminal that an agent opened, a chip names its session. Select the chip to open that session.
+The `⋯` menu holds the journal, the recording, and the signal actions.
 A bell marks a background terminal until you focus it. Select the directory to copy its path or open it in Files.
+
+You can type before a new terminal connects. CompozyOS keeps the first keys and sends them in order when the shell is ready.
+It discards them when the connection fails or when the terminal asks for a hidden answer.
 
 | Action                             | macOS                         | Linux and Windows          |
 | ---------------------------------- | ----------------------------- | -------------------------- |
@@ -98,7 +103,7 @@ Drop files into an editable terminal to insert quoted paths. A browser can suppl
 Review the paths and press Enter yourself. The drop does not transfer files to a remote computer.
 Review the preview before pasting multiple lines, a tab, or a large block. Cancel leaves the prompt unchanged.
 
-After a process exits, **Restart shell** opens a fresh shell in the same profile and workspace.
+After a process exits, **Restart shell** opens a fresh shell in the same profile and workspace. You can also press Enter.
 It uses the last known directory inside the project or worktree. Otherwise, it uses the launch directory.
 It does not rerun the command.
 

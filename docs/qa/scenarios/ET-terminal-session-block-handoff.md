@@ -119,5 +119,6 @@ Recorded previews must size wide characters, combining marks, tabs, and OSC hype
 cells rather than JavaScript string length. Exercise these alongside the live-to-exit walk above.
 
 2026-12-23 qa-impact (terminal UX): each agent terminal names its session and its topmost parent session. The session
-header lists the terminals of both. Walk the section Session button of
+header lists the terminals of both. The transcript row shows that its program runs, has a visible Stop, and marks a
+terminal that waits for an answer. The mark goes to the question. Open shows the terminal beside the session. Walk the section Session button of
 [ET-session-terminals-beside-chat](ET-session-terminals-beside-chat.md).

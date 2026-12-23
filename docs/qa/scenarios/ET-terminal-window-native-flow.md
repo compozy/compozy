@@ -4,8 +4,8 @@ area: ET
 title: Terminal windows are the only terminal tabs
 persona: Marina
 journey: J-operate-integrated-terminal
-expected: The Terminal window shows exactly one terminal with no in-app tab strip; more terminals arrive as tabs on the desktop tab bar or as windows in a split; Journal and New terminal live in the window head; the first paint uses the full window width without a tab switch.
-entry_points: Web dock Terminal app; window head New terminal and Journal; dock right-click Open in new tab / Open in split
+expected: The Terminal window shows exactly one terminal with no in-app tab strip; more terminals arrive as tabs on the desktop tab bar or as windows in a split; New terminal lives in the window head and Journal in its ⋯ menu; the first paint uses the full window width without a tab switch.
+entry_points: Web dock Terminal app; window head New terminal; window head ⋯ menu Journal; dock right-click Open in new tab / Open in split
 qa_status: untested
 bug_ids:
 fix_status:
@@ -29,8 +29,8 @@ overlaps: ET-terminal-browser-lifecycle
 9. Clear the local buffer with Command+Shift+K or Ctrl+Shift+K. Check that matches disappear and the journal remains.
 10. Open a wrapped HTTPS link and a file with line and column using Command-click or Ctrl-click.
 11. Change directories. Relative links must use the new directory. Without a verified directory, only absolute in-root paths and URLs work.
-12. Reject paths outside the root. Check **Open in Files** and **Copy directory path** against the current directory.
-13. Exit and select **Restart shell**. Check the new ID, original profile and worktree, and last valid directory.
+12. Reject paths outside the root. From the directory menu in the head, check **Open in Files** and **Copy directory path** against the current directory.
+13. Exit and select **Restart shell**. Repeat with Enter. Check the new ID, original profile and worktree, and last valid directory.
 14. Repeat in English and Brazilian Portuguese at narrow and wide widths in both themes.
 15. Check that the search field, counter, selection actions, and confirmation controls remain reachable by keyboard.
 16. In a read-only terminal, select **Reset font size**. Open Find from the keyboard without another click.
@@ -43,7 +43,7 @@ Added 2026-08-31 by the window-native UX rework (stabilization prompt
 Walk:
 
 1. Open the Terminal app; confirm the window shows one terminal with no second tab strip under the window head, and the grid fills the settled window width on first paint.
-2. From the head, open the Journal; confirm the head shows the Journal crumb with a back affordance, and back returns to the same terminal with its scroll intact.
+2. From the head's ⋯ menu, open the Journal; confirm the head shows the Journal crumb with a back affordance, and back returns to the same terminal with its scroll intact.
 3. Use the head's New terminal; confirm a second terminal opens as a new tab right after the current one on the desktop tab bar and that tab bar is the only tab strip visible.
 4. Use the dock's right-click Open in split; confirm another terminal opens in a split beside the focused terminal, each window with its own head, without touching the existing terminals.
 5. Use Stop and confirm the window stays on the exit bar. Close it with the window's Close control without a running warning. Close a verified idle shell without a warning. Run `cat` in another terminal and check the confirmation. The header has no duplicate Close action.

@@ -33,7 +33,8 @@ Uma janela gerenciada fechada não reabre automaticamente para o mesmo terminal.
 Terminais com pipe permanecem no catálogo como painéis de log somente para leitura.
 
 O CompozyOS fecha os shells ociosos que os agentes deixam abertos. Um shell fecha após 10 minutos sem saída, sem visualizador e sem execução.
-Defina `[terminal].agent_idle_ttl` para mudar o tempo, ou use `0s` para desativar.
+Para mudar o tempo, use **Fechar terminais ociosos de agentes após** nos ajustes do Terminal ou defina `[terminal].agent_idle_ttl`.
+O valor `0s` desativa a regra.
 Os shells ociosos de um agente também fecham quando a sessão dele é parada ou arquivada.
 Cada fechamento exige um prompt ocioso confirmado, então um programa em execução nunca é fechado assim.
 Os terminais que você mesmo abre não são afetados.

@@ -1,4 +1,9 @@
 {
     "title": "Auth",
-    "pages": ["index", "login", "logout", "status"]
+    "pages": [
+        "index",
+        "login",
+        "logout",
+        "status"
+    ]
 }

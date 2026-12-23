@@ -39,9 +39,14 @@ Enquanto um terminal estiver em execução na worktree, o daemon recusará a rem
 
 ## Navegue no terminal
 
-O cabeçalho mostra a worktree, a pasta atual e o comando em execução quando esses dados estão disponíveis.
+O cabeçalho mostra o comando em execução, a pasta atual e a worktree quando esses dados estão disponíveis.
+Em um terminal aberto por um agente, uma marca mostra a sessão dele. Selecione a marca para abrir essa sessão.
+O menu `⋯` reúne o diário, a gravação e os sinais.
 O título personalizado permanece. Um sino marca o terminal em segundo plano até você voltar a ele.
 Selecione a pasta para copiar o caminho ou abri-la em Arquivos.
+
+Você pode digitar antes de um terminal novo se conectar. O CompozyOS guarda as primeiras teclas e as envia em ordem quando o shell está pronto.
+Ele descarta as teclas quando a conexão falha ou quando o terminal pede uma resposta oculta.
 
 | Ação                                  | macOS                       | Linux e Windows            |
 | ------------------------------------- | --------------------------- | -------------------------- |
@@ -73,7 +78,7 @@ Arraste arquivos para um terminal editável para inserir os caminhos entre aspas
 Revise os caminhos e pressione Enter. O gesto não transfere arquivos para um computador remoto.
 Confira a prévia antes de colar várias linhas, uma tabulação ou um bloco grande. Cancelar mantém o prompt intacto.
 
-Após o encerramento do processo, **Reiniciar shell** abre outro shell no mesmo perfil e workspace.
+Após o encerramento do processo, **Reiniciar shell** abre outro shell no mesmo perfil e workspace. Você também pode pressionar Enter.
 Ele usa a última pasta conhecida dentro do projeto ou da worktree. Caso contrário, usa a pasta inicial.
 Ele não executa o comando anterior.
 

@@ -170,7 +170,10 @@ func TestTerminalCatalogShouldReplayExactlyOnceAndResetOldCursors(t *testing.T) 
 				requestContext, cancelRequest := context.WithCancel(t.Context())
 				t.Cleanup(cancelRequest)
 				provider := &terminalProviderStub{Manager: terminalManagerStub{
-					infos: []terminalpkg.Info{info}, activeRecordingQuery: &terminalRecordingQuery{cancel: cancelRequest},
+					infos: []terminalpkg.Info{
+						info,
+					},
+					activeRecordingQuery: &terminalRecordingQuery{cancel: cancelRequest},
 				}}
 				handlers := NewBaseHandlers(&BaseHandlerConfig{TransportName: "udsapi", Terminal: provider})
 				for _, event := range []terminalpkg.Event{
