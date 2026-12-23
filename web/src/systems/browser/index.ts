@@ -112,10 +112,6 @@ export {
   type BrowserDeviceToolbarProps,
 } from "./components/browser-device-toolbar";
 export {
-  BrowserNeedsYouCard,
-  type BrowserNeedsYouCardProps,
-} from "./components/browser-needs-you-card";
-export {
   browserSignInOutcome,
   browserSignInTitle,
   type BrowserSignInOutcome,
@@ -131,6 +127,7 @@ export {
   BrowserLoginImportActions,
   BrowserLoginImportOffer,
 } from "./components/browser-login-import-offer";
+export { BrowserSignInCard } from "./components/browser-sign-in-card";
 export { BrowserLoginImportSites } from "./components/browser-login-import-sites";
 export { canRetryImport, loginImportFailureText } from "./lib/browser-login-import";
 export { BrowserTabDrawer } from "./components/browser-tab-drawer";
