@@ -16,12 +16,11 @@ import {
 import { cn } from "@compozy/ui";
 
 import { EVIDENCE_DASH } from "../case-tracking-shared/evidence-style";
-import { facts, number } from "../case-tracking-shared/format";
+import { number } from "../case-tracking-shared/format";
 import { attemptsCount, outcomeCount, roleLabel } from "../case-tracking-shared/labels";
 import { OutcomeMark, StepFace } from "../case-tracking-shared/marks";
 import type { Case, Evidence, GraphNode, Step } from "../case-tracking-shared/model";
-import { badOutcomes } from "../case-tracking-shared/selectors";
-import { callerFacts, nodeFacts, nodeName, nodeOutcomes, positionText } from "./graph-text";
+import { callerFacts, headOutcomes, nodeFacts, nodeName, positionText } from "./graph-text";
 import type { GraphDensity } from "./graph-layout";
 
 export interface CaseNodeData extends Record<string, unknown> {
@@ -92,20 +91,32 @@ function PathPosition({ node }: { node: GraphNode }) {
   );
 }
 
-/** The worst outcome only: the selection below the canvas has all of them. */
-function WorstOutcome({ data, node }: { data: Case; node: GraphNode }) {
+/** "Needs you" comes with the worst outcome, never in its place (BR-06). Only the last one has room for its words. */
+function NodeOutcomes({ data, node, marksOnly }: NodeOutcomesProps) {
   const locale = useLocale();
-  const [worst] = badOutcomes(nodeOutcomes(data, node));
-  if (!worst) return null;
-  return (
-    <span
-      className="inline-flex shrink-0 items-center gap-1 tabular-nums"
-      title={outcomeCount(worst.status, worst.count, locale)}
-    >
-      <OutcomeMark className="size-3" status={worst.status} />
-      {number(worst.count, locale)}
-    </span>
-  );
+  const shown = headOutcomes(data, node);
+  return shown.map(({ status, count }, index) => {
+    const text = outcomeCount(status, count, locale);
+    const short = marksOnly || index < shown.length - 1;
+    return (
+      <span
+        className="inline-flex min-w-0 items-center gap-1 tabular-nums"
+        key={status}
+        title={text}
+      >
+        <OutcomeMark className="size-3 shrink-0" status={status} />
+        {marksOnly ? null : (
+          <span className="truncate">{short ? number(count, locale) : text}</span>
+        )}
+      </span>
+    );
+  });
+}
+
+interface NodeOutcomesProps {
+  data: Case;
+  node: GraphNode;
+  marksOnly: boolean;
 }
 
 function CardNode({ data: view }: { data: CaseNodeData }) {
@@ -143,14 +154,15 @@ function CardNode({ data: view }: { data: CaseNodeData }) {
         >
           {role ? node.label : nodeName(data, node, locale)}
         </span>
+        {role ? <span className="truncate text-micro text-muted-foreground">{role}</span> : null}
         {agent || fact ? (
+          <span className="truncate text-micro text-muted-foreground">
+            {agent ? attemptsCount(node.attempts_total, locale) : fact}
+          </span>
+        ) : null}
+        {agent ? (
           <span className="flex min-w-0 items-center gap-2 text-micro text-muted-foreground">
-            <span className="truncate">
-              {agent
-                ? facts([...(role ? [role] : []), attemptsCount(node.attempts_total, locale)])
-                : fact}
-            </span>
-            {agent ? <WorstOutcome data={data} node={node} /> : null}
+            <NodeOutcomes data={data} marksOnly={false} node={node} />
           </span>
         ) : null}
       </span>
@@ -174,6 +186,9 @@ function AvatarNode({ data: view }: { data: CaseNodeData }) {
     >
       <PathPosition node={node} />
       <NodeFace node={node} size={24} />
+      <span className="absolute -right-1.5 -bottom-1.5 flex gap-0.5 rounded-pill bg-canvas empty:hidden">
+        <NodeOutcomes data={data} marksOnly node={node} />
+      </span>
     </div>
   );
 }

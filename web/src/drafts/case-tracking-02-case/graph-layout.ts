@@ -11,8 +11,8 @@ export type GraphDensity = "card" | "avatar";
 type Direction = "LR" | "TB";
 
 const SIZE = {
-  card: { width: 172, height: 54, ranksep: 46, nodesep: 20 },
-  avatar: { width: 40, height: 40, ranksep: 34, nodesep: 22 },
+  card: { width: 172, height: 54, line: 16, ranksep: 46, nodesep: 20 },
+  avatar: { width: 40, height: 40, line: 0, ranksep: 34, nodesep: 22 },
 } as const;
 
 export interface LooseEnd {
@@ -53,7 +53,8 @@ function place(
   edges: readonly GraphEdge[],
   density: GraphDensity,
   direction: Direction,
-  scale: number
+  scale: number,
+  extraLines: ReadonlyMap<string, number>
 ) {
   const size = SIZE[density];
   const graph = new dagre.graphlib.Graph();
@@ -66,8 +67,10 @@ function place(
   });
   graph.setDefaultEdgeLabel(() => ({}));
   const width = density === "card" ? size.width * scale : size.width;
-  const height = density === "card" ? size.height * scale : size.height;
-  for (const node of nodes) graph.setNode(node.id, { width, height });
+  for (const node of nodes) {
+    const height = size.height + (extraLines.get(node.id) ?? 0) * size.line;
+    graph.setNode(node.id, { width, height: density === "card" ? height * scale : height });
+  }
   for (const edge of edges)
     graph.setEdge(edge.from, edge.to, { weight: edge.on_main_path ? 3 : 1 });
   for (const { id, to } of looseEndsOf(nodes)) {
@@ -97,11 +100,13 @@ export function placeGraph(
   nodes: readonly GraphNode[],
   edges: readonly GraphEdge[],
   width: number,
-  scale: number
+  scale: number,
+  /** Lines of a node after its name and its attempts: the role and the outcomes. */
+  extraLines: ReadonlyMap<string, number>
 ): GraphPlacement {
   let last: GraphPlacement | null = null;
   for (const [density, direction] of ORDER) {
-    const laid = place(nodes, edges, density, direction, scale);
+    const laid = place(nodes, edges, density, direction, scale, extraLines);
     const zoom = Math.min(1, width / laid.width);
     last = { ...laid, density, direction, zoom };
     if (zoom >= READABLE_ZOOM) return last;

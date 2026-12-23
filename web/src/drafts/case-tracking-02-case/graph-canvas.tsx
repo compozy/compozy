@@ -23,7 +23,7 @@ import {
   type CaseNodeData,
 } from "./graph-elements";
 import { bendsOf, looseEndsOf, placeGraph, type GraphPlacement } from "./graph-layout";
-import { edgeLabel, nodeLabel } from "./graph-text";
+import { edgeLabel, headOutcomes, nodeLabel } from "./graph-text";
 
 // The token mapping of the Swarm graph. A prototype cannot read the theme hook, which reaches the
 // network layer, so every color here is a token and follows the theme by itself.
@@ -180,7 +180,14 @@ export function GraphCanvas({
   const locale = useLocale();
   const canvasId = useId();
   const [hovered, setHovered] = useState<string | null>(null);
-  const placement = placeGraph(data.graph.nodes, data.graph.edges, width - PADDING * 2, scale);
+  const { nodes: agents, edges: requests } = data.graph;
+  const extraLines = new Map(
+    agents.map(node => [
+      node.id,
+      (node.role ? 1 : 0) + (headOutcomes(data, node).length > 0 ? 1 : 0),
+    ])
+  );
+  const placement = placeGraph(agents, requests, width - PADDING * 2, scale, extraLines);
   const { nodes, edges } = elementsOf(data, placement, picked, hovered, locale);
   const height = Math.max(150, placement.height * placement.zoom + PADDING * 2);
 

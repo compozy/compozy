@@ -13,6 +13,7 @@ import {
 import type { Case, GraphEdge, GraphNode } from "../case-tracking-shared/model";
 import {
   allRows,
+  badOutcomes,
   outcomesOf,
   stepOf,
   type GroupRow,
@@ -47,6 +48,12 @@ export function nodeRows(data: Case, node: GraphNode): GroupRow[] {
 export function nodeOutcomes(data: Case, node: GraphNode): OutcomeCount[] {
   const attempts = nodeRows(data, node).map(row => row.attempt);
   return outcomesOf([{ attempts, status_totals: node.status_totals }], null);
+}
+
+/** What a node shows without a selection: "needs you", if any, and the worst of the other outcomes. */
+export function headOutcomes(data: Case, node: GraphNode): OutcomeCount[] {
+  const bad = badOutcomes(nodeOutcomes(data, node));
+  return bad.slice(0, bad[0]?.status === "needs_you" ? 2 : 1);
 }
 
 const nodeOf = (data: Case, attemptId: string): GraphNode | undefined => {
