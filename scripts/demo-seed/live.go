@@ -17,6 +17,7 @@ import (
 
 	"github.com/kballard/go-shellquote"
 
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/daemon"
 	"github.com/compozy/compozy/internal/fileutil"
 )
@@ -136,10 +137,15 @@ func (r *liveRun) configureMockProviders() (func() error, error) {
 		{table: []string{"tools", "clarify"}, key: "timeout", injected: "0s"},
 	}
 	for provider, agent := range map[string]string{"claude": mockClaudeAgent, "codex": mockCodexAgent} {
-		overrides = append(overrides, liveOverride{
-			table: []string{"providers", provider}, key: fieldCommand,
-			injected: mockProviderCommand(r.options.mockDriver, fixturePath, agent, provider),
-		})
+		table := []string{"providers", provider}
+		overrides = append(overrides,
+			liveOverride{
+				table: table, key: fieldCommand,
+				injected: mockProviderCommand(r.options.mockDriver, fixturePath, agent, provider),
+			},
+			// The mock has no account. Without this, each session start needs the real CLI signed in.
+			liveOverride{table: table, key: "auth_mode", injected: string(config.ProviderAuthModeNone)},
+		)
 	}
 	return applyLiveConfig(r.options.configFile, append(overrides, liveDefaults(r.options.configFile)...))
 }

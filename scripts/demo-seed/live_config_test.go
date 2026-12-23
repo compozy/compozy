@@ -44,6 +44,36 @@ func TestLiveConfig(t *testing.T) {
 		}
 	})
 
+	// Invariant: live mode starts sessions on a host with no provider CLI and no provider account.
+	t.Run("Should need no provider sign-in while the mock runs", func(t *testing.T) {
+		t.Parallel()
+
+		home := t.TempDir()
+		path := filepath.Join(home, "config.toml")
+		run := &liveRun{options: liveOptions{home: home, configFile: path, compozy: "compozy", mockDriver: "driver"}}
+		restore, err := run.configureMockProviders()
+		if err != nil {
+			t.Fatalf("configureMockProviders() error = %v", err)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("ReadFile() error = %v", err)
+		}
+		values, err := decodeConfig(raw)
+		if err != nil {
+			t.Fatalf("decodeConfig() error = %v", err)
+		}
+		for _, name := range []string{"claude", "codex"} {
+			provider, _ := lookupTable(values, "providers", name)
+			if provider["auth_mode"] != string(config.ProviderAuthModeNone) {
+				t.Errorf("providers.%s = %v, want auth_mode none", name, provider)
+			}
+		}
+		if err := restore(); err != nil {
+			t.Fatalf("restore() error = %v", err)
+		}
+	})
+
 	overrides := func() []liveOverride {
 		return []liveOverride{{table: []string{"providers", "claude"}, key: "command", injected: "mock"}}
 	}
