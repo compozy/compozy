@@ -76,6 +76,20 @@ type OpenedFile struct {
 	Size         int64
 	ModTime      time.Time
 }
+
+// FileFacts identifies one state of a confined file without its content. The zero value stands for
+// a path that Open refuses, such as a missing file.
+type FileFacts struct {
+	ResolvedPath string
+	Size         int64
+	ModTimeNanos int64
+}
+
+// Facts returns the state of the file at the time it was opened.
+func (f OpenedFile) Facts() FileFacts {
+	return FileFacts{ResolvedPath: f.ResolvedPath, Size: f.Size, ModTimeNanos: f.ModTime.UnixNano()}
+}
+
 type ListOptions struct{ ShowIgnored, Refresh bool }
 type ReadOptions struct{ Reveal bool }
 

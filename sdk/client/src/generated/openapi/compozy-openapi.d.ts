@@ -14541,6 +14541,7 @@ export interface components {
     FilePreviewPayload: {
       /** Format: date-time */
       expires_at: string;
+      revision: string;
       url: string;
     };
     FilePreviewRequest: {

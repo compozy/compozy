@@ -317,6 +317,13 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 			}
 			expectRemoteRouteError(t, router, http.MethodGet, contract.FilePreviewPathPrefix+"token/docs/a.html",
 				http.StatusNotFound, "route_not_remote")
+			// A project file can end in the segments of a mint route and stays readable.
+			for _, route := range []string{
+				"/api/workspaces/ws/files/raw/files/previews",
+				"/api/workspaces/ws/worktrees/wt/files/raw/files/previews",
+			} {
+				expectRemoteRouteError(t, router, http.MethodGet, route, http.StatusForbidden, "remote_scope_denied")
+			}
 			code := "remote_bridge_not_transitive"
 			if browser {
 				code = "remote_bridge_browser_denied"

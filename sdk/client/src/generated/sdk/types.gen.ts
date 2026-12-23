@@ -3965,6 +3965,7 @@ export type FileFindResponse = {
 
 export type FilePreviewPayload = {
   expires_at: string;
+  revision: string;
   url: string;
 };
 

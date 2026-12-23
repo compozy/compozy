@@ -50,9 +50,11 @@ type FilePreviewRequest struct {
 }
 
 // FilePreviewPayload carries a root-relative URL that a browser opens without other credentials.
+// Revision is opaque. It differs from the last one when a file that the page uses changed on disk.
 type FilePreviewPayload struct {
 	URL       string    `json:"url"`
 	ExpiresAt time.Time `json:"expires_at"`
+	Revision  string    `json:"revision"`
 }
 type FilePreviewResponse struct {
 	Preview FilePreviewPayload `json:"preview"`

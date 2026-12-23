@@ -111,6 +111,36 @@ func (r *FileReader) Open(ctx context.Context, root Root, path string) (OpenedFi
 	}, nil
 }
 
+// Stat returns the facts of each path, in order, under the confinement of Open. It opens no file.
+func (r *FileReader) Stat(ctx context.Context, root Root, paths []string) (facts []FileFacts, err error) {
+	confined, err := os.OpenRoot(root.AbsPath)
+	if err != nil {
+		return nil, ErrRootUnavailable
+	}
+	defer func() { err = errors.Join(err, confined.Close()) }()
+	facts = make([]FileFacts, len(paths))
+	for index, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		rel, sensitive, err := resolvePath(root, path)
+		if errors.Is(err, ErrRootUnavailable) {
+			return nil, err
+		}
+		if err != nil || sensitive {
+			continue
+		}
+		info, err := confined.Stat(rel)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		facts[index] = FileFacts{
+			ResolvedPath: filepath.ToSlash(rel), Size: info.Size(), ModTimeNanos: info.ModTime().UnixNano(),
+		}
+	}
+	return facts, nil
+}
+
 type confinedFile struct {
 	file      *os.File
 	info      os.FileInfo

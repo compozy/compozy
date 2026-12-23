@@ -393,6 +393,7 @@ type FileParseKind string
 type FilePreviewPayload struct {
 	URL       string    `json:"url"`
 	ExpiresAt time.Time `json:"expires_at"`
+	Revision  string    `json:"revision"`
 }
 
 // FilePreviewRequest is a daemon API value.

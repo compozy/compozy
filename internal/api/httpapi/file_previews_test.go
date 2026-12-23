@@ -424,8 +424,9 @@ func TestFilePreviewGrants(t *testing.T) {
 		}
 		fixture.now = fixture.now.Add(time.Minute)
 		assertPreviewGone(t, fixture, first.URL)
-		if again := fixture.mint(t, previewMintRoute, "docs/a.html"); again.URL == first.URL {
-			t.Fatal("an expired token came back")
+		if again := fixture.mint(t, previewMintRoute, "docs/a.html"); again.URL == first.URL ||
+			again.Revision == first.Revision {
+			t.Fatal("an expired token or its revision came back")
 		}
 	})
 
@@ -532,6 +533,137 @@ func TestFilePreviewGrants(t *testing.T) {
 		fixture.handler.ServeHTTP(response, request)
 		if response.Code != http.StatusForbidden {
 			t.Fatalf("mint with an app token = %d %s", response.Code, response.Body)
+		}
+	})
+}
+
+// Invariant: the revision moves once for each change to a file that the page asked for, and only then.
+func TestFilePreviewRevision(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should move once for each change on disk and stay stable between changes", func(t *testing.T) {
+		t.Parallel()
+		fixture := newFilePreviewFixture(t, map[string]string{
+			"docs/a.html": "<p>a", "docs/app.css": "p{}", "docs/app.js": "run()", "docs/unused.css": "p{}",
+		})
+		first := fixture.mint(t, previewMintRoute, "docs/a.html")
+		if first.Revision == "" {
+			t.Fatal("the first preview has no revision")
+		}
+		base, _ := previewBase(t, first)
+		load := func(name, destination string, status int) {
+			t.Helper()
+			if response := fixture.load(t, http.MethodGet, base+name, destination); response.Code != status {
+				t.Fatalf("%s = %d %s, want %d", name, response.Code, response.Body, status)
+			}
+		}
+		write := func(name, body string) func() {
+			return func() { writePreviewFile(t, fixture.root, name, body) }
+		}
+		last := first.Revision
+		for _, step := range []struct {
+			name    string
+			act     func()
+			changes bool
+		}{
+			{"load the page", func() {
+				load("docs/a.html", "iframe", http.StatusOK)
+				load("docs/app.css", "style", http.StatusOK)
+				load("docs/app.js", "script", http.StatusOK)
+				load("docs/late.json", "empty", http.StatusNotFound)
+				load("docs/main.go", "empty", http.StatusForbidden)
+			}, false},
+			{"change a file that the page does not use", write("docs/unused.css", "p{color:red}"), false},
+			{"add a file that the policy refused", write("docs/main.go", "package x"), false},
+			{"change the style", write("docs/app.css", "p{color:red}"), true},
+			{"load the new style", func() { load("docs/app.css", "style", http.StatusOK) }, false},
+			{"add the missing file", write("docs/late.json", "{}"), true},
+			{"remove the script", func() {
+				if err := os.Remove(filepath.Join(fixture.root, "docs", "app.js")); err != nil {
+					t.Fatalf("os.Remove() error = %v", err)
+				}
+			}, true},
+			{"load the page without the script", func() {
+				load("docs/a.html", "iframe", http.StatusOK)
+				load("docs/app.js", "script", http.StatusNotFound)
+			}, false},
+			{"touch the entry without a new size", func() {
+				changed := time.Now().Add(time.Hour)
+				if err := os.Chtimes(filepath.Join(fixture.root, "docs", "a.html"), changed, changed); err != nil {
+					t.Fatalf("os.Chtimes() error = %v", err)
+				}
+			}, true},
+			{"change and load the style before the next request", func() {
+				write("docs/app.css", "p{}")()
+				load("docs/app.css", "style", http.StatusOK)
+			}, true},
+			{"change two files together", func() {
+				write("docs/app.css", "p{margin:0}")()
+				write("docs/late.json", "[1]")()
+			}, true},
+		} {
+			step.act()
+			next := fixture.mint(t, previewMintRoute, "docs/a.html")
+			if next.URL != first.URL || (next.Revision != last) != step.changes {
+				t.Fatalf("%s: preview %+v after revision %q, want a change: %t", step.name, next, last, step.changes)
+			}
+			if again := fixture.mint(t, previewMintRoute, "docs/a.html"); again.Revision != next.Revision {
+				t.Fatalf("%s: revision %q moved to %q without a change", step.name, next.Revision, again.Revision)
+			}
+			last = next.Revision
+		}
+	})
+
+	t.Run("Should keep the first files and stay stable above the limit", func(t *testing.T) {
+		t.Parallel()
+		files := map[string]string{"a.html": "<p>a"}
+		for index := range 300 {
+			files[fmt.Sprintf("%03d.css", index)] = "p{}"
+		}
+		fixture := newFilePreviewFixture(t, files)
+		first := fixture.mint(t, previewMintRoute, "a.html")
+		base, _ := previewBase(t, first)
+		for range 2 {
+			for index := range 300 {
+				response := fixture.load(t, http.MethodGet, fmt.Sprintf("%s%03d.css", base, index), "style")
+				if response.Code != http.StatusOK {
+					t.Fatalf("style %d = %d %s", index, response.Code, response.Body)
+				}
+			}
+			if next := fixture.mint(t, previewMintRoute, "a.html"); next.Revision != first.Revision {
+				t.Fatalf("revision moved from %q to %q without a change", first.Revision, next.Revision)
+			}
+		}
+		writePreviewFile(t, fixture.root, "000.css", "p{color:red}")
+		if next := fixture.mint(t, previewMintRoute, "a.html"); next.Revision == first.Revision {
+			t.Fatal("a change to a tracked file is not reported")
+		}
+	})
+
+	t.Run("Should report one change to concurrent requests", func(t *testing.T) {
+		t.Parallel()
+		fixture := newFilePreviewFixture(t, map[string]string{"a.html": "<p>a"})
+		first := fixture.mint(t, previewMintRoute, "a.html")
+		writePreviewFile(t, fixture.root, "a.html", "<p>changed")
+		body := mustJSONBody(t, contract.FilePreviewRequest{Path: "a.html"})
+		responses := make([]*httptest.ResponseRecorder, 16)
+		var group sync.WaitGroup
+		for index := range responses {
+			group.Go(func() {
+				responses[index] = performRequest(t, fixture.handler, http.MethodPost, previewMintRoute, body)
+			})
+		}
+		group.Wait()
+		settled := fixture.mint(t, previewMintRoute, "a.html")
+		if settled.Revision == first.Revision {
+			t.Fatal("the change is not reported")
+		}
+		for _, response := range responses {
+			var payload contract.FilePreviewResponse
+			decodeJSONResponse(t, response, &payload)
+			if response.Code != http.StatusOK || payload.Preview.Revision != settled.Revision {
+				t.Fatalf("concurrent mint = %d %s, want revision %q", response.Code, response.Body, settled.Revision)
+			}
 		}
 	})
 }

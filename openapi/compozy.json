@@ -15125,12 +15125,16 @@
             "format": "date-time",
             "type": "string"
           },
+          "revision": {
+            "type": "string"
+          },
           "url": {
             "type": "string"
           }
         },
         "required": [
           "expires_at",
+          "revision",
           "url"
         ],
         "type": "object"

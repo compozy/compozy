@@ -6,9 +6,11 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -75,15 +77,46 @@ func (h *BaseHandlers) createFilePreview(c *gin.Context, worktreeID string) {
 		)
 		return
 	}
-	token, expiresAt, err := h.filePreviews.issue(scope, root, entry, file.ResolvedPath)
+	issue, err := h.filePreviews.issue(scope, root, entry, file.Facts())
+	if err != nil {
+		h.projectFileError(c, err)
+		return
+	}
+	revision, err := h.filePreviewRevision(c.Request.Context(), root, issue)
+	if errors.Is(err, errFilePreviewGone) {
+		h.respondSessionFilesError(c, http.StatusNotFound, "preview_not_found", err)
+		return
+	}
 	if err != nil {
 		h.projectFileError(c, err)
 		return
 	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, contract.FilePreviewResponse{Preview: contract.FilePreviewPayload{
-		URL: contract.FilePreviewPathPrefix + token + "/" + escapeFilePath(entry), ExpiresAt: expiresAt,
+		URL:       contract.FilePreviewPathPrefix + issue.token + "/" + escapeFilePath(entry),
+		ExpiresAt: issue.expiresAt,
+		Revision:  revision,
 	}})
+}
+
+// filePreviewRevision compares the files that the page asked for with their state on disk.
+func (h *BaseHandlers) filePreviewRevision(
+	ctx context.Context, root projectfiles.Root, issue filePreviewIssue,
+) (string, error) {
+	names := slices.Collect(maps.Keys(issue.files))
+	facts, err := h.FileTree.Stat(ctx, root, names)
+	if err != nil {
+		return "", err
+	}
+	current := make(map[string]projectfiles.FileFacts, len(names))
+	for index, name := range names {
+		current[name] = facts[index]
+	}
+	revision, live := h.filePreviews.refresh(issue.token, issue.files, current)
+	if !live {
+		return "", errFilePreviewGone
+	}
+	return revision, nil
 }
 
 func escapeFilePath(name string) string {
@@ -126,6 +159,9 @@ func (h *BaseHandlers) ServeFilePreview(c *gin.Context) {
 	}
 	file, err := h.FileTree.Open(c.Request.Context(), grant.root, name)
 	if err != nil {
+		if errors.Is(err, projectfiles.ErrNotFound) {
+			h.filePreviews.record(token, path.Clean(name), projectfiles.FileFacts{})
+		}
 		h.projectFileError(c, err)
 		return
 	}
@@ -135,6 +171,7 @@ func (h *BaseHandlers) ServeFilePreview(c *gin.Context) {
 		h.filePreviewForbidden(c)
 		return
 	}
+	h.filePreviews.record(token, path.Clean(name), file.Facts())
 	if !filePreviewNavigation(destination) {
 		// Modules, fonts and fetch() from an opaque origin are always CORS requests.
 		headers.Set("Access-Control-Allow-Origin", "*")

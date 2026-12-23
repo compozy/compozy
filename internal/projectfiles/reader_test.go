@@ -482,6 +482,23 @@ func TestReader(t *testing.T) {
 		if opened.Path != "alias/data.json" || opened.ResolvedPath != "real/data.json" {
 			t.Fatalf("Open() = %q behind %q", opened.Path, opened.ResolvedPath)
 		}
+		writeReaderFile(t, root, ".env", "SECRET")
+		outside := filepath.Join(t.TempDir(), "outside.json")
+		if err := os.WriteFile(outside, []byte("{}"), 0o600); err != nil {
+			t.Fatalf("os.WriteFile() error = %v", err)
+		}
+		if err := os.Symlink(outside, filepath.Join(root.AbsPath, "escape.json")); err != nil {
+			t.Fatalf("os.Symlink() error = %v", err)
+		}
+		// Stat reports the state that Open gives, and nothing for a path that Open refuses.
+		facts, err := NewReader().Stat(t.Context(), root,
+			[]string{"alias/data.json", "missing.json", "real", ".env", "escape.json", "../x"})
+		if err != nil {
+			t.Fatalf("Stat() error = %v", err)
+		}
+		if want := []FileFacts{opened.Facts(), {}, {}, {}, {}, {}}; !slices.Equal(facts, want) {
+			t.Fatalf("Stat() = %+v, want %+v", facts, want)
+		}
 	})
 
 	t.Run("Should read text with language size and revision", func(t *testing.T) {
