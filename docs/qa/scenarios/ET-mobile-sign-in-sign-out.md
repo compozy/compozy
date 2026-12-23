@@ -58,6 +58,9 @@ Walk (E2E-001, US-001, US-002, US-007):
 14. Select the language button at the top right, and select **Português (Brasil)**. The screen
     changes at once and fits a small phone. The choice stays after a restart.
 
+QA impact 2026-12-22: the link rules of the app changed. Step 4 proves that the browser still returns
+to the app on Android. Not walked.
+
 QA impact 2026-12-22: the welcome screen has new art, a language button, and shorter errors (steps 4,
 6, and 12–14). Not walked.
 

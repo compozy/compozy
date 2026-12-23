@@ -23,10 +23,6 @@ function clockLinkQuery(url: string): string | null {
   return match[2] ?? "";
 }
 
-export function isClockSkewLink(url: string): boolean {
-  return clockLinkQuery(url) !== null;
-}
-
 /** Reads the skew from a clock link. Returns null for another URL or a value out of range. */
 export function parseClockSkew(url: string): number | null {
   const ms = Number(new URLSearchParams(clockLinkQuery(url) ?? "").get("ms"));

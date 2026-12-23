@@ -3,7 +3,7 @@ import { waitFor } from "@testing-library/react-native";
 import { createMemoryStore } from "@/data/key-value-store";
 import { AppLock } from "@/features/lock/app-lock-service";
 
-import { createE2EClock, isClockSkewLink, parseClockSkew } from "../e2e-clock";
+import { createE2EClock, parseClockSkew } from "../e2e-clock";
 
 describe("E2E clock override (E2E-008 support)", () => {
   test("only an E2E build applies the clock-skew link, and only after a background time", async () => {
@@ -47,7 +47,6 @@ describe("E2E clock override (E2E-008 support)", () => {
     expect(parseClockSkew("compozy://e2e/clock-skew?ms=-5")).toBeNull();
     expect(parseClockSkew("compozy://e2e/clock-skew?ms=abc")).toBeNull();
     expect(parseClockSkew("compozy://e2e/clock-skew")).toBeNull();
-    expect(isClockSkewLink("compozy://e2e/clock-skew")).toBe(true);
-    expect(isClockSkewLink("compozy://sessions/ses_1")).toBe(false);
+    expect(parseClockSkew("compozy://sessions/ses_1?ms=1")).toBeNull();
   });
 });
