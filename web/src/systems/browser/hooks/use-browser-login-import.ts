@@ -181,20 +181,24 @@ function useLoginRun(scope: BrowserProfileScope, proof: ReadProof) {
   const key = browserKeys.loginImport(scope);
   const [operationId, setOperationId] = useState("");
   const operation = useQuery(browserLoginQueries.operation(scope, operationId, proof));
-  const callbacks = {
-    onSuccess(next: BrowserLoginImportStatus) {
-      client.setQueryData(key, next);
-      if (next.operation_id) setOperationId(next.operation_id);
-    },
-    onError: () => client.invalidateQueries({ queryKey: key, exact: true }),
-  };
+  function follow({ operation_id }: BrowserLoginImportStatus) {
+    if (operation_id) setOperationId(operation_id);
+  }
   const start = useMutation({
     mutationFn: (input: StartInput) => browserLoginsApi.start(scope, startBody(input), proof()),
-    ...callbacks,
+    onSuccess(next) {
+      client.setQueryData(key, next);
+      follow(next);
+    },
+    onError: () => client.invalidateQueries({ queryKey: key, exact: true }),
   });
   const change = useMutation({
     mutationFn: (body: BrowserLoginImportChange) => browserLoginsApi.change(scope, body, proof()),
-    ...callbacks,
+    onSuccess(next) {
+      client.setQueryData(key, next);
+      follow(next);
+    },
+    onError: () => client.invalidateQueries({ queryKey: key, exact: true }),
   });
   const running = operationId !== "" && operationWaits(operation.data?.result, operation.error);
   return {
