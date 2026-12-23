@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 
 /**
@@ -93,15 +95,21 @@ object PushNotifications {
 
   /**
    * Android shows a summary without notifications as a notification. The removal of a summary also
-   * removes its notifications, so a new one that Android did not list yet must count.
+   * removes its notifications, so a new one that Android did not list yet must count. The user can
+   * swipe that new one away, so a second check runs when the list of Android is correct.
    */
+  @Synchronized
   private fun removeEmptySummary(context: Context, group: String?) {
     if (group == null) return
     val now = SystemClock.elapsedRealtime()
-    changes.values.removeAll { now - it.at > SETTLE_MS }
+    changes.values.removeAll { now - it.at >= SETTLE_MS }
     val settled = manager(context).activeNotifications.filter { it.id == NOTIFICATION_ID && it.tag !in changes }
-    val used = settled.any { it.notification.group == group } || changes.values.any { it.group == group }
-    if (!used) manager(context).cancel(group, SUMMARY_ID)
+    if (settled.any { it.notification.group == group }) return
+    if (changes.values.any { it.group == group }) {
+      Handler(Looper.getMainLooper()).postDelayed({ removeEmptySummary(context, group) }, SETTLE_MS)
+      return
+    }
+    manager(context).cancel(group, SUMMARY_ID)
   }
 
   private fun shown(context: Context, tag: String): Notification? =
