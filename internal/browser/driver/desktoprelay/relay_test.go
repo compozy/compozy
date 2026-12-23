@@ -278,6 +278,35 @@ func TestRelay(t *testing.T) {
 		}
 		must(t, next.Close())
 	})
+	t.Run("Should keep the cookie encryption answer of the app that connected last", func(t *testing.T) {
+		t.Parallel()
+		h := &Hub{}
+		check := func(wantEncrypted, wantKnown bool) {
+			t.Helper()
+			if encrypted, known := h.CookieEncryption(); encrypted != wantEncrypted || known != wantKnown {
+				t.Fatalf("CookieEncryption() = %t, %t, want %t, %t", encrypted, known, wantEncrypted, wantKnown)
+			}
+		}
+		report := func(capabilities []string, wantEncrypted, wantChanged bool) {
+			t.Helper()
+			encrypted, changed := h.ReportApp(capabilities)
+			if encrypted != wantEncrypted || changed != wantChanged {
+				t.Fatalf("ReportApp(%v) = %t, %t", capabilities, encrypted, changed)
+			}
+			check(wantEncrypted, true)
+		}
+		check(false, false)
+		h.RestoreApp(true)
+		check(true, true)
+		r, _ := connect(t, h)
+		report([]string{"input_activity", CapabilityCookieEncryption}, true, false)
+		must(t, r.Close())
+		check(true, true)
+		// An app from before the capability connects, and then no stored answer can hide it.
+		report(nil, false, true)
+		h.RestoreApp(true)
+		check(false, true)
+	})
 	t.Run("Should retry a failed partition purge until the desktop confirms it", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
