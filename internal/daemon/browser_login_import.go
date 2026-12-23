@@ -20,8 +20,9 @@ import (
 const (
 	browserLoginImportKind  = "login-import"
 	browserLoginRemovalKind = "login-remove"
-	// The Journal needs a tab. An import has none, so its entries share this ID.
-	browserLoginJournalTab = "browser_logins"
+	// browserLoginResource opens the login settings from a notice. The Journal needs a tab, and an import has
+	// none, so its entries also have this ID.
+	browserLoginResource = "browser_logins"
 )
 
 func (s *bootState) browserLoginService() core.BrowserLoginService {
@@ -113,14 +114,15 @@ func (r browserLoginReports) report(ctx context.Context, event importer.Event) {
 	if event.Sites == 1 {
 		sites = "1 site"
 	}
-	entry := browser.JournalEntry{Kind: browserLoginImportKind, Summary: "Logins imported: " + sites}
+	// The app translates the kind and reads the number in the summary.
+	entry := browser.JournalEntry{Kind: browserLoginImportKind, Summary: sites}
 	title := "Chrome logins imported"
 	switch event.Kind {
 	case importer.EventSourceChanged:
-		entry.Summary = "Logins imported from a different Chrome profile: " + sites
+		entry.Summary = sites + " from a different Chrome profile"
 		title = "Logins imported from a different Chrome profile"
 	case importer.EventRemoved:
-		entry.Kind, entry.Summary = browserLoginRemovalKind, "Imported logins removed: "+sites
+		entry.Kind = browserLoginRemovalKind
 		title = ""
 	}
 	if err := r.record(ctx, event, entry); err != nil {
@@ -141,7 +143,7 @@ func (r browserLoginReports) record(ctx context.Context, event importer.Event, e
 	return r.journal.Record(ctx, browser.Actor{
 		Kind: browser.ActorHuman, ID: event.CallerID, ProfileID: event.ProfileID,
 		WorkspaceID: workspaceaccess.UserSelector,
-	}, &browser.TabSnapshot{TabID: browserLoginJournalTab, BrowserProfile: "default"}, nil, entry)
+	}, &browser.TabSnapshot{TabID: browserLoginResource, BrowserProfile: "default"}, nil, entry)
 }
 
 func (r browserLoginReports) notify(ctx context.Context, profileID, title, body string) error {
@@ -153,7 +155,7 @@ func (r browserLoginReports) notify(ctx context.Context, profileID, title, body 
 		return err
 	}
 	return r.outbox.EnqueueOperatorNotice(ctx, notifications.OperatorNotice{
-		Kind: "browser_login_import", NotificationID: id, ProfileID: profileID, Title: title, Body: body,
-		At: r.now().UTC(),
+		Kind: "browser_login_import", Resource: browserLoginResource, NotificationID: id, ProfileID: profileID,
+		Title: title, Body: body, At: r.now().UTC(),
 	})
 }
