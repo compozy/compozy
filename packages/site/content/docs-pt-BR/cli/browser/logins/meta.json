@@ -1,0 +1,4 @@
+{
+    "title": "Logins",
+    "pages": ["index", "remove", "status", "sync"]
+}

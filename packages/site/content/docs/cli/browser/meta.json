@@ -26,6 +26,7 @@
         "engine",
         "journal",
         "login",
+        "logins",
         "profiles",
         "vault-policy"
     ]
