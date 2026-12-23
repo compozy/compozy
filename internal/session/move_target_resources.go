@@ -203,19 +203,7 @@ func (s *MoveService) registerPreparedSession(
 		},
 	}
 	meta.SetPendingResumeReplay(composeImportedContextBlock(*meta.ImportedContext))
-	if err := store.WriteSessionMeta(
-		store.SessionMetaFile(filepath.Join(s.manager.homePaths.SessionsDir, row.SessionID)),
-		&meta,
-	); err != nil {
-		return nil, err
-	}
-	recorder, err := s.manager.openStore(ctx, store.SessionDBOwner{
-		SessionID: row.SessionID, WorkspaceID: row.WorkspaceID,
-	}, store.SessionDBFile(filepath.Join(s.manager.homePaths.SessionsDir, row.SessionID)))
-	if err != nil {
-		return nil, err
-	}
-	if err := recorder.Close(ctx); err != nil {
+	if err := s.writeMovedSessionFiles(ctx, &meta); err != nil {
 		return nil, err
 	}
 	info := sessionCatalogInfoFromRuntime(sessionInfoFromMeta(&meta))
@@ -227,6 +215,20 @@ func (s *MoveService) registerPreparedSession(
 	}
 	s.manager.markSearchPending(ctx, row.SessionID)
 	return permissionWarnings, nil
+}
+
+// writeMovedSessionFiles creates the metadata and the empty event store that a catalog row points to.
+func (s *MoveService) writeMovedSessionFiles(ctx context.Context, meta *store.SessionMeta) error {
+	dir := filepath.Join(s.manager.homePaths.SessionsDir, meta.ID)
+	if err := store.WriteSessionMeta(store.SessionMetaFile(dir), meta); err != nil {
+		return err
+	}
+	owner := store.SessionDBOwner{SessionID: meta.ID, WorkspaceID: meta.WorkspaceID}
+	recorder, err := s.manager.openStore(ctx, owner, store.SessionDBFile(dir))
+	if err != nil {
+		return err
+	}
+	return recorder.Close(ctx)
 }
 
 func (s *MoveService) writeMoveTargetResources(

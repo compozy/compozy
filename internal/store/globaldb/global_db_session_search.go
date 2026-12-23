@@ -8,6 +8,12 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+// Columns of the sessions table that the catalog filters and its text search read.
+const (
+	sessionCatalogAgentColumn    = "agent_name"
+	sessionCatalogProviderColumn = "provider"
+)
+
 // A number the link stored still names that PR after a move; a branch name no longer does.
 // Binds the repository keys twice.
 const sessionCatalogLinkedWorkMatch = `EXISTS (SELECT 1 FROM session_work_links AS search_link
@@ -67,9 +73,9 @@ func appendSessionCatalogSearch(
 	if err != nil {
 		return nil, nil, fmt.Errorf("store: encode search default branches: %w", err)
 	}
-	fields := []string{"id", "COALESCE(name, '')", "agent_name", "provider"}
+	fields := []string{"id", "COALESCE(name, '')", sessionCatalogAgentColumn, sessionCatalogProviderColumn}
 	if query.SearchTitleAgent {
-		fields = []string{sessionCatalogDisplayTitleExpression, "agent_name"}
+		fields = []string{sessionCatalogDisplayTitleExpression, sessionCatalogAgentColumn}
 	}
 	matches := make([]string, 0, len(fields)+2)
 	for _, field := range fields {

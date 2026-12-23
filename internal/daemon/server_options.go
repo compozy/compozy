@@ -113,11 +113,6 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 		udsapi.WithLogger(deps.Logger),
 		udsapi.WithStartedAt(deps.StartedAt),
 		udsapi.WithSessionManager(deps.Sessions),
-		udsapi.WithSubagentService(deps.Subagents),
-		udsapi.WithSessionMonitorService(deps.SessionMonitors),
-		udsapi.WithSessionProcessService(deps.SessionProcesses),
-		udsapi.WithSessionComponentService(deps.SessionComponents),
-		udsapi.WithSessionSearchIndex(deps.SessionSearchIndex),
 		udsapi.WithDaemonDrainController(deps.DrainController),
 		udsapi.WithSessionCatalog(deps.Registry),
 		udsapi.WithSchedulerService(deps.Scheduler),
@@ -135,12 +130,10 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 		udsapi.WithSessionAttachmentStore(deps.SessionAttachments),
 		udsapi.WithSessionFileSearcher(deps.SessionFiles),
 		udsapi.WithFileTreeReader(deps.FileTree),
-		udsapi.WithSessionChangesReader(deps.SessionChanges),
 		udsapi.WithToolApprovalIssuer(deps.ToolApprovals),
 		udsapi.WithToolApprovalGrantService(deps.ApprovalGrants),
 		udsapi.WithApprovalCoordinator(deps.ApprovalCoordinator),
 		udsapi.WithCmdPalette(deps.CmdPalette),
-		udsapi.WithSessionPanels(deps.SessionPanels),
 		udsapi.WithClarifyBroker(deps.Clarify),
 		udsapi.WithSettingsService(deps.Settings),
 		udsapi.WithProviderAuthSuccess(deps.OnProviderAuthSuccess),
@@ -186,8 +179,22 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 	if deps.Now != nil {
 		options = append(options, udsapi.WithNow(deps.Now))
 	}
+	options = append(options, udsSessionServiceOptions(deps)...)
 	options = append(options, udsRuntimeOptions(deps)...)
 	return append(options, udsRemoteAccessOptions(deps)...)
+}
+
+// udsSessionServiceOptions connects the services that read or control sessions beside the manager.
+func udsSessionServiceOptions(deps *RuntimeDeps) []udsapi.Option {
+	return []udsapi.Option{
+		udsapi.WithSubagentService(deps.Subagents),
+		udsapi.WithSessionMonitorService(deps.SessionMonitors),
+		udsapi.WithSessionProcessService(deps.SessionProcesses),
+		udsapi.WithSessionComponentService(deps.SessionComponents),
+		udsapi.WithSessionSearchIndex(deps.SessionSearchIndex),
+		udsapi.WithSessionPanels(deps.SessionPanels),
+		udsapi.WithSessionChangesReader(deps.SessionChanges),
+	}
 }
 
 func udsRuntimeOptions(deps *RuntimeDeps) []udsapi.Option {

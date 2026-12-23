@@ -14,6 +14,16 @@ const (
 	SessionSearchIndexUnavailable SessionSearchIndexState = "unavailable"
 )
 
+// SessionSearchIndexStateValues lists every state for the published schema.
+func SessionSearchIndexStateValues() []string {
+	return []string{
+		string(SessionSearchIndexReady),
+		string(SessionSearchIndexBuilding),
+		string(SessionSearchIndexDegraded),
+		string(SessionSearchIndexUnavailable),
+	}
+}
+
 // SessionSearchIndexStatus describes the text index of every session on this daemon.
 type SessionSearchIndexStatus struct {
 	State           SessionSearchIndexState `json:"state"`

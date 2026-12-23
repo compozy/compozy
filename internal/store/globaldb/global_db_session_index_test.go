@@ -986,6 +986,7 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		globalDB := openTestGlobalDB(t)
 		workspaceID := registerWorkspaceForGlobalTests(t, globalDB, "word-search", t.TempDir())
 		const repo = "example.com/owner/repo"
+		const agentName = "Opus"
 		titles := map[string]string{
 			"word-flaky":   "Playwright flaky no CI",
 			"word-accent":  "Migração do banco ΟΣ",
@@ -996,7 +997,7 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 			info := sessionInfoForWorkspaceStateIndexTest(
 				id, workspaceID, globalDBSessionStateStopped, time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC),
 			)
-			info.Name, info.AgentName = title, "Opus"
+			info.Name, info.AgentName = title, agentName
 			if err := globalDB.RegisterSession(ctx, &info); err != nil {
 				t.Fatal(err)
 			}
@@ -1073,8 +1074,9 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 			var earlier []string
 			for id, title := range titles {
 				lowered := store.LowerSessionCatalogSearchText(text)
-				if strings.Contains(store.LowerSessionCatalogSearchText(title), lowered) ||
-					strings.Contains("opus", lowered) {
+				if slices.ContainsFunc([]string{title, agentName}, func(field string) bool {
+					return strings.Contains(store.LowerSessionCatalogSearchText(field), lowered)
+				}) {
 					earlier = append(earlier, id)
 				}
 			}

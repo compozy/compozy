@@ -259,7 +259,7 @@ func NewBaseHandlers(cfg *BaseHandlerConfig) *BaseHandlers {
 	}
 	defaults := normalizeBaseHandlerConfig(cfg)
 	handlers := baseHandlersFromConfig(cfg, defaults)
-	handlers.SessionChanges = cfg.SessionChanges
+	handlers.applySessionServices(cfg)
 	handlers.TelemetryStatus = cfg.TelemetryStatus
 	handlers.Account = cfg.Account
 	handlers.Remote = cfg.Remote
@@ -290,11 +290,6 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		TransportName:                strings.TrimSpace(cfg.TransportName),
 		MaskInternalErrors:           cfg.MaskInternalErrors,
 		IncludeSessionWorkspaceInSSE: cfg.IncludeSessionWorkspaceInSSE,
-		Subagents:                    cfg.Subagents,
-		SessionMonitors:              cfg.SessionMonitors,
-		SessionProcesses:             cfg.SessionProcesses,
-		SessionComponents:            cfg.SessionComponents,
-		SessionSearchIndex:           cfg.SessionSearchIndex,
 		Sessions:                     cfg.Sessions,
 		SessionAcceptance:            cfg.SessionAcceptance,
 		DrainController:              cfg.DrainController,
@@ -313,7 +308,6 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		ApprovalCoordinator:          cfg.ApprovalCoordinator,
 		ApprovalGrants:               cfg.ApprovalGrants,
 		CmdPalette:                   cfg.CmdPalette,
-		SessionPanels:                cfg.SessionPanels,
 		Clarify:                      cfg.Clarify,
 		Automation:                   cfg.Automation,
 		Loops:                        cfg.Loops,
