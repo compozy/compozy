@@ -165,6 +165,8 @@ func (s *runtimeState) saveOpenLogins(ctx context.Context, l *ProfileLease) {
 	if j == nil || !j.prepared || len(j.held) == 0 {
 		return
 	}
+	ctx, cancel := context.WithTimeout(ctx, loginStepTimeout)
+	defer cancel()
 	if _, err := l.withPageLocked(func(page CookieJar) error {
 		cookies, err := page.ExportCookies(ctx)
 		if err != nil {
