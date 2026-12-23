@@ -1,4 +1,7 @@
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { siteRoot } from "../content-test-utils";
 import { absoluteUrl, canonicalPath, createPageMetadata, siteConfig } from "../site-config";
 
 describe("site config metadata helpers", () => {
@@ -112,4 +115,22 @@ describe("site config metadata helpers", () => {
     ]);
     expect(metadata.twitter.images).toEqual(["/static/blog/launch.png"]);
   });
+});
+
+describe("site build", () => {
+  // CI has Go, so only this test can find a new dependency that stops the deploy of compozy.com.
+  it("needs no Go task, because Vercel has no Go toolchain", () => {
+    const repoRoot = resolve(siteRoot, "../..");
+    const result = spawnSync(
+      resolve(repoRoot, "node_modules/.bin/turbo"),
+      ["run", "build", "--filter=@compozy/site", "--dry=json"],
+      { cwd: repoRoot, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 }
+    );
+    expect(result.status, result.stderr).toBe(0);
+
+    const plan = JSON.parse(result.stdout) as { tasks: { taskId: string }[] };
+    const tasks = plan.tasks.map(task => task.taskId);
+    expect(tasks).toContain("@compozy/site#build");
+    expect(tasks).not.toContain("//#codegen-check");
+  }, 60_000);
 });
