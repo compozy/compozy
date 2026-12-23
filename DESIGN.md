@@ -303,8 +303,8 @@ tokens:
       transcript-meta: { size: "0.75rem" }
       transcript-caption: { size: "0.6875rem" }
       workspace-avatar: { size: "9px" }
-      terminal: { size: "0.8125rem", line: "1.5" }
-      terminal-preview: { size: "0.75rem" }
+      terminal: { size: "0.8125rem", line: "1.3" }
+      terminal-preview: { size: "0.75rem", line: "1.3" }
     rounded:
       DEFAULT: "10px"
       xxs: "4px"
@@ -798,36 +798,39 @@ Indices 1, 2, 3 ride the destructive, success and warning lanes (their bright
 pairs 9, 10, 11 are the matching lighter or deeper step) so a red test failure
 in the grid reads as the same red as a destructive chip. Indices 4, 5, 6 are desaturated hues at matched OKLCH lightness
 (~0.68–0.72) so no ANSI color outshouts the signal palette. Index 8 is
-dim-by-design (~3.5:1) — that is terminal convention for dim text, and it is
-never a legal color for UI copy.
+the quietest lane that still clears 4.5:1, because shells print suggestions and
+timestamps with it. It is never a legal color for UI copy.
 
 <!-- BEGIN:tokens:terminal-ansi -->
 
-| Token                      | Dark                      | Light                     |
-| -------------------------- | ------------------------- | ------------------------- |
-| `--terminal-bg`            | `#0a0a0a`                 | `#f6f6f6`                 |
-| `--terminal-fg`            | `#ececec`                 | `#0a0a0a`                 |
-| `--terminal-cursor`        | `#3df2e0`                 | `#2448e6`                 |
-| `--terminal-selection`     | `rgba(47, 91, 255, 0.32)` | `rgba(36, 72, 230, 0.18)` |
-| `--terminal-search-match`  | `#493916`                 | `#ffedbb`                 |
-| `--terminal-search-active` | `#23477a`                 | `#bcdcff`                 |
-| `--terminal-search-border` | `var(--terminal-cursor)`  | `var(--terminal-cursor)`  |
-| `--terminal-ansi-0`        | `#1b1b1b`                 | `#1a1a1a`                 |
-| `--terminal-ansi-1`        | `#f87171`                 | `#c4302b`                 |
-| `--terminal-ansi-2`        | `#34d399`                 | `#0a7650`                 |
-| `--terminal-ansi-3`        | `#f5b14c`                 | `#9a5b00`                 |
-| `--terminal-ansi-4`        | `#5b7fff`                 | `#2448e6`                 |
-| `--terminal-ansi-5`        | `#a78bfa`                 | `#6d4fd8`                 |
-| `--terminal-ansi-6`        | `#3df2e0`                 | `#0a6f86`                 |
-| `--terminal-ansi-7`        | `#c4d1d9`                 | `#3a4852`                 |
-| `--terminal-ansi-8`        | `#5f7382`                 | `#7b8a95`                 |
-| `--terminal-ansi-9`        | `#fa9494`                 | `#a3221e`                 |
-| `--terminal-ansi-10`       | `#6ee7b7`                 | `#0b6e4b`                 |
-| `--terminal-ansi-11`       | `#f8c77a`                 | `#7a4800`                 |
-| `--terminal-ansi-12`       | `#8fa6ff`                 | `#1d3cc4`                 |
-| `--terminal-ansi-13`       | `#c4b5fd`                 | `#5638b8`                 |
-| `--terminal-ansi-14`       | `#b5faf6`                 | `#085a6d`                 |
-| `--terminal-ansi-15`       | `#ffffff`                 | `#0a0a0a`                 |
+| Token                        | Dark                        | Light                     |
+| ---------------------------- | --------------------------- | ------------------------- |
+| `--terminal-bg`              | `#0a0a0a`                   | `#f6f6f6`                 |
+| `--terminal-fg`              | `#ececec`                   | `#0a0a0a`                 |
+| `--terminal-cursor`          | `#3df2e0`                   | `#2448e6`                 |
+| `--terminal-selection`       | `rgba(47, 91, 255, 0.32)`   | `rgba(36, 72, 230, 0.18)` |
+| `--terminal-scrollbar`       | `rgba(236, 236, 236, 0.24)` | `rgba(10, 10, 10, 0.2)`   |
+| `--terminal-scrollbar-hover` | `rgba(236, 236, 236, 0.42)` | `rgba(10, 10, 10, 0.38)`  |
+| `--terminal-scrollbar-track` | `rgba(0, 0, 0, 0)`          | `rgba(0, 0, 0, 0)`        |
+| `--terminal-search-match`    | `#493916`                   | `#ffedbb`                 |
+| `--terminal-search-active`   | `#23477a`                   | `#bcdcff`                 |
+| `--terminal-search-border`   | `var(--terminal-cursor)`    | `var(--terminal-cursor)`  |
+| `--terminal-ansi-0`          | `#1b1b1b`                   | `#1a1a1a`                 |
+| `--terminal-ansi-1`          | `#f87171`                   | `#c4302b`                 |
+| `--terminal-ansi-2`          | `#34d399`                   | `#0a7650`                 |
+| `--terminal-ansi-3`          | `#f5b14c`                   | `#9a5b00`                 |
+| `--terminal-ansi-4`          | `#5b7fff`                   | `#2448e6`                 |
+| `--terminal-ansi-5`          | `#a78bfa`                   | `#6d4fd8`                 |
+| `--terminal-ansi-6`          | `#3df2e0`                   | `#0a6f86`                 |
+| `--terminal-ansi-7`          | `#c4d1d9`                   | `#3a4852`                 |
+| `--terminal-ansi-8`          | `#6b7f8e`                   | `#5f6e79`                 |
+| `--terminal-ansi-9`          | `#fa9494`                   | `#a3221e`                 |
+| `--terminal-ansi-10`         | `#6ee7b7`                   | `#0b6e4b`                 |
+| `--terminal-ansi-11`         | `#f8c77a`                   | `#7a4800`                 |
+| `--terminal-ansi-12`         | `#8fa6ff`                   | `#1d3cc4`                 |
+| `--terminal-ansi-13`         | `#c4b5fd`                   | `#5638b8`                 |
+| `--terminal-ansi-14`         | `#b5faf6`                   | `#085a6d`                 |
+| `--terminal-ansi-15`         | `#ffffff`                   | `#0a0a0a`                 |
 
 <!-- END:tokens:terminal-ansi -->
 
@@ -941,8 +944,8 @@ crumbs) or `--text-group-label` (in-folder groups) — not marketing
 | `--text-transcript-meta`    | `0.75rem`    |                      |            |
 | `--text-transcript-caption` | `0.6875rem`  |                      |            |
 | `--text-workspace-avatar`   | `9px`        |                      |            |
-| `--text-terminal`           | `0.8125rem`  | `1.5`                |            |
-| `--text-terminal-preview`   | `0.75rem`    |                      |            |
+| `--text-terminal`           | `0.8125rem`  | `1.3`                |            |
+| `--text-terminal-preview`   | `0.75rem`    | `1.3`                |            |
 
 <!-- END:tokens:type-ladder -->
 
