@@ -83,7 +83,9 @@ CompozyOS sees the end of a turn only for a session that an open list or window 
 audio file does not reload on its own, so playback does not stop. A PDF reloads only if it changed, and it
 keeps your page. **Refresh** reads the files again at any time.
 
-A Files window that is not on screen does not read files. It refreshes once when you show it again. In a
+A Files window that is not on screen does not read files. It refreshes once when you show it again. The
+exception is an open [HTML page](/docs/files/file-viewer#html-pages). CompozyOS renews its
+address every five minutes, and loads the page again if one of its files changed. In a
 split, every Files window on screen refreshes. If a refresh fails, the tree stays as it was, with the note
 "Couldn't refresh the files. Showing the last loaded list." The note goes away after the next refresh that
 works.
