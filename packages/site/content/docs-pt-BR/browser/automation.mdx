@@ -23,7 +23,7 @@ compozy browser close "$TAB_ID"
 compozy browser journal export --tab "$TAB_ID" --format markdown-zip --out ./evidence.zip
 ```
 
-Uma captura de tela cria um artefato. Um snapshot apenas lê a página. Depois de navegar, trocar de runtime ou transferir o controle, obtenha novas referências com outro snapshot. Se `has_more` for verdadeiro, consulte a próxima página de logs com `--after-seq`. Passe o valor de `next_after_seq` sem alterações.
+Uma captura de tela cria um artefato. Um snapshot apenas lê a página. A árvore de acessibilidade segue a ordem da página e tem um limite de 20 KB. Se `omitted` contiver `tree`, o snapshot removeu contêineres e textos antes de links, botões e campos. Depois de navegar, trocar de runtime ou transferir o controle, obtenha novas referências com outro snapshot. Se `has_more` for verdadeiro, consulte a próxima página de logs com `--after-seq`. Passe o valor de `next_after_seq` sem alterações.
 Consulte `dropped_before_seq` para identificar lacunas.
 
 Você pode exportar os [registros do Histórico](/docs/browser#review-the-workspace-journal) depois de fechar uma aba persistente.

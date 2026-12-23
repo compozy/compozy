@@ -25,6 +25,7 @@ compozy browser journal export --tab "$TAB_ID" --format markdown-zip --out ./evi
 ```
 
 A screenshot creates an artifact. A snapshot only reads the page.
+The accessibility tree follows the page order and has a 20 KB limit. If `omitted` contains `tree`, the snapshot removed wrappers and text before links, buttons and fields.
 After navigation, a control change or a runtime switch, obtain new references with another snapshot.
 If `has_more` is true, pass `next_after_seq` unchanged to `--after-seq` for the next log page.
 Check `dropped_before_seq` for gaps.

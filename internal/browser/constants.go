@@ -115,6 +115,13 @@ const (
 )
 
 const (
+	roleButton  = "button"
+	roleLink    = "link"
+	roleTab     = "tab"
+	roleTextbox = "textbox"
+)
+
+const (
 	viewportPreset   = "preset"
 	viewportFreeform = "freeform"
 	viewportFill     = "fill"

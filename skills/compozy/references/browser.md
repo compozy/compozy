@@ -53,6 +53,7 @@ If the engine needs installation or host setup, report the status and operator a
 
 1. Use `compozy__browser_navigate` for a URL, history change or reload. Check `http_status` and `load_error`.
 2. Call `compozy__browser_snapshot` for the accessibility tree, visible text and generation. Check `omitted` for missing content.
+   With `omitted: ["tree"]`, wrappers and text go before controls. A very long page can still lose controls at the end.
 3. Select the target by role and name. Pass its current `ref` to `compozy__browser_act` with the intended action.
 4. Use `compozy__browser_wait` for a bounded condition such as visible text, a selector or a URL fragment.
 5. Confirm the result with a new snapshot. Never repeat a submission solely because its response timed out.

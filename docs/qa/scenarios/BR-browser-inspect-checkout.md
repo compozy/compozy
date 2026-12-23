@@ -29,5 +29,8 @@ Integrated Browser · S3 · US-007–US-010 · E2E-006
 9. At display scales 2 and 3, inspect the 160-pixel preview. Check requests for widths 320 and 480.
 10. Open the entry. Verify that the full screenshot loads only in the drawer.
 11. Check both themes at the minimum and maximum window widths. Repeat for Browser and Settings.
+12. Open the Hacker News front page with `--runtime headless`. Read its snapshot. Expect `omitted` to contain `tree`.
+    Expect every story link, in page order, with its comments link before the next story.
+13. Open a GitHub issues list with `--runtime headless`. Expect the tab to stay open after the load. Repeat 3 times.
 
 2026-12-19 · Local scope. CLI checkout returned receipt 817. The old reference returned 409. The PNG and log sequence matched. No live transcript card.
