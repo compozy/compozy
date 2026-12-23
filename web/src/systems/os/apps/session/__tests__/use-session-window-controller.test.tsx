@@ -5,10 +5,13 @@ import type { AgentInstancePayload } from "@/systems/agent";
 // Invariant: runtime snapshot projection remains render-stable while the runtime store is unchanged.
 // Boundary IN: retained-window liveness and inspector query admission.
 // Boundary OUT: query transport behavior, owned by each domain hook suite.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { computersListOptions } from "@/systems/computers/lib/query-options";
+import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
 import type { SessionPayload } from "@/systems/session";
 import { primarySessionFixture } from "@/systems/session/mocks";
 import {
@@ -380,5 +383,64 @@ describe("useSessionWindowController", () => {
         computerId: "cmp_remote_controller",
       })
     );
+  });
+
+  // Invariant: the Terminal button works on the computer that runs the session. It is present only
+  // when that computer answers and its grant covers terminals.
+  it.each([
+    { label: "a granted computer", grant: {}, archived: false, expected: { readOnly: false } },
+    { label: "an archived session", grant: {}, archived: true, expected: { readOnly: true } },
+    {
+      label: "a computer without the terminal scope",
+      grant: { scopes: ["sessions:operate"] },
+      archived: false,
+      expected: null,
+    },
+    {
+      label: "an offline computer",
+      grant: { status: "offline" as const },
+      archived: false,
+      expected: null,
+    },
+  ])("Should bind the session terminals for $label", ({ grant, archived, expected }) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(computersListOptions().queryKey, {
+      ...DEFAULT_COMPUTERS_LIST,
+      computers: DEFAULT_COMPUTERS_LIST.computers.map(computer => ({ ...computer, ...grant })),
+    });
+    renderHook(
+      () =>
+        useSessionWindowController({
+          windowId: "window:sess-1",
+          sessionId: "sess-1",
+          workspaceId: "ws-1",
+          session: {
+            ...session,
+            profile_name: "work",
+            worktree_id: "wt-1",
+            archived_at: archived ? "2026-12-01T12:00:00Z" : undefined,
+          },
+          liveDataEnabled: true,
+        }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>
+            <ComputerScopeContext value="cmp_devbox">{children}</ComputerScopeContext>
+          </QueryClientProvider>
+        ),
+      }
+    );
+    const topbar = mocks.sessionTopbar.mock.lastCall?.[0] as { terminal?: unknown };
+    if (expected === null) {
+      expect(topbar.terminal).toBeUndefined();
+      return;
+    }
+    expect(topbar.terminal).toMatchObject({
+      windowId: "window:sess-1",
+      sessionId: "sess-1",
+      worktreeId: "wt-1",
+      scope: { workspaceId: "ws-1", profile: "work", computerId: "cmp_devbox" },
+      ...expected,
+    });
   });
 });

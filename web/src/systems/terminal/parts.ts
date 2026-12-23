@@ -84,7 +84,15 @@ export {
   holdPendingTerminalCommand,
   takePendingTerminalCommand,
 } from "./lib/terminal-pending-command";
-export { createTerminal, TerminalApiError } from "./adapters/terminal-api";
+export {
+  closeTerminal,
+  createTerminal,
+  fetchTerminalActivity,
+  signalTerminal,
+  TerminalApiError,
+  TerminalProtocolError,
+  waitTerminal,
+} from "./adapters/terminal-api";
 export { useTerminalReplay } from "./hooks/use-terminal-replay";
 export { useTerminalCatalogStream } from "./hooks/use-terminal-catalog-stream";
 export {
@@ -103,4 +111,11 @@ export {
   type SessionTerminalState,
 } from "./lib/session-terminals";
 export { terminalCatalogQuery, terminalScope } from "./lib/catalog-query";
-export type { TerminalExit, TerminalInfo, TerminalSignal } from "./types";
+export { terminalKeys } from "./lib/query-keys";
+export type {
+  TerminalActivity,
+  TerminalExit,
+  TerminalInfo,
+  TerminalSignal,
+  TerminalViewerIdentity,
+} from "./types";
