@@ -176,7 +176,7 @@ describe("useChangeSessionWorktree", () => {
         const method = init?.method ?? (input instanceof Request ? input.method : "GET");
         requestedUrls.push({ method, url });
         if (url.includes("/api/profiles")) {
-          return Response.json({ profiles: [], active_profile: "default" });
+          return Response.json([]);
         }
         if (url.endsWith("/worktree-fork")) {
           return Response.json({
