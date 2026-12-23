@@ -6049,7 +6049,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins. (deprecated, remove in v0.8.15)
+   * Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins.
    */
   public browserCookieBatch<ThrowOnError extends boolean = true>(
     options: Options<BrowserCookieBatchData, ThrowOnError>
@@ -6071,7 +6071,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins. (deprecated, remove in v0.8.15)
+   * Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins.
    */
   public browserProfileImport<ThrowOnError extends boolean = true>(
     options: Options<BrowserProfileImportData, ThrowOnError>

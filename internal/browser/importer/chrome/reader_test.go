@@ -71,7 +71,9 @@ func TestReaderCookies(t *testing.T) {
 	t.Run("Should return every live cookie of three sites with all fields", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
-		f.folder.WriteCookies(t, testProfile,
+		f.folder.WriteCookies(
+			t,
+			testProfile,
 			chrometest.Cookie{
 				Host: ".alpha.example", Name: "lax", Value: "one", Path: "/app", Expires: testExpiry,
 				Secure: true, HTTPOnly: true, SameSite: 1,
@@ -81,7 +83,14 @@ func TestReaderCookies(t *testing.T) {
 				Host: "beta.example", Name: "partitioned", Value: "three", Expires: testExpiry, Secure: true,
 				TopFrameSite: "https://alpha.example", CrossSite: true,
 			},
-			chrometest.Cookie{Host: "beta.example", Name: "plain", Value: "four", SameSite: -1, Plain: true, Updated: testNow},
+			chrometest.Cookie{
+				Host:     "beta.example",
+				Name:     "plain",
+				Value:    "four",
+				SameSite: -1,
+				Plain:    true,
+				Updated:  testNow,
+			},
 			chrometest.Cookie{Host: "gamma.example", Name: "no-access", Value: "five", SameSite: -1, EmptyKey: true},
 			chrometest.Cookie{Host: "gamma.example", Name: "expired", Value: "six", Expires: testNow.Add(-time.Second)},
 			chrometest.Cookie{Host: "delta.example", Name: "expired", Value: "seven", Expires: testNow},

@@ -334,7 +334,8 @@ func TestGlobalDBBrowserMigration(t *testing.T) {
 		}
 		logins := BrowserLogins{DB: db, ReadDB: db}
 		row, err := logins.LoginImport(ctx, "p")
-		if err != nil || row != (browserdata.LoginImport{ProfileID: "p", State: browserdata.LoginImportNone}) {
+		empty := browserdata.LoginImport{ProfileID: "p", State: browserdata.LoginImportNone}
+		if err != nil || !reflect.DeepEqual(row, empty) {
 			t.Fatalf("import after the upgrade = %+v, error = %v", row, err)
 		}
 	})
@@ -442,7 +443,7 @@ func testLoginSite(
 	return browserdata.LoginSite{BrowserProfile: browserProfile, Runtime: runtime, Site: site, Status: status}
 }
 
-// importTestLogins starts an active sync and gives each site a record with the revision r1.
+// importTestLogins starts an active sync of the site one.test and gives each site a record with the revision r1.
 func importTestLogins(t *testing.T, logins *BrowserLogins, owner string, sites ...browserdata.LoginSite) {
 	t.Helper()
 	targets := []string{"qa", "compozy_agents"}
@@ -450,7 +451,7 @@ func importTestLogins(t *testing.T, logins *BrowserLogins, owner string, sites .
 		state browserdata.LoginState,
 	) (browserdata.LoginUpdate, error) {
 		row := state.Import
-		row.State, row.KeepInSync, row.AllSites = browserdata.LoginImportActive, true, true
+		row.State, row.KeepInSync, row.Sites = browserdata.LoginImportActive, true, []string{"one.test"}
 		update := browserdata.LoginUpdate{Import: &row, Profiles: make(map[string]browserdata.LoginWrites)}
 		for _, site := range sites {
 			writes := update.Profiles[site.BrowserProfile]
@@ -633,7 +634,7 @@ func TestBrowserLogins(t *testing.T) {
 		logins, _ := newTestBrowserLogins(t, "p")
 		row := browserdata.LoginImport{
 			ProfileID: "p", Source: "chrome", SourceProfile: "Profile 1", State: browserdata.LoginImportActive,
-			KeepInSync: true,
+			KeepInSync: true, Sites: []string{"one.test", "two.test"},
 		}
 		first, err := logins.SaveLoginImport(t.Context(), row)
 		if err != nil {
@@ -645,8 +646,18 @@ func TestBrowserLogins(t *testing.T) {
 		off := first
 		off.KeepInSync, off.State = false, browserdata.LoginImportImported
 		stored, err := logins.SaveLoginImport(t.Context(), off)
-		if err != nil || stored.UpdatedAt <= first.UpdatedAt || stored.KeepInSync || stored.Source != "chrome" {
+		if err != nil || stored.UpdatedAt <= first.UpdatedAt || stored.KeepInSync || stored.Source != "chrome" ||
+			!slices.Equal(stored.Sites, row.Sites) {
 			t.Fatalf("saved import = %+v, error = %v", stored, err)
+		}
+		all := stored
+		all.AllSites = true
+		if _, err := logins.SaveLoginImport(t.Context(), all); err == nil {
+			t.Fatal("saved an import of all sites with a site list")
+		}
+		all.Sites = nil
+		if all, err = logins.SaveLoginImport(t.Context(), all); err != nil || !all.AllSites || all.Sites != nil {
+			t.Fatalf("import of all sites = %+v, error = %v", all, err)
 		}
 		if _, err := logins.SaveLoginImport(t.Context(), first); !errors.Is(err, browserdata.ErrLoginImportConflict) {
 			t.Fatalf("save from before the sync ended = %v", err)
@@ -817,7 +828,8 @@ func TestBrowserLogins(t *testing.T) {
 				}
 				row, err := logins.LoginImport(ctx, "p")
 				if err != nil || row.State != browserdata.LoginImportImported || row.KeepInSync ||
-					row.KeptCount != 0 || row.UpdatedAt <= before.Import.UpdatedAt {
+					row.KeptCount != 0 || row.UpdatedAt <= before.Import.UpdatedAt ||
+					!slices.Equal(row.Sites, []string{"one.test"}) {
 					t.Fatalf("import after the clear = %+v, error = %v", row, err)
 				}
 				if after := readTestLogins(t, logins, "q"); !reflect.DeepEqual(after, other) {
@@ -865,7 +877,8 @@ func TestBrowserLogins(t *testing.T) {
 		for owner, row := range map[string]browserdata.LoginImport{
 			"p": lost.Import, "q": readTestLogins(t, logins, "q").Import,
 		} {
-			if row.State != browserdata.LoginImportPaused || row.PausedReason != browserdata.LoginPausedKeyLost {
+			if row.State != browserdata.LoginImportPaused || row.PausedReason != browserdata.LoginPausedKeyLost ||
+				!slices.Equal(row.Sites, []string{"one.test"}) {
 				t.Fatalf("import of %s = %+v", owner, row)
 			}
 		}

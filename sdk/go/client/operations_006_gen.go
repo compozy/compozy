@@ -393,7 +393,7 @@ type BrowserProfileImportParams struct {
 	Profile     *string `url:"profile"`
 }
 
-// BrowserProfileImport Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins. (deprecated, remove in v0.8.15)
+// BrowserProfileImport Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins.
 func (c *Client) BrowserProfileImport(ctx context.Context, params BrowserProfileImportParams, body BrowserImportRequest) (*BrowserImportResult, error) {
 	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}/import"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))

@@ -42,11 +42,23 @@ export type BrowserLogFilters = Omit<NonNullable<OperationQuery<"browserLogs">>,
 export type BrowserTabFilters = Omit<NonNullable<OperationQuery<"browserList">>, "profile">;
 export type BrowserOpenRequest = OperationRequestBody<"browserOpen">;
 export type BrowserNavigateRequest = OperationRequestBody<"browserNavigate">;
-export type BrowserImportRequest = OperationRequestBody<"browserProfileImport">;
 export type BrowserAnnotation = OperationResponse<"browserAnnotationCommit", 200>;
 export type BrowserAnnotationSession = OperationResponse<"browserAnnotationStart", 200>;
 export type BrowserSelection = OperationResponse<"browserPick", 200>;
 export type BrowserElement = NonNullable<BrowserSelection["element"]>;
+export type BrowserLoginImportStatus = OperationResponse<"browserLoginImportStatus", 200>;
+export type BrowserLoginImportRequest = OperationRequestBody<"browserLoginImportStart">;
+export type BrowserLoginImportChange = OperationRequestBody<"browserLoginImportUpdate">;
+export type BrowserLoginOperation = OperationResponse<"browserLoginImportOperation", 200>;
+export type BrowserLoginRemoval = OperationResponse<"browserLoginImportRemove", 200>;
+/** One of the two cookie jars of a browser profile. */
+export type BrowserLoginDestination = BrowserLoginRemoval["failed_destinations"][number];
+/** A profile of Chrome, not of CompozyOS. */
+export type BrowserLoginSource = OperationResponse<
+  "browserLoginImportSourceProfiles",
+  200
+>["source_profiles"][number];
+export type BrowserLoginSite = OperationResponse<"browserLoginImportSites", 200>["sites"][number];
 export interface PendingBrowserAnnotation extends BrowserScope {
   targetSessionId: string;
   annotation: BrowserAnnotation;
