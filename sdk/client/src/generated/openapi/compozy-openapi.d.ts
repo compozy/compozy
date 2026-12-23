@@ -4552,6 +4552,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/search/index": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the state of the text index of every session */
+    get: operations["getSessionSearchIndex"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/search/index/rebuild": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Delete the text index and build it again from the stored sessions */
+    post: operations["rebuildSessionSearchIndex"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/{session_id}": {
     parameters: {
       query?: never;
@@ -22152,6 +22186,19 @@ export interface components {
       reason?: "runtime_exit" | "provider_auth";
       /** Format: date-time */
       started_at: string;
+    };
+    SessionSearchIndexStatus: {
+      /** Format: int64 */
+      failed_sessions: number;
+      /** Format: int64 */
+      indexed_sessions: number;
+      last_error_code: string;
+      /** Format: int64 */
+      size_bytes: number;
+      /** @enum {string} */
+      state: "ready" | "building" | "degraded" | "unavailable";
+      /** Format: int64 */
+      total_sessions: number;
     };
     SessionSideCommandResult: {
       seed: string;
@@ -54335,6 +54382,82 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable - dependent service missing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getSessionSearchIndex: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionSearchIndexStatus"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable - dependent service missing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  rebuildSessionSearchIndex: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Accepted: the build runs in the background. During a build the request changes nothing. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionSearchIndexStatus"];
         };
       };
       /** @description Internal server error */

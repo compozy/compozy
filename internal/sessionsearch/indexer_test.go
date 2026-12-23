@@ -1,0 +1,700 @@
+package sessionsearch
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/searchdb"
+	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/transcript"
+)
+
+const waitBudget = 20 * time.Second
+
+func TestScheduleJoinsMarks(t *testing.T) {
+	t.Parallel()
+	start := time.Unix(1_000, 0)
+
+	t.Run("Should read a session one time for a burst of marks", func(t *testing.T) {
+		t.Parallel()
+		marks := newSchedule(markJoinDelay, runningTurnInterval)
+		for _, after := range []time.Duration{0, 500 * time.Millisecond, 1900 * time.Millisecond} {
+			marks.mark("sess-a", start.Add(after))
+		}
+		if id, ok := marks.take(start.Add(markJoinDelay - time.Millisecond)); ok {
+			t.Fatalf("take() = %q before the join delay", id)
+		}
+		if id, ok := marks.take(start.Add(markJoinDelay)); !ok || id != "sess-a" {
+			t.Fatalf("take() = %q, %t, want sess-a after the join delay", id, ok)
+		}
+		if id, ok := marks.take(start.Add(time.Hour)); ok {
+			t.Fatalf("take() = %q, want one read for the burst", id)
+		}
+		if saved := marks.takeUnsaved(); !slices.Equal(saved, []string{"sess-a"}) {
+			t.Fatalf("takeUnsaved() = %v, want one durable mark", saved)
+		}
+	})
+
+	t.Run("Should read a running turn each 30 seconds", func(t *testing.T) {
+		t.Parallel()
+		marks := newSchedule(markJoinDelay, runningTurnInterval)
+		now := start
+		for range 3 {
+			marks.again("sess-a", now)
+			if wait, ok := marks.wait(now); !ok || wait != 30*time.Second {
+				t.Fatalf("wait() = %s, %t, want 30s", wait, ok)
+			}
+			now = now.Add(30 * time.Second)
+			if id, ok := marks.take(now); !ok || id != "sess-a" {
+				t.Fatalf("take() = %q, %t after 30 seconds", id, ok)
+			}
+		}
+	})
+
+	t.Run("Should read a settled turn before its next interval", func(t *testing.T) {
+		t.Parallel()
+		marks := newSchedule(markJoinDelay, runningTurnInterval)
+		marks.again("sess-a", start)
+		marks.mark("sess-a", start.Add(time.Second))
+		if wait, ok := marks.wait(start.Add(time.Second)); !ok || wait != markJoinDelay {
+			t.Fatalf("wait() = %s, %t, want %s", wait, ok, markJoinDelay)
+		}
+	})
+}
+
+func TestIndexerPlansRunningTurn(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep a running turn pending and plan its next read", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-a", "first answer")
+		library.setPrompting("sess-a", true)
+		path := searchPath(t)
+		x := newTestIndexer(path, library, func(x *Indexer) { x.timing.running = runningTurnInterval })
+		x.step(t.Context())
+		x.mu.Lock()
+		wait, planned := x.marks.wait(time.Now())
+		x.mu.Unlock()
+		status, err := x.Status(t.Context())
+		x.shutdown(t.Context())
+		if err != nil || status.IndexedSessions != 1 {
+			t.Fatalf("Status() = %#v, %v, want the finished messages of the running turn", status, err)
+		}
+		if !planned || wait <= runningTurnInterval-waitBudget || wait > runningTurnInterval {
+			t.Fatalf("next read in %s, %t, want about %s", wait, planned, runningTurnInterval)
+		}
+		if session := readIndex(t, path, "sess-a"); session.State != searchdb.StatePending {
+			t.Fatalf("state = %q, want pending while the turn runs", session.State)
+		}
+	})
+}
+
+func TestIndexerBuild(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should continue a build after a restart", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		for index := range 3 {
+			library.say(fmt.Sprintf("sess-%d", index), "needle in every session")
+		}
+		path := searchPath(t)
+		first := newTestIndexer(path, library)
+		first.step(t.Context())
+		status, err := first.Status(t.Context())
+		first.shutdown(t.Context())
+		if err != nil || status.State != StateBuilding || status.IndexedSessions != 1 || status.TotalSessions != 3 {
+			t.Fatalf("Status() = %#v, %v, want one of three sessions during the build", status, err)
+		}
+		second := startIndexer(t, path, library)
+		waitForState(t, second, StateReady)
+		closeIndexer(t, second)
+		for index := range 3 {
+			id := fmt.Sprintf("sess-%d", index)
+			assertIndexed(t, path, id, "needle in every session")
+			if reads := library.reads(id); reads != 1 {
+				t.Fatalf("session %s was read %d times, want 1", id, reads)
+			}
+		}
+		if _, ready := library.events(); len(ready) != 1 || ready[0].Sessions != 3 || ready[0].Failed != 0 {
+			t.Fatalf("ready events = %#v, want one complete build", ready)
+		}
+	})
+
+	for _, tc := range []struct {
+		name    string
+		prepare func(t *testing.T, path string)
+		reason  string
+	}{
+		{"Should replace a damaged file", damageFile, searchdb.ResetDamaged},
+		{"Should replace the file of a newer daemon", advanceSchema, searchdb.ResetNewerSchema},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			library := newLibrary()
+			library.say("sess-a", "text that survives")
+			path := searchPath(t)
+			tc.prepare(t, path)
+			x := startIndexer(t, path, library)
+			waitForState(t, x, StateReady)
+			closeIndexer(t, x)
+			assertIndexed(t, path, "sess-a", "text that survives")
+			if resets, _ := library.events(); !slices.Equal(resets, []string{tc.reason}) {
+				t.Fatalf("reset events = %v, want %q", resets, tc.reason)
+			}
+		})
+	}
+
+	t.Run("Should finish a build with a session that cannot be read", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-bad", "text that cannot be read")
+		library.say("sess-good", "text that can be read")
+		library.fail("sess-bad", fmt.Errorf("read projection: %w", transcript.ErrProjectionCorrupt))
+		path := searchPath(t)
+		x := startIndexer(t, path, library)
+		waitForState(t, x, StateDegraded)
+		status, err := x.Status(t.Context())
+		if err != nil || status.IndexedSessions != 1 || status.FailedSessions != 1 ||
+			status.TotalSessions != 2 || status.LastErrorCode != failureDamaged || status.SizeBytes == 0 {
+			t.Fatalf("Status() = %#v, %v, want one failed session", status, err)
+		}
+		library.fail("sess-bad", nil)
+		x.MarkPending(t.Context(), "sess-bad")
+		testutil.Eventually(t, "second read of the failed session", waitBudget, func() bool {
+			status, err := x.Status(t.Context())
+			return err == nil && status.State == StateReady && status.IndexedSessions == 2
+		})
+		closeIndexer(t, x)
+		assertIndexed(t, path, "sess-good", "text that can be read")
+		assertIndexed(t, path, "sess-bad", "text that cannot be read")
+	})
+
+	t.Run("Should accept a rebuild and read every session again", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-a", "text that survives")
+		path := searchPath(t)
+		x := newTestIndexer(path, library)
+		x.step(t.Context())
+		if err := x.Rebuild(t.Context()); err != nil {
+			t.Fatalf("Rebuild() error = %v", err)
+		}
+		if err := x.Rebuild(t.Context()); err != nil {
+			t.Fatalf("second Rebuild() error = %v", err)
+		}
+		if status, err := x.Status(t.Context()); err != nil || status.State != StateBuilding {
+			t.Fatalf("Status() = %#v, %v, want an accepted build", status, err)
+		}
+		x.Start(t.Context())
+		t.Cleanup(func() { closeIndexer(t, x) })
+		waitForState(t, x, StateReady)
+		closeIndexer(t, x)
+		assertIndexed(t, path, "sess-a", "text that survives")
+		if resets, _ := library.events(); !slices.Equal(resets, []string{resetRequested}) {
+			t.Fatalf("reset events = %v, want one requested reset", resets)
+		}
+		if reads := library.reads("sess-a"); reads != 2 {
+			t.Fatalf("session was read %d times, want 2", reads)
+		}
+	})
+
+	t.Run("Should report an unavailable file and recover without a restart", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-a", "text that survives")
+		directory := filepath.Join(t.TempDir(), "missing")
+		path := filepath.Join(directory, "search.db")
+		x := startIndexer(t, path, library)
+		waitForState(t, x, StateUnavailable)
+		x.MarkPending(t.Context(), "sess-a")
+		if status, err := x.Status(t.Context()); err != nil || status.TotalSessions != 1 {
+			t.Fatalf("Status() = %#v, %v, want totals without a database", status, err)
+		}
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		waitForState(t, x, StateReady)
+		closeIndexer(t, x)
+		assertIndexed(t, path, "sess-a", "text that survives")
+	})
+}
+
+func TestIndexerRemoval(t *testing.T) {
+	t.Parallel()
+	const removed, kept = "zebra crossing", "remaining sentence"
+
+	for _, tc := range []struct {
+		name string
+		// change is what a session operation does between Remove and the next mark.
+		change   func(library *library)
+		wantText []string
+	}{
+		{name: "Should give nothing after a delete", change: func(l *library) { l.remove("sess-a") }},
+		{name: "Should give nothing after a clear", change: func(l *library) { l.clear("sess-a") }},
+		{
+			name:     "Should give only the kept text after a rewind",
+			change:   func(l *library) { l.rewind("sess-a", 1) },
+			wantText: []string{kept},
+		},
+		{
+			name: "Should give only the new session after a profile move",
+			change: func(l *library) {
+				l.remove("sess-a")
+				l.say("sess-moved", kept)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			library := newLibrary()
+			library.say("sess-a", kept, removed)
+			path := searchPath(t)
+			x := startIndexer(t, path, library)
+			waitForState(t, x, StateReady)
+			if err := x.Remove(t.Context(), "sess-a"); err != nil {
+				t.Fatalf("Remove() error = %v", err)
+			}
+			if reads := library.reads("sess-a"); reads != 1 {
+				t.Fatalf("session was read %d times before the change, want 1", reads)
+			}
+			tc.change(library)
+			x.MarkPending(t.Context(), "sess-a")
+			closeIndexer(t, x)
+
+			restarted := startIndexer(t, path, library)
+			waitForState(t, restarted, StateReady)
+			closeIndexer(t, restarted)
+			assertIndexed(t, path, "sess-a", tc.wantText...)
+			assertNoText(t, path, removed)
+		})
+	}
+
+	t.Run("Should not read a session again before the change that removes its text", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-a", removed)
+		path := searchPath(t)
+		x := newTestIndexer(path, library)
+		x.step(t.Context())
+		if err := x.Remove(t.Context(), "sess-a"); err != nil {
+			t.Fatalf("Remove() error = %v", err)
+		}
+		if x.begin("sess-a") {
+			t.Fatal("begin() = true, want the session held until its next mark")
+		}
+		x.MarkPending(t.Context(), "sess-a")
+		if !x.begin("sess-a") {
+			t.Fatal("begin() = false after the change")
+		}
+		x.end()
+		x.shutdown(t.Context())
+	})
+
+	t.Run("Should cancel a page that was read before a removal", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-a", removed)
+		path := searchPath(t)
+		x := newTestIndexer(path, library)
+		library.afterRead = func(id string) {
+			if err := x.Remove(context.Background(), id); err != nil {
+				t.Errorf("Remove() error = %v", err)
+			}
+		}
+		x.step(t.Context())
+		x.shutdown(t.Context())
+		assertIndexed(t, path, "sess-a")
+	})
+
+	t.Run("Should hide a session until a failed removal is repaired", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-a", removed)
+		library.say("sess-b", kept)
+		path := searchPath(t)
+		x := startIndexer(t, path, library, func(x *Indexer) { x.timing.removeTimeout = 50 * time.Millisecond })
+		waitForState(t, x, StateReady)
+		if !x.Serves("sess-a") {
+			t.Fatal("Serves() = false for an indexed session")
+		}
+		release := lockDatabase(t, path)
+		if err := x.Remove(t.Context(), "sess-a"); err != nil {
+			t.Fatalf("Remove() error = %v, want a durable mark", err)
+		}
+		library.remove("sess-a")
+		if x.Serves("sess-a") || !x.Serves("sess-b") {
+			t.Fatal("Serves() must refuse only the session that waits for repair")
+		}
+		closeIndexer(t, x)
+
+		restarted := newTestIndexer(path, library)
+		if _, hidden := restarted.hidden["sess-a"]; !hidden {
+			t.Fatal("the restart lost the hidden session")
+		}
+		release()
+		restarted.Start(t.Context())
+		t.Cleanup(func() { closeIndexer(t, restarted) })
+		waitForState(t, restarted, StateReady)
+		if _, err := os.Stat(hiddenPath(path)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("hidden session file remains after the repair: %v", err)
+		}
+		closeIndexer(t, restarted)
+		assertIndexed(t, path, "sess-a")
+		assertIndexed(t, path, "sess-b", kept)
+		assertNoText(t, path, removed)
+	})
+
+	t.Run("Should build again when the hidden session file is not readable", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-a", kept)
+		path := searchPath(t)
+		if err := os.WriteFile(hiddenPath(path), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		x := startIndexer(t, path, library)
+		waitForState(t, x, StateReady)
+		closeIndexer(t, x)
+		if resets, _ := library.events(); !slices.Equal(resets, []string{searchdb.ResetDamaged}) {
+			t.Fatalf("reset events = %v, want a new file", resets)
+		}
+	})
+}
+
+func searchPath(t *testing.T) string {
+	t.Helper()
+	return searchdb.Path(filepath.Join(t.TempDir(), "compozy.db"))
+}
+
+// newTestIndexer uses short delays, so that a test waits for work and not for a clock.
+func newTestIndexer(path string, library *library, options ...Option) *Indexer {
+	defaults := []Option{
+		WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
+		func(x *Indexer) {
+			x.timing = timing{
+				join: time.Millisecond, running: 20 * time.Millisecond, pause: time.Millisecond,
+				retry: 20 * time.Millisecond, removeTimeout: 5 * time.Second,
+			}
+		},
+	}
+	return New(path, library, library, library, append(defaults, options...)...)
+}
+
+func startIndexer(t *testing.T, path string, library *library, options ...Option) *Indexer {
+	t.Helper()
+	x := newTestIndexer(path, library, options...)
+	x.Start(t.Context())
+	t.Cleanup(func() { closeIndexer(t, x) })
+	return x
+}
+
+func closeIndexer(t *testing.T, x *Indexer) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), waitBudget)
+	defer cancel()
+	if err := x.Close(ctx); err != nil {
+		t.Errorf("Close() error = %v", err)
+	}
+}
+
+func waitForState(t *testing.T, x *Indexer, want State) {
+	t.Helper()
+	testutil.Eventually(t, "index state "+string(want), waitBudget, func() bool {
+		status, err := x.Status(t.Context())
+		return err == nil && status.State == want
+	})
+}
+
+func openIndex(t *testing.T, path string) *searchdb.Store {
+	t.Helper()
+	database, err := searchdb.Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	return database
+}
+
+func closeIndex(t *testing.T, database *searchdb.Store) {
+	t.Helper()
+	if err := database.Close(context.Background()); err != nil {
+		t.Errorf("Close() error = %v", err)
+	}
+}
+
+func readIndex(t *testing.T, path, sessionID string) searchdb.Session {
+	t.Helper()
+	database := openIndex(t, path)
+	defer closeIndex(t, database)
+	session, _, err := database.Session(t.Context(), sessionID)
+	if err != nil {
+		t.Fatalf("Session() error = %v", err)
+	}
+	return session
+}
+
+func assertIndexed(t *testing.T, path, sessionID string, want ...string) {
+	t.Helper()
+	database := openIndex(t, path)
+	defer closeIndex(t, database)
+	messages, err := database.Messages(t.Context(), sessionID)
+	if err != nil {
+		t.Fatalf("Messages() error = %v", err)
+	}
+	got := make([]string, len(messages))
+	for index := range messages {
+		got[index] = messages[index].Content
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("indexed text of %s = %q, want %q", sessionID, got, want)
+	}
+}
+
+func assertNoText(t *testing.T, path, text string) {
+	t.Helper()
+	for _, suffix := range []string{"", "-wal"} {
+		contents, err := os.ReadFile(path + suffix)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(contents), text) {
+			t.Fatalf("%s has a copy of removed text", filepath.Base(path+suffix))
+		}
+	}
+}
+
+func damageFile(t *testing.T, path string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(strings.Repeat("not a database ", 1024)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func advanceSchema(t *testing.T, path string) {
+	t.Helper()
+	closeIndex(t, openIndex(t, path))
+	execute(t, path, `INSERT INTO goose_db_version_search (version_id, is_applied) VALUES (999, 1)`)
+}
+
+func execute(t *testing.T, path, statement string) {
+	t.Helper()
+	db, err := store.OpenSQLiteDatabase(t.Context(), path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), statement); err != nil {
+		t.Errorf("execute %q: %v", statement, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// lockDatabase holds the write lock of the file until the returned function runs.
+func lockDatabase(t *testing.T, path string) func() {
+	t.Helper()
+	db, err := store.OpenSQLiteDatabase(t.Context(), path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(errors.Join(err, db.Close()))
+	}
+	release := sync.OnceFunc(func() {
+		if _, err := conn.ExecContext(context.Background(), "ROLLBACK"); err != nil {
+			t.Errorf("release database lock: %v", err)
+		}
+		if err := errors.Join(conn.Close(), db.Close()); err != nil {
+			t.Errorf("close locked database: %v", err)
+		}
+	})
+	if _, err := conn.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(errors.Join(err, conn.Close(), db.Close()))
+	}
+	t.Cleanup(release)
+	return release
+}
+
+// library is a set of stored conversations with the read rules of the session databases.
+type library struct {
+	mu       sync.Mutex
+	sessions map[string]*conversation
+	resets   []string
+	ready    []BuildResult
+	// afterRead runs after a page read and before the indexer writes it.
+	afterRead func(sessionID string)
+}
+
+type conversation struct {
+	generation int64
+	last       int64
+	entries    []transcript.FinishedEntry
+	updatedAt  time.Time
+	prompting  bool
+	failure    error
+	reads      int
+}
+
+var (
+	_ Catalog     = (*library)(nil)
+	_ Transcripts = (*library)(nil)
+	_ Events      = (*library)(nil)
+)
+
+func newLibrary() *library { return &library{sessions: make(map[string]*conversation)} }
+
+func (l *library) say(sessionID string, texts ...string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	session := l.sessions[sessionID]
+	if session == nil {
+		session = &conversation{generation: 1, updatedAt: time.Now().Add(-time.Hour)}
+		l.sessions[sessionID] = session
+	}
+	for _, text := range texts {
+		session.last++
+		session.entries = append(session.entries, transcript.FinishedEntry{
+			Key: fmt.Sprintf("entry-%d", session.last), StartSequence: session.last, UpdatedSequence: session.last,
+			Kind: transcript.EntryKindUser, At: time.Unix(session.last, 0), Message: textMessage(text),
+		})
+	}
+}
+
+func (l *library) change(sessionID string, change func(*conversation)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	change(l.sessions[sessionID])
+}
+
+func (l *library) setPrompting(sessionID string, prompting bool) {
+	l.change(sessionID, func(session *conversation) { session.prompting = prompting })
+}
+
+func (l *library) fail(sessionID string, failure error) {
+	l.change(sessionID, func(session *conversation) { session.failure = failure })
+}
+
+func (l *library) clear(sessionID string) {
+	l.change(sessionID, func(session *conversation) { session.entries, session.last = nil, 0 })
+}
+
+func (l *library) rewind(sessionID string, keep int) {
+	l.change(sessionID, func(session *conversation) {
+		session.generation++
+		session.last++
+		session.entries = session.entries[:keep]
+	})
+}
+
+func (l *library) remove(sessionID string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.sessions, sessionID)
+}
+
+func (l *library) reads(sessionID string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if session := l.sessions[sessionID]; session != nil {
+		return session.reads
+	}
+	return 0
+}
+
+func (l *library) events() ([]string, []BuildResult) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.resets), slices.Clone(l.ready)
+}
+
+func (l *library) SearchIndexSessions(context.Context) ([]CatalogSession, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	sessions := make([]CatalogSession, 0, len(l.sessions))
+	for id, session := range l.sessions {
+		sessions = append(sessions, CatalogSession{ID: id, UpdatedAt: session.updatedAt})
+	}
+	slices.SortFunc(sessions, func(a, b CatalogSession) int { return cmp.Compare(a.ID, b.ID) })
+	return sessions, nil
+}
+
+func (l *library) SearchIndexSessionExists(_ context.Context, sessionID string) (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, ok := l.sessions[sessionID]
+	return ok, nil
+}
+
+func (l *library) CountSearchIndexSessions(context.Context) (int64, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return int64(len(l.sessions)), nil
+}
+
+func (l *library) IsPrompting(sessionID string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	session := l.sessions[sessionID]
+	return session != nil && session.prompting
+}
+
+func (l *library) TranscriptFinished(
+	_ context.Context, sessionID string, query transcript.FinishedQuery,
+) (transcript.FinishedPage, error) {
+	page, err := l.readPage(sessionID, query)
+	if err == nil && l.afterRead != nil {
+		l.afterRead(sessionID)
+	}
+	return page, err
+}
+
+func (l *library) readPage(sessionID string, query transcript.FinishedQuery) (transcript.FinishedPage, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	session := l.sessions[sessionID]
+	if session == nil {
+		return transcript.FinishedPage{}, ErrNoTranscript
+	}
+	session.reads++
+	if session.failure != nil {
+		return transcript.FinishedPage{}, session.failure
+	}
+	page := transcript.FinishedPage{
+		Generation: session.generation, LastSequence: session.last, Next: query.AfterUpdated,
+	}
+	for index := range session.entries {
+		if session.entries[index].UpdatedSequence > query.AfterUpdated {
+			page.Entries = append(page.Entries, session.entries[index])
+			page.Next = session.entries[index].UpdatedSequence
+		}
+	}
+	return page, nil
+}
+
+func (l *library) SearchIndexReset(_ context.Context, reason string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.resets = append(l.resets, reason)
+}
+
+func (l *library) SearchIndexReady(_ context.Context, result BuildResult) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.ready = append(l.ready, result)
+}

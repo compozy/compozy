@@ -66,6 +66,7 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 			"inactive",
 			"none",
 		},
+		reflect.TypeFor[contract.SessionSearchIndexState]():   {"ready", "building", "degraded", "unavailable"},
 		reflect.TypeFor[contract.SessionProcessAttribution](): {"env", "lineage"},
 		reflect.TypeFor[contract.SessionProcessPolicy]():      {"keep", "terminate"},
 		reflect.TypeFor[contract.SessionProcessKind]():        {"background", "tool", "terminal"},

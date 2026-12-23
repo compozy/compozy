@@ -311,6 +311,7 @@ func (m *Manager) finishPromptPump(
 		}
 	}
 	if session != nil && turnState != nil {
+		m.markSearchPending(lifecycleCtx, session.ID)
 		if service := m.ReplyWatches(); service != nil {
 			service.OnTurnSettled(lifecycleCtx, session.ID, turnState.turnID)
 		}

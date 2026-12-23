@@ -349,7 +349,7 @@ func supportBundleResultBundle(result supportBundleResult) outputBundle {
 				{Label: authoredContextOperationValue, Value: stringOrDash(operation.OperationID)},
 				{Label: supportStatusValue, Value: stringOrDash(humanState("support.", operation.Status))},
 				{Label: automationPathValue, Value: stringOrDash(result.Path)},
-				{Label: "Size", Value: humanNumber(operation.SizeBytes)},
+				{Label: cliSizeValue, Value: humanNumber(operation.SizeBytes)},
 				{Label: "Created", Value: stringOrDash(humanTime(operation.CreatedAt))},
 			}
 			if operation.CompletedAt != nil {

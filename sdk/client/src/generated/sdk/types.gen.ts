@@ -11489,6 +11489,15 @@ export type SessionRuntimeRecoveryPayload = {
   started_at: string;
 };
 
+export type SessionSearchIndexStatus = {
+  failed_sessions: number;
+  indexed_sessions: number;
+  last_error_code: string;
+  size_bytes: number;
+  state: "ready" | "building" | "degraded" | "unavailable";
+  total_sessions: number;
+};
+
 export type SessionSideCommandResult = {
   seed: string;
   session_id: string;
@@ -35175,6 +35184,68 @@ export type StopSessionHistoryCleanupResponses = {
 
 export type StopSessionHistoryCleanupResponse =
   StopSessionHistoryCleanupResponses[keyof StopSessionHistoryCleanupResponses];
+
+export type GetSessionSearchIndexData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/sessions/search/index";
+};
+
+export type GetSessionSearchIndexErrors = {
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Service unavailable - dependent service missing
+   */
+  503: ErrorPayload;
+};
+
+export type GetSessionSearchIndexError =
+  GetSessionSearchIndexErrors[keyof GetSessionSearchIndexErrors];
+
+export type GetSessionSearchIndexResponses = {
+  /**
+   * OK
+   */
+  200: SessionSearchIndexStatus;
+};
+
+export type GetSessionSearchIndexResponse =
+  GetSessionSearchIndexResponses[keyof GetSessionSearchIndexResponses];
+
+export type RebuildSessionSearchIndexData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/sessions/search/index/rebuild";
+};
+
+export type RebuildSessionSearchIndexErrors = {
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Service unavailable - dependent service missing
+   */
+  503: ErrorPayload;
+};
+
+export type RebuildSessionSearchIndexError =
+  RebuildSessionSearchIndexErrors[keyof RebuildSessionSearchIndexErrors];
+
+export type RebuildSessionSearchIndexResponses = {
+  /**
+   * Accepted: the build runs in the background. During a build the request changes nothing.
+   */
+  202: SessionSearchIndexStatus;
+};
+
+export type RebuildSessionSearchIndexResponse =
+  RebuildSessionSearchIndexResponses[keyof RebuildSessionSearchIndexResponses];
 
 export type GetSessionByIDData = {
   body?: never;

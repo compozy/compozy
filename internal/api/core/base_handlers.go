@@ -39,6 +39,7 @@ type BaseHandlerConfig struct {
 	SessionMonitors              SessionMonitorService
 	SessionProcesses             SessionProcessService
 	SessionComponents            SessionComponentService
+	SessionSearchIndex           SessionSearchIndexService
 	Sessions                     SessionManager
 	SessionAcceptance            SessionAcceptanceManager
 	DrainController              DaemonDrainController
@@ -146,6 +147,7 @@ type BaseHandlers struct {
 	SessionMonitors              SessionMonitorService
 	SessionProcesses             SessionProcessService
 	SessionComponents            SessionComponentService
+	SessionSearchIndex           SessionSearchIndexService
 	Sessions                     SessionManager
 	SessionAcceptance            SessionAcceptanceManager
 	DrainController              DaemonDrainController
@@ -290,6 +292,7 @@ func baseHandlersFromConfig(cfg *BaseHandlerConfig, defaults baseHandlerDefaults
 		SessionMonitors:              cfg.SessionMonitors,
 		SessionProcesses:             cfg.SessionProcesses,
 		SessionComponents:            cfg.SessionComponents,
+		SessionSearchIndex:           cfg.SessionSearchIndex,
 		Sessions:                     cfg.Sessions,
 		SessionAcceptance:            cfg.SessionAcceptance,
 		DrainController:              cfg.DrainController,

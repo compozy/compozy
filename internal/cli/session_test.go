@@ -5611,6 +5611,39 @@ func TestSessionNavigationCommands(t *testing.T) {
 			t.Fatalf("outline JSON = %s", stdout)
 		}
 	})
+	t.Run("Should print the state of the text index for status and rebuild", func(t *testing.T) {
+		t.Parallel()
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			getSessionSearchIndexFn: func(context.Context) (contract.SessionSearchIndexStatus, error) {
+				return contract.SessionSearchIndexStatus{
+					State: contract.SessionSearchIndexReady, IndexedSessions: 4, TotalSessions: 4, SizeBytes: 2048,
+				}, nil
+			},
+			rebuildSessionSearchIndexFn: func(context.Context) (contract.SessionSearchIndexStatus, error) {
+				return contract.SessionSearchIndexStatus{
+					State: contract.SessionSearchIndexBuilding, TotalSessions: 4,
+				}, nil
+			},
+		})
+		for action, want := range map[string]contract.SessionSearchIndexStatus{
+			"status": {
+				State: contract.SessionSearchIndexReady, IndexedSessions: 4, TotalSessions: 4, SizeBytes: 2048,
+			},
+			"rebuild": {State: contract.SessionSearchIndexBuilding, TotalSessions: 4},
+		} {
+			stdout, _, err := executeRootCommand(t, deps, "session", "search-index", action, "-o", "json")
+			if err != nil {
+				t.Fatalf("search-index %s error = %v", action, err)
+			}
+			var got contract.SessionSearchIndexStatus
+			if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got != want {
+				t.Fatalf("search-index %s = %#v, want %#v", action, got, want)
+			}
+		}
+	})
 	t.Run("Should refuse invalid search bounds before calling the daemon", func(t *testing.T) {
 		t.Parallel()
 		for _, args := range [][]string{{"session", "search", "sess-1", " "}, {"session", "search", "sess-1", "x", "--limit", "1001"}, {"session", "search", "sess-1", "x", "--limit", "-1"}} {

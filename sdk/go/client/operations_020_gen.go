@@ -197,6 +197,16 @@ func (c *Client) GetSessionRecap(ctx context.Context, params GetSessionRecapPara
 	return &out, nil
 }
 
+// GetSessionSearchIndex Get the state of the text index of every session
+func (c *Client) GetSessionSearchIndex(ctx context.Context) (*SessionSearchIndexStatus, error) {
+	path := "/api/sessions/search/index"
+	var out SessionSearchIndexStatus
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetSessionStatusParams carries the path, query, and header parameters.
 type GetSessionStatusParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -425,16 +435,6 @@ func (c *Client) GetSettingsCmdPalette(ctx context.Context, params GetSettingsCm
 func (c *Client) GetSettingsGeneral(ctx context.Context) (*SettingsGeneralResponse, error) {
 	path := "/api/settings/general"
 	var out SettingsGeneralResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetSettingsHooksExtensions Read the hooks and extensions settings section
-func (c *Client) GetSettingsHooksExtensions(ctx context.Context) (*SettingsHooksExtensionsResponse, error) {
-	path := "/api/settings/hooks-extensions"
-	var out SettingsHooksExtensionsResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}

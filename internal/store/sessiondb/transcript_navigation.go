@@ -175,7 +175,16 @@ func navigationOutlineEntry(
 	return entry, true, nil
 }
 
-func readTranscriptNavigation(ctx context.Context, db *sql.DB, read func(*sqlcgen.Queries) error) (err error) {
+func readTranscriptNavigation(ctx context.Context, db *sql.DB, read func(*sqlcgen.Queries) error) error {
+	return readTranscriptProjection(ctx, db, func(_ transcript.ProjectionState, queries *sqlcgen.Queries) error {
+		return read(queries)
+	})
+}
+
+// readTranscriptProjection gives one snapshot of the projection and of the state that describes it.
+func readTranscriptProjection(
+	ctx context.Context, db *sql.DB, read func(transcript.ProjectionState, *sqlcgen.Queries) error,
+) (err error) {
 	if ctx == nil {
 		return errors.New("store: transcript navigation context is required")
 	}
@@ -188,10 +197,11 @@ func readTranscriptNavigation(ctx context.Context, db *sql.DB, read func(*sqlcge
 			joinSessionCleanupError(&err, fmt.Errorf("store: close transcript navigation: %w", rollbackErr))
 		}
 	}()
-	if _, err := loadProjectionState(ctx, tx); err != nil {
+	state, err := loadProjectionState(ctx, tx)
+	if err != nil {
 		return err
 	}
-	if err := read(sqlcgen.New(tx)); err != nil {
+	if err := read(state, sqlcgen.New(tx)); err != nil {
 		return fmt.Errorf("store: read transcript navigation: %w", err)
 	}
 	if err := commitTranscriptRead(ctx, tx); err != nil {

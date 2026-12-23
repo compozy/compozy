@@ -24,6 +24,7 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		sessions.GET("/attention-summary", handlers.SessionAttentionSummary)
 		sessions.GET("/finished-summary", handlers.SummarizeFinishedSessions)
 		registerSessionHistoryCleanupRoutes(sessions, handlers)
+		registerSessionSearchRoutes(sessions, handlers)
 		sessions.POST("/archive-stopped", handlers.ArchiveStoppedSessions)
 		sessions.GET("/:session_id", handlers.GetSessionByID)
 		sessions.POST("/:session_id/pull-request/refresh", handlers.RefreshSessionPullRequest)
@@ -194,6 +195,11 @@ func registerSessionLifecycleRoutes(sessions gin.IRouter, handlers *Handlers) {
 }
 
 // registerSessionHistoryCleanupRoutes keeps the archived-history cleanup plan, status and stop together.
+func registerSessionSearchRoutes(sessions gin.IRouter, handlers *Handlers) {
+	sessions.GET("/search/index", handlers.GetSessionSearchIndex)
+	sessions.POST("/search/index/rebuild", handlers.RebuildSessionSearchIndex)
+}
+
 func registerSessionHistoryCleanupRoutes(sessions gin.IRouter, handlers *Handlers) {
 	sessions.GET("/history-cleanup", handlers.GetSessionHistoryCleanup)
 	sessions.POST("/history-cleanup", handlers.PlanSessionHistoryCleanup)

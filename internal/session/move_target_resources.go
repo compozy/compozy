@@ -225,6 +225,7 @@ func (s *MoveService) registerPreparedSession(
 	if err := s.manager.placeMovedSession(ctx, &meta, manifest.Session.Folder); err != nil {
 		return nil, err
 	}
+	s.manager.markSearchPending(ctx, row.SessionID)
 	return permissionWarnings, nil
 }
 
@@ -313,6 +314,7 @@ func (s *MoveService) rollbackMoveTarget(ctx context.Context, row *store.Session
 			!errors.Is(err, store.ErrSessionNotFound) {
 			return err
 		}
+		s.manager.removeFromSearch(ctx, row.SessionID)
 	}
 	if resources.BranchUpdate != nil {
 		err = s.worktrees.RollbackMoveImport(ctx, ws, *resources.BranchUpdate)

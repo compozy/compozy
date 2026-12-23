@@ -282,6 +282,8 @@
     "Count session catalog facets": "Contar facetas do catálogo de sessões",
     "Count normally finished user sessions by day": "Contar sessões de usuário concluídas normalmente por dia",
     "Get the selected profile's running or most recent archived-history cleanup": "Obter a limpeza atual ou mais recente do histórico arquivado do perfil selecionado",
+    "Get the state of the text index of every session": "Consultar o estado do índice de texto de todas as sessões",
+    "Delete the text index and build it again from the stored sessions": "Excluir o índice de texto e recriá-lo com base nas sessões armazenadas",
     "Preview (dry_run) or start the background deletion of archived sessions archived before a cutoff: whole threads, or only their child sessions or subagents": "Simular com dry_run ou iniciar a exclusão em segundo plano de sessões arquivadas antes de uma data limite. Incluir threads inteiras, somente sessões filhas ou subagentes",
     "Stop the selected profile's running cleanup; sessions already deleted stay deleted": "Parar a limpeza atual do perfil selecionado. As sessões já excluídas não serão recuperadas",
     "Get one session snapshot by id": "Obter o snapshot de uma sessão pelo ID",

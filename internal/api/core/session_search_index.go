@@ -1,0 +1,57 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/sessionsearch"
+	"github.com/gin-gonic/gin"
+)
+
+var errSessionSearchIndexUnavailable = errors.New("api: session search index is unavailable")
+
+// SessionSearchIndexService reports the text index and builds it again.
+type SessionSearchIndexService interface {
+	Status(ctx context.Context) (sessionsearch.Status, error)
+	Rebuild(ctx context.Context) error
+}
+
+// GetSessionSearchIndex returns the state and the totals of the text index.
+func (h *BaseHandlers) GetSessionSearchIndex(c *gin.Context) {
+	if h.SessionSearchIndex == nil {
+		h.respondError(c, http.StatusServiceUnavailable, errSessionSearchIndexUnavailable)
+		return
+	}
+	h.respondSessionSearchIndex(c, http.StatusOK)
+}
+
+// RebuildSessionSearchIndex accepts a new build. During a build it changes nothing.
+func (h *BaseHandlers) RebuildSessionSearchIndex(c *gin.Context) {
+	if h.SessionSearchIndex == nil {
+		h.respondError(c, http.StatusServiceUnavailable, errSessionSearchIndexUnavailable)
+		return
+	}
+	if err := h.SessionSearchIndex.Rebuild(c.Request.Context()); err != nil {
+		h.respondError(c, http.StatusInternalServerError, err)
+		return
+	}
+	h.respondSessionSearchIndex(c, http.StatusAccepted)
+}
+
+func (h *BaseHandlers) respondSessionSearchIndex(c *gin.Context, code int) {
+	status, err := h.SessionSearchIndex.Status(c.Request.Context())
+	if err != nil {
+		h.respondError(c, http.StatusInternalServerError, err)
+		return
+	}
+	c.JSON(code, contract.SessionSearchIndexStatus{
+		State:           contract.SessionSearchIndexState(status.State),
+		IndexedSessions: status.IndexedSessions,
+		TotalSessions:   status.TotalSessions,
+		FailedSessions:  status.FailedSessions,
+		SizeBytes:       status.SizeBytes,
+		LastErrorCode:   status.LastErrorCode,
+	})
+}

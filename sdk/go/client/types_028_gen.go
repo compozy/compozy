@@ -306,6 +306,19 @@ type SessionRuntimeStatus string
 // SessionRuntimeTransition is a daemon API value.
 type SessionRuntimeTransition string
 
+// SessionSearchIndexState is a daemon API value.
+type SessionSearchIndexState string
+
+// SessionSearchIndexStatus is a daemon API value.
+type SessionSearchIndexStatus struct {
+	State           SessionSearchIndexState `json:"state"`
+	IndexedSessions int64                   `json:"indexed_sessions"`
+	TotalSessions   int64                   `json:"total_sessions"`
+	FailedSessions  int64                   `json:"failed_sessions"`
+	SizeBytes       int64                   `json:"size_bytes"`
+	LastErrorCode   string                  `json:"last_error_code"`
+}
+
 // SessionSideCommandResult is a daemon API value.
 type SessionSideCommandResult struct {
 	SessionID            string `json:"session_id"`
@@ -429,22 +442,4 @@ type SessionToolGrantResult struct {
 type SessionToolGrantRevocation struct {
 	ID        string    `json:"id"`
 	RevokedAt time.Time `json:"revoked_at"`
-}
-
-// SessionTranscriptFences is a daemon API value.
-type SessionTranscriptFences struct {
-	Epoch       int64 `json:"epoch"`
-	Generation  int64 `json:"generation"`
-	MaxSequence int64 `json:"max_sequence"`
-}
-
-// SessionTranscriptResponse is a daemon API value.
-type SessionTranscriptResponse struct {
-	Entries            []Entry `json:"entries"`
-	Epoch              int64   `json:"epoch"`
-	Generation         int64   `json:"generation"`
-	MaxSequence        int64   `json:"max_sequence"`
-	HasOlder           bool    `json:"has_older"`
-	NextBeforeSequence int64   `json:"next_before_sequence,omitzero"`
-	Limit              int     `json:"limit"`
 }

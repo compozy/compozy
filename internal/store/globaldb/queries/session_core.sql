@@ -32,6 +32,15 @@ WHERE id = sqlc.arg(id);
 -- name: ListSessionIDs :many
 SELECT id FROM sessions;
 
+-- name: ListSessionUpdateTimes :many
+SELECT id, updated_at FROM sessions ORDER BY updated_at DESC, id DESC;
+
+-- name: SessionExists :one
+SELECT EXISTS (SELECT 1 FROM sessions WHERE id = sqlc.arg(id)) AS found;
+
+-- name: CountSessions :one
+SELECT COUNT(*) FROM sessions;
+
 -- name: MarkSessionOrphaned :exec
 UPDATE sessions SET state = sqlc.arg(state), updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id);

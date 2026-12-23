@@ -59,6 +59,17 @@ func (q *Queries) CountExpiredSessionAttachLocks(ctx context.Context, now sql.Nu
 	return count, err
 }
 
+const countSessions = `-- name: CountSessions :one
+SELECT COUNT(*) FROM sessions
+`
+
+func (q *Queries) CountSessions(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countSessions)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const ensureSessionTranscriptEpoch = `-- name: EnsureSessionTranscriptEpoch :one
 UPDATE sessions
 SET transcript_epoch = ?1, updated_at = ?2
@@ -241,6 +252,38 @@ func (q *Queries) ListSessionIDs(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const listSessionUpdateTimes = `-- name: ListSessionUpdateTimes :many
+SELECT id, updated_at FROM sessions ORDER BY updated_at DESC, id DESC
+`
+
+type ListSessionUpdateTimesRow struct {
+	ID        string `json:"id"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+func (q *Queries) ListSessionUpdateTimes(ctx context.Context) ([]ListSessionUpdateTimesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionUpdateTimes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSessionUpdateTimesRow{}
+	for rows.Next() {
+		var i ListSessionUpdateTimesRow
+		if err := rows.Scan(&i.ID, &i.UpdatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markSessionOrphaned = `-- name: MarkSessionOrphaned :exec
 UPDATE sessions SET state = ?1, updated_at = ?2
 WHERE id = ?3
@@ -255,6 +298,17 @@ type MarkSessionOrphanedParams struct {
 func (q *Queries) MarkSessionOrphaned(ctx context.Context, arg MarkSessionOrphanedParams) error {
 	_, err := q.db.ExecContext(ctx, markSessionOrphaned, arg.State, arg.UpdatedAt, arg.ID)
 	return err
+}
+
+const sessionExists = `-- name: SessionExists :one
+SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?1) AS found
+`
+
+func (q *Queries) SessionExists(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, sessionExists, id)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
 }
 
 const setSubagentSessionName = `-- name: SetSubagentSessionName :execrows

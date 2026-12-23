@@ -40,6 +40,7 @@ type handlerConfig struct {
 	sessionMonitors       core.SessionMonitorService
 	sessionProcesses      core.SessionProcessService
 	sessionComponents     core.SessionComponentService
+	sessionSearchIndex    core.SessionSearchIndexService
 	sessionCatalog        core.SessionCatalog
 	skillExposureStore    store.SkillExposureRepository
 	skillExposureEvents   store.EventSummaryStore
@@ -211,6 +212,7 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		SessionMonitors:        cfg.sessionMonitors,
 		SessionProcesses:       cfg.sessionProcesses,
 		SessionComponents:      cfg.sessionComponents,
+		SessionSearchIndex:     cfg.sessionSearchIndex,
 		SessionCatalog:         cfg.sessionCatalog,
 		Scheduler:              cfg.scheduler,
 		FinishedSessions:       cfg.finishedSessions,

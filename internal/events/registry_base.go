@@ -43,6 +43,8 @@ var baseRegistryEntries = []Metadata{
 	success(SessionMoveCommitted, "session", ComponentSession),
 	success(SessionMoved, "session", ComponentSession),
 	failure(SessionMoveFailed, "session", ComponentSession),
+	global(warning(SessionSearchIndexReset, "session", ComponentSession)),
+	global(success(SessionSearchIndexReady, "session", ComponentSession)),
 
 	info(TaskCreated, "task", ComponentTask),
 	info(TaskUpdated, "task", ComponentTask),

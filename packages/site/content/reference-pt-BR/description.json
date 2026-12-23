@@ -732,6 +732,7 @@
     "Include sessions ended at or after this time": "Incluir sessões encerradas a partir deste horário",
     "Dry run: the sessions the cleanup would delete": "Simulação com as sessões que a limpeza excluiria",
     "Accepted: the cleanup runs in the background; follow it with getSessionHistoryCleanup": "Solicitação aceita. A limpeza ocorre em segundo plano. Acompanhe com getSessionHistoryCleanup",
+    "Accepted: the build runs in the background. During a build the request changes nothing.": "Aceito. A criação do índice ocorre em segundo plano. Durante uma criação, a solicitação não altera nada.",
     "Invalid cleanup request": "Solicitação de limpeza inválida",
     "A cleanup is already running for this profile": "Já existe uma limpeza em andamento para este perfil",
     "No cleanup is running for this profile": "Nenhuma limpeza em andamento para este perfil",

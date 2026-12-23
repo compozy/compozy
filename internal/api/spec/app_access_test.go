@@ -406,6 +406,9 @@ func TestAppAccessPolicy(t *testing.T) {
 			"planSessionHistoryCleanup",
 			"getSessionHistoryCleanup",
 			"stopSessionHistoryCleanup",
+			// The text index covers every profile: operators and the CLI only.
+			"getSessionSearchIndex",
+			"rebuildSessionSearchIndex",
 			// Archive stopped sessions in bulk: operators and the native tool only.
 			"archiveStoppedSessions",
 			// Skill review: drafts an agent proposed and the operator-only approve/reject/revert decision.

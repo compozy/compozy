@@ -1,0 +1,320 @@
+package searchdb
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/compozy/compozy/internal/searchtext"
+	"github.com/compozy/compozy/internal/store"
+)
+
+// Suite: search database.
+// Invariant: each FTS table finds exactly the rows of its source table, and removed text leaves the
+// files. Owning layer: internal/store/searchdb.
+
+const testFormat = 1
+
+func TestSearchDatabaseText(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should find text without its accents in any alphabet", func(t *testing.T) {
+		t.Parallel()
+		database, _ := openTestStore(t)
+		apply(t, database, "sess-a",
+			message("pt", 1, "A Configuração do índice"), message("el", 2, "Ψυχής"), message("ru", 3, "Какой йод"))
+		for term, want := range map[string]int{
+			"configuracao": 1, "CONFIGURAÇÃO": 1, "figura": 1, "ψυχησ": 1, "йод": 1, "иод": 1, "absent": 0,
+		} {
+			if got := countMatches(t, database, "messages_fts", term); got != want {
+				t.Errorf("matches of %q = %d, want %d", term, got, want)
+			}
+		}
+	})
+
+	t.Run("Should keep words that are too short for a trigram readable", func(t *testing.T) {
+		t.Parallel()
+		database, _ := openTestStore(t)
+		apply(t, database, "sess-a", message("pt", 1, "Só no CI"))
+		if got := countMatches(t, database, "messages_fts", "ci"); got != 0 {
+			t.Fatalf("trigram matches of a short word = %d, want 0", got)
+		}
+		if got := countRows(t, database,
+			`SELECT COUNT(*) FROM messages WHERE instr(compozy_search_key(content), ?) > 0`, "so"); got != 1 {
+			t.Fatalf("stored matches of a short word = %d, want 1", got)
+		}
+	})
+
+	t.Run("Should keep both tables equal after insert, change and removal", func(t *testing.T) {
+		t.Parallel()
+		database, _ := openTestStore(t)
+		read := ToolUse{Kind: TargetFile, Action: "read", Target: "docs/résumé.md", Uses: 1}
+		first := message("one", 1, "first sentence")
+		first.Uses = []ToolUse{read, {Kind: TargetCommand, Action: "execute", Target: "make verify", Uses: 1}}
+		apply(t, database, "sess-a", first, message("two", 2, "second paragraph"))
+		assertMatches(t, database, map[string]int{"first": 1, "paragraph": 1}, map[string]int{"resume": 1, "verify": 1})
+
+		first.Content, first.Uses = "changed wording", []ToolUse{read}
+		apply(t, database, "sess-a", first, Entry{Key: "two", Sequence: 2, Author: AuthorAgent})
+		assertMatches(t, database,
+			map[string]int{"first": 0, "wording": 1, "paragraph": 0}, map[string]int{"resume": 1, "verify": 0})
+
+		if err := database.Remove(t.Context(), "sess-a"); err != nil {
+			t.Fatalf("Remove() error = %v", err)
+		}
+		assertMatches(t, database, map[string]int{"wording": 0}, map[string]int{"resume": 0})
+	})
+
+	t.Run("Should have no copy of removed text in the files", func(t *testing.T) {
+		t.Parallel()
+		database, path := openTestStore(t)
+		const removed, target = "xylophone quartz ", "secret-directory/zebra.go"
+		entry := message("one", 1, strings.Repeat(removed, 2000))
+		entry.Uses = []ToolUse{{Kind: TargetFile, Action: "edit", Target: target, Uses: 1}}
+		apply(t, database, "sess-removed", entry)
+		apply(t, database, "sess-kept", message("one", 1, "text that stays"))
+		if err := database.Scrub(t.Context()); err != nil {
+			t.Fatalf("Scrub() error = %v", err)
+		}
+		if !filesContain(t, path, removed) {
+			t.Fatal("the test text did not reach the file, so its removal proves nothing")
+		}
+		if err := database.Remove(t.Context(), "sess-removed"); err != nil {
+			t.Fatalf("Remove() error = %v", err)
+		}
+		if err := database.Scrub(t.Context()); err != nil {
+			t.Fatalf("Scrub() error = %v", err)
+		}
+		for _, text := range []string{removed, target} {
+			if filesContain(t, path, text) {
+				t.Errorf("the files have a copy of %q after its removal", text)
+			}
+		}
+		assertMatches(t, database, map[string]int{"xylophone": 0, "stays": 1}, map[string]int{"zebra": 0})
+	})
+}
+
+func TestSearchDatabaseSessions(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should count the uses of a target one time for each entry", func(t *testing.T) {
+		t.Parallel()
+		database, _ := openTestStore(t)
+		use := func(count int64) []ToolUse {
+			return []ToolUse{{Kind: TargetFile, Action: "read", Target: "a.go", Uses: count}}
+		}
+		one, two := message("one", 1, "one"), message("two", 2, "two")
+		one.Uses, two.Uses = use(2), use(1)
+		apply(t, database, "sess-a", one, two)
+		one.Uses = use(3)
+		apply(t, database, "sess-a", one)
+		targets, err := database.ToolTargets(t.Context(), "sess-a")
+		if err != nil {
+			t.Fatalf("ToolTargets() error = %v", err)
+		}
+		want := []ToolTarget{{
+			Kind: TargetFile, Action: "read", Target: "a.go", Uses: 4, LastSequence: 2, LastAt: 2000,
+		}}
+		if !reflect.DeepEqual(targets, want) {
+			t.Fatalf("ToolTargets() = %#v, want %#v", targets, want)
+		}
+	})
+
+	t.Run("Should write nothing when the caller refuses the page", func(t *testing.T) {
+		t.Parallel()
+		database, _ := openTestStore(t)
+		refused := errors.New("removed during the read")
+		page := Page{Session: indexed("sess-a", 1), Entries: []Entry{message("one", 1, "late text")}}
+		if err := database.ApplyPage(t.Context(), page, func() error { return refused }); !errors.Is(err, refused) {
+			t.Fatalf("ApplyPage() error = %v, want the refusal", err)
+		}
+		if _, found, err := database.Session(t.Context(), "sess-a"); err != nil || found {
+			t.Fatalf("Session() found = %t, %v, want no row", found, err)
+		}
+		assertMatches(t, database, map[string]int{"late": 0}, nil)
+	})
+
+	t.Run("Should replace the older rows of a session that starts again", func(t *testing.T) {
+		t.Parallel()
+		database, _ := openTestStore(t)
+		apply(t, database, "sess-a", message("old", 4, "older text"))
+		page := Page{Session: indexed("sess-a", 1), Reset: true, Entries: []Entry{message("new", 1, "newer text")}}
+		if err := database.ApplyPage(t.Context(), page, admitAll); err != nil {
+			t.Fatalf("ApplyPage() error = %v", err)
+		}
+		assertMatches(t, database, map[string]int{"older": 0, "newer": 1}, nil)
+	})
+
+	t.Run("Should keep marks and rows after a reopen", func(t *testing.T) {
+		t.Parallel()
+		database, path := openTestStore(t)
+		apply(t, database, "sess-a", message("one", 1, "stored text"))
+		if err := database.MarkPending(t.Context(), []string{"sess-a", "sess-new"}, testFormat); err != nil {
+			t.Fatalf("MarkPending() error = %v", err)
+		}
+		if err := database.MarkFailed(t.Context(), "sess-bad", testFormat, "damaged"); err != nil {
+			t.Fatalf("MarkFailed() error = %v", err)
+		}
+		closeStore(t, database)
+		reopened, err := Open(t.Context(), path)
+		if err != nil {
+			t.Fatalf("Open() error = %v", err)
+		}
+		t.Cleanup(func() { closeStore(t, reopened) })
+		session, found, err := reopened.Session(t.Context(), "sess-a")
+		if err != nil || !found || session.State != StatePending || session.Sequence != 1 {
+			t.Fatalf("Session() = %#v, %t, %v, want pending work after sequence 1", session, found, err)
+		}
+		counts, err := reopened.Counts(t.Context(), testFormat)
+		if err != nil || counts != (Counts{Searchable: 1, Failed: 1}) {
+			t.Fatalf("Counts() = %#v, %v, want one searchable and one failed session", counts, err)
+		}
+		assertMatches(t, reopened, map[string]int{"stored": 1}, nil)
+	})
+}
+
+func TestSearchDatabaseFile(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should be private to its owner", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows does not use POSIX modes")
+		}
+		database, path := openTestStore(t)
+		apply(t, database, "sess-a", message("one", 1, "private text"))
+		for _, suffix := range []string{"", "-wal", "-shm"} {
+			info, err := os.Stat(path + suffix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode := info.Mode().Perm(); mode != 0o600 {
+				t.Errorf("mode of %s = %o, want 600", filepath.Base(path+suffix), mode)
+			}
+		}
+	})
+
+	t.Run("Should ask for a new file only when this one cannot serve", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "damaged.db")
+		if err := os.WriteFile(path, []byte(strings.Repeat("not a database ", 1024)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		database, err := Open(t.Context(), path)
+		if err == nil {
+			closeStore(t, database)
+			t.Fatal("Open() accepted a damaged file")
+		}
+		if reason := ResetReason(err); reason != ResetDamaged {
+			t.Fatalf("ResetReason(%v) = %q, want %q", err, reason, ResetDamaged)
+		}
+		if reason := ResetReason(store.ErrSchemaAhead); reason != ResetNewerSchema {
+			t.Fatalf("ResetReason(newer schema) = %q, want %q", reason, ResetNewerSchema)
+		}
+		if reason := ResetReason(context.DeadlineExceeded); reason != "" {
+			t.Fatalf("ResetReason(timeout) = %q, want none", reason)
+		}
+		if err := Delete(path); err != nil {
+			t.Fatalf("Delete() error = %v", err)
+		}
+		if size, err := Size(path); err != nil || size != 0 {
+			t.Fatalf("Size() = %d, %v after the removal, want 0", size, err)
+		}
+	})
+}
+
+func openTestStore(t *testing.T) (*Store, string) {
+	t.Helper()
+	path := Path(filepath.Join(t.TempDir(), "compozy.db"))
+	database, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	t.Cleanup(func() { closeStore(t, database) })
+	return database, path
+}
+
+func closeStore(t *testing.T, database *Store) {
+	t.Helper()
+	if err := database.Close(context.Background()); err != nil {
+		t.Errorf("Close() error = %v", err)
+	}
+}
+
+func admitAll() error { return nil }
+
+func indexed(id string, sequence int64) Session {
+	return Session{
+		ID: id, Generation: 1, Sequence: sequence, Format: testFormat, State: StateReady, CheckedAt: 1,
+	}
+}
+
+func message(key string, sequence int64, content string) Entry {
+	return Entry{
+		Key: key, Sequence: sequence, Author: AuthorOperator, OccurredAt: sequence * 1000, Content: content,
+	}
+}
+
+func apply(t *testing.T, database *Store, sessionID string, entries ...Entry) {
+	t.Helper()
+	page := Page{Session: indexed(sessionID, entries[len(entries)-1].Sequence), Entries: entries}
+	if err := database.ApplyPage(t.Context(), page, admitAll); err != nil {
+		t.Fatalf("ApplyPage() error = %v", err)
+	}
+}
+
+func assertMatches(t *testing.T, database *Store, messages, targets map[string]int) {
+	t.Helper()
+	for table, terms := range map[string]map[string]int{"messages_fts": messages, "tool_targets_fts": targets} {
+		for term, want := range terms {
+			if got := countMatches(t, database, table, term); got != want {
+				t.Errorf("%s matches of %q = %d, want %d", table, term, got, want)
+			}
+		}
+	}
+	for table, source := range map[string]string{
+		"messages_fts_docsize": "messages", "tool_targets_fts_docsize": "tool_targets",
+	} {
+		got := countRows(t, database, "SELECT COUNT(*) FROM "+table)
+		if want := countRows(t, database, "SELECT COUNT(*) FROM "+source); got != want {
+			t.Errorf("%s has %d rows, want %d as in %s", table, got, want, source)
+		}
+	}
+}
+
+func countMatches(t *testing.T, database *Store, table, term string) int {
+	t.Helper()
+	return countRows(t, database,
+		"SELECT COUNT(*) FROM "+table+" WHERE "+table+" MATCH ?", `"`+searchtext.MatchKey(term)+`"`)
+}
+
+func countRows(t *testing.T, database *Store, query string, args ...any) int {
+	t.Helper()
+	var count int
+	if err := database.readDB.QueryRowContext(t.Context(), query, args...).Scan(&count); err != nil {
+		t.Fatalf("query %q: %v", query, err)
+	}
+	return count
+}
+
+func filesContain(t *testing.T, path, text string) bool {
+	t.Helper()
+	for _, suffix := range fileSuffixes {
+		contents, err := os.ReadFile(path + suffix)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(contents), text) {
+			return true
+		}
+	}
+	return false
+}

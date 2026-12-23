@@ -66,6 +66,8 @@ type stubClient struct {
 	getSessionUsageTurnsFn        func(context.Context, string) (contract.SessionUsageTurnsResponse, error)
 	searchSessionTranscriptFn     func(context.Context, string, transcript.SearchQuery) (contract.SessionTranscriptSearchResponse, error)
 	getSessionOutlineFn           func(context.Context, string) (contract.SessionTranscriptOutlineResponse, error)
+	getSessionSearchIndexFn       func(context.Context) (contract.SessionSearchIndexStatus, error)
+	rebuildSessionSearchIndexFn   func(context.Context) (contract.SessionSearchIndexStatus, error)
 	statusFn                      func(context.Context) (StatusRecord, error)
 	observeOverviewFn             func(context.Context, ObserveOverviewQuery) (contract.ObserveOverviewResponse, error)
 	doctorFn                      func(context.Context, DoctorQuery) (DoctorRecord, error)
@@ -3374,6 +3376,20 @@ func (s *stubClient) GetSessionOutline(
 		return s.getSessionOutlineFn(ctx, id)
 	}
 	return contract.SessionTranscriptOutlineResponse{}, errors.New("unexpected GetSessionOutline call")
+}
+
+func (s *stubClient) GetSessionSearchIndex(ctx context.Context) (contract.SessionSearchIndexStatus, error) {
+	if s.getSessionSearchIndexFn != nil {
+		return s.getSessionSearchIndexFn(ctx)
+	}
+	return contract.SessionSearchIndexStatus{}, errors.New("unexpected GetSessionSearchIndex call")
+}
+
+func (s *stubClient) RebuildSessionSearchIndex(ctx context.Context) (contract.SessionSearchIndexStatus, error) {
+	if s.rebuildSessionSearchIndexFn != nil {
+		return s.rebuildSessionSearchIndexFn(ctx)
+	}
+	return contract.SessionSearchIndexStatus{}, errors.New("unexpected RebuildSessionSearchIndex call")
 }
 
 func (s *stubClient) ListMarketplaceSources(ctx context.Context) (contract.MarketplaceSourcesResponse, error) {

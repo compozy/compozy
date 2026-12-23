@@ -215,6 +215,16 @@ func (c *Client) ReadWorktreeFileBytes(ctx context.Context, params ReadWorktreeF
 	return &out, nil
 }
 
+// RebuildSessionSearchIndex Delete the text index and build it again from the stored sessions
+func (c *Client) RebuildSessionSearchIndex(ctx context.Context) (*SessionSearchIndexStatus, error) {
+	path := "/api/sessions/search/index/rebuild"
+	var out SessionSearchIndexStatus
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ReconfirmPeerComputerMoveParams carries the path, query, and header parameters.
 type ReconfirmPeerComputerMoveParams struct {
 	MoveID string `url:"move_id"`

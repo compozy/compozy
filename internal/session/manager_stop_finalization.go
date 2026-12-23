@@ -115,6 +115,7 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	finishDrain := m.trackPromptDrain()
 	defer finishDrain()
 	m.finishFinalization(session.ID, nil)
+	m.markSearchPending(ctx, session.ID)
 	session.drainSupervisionInspection()
 	m.retryChildSettleWake(ctx, info)
 	if replyWatches != nil {

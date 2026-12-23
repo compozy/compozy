@@ -968,6 +968,9 @@ import type {
   GetSessionRecapErrors,
   GetSessionRecapResponses,
   GetSessionResponses,
+  GetSessionSearchIndexData,
+  GetSessionSearchIndexErrors,
+  GetSessionSearchIndexResponses,
   GetSessionStatusData,
   GetSessionStatusErrors,
   GetSessionStatusResponses,
@@ -1678,6 +1681,9 @@ import type {
   ReadWorktreeFileBytesData,
   ReadWorktreeFileBytesErrors,
   ReadWorktreeFileBytesResponses,
+  RebuildSessionSearchIndexData,
+  RebuildSessionSearchIndexErrors,
+  RebuildSessionSearchIndexResponses,
   ReconfirmPeerComputerMoveData,
   ReconfirmPeerComputerMoveErrors,
   ReconfirmPeerComputerMoveResponses,
@@ -12921,6 +12927,52 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/sessions/history-cleanup/stop",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the state of the text index of every session
+   */
+  public getSessionSearchIndex<ThrowOnError extends boolean = true>(
+    options?: Options<GetSessionSearchIndexData, ThrowOnError>
+  ): RequestResult<
+    GetSessionSearchIndexResponses,
+    GetSessionSearchIndexErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetSessionSearchIndexResponses,
+      GetSessionSearchIndexErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/search/index",
+      ...options,
+    });
+  }
+
+  /**
+   * Delete the text index and build it again from the stored sessions
+   */
+  public rebuildSessionSearchIndex<ThrowOnError extends boolean = true>(
+    options?: Options<RebuildSessionSearchIndexData, ThrowOnError>
+  ): RequestResult<
+    RebuildSessionSearchIndexResponses,
+    RebuildSessionSearchIndexErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).post<
+      RebuildSessionSearchIndexResponses,
+      RebuildSessionSearchIndexErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/search/index/rebuild",
       ...options,
     });
   }
