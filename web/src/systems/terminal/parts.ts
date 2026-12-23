@@ -99,3 +99,20 @@ export {
 } from "./lib/session-terminals";
 export { terminalCatalogQuery, terminalScope } from "./lib/catalog-query";
 export type { TerminalExit, TerminalInfo, TerminalRunState, TerminalSignal } from "./types";
+// The conversation answers a terminal without the emulator: the same field, the same rules.
+export {
+  TerminalInputRequestForm,
+  type TerminalInputRequestFormProps,
+} from "./components/terminal-input-request-form";
+export { TerminalInputRequestGlyph } from "./components/terminal-input-request";
+export { useTerminalInputAnswer } from "./hooks/use-terminal-input-answer";
+export { useTerminalInputExpiry } from "./hooks/use-terminal-input-expiry";
+export { rejectTerminalInputRequest } from "./adapters/terminal-api";
+export { terminalInputRequestTitle } from "./lib/terminal-input-identity";
+export { terminalInputLateOutcome } from "./lib/terminal-input-settled";
+export { terminalInputRequestsQuery } from "./lib/query-options";
+export type {
+  TerminalInputOutcome,
+  TerminalInputRequest,
+  TerminalResolvedInputRequest,
+} from "./types";
