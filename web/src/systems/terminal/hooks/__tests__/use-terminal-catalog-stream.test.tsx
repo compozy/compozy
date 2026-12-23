@@ -613,6 +613,20 @@ describe("useTerminalAggregateStream", () => {
     return { ...view, client, opened };
   }
 
+  it("Should reread the input requests of every project when one of them changes", () => {
+    const { opened, client } = renderSelection(terminalAggregateScope([], "work", false));
+    const requests = terminalKeys.inputRequests({ workspaceId: "ws-b", profileKey: "work" });
+    client.setQueryData(requests, { pending: [], history: [] });
+
+    opened[0].fake.emit("terminal.input_changed", {
+      terminal_id: DEV_SERVER_TERMINAL.id,
+      workspace_id: "ws-b",
+      profile_id: "profile-work",
+    });
+
+    expect(client.getQueryState(requests)?.isInvalidated).toBe(true);
+  });
+
   it("Should fold the selection's frames into its own cache and replace both on a selection change", () => {
     const every = terminalAggregateScope([], "work", false);
     const { opened, client, rerender } = renderSelection(every);

@@ -12,6 +12,7 @@ import {
   reconcileTerminalCatalog,
   TerminalCatalogProtocolError,
   TERMINAL_CATALOG_EVENTS,
+  TERMINAL_INPUT_CHANGED_EVENT,
 } from "../lib/terminal-catalog-stream";
 import {
   acquireCatalogStreamLease,
@@ -42,7 +43,12 @@ function openTerminalAggregateStream(
   const queryKey = terminalKeys.aggregate(scope.selection, scope.profileKey);
   let closed = false;
   const refresh = () => void queryClient.invalidateQueries({ queryKey, exact: true });
-  const listeners = TERMINAL_CATALOG_EVENTS.map(name => ({
+  // The frame names a project, but the requests are cached per scope: reread each one on screen.
+  const refreshInputRequests: EventListener = () => {
+    if (closed) return;
+    void queryClient.invalidateQueries({ queryKey: terminalKeys.allInputRequests() });
+  };
+  const catalogListeners = TERMINAL_CATALOG_EVENTS.map(name => ({
     name,
     listener: ((event: Event) => {
       if (closed) return;
@@ -65,10 +71,16 @@ function openTerminalAggregateStream(
       );
     }) as EventListener,
   }));
+  const listeners = [
+    ...catalogListeners,
+    { name: TERMINAL_INPUT_CHANGED_EVENT, listener: refreshInputRequests },
+  ];
   // A reconnect may have missed frames past retention; the daemon then sends a
   // reset snapshot, and the list rereads from REST meanwhile.
-  const handleOpen: EventListener = () => {
-    if (!closed) refresh();
+  const handleOpen: EventListener = event => {
+    if (closed) return;
+    refresh();
+    refreshInputRequests(event);
   };
   const source = eventSourceFactory(terminalAggregateStreamPath(scope));
   source.addEventListener("open", handleOpen);
