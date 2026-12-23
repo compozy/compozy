@@ -25,12 +25,17 @@ export function foldEvents(
   hasMore: boolean
 ): LogItem[] {
   const first = firstSighting(data);
+  // A return after a confirmed fix opens a period. It is "Came back", not noise (BR-04).
+  const returns = new Set(
+    (data.periods ?? []).slice(1).map(period => Date.parse(period.started_at))
+  );
   const noiseOf = (event: CaseEvent): Noise | undefined => {
     // A missing record is a problem, and a problem never folds.
     if (event.evidence === "unknown") return undefined;
     if (event.kind === "prompted" && noise.has("messages")) return "messages";
-    const repeats = event.kind === "signal_collected" && first !== null && event.id !== first;
-    return repeats && noise.has("repeated_signals") ? "repeated_signals" : undefined;
+    if (event.kind !== "signal_collected" || first === null || event.id === first) return undefined;
+    if (event.at && returns.has(Date.parse(event.at))) return undefined;
+    return noise.has("repeated_signals") ? "repeated_signals" : undefined;
   };
   const runs: { noise?: Noise; events: [CaseEvent, ...CaseEvent[]] }[] = [];
   for (const event of events) {

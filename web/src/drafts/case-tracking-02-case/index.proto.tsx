@@ -68,6 +68,7 @@ export const meta = definePrototype({
     { id: "result-no-action", label: "State result · No action needed" },
     { id: "result-withdrawn-events", label: "State result · Withdrawn, in All events" },
     { id: "came-back", label: "Came back after a confirmed fix" },
+    { id: "came-back-events", label: "Came back · All events, the return never folds" },
     { id: "seen-again", label: "Seen again while the pull request is open" },
     { id: "seen-again-events", label: "Seen again · All events, repeated signals folded" },
     { id: "noise-events", label: "All events · Repeated signals continue on the next page" },

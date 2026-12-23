@@ -20,7 +20,7 @@ import {
   toast,
 } from "@compozy/ui";
 
-import type { QuietFacts } from "../case-tracking-shared/fixtures/quiet";
+import type { QuietFacts, QuietPeriod } from "../case-tracking-shared/fixtures/quiet";
 import { plural } from "../case-tracking-shared/format";
 import type { QuietAgentState, QuietCheckGroup, QuietSource } from "../case-tracking-shared/model";
 import { QuietCheckIns } from "./quiet-check-ins";
@@ -72,12 +72,14 @@ function SourceRow({ source }: { source: QuietSource }) {
 export function QuietGroupRow({
   agent,
   group,
+  period,
   facts,
   checkIns,
   defaultOpen,
 }: {
   agent: QuietAgentState;
   group: QuietCheckGroup;
+  period: QuietPeriod;
   facts: QuietFacts;
   /** What the read of the open group does. */
   checkIns?: "loading" | "error";
@@ -122,7 +124,7 @@ export function QuietGroupRow({
             ))}
           </ul>
         ) : null}
-        <QuietCheckIns facts={facts} group={group} read={checkIns} />
+        <QuietCheckIns facts={facts} group={group} period={period} read={checkIns} />
         {failed ? (
           <Button
             className="h-auto min-h-7 max-w-full self-start py-1 whitespace-normal"

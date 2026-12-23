@@ -61,7 +61,7 @@ export interface CaseSeed extends Pick<Case, "id" | "title" | "state" | "origin"
   updated: Clock;
   closed?: Clock;
   steps: StepSeed[];
-  /** Later sightings of the first signal. None of them started work. */
+  /** Each return of the first signal. A poll that finds it still open is not one. */
   sightings?: readonly Clock[];
   /** Messages to a session that already works. */
   messages?: readonly { at: Clock; attempt_id: string; text: string }[];

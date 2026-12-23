@@ -1,5 +1,6 @@
 /** Heartbeats of two always-on agents. Every total comes from the same list, so no count can differ. */
 import type {
+  Evidence,
   CheckInRow,
   CheckInsRead,
   QuietAgentState,
@@ -121,11 +122,16 @@ function sourcesOf(schedule: Schedule, reason: QuietReason, at: string): QuietSo
 const byUrgency = (a: QuietCheckGroup, b: QuietCheckGroup) =>
   Number(b.reason === "source_failed") - Number(a.reason === "source_failed") || b.count - a.count;
 
+const evidenceOf = (check: Check): Evidence => (check.recorded ? "recorded" : "unknown");
+
+/** The stored code names a group only when the heartbeat did not run. */
+const rawOf = (check: Check) => (check.reason === "not_run" ? check.raw : undefined);
+
 function groupsOf(schedule: Schedule, checks: readonly Check[]): QuietCheckGroup[] {
   const groups = new Map<string, Check[]>();
   for (const check of checks) {
     if (check.reason === "called_model") continue;
-    const key = `${check.recorded ? "" : "not_recorded:"}${check.reason}:${check.raw ?? ""}`;
+    const key = [check.reason, evidenceOf(check), rawOf(check) ?? ""].join(":");
     const group = groups.get(key);
     if (group) group.push(check);
     else groups.set(key, [check]);
@@ -140,12 +146,12 @@ function groupsOf(schedule: Schedule, checks: readonly Check[]): QuietCheckGroup
         agent_instance_id: schedule.id,
         agent_name: schedule.name,
         reason: newest.reason,
-        raw_reason: newest.raw,
+        raw_reason: rawOf(newest),
         count: items.length,
         first_at: oldest.at,
         last_at: newest.at,
         sources: newest.recorded ? sourcesOf(schedule, newest.reason, newest.at) : undefined,
-        evidence: newest.recorded ? "recorded" : "unknown",
+        evidence: evidenceOf(newest),
       } satisfies QuietCheckGroup;
     })
     .sort(byUrgency);
@@ -203,12 +209,21 @@ export function readQuiet(period: QuietPeriod, facts: QuietFacts): QuietRead {
   };
 }
 
-/** Filters of the check-ins read. It takes one reason, so a group has one reason too. */
+/** The period of the quiet read. A group opens with it, not with its own first and last time. */
+export const periodRange = (period: QuietPeriod, facts: QuietFacts) => ({
+  since: new Date(startOf(period, facts)).toISOString(),
+  until: QUIET_NOW,
+});
+
+/** Filters of the check-ins read: the fields that make a group, and the period. */
 export interface CheckInsFilter {
   agent_instance_id: string;
   quiet_reason: QuietReason;
   raw_reason?: string;
+  evidence: Evidence;
+  /** Inclusive. */
   since: string;
+  /** Exclusive. */
   until: string;
   cursor?: string;
   limit: number;
@@ -221,13 +236,15 @@ export function readCheckIns(filter: CheckInsFilter, facts: QuietFacts): CheckIn
   const rows = checksOf(schedule, Date.parse(filter.since), facts).flatMap(
     (check): CheckInRow[] => {
       if (check.reason === "called_model" || check.reason !== filter.quiet_reason) return [];
-      if (check.raw !== filter.raw_reason || check.at > filter.until) return [];
+      if (filter.raw_reason && check.raw !== filter.raw_reason) return [];
+      if (evidenceOf(check) !== filter.evidence || check.at >= filter.until) return [];
       return [
         {
           id: `${schedule.id}:${check.at}`,
           created_at: check.at,
           reason: check.raw,
           quiet_reason: check.reason,
+          evidence: evidenceOf(check),
           sources: check.recorded ? sourcesOf(schedule, check.reason, check.at) : undefined,
         },
       ];

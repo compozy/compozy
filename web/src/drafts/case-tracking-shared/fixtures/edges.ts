@@ -12,7 +12,7 @@ export const CAME_BACK_CASE: Case = buildCase({
   updated: "09:26:00",
   origin: source("Platform alarms", [
     signal("mail-queue-age", "Mail queue: oldest message is 3 h old", "2026-12-02T08:55:00Z", {
-      last_seen_at: "2026-12-19T09:00:00Z",
+      last_seen_at: "2026-12-19T09:02:00Z",
     }),
   ]),
   main_path: ["origin", "triage", "investigator"],
@@ -85,7 +85,10 @@ export const CAME_BACK_CASE: Case = buildCase({
       ],
     },
   ],
+  sightings: ["2026-12-02T10:20:00Z", "2026-12-02T10:50:00Z", "2026-12-02T11:30:00Z"],
   extra: {
+    // These sightings came before the fix was confirmed, so they say nothing about this period.
+    seen_again: undefined,
     periods: [
       {
         index: 1,
@@ -93,7 +96,7 @@ export const CAME_BACK_CASE: Case = buildCase({
         ended_at: "2026-12-03T06:00:00Z",
         outcome_kind: "resolved",
       },
-      { index: 2, started_at: "2026-12-19T09:00:00Z" },
+      { index: 2, started_at: "2026-12-19T09:02:00Z" },
     ],
   },
 });

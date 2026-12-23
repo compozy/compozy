@@ -53,10 +53,12 @@ function FailedAlert({ count }: { count: number }) {
 function AgentBlock({
   agent,
   groups,
+  period,
   scenario,
 }: {
   agent: QuietAgentState;
   groups: readonly QuietCheckGroup[];
+  period: QuietPeriod;
   scenario: QuietScenario;
 }) {
   const locale = useLocale();
@@ -97,6 +99,7 @@ function AgentBlock({
                 defaultOpen={open !== undefined && group.id.startsWith(open)}
                 facts={scenario.facts}
                 group={group}
+                period={period}
               />
             </li>
           ))}
@@ -130,7 +133,15 @@ function PeriodSwitch({
   );
 }
 
-function Read({ read, scenario }: { read: QuietRead; scenario: QuietScenario }) {
+function Read({
+  read,
+  period,
+  scenario,
+}: {
+  read: QuietRead;
+  period: QuietPeriod;
+  scenario: QuietScenario;
+}) {
   const locale = useLocale();
   return (
     <>
@@ -150,6 +161,7 @@ function Read({ read, scenario }: { read: QuietRead; scenario: QuietScenario }) 
           agent={agent}
           groups={read.groups.filter(group => group.agent_instance_id === agent.agent_instance_id)}
           key={agent.agent_instance_id}
+          period={period}
           scenario={scenario}
         />
       ))}
@@ -175,7 +187,12 @@ export function QuietHeartbeats({ scenario }: { scenario: QuietScenario }) {
         {empty ? <QuietEmpty /> : null}
         {failed ? <QuietError onRetry={() => setRetried(true)} /> : null}
         {waiting || empty || failed ? null : (
-          <Read key={period} read={readQuiet(period, scenario.facts)} scenario={scenario} />
+          <Read
+            key={period}
+            period={period}
+            read={readQuiet(period, scenario.facts)}
+            scenario={scenario}
+          />
         )}
       </div>
     </div>

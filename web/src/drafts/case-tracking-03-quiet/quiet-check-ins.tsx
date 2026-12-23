@@ -5,7 +5,12 @@ import { useRef, useState } from "react";
 
 import { Button, Skeleton } from "@compozy/ui";
 
-import { readCheckIns, type QuietFacts } from "../case-tracking-shared/fixtures/quiet";
+import {
+  periodRange,
+  readCheckIns,
+  type QuietFacts,
+  type QuietPeriod,
+} from "../case-tracking-shared/fixtures/quiet";
 import { clock, day, number } from "../case-tracking-shared/format";
 import type { CheckInRow, QuietCheckGroup } from "../case-tracking-shared/model";
 import { QuietError } from "./quiet-placeholders";
@@ -24,15 +29,15 @@ function byDay(rows: readonly CheckInRow[]): [string, CheckInRow[]][] {
   return [...days];
 }
 
-/** The filter cannot ask for rows without a source record, so the group keeps its own time range. */
-function pageOf(group: QuietCheckGroup, facts: QuietFacts, cursor?: string) {
+/** The fields of the group and the period of the screen give exactly the rows of the group. */
+function pageOf(group: QuietCheckGroup, period: QuietPeriod, facts: QuietFacts, cursor?: string) {
   return readCheckIns(
     {
       agent_instance_id: group.agent_instance_id,
       quiet_reason: group.reason,
       raw_reason: group.raw_reason,
-      since: group.first_at,
-      until: group.last_at,
+      evidence: group.evidence,
+      ...periodRange(period, facts),
       cursor,
       limit: PAGE,
     },
@@ -40,14 +45,20 @@ function pageOf(group: QuietCheckGroup, facts: QuietFacts, cursor?: string) {
   );
 }
 
-function CheckInTimes({ group, facts }: { group: QuietCheckGroup; facts: QuietFacts }) {
+interface GroupRead {
+  group: QuietCheckGroup;
+  period: QuietPeriod;
+  facts: QuietFacts;
+}
+
+function CheckInTimes({ group, period, facts }: GroupRead) {
   const locale = useLocale();
   const list = useRef<HTMLDivElement>(null);
-  const [pages, setPages] = useState(() => [pageOf(group, facts)]);
+  const [pages, setPages] = useState(() => [pageOf(group, period, facts)]);
   const rows = pages.flatMap(page => page.check_ins);
   const cursor = pages.at(-1)?.next_cursor;
   const showMore = () => {
-    const next = pageOf(group, facts, cursor);
+    const next = pageOf(group, period, facts, cursor);
     setPages([...pages, next]);
     // The button leaves with the last page, and the focus must not leave with it.
     if (!next.next_cursor) list.current?.focus();
@@ -97,13 +108,10 @@ function CheckInTimes({ group, facts }: { group: QuietCheckGroup; facts: QuietFa
 
 export function QuietCheckIns({
   group,
+  period,
   facts,
   read,
-}: {
-  group: QuietCheckGroup;
-  facts: QuietFacts;
-  read?: "loading" | "error";
-}) {
+}: GroupRead & { read?: "loading" | "error" }) {
   const locale = useLocale();
   const [retried, setRetried] = useState(false);
   if (read === "loading") {
@@ -121,5 +129,5 @@ export function QuietCheckIns({
     );
   }
   if (read === "error" && !retried) return <QuietError onRetry={() => setRetried(true)} />;
-  return <CheckInTimes facts={facts} group={group} />;
+  return <CheckInTimes facts={facts} group={group} period={period} />;
 }

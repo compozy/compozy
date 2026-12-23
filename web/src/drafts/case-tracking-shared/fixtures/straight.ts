@@ -114,7 +114,7 @@ export const SEEN_AGAIN_CASE: Case = buildCase({
 
 const FIRST_SIGHTING = Date.parse("2026-12-18T15:10:00Z");
 
-/** The signal comes back in each heartbeat until the next day, so its run passes the first page. */
+/** The signal clears and returns about every 15 minutes, so its run passes the first page. */
 export const NOISY_CASE: Case = buildCase({
   ...DIRECT,
   id: "case_demo_noisy",

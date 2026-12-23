@@ -13,7 +13,11 @@ export const isUnproven = (group: QuietCheckGroup) => group.evidence === "unknow
 
 export function reasonLabel(group: QuietCheckGroup, locale: Locale): string {
   if (isUnproven(group)) return m.cases_quiet_not_recorded({}, { locale });
-  switch (group.reason) {
+  return storedLabel(group.reason, locale);
+}
+
+function storedLabel(reason: QuietCheckGroup["reason"], locale: Locale): string {
+  switch (reason) {
     case "source_failed":
       return m.cases_quiet_source_failed({}, { locale });
     case "outside_active_window":
@@ -61,7 +65,7 @@ export function reasonHelp(
   locale: Locale
 ): string | null {
   if (isUnproven(group)) {
-    const reason = group.raw_reason ?? group.reason;
+    const reason = storedLabel(group.reason, locale);
     return m.cases_quiet_not_recorded_help({ reason }, { locale });
   }
   switch (group.reason) {

@@ -352,12 +352,13 @@ export interface QuietAgentState {
   active_hours?: { start: string; end: string; timezone: string }[];
 }
 
-/** One heartbeat of the check-ins read, with the two fields that the quiet read adds. */
+/** One heartbeat of the check-ins read, with the fields that quiet heartbeats add. */
 export interface CheckInRow {
   id: string;
   created_at: string;
   reason?: string;
   quiet_reason?: QuietReason;
+  evidence: Evidence;
   sources?: QuietSource[];
 }
 
