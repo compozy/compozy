@@ -69,6 +69,9 @@ else
     export ANDROID_NDK_HOME
   fi
   mkdir -p "$out/android"
+  # gobind copies the Go comments to the Java files as UTF-8. EAS runners have an ASCII locale, and
+  # javac reads its sources with that encoding.
+  export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Dfile.encoding=UTF-8"
   # Google Play requires 16 KB page alignment, and gomobile does not set it.
   gomobile bind -target=android -androidapi 26 -trimpath \
     -ldflags="-s -w -extldflags=-Wl,-z,max-page-size=16384" \
