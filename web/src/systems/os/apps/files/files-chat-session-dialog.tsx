@@ -15,6 +15,7 @@ import {
 import { Plus } from "@compozy/ui/icons";
 
 import type { ComputerId } from "@/lib/computer-scope";
+import { cn } from "@/lib/utils";
 import type { FileReference } from "@/systems/files";
 import {
   canPromptSession,
@@ -27,7 +28,12 @@ import {
 
 import { OsPaletteSessionRow } from "../../components/os-palette-session-row";
 import { OsPaletteSessionRowsSkeleton } from "../../components/os-palette-skeletons";
-import { paletteRowTwoLineClass } from "../../lib/palette-view-inset";
+import {
+  paletteGroupClass,
+  paletteInputRailClass,
+  paletteRowClass,
+  paletteRowTwoLineClass,
+} from "../../lib/palette-view-inset";
 
 const RECENT_SESSIONS: SessionListFilters = {
   archive: "exclude",
@@ -110,14 +116,14 @@ function FilesChatSessions({
     });
   };
   return (
-    <Command className="h-auto" data-testid="files-chat-sessions">
+    <Command className={cn("h-auto", paletteInputRailClass)} data-testid="files-chat-sessions">
       <CommandInput
         aria-label={m.shell_apps_search_sessions({}, { locale })}
         autoFocus
         placeholder={m.shell_apps_search_sessions({}, { locale })}
         variant="quiet"
       />
-      <CommandList className="max-h-[min(24rem,50vh)]">
+      <CommandList className="max-h-[min(24rem,50vh)] px-1 pb-1">
         {loading ? (
           <OsPaletteSessionRowsSkeleton
             count={3}
@@ -136,7 +142,10 @@ function FilesChatSessions({
           <CommandEmpty>{m.shell_apps_no_sessions_here({}, { locale })}</CommandEmpty>
         )}
         {sessions.length > 0 ? (
-          <CommandGroup heading={m.shell_apps_recent_sessions({}, { locale })}>
+          <CommandGroup
+            className={paletteGroupClass}
+            heading={m.shell_apps_recent_sessions({}, { locale })}
+          >
             {sessions.map(session => (
               <CommandItem
                 className={paletteRowTwoLineClass}
@@ -152,14 +161,18 @@ function FilesChatSessions({
           </CommandGroup>
         ) : null}
         {/* Always on offer, so a search that finds nothing still has a way out. */}
-        <CommandGroup forceMount>
+        <CommandGroup className={paletteGroupClass} forceMount>
           <CommandItem
+            className={paletteRowClass}
             data-testid="files-chat-new-session"
             forceMount
             onSelect={startSession}
             value="new-session"
           >
-            <Plus aria-hidden="true" className="text-subtle" />
+            {/* The width of a session's mark, so the label stands on the session titles. */}
+            <span aria-hidden="true" className="flex w-4.5 shrink-0 justify-center">
+              <Plus className="text-subtle" />
+            </span>
             {m.shell_apps_new_session({}, { locale })}
           </CommandItem>
         </CommandGroup>

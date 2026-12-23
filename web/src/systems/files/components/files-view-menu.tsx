@@ -1,14 +1,13 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/files";
 import { useLocale } from "@compozy/i18n/react";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
+  type MenuTreeNode,
 } from "@compozy/ui";
-import { Eye, FileDiff, MoreHorizontal, RefreshCw } from "@compozy/ui/icons";
+import { ChevronsDownUp, Eye, FileDiff, MoreHorizontal, RefreshCw } from "@compozy/ui/icons";
 
 import type { ComputerId } from "@/lib/computer-scope";
 
@@ -28,21 +27,68 @@ export interface FilesViewMenuProps {
   onCollapseAll?: () => void;
 }
 
+/** What the tree shows and how it reads: one group, ahead of the shared file menu. */
+function viewNodes(
+  {
+    showIgnored,
+    onShowIgnoredChange,
+    changedOnly,
+    onChangedOnlyChange,
+    onRefresh,
+    onCollapseAll,
+  }: FilesViewMenuProps,
+  locale: Locale
+): MenuTreeNode[] {
+  const nodes: MenuTreeNode[] = [
+    {
+      kind: "item",
+      id: "show-ignored",
+      label: m.files_show_ignored({}, { locale }),
+      icon: Eye,
+      toggled: showIgnored,
+      closeOnClick: false,
+      testId: "files-show-ignored",
+      onSelect: () => onShowIgnoredChange(!showIgnored),
+    },
+    {
+      kind: "item",
+      id: "changed-only",
+      label: m.files_show_changed_only({}, { locale }),
+      icon: FileDiff,
+      toggled: changedOnly,
+      closeOnClick: false,
+      testId: "files-changed-only",
+      onSelect: () => onChangedOnlyChange(!changedOnly),
+    },
+    {
+      kind: "item",
+      id: "refresh",
+      label: m.files_refresh({}, { locale }),
+      icon: RefreshCw,
+      testId: "files-refresh",
+      onSelect: onRefresh,
+    },
+  ];
+  if (onCollapseAll) {
+    nodes.push({
+      kind: "item",
+      id: "collapse-all",
+      label: m.files_collapse_all({}, { locale }),
+      icon: ChevronsDownUp,
+      onSelect: onCollapseAll,
+    });
+  }
+  nodes.push({ kind: "separator", id: "after-view" });
+  return nodes;
+}
+
 /**
  * The tree's "…" menu: what the tree shows, Refresh, and the shared file menu for the root folder
  * (US-006.AC-4). The root has no root-relative path, so it offers the folder's own path and name.
  * The icon takes the active colour while an option hides files, so a short tree explains itself.
  */
-export function FilesViewMenu({
-  root,
-  computerId,
-  showIgnored,
-  onShowIgnoredChange,
-  changedOnly,
-  onChangedOnlyChange,
-  onRefresh,
-  onCollapseAll,
-}: FilesViewMenuProps) {
+export function FilesViewMenu(props: FilesViewMenuProps) {
+  const { root, computerId, showIgnored, changedOnly } = props;
   const locale = useLocale();
 
   const hidesFiles = changedOnly || !showIgnored;
@@ -62,34 +108,12 @@ export function FilesViewMenu({
         }
       />
       <DropdownMenuContent align="end" className="w-auto">
-        <DropdownMenuCheckboxItem
-          checked={showIgnored}
-          onCheckedChange={onShowIgnoredChange}
-          data-testid="files-show-ignored"
-        >
-          <Eye aria-hidden className="size-3 text-subtle" />
-          {m.files_show_ignored({}, { locale })}
-        </DropdownMenuCheckboxItem>
-        <DropdownMenuCheckboxItem
-          checked={changedOnly}
-          onCheckedChange={onChangedOnlyChange}
-          data-testid="files-changed-only"
-        >
-          <FileDiff aria-hidden className="size-3 text-subtle" />
-          {m.files_show_changed_only({}, { locale })}
-        </DropdownMenuCheckboxItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={onRefresh} data-testid="files-refresh">
-          <RefreshCw aria-hidden className="size-3" />
-          {m.files_refresh({}, { locale })}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
         <FileMenuItems
           host="dropdown"
           root={root}
           computerId={computerId}
           request={{ path: "", directory: true }}
-          onCollapseAll={onCollapseAll}
+          leading={viewNodes(props, locale)}
         />
       </DropdownMenuContent>
     </DropdownMenu>

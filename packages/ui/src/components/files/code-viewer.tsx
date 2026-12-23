@@ -190,7 +190,7 @@ function CodeViewerSelectionAction({
       <div
         className={cn(
           "pointer-events-auto shrink-0",
-          !docked && "rounded-md border border-line bg-popover p-0.5 shadow-pop"
+          !docked && "rounded-full border border-line bg-popover p-0.5 shadow-pop"
         )}
       >
         {children}

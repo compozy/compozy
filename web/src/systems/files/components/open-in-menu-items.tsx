@@ -92,5 +92,5 @@ function FileMenuTree({ host, root, selectedLine, ...input }: FileMenuTreeProps)
     },
     locale
   );
-  return <MenuTreeItems host={host} nodes={nodes} />;
+  return <MenuTreeItems host={host} nodes={nodes} glyph="md" />;
 }

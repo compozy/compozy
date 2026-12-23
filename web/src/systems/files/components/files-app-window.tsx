@@ -66,7 +66,7 @@ export function FilesAppWindow({
     ) : undefined,
     // The project and root follow the app identity in the head row.
     context: named ? (
-      <div className="flex min-w-0 items-center gap-1.5" data-testid="files-app-pickers">
+      <div className="flex min-w-0 items-center gap-0.5" data-testid="files-app-pickers">
         <FilesProjectSwitcher
           workspaceId={workspaceId}
           workspaceName={workspaceName}
@@ -88,7 +88,7 @@ export function FilesAppWindow({
     return (
       <SkeletonRegion
         label={m.files_loading_files_2({}, { locale })}
-        className="p-2"
+        className="px-2"
         data-testid="files-app-loading"
       >
         <FilesTreeSkeleton />

@@ -25,16 +25,16 @@ vi.mock("@tanstack/react-router", async importOriginal => ({
 }));
 
 // Suite: the shared file menu (file-explorer US-006, `_uiux.md` S3/S5, `app-menus` File · Open in).
-// Invariant: one tree in one order on every file surface — the configured editor (else the first
-// detected one), the other apps behind Open in, reveal, the copy items, Download, then a folder's
-// own verbs; an item shows only where it works, so a sensitive file has no Download and no Copy
-// contents; directories open without a line; a vanished editor is named and the list re-detected;
-// the first detection shows a disabled loading row, never the Settings shortcut; a browser keeps
-// everything but the desktop targets, and an HTML file opens there as a page. Boundary: the desktop
-// bridge, the clipboard and `fetch` (stubbed).
+// Invariant: one tree in one order on every file surface — the verbs that stay here (Open, a
+// folder's own), the ways out (the configured editor, else the first detected one, the other apps
+// behind Open in, reveal, Download), chat, then the copy items; an item shows only where it works,
+// so a sensitive file has no Download and no Copy contents; directories open without a line; a
+// vanished editor is named and the list re-detected; the first detection shows a disabled loading
+// row, never the Settings shortcut; a browser keeps everything but the desktop targets, and an HTML
+// file opens there as a page. Boundary: the desktop bridge, the clipboard and `fetch` (stubbed).
 const ROOT: FilesRootRef = { kind: "workspace", workspaceId: "ws_1" };
 const COPY_ITEMS = ["Copy relative path", "Copy absolute path", "Copy name"];
-const TEXT_FILE_ITEMS = [...COPY_ITEMS, "Copy contents", "Download"];
+const TEXT_FILE_ITEMS = ["Download", ...COPY_ITEMS, "Copy contents"];
 
 function fileContent(path: string, body: Partial<FileContentResponse> = {}): FileContentResponse {
   return {
@@ -296,12 +296,12 @@ describe("FilesTreeRowMenu", () => {
     const menu = await screen.findByRole("menu", { name: "Actions for web" });
     expect(await within(menu).findByRole("menuitem", { name: "Reveal in Finder" })).toBeVisible();
     expect(labels(menu)).toEqual([
+      "Collapse folder",
+      "Search in folder",
       "Open in Cursor",
       "Open in",
       "Reveal in Finder",
       ...COPY_ITEMS,
-      "Collapse folder",
-      "Search in folder",
     ]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Open in Cursor" }));
     await waitFor(() =>
@@ -375,8 +375,8 @@ describe("FilesTreeRowMenu", () => {
     const first = renderTree();
     expect(labels(await openRowMenu(first.container, "big.log"))).toEqual([
       "Open",
-      ...COPY_ITEMS,
       "Download",
+      ...COPY_ITEMS,
     ]);
     first.unmount();
     const second = renderTree();
@@ -384,7 +384,7 @@ describe("FilesTreeRowMenu", () => {
   });
 
   it.each([
-    ["report.pdf", ["Open", ...COPY_ITEMS, "Download"]],
+    ["report.pdf", ["Open", "Download", ...COPY_ITEMS]],
     [".env.pdf", ["Open", ...COPY_ITEMS]],
   ])("Should offer Download for media only when the daemon serves %s", async (path, items) => {
     const { container } = renderTree();

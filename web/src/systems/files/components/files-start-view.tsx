@@ -4,7 +4,7 @@ import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { Button, Eyebrow, FileTypeIcon, Kbd, cn } from "@compozy/ui";
-import { FileSymlink } from "@compozy/ui/icons";
+import { FileSearch } from "@compozy/ui/icons";
 
 import type { FilesRootRef } from "../adapters/files-api";
 import { useChangedFiles } from "../hooks/use-changed-files";
@@ -38,13 +38,14 @@ const STATUS_NAMES: Record<ChangeStatus, (locale: Locale) => string> = {
 function FolderPath({ folder }: { folder: string }) {
   const cut = folder.lastIndexOf("/");
   return (
-    <span className="flex min-w-0 flex-1 text-meta text-muted-foreground">
+    <span className="flex min-w-0 flex-1 text-xs text-muted-foreground">
       {cut > 0 ? <span className="truncate">{folder.slice(0, cut)}</span> : null}
       <span className="max-w-full shrink-0 truncate">{cut > 0 ? folder.slice(cut) : folder}</span>
     </span>
   );
 }
 
+/** The row of the tree: the same height, inset, icon and corner. */
 function StartFile({
   path,
   trail,
@@ -65,7 +66,7 @@ function StartFile({
         title={path}
         data-testid="files-start-file"
         data-path={path}
-        className="w-full justify-start gap-2 px-2 font-normal"
+        className="w-full justify-start gap-1.5 rounded-xs px-1.5 font-normal"
         onClick={() => onOpen(path)}
       >
         <FileTypeIcon path={path} />
@@ -84,7 +85,7 @@ function StartFile({
 function StartList({ label, children }: { label: string; children: ReactNode }) {
   return (
     <section aria-label={label} className="flex flex-col gap-1">
-      <Eyebrow className="px-2 text-muted-foreground">{label}</Eyebrow>
+      <Eyebrow className="px-1.75 text-muted-foreground">{label}</Eyebrow>
       <ul className="flex flex-col">{children}</ul>
     </section>
   );
@@ -124,11 +125,13 @@ export function FilesStartView({
         <Button
           type="button"
           variant="outline"
-          className="w-full justify-start"
+          size="sm"
+          // The glyph and the label stand on the row's icon and name.
+          className="w-full justify-start gap-1.75 px-1.75"
           data-testid="files-start-go-to-file"
           onClick={onGoToFile}
         >
-          <FileSymlink aria-hidden />
+          <FileSearch aria-hidden />
           {m.files_go_to_file({}, { locale })}
           <Kbd className="ms-auto">{primaryKey}P</Kbd>
         </Button>
@@ -152,7 +155,7 @@ export function FilesStartView({
                     aria-label={STATUS_NAMES[status](locale)}
                     title={STATUS_NAMES[status](locale)}
                     className={cn(
-                      "w-4 shrink-0 text-center text-meta font-medium",
+                      "w-4 shrink-0 text-center text-xs font-medium",
                       STATUS_INK[status]
                     )}
                   >

@@ -12,6 +12,7 @@ import {
   CommandItem,
   CommandList,
   FileTypeIcon,
+  cn,
 } from "@compozy/ui";
 import { Folder, Lock } from "@compozy/ui/icons";
 
@@ -87,14 +88,15 @@ function PathRow({
       ) : (
         <FileTypeIcon path={path} />
       )}
-      <span dir="ltr" className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 font-medium text-fg">
+      <span dir="ltr" className="flex min-w-0 flex-1 items-baseline gap-2">
+        <span className={cn("flex min-w-0 text-fg", parts.folder.text && "max-w-3/5 shrink-0")}>
           <HighlightedText {...parts.name} className="truncate" />
           <HighlightedText {...parts.nameTail} className="shrink-0 whitespace-pre empty:hidden" />
         </span>
         {parts.folder.text ? (
-          <span className="flex min-w-0 text-xs text-muted-foreground">
-            <HighlightedText {...parts.parents} className="truncate" />
+          <span className="flex min-w-0 flex-1 text-xs text-muted-foreground">
+            {/* An empty part has no text baseline, so it would lift the folder off the name. */}
+            <HighlightedText {...parts.parents} className="truncate empty:hidden" />
             <HighlightedText {...parts.folder} className="max-w-full shrink-0 truncate" />
           </span>
         ) : null}
@@ -241,16 +243,20 @@ export function GoToFileBox({
                   {query.name}
                 </code>
               </CommandEmpty>
-              {state.response.results.map(match => (
-                <PathRow
-                  key={match.path}
-                  path={match.path}
-                  folder={match.kind === "directory"}
-                  sensitive={match.sensitive === true}
-                  ranges={byteRangesToCharRanges(match.path, match.match_ranges)}
-                  onSelect={() => open(match)}
-                />
-              ))}
+              {state.response.results.length > 0 ? (
+                <CommandGroup>
+                  {state.response.results.map(match => (
+                    <PathRow
+                      key={match.path}
+                      path={match.path}
+                      folder={match.kind === "directory"}
+                      sensitive={match.sensitive === true}
+                      ranges={byteRangesToCharRanges(match.path, match.match_ranges)}
+                      onSelect={() => open(match)}
+                    />
+                  ))}
+                </CommandGroup>
+              ) : null}
             </>
           ) : null}
         </CommandList>

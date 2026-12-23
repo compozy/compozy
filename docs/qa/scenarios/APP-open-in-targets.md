@@ -4,7 +4,7 @@ area: APP
 title: Open a viewed file in a detected desktop application and remember the target
 persona: Dora
 journey: J-desktop-attach-daily
-expected: In the packaged desktop app, the viewer header's Open in split button opens the shared file menu — Open in <configured editor> (desktop.editor_command when set, else the first detected catalog editor), an Open in submenu with the other detected editors, Default app (files only) and the detected terminals above Refresh list and Editor settings…, Reveal in Finder (Show in folder / Show in Explorer), then the copy actions and Download — or "Set an editor in Settings" in place of the first row when no editor exists; choosing an editor launches it at the file and line without a shell and remembers it as the primary action, while a terminal, Default app and Finder are never remembered; Default app refuses programs, scripts, installers and shortcuts and asks for an unknown type; tree rows, View options (the root) and a Changes file header's More actions menu (led by Open in Files, at the first changed line) offer the same tree, folders without a line; Cmd/Ctrl-click on a transcript path opens the remembered editor named in its tooltip; outside-project paths and credential files ask first with distinct titles and Cancel launches nothing; a vanished editor is named in the toast and the list refreshes; Finder only reveals; browser tabs and remote roots show no Open in entries and keep the copy, download, Add to chat and folder actions.
+expected: In the packaged desktop app, the viewer header's Open in split button opens the shared file menu — Open in <configured editor> (desktop.editor_command when set, else the first detected catalog editor), an Open in submenu with the other detected editors, Default app (files only) and the detected terminals above Refresh list and Editor settings…, Reveal in Finder (Show in folder / Show in Explorer) and Download, then Add to chat and the copy actions — or "Set an editor in Settings" in place of the first row when no editor exists; choosing an editor launches it at the file and line without a shell and remembers it as the primary action, while a terminal, Default app and Finder are never remembered; Default app refuses programs, scripts, installers and shortcuts and asks for an unknown type; tree rows, View options (the root) and a Changes file header's More actions menu (led by Open in Files, at the first changed line) offer the same tree, folders without a line; Cmd/Ctrl-click on a transcript path opens the remembered editor named in its tooltip; outside-project paths and credential files ask first with distinct titles and Cancel launches nothing; a vanished editor is named in the toast and the list refreshes; Finder only reveals; browser tabs and remote roots show no Open in entries and keep the copy, download, Add to chat and folder actions.
 entry_points: packaged desktop main window: Files app viewer header (Open in split button, Choose application); viewer More actions and header path right-click; tree row context menu and tree View options; viewer Open in default app (binary, too large); Review panel Changes file header More actions; viewer "Outside this project" state; transcript path Cmd/Ctrl-click; Settings › General › Editor command
 qa_status: partial
 bug_ids:
@@ -27,7 +27,7 @@ Walk:
    **Open in <first detected editor>** with its icon (or the generic editor icon) and a **Choose application** chevron.
 2. Open Choose application. The menu reads **Open in <first detected editor>**, **Open in ▸**,
    **Reveal in Finder** (macOS), **Show in folder** (Linux) or **Show in Explorer** (Windows),
-   **Add to chat**, the copy actions, then **Download**. **Open in ▸** lists every other detected
+   **Download**, **Add to chat**, then the copy actions. **Open in ▸** lists every other detected
    editor from the catalog (Cursor, VS Code, VS Code Insiders, VSCodium, Windsurf, Antigravity IDE,
    Kiro, Trae, Zed, Sublime Text, the JetBrains IDEs, Xcode, Android Studio, Fleet, Nova, TextMate,
    Emacs), then **Default app** and the detected terminals, then **Refresh list** and **Editor
@@ -46,7 +46,7 @@ Walk:
    bundle is installed). The primary button now reads **Open in <that editor>**, also after a
    reload (`compozy.open-target`).
 5. Right-click a folder row in the tree (or press Shift+F10 on it): the menu is the same tree,
-   without **Default app**, and ends in **Collapse folder** (an open folder) and **Search in folder**.
+   without **Default app**, and starts with **Collapse folder** (an open folder) and **Search in folder**.
    Choosing an editor opens the folder with no line. **View options** above the tree holds the same
    entries for the root, with **Copy absolute path** and **Copy name**. In a session's Review
    panel, a changed (not deleted) file header's **More actions** menu is the same tree led by

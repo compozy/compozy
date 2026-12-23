@@ -17,15 +17,18 @@ import {
 
 import { formatFileSize } from "@/lib/format-file-size";
 
+/** Every state of the viewer pane has one text scale; the narrow tree panel takes the compact one. */
+const STATE_INSET = "px-6";
+
 export function FileViewerSelectState() {
   const locale = useLocale();
 
   return (
     <Empty
-      size="compact"
       icon={File}
       title={m.files_select_a_file({}, { locale })}
       description={m.files_pick_a_file_in_the_tree_to_read({}, { locale })}
+      className={STATE_INSET}
       data-testid="file-viewer-empty"
     />
   );
@@ -44,15 +47,15 @@ export function FileViewerOutsideState({ path, openIn }: { path: string; openIn?
 
   return (
     <Empty
-      size="compact"
       icon={Ban}
       title={m.files_outside_this_project({}, { locale })}
       description={
-        <bdi dir="ltr" className="font-mono break-all">
+        <bdi dir="ltr" className="break-all">
           {path}
         </bdi>
       }
       action={openIn}
+      className={STATE_INSET}
       data-testid="file-viewer-outside"
     />
   );
@@ -90,7 +93,7 @@ function UnshownFileState({
         </>
       }
       action={action}
-      className="px-6"
+      className={STATE_INSET}
       data-testid={testId}
     />
   );
@@ -149,18 +152,21 @@ export function FileViewerMessageState({
   title,
   description,
   testId,
+  compact = false,
   onRetry,
 }: {
   title: string;
   description?: ReactNode;
   testId: string;
+  /** For the tree panel. */
+  compact?: boolean;
   onRetry?: () => void;
 }) {
   const locale = useLocale();
 
   return (
     <Empty
-      size="compact"
+      size={compact ? "compact" : "default"}
       icon={AlertCircle}
       title={title}
       description={description}
@@ -171,6 +177,7 @@ export function FileViewerMessageState({
           </Button>
         ) : undefined
       }
+      className={compact ? "px-3" : STATE_INSET}
       data-testid={testId}
     />
   );
@@ -224,7 +231,6 @@ export function FileViewerSensitiveState({
 
   return (
     <Empty
-      size="compact"
       icon={Lock}
       title={m.files_sensitive_file({}, { locale })}
       description={m.files_count_its_contents_stay_hidden_until_you_show(
@@ -236,21 +242,30 @@ export function FileViewerSensitiveState({
           {m.files_show_contents({}, { locale })}
         </Button>
       }
+      className={STATE_INSET}
       data-testid="file-viewer-sensitive"
     />
   );
 }
 
-export function FileTreeUnavailableState({ action }: { action?: ReactNode }) {
+export function FileTreeUnavailableState({
+  action,
+  compact = false,
+}: {
+  action?: ReactNode;
+  /** For the tree panel. */
+  compact?: boolean;
+}) {
   const locale = useLocale();
 
   return (
     <Empty
-      size="compact"
+      size={compact ? "compact" : "default"}
       icon={FolderX}
       title={m.files_this_worktree_is_no_longer_on_disk({}, { locale })}
       description={m.files_its_directory_was_removed_so_there_are_no({}, { locale })}
       action={action}
+      className={compact ? "px-3" : STATE_INSET}
       data-testid="files-root-unavailable"
     />
   );

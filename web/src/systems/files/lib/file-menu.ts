@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/files";
 import { tidyMenuTree, type MenuTreeIcon, type MenuTreeNode } from "@compozy/ui";
 import {
@@ -7,9 +7,9 @@ import {
   Code2,
   Copy,
   Download,
-  Eye,
   FileText,
   FolderOpen,
+  Globe,
   MessageSquarePlus,
   PanelsTopLeft,
   RefreshCw,
@@ -18,6 +18,7 @@ import {
   SquareTerminal,
 } from "@compozy/ui/icons";
 import { AntigravityLogo, CursorLogo } from "@compozy/ui/logos";
+import { createElement } from "react";
 
 import type { OpenTarget } from "@/systems/os";
 
@@ -68,7 +69,6 @@ export interface FileMenuInput {
   onDownload?: (() => void) | null;
   onCollapseFolder?: () => void;
   onSearchInFolder?: () => void;
-  onCollapseAll?: () => void;
 }
 
 /** Brand marks that exist in `@compozy/ui/logos`; other apps use the icon of their kind. */
@@ -115,9 +115,9 @@ function pendingAction(
 }
 
 /**
- * The one file menu, in one order: open here, open in another app, reveal, chat, copy, download,
- * then the folder's own verbs. The tree row, the viewer's split button and path, the tree root
- * header and a Changes file header all render this tree (US-006.AC-2, AC-4, AC-5).
+ * The one file menu, in at most four groups: open here, open outside (another app, the file manager,
+ * a download), chat, copy. The tree row, the viewer's split button, "…" and path, the tree root's
+ * "…" and a Changes file header all render this tree (US-006.AC-2, AC-4, AC-5).
  */
 export function fileMenuNodes(input: FileMenuInput, locale = getLocale()): MenuTreeNode[] {
   const { openIn, request } = input;
@@ -131,26 +131,6 @@ export function fileMenuNodes(input: FileMenuInput, locale = getLocale()): MenuT
       input.onOpenInNewTab
     ),
     ...action(
-      "open-preview",
-      m.files_open_preview_in_browser({}, { locale }),
-      Eye,
-      input.onOpenPreview
-    ),
-    { kind: "separator", id: "after-open" },
-    ...(openIn ? openInNodes(openIn, request, locale) : []),
-    { kind: "separator", id: "after-open-in" },
-    ...action(
-      "add-to-chat",
-      m.files_add_to_chat({}, { locale }),
-      MessageSquarePlus,
-      input.onAddToChat
-    ),
-    { kind: "separator", id: "after-chat" },
-    ...copyNodes(input.copy ?? {}, input.shortcuts, locale),
-    { kind: "separator", id: "after-copy" },
-    ...pendingAction("download", m.files_download({}, { locale }), Download, input.onDownload),
-    { kind: "separator", id: "after-download" },
-    ...action(
       "collapse-folder",
       m.files_collapse_folder({}, { locale }),
       ChevronsDownUp,
@@ -162,54 +142,96 @@ export function fileMenuNodes(input: FileMenuInput, locale = getLocale()): MenuT
       Search,
       input.onSearchInFolder
     ),
+    { kind: "separator", id: "after-here" },
+    ...(openIn ? openInNodes(openIn, request, locale) : []),
     ...action(
-      "collapse-all",
-      m.files_collapse_all({}, { locale }),
-      ChevronsDownUp,
-      input.onCollapseAll
+      "open-preview",
+      m.files_open_preview_in_browser({}, { locale }),
+      Globe,
+      input.onOpenPreview
     ),
+    ...(openIn ? revealNodes(openIn, request, locale) : []),
+    ...pendingAction("download", m.files_download({}, { locale }), Download, input.onDownload),
+    { kind: "separator", id: "after-outside" },
+    ...action(
+      "add-to-chat",
+      m.files_add_to_chat({}, { locale }),
+      MessageSquarePlus,
+      input.onAddToChat
+    ),
+    { kind: "separator", id: "after-chat" },
+    ...copyNodes(input.copy ?? {}, input.shortcuts, locale),
   ]);
 }
 
+/** Keeps the label on the menu's one axis without a glyph. */
+const NoGlyph: MenuTreeIcon = props => createElement("svg", props);
+
+/** The copy group: its first row carries the one copy glyph, so the column does not repeat it. */
 function copyNodes(
   { relative, absolute, name, line, contents }: FileMenuCopy,
   shortcuts: FileMenuShortcuts | undefined,
   locale = getLocale()
 ): MenuTreeNode[] {
-  return [
+  const nodes = [
     ...action(
       "copy-relative-path",
       m.files_copy_relative_path({}, { locale }),
-      Copy,
+      NoGlyph,
       relative ? () => copyFilePath(relative) : undefined,
       shortcuts?.copyRelative
     ),
     ...action(
       "copy-absolute-path",
       m.files_copy_absolute_path({}, { locale }),
-      Copy,
+      NoGlyph,
       absolute ? () => copyFilePath(absolute) : undefined,
       shortcuts?.copyAbsolute
     ),
     ...action(
       "copy-name",
       m.files_copy_name({}, { locale }),
-      Copy,
+      NoGlyph,
       name ? () => copyFileName(name) : undefined
     ),
     ...action(
       "copy-path-with-line",
       m.files_copy_path_with_line({}, { locale }),
-      Copy,
+      NoGlyph,
       relative && line ? () => copyFilePath(`${relative}:${line}`) : undefined
     ),
     ...pendingAction(
       "copy-contents",
       m.files_copy_contents({}, { locale }),
-      Copy,
+      NoGlyph,
       contents == null ? contents : () => copyFileContents(contents)
     ),
   ];
+  return nodes.map((node, index) => (index === 0 ? { ...node, icon: Copy } : node));
+}
+
+function targetNode(
+  openIn: OpenIn,
+  request: OpenInRequest,
+  target: OpenTarget,
+  label: string
+): MenuTreeNode {
+  return {
+    kind: "item",
+    id: `target-${target.id}`,
+    label,
+    icon: openTargetIcon(target),
+    disabled: openIn.busy,
+    onSelect: () => void openIn.open(target, request),
+  };
+}
+
+function revealNodes(openIn: OpenIn, request: OpenInRequest, locale: Locale): MenuTreeNode[] {
+  return openIn.targets.flatMap(target =>
+    target.kind === "reveal"
+      ? [targetNode(openIn, request, target, openTargetActionLabel(target, locale))]
+      : []
+  );
 }
 
 function openInNodes(openIn: OpenIn, request: OpenInRequest, locale = getLocale()): MenuTreeNode[] {
@@ -229,18 +251,11 @@ function openInNodes(openIn: OpenIn, request: OpenInRequest, locale = getLocale(
   const editors = ofKind("editor");
   // `desktop.editor_command` when set, else the first detected editor: a lead that stays put.
   const lead = editors.find(target => target.id === "configured") ?? editors[0];
-  const targetNode = (target: OpenTarget, label: string): MenuTreeNode => ({
-    kind: "item",
-    id: `target-${target.id}`,
-    label,
-    icon: openTargetIcon(target),
-    disabled: openIn.busy,
-    onSelect: () => void openIn.open(target, request),
-  });
-  const named = (target: OpenTarget) => targetNode(target, openTargetLabel(target, locale));
+  const named = (target: OpenTarget) =>
+    targetNode(openIn, request, target, openTargetLabel(target, locale));
   return [
     lead
-      ? targetNode(lead, openTargetActionLabel(lead, locale))
+      ? targetNode(openIn, request, lead, openTargetActionLabel(lead, locale))
       : {
           kind: "item",
           id: "set-editor",
@@ -255,7 +270,6 @@ function openInNodes(openIn: OpenIn, request: OpenInRequest, locale = getLocale(
       icon: AppWindow,
       children: [
         ...editors.flatMap(target => (target === lead ? [] : [named(target)])),
-        { kind: "separator", id: "apps" },
         // The default app opens files only; a folder has the terminals and the file manager.
         ...(request.directory ? [] : ofKind("default").map(named)),
         ...ofKind("terminal").map(named),
@@ -276,7 +290,5 @@ function openInNodes(openIn: OpenIn, request: OpenInRequest, locale = getLocale(
         },
       ],
     },
-    { kind: "separator", id: "before-reveal" },
-    ...ofKind("reveal").map(target => targetNode(target, openTargetActionLabel(target, locale))),
   ];
 }

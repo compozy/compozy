@@ -69,7 +69,11 @@ export function ExplorerHead({
             changedOnly={explorer.changedOnly}
             onChangedOnlyChange={explorer.setChangedOnly}
             onRefresh={explorer.bridge.refresh}
-            onCollapseAll={narrow && explorer.canCollapseAll ? explorer.collapseAll : undefined}
+            onCollapseAll={
+              narrow && explorer.pane === "files" && explorer.canCollapseAll
+                ? explorer.collapseAll
+                : undefined
+            }
           />
         </div>
       </div>

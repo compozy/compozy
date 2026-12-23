@@ -106,7 +106,7 @@ function OpenTargetButton({
       actionProps={{ disabled: !primary }}
       disabled={openIn.busy}
       menuLabel={menuLabel}
-      menuProps={{ className: "w-auto max-w-none" }}
+      menuProps={{ className: "w-auto max-w-none p-1.5" }}
       onAction={() => {
         if (primary) void openIn.open(primary, request);
       }}

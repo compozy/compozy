@@ -1,18 +1,13 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/files";
 import { useLocale } from "@compozy/i18n/react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import {
-  Button,
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuShortcut,
   DropdownMenuTrigger,
+  type MenuTreeNode,
 } from "@compozy/ui";
 import {
   Code2,
@@ -26,16 +21,16 @@ import {
 } from "@compozy/ui/icons";
 
 import type { FilesRootRef } from "../adapters/files-api";
-import { FILE_VIEWER_MODES, fileViewerModeLabel, isFileViewerMode } from "../lib/file-viewer-modes";
+import { FILE_VIEWER_MODES, fileViewerModeLabel } from "../lib/file-viewer-modes";
 import {
   copyPathShortcuts,
   goToLineShortcutLabel,
   wrapShortcutLabel,
 } from "../lib/files-shortcuts";
 import type { FileViewerControls } from "./file-viewer-header";
+import { FilesIconButton } from "./files-icon-button";
 import { FileMenuItems } from "./open-in-menu-items";
 
-/** Every row has an icon, so the labels stay in one column. */
 const MODE_ICONS = { source: Code2, preview: Eye, split: Columns2 } as const;
 
 export interface FileViewerActionsMenuProps {
@@ -47,104 +42,141 @@ export interface FileViewerActionsMenuProps {
   onRevealInTree?: () => void;
 }
 
-/** Every action of the viewer in one "…" menu, then the shared file menu; the narrow header's only one. */
-export function FileViewerActionsMenu({
-  root,
-  path,
-  controls,
-  refreshing,
-  onRefresh,
-  onRevealInTree,
-}: FileViewerActionsMenuProps) {
+/** The view modes, for a header with no room for its own switch. */
+function modeNodes({ mode, onModeChange }: FileViewerControls, locale: Locale): MenuTreeNode[] {
+  if (!mode || !onModeChange) return [];
+  return [
+    ...FILE_VIEWER_MODES.map((value): MenuTreeNode => ({
+      kind: "item",
+      id: `mode-${value}`,
+      label: fileViewerModeLabel(value, locale),
+      icon: MODE_ICONS[value],
+      checked: value === mode,
+      onSelect: () => onModeChange(value),
+    })),
+    { kind: "separator", id: "after-modes" },
+  ];
+}
+
+/** What the viewer does with the open file, ahead of the shared file menu. */
+function viewerNodes(
+  {
+    controls: { wrap = false, onWrapChange, onGoToLine },
+    refreshing,
+    onRefresh,
+    onRevealInTree,
+  }: FileViewerActionsMenuProps,
+  locale: Locale
+): MenuTreeNode[] {
+  const nodes: MenuTreeNode[] = [];
+  if (onWrapChange) {
+    nodes.push({
+      kind: "item",
+      id: "wrap",
+      label: m.files_word_wrap({}, { locale }),
+      icon: WrapText,
+      hint: wrapShortcutLabel(),
+      toggled: wrap,
+      onSelect: () => onWrapChange(!wrap),
+    });
+  }
+  if (onGoToLine) {
+    nodes.push({
+      kind: "item",
+      id: "go-to-line",
+      label: m.files_go_to_line_2({}, { locale }),
+      icon: Hash,
+      hint: goToLineShortcutLabel(),
+      testId: "file-viewer-go-to-line",
+      onSelect: onGoToLine,
+    });
+  }
+  if (onRevealInTree) {
+    nodes.push({
+      kind: "item",
+      id: "reveal-in-tree",
+      label: m.files_reveal_in_tree({}, { locale }),
+      icon: FolderTree,
+      testId: "file-viewer-reveal",
+      onSelect: onRevealInTree,
+    });
+  }
+  nodes.push(
+    {
+      kind: "item",
+      id: "refresh",
+      label: m.files_refresh({}, { locale }),
+      icon: RefreshCw,
+      disabled: refreshing,
+      onSelect: onRefresh,
+    },
+    { kind: "separator", id: "after-viewer" }
+  );
+  return nodes;
+}
+
+/** The menu's rows. `onGoToLine` replaces the one in `controls`, for the menu's focus rule. */
+function FileViewerMenuItems({
+  offersModes,
+  onGoToLine,
+  ...props
+}: FileViewerActionsMenuProps & { offersModes: boolean; onGoToLine?: () => void }) {
   const locale = useLocale();
-  const { mode, onModeChange, wrap, onWrapChange, onGoToLine, line } = controls;
+  const { root, path } = props;
+  const controls = { ...props.controls, onGoToLine };
+  return (
+    <FileMenuItems
+      host="dropdown"
+      root={root}
+      request={{ path, line: controls.line }}
+      selectedLine={controls.line}
+      shortcuts={copyPathShortcuts()}
+      leading={[
+        ...(offersModes ? modeNodes(controls, locale) : []),
+        ...viewerNodes({ ...props, controls }, locale),
+      ]}
+    />
+  );
+}
+
+/** Every action of the viewer in one "…" menu, then the shared file menu; the narrow header's only one. */
+export function FileViewerActionsMenu(props: FileViewerActionsMenuProps) {
+  const { onGoToLine } = props.controls;
+  const locale = useLocale();
   // Go to line opens an input that takes focus, so closing the menu must not take it back.
   const goingToLine = useRef(false);
+  const narrowHead = useRef<HTMLSpanElement>(null);
+  const [offersModes, setOffersModes] = useState(false);
+  const goToLine = onGoToLine
+    ? () => {
+        goingToLine.current = true;
+        onGoToLine();
+      }
+    : undefined;
   return (
     <DropdownMenu
       onOpenChange={open => {
-        if (open) goingToLine.current = false;
+        if (!open) return;
+        goingToLine.current = false;
+        const marker = narrowHead.current;
+        setOffersModes(marker !== null && getComputedStyle(marker).display !== "none");
       }}
     >
+      {/* Shown exactly while the header hides its mode switch, so no width is named twice. */}
+      <span ref={narrowHead} aria-hidden className="absolute size-0 @md/head:hidden" />
       <DropdownMenuTrigger
         render={
-          <Button
-            type="button"
-            variant="quiet"
-            size="icon-sm"
-            aria-label={m.files_more_actions({}, { locale })}
-            aria-busy={refreshing || undefined}
+          <FilesIconButton
+            label={m.files_more_actions({}, { locale })}
+            aria-busy={props.refreshing || undefined}
             data-testid="file-viewer-more"
-          />
+          >
+            <Ellipsis aria-hidden />
+          </FilesIconButton>
         }
-      >
-        <Ellipsis aria-hidden />
-      </DropdownMenuTrigger>
+      />
       <DropdownMenuContent align="end" className="w-auto" finalFocus={() => !goingToLine.current}>
-        {mode && onModeChange ? (
-          <>
-            <DropdownMenuRadioGroup
-              aria-label={m.files_view({}, { locale })}
-              value={mode}
-              onValueChange={(next: unknown) => {
-                if (isFileViewerMode(next)) onModeChange(next);
-              }}
-            >
-              {FILE_VIEWER_MODES.map(value => {
-                const ModeIcon = MODE_ICONS[value];
-                return (
-                  <DropdownMenuRadioItem key={value} value={value} closeOnClick>
-                    <ModeIcon aria-hidden className="size-3 text-subtle" />
-                    {fileViewerModeLabel(value, locale)}
-                  </DropdownMenuRadioItem>
-                );
-              })}
-            </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
-          </>
-        ) : null}
-        {onWrapChange ? (
-          <DropdownMenuCheckboxItem
-            checked={wrap ?? false}
-            onCheckedChange={onWrapChange}
-            closeOnClick
-          >
-            <WrapText aria-hidden className="size-3 text-subtle" />
-            {m.files_word_wrap({}, { locale })}
-            <DropdownMenuShortcut>{wrapShortcutLabel()}</DropdownMenuShortcut>
-          </DropdownMenuCheckboxItem>
-        ) : null}
-        {onGoToLine ? (
-          <DropdownMenuItem
-            onClick={() => {
-              goingToLine.current = true;
-              onGoToLine();
-            }}
-            data-testid="file-viewer-go-to-line"
-          >
-            <Hash aria-hidden className="size-3" />
-            {m.files_go_to_line_2({}, { locale })}
-            <DropdownMenuShortcut>{goToLineShortcutLabel()}</DropdownMenuShortcut>
-          </DropdownMenuItem>
-        ) : null}
-        {onRevealInTree ? (
-          <DropdownMenuItem onClick={onRevealInTree} data-testid="file-viewer-reveal">
-            <FolderTree aria-hidden className="size-3" />
-            {m.files_reveal_in_tree({}, { locale })}
-          </DropdownMenuItem>
-        ) : null}
-        <DropdownMenuItem disabled={refreshing} onClick={onRefresh}>
-          <RefreshCw aria-hidden className="size-3" />
-          {m.files_refresh({}, { locale })}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <FileMenuItems
-          host="dropdown"
-          root={root}
-          request={{ path, line }}
-          selectedLine={line}
-          shortcuts={copyPathShortcuts()}
-        />
+        <FileViewerMenuItems {...props} offersModes={offersModes} onGoToLine={goToLine} />
       </DropdownMenuContent>
     </DropdownMenu>
   );

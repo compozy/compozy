@@ -73,10 +73,11 @@ function TreeBody({
         </div>
       );
     case "unavailable":
-      return <FileTreeUnavailableState />;
+      return <FileTreeUnavailableState compact />;
     case "error":
       return (
         <FileViewerMessageState
+          compact
           testId="files-tree-error"
           title={m.files_couldnt_list_files({}, { locale })}
           description={bridge.root.message}

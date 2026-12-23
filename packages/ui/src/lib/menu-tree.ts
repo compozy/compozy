@@ -24,6 +24,11 @@ export type MenuTreeNode =
        * with a check; every member is announced as a radio item. Leave unset outside a set.
        */
       checked?: boolean;
+      /**
+       * An option that is on or off by itself: `true` draws the check in the glyph's place, so a
+       * shortcut keeps the menu's one trailing edge. Announced as a checkbox item.
+       */
+      toggled?: boolean;
       /** Native tooltip: why the item is unavailable, or what it will do. */
       title?: string;
       /** False keeps the menu open on click, for an informational row such as a blocked reason. */
