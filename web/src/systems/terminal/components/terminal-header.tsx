@@ -146,6 +146,69 @@ function TerminalIdentityIcon({ isPipe }: { isPipe: boolean }) {
   return <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />;
 }
 
+type TerminalHeadIndicator = ReturnType<typeof terminalIndicator>;
+
+/** Whose terminal it is, and its folder when both fit. */
+function terminalHeadContext(
+  owner: TerminalOwnerSession | undefined,
+  directory: TerminalDirectoryActions | undefined,
+  narrow: boolean
+) {
+  const shown = directory?.cwd && !(owner && narrow) ? directory : undefined;
+  if (!owner && !shown) return undefined;
+  return (
+    <span className="flex min-w-0 items-center gap-0.5">
+      {owner ? <TerminalOwnerChip owner={owner} /> : null}
+      {shown ? <TerminalDirectoryMenu directory={shown} /> : null}
+    </span>
+  );
+}
+
+/** What the head says about the terminal now. An exit shows as the glyph of the name instead. */
+function terminalHeadStatus({
+  terminal,
+  indicator,
+  named,
+  worktree,
+  recording,
+  statusExtra,
+  onFocusRequest,
+}: Pick<
+  TerminalHeaderProps,
+  "terminal" | "worktree" | "recording" | "statusExtra" | "onFocusRequest"
+> & { indicator: TerminalHeadIndicator; named: boolean }) {
+  const isPipe = terminal.mode === "pipe";
+  const showViewers = !isPipe && terminal.viewers > 1;
+  const live = indicator?.kind === "exit" ? undefined : indicator;
+  const hasChips = Boolean(recording) || isPipe || showViewers || Boolean(worktree);
+  if (!hasChips && !statusExtra && !live) return null;
+  return (
+    <>
+      {statusExtra}
+      {hasChips ? (
+        <TerminalHeaderStatus
+          isPipe={isPipe}
+          worktree={worktree}
+          recording={recording}
+          showViewers={showViewers}
+          viewers={terminal.viewers}
+        />
+      ) : null}
+      {live ? (
+        <TerminalActivityStatus indicator={live} named={named} onFocusRequest={onFocusRequest} />
+      ) : null}
+    </>
+  );
+}
+
+function terminalExitGlyph(indicator: TerminalHeadIndicator) {
+  if (indicator?.kind !== "exit") return {};
+  return {
+    glyph: <StateGlyph size="sm" state={indicator.state} label={indicator.label} />,
+    glyphPresentation: "state" as const,
+  };
+}
+
 /**
  * The terminal's identity row: what runs, where, and its state.
  *
@@ -179,21 +242,10 @@ export function TerminalHeader({
 }: TerminalHeaderProps) {
   const locale = useLocale();
 
-  const isPipe = terminal.mode === "pipe";
-  const showViewers = !isPipe && terminal.viewers > 1;
   const indicator = terminalIndicator(terminal, activity, needsInput, unreadBell, locale);
-  const liveIndicator = indicator?.kind === "exit" ? undefined : indicator;
   const program = terminalProgram(terminal, activity);
   const title = terminalHeadTitle(terminal, program, locale);
-  const showDirectory = Boolean(directory?.cwd) && !(owner && narrow);
-  const context =
-    owner || showDirectory ? (
-      <span className="flex min-w-0 items-center gap-0.5">
-        {owner ? <TerminalOwnerChip owner={owner} /> : null}
-        {directory && showDirectory ? <TerminalDirectoryMenu directory={directory} /> : null}
-      </span>
-    ) : undefined;
-  const hasStatus = Boolean(recording) || isPipe || showViewers || Boolean(worktree);
+  const context = terminalHeadContext(owner, directory, narrow);
   // The raw terminal id lives in the journal detail; the head only shows the cap count.
   const identityCount = terminalCapCount(terminalCount, limit, locale) ?? undefined;
   const actions = (
@@ -210,37 +262,19 @@ export function TerminalHeader({
       recording={recording}
     />
   );
-  const status =
-    hasStatus || statusExtra || liveIndicator ? (
-      <>
-        {statusExtra}
-        {hasStatus ? (
-          <TerminalHeaderStatus
-            isPipe={isPipe}
-            worktree={worktree}
-            recording={recording}
-            showViewers={showViewers}
-            viewers={terminal.viewers}
-          />
-        ) : null}
-        {liveIndicator ? (
-          <TerminalActivityStatus
-            indicator={liveIndicator}
-            named={title === program}
-            onFocusRequest={onFocusRequest}
-          />
-        ) : null}
-      </>
-    ) : null;
+  const status = terminalHeadStatus({
+    terminal,
+    indicator,
+    named: title === program,
+    worktree,
+    recording,
+    statusExtra,
+    onFocusRequest,
+  });
   useTopbarSlot(
     hostChrome
       ? {
-          ...(indicator?.kind === "exit"
-            ? {
-                glyph: <StateGlyph size="sm" state={indicator.state} label={indicator.label} />,
-                glyphPresentation: "state" as const,
-              }
-            : {}),
+          ...terminalExitGlyph(indicator),
           crumb: title,
           tabLabel: terminalTabLabel(terminal, indicator, directory?.label, locale),
           tabSignal: indicator,
@@ -259,7 +293,7 @@ export function TerminalHeader({
       data-testid="terminal-header"
     >
       <span className="flex min-w-0 items-center gap-2">
-        <TerminalIdentityIcon isPipe={isPipe} />
+        <TerminalIdentityIcon isPipe={terminal.mode === "pipe"} />
         <span className="truncate font-medium text-fg text-heading tracking-tight">{title}</span>
         {identityCount}
       </span>
