@@ -38,7 +38,7 @@ const LONG_LINES = [
 ].join("\n");
 
 const BADGE_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><circle cx="500" cy="450" r="320" fill="#e8572a"/><circle cx="1050" cy="450" r="320" fill="#3a7bd5" fill-opacity="0.6"/></svg>';
+  '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><circle cx="500" cy="450" r="320" fill="#0f9d78"/><circle cx="1050" cy="450" r="320" fill="#3a7bd5" fill-opacity="0.6"/></svg>';
 
 function viewerContent(path: string): FileContentResponse | null {
   const base = { root: filesRootFixture, path, truncated: false };
