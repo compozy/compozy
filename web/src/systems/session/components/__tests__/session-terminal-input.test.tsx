@@ -7,7 +7,7 @@ import { createAtom } from "@xstate/store";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import {
@@ -262,6 +262,22 @@ describe("the caret of a terminal request", () => {
   it("Should land on the card of a jump that came before the card", async () => {
     requestSessionTerminalInputFocus(TERMINAL_FIXTURE_SESSION, DETECTED_PASSWORD_REQUEST.id);
     const field = await arrive({ draft: "half a sentence", caretIn: "composer" });
+    await waitFor(() => expect(field).toHaveFocus());
+  });
+
+  it("Should wait for the bell to close, so that the bell does not take the caret back", async () => {
+    const field = await arrive({ focused: true, caretIn: "find" });
+    const bell = document.createElement("div");
+    bell.setAttribute("role", "dialog");
+    const row = bell.appendChild(document.createElement("button"));
+    document.body.append(bell);
+    onTestFinished(() => bell.remove());
+    act(() => row.focus());
+
+    act(() => requestSessionTerminalInputFocus(TERMINAL_FIXTURE_SESSION));
+    expect(field).not.toHaveFocus();
+
+    act(() => bell.remove());
     await waitFor(() => expect(field).toHaveFocus());
   });
 
