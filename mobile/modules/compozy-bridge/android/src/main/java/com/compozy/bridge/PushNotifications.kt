@@ -38,8 +38,8 @@ object PushNotifications {
   /** Android applies a change much sooner than this. */
   private const val SETTLE_MS = 5_000L
 
-  /** A change of one notification. [group] is null after a removal. */
-  private class Change(val group: String?) {
+  /** The last change of a tag. [notification] is null after a removal. */
+  private class Change(val notification: Notification?) {
     val at = SystemClock.elapsedRealtime()
   }
 
@@ -71,13 +71,14 @@ object PushNotifications {
     if (VisibleSession.shows(data["computer_id"], data["session_id"])) return
     val seq = data["seq"]?.toLongOrNull() ?: 0
     // FCM does not keep the order. An older event must not replace a newer one.
-    val previous = shown(context, tag)
+    val previous = current(context, tag)
     if (seq < (previous?.extras?.getLong(EXTRA_SEQ) ?: 0)) return
     val words = AlertText(context)
     createChannels(context, words)
     val channel = if (data["kind"] == "finished") CHANNEL_FINISHED else CHANNEL_NEEDS_YOU
-    manager(context).notify(tag, NOTIFICATION_ID, build(context, channel, seq, data, words))
-    changes[tag] = Change(channel)
+    val next = build(context, channel, seq, data, words)
+    manager(context).notify(tag, NOTIFICATION_ID, next)
+    changes[tag] = Change(next)
     manager(context).notify(channel, SUMMARY_ID, summary(context, channel, data["event_id"], words))
     // A session that finished its turn left the group of the requests.
     if (previous != null && previous.group != channel) removeEmptySummary(context, previous.group)
@@ -86,11 +87,11 @@ object PushNotifications {
   /** Removes the notification only when it still shows the answered request. */
   private fun dismiss(context: Context, tag: String, requestId: String?) {
     if (requestId.isNullOrEmpty()) return
-    val current = shown(context, tag) ?: return
-    if (current.extras.getString(EXTRA_REQUEST) != requestId) return
+    val shown = current(context, tag) ?: return
+    if (shown.extras.getString(EXTRA_REQUEST) != requestId) return
     manager(context).cancel(tag, NOTIFICATION_ID)
     changes[tag] = Change(null)
-    removeEmptySummary(context, current.group)
+    removeEmptySummary(context, shown.group)
   }
 
   /**
@@ -101,19 +102,27 @@ object PushNotifications {
   @Synchronized
   private fun removeEmptySummary(context: Context, group: String?) {
     if (group == null) return
-    val now = SystemClock.elapsedRealtime()
-    changes.values.removeAll { now - it.at >= SETTLE_MS }
+    forgetSettled()
     val settled = manager(context).activeNotifications.filter { it.id == NOTIFICATION_ID && it.tag !in changes }
     if (settled.any { it.notification.group == group }) return
-    if (changes.values.any { it.group == group }) {
+    if (changes.values.any { it.notification?.group == group }) {
       Handler(Looper.getMainLooper()).postDelayed({ removeEmptySummary(context, group) }, SETTLE_MS)
       return
     }
     manager(context).cancel(group, SUMMARY_ID)
   }
 
-  private fun shown(context: Context, tag: String): Notification? =
-    manager(context).activeNotifications.firstOrNull { it.tag == tag && it.id == NOTIFICATION_ID }?.notification
+  /** The notification of a tag now: the last change, or the list of Android when no change is recent. */
+  private fun current(context: Context, tag: String): Notification? {
+    forgetSettled()
+    changes[tag]?.let { return it.notification }
+    return manager(context).activeNotifications.firstOrNull { it.tag == tag && it.id == NOTIFICATION_ID }?.notification
+  }
+
+  private fun forgetSettled() {
+    val now = SystemClock.elapsedRealtime()
+    changes.values.removeAll { now - it.at >= SETTLE_MS }
+  }
 
   /**
    * The parent of a group. Android shows it only for two or more notifications, and writes most of
