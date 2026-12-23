@@ -1,6 +1,6 @@
 /**
- * The shared read-model shape of the case-tracking spec (`_fixture-shape.md`, v7), field for field. The one
- * field marked PLACEHOLDER is not in that shape yet.
+ * The shared read-model shape of the case-tracking spec (`_fixture-shape.md`, v7), field for field. The two
+ * fields marked PLACEHOLDER are not in that shape yet.
  */
 export type Evidence = "recorded" | "derived" | "unknown";
 
@@ -290,6 +290,8 @@ export type CaseSummary = Omit<Case, "steps" | "graph" | "links" | "events" | "g
   signals_total?: number;
   /** The signal that a search matched. */
   matched_signal?: { key: string; title: string };
+  /** PLACEHOLDER: a row has no steps, so nothing in the shape names its last agent. */
+  last_agent?: { name: string; label: string };
 };
 
 export type QuietReason =

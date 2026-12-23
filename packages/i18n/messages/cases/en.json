@@ -357,5 +357,11 @@
     "cases_graph_select": "Select an agent or a connection to see its attempts.",
     "cases_graph_attempts_of": "Attempts of {name}",
     "cases_graph_close": "Clear selection",
-    "cases_graph_no_attempts": "No attempt of this case."
+    "cases_graph_no_attempts": "No attempt of this case.",
+    "cases_list_failures_col": "Failures",
+    "cases_row_signals_one": "{count} signal",
+    "cases_row_signals_other": "{count} signals",
+    "cases_row_updated": "Updated {time}",
+    "cases_no_work_total_label": "Signals with no work started",
+    "cases_list_stale_read": "Connection lost. Last read at {time}."
 }

@@ -136,6 +136,19 @@ export function attemptsLabel(steps: readonly Step[], locale: Locale): string {
 export const attemptsCount = (total: number, locale: Locale) =>
   plural(total, m.cases_attempts_one, m.cases_attempts_other, locale);
 
+export const seenAgainText = (
+  { count, last_at }: NonNullable<Case["seen_again"]>,
+  locale: Locale
+) => {
+  const time = clock(last_at, locale);
+  return plural(
+    count,
+    (input, options) => m.cases_seen_again_one({ ...input, time }, options),
+    (input, options) => m.cases_seen_again_other({ ...input, time }, options),
+    locale
+  );
+};
+
 const RELATION: Record<RelationKind, Message> = {
   retry: m.cases_relation_retry,
   again: m.cases_relation_again,

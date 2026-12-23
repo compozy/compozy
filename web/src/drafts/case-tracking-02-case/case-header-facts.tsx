@@ -6,7 +6,7 @@ import { ArrowUpRight, Layers, RotateCcw } from "@compozy/ui/icons";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@compozy/ui";
 
 import { clock, day, plural } from "../case-tracking-shared/format";
-import { outcomeLabel, statedBy } from "../case-tracking-shared/labels";
+import { outcomeLabel, seenAgainText, statedBy } from "../case-tracking-shared/labels";
 import { CaseStateLabel } from "../case-tracking-shared/marks";
 import type { Case } from "../case-tracking-shared/model";
 
@@ -100,19 +100,7 @@ export function CaseNotes({ data }: { data: Case }) {
   const latest = periods.at(-1);
   const live = outcome !== undefined && data.closed_at === undefined;
   const notes = [
-    seen_again
-      ? plural(
-          seen_again.count,
-          (input, options) =>
-            m.cases_seen_again_one({ ...input, time: clock(seen_again.last_at, locale) }, options),
-          (input, options) =>
-            m.cases_seen_again_other(
-              { ...input, time: clock(seen_again.last_at, locale) },
-              options
-            ),
-          locale
-        )
-      : null,
+    seen_again ? seenAgainText(seen_again, locale) : null,
     periods.length > 1 && latest
       ? m.cases_came_back({ date: day(latest.started_at, locale) }, { locale })
       : null,
