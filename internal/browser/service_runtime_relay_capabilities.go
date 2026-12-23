@@ -26,6 +26,7 @@ func desktopCapabilities(ctx context.Context) (advertised, negotiated []string) 
 		"page_open",
 		"gesture",
 		"audio_state",
+		"cookie-encryption",
 	}
 	for value := range strings.SplitSeq(header, ",") {
 		name := strings.TrimSpace(value)

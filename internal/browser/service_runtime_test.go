@@ -3145,6 +3145,7 @@ func TestServiceRuntime(t *testing.T) {
 			{"", nil},
 			{"future_only", nil},
 			{"input_activity, dependent_window, input_activity, unknown", []string{"input_activity", "dependent_window"}},
+			{"audio_state,cookie-encryption", []string{"audio_state", "cookie-encryption"}},
 		} {
 			req := ctx
 			if tc.header != "" {
@@ -3153,7 +3154,9 @@ func TestServiceRuntime(t *testing.T) {
 			value, err := m.relayTicket(req, a, raw)
 			requireOK(t, err)
 			result := value.(RelayTicketResult)
-			want := []string{"input_activity", dependentWindow, "page_open", "gesture", "audio_state"}
+			want := []string{
+				"input_activity", dependentWindow, "page_open", "gesture", "audio_state", "cookie-encryption",
+			}
 			if tc.header == "" {
 				want = nil
 			}

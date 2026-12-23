@@ -866,6 +866,44 @@ type AutomationWatchEvent struct {
 	RetryJson   string         `json:"retry_json"`
 }
 
+type BrowserLoginImport struct {
+	ProfileID         string `json:"profile_id"`
+	Source            string `json:"source"`
+	SourceProfile     string `json:"source_profile"`
+	SourceProfileName string `json:"source_profile_name"`
+	AllSites          int64  `json:"all_sites"`
+	KeepInSync        int64  `json:"keep_in_sync"`
+	State             string `json:"state"`
+	PausedReason      string `json:"paused_reason"`
+	LastErrorCode     string `json:"last_error_code"`
+	KeptCount         int64  `json:"kept_count"`
+	OfferDismissedAt  int64  `json:"offer_dismissed_at"`
+	LastSyncedAt      int64  `json:"last_synced_at"`
+	CreatedAt         int64  `json:"created_at"`
+	UpdatedAt         int64  `json:"updated_at"`
+}
+
+type BrowserLoginImportSite struct {
+	ProfileID      string `json:"profile_id"`
+	BrowserProfile string `json:"browser_profile"`
+	Runtime        string `json:"runtime"`
+	Site           string `json:"site"`
+	Status         string `json:"status"`
+	Replace        int64  `json:"replace"`
+	UpdatedAt      int64  `json:"updated_at"`
+}
+
+type BrowserLoginRecord struct {
+	ProfileID      string `json:"profile_id"`
+	BrowserProfile string `json:"browser_profile"`
+	Site           string `json:"site"`
+	Sealed         []byte `json:"sealed"`
+	Revision       string `json:"revision"`
+	Fingerprint    []byte `json:"fingerprint"`
+	ProfileGen     int64  `json:"profile_gen"`
+	UpdatedAt      int64  `json:"updated_at"`
+}
+
 type BrowserProfile struct {
 	ProfileID         string        `json:"profile_id"`
 	ID                string        `json:"id"`

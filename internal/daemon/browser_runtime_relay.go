@@ -240,6 +240,7 @@ func (d *browserDesktop) connect(ctx context.Context, s *browserRelaySession) er
 	if err != nil {
 		return err
 	}
+	d.hub.ReportApp(cfg.Capabilities)
 	d.sessions[cfg.ProfileID] = s
 	return nil
 }
