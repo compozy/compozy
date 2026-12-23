@@ -38,7 +38,7 @@ export interface FilesExplorerProps {
 }
 
 function TreeMessage({ children }: { children: React.ReactNode }) {
-  return <p className="px-3 py-2 text-xs text-muted-foreground">{children}</p>;
+  return <p className="px-3.5 py-1.5 text-xs text-muted-foreground">{children}</p>;
 }
 
 /** What an unmatched filter knows: the other folders answer after the listed ones. */
@@ -68,7 +68,7 @@ function TreeBody({
   switch (bridge.root.status) {
     case "loading":
       return (
-        <div className="p-2" data-testid="files-tree-loading" aria-busy>
+        <div className="px-2" data-testid="files-tree-loading" aria-busy>
           <FilesTreeSkeleton />
         </div>
       );

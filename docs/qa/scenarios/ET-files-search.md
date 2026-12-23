@@ -43,8 +43,8 @@ Walk:
     match stays selected at the end, and ↑ steps back.
 11. Narrow Search to 180 px and look for text in a file with a long name. Check that the query,
     options and file counts fit. Hover the shortened file name to read the full path. Expand the
-    file filters, enter an include pattern, then collapse them. The filter indicator remains until
-    the pattern is cleared. Reopen the fields and confirm Include and Exclude stay labeled.
+    file filters, enter an include pattern, then collapse them. The filter icon keeps the active
+    colour until the pattern is cleared. Reopen the fields and confirm Include and Exclude stay labeled.
 12. With the viewer at 240 px, step to a match on one of the first lines. The selected row and its
     line number stand out, and the find controls sit above the code without covering the match.
 13. In the RTL Files explorer, open the second match in `docs/guide.md`. The controls mirror. The path, `**/*.md` filter, `# File explorer` snippet and source, and `2 of 2` counter read left to right. Enter a Hebrew or Arabic word in Search and Find and check that the caret follows the text direction.

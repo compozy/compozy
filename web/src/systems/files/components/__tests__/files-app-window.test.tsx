@@ -346,6 +346,20 @@ describe("FilesAppWindow", () => {
     fireEvent.change(screen.getByTestId("files-filter"), { target: { value: "unrelated" } });
     fireEvent.click(screen.getByTestId("files-pane-search"));
     expect(screen.getByTestId("files-pane-search")).toHaveAttribute("aria-pressed", "true");
+    // Collapse all acts on the tree, so it is not there while Search covers the tree.
+    expect(screen.queryByTestId("files-collapse-all")).toBeNull();
+    // An option is a toggle. The button that opens the glob fields says what it opened instead.
+    const matchCase = screen.getByRole("button", { name: "Match case" });
+    fireEvent.click(matchCase);
+    expect(matchCase).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(matchCase);
+    expect(matchCase).toHaveAttribute("aria-pressed", "false");
+    const details = screen.getByRole("button", { name: "Include or exclude files" });
+    expect(details).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(details);
+    expect(details).toHaveAttribute("aria-expanded", "true");
+    expect(details).not.toHaveAttribute("aria-pressed");
+    fireEvent.click(details);
     act(() =>
       requestFilesAppPlace("ws_1", { worktreeId: null, path: null }, directoryViewerTarget(""))
     );

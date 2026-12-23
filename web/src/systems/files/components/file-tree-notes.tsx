@@ -33,7 +33,7 @@ export function FileTreeNotes({
   if (quiet && !stale && !statusUnavailable && !findFailed && !view.capped) return null;
   return (
     <ul
-      className="flex shrink-0 flex-col gap-0.5 border-t border-line-soft px-3 py-1.5 text-xs text-muted-foreground"
+      className="flex shrink-0 flex-col gap-0.5 border-t border-line-soft px-3.5 py-1.5 text-xs text-muted-foreground"
       data-testid="files-tree-notes"
     >
       {stale ? (

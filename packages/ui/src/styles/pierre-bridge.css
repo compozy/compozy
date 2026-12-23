@@ -89,6 +89,11 @@
   /* Row inset: Pierre's 16 px per side cost a 240 px Changes tree 32 px of name; 8 px lines the
      rows up with the 8 px-padded filter box above the tree. */
   --trees-padding-inline-override: calc(var(--spacing) * 2);
+  /* Pierre scales these by its density, so the row, the icon and the name fell on fractions of a
+     pixel. The row now fills its lane, and 6 px is the inset and gap of every other list row. */
+  --trees-item-margin-x-override: 0px;
+  --trees-item-padding-x-override: calc(var(--spacing) * 1.5);
+  --trees-item-row-gap-override: calc(var(--spacing) * 1.5);
   /* Focus indicator: the 2 px, 50 %-ink ring of `shadow-focus-inset`, drawn
      inside full-bleed rows. `TREE_UNSAFE_CSS` limits it to keyboard focus. */
   --trees-focus-ring-width-override: 2px;

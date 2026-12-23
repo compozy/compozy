@@ -97,6 +97,7 @@ Walk:
     shows after a short pause. Turn off **Show ignored** and turn on **Show changed only** in **View
     options**: the icon marks that rows are hidden. Reload the page: Show ignored and the expanded
     folders persist, and Show changed only is off. **Collapse all** closes the tree.
+    In **Search**, Collapse all is not there and the other two buttons stay in place.
 21. Refresh: with Files beside a session of the same root, ask the agent to edit the open file and
     create another. At the end of the turn the tree, the Git letters and the viewer update without
     **Refresh**. Edit a file outside a session and return to the window: it updates. A playing video

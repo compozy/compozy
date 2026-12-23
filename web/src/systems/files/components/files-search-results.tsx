@@ -42,15 +42,17 @@ function FileRow({
         )}
       />
       <FileTypeIcon path={file.path} />
-      <bdi dir="ltr" className="min-w-0 truncate font-medium text-fg">
-        {name}
-      </bdi>
-      <bdi dir="ltr" className="min-w-0 flex-1 truncate text-muted-foreground">
-        {directory}
-      </bdi>
+      <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+        <bdi dir="ltr" className="min-w-0 truncate text-small-body font-medium text-fg">
+          {name}
+        </bdi>
+        <bdi dir="ltr" className="min-w-0 flex-1 truncate text-muted-foreground">
+          {directory}
+        </bdi>
+      </span>
       <span
         dir="ltr"
-        className="shrink-0 rounded-pill bg-surface-2 px-1.5 text-meta text-muted-foreground tabular-nums"
+        className="shrink-0 rounded-pill bg-surface-2 px-1.5 text-muted-foreground tabular-nums"
       >
         {file.truncated_matches ? "100+" : file.matches.length}
       </span>
@@ -80,7 +82,7 @@ function MatchRow({
       data-testid="files-search-match"
       data-line={match.line}
       className={cn(
-        "flex h-full min-w-0 cursor-pointer items-center gap-2 rounded-xs pe-1.5 ps-2.5 font-mono text-xs text-fg-2 hover:bg-hover",
+        "flex h-full min-w-0 cursor-pointer items-center gap-1.5 rounded-xs pe-1.5 ps-2 font-mono text-xs text-fg-2 hover:bg-hover",
         selected &&
           "bg-selected text-fg group-focus-visible/results:shadow-focus-inset hover:bg-selected [&_mark]:bg-brand [&_mark]:text-brand-ink"
       )}
@@ -167,7 +169,7 @@ export function FilesSearchResults({ files, dimmed, onOpenMatch }: FilesSearchRe
                   onOpen={() => open(row)}
                 />
               ) : (
-                <p className="flex h-full items-center ps-12.5 text-xs text-muted-foreground">
+                <p className="flex h-full items-center ps-11.5 text-xs text-muted-foreground">
                   {m.files_100_in_this_file({}, { locale })}
                 </p>
               )}

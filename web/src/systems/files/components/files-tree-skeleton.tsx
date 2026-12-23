@@ -24,10 +24,10 @@ export function FilesTreeSkeleton() {
       {ROWS.map(row => (
         <div
           key={row.id}
-          className="flex h-6.5 items-center gap-1.5 px-2"
-          style={{ paddingInlineStart: `calc(var(--spacing) * ${2 + row.depth * 4})` }}
+          className="flex h-6.5 items-center gap-1.5 pe-1.5"
+          style={{ paddingInlineStart: `calc(var(--spacing) * ${1.5 + row.depth * 3.875})` }}
         >
-          <Skeleton className="size-3.5 shrink-0 bg-selected" />
+          <Skeleton className="size-4 shrink-0 rounded-xs bg-selected" />
           <Skeleton className={cn("h-2.5 bg-selected", row.width)} />
         </div>
       ))}
