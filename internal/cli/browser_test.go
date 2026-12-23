@@ -481,7 +481,7 @@ func TestBrowserLogins(t *testing.T) {
 				"DELETE": {http.StatusOK, `{"removed_sites":142,"waiting_destinations":[` +
 					`{"browser_profile":"compozy_agents","runtime":"headless"}],"failed_destinations":[]}`},
 			},
-			stdout: "Removed the logins of 142 sites from Default and Agents. Chrome did not change.\n" +
+			stdout: "Removed the logins of 142 sites from CompozyOS. Chrome did not change.\n" +
 				"Agents (headless) finishes before its next page.\n",
 		},
 		{
@@ -493,7 +493,7 @@ func TestBrowserLogins(t *testing.T) {
 					`{"browser_profile":"default","runtime":"desktop"}]}`},
 			},
 			exit: 1,
-			stdout: "Removed the logins of 1 site from Default and Agents. Chrome did not change.\n" +
+			stdout: "Removed the logins of 1 site from CompozyOS. Chrome did not change.\n" +
 				"Default (desktop) failed. It tries again before its next page.\n",
 			stderr: "error: The daemon could not remove the logins from each destination.\n",
 		},

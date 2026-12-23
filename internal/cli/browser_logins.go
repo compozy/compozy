@@ -176,7 +176,7 @@ func removeBrowserLogins(cmd *cobra.Command, client browserTransport) error {
 
 func browserLoginsRemovalSummary(removal contract.BrowserLoginImportRemoval, names map[string]string) string {
 	lines := []string{fmt.Sprintf(
-		humanLabel("Removed the logins of %s from Default and Agents. Chrome did not change."),
+		humanLabel("Removed the logins of %s from CompozyOS. Chrome did not change."),
 		OutputHuman.browserLoginSites(removal.RemovedSites),
 	)}
 	add := func(label, profile, runtime string) {
