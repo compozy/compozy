@@ -11,6 +11,12 @@ export {
   type TerminalApprovalDetailProps,
 } from "./components/terminal-approval-detail";
 export { TerminalGrantRow } from "./components/terminal-grant-row";
+export {
+  TerminalListRow,
+  TerminalListRowLabel,
+  type TerminalListRowLabelProps,
+  type TerminalListRowProps,
+} from "./components/terminal-list-row";
 export { useKnownTerminalTitle } from "./hooks/use-known-terminal-title";
 export {
   isTerminalBroaderDecisionForbidden,

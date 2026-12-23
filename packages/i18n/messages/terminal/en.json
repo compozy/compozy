@@ -270,5 +270,8 @@
     "terminal_error_new": "New session",
     "terminal_error_add_draft": "Add to draft",
     "terminal_focus_request": "Go to the input request",
-    "terminal_zoom_reset": "Reset font size"
+    "terminal_zoom_reset": "Reset font size",
+    "terminal_state_idle": "Idle",
+    "terminal_stop_title": "Stop {title}",
+    "terminal_stopping_title": "Stopping {title}"
 }
