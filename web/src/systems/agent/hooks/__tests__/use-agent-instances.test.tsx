@@ -436,7 +436,9 @@ describe("instance routes and the selected profile", () => {
         });
       })
     );
-    act(() => setProfileView({ kind: "profile", profile: "work" }));
+    await act(async () => {
+      setProfileView({ kind: "profile", profile: "work" });
+    });
     await waitFor(() => expect(result.current).toMatchObject({ settled: false, failed: false }));
     pending.resolve();
   });
