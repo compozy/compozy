@@ -59,6 +59,7 @@ Before the first upgrade from global schema 255 to 256, [back up the complete ho
 | `[subagents]`                                                | Size cap of the answer a subagent returns to its parent session.                       | `result_max_chars = 60000`                                                                            |
 | `[agents.soul]`                                              | Optional `SOUL.md` parsing, body limits, and compact projection budget.                | enabled, 32 KiB body, 2 KiB compact projection                                                        |
 | `[agents.heartbeat]`                                         | Optional `HEARTBEAT.md` policy bounds, wake cadence/limits, and health timing.         | enabled, 32 KiB body, 5 min/30 min intervals, 25 wakes per cycle, 168 h retention                     |
+| `[cases]`                                                    | How long a [case](/docs/agents/cases) stays after its work ends.                       | 365 days                                                                                              |
 | `[agents.overrides.<agent>]`                                 | Operator override of an agent's permission level and runtime; keeps its prompt.        | none                                                                                                  |
 | `[permissions]`                                              | Default permission mode for tool risk and cross-workspace requests.                    | `mode = "approve-all"`                                                                                |
 | `[worktrees]`                                                | Managed placement, per-run branch namespace, bootstrap, and Git discovery freshness.   | `$COMPOZY_HOME/worktrees`, `run/`, no copy/setup, 10m setup, 30s discovery                            |
@@ -433,6 +434,10 @@ wake_event_retention = "168h"
 session_health_stale_after = "2m"
 # Minimum interval between session.health.update.after hook fires for the same session.
 session_health_hook_min_interval = "1m"
+
+[cases]
+# How long a case stays after its work ends. "0s" keeps all cases. Otherwise at least 48h.
+retention = "8760h"
 
 [permissions]
 # Valid values: deny-all, approve-reads, approve-edits, auto, approve-all.
@@ -1747,6 +1752,18 @@ greet presence. Those four authorities remain independent.
 canonical digest of the resolved `[agents.heartbeat]` config subset. Editing any field that
 affects parsing, preference resolution, eligibility, retention, or coalescing invalidates the
 digest and triggers a fresh resolution at the next wake decision.
+
+## `[cases]`
+
+`[cases]` controls the history of [case tracking](/docs/agents/cases). Set it in the global
+`config.toml`.
+
+| Field       | Type     | Default | Valid values               | Description                                                                                                                                           |
+| ----------- | -------- | ------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `retention` | duration | `8760h` | `0s`, or `48h` and longer. | How long a case stays after its work ends. `0s` keeps all cases. A case with live work never expires. A change applies at the next maintenance sweep. |
+
+Quiet heartbeats, including the result of each source, follow
+`agents.heartbeat.wake_event_retention`.
 
 ## `[permissions]`
 

@@ -1,0 +1,34 @@
+---
+id: RT-web-case-path
+area: RT
+title: Find the case of an alert and read what happened
+persona: Ada
+journey: J-15
+expected: From an alert URL or key, the operator finds one case, reads the path that worked, sees that a failure happened without expanding anything, and reaches the session of each step.
+entry_points: web Activity → Cases; `/cases`; `/cases/{id}`; session inspector Case section; always-on agent page
+qa_status: untested
+retest_status: pending
+overlaps: RT-case-history; RT-case-lanes; RT-web-case-outcomes
+---
+
+Use synthetic source items and isolated sessions. Accept a proposal, delegate an investigation and an
+implementation, make the first implementation fail, retry it, and open a pull request from the retry.
+
+In Activity, choose Cases. Search by signal key, by URL and by part of the title. Filter by state, source, agent,
+project and period, clear the filters, and confirm that a signal with no work is counted below the list and appears
+with the count's Show action. Confirm that a case that needs you comes first. With an empty home, confirm the first
+use text.
+
+Open the case. Confirm the state, the result and who stated it, the On the way counts and "Main path". The failed
+attempt is inside a collapsed group that shows its count and worst outcome. Expand it and read the error. Open the
+session of a step and return: the case shows the same place. The session opens at the session, not at the turn.
+
+Change to All events. Filter by kind, confirm the hidden count, fold and unfold repeated signals and messages, and
+confirm that a failure is never folded. Select an attempt, change views and confirm the selection stays. Copy the
+address and open it in another window: view and kinds are kept, group and noise choices are not.
+
+Delete a session of the case: its place shows a missing record and the counts do not drop. Open a case whose origin
+is in a project you cannot access: it reads "Origin not accessible". Open the case from the session inspector and
+from the always-on agent page. Repeat the main steps at 360 px and in pt-BR.
+
+Execution is pending integrated CI and the conductor's scenario run.

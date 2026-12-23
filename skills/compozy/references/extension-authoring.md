@@ -285,6 +285,9 @@ never return credential values. A `rate_limited` capabilities or status result m
 the daemon then calls that provider for no forge read until that time (one minute when absent), and
 reuses an available capabilities answer per remote set for ten minutes.
 
+A `heartbeat.source` item can carry `case_key` and `status`, which feed case tracking. Send them only
+when the request lists them in `features`. Their rules are in `references/agent-definitions.md`.
+
 ## Contributed Commands
 
 A command is presentation metadata on a tool. Add a `command` block to the tool registration

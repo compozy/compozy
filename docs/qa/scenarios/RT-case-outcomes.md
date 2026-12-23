@@ -19,6 +19,10 @@ first, a result named for the agent after the second, and neither after the thir
 the events. Repeat the call and confirm one statement. With two signals, confirm the refusal that lists the
 keys. Confirm `resolved` is refused, and that the HTTP and CLI operator door refuse agent credentials.
 
+Refusal and retry: have the delegated agent state `rejected`, then delegate the same step again and let the second
+attempt open a pull request. Confirm that the first attempt reads failed, the next one reads as a retry, the path goes
+through the attempt that worked and the collapsed group keeps the failure.
+
 As the operator, state `resolved` while a session still works: the case stays in progress and the CLI says
 so. State it on a case whose only live work is a stuck session: the case reads resolved. Withdraw it and
 confirm the stall returns. Poll the source with the item still listed, then without it, then with it again:

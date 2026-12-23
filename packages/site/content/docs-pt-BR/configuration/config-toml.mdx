@@ -52,6 +52,7 @@ Antes da primeira atualização do esquema global da versão 255 para a 256, [fa
 | `[subagents]`                                              | Tamanho máximo da resposta que um subagente devolve à sessão de origem.                                                            | `result_max_chars = 60000`                                                                                                                                            |
 | `[agents.soul]`                                            | Leitura opcional de `SOUL.md` e limites para o corpo e a representação compacta.                                                   | ativada, corpo de 32 KiB e representação compacta de 2 KiB                                                                                                            |
 | `[agents.heartbeat]`                                       | Limites da política opcional de `HEARTBEAT.md`, frequência e limites de ativações e intervalos de verificação de integridade.      | ativada, corpo de 32 KiB, intervalos de 5 e 30 minutos, 25 ativações por ciclo e retenção de 168 h                                                                    |
+| `[cases]`                                                  | Por quanto tempo um [caso](/docs/agents/cases) permanece depois que o trabalho termina.                                            | 365 dias                                                                                                                                                              |
 | `[agents.overrides.<agent>]`                               | Substituição do nível de permissão e do runtime de um agente pelo operador, com preservação do prompt.                             | nenhum                                                                                                                                                                |
 | `[permissions]`                                            | Modo de permissão padrão para riscos das ferramentas e solicitações entre workspaces.                                              | `mode = "approve-all"`                                                                                                                                                |
 | `[worktrees]`                                              | Localização gerenciada, namespace de branches por execução, preparação inicial e intervalo de atualização da descoberta do Git.    | `$COMPOZY_HOME/worktrees`, `run/`, sem cópia ou preparação, 10 minutos para preparação e 30 segundos para descoberta                                                  |
@@ -395,6 +396,10 @@ wake_event_retention = "168h"
 session_health_stale_after = "2m"
 # Minimum interval between session.health.update.after hook fires for the same session.
 session_health_hook_min_interval = "1m"
+
+[cases]
+# Por quanto tempo um caso permanece depois do trabalho. "0s" mantém todos. Caso contrário, no mínimo 48h.
+retention = "8760h"
 
 [permissions]
 # Valid values: deny-all, approve-reads, approve-edits, auto, approve-all.
@@ -1462,6 +1467,18 @@ Somente o operador pode gravar nesta tabela. Edite o arquivo ou execute `compozy
 `[agents.heartbeat]` não controla o sinal de atividade da concessão de execução de tarefa (`task_runs` + `ClaimNextRun` + `HeartbeatRunLease`), o sinal de atividade de `[session.supervision]` nem as demais regras de presença na saudação do runtime. Os quatro mecanismos continuam independentes.
 
 O resumo da versão salva de `HEARTBEAT.md` abrange o corpo normalizado, o JSON canônico do cabeçalho e um resumo canônico do subconjunto resolvido da configuração `[agents.heartbeat]`. Alterar qualquer campo que afete leitura, resolução de preferências, elegibilidade, retenção ou agrupamento invalida o resumo. A próxima decisão de ativação resolve os valores novamente.
+
+## `[cases]`
+
+`[cases]` controla o histórico do [acompanhamento de casos](/docs/agents/cases). Defina no
+`config.toml` global.
+
+| Campo       | Tipo    | Padrão  | Valores válidos         | Descrição                                                                                                                                                                      |
+| ----------- | ------- | ------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `retention` | duração | `8760h` | `0s`, ou `48h` ou mais. | Por quanto tempo um caso permanece depois que o trabalho termina. `0s` mantém todos. Um caso com trabalho ativo nunca expira. A mudança vale na próxima limpeza de manutenção. |
+
+Os heartbeats silenciosos, inclusive o resultado de cada origem, seguem
+`agents.heartbeat.wake_event_retention`.
 
 ## `[permissions]`
 

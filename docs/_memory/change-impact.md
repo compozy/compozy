@@ -8483,3 +8483,27 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
 - **Native tools.** `compozy__browser_snapshot` returns the new tree. `compozy__browser_open` and `compozy__browser_navigate` keep busy pages.
 - **Web, docs and skill.** No Web change. The Browser automation page and the official `browser.md` reference describe the cut.
 - **QA.** `BR-browser-inspect-checkout` gets steps 12 and 13. They are not walked.
+
+## Case tracking (`case-tracking-view`, issue #2499) — 2026-12-23
+
+- **User state / SQLite.** Two additive migrations: the result of each source in a check-in, and the case ledger. A background backfill builds
+  cases from the check-in reports that still exist. Older starts read as missing records. No existing row changes its meaning.
+- **HTTP and UDS (SD-013).** New `/api/cases`, `/{id}`, `/{id}/attempts`, `/{id}/events`, `/stream`, `POST` and `DELETE /{id}/outcome`, and
+  `GET /api/agent-instances/quiet-check-ins`. Check-in reads gain optional fields and filters. All changes are additive. Local browser apps
+  cannot call the case routes.
+- **CLI.** `compozy case list|show|attempts|events|conclude` and `compozy agent instance quiet` are new. `compozy doctor` reports the backfill,
+  repairs and key conflicts of cases.
+- **Native tools.** Reads: `compozy__case_list`, `case_get`, `case_events` and `agent_instance_quiet_check_ins`. Write: `compozy__case_conclude`
+  (experimental). `compozy__subagent_delegate` accepts `signal_keys` and returns `warnings`. Compact views have closed schemas.
+- **Extensibility and hooks.** `heartbeat.source` items accept optional `case_key` and `status`. The request lists them in `features`, in both
+  SDKs. No hook changes.
+- **Config.** `cases.retention` (default `8760h`, `0s` keeps all, minimum `48h`).
+- **Workspace and profile isolation.** Every read applies profile, workspace and origin access. An attempt without access is counted with no
+  title, text, agent or project. The stream carries only the ID and the revision.
+- **Web and `@compozy/ui`.** Activity gains Cases and Quiet heartbeats. A case has the Path, Lanes, Graph and All events views and the control
+  that states a result. `LaneChart` gains optional props. The Swarm graph gives its canvas and link list to the case graph.
+  Text uses English and Brazilian Portuguese.
+- **Docs and official skill.** New Cases page. The heartbeat, extension and configuration pages change in both languages, with the generated CLI
+  and API reference. `skills/compozy` describes the tools, the statements and the source fields.
+- **QA.** `RT-case-*`, `RT-web-case-*` and `RT-web-quiet-heartbeats` own the new walks. Five existing scenarios are reset to `untested`. None is
+  walked.

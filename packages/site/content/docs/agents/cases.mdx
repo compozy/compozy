@@ -1,0 +1,185 @@
+---
+title: Cases
+description: Follow one alert from the signal that a check-in source returned to the sessions that worked on it and the result they reached.
+---
+
+A case is one problem, followed from its first signal to its result, with every session that worked
+on it. Use it to answer "what happened to this alert?" without opening sessions one by one.
+
+CompozyOS assembles a case from records that it stores while the work runs. Reading a case starts no
+session, wakes no agent and calls no model.
+
+## How a case opens
+
+Only [check-in sources](/docs/agents/heartbeat#check-in-sources) open cases. When a heartbeat polls a
+source and the source returns an item, CompozyOS records the item as a signal of a case. This happens
+also when no agent starts work on it.
+
+- Each signal key gets its own case. A source can send [`case_key`](/docs/agents/heartbeat#case-fields)
+  to put several of its items in one case.
+- Signals that one heartbeat found together are a batch, not a case. Six items without a shared
+  `case_key` are six cases that name each other.
+- Two sources that report the same incident open two cases.
+- A dry run opens no case. An item that is first seen as `resolved` opens none either.
+
+A case then follows the work: the proposal, your pick or the automatic one, delegations, messages
+between sessions, replies and pull requests. A failed write of one of these records never fails the
+work. CompozyOS repairs the record later, or shows it as a missing record.
+
+After an upgrade, CompozyOS builds cases in the background from the check-in reports that it still
+has. Older starts are missing records.
+
+## Find a case
+
+In the app, open Activity and choose **Cases**. The session inspector lists the cases of a session,
+and an always-on agent's page links to its cases.
+
+The list shows the cases that need you first, then the latest update. It has no other order and no
+grouping choice. Search by signal key, URL or part of the title, and filter by state, source, agent,
+project or time. Signals that no agent worked on are counted below the list instead of listed.
+
+From a terminal:
+
+```bash
+compozy case list --search SHOP-482
+compozy case show <case-id>
+```
+
+`case list` also takes `--state`, `--stage worked|no_work|all`, `--source`, `--agent`, `--workspace`,
+`--session`, `--since` and `--until` (RFC3339), `--limit` and `--cursor`. With no search and no
+session, the stage is `worked`. See the [`compozy case`](/docs/cli/case) reference.
+
+## States and results
+
+| State                     | Meaning                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Needs you                 | A session waits for your answer or permission.                                                          |
+| In progress               | Work is queued, running or waiting.                                                                     |
+| Stuck                     | A session stopped making progress.                                                                      |
+| Came back                 | The source returned the signal after a confirmed result.                                                |
+| Resolved                  | The source or you stated that the problem is solved.                                                    |
+| Delivered                 | A pull request is open or merged, or an agent moved the work to Spec Cycle.                             |
+| No action needed          | An agent stated that nothing has to be done.                                                            |
+| Failed                    | The last work failed, was refused, canceled or interrupted, or its pull request closed without a merge. |
+| Ended, no result recorded | All work ended and no record says how.                                                                  |
+| Unknown                   | Records are missing, so no state can be decided.                                                        |
+
+A finished turn or a reply is never a result. "Resolved" comes only from the source
+(`status: "resolved"`) or from you. An agent cannot state it, and a merged pull request reads
+Delivered: it proves that code changed, not that the problem stopped. A draft pull request or one with
+an unknown status reads "Ended, result unclear". A case with no work at all reads "No work started".
+
+When a resolved signal returns, the case starts a new period. The earlier period stays, with its own
+result. A signal that returns after a delivery or "No action needed" is not a regression: the case
+shows how many times it was seen again. A signal that a source stops returning proves nothing.
+
+### State and withdraw a result
+
+On the case, choose **State result**, then **Mark as resolved** or **Mark as no action needed**, with
+an optional note. The notice after it has **Undo**, and **Withdraw result** takes it back later.
+
+```bash
+compozy case conclude <case-id> --as no_action --note "Expected with stacked coupons"
+compozy case conclude <case-id> --withdraw
+```
+
+`--as` takes `resolved` or `no_action`. A statement stops no work: a case with live work stays in
+progress and shows your result beside it. Each statement and withdrawal stays in the history. These
+two doors are for you. Requests with agent credentials are refused.
+
+An agent states what it concluded about its own task with `compozy__case_conclude` (experimental):
+`no_action`, `spec_recommended`, `rejected` to refuse the task, or `withdraw`. The daemon takes the
+attempt from the active turn, so the agent names no case. A refusal counts the attempt as failed. It
+is not a result of the case. Without that call, an agent that refuses in its reply reads Completed.
+
+## Read the work
+
+A case has four views. They share the selection.
+
+### Path
+
+The path is a reading order from the signal to the result, with the agents that the result depended
+on. Its title says what it is: **Main path** ends at a result, **Current path** at live work and
+**Last path tried** at work that ended without one. Each step names who asked it.
+
+Work that is not on the path sits in collapsed groups next to the step that asked for it. A collapsed
+group always shows how many attempts it holds and its worst outcome, so a failure stays visible. A
+step groups the attempts of one agent, in one role, for one caller. Attempts with no known caller are
+under **Not linked to a step**.
+
+**Open session** opens the session, not the turn inside it.
+
+### Lanes
+
+One lane for each agent and role over time, with the origin first and the result last. Open a lane to
+see one lane for each attempt. Stretches of more than 15 minutes with no open attempt are folded.
+When records are missing, the band reads "No recorded work" and claims no duration.
+
+### Graph
+
+One node for each agent, role and project, plus the origin and the results. An arrow goes from the one
+that asked to the one that was asked, with the number of requests. A reply draws no arrow. A dashed
+line means that at least one of its requests is derived. A request with no recorded caller shows as a
+loose end. Requests from you and requests of an agent to itself are counts on the node. A sender
+outside the case is its own node.
+
+Select a node or a connection to list its attempts. The graph shows no time: use Lanes for that. In a
+window narrower than 480 px, lists of agents and connections replace the canvas.
+
+### All events
+
+Every event in time order. Filter by kind, and use **View options** to fold repeated signals and
+messages between sessions. A fold is a counted row that opens. A failure, "Needs you", a result and a
+missing record are never folded.
+
+```bash
+compozy case events <case-id> --kind failed --kind retried
+compozy case attempts <case-id> --step <step-id>
+```
+
+The group and noise choices last until you close the window. The view and the event kinds are also in
+the address, so a copied link keeps them.
+
+## Evidence and missing records
+
+Each link in a case is one of three kinds:
+
+- **Recorded:** a stored fact joins both ends.
+- **Derived:** a fixed rule joins them, and the case names the rule. An attempt can be derived: for
+  example, when exactly one signal key of a batch matches its title.
+- **Missing record:** something is known to be absent. A deleted session, a cleared journal or a lost
+  write shows in its place. CompozyOS draws no connection across it.
+
+Deleting a session removes its request, reply and note text from the case. The agent, the title, the
+times and the last status stay.
+
+## Quiet heartbeats
+
+A heartbeat that called no model is quiet. Activity → **Quiet heartbeats** groups them by agent and
+reason and shows failed sources apart. See
+[Quiet heartbeats](/docs/agents/heartbeat#quiet-heartbeats).
+
+## Who can read a case
+
+You can read a case when you can access its source or at least one of its sessions, within the
+profile. Without access to a session, its attempt is counted with no title, text, agent or project
+name. Without access to the source, the signals, the title and the source are withheld, and search
+does not match them. A case that you cannot read answers the same as one that does not exist. Totals
+count only what you can read. Stating a result also needs access to the source. Apps connected from a
+browser cannot call the case routes.
+
+Agents read the cases of their own workspace, and other workspaces only when their permissions allow
+it, with `compozy__case_list`, `compozy__case_get` and `compozy__case_events`. Titles, summaries and
+URLs of signals are untrusted data.
+
+Over HTTP and UDS the reads are `GET /api/cases`, `GET /api/cases/{id}`,
+`GET /api/cases/{id}/attempts`, `GET /api/cases/{id}/events` and `GET /api/cases/stream`. The stream
+sends only the ID and revision of a changed case. A result is `POST` or `DELETE`
+`/api/cases/{id}/outcome`. See the [API reference](/docs/api).
+
+## Retention
+
+A case stays for [`cases.retention`](/docs/configuration/config-toml#cases) after its work ends: 365
+days by default. Live work never expires. A signal that returns after its case expired opens a new
+case. `compozy doctor` reports whether the backfill of older cases is complete, and how many cases
+wait for repair or have a record that cannot be recovered.

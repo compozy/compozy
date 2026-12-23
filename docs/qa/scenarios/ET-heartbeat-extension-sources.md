@@ -5,8 +5,9 @@ title: Extension check-in sources respect workspace and profile scope
 persona: Dora
 entry_points: extension scaffold; heartbeat source catalog; manual instance check
 expected: Scoped extension kinds appear in the catalog and poll before triage; invalid parameters and provider failures remain visible source statuses.
-qa_status: pending
+qa_status: untested
 overlaps: MS-always-on-check-in-sources
+retest_status: pending
 ---
 
 1. Scaffold `heartbeat-source-go`, register an `issues` kind with a required string
@@ -103,3 +104,9 @@ public `source_poll_in_flight` wake reason. File lint and formatting passed. Thi
 fixture dependency build from #1247; the real subprocess/profile journey above still belongs to CI.
 Impact remains the check-in sources audit in `docs/_memory/change-impact.md`; no wire, native tool,
 hook, configuration, isolation or official skill contract changed in this repair.
+
+## Case tracking
+
+2026-12-23 impact flag: reset to untested. Poll the kind from the SDK with `case_key` and `status` only when
+`request.features` lists them. Confirm that an invalid `case_key` or `status` shows a warning in the instance source
+status while the heartbeat still succeeds.

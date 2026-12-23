@@ -959,6 +959,30 @@ Advance it only over returned items; the daemon commits it with the completed ch
 Dry runs must not mutate provider state. Return JSON-RPC error data `{code: "rate_limited"}`
 for rate limiting. Other process failures become `source_extension_failed`.
 
+Items can carry `case_key` and `status`, which feed [case tracking](/docs/agents/cases). The rules are
+in [Case fields](/docs/agents/heartbeat#case-fields). Send them only when the request lists them in
+`features`, because an older daemon rejects a result with an unknown field:
+
+```ts
+async poll(request) {
+  const grouped = request.features?.includes("case_key") ?? false;
+  return {
+    items: alerts.map(alert => ({
+      key: alert.id,
+      title: alert.title,
+      ...(grouped ? { case_key: alert.groupId } : {}),
+    })),
+  };
+}
+```
+
+```go
+item := compozysdk.HeartbeatSourceItem{Key: alert.ID, Title: alert.Title}
+if slices.Contains(request.Features, "status") && alert.Fixed {
+	item.Status = "resolved"
+}
+```
+
 Kinds resolve within the selected workspace and profile. User scope uses the profile-global
 instance; an extension enabled only in another workspace is unavailable. Discover available
 kinds and limits with `compozy agent heartbeat sources <agent> --workspace <workspace> -o json`

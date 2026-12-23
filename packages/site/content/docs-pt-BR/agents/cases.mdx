@@ -1,0 +1,192 @@
+---
+title: Casos
+description: Acompanhe um alerta desde o sinal devolvido por uma fonte de check-in até as sessões que trabalharam nele e o resultado a que chegaram.
+---
+
+Um caso é um problema acompanhado do primeiro sinal até o resultado, com todas as sessões que
+trabalharam nele. Use-o para responder "o que aconteceu com este alerta?" sem abrir sessão por sessão.
+
+O CompozyOS monta o caso a partir dos registros que grava enquanto o trabalho acontece. Ler um caso
+não inicia sessão, não ativa agente e não chama modelo.
+
+## Como um caso é aberto
+
+Somente as [fontes de check-in](/docs/agents/heartbeat#check-in-sources) abrem casos. Quando um
+heartbeat consulta uma fonte e ela retorna um item, o CompozyOS grava o item como sinal de um caso.
+Isso acontece mesmo que nenhum agente comece a trabalhar nele.
+
+- Cada chave de sinal tem o próprio caso. A fonte pode enviar
+  [`case_key`](/docs/agents/heartbeat#case-fields) para reunir vários itens seus em um caso.
+- Sinais que um heartbeat encontrou juntos formam um lote, não um caso. Seis itens sem `case_key`
+  comum são seis casos que citam uns aos outros.
+- Duas fontes que relatam o mesmo incidente abrem dois casos.
+- Uma simulação não abre caso. Um item visto pela primeira vez como `resolved` também não.
+
+Depois o caso acompanha o trabalho: a proposta, a sua escolha ou a automática, as delegações, as
+mensagens entre sessões, as respostas e os pull requests. Uma falha ao gravar um desses registros
+nunca derruba o trabalho. O CompozyOS repara o registro depois ou o mostra como registro ausente.
+
+Após uma atualização, o CompozyOS cria casos em segundo plano a partir dos relatórios de check-in que
+ainda guarda. Inícios mais antigos aparecem como registros ausentes.
+
+## Encontre um caso
+
+No app, abra Atividade e escolha **Casos**. O inspetor da sessão lista os casos dela, e a página de um
+agente sempre ativo tem um link para os casos dele.
+
+A lista mostra primeiro os casos que requerem atenção e depois a atualização mais recente. Não há
+outra ordem nem opção de agrupamento. Busque por chave do sinal, URL ou parte do título e filtre por
+estado, origem, agente, projeto ou período. Os sinais em que nenhum agente trabalhou são contados
+abaixo da lista em vez de listados.
+
+No terminal:
+
+```bash
+compozy case list --search SHOP-482
+compozy case show <case-id>
+```
+
+`case list` também aceita `--state`, `--stage worked|no_work|all`, `--source`, `--agent`,
+`--workspace`, `--session`, `--since` e `--until` (RFC3339), `--limit` e `--cursor`. Sem busca e sem
+sessão, o estágio é `worked`. Consulte a referência de [`compozy case`](/docs/cli/case).
+
+## Estados e resultados
+
+| Estado                             | Significado                                                                                                 |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Requer atenção                     | Uma sessão aguarda a sua resposta ou permissão.                                                             |
+| Em andamento                       | Há trabalho na fila, em execução ou aguardando.                                                             |
+| Travado                            | Uma sessão parou de avançar.                                                                                |
+| Voltou a ocorrer                   | A fonte devolveu o sinal depois de um resultado confirmado.                                                 |
+| Resolvido                          | A fonte ou você informou que o problema foi resolvido.                                                      |
+| Entregue                           | Um pull request está aberto ou mesclado, ou um agente levou o trabalho ao Spec Cycle.                       |
+| Nenhuma ação necessária            | Um agente informou que nada precisa ser feito.                                                              |
+| Falhou                             | O último trabalho falhou, foi recusado, cancelado ou interrompido, ou o pull request foi fechado sem merge. |
+| Encerrado sem resultado registrado | Todo o trabalho terminou e nenhum registro diz como.                                                        |
+| Desconhecido                       | Faltam registros e não dá para decidir o estado.                                                            |
+
+Um turno concluído ou uma resposta nunca é um resultado. "Resolvido" vem somente da fonte
+(`status: "resolved"`) ou de você. Um agente não pode informá-lo, e um pull request mesclado aparece
+como Entregue: ele prova que o código mudou, não que o problema acabou. Um pull request em rascunho ou
+com situação desconhecida aparece como "Encerrado, resultado indefinido". Um caso sem nenhum trabalho
+aparece como "Nenhum trabalho iniciado".
+
+Quando um sinal resolvido volta, o caso começa um novo período. O período anterior permanece, com o
+próprio resultado. Um sinal que volta depois de uma entrega ou de "Nenhuma ação necessária" não é uma
+regressão: o caso mostra quantas vezes foi visto de novo. Um sinal que a fonte deixa de devolver não
+prova nada.
+
+### Informe e retire um resultado
+
+No caso, escolha **Informar resultado** e depois **Marcar como resolvido** ou **Marcar como sem ação
+necessária**, com uma observação opcional. O aviso que aparece em seguida tem **Desfazer**, e
+**Retirar resultado** permite voltar atrás depois.
+
+```bash
+compozy case conclude <case-id> --as no_action --note "Esperado com cupons acumulados"
+compozy case conclude <case-id> --withdraw
+```
+
+`--as` aceita `resolved` ou `no_action`. Informar um resultado não interrompe trabalho nenhum: um caso
+com trabalho ativo continua em andamento e mostra o seu resultado ao lado. Cada registro e cada
+retirada permanecem no histórico. Essas duas portas são suas. Pedidos com credenciais de agente são
+recusados.
+
+O agente informa o que concluiu sobre a própria tarefa com `compozy__case_conclude` (experimental):
+`no_action`, `spec_recommended`, `rejected` para recusar a tarefa ou `withdraw`. O daemon identifica a
+tentativa pelo turno ativo, então o agente não indica nenhum caso. Uma recusa conta a tentativa como
+falha, mas não é um resultado do caso. Sem essa chamada, um agente que recusa na resposta aparece como
+Concluída.
+
+## Leia o trabalho
+
+Um caso tem quatro visualizações, que compartilham a seleção.
+
+### Caminho
+
+O caminho é uma ordem de leitura do sinal até o resultado, com os agentes dos quais o resultado
+dependeu. O título diz o que ele é: o **Caminho principal** termina em um resultado, o **Caminho
+atual** em trabalho ativo e o **Último caminho tentado** em trabalho que terminou sem resultado. Cada
+etapa indica quem a pediu.
+
+O trabalho fora do caminho fica em grupos recolhidos ao lado da etapa que o pediu. Um grupo recolhido
+sempre mostra quantas tentativas contém e o pior desfecho, então uma falha continua visível. Uma etapa
+reúne as tentativas de um agente, em um papel, para um solicitante. Tentativas sem solicitante
+conhecido ficam em **Sem ligação com uma etapa**.
+
+**Abrir sessão** abre a sessão, não o turno dentro dela.
+
+### Raias
+
+Uma raia por agente e papel ao longo do tempo, com a origem primeiro e o resultado por último. Abra
+uma raia para ver uma raia por tentativa. Intervalos de mais de 15 minutos sem tentativa aberta são
+dobrados. Quando faltam registros, a faixa mostra "Sem trabalho registrado" e não afirma duração.
+
+### Grafo
+
+Um nó por agente, papel e projeto, além da origem e dos resultados. Uma seta vai de quem pediu para
+quem recebeu o pedido, com o número de pedidos. Uma resposta não desenha seta. A linha tracejada
+indica que pelo menos um dos pedidos é derivado. Um pedido sem autor registrado aparece como ponta
+solta. Pedidos seus e pedidos de um agente a si mesmo são contagens no nó. Quem enviou de fora do caso
+tem um nó próprio.
+
+Selecione um nó ou uma conexão para listar as tentativas. O grafo não mostra tempo: use Raias. Em uma
+janela com menos de 480 px, listas de agentes e conexões substituem o desenho.
+
+### Todos os eventos
+
+Todos os eventos em ordem de tempo. Filtre por tipo e use **Opções de visualização** para dobrar
+sinais repetidos e mensagens entre sessões. A dobra é uma linha com contagem que pode ser aberta. Uma
+falha, "Requer atenção", um resultado e um registro ausente nunca são dobrados.
+
+```bash
+compozy case events <case-id> --kind failed --kind retried
+compozy case attempts <case-id> --step <step-id>
+```
+
+As escolhas de grupos e de ruído valem até você fechar a janela. A visualização e os tipos de evento
+também ficam no endereço, então um link copiado os mantém.
+
+## Evidências e registros ausentes
+
+Cada ligação de um caso é de um destes três tipos:
+
+- **Registrado:** um fato gravado une as duas pontas.
+- **Derivado:** uma regra fixa as une, e o caso informa a regra. Uma tentativa pode ser derivada: por
+  exemplo, quando exatamente uma chave de sinal do lote corresponde ao título dela.
+- **Registro ausente:** sabe-se que algo falta. Uma sessão excluída, um histórico apagado ou uma
+  gravação perdida aparece no lugar correspondente. O CompozyOS não desenha conexão por cima.
+
+Excluir uma sessão remove do caso o texto do pedido, da resposta e das observações dela. O agente, o
+título, os horários e o último estado permanecem.
+
+## Heartbeats silenciosos
+
+Um heartbeat que não chamou nenhum modelo é silencioso. Atividade → **Heartbeats silenciosos** agrupa
+esses heartbeats por agente e motivo e mostra à parte as origens que falharam. Consulte
+[Heartbeats silenciosos](/docs/agents/heartbeat#quiet-heartbeats).
+
+## Quem pode ler um caso
+
+Você pode ler um caso quando tem acesso à origem dele ou a pelo menos uma das sessões, dentro do
+perfil. Sem acesso a uma sessão, a tentativa é contada sem título, texto, nome de agente ou de
+projeto. Sem acesso à origem, os sinais, o título e a origem ficam ocultos, e a busca não os encontra.
+Um caso que você não pode ler responde igual a um que não existe. Os totais contam apenas o que você
+pode ler. Informar um resultado também exige acesso à origem. Apps conectados pelo navegador não podem
+chamar as rotas de casos.
+
+Os agentes leem os casos do próprio workspace, e de outros somente quando as permissões permitem, com
+`compozy__case_list`, `compozy__case_get` e `compozy__case_events`. Títulos, resumos e URLs de sinais
+são dados não confiáveis.
+
+Por HTTP e UDS, as leituras são `GET /api/cases`, `GET /api/cases/{id}`,
+`GET /api/cases/{id}/attempts`, `GET /api/cases/{id}/events` e `GET /api/cases/stream`. O stream envia
+apenas o ID e a revisão do caso alterado. O resultado usa `POST` ou `DELETE`
+`/api/cases/{id}/outcome`. Consulte a [referência da API](/docs/api).
+
+## Retenção
+
+Um caso permanece por [`cases.retention`](/docs/configuration/config-toml#cases) depois que o trabalho
+termina: 365 dias por padrão. Trabalho ativo nunca expira. Um sinal que volta depois que o caso
+expirou abre um novo caso. `compozy doctor` informa se o preenchimento dos casos antigos terminou e
+quantos casos aguardam reparo ou têm um registro que não pode ser recuperado.

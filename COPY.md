@@ -606,6 +606,19 @@ Use those words only when discussing external systems or historical migration co
 
 - Settings → MCP servers row status: "Needs sign-in" (no grant yet), "Sign-in expired" (renewal is failing or cannot run), and "Sign-in ended" when the provider ended the grant and renewal cannot recover it. Under "Sign-in ended" the row shows "The provider ended this sign-in ({HTTP status} {OAuth code}). Sign in again." and the action reads **Reauthorize**. Show only the status and code, never the provider's description text.
 
+### Case Tracking Terms
+
+Terms: **case**, **signal**, **case step**, **attempt**, **result**, **evidence**, **quiet heartbeat**
+(glossary).
+
+- "Case" is the product term. Never "incident" or "trail".
+- "Resolved" is said only when the source or the operator said it. A merged pull request is
+  "Delivered", and ended work with no record is "Ended, no result recorded".
+- The views are "Path", "Lanes", "Graph" and "All events". The path is titled "Main path",
+  "Current path" or "Last path tried".
+- A derived link says "Derived"; an absent record says "Missing record". Never fill one with a guess.
+- Never summarize a period as quiet while a source failed or a source result was not recorded.
+
 ### Check-in Tools and Picks Terms
 
 - MCP authority overrides: "Treated as read-only"; "These tools can run in check-ins without being listed under What it can change." List each server and raw tool name in the approval notice and save confirmation. With overrides and no listed writes: "No tools listed; read-only overrides apply below". Never say "Nothing, reads only" when overrides exist.
