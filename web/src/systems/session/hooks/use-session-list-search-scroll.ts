@@ -24,7 +24,7 @@ export function useSessionListSearchScroll(
   return () => {
     const scroller = contentRef.current?.querySelector<HTMLElement>(SCROLLER);
     if (!scroller) return;
-    place.current ??= { top: scroller.scrollTop, shelf };
+    if (place.current === null) place.current = { top: scroller.scrollTop, shelf };
     scroller.scrollTop = 0;
   };
 }
