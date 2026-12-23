@@ -25,8 +25,8 @@ const (
 )
 
 // filePreviewStorageScript replaces the storage that an opaque origin denies with in-memory storage.
-// Many pages stop at the first access otherwise. It removes its own element.
-const filePreviewStorageScript = `<script>(function(){` +
+// Many pages stop at the first access otherwise.
+const filePreviewStorageScript = `(function(){` +
 	`function create(){var items=new Map();var api={` +
 	`getItem:function(k){k=String(k);return items.has(k)?items.get(k):null},` +
 	`setItem:function(k,v){items.set(String(k),String(v))},` +
@@ -43,8 +43,40 @@ const filePreviewStorageScript = `<script>(function(){` +
 	`{value:items.get(k),writable:true,enumerable:true,configurable:true}:undefined}})}` +
 	`["localStorage","sessionStorage"].forEach(function(name){` +
 	`try{if(window[name])return}catch(e){}` +
-	`try{Object.defineProperty(window,name,{value:create(),configurable:true,enumerable:true})}catch(e){}});` +
-	`if(document.currentScript)document.currentScript.remove()})()</script>`
+	`try{Object.defineProperty(window,name,{value:create(),configurable:true,enumerable:true})}catch(e){}})})();`
+
+// filePreviewLinkScript keeps the page on screen when the operator follows a link in the app's frame,
+// which has no popups and shows only this preview. A link that leaves the preview becomes a message to
+// the app, which opens it. A link of the preview that asks for a new tab opens in the frame. It runs
+// after the page's own handlers and respects them. A top-level tab and a nested frame keep their links.
+const filePreviewLinkScript = `(function(){var app=window.parent;if(app===window||app!==window.top)return;` +
+	`var root=/^.*?\/file-previews\/[^\/]+\//.exec(location.href);if(!root)return;` +
+	`var xlink="http://www.w3.org/1999/xlink";` +
+	`function isLink(n){return(n.localName==="a"||n.localName==="area")&&` +
+	`(n.hasAttribute("href")||n.hasAttributeNS(xlink,"href"))}` +
+	`function namesFrame(name){return Array.from(document.querySelectorAll("iframe,frame")).some(` +
+	`function(f){return f.name===name})}` +
+	`function follow(e){if(e.defaultPrevented||e.type==="auxclick"&&e.button!==1)return;` +
+	`var link=e.composedPath().find(isLink),url;if(!link||link.isContentEditable)return;` +
+	`try{url=new URL(link.hasAttribute("href")?link.getAttribute("href"):` +
+	`link.getAttributeNS(xlink,"href"),link.baseURI)}catch(_){return}` +
+	`var inside=url.href.indexOf(root[0])===0;` +
+	`if(!inside&&!/^(https?|mailto):$/.test(url.protocol))return;` +
+	`var newTab=e.type==="auxclick"||e.metaKey||e.ctrlKey||e.shiftKey;` +
+	`var from=link.hasAttribute("target")?link:document.querySelector("base[target]");` +
+	`var target=from&&from.getAttribute("target")||"_self";` +
+	`if(!newTab&&namesFrame(target))return;` +
+	`if(!inside){e.preventDefault();` +
+	`app.postMessage({type:"compozy:preview-open-link",href:url.href},"*");return}` +
+	`if(link.hasAttribute("download")||!newTab&&(target.toLowerCase()==="_self"||target===window.name))return;` +
+	`e.preventDefault();location.href=url.href}` +
+	// Each event moves the listener behind the ones that the page added to the window.
+	`["click","auxclick"].forEach(function(type){window.addEventListener(type,function(){` +
+	`window.removeEventListener(type,follow);window.addEventListener(type,follow)},true)})})();`
+
+// filePreviewScript removes its own element, so the page finds only its own markup.
+const filePreviewScript = `<script>` + filePreviewStorageScript + filePreviewLinkScript +
+	`if(document.currentScript)document.currentScript.remove()</script>`
 
 var declaredCharset = regexp.MustCompile(`(?i)<meta[^>]*?charset\s*=\s*["']?\s*([a-z0-9_:.-]+)`)
 
@@ -55,7 +87,7 @@ type filePreviewDocument struct {
 	size int64
 }
 
-// newFilePreviewDocument adds the storage script ahead of the page's own scripts. The declared
+// newFilePreviewDocument adds the preview script ahead of the page's own scripts. The declared
 // encoding moves to the header because the script can push its meta element out of a browser's reach.
 func newFilePreviewDocument(file projectfiles.OpenedFile) (filePreviewDocument, error) {
 	source, size := io.LimitReader(file.Content, file.Size), file.Size
@@ -75,13 +107,13 @@ func newFilePreviewDocument(file projectfiles.OpenedFile) (filePreviewDocument, 
 	if !utf16 {
 		contentType = previewDocumentContentType(head)
 	}
-	at := storageScriptOffset(head)
+	at := previewScriptOffset(head)
 	if size >= 0 {
-		size += int64(len(filePreviewStorageScript))
+		size += int64(len(filePreviewScript))
 	}
 	return filePreviewDocument{
 		body: io.MultiReader(
-			bytes.NewReader(head[:at]), strings.NewReader(filePreviewStorageScript), bytes.NewReader(head[at:]), source,
+			bytes.NewReader(head[:at]), strings.NewReader(filePreviewScript), bytes.NewReader(head[at:]), source,
 		),
 		contentType: contentType,
 		size:        size,
@@ -122,9 +154,9 @@ func previewDocumentContentType(head []byte) string {
 	return "text/html"
 }
 
-// storageScriptOffset finds the first position after the doctype, which must stay first to keep
+// previewScriptOffset finds the first position after the doctype, which must stay first to keep
 // standards mode, and inside the html and head elements when the page writes them.
-func storageScriptOffset(doc []byte) int {
+func previewScriptOffset(doc []byte) int {
 	at := 0
 	if bytes.HasPrefix(doc, []byte(utf8ByteOrderMark)) {
 		at = len(utf8ByteOrderMark)

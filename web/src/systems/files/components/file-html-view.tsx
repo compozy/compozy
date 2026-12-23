@@ -33,6 +33,7 @@ import {
   isHtmlPreviewWidth,
   type HtmlPreviewWidth,
 } from "../lib/html-preview";
+import { openPreviewLink, recoverBlockedPage } from "../lib/preview-activation";
 import { FileViewerMessageState } from "./file-viewer-states";
 
 export interface FileHtmlViewProps {
@@ -236,7 +237,10 @@ export function FileHtmlView({ version, refreshes, ...file }: FileHtmlViewProps)
           version={preview.version}
           reload={preview.reloads}
           pageWidth={htmlPreviewPageWidth(width)}
-          onRevisit={preview.verify}
+          onRevisit={blocked => {
+            if (!blocked || !recoverBlockedPage(preview.reload)) preview.verify();
+          }}
+          onOpenLink={openPreviewLink}
           toolbar={({ loading, scale }) => (
             <PreviewToolbar
               width={width}

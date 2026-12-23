@@ -6,6 +6,7 @@ import type {
   FileContentResponse,
   FileEntry,
   FileFindResponse,
+  FilePreviewGrant,
   FileRootPayload,
 } from "../adapters/files-api";
 
@@ -356,28 +357,40 @@ export const sessionFilesHandlers = [
  * A preview page as a `data:` URL: like the daemon's, it runs in an origin of its own, and a
  * story needs no server for it.
  */
-function previewResponse(path: string) {
+function filePreviewFixture(path: string): FilePreviewGrant | null {
   const text = fileContentFixture(path, false)?.text;
-  if (!text) {
-    return HttpResponse.json({ code: "file_not_found", error: "file not found" }, { status: 404 });
-  }
-  return HttpResponse.json({
-    preview: {
-      url: `data:text/html;charset=utf-8,${encodeURIComponent(text)}`,
-      expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
-      revision: "r1",
-    },
-  });
+  if (!text) return null;
+  return {
+    url: `data:text/html;charset=utf-8,${encodeURIComponent(text)}`,
+    expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+    revision: "r1",
+  };
 }
 
 /** Preview pages for a project checkout and for a worktree, where session roots resolve. */
 export const filePreviewHandlers = [
-  compozyApiMock.post("/api/workspaces/{workspace_id}/files/previews", async ({ request }) =>
-    previewResponse(((await request.json()) as { path: string }).path)
-  ),
+  compozyApiMock.post("/api/workspaces/{workspace_id}/files/previews", async ({ request }) => {
+    const preview = filePreviewFixture(((await request.json()) as { path: string }).path);
+    if (!preview) {
+      return HttpResponse.json(
+        { code: "file_not_found", error: "file not found" },
+        { status: 404 }
+      );
+    }
+    return HttpResponse.json({ preview });
+  }),
   compozyApiMock.post(
     "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/files/previews",
-    async ({ request }) => previewResponse(((await request.json()) as { path: string }).path)
+    async ({ request }) => {
+      const preview = filePreviewFixture(((await request.json()) as { path: string }).path);
+      if (!preview) {
+        return HttpResponse.json(
+          { code: "file_not_found", error: "file not found" },
+          { status: 404 }
+        );
+      }
+      return HttpResponse.json({ preview });
+    }
   ),
 ];
 

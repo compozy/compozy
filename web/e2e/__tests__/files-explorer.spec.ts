@@ -219,8 +219,8 @@ async function seedReadyWorktree(runtime: BrowserRuntime, workspaceId: string, n
 // Invariant: the dock's Files icon (right after Agents) opens one Files window per project on
 // the active project; a Markdown file opens rendered in Preview with Source one click
 // away; an HTML file runs as a page that cannot reach the app or its API and follows its
-// stylesheet on disk; its root picker re-roots the tree on a worktree, and a second dock click
-// focuses that same window.
+// stylesheet on disk, and its external links leave it in place; its root picker re-roots the
+// tree on a worktree, and a second dock click focuses that same window.
 // Owner: Files OS app + dock; canonical suite: this file.
 test("E2E-002: the Files dock app browses the active project and switches to a worktree root", async ({
   appPage,
@@ -232,7 +232,11 @@ test("E2E-002: the Files dock app browses the active project and switches to a w
     await writeFile(path.join(repo.rootDir, "web/README.md"), "# web\n\nFiles app fixture.\n");
     await writeFile(
       path.join(repo.rootDir, "web/page.html"),
-      '<!doctype html><title>Page</title><link rel="stylesheet" href="./page.css"><p id="out">scripts off</p><script src="./page.js"></script>\n'
+      '<!doctype html><title>Page</title><link rel="stylesheet" href="./page.css"><p id="out">scripts off</p><a href="https://external.invalid/docs">External</a> <a href="./next.html" target="_blank">Next</a><script src="./page.js"></script>\n'
+    );
+    await writeFile(
+      path.join(repo.rootDir, "web/next.html"),
+      "<!doctype html><h1>Next page</h1>\n"
     );
     await writeFile(path.join(repo.rootDir, "web/page.js"), PAGE_SCRIPT);
     await writeFile(path.join(repo.rootDir, "web/page.css"), "#out { color: rgb(1, 2, 3); }\n");
@@ -287,6 +291,22 @@ test("E2E-002: the Files dock app browses the active project and switches to a w
     await files.locator('[data-type="item"][data-item-path="web/page.html"]').click();
     // During a swap the next page loads in a second, inert frame.
     const page = files.getByTestId("file-html-live").frameLocator("iframe:not([inert])");
+    await expect(page.locator("#out")).toHaveText("storage works, app blocked, api blocked");
+    // A link that leaves the preview opens its own tab, and the page stays. A link of the preview
+    // that asks for a new tab opens in place.
+    const context = appPage.context();
+    await context.route("https://external.invalid/**", route =>
+      route.fulfill({ contentType: "text/html", body: "<title>External</title>" })
+    );
+    const opened = context.waitForEvent("page");
+    await page.getByRole("link", { name: "External" }).click();
+    const external = await opened;
+    await expect(external).toHaveURL("https://external.invalid/docs");
+    await external.close();
+    await expect(page.locator("#out")).toHaveText("storage works, app blocked, api blocked");
+    await page.getByRole("link", { name: "Next" }).click();
+    await expect(page.getByRole("heading", { name: "Next page" })).toBeVisible();
+    await files.getByTestId("file-html-reload").click();
     await expect(page.locator("#out")).toHaveText("storage works, app blocked, api blocked");
     await files.getByTestId("file-html-width-390").click();
     await expect

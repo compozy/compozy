@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
 
@@ -497,6 +497,119 @@ describe("FileViewerPane", () => {
         expect(next).toHaveAttribute("src", "/api/file-previews/two/page.html");
         fireEvent.load(next);
         expect([...page()]).toEqual([next]);
+      });
+
+      // Invariant: the page is not trusted. It opens nothing without a click. After a click it opens
+      // one URL in a browser, and at most one each second where the app denies the tab.
+      describe("Links that leave the page", () => {
+        const LINK = "https://example.com/docs";
+
+        // The guards count time across tests, so each test starts after the last one's activation.
+        let clock = Date.now();
+        beforeEach(() => {
+          clock += 60_000;
+          vi.useFakeTimers({ toFake: ["Date"], now: clock });
+        });
+        afterEach(() => {
+          vi.useRealTimers();
+          vi.restoreAllMocks();
+          Reflect.deleteProperty(navigator, "userActivation");
+        });
+
+        /** Shows a loaded page. `activation` stands for the browser's state of the last click. */
+        async function showPage(activation?: { isActive: boolean }) {
+          Object.defineProperty(navigator, "userActivation", {
+            configurable: true,
+            value: activation,
+          });
+          const open = vi.spyOn(window, "open").mockReturnValue(null);
+          const requested = stubPage(() => granted("/api/file-previews/one/page.html"));
+          renderPane(<FileViewerPane root={PROJECT} target={fileViewerTarget("docs/page.html")} />);
+          await screen.findByTestId("file-html-live");
+          const frame = page()[0]!;
+          fireEvent.load(frame);
+          const ask = (data: unknown, source: Window | null = frame.contentWindow) =>
+            act(() => {
+              window.dispatchEvent(new MessageEvent("message", { data, source }));
+            });
+          return { open, ask, frame, requested };
+        }
+        const openLink = (href: string) => ({ type: "compozy:preview-open-link", href });
+
+        it("Should open a clicked link in the browser", async () => {
+          const activation = { isActive: true };
+          const { open, ask } = await showPage(activation);
+          // A browser consumes the activation when it opens the tab.
+          open.mockImplementation(() => {
+            activation.isActive = false;
+            return null;
+          });
+          ask(openLink(LINK));
+          ask(openLink(LINK));
+          expect(open.mock.calls).toEqual([[LINK, "_blank", "noopener,noreferrer"]]);
+          activation.isActive = true;
+          ask(openLink("mailto:a@example.com"));
+          expect(open).toHaveBeenCalledTimes(2);
+        });
+
+        it("Should open links clicked one second apart where the app denies the tab", async () => {
+          const { open, ask } = await showPage({ isActive: true });
+          const second = "https://example.com/pricing";
+          ask(openLink(LINK));
+          vi.setSystemTime(Date.now() + 999);
+          ask(openLink(second));
+          expect(open.mock.calls.map(([url]) => url)).toEqual([LINK]);
+          vi.setSystemTime(Date.now() + 1);
+          ask(openLink(second));
+          expect(open.mock.calls.map(([url]) => url)).toEqual([LINK, second]);
+        });
+
+        it.each([
+          ["no click", { isActive: false }],
+          ["a browser that does not report clicks", undefined],
+        ])("Should open nothing with %s", async (_name, activation) => {
+          const { open, ask } = await showPage(activation);
+          ask(openLink(LINK));
+          expect(open).not.toHaveBeenCalled();
+        });
+
+        it("Should refuse other senders, shapes and schemes", async () => {
+          const { open, ask } = await showPage({ isActive: true });
+          ask(openLink(LINK), window);
+          ask(openLink(LINK), null);
+          ask({ ...openLink(LINK), extra: true });
+          ask({ type: "compozy:preview-open-link", href: 1 });
+          ask(LINK);
+          for (const href of ["javascript:alert(1)", "file:///etc/passwd", "/relative", ""]) {
+            ask(openLink(href));
+          }
+          expect(open).not.toHaveBeenCalled();
+          ask(openLink(LINK));
+          expect(open).toHaveBeenCalledTimes(1);
+        });
+
+        it("Should bring the page back once when a click leads it to a blocked URL", async () => {
+          const { open, ask, frame, requested } = await showPage({ isActive: true });
+          const leave = (from: HTMLIFrameElement) => {
+            const violation = new Event("securitypolicyviolation");
+            fireEvent(document, Object.assign(violation, { effectiveDirective: "frame-src" }));
+            fireEvent.load(from);
+          };
+          // Links and the recovery do not hold each other back.
+          ask(openLink(LINK));
+          leave(frame);
+          await waitFor(() => expect(page()[0]).not.toBe(frame));
+          const [next] = page();
+          expect(page()).toHaveLength(1);
+          fireEvent.load(next!);
+          // The page leaves again on its own: its URL is checked, and the frame stays.
+          leave(next!);
+          await waitFor(() => expect(requested).toHaveLength(3));
+          expect([...page()]).toEqual([next]);
+          vi.setSystemTime(Date.now() + 1_000);
+          ask(openLink(LINK), next!.contentWindow);
+          expect(open).toHaveBeenCalledTimes(2);
+        });
       });
 
       it("Should show the file without scripts, and say so, where no page is served", async () => {

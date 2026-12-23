@@ -5,13 +5,15 @@ import * as React from "react";
 import { cn } from "../../lib/utils";
 import { useElementWidth } from "./hooks/use-element-width";
 import { useFrameStage } from "./hooks/use-frame-stage";
+import { useHtmlLiveEvents } from "./hooks/use-html-live-events";
 import { useHtmlLiveFrames } from "./hooks/use-html-live-frames";
 
 /**
  * What the page may do. `allow-same-origin` must never join this list: with it the page's scripts
- * would act as the app, with the app's credentials.
+ * would act as the app, with the app's credentials. `allow-popups` must not join it either: the
+ * desktop app opens each popup in the operator's browser, also one that no click asked for.
  */
-const LIVE_SANDBOX = "allow-scripts allow-forms allow-popups allow-modals allow-downloads";
+const LIVE_SANDBOX = "allow-scripts allow-forms allow-modals allow-downloads";
 
 export interface FileHtmlLivePreviewState {
   /** A page is on its way, whether or not an older one is still on screen. */
@@ -34,14 +36,22 @@ export interface FileHtmlLivePreviewProps extends Omit<
   reload?: number;
   /** Layout width of the page in CSS pixels, centered on the stage; the stage's width without it. */
   pageWidth?: number;
-  /** The frame on screen loaded again on its own: the page navigated, or its element moved. */
-  onRevisit?: () => void;
+  /**
+   * The frame on screen loaded again on its own: the page navigated, or its element moved. When
+   * `blocked`, the page went to a URL that the app does not allow, and an error page replaced it.
+   */
+  onRevisit?: (blocked: boolean) => void;
+  /**
+   * The page on screen asks to open `href` outside the frame. A script can ask this without a
+   * click, so check the URL and the user activation.
+   */
+  onOpenLink?: (href: string) => void;
   /** The bar above the stage. */
   toolbar?: (state: FileHtmlLivePreviewState) => React.ReactNode;
 }
 
 /**
- * An HTML page that runs, isolated from the app: its scripts, forms and popups work in an opaque
+ * An HTML page that runs, isolated from the app: its scripts and forms work in an opaque
  * origin that cannot read the app's storage, cookies or API. For markup that must not run, use
  * `FileHtmlPreview`.
  */
@@ -52,16 +62,18 @@ function FileHtmlLivePreview({
   reload = 0,
   pageWidth,
   onRevisit,
+  onOpenLink,
   toolbar,
   className,
   ...props
 }: FileHtmlLivePreviewProps) {
   const stageRef = React.useRef<HTMLDivElement | null>(null);
   const [areaRef, areaWidth] = useElementWidth();
+  const loadIsBlocked = useHtmlLiveEvents(stageRef, onOpenLink);
   const { frames, shownId, loading, onFrameLoad } = useHtmlLiveFrames(
     stageRef,
     { src, version, reload },
-    onRevisit
+    () => onRevisit?.(loadIsBlocked())
   );
   useFrameStage(stageRef);
   const scale = pageWidth && areaWidth > 0 ? Math.min(1, areaWidth / pageWidth) : 1;

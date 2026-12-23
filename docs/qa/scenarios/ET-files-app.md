@@ -67,7 +67,10 @@ Walk:
     work. Reload the preview: the stored value is gone. A `/app.css` URL and a `fetch` of a file above
     the page's folder do not load. Change the page width (Fit, 390, 768, 1280), then open another HTML
     file: the width is kept. A width above the pane shows a percentage. **Open preview in browser**
-    opens the same page in a browser tab.
+    opens the same page in a browser tab. Click a link to another site, with and without
+    `target="_blank"`, and with Cmd/Ctrl: it opens once in the browser and the page stays. A page that
+    calls `window.open` from a timer opens nothing. Repeat both in the desktop app, and there click two
+    different links a little more than one second apart: both open.
 15. HTML reload: with the page open, change its style, script and data file on disk, one at a time,
     from a session of the same root. At the end of the turn the page loads again and the old page
     stays on screen until the new one is ready. Change a file that the page does not use: the page

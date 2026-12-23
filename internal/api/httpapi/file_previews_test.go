@@ -149,12 +149,12 @@ func previewBase(t *testing.T, preview contract.FilePreviewPayload) (base, token
 	return contract.FilePreviewPathPrefix + token + "/", token
 }
 
-// splitPreviewScript separates the storage script from the document it was added to.
+// splitPreviewScript separates the added script from the document it was added to.
 func splitPreviewScript(t *testing.T, body string) (before, script, after string) {
 	t.Helper()
 	start := strings.Index(body, previewScriptStart)
 	if start < 0 {
-		t.Fatalf("document has no storage script: %q", body)
+		t.Fatalf("document has no added script: %q", body)
 	}
 	length := strings.Index(body[start:], "</script>") + len("</script>")
 	return body[:start], body[start : start+length], body[start+length:]
@@ -680,7 +680,8 @@ func assertPreviewGone(t *testing.T, fixture *filePreviewFixture, target string)
 	}
 }
 
-// Invariant: the storage script runs before every page script, and nothing else in the page changes.
+// Invariant: the added script runs before every page script, and nothing else in the page changes. It
+// covers storage and the links that leave the app's frame; E2E-002 runs both in a browser.
 func TestFilePreviewDocument(t *testing.T) {
 	t.Parallel()
 
@@ -713,9 +714,9 @@ func TestFilePreviewDocument(t *testing.T) {
 				t.Fatalf("document = %d, before %q, after %q; want %q and %q",
 					response.Code, before, after, tc.before, tc.after)
 			}
-			for _, name := range []string{"localStorage", "sessionStorage"} {
+			for _, name := range []string{"localStorage", "sessionStorage", "compozy:preview-open-link"} {
 				if !strings.Contains(script, name) {
-					t.Fatalf("storage script does not cover %s: %s", name, script)
+					t.Fatalf("added script does not cover %s: %s", name, script)
 				}
 			}
 			want := tc.contentType

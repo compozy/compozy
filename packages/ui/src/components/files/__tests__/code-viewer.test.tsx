@@ -542,7 +542,7 @@ describe("FileHtmlLivePreview", () => {
     const { getByTitle } = render(<FileHtmlLivePreview src="/preview/a" title="index.html" />);
     const frame = getByTitle("index.html");
     expect(frame.getAttribute("sandbox")).toBe(
-      "allow-scripts allow-forms allow-popups allow-modals allow-downloads"
+      "allow-scripts allow-forms allow-modals allow-downloads"
     );
     expect(frame.getAttribute("referrerpolicy")).toBe("no-referrer");
     expect(frame.hasAttribute("srcdoc")).toBe(false);
