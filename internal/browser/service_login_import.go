@@ -13,13 +13,6 @@ import (
 // loginImportResolver marks a request that an import completed. Any other resolver is the ID of a person.
 const loginImportResolver = "login_import"
 
-// LoginImportTarget is the place that receives the login for an open sign-in request.
-type LoginImportTarget struct {
-	BrowserProfile string
-	// Site is the site of the page when the agent made the request.
-	Site string
-}
-
 func loginCompletedBy(status, resolver string) LoginCompletedBy {
 	switch {
 	case status != loginCompleted || resolver == "":
