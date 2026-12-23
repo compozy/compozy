@@ -25,6 +25,7 @@ import {
   AGENT_SCREEN,
   DEV_SERVER_SCREEN,
   EXITED_SCREEN,
+  endedScreen,
   WORKER_SCREEN,
   WORKTREE_SCREEN,
   scriptedSocketFactory,
@@ -298,6 +299,7 @@ export const Exited: Story = {
 /** An exited terminal stays on screen, with its outcome pinned under the grid. */
 export const ExitedWindow: Story = {
   name: "Exited and readable",
+  parameters: endedScreen(EXITED_SCREEN),
   render: () =>
     stagedWindow({
       exitRetentionMs: 15 * 60 * 1000,

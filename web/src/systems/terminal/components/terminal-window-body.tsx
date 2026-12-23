@@ -237,6 +237,7 @@ function TerminalInteractiveWindowBody({
               onReject={request => actions.onRejectInputRequest(request)}
               pending={inputRequests}
               resolved={resolvedInputRequests}
+              terminal={terminal}
               titles={inputRequestTitles}
             />
           </div>

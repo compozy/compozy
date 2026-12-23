@@ -123,6 +123,21 @@ describe("TerminalInputRequestCard", () => {
     expect(onReject).toHaveBeenCalledOnce();
   });
 
+  it("Should name the program over its terminal and leave its prompt to the screen", () => {
+    render(
+      <TerminalInputRequestCard
+        now={Date.parse(DETECTED_PASSWORD_REQUEST.requested_at)}
+        onAnswer={vi.fn()}
+        onReject={vi.fn()}
+        program="sudo"
+        request={DETECTED_PASSWORD_REQUEST}
+      />
+    );
+
+    expect(screen.getByText("sudo needs your password")).toBeInTheDocument();
+    expect(screen.queryByText("[sudo] password for pedro:")).not.toBeInTheDocument();
+  });
+
   it("Should forget the typed answer when the request leaves the screen", async () => {
     const { unmount } = render(
       <TerminalInputRequestCard

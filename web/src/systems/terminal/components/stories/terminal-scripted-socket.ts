@@ -1,3 +1,5 @@
+import { http, HttpResponse } from "msw";
+
 import type { TerminalSocket, TerminalSocketFactory } from "../../adapters/terminal-socket";
 import {
   encodeTerminalServerControlFrame,
@@ -116,3 +118,22 @@ export const EXITED_SCREEN = [
   `staging % exit\r\n`,
   `logout\r\n`,
 ].join("");
+
+/** An ended terminal has no stream. Its screen comes from one read. */
+export function endedScreen(content: string) {
+  return {
+    msw: {
+      handlers: [
+        http.get("/api/workspaces/:workspaceId/terminals/:terminalId/read", () =>
+          HttpResponse.json({
+            content,
+            seq: "4096",
+            truncated: false,
+            busy: false,
+            untrusted: true,
+          })
+        ),
+      ],
+    },
+  };
+}

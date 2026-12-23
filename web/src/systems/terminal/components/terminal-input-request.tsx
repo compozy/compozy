@@ -25,6 +25,8 @@ export interface TerminalInputRequestCardProps {
   /** Names the terminal when several are asking at once. */
   showOrigin?: boolean;
   terminalTitle?: string;
+  /** The program that reads the answer, when the daemon knows it. */
+  program?: string;
   onAnswer: (input: string) => void;
   onReject: () => void;
   /** Fixes the clock. Tests and capture harnesses only. */
@@ -41,6 +43,7 @@ function RequestPin({
   request,
   showOrigin,
   terminalTitle,
+  program,
   expiryLabel,
   expired,
   titleId,
@@ -49,6 +52,7 @@ function RequestPin({
   request: TerminalInputRequest;
   showOrigin: boolean;
   terminalTitle?: string;
+  program?: string;
   expiryLabel: string;
   expired: boolean;
   titleId: string;
@@ -58,14 +62,14 @@ function RequestPin({
 
   return (
     <div
-      className="flex flex-col gap-2.5 border-line border-t bg-terminal-bg px-3.5 py-3"
+      className="flex flex-col gap-2.5 border-line border-t bg-canvas px-3.5 py-3"
       data-redacted={request.redacted ? "true" : undefined}
       data-testid={`terminal-input-request-${request.id}`}
     >
       <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <TerminalInputRequestGlyph redacted={request.redacted} />
         <span className="min-w-0 wrap-anywhere text-small-body font-medium text-fg" id={titleId}>
-          {terminalInputRequestTitle(request, locale)}
+          {terminalInputRequestTitle(request, locale, program)}
         </span>
         {showOrigin && terminalTitle ? (
           <span className="flex min-w-0 flex-wrap items-center gap-1.5 wrap-anywhere font-mono font-normal text-eyebrow text-subtle">
@@ -88,9 +92,12 @@ function RequestPin({
       {request.reason ? (
         <p className="text-small-body wrap-anywhere text-muted-foreground">{request.reason}</p>
       ) : null}
-      <div className="rounded-lg bg-sunken px-3 py-2 font-mono text-eyebrow leading-normal wrap-anywhere whitespace-pre-wrap text-fg-3">
-        {request.prompt_excerpt}
-      </div>
+      {/* The daemon read a detected prompt off the screen above, so it is not said twice. */}
+      {request.source === "detected" ? null : (
+        <div className="rounded-lg bg-sunken px-3 py-2 font-mono text-eyebrow leading-normal wrap-anywhere whitespace-pre-wrap text-fg-3">
+          {request.prompt_excerpt}
+        </div>
+      )}
       {children}
     </div>
   );
@@ -111,6 +118,7 @@ export function TerminalInputRequestCard({
   canAnswer = true,
   showOrigin = false,
   terminalTitle,
+  program,
   onAnswer,
   onReject,
   now,
@@ -125,6 +133,7 @@ export function TerminalInputRequestCard({
       request={request}
       showOrigin={showOrigin}
       terminalTitle={terminalTitle}
+      program={program}
       titleId={titleId}
     >
       {canWrite ? (
@@ -163,7 +172,7 @@ export function TerminalInputResolvedRow({ request }: TerminalInputResolvedRowPr
 
   return (
     <div
-      className="flex flex-none items-center gap-2 border-line border-t bg-terminal-bg px-3.5 py-3"
+      className="flex flex-none items-center gap-2 border-line border-t bg-canvas px-3.5 py-3"
       data-outcome={request.outcome}
       data-testid={`terminal-input-resolved-${request.outcome}`}
     >

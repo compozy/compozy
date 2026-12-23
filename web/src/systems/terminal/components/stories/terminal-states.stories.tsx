@@ -19,7 +19,7 @@ import {
 } from "../../mocks/terminal-fixtures";
 import type { TerminalExit, TerminalInfo } from "../../types";
 import { TerminalWindowApp, type TerminalWindowAppProps } from "../terminal-window-app";
-import { DEV_SERVER_SCREEN, scriptedSocketFactory } from "./terminal-scripted-socket";
+import { DEV_SERVER_SCREEN, endedScreen, scriptedSocketFactory } from "./terminal-scripted-socket";
 import {
   editorScreen,
   FAILED_BUILD_SCREEN,
@@ -170,7 +170,7 @@ const SOCKETS = {
   tests: screenSocket(TEST_RUN_SCREEN),
   devServer: screenSocket(DEV_SERVER_SCREEN),
   diff: screenSocket(GIT_DIFF_SCREEN),
-  scrollback: screenSocket(TEST_RUN_SCREEN.repeat(6)),
+  scrollback: screenSocket(Array.from({ length: 6 }, () => TEST_RUN_SCREEN).join("\r\n")),
   editor: screenSocket(editorScreen(COLS, FULL_ROWS), FULL_ROWS),
   monitor: screenSocket(monitorScreen(COLS, FULL_ROWS), FULL_ROWS),
   sudo: screenSocket(SUDO_SCREEN),
@@ -216,6 +216,7 @@ export const SudoPrompt: Story = {
 };
 
 export const FailedExit: Story = {
+  parameters: endedScreen(FAILED_BUILD_SCREEN),
   args: {
     terminal: ended("term-story-failed", { cause: "exited", code: 1, signal: null }),
     socketFactory: SOCKETS.failed,
@@ -223,6 +224,7 @@ export const FailedExit: Story = {
 };
 
 export const SuccessfulExit: Story = {
+  parameters: endedScreen(SUCCESS_SCREEN),
   args: {
     terminal: ended("term-story-success", { cause: "exited", code: 0, signal: null }),
     socketFactory: SOCKETS.success,
@@ -230,14 +232,18 @@ export const SuccessfulExit: Story = {
 };
 
 export const StoppedBySignal: Story = {
+  parameters: endedScreen(DEV_SERVER_SCREEN),
   args: {
     terminal: ended("term-story-stopped", { cause: "signaled", signal: "TERM" }),
     socketFactory: SOCKETS.devServer,
   },
 };
 
-/** No terminal in the project. The button holds the focus, so Enter opens one. */
-export const Empty: Story = {};
+/**
+ * No terminal in the project. The button holds the focus, so Enter opens one. A window that arrives
+ * without a terminal opens one by itself, so this story leaves the terminal route out.
+ */
+export const Empty: Story = { args: { requestedTerminalId: undefined } };
 
 /** The daemon does not have the terminal that the window names. */
 export const Gone: Story = { args: { requestedTerminalId: "term-story-gone" } };

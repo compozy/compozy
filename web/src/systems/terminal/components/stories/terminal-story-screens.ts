@@ -154,7 +154,7 @@ export function monitorScreen(cols: number, rows: number): string {
 export const SUDO_SCREEN = [
   PROMPT,
   lines("sudo systemctl restart atlas-worker"),
-  "[sudo] password for atlas: ",
+  "[sudo] password for pedro: ",
 ].join("");
 
 export const FAILED_BUILD_SCREEN = [
