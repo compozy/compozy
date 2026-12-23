@@ -30,8 +30,6 @@
 - **QA.** `ET-files-app` gets steps 14–25, `ET-files-search` steps 15 and 16, and `APP-open-in-targets` steps 11–13.
   `ET-transcript-paths-files-app` and `APP-open-transcript-paths-in-editor` carry an impact note. No new step is walked.
 
-||||||| 900acf84b
-
 ## Import of Chrome logins in the Browser (`browser-login-import`, PR #2508) — 2026-12-23
 
 - **Behavior.** On a Mac, the operator imports Chrome logins into **Default** and **Agents** from the start view, Settings or a sign-in
@@ -1303,6 +1301,7 @@ Owner: [#1851](https://github.com/compozy/compozy/issues/1851).
   already describe run-owned system sessions and origin lineage. `LP-run-agent-session-lifecycle`
   adds the always-on main and descendant cases. CI owns the managed runtime regression.
 
+
 ## Composer reply answers a pending clarification (GH-1821)
 
 - **Native tools and CLI/HTTP/UDS.** Routes, DTOs and tool schemas keep their shapes. One answer
@@ -1346,6 +1345,7 @@ Owner: branch `run/gateway-manual-6-digit-pairing-device-removal-backend-a87a117
   and remote-access pages document the typed code and removal, generated CLI docs include
   `compozy device remove`, and RT-gateway-paired-device records the new backend receipts without
   claiming a product walk.
+
 
 ## MCP OAuth offline access, repair and early renewal
 
@@ -1401,6 +1401,7 @@ Owner: [#1823](https://github.com/compozy/compozy/issues/1823).
 - **State and isolation.** Scope selection, registration and token storage are unchanged.
 - **Docs and QA.** ET-047 covers the path-specific 404, root fallback, scoped sign-in, and
   rejection of mismatched resources. The auth adapter suite exercises a local HTTP OAuth server.
+
 
 ## Keyboard-first desktop navigation
 
@@ -1984,6 +1985,7 @@ Compozy public surface.
   cited there.
 
 ## compozy.com redesign on the v1.2 brand — landing, download, marketplace, changelog, blog, docs shell and SDK Reference — 2026-11-10
+
 
 Owner: spec `.compozy/tasks/site-redesign/` (integration branch `feat/brand-identity-v1-2`, slices
 S1–S10). Site-only change in `packages/site`: no Go, wire, config or SQLite change. Regimes
@@ -2846,6 +2848,7 @@ Owner: branch `fix/update-session-continuity`; evidence in
   E2E-016 update journey. Native installation uses isolated fixture apps/homes and real daemon,
   storage and ACP subprocesses; it does not certify the published signing/distribution chain.
 
+
 ## Session responsiveness — 2026-10-26
 
 Owner: branch `perf/session-responsiveness`; measured evidence and remaining work in
@@ -3171,6 +3174,7 @@ unchanged. `@compozy/ui` `StateGlyph` gains the amber `monitoring` state; Web sh
 and adds the composer monitor popover. Site docs (`sessions/monitors.mdx`), the official skill
 (`references/native-tools.md`), and QA scenario `RT-session-monitor-wake` step 8 are updated.
 
+
 ## Terminal journal storage under the daemon home — 2026-10-21
 
 Owner: `internal/store/workspacedb/` and `internal/daemon/terminal_boot.go`.
@@ -3219,6 +3223,7 @@ operations are unchanged: pipe output remains available through read/wait. QA ow
 `ET-terminal-session-block-handoff`, `RT-session-done-presence`,
 `ET-web-session-deep-link-isolation`, and `RT-worktree-web-missing-resolution`.
 Historical HTTP 500s remain under investigation; these changes do not suppress them.
+
 
 ## Remove discovered worktrees without adoption — 2026-10-20
 
@@ -3783,6 +3788,7 @@ cross-surface audit for the spec and its delivery PR.
   tests are not runtime evidence. Heavy gates and broad runtime/browser suites run in CI for this
   delivery, as requested.
 
+
 The pending app-token schema migration is generated as 00141 after the profile-selection seed
 00140. The existing device-row preservation suite verifies the upgrade without changing historical SQL.
 
@@ -3954,6 +3960,7 @@ hook, config, migration, or official skill shape changes. The daemon integration
 parent transcript after a real delegate call, enabling the Web subagent-card E2E fixture without
 operator-side delegation or synthetic tool results.
 
+
 Store remediation 2026-10-09 (fix-store): scoped roster reads reject an empty workspace and
 parent, cap pages at 200, and use direct ID lookup for internal cancellation/wait paths.
 Wake lookup uses a read snapshot and parent/state index; progress and pending transitions
@@ -3967,6 +3974,7 @@ ET-web-session-sidebar-threads retain their current fail verdict pending the con
 integrated re-walk. Search ancestry (m19/S9) remains unresolved because the catalog service
 combines active/durable rows and recuts pages after the store query; adding contextual
 ancestors requires an explicit pagination contract beyond a store-only change.
+
 
 Fix round 1 (sa-fix-core): wake steering freezes its batch on acceptance, channel-less pending
 injection settles with its original turn, and failed wake attempts persist across successor batches
@@ -3997,6 +4005,7 @@ are unchanged. Generated OpenAPI, Web client, and SDK contracts co-ship. Existin
 remain failed pending the controller's re-walk; targeted API, daemon/SQLite/ACP, transcript, CLI, and
 registry suites own regression coverage.
 
+
 Tools fix round 2 (sa-tools): malformed hosted MCP `tools/call` params/metadata remain SDK-owned
 request errors (`-32602`) without terminating the connection. Dispatcher `maxLength` validation
 is opt-in through descriptor `InputErrorCode`, including descriptor registration; existing tool
@@ -4014,6 +4023,7 @@ workspace isolation, hooks/configuration and official skill contracts are unchan
 the persisted terminal row before physical stop finishes, consistent with 202/cancel_requested.
 Owning automated journeys and verification limits: sa-fix-core-fix2.md; real-provider verdicts remain
 with the QA owner. Native-event ingestion must stay inline before turn-settled reconciliation.
+
 
 Core fix round 3: async `subagent.settled` execution uses the service lifetime and the hook
 executor's timeout, so returning from dispatch cannot cancel its subprocess. Subagent spawn denial
@@ -4057,6 +4067,7 @@ S14 / UT-W08 marker fields: experimental `compactions[].context_after` supplies 
 Review round 2: accepted ordinary replay delivery clears effective pending state even when its metadata acknowledgment fails; later lifecycle persistence retries the cleared snapshot without making history deliverable again. Cached replay is re-bounded from its original pre-maintenance message cut under the current workspace derive budget and effective history-tool framing. Native Compact domain codes are co-shipped through shared safe HTTP/UDS/hosted-MCP 409 mapping and the generated public ErrorCode enum. Existing replay/maintenance, tool-route parity and hosted-MCP suites own the regressions; session isolation, hooks/config shape and SQL are unchanged. Existing runtime and native-tools skill instructions remain accurate; affected QA cases are updated, with browser/live-provider walks owned by the controller.
 
 Usage-stream follow-up (US-019 / BR11): the shared HTTP/UDS session stream emits the existing `session_usage_changed` payload for every persisted `compaction` snapshot and `session.compaction_fired` attribution, so Web invalidates the context reading and markers before prompt completion. Push and polling use the existing per-session cursor; no new DTO, native tool, hook/config, workspace scope, schema, or official-skill instruction is needed. Existing `TestWriteUsageChangedEvents` owns ordered mid-turn notification and replay deduplication; `ET-web-session-context-meter` now explicitly requires the mid-turn update. Browser scenario execution remains with the controller/Web QA owner.
+
 
 Owning decision: `.compozy/tasks/memory-removal/_spec.md` with ADR-001 (hard cut that never blocks
 the user), ADR-002 (CompozyOS-side compaction removed; every replay bounded), ADR-003 (workspace
@@ -4282,6 +4293,7 @@ Owner: `docs/qa/reports/2026-10-02-untested.md`; update this audit as further re
   ownership changes. Site and official skills/compozy contracts remain accurate.
   [CI remediation evidence](../qa/reports/2026-10-05-pr-691-ci.md) records owning suites;
   broad deferred QA remains deferred.
+
 
 - **Durable wait example:** not applicable — editorial only. The site's DSL example
   replaces an unknown event with catalog-backed task.run.completed and links the hook
@@ -5080,6 +5092,7 @@ Owning spec: `.compozy/tasks/clarify-keepalive/_spec.md` (Part II §Impact Analy
 - Native tools, CLI, hooks, configuration, extensions, SDK and official skill syntax are unchanged.
 - No stored-data migration or profile boundary relaxation. Existing session QA covers non-default owners and neighbor preservation.
 
+
 ## Issue 644 — Marketplace acquisition recovery and production images
 
 - **Native tools / CLI / HTTP / UDS:** existing Marketplace operations retain their IDs, routes and
@@ -5339,6 +5352,7 @@ PR636 CI repair: inventory OpenAPI now declares the existing HTTP/UDS workspace/
 Final review refresh correction: the canonical HTTP/UDS/CLI/native catalog envelope gains optional `refreshing`, owned by the daemon flight lifecycle and independent of stale/error aggregation. Generated OpenAPI/Web types and API docs co-ship; Web follows pending work across mixed healthy/failed sources. No config, hooks, SDK extension contract, stored state, scope or secret changes. The existing service HTTP/SQLite integration and Web query suites own completion/backoff checks.
 
 Task03 input recovery: the validated candidate manifest supplies `input_definitions` with missing IDs in `extension_inputs_required`. HTTP/UDS and native tools share acquisition error mapping; native partial updates retain `operation_error` with completed results. Generated OpenAPI/Web types, Web error adapters and the install guide co-ship. Clients retry the same scoped update; no second preview, source reconstruction, compatibility decoder, config change or persistence migration. Only absent declarations are exposed, never stored values or secret refs. Final input-dialog journeys remain with tasks09/10.
+
 
 Owning spec: `.compozy/tasks/marketplace-catalog/_spec.md`; Pedro's explicit 2026-09-12 Marketplace-only hard-cut authorization is recorded in ADR-005/007. This amendment supersedes the previous one-release translations, dual feeds and v0.6.0 removal plan. It is an approved implementation contract, not a claim that branch cleanup is finished. `hardcut-removal-plan.md` records observed code and owning tasks.
 
@@ -5660,6 +5674,7 @@ attachments. No database, config, hooks or extension SDK shape change. Owning ge
 CLI help, official skill and final09/10 QA scenario co-ship. The obsolete --runtime-name and marketplace
 --kind examples are removed from the install guide. UI recovery and same-origin reinstall remain open.
 
+
 Task03 runtime input publication: each profile loads its own durable input cell. Unconfigured
 profile projections omit packaged MCP servers without aborting publication for configured profiles.
 No input inheritance, credential copying, public DTO, hook, config, database or extension SDK change.
@@ -5873,6 +5888,7 @@ those holds release, retains every pin and reports capacity pressure. Browse/det
 availability; blocked detail retains projected contents without reacquiring. No public DTO, schema or
 manual-state change. Refresh, eviction, budget and acquisition mismatch logs use existing structured
 logging, separate from canonical notifier events. Task10 owns the remaining live/visual QA.
+
 
 Marketplace task08 sources: experimental HTTP/UDS source list/add/preview/toggle/remove/refresh,
 CLI sources commands and aggregate failure semantics, read-only compozy__marketplace_sources.
@@ -6219,6 +6235,7 @@ remain unchanged.
   missing/unavailable/available command transitions; fresh Chrome entry verifies the actual
   startup ordering and neighboring theme/launcher behavior.
 
+
 ## Settings explicit saves without a connection (2026-10-04 QA)
 
 - Web Settings form mutations attempt transport immediately and settle through the existing error
@@ -6249,6 +6266,7 @@ remain unchanged.
   TestWorkspaceAddBuildsRequest owns relative-root conversion and directory-resolution failure;
   fresh CLI/HTTP/UDS replay owns canonical refusal, project persistence and baseline restoration.
 
+
 ## Task execution switch labels (2026-10-04 QA)
 
 - Web task creation connects the existing execution switches to their visible labels. The shared
@@ -6258,6 +6276,7 @@ remain unchanged.
 - QA owner: MS-global-scope-no-workspace-work and BUG-20261004-task-execution-switches-unnamed.
   The existing task editor component suite owns name-based operation; a fresh browser walk
   confirms the real accessible tree, saved Global draft and adjacent project draft behavior.
+
 
 ## Global agent fleet visibility (2026-10-04 QA)
 
@@ -6293,6 +6312,7 @@ remain unchanged.
 - The React SDK test configuration uses an explicit .mjs extension and both invocation
   paths follow it. This fixes the ESM-as-CommonJS loader diagnostic while preserving the
   SDK's published dual-module package. The existing renderer suite validates the runner.
+
 
 ## Loop catalog controls (2026-10-05 QA)
 
@@ -6372,6 +6392,7 @@ remain unchanged.
   LP-003, LP-revise-repair-context and the two gate-routing bug records in the owning report.
   Existing coordinator suites own the invariants; real command-gate runs own replay evidence.
 
+
 ## Desktop restoration readiness and shortcut verification (2026-10-06)
 
 - Web waits for existing window-manager configuration before exposing restored desktops,
@@ -6384,6 +6405,7 @@ remain unchanged.
 - QA owners: ET-web-desktop-shell-lifecycle (E2E-023) and
   ET-electron-session-copy-debug (E2E-034). Evidence and verification limits are recorded
   in `docs/qa/reports/2026-10-05-dependency-upgrades.md`.
+
 
 ## Loop-record navigation verification (2026-10-06)
 
@@ -6454,6 +6476,8 @@ APP-desktop-native-edit-shortcuts, ET-profile-identity-appearance-catalogs,
 RT-session-delete-owned-history, and TA-daemon-lifecycle-command-guard; native
 Windows evidence and packaged desktop evidence must be recorded before delivery.
 
+
+
 ## Bundled spec-cycle portability — issue #736 (2026-10-16)
 
 Owner: `fix/issue-736-spec-cycle-skills`. The spec-cycle 0.5.1 instruction payload
@@ -6478,6 +6502,11 @@ execution in a foreign Git repository. QA owner: `ET-spec-cycle-skill-bundle`.
 Heavy daemon/provider-driven walks and full gates are CI-owned by maintainer
 instruction; targeted checks do not establish provider-authored spec quality.
 
+
+
+
+
+
 ## Session attachment image previews — issue #738 (2026-10-16)
 
 - Web composer and transcript images open an accessible, dismissible preview inside the
@@ -6493,6 +6522,7 @@ instruction; targeted checks do not establish provider-authored spec quality.
   SessionThread suite owns preview behavior. Heavy delivery gates run only in CI by
   maintainer instruction; rendered evidence uses isolated Storybook, not a daemon lab.
 
+
 Issue #738 follow-up: non-image attachment cards request a filename-preserving download,
 with a separate browsing context as a fallback. The Electron navigation-policy owner now
 rejects same-origin `/api` documents (including scoped attachment bytes and encoded paths)
@@ -6500,6 +6530,7 @@ while retaining SPA routes and the existing external-link policy. This is an int
 renderer/shell fix; native tool/HTTP/UDS/config/hook/skill contracts and user state do not
 change. The existing desktop navigation-policy suite owns the additional guard; the
 browser walk verifies TXT/PDF downloads without unloading the session.
+
 
 ## Issue #751 — subagent drill-in E2E readiness (2026-10-16)
 
@@ -6708,6 +6739,7 @@ APP-desktop-runtime-bundle-coherence.
 - SD-013: no persisted shape change or destructive migration. Historical verdict-only system rows are filtered from their existing creation policy at read time. Public flags, routes, DTO shapes, hooks and tool IDs remain compatible; the intentional default population correction has an existing explicit audit selector. No config, extension SDK, permission or provider routing change. Profile/workspace predicates remain server-owned.
 - Web/docs/official skill: Goal audit UI, Goal/session-list QA scenarios, site Goal guide and `skills/compozy/` runtime/Loop guidance co-ship. Heavy validation is delegated to exact-head PR CI per maintainer instruction; targeted local suites and rendered evidence are recorded in the PR.
 
+
 Issue #756 system-session inventory: Loop/Goal judges (`loop_runtime_adapters.go`) force verdict-only/deny-all. Managed Loop/Goal workers (`loop_managed_binding_profile.go`), task workers (`task_session_bridge.go`), scheduler role workers (`task_role_sessions.go`), task reviewers (`review_router_create.go`), automations (`automation/dispatch_context.go`) and extension-created sessions (`extension/host_api_sessions.go`) also use system type and may require operator action; they remain visible. Heartbeat reuses its bound session; coordinator/spawned sessions use separate types; auto-title is already excluded by spawn role. Visibility therefore uses existing immutable `runtime_mode=verdict-only`, not type alone or a name heuristic. It is derived in bounded catalog projections; no stored shape changes. Judge lineage has no subagent spawn role, and the viewed-session path must not reveal it as a child/chip.
 
 ## Session row provider mark — 2026-10-16
@@ -6731,6 +6763,7 @@ renders its own payload). No site documentation changes are needed. QA owner:
 `ET-web-session-sidebar-threads`; automated owner: the `SessionList provider marks`
 suite in `web/src/systems/session/components/__tests__/session-list.test.tsx`.
 
+
 ## Post-merge runtime selector repair — 2026-10-16
 
 Owner: `fix/main-ci-after-merges`; main CI run 38936400681; originating PR #745.
@@ -6743,6 +6776,7 @@ hook/extensibility/configuration, persisted-state, workspace/profile-isolation,
 official skill, or site documentation contract changes. QA owner:
 `RT-model-catalog-cold-open`; regression owner: the rendered `ProviderAuthRequired`
 story plus the existing session provider override E2E journeys.
+
 
 ## Session-list connection warnings — issue #767 — 2026-10-16
 
@@ -6831,6 +6865,7 @@ Owner: branch `daemon-cpu-attention`.
   native tool change. Workspace/profile isolation is unchanged. Official `skills/compozy/` and
   `packages/site` need no update; behavior only becomes accurate (no false attention) and cheaper.
   QA owner: `TA-action-run-liveness`.
+
 
 ## Terminal background progress — issue #774 — 2026-10-17
 
@@ -6921,6 +6956,7 @@ Owner: branch `fix/settings-idle-release-control`, stacked on #787; issue #782.
   Settings section), `runtime-operations.md`; site `configuration/config-toml`,
   `sessions/lifecycle`. QA scenario `MS-025` (re-walk required for the renamed control).
 
+
 ## Issue #760 — Session messaging for long orchestrations
 
 - **Owner:** issue #760, branch `fix/issue-760-session-messaging-delivery`.
@@ -6965,6 +7001,7 @@ Owner: branch `fix/settings-idle-release-control`, stacked on #787; issue #782.
 - **QA / validation:** RT-session-message-origin (steps 9–16), RT-session-message-reply (12–13) and
   ET-web-session-message-card.md updated; deterministic regressions run on real SQLite in the owning suites. Heavy gates are CI-owned.
 
+
 ## 2026-10-18 merged-PR review follow-through
 
 - Native tools, extensibility, and hooks: no new ID, DTO, permission, or hook.
@@ -6990,6 +7027,7 @@ Owner: branch `fix/settings-idle-release-control`, stacked on #787; issue #782.
   `RT-agy-acp-provider` carry the added boundaries. Focused real-process and
   canonical lifecycle suites provide slice evidence; the broader host saturation
   journey is not claimed as complete.
+
 
 CI follow-through 2026-10-18: the release full-integration runners install ripgrep
 through the same Ubuntu-only setup used by preflight, so the existing product
@@ -7020,6 +7058,7 @@ endpoint. The existing real HTTP/UDS credential journey explicitly retains diagn
 denial, local-process privileges, origin isolation, and revocation. No production policy is relaxed;
 ET-app-token-browser-access carries the previously documented status/identity distinction.
 
+
 ## 2026-10-18 stop escalation persistence and termination share a phase deadline
 
 - Native session stop, CLI, HTTP, and UDS retain their existing IDs, DTOs, caller scope, and
@@ -7043,6 +7082,7 @@ job builds the app SDK before running the published Node quickstart, and the bro
 journey awaits the reopened sidebar before checking its toggle. These validation repairs preserve
 the existing hop-limit, public-package, and keyboard behavior assertions.
 
+
 ## 2026-10-18 palette action selection during ranking refresh
 
 - Web: opening an action panel commits the current row selection in the keyboard/pointer event.
@@ -7053,6 +7093,7 @@ the existing hop-limit, public-package, and keyboard behavior assertions.
   skills have no contract change. No migrations or generated clients are affected.
 - ET-palette-action-panel and ET-editable-shell-shortcuts carry the focused QA impact. The real
   Herdr E2E-016 journey verifies editable activation, the sidebar chord, and the Escape ladder.
+
 
 ## 2026-10-18 background WAL maintenance yields to lifecycle writes
 
@@ -7067,10 +7108,12 @@ the existing hop-limit, public-package, and keyboard behavior assertions.
   the existing lifecycle/delete suites verify the consuming behavior. Windows CI remains the
   platform delivery check for the reported failure.
 
+
 The terminal profile E2E now waits for the existing selection API's successful persistence
 before reloading the concrete terminal deep link. An optimistic switcher label cannot prove
 that write completed. ET-terminal-profile-segmentation records this validation-only correction;
 profile selection, input authorization, MCP keepalive, and timeout contracts are unchanged.
+
 
 ## 2026-10-19 runtime selector model list issues mark — issue #827
 
@@ -7086,6 +7129,7 @@ profile selection, input authorization, MCP keepalive, and timeout contracts are
   `runtime-selector.test.tsx` "model list issues" (content, ordering, nested Escape/outside
   press, focus return) and the rendered `ProviderAuthRequired` story (nested dismissal plus the
   healthy-model hit target from #745/#768).
+
 
 ## OpenCode v1/v2 model discovery — 2026-10-18
 
@@ -7225,6 +7269,7 @@ Owner: `docs/research/desktop-update-flow/README.md`; branch `fix/desktop-update
   E2E-017 also induces a real filesystem cleanup failure and requires archived failure plus shell exit.
   Signed release delivery and upgrades from already shipped broken updater code remain distinct
   from local fixture evidence; the research report records these limits.
+
 
 ## Beta release review corrections (2026-10-22, PRs #887 and #893)
 
@@ -7518,6 +7563,7 @@ independent lifetime after cancellation precheck. No DTO, config, hook, schema, 
 contract changes; Web batches already carry the listed owner selector. QA: RT-session-processes
 and the 2026-10-29 session-processes report.
 
+
 PR #1049 latest review batch: process observations gain `kernel_token` through additive global
 migration 00158, preserving every existing row. Linux uses boot ID plus raw start ticks for retained
 ownership across daemon restarts and a cached wall-time projection within a daemon lifetime. Public
@@ -7704,6 +7750,7 @@ Web source selector co-ship in B2/F1; release/scenario QA belongs to the integra
 - **Catalog.** Batuta removed, regenerated through `cmd/compozy-catalog`, with a release-note block.
 - **Repository tooling.** `scripts/postinstall.sh`, `.codex/scripts`, `CLAUDE.md`, and the authoring playbook change with the skill removal.
 - **QA.** New scenarios for conductor, orchestrator, authoring, upgrade and merge gate; existing spec-cycle scenarios updated.
+
 
 ## Spec-cycle resource-only cut — B2 (2026-11-02)
 
@@ -8205,6 +8252,7 @@ Owner: `agy-t3code-parity` (no issue, operator request).
   and probe cleanup. `RT-agy-acp-provider` lists the steps. The live walk is pending.
   `skills/compozy/` needs no change.
 
+
 ## Verdict session hardening
 
 Owner: [#2123](https://github.com/compozy/compozy/pull/2123).
@@ -8306,6 +8354,7 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
 - **QA:** `ET-swarm` (S8, steps through S25) and `ET-session-panels` (S14, web host S19–S22). Browser
   coverage: E2E-003 (S9), E2E-004 (S19) and E2E-002 (S26). The integrated live walk of both scenarios
   is pending.
+
 
 ## Swarm wake delivery and lead reminders
 
