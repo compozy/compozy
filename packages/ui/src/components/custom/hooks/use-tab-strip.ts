@@ -17,12 +17,39 @@ export interface TabStripContextValue {
   tabStop: string | undefined;
   /** The element id of a tab. The tab list refers to its tabs by id. */
   tabId: (value: string) => string;
+  /** The element id of the panel that shows the active tab. */
+  panelId?: string;
 }
 
 export const TabStripContext = React.createContext<TabStripContextValue>({
   tabStop: undefined,
   tabId: value => value,
 });
+
+/** The element id of a tab in a strip with a `panelId`, for the panel's `aria-labelledby`. */
+export function tabStripTabId(panelId: string, value: string): string {
+  // An id list separates its ids with spaces.
+  return `${panelId}-${encodeURIComponent(value)}`;
+}
+
+/** A tab names itself when the pointer rests on it, not while it passes. */
+export const TOOLTIP_DELAY = 600;
+
+/** Opens the item's context menu from the keyboard. macOS has no native event for the shortcut. */
+export function openMenuFromKeyboard(event: React.KeyboardEvent<HTMLElement>): boolean {
+  if (event.key !== "F10" || !event.shiftKey) return false;
+  event.preventDefault();
+  const { left, bottom } = event.currentTarget.getBoundingClientRect();
+  event.currentTarget.dispatchEvent(
+    new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: left,
+      clientY: bottom,
+    })
+  );
+  return true;
+}
 
 const STOP_SELECTOR = "[data-tab-strip-stop]";
 const ITEM_SELECTOR = "[data-tab-strip-item]";
@@ -144,6 +171,7 @@ export interface UseTabStripOptions {
   stops: readonly TabStripStop[];
   activeStop: string | undefined;
   onEmptied: (() => void) | undefined;
+  panelId: string | undefined;
 }
 
 /**
@@ -152,11 +180,10 @@ export interface UseTabStripOptions {
  * strip, focus goes to the next tab, then to the previous one, then to `onEmptied`. Focus that
  * already moved to another place is never taken back.
  */
-export function useTabStrip({ stops, activeStop, onEmptied }: UseTabStripOptions) {
+export function useTabStrip({ stops, activeStop, onEmptied, panelId }: UseTabStripOptions) {
   const list = React.useRef<HTMLDivElement>(null);
   const strip = React.useId();
-  // An id list separates its ids with spaces.
-  const tabId = (value: string) => `${strip}-${encodeURIComponent(value)}`;
+  const tabId = (value: string) => tabStripTabId(panelId ?? strip, value);
   const tabIds = stops.flatMap(stop => (stop.group ? [] : [tabId(stop.value)])).join(" ");
   const [roving, setRoving] = React.useState<string>();
   const focused = React.useRef<string | null>(null);
@@ -238,7 +265,7 @@ export function useTabStrip({ stops, activeStop, onEmptied }: UseTabStripOptions
     },
   };
 
-  return { list, context: { tabStop, tabId }, tabIds, listProps };
+  return { list, context: { tabStop, tabId, panelId }, tabIds, listProps };
 }
 
 /** Marks the edges that hide items, so that the strip can fade there. */

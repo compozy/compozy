@@ -33,9 +33,9 @@ func (f *switchFixture) SaveCheckpoint(_ context.Context, expected uint64, v Coo
 	return nil
 }
 func (f *switchFixture) Quiesce(context.Context, []string) error { return nil }
-func (f *switchFixture) ExportCookies(context.Context) ([]Cookie, error) {
-	return []Cookie{{Name: "session", Value: "x", Session: true}, {Name: "expired", Expires: 1}}, nil
-}
+func (f *switchFixture) Source() CookieJar                       { return switchSource{} }
+func (f *switchFixture) Target() CookieJar                       { return switchTarget{op: f} }
+func (f *switchFixture) Navigate(context.Context) error          { return nil }
 func (f *switchFixture) Launch(context.Context, RuntimeKind, []string) error {
 	if f.failed == "launch" {
 		return context.Canceled
@@ -43,17 +43,28 @@ func (f *switchFixture) Launch(context.Context, RuntimeKind, []string) error {
 	f.target = []Cookie{{Name: "deleted"}}
 	return nil
 }
-func (f *switchFixture) ClearTargetCookies(context.Context) error { f.target = nil; return nil }
-func (f *switchFixture) ImportCookies(_ context.Context, v []Cookie) (CookieImportReport, error) {
-	if f.failed == "import" {
-		return CookieImportReport{}, context.Canceled
-	}
-	f.target = append(f.target, v...)
-	return CookieImportReport{ImportedCount: len(v)}, nil
-}
 func (f *switchFixture) Finish(_ context.Context, commit bool) error {
 	f.finished = true
 	f.committed = commit
+	return nil
+}
+
+type switchSource struct{ CookieJar }
+
+func (switchSource) ExportCookies(context.Context) ([]Cookie, error) {
+	return []Cookie{{Name: "session", Value: "x", Session: true}, {Name: "expired", Expires: 1}}, nil
+}
+
+type switchTarget struct {
+	CookieJar
+	op *switchFixture
+}
+
+func (j switchTarget) ReplaceCookies(_ context.Context, v []Cookie, _ []string) error {
+	if j.op.failed == "import" {
+		return context.Canceled
+	}
+	j.op.target = slices.Clone(v)
 	return nil
 }
 
@@ -116,13 +127,13 @@ func TestProfileLease(t *testing.T) {
 				requireOK(t, err)
 			}
 			op := &switchFixture{failed: fail}
-			syncer := CookieSync{testCipher{aead}, op}
+			state := &runtimeState{cookies: CookieSync{testCipher{aead}, op}}
 			req := SwitchRuntimeRequest{Runtime: RuntimeDesktop}
-			_, err = l.SwitchRuntime(t.Context(), pageKey{"a", 1}, req, syncer, op)
+			_, err = l.SwitchRuntime(t.Context(), pageKey{"a", 1}, req, state, op)
 			requireCode(t, err, ErrorCodeProfileRuntimeConflict)
 			req.Scope = "profile"
 			l.savedGeneration = 7
-			result, err := l.SwitchRuntime(t.Context(), pageKey{"a", 1}, req, syncer, op)
+			result, err := l.SwitchRuntime(t.Context(), pageKey{"a", 1}, req, state, op)
 			if l.savedGeneration != 0 {
 				t.Fatal("switch retained a stale checkpoint digest")
 			}
@@ -144,16 +155,16 @@ func TestProfileLease(t *testing.T) {
 				t.Fatal(gen, result)
 			}
 			for i, cp := range op.checkpoints {
-				saved, err := syncer.Open(key, 7+uint64(i), cp.Ciphertext)
+				saved, err := state.cookies.Open(key, 7+uint64(i), cp.Ciphertext)
 				requireOK(t, err)
 				if !slices.Equal(saved, op.target) {
 					t.Fatal("cookie drift")
 				}
 				other := ProcessKey{ProfileID: "other", BrowserProfile: key.BrowserProfile}
-				if _, err = syncer.Open(other, cp.Generation, cp.Ciphertext); err == nil {
+				if _, err = state.cookies.Open(other, cp.Generation, cp.Ciphertext); err == nil {
 					t.Fatal("accepted cookies from another CompozyOS profile")
 				}
-				if _, err = syncer.Open(key, 9, cp.Ciphertext); err == nil {
+				if _, err = state.cookies.Open(key, 9, cp.Ciphertext); err == nil {
 					t.Fatal("accepted stale generation")
 				}
 			}

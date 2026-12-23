@@ -4,6 +4,16 @@ package client
 
 import "encoding/json"
 
+// OverviewOutcomesPayload is a daemon API value.
+type OverviewOutcomesPayload struct {
+	WindowDays int                         `json:"window_days"`
+	Days       []OverviewOutcomeDayPayload `json:"days"`
+	Completed  int                         `json:"completed"`
+	Failed     int                         `json:"failed"`
+	Canceled   int                         `json:"canceled"`
+	SuccessPct float64                     `json:"success_pct"`
+}
+
 // OverviewProfileUsagePayload is a daemon API value.
 type OverviewProfileUsagePayload struct {
 	ProfileID   string `json:"profile_id"`
@@ -430,19 +440,4 @@ type PanelMedia struct {
 	Meta    string `json:"meta,omitempty"`
 	Ref     string `json:"ref,omitempty"`
 	Time    string `json:"time,omitempty"`
-}
-
-// PanelMediaSeries is a daemon API value.
-type PanelMediaSeries struct {
-	ID        string       `json:"id"`
-	Title     string       `json:"title"`
-	Items     []PanelMedia `json:"items"`
-	Originals []string     `json:"originals,omitempty"`
-}
-
-// PanelMetric is a daemon API value.
-type PanelMetric struct {
-	Label string          `json:"label"`
-	Value json.RawMessage `json:"value"`
-	Hint  string          `json:"hint,omitempty"`
 }

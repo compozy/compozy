@@ -1,5 +1,5 @@
 import { desktopShellBridge, type OpenTarget } from "@/systems/os";
-import { queryOptions } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 
 import {
   findFiles,
@@ -9,12 +9,19 @@ import {
   type FileSearchParams,
   type FilesRootRef,
 } from "../adapters/files-api";
+import { requestFilePreview } from "./file-preview-grant";
 import { consumeFreshListing } from "./fresh-listings";
 import { withListingSlot } from "./listing-slots";
 import { filesKeys } from "./query-keys";
 
+/**
+ * `useFilesAutoRefresh` owns the refresh of a root's queries, and only for a window on screen.
+ * Query's own trigger would also read for the hidden windows that the shell keeps mounted.
+ */
+const OWNED_REFRESH = { refetchOnWindowFocus: false } as const;
+
 /** A fresh listing is reused on re-expand (US-001.AC-3); Refresh invalidates explicitly. */
-const ENTRIES_STALE_MS = 30_000;
+export const ENTRIES_STALE_MS = 30_000;
 
 /**
  * How long a listing or file nobody shows stays cached. Collapsed folders and closed files have
@@ -36,6 +43,7 @@ export function fileEntriesOptions(root: FilesRootRef, path: string, showIgnored
           ),
         signal
       ),
+    ...OWNED_REFRESH,
     staleTime: ENTRIES_STALE_MS,
     gcTime: FILES_CACHE_GC_MS,
     retry: false,
@@ -50,12 +58,55 @@ export function fileContentOptions(root: FilesRootRef, path: string, reveal: boo
   return queryOptions({
     queryKey: filesKeys.content(root, path, reveal),
     queryFn: ({ signal }) => readFileContent(root, path, { reveal }, signal),
+    ...OWNED_REFRESH,
     staleTime: reveal ? 0 : ENTRIES_STALE_MS,
     gcTime: reveal ? 0 : FILES_CACHE_GC_MS,
     retry: false,
   });
 }
 
+const PREVIEW_RENEW_MIN_MS = 30_000;
+const PREVIEW_RENEW_MAX_MS = 5 * 60_000;
+
+/**
+ * The page URL of one HTML file, renewed well before it expires while a preview shows it. A
+ * renewal answers with the same URL, so the page keeps its state. A new `version` of the text or a
+ * refresh asks again, and the answer before it stays in use meanwhile.
+ *
+ * The answer's own `version` decides when the page loads again. It holds the daemon's revision,
+ * which covers the file itself and all that the page asked for, and not the version of the text:
+ * the two learn of one change in separate responses, and each would load the page. A URL is a
+ * credential: it leaves the cache with the last preview that uses it.
+ */
+export function filePreviewOptions(
+  root: FilesRootRef,
+  path: string,
+  version: string,
+  refreshes: number
+) {
+  return queryOptions({
+    queryKey: filesKeys.preview(root, path, version, refreshes),
+    queryFn: async ({ client, signal }) => {
+      const grant = await requestFilePreview(client, root, path, signal);
+      const halfLife = (Date.parse(grant.expires_at) - Date.now()) / 2;
+      const renewMs = Math.min(PREVIEW_RENEW_MAX_MS, Math.max(PREVIEW_RENEW_MIN_MS, halfLife));
+      return { url: grant.url, version: `${refreshes}:${grant.revision}`, renewMs };
+    },
+    placeholderData: keepPreviousData,
+    refetchInterval: ({ state }) => {
+      if (!state.data) return false;
+      return state.status === "error" ? PREVIEW_RENEW_MIN_MS : state.data.renewMs;
+    },
+    refetchIntervalInBackground: true,
+    refetchOnMount: "always",
+    ...OWNED_REFRESH,
+    staleTime: PREVIEW_RENEW_MAX_MS,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+/** The apps of this computer, not files of a root: Query's own trigger keeps them current. */
 export function openTargetsOptions() {
   return queryOptions({
     queryKey: filesKeys.openTargets(),
@@ -90,6 +141,7 @@ export function fileFindOptions(root: FilesRootRef, q: string) {
   return queryOptions({
     queryKey: filesKeys.find(root, q),
     queryFn: ({ signal }) => findFiles(root, q, signal),
+    ...OWNED_REFRESH,
     staleTime: FIND_STALE_MS,
     retry: false,
   });
@@ -100,6 +152,7 @@ export function fileSearchOptions(root: FilesRootRef, params: FileSearchParams) 
   return queryOptions({
     queryKey: filesKeys.search(root, params),
     queryFn: ({ signal }) => searchFileContents(root, params, signal),
+    ...OWNED_REFRESH,
     staleTime: 0,
     gcTime: 60_000,
     retry: false,

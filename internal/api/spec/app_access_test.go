@@ -247,6 +247,9 @@ func TestAppAccessPolicy(t *testing.T) {
 			"waitForSession",
 		},
 		AppAccessDenied: {
+			"createFilePreview",
+			"createWorktreeFilePreview",
+			"readFilePreview",
 			"browserCatalogStream",
 			"browserLoginList",
 			"browserListAll",

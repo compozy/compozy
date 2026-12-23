@@ -7,6 +7,29 @@ import (
 	"time"
 )
 
+// ProviderUsageWindow is a daemon API value.
+type ProviderUsageWindow struct {
+	ID              string               `json:"id"`
+	Label           string               `json:"label"`
+	Kind            string               `json:"kind"`
+	DurationSeconds *int64               `json:"duration_seconds"`
+	UsedPercent     *float64             `json:"used_percent"`
+	Used            *ProviderUsageAmount `json:"used"`
+	Limit           *ProviderUsageAmount `json:"limit"`
+	ResetsAt        *time.Time           `json:"resets_at"`
+	ResetText       string               `json:"reset_text"`
+}
+
+// PullRequestState is a daemon API value.
+type PullRequestState string
+
+// PushError is a daemon API value.
+type PushError struct {
+	Code    string    `json:"code"`
+	Message string    `json:"message"`
+	At      time.Time `json:"at"`
+}
+
 // PushStatus is a daemon API value.
 type PushStatus struct {
 	Enabled      bool       `json:"enabled"`
@@ -422,29 +445,4 @@ type RenameSessionRequest struct {
 // RenameWorkspaceFolderRequest is a daemon API value.
 type RenameWorkspaceFolderRequest struct {
 	Name string `json:"name"`
-}
-
-// RenderExtensionComponentRequest is a daemon API value.
-type RenderExtensionComponentRequest struct {
-	Component string          `json:"component"`
-	Props     json.RawMessage `json:"props"`
-	Workspace string          `json:"workspace,omitempty"`
-}
-
-// RenderExtensionComponentResponse is a daemon API value.
-type RenderExtensionComponentResponse struct {
-	Component string `json:"component"`
-	Block     Block  `json:"block"`
-	Nodes     int    `json:"nodes"`
-	Bytes     int    `json:"bytes"`
-}
-
-// ReopenRequest is a daemon API value.
-type ReopenRequest struct {
-	SessionID *string `json:"session_id,omitempty"`
-}
-
-// ReorderSessionFoldersRequest is a daemon API value.
-type ReorderSessionFoldersRequest struct {
-	FolderIDs []string `json:"folder_ids"`
 }

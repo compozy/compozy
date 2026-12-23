@@ -309,6 +309,21 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 			expectRemoteRouteError(t, router, http.MethodGet, "/api/computers", http.StatusNotFound, "route_not_remote")
 			expectRemoteRouteError(t, router, http.MethodPost, "/api/agent/tasks/claim-next",
 				http.StatusNotFound, "route_not_remote")
+			// A preview URL has no device sign-in behind it, so the tunnel neither mints nor reads one.
+			for _, route := range []string{
+				"/api/workspaces/ws/files/previews", "/api/workspaces/ws/worktrees/wt/files/previews",
+			} {
+				expectRemoteRouteError(t, router, http.MethodPost, route, http.StatusNotFound, "route_not_remote")
+			}
+			expectRemoteRouteError(t, router, http.MethodGet, contract.FilePreviewPathPrefix+"token/docs/a.html",
+				http.StatusNotFound, "route_not_remote")
+			// A project file can end in the segments of a mint route and stays readable.
+			for _, route := range []string{
+				"/api/workspaces/ws/files/raw/files/previews",
+				"/api/workspaces/ws/worktrees/wt/files/raw/files/previews",
+			} {
+				expectRemoteRouteError(t, router, http.MethodGet, route, http.StatusForbidden, "remote_scope_denied")
+			}
 			code := "remote_bridge_not_transitive"
 			if browser {
 				code = "remote_bridge_browser_denied"

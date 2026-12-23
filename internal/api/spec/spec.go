@@ -32,6 +32,8 @@ const (
 	specSessionIDKey           = "session_id"
 	specKindKey                = "kind"
 	specAggregateDeniedText    = "Agent aggregate access denied"
+	specFileBytesText          = "File bytes"
+	specRangeUnsatisfiableText = "Requested range not satisfiable"
 )
 
 const (

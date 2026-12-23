@@ -48,3 +48,4 @@ export {
   type TabStripStop,
   type TabStripTabProps,
 } from "../components/custom/tab-strip";
+export { tabStripTabId } from "../components/custom/hooks/use-tab-strip";

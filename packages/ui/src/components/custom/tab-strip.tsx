@@ -5,15 +5,16 @@ import * as React from "react";
 import { XIcon } from "../../icons";
 import { cn } from "../../lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
+import { TabButton } from "./tab-strip-button";
+import { TabFace } from "./tab-strip-face";
 import {
+  openMenuFromKeyboard,
   TabStripContext,
+  TOOLTIP_DELAY,
   useHiddenEdges,
   useTabStrip,
   type TabStripStop,
 } from "./hooks/use-tab-strip";
-
-/** A tab names itself when the pointer rests on it, not while it passes. */
-const TOOLTIP_DELAY = 600;
 
 export type TabStripColor = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
@@ -44,6 +45,8 @@ export interface TabStripProps extends Omit<React.ComponentProps<"div">, "childr
   activeStop?: string;
   /** The focused tab closed and no tab is left. Move focus to the next useful control. */
   onEmptied?: () => void;
+  /** The id of the `tabpanel` that shows the active tab. `tabStripTabId` names that tab for it. */
+  panelId?: string;
   /** A control right after the last tab, such as New tab. */
   action?: React.ReactNode;
   /** Controls at the end of the strip, such as a list of all tabs. */
@@ -62,13 +65,19 @@ function TabStrip({
   stops,
   activeStop,
   onEmptied,
+  panelId,
   action,
   trail,
   className,
   children,
   ...props
 }: TabStripProps) {
-  const { list, context, tabIds, listProps } = useTabStrip({ stops, activeStop, onEmptied });
+  const { list, context, tabIds, listProps } = useTabStrip({
+    stops,
+    activeStop,
+    onEmptied,
+    panelId,
+  });
   useHiddenEdges(list);
   return (
     <TabStripContext value={context}>
@@ -105,22 +114,6 @@ function TabStrip({
       </div>
     </TabStripContext>
   );
-}
-
-/** Opens the item's context menu from the keyboard. macOS has no native event for the shortcut. */
-function openMenuFromKeyboard(event: React.KeyboardEvent<HTMLElement>): boolean {
-  if (event.key !== "F10" || !event.shiftKey) return false;
-  event.preventDefault();
-  const { left, bottom } = event.currentTarget.getBoundingClientRect();
-  event.currentTarget.dispatchEvent(
-    new MouseEvent("contextmenu", {
-      bubbles: true,
-      cancelable: true,
-      clientX: left,
-      clientY: bottom,
-    })
-  );
-  return true;
 }
 
 /**
@@ -260,6 +253,12 @@ export interface TabStripTabProps extends Omit<
   /** The accessible name: the title, the group and every state that the tab shows. */
   label: string;
   icon: React.ReactNode;
+  /** Muted text after the title. It tells two equal titles apart. */
+  detail?: string;
+  /** The next page that opens takes the place of this one. The title is in italics. */
+  preview?: boolean;
+  /** What the tab shows does not exist any more. The title is struck through. */
+  missing?: boolean;
   active?: boolean;
   /** Shows the icon alone, with the mark in its corner. */
   pinned?: boolean;
@@ -287,34 +286,6 @@ const HAIRLINE = cn(
   "before:absolute before:-start-[2.5px] before:hidden before:h-3.5 before:w-px before:bg-fg/18",
   "not-data-active:[[data-slot=tab-strip-tab]:not([data-active]):not([data-pinned])+&]:before:block"
 );
-
-/** What a tab shows: its icon, title and mark. A pinned tab keeps the icon, with the mark on it. */
-function TabFace({
-  title,
-  icon,
-  mark,
-  pinned,
-}: Pick<TabStripTabProps, "title" | "icon" | "mark" | "pinned">) {
-  if (pinned) {
-    return (
-      <span className="relative grid size-4 shrink-0 place-items-center">
-        {icon}
-        {mark ? (
-          <span className="absolute -end-1 -top-1 grid place-items-center rounded-pill bg-canvas p-px">
-            {mark}
-          </span>
-        ) : null}
-      </span>
-    );
-  }
-  return (
-    <>
-      <span className="grid size-4 shrink-0 place-items-center">{icon}</span>
-      <span className="min-w-0 flex-1 truncate">{title}</span>
-      {mark ? <span className="grid shrink-0">{mark}</span> : null}
-    </>
-  );
-}
 
 /** The buttons at the end of a tab. Only the active tab shows its close button at rest. */
 function TabActions({
@@ -349,6 +320,9 @@ function TabStripTab({
   title,
   label,
   icon,
+  detail,
+  preview,
+  missing,
   active = false,
   pinned = false,
   tone = "default",
@@ -362,21 +336,7 @@ function TabStripTab({
   className,
   ...props
 }: TabStripTabProps) {
-  const { tabStop, tabId } = React.use(TabStripContext);
   const inGroup = React.use(InGroupContext);
-
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
-    if (openMenuFromKeyboard(event)) return;
-    if (!onClose || (event.key !== "Delete" && event.key !== "Backspace")) return;
-    event.preventDefault();
-    onClose();
-  };
-  const handleAuxClick = (event: React.MouseEvent) => {
-    if (event.button !== 1 || pinned || !onClose) return;
-    event.preventDefault();
-    onClose();
-  };
-
   return (
     <span
       {...props}
@@ -405,36 +365,25 @@ function TabStripTab({
           dragging && "opacity-40"
         )}
       >
-        <Tooltip>
-          <TooltipTrigger
-            id={tabId(value)}
-            delay={TOOLTIP_DELAY}
-            render={
-              <button
-                type="button"
-                role="tab"
-                aria-label={label}
-                aria-selected={active}
-                data-tab-strip-stop={value}
-                tabIndex={tabStop === value ? 0 : -1}
-                className={cn(
-                  "flex h-full min-w-0 flex-1 items-center gap-2 rounded-[inherit] text-start outline-none",
-                  pinned ? "justify-center" : "px-2"
-                )}
-                onClick={onSelect}
-                onKeyDown={handleKeyDown}
-                onAuxClick={handleAuxClick}
-              />
-            }
-          >
-            <TabFace title={title} icon={icon} mark={mark} pinned={pinned} />
-          </TooltipTrigger>
-          {tooltip ? (
-            <TooltipContent side="bottom" className="block max-w-72 space-y-0.5">
-              {tooltip}
-            </TooltipContent>
-          ) : null}
-        </Tooltip>
+        <TabButton
+          value={value}
+          label={label}
+          active={active}
+          pinned={pinned}
+          tooltip={tooltip}
+          onSelect={onSelect}
+          onClose={onClose}
+        >
+          <TabFace
+            title={title}
+            icon={icon}
+            detail={detail}
+            preview={preview}
+            missing={missing}
+            mark={mark}
+            pinned={pinned}
+          />
+        </TabButton>
         {pinned ? null : (
           <TabActions actions={actions} active={active} onClose={onClose} closeLabel={closeLabel} />
         )}

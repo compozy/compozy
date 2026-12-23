@@ -712,5 +712,8 @@
     "List the providers and models a phone can select for a session": "Listar os providers e modelos que um celular pode selecionar para uma sessão",
     "List the workspaces and agents a phone can pick for a new session": "Listar os workspaces e agentes que um celular pode escolher para uma nova sessão",
     "Send a test notification to the phones of this account": "Enviar uma notificação de teste aos celulares desta conta",
-    "Get the stored outcome of one session interaction": "Consultar o resultado armazenado de uma interação da sessão"
+    "Get the stored outcome of one session interaction": "Consultar o resultado armazenado de uma interação da sessão",
+    "Create or renew the isolated preview of a project HTML file": "Criar ou renovar a prévia isolada de um arquivo HTML do projeto",
+    "Create or renew the isolated preview of a worktree HTML file": "Criar ou renovar a prévia isolada de um arquivo HTML da worktree",
+    "Serve one file of an isolated HTML preview; HEAD is also accepted": "Servir um arquivo de uma prévia isolada de HTML. HEAD também é aceito"
 }

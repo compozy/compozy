@@ -5,23 +5,27 @@ description: "Navegue pelos arquivos de um projeto, leia-os no app, faça buscas
 
 O agente trabalha nos arquivos do projeto. Você pode acompanhar o trabalho sem sair do CompozyOS. Navegue pela árvore do projeto, leia qualquer arquivo com destaque de sintaxe, busque por nome ou conteúdo e compare as alterações da sessão com a branch base. Essas visualizações são somente para leitura. O CompozyOS nunca grava no projeto por meio delas.
 
+Você também pode abrir e usar uma página HTML do projeto, manter vários arquivos abertos em abas e adicionar um arquivo ou linhas selecionadas à mensagem de uma sessão.
+
 Você encontra essas visualizações em dois lugares.
 
 - O **app Arquivos** no dock abre os arquivos do projeto em uma janela própria com a árvore, um visualizador de arquivos e a busca. Um seletor permite escolher o projeto e a raiz, que pode ser a pasta do projeto ou uma de suas worktrees.
 - O **painel de revisão** na janela da sessão mostra as **Alterações** da sessão. A raiz do diff é a worktree vinculada à sessão ou, na ausência dela, a pasta do projeto.
 
-Um caminho de arquivo em uma mensagem do assistente funciona como link. Com um clique simples, você abre o arquivo no app Arquivos do projeto, em uma aba ao lado da sessão. O app usa a raiz da sessão e a linha indicada no caminho, tanto no navegador quanto no app desktop. No desktop, **Abrir em** envia o arquivo a um editor instalado ou o mostra no Finder.
+Um caminho de arquivo em uma mensagem do assistente funciona como link. Com um clique simples, você abre o arquivo no app Arquivos do projeto, em uma aba ao lado da sessão. O app usa a raiz da sessão e a linha indicada no caminho, tanto no navegador quanto no app desktop. No desktop, **Abrir em** envia o arquivo a um editor instalado, a um terminal ou ao aplicativo padrão, ou o mostra no Finder.
 
 ## Escolha por onde começar
 
-| Objetivo                                                         | Comece aqui                                         |
-| ---------------------------------------------------------------- | --------------------------------------------------- |
-| Revisar o trabalho de uma sessão, da conversa ao diff            | [Tutorial](/docs/files/tutorial)                    |
-| Comparar uma branch com a base ou examinar alterações sem commit | [Painel de revisão](/docs/files/review-panel)       |
-| Entender o que o visualizador mostra para cada tipo de arquivo   | [Visualizador de arquivos](/docs/files/file-viewer) |
-| Abrir um arquivo pelo nome ou buscar texto em todo o projeto     | [Buscar arquivos](/docs/files/search)               |
-| Navegar por um projeto ou worktree sem abrir uma sessão          | [App Arquivos](/docs/files/files-app)               |
-| Enviar um arquivo ao Cursor, VS Code, Zed ou outro app desktop   | [Abrir em outro app](/docs/files/open-in)           |
+| Objetivo                                                         | Comece aqui                                                        |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Revisar o trabalho de uma sessão, da conversa ao diff            | [Tutorial](/docs/files/tutorial)                                   |
+| Comparar uma branch com a base ou examinar alterações sem commit | [Painel de revisão](/docs/files/review-panel)                      |
+| Entender o que o visualizador mostra para cada tipo de arquivo   | [Visualizador de arquivos](/docs/files/file-viewer)                |
+| Abrir um arquivo pelo nome ou buscar texto em todo o projeto     | [Buscar arquivos](/docs/files/search)                              |
+| Navegar por um projeto ou worktree sem abrir uma sessão          | [App Arquivos](/docs/files/files-app)                              |
+| Executar uma página HTML do projeto e ver as mudanças            | [Páginas HTML](/docs/files/file-viewer#html-pages)                 |
+| Enviar um arquivo ou linhas selecionadas a uma sessão            | [Adicionar ao chat](/docs/files/files-app#add-a-file-to-a-session) |
+| Enviar um arquivo ao Cursor, VS Code, Zed ou outro app desktop   | [Abrir em outro app](/docs/files/open-in)                          |
 
 ## O que permanece privado
 
@@ -41,6 +45,8 @@ Essas visualizações só leem arquivos dentro de um projeto registrado ou de um
 ## Para agentes e scripts
 
 As visualizações consultam as mesmas rotas do daemon disponíveis para scripts. Doze operações `GET` em `/api/workspaces/{workspace_id}` cobrem a árvore, o conteúdo de arquivos, a ação Ir para arquivo, a busca por conteúdo e as alterações da sessão. Cada operação tem uma versão de projeto, com `worktree_id` opcional, e uma versão de sessão. Consulte os parâmetros e formatos de resposta na [referência da API de workspaces](/docs/api/workspaces) gerada automaticamente. HTTP e UDS expõem os mesmos handlers. Os clientes TypeScript e Go também os incluem.
+
+A prévia ao vivo de um arquivo HTML tem rotas HTTP próprias, para um navegador neste computador. Consulte [Abra a prévia de uma página HTML em um script](/docs/files/files-app#preview-an-html-page-from-a-script).
 
 O terminal e os agentes também têm acesso às alterações da sessão.
 

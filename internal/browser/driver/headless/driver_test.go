@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/cdp"
+	"github.com/compozy/compozy/internal/browser/driver"
 )
 
 type command struct {
@@ -185,28 +186,19 @@ func TestFillFocusedIfMatched(t *testing.T) {
 }
 
 func TestCookies(t *testing.T) {
-	t.Run("Should clear only the selected browser context before replacement and on empty import", func(t *testing.T) {
-		t.Parallel()
-		d, calls := scriptedPage(t, []step{
-			{
-				"Storage.getCookies",
-				`{"cookies":[{"name":"a","value":"b","domain":"example.test","path":"/","session":true,"expires":-1,"partitionKey":{"topLevelSite":"https://example.test","hasCrossSiteAncestor":false}}]}`,
-			},
-			{"Storage.clearCookies", "{}"},
-			{"Storage.setCookies", "{}"},
-			{"Storage.clearCookies", "{}"},
-		})
+	const stored = `{"cookies":[{"name":"a","value":"b","domain":"example.test","path":"/","session":true,` +
+		`"expires":-1,"partitionKey":{"topLevelSite":"https://example.test","hasCrossSiteAncestor":false}}]}`
+	run := func(t *testing.T, steps []step, use func(context.Context, *Jar) error) []command {
+		t.Helper()
+		d, calls := scriptedPage(t, steps)
 		d.contextID = "private"
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		defer cancel()
-		cookies, err := d.ExportCookies(ctx)
-		if err != nil || len(cookies) != 1 {
+		jar, err := d.Jar()
+		if err != nil {
 			t.Fatal(err)
 		}
-		if report, err := d.ImportCookies(ctx, cookies); err != nil || report.ImportedCount != 1 {
-			t.Fatal(err, report)
-		}
-		if _, err := d.ImportCookies(ctx, nil); err != nil {
+		if err := use(ctx, jar); err != nil {
 			t.Fatal(err)
 		}
 		seen := <-calls
@@ -215,11 +207,57 @@ func TestCookies(t *testing.T) {
 				t.Fatalf("wrong context for %s", cmd.Method)
 			}
 		}
-		params := seen[2].Params["cookies"].([]any)[0].(map[string]any)
-		if params["expires"] != nil || params["partitionKey"] == nil {
+		return seen
+	}
+	params := func(t *testing.T, cmd command) map[string]any {
+		t.Helper()
+		cookies, ok := cmd.Params["cookies"].([]any)
+		if !ok || len(cookies) != 1 {
+			t.Fatalf("%s has no single cookie", cmd.Method)
+		}
+		return cookies[0].(map[string]any)
+	}
+	t.Run("Should clear only the selected browser context before a restore", func(t *testing.T) {
+		t.Parallel()
+		seen := run(t, []step{
+			{"Storage.getCookies", stored},
+			{"Storage.clearCookies", "{}"},
+			{"Storage.setCookies", "{}"},
+			{"Storage.clearCookies", "{}"},
+		}, func(ctx context.Context, jar *Jar) error {
+			cookies, err := jar.ExportCookies(ctx)
+			if err != nil || len(cookies) != 1 {
+				return errors.Join(err, fmt.Errorf("got %d cookies", len(cookies)))
+			}
+			return errors.Join(jar.ImportCookies(ctx, cookies), jar.ImportCookies(ctx, nil))
+		})
+		if set := params(t, seen[2]); set["expires"] != nil || set["partitionKey"] == nil {
 			t.Fatal("incorrect session or partition")
 		}
 	})
+	// UT-012: an imported login stays in the memory of the browser. A login of the operator keeps its expiry.
+	for _, tc := range []struct {
+		name    string
+		use     func(*Jar, context.Context, []driver.Cookie, []string) error
+		expires bool
+	}{
+		{"Should merge an imported login without an expiry and without a clear", (*Jar).MergeCookies, false},
+		{"Should replace a login of the operator with its expiry and without a clear", (*Jar).ReplaceCookies, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			seen := run(t, []step{
+				{"Storage.getCookies", `{"cookies":[]}`},
+				{"Storage.setCookies", "{}"},
+			}, func(ctx context.Context, jar *Jar) error {
+				cookie := driver.Cookie{Name: "a", Value: "b", Domain: "example.test", Path: "/", Expires: 4e9}
+				return tc.use(jar, ctx, []driver.Cookie{cookie}, nil)
+			})
+			if set := params(t, seen[1]); (set["expires"] != nil) != tc.expires {
+				t.Fatalf("The write has an expiry = %t, want %t", set["expires"] != nil, tc.expires)
+			}
+		})
+	}
 }
 
 func TestDriverEvents(t *testing.T) {

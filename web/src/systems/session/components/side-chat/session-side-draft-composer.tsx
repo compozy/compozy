@@ -4,6 +4,7 @@ import { useLocale } from "@compozy/i18n/react";
 import {
   AssistantRuntimeProvider,
   type ThreadMessage,
+  useAui,
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
 import {
@@ -30,6 +31,7 @@ import { useRefocusOnRefusal } from "../../hooks/use-refocus-on-refusal";
 import type { SideDraftComposerModel } from "../../hooks/use-side-draft-composer";
 import { useSideDraftTextSync } from "../../hooks/use-side-draft-text-sync";
 import { formatAttachmentBytes } from "../../lib/session-attachment-items";
+import { appendToComposerDraft } from "../../lib/session-side";
 import type { SessionPayload } from "../../types";
 import { SessionComposerMCP } from "../session-composer-mcp";
 import { SessionSideComposerShortcuts } from "./session-side-composer-shortcuts";
@@ -185,6 +187,7 @@ function DraftComposerSurface({
 }: SessionSideDraftComposerProps) {
   const locale = useLocale();
 
+  const aui = useAui();
   const setText = useSideDraftTextSync(draft.text, model.onTextChange);
   const locked = disabled || model.opening;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -204,7 +207,23 @@ function DraftComposerSurface({
           {model.runtimeError}
         </p>
       ) : null}
-      <SessionComposerDropRoot disabled={locked} onFiles={model.onAttach}>
+      <SessionComposerDropRoot
+        disabled={locked}
+        fileReferences={
+          locked
+            ? undefined
+            : {
+                sessionId: parent.id,
+                workspaceId,
+                // The mention resolves later than the drop: join it to the text of that moment.
+                onText: text => {
+                  setText(appendToComposerDraft(aui.composer.getState().text, text));
+                  questionRef.current?.focus();
+                },
+              }
+        }
+        onFiles={model.onAttach}
+      >
         <InputGroup variant="composer">
           <div className="flex min-w-0 flex-col gap-2">
             <DraftAttachments draft={draft} locked={locked} onRemove={model.onRemoveAttachment} />

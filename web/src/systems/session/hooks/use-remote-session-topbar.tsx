@@ -46,7 +46,7 @@ export function useRemoteSessionTopbar(session: SessionPayload) {
     },
     onOpenFiles: () => {
       if (session.workspace_id) {
-        openProjectFiles?.(session.workspace_id, computerId);
+        openProjectFiles?.(session.workspace_id, computerId, session.id);
       }
     },
   };

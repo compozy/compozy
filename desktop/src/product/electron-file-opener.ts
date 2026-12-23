@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { realpath, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open, realpath, stat } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 
 import { dialog, shell } from "electron";
@@ -15,6 +16,19 @@ function accountShell(): string | null {
   }
 }
 
+/** Never blocks on a FIFO that replaced the checked file; Windows has no such flag, which is 0. */
+const HEAD_FLAGS = constants.O_RDONLY | constants.O_NONBLOCK;
+
+async function readHead(path: string, length: number): Promise<Uint8Array> {
+  const file = await open(path, HEAD_FLAGS);
+  try {
+    const { buffer, bytesRead } = await file.read(new Uint8Array(length), 0, length, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await file.close();
+  }
+}
+
 /** Wires the opener to Electron's native dialog and the real process, fs, and fetch boundaries. */
 export function createElectronFileOpener(options: {
   origin: () => string | null;
@@ -22,6 +36,8 @@ export function createElectronFileOpener(options: {
 }): FileOpener {
   return new ElectronFileOpener({
     showItemInFolder: path => shell.showItemInFolder(path),
+    openPath: async path => await shell.openPath(path),
+    readHead,
     platform: process.platform,
     homedir,
     env: process.env,
