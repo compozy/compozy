@@ -234,11 +234,9 @@ func TestServiceStatus(t *testing.T) {
 		h.source.put("alpha.example", "one")
 		h.importAll(t)
 		h.key.set(browser.LoginKeyLocked)
-		if status := h.status(
-			t,
-		); status.State != StatePaused ||
-			status.PausedReason != browserdata.LoginPausedKeyLocked {
-			t.Fatalf("status with a locked key = %+v, details = %+v", status, status.LoginImportDetails)
+		locked := h.status(t)
+		if locked.State != StatePaused || locked.PausedReason != browserdata.LoginPausedKeyLocked {
+			t.Fatalf("status with a locked key = %+v, details = %+v", locked, locked.LoginImportDetails)
 		}
 		h.key.set(browser.LoginKeyLost)
 		if _, err := h.logins.LoseLoginRecords(t.Context()); err != nil {
@@ -538,10 +536,8 @@ func TestServicePrompts(t *testing.T) {
 		if operation := h.finish(t, started.OperationID); operation.Result != OperationDone {
 			t.Fatalf("Allow sync = %+v, want done", operation)
 		}
-		if status := h.status(
-			t,
-		); h.keychain.Prompts() != 2 || len(h.jars.changes()) != 2 ||
-			status.State != StateActive {
+		status = h.status(t)
+		if h.keychain.Prompts() != 2 || len(h.jars.changes()) != 2 || status.State != StateActive {
 			t.Fatalf(
 				"prompts = %d, status = %+v, want the missed change with one more prompt",
 				h.keychain.Prompts(),
@@ -590,10 +586,8 @@ func TestServicePrompts(t *testing.T) {
 		request.PromptAnnounced = false
 		_, err := h.service.Import(t.Context(), testWindow, request)
 		requireCode(t, err, browser.ErrorCodeLoginImportPromptRequired)
-		if status := h.status(
-			t,
-		); h.keychain.Prompts() != 1 || !status.NeedsMacOSPrompt ||
-			status.State == StateImporting {
+		status := h.status(t)
+		if h.keychain.Prompts() != 1 || !status.NeedsMacOSPrompt || status.State == StateImporting {
 			t.Fatalf("prompts = %d, status = %+v, want no import and the notice", h.keychain.Prompts(), status)
 		}
 	})
@@ -896,11 +890,8 @@ func TestServiceRemove(t *testing.T) {
 		}
 
 		h.jars.setFailed()
-		if removal, err = h.service.Remove(
-			t.Context(),
-			testOperator,
-		); err != nil ||
-			len(removal.FailedDestinations) != 0 {
+		removal, err = h.service.Remove(t.Context(), testOperator)
+		if err != nil || len(removal.FailedDestinations) != 0 {
 			t.Fatalf("second removal = %+v, error = %v, want no failure", removal, err)
 		}
 		if status := h.status(t); len(status.FailedDestinations) != 0 || len(status.WaitingDestinations) != 0 {
