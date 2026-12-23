@@ -2,7 +2,7 @@
 
 import * as m from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
-import { TerminalView, type TerminalEngineLoader } from "@compozy/ui";
+import { cn, TerminalView, type TerminalEngineLoader } from "@compozy/ui";
 import { useState } from "react";
 
 import type { ComputerId } from "@/lib/computer-scope";
@@ -51,6 +51,7 @@ export interface SessionTerminalBlockProps {
   engineLoader?: TerminalEngineLoader;
   /** The host runs this keystroke from the terminal, so the screen releases it. */
   isHostShortcut?: (event: KeyboardEvent) => boolean;
+  className?: string;
 }
 
 /**
@@ -81,6 +82,7 @@ function SessionTerminalBlockBody({
   socketFactory,
   engineLoader,
   isHostShortcut,
+  className,
 }: SessionTerminalBlockProps) {
   const locale = useLocale();
 
@@ -134,7 +136,10 @@ function SessionTerminalBlockBody({
 
   return (
     <div
-      className="max-w-160 overflow-hidden rounded-lg border border-line-soft bg-terminal-bg"
+      className={cn(
+        "max-w-160 overflow-hidden rounded-lg border border-line-soft bg-terminal-bg",
+        className
+      )}
       data-live={live ? "true" : "false"}
       data-testid={`session-terminal-block-${terminalId}`}
     >

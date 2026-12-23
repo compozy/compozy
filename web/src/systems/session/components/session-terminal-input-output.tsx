@@ -24,8 +24,9 @@ export function SessionTerminalInputOutput({
 }) {
   const isHostShortcut = useTerminalHostShortcut();
   return (
-    <Suspense fallback={<Skeleton className="h-32 w-full max-w-160 rounded-lg" />}>
+    <Suspense fallback={<Skeleton className="h-32 w-full rounded-lg" />}>
       <SessionTerminalBlock
+        className="max-w-none"
         blockId={`terminal-input:${request.id}`}
         isHostShortcut={isHostShortcut}
         preview=""

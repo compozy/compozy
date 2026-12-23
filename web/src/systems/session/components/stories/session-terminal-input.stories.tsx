@@ -38,8 +38,9 @@ const meta: Meta<typeof SessionTerminalInputList> = {
     onOpenTerminal: fn(),
     renderOutput: item => (
       <SessionTerminalBlock
+        className="max-w-none"
         blockId={item.request.id}
-        preview={"$ sudo softwareupdate --install --all\n[sudo] password for pedro:"}
+        preview={"$ sudo softwareupdate --install --all\r\n[sudo] password for pedro:"}
         terminalId={item.request.terminal_id}
         title={item.program ?? item.request.terminal_id}
       />
