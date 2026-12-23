@@ -145,7 +145,7 @@ describe("BrowserWorkspaceJournal", () => {
   it("shows a login import and its removal without a tab", async () => {
     const { client, list, facets } = journal();
     await screen.findByText("Previous page");
-    const login = {
+    const login: BrowserJournalEntry = {
       ...row,
       tab_id: "browser_logins",
       tab_title: "",
@@ -180,7 +180,7 @@ describe("BrowserWorkspaceJournal", () => {
     expect(screen.queryByText(tabLabel(""))).not.toBeInTheDocument();
     await userEvent.click(screen.getByLabelText("Tab"));
     expect(await screen.findByRole("option", { name: /Checkout/ })).toBeVisible();
-    expect(screen.getAllByRole("option")).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
     await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByRole("button", { name: "Imported Chrome logins" }));
     const drawer = await screen.findByRole("dialog", { name: "Entry details" });
