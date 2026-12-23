@@ -2,7 +2,7 @@
 
 import * as m from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
-import { useEffect, useRef, type ReactNode, type Ref } from "react";
+import { useEffect, useRef } from "react";
 
 import { Button, cn, Input } from "@compozy/ui";
 
@@ -17,9 +17,6 @@ export interface TerminalInputRequestFormProps {
   /** An answer or a refusal of this request is on its way. */
   disabled?: boolean;
   size?: "sm" | "default";
-  formRef?: Ref<HTMLFormElement>;
-  /** Actions of the surface, before the two answers. */
-  children?: ReactNode;
   onAnswer: (input: string) => void;
   onReject: () => void;
 }
@@ -37,8 +34,6 @@ export function TerminalInputRequestForm({
   labelledBy,
   disabled = false,
   size = "default",
-  formRef,
-  children,
   onAnswer,
   onReject,
 }: TerminalInputRequestFormProps) {
@@ -54,7 +49,6 @@ export function TerminalInputRequestForm({
 
   return (
     <form
-      ref={formRef}
       className="flex flex-wrap items-center justify-end gap-2"
       onSubmit={event => {
         event.preventDefault();
@@ -83,8 +77,7 @@ export function TerminalInputRequestForm({
           type={request.redacted ? "password" : "text"}
         />
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
-        {children}
+      <div className="flex shrink-0 items-center gap-2">
         <Button
           data-testid={`terminal-input-request-decline-${request.id}`}
           disabled={disabled}
