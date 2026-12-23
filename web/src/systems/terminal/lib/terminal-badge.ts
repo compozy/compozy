@@ -44,11 +44,6 @@ export function projectTerminalBadge(input: TerminalBadgeInput): TerminalBadgePr
   return { scopeKey: input.scopeKey, count: total === 0 ? undefined : total };
 }
 
-/** Whether any terminal in scope is alive — the dock's running dot. */
-export function terminalsRunning(terminals: readonly Pick<TerminalInfo, "state">[]): boolean {
-  return terminals.some(terminal => terminal.state === "running");
-}
-
 export interface TerminalIndicator {
   kind: "input" | "bell" | "running" | "exit";
   state: StateGlyphState;

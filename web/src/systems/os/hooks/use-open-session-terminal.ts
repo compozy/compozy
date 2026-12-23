@@ -37,7 +37,11 @@ export function useOpenSessionTerminal(): OpenSessionTerminal | null {
     const sibling = open
       ? undefined
       : shownTerminalWindows(windows, activeDesktopId, siblingIds)[0];
-    if (sibling && (await shell.coordinator.userRetarget(sibling.id, target))) return sibling.id;
+    if (sibling && (await shell.coordinator.userRetarget(sibling.id, target))) {
+      // A retarget changes the window and leaves the focus where it was.
+      await shell.coordinator.userActivateWindow(sibling.id);
+      return sibling.id;
+    }
     return shell.coordinator.userOpen({ ...target, placement: "split" });
   };
 }

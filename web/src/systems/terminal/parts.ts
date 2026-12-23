@@ -11,6 +11,12 @@ export {
   type TerminalApprovalDetailProps,
 } from "./components/terminal-approval-detail";
 export { TerminalGrantRow } from "./components/terminal-grant-row";
+export {
+  TerminalListRow,
+  TerminalListRowLabel,
+  type TerminalListRowLabelProps,
+  type TerminalListRowProps,
+} from "./components/terminal-list-row";
 export { useKnownTerminalTitle } from "./hooks/use-known-terminal-title";
 export {
   isTerminalBroaderDecisionForbidden,
@@ -68,7 +74,6 @@ export {
 // belongs on the emulator-free entry alongside the other mention-only surfaces.
 export {
   projectTerminalBadge,
-  terminalsRunning,
   type TerminalBadgeInput,
   type TerminalBadgeProjection,
 } from "./lib/terminal-badge";
@@ -79,7 +84,15 @@ export {
   holdPendingTerminalCommand,
   takePendingTerminalCommand,
 } from "./lib/terminal-pending-command";
-export { createTerminal, TerminalApiError } from "./adapters/terminal-api";
+export {
+  closeTerminal,
+  createTerminal,
+  fetchTerminalActivity,
+  signalTerminal,
+  TerminalApiError,
+  TerminalProtocolError,
+  waitTerminal,
+} from "./adapters/terminal-api";
 export { useTerminalReplay } from "./hooks/use-terminal-replay";
 export { useTerminalCatalogStream } from "./hooks/use-terminal-catalog-stream";
 export {
@@ -98,4 +111,11 @@ export {
   type SessionTerminalState,
 } from "./lib/session-terminals";
 export { terminalCatalogQuery, terminalScope } from "./lib/catalog-query";
-export type { TerminalExit, TerminalInfo, TerminalRunState, TerminalSignal } from "./types";
+export { terminalKeys } from "./lib/query-keys";
+export type {
+  TerminalActivity,
+  TerminalExit,
+  TerminalInfo,
+  TerminalSignal,
+  TerminalViewerIdentity,
+} from "./types";

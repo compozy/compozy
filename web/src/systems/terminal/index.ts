@@ -36,7 +36,6 @@ export {
 } from "./lib/asciicast";
 export {
   projectTerminalBadge,
-  terminalsRunning,
   type TerminalBadgeInput,
   type TerminalBadgeProjection,
 } from "./lib/terminal-badge";
@@ -160,6 +159,12 @@ export {
   TerminalNotFoundState,
 } from "./components/terminal-empty-states";
 export { TerminalGrantRow } from "./components/terminal-grant-row";
+export {
+  TerminalListRow,
+  TerminalListRowLabel,
+  type TerminalListRowLabelProps,
+  type TerminalListRowProps,
+} from "./components/terminal-list-row";
 export {
   isTerminalBroaderDecisionForbidden,
   terminalGrantFromToolGrant,

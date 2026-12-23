@@ -1,0 +1,108 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_work";
+
+import {
+  sessionTerminalTitle,
+  type SessionTerminal,
+  type SessionTerminals,
+} from "@/systems/terminal/parts";
+
+/** What the session header says about the terminals of one session and its subagents. */
+export interface SessionTerminalSummary {
+  /** Terminals that still hold a process. */
+  count: number;
+  mark: SessionTerminals["mark"];
+  /** Titles of the terminals that wait for the operator. */
+  waiting: readonly string[];
+  /** Titles of the terminals that run a program. */
+  running: readonly string[];
+  /** The last read failed and no terminal is known. */
+  unavailable: boolean;
+}
+
+const MAX_COUNT = 99;
+/** More names than this read as a number. */
+const MAX_NAMES = 3;
+/** Ended terminals that the list still offers for their output. */
+const MAX_EXITED = 3;
+
+export function sessionTerminalSummary(
+  { terminals, liveCount, mark }: SessionTerminals,
+  unavailable: boolean,
+  locale: Locale
+): SessionTerminalSummary {
+  const titles = (state: SessionTerminal["state"]) =>
+    terminals.flatMap(row =>
+      row.state === state ? [sessionTerminalTitle(row.terminal, locale)] : []
+    );
+  return {
+    count: liveCount,
+    mark,
+    waiting: titles("input"),
+    running: titles("running"),
+    unavailable,
+  };
+}
+
+/** Every live terminal, then the newest few that ended. */
+export function listedSessionTerminals(terminals: readonly SessionTerminal[]): SessionTerminal[] {
+  const exited = terminals.filter(row => row.state === "exited").slice(0, MAX_EXITED);
+  return [...terminals.filter(row => row.state !== "exited"), ...exited];
+}
+
+/** The number on the button. No terminals show nothing. */
+export function sessionTerminalCount(
+  { count, unavailable }: SessionTerminalSummary,
+  locale: Locale
+): string | null {
+  if (unavailable || count === 0) return null;
+  return count > MAX_COUNT ? `${MAX_COUNT}+` : count.toLocaleString(locale);
+}
+
+/** "2 open". The words keep the exact number when the button shows "99+". */
+export function sessionTerminalsOpen(
+  { count, unavailable }: SessionTerminalSummary,
+  locale: Locale
+): string | null {
+  if (unavailable || count === 0) return null;
+  const value = count.toLocaleString(locale);
+  return count === 1
+    ? m.session_work_terminal_open_one({ count: value }, { locale })
+    : m.session_work_terminal_open_many({ count: value }, { locale });
+}
+
+function nameList(names: readonly string[], locale: Locale): string {
+  return new Intl.ListFormat(locale, { type: "conjunction" }).format(names);
+}
+
+/** The states in words, in the order of the marks, for the tooltip and the accessible name. */
+export function sessionTerminalLines(
+  { waiting, running, unavailable }: SessionTerminalSummary,
+  locale: Locale
+): string[] {
+  if (unavailable) return [m.session_work_terminal_unavailable({}, { locale })];
+  const lines: string[] = [];
+  if (waiting.length > MAX_NAMES) {
+    const count = waiting.length.toLocaleString(locale);
+    lines.push(m.session_work_terminal_waiting_count({ count }, { locale }));
+  } else if (waiting.length > 0) {
+    const names = nameList(waiting, locale);
+    lines.push(
+      waiting.length === 1
+        ? m.session_work_terminal_waiting_one({ names }, { locale })
+        : m.session_work_terminal_waiting_many({ names }, { locale })
+    );
+  }
+  if (running.length > MAX_NAMES) {
+    const count = running.length.toLocaleString(locale);
+    lines.push(m.session_work_terminal_running_count({ count }, { locale }));
+  } else if (running.length > 0) {
+    const names = nameList(running, locale);
+    lines.push(
+      running.length === 1
+        ? m.session_work_terminal_running_one({ names }, { locale })
+        : m.session_work_terminal_running_many({ names }, { locale })
+    );
+  }
+  return lines;
+}

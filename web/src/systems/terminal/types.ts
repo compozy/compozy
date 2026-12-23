@@ -19,7 +19,6 @@ type TerminalReadQuery = NonNullable<operations["readTerminal"]["parameters"]["q
 
 export type TerminalActorKind = TerminalJournalResponse["entries"][number]["actor"]["kind"];
 export type TerminalMode = TerminalInfo["mode"];
-export type TerminalRunState = TerminalInfo["state"];
 export type TerminalExitCause = NonNullable<TerminalInfo["exit"]>["cause"];
 export type TerminalSignal = TerminalSignalRequest["signal"];
 export type TerminalBoundRun = NonNullable<TerminalInfo["bound_run"]>;

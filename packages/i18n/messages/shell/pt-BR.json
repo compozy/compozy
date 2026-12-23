@@ -294,5 +294,9 @@
     "shell_show_1_worktree_of": "Mostrar 1 worktree de {label}",
     "shell_show_worktrees_of": "Mostrar {count} worktrees de {label}",
     "shell_record_dismissed_files_branches_sessions_and_run_history": "Registro removido. Arquivos, branches, sessões e histórico de execuções foram preservados.",
-    "shell_record_dismissed_files_sessions_and_run_history_are": "Registro removido. Arquivos, sessões e histórico de execuções foram preservados."
+    "shell_record_dismissed_files_sessions_and_run_history_are": "Registro removido. Arquivos, sessões e histórico de execuções foram preservados.",
+    "shell_needs_input": "Aguardando entrada",
+    "shell_no_session": "Sem sessão",
+    "shell_one_idle_terminal": "1 ocioso",
+    "shell_idle_terminals": "{count} ociosos"
 }

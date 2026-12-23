@@ -269,6 +269,9 @@
     "terminal_error_add_draft": "Add to draft",
     "terminal_focus_request": "Go to the input request",
     "terminal_zoom_reset": "Reset font size",
+    "terminal_state_idle": "Idle",
+    "terminal_stop_title": "Stop {title}",
+    "terminal_stopping_title": "Stopping {title}",
     "terminal_none_open": "No terminal is open in this project",
     "terminal_close_ended": "Close",
     "terminal_open_owner_session": "Open session {title}"
