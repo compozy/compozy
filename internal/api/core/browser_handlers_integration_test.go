@@ -48,16 +48,14 @@ func browserCheck(t *testing.T, err error) {
 }
 func browserHTTP(t *testing.T, m core.BrowserService, opts ...httpapi.Option) string {
 	t.Helper()
-	srv, err := httpapi.New(
-		append(
-			opts,
-			httpapi.WithHost("127.0.0.1"),
-			httpapi.WithPort(0),
-			httpapi.WithSessionManager(browserSessions{}),
-			httpapi.WithObserver(browserObserver{}),
-			httpapi.WithWorkspaceResolver(browserWorkspace{}),
-			httpapi.WithBrowser(m),
-		)...)
+	srv, err := httpapi.New(append([]httpapi.Option{
+		httpapi.WithHost("127.0.0.1"),
+		httpapi.WithPort(0),
+		httpapi.WithSessionManager(browserSessions{}),
+		httpapi.WithObserver(browserObserver{}),
+		httpapi.WithWorkspaceResolver(browserWorkspace{}),
+		httpapi.WithBrowser(m),
+	}, opts...)...)
 	browserCheck(t, err)
 	browserCheck(t, srv.Start(t.Context()))
 	t.Cleanup(func() {
@@ -69,7 +67,7 @@ func browserHTTP(t *testing.T, m core.BrowserService, opts ...httpapi.Option) st
 	})
 	return fmt.Sprintf("http://127.0.0.1:%d", srv.Port())
 }
-func browserSocket(t *testing.T, m core.BrowserService) *http.Client {
+func browserSocket(t *testing.T, m core.BrowserService, opts ...udsapi.Option) *http.Client {
 	t.Helper()
 	// Keep the socket below the 103-byte limit regardless of TMPDIR and the subtest name.
 	socketDir, err := os.MkdirTemp("/tmp", "cz-br-")
@@ -80,13 +78,13 @@ func browserSocket(t *testing.T, m core.BrowserService) *http.Client {
 		}
 	})
 	path := filepath.Join(socketDir, "api.sock")
-	srv, err := udsapi.New(
+	srv, err := udsapi.New(append([]udsapi.Option{
 		udsapi.WithSocketPath(path),
 		udsapi.WithSessionManager(browserSessions{}),
 		udsapi.WithObserver(browserObserver{}),
 		udsapi.WithWorkspaceResolver(browserWorkspace{}),
 		udsapi.WithBrowser(m),
-	)
+	}, opts...)...)
 	browserCheck(t, err)
 	browserCheck(t, srv.Start(t.Context()))
 	client := &http.Client{

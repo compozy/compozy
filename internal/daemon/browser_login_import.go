@@ -131,10 +131,11 @@ func (r browserLoginReports) report(ctx context.Context, event importer.Event) {
 // record writes in the User scope, because the logins belong to the CompozyOS profile and not to a project.
 // The app has a label for the kind, so the entry has no summary.
 func (r browserLoginReports) record(ctx context.Context, event importer.Event, kind string) error {
+	tab := &browser.TabSnapshot{TabID: browserLoginResource, BrowserProfile: importer.DefaultDestination}
 	return r.journal.Record(ctx, browser.Actor{
 		Kind: browser.ActorHuman, ID: event.CallerID, ProfileID: event.ProfileID,
 		WorkspaceID: workspaceaccess.UserSelector,
-	}, &browser.TabSnapshot{TabID: browserLoginResource, BrowserProfile: "default"}, nil, browser.JournalEntry{
+	}, tab, nil, browser.JournalEntry{
 		Kind: kind, TabTitle: "Chrome logins", CreatedAt: r.now().UTC(),
 	})
 }
