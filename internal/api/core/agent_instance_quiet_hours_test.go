@@ -47,6 +47,12 @@ func testQuietAgentHours(t *testing.T) {
 				}
 			})
 			for _, name := range []string{"healthy", "missing-definition", "missing-workspace"} {
+				if err := db.InsertWorkspace(
+					t.Context(),
+					workspacepkg.Workspace{ID: name, Name: name, RootDir: t.TempDir()},
+				); err != nil {
+					t.Fatal(err)
+				}
 				_, _, err := db.Instances().AdmitCreate(t.Context(), agentinstance.Instance{
 					AgentName:         name,
 					WorkspaceID:       name,

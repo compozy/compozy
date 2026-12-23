@@ -38,7 +38,7 @@ func (s *Service) loadAccessible(ctx context.Context, id string, access AccessFi
 	if err != nil {
 		return Case{}, 0, err
 	}
-	value, err := AssembleForAccess(snapshot, access)
+	value, err := AssembleForAccess(&snapshot, access)
 	return value, snapshot.Revision, err
 }
 
@@ -50,7 +50,7 @@ func (s *Service) Attempts(ctx context.Context, id string, q AttemptsQuery, acce
 		q.Limit = 20
 	}
 	if q.Limit < 1 || q.Limit > 100 {
-		return AttemptsPage{}, &FilterError{Field: "limit"}
+		return AttemptsPage{}, &FilterError{Field: fieldLimit}
 	}
 	value, revision, err := s.loadAccessible(ctx, id, access)
 	if err != nil {
@@ -62,61 +62,63 @@ func (s *Service) Attempts(ctx context.Context, id string, q AttemptsQuery, acce
 	}
 	var position AttemptCursor
 	if q.Cursor != "" {
-		position, err = listcursor.Decode[AttemptCursor](q.Cursor, 1, "case_attempts", fingerprint, 0)
+		position, err = listcursor.Decode[AttemptCursor](q.Cursor, 1, tableCaseAttempts, fingerprint, 0)
 		if err != nil || position.CaseID != id || position.StepID != q.StepID || position.Revision != revision {
 			return AttemptsPage{}, ErrCursorInvalid
 		}
 		q.AttemptID = position.SelectedAttemptID
 	}
-	for _, step := range value.Steps {
-		if step.ID != q.StepID {
+	for i := range value.Steps {
+		if value.Steps[i].ID != q.StepID {
 			continue
 		}
-		if step.Accessible != nil && !*step.Accessible {
-			q.AttemptID = ""
-		}
-		if !slices.ContainsFunc(step.Attempts, func(a Attempt) bool { return a.ID == q.AttemptID }) {
-			q.AttemptID = ""
-		}
-		page := AttemptsPage{Attempts: []Attempt{}, Total: step.AttemptsTotal}
-		extra := func(a Attempt) bool {
-			return a.ID == step.ChosenAttemptID || a.ID == q.AttemptID || a.WaitingOn == "operator"
-		}
-		candidates := slices.DeleteFunc(slices.Clone(step.Attempts), func(a Attempt) bool {
-			return q.Cursor != "" &&
-				(extra(a) || cmp.Or(cmp.Compare(a.StartedAt, position.StartedAt), cmp.Compare(a.ID, position.AttemptID)) <= 0)
-		})
-		n := min(q.Limit, len(candidates))
-		page.Attempts = append(page.Attempts, candidates[:n]...)
-		if n < len(candidates) {
-			last := candidates[n-1]
-			page.NextCursor, err = listcursor.Encode(
-				1,
-				"case_attempts",
-				fingerprint,
-				AttemptCursor{
-					CaseID:            id,
-					StepID:            step.ID,
-					StartedAt:         last.StartedAt,
-					AttemptID:         last.ID,
-					Revision:          revision,
-					SelectedAttemptID: q.AttemptID,
-				},
-			)
-			if err != nil {
-				return AttemptsPage{}, err
-			}
-		}
-		if q.Cursor == "" {
-			for _, a := range candidates[n:] {
-				if extra(a) {
-					page.Attempts = append(page.Attempts, a)
-				}
-			}
-		}
-		return page, nil
+		next := AttemptCursor{CaseID: id, StepID: q.StepID, Revision: revision}
+		return stepAttemptsPage(&value.Steps[i], q, position, next, fingerprint)
 	}
 	return AttemptsPage{}, ErrNotFound
+}
+
+// stepAttemptsPage cuts one page of a step. The first page also carries the chosen, selected and waiting attempts.
+func stepAttemptsPage(
+	step *Step,
+	q AttemptsQuery,
+	position, next AttemptCursor,
+	fingerprint string,
+) (AttemptsPage, error) {
+	denied := step.Accessible != nil && !*step.Accessible
+	if denied || !slices.ContainsFunc(step.Attempts, func(a Attempt) bool { return a.ID == q.AttemptID }) {
+		q.AttemptID = ""
+	}
+	page := AttemptsPage{Attempts: []Attempt{}, Total: step.AttemptsTotal}
+	extra := func(a Attempt) bool {
+		return a.ID == step.ChosenAttemptID || a.ID == q.AttemptID || a.WaitingOn == actorOperator
+	}
+	candidates := slices.DeleteFunc(slices.Clone(step.Attempts), func(a Attempt) bool {
+		if q.Cursor == "" {
+			return false
+		}
+		order := cmp.Or(cmp.Compare(a.StartedAt, position.StartedAt), cmp.Compare(a.ID, position.AttemptID))
+		return extra(a) || order <= 0
+	})
+	n := min(q.Limit, len(candidates))
+	page.Attempts = append(page.Attempts, candidates[:n]...)
+	if n < len(candidates) {
+		last := candidates[n-1]
+		next.StartedAt, next.AttemptID, next.SelectedAttemptID = last.StartedAt, last.ID, q.AttemptID
+		cursor, err := listcursor.Encode(1, tableCaseAttempts, fingerprint, next)
+		if err != nil {
+			return AttemptsPage{}, err
+		}
+		page.NextCursor = cursor
+	}
+	if q.Cursor == "" {
+		for _, a := range candidates[n:] {
+			if extra(a) {
+				page.Attempts = append(page.Attempts, a)
+			}
+		}
+	}
+	return page, nil
 }
 
 type eventCursor struct {
@@ -125,41 +127,33 @@ type eventCursor struct {
 	Offset   int
 }
 
+func validateEventsQuery(q *EventsQuery) error {
+	if q.From != "" && q.From != "start" && q.From != "end" {
+		return &FilterError{Field: "from"}
+	}
+	q.Kinds = uniqueKeys(q.Kinds)
+	known := []string{
+		kindSignalCollected, "proposed", kindPicked, kindDelegated, kindReturned, statusFailed, kindRetried,
+		statusStalled, kindResumed, "waiting_operator", statusInterrupted, statusCanceled, "prompted", "rejected",
+		"withdrawn", kindOutcome,
+	}
+	for _, kind := range q.Kinds {
+		if !slices.Contains(known, kind) {
+			return &FilterError{Field: "kind"}
+		}
+	}
+	return nil
+}
+
 func (s *Service) Events(ctx context.Context, id string, q EventsQuery, access AccessFilter) (EventsPage, error) {
 	if q.Limit == 0 {
 		q.Limit = 50
 	}
 	if q.Limit < 1 || q.Limit > 100 {
-		return EventsPage{}, &FilterError{Field: "limit"}
+		return EventsPage{}, &FilterError{Field: fieldLimit}
 	}
-	if q.From != "" && q.From != "start" && q.From != "end" {
-		return EventsPage{}, &FilterError{Field: "from"}
-	}
-	q.Kinds = uniqueKeys(q.Kinds)
-	for _, kind := range q.Kinds {
-		if !slices.Contains(
-			[]string{
-				"signal_collected",
-				"proposed",
-				"picked",
-				"delegated",
-				"returned",
-				"failed",
-				"retried",
-				"stalled",
-				"resumed",
-				"waiting_operator",
-				"interrupted",
-				"canceled",
-				"prompted",
-				"rejected",
-				"withdrawn",
-				"outcome",
-			},
-			kind,
-		) {
-			return EventsPage{}, &FilterError{Field: "kind"}
-		}
+	if err := validateEventsQuery(&q); err != nil {
+		return EventsPage{}, err
 	}
 	value, revision, err := s.loadAccessible(ctx, id, access)
 	if err != nil {

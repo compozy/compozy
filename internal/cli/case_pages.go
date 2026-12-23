@@ -20,13 +20,13 @@ type caseHistoryClient interface {
 
 func (c *daemonClient) GetCaseAttempts(ctx context.Context, id string, q url.Values) (cases.AttemptsPage, error) {
 	var page cases.AttemptsPage
-	err := c.doJSON(ctx, http.MethodGet, "/api/cases/"+url.PathEscape(id)+"/attempts", q, nil, &page)
+	err := c.doJSON(ctx, http.MethodGet, cliCasesPath+url.PathEscape(id)+"/attempts", q, nil, &page)
 	return page, err
 }
 
 func (c *daemonClient) GetCaseEvents(ctx context.Context, id string, q url.Values) (cases.EventsPage, error) {
 	var page cases.EventsPage
-	err := c.doJSON(ctx, http.MethodGet, "/api/cases/"+url.PathEscape(id)+"/events", q, nil, &page)
+	err := c.doJSON(ctx, http.MethodGet, cliCasesPath+url.PathEscape(id)+cliEventsPath, q, nil, &page)
 	return page, err
 }
 
@@ -58,10 +58,10 @@ func newCaseAttemptsCommand(deps commandDeps) *cobra.Command {
 				cmd.Context(),
 				args[0],
 				url.Values{
-					"step_id":    {step},
-					"attempt_id": {selected},
-					"cursor":     {cursor},
-					"limit":      {strconv.Itoa(limit)},
+					"step_id":       {step},
+					cliAttemptIDKey: {selected},
+					cliCursorKey:    {cursor},
+					listLimitField:  {strconv.Itoa(limit)},
 				},
 			)
 			if err != nil {
@@ -75,7 +75,7 @@ func newCaseAttemptsCommand(deps commandDeps) *cobra.Command {
 					human: func() (string, error) {
 						var out strings.Builder
 						for _, a := range page.Attempts {
-							sessionID, duration := "", OutputHuman.label("Unknown")
+							sessionID, duration := "", OutputHuman.label(cliUnknownLabel)
 							if a.Session != nil && a.Session.Accessible {
 								sessionID = a.Session.SessionID
 							}
@@ -119,9 +119,9 @@ func newCaseAttemptsCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&step, "step", "", "Step identifier")
-	cmd.Flags().StringVar(&selected, "attempt", "", "Include an accessible attempt")
-	cmd.Flags().StringVar(&cursor, "cursor", "", "Snapshot continuation")
-	cmd.Flags().IntVar(&limit, "limit", 20, "Page size, 1 to 100")
+	cmd.Flags().StringVar(&selected, automationAttemptKey, "", "Include an accessible attempt")
+	cmd.Flags().StringVar(&cursor, cliCursorKey, "", "Snapshot continuation")
+	cmd.Flags().IntVar(&limit, listLimitField, 20, "Page size, 1 to 100")
 	return cmd
 }
 
@@ -141,7 +141,12 @@ func newCaseEventsCommand(deps commandDeps) *cobra.Command {
 			page, err := client.GetCaseEvents(
 				cmd.Context(),
 				args[0],
-				url.Values{"kind": kinds, "cursor": {cursor}, "from": {from}, "limit": {strconv.Itoa(limit)}},
+				url.Values{
+					"kind":         kinds,
+					cliCursorKey:   {cursor},
+					"from":         {from},
+					listLimitField: {strconv.Itoa(limit)},
+				},
 			)
 			if err != nil {
 				return err
@@ -182,7 +187,7 @@ func newCaseEventsCommand(deps commandDeps) *cobra.Command {
 	}
 	cmd.Flags().StringArrayVar(&kinds, "kind", nil, "Event kinds to include")
 	cmd.Flags().StringVar(&from, "from", "start", "Start at the oldest or newest page")
-	cmd.Flags().StringVar(&cursor, "cursor", "", "Snapshot continuation")
-	cmd.Flags().IntVar(&limit, "limit", 50, "Page size, 1 to 100")
+	cmd.Flags().StringVar(&cursor, cliCursorKey, "", "Snapshot continuation")
+	cmd.Flags().IntVar(&limit, listLimitField, 50, "Page size, 1 to 100")
 	return cmd
 }

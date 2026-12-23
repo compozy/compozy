@@ -50,7 +50,7 @@ func (g *SessionRepo) RecordCaseTurnEnd(
 				); err != nil {
 					return err
 				}
-				if a.Kind == "delegated" || a.LastStatus == "stalled" {
+				if a.Kind == caseKindDelegated || a.LastStatus == caseStatusStalled {
 					return nil
 				}
 				if a.EndedAt != "" {
@@ -132,67 +132,72 @@ func recordCaseSessionActivity(
 		if activity.TurnStartedAt != nil {
 			started = *activity.TurnStartedAt
 		}
-		rule := "picked_turn"
-		if a.Kind == "prompted" {
-			rule = "message_turn"
+		rule := caseRulePickedTurn
+		if a.Kind == caseKindPrompted {
+			rule = caseRuleMessageTurn
 		}
 		if a.WholeSession != 0 {
-			rule = "created_for_case"
+			rule = caseRuleCreatedForCase
 		}
 		recordCaseTurnStart(ctx, exec, a, activity.TurnID, rule, started)
 		caseSavepoint(ctx, exec, "stall", &a.CaseID, a.ID, now, func() error {
-			last, err := q.GetLatestCaseStall(ctx, sql.NullString{String: a.ID, Valid: true})
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-			stalled := update.Liveness.StallState == store.SessionStallStateDetected
-			if stalled == (last.Kind == "stall_detected") {
-				return nil
-			}
-			kind, at := "stall_cleared", store.FormatTimestamp(now)
-			since := ""
-			if stalled {
-				kind = "stall_detected"
-				if activity.LastActivityAt != nil {
-					since = store.FormatTimestamp(*activity.LastActivityAt)
-				}
-			}
-			detail, err := json.Marshal(struct {
-				Since  string `json:"since"`
-				Reason string `json:"reason"`
-			}{since, update.Liveness.StallReason})
-			if err != nil {
-				return err
-			}
-			if err := q.InsertCaseFact(
-				ctx,
-				sqlcgen.InsertCaseFactParams{
-					ID:        kind + "_" + a.ID + "_" + at,
-					CaseID:    a.CaseID,
-					AttemptID: sql.NullString{String: a.ID, Valid: true},
-					Kind:      kind,
-					At:        at,
-					Detail:    string(detail),
-				},
-			); err != nil {
-				return err
-			}
-			status := "running"
-			if stalled {
-				status = "stalled"
-			}
-			if _, err := q.SetCaseAttemptStatus(
-				ctx,
-				sqlcgen.SetCaseAttemptStatusParams{ID: a.ID, LastStatus: status, EndedAt: a.EndedAt, Error: a.Error},
-			); err != nil {
-				return err
-			}
-			return q.MarkCaseDirty(
-				ctx,
-				sqlcgen.MarkCaseDirtyParams{ID: a.CaseID, UpdatedAt: store.FormatTimestamp(now)},
-			)
+			return writeCaseStall(ctx, q, &a, update.Liveness, now)
 		})
 	}
+}
+
+// writeCaseStall records a change between stalled and running on one attempt.
+func writeCaseStall(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	a *sqlcgen.CaseAttempt,
+	liveness *store.SessionLivenessMeta,
+	now time.Time,
+) error {
+	last, err := q.GetLatestCaseStall(ctx, sql.NullString{String: a.ID, Valid: true})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	stalled := liveness.StallState == store.SessionStallStateDetected
+	if stalled == (last.Kind == caseFactStallDetected) {
+		return nil
+	}
+	kind, at := caseFactStallCleared, store.FormatTimestamp(now)
+	since := ""
+	status := goalJudgeStatusRunning
+	if stalled {
+		kind, status = caseFactStallDetected, caseStatusStalled
+		if liveness.Activity.LastActivityAt != nil {
+			since = store.FormatTimestamp(*liveness.Activity.LastActivityAt)
+		}
+	}
+	detail, err := json.Marshal(struct {
+		Since  string `json:"since"`
+		Reason string `json:"reason"`
+	}{since, liveness.StallReason})
+	if err != nil {
+		return err
+	}
+	if err := q.InsertCaseFact(
+		ctx,
+		sqlcgen.InsertCaseFactParams{
+			ID:        kind + "_" + a.ID + "_" + at,
+			CaseID:    a.CaseID,
+			AttemptID: sql.NullString{String: a.ID, Valid: true},
+			Kind:      kind,
+			At:        at,
+			Detail:    string(detail),
+		},
+	); err != nil {
+		return err
+	}
+	if _, err := q.SetCaseAttemptStatus(
+		ctx,
+		sqlcgen.SetCaseAttemptStatusParams{ID: a.ID, LastStatus: status, EndedAt: a.EndedAt, Error: a.Error},
+	); err != nil {
+		return err
+	}
+	return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: a.CaseID, UpdatedAt: at})
 }
 
 func recordCaseSessionDelete(ctx context.Context, exec globalSQLExecutor, sessionID string, now time.Time) {
@@ -207,7 +212,7 @@ func recordCaseSessionDelete(ctx context.Context, exec globalSQLExecutor, sessio
 			if a.SessionDeletedAt.Valid {
 				return nil
 			}
-			if a.SubagentID != "" && a.LastStatus != "stalled" {
+			if a.SubagentID != "" && a.LastStatus != caseStatusStalled {
 				sub, err := q.GetSubagent(ctx, a.SubagentID)
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
 					return err

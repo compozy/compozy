@@ -27,23 +27,7 @@ func (r *CaseRepo) Find(
 	access cases.AccessFilter,
 ) (page cases.Page, err error) {
 	page = cases.Page{Cases: []cases.Summary{}, Stage: query.Stage}
-	bound := query
-	bound.Cursor = ""
-	fingerprint, err := listcursor.Fingerprint(struct {
-		Query  cases.Query
-		Access cases.AccessFilter
-	}{bound, access})
-	if err != nil {
-		return page, err
-	}
-	position := casePosition{At: store.FormatTimestamp(r.now())}
-	if query.Cursor != "" {
-		position, err = listcursor.Decode[casePosition](query.Cursor, 1, "cases", fingerprint, 4096)
-		if err != nil {
-			return page, cases.ErrCursorInvalid
-		}
-	}
-	where, args, err := casePredicate(query, access)
+	search, err := r.prepareCaseSearch(query, access)
 	if err != nil {
 		return page, err
 	}
@@ -57,133 +41,271 @@ func (r *CaseRepo) Find(
 			err = errors.Join(err, rollbackErr)
 		}
 	}()
-	stage := "1"
-	if query.Stage == "worked" {
-		stage = "c.worked = 1"
-	} else if query.Stage == "no_work" {
-		stage = "c.worked = 0"
-	}
-	cutoff := fmt.Sprintf("?%d", len(args)+1)
-	countSQL := "SELECT COALESCE(SUM(CASE WHEN " + stage + " THEN 1 ELSE 0 END),0), COALESCE(SUM(CASE WHEN c.worked = 0 THEN 1 ELSE 0 END),0), COALESCE(SUM(CASE WHEN c.updated_at > " + cutoff + " AND " + stage + " THEN 1 ELSE 0 END),0) FROM cases c WHERE " + where
-	countArgs := append(append([]any{}, args...), position.At)
-	if err = tx.QueryRowContext(ctx, countSQL, countArgs...).
-		Scan(&page.Total, &page.NoWorkTotal, &page.ChangedSince); err != nil {
+	if err := search.count(ctx, tx, &page); err != nil {
 		return page, err
 	}
-	selectSQL := "SELECT c.id, c.needs_operator, c.updated_at FROM cases c WHERE " + where + " AND " + stage + " AND c.updated_at <= " + cutoff
-	selectArgs := append(append([]any{}, args...), position.At)
-	if position.ID != "" {
-		selectSQL += " AND (c.needs_operator,c.updated_at,c.id) < (?,?,?)"
-		selectArgs = append(selectArgs, position.NeedsOperator, position.UpdatedAt, position.ID)
-	}
-	selectSQL += " ORDER BY c.needs_operator DESC,c.updated_at DESC,c.id DESC LIMIT ?"
-	selectArgs = append(selectArgs, query.Limit+1)
-	rows, err := tx.QueryContext(ctx, selectSQL, selectArgs...)
+	positions, err := search.positions(ctx, tx)
 	if err != nil {
-		return page, err
-	}
-	positions := []casePosition{}
-	for rows.Next() {
-		p := casePosition{At: position.At}
-		if err = rows.Scan(&p.ID, &p.NeedsOperator, &p.UpdatedAt); err != nil {
-			return page, errors.Join(err, rows.Close())
-		}
-		positions = append(positions, p)
-	}
-	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
 		return page, err
 	}
 	if len(positions) > query.Limit {
 		positions = positions[:query.Limit]
-		page.NextCursor, err = listcursor.Encode(1, "cases", fingerprint, positions[len(positions)-1])
+		page.NextCursor, err = listcursor.Encode(1, "cases", search.fingerprint, positions[len(positions)-1])
 		if err != nil {
 			return page, err
 		}
 	}
 	q := sqlcgen.New(tx)
-	metadata, metadataErr := q.GetAppMetadata(ctx, caseBackfillKey)
-	if metadataErr != nil && !errors.Is(metadataErr, sql.ErrNoRows) {
-		return page, metadataErr
+	page.BackfillPending, err = caseBackfillPending(ctx, q)
+	if err != nil {
+		return page, err
 	}
-	positionState := caseBackfillPosition{}
-	if metadataErr == nil {
-		if err := json.Unmarshal([]byte(metadata), &positionState); err != nil {
-			return page, err
-		}
-	}
-	page.BackfillPending = !positionState.Complete
 	for _, p := range positions {
-		snapshot, err := loadCaseSnapshot(ctx, q, p.ID)
+		summary, err := catalogCase(ctx, q, p.ID, query.Search, access)
 		if err != nil {
 			return page, err
-		}
-		assembled, err := cases.AssembleForAccess(snapshot, access)
-		if err != nil {
-			return page, err
-		}
-		summary := assembled.Summary
-		if summary.Origin.Accessible && query.Search != "" {
-			needle := strings.ToLower(query.Search)
-			for _, signal := range summary.Origin.Signals {
-				if strings.Contains(strings.ToLower(signal.Key), needle) ||
-					strings.Contains(strings.ToLower(signal.Title), needle) ||
-					strings.Contains(strings.ToLower(signal.URL), needle) {
-					title, _ := cases.BoundText(signal.Title, 280)
-					summary.MatchedSignal = &cases.MatchedSignal{Key: signal.Key, Title: title}
-					break
-				}
-			}
-		}
-		summary.Title, _ = cases.BoundText(summary.Title, 280)
-		for i := range summary.Origin.Signals {
-			signal := &summary.Origin.Signals[i]
-			var clipped bool
-			signal.Title, clipped = cases.BoundText(signal.Title, 280)
-			signal.Truncated = signal.Truncated || clipped
-			signal.Summary, clipped = cases.BoundText(signal.Summary, 280)
-			signal.Truncated = signal.Truncated || clipped
-		}
-		if summary.Origin.Accessible {
-			signals := summary.Origin.Signals
-			if len(signals) > 0 {
-				summary.Origin.Signals = signals[:1]
-			}
 		}
 		page.Cases = append(page.Cases, summary)
 	}
 	return page, tx.Commit()
 }
 
+// caseSearch is one bound catalog query, shared by the counts and the page.
+type caseSearch struct {
+	where       string
+	args        []any
+	stage       string
+	position    casePosition
+	fingerprint string
+	limit       int
+}
+
+func (r *CaseRepo) prepareCaseSearch(query cases.Query, access cases.AccessFilter) (*caseSearch, error) {
+	bound := query
+	bound.Cursor = ""
+	fingerprint, err := listcursor.Fingerprint(struct {
+		Query  cases.Query
+		Access cases.AccessFilter
+	}{bound, access})
+	if err != nil {
+		return nil, err
+	}
+	search := &caseSearch{
+		fingerprint: fingerprint,
+		limit:       query.Limit,
+		position:    casePosition{At: store.FormatTimestamp(r.now())},
+		stage:       "1",
+	}
+	if query.Cursor != "" {
+		search.position, err = listcursor.Decode[casePosition](query.Cursor, 1, "cases", fingerprint, 4096)
+		if err != nil {
+			return nil, cases.ErrCursorInvalid
+		}
+	}
+	switch query.Stage {
+	case "worked":
+		search.stage = "c.worked = 1"
+	case "no_work":
+		search.stage = "c.worked = 0"
+	}
+	search.where, search.args, err = casePredicate(query, access)
+	if err != nil {
+		return nil, err
+	}
+	return search, nil
+}
+
+// cutoff is the placeholder that follows the predicate arguments.
+func (s *caseSearch) cutoff() string {
+	return fmt.Sprintf("?%d", len(s.args)+1)
+}
+
+func (s *caseSearch) boundArgs() []any {
+	return append(append([]any{}, s.args...), s.position.At)
+}
+
+func (s *caseSearch) count(ctx context.Context, tx *sql.Tx, page *cases.Page) error {
+	// #nosec G202 -- predicates are fixed templates with bound placeholders only.
+	statement := "SELECT COALESCE(SUM(CASE WHEN " + s.stage + " THEN 1 ELSE 0 END),0), " +
+		"COALESCE(SUM(CASE WHEN c.worked = 0 THEN 1 ELSE 0 END),0), " +
+		"COALESCE(SUM(CASE WHEN c.updated_at > " + s.cutoff() + " AND " + s.stage + " THEN 1 ELSE 0 END),0) " +
+		"FROM cases c WHERE " + s.where
+	return tx.QueryRowContext(ctx, statement, s.boundArgs()...).
+		Scan(&page.Total, &page.NoWorkTotal, &page.ChangedSince)
+}
+
+// positions reads one more row than the page, so the caller knows whether a next page exists.
+func (s *caseSearch) positions(ctx context.Context, tx *sql.Tx) ([]casePosition, error) {
+	// #nosec G202 -- predicates are fixed templates with bound placeholders only.
+	statement := "SELECT c.id, c.needs_operator, c.updated_at FROM cases c WHERE " + s.where +
+		" AND " + s.stage + " AND c.updated_at <= " + s.cutoff()
+	args := s.boundArgs()
+	if s.position.ID != "" {
+		statement += " AND (c.needs_operator,c.updated_at,c.id) < (?,?,?)"
+		args = append(args, s.position.NeedsOperator, s.position.UpdatedAt, s.position.ID)
+	}
+	statement += " ORDER BY c.needs_operator DESC,c.updated_at DESC,c.id DESC LIMIT ?"
+	args = append(args, s.limit+1)
+	rows, err := tx.QueryContext(ctx, statement, args...)
+	if err != nil {
+		return nil, err
+	}
+	positions := []casePosition{}
+	for rows.Next() {
+		p := casePosition{At: s.position.At}
+		if err := rows.Scan(&p.ID, &p.NeedsOperator, &p.UpdatedAt); err != nil {
+			return nil, errors.Join(err, rows.Close())
+		}
+		positions = append(positions, p)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	return positions, nil
+}
+
+func caseBackfillPending(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
+	metadata, err := q.GetAppMetadata(ctx, caseBackfillKey)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	position := caseBackfillPosition{}
+	if err := json.Unmarshal([]byte(metadata), &position); err != nil {
+		return false, err
+	}
+	return !position.Complete, nil
+}
+
+// catalogCase loads one case and bounds it to what a catalog row shows.
+func catalogCase(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id, search string,
+	access cases.AccessFilter,
+) (cases.Summary, error) {
+	snapshot, err := loadCaseSnapshot(ctx, q, id)
+	if err != nil {
+		return cases.Summary{}, err
+	}
+	assembled, err := cases.AssembleForAccess(&snapshot, access)
+	if err != nil {
+		return cases.Summary{}, err
+	}
+	summary := assembled.Summary
+	if summary.Origin.Accessible && search != "" {
+		summary.MatchedSignal = matchedCaseSignal(summary.Origin.Signals, search)
+	}
+	summary.Title, _ = cases.BoundText(summary.Title, 280)
+	boundCaseSignals(summary.Origin.Signals)
+	if summary.Origin.Accessible && len(summary.Origin.Signals) > 0 {
+		summary.Origin.Signals = summary.Origin.Signals[:1]
+	}
+	return summary, nil
+}
+
+func matchedCaseSignal(signals []cases.Signal, search string) *cases.MatchedSignal {
+	needle := strings.ToLower(search)
+	for index := range signals {
+		signal := &signals[index]
+		if strings.Contains(strings.ToLower(signal.Key), needle) ||
+			strings.Contains(strings.ToLower(signal.Title), needle) ||
+			strings.Contains(strings.ToLower(signal.URL), needle) {
+			title, _ := cases.BoundText(signal.Title, 280)
+			return &cases.MatchedSignal{Key: signal.Key, Title: title}
+		}
+	}
+	return nil
+}
+
+func boundCaseSignals(signals []cases.Signal) {
+	for i := range signals {
+		signal := &signals[i]
+		var clipped bool
+		signal.Title, clipped = cases.BoundText(signal.Title, 280)
+		signal.Truncated = signal.Truncated || clipped
+		signal.Summary, clipped = cases.BoundText(signal.Summary, 280)
+		signal.Truncated = signal.Truncated || clipped
+	}
+}
+
+// casePredicateBuilder collects the WHERE clauses with their bound arguments.
+type casePredicateBuilder struct {
+	args            []any
+	where           []string
+	origin, session string
+}
+
 // Catalog predicates share one owner so counts and pages cannot disagree on access.
 func casePredicate(q cases.Query, access cases.AccessFilter) (string, []any, error) {
-	args := []any{}
-	bind := func(value any) string { args = append(args, value); return fmt.Sprintf("?%d", len(args)) }
-	encode := func(values []string) (string, error) { data, err := json.Marshal(values); return string(data), err }
-	spaces, err := encode(access.WorkspaceIDs)
-	if err != nil {
+	b := &casePredicateBuilder{args: []any{}, origin: "1", session: "1"}
+	if err := b.access(access); err != nil {
 		return "", nil, err
 	}
-	origin, session := "1", "1"
+	b.search(q.Search)
+	if err := b.filters(q); err != nil {
+		return "", nil, err
+	}
+	b.window(q)
+	return strings.Join(b.where, " AND "), b.args, nil
+}
+
+func (b *casePredicateBuilder) bind(value any) string {
+	b.args = append(b.args, value)
+	return fmt.Sprintf("?%d", len(b.args))
+}
+
+// bindList binds the values as one JSON array and returns the subquery that reads it.
+func (b *casePredicateBuilder) bindList(values []string) (string, error) {
+	data, err := json.Marshal(values)
+	if err != nil {
+		return "", err
+	}
+	return "(SELECT value FROM json_each(" + b.bind(string(data)) + "))", nil
+}
+
+// attempts matches a case through an attempt the caller may read.
+func (b *casePredicateBuilder) attempts(condition string) string {
+	return "EXISTS (SELECT 1 FROM case_attempts a LEFT JOIN sessions s ON s.id=a.session_id " +
+		"WHERE a.case_id=c.id AND " + b.session + condition + ")"
+}
+
+func (b *casePredicateBuilder) access(access cases.AccessFilter) error {
+	spaces, err := json.Marshal(access.WorkspaceIDs)
+	if err != nil {
+		return err
+	}
 	if !access.AllProfiles {
-		profile := bind(access.ProfileID)
-		origin = "c.profile_id = " + profile
-		session = "COALESCE(s.profile_id,a.profile_id) = " + profile
+		profile := b.bind(access.ProfileID)
+		b.origin = "c.profile_id = " + profile
+		b.session = "COALESCE(s.profile_id,a.profile_id) = " + profile
 	}
 	if !access.AllWorkspaces {
-		workspaces := bind(spaces)
-		origin += " AND c.workspace_id IN (SELECT value FROM json_each(" + workspaces + "))"
-		session += " AND COALESCE(s.workspace_id,a.workspace_id) IN (SELECT value FROM json_each(" + workspaces + "))"
+		workspaces := "(SELECT value FROM json_each(" + b.bind(string(spaces)) + "))"
+		b.origin += " AND c.workspace_id IN " + workspaces
+		b.session += " AND COALESCE(s.workspace_id,a.workspace_id) IN " + workspaces
 	}
-	where := []string{
-		"((" + origin + ") OR EXISTS (SELECT 1 FROM case_attempts a LEFT JOIN sessions s ON s.id=a.session_id WHERE a.case_id=c.id AND " + session + "))",
+	b.where = append(b.where, "(("+b.origin+") OR "+b.attempts("")+")")
+	return nil
+}
+
+func (b *casePredicateBuilder) search(text string) {
+	if text == "" {
+		return
 	}
-	if q.Search != "" {
-		search := bind(q.Search)
-		where = append(
-			where,
-			"("+origin+") AND (EXISTS (SELECT 1 FROM case_keys k WHERE k.case_id=c.id AND k.key="+search+") OR EXISTS (SELECT 1 FROM case_signals sig WHERE sig.case_id=c.id AND (sig.url="+search+" OR instr(compozy_unicode_lower(sig.title),compozy_unicode_lower("+search+"))>0)) OR instr(compozy_unicode_lower(c.title),compozy_unicode_lower("+search+"))>0)",
-		)
-	}
+	search := b.bind(text)
+	title := "instr(compozy_unicode_lower(%s),compozy_unicode_lower(" + search + "))>0"
+	b.where = append(
+		b.where,
+		"("+b.origin+") AND (EXISTS (SELECT 1 FROM case_keys k WHERE k.case_id=c.id AND k.key="+search+")"+
+			" OR EXISTS (SELECT 1 FROM case_signals sig WHERE sig.case_id=c.id AND (sig.url="+search+
+			" OR "+fmt.Sprintf(title, "sig.title")+")) OR "+fmt.Sprintf(title, "c.title")+")",
+	)
+}
+
+func (b *casePredicateBuilder) filters(q cases.Query) error {
 	for _, filter := range []struct {
 		values []string
 		column string
@@ -191,50 +313,48 @@ func casePredicate(q cases.Query, access cases.AccessFilter) (string, []any, err
 		if len(filter.values) == 0 {
 			continue
 		}
-		encoded, err := encode(filter.values)
+		list, err := b.bindList(filter.values)
 		if err != nil {
-			return "", nil, err
+			return err
 		}
-		where = append(where, filter.column+" IN (SELECT value FROM json_each("+bind(encoded)+"))")
+		b.where = append(b.where, filter.column+" IN "+list)
 	}
 	if len(q.Sources) > 0 {
-		where = append(where, "("+origin+")")
+		b.where = append(b.where, "("+b.origin+")")
 	}
 	if len(q.WorkspaceIDs) > 0 {
-		encoded, err := encode(q.WorkspaceIDs)
+		spaces, err := b.bindList(q.WorkspaceIDs)
 		if err != nil {
-			return "", nil, err
+			return err
 		}
-		spaces := bind(encoded)
-		where = append(
-			where,
-			"((("+origin+") AND c.workspace_id IN (SELECT value FROM json_each("+spaces+"))) OR EXISTS (SELECT 1 FROM case_attempts a LEFT JOIN sessions s ON s.id=a.session_id WHERE a.case_id=c.id AND "+session+" AND COALESCE(s.workspace_id,a.workspace_id) IN (SELECT value FROM json_each("+spaces+"))))",
+		b.where = append(
+			b.where,
+			"((("+b.origin+") AND c.workspace_id IN "+spaces+") OR "+
+				b.attempts(" AND COALESCE(s.workspace_id,a.workspace_id) IN "+spaces)+")",
 		)
 	}
 	if len(q.Agents) > 0 {
-		encoded, err := encode(q.Agents)
+		agents, err := b.bindList(q.Agents)
 		if err != nil {
-			return "", nil, err
+			return err
 		}
-		agents := bind(encoded)
-		where = append(
-			where,
-			"(EXISTS (SELECT 1 FROM case_attempts a LEFT JOIN sessions s ON s.id=a.session_id WHERE a.case_id=c.id AND "+session+" AND a.agent_name IN (SELECT value FROM json_each("+agents+"))) OR (("+origin+") AND EXISTS (SELECT 1 FROM agent_instances i WHERE i.id=c.instance_id AND i.agent_name IN (SELECT value FROM json_each("+agents+")))))",
+		b.where = append(
+			b.where,
+			"("+b.attempts(" AND a.agent_name IN "+agents)+" OR (("+b.origin+") AND "+
+				"EXISTS (SELECT 1 FROM agent_instances i WHERE i.id=c.instance_id AND i.agent_name IN "+agents+")))",
 		)
 	}
+	return nil
+}
+
+func (b *casePredicateBuilder) window(q cases.Query) {
 	if q.SessionID != "" {
-		where = append(
-			where,
-			"EXISTS (SELECT 1 FROM case_attempts a LEFT JOIN sessions s ON s.id=a.session_id WHERE a.case_id=c.id AND "+session+" AND a.session_id="+bind(
-				q.SessionID,
-			)+")",
-		)
+		b.where = append(b.where, b.attempts(" AND a.session_id="+b.bind(q.SessionID)))
 	}
 	if !q.Since.IsZero() {
-		where = append(where, "c.updated_at >= "+bind(store.FormatTimestamp(q.Since)))
+		b.where = append(b.where, "c.updated_at >= "+b.bind(store.FormatTimestamp(q.Since)))
 	}
 	if !q.Until.IsZero() {
-		where = append(where, "c.updated_at < "+bind(store.FormatTimestamp(q.Until)))
+		b.where = append(b.where, "c.updated_at < "+b.bind(store.FormatTimestamp(q.Until)))
 	}
-	return strings.Join(where, " AND "), args, nil
 }

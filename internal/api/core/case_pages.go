@@ -30,7 +30,7 @@ func (h *BaseHandlers) GetCaseAttempts(c *gin.Context) {
 		return
 	}
 	page, err := h.caseService().Attempts(c.Request.Context(), c.Param("id"), cases.AttemptsQuery{
-		StepID: c.Query("step_id"), AttemptID: c.Query("attempt_id"), Cursor: c.Query("cursor"), Limit: limit,
+		StepID: c.Query("step_id"), AttemptID: c.Query(attemptIDQueryKey), Cursor: c.Query("cursor"), Limit: limit,
 	}, access)
 	if err != nil {
 		h.caseError(c, err)

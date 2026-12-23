@@ -31,21 +31,20 @@ func TestCaseStatePrecedence(t *testing.T) {
 				s.Outcomes = []OutcomeRecord{
 					{
 						ID: "result",
-						Outcome: Outcome{
-							Kind:      test.kind,
-							Artifact:  &Artifact{State: test.artifact},
-							StatedBy:  test.by,
-							AttemptID: "investigate",
-							At:        "2026-01-01T04:00:00Z",
-						},
+
+						Kind:      test.kind,
+						Artifact:  &Artifact{State: test.artifact},
+						StatedBy:  test.by,
+						AttemptID: "investigate",
+						At:        "2026-01-01T04:00:00Z",
 					},
 				}
 			}
-			got := Assemble(s)
+			got := Assemble(&s)
 			if actual := got.State; actual != test.want {
 				t.Fatalf("got.State = %#v, want %#v", actual, test.want)
 			}
-			assertCaseTotals(t, got)
+			assertCaseTotals(t, &got)
 		})
 	}
 }
@@ -76,9 +75,9 @@ func TestCasePathContract(t *testing.T) {
 			)
 			parent = a
 		}
-		s.Outcomes = []OutcomeRecord{{ID: "pr", Outcome: Outcome{Kind: "pull_request", AttemptID: parent.ID,
-			Artifact: &Artifact{State: "open"}, At: parent.EndedAt, StatedBy: "forge"}}}
-		got := Assemble(s)
+		s.Outcomes = []OutcomeRecord{{ID: "pr", Kind: "pull_request", AttemptID: parent.ID,
+			Artifact: &Artifact{State: "open"}, At: parent.EndedAt, StatedBy: "forge"}}
+		got := Assemble(&s)
 		if actual := len(got.MainPath); actual != 6 {
 			t.Fatalf("len(got.MainPath) = %d, want %d", actual, 6)
 		}
@@ -91,7 +90,7 @@ func TestCasePathContract(t *testing.T) {
 		if actual := got.Counts.Attempts; actual != 4 {
 			t.Fatalf("got.Counts.Attempts = %#v, want %#v", actual, 4)
 		}
-		assertCaseTotals(t, got)
+		assertCaseTotals(t, &got)
 	})
 	t.Run("Should include completed siblings without fabricating a handoff", func(t *testing.T) {
 		t.Parallel()
@@ -103,11 +102,10 @@ func TestCasePathContract(t *testing.T) {
 		coder.ID, coder.SessionID, coder.AgentName = "code", "session-code", "Coder"
 		coder.StartedAt, coder.EndedAt = "2026-01-01T01:30:00Z", "2026-01-01T02:00:00Z"
 		s.Attempts = append(s.Attempts, coder)
-		s.Outcomes = []OutcomeRecord{{ID: "pr", Outcome: Outcome{
+		s.Outcomes = []OutcomeRecord{{ID: "pr",
 			Kind: "pull_request", AttemptID: coder.ID, Artifact: &Artifact{State: "open"},
-			At: coder.EndedAt, StatedBy: "forge",
-		}}}
-		got := Assemble(s)
+			At: coder.EndedAt, StatedBy: "forge"}}
+		got := Assemble(&s)
 		if actual := len(got.MainPath); actual != 5 {
 			t.Fatalf("len(got.MainPath) = %d, want %d", actual, 5)
 		}
@@ -120,17 +118,16 @@ func TestCasePathContract(t *testing.T) {
 		if actual := len(got.Links); actual != 0 {
 			t.Fatalf("len(got.Links) = %d, want zero", actual)
 		}
-		assertCaseTotals(t, got)
+		assertCaseTotals(t, &got)
 	})
 	t.Run("Should keep work inside the selected session as one attempt", func(t *testing.T) {
 		t.Parallel()
 		s := flowSnapshot(t, "completed")
 		s.Attempts = s.Attempts[:1]
-		s.Outcomes = []OutcomeRecord{{ID: "pr", Outcome: Outcome{
+		s.Outcomes = []OutcomeRecord{{ID: "pr",
 			Kind: "pull_request", AttemptID: "pick", Artifact: &Artifact{State: "merged"},
-			At: "2026-01-01T03:00:00Z", StatedBy: "forge",
-		}}}
-		got := Assemble(s)
+			At: "2026-01-01T03:00:00Z", StatedBy: "forge"}}
+		got := Assemble(&s)
 		if actual := got.Counts.Attempts; actual != 1 {
 			t.Fatalf("got.Counts.Attempts = %#v, want %#v", actual, 1)
 		}
@@ -143,13 +140,13 @@ func TestCasePathContract(t *testing.T) {
 		if actual := len(got.MainPath); actual != 3 {
 			t.Fatalf("len(got.MainPath) = %d, want %d", actual, 3)
 		}
-		assertCaseTotals(t, got)
+		assertCaseTotals(t, &got)
 	})
 	t.Run("Should preserve an unfamiliar origin without changing the path", func(t *testing.T) {
 		t.Parallel()
 		s := flowSnapshot(t, "completed")
 		s.Summary.Origin.Kind, s.Summary.Origin.Label = "custom_monitor", "Custom monitor"
-		got := Assemble(s)
+		got := Assemble(&s)
 		if actual := got.Origin.Kind; actual != "custom_monitor" {
 			t.Fatalf("got.Origin.Kind = %#v, want %#v", actual, "custom_monitor")
 		}
@@ -159,7 +156,7 @@ func TestCasePathContract(t *testing.T) {
 		if actual := got.LastAgent.AgentName; actual != "Investigator" {
 			t.Fatalf("got.LastAgent.AgentName = %#v, want %#v", actual, "Investigator")
 		}
-		assertCaseTotals(t, got)
+		assertCaseTotals(t, &got)
 	})
 	t.Run("Should rank equal outcomes by time and ID", func(t *testing.T) {
 		t.Parallel()
@@ -169,17 +166,16 @@ func TestCasePathContract(t *testing.T) {
 				s.Outcomes,
 				OutcomeRecord{
 					ID: id,
-					Outcome: Outcome{
-						Kind:      "custom",
-						Strength:  2,
-						Label:     id,
-						At:        "2026-01-01T04:00:00Z",
-						AttemptID: "investigate",
-					},
+
+					Kind:      "custom",
+					Strength:  2,
+					Label:     id,
+					At:        "2026-01-01T04:00:00Z",
+					AttemptID: "investigate",
 				},
 			)
 		}
-		got := Assemble(s)
+		got := Assemble(&s)
 		if actual := got.Outcome.Label; actual != "a" {
 			t.Fatalf("got.Outcome.Label = %#v, want %#v", actual, "a")
 		}
@@ -198,33 +194,33 @@ func TestCasePathContract(t *testing.T) {
 		check.StartedAt = "2026-01-01T00:58:00Z"
 		s.Attempts[0].CallerAttemptID, s.Attempts[0].CallerSessionID = check.ID, check.SessionID
 		s.Attempts = append(s.Attempts, check)
-		got := Assemble(s)
+		got := Assemble(&s)
 		if actual := got.Steps[1].AttemptsTotal; actual != 2 {
 			t.Fatalf("got.Steps[1].AttemptsTotal = %#v, want %#v", actual, 2)
 		}
 		if actual := len(got.Steps[1].RelationCounts); actual != 0 {
 			t.Fatalf("len(got.Steps[1].RelationCounts) = %d, want zero", actual)
 		}
-		assertCaseTotals(t, got)
+		assertCaseTotals(t, &got)
 	})
 	t.Run("Should terminate cycles without losing attempts", func(t *testing.T) {
 		t.Parallel()
 		s := flowSnapshot(t, "completed")
 		s.Attempts[0].CallerAttemptID = "investigate"
-		got := Assemble(s)
+		got := Assemble(&s)
 		if actual := got.Counts.Attempts; actual != 2 {
 			t.Fatalf("got.Counts.Attempts = %#v, want %#v", actual, 2)
 		}
 		if actual := len(got.MainPath); actual > 3 {
 			t.Fatalf("len(got.MainPath) = %v, want at most %v", actual, 3)
 		}
-		assertCaseTotals(t, got)
+		assertCaseTotals(t, &got)
 	})
 	t.Run("Should keep a missing caller as a gap without a fabricated link", func(t *testing.T) {
 		t.Parallel()
 		s := flowSnapshot(t, "completed")
 		s.Attempts[1].CallerAttemptID = "missing"
-		got := Assemble(s)
+		got := Assemble(&s)
 		if actual := got.Counts.Attempts; actual != 2 {
 			t.Fatalf("got.Counts.Attempts = %#v, want %#v", actual, 2)
 		}
@@ -250,14 +246,14 @@ func TestCasePathContract(t *testing.T) {
 				}
 				s.Attempts = append(s.Attempts, a)
 			}
-			got := Assemble(s)
-			assertCaseTotals(t, got)
+			got := Assemble(&s)
+			assertCaseTotals(t, &got)
 			first, err := json.Marshal(got, json.Deterministic(true))
 			if err != nil {
 				t.Fatalf("unexpected error = %v, want nil", err)
 			}
 			slices.Reverse(s.Attempts)
-			second, err := json.Marshal(Assemble(s), json.Deterministic(true))
+			second, err := json.Marshal(Assemble(&s), json.Deterministic(true))
 			if err != nil {
 				t.Fatalf("unexpected error = %v, want nil", err)
 			}
@@ -268,7 +264,7 @@ func TestCasePathContract(t *testing.T) {
 	})
 }
 
-func assertCaseTotals(t *testing.T, value Case) {
+func assertCaseTotals(t *testing.T, value *Case) {
 	t.Helper()
 	attempts, failures, attention := 0, 0, 0
 	for _, step := range value.Steps {

@@ -37,7 +37,7 @@ func testQuietFooter(t *testing.T) {
 	t.Run("Should show the documented human footer and count failed agent source pairs", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", "en")
 		at := time.Date(2026, 2, 24, 12, 0, 0, 0, time.Local)
-		result := contract.QuietCheckInsResponse{QuietCheckSummary: agentinstance.QuietCheckSummary{
+		result := contract.QuietCheckInsResponse{
 			HistoryFrom: at.Format(time.RFC3339),
 			Groups: []agentinstance.QuietCheckGroup{
 				{
@@ -53,8 +53,7 @@ func testQuietFooter(t *testing.T) {
 			},
 			SourceFailures: []agentinstance.QuietSourceFailure{
 				{AgentInstanceID: "first", SourceID: "alarms", CalledModelCount: 1},
-			},
-		}}
+			}}
 		text := instanceQuietText(result)
 		for _, want := range []string{"Triage Lead\tNothing changed\t31\t12:00\t13:00", "\n\nHistory starts on 24 Feb. 1 source failed in this period.\n"} {
 			if !strings.Contains(text, want) {

@@ -1907,13 +1907,12 @@ func TestAgentCheckInLanguage(t *testing.T) {
 	testQuietFooter(t)
 	t.Run("Should localize quiet evidence without hiding source failures", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
-		result := contract.QuietCheckInsResponse{QuietCheckSummary: agentinstance.QuietCheckSummary{
+		result := contract.QuietCheckInsResponse{
 			Groups: []agentinstance.QuietCheckGroup{
 				{AgentName: "sample-agent", Reason: "nothing_found", Count: 1000, Evidence: "unknown"},
 			},
 			SourceFailures: []agentinstance.QuietSourceFailure{{SourceID: "alarms"}},
-			UnknownTotal:   1000,
-		}}
+			UnknownTotal:   1000}
 		got := instanceQuietText(result)
 		for _, want := range []string{"sample-agent", "Nada encontrado", "Resultados das origens não registrados", "1.000", "1 origem falhou neste período."} {
 			if !strings.Contains(got, want) {

@@ -37,91 +37,108 @@ func recordCasePullRequest(
 		},
 	)
 	if err != nil {
-		slog.WarnContext(ctx, "case ledger write failed", "transition", "pull_request", "error", err)
+		slog.WarnContext(ctx, "case ledger write failed", "transition", caseKindPullRequest, "error", err)
 		return
 	}
-	for _, row := range rows {
+	source := entry.Key.WorkspaceID + "\n" + entry.Key.RepoKey + "\n" + entry.Key.Branch
+	for index := range rows {
+		row := &rows[index]
 		caseID := row.CaseID
-		caseSavepoint(
-			ctx,
-			exec,
-			"pull_request",
-			&caseID,
-			entry.Key.WorkspaceID+"\n"+entry.Key.RepoKey+"\n"+entry.Key.Branch,
-			now,
-			func() error {
-				facts := entry.Facts
-				state, strength := "unknown", int64(0)
-				if facts.PRState != nil {
-					state = *facts.PRState
-				}
-				if facts.Draft != nil && *facts.Draft {
-					state = "draft"
-				}
-				if facts.Merged != nil && *facts.Merged {
-					state = "merged"
-				}
-				if state == "open" || state == "merged" {
-					strength = 2
-				}
-				previous, err := q.GetLatestCasePullRequestFact(ctx, sqlcgen.GetLatestCasePullRequestFactParams{
-					AttemptID: sql.NullString{String: row.ID, Valid: true}, Url: facts.PRURL,
-				})
-				if err != nil && !errors.Is(err, sql.ErrNoRows) {
-					return err
-				}
-				if err == nil {
-					var prior struct {
-						Artifact cases.Artifact `json:"artifact"`
-					}
-					if err := json.Unmarshal([]byte(previous.Detail), &prior); err != nil {
-						return err
-					}
-					if previous.Label == facts.Title && prior.Artifact.State == state {
-						return nil
-					}
-				}
-				at := now
-				if facts.FetchedAt != nil {
-					at = *facts.FetchedAt
-				}
-				detail, err := json.Marshal(struct {
-					Artifact cases.Artifact `json:"artifact"`
-					Evidence string         `json:"evidence"`
-					Rule     string         `json:"rule,omitempty"`
-				}{cases.Artifact{Ref: casePullRequestRef(facts), State: state}, row.Evidence, "session_branch"})
-				if err != nil {
-					return err
-				}
-				id, err := store.NewID("fact")
-				if err != nil {
-					return err
-				}
-				if err := q.InsertCaseFact(
-					ctx,
-					sqlcgen.InsertCaseFactParams{
-						ID:          id,
-						CaseID:      caseID,
-						AttemptID:   sql.NullString{String: row.ID, Valid: true},
-						Kind:        "outcome",
-						At:          store.FormatTimestamp(at),
-						StatedBy:    "forge",
-						OutcomeKind: "pull_request",
-						Label:       facts.Title,
-						Url:         facts.PRURL,
-						Strength:    strength,
-						Detail:      string(detail),
-					},
-				); err != nil {
-					return err
-				}
-				return q.MarkCaseDirty(
-					ctx,
-					sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: store.FormatTimestamp(at)},
-				)
-			},
-		)
+		caseSavepoint(ctx, exec, caseKindPullRequest, &caseID, source, now, func() error {
+			return writeCasePullRequest(ctx, q, row.ID, row.Evidence, caseID, entry.Facts, now)
+		})
 	}
+}
+
+func casePullRequestState(facts *worktree.ForgeStatus) (state string, strength int64) {
+	state = goalContextStateUnknown
+	if facts.PRState != nil {
+		state = *facts.PRState
+	}
+	if facts.Draft != nil && *facts.Draft {
+		state = "draft"
+	}
+	if facts.Merged != nil && *facts.Merged {
+		state = "merged"
+	}
+	if state == "open" || state == "merged" {
+		strength = 2
+	}
+	return state, strength
+}
+
+// casePullRequestSeen reports whether the last fact already holds this title and state.
+func casePullRequestSeen(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	attemptID, title, state string,
+	prURL string,
+) (bool, error) {
+	previous, err := q.GetLatestCasePullRequestFact(ctx, sqlcgen.GetLatestCasePullRequestFactParams{
+		AttemptID: sql.NullString{String: attemptID, Valid: true}, Url: prURL,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var prior struct {
+		Artifact cases.Artifact `json:"artifact"`
+	}
+	if err := json.Unmarshal([]byte(previous.Detail), &prior); err != nil {
+		return false, err
+	}
+	return previous.Label == title && prior.Artifact.State == state, nil
+}
+
+func writeCasePullRequest(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	attemptID, evidence, caseID string,
+	facts *worktree.ForgeStatus,
+	now time.Time,
+) error {
+	state, strength := casePullRequestState(facts)
+	seen, err := casePullRequestSeen(ctx, q, attemptID, facts.Title, state, facts.PRURL)
+	if err != nil || seen {
+		return err
+	}
+	at := now
+	if facts.FetchedAt != nil {
+		at = *facts.FetchedAt
+	}
+	detail, err := json.Marshal(struct {
+		Artifact cases.Artifact `json:"artifact"`
+		Evidence string         `json:"evidence"`
+		Rule     string         `json:"rule,omitempty"`
+	}{cases.Artifact{Ref: casePullRequestRef(facts), State: state}, evidence, "session_branch"})
+	if err != nil {
+		return err
+	}
+	id, err := store.NewID(caseFactIDPrefix)
+	if err != nil {
+		return err
+	}
+	if err := q.InsertCaseFact(
+		ctx,
+		sqlcgen.InsertCaseFactParams{
+			ID:          id,
+			CaseID:      caseID,
+			AttemptID:   sql.NullString{String: attemptID, Valid: true},
+			Kind:        globalDBOutcomeKey,
+			At:          store.FormatTimestamp(at),
+			StatedBy:    "forge",
+			OutcomeKind: caseKindPullRequest,
+			Label:       facts.Title,
+			Url:         facts.PRURL,
+			Strength:    strength,
+			Detail:      string(detail),
+		},
+	); err != nil {
+		return err
+	}
+	return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: store.FormatTimestamp(at)})
 }
 
 func casePullRequestRef(facts *worktree.ForgeStatus) string {

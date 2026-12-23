@@ -140,7 +140,7 @@ func pickQueueState(status string) string {
 		return inputStatusQueued
 	case "sent":
 		return "delivered"
-	case "canceled":
+	case caseStatusCanceled:
 		return "cancelled" //nolint:misspell // projected wire enum
 	default:
 		return pickStateFailed

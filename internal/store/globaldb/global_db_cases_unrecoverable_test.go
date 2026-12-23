@@ -82,7 +82,7 @@ func TestCaseUnrecoverableWrites(t *testing.T) {
 			if err := db.Cases().Maintain(t.Context(), 100); err != nil {
 				t.Fatal(err)
 			}
-			facts, err := db.readQueries.ListCaseFacts(t.Context(), caseID)
+			facts, err := db.SessionRepo.readQueries.ListCaseFacts(t.Context(), caseID)
 			if err != nil {
 				t.Fatal(err)
 			}

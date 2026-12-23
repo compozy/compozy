@@ -76,7 +76,7 @@ func (r *InstanceRepo) QuietCheckIns(
 	}
 	for _, row := range groups {
 		result.RecordedTotal += row.Count
-		if row.Evidence == "unknown" {
+		if row.Evidence == goalContextStateUnknown {
 			result.UnknownTotal += row.Count
 		}
 		if row.CalledModel != 0 {
@@ -104,6 +104,16 @@ func (r *InstanceRepo) QuietCheckIns(
 		}
 		result.Groups = append(result.Groups, group)
 	}
+	result.SourceFailures, err = r.quietSourceFailures(ctx, id, filter)
+	return result, err
+}
+
+func (r *InstanceRepo) quietSourceFailures(
+	ctx context.Context,
+	id string,
+	filter agentinstance.CheckInFilter,
+) ([]agentinstance.QuietSourceFailure, error) {
+	result := []agentinstance.QuietSourceFailure{}
 	failures, err := r.readQueries.ListQuietCheckInSources(
 		ctx,
 		sqlcgen.ListQuietCheckInSourcesParams{InstanceID: id, Since: filter.Since, Until: filter.Until, FailedOnly: 1},
@@ -111,6 +121,7 @@ func (r *InstanceRepo) QuietCheckIns(
 	if err != nil {
 		return result, err
 	}
+	period := agentinstance.CheckInFilter{Since: filter.Since, Until: filter.Until}
 	for _, row := range failures {
 		failure := agentinstance.QuietSourceFailure{
 			AgentInstanceID:  id,
@@ -121,16 +132,11 @@ func (r *InstanceRepo) QuietCheckIns(
 			LastAt:           row.LastAt,
 			LastSuccessAt:    row.LastSuccessAt,
 		}
-		failure.Error, err = r.quietSourceError(
-			ctx,
-			id,
-			row.SourceID,
-			agentinstance.CheckInFilter{Since: filter.Since, Until: filter.Until},
-		)
+		failure.Error, err = r.quietSourceError(ctx, id, row.SourceID, period)
 		if err != nil {
 			return result, err
 		}
-		result.SourceFailures = append(result.SourceFailures, failure)
+		result = append(result, failure)
 	}
 	return result, nil
 }

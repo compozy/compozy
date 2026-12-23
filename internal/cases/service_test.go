@@ -33,7 +33,7 @@ func TestCaseServiceAccess(t *testing.T) {
 		snapshot.Attempts[1].Title = "private title"
 		snapshot.Attempts[1].Returned = "private response"
 		snapshot.Outcomes = []OutcomeRecord{
-			{ID: "private-result", Outcome: Outcome{Kind: "no_action", AttemptID: "investigate", Note: "private note"}},
+			{ID: "private-result", Kind: "no_action", AttemptID: "investigate", Note: "private note"},
 		}
 		got, err := NewService(
 			&caseLedgerStub{snapshot: snapshot},
@@ -143,12 +143,11 @@ func TestCaseAttemptPages(t *testing.T) {
 		snapshot.Attempts = append(
 			snapshot.Attempts,
 			AttemptRecord{
-				Attempt: Attempt{
-					ID:        fmt.Sprintf("a-%03d", i),
-					Status:    "completed",
-					StartedAt: fmt.Sprintf("2026-01-01T01:%02d:%02dZ", i/60, i%60),
-					EndedAt:   "2026-01-01T02:00:00Z",
-				},
+
+				ID:        fmt.Sprintf("a-%03d", i),
+				Status:    "completed",
+				StartedAt: fmt.Sprintf("2026-01-01T01:%02d:%02dZ", i/60, i%60),
+				EndedAt:   "2026-01-01T02:00:00Z",
 				Kind:      "pick",
 				AgentName: "worker",
 			},
@@ -156,8 +155,8 @@ func TestCaseAttemptPages(t *testing.T) {
 	}
 	snapshot.Attempts[120].WaitingOn = "operator"
 	snapshot.Attempts[120].Status = "waiting"
-	value := Assemble(snapshot)
-	page, err := pageCase(value, 1, AccessFilter{}, "a-199")
+	value := Assemble(&snapshot)
+	page, err := pageCase(&value, 1, AccessFilter{}, "a-199")
 	if err != nil {
 		t.Fatalf("unexpected error = %v, want nil", err)
 	}
@@ -177,7 +176,7 @@ func TestCaseAttemptPages(t *testing.T) {
 	if actual := len(step.NextCursor); actual == 0 {
 		t.Fatalf("len(step.NextCursor) = %d, want nonzero", actual)
 	}
-	_, err = pageCase(value, 1, AccessFilter{}, "missing")
+	_, err = pageCase(&value, 1, AccessFilter{}, "missing")
 	if err != nil {
 		t.Fatalf("unexpected error = %v, want nil", err)
 	}

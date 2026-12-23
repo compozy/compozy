@@ -19,8 +19,8 @@ func recordCaseJournalClear(ctx context.Context, exec globalSQLExecutor, session
 		return
 	}
 	for _, a := range rows {
-		caseSavepoint(ctx, exec, "journal_cleared", &a.CaseID, sessionID, now, func() error {
-			id := "journal_" + a.ID + "_" + strconv.FormatInt(epoch, 10)
+		caseSavepoint(ctx, exec, caseFactJournalCleared, &a.CaseID, sessionID, now, func() error {
+			id := caseJournalPrefix + a.ID + "_" + strconv.FormatInt(epoch, 10)
 			count, err := q.CaseFactCount(ctx, id)
 			if err != nil || count > 0 {
 				return err
@@ -32,7 +32,7 @@ func recordCaseJournalClear(ctx context.Context, exec globalSQLExecutor, session
 					ID:        id,
 					CaseID:    a.CaseID,
 					AttemptID: sql.NullString{String: a.ID, Valid: true},
-					Kind:      "journal_cleared",
+					Kind:      caseFactJournalCleared,
 					At:        at,
 					Detail:    "{}",
 				},

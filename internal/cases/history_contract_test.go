@@ -112,7 +112,7 @@ func TestCaseHistoryPages(t *testing.T) {
 		s := historySnapshot(t, 2)
 		s.Attempts[0].Status, s.Attempts[0].EndedAt = "stalled", ""
 		s.Attempts[1].SessionID = s.Attempts[0].SessionID
-		got := Assemble(s)
+		got := Assemble(&s)
 		if got.State == "stalled" || got.Counts.Stalls != 1 {
 			t.Fatalf("state=%s counts=%+v", got.State, got.Counts)
 		}
@@ -158,12 +158,11 @@ func historySnapshot(t *testing.T, n int) Snapshot {
 		s.Attempts = append(
 			s.Attempts,
 			AttemptRecord{
-				Attempt: Attempt{
-					ID:        fmt.Sprintf("attempt-%03d", i),
-					Status:    "completed",
-					StartedAt: fmt.Sprintf("2026-01-01T%02d:%02d:00Z", i/60, i%60),
-					EndedAt:   fmt.Sprintf("2026-01-01T%02d:%02d:30Z", i/60, i%60),
-				},
+
+				ID:        fmt.Sprintf("attempt-%03d", i),
+				Status:    "completed",
+				StartedAt: fmt.Sprintf("2026-01-01T%02d:%02d:00Z", i/60, i%60),
+				EndedAt:   fmt.Sprintf("2026-01-01T%02d:%02d:30Z", i/60, i%60),
 				Kind:      "pick",
 				SessionID: fmt.Sprintf("session-%03d", i),
 				AgentName: "Triage",
@@ -201,7 +200,7 @@ func TestCaseHistoryRelations(t *testing.T) {
 			if tc.overlap {
 				s.Attempts[0].EndedAt = "2026-01-01T03:00:00Z"
 			}
-			got := Assemble(s).Steps[1].Attempts[1].Relation
+			got := Assemble(&s).Steps[1].Attempts[1].Relation
 			if got == nil || got.Kind != tc.want || got.Rule != tc.rule {
 				t.Fatalf("relation=%+v, want %s/%s", got, tc.want, tc.rule)
 			}
@@ -213,7 +212,7 @@ func TestCaseHistoryRelations(t *testing.T) {
 		for i := range s.Attempts {
 			s.Attempts[i].EndedAt = "2026-01-01T04:00:00Z"
 		}
-		got := Assemble(s)
+		got := Assemble(&s)
 		if got.Counts.Retries != 0 || got.Steps[1].RelationCounts["separate"] != 5 {
 			t.Fatalf("counts=%+v step=%+v", got.Counts, got.Steps[1].RelationCounts)
 		}

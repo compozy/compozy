@@ -12,7 +12,7 @@ type AttemptCursor struct {
 	Revision                             int64
 }
 
-func pageCase(value Case, revision int64, access AccessFilter, selected string) (Case, error) {
+func pageCase(value *Case, revision int64, access AccessFilter, selected string) (Case, error) {
 	if selected != "" && !slices.ContainsFunc(value.Steps, func(s Step) bool {
 		return (s.Accessible == nil || *s.Accessible) &&
 			slices.ContainsFunc(s.Attempts, func(a Attempt) bool { return a.ID == selected })
@@ -31,7 +31,7 @@ func pageCase(value Case, revision int64, access AccessFilter, selected string) 
 		last := step.Attempts[19]
 		step.NextCursor, err = listcursor.Encode(
 			1,
-			"case_attempts",
+			tableCaseAttempts,
 			fingerprint,
 			AttemptCursor{
 				CaseID:            value.ID,
@@ -47,11 +47,11 @@ func pageCase(value Case, revision int64, access AccessFilter, selected string) 
 		}
 		page := slices.Clone(step.Attempts[:20])
 		for _, a := range step.Attempts[20:] {
-			if a.ID == step.ChosenAttemptID || a.ID == selected || a.WaitingOn == "operator" {
+			if a.ID == step.ChosenAttemptID || a.ID == selected || a.WaitingOn == actorOperator {
 				page = append(page, a)
 			}
 		}
 		step.Attempts = page
 	}
-	return value, nil
+	return *value, nil
 }

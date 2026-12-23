@@ -28,7 +28,8 @@ func quietCheckFixture(t *testing.T) (*GlobalDB, *InstanceRepo, string, time.Tim
 		ExecContext(t.Context(), "INSERT INTO agent_instance_wake_state(instance_id) VALUES (?)", id); err != nil {
 		t.Fatal(err)
 	}
-	return db, db.Instances(), id, now
+	instances := db.Instances()
+	return db, instances, id, now
 }
 
 func insertQuietCheck(
@@ -80,7 +81,7 @@ func testQuietCheckInClassification(t *testing.T) {
 			"wake_coalesced",
 			"quiet",
 			"reported",
-			"cancelled",
+			"cancelled", //nolint:misspell // stored wire enum
 			"source_poll_in_flight",
 			"digest_empty",
 			"digest_unchanged",
@@ -88,7 +89,7 @@ func testQuietCheckInClassification(t *testing.T) {
 			"definition_not_always_on",
 			"definition_missing",
 			"no_slot",
-			"hook_cancelled",
+			"hook_cancelled", //nolint:misspell // stored wire enum
 			"duplicate_suppressed",
 			"triage_unsupported",
 			"triage_output_invalid",

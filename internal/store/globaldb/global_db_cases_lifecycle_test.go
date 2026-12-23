@@ -64,14 +64,14 @@ func TestCaseLedgerLifecycle(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		row, err := db.readQueries.GetCaseAttempt(t.Context(), "lifecycle-pick")
+		row, err := db.SessionRepo.readQueries.GetCaseAttempt(t.Context(), "lifecycle-pick")
 		if err != nil {
 			t.Fatal(err)
 		}
 		if row.LastStatus != "completed" || row.EndedAt == "" {
 			t.Fatalf("ended pick=%+v", row)
 		}
-		turns, err := db.readQueries.ListCaseAttemptTurns(t.Context(), caseID)
+		turns, err := db.SessionRepo.readQueries.ListCaseAttemptTurns(t.Context(), caseID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -93,7 +93,7 @@ func TestCaseLedgerLifecycle(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		facts, err := db.readQueries.ListCaseFacts(t.Context(), caseID)
+		facts, err := db.SessionRepo.readQueries.ListCaseFacts(t.Context(), caseID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -124,7 +124,7 @@ func TestCaseLedgerLifecycle(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		facts, err = db.readQueries.ListCaseFacts(t.Context(), caseID)
+		facts, err = db.SessionRepo.readQueries.ListCaseFacts(t.Context(), caseID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -176,8 +176,8 @@ func TestCaseLedgerLifecycle(t *testing.T) {
 		if refused.Status != "failed" || refused.SessionID != "" || refused.Error == nil {
 			t.Fatalf("refused=%+v", refused)
 		}
-		value := cases.Assemble(snapshot)
-		facts, err := db.readQueries.ListCaseFacts(t.Context(), caseID)
+		value := cases.Assemble(&snapshot)
+		facts, err := db.SessionRepo.readQueries.ListCaseFacts(t.Context(), caseID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -197,12 +197,16 @@ func TestCaseLedgerLifecycle(t *testing.T) {
 		t.Parallel()
 		db, workspace, parent, at := subagentFixture(t)
 		caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, false)
-		if err := db.withImmediateTransaction(t.Context(), "unbound delegation", func(exec globalSQLExecutor) error {
-			return sqlcgen.New(exec).InsertCaseAttempt(t.Context(), sqlcgen.InsertCaseAttemptParams{
-				ID: "unbound", CaseID: caseID, Kind: "delegated", ProfileID: store.DefaultProfileID,
-				WorkspaceID: workspace, WholeSession: 1, LastStatus: "queued", StartedAt: store.FormatTimestamp(at),
-			})
-		}); err != nil {
+		if err := db.SessionRepo.withImmediateTransaction(
+			t.Context(),
+			"unbound delegation",
+			func(exec globalSQLExecutor) error {
+				return sqlcgen.New(exec).InsertCaseAttempt(t.Context(), sqlcgen.InsertCaseAttemptParams{
+					ID: "unbound", CaseID: caseID, Kind: "delegated", ProfileID: store.DefaultProfileID,
+					WorkspaceID: workspace, WholeSession: 1, LastStatus: "queued", StartedAt: store.FormatTimestamp(at),
+				})
+			},
+		); err != nil {
 			t.Fatal(err)
 		}
 		registerSubagentSession(t, db, workspace, "unrelated", "", "", at)
@@ -230,23 +234,27 @@ func TestCaseLedgerLifecycle(t *testing.T) {
 		if err := db.RecordCaseActivity(t.Context(), parent, liveness("next-turn"), at); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.withImmediateTransaction(t.Context(), "hold write lock", func(globalSQLExecutor) error {
-			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-			defer cancel()
-			if err := db.RecordCaseActivity(ctx, "outside", liveness("turn"), at); err != nil {
-				t.Errorf("activity outside every case: %v", err)
-			}
-			if err := db.RecordCaseTurnEnd(ctx, "outside", "turn", "completed", "", at); err != nil {
-				t.Errorf("turn end outside every case: %v", err)
-			}
-			if err := db.RecordCaseActivity(ctx, parent, liveness("next-turn"), at); err != nil {
-				t.Errorf("repeated activity: %v", err)
-			}
-			if err := db.RecordCaseActivity(ctx, parent, liveness("third-turn"), at); err == nil {
-				t.Error("a new turn of a case session did not ask for the write lock")
-			}
-			return nil
-		}); err != nil {
+		if err := db.SessionRepo.withImmediateTransaction(
+			t.Context(),
+			"hold write lock",
+			func(globalSQLExecutor) error {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				if err := db.RecordCaseActivity(ctx, "outside", liveness("turn"), at); err != nil {
+					t.Errorf("activity outside every case: %v", err)
+				}
+				if err := db.RecordCaseTurnEnd(ctx, "outside", "turn", "completed", "", at); err != nil {
+					t.Errorf("turn end outside every case: %v", err)
+				}
+				if err := db.RecordCaseActivity(ctx, parent, liveness("next-turn"), at); err != nil {
+					t.Errorf("repeated activity: %v", err)
+				}
+				if err := db.RecordCaseActivity(ctx, parent, liveness("third-turn"), at); err == nil {
+					t.Error("a new turn of a case session did not ask for the write lock")
+				}
+				return nil
+			},
+		); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -254,17 +262,21 @@ func TestCaseLedgerLifecycle(t *testing.T) {
 		t.Parallel()
 		db, workspace, parent, at := subagentFixture(t)
 		caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, true)
-		if err := db.withImmediateTransaction(t.Context(), "statement facts", func(exec globalSQLExecutor) error {
-			for _, kind := range []string{"attempt_rejected", "outcome_withdrawn"} {
-				if err := sqlcgen.New(exec).InsertCaseFact(t.Context(), sqlcgen.InsertCaseFactParams{
-					ID: kind, CaseID: caseID, AttemptID: sql.NullString{String: "lifecycle-pick", Valid: true},
-					Kind: kind, At: store.FormatTimestamp(at), Detail: "{}",
-				}); err != nil {
-					return err
+		if err := db.SessionRepo.withImmediateTransaction(
+			t.Context(),
+			"statement facts",
+			func(exec globalSQLExecutor) error {
+				for _, kind := range []string{"attempt_rejected", "outcome_withdrawn"} {
+					if err := sqlcgen.New(exec).InsertCaseFact(t.Context(), sqlcgen.InsertCaseFactParams{
+						ID: kind, CaseID: caseID, AttemptID: sql.NullString{String: "lifecycle-pick", Valid: true},
+						Kind: kind, At: store.FormatTimestamp(at), Detail: "{}",
+					}); err != nil {
+						return err
+					}
 				}
-			}
-			return nil
-		}); err != nil {
+				return nil
+			},
+		); err != nil {
 			t.Fatal(err)
 		}
 		snapshot, err := db.Cases().Load(t.Context(), caseID)
@@ -285,11 +297,11 @@ func TestCaseLedgerLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		facts, err := db.readQueries.ListCaseFacts(t.Context(), caseID)
+		facts, err := db.SessionRepo.readQueries.ListCaseFacts(t.Context(), caseID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := db.withImmediateTransaction(t.Context(), "attention", func(exec globalSQLExecutor) error {
+		if err := db.SessionRepo.withImmediateTransaction(t.Context(), "attention", func(exec globalSQLExecutor) error {
 			recordCaseAttentionChange(t.Context(), exec, parent, at.Add(time.Minute))
 			return nil
 		}); err != nil {
@@ -299,7 +311,7 @@ func TestCaseLedgerLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		current, err := db.readQueries.ListCaseFacts(t.Context(), caseID)
+		current, err := db.SessionRepo.readQueries.ListCaseFacts(t.Context(), caseID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -312,17 +324,21 @@ func TestCaseLedgerLifecycle(t *testing.T) {
 		db, workspace, parent, at := subagentFixture(t)
 		running := seedCaseLifecycleAttempt(t, db, workspace, parent, at, false)
 		other := seedBoundaryCase(t, db, workspace, "LIFECYCLE-2")
-		generation, err := db.readQueries.GetSessionInputGeneration(t.Context(), parent)
+		generation, err := db.SessionRepo.readQueries.GetSessionInputGeneration(t.Context(), parent)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := db.withImmediateTransaction(t.Context(), "operator pick", func(exec globalSQLExecutor) error {
-			return admitPickInput(t.Context(), exec, store.SessionInputQueueInsert{
-				ID: "input-second", SessionID: parent, MessageID: "pick:report:1", Text: "Work the second case",
-				Mode: store.SessionInputQueueModeQueue, Delivery: store.SessionInputDeliveryAfterTurn,
-				SessionGeneration: generation, QueueCap: 10, Now: at.Add(time.Minute), HumanIngress: true,
-			})
-		}); err != nil {
+		if err := db.SessionRepo.withImmediateTransaction(
+			t.Context(),
+			"operator pick",
+			func(exec globalSQLExecutor) error {
+				return admitPickInput(t.Context(), exec, store.SessionInputQueueInsert{
+					ID: "input-second", SessionID: parent, MessageID: "pick:report:1", Text: "Work the second case",
+					Mode: store.SessionInputQueueModeQueue, Delivery: store.SessionInputDeliveryAfterTurn,
+					SessionGeneration: generation, QueueCap: 10, Now: at.Add(time.Minute), HumanIngress: true,
+				})
+			},
+		); err != nil {
 			t.Fatal(err)
 		}
 		for _, id := range []string{running, other} {
@@ -359,12 +375,16 @@ func TestCaseLedgerLifecycle(t *testing.T) {
 		if _, err := db.db.ExecContext(t.Context(), `DROP TRIGGER reject_case_stall`); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.withImmediateTransaction(t.Context(), "repair fixture", func(exec globalSQLExecutor) error {
-			return repairCaseFacts(t.Context(), exec, 100, at.Add(2*time.Minute))
-		}); err != nil {
+		if err := db.SessionRepo.withImmediateTransaction(
+			t.Context(),
+			"repair fixture",
+			func(exec globalSQLExecutor) error {
+				return repairCaseFacts(t.Context(), exec, 100, at.Add(2*time.Minute))
+			},
+		); err != nil {
 			t.Fatal(err)
 		}
-		facts, err := db.readQueries.ListCaseFacts(t.Context(), caseID)
+		facts, err := db.SessionRepo.readQueries.ListCaseFacts(t.Context(), caseID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -392,51 +412,55 @@ func seedCaseLifecycleAttempt(
 ) string {
 	t.Helper()
 	id := seedBoundaryCase(t, db, workspace, "LIFECYCLE-1")
-	err := db.withImmediateTransaction(t.Context(), "seed case lifecycle", func(exec globalSQLExecutor) error {
-		q := sqlcgen.New(exec)
-		if err := q.InsertCaseAttempt(
-			t.Context(),
-			sqlcgen.InsertCaseAttemptParams{
-				ID:           "lifecycle-pick",
-				CaseID:       id,
-				Kind:         "pick",
-				SessionID:    sessionID,
-				ProfileID:    store.DefaultProfileID,
-				WorkspaceID:  workspace,
-				AgentName:    "Triage",
-				WholeSession: boolInt64(whole),
-				LastStatus:   "running",
-				StartedAt:    store.FormatTimestamp(at),
-			},
-		); err != nil {
-			return err
-		}
-		signals, err := q.ListCaseSignals(t.Context(), id)
-		if err != nil {
-			return err
-		}
-		if err := q.InsertCaseAttemptSignal(
-			t.Context(),
-			sqlcgen.InsertCaseAttemptSignalParams{
-				AttemptID: "lifecycle-pick",
-				SignalID:  signals[0].ID,
-				Evidence:  "recorded",
-				Rule:      "picked_turn",
-			},
-		); err != nil {
-			return err
-		}
-		return q.InsertCaseAttemptTurn(
-			t.Context(),
-			sqlcgen.InsertCaseAttemptTurnParams{
-				SessionID: sessionID,
-				TurnID:    "picked-turn",
-				AttemptID: "lifecycle-pick",
-				Rule:      "picked_turn",
-				StartedAt: store.FormatTimestamp(at),
-			},
-		)
-	})
+	err := db.SessionRepo.withImmediateTransaction(
+		t.Context(),
+		"seed case lifecycle",
+		func(exec globalSQLExecutor) error {
+			q := sqlcgen.New(exec)
+			if err := q.InsertCaseAttempt(
+				t.Context(),
+				sqlcgen.InsertCaseAttemptParams{
+					ID:           "lifecycle-pick",
+					CaseID:       id,
+					Kind:         "pick",
+					SessionID:    sessionID,
+					ProfileID:    store.DefaultProfileID,
+					WorkspaceID:  workspace,
+					AgentName:    "Triage",
+					WholeSession: boolInt64(whole),
+					LastStatus:   "running",
+					StartedAt:    store.FormatTimestamp(at),
+				},
+			); err != nil {
+				return err
+			}
+			signals, err := q.ListCaseSignals(t.Context(), id)
+			if err != nil {
+				return err
+			}
+			if err := q.InsertCaseAttemptSignal(
+				t.Context(),
+				sqlcgen.InsertCaseAttemptSignalParams{
+					AttemptID: "lifecycle-pick",
+					SignalID:  signals[0].ID,
+					Evidence:  "recorded",
+					Rule:      "picked_turn",
+				},
+			); err != nil {
+				return err
+			}
+			return q.InsertCaseAttemptTurn(
+				t.Context(),
+				sqlcgen.InsertCaseAttemptTurnParams{
+					SessionID: sessionID,
+					TurnID:    "picked-turn",
+					AttemptID: "lifecycle-pick",
+					Rule:      "picked_turn",
+					StartedAt: store.FormatTimestamp(at),
+				},
+			)
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

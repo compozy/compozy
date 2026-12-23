@@ -9,7 +9,7 @@ func currentOutcomes(records []OutcomeRecord) []OutcomeRecord {
 	result := []OutcomeRecord{}
 	latest := map[string]OutcomeRecord{}
 	for _, o := range records {
-		if o.Kind != "pull_request" || o.Artifact == nil {
+		if o.Kind != kindPullRequest || o.Artifact == nil {
 			result = append(result, o)
 			continue
 		}
@@ -29,7 +29,7 @@ func currentOutcomes(records []OutcomeRecord) []OutcomeRecord {
 	return result
 }
 
-func assembleSignals(snapshot Snapshot, attemptPeriods map[string]int, period Period) ([]Signal, []OutcomeRecord) {
+func assembleSignals(snapshot *Snapshot, attemptPeriods map[string]int, period Period) ([]Signal, []OutcomeRecord) {
 	signals := slices.Clone(snapshot.Summary.Origin.Signals)
 	slices.SortFunc(signals, func(a, b Signal) int {
 		return cmp.Or(cmp.Compare(a.FirstSeenAt, b.FirstSeenAt), cmp.Compare(a.Key, b.Key))
@@ -37,84 +37,17 @@ func assembleSignals(snapshot Snapshot, attemptPeriods map[string]int, period Pe
 	outcomes := currentOutcomes(snapshot.Outcomes)
 	caseOutcomes := slices.DeleteFunc(
 		slices.Clone(outcomes),
-		func(o OutcomeRecord) bool { return o.StatedBy == "origin" && o.SignalID != "" },
+		func(o OutcomeRecord) bool { return o.StatedBy == actorOrigin && o.SignalID != "" },
 	)
 	var confirmed *OutcomeRecord
 	allConfirmed := len(signals) > 0
 	for i := range signals {
-		signal := &signals[i]
-		signal.Untrusted = true
-		var clipped bool
-		signal.Title, clipped = BoundText(signal.Title, 2000)
-		signal.Truncated = signal.Truncated || clipped
-		signal.Summary, clipped = BoundText(signal.Summary, 2000)
-		signal.Truncated = signal.Truncated || clipped
-		attempts := []AttemptRecord{}
-		byID := map[string]int{}
-		for _, a := range snapshot.Attempts {
-			if attemptPeriods[a.ID] == period.Index && !a.Shared && slices.Contains(a.SignalKeys, signal.Key) {
-				byID[a.ID] = len(attempts)
-				attempts = append(attempts, a)
-			}
-		}
-		selected := []OutcomeRecord{}
-		var resolution *OutcomeRecord
-		lastOccurrence := ""
-		for _, sighting := range snapshot.Sightings {
-			if sighting.SignalKey == signal.Key && sighting.At > lastOccurrence {
-				lastOccurrence = sighting.At
-			}
-		}
-		for _, o := range outcomes {
-			if o.StatedBy != "origin" && o.At < period.StartedAt {
-				continue
-			}
-			if o.StatedBy == "origin" && o.At < lastOccurrence {
-				continue
-			}
-			_, hasAttempt := byID[o.AttemptID]
-			if o.SignalKey == signal.Key || o.AttemptID != "" && hasAttempt || o.AttemptID == "" && o.SignalID == "" {
-				o.Strength = outcomeStrength(o.Outcome)
-				selected = append(selected, o)
-				if o.StatedBy == "origin" && o.Strength == 3 && (resolution == nil || o.At > resolution.At) {
-					copy := o
-					resolution = &copy
-				}
-			}
-		}
+		view := signalView{snapshot: snapshot, attemptPeriods: attemptPeriods, period: period, signal: &signals[i]}
+		resolution := view.assemble(outcomes)
 		if resolution == nil {
 			allConfirmed = false
 		} else if confirmed == nil || resolution.At > confirmed.At {
 			confirmed = resolution
-		}
-		slices.SortFunc(selected, func(a, b OutcomeRecord) int {
-			return cmp.Or(cmp.Compare(b.Strength, a.Strength), cmp.Compare(b.At, a.At), cmp.Compare(a.ID, b.ID))
-		})
-		signal.Outcome = nil
-		if len(selected) > 0 {
-			value := selected[0].Outcome
-			signal.Outcome = &value
-		}
-		end, _ := pathEnd(attempts, selected)
-		signal.State = caseState(attempts, signal.Outcome, end, byID)
-		signal.StateEvidence = "recorded"
-		for _, a := range attempts {
-			if a.SignalEvidence != "recorded" {
-				signal.StateEvidence = "derived"
-			}
-		}
-		if len(attempts) == 0 && len(selected) == 0 {
-			signal.State = "unknown"
-			signal.StateEvidence = "unknown"
-			if slices.ContainsFunc(snapshot.Attempts, func(a AttemptRecord) bool {
-				return attemptPeriods[a.ID] == period.Index && a.Shared && slices.Contains(a.SignalKeys, signal.Key)
-			}) {
-				signal.State = ""
-			}
-		}
-		if period.Index > 1 && lastOccurrence >= period.StartedAt && signal.Outcome == nil &&
-			signal.State != "needs_operator" && signal.State != "in_progress" && signal.State != "stalled" {
-			signal.State, signal.StateEvidence = "regressed", "recorded"
 		}
 	}
 	if allConfirmed && confirmed != nil {
@@ -123,4 +56,110 @@ func assembleSignals(snapshot Snapshot, attemptPeriods map[string]int, period Pe
 		caseOutcomes = append(caseOutcomes, aggregate)
 	}
 	return signals, caseOutcomes
+}
+
+type signalView struct {
+	snapshot       *Snapshot
+	attemptPeriods map[string]int
+	period         Period
+	signal         *Signal
+}
+
+// assemble fills the signal and returns the latest resolution that its source stated, if any.
+func (v signalView) assemble(outcomes []OutcomeRecord) *OutcomeRecord {
+	boundSignal(v.signal)
+	attempts, byID := v.attempts(false)
+	lastOccurrence := ""
+	for _, sighting := range v.snapshot.Sightings {
+		if sighting.SignalKey == v.signal.Key && sighting.At > lastOccurrence {
+			lastOccurrence = sighting.At
+		}
+	}
+	selected, resolution := v.outcomes(outcomes, byID, lastOccurrence)
+	v.signal.Outcome = nil
+	if len(selected) > 0 {
+		value := selected[0].Outcome
+		v.signal.Outcome = &value
+	}
+	v.setState(attempts, byID, selected, lastOccurrence)
+	return resolution
+}
+
+func boundSignal(signal *Signal) {
+	signal.Untrusted = true
+	var clipped bool
+	signal.Title, clipped = BoundText(signal.Title, 2000)
+	signal.Truncated = signal.Truncated || clipped
+	signal.Summary, clipped = BoundText(signal.Summary, 2000)
+	signal.Truncated = signal.Truncated || clipped
+}
+
+// attempts lists the work on this signal in the period, either its own or the work shared by the batch.
+func (v signalView) attempts(shared bool) ([]AttemptRecord, map[string]int) {
+	attempts := []AttemptRecord{}
+	byID := map[string]int{}
+	for _, a := range v.snapshot.Attempts {
+		if v.attemptPeriods[a.ID] == v.period.Index && a.Shared == shared &&
+			slices.Contains(a.SignalKeys, v.signal.Key) {
+			byID[a.ID] = len(attempts)
+			attempts = append(attempts, a)
+		}
+	}
+	return attempts, byID
+}
+
+func (v signalView) outcomes(
+	outcomes []OutcomeRecord,
+	byID map[string]int,
+	lastOccurrence string,
+) ([]OutcomeRecord, *OutcomeRecord) {
+	selected := []OutcomeRecord{}
+	var resolution *OutcomeRecord
+	for _, o := range outcomes {
+		fromOrigin := o.StatedBy == actorOrigin
+		if !fromOrigin && o.At < v.period.StartedAt || fromOrigin && o.At < lastOccurrence {
+			continue
+		}
+		_, hasAttempt := byID[o.AttemptID]
+		if o.SignalKey != v.signal.Key && (o.AttemptID == "" || !hasAttempt) &&
+			(o.AttemptID != "" || o.SignalID != "") {
+			continue
+		}
+		o.Strength = outcomeStrength(o.Outcome)
+		selected = append(selected, o)
+		if fromOrigin && o.Strength == 3 && (resolution == nil || o.At > resolution.At) {
+			stated := o
+			resolution = &stated
+		}
+	}
+	slices.SortFunc(selected, compareOutcomes)
+	return selected, resolution
+}
+
+func (v signalView) setState(
+	attempts []AttemptRecord,
+	byID map[string]int,
+	selected []OutcomeRecord,
+	lastOccurrence string,
+) {
+	signal := v.signal
+	end, _ := pathEnd(attempts, selected)
+	signal.State = caseState(attempts, signal.Outcome, end, byID)
+	signal.StateEvidence = evidenceRecorded
+	for _, a := range attempts {
+		if a.SignalEvidence != evidenceRecorded {
+			signal.StateEvidence = evidenceDerived
+		}
+	}
+	if len(attempts) == 0 && len(selected) == 0 {
+		signal.State = statusUnknown
+		signal.StateEvidence = statusUnknown
+		if shared, _ := v.attempts(true); len(shared) > 0 {
+			signal.State = ""
+		}
+	}
+	active := signal.State == stateNeedsOperator || signal.State == stateInProgress || signal.State == statusStalled
+	if v.period.Index > 1 && lastOccurrence >= v.period.StartedAt && signal.Outcome == nil && !active {
+		signal.State, signal.StateEvidence = stateRegressed, evidenceRecorded
+	}
 }

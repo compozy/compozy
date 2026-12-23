@@ -58,20 +58,41 @@ func loadCaseSnapshot(ctx context.Context, q *sqlcgen.Queries, id string) (snaps
 		AgentInstance: row.InstanceID,
 	}
 	snapshot.Revision = row.Revision
-	signals, err := q.ListCaseSignals(ctx, id)
+	signalKeys, err := loadCaseSignals(ctx, q, &snapshot)
 	if err != nil {
 		return snapshot, err
 	}
-	keys, err := q.ListCaseKeys(ctx, id)
+	if err := loadCaseAttempts(ctx, q, &snapshot, signalKeys); err != nil {
+		return snapshot, err
+	}
+	if err := loadCaseBatch(ctx, q, &snapshot); err != nil {
+		return snapshot, err
+	}
+	facts, err := q.ListCaseFacts(ctx, id)
 	if err != nil {
 		return snapshot, err
+	}
+	return snapshot, applyCaseFacts(&snapshot, facts, signalKeys)
+}
+
+// loadCaseSignals fills the origin signals and returns each signal id with its key.
+func loadCaseSignals(ctx context.Context, q *sqlcgen.Queries, snapshot *cases.Snapshot) (map[string]string, error) {
+	id := snapshot.Summary.ID
+	signals, err := q.ListCaseSignals(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := q.ListCaseKeys(ctx, id)
+	if err != nil {
+		return nil, err
 	}
 	if len(keys) > 0 {
 		snapshot.Summary.CaseKey = keys[0].Key
 		snapshot.Summary.KeyEvidence = keys[0].KeyKind
 	}
 	signalKeys := map[string]string{}
-	for _, signal := range signals {
+	for index := range signals {
+		signal := &signals[index]
 		signalKeys[signal.ID] = signal.SignalKey
 		snapshot.Summary.Origin.Signals = append(
 			snapshot.Summary.Origin.Signals,
@@ -87,88 +108,28 @@ func loadCaseSnapshot(ctx context.Context, q *sqlcgen.Queries, id string) (snaps
 		)
 	}
 	snapshot.Summary.SignalsTotal = len(signals)
-	if err = loadCaseAttempts(ctx, q, &snapshot, signalKeys); err != nil {
-		return snapshot, err
-	}
-	if err = loadCaseBatch(ctx, q, &snapshot); err != nil {
-		return snapshot, err
-	}
-	facts, err := q.ListCaseFacts(ctx, id)
+	return signalKeys, nil
+}
+
+func applyCaseFacts(snapshot *cases.Snapshot, facts []sqlcgen.CaseFact, signalKeys map[string]string) error {
+	repaired, err := repairedCaseWrites(facts)
 	if err != nil {
-		return snapshot, err
+		return err
 	}
-	repaired := map[string]bool{}
-	for _, fact := range facts {
-		if fact.Kind == "write_repaired" {
-			var detail struct {
-				MissingID string `json:"missing_id"`
-			}
-			if err = json.Unmarshal([]byte(fact.Detail), &detail); err != nil {
-				return snapshot, err
-			}
-			repaired[detail.MissingID] = true
-		}
-	}
-	for _, fact := range facts {
+	for index := range facts {
+		fact := &facts[index]
 		switch fact.Kind {
-		case "journal_cleared":
-			gapID := "journal_" + fact.AttemptID.String
-			found := false
-			for i := range snapshot.Gaps {
-				if snapshot.Gaps[i].ID == gapID {
-					snapshot.Gaps[i].At = fact.At
-					found = true
-				}
-			}
-			if !found {
-				snapshot.Gaps = append(snapshot.Gaps, cases.Gap{ID: gapID, Kind: "journal_cleared", At: fact.At})
-			}
-		case "proposed", "stall_detected", "stall_cleared", "attempt_rejected", "outcome_withdrawn":
-			kind := fact.Kind
-			switch kind {
-			case "stall_detected":
-				kind = "stalled"
-				applyCaseStallSince(&snapshot, fact)
-			case "stall_cleared":
-				kind = "resumed"
-			case "attempt_rejected":
-				kind = "rejected"
-			case "outcome_withdrawn":
-				kind = "withdrawn"
-			}
-			snapshot.Events = append(snapshot.Events, caseFactEvent(fact, kind))
-		case "outcome":
-			outcome := cases.OutcomeRecord{
-				ID:        fact.ID,
-				SignalID:  fact.SignalID.String,
-				SignalKey: signalKeys[fact.SignalID.String],
-				Outcome: cases.Outcome{
-					Kind:      fact.OutcomeKind,
-					Strength:  int(fact.Strength),
-					Label:     fact.Label,
-					URL:       fact.Url,
-					At:        fact.At,
-					AttemptID: fact.AttemptID.String,
-					Note:      fact.Note,
-					StatedBy:  fact.StatedBy,
-					Evidence:  "recorded",
-				},
-			}
-			if fact.OutcomeKind == "pull_request" {
-				var detail struct {
-					Artifact *cases.Artifact `json:"artifact"`
-					Evidence string          `json:"evidence"`
-				}
-				if err = json.Unmarshal([]byte(fact.Detail), &detail); err != nil {
-					return snapshot, err
-				}
-				outcome.Artifact = detail.Artifact
-				if detail.Evidence != "" {
-					outcome.Evidence = detail.Evidence
-				}
+		case caseFactJournalCleared:
+			applyCaseJournalGap(snapshot, fact)
+		case "proposed", caseFactStallDetected, caseFactStallCleared, "attempt_rejected", "outcome_withdrawn":
+			applyCaseLedgerEvent(snapshot, fact)
+		case globalDBOutcomeKey:
+			outcome, err := caseOutcomeRecord(fact, signalKeys[fact.SignalID.String])
+			if err != nil {
+				return err
 			}
 			snapshot.Outcomes = append(snapshot.Outcomes, outcome)
-		case "signal_seen":
+		case caseFactSignalSeen:
 			snapshot.Sightings = append(
 				snapshot.Sightings,
 				cases.SightingRecord{SignalKey: signalKeys[fact.SignalID.String], At: fact.At},
@@ -179,7 +140,89 @@ func loadCaseSnapshot(ctx context.Context, q *sqlcgen.Queries, id string) (snaps
 			}
 		}
 	}
-	return snapshot, nil
+	return nil
+}
+
+func repairedCaseWrites(facts []sqlcgen.CaseFact) (map[string]bool, error) {
+	repaired := map[string]bool{}
+	for index := range facts {
+		if facts[index].Kind != "write_repaired" {
+			continue
+		}
+		var detail struct {
+			MissingID string `json:"missing_id"`
+		}
+		if err := json.Unmarshal([]byte(facts[index].Detail), &detail); err != nil {
+			return nil, err
+		}
+		repaired[detail.MissingID] = true
+	}
+	return repaired, nil
+}
+
+func applyCaseJournalGap(snapshot *cases.Snapshot, fact *sqlcgen.CaseFact) {
+	gapID := caseJournalPrefix + fact.AttemptID.String
+	found := false
+	for i := range snapshot.Gaps {
+		if snapshot.Gaps[i].ID == gapID {
+			snapshot.Gaps[i].At = fact.At
+			found = true
+		}
+	}
+	if !found {
+		snapshot.Gaps = append(snapshot.Gaps, cases.Gap{ID: gapID, Kind: caseFactJournalCleared, At: fact.At})
+	}
+}
+
+// applyCaseLedgerEvent maps a stored fact kind to the public event kind.
+func applyCaseLedgerEvent(snapshot *cases.Snapshot, fact *sqlcgen.CaseFact) {
+	kind := fact.Kind
+	switch kind {
+	case caseFactStallDetected:
+		kind = caseStatusStalled
+		applyCaseStallSince(snapshot, *fact)
+	case caseFactStallCleared:
+		kind = "resumed"
+	case "attempt_rejected":
+		kind = "rejected"
+	case "outcome_withdrawn":
+		kind = "withdrawn"
+	}
+	snapshot.Events = append(snapshot.Events, caseFactEvent(*fact, kind))
+}
+
+func caseOutcomeRecord(fact *sqlcgen.CaseFact, signalKey string) (cases.OutcomeRecord, error) {
+	record := cases.OutcomeRecord{
+		ID:        fact.ID,
+		SignalID:  fact.SignalID.String,
+		SignalKey: signalKey,
+		Outcome: cases.Outcome{
+			Kind:      fact.OutcomeKind,
+			Strength:  int(fact.Strength),
+			Label:     fact.Label,
+			URL:       fact.Url,
+			At:        fact.At,
+			AttemptID: fact.AttemptID.String,
+			Note:      fact.Note,
+			StatedBy:  fact.StatedBy,
+			Evidence:  caseEvidenceRecorded,
+		},
+	}
+	if fact.OutcomeKind != caseKindPullRequest {
+		return record, nil
+	}
+	var detail struct {
+		Artifact *cases.Artifact `json:"artifact"`
+		Evidence string          `json:"evidence"`
+	}
+	if err := json.Unmarshal([]byte(fact.Detail), &detail); err != nil {
+		return record, err
+	}
+	record.Artifact = detail.Artifact
+	if detail.Evidence != "" {
+		record.Evidence = detail.Evidence
+	}
+	return record, nil
 }
 
 func caseSummary(row sqlcgen.Case) cases.Summary {
@@ -265,8 +308,11 @@ func (r *CaseRepo) Sweep(ctx context.Context, before time.Time, limit int) (int,
 	var count int64
 	err := store.ExecuteWriteOperation(ctx, r.db, "sweep cases", func(ctx context.Context, tx *store.WriteTx) error {
 		var err error
-		count, err = sqlcgen.New(tx).
-			SweepCases(ctx, sqlcgen.SweepCasesParams{ClosedBefore: sql.NullString{String: store.FormatTimestamp(before), Valid: true}, BatchLimit: int64(limit)})
+		params := sqlcgen.SweepCasesParams{
+			ClosedBefore: sql.NullString{String: store.FormatTimestamp(before), Valid: true},
+			BatchLimit:   int64(limit),
+		}
+		count, err = sqlcgen.New(tx).SweepCases(ctx, params)
 		return err
 	})
 	return int(count), err

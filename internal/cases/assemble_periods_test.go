@@ -10,10 +10,10 @@ func TestAssemblePeriods(t *testing.T) {
 		t.Parallel()
 		s := flowSnapshot(t, "completed")
 		s.Outcomes = []OutcomeRecord{
-			{ID: "resolved", Outcome: Outcome{Kind: "resolved", StatedBy: "operator", At: "2026-01-02T00:00:00Z"}},
+			{ID: "resolved", Kind: "resolved", StatedBy: "operator", At: "2026-01-02T00:00:00Z"},
 		}
 		s.Sightings = []SightingRecord{{SignalKey: "issue", At: "2026-01-03T00:00:00Z"}}
-		got := Assemble(s)
+		got := Assemble(&s)
 		if actual := got.State; actual != "regressed" {
 			t.Fatalf("got.State = %#v, want %#v", actual, "regressed")
 		}
@@ -31,11 +31,11 @@ func TestAssemblePeriods(t *testing.T) {
 		t.Parallel()
 		s := flowSnapshot(t, "completed")
 		s.Outcomes = []OutcomeRecord{
-			{ID: "resolved", Outcome: Outcome{Kind: "resolved", StatedBy: "operator", At: "2026-01-02T00:00:00Z"}},
+			{ID: "resolved", Kind: "resolved", StatedBy: "operator", At: "2026-01-02T00:00:00Z"},
 		}
 		s.Sightings = []SightingRecord{{SignalKey: "issue", At: "2026-01-03T00:00:00Z"}}
 		s.Attempts[1].StartedAt = "2026-01-04T00:00:00Z"
-		got := Assemble(s)
+		got := Assemble(&s)
 		if actual := got.Steps[2].Period; actual != 1 {
 			t.Fatalf("got.Steps[2].Period = %#v, want %#v", actual, 1)
 		}
@@ -46,15 +46,14 @@ func TestAssemblePeriods(t *testing.T) {
 		s.Outcomes = []OutcomeRecord{
 			{
 				ID: "delivered",
-				Outcome: Outcome{
-					Kind:     "pull_request",
-					Artifact: &Artifact{State: "merged"},
-					At:       "2026-01-02T00:00:00Z",
-				},
+
+				Kind:     "pull_request",
+				Artifact: &Artifact{State: "merged"},
+				At:       "2026-01-02T00:00:00Z",
 			},
 		}
 		s.Sightings = []SightingRecord{{SignalKey: "issue", At: "2026-01-03T00:00:00Z"}}
-		got := Assemble(s)
+		got := Assemble(&s)
 		if actual := got.State; actual != "delivered" {
 			t.Fatalf("got.State = %#v, want %#v", actual, "delivered")
 		}

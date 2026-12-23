@@ -33,7 +33,10 @@ func automationRunBundle(item RunRecord) outputBundle {
 				{
 					Label: cliReasonValue,
 					Value: stringOrDash(
-						OutputHuman.domainLabel("run_reason.", automationRunMetadataString(item.Metadata, "reason")),
+						OutputHuman.domainLabel(
+							"run_reason.",
+							automationRunMetadataString(item.Metadata, cliReasonKey),
+						),
 					),
 				},
 				{Label: "Delivery Error", Value: stringOrDash(item.DeliveryError)},
@@ -55,7 +58,7 @@ func automationRunBundle(item RunRecord) outputBundle {
 				automationStartedAtKey,
 				automationEndedAtKey,
 				automationErrorKey,
-				"reason",
+				cliReasonKey,
 				"delivery_error",
 			}, []string{
 				item.ID,
@@ -72,7 +75,7 @@ func automationRunBundle(item RunRecord) outputBundle {
 				formatOptionalTime(item.StartedAt),
 				formatOptionalTime(item.EndedAt),
 				item.Error,
-				automationRunMetadataString(item.Metadata, "reason"),
+				automationRunMetadataString(item.Metadata, cliReasonKey),
 				item.DeliveryError,
 			}), nil
 		},

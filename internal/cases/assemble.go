@@ -5,11 +5,49 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
-	"strings"
 )
 
-func Assemble(snapshot Snapshot) Case {
-	eventSnapshot := snapshot
+// Assemble derives the case from its stored records. It never writes to the snapshot.
+func Assemble(snapshot *Snapshot) Case {
+	c := newCase(snapshot)
+	attempts := slices.Clone(snapshot.Attempts)
+	slices.SortFunc(attempts, func(a, b AttemptRecord) int {
+		return cmp.Or(cmp.Compare(a.StartedAt, b.StartedAt), cmp.Compare(a.ID, b.ID))
+	})
+	periodSnapshot := *snapshot
+	periodSnapshot.Outcomes = currentOutcomes(snapshot.Outcomes)
+	periods, attemptPeriods, seenAgain := casePeriods(&periodSnapshot, attempts)
+	c.Periods, c.SeenAgain = periods, seenAgain
+	currentPeriod := periods[len(periods)-1]
+	signals, stated := assembleSignals(snapshot, attemptPeriods, currentPeriod)
+	c.Origin.Signals = signals
+	outcomes := setCaseOutcomes(&c, stated, currentPeriod)
+	byID := markSuperseded(attempts)
+	current := slices.DeleteFunc(
+		slices.Clone(attempts),
+		func(a AttemptRecord) bool { return attemptPeriods[a.ID] != currentPeriod.Index },
+	)
+	end, pathKind := pathEnd(current, outcomes)
+	c.PathKind = pathKind
+	path := readingPath(end, attempts, byID)
+	builder := newStepBuilder(&c, attempts, byID, attemptPeriods)
+	builder.addAttempts()
+	builder.markMainPath(path)
+	attachGroups(&c, attempts, byID, builder.indexes)
+	clearOpenStepEnds(&c)
+	c.Counts.Attempts, c.Counts.Sessions, c.Counts.Gaps = len(attempts), len(builder.sessions), len(c.Gaps)
+	setCaseState(&c, attempts, current, outcomes, end)
+	setCurrentAgent(&c, attempts, current, byID, end)
+	c.WorkspaceIDs = uniqueKeys(c.WorkspaceIDs)
+	addBoundarySteps(&c)
+	c.Events = assembleEvents(snapshot, attempts)
+	c.Links = append(c.Links, returnLinks(attempts, byID)...)
+	slices.SortFunc(c.Links, func(a, b Link) int { return cmp.Or(cmp.Compare(a.At, b.At), cmp.Compare(a.ID, b.ID)) })
+	slices.SortFunc(c.Gaps, func(a, b Gap) int { return cmp.Or(cmp.Compare(a.At, b.At), cmp.Compare(a.ID, b.ID)) })
+	return c
+}
+
+func newCase(snapshot *Snapshot) Case {
 	c := Case{
 		Summary: snapshot.Summary,
 		Steps:   []Step{},
@@ -28,24 +66,16 @@ func Assemble(snapshot Snapshot) Case {
 	if c.Gaps == nil {
 		c.Gaps = []Gap{}
 	}
-	attempts := slices.Clone(snapshot.Attempts)
-	slices.SortFunc(attempts, func(a, b AttemptRecord) int {
-		return cmp.Or(cmp.Compare(a.StartedAt, b.StartedAt), cmp.Compare(a.ID, b.ID))
-	})
-	periodSnapshot := snapshot
-	periodSnapshot.Outcomes = currentOutcomes(snapshot.Outcomes)
-	periods, attemptPeriods, seenAgain := casePeriods(periodSnapshot, attempts)
-	c.Periods, c.SeenAgain = periods, seenAgain
-	currentPeriod := periods[len(periods)-1]
-	signals, outcomes := assembleSignals(snapshot, attemptPeriods, currentPeriod)
-	c.Origin.Signals = signals
+	return c
+}
+
+// setCaseOutcomes ranks the results of the current period and puts the strongest one on the case.
+func setCaseOutcomes(c *Case, outcomes []OutcomeRecord, period Period) []OutcomeRecord {
 	for i := range outcomes {
 		outcomes[i].Strength = outcomeStrength(outcomes[i].Outcome)
 	}
-	outcomes = slices.DeleteFunc(outcomes, func(o OutcomeRecord) bool { return o.At < currentPeriod.StartedAt })
-	slices.SortFunc(outcomes, func(a, b OutcomeRecord) int {
-		return cmp.Or(cmp.Compare(b.Strength, a.Strength), cmp.Compare(b.At, a.At), cmp.Compare(a.ID, b.ID))
-	})
+	outcomes = slices.DeleteFunc(outcomes, func(o OutcomeRecord) bool { return o.At < period.StartedAt })
+	slices.SortFunc(outcomes, compareOutcomes)
 	c.Outcome, c.OtherOutcomes = nil, nil
 	if len(outcomes) > 0 {
 		c.Outcome = &outcomes[0].Outcome
@@ -53,222 +83,116 @@ func Assemble(snapshot Snapshot) Case {
 			c.OtherOutcomes = append(c.OtherOutcomes, outcome.Outcome)
 		}
 	}
+	return outcomes
+}
+
+func compareOutcomes(a, b OutcomeRecord) int {
+	return cmp.Or(cmp.Compare(b.Strength, a.Strength), cmp.Compare(b.At, a.At), cmp.Compare(a.ID, b.ID))
+}
+
+// markSuperseded marks the attempts that a later attempt of the same session replaced, and indexes all by ID.
+func markSuperseded(attempts []AttemptRecord) map[string]int {
 	byID := make(map[string]int, len(attempts))
 	for i := range attempts {
 		byID[attempts[i].ID] = i
-		for j := 0; j < i; j++ {
+		for j := range i {
 			if attempts[i].SessionID != "" && attempts[i].SessionID == attempts[j].SessionID {
 				attempts[j].Superseded = true
 			}
 		}
 	}
-	currentAttempts := slices.DeleteFunc(
-		slices.Clone(attempts),
-		func(a AttemptRecord) bool { return attemptPeriods[a.ID] != currentPeriod.Index },
-	)
-	currentByID := make(map[string]int, len(currentAttempts))
-	for i := range currentAttempts {
-		currentByID[currentAttempts[i].ID] = i
+	return byID
+}
+
+func setCaseState(c *Case, attempts, current []AttemptRecord, outcomes []OutcomeRecord, end string) {
+	currentByID := make(map[string]int, len(current))
+	for i := range current {
+		currentByID[current[i].ID] = i
 	}
-	end, pathKind := pathEnd(currentAttempts, outcomes)
-	c.PathKind = pathKind
-	path := readingPath(end, attempts, byID)
-	stepIndexes := map[string]int{}
-	sessions := map[string]bool{}
-	for i := range attempts {
-		a := &attempts[i]
-		a.Attempt = boundAttempt(a.Attempt)
-		if a.Role == "general" {
-			a.Role = ""
-		}
-		caller := a.CallerSessionID
-		if a.Kind == "check" || a.Kind == "pick" {
-			caller = ""
-		}
-		key := strings.Join(
-			[]string{c.ID, caller, a.AgentName, a.Role, periodKey(attemptPeriods[a.ID])},
-			"\x00",
-		)
-		if a.Denied {
-			key = c.ID + "\x00denied"
-		}
-		stepID := stableID("step", key)
-		index, exists := stepIndexes[stepID]
-		if !exists {
-			index = len(c.Steps)
-			stepIndexes[stepID] = index
-			step := Step{
-				ID:             stepID,
-				Kind:           "agent",
-				Label:          a.AgentName,
-				AgentName:      a.AgentName,
-				Role:           a.Role,
-				Attempts:       []Attempt{},
-				StatusTotals:   map[string]int{},
-				RelationCounts: map[string]int{},
-				WorstStatus:    "completed",
-			}
-			if a.Denied {
-				denied := false
-				step.Accessible = &denied
-				step.Label = ""
-				step.AgentName = ""
-				step.Role = ""
-			}
-			if len(periods) > 1 {
-				step.Period = attemptPeriods[a.ID]
-			}
-			c.Steps = append(c.Steps, step)
-		}
-		a.StepID = stepID
-		step := &c.Steps[index]
-		assignRelation(a, step.Attempts, attempts, byID)
-		if a.Kind != "check" {
-			c.Worked = true
-		}
-		if a.SessionID != "" {
-			sessions[a.SessionID] = true
-		}
-		if a.WorkspaceID != "" && !a.Denied {
-			c.WorkspaceIDs = append(c.WorkspaceIDs, a.WorkspaceID)
-		}
-		if a.Deleted {
-			a.Session = nil
-			c.Gaps = append(c.Gaps, Gap{ID: stableID("gap", a.ID), Kind: "session_deleted", At: a.DeletedAt})
-		}
-		if _, ok := byID[a.CallerAttemptID]; !ok && a.Kind == "delegated" && !a.Denied {
-			c.Gaps = append(c.Gaps, Gap{ID: stableID("entry_gap", a.ID), Kind: "link_missing", At: a.StartedAt})
-		}
-		if a.Denied {
-			redactAttempt(&a.Attempt)
-			c.Gaps = append(c.Gaps, Gap{ID: stableID("gap", a.ID), Kind: "access_denied"})
-		}
-		step.Attempts = append(step.Attempts, a.Attempt)
-		step.AttemptsTotal++
-		status := effectiveStatus(a.Attempt)
-		step.StatusTotals[status]++
-		if statusRank(status) < statusRank(step.WorstStatus) {
-			step.WorstStatus = status
-		}
-		if a.WaitingOn == "operator" {
-			step.WaitingOperator++
-			c.Counts.WaitingOperator++
-		}
-		if status == "failed" {
-			c.Counts.Failures++
-		}
-		if status == "stalled" {
-			c.Counts.Stalls++
-		}
-		if a.Relation != nil {
-			step.RelationCounts[a.Relation.Kind]++
-			if a.Relation.Kind == "retry" {
-				c.Counts.Retries++
-			}
-			if a.Relation.Kind == "again" {
-				c.Counts.Again++
-			}
-		}
-		if step.FirstStartedAt == "" || a.StartedAt != "" && a.StartedAt < step.FirstStartedAt {
-			step.FirstStartedAt = a.StartedAt
-		}
-		if a.EndedAt > step.LastEndedAt {
-			step.LastEndedAt = a.EndedAt
-		}
-	}
-	for _, id := range path {
-		a := attempts[byID[id]]
-		step := &c.Steps[stepIndexes[a.StepID]]
-		if !step.OnMainPath {
-			c.MainPath = append(c.MainPath, step.ID)
-		}
-		step.OnMainPath = true
-		step.ChosenAttemptID = a.ID
-	}
-	attachGroups(&c, attempts, byID, stepIndexes)
-	for i := range c.Steps {
-		for _, a := range c.Steps[i].Attempts {
-			if live(a.Status) || a.EndedAt == "" {
-				c.Steps[i].LastEndedAt = ""
-				break
-			}
-		}
-	}
-	c.Counts.Attempts, c.Counts.Sessions, c.Counts.Gaps = len(attempts), len(sessions), len(c.Gaps)
-	c.NeedsOperator = liveState(attempts) == "needs_operator"
-	c.State = caseState(currentAttempts, c.Outcome, end, currentByID)
+	c.NeedsOperator = liveState(attempts) == stateNeedsOperator
+	c.State = caseState(current, c.Outcome, end, currentByID)
 	// Live work counts in every period: a returned signal must not hide a session that still waits.
-	liveWork := liveState(attempts)
-	if liveWork != "" {
+	if liveWork := liveState(attempts); liveWork != "" {
 		c.State = liveWork
 	}
-	if c.State == "settled" {
-		for _, o := range outcomes {
-			if o.Kind == "failed" || o.Kind == "pull_request" && o.Artifact != nil && o.Artifact.State == "closed" {
-				c.State = "failed"
-				break
-			}
-		}
+	if c.State == stateSettled && slices.ContainsFunc(outcomes, func(o OutcomeRecord) bool {
+		return failedOutcome(&o.Outcome)
+	}) {
+		c.State = statusFailed
 	}
-	if len(periods) > 1 && c.State != "needs_operator" && c.State != "in_progress" && c.State != "stalled" &&
-		c.Outcome == nil {
-		c.State = "regressed"
+	active := c.State == stateNeedsOperator || c.State == stateInProgress || c.State == statusStalled
+	if len(c.Periods) > 1 && !active && c.Outcome == nil {
+		c.State = stateRegressed
 	}
-	last := end
-	liveSelected := false
-	for _, a := range currentAttempts {
-		if !a.Superseded && live(a.Status) && (!liveSelected || laterAttempt(a, attempts[byID[last]])) {
-			last = a.ID
-			liveSelected = true
-		}
-	}
-	// Only an attempt of an earlier period explains the state, so the current agent must match it.
-	if liveWork != "" && liveState(currentAttempts) == "" {
-		liveSelected = false
-		for _, a := range attempts {
-			if liveState([]AttemptRecord{a}) == liveWork && (!liveSelected || laterAttempt(a, attempts[byID[last]])) {
-				last = a.ID
-				liveSelected = true
-			}
-		}
-	}
-	if last != "" {
-		a := attempts[byID[last]]
-		c.CurrentStepID = a.StepID
-		if !a.Denied {
-			c.LastAgent = &AgentRef{AgentName: a.AgentName, Role: a.Role}
-		}
-	}
-	if c.State == "in_progress" || c.State == "needs_operator" || c.State == "stalled" {
+	c.ClosedAt = c.UpdatedAt
+	if c.State == stateInProgress || c.State == stateNeedsOperator || c.State == statusStalled {
 		c.ClosedAt = ""
-	} else {
-		c.ClosedAt = c.UpdatedAt
 	}
-	c.WorkspaceIDs = uniqueKeys(c.WorkspaceIDs)
-	addBoundarySteps(&c)
-	c.Events = assembleEvents(eventSnapshot, attempts)
+}
+
+func failedOutcome(o *Outcome) bool {
+	return o.Kind == statusFailed || o.Kind == kindPullRequest && o.Artifact != nil && o.Artifact.State == "closed"
+}
+
+func setCurrentAgent(c *Case, attempts, current []AttemptRecord, byID map[string]int, end string) {
+	last := latestAttempt(
+		current,
+		attempts,
+		byID,
+		func(a AttemptRecord) bool { return !a.Superseded && live(a.Status) },
+	)
+	// Only an attempt of an earlier period explains the state, so the current agent must match it.
+	if liveWork := liveState(attempts); liveWork != "" && liveState(current) == "" {
+		match := latestAttempt(attempts, attempts, byID, func(a AttemptRecord) bool {
+			return liveState([]AttemptRecord{a}) == liveWork
+		})
+		last = cmp.Or(match, last)
+	}
+	last = cmp.Or(last, end)
+	if last == "" {
+		return
+	}
+	a := attempts[byID[last]]
+	c.CurrentStepID = a.StepID
+	if !a.Denied {
+		c.LastAgent = &AgentRef{AgentName: a.AgentName, Role: a.Role}
+	}
+}
+
+// latestAttempt returns the ID of the latest matching candidate, or an empty string.
+func latestAttempt(
+	candidates, all []AttemptRecord,
+	byID map[string]int,
+	match func(AttemptRecord) bool,
+) string {
+	selected := ""
+	for _, a := range candidates {
+		if match(a) && (selected == "" || laterAttempt(a, all[byID[selected]])) {
+			selected = a.ID
+		}
+	}
+	return selected
+}
+
+func returnLinks(attempts []AttemptRecord, byID map[string]int) []Link {
+	links := []Link{}
 	for _, a := range attempts {
 		caller, ok := byID[a.CallerAttemptID]
-		if !ok || a.Denied || attempts[caller].Denied || a.Kind != "delegated" || a.SessionID == "" ||
+		if !ok || a.Denied || attempts[caller].Denied || a.Kind != kindDelegated || a.SessionID == "" ||
 			a.EndedAt == "" {
 			continue
 		}
-		c.Links = append(
-			c.Links,
-			Link{
-				ID:          "return_" + a.ID,
-				From:        a.ID,
-				To:          a.CallerAttemptID,
-				Kind:        "returned",
-				Evidence:    "recorded",
-				SourceField: "case_attempts.ended_at",
-				At:          a.EndedAt,
-			},
-		)
+		links = append(links, Link{
+			ID:          "return_" + a.ID,
+			From:        a.ID,
+			To:          a.CallerAttemptID,
+			Kind:        kindReturned,
+			Evidence:    evidenceRecorded,
+			SourceField: "case_attempts.ended_at",
+			At:          a.EndedAt,
+		})
 	}
-	slices.SortFunc(c.Links, func(a, b Link) int { return cmp.Or(cmp.Compare(a.At, b.At), cmp.Compare(a.ID, b.ID)) })
-	slices.SortFunc(c.Gaps, func(a, b Gap) int { return cmp.Or(cmp.Compare(a.At, b.At), cmp.Compare(a.ID, b.ID)) })
-	return c
+	return links
 }
 
 func stableID(prefix, key string) string {
@@ -278,10 +202,10 @@ func stableID(prefix, key string) string {
 
 func effectiveStatus(a Attempt) string {
 	if a.Stated != nil && a.Stated.Kind == "rejected" {
-		return "failed"
+		return statusFailed
 	}
 	if statusRank(a.Status) < 0 {
-		return "unknown"
+		return statusUnknown
 	}
 	return a.Status
 }
@@ -289,21 +213,21 @@ func effectiveStatus(a Attempt) string {
 func statusRank(status string) int {
 	return slices.Index(
 		[]string{
-			"failed",
-			"stalled",
-			"interrupted",
-			"unknown",
-			"canceled",
-			"waiting",
-			"running",
-			"queued",
-			"completed",
+			statusFailed,
+			statusStalled,
+			statusInterrupted,
+			statusUnknown,
+			statusCanceled,
+			statusWaiting,
+			statusRunning,
+			statusQueued,
+			statusCompleted,
 		},
 		status,
 	)
 }
 func live(status string) bool {
-	return status == "queued" || status == "running" || status == "waiting" || status == "stalled"
+	return status == statusQueued || status == statusRunning || status == statusWaiting || status == statusStalled
 }
 
 func redactAttempt(a *Attempt) {
@@ -315,8 +239,8 @@ func redactAttempt(a *Attempt) {
 	a.NativeSubagents = 0
 	a.Truncated = false
 	if a.WaitingFor != nil {
-		copy := *a.WaitingFor
-		copy.Title = ""
-		a.WaitingFor = &copy
+		waiting := *a.WaitingFor
+		waiting.Title = ""
+		a.WaitingFor = &waiting
 	}
 }

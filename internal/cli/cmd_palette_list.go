@@ -165,7 +165,7 @@ func cmdPaletteInspectOutput(command contract.CmdPaletteCommand) outputBundle {
 		toon: func() (string, error) {
 			return renderToonObject(
 				"command",
-				[]string{"id", cliOutputTitleKey, automationSourceKey, cmdPaletteAvailableFlag, "reason"},
+				[]string{"id", cliOutputTitleKey, automationSourceKey, cmdPaletteAvailableFlag, cliReasonKey},
 				[]string{
 					string(command.ID),
 					command.Title,

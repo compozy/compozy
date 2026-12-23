@@ -63,12 +63,12 @@ func newAgentSkillReviewAction(deps commandDeps, action string) *cobra.Command {
 	if action == agentListKey {
 		cmd.Use, cmd.Args = agentListKey, cobra.NoArgs
 		addWorkspaceFlag(cmd)
-		cmd.Flags().StringVar(&instance, "instance", "", "Filter by instance ID")
+		cmd.Flags().StringVar(&instance, cliInstanceKey, "", "Filter by instance ID")
 		cmd.Flags().StringVar(&state, appTokenStateFlag, "", "pending, approved, rejected or reverted")
 		cmd.Flags().StringVar(&kind, cliKindKey, "", "new or edit")
 		cmd.Flags().StringVar(&decidedVia, "decided-via", "", "operator or auto_approve")
-		cmd.Flags().StringVar(&cursor, "cursor", "", "Continue from next_cursor")
-		cmd.Flags().IntVar(&limit, "limit", 50, "Page size (1-100)")
+		cmd.Flags().StringVar(&cursor, cliCursorKey, "", "Continue from next_cursor")
+		cmd.Flags().IntVar(&limit, listLimitField, 50, "Page size (1-100)")
 	}
 	if action == loopApproveKey || action == "reject" || action == skillReviewRevertAction {
 		cmd.Flags().StringVar(&digest, "expected-digest", "", "Require the digest shown during review")
@@ -88,13 +88,13 @@ func newAgentSkillReviewAction(deps commandDeps, action string) *cobra.Command {
 				return err
 			}
 			query := url.Values{
-				"workspace":       {scope.Workspace},
-				"instance_id":     {instance},
-				appTokenStateFlag: {state},
-				cliKindKey:        {kind},
-				"decided_via":     {decidedVia},
-				"cursor":          {cursor},
-				listLimitField:    {strconv.Itoa(limit)},
+				workspaceSkillSource: {scope.Workspace},
+				"instance_id":        {instance},
+				appTokenStateFlag:    {state},
+				cliKindKey:           {kind},
+				"decided_via":        {decidedVia},
+				cliCursorKey:         {cursor},
+				listLimitField:       {strconv.Itoa(limit)},
 			}
 			result, err := client.ListAgentSkillReviews(cmd.Context(), query)
 			if err != nil {

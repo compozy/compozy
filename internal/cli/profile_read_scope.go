@@ -284,7 +284,7 @@ func agentCommandUsesProfileScopedSessionSurface(cmd *cobra.Command) bool {
 		return false
 	}
 	parts := strings.Fields(cmd.CommandPath())
-	return len(parts) >= 2 && (parts[1] == "session" || parts[1] == "agent")
+	return len(parts) >= 2 && (parts[1] == "session" || parts[1] == agentAgentKey)
 }
 
 func recordProfileReadSelection(cmd *cobra.Command, selection profileReadSelection) {

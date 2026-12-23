@@ -18,7 +18,7 @@ func (i *Item) UnmarshalJSONFrom(decoder *jsontext.Decoder) error {
 	if wire.CaseKey != nil {
 		i.CaseKey = *wire.CaseKey
 		if i.CaseKey == "" {
-			i.Warnings = append(i.Warnings, "case_key_invalid")
+			i.Warnings = append(i.Warnings, warningCaseKeyInvalid)
 		}
 	}
 	return nil

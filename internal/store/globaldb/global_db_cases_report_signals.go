@@ -45,10 +45,10 @@ func caseReportSignals(
 			sqlcgen.GetCaseAliasParams{
 				ProfileID:   instance.ProfileID,
 				WorkspaceID: instance.WorkspaceID,
-				OriginKind:  "heartbeat_source",
+				OriginKind:  caseOriginHeartbeatSource,
 				SourceID:    sourceID,
 				SourceRef:   source.SourceRef,
-				KeyKind:     "signal_key",
+				KeyKind:     caseSignalKeyField,
 				Key:         key,
 			},
 		)

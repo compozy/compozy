@@ -101,7 +101,7 @@ func (s *Service) List(ctx context.Context, q Query, access AccessFilter) (Page,
 		q.Limit = 50
 	}
 	if q.Limit < 1 || q.Limit > 100 {
-		return Page{}, &FilterError{Field: "limit"}
+		return Page{}, &FilterError{Field: fieldLimit}
 	}
 	if !q.Since.IsZero() && !q.Until.IsZero() && !q.Until.After(q.Since) {
 		return Page{}, &FilterError{Field: "until"}
@@ -109,16 +109,16 @@ func (s *Service) List(ctx context.Context, q Query, access AccessFilter) (Page,
 	for _, state := range q.States {
 		if !slices.Contains(
 			[]string{
-				"in_progress",
-				"needs_operator",
-				"stalled",
-				"delivered",
-				"resolved",
-				"no_action",
-				"failed",
-				"regressed",
-				"settled",
-				"unknown",
+				stateInProgress,
+				stateNeedsOperator,
+				statusStalled,
+				stateDelivered,
+				stateResolved,
+				outcomeNoAction,
+				statusFailed,
+				stateRegressed,
+				stateSettled,
+				statusUnknown,
 			},
 			state,
 		) {
@@ -137,7 +137,7 @@ func (s *Service) Get(ctx context.Context, id string, access AccessFilter, selec
 		return Case{}, err
 	}
 	started := time.Now()
-	value, err := AssembleForAccess(snapshot, access)
+	value, err := AssembleForAccess(&snapshot, access)
 	telemetry.RecordCaseAssembly(ctx, time.Since(started))
 	if err != nil {
 		return Case{}, err
@@ -146,11 +146,12 @@ func (s *Service) Get(ctx context.Context, id string, access AccessFilter, selec
 	if len(selected) > 0 {
 		attempt = selected[0]
 	}
-	return pageCase(value, snapshot.Revision, access, attempt)
+	return pageCase(&value, snapshot.Revision, access, attempt)
 }
 
 // AssembleForAccess applies the same disclosure rules to detail and catalog reads.
-func AssembleForAccess(snapshot Snapshot, access AccessFilter) (Case, error) {
+func AssembleForAccess(source *Snapshot, access AccessFilter) (Case, error) {
+	snapshot := *source
 	snapshot.Attempts = slices.Clone(snapshot.Attempts)
 	originAllowed := access.Allows(snapshot.Origin.ProfileID, snapshot.Origin.WorkspaceID)
 	visible := originAllowed
@@ -208,7 +209,7 @@ func AssembleForAccess(snapshot Snapshot, access AccessFilter) (Case, error) {
 			snapshot.Attempts[i].SharedWithCaseIDs = nil
 		}
 	}
-	return Assemble(snapshot), nil
+	return Assemble(&snapshot), nil
 }
 
 func (s *Service) Refresh(ctx context.Context, limit int) error {
@@ -220,7 +221,7 @@ func (s *Service) Refresh(ctx context.Context, limit int) error {
 	for _, id := range ids {
 		snapshot, err := s.ledger.Load(ctx, id)
 		if err == nil {
-			assembled := s.assemble(ctx, snapshot)
+			assembled := s.assemble(ctx, &snapshot)
 			err = s.ledger.SaveSummary(ctx, id, assembled.Summary, snapshot.Revision)
 		}
 		if err != nil {
@@ -262,7 +263,7 @@ func (s *Service) Sweep(ctx context.Context, retention time.Duration) (int, erro
 	return count, err
 }
 
-func (s *Service) assemble(ctx context.Context, snapshot Snapshot) Case {
+func (s *Service) assemble(ctx context.Context, snapshot *Snapshot) Case {
 	started := time.Now()
 	value := Assemble(snapshot)
 	telemetry.RecordCaseAssembly(ctx, time.Since(started))

@@ -16,7 +16,7 @@ func TestAssemble(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			s := flowSnapshot(t, test.childStatus)
-			got := Assemble(s)
+			got := Assemble(&s)
 			if actual := got.State; actual != test.wantState {
 				t.Fatalf("got.State = %#v, want %#v", actual, test.wantState)
 			}
@@ -40,12 +40,12 @@ func TestAssemble(t *testing.T) {
 	t.Run("Should assemble the same bytes regardless of input order", func(t *testing.T) {
 		t.Parallel()
 		s := flowSnapshot(t, "completed")
-		first, err := json.Marshal(Assemble(s))
+		first, err := json.Marshal(Assemble(&s))
 		if err != nil {
 			t.Fatalf("unexpected error = %v, want nil", err)
 		}
 		slices.Reverse(s.Attempts)
-		second, err := json.Marshal(Assemble(s))
+		second, err := json.Marshal(Assemble(&s))
 		if err != nil {
 			t.Fatalf("unexpected error = %v, want nil", err)
 		}
@@ -57,7 +57,7 @@ func TestAssemble(t *testing.T) {
 		t.Parallel()
 		s := flowSnapshot(t, "completed")
 		s.Attempts[1].Deleted = true
-		got := Assemble(s)
+		got := Assemble(&s)
 		if actual := got.Counts.Attempts; actual != 2 {
 			t.Fatalf("got.Counts.Attempts = %#v, want %#v", actual, 2)
 		}
@@ -80,7 +80,7 @@ func TestAssemble(t *testing.T) {
 			a.SessionID = a.ID
 			s.Attempts = append(s.Attempts, a)
 		}
-		got := Assemble(s)
+		got := Assemble(&s)
 		if actual := got.Counts.Attempts; actual != 152 {
 			t.Fatalf("got.Counts.Attempts = %#v, want %#v", actual, 152)
 		}
@@ -100,7 +100,7 @@ func TestAssemble(t *testing.T) {
 		s := flowSnapshot(t, "completed")
 		s.Attempts = s.Attempts[:1]
 		s.Attempts[0].Kind = "check"
-		got := Assemble(s)
+		got := Assemble(&s)
 		if actual := got.Worked; actual {
 			t.Fatalf("got.Worked = %v, want false", actual)
 		}
@@ -143,23 +143,21 @@ func flowSnapshot(t *testing.T, status string) Snapshot {
 		Summary: Summary{ID: "case-demo", OpenedAt: "2026-01-01T01:00:00Z", UpdatedAt: "2026-01-01T03:00:00Z"},
 		Attempts: []AttemptRecord{
 			{
-				Attempt: Attempt{
-					ID:        "pick",
-					Status:    "completed",
-					StartedAt: "2026-01-01T01:00:00Z",
-					EndedAt:   "2026-01-01T03:00:00Z",
-				},
+
+				ID:        "pick",
+				Status:    "completed",
+				StartedAt: "2026-01-01T01:00:00Z",
+				EndedAt:   "2026-01-01T03:00:00Z",
 				Kind:      "pick",
 				AgentName: "Triage",
 				SessionID: "session-triage",
 			},
 			{
-				Attempt: Attempt{
-					ID:        "investigate",
-					Status:    status,
-					StartedAt: "2026-01-01T01:10:00Z",
-					EndedAt:   "2026-01-01T02:00:00Z",
-				},
+
+				ID:              "investigate",
+				Status:          status,
+				StartedAt:       "2026-01-01T01:10:00Z",
+				EndedAt:         "2026-01-01T02:00:00Z",
 				Kind:            "delegated",
 				AgentName:       "Investigator",
 				SessionID:       "session-investigator",

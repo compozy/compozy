@@ -18,7 +18,7 @@ func loadCaseMessage(
 	row sqlcgen.CaseAttempt,
 	a *cases.AttemptRecord,
 ) (*cases.Sender, error) {
-	if row.Kind != "prompted" {
+	if row.Kind != caseKindPrompted {
 		return nil, nil
 	}
 	if admission, err := q.GetCaseAdmission(ctx, row.AdmissionID); err == nil {
@@ -35,7 +35,7 @@ func loadCaseMessage(
 				continue
 			}
 			a.CallerSessionID, a.AgentName, a.Role = prior.CallerSessionID, prior.AgentName, prior.Role
-			if prior.Kind == "pick" || prior.Kind == "check" {
+			if prior.Kind == caseKindPick || prior.Kind == caseKindCheck {
 				a.CallerSessionID = ""
 			}
 			priorID, found = prior.PriorAttemptID.String, true

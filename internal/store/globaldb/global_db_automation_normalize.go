@@ -70,7 +70,7 @@ func normalizeAutomationTrigger(trigger automation.Trigger) automation.Trigger {
 
 func normalizeAutomationRun(run automation.Run) automation.Run {
 	if run.Attribution == "" {
-		run.Attribution = "unknown"
+		run.Attribution = goalContextStateUnknown
 	}
 	run.ID = strings.TrimSpace(run.ID)
 	run.JobID = strings.TrimSpace(run.JobID)

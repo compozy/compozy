@@ -150,6 +150,30 @@ func (input *nativeInstanceInput) applyScope(scope toolspkg.Scope, id toolspkg.T
 	return nil
 }
 
+func nativeInstanceAway(ctx context.Context, api *core.AgentInstanceAPI, id string) (toolspkg.ToolResult, error) {
+	result, err := api.Away(ctx, id)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	return structuredResult(result, "Instance away")
+}
+
+func nativeInstanceCheckIns(
+	ctx context.Context,
+	api *core.AgentInstanceAPI,
+	id string,
+	input nativeInstanceInput,
+) (toolspkg.ToolResult, error) {
+	if err := input.Normalize(); err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	result, err := api.CheckIns(ctx, id, input.Cursor, input.Limit, input.CheckInFilter)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	return structuredResult(result, "Instance check-ins")
+}
+
 func executeNativeInstanceAction(
 	ctx context.Context,
 	api *core.AgentInstanceAPI,
@@ -175,22 +199,11 @@ func executeNativeInstanceAction(
 		return nativeInstanceOccurrence(ctx, api, instance.ID, input)
 	case nativeInstanceActionGet:
 	case "away":
-		result, err := api.Away(ctx, instance.ID)
-		if err != nil {
-			return toolspkg.ToolResult{}, err
-		}
-		return structuredResult(result, "Instance away")
+		return nativeInstanceAway(ctx, api, instance.ID)
 	case "mark_seen":
 		return nativeInstanceMarkSeen(ctx, api, instance.ID)
 	case nativeInstanceActionCheckIns:
-		if err := input.CheckInFilter.Normalize(); err != nil {
-			return toolspkg.ToolResult{}, err
-		}
-		result, err := api.CheckIns(ctx, instance.ID, input.Cursor, input.Limit, input.CheckInFilter)
-		if err != nil {
-			return toolspkg.ToolResult{}, err
-		}
-		return structuredResult(result, "Instance check-ins")
+		return nativeInstanceCheckIns(ctx, api, instance.ID, input)
 	case "pause":
 		instance, err = api.Service.Pause(ctx, instance.ID, "manual")
 	case "resume":

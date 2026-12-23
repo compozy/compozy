@@ -54,19 +54,19 @@ func (r *CaseRepo) Health(ctx context.Context) (cases.Health, error) {
 		}
 		repairable := false
 		switch detail.Transition {
-		case "message":
+		case loopRunEventPayloadKeyMessage:
 			_, err = r.readQueries.GetCaseAdmission(ctx, detail.SourceID)
 			repairable = err == nil
-		case "check":
+		case caseKindCheck:
 			_, err = r.readQueries.GetCaseCheckPreview(ctx, detail.SourceID)
 			repairable = err == nil
-		case "proposal", "pick":
+		case instanceReportProposal, caseKindPick:
 			_, err = r.readQueries.GetCaseReport(ctx, detail.SourceID)
 			repairable = err == nil
-		case "delegation", "child_link", "subagent_status":
+		case caseTransitionDelegation, caseTransitionChildLink, caseTransitionSubagentStatus:
 			_, err = r.readQueries.GetSubagent(ctx, detail.SourceID)
 			repairable = err == nil
-		case "pull_request":
+		case caseKindPullRequest:
 			parts := strings.Split(detail.SourceID, "\n")
 			if len(parts) == 3 {
 				_, err = r.readQueries.GetCasePullRequest(

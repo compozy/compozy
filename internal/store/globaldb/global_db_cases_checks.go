@@ -20,17 +20,17 @@ func recordCaseChecks(
 	q := sqlcgen.New(exec)
 	rows, err := q.ListCaseAdmitted(ctx, sql.NullString{String: req.OccurrenceID, Valid: true})
 	if err != nil {
-		slog.WarnContext(ctx, "case ledger write failed", "transition", "check", "error", err)
+		slog.WarnContext(ctx, "case ledger write failed", "transition", caseKindCheck, "error", err)
 		return
 	}
 	instance, err := q.GetAgentInstance(ctx, req.InstanceID)
 	if err != nil {
-		slog.WarnContext(ctx, "case ledger write failed", "transition", "check", "error", err)
+		slog.WarnContext(ctx, "case ledger write failed", "transition", caseKindCheck, "error", err)
 		return
 	}
 	for _, row := range rows {
 		caseID := row.ID
-		caseSavepoint(ctx, exec, "check", &caseID, req.OccurrenceID, req.Now, func() error {
+		caseSavepoint(ctx, exec, caseKindCheck, &caseID, req.OccurrenceID, req.Now, func() error {
 			startedAt := wake.OccurrenceStartedAt
 			if startedAt == "" {
 				facts, err := q.ListCaseFacts(ctx, caseID)
@@ -38,20 +38,20 @@ func recordCaseChecks(
 					return err
 				}
 				for _, fact := range facts {
-					if fact.Kind == "signal_seen" && fact.RequestKey.String == req.OccurrenceID {
+					if fact.Kind == caseFactSignalSeen && fact.RequestKey.String == req.OccurrenceID {
 						startedAt = fact.At
 						break
 					}
 				}
 			}
-			status := "completed"
+			status := goalJudgeStatusCompleted
 			if req.Result == string(heartbeat.WakeResultFailed) {
-				status = "failed"
+				status = pickStateFailed
 			}
 			if req.Result == string(heartbeat.WakeResultCancelled) {
-				status = "canceled"
+				status = caseStatusCanceled
 			}
-			id := "check_" + req.OccurrenceID + "_" + caseID
+			id := caseCheckPrefix + req.OccurrenceID + "_" + caseID
 			_, existingErr := q.GetCaseAttempt(ctx, id)
 			if existingErr == nil {
 				return nil
@@ -64,7 +64,7 @@ func recordCaseChecks(
 				sqlcgen.InsertCaseAttemptParams{
 					ID:          id,
 					CaseID:      caseID,
-					Kind:        "check",
+					Kind:        caseKindCheck,
 					SessionID:   wake.TriageSessionID,
 					ProfileID:   row.ProfileID,
 					WorkspaceID: row.WorkspaceID,

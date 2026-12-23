@@ -10,13 +10,13 @@ func TestSourceSignalPeriods(t *testing.T) {
 	snapshot := flowSnapshot(t, "completed")
 	snapshot.Summary.Origin.Signals = []Signal{{Key: "A"}, {Key: "B"}}
 	snapshot.Outcomes = []OutcomeRecord{
-		{ID: "a", SignalID: "a", SignalKey: "A", Outcome: Outcome{
-			Kind: "resolved", StatedBy: "origin", At: "2026-01-02T00:00:00Z"}},
-		{ID: "b", SignalID: "b", SignalKey: "B", Outcome: Outcome{
-			Kind: "resolved", StatedBy: "origin", At: "2026-01-02T01:00:00Z"}},
+		{ID: "a", SignalID: "a", SignalKey: "A",
+			Kind: "resolved", StatedBy: "origin", At: "2026-01-02T00:00:00Z"},
+		{ID: "b", SignalID: "b", SignalKey: "B",
+			Kind: "resolved", StatedBy: "origin", At: "2026-01-02T01:00:00Z"},
 	}
 	snapshot.Sightings = []SightingRecord{{SignalKey: "A", At: "2026-01-03T00:00:00Z"}}
-	got := Assemble(snapshot)
+	got := Assemble(&snapshot)
 	if got.State != "regressed" || len(got.Periods) != 2 {
 		t.Fatalf("return after full origin confirmation: %+v", got)
 	}
@@ -25,7 +25,7 @@ func TestSourceSignalPeriods(t *testing.T) {
 	}
 	snapshot.Attempts[1].Status = "running"
 	snapshot.Attempts[1].StartedAt = "2026-01-04T00:00:00Z"
-	if got := Assemble(snapshot); got.State != "in_progress" || len(got.Periods) != 2 {
+	if got := Assemble(&snapshot); got.State != "in_progress" || len(got.Periods) != 2 {
 		t.Fatalf("live work from the first period disappeared: %+v", got)
 	}
 	snapshot.Attempts[1].Status = "completed"
@@ -33,7 +33,7 @@ func TestSourceSignalPeriods(t *testing.T) {
 	later.ID, later.CallerAttemptID = "new-pick", ""
 	later.StartedAt, later.EndedAt, later.Status = "2026-01-03T01:00:00Z", "", "running"
 	snapshot.Attempts = append(snapshot.Attempts, later)
-	got = Assemble(snapshot)
+	got = Assemble(&snapshot)
 	if got.State != "in_progress" || len(got.Periods) != 2 {
 		t.Fatalf("new work after regression: %+v", got)
 	}
@@ -48,7 +48,7 @@ func TestSourceSignalPeriods(t *testing.T) {
 	}
 	snapshot.Attempts = snapshot.Attempts[:2]
 	snapshot.Outcomes = snapshot.Outcomes[:1]
-	got = Assemble(snapshot)
+	got = Assemble(&snapshot)
 	if len(got.Periods) != 1 || got.State == "resolved" || got.State == "regressed" {
 		t.Fatalf("one resolved signal confirmed the entire case: %+v", got)
 	}
@@ -67,10 +67,10 @@ func TestEarlierPeriodLiveWork(t *testing.T) {
 			t.Parallel()
 			snapshot := flowSnapshot(t, test.status)
 			snapshot.Attempts[1].WaitingOn, snapshot.Attempts[1].EndedAt = test.waitingOn, ""
-			snapshot.Outcomes = []OutcomeRecord{{ID: "fix", Outcome: Outcome{
-				Kind: "resolved", StatedBy: "operator", At: "2026-01-02T00:00:00Z"}}}
+			snapshot.Outcomes = []OutcomeRecord{{ID: "fix",
+				Kind: "resolved", StatedBy: "operator", At: "2026-01-02T00:00:00Z"}}
 			snapshot.Sightings = []SightingRecord{{SignalKey: "A", At: "2026-01-03T00:00:00Z"}}
-			got := Assemble(snapshot)
+			got := Assemble(&snapshot)
 			if got.State != test.state || got.NeedsOperator != test.needsOperator || len(got.Periods) != 2 {
 				t.Fatalf("earlier live work: %+v", got)
 			}
@@ -91,9 +91,9 @@ func TestSignalBatchStates(t *testing.T) {
 	shared := snapshot.Attempts[1]
 	shared.ID, shared.Shared, shared.SignalKeys = "shared", true, []string{"B", "C"}
 	snapshot.Attempts = append(snapshot.Attempts, shared)
-	snapshot.Outcomes = []OutcomeRecord{{ID: "c", SignalID: "c", SignalKey: "C", Outcome: Outcome{
-		Kind: "resolved", StatedBy: "origin", At: "2026-01-02T00:00:00Z"}}}
-	got := Assemble(snapshot)
+	snapshot.Outcomes = []OutcomeRecord{{ID: "c", SignalID: "c", SignalKey: "C",
+		Kind: "resolved", StatedBy: "origin", At: "2026-01-02T00:00:00Z"}}
+	got := Assemble(&snapshot)
 	signals := got.Origin.Signals
 	if signals[0].State != "failed" || signals[0].StateEvidence != "derived" || signals[1].State != "" ||
 		signals[2].State != "resolved" || signals[2].Outcome == nil || got.State == "resolved" {
@@ -104,10 +104,10 @@ func TestSignalBatchStates(t *testing.T) {
 func TestSourceReturnAfterDelivery(t *testing.T) {
 	t.Parallel()
 	snapshot := flowSnapshot(t, "completed")
-	snapshot.Outcomes = []OutcomeRecord{{ID: "delivery", Outcome: Outcome{
-		Kind: "pull_request", Artifact: &Artifact{State: "open"}, At: "2026-01-02T00:00:00Z"}}}
+	snapshot.Outcomes = []OutcomeRecord{{ID: "delivery",
+		Kind: "pull_request", Artifact: &Artifact{State: "open"}, At: "2026-01-02T00:00:00Z"}}
 	snapshot.Sightings = []SightingRecord{{SignalKey: "A", At: "2026-01-03T00:00:00Z"}}
-	got := Assemble(snapshot)
+	got := Assemble(&snapshot)
 	if got.State != "delivered" || len(got.Periods) != 1 || got.SeenAgain == nil || got.SeenAgain.Count != 1 {
 		t.Fatalf("return after delivery became regression: %+v", got)
 	}
@@ -125,10 +125,10 @@ func TestCaseSpecRecommendationGroup(t *testing.T) {
 		attempt.StartedAt, attempt.EndedAt = "2026-01-01T02:00:00Z", "2026-01-01T03:00:00Z"
 		snapshot.Attempts = append(snapshot.Attempts, attempt)
 	}
-	snapshot.Outcomes = []OutcomeRecord{{ID: "spec", Outcome: Outcome{
+	snapshot.Outcomes = []OutcomeRecord{{ID: "spec",
 		Kind: "spec_recommended", StatedBy: "agent", AttemptID: "investigate",
-		Label: "Handed to Spec Cycle", At: "2026-01-01T04:00:00Z"}}}
-	got := Assemble(snapshot)
+		Label: "Handed to Spec Cycle", At: "2026-01-01T04:00:00Z"}}
+	got := Assemble(&snapshot)
 	if got.State != "delivered" || got.Outcome == nil || got.Outcome.Strength != 1 {
 		t.Fatalf("spec recommendation lost its strength: %+v", got)
 	}

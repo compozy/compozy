@@ -47,8 +47,12 @@ func (g *SessionRepo) EnsureSessionTranscriptEpoch(
 	err := g.withImmediateTransaction(ctx, "ensure session transcript epoch", func(exec globalSQLExecutor) error {
 		var err error
 		now := g.now()
-		epoch, err = sqlcgen.New(exec).
-			EnsureSessionTranscriptEpoch(ctx, sqlcgen.EnsureSessionTranscriptEpochParams{Minimum: update.Minimum, UpdatedAt: store.FormatTimestamp(now), ID: update.SessionID})
+		params := sqlcgen.EnsureSessionTranscriptEpochParams{
+			Minimum:   update.Minimum,
+			UpdatedAt: store.FormatTimestamp(now),
+			ID:        update.SessionID,
+		}
+		epoch, err = sqlcgen.New(exec).EnsureSessionTranscriptEpoch(ctx, params)
 		if err == nil {
 			recordCaseJournalClear(ctx, exec, update.SessionID, epoch, now)
 		}

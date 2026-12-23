@@ -288,7 +288,7 @@ func (g *HeartbeatRepo) ListHeartbeatWakeEvents(
 		store.SessionWorkspaceClause(query.WorkspaceID),
 		store.StringClause("agent_name", query.AgentName),
 		store.StringClause("session_id", query.SessionID),
-		store.StringClause("source", string(query.Source)),
+		store.StringClause(loopRuntimeSourcePayloadKey, string(query.Source)),
 		store.StringClause("result", string(query.Result)),
 		store.StringClause("reason", string(query.Reason)),
 	)

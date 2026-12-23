@@ -7,19 +7,19 @@ import (
 
 func outcomeStrength(o Outcome) int {
 	switch o.Kind {
-	case "resolved":
-		if o.StatedBy == "operator" || o.StatedBy == "origin" {
+	case stateResolved:
+		if o.StatedBy == actorOperator || o.StatedBy == actorOrigin {
 			return 3
 		}
 		return 0
-	case "pull_request":
+	case kindPullRequest:
 		if o.Artifact != nil && (o.Artifact.State == "open" || o.Artifact.State == "merged") {
 			return 2
 		}
 		return 0
-	case "no_action", "spec_recommended":
+	case outcomeNoAction, "spec_recommended":
 		return 1
-	case "failed":
+	case statusFailed:
 		return 0
 	default:
 		if o.Strength >= 0 && o.Strength <= 3 {
@@ -35,48 +35,60 @@ func pathEnd(attempts []AttemptRecord, outcomes []OutcomeRecord) (string, string
 		if o.Strength == 0 {
 			continue
 		}
-		kind = "main"
+		kind = pathMain
 		for _, a := range attempts {
 			if a.ID == o.AttemptID && !a.Shared {
 				return a.ID, kind
 			}
 		}
 	}
+	if kind != pathMain {
+		if id := latestLive(attempts); id != "" {
+			return id, "current"
+		}
+	}
+	return lastLeaf(attempts, kind == pathMain), kind
+}
+
+func latestLive(attempts []AttemptRecord) string {
 	var selected *AttemptRecord
 	for i := range attempts {
 		a := &attempts[i]
-		if kind == "main" || a.Shared || a.Superseded || !live(a.Status) {
+		if a.Shared || a.Superseded || !live(a.Status) {
 			continue
 		}
 		if selected == nil || laterAttempt(*a, *selected) {
 			selected = a
 		}
 	}
-	if selected != nil {
-		if kind != "main" {
-			kind = "current"
-		}
-		return selected.ID, kind
+	if selected == nil {
+		return ""
 	}
+	return selected.ID
+}
+
+// lastLeaf returns the attempt that ended last among those that asked no other attempt.
+func lastLeaf(attempts []AttemptRecord, endedOnly bool) string {
 	parents := map[string]bool{}
 	for _, a := range attempts {
 		if !a.Shared {
 			parents[a.CallerAttemptID] = true
 		}
 	}
+	var selected *AttemptRecord
 	for i := range attempts {
 		a := &attempts[i]
-		if a.Shared || parents[a.ID] || kind == "main" && a.EndedAt == "" {
+		if a.Shared || parents[a.ID] || endedOnly && a.EndedAt == "" {
 			continue
 		}
 		if selected == nil || a.EndedAt > selected.EndedAt || a.EndedAt == selected.EndedAt && a.ID < selected.ID {
 			selected = a
 		}
 	}
-	if selected != nil {
-		return selected.ID, kind
+	if selected == nil {
+		return ""
 	}
-	return "", kind
+	return selected.ID
 }
 
 func laterAttempt(a, b AttemptRecord) bool {
@@ -102,7 +114,7 @@ func readingPath(end string, attempts []AttemptRecord, byID map[string]int) []st
 			siblings := []AttemptRecord{}
 			for _, other := range attempts {
 				if other.ID != a.ID && other.CallerAttemptID == a.CallerAttemptID && !other.Shared &&
-					other.EndedAt != "" && other.EndedAt < a.StartedAt && other.Status == "completed" {
+					other.EndedAt != "" && other.EndedAt < a.StartedAt && other.Status == statusCompleted {
 					siblings = append(siblings, other)
 				}
 			}
@@ -163,14 +175,14 @@ func attachGroups(c *Case, attempts []AttemptRecord, byID, stepIndexes map[strin
 // liveState returns the state that live work gives to a case, or an empty string without live work.
 func liveState(attempts []AttemptRecord) string {
 	if slices.ContainsFunc(attempts, func(a AttemptRecord) bool {
-		return !a.Superseded && a.WaitingOn == "operator"
+		return !a.Superseded && a.WaitingOn == actorOperator
 	}) {
-		return "needs_operator"
+		return stateNeedsOperator
 	}
 	if slices.ContainsFunc(attempts, func(a AttemptRecord) bool {
-		return !a.Superseded && (a.Status == "queued" || a.Status == "running" || a.Status == "waiting")
+		return !a.Superseded && (a.Status == statusQueued || a.Status == statusRunning || a.Status == statusWaiting)
 	}) {
-		return "in_progress"
+		return stateInProgress
 	}
 	return ""
 }
@@ -179,106 +191,131 @@ func caseState(attempts []AttemptRecord, outcome *Outcome, end string, byID map[
 	if state := liveState(attempts); state != "" {
 		return state
 	}
-	for _, a := range attempts {
-		if a.Status != "stalled" || a.Superseded {
-			continue
-		}
-		if outcome != nil && (outcome.Strength == 3 || outcome.StatedBy == "operator") && a.StallSince != "" &&
-			a.StallSince <= outcome.At {
-			continue
-		}
-		return "stalled"
+	if stalledState(attempts, outcome) {
+		return statusStalled
 	}
-	if outcome != nil {
-		switch outcome.Strength {
-		case 3:
-			return "resolved"
-		case 2:
-			return "delivered"
-		case 1:
-			if outcome.Kind == "no_action" {
-				return "no_action"
-			}
-			return "delivered"
-		}
-		if outcome.Kind == "failed" ||
-			outcome.Kind == "pull_request" && outcome.Artifact != nil && outcome.Artifact.State == "closed" {
-			return "failed"
-		}
+	if state := outcomeState(outcome); state != "" {
+		return state
 	}
 	if index, ok := byID[end]; ok {
 		switch effectiveStatus(attempts[index].Attempt) {
-		case "failed", "canceled", "interrupted":
-			return "failed"
-		case "unknown":
-			return "unknown"
+		case statusFailed, statusCanceled, statusInterrupted:
+			return statusFailed
+		case statusUnknown:
+			return statusUnknown
 		}
 	}
-	return "settled"
+	return stateSettled
+}
+
+// stalledState reports a stall that no later operator or strength 3 statement covers.
+func stalledState(attempts []AttemptRecord, outcome *Outcome) bool {
+	return slices.ContainsFunc(attempts, func(a AttemptRecord) bool {
+		if a.Status != statusStalled || a.Superseded {
+			return false
+		}
+		return outcome == nil || outcome.Strength != 3 && outcome.StatedBy != actorOperator ||
+			a.StallSince == "" || a.StallSince > outcome.At
+	})
+}
+
+func outcomeState(outcome *Outcome) string {
+	if outcome == nil {
+		return ""
+	}
+	switch outcome.Strength {
+	case 3:
+		return stateResolved
+	case 2:
+		return stateDelivered
+	case 1:
+		if outcome.Kind == outcomeNoAction {
+			return outcomeNoAction
+		}
+		return stateDelivered
+	}
+	if failedOutcome(outcome) {
+		return statusFailed
+	}
+	return ""
 }
 
 func assignRelation(a *AttemptRecord, previous []Attempt, all []AttemptRecord, byID map[string]int) {
 	a.Relation = nil
-	if len(previous) == 0 || a.Kind == "check" || a.Denied {
+	if len(previous) == 0 || a.Kind == kindCheck || a.Denied {
 		return
 	}
-	prior := previous[len(previous)-1]
-	if a.Kind == "pick" {
-		found := false
-		for i := len(previous) - 1; i >= 0; i-- {
-			if all[byID[previous[i].ID]].Kind == "pick" {
-				prior = previous[i]
-				found = true
-				break
-			}
-		}
-		if !found {
-			return
-		}
+	prior, ok := comparedAttempt(a, previous, all, byID)
+	if !ok {
+		return
 	}
-	for i := len(previous) - 1; i >= 0; i-- {
-		candidate := all[byID[previous[i].ID]]
-		if a.SessionID != "" && a.SessionID == candidate.SessionID {
-			a.Relation = &Relation{Kind: "resumed", To: candidate.ID, Evidence: "recorded", Rule: "same_session"}
-			return
-		}
+	if resumed := sameSessionRelation(a, previous, all, byID); resumed != nil {
+		a.Relation = resumed
+		return
 	}
-	if index, ok := byID[a.PriorAttemptID]; ok && all[index].StepID == a.StepID && !all[index].Denied {
+	if index, found := byID[a.PriorAttemptID]; found && all[index].StepID == a.StepID && !all[index].Denied {
 		prior = all[index].Attempt
-		a.Relation = &Relation{Kind: retryKind(prior), To: prior.ID, Evidence: "recorded", Rule: "prior_subagent"}
+		a.Relation = &Relation{Kind: retryKind(prior), To: prior.ID, Evidence: evidenceRecorded, Rule: "prior_subagent"}
 		return
 	}
-	allDifferent := len(a.SignalKeys) > 0
-	for _, p := range previous {
-		if len(p.SignalKeys) == 0 ||
-			slices.ContainsFunc(a.SignalKeys, func(key string) bool { return slices.Contains(p.SignalKeys, key) }) {
-			allDifferent = false
-			break
+	a.Relation = derivedRelation(a, prior, previous)
+}
+
+// comparedAttempt is the attempt a new one follows. A pick follows only an earlier pick.
+func comparedAttempt(a *AttemptRecord, previous []Attempt, all []AttemptRecord, byID map[string]int) (Attempt, bool) {
+	if a.Kind != kindPick {
+		return previous[len(previous)-1], true
+	}
+	for _, candidate := range slices.Backward(previous) {
+		if all[byID[candidate.ID]].Kind == kindPick {
+			return candidate, true
 		}
 	}
-	if allDifferent {
-		a.Relation = &Relation{Kind: "separate", To: prior.ID, Evidence: a.SignalEvidence, Rule: "different_signal"}
-		return
+	return Attempt{}, false
+}
+
+func sameSessionRelation(a *AttemptRecord, previous []Attempt, all []AttemptRecord, byID map[string]int) *Relation {
+	if a.SessionID == "" {
+		return nil
+	}
+	for _, earlier := range slices.Backward(previous) {
+		candidate := all[byID[earlier.ID]]
+		if a.SessionID == candidate.SessionID {
+			return &Relation{Kind: kindResumed, To: candidate.ID, Evidence: evidenceRecorded, Rule: "same_session"}
+		}
+	}
+	return nil
+}
+
+func derivedRelation(a *AttemptRecord, prior Attempt, previous []Attempt) *Relation {
+	if differentSignals(a, previous) {
+		return &Relation{Kind: relationSeparate, To: prior.ID, Evidence: a.SignalEvidence, Rule: "different_signal"}
 	}
 	for _, p := range previous {
 		if p.EndedAt == "" || p.EndedAt > a.StartedAt {
-			a.Relation = &Relation{Kind: "separate", To: p.ID, Evidence: "derived", Rule: "overlaps_earlier"}
-			return
+			return &Relation{Kind: relationSeparate, To: p.ID, Evidence: evidenceDerived, Rule: "overlaps_earlier"}
 		}
 	}
 	kind := retryKind(prior)
 	rule := "follows_completed_attempt"
-	if kind == "retry" {
+	if kind == kindRetry {
 		rule = "follows_failed_attempt"
 	}
-	a.Relation = &Relation{Kind: kind, To: prior.ID, Evidence: "derived", Rule: rule}
+	return &Relation{Kind: kind, To: prior.ID, Evidence: evidenceDerived, Rule: rule}
+}
+
+func differentSignals(a *AttemptRecord, previous []Attempt) bool {
+	return len(a.SignalKeys) > 0 && !slices.ContainsFunc(previous, func(p Attempt) bool {
+		return len(p.SignalKeys) == 0 ||
+			slices.ContainsFunc(a.SignalKeys, func(key string) bool { return slices.Contains(p.SignalKeys, key) })
+	})
 }
 
 func retryKind(a Attempt) string {
 	switch effectiveStatus(a) {
-	case "failed", "canceled", "interrupted":
-		return "retry"
+	case statusFailed, statusCanceled, statusInterrupted:
+		return kindRetry
 	default:
-		return "again"
+		return relationAgain
 	}
 }

@@ -103,8 +103,8 @@ func TestCaseLedgerBoundaries(t *testing.T) {
 		if actual := foreign.Attempts[0].Deleted; !actual {
 			t.Fatalf("foreign.Attempts[0].Deleted = %v, want true", actual)
 		}
-		if actual := cases.Assemble(foreign).Gaps[0].Kind; actual != "session_deleted" {
-			t.Fatalf("cases.Assemble(foreign).Gaps[0].Kind = %#v, want %#v", actual, "session_deleted")
+		if actual := cases.Assemble(&foreign).Gaps[0].Kind; actual != "session_deleted" {
+			t.Fatalf("cases.Assemble(&foreign).Gaps[0].Kind = %#v, want %#v", actual, "session_deleted")
 		}
 		var aliases int
 		if err := db.readDB.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM case_keys WHERE case_id = ?", id).
@@ -254,7 +254,7 @@ func TestCaseLedgerBoundaries(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error = %v, want nil", err)
 		}
-		value := cases.Assemble(snapshot)
+		value := cases.Assemble(&snapshot)
 		if actual := value.State; actual != "delivered" {
 			t.Fatalf("value.State = %#v, want %#v", actual, "delivered")
 		}

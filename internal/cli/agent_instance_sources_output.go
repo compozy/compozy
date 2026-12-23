@@ -33,7 +33,7 @@ func instanceSourcesText(instance contract.AgentInstancePayload) string {
 		} else if source.Status == "ok" {
 			fmt.Fprintf(&b, "  %s", sourceItemCount(source.LastItemCount))
 			if polled, err := time.Parse(time.RFC3339, source.LastPolledAt); err == nil {
-				fmt.Fprintf(&b, humanLabel("  polled %s"), polled.Format("15:04"))
+				fmt.Fprintf(&b, humanLabel("  polled %s"), polled.Format(cliClockLayout))
 			}
 		}
 		for _, warning := range source.Warnings {

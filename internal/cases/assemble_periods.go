@@ -6,68 +6,95 @@ import (
 	"strconv"
 )
 
-func casePeriods(snapshot Snapshot, attempts []AttemptRecord) ([]Period, map[string]int, *SeenAgain) {
-	periods := []Period{{Index: 1, StartedAt: snapshot.Summary.OpenedAt}}
-	type event struct {
-		at, id, kind string
-		strength     int
-		signal       string
+type periodEvent struct {
+	at, id, kind string
+	strength     int
+	signal       string
+}
+
+const periodEventSighting = "sighting"
+
+func casePeriods(snapshot *Snapshot, attempts []AttemptRecord) ([]Period, map[string]int, *SeenAgain) {
+	tracker := periodTracker{
+		periods:  []Period{{Index: 1, StartedAt: snapshot.Summary.OpenedAt}},
+		resolved: map[string]bool{},
+		signals:  snapshot.Summary.Origin.Signals,
 	}
-	events := make([]event, 0, len(snapshot.Outcomes)+len(snapshot.Sightings))
+	for _, e := range periodEvents(snapshot) {
+		if e.kind == periodEventSighting {
+			tracker.sighting(e)
+		} else {
+			tracker.outcome(e)
+		}
+	}
+	return tracker.periods, assignPeriods(tracker.periods, attempts), tracker.again
+}
+
+func periodEvents(snapshot *Snapshot) []periodEvent {
+	events := make([]periodEvent, 0, len(snapshot.Outcomes)+len(snapshot.Sightings))
 	for _, o := range snapshot.Outcomes {
 		signal := ""
-		if o.StatedBy == "origin" {
+		if o.StatedBy == actorOrigin {
 			signal = o.SignalKey
 		}
-		events = append(events, event{o.At, o.ID, o.Kind, outcomeStrength(o.Outcome), signal})
+		events = append(events, periodEvent{o.At, o.ID, o.Kind, outcomeStrength(o.Outcome), signal})
 	}
 	for _, s := range snapshot.Sightings {
-		events = append(events, event{s.At, s.SignalKey, "sighting", 0, s.SignalKey})
+		events = append(events, periodEvent{s.At, s.SignalKey, periodEventSighting, 0, s.SignalKey})
 	}
-	slices.SortFunc(events, func(a, b event) int {
+	slices.SortFunc(events, func(a, b periodEvent) int {
 		return cmp.Or(cmp.Compare(a.at, b.at), cmp.Compare(a.kind, b.kind), cmp.Compare(a.id, b.id))
 	})
-	strength := 0
-	resultAt := ""
-	var again *SeenAgain
-	resolved := map[string]bool{}
-	for _, e := range events {
-		if e.kind != "sighting" {
-			if e.signal != "" && e.strength == 3 {
-				resolved[e.signal] = true
-				complete := true
-				for _, signal := range snapshot.Summary.Origin.Signals {
-					if signal.FirstSeenAt <= e.at && !resolved[signal.Key] {
-						complete = false
-					}
-				}
-				if !complete {
-					continue
-				}
+	return events
+}
+
+type periodTracker struct {
+	periods  []Period
+	signals  []Signal
+	resolved map[string]bool
+	strength int
+	resultAt string
+	again    *SeenAgain
+}
+
+func (t *periodTracker) outcome(e periodEvent) {
+	if e.signal != "" && e.strength == 3 {
+		t.resolved[e.signal] = true
+		// The source resolves a case only when every signal seen by then is resolved.
+		for _, signal := range t.signals {
+			if signal.FirstSeenAt <= e.at && !t.resolved[signal.Key] {
+				return
 			}
-			if e.strength >= strength && e.strength > 0 {
-				strength = e.strength
-				resultAt = e.at
-				periods[len(periods)-1].OutcomeKind = e.kind
-			}
-			continue
-		}
-		if e.at <= resultAt {
-			continue
-		}
-		delete(resolved, e.signal)
-		if strength == 3 {
-			periods[len(periods)-1].EndedAt = e.at
-			periods = append(periods, Period{Index: len(periods) + 1, StartedAt: e.at})
-			strength = 0
-		} else if strength > 0 {
-			if again == nil {
-				again = &SeenAgain{}
-			}
-			again.Count++
-			again.LastAt = e.at
 		}
 	}
+	if e.strength >= t.strength && e.strength > 0 {
+		t.strength = e.strength
+		t.resultAt = e.at
+		t.periods[len(t.periods)-1].OutcomeKind = e.kind
+	}
+}
+
+func (t *periodTracker) sighting(e periodEvent) {
+	if e.at <= t.resultAt {
+		return
+	}
+	delete(t.resolved, e.signal)
+	switch {
+	case t.strength == 3:
+		t.periods[len(t.periods)-1].EndedAt = e.at
+		t.periods = append(t.periods, Period{Index: len(t.periods) + 1, StartedAt: e.at})
+		t.strength = 0
+	case t.strength > 0:
+		if t.again == nil {
+			t.again = &SeenAgain{}
+		}
+		t.again.Count++
+		t.again.LastAt = e.at
+	}
+}
+
+// assignPeriods gives each attempt the period of its caller, or else the period in which it started.
+func assignPeriods(periods []Period, attempts []AttemptRecord) map[string]int {
 	byID := make(map[string]AttemptRecord, len(attempts))
 	assigned := make(map[string]int, len(attempts))
 	for _, a := range attempts {
@@ -98,39 +125,39 @@ func casePeriods(snapshot Snapshot, attempts []AttemptRecord) ([]Period, map[str
 	for _, a := range attempts {
 		assign(a.ID, map[string]bool{})
 	}
-	return periods, assigned, again
+	return assigned
 }
 
 func periodKey(index int) string { return strconv.Itoa(index) }
 
 func addBoundarySteps(c *Case) {
-	originID := stableID("origin", c.ID)
+	originID := stableID(actorOrigin, c.ID)
 	c.Steps = append(
 		[]Step{
 			{
 				ID:           originID,
-				Kind:         "origin",
+				Kind:         actorOrigin,
 				Label:        c.Origin.Label,
 				OnMainPath:   true,
 				Attempts:     []Attempt{},
 				StatusTotals: map[string]int{},
-				WorstStatus:  "completed",
+				WorstStatus:  statusCompleted,
 			},
 		},
 		c.Steps...)
 	c.MainPath = append([]string{originID}, c.MainPath...)
 	if c.Outcome != nil {
-		id := stableID("outcome", c.ID+"\x00"+c.Outcome.Kind+"\x00"+c.Outcome.At)
+		id := stableID(kindOutcome, c.ID+"\x00"+c.Outcome.Kind+"\x00"+c.Outcome.At)
 		c.Steps = append(
 			c.Steps,
 			Step{
 				ID:           id,
-				Kind:         "outcome",
+				Kind:         kindOutcome,
 				Label:        c.Outcome.Label,
 				OnMainPath:   true,
 				Attempts:     []Attempt{},
 				StatusTotals: map[string]int{},
-				WorstStatus:  "completed",
+				WorstStatus:  statusCompleted,
 			},
 		)
 		c.MainPath = append(c.MainPath, id)

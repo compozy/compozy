@@ -23,7 +23,7 @@ func (h *BaseHandlers) StreamCases(c *gin.Context) {
 	}
 	defer closeStream()
 	if err := WriteSSEComment(writer, "case stream ready"); err != nil {
-		h.logSSEWriteFailure("case_changed", err)
+		h.logSSEWriteFailure(caseChangedEvent, err)
 		return
 	}
 	revisions := map[string]int64{}
@@ -47,7 +47,7 @@ func (h *BaseHandlers) StreamCases(c *gin.Context) {
 			}
 			changes, err = service.Changes(c.Request.Context(), access)
 			if err != nil {
-				h.logSSEWriteFailure("case_changed", err)
+				h.logSSEWriteFailure(caseChangedEvent, err)
 				return
 			}
 			current := map[string]int64{}
@@ -56,8 +56,8 @@ func (h *BaseHandlers) StreamCases(c *gin.Context) {
 				if revision, seen := revisions[change.CaseID]; seen && revision == change.Revision {
 					continue
 				}
-				if err := WriteSSE(writer, SSEMessage{Name: "case_changed", Data: change}); err != nil {
-					h.logSSEWriteFailure("case_changed", err)
+				if err := WriteSSE(writer, SSEMessage{Name: caseChangedEvent, Data: change}); err != nil {
+					h.logSSEWriteFailure(caseChangedEvent, err)
 					return
 				}
 			}

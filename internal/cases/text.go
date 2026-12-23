@@ -29,9 +29,9 @@ func boundAttempt(a Attempt) Attempt {
 	a.Returned, clipped = BoundText(a.Returned, 2000)
 	a.Truncated = a.Truncated || clipped
 	if a.Error != nil {
-		copy := *a.Error
-		copy.Detail, clipped = BoundText(copy.Detail, 2000)
-		a.Error = &copy
+		bounded := *a.Error
+		bounded.Detail, clipped = BoundText(bounded.Detail, 2000)
+		a.Error = &bounded
 		a.Truncated = a.Truncated || clipped
 	}
 	return a

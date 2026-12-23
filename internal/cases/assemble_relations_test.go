@@ -20,7 +20,7 @@ func TestAttemptRelations(t *testing.T) {
 			later.ID, later.SessionID, later.Role, later.StartedAt = "later", test.session, test.role, test.start
 			later.EndedAt = "2026-01-01T05:00:00Z"
 			snapshot.Attempts = append(snapshot.Attempts, later)
-			got := Assemble(snapshot)
+			got := Assemble(&snapshot)
 			for _, step := range got.Steps {
 				for _, attempt := range step.Attempts {
 					if attempt.ID == "later" {
@@ -54,7 +54,7 @@ func TestSignalOutcomes(t *testing.T) {
 		snapshot.Attempts[0].SignalKeys = nil
 		snapshot.Attempts[1].SignalKeys = []string{"A", "B"}
 		snapshot.Attempts[1].Shared = true
-		got := Assemble(snapshot)
+		got := Assemble(&snapshot)
 		for _, signal := range got.Origin.Signals {
 			if actual := len(signal.State); actual != 0 {
 				t.Fatalf("len(signal.State) = %d, want zero", actual)
@@ -76,10 +76,10 @@ func TestSignalOutcomes(t *testing.T) {
 				ID:        "one",
 				SignalID:  "signal-A",
 				SignalKey: "A",
-				Outcome:   Outcome{Kind: "resolved", StatedBy: "origin", At: "2026-01-02T00:00:00Z"},
+				Kind:      "resolved", StatedBy: "origin", At: "2026-01-02T00:00:00Z",
 			},
 		}
-		got := Assemble(snapshot)
+		got := Assemble(&snapshot)
 		if actual := got.State; actual != "settled" {
 			t.Fatalf("got.State = %#v, want %#v", actual, "settled")
 		}
@@ -95,11 +95,11 @@ func TestSignalOutcomes(t *testing.T) {
 				ID:        "two",
 				SignalID:  "signal-B",
 				SignalKey: "B",
-				Outcome:   Outcome{Kind: "resolved", StatedBy: "origin", At: "2026-01-02T01:00:00Z"},
+				Kind:      "resolved", StatedBy: "origin", At: "2026-01-02T01:00:00Z",
 			},
 		)
-		if actual := Assemble(snapshot).State; actual != "resolved" {
-			t.Fatalf("Assemble(snapshot).State = %#v, want %#v", actual, "resolved")
+		if actual := Assemble(&snapshot).State; actual != "resolved" {
+			t.Fatalf("Assemble(&snapshot).State = %#v, want %#v", actual, "resolved")
 		}
 	})
 	t.Run("Should let a closed pull request replace its earlier open snapshot", func(t *testing.T) {
@@ -108,26 +108,24 @@ func TestSignalOutcomes(t *testing.T) {
 		snapshot.Outcomes = []OutcomeRecord{
 			{
 				ID: "open",
-				Outcome: Outcome{
-					Kind:      "pull_request",
-					AttemptID: "investigate",
-					At:        "2026-01-02T00:00:00Z",
-					URL:       "https://example.invalid/pr/1",
-					Artifact:  &Artifact{Ref: "#1", State: "open"},
-				},
+
+				Kind:      "pull_request",
+				AttemptID: "investigate",
+				At:        "2026-01-02T00:00:00Z",
+				URL:       "https://example.invalid/pr/1",
+				Artifact:  &Artifact{Ref: "#1", State: "open"},
 			},
 			{
 				ID: "closed",
-				Outcome: Outcome{
-					Kind:      "pull_request",
-					AttemptID: "investigate",
-					At:        "2026-01-03T00:00:00Z",
-					URL:       "https://example.invalid/pr/1",
-					Artifact:  &Artifact{Ref: "#1", State: "closed"},
-				},
+
+				Kind:      "pull_request",
+				AttemptID: "investigate",
+				At:        "2026-01-03T00:00:00Z",
+				URL:       "https://example.invalid/pr/1",
+				Artifact:  &Artifact{Ref: "#1", State: "closed"},
 			},
 		}
-		got := Assemble(snapshot)
+		got := Assemble(&snapshot)
 		if actual := got.State; actual != "failed" {
 			t.Fatalf("got.State = %#v, want %#v", actual, "failed")
 		}
@@ -137,11 +135,10 @@ func TestSignalOutcomes(t *testing.T) {
 		if actual := len(got.OtherOutcomes); actual != 0 {
 			t.Fatalf("len(got.OtherOutcomes) = %d, want zero", actual)
 		}
-		snapshot.Outcomes = append(snapshot.Outcomes, OutcomeRecord{ID: "other-repository", Outcome: Outcome{
+		snapshot.Outcomes = append(snapshot.Outcomes, OutcomeRecord{ID: "other-repository",
 			Kind: "pull_request", AttemptID: "investigate", At: "2026-01-04T00:00:00Z",
-			URL: "https://example.invalid/other/pr/1", Artifact: &Artifact{Ref: "#1", State: "open"},
-		}})
-		got = Assemble(snapshot)
+			URL: "https://example.invalid/other/pr/1", Artifact: &Artifact{Ref: "#1", State: "open"}})
+		got = Assemble(&snapshot)
 		if actual := got.State; actual != "delivered" {
 			t.Fatalf("got.State = %#v, want %#v", actual, "delivered")
 		}

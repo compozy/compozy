@@ -82,7 +82,7 @@ func TestCaseCommands(t *testing.T) {
 			if actual := selected; actual != "attempt-example" {
 				t.Fatalf("selected = %#v, want %#v", actual, "attempt-example")
 			}
-			return cases.Case{Summary: cases.Summary{ID: id}, Steps: []cases.Step{}}, nil
+			return cases.Case{ID: id, Steps: []cases.Step{}}, nil
 		}}
 		withWorkspaceResolution(client.stubClient)
 		out, _, err := executeRootCommand(

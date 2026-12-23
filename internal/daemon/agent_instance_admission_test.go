@@ -1081,12 +1081,11 @@ func TestNativeInstanceCheckIns(t *testing.T) {
 			deps: &daemonNativeToolsDeps{AgentInstances: func() *core.AgentInstanceAPI { return api }},
 		}
 		input, err := json.Marshal(
-			nativeInstanceInput{ID: instance.ID, Limit: 1, CheckInFilter: agentinstance.CheckInFilter{
+			nativeInstanceInput{ID: instance.ID, Limit: 1,
 				QuietReason: "nothing_found",
 				Evidence:    "unknown",
 				Since:       "2026-11-01T00:00:00Z",
-				Until:       "2026-11-02T00:00:00Z",
-			}},
+				Until:       "2026-11-02T00:00:00Z"},
 		)
 		if err != nil {
 			t.Fatal(err)

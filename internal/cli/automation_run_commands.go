@@ -42,7 +42,7 @@ func newAutomationRunsCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			query.AllWorkspaces = wantsAllWorkspaces(cmd)
-			workspaceRef, flagErr := cmd.Flags().GetString("workspace")
+			workspaceRef, flagErr := cmd.Flags().GetString(workspaceSkillSource)
 			if flagErr != nil {
 				return flagErr
 			}
@@ -80,17 +80,17 @@ func newAutomationRunsCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, bundle)
 		},
 	}
-	cmd.Flags().String("workspace", "", "Filter by source project")
+	cmd.Flags().String(workspaceSkillSource, "", "Filter by source project")
 	addAllWorkspacesFlag(cmd)
 	cmd.Flags().StringVar(&jobID, "job-id", "", "Filter by automation job ID")
 	cmd.Flags().StringVar(&triggerID, "trigger-id", "", "Filter by automation trigger ID")
 	cmd.Flags().StringVar(&statusRaw, automationStatusKey, "", "Filter by run status")
 	cmd.Flags().
-		StringVar(&sinceRaw, "since", "", automationRunSinceHelp)
+		StringVar(&sinceRaw, cliSinceKey, "", automationRunSinceHelp)
 	cmd.Flags().
-		StringVar(&untilRaw, "until", "", automationRunUntilHelp)
+		StringVar(&untilRaw, cliUntilKey, "", automationRunUntilHelp)
 	cmd.Flags().IntVar(&last, "last", 50, "Maximum runs per page (0 uses 50; maximum 200)")
-	cmd.Flags().StringVar(&cursor, "cursor", "", "Continue after page.next_cursor (time filters must be RFC3339)")
+	cmd.Flags().StringVar(&cursor, cliCursorKey, "", "Continue after page.next_cursor (time filters must be RFC3339)")
 	cmd.AddCommand(newAutomationRunsGetCommand(deps), newAutomationRunsCancelCommand(deps))
 	configureProfileReadCommand(cmd, deps)
 	return cmd
@@ -128,7 +128,7 @@ func parseAutomationRunListQuery(
 ) (AutomationRunQuery, error) {
 	query := AutomationRunQuery{Cursor: strings.TrimSpace(cursor)}
 	if query.Cursor != "" {
-		for _, filter := range []struct{ name, value string }{{"since", sinceRaw}, {"until", untilRaw}} {
+		for _, filter := range []struct{ name, value string }{{cliSinceKey, sinceRaw}, {cliUntilKey, untilRaw}} {
 			if value := strings.TrimSpace(filter.value); value != "" {
 				if _, err := time.Parse(time.RFC3339Nano, value); err != nil {
 					return AutomationRunQuery{}, cliErrorf("cli: --%s must be RFC3339 when --cursor is set",
@@ -149,13 +149,13 @@ func parseAutomationRunListQuery(
 	}
 	query.Status = status
 
-	since, err := parseAutomationOptionalTimeFlag(sinceRaw, "since", now)
+	since, err := parseAutomationOptionalTimeFlag(sinceRaw, cliSinceKey, now)
 	if err != nil {
 		return AutomationRunQuery{}, err
 	}
 	query.Since = since
 
-	until, err := parseAutomationOptionalTimeFlag(untilRaw, "until", now)
+	until, err := parseAutomationOptionalTimeFlag(untilRaw, cliUntilKey, now)
 	if err != nil {
 		return AutomationRunQuery{}, err
 	}

@@ -4,7 +4,7 @@ import "github.com/compozy/compozy/internal/api/contract"
 
 func terminalJournalOperation(transports []Transport, workspace ParameterSpec) OperationSpec {
 	params := withProfileScope(
-		workspace, enumQueryParam("actor", "Filter by actor kind", []string{"human", "agent"}),
+		workspace, enumQueryParam("actor", "Filter by actor kind", []string{"human", authoredContextAgentKey}),
 		queryParam("since", "Filter by relative duration", false), boolQueryParam("failed", "Only failed commands"),
 		queryParam("terminal_id", "Filter by terminal id", false), intQueryParam("limit", "Page size"),
 		queryParam("cursor", "Opaque page cursor", false),

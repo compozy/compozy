@@ -71,7 +71,7 @@ func browserInput(c *gin.Context) ([]byte, error) {
 	for _, key := range []string{
 		"mine", "group", browserStateKey, "creator_session_id", "closed", "life",
 		"kind", "level", "cursor", "failed_only", limitKey, "after_seq",
-		"tab_id", "session_id", "since", "until", "format", "actor_kind", "q", "outcome",
+		"tab_id", "session_id", sinceQueryKey, untilQueryKey, "format", "actor_kind", "q", "outcome",
 	} {
 		value, ok := c.GetQuery(key)
 		if !ok {

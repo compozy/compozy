@@ -138,7 +138,7 @@ func (h *BaseHandlers) ListCases(c *gin.Context) {
 	for _, field := range []struct {
 		name   string
 		target *time.Time
-	}{{"since", &q.Since}, {"until", &q.Until}} {
+	}{{sinceQueryKey, &q.Since}, {untilQueryKey, &q.Until}} {
 		if raw := c.Query(field.name); raw != "" {
 			*field.target, err = time.Parse(time.RFC3339Nano, raw)
 			if err != nil {
@@ -160,7 +160,7 @@ func (h *BaseHandlers) GetCase(c *gin.Context) {
 	if !ok {
 		return
 	}
-	value, err := h.caseService().Get(c.Request.Context(), c.Param("id"), access, c.Query("attempt_id"))
+	value, err := h.caseService().Get(c.Request.Context(), c.Param("id"), access, c.Query(attemptIDQueryKey))
 	if err != nil {
 		h.caseError(c, err)
 		return

@@ -14,7 +14,7 @@ const subagentDelegateInputSchema = `{
       "type": "array",
       "maxItems": 100,
       "items": { "type": "string", "maxLength": 200 },
-      "description": "Optional signal keys from the caller's case. Unknown keys are ignored with a warning. Excluded from the request fingerprint."
+      "description": "Signal keys of the caller's case. Unknown keys warn and are ignored. Not in the fingerprint."
     },
     "task": {
       "type": "string",

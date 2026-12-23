@@ -23,7 +23,7 @@ type Attribution struct {
 
 func Attribute(in AttributionInput) Attribution {
 	pick := uniqueKeys(in.PickKeys)
-	result := Attribution{Evidence: "derived"}
+	result := Attribution{Evidence: evidenceDerived}
 	for _, key := range uniqueKeys(in.SignalKeys) {
 		if slices.Contains(pick, key) {
 			result.Keys = append(result.Keys, key)
@@ -32,7 +32,7 @@ func Attribute(in AttributionInput) Attribution {
 		}
 	}
 	if len(result.Keys) > 0 {
-		result.Evidence, result.Rule = "recorded", "signal_keys"
+		result.Evidence, result.Rule = evidenceRecorded, "signal_keys"
 		return result
 	}
 	if len(pick) == 1 {

@@ -54,7 +54,7 @@ func TestCaseLedgerSourceResolution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cases.Assemble(snapshot); got.State == "resolved" || got.Origin.Signals[0].Outcome == nil {
+	if got := cases.Assemble(&snapshot); got.State == "resolved" || got.Origin.Signals[0].Outcome == nil {
 		t.Fatalf("partial resolution = %+v", got)
 	}
 	second.Resolved = true
@@ -66,7 +66,7 @@ func TestCaseLedgerSourceResolution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(snapshot.Outcomes) != 2 || cases.Assemble(snapshot).State != "resolved" {
+	if len(snapshot.Outcomes) != 2 || cases.Assemble(&snapshot).State != "resolved" {
 		t.Fatalf("repeated resolution grew history or failed: %+v", snapshot)
 	}
 	item.Resolved = false
@@ -75,7 +75,7 @@ func TestCaseLedgerSourceResolution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := cases.Assemble(snapshot)
+	got := cases.Assemble(&snapshot)
 	if got.State != "regressed" || len(got.Periods) != 2 || got.Origin.Signals[0].Outcome != nil {
 		t.Fatalf("returned signal retained old resolution: %+v", got)
 	}

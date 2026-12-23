@@ -18,6 +18,17 @@ import (
 	"github.com/compozy/compozy/internal/telemetry"
 )
 
+// caseSightingBatch is one check's polled sources on their way into the ledger.
+type caseSightingBatch struct {
+	exec         *store.WriteTx
+	q            *sqlcgen.Queries
+	instance     sqlcgen.AgentInstance
+	instanceID   string
+	occurrenceID string
+	checkID      string
+	now          time.Time
+}
+
 func recordCaseSightings(
 	ctx context.Context,
 	exec *store.WriteTx,
@@ -29,103 +40,136 @@ func recordCaseSightings(
 	if len(sources) == 0 {
 		return
 	}
-	q := sqlcgen.New(exec)
-	checkID := occurrenceID
-	if len(checkIDs) > 0 {
-		checkID = checkIDs[0]
+	batch := &caseSightingBatch{
+		exec:         exec,
+		q:            sqlcgen.New(exec),
+		instanceID:   instanceID,
+		occurrenceID: occurrenceID,
+		checkID:      occurrenceID,
+		now:          now,
 	}
-	instance, err := q.GetAgentInstance(ctx, instanceID)
+	if len(checkIDs) > 0 {
+		batch.checkID = checkIDs[0]
+	}
+	var err error
+	batch.instance, err = batch.q.GetAgentInstance(ctx, instanceID)
 	if err != nil {
 		slog.WarnContext(ctx, "case ledger write failed", "transition", "sighting", "error", err)
 		return
 	}
-	for _, poll := range sources {
-		if !poll.Polled || poll.Err != nil {
-			continue
-		}
-		ref := poll.Ref.Kind
-		if ref == "" {
-			ref = "script:" + poll.Ref.Script
-		}
-		origin := cases.Origin{
-			Kind:          "heartbeat_source",
-			Label:         poll.Ref.ID,
-			ProfileID:     instance.ProfileID,
-			WorkspaceID:   instance.WorkspaceID,
-			SourceID:      poll.Ref.ID,
-			SourceRef:     ref,
-			AgentInstance: instanceID,
-		}
-		keys := make([]string, 0, len(poll.Result.Items))
-		for _, item := range poll.Result.Items {
-			keys = append(keys, item.Key)
-			caseID := ""
-			caseSavepoint(ctx, exec, "sighting", &caseID, item.Key, now, func() error {
-				var err error
-				caseID, err = recordCaseSighting(
-					ctx,
-					q,
-					origin,
-					cases.SignalSighting{
-						Key:        item.Key,
-						CaseKey:    item.CaseKey,
-						Resolved:   item.Status == "resolved",
-						Title:      item.Title,
-						Summary:    item.Summary,
-						URL:        item.URL,
-						Attributes: item.Attributes,
-					},
-					now,
-					occurrenceID,
-				)
-				return err
-			})
-			if caseID == "" && checkID != "" && item.Status != "resolved" {
-				if err := RaiseHeartbeatSourceItemsMissing(ctx, exec, instanceID, checkID, poll.Ref.ID, 1); err != nil {
-					slog.WarnContext(
-						ctx,
-						"case source missing items update failed",
-						"instance_id",
-						instanceID,
-						"source_id",
-						poll.Ref.ID,
-						"error",
-						err,
-					)
-				}
-			}
-		}
-		if !poll.Result.More {
-			encoded, err := json.Marshal(keys)
-			if err != nil {
-				slog.WarnContext(ctx, "case absence keys encoding failed", "error", err)
-				continue
-			}
-			ids, err := q.ListCaseSourceCases(
-				ctx,
-				sqlcgen.ListCaseSourceCasesParams{
-					ProfileID:   origin.ProfileID,
-					WorkspaceID: origin.WorkspaceID,
-					OriginKind:  origin.Kind,
-					SourceID:    origin.SourceID,
-					SourceRef:   origin.SourceRef,
-					PresentKeys: string(encoded),
-				},
-			)
-			if err != nil {
-				slog.WarnContext(ctx, "case ledger write failed", "transition", "absence", "error", err)
-				continue
-			}
-			for _, caseID := range ids {
-				caseSavepoint(ctx, exec, "absence", &caseID, poll.Ref.ID, now, func() error {
-					return q.MarkOneCaseSignalsAbsent(
-						ctx,
-						sqlcgen.MarkOneCaseSignalsAbsentParams{CaseID: caseID, PresentKeys: string(encoded)},
-					)
-				})
-			}
+	for index := range sources {
+		if poll := &sources[index]; poll.Polled && poll.Err == nil {
+			batch.record(ctx, poll)
 		}
 	}
+}
+
+func (b *caseSightingBatch) record(ctx context.Context, poll *heartbeat.PolledSource) {
+	ref := poll.Ref.Kind
+	if ref == "" {
+		ref = "script:" + poll.Ref.Script
+	}
+	origin := cases.Origin{
+		Kind:          caseOriginHeartbeatSource,
+		Label:         poll.Ref.ID,
+		ProfileID:     b.instance.ProfileID,
+		WorkspaceID:   b.instance.WorkspaceID,
+		SourceID:      poll.Ref.ID,
+		SourceRef:     ref,
+		AgentInstance: b.instanceID,
+	}
+	keys := make([]string, 0, len(poll.Result.Items))
+	for index := range poll.Result.Items {
+		item := &poll.Result.Items[index]
+		keys = append(keys, item.Key)
+		caseID := ""
+		caseSavepoint(ctx, b.exec, "sighting", &caseID, item.Key, b.now, func() error {
+			var err error
+			caseID, err = recordCaseSighting(
+				ctx,
+				b.q,
+				origin,
+				cases.SignalSighting{
+					Key:        item.Key,
+					CaseKey:    item.CaseKey,
+					Resolved:   item.Status == caseStatusResolved,
+					Title:      item.Title,
+					Summary:    item.Summary,
+					URL:        item.URL,
+					Attributes: item.Attributes,
+				},
+				b.now,
+				b.occurrenceID,
+			)
+			return err
+		})
+		if caseID == "" && b.checkID != "" && item.Status != caseStatusResolved {
+			b.raiseMissing(ctx, poll.Ref.ID)
+		}
+	}
+	if !poll.Result.More {
+		b.markAbsent(ctx, origin, keys)
+	}
+}
+
+func (b *caseSightingBatch) raiseMissing(ctx context.Context, sourceID string) {
+	err := RaiseHeartbeatSourceItemsMissing(ctx, b.exec, b.instanceID, b.checkID, sourceID, 1)
+	if err != nil {
+		slog.WarnContext(
+			ctx,
+			"case source missing items update failed",
+			"instance_id",
+			b.instanceID,
+			"source_id",
+			sourceID,
+			"error",
+			err,
+		)
+	}
+}
+
+func (b *caseSightingBatch) markAbsent(ctx context.Context, origin cases.Origin, keys []string) {
+	encoded, err := json.Marshal(keys)
+	if err != nil {
+		slog.WarnContext(ctx, "case absence keys encoding failed", "error", err)
+		return
+	}
+	ids, err := b.q.ListCaseSourceCases(
+		ctx,
+		sqlcgen.ListCaseSourceCasesParams{
+			ProfileID:   origin.ProfileID,
+			WorkspaceID: origin.WorkspaceID,
+			OriginKind:  origin.Kind,
+			SourceID:    origin.SourceID,
+			SourceRef:   origin.SourceRef,
+			PresentKeys: string(encoded),
+		},
+	)
+	if err != nil {
+		slog.WarnContext(ctx, "case ledger write failed", "transition", "absence", "error", err)
+		return
+	}
+	for _, caseID := range ids {
+		caseSavepoint(ctx, b.exec, "absence", &caseID, origin.SourceID, b.now, func() error {
+			return b.q.MarkOneCaseSignalsAbsent(
+				ctx,
+				sqlcgen.MarkOneCaseSignalsAbsentParams{CaseID: caseID, PresentKeys: string(encoded)},
+			)
+		})
+	}
+}
+
+// caseSighting carries what resolving one item's identity decided.
+type caseSighting struct {
+	origin      cases.Origin
+	item        cases.SignalSighting
+	alias       sqlcgen.GetCaseAliasParams
+	caseID      string
+	stamp       string
+	explicit    *cases.CaseRef
+	decision    cases.Decision
+	conflict    bool
+	newConflict bool
 }
 
 func recordCaseSighting(
@@ -136,194 +180,222 @@ func recordCaseSighting(
 	now time.Time,
 	occurrenceIDs ...string,
 ) (string, error) {
-	alias := sqlcgen.GetCaseAliasParams{
-		ProfileID:   origin.ProfileID,
-		WorkspaceID: origin.WorkspaceID,
-		OriginKind:  origin.Kind,
-		SourceID:    origin.SourceID,
-		SourceRef:   origin.SourceRef,
-		KeyKind:     "signal_key",
-		Key:         item.Key,
+	s := &caseSighting{origin: origin, item: item, stamp: store.FormatTimestamp(now)}
+	known, err := s.resolve(ctx, q)
+	if err != nil || !known {
+		return s.caseID, err
 	}
-	caseID, err := q.GetCaseAlias(ctx, alias)
+	if err := s.recordConflict(ctx, q); err != nil {
+		return s.caseID, err
+	}
+	if err := s.openCase(ctx, q); err != nil {
+		return s.caseID, err
+	}
+	if err := s.insertAliases(ctx, q); err != nil {
+		return s.caseID, err
+	}
+	changed := false
+	if item.Resolved {
+		if err := recordCaseSourceResolution(ctx, q, s.caseID, item.Key, now); err != nil {
+			return s.caseID, err
+		}
+	} else {
+		occurrenceID := ""
+		if len(occurrenceIDs) > 0 {
+			occurrenceID = occurrenceIDs[0]
+		}
+		changed, err = s.upsertSignal(ctx, q, occurrenceID)
+		if err != nil {
+			return s.caseID, err
+		}
+	}
+	if changed || s.newConflict || (s.decision.AttachExplicit && item.CaseKey != "" && s.explicit == nil) {
+		return s.caseID, q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: s.caseID, UpdatedAt: s.stamp})
+	}
+	return s.caseID, nil
+}
+
+// resolve finds the case the item belongs to. It reports false when there is nothing to record.
+func (s *caseSighting) resolve(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
+	s.alias = sqlcgen.GetCaseAliasParams{
+		ProfileID:   s.origin.ProfileID,
+		WorkspaceID: s.origin.WorkspaceID,
+		OriginKind:  s.origin.Kind,
+		SourceID:    s.origin.SourceID,
+		SourceRef:   s.origin.SourceRef,
+		KeyKind:     caseSignalKeyField,
+		Key:         s.item.Key,
+	}
+	caseID, err := q.GetCaseAlias(ctx, s.alias)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
+		return false, err
 	}
-	var bySignal, byExplicit *cases.CaseRef
+	var bySignal *cases.CaseRef
 	if err == nil {
 		bySignal = &cases.CaseRef{ID: caseID}
 	}
-	if item.Resolved && bySignal == nil {
-		return "", nil
+	if s.item.Resolved && bySignal == nil {
+		return false, nil
 	}
-	if item.CaseKey != "" {
-		explicitAlias := alias
-		explicitAlias.KeyKind, explicitAlias.Key = "explicit", item.CaseKey
+	s.caseID = caseID
+	if s.item.CaseKey != "" {
+		explicitAlias := s.alias
+		explicitAlias.KeyKind, explicitAlias.Key = "explicit", s.item.CaseKey
 		id, lookupErr := q.GetCaseAlias(ctx, explicitAlias)
 		if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
-			return caseID, lookupErr
+			return false, lookupErr
 		}
 		if lookupErr == nil {
-			byExplicit = &cases.CaseRef{ID: id}
+			s.explicit = &cases.CaseRef{ID: id}
 		}
 	}
-	decision, identityErr := cases.ResolveIdentity(byExplicit, bySignal)
-	if identityErr != nil {
-		slog.WarnContext(ctx, "case key conflict", "case_id", decision.CaseID)
-		if err := q.WarnHeartbeatSourceCaseConflict(ctx, sqlcgen.WarnHeartbeatSourceCaseConflictParams{
-			InstanceID: origin.AgentInstance, SourceID: origin.SourceID,
-		}); err != nil {
-			return decision.CaseID, err
-		}
+	decision, identityErr := cases.ResolveIdentity(s.explicit, bySignal)
+	s.decision, s.conflict, s.caseID = decision, identityErr != nil, decision.CaseID
+	return true, nil
+}
+
+func (s *caseSighting) recordConflict(ctx context.Context, q *sqlcgen.Queries) error {
+	if !s.conflict {
+		return nil
 	}
-	caseID = decision.CaseID
-	stamp := store.FormatTimestamp(now)
-	newConflict := false
-	if identityErr != nil {
-		sum := sha256.Sum256([]byte(caseID + "\x00" + item.Key + "\x00" + item.CaseKey))
-		id := fmt.Sprintf("fact_%x", sum[:12])
-		count, err := q.CaseFactCount(ctx, id)
-		if err != nil {
-			return caseID, err
-		}
-		newConflict = count == 0
-		if err := q.InsertCaseFact(
-			ctx,
-			sqlcgen.InsertCaseFactParams{ID: id, CaseID: caseID, Kind: "key_conflict", At: stamp, Detail: "{}"},
-		); err != nil {
-			return caseID, err
-		}
+	slog.WarnContext(ctx, "case key conflict", "case_id", s.caseID)
+	if err := q.WarnHeartbeatSourceCaseConflict(ctx, sqlcgen.WarnHeartbeatSourceCaseConflictParams{
+		InstanceID: s.origin.AgentInstance, SourceID: s.origin.SourceID,
+	}); err != nil {
+		return err
 	}
-	if decision.Create {
-		caseID, err = store.NewID("case")
-		if err != nil {
-			return "", err
-		}
-		if err = q.InsertCase(
-			ctx,
-			sqlcgen.InsertCaseParams{
-				ID:          caseID,
-				ProfileID:   origin.ProfileID,
-				WorkspaceID: origin.WorkspaceID,
-				OriginKind:  origin.Kind,
-				OriginLabel: origin.Label,
-				SourceID:    origin.SourceID,
-				SourceRef:   origin.SourceRef,
-				InstanceID:  origin.AgentInstance,
-				Title:       source.SanitizeText(item.Title, 200),
-				OpenedAt:    stamp,
-				UpdatedAt:   stamp,
-			},
-		); err != nil {
-			return caseID, err
-		}
+	sum := sha256.Sum256([]byte(s.caseID + "\x00" + s.item.Key + "\x00" + s.item.CaseKey))
+	id := fmt.Sprintf("fact_%x", sum[:12])
+	count, err := q.CaseFactCount(ctx, id)
+	if err != nil {
+		return err
 	}
-	if err = q.InsertCaseAlias(
+	s.newConflict = count == 0
+	return q.InsertCaseFact(
 		ctx,
-		sqlcgen.InsertCaseAliasParams{
-			ProfileID:   alias.ProfileID,
-			WorkspaceID: alias.WorkspaceID,
-			OriginKind:  alias.OriginKind,
-			SourceID:    alias.SourceID,
-			SourceRef:   alias.SourceRef,
-			KeyKind:     alias.KeyKind,
-			Key:         alias.Key,
-			CaseID:      caseID,
+		sqlcgen.InsertCaseFactParams{ID: id, CaseID: s.caseID, Kind: "key_conflict", At: s.stamp, Detail: "{}"},
+	)
+}
+
+func (s *caseSighting) openCase(ctx context.Context, q *sqlcgen.Queries) error {
+	if !s.decision.Create {
+		return nil
+	}
+	id, err := store.NewID("case")
+	if err != nil {
+		s.caseID = ""
+		return err
+	}
+	s.caseID = id
+	return q.InsertCase(
+		ctx,
+		sqlcgen.InsertCaseParams{
+			ID:          id,
+			ProfileID:   s.origin.ProfileID,
+			WorkspaceID: s.origin.WorkspaceID,
+			OriginKind:  s.origin.Kind,
+			OriginLabel: s.origin.Label,
+			SourceID:    s.origin.SourceID,
+			SourceRef:   s.origin.SourceRef,
+			InstanceID:  s.origin.AgentInstance,
+			Title:       source.SanitizeText(s.item.Title, 200),
+			OpenedAt:    s.stamp,
+			UpdatedAt:   s.stamp,
 		},
-	); err != nil {
-		return caseID, err
+	)
+}
+
+func (s *caseSighting) insertAliases(ctx context.Context, q *sqlcgen.Queries) error {
+	params := sqlcgen.InsertCaseAliasParams{
+		ProfileID:   s.alias.ProfileID,
+		WorkspaceID: s.alias.WorkspaceID,
+		OriginKind:  s.alias.OriginKind,
+		SourceID:    s.alias.SourceID,
+		SourceRef:   s.alias.SourceRef,
+		KeyKind:     s.alias.KeyKind,
+		Key:         s.alias.Key,
+		CaseID:      s.caseID,
 	}
-	if item.CaseKey != "" && decision.AttachExplicit && identityErr == nil {
-		if err = q.InsertCaseAlias(
-			ctx,
-			sqlcgen.InsertCaseAliasParams{
-				ProfileID:   alias.ProfileID,
-				WorkspaceID: alias.WorkspaceID,
-				OriginKind:  alias.OriginKind,
-				SourceID:    alias.SourceID,
-				SourceRef:   alias.SourceRef,
-				KeyKind:     "explicit",
-				Key:         item.CaseKey,
-				CaseID:      caseID,
-			},
-		); err != nil {
-			return caseID, err
-		}
+	if err := q.InsertCaseAlias(ctx, params); err != nil {
+		return err
 	}
-	if item.Resolved {
-		if err := recordCaseSourceResolution(ctx, q, caseID, item.Key, now); err != nil {
-			return caseID, err
-		}
-		if newConflict || (decision.AttachExplicit && item.CaseKey != "" && byExplicit == nil) {
-			return caseID, q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: stamp})
-		}
-		return caseID, nil
+	if s.item.CaseKey == "" || !s.decision.AttachExplicit || s.conflict {
+		return nil
 	}
-	previous, err := q.GetCaseSignal(ctx, sqlcgen.GetCaseSignalParams{CaseID: caseID, SignalKey: item.Key})
+	params.KeyKind, params.Key = "explicit", s.item.CaseKey
+	return q.InsertCaseAlias(ctx, params)
+}
+
+// upsertSignal stores the seen signal and reports whether the case summary changed.
+func (s *caseSighting) upsertSignal(ctx context.Context, q *sqlcgen.Queries, occurrenceID string) (bool, error) {
+	previous, err := q.GetCaseSignal(ctx, sqlcgen.GetCaseSignalParams{CaseID: s.caseID, SignalKey: s.item.Key})
 	newSignal := errors.Is(err, sql.ErrNoRows)
 	if err != nil && !newSignal {
-		return caseID, err
+		return false, err
 	}
 	signalID := previous.ID
 	if newSignal {
 		signalID, err = store.NewID("signal")
 		if err != nil {
-			return caseID, err
+			return false, err
 		}
 	}
-	attributes := string(item.Attributes)
+	attributes := string(s.item.Attributes)
 	if attributes == "" {
 		attributes = "{}"
 	}
-	title := source.SanitizeText(item.Title, 200)
-	summary := source.SanitizeText(item.Summary, 2000)
-	occurrence := newSignal || previous.Present == 0 || previous.Status == "resolved"
-	changed := occurrence || previous.Title != title || previous.Summary != summary || previous.Url != item.URL ||
+	title := source.SanitizeText(s.item.Title, 200)
+	summary := source.SanitizeText(s.item.Summary, 2000)
+	occurrence := newSignal || previous.Present == 0 || previous.Status == caseStatusResolved
+	changed := occurrence || previous.Title != title || previous.Summary != summary || previous.Url != s.item.URL ||
 		previous.Attributes != attributes
 	if err = q.UpsertCaseSignal(
 		ctx,
 		sqlcgen.UpsertCaseSignalParams{
 			ID:          signalID,
-			CaseID:      caseID,
-			SignalKey:   item.Key,
+			CaseID:      s.caseID,
+			SignalKey:   s.item.Key,
 			Title:       title,
 			Summary:     summary,
-			Url:         item.URL,
+			Url:         s.item.URL,
 			Attributes:  attributes,
-			FirstSeenAt: stamp,
-			LastSeenAt:  stamp,
+			FirstSeenAt: s.stamp,
+			LastSeenAt:  s.stamp,
 		},
 	); err != nil {
-		return caseID, err
+		return false, err
 	}
-	if occurrence {
-		var requestKey sql.NullString
-		if len(occurrenceIDs) > 0 && occurrenceIDs[0] != "" {
-			requestKey = sql.NullString{String: occurrenceIDs[0], Valid: true}
-		}
-		id, err := store.NewID("fact")
-		if err != nil {
-			return caseID, err
-		}
-		if err = q.InsertCaseFact(
-			ctx,
-			sqlcgen.InsertCaseFactParams{
-				ID:         id,
-				CaseID:     caseID,
-				SignalID:   sql.NullString{String: signalID, Valid: true},
-				Kind:       "signal_seen",
-				RequestKey: requestKey,
-				At:         stamp,
-				Detail:     "{}",
-			},
-		); err != nil {
-			return caseID, err
-		}
+	if !occurrence {
+		return changed, nil
 	}
-	if changed || newConflict || (decision.AttachExplicit && item.CaseKey != "" && byExplicit == nil) {
-		return caseID, q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: stamp})
+	return changed, s.insertSeenFact(ctx, q, signalID, occurrenceID)
+}
+
+func (s *caseSighting) insertSeenFact(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	signalID, occurrenceID string,
+) error {
+	var requestKey sql.NullString
+	if occurrenceID != "" {
+		requestKey = sql.NullString{String: occurrenceID, Valid: true}
 	}
-	return caseID, nil
+	id, err := store.NewID(caseFactIDPrefix)
+	if err != nil {
+		return err
+	}
+	return q.InsertCaseFact(
+		ctx,
+		sqlcgen.InsertCaseFactParams{
+			ID:         id,
+			CaseID:     s.caseID,
+			SignalID:   sql.NullString{String: signalID, Valid: true},
+			Kind:       caseFactSignalSeen,
+			RequestKey: requestKey,
+			At:         s.stamp,
+			Detail:     "{}",
+		},
+	)
 }
 
 func caseSavepoint(
@@ -360,7 +432,7 @@ func caseSavepoint(
 	if *caseID == "" {
 		return
 	}
-	id, idErr := store.NewID("fact")
+	id, idErr := store.NewID(caseFactIDPrefix)
 	if idErr != nil {
 		slog.WarnContext(ctx, "case missing record failed", "error", idErr)
 		return
@@ -373,8 +445,14 @@ func caseSavepoint(
 		slog.WarnContext(ctx, "case missing record failed", "error", encodeErr)
 		return
 	}
-	if missingErr := sqlcgen.New(exec).
-		InsertCaseFact(ctx, sqlcgen.InsertCaseFactParams{ID: id, CaseID: *caseID, Kind: "write_missing", At: store.FormatTimestamp(now), Detail: string(detail)}); missingErr != nil {
+	missing := sqlcgen.InsertCaseFactParams{
+		ID:     id,
+		CaseID: *caseID,
+		Kind:   "write_missing",
+		At:     store.FormatTimestamp(now),
+		Detail: string(detail),
+	}
+	if missingErr := sqlcgen.New(exec).InsertCaseFact(ctx, missing); missingErr != nil {
 		slog.WarnContext(ctx, "case missing record failed", "case_id", *caseID, "error", missingErr)
 	}
 	if dirtyErr := sqlcgen.New(exec).

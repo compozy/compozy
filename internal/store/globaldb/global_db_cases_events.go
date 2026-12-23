@@ -11,7 +11,7 @@ func caseFactEvent(fact sqlcgen.CaseFact, kind string) cases.Event {
 		Kind:      kind,
 		At:        fact.At,
 		AttemptID: fact.AttemptID.String,
-		Evidence:  "recorded",
+		Evidence:  caseEvidenceRecorded,
 		StatedBy:  fact.StatedBy,
 	}
 	if kind == "withdrawn" {
@@ -24,7 +24,7 @@ func caseFactEvent(fact sqlcgen.CaseFact, kind string) cases.Event {
 			AttemptID: fact.AttemptID.String,
 			Note:      fact.Note,
 			StatedBy:  fact.StatedBy,
-			Evidence:  "recorded",
+			Evidence:  caseEvidenceRecorded,
 		}
 	}
 	return event

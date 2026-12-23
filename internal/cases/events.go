@@ -5,136 +5,114 @@ import (
 	"slices"
 )
 
-func assembleEvents(snapshot Snapshot, attempts []AttemptRecord) []Event {
+func assembleEvents(snapshot *Snapshot, attempts []AttemptRecord) []Event {
 	events := slices.Clone(snapshot.Events)
 	steps := map[string]string{}
 	anchors := map[string]string{}
 	for _, a := range attempts {
 		steps[a.ID] = a.StepID
 		anchors[a.ID] = a.StartedAt
-		kind := a.Kind
-		switch kind {
-		case "pick":
-			kind = "picked"
-		case "check":
-			continue
-		}
-		evidence := "recorded"
-		summary := a.AgentName
-		if a.Title != "" {
-			summary = a.Title
-		}
-		if a.Denied {
-			evidence = "unknown"
-			summary = ""
-		}
-		events = append(
-			events,
-			Event{
-				ID:        "start_" + a.ID,
-				Kind:      kind,
-				At:        a.StartedAt,
-				AttemptID: a.ID,
-				Summary:   summary,
-				Evidence:  evidence,
-			},
-		)
-		if a.Relation != nil && a.Relation.Kind == "retry" {
-			events = append(
-				events,
-				Event{
-					ID:        "retry_" + a.ID,
-					Kind:      "retried",
-					At:        a.StartedAt,
-					AttemptID: a.ID,
-					Summary:   summary,
-					Evidence:  a.Relation.Evidence,
-				},
-			)
-		}
-		if a.WaitingOn == "operator" {
-			at := ""
-			if a.WaitingFor != nil {
-				at = a.WaitingFor.Since
-			}
-			events = append(
-				events,
-				Event{ID: "waiting_" + a.ID, Kind: "waiting_operator", At: at, AttemptID: a.ID, Evidence: evidence},
-			)
-		}
-		kind = ""
-		switch a.Status {
-		case "failed", "interrupted", "canceled":
-			kind = a.Status
-		case "completed":
-			kind = "returned"
-		}
-		if kind != "" {
-			if a.EndedAt == "" {
-				evidence = "unknown"
-			} else if a.EndEvidence != "" {
-				evidence = a.EndEvidence
-			}
-			if !a.Denied && a.Error != nil {
-				summary += ": " + a.Error.Detail
-			}
-			events = append(
-				events,
-				Event{
-					ID:        "end_" + a.ID,
-					Kind:      kind,
-					At:        a.EndedAt,
-					AttemptID: a.ID,
-					Summary:   summary,
-					Evidence:  evidence,
-				},
-			)
+		if a.Kind != kindCheck {
+			events = appendAttemptEvents(events, a)
 		}
 	}
-	for _, sighting := range snapshot.Sightings {
-		events = append(
-			events,
-			Event{
-				ID:        stableID("signal", sighting.SignalKey+"\x00"+sighting.At),
-				Kind:      "signal_collected",
-				At:        sighting.At,
-				SignalKey: sighting.SignalKey,
-				Evidence:  "recorded",
-			},
-		)
-	}
-	for _, outcome := range snapshot.Outcomes {
-		o := outcome.Outcome
-		events = append(
-			events,
-			Event{
-				ID:        outcome.ID,
-				Kind:      "outcome",
-				At:        o.At,
-				AttemptID: o.AttemptID,
-				Outcome:   &o,
-				StatedBy:  o.StatedBy,
-				Evidence:  o.Evidence,
-			},
-		)
-	}
+	events = appendRecordEvents(events, snapshot)
 	for i := range events {
 		events[i].StepID = steps[events[i].AttemptID]
 	}
 	slices.SortFunc(events, func(a, b Event) int {
-		aTime, bTime := a.At, b.At
-		if aTime == "" {
-			aTime = anchors[a.AttemptID]
-		}
-		if bTime == "" {
-			bTime = anchors[b.AttemptID]
-		}
+		aTime := cmp.Or(a.At, anchors[a.AttemptID])
+		bTime := cmp.Or(b.At, anchors[b.AttemptID])
 		return cmp.Or(cmp.Compare(aTime, bTime), cmp.Compare(eventOrder(a), eventOrder(b)), cmp.Compare(a.ID, b.ID))
 	})
 	if events == nil {
 		return []Event{}
 	}
 	return orderUntimedEvents(events)
+}
+
+// appendAttemptEvents adds the start, retry, wait and end of one attempt.
+func appendAttemptEvents(events []Event, a AttemptRecord) []Event {
+	kind := a.Kind
+	if kind == kindPick {
+		kind = kindPicked
+	}
+	evidence := evidenceRecorded
+	summary := cmp.Or(a.Title, a.AgentName)
+	if a.Denied {
+		evidence = statusUnknown
+		summary = ""
+	}
+	events = append(events, Event{
+		ID: "start_" + a.ID, Kind: kind, At: a.StartedAt, AttemptID: a.ID, Summary: summary, Evidence: evidence,
+	})
+	if a.Relation != nil && a.Relation.Kind == kindRetry {
+		events = append(events, Event{
+			ID: "retry_" + a.ID, Kind: kindRetried, At: a.StartedAt, AttemptID: a.ID, Summary: summary,
+			Evidence: a.Relation.Evidence,
+		})
+	}
+	if a.WaitingOn == actorOperator {
+		at := ""
+		if a.WaitingFor != nil {
+			at = a.WaitingFor.Since
+		}
+		events = append(events, Event{
+			ID: "waiting_" + a.ID, Kind: "waiting_operator", At: at, AttemptID: a.ID, Evidence: evidence,
+		})
+	}
+	if end, ok := attemptEndEvent(a, summary, evidence); ok {
+		events = append(events, end)
+	}
+	return events
+}
+
+func attemptEndEvent(a AttemptRecord, summary, evidence string) (Event, bool) {
+	kind := ""
+	switch a.Status {
+	case statusFailed, statusInterrupted, statusCanceled:
+		kind = a.Status
+	case statusCompleted:
+		kind = kindReturned
+	default:
+		return Event{}, false
+	}
+	if a.EndedAt == "" {
+		evidence = statusUnknown
+	} else if a.EndEvidence != "" {
+		evidence = a.EndEvidence
+	}
+	if !a.Denied && a.Error != nil {
+		summary += ": " + a.Error.Detail
+	}
+	return Event{
+		ID: "end_" + a.ID, Kind: kind, At: a.EndedAt, AttemptID: a.ID, Summary: summary, Evidence: evidence,
+	}, true
+}
+
+func appendRecordEvents(events []Event, snapshot *Snapshot) []Event {
+	for _, sighting := range snapshot.Sightings {
+		events = append(events, Event{
+			ID:        stableID("signal", sighting.SignalKey+"\x00"+sighting.At),
+			Kind:      kindSignalCollected,
+			At:        sighting.At,
+			SignalKey: sighting.SignalKey,
+			Evidence:  evidenceRecorded,
+		})
+	}
+	for _, outcome := range snapshot.Outcomes {
+		o := outcome.Outcome
+		events = append(events, Event{
+			ID:        outcome.ID,
+			Kind:      kindOutcome,
+			At:        o.At,
+			AttemptID: o.AttemptID,
+			Outcome:   &o,
+			StatedBy:  o.StatedBy,
+			Evidence:  o.Evidence,
+		})
+	}
+	return events
 }
 
 func orderUntimedEvents(events []Event) []Event {
@@ -165,13 +143,13 @@ func orderUntimedEvents(events []Event) []Event {
 
 func eventOrder(e Event) int {
 	switch e.Kind {
-	case "signal_collected":
+	case kindSignalCollected:
 		return 0
 	case "proposed":
 		return 1
-	case "picked", "delegated", "prompted":
+	case kindPicked, kindDelegated, "prompted":
 		return 2
-	case "retried", "resumed":
+	case kindRetried, kindResumed:
 		return 3
 	default:
 		return 4

@@ -1,0 +1,33 @@
+package globaldb
+
+// Stored values of the case ledger.
+const (
+	caseBackfillReports          = "reports"
+	caseCheckPrefix              = "check_"
+	caseDelegatedPrefix          = "delegated_"
+	caseEvidenceDerived          = "derived"
+	caseEvidenceRecorded         = "recorded"
+	caseFactIDPrefix             = "fact"
+	caseFactJournalCleared       = "journal_cleared"
+	caseFactSignalSeen           = "signal_seen"
+	caseFactStallCleared         = "stall_cleared"
+	caseFactStallDetected        = "stall_detected"
+	caseJournalPrefix            = "journal_"
+	caseKindCheck                = "check"
+	caseKindDelegated            = "delegated"
+	caseKindPick                 = "pick"
+	caseKindPrompted             = "prompted"
+	caseKindPullRequest          = "pull_request"
+	caseOriginHeartbeatSource    = "heartbeat_source"
+	caseRuleCreatedForCase       = "created_for_case"
+	caseRuleMessageTurn          = "message_turn"
+	caseRulePickedTurn           = "picked_turn"
+	caseSignalKeyField           = "signal_key"
+	caseStatusCanceled           = "canceled"
+	caseStatusResolved           = "resolved"
+	caseStatusStalled            = "stalled"
+	caseStatusSuperseded         = "superseded"
+	caseTransitionChildLink      = "child_link"
+	caseTransitionDelegation     = "delegation"
+	caseTransitionSubagentStatus = "subagent_status"
+)

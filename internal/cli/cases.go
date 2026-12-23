@@ -28,8 +28,8 @@ func (c *daemonClient) GetCase(ctx context.Context, id, selected string) (cases.
 	err := c.doJSON(
 		ctx,
 		http.MethodGet,
-		"/api/cases/"+url.PathEscape(id),
-		url.Values{"attempt_id": {selected}},
+		cliCasesPath+url.PathEscape(id),
+		url.Values{cliAttemptIDKey: {selected}},
 		nil,
 		&result,
 	)
@@ -69,17 +69,17 @@ func newCaseListCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			query := url.Values{
-				"q":             {search},
-				"stage":         {stage},
-				"session_id":    {sessionID},
-				"since":         {since},
-				"until":         {until},
-				"cursor":        {cursor},
-				"limit":         {strconv.Itoa(limit)},
-				"state":         states,
-				"source":        sources,
-				"agent":         agents,
-				"workspace_ids": workspaces,
+				"q":                    {search},
+				"stage":                {stage},
+				automationSessionIDKey: {sessionID},
+				cliSinceKey:            {since},
+				cliUntilKey:            {until},
+				cliCursorKey:           {cursor},
+				listLimitField:         {strconv.Itoa(limit)},
+				"state":                states,
+				"source":               sources,
+				agentAgentKey:          agents,
+				"workspace_ids":        workspaces,
 			}
 			page, err := client.ListCases(cmd.Context(), query)
 			if err != nil {
@@ -110,14 +110,14 @@ func newCaseListCommand(deps commandDeps) *cobra.Command {
 	f.StringVar(&search, "search", "", "Signal key, URL or title")
 	f.StringVar(&stage, "stage", "", "worked, no_work or all; searches default to all")
 	f.StringVar(&sessionID, "session", "", "Session that handled the case")
-	f.StringVar(&since, "since", "", "Inclusive update time in RFC3339")
-	f.StringVar(&until, "until", "", "Exclusive update time in RFC3339")
-	f.StringVar(&cursor, "cursor", "", "Continue a case page")
-	f.IntVar(&limit, "limit", 50, "Maximum cases per page (1 to 100)")
+	f.StringVar(&since, cliSinceKey, "", "Inclusive update time in RFC3339")
+	f.StringVar(&until, cliUntilKey, "", "Exclusive update time in RFC3339")
+	f.StringVar(&cursor, cliCursorKey, "", "Continue a case page")
+	f.IntVar(&limit, listLimitField, 50, "Maximum cases per page (1 to 100)")
 	f.StringArrayVar(&states, "state", nil, "Case state; repeat to include several")
 	f.StringArrayVar(&sources, "source", nil, "Source ID; repeat to include several")
-	f.StringArrayVar(&agents, "agent", nil, "Agent name; repeat to include several")
-	f.StringArrayVar(&workspaces, "workspace", nil, "Workspace ID; repeat to include several")
+	f.StringArrayVar(&agents, agentAgentKey, nil, "Agent name; repeat to include several")
+	f.StringArrayVar(&workspaces, workspaceSkillSource, nil, "Workspace ID; repeat to include several")
 	return cmd
 }
 
@@ -168,7 +168,7 @@ func newCaseShowCommand(deps commandDeps) *cobra.Command {
 			}, toon: func() (string, error) { return renderJSONPreview(value) }})
 		},
 	}
-	cmd.Flags().StringVar(&selected, "attempt", "", "Include an accessible attempt")
+	cmd.Flags().StringVar(&selected, automationAttemptKey, "", "Include an accessible attempt")
 	return cmd
 }
 
@@ -186,7 +186,7 @@ func caseStateLabel(value cases.Summary) string {
 		return OutputHuman.label("Resolved")
 	case "no_action":
 		return OutputHuman.label("No action needed")
-	case "failed":
+	case cliStatusFailed:
 		return OutputHuman.label("Failed")
 	case "regressed":
 		return OutputHuman.label("Came back")
@@ -199,6 +199,6 @@ func caseStateLabel(value cases.Summary) string {
 		}
 		return OutputHuman.label("Ended, no result recorded")
 	default:
-		return OutputHuman.label("Unknown")
+		return OutputHuman.label(cliUnknownLabel)
 	}
 }

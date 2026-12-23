@@ -134,6 +134,7 @@ func testQuietQueryParity(t *testing.T) {
 				occurrence: true,
 				called:     true,
 			},
+			//nolint:misspell // stored wire enum
 			{result: "cancelled", raw: "triage_interrupted", evidence: "recorded", occurrence: true, called: true},
 			{result: "failed", raw: "triage_unsupported", reason: "not_run", evidence: "recorded", occurrence: true},
 			{

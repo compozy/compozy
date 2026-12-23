@@ -12,55 +12,39 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
+type caseMessageOrigin struct {
+	Kind         string `json:"kind"`
+	SessionID    string `json:"session_id"`
+	SenderTurnID string `json:"sender_turn_id"`
+	AgentName    string `json:"agent_name"`
+	Title        string `json:"title_at_send"`
+}
+
+// caseMessage is one admitted message together with who sent it and where it landed.
+type caseMessage struct {
+	row    *sqlcgen.SessionPromptAdmission
+	origin caseMessageOrigin
+	target sqlcgen.Session
+}
+
+// caseMessagePrior is what the receiving session already did on the case.
+type caseMessagePrior struct {
+	attemptID  sql.NullString
+	whole      int64
+	role       string
+	subagentID string
+}
+
 func recordCaseMessage(ctx context.Context, exec globalSQLExecutor, row sqlcgen.SessionPromptAdmission) {
-	var origin struct {
-		Kind         string `json:"kind"`
-		SessionID    string `json:"session_id"`
-		SenderTurnID string `json:"sender_turn_id"`
-		AgentName    string `json:"agent_name"`
-		Title        string `json:"title_at_send"`
-	}
-	if row.OriginJson.Valid {
-		if err := json.Unmarshal([]byte(row.OriginJson.String), &origin); err != nil {
-			slog.WarnContext(ctx, "case message origin invalid", "admission_id", row.ID, "error", err)
-			return
-		}
-	}
-	if (origin.Kind != "session" && origin.Kind != "operator" && row.HumanIngress == 0) ||
-		origin.SessionID == row.SessionID {
+	origin, ok := caseMessageSender(ctx, &row)
+	if !ok {
 		return
 	}
 	q := sqlcgen.New(exec)
-	var callers []sqlcgen.CaseAttempt
-	var err error
-	if origin.SessionID != "" {
-		callers, err = q.ListCaseCallerAttempts(
-			ctx,
-			sqlcgen.ListCaseCallerAttemptsParams{SessionID: origin.SessionID, TurnID: origin.SenderTurnID},
-		)
-		if err != nil {
-			slog.WarnContext(ctx, "case message lookup failed", "error", err)
-			return
-		}
-	}
-	target, err := q.GetCaseSession(ctx, row.SessionID)
-	if err != nil {
-		slog.WarnContext(ctx, "case message target failed", "error", err)
+	message := &caseMessage{row: &row, origin: origin}
+	callers, ok := message.callers(ctx, q)
+	if !ok {
 		return
-	}
-	activity := caseActivity(target.ActivityJson)
-	recipients, err := q.ListCaseCallerAttempts(
-		ctx,
-		sqlcgen.ListCaseCallerAttemptsParams{SessionID: row.SessionID, TurnID: activity.TurnID},
-	)
-	if err != nil {
-		slog.WarnContext(ctx, "case message recipient failed", "error", err)
-		return
-	}
-	for _, a := range recipients {
-		if a.WholeSession != 0 || a.EndedAt == "" {
-			callers = append(callers, a)
-		}
 	}
 	at, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
 	if err != nil {
@@ -68,124 +52,214 @@ func recordCaseMessage(ctx context.Context, exec globalSQLExecutor, row sqlcgen.
 		return
 	}
 	seen := map[string]bool{}
-	for _, caller := range callers {
+	for index := range callers {
+		caller := &callers[index]
 		if seen[caller.CaseID] {
 			continue
 		}
 		seen[caller.CaseID] = true
 		caseID := caller.CaseID
-		caseSavepoint(ctx, exec, "message", &caseID, row.ID, at, func() error {
-			id := "prompted_" + row.ID + "_" + caseID
-			if _, err := q.GetCaseAttempt(ctx, id); err == nil {
-				return nil
-			} else if !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-			attempts, err := q.ListCaseAttempts(ctx, caseID)
-			if err != nil {
-				return err
-			}
-			var prior sql.NullString
-			whole := int64(0)
-			role := ""
-			subagentID := ""
-			for _, a := range attempts {
-				if a.SessionID != row.SessionID {
-					continue
-				}
-				// The initial child prompt belongs to the delegation, not a second hand-off.
-				if a.Kind == "delegated" && a.SubagentID != "" && row.IdempotencyKey == a.SubagentID {
-					return nil
-				}
-				prior = sql.NullString{String: a.ID, Valid: true}
-				whole = a.WholeSession
-				role = a.Role
-				subagentID = a.SubagentID
-				if a.EndedAt == "" && a.LastStatus == "stalled" {
-					stall, err := q.GetLatestCaseStall(ctx, sql.NullString{String: a.ID, Valid: true})
-					if err != nil && !errors.Is(err, sql.ErrNoRows) {
-						return err
-					}
-					if _, err := q.SetCaseAttemptStatus(
-						ctx,
-						sqlcgen.SetCaseAttemptStatusParams{ID: a.ID, LastStatus: "stalled", EndedAt: stall.At},
-					); err != nil {
-						return err
-					}
-				}
-			}
-			if err := q.InsertCaseAttempt(ctx, sqlcgen.InsertCaseAttemptParams{
-				ID:              id,
-				CaseID:          caseID,
-				Kind:            "prompted",
-				CallerAttemptID: sql.NullString{String: caller.ID, Valid: true},
-				CallerSessionID: origin.SessionID,
-				SessionID:       row.SessionID,
-				ProfileID:       target.ProfileID,
-				WorkspaceID:     target.WorkspaceID,
-				WholeSession:    whole,
-				AdmissionID:     row.ID,
-				SubagentID:      subagentID,
-				AgentName:       target.AgentName,
-				Role:            role,
-				Title:           target.Name.String,
-				PriorAttemptID:  prior,
-				LastStatus:      "queued",
-				StartedAt:       row.CreatedAt,
-			}); err != nil {
-				return err
-			}
-			if err := q.SetCaseAttemptCaller(
-				ctx,
-				sqlcgen.SetCaseAttemptCallerParams{
-					ID:              id,
-					CallerTitle:     origin.Title,
-					CallerAgentName: origin.AgentName,
-				},
-			); err != nil {
-				return err
-			}
-			if row.TurnID != "" {
-				rule := "message_turn"
-				if whole != 0 {
-					rule = "created_for_case"
-				}
-				if err := q.InsertCaseAttemptTurn(
-					ctx,
-					sqlcgen.InsertCaseAttemptTurnParams{
-						SessionID: row.SessionID,
-						TurnID:    row.TurnID,
-						AttemptID: id,
-						Rule:      rule,
-						StartedAt: row.CreatedAt,
-					},
-				); err != nil {
-					return err
-				}
-			}
-			links, err := q.ListCaseAttemptSignals(ctx, caseID)
-			if err != nil {
-				return err
-			}
-			for _, link := range links {
-				if link.AttemptID != caller.ID {
-					continue
-				}
-				if err := q.InsertCaseAttemptSignal(
-					ctx,
-					sqlcgen.InsertCaseAttemptSignalParams{
-						AttemptID: id,
-						SignalID:  link.SignalID,
-						Evidence:  "recorded",
-						Rule:      "message",
-					},
-				); err != nil {
-					return err
-				}
-			}
-			return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: row.CreatedAt})
+		caseSavepoint(ctx, exec, loopRunEventPayloadKeyMessage, &caseID, row.ID, at, func() error {
+			return message.write(ctx, q, caller.ID, caseID)
 		})
 	}
+}
+
+func caseMessageSender(ctx context.Context, row *sqlcgen.SessionPromptAdmission) (caseMessageOrigin, bool) {
+	var origin caseMessageOrigin
+	if row.OriginJson.Valid {
+		if err := json.Unmarshal([]byte(row.OriginJson.String), &origin); err != nil {
+			slog.WarnContext(ctx, "case message origin invalid", "admission_id", row.ID, "error", err)
+			return origin, false
+		}
+	}
+	if (origin.Kind != "session" && origin.Kind != "operator" && row.HumanIngress == 0) ||
+		origin.SessionID == row.SessionID {
+		return origin, false
+	}
+	return origin, true
+}
+
+// callers lists the attempts this message continues and fills the receiving session.
+func (m *caseMessage) callers(ctx context.Context, q *sqlcgen.Queries) ([]sqlcgen.CaseAttempt, bool) {
+	var callers []sqlcgen.CaseAttempt
+	var err error
+	if m.origin.SessionID != "" {
+		callers, err = q.ListCaseCallerAttempts(
+			ctx,
+			sqlcgen.ListCaseCallerAttemptsParams{SessionID: m.origin.SessionID, TurnID: m.origin.SenderTurnID},
+		)
+		if err != nil {
+			slog.WarnContext(ctx, "case message lookup failed", "error", err)
+			return nil, false
+		}
+	}
+	m.target, err = q.GetCaseSession(ctx, m.row.SessionID)
+	if err != nil {
+		slog.WarnContext(ctx, "case message target failed", "error", err)
+		return nil, false
+	}
+	activity := caseActivity(m.target.ActivityJson)
+	recipients, err := q.ListCaseCallerAttempts(
+		ctx,
+		sqlcgen.ListCaseCallerAttemptsParams{SessionID: m.row.SessionID, TurnID: activity.TurnID},
+	)
+	if err != nil {
+		slog.WarnContext(ctx, "case message recipient failed", "error", err)
+		return nil, false
+	}
+	for index := range recipients {
+		if recipients[index].WholeSession != 0 || recipients[index].EndedAt == "" {
+			callers = append(callers, recipients[index])
+		}
+	}
+	return callers, true
+}
+
+func (m *caseMessage) write(ctx context.Context, q *sqlcgen.Queries, callerID, caseID string) error {
+	id := "prompted_" + m.row.ID + "_" + caseID
+	if _, err := q.GetCaseAttempt(ctx, id); err == nil {
+		return nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	prior, delegationPrompt, err := m.prior(ctx, q, caseID)
+	if err != nil || delegationPrompt {
+		return err
+	}
+	if err := m.insertAttempt(ctx, q, id, callerID, caseID, prior); err != nil {
+		return err
+	}
+	if err := m.insertTurn(ctx, q, id, prior.whole != 0); err != nil {
+		return err
+	}
+	if err := copyCaseMessageSignals(ctx, q, caseID, callerID, id); err != nil {
+		return err
+	}
+	return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: m.row.CreatedAt})
+}
+
+// prior reads the receiving session's earlier work and closes a stalled attempt it replaces.
+func (m *caseMessage) prior(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	caseID string,
+) (prior caseMessagePrior, delegationPrompt bool, err error) {
+	attempts, err := q.ListCaseAttempts(ctx, caseID)
+	if err != nil {
+		return prior, false, err
+	}
+	for index := range attempts {
+		a := &attempts[index]
+		if a.SessionID != m.row.SessionID {
+			continue
+		}
+		// The initial child prompt belongs to the delegation, not a second hand-off.
+		if a.Kind == caseKindDelegated && a.SubagentID != "" && m.row.IdempotencyKey == a.SubagentID {
+			return prior, true, nil
+		}
+		prior = caseMessagePrior{
+			attemptID:  sql.NullString{String: a.ID, Valid: true},
+			whole:      a.WholeSession,
+			role:       a.Role,
+			subagentID: a.SubagentID,
+		}
+		if a.EndedAt == "" && a.LastStatus == caseStatusStalled {
+			if err := closeStalledCaseAttempt(ctx, q, a.ID); err != nil {
+				return prior, false, err
+			}
+		}
+	}
+	return prior, false, nil
+}
+
+func closeStalledCaseAttempt(ctx context.Context, q *sqlcgen.Queries, attemptID string) error {
+	stall, err := q.GetLatestCaseStall(ctx, sql.NullString{String: attemptID, Valid: true})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	_, err = q.SetCaseAttemptStatus(
+		ctx,
+		sqlcgen.SetCaseAttemptStatusParams{ID: attemptID, LastStatus: caseStatusStalled, EndedAt: stall.At},
+	)
+	return err
+}
+
+func (m *caseMessage) insertAttempt(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id, callerID, caseID string,
+	prior caseMessagePrior,
+) error {
+	if err := q.InsertCaseAttempt(ctx, sqlcgen.InsertCaseAttemptParams{
+		ID:              id,
+		CaseID:          caseID,
+		Kind:            caseKindPrompted,
+		CallerAttemptID: sql.NullString{String: callerID, Valid: true},
+		CallerSessionID: m.origin.SessionID,
+		SessionID:       m.row.SessionID,
+		ProfileID:       m.target.ProfileID,
+		WorkspaceID:     m.target.WorkspaceID,
+		WholeSession:    prior.whole,
+		AdmissionID:     m.row.ID,
+		SubagentID:      prior.subagentID,
+		AgentName:       m.target.AgentName,
+		Role:            prior.role,
+		Title:           m.target.Name.String,
+		PriorAttemptID:  prior.attemptID,
+		LastStatus:      goalCheckpointPhaseQueued,
+		StartedAt:       m.row.CreatedAt,
+	}); err != nil {
+		return err
+	}
+	return q.SetCaseAttemptCaller(
+		ctx,
+		sqlcgen.SetCaseAttemptCallerParams{ID: id, CallerTitle: m.origin.Title, CallerAgentName: m.origin.AgentName},
+	)
+}
+
+func (m *caseMessage) insertTurn(ctx context.Context, q *sqlcgen.Queries, id string, whole bool) error {
+	if m.row.TurnID == "" {
+		return nil
+	}
+	rule := caseRuleMessageTurn
+	if whole {
+		rule = caseRuleCreatedForCase
+	}
+	return q.InsertCaseAttemptTurn(
+		ctx,
+		sqlcgen.InsertCaseAttemptTurnParams{
+			SessionID: m.row.SessionID,
+			TurnID:    m.row.TurnID,
+			AttemptID: id,
+			Rule:      rule,
+			StartedAt: m.row.CreatedAt,
+		},
+	)
+}
+
+func copyCaseMessageSignals(ctx context.Context, q *sqlcgen.Queries, caseID, callerID, id string) error {
+	links, err := q.ListCaseAttemptSignals(ctx, caseID)
+	if err != nil {
+		return err
+	}
+	for _, link := range links {
+		if link.AttemptID != callerID {
+			continue
+		}
+		if err := q.InsertCaseAttemptSignal(
+			ctx,
+			sqlcgen.InsertCaseAttemptSignalParams{
+				AttemptID: id,
+				SignalID:  link.SignalID,
+				Evidence:  caseEvidenceRecorded,
+				Rule:      loopRunEventPayloadKeyMessage,
+			},
+		); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func recordCaseQueueTurn(
@@ -218,12 +292,12 @@ func recordCaseQueueTurn(
 		return
 	}
 	for _, a := range attempts {
-		rule := "picked_turn"
-		if a.Kind == "prompted" {
-			rule = "message_turn"
+		rule := caseRulePickedTurn
+		if a.Kind == caseKindPrompted {
+			rule = caseRuleMessageTurn
 		}
 		if a.WholeSession != 0 {
-			rule = "created_for_case"
+			rule = caseRuleCreatedForCase
 		}
 		recordCaseTurnStart(ctx, exec, a, turnID, rule, now)
 	}
@@ -261,10 +335,10 @@ func recordCaseTurnStart(
 		); err != nil {
 			return err
 		}
-		if a.Kind != "delegated" {
+		if a.Kind != caseKindDelegated {
 			if _, err := q.SetCaseAttemptStatus(
 				ctx,
-				sqlcgen.SetCaseAttemptStatusParams{ID: a.ID, LastStatus: "running"},
+				sqlcgen.SetCaseAttemptStatusParams{ID: a.ID, LastStatus: goalJudgeStatusRunning},
 			); err != nil {
 				return err
 			}

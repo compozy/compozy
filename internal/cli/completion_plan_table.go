@@ -350,6 +350,9 @@ var completionCommandOptOut = map[string]struct{}{
 	"agent skill review reject":            {}, // skill review ID
 	"agent skill review revert":            {}, // skill review ID
 	"app-token update":                     {}, // app token ID
+	"case show":                            {}, // case ID (no completion source)
+	"case attempts":                        {}, // case ID (no completion source)
+	"case events":                          {}, // case ID (no completion source)
 	"app-token revoke":                     {}, // app token ID
 	"approvals show":                       {}, // tool approval request ID
 	"approvals cancel":                     {}, // tool approval request ID

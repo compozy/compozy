@@ -20,8 +20,8 @@ func checkInFilterFromRequest(c *gin.Context) agentinstance.CheckInFilter {
 		RawReason:    c.Query("raw_reason"),
 		Evidence:     c.Query("evidence"),
 		FailedSource: c.Query("failed_source"),
-		Since:        c.Query("since"),
-		Until:        c.Query("until"),
+		Since:        c.Query(sinceQueryKey),
+		Until:        c.Query(untilQueryKey),
 	}
 }
 
@@ -41,8 +41,8 @@ func (h *BaseHandlers) ListAgentInstanceQuietCheckIns(c *gin.Context) {
 	}
 	filter := agentinstance.CheckInFilter{
 		QuietReason: c.Query("reason"),
-		Since:       c.Query("since"),
-		Until:       c.Query("until"),
+		Since:       c.Query(sinceQueryKey),
+		Until:       c.Query(untilQueryKey),
 	}
 	if err := filter.Normalize(); err != nil {
 		h.respondError(c, 422, err)
@@ -54,53 +54,10 @@ func (h *BaseHandlers) ListAgentInstanceQuietCheckIns(c *gin.Context) {
 		return
 	}
 	query.Limit, query.AfterID, query.State, query.AgentName = 100, "", "", ""
-	var instances []agentinstance.Instance
-	for {
-		page, err := h.AgentInstances.Store.List(c.Request.Context(), query)
-		if err != nil {
-			h.instanceError(c, err)
-			return
-		}
-		for _, instance := range page {
-			if id := c.Query("instance"); id != "" && instance.ID != id {
-				continue
-			}
-			if err := h.AgentInstances.Authority.Authorize(
-				c.Request.Context(),
-				actor,
-				instance,
-				"reports",
-			); err != nil {
-				if errors.Is(err, agentinstance.ErrForbidden) {
-					continue
-				}
-				h.instanceError(c, err)
-				return
-			}
-			if !actor.Operator {
-				if h.WorkspaceAccess == nil {
-					continue
-				}
-				decision, err := h.WorkspaceAccess.Authorize(c.Request.Context(), workspaceaccess.Request{
-					Actor:    actor,
-					Target:   workspaceaccess.ScopeTarget(instance.WorkspaceID, instance.ProfileID),
-					ReadOnly: true,
-					Seam:     workspaceaccess.SeamTool,
-				})
-				if err != nil {
-					h.instanceError(c, err)
-					return
-				}
-				if !decision.Allowed {
-					continue
-				}
-			}
-			instances = append(instances, instance)
-		}
-		if len(page) < query.Limit {
-			break
-		}
-		query.AfterID = page[len(page)-1].ID
+	instances, err := h.quietInstances(c.Request.Context(), actor, query, c.Query("instance"))
+	if err != nil {
+		h.instanceError(c, err)
+		return
 	}
 	result, err := h.AgentInstances.QuietCheckIns(c.Request.Context(), instances, filter)
 	if err != nil {
@@ -118,14 +75,77 @@ func (h *BaseHandlers) ListAgentInstanceQuietCheckIns(c *gin.Context) {
 	c.JSON(200, result)
 }
 
+// quietInstances pages through the scope and keeps the instances whose reports the actor may read.
+func (h *BaseHandlers) quietInstances(
+	ctx context.Context,
+	actor workspaceaccess.ActorRef,
+	query agentinstance.ListQuery,
+	id string,
+) ([]agentinstance.Instance, error) {
+	var instances []agentinstance.Instance
+	for {
+		page, err := h.AgentInstances.Store.List(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		for _, instance := range page {
+			if id != "" && instance.ID != id {
+				continue
+			}
+			allowed, err := h.mayReadQuietCheckIns(ctx, actor, instance)
+			if err != nil {
+				return nil, err
+			}
+			if allowed {
+				instances = append(instances, instance)
+			}
+		}
+		if len(page) < query.Limit {
+			return instances, nil
+		}
+		query.AfterID = page[len(page)-1].ID
+	}
+}
+
+func (h *BaseHandlers) mayReadQuietCheckIns(
+	ctx context.Context,
+	actor workspaceaccess.ActorRef,
+	instance agentinstance.Instance,
+) (bool, error) {
+	if err := h.AgentInstances.Authority.Authorize(ctx, actor, instance, "reports"); err != nil {
+		if errors.Is(err, agentinstance.ErrForbidden) {
+			return false, nil
+		}
+		return false, err
+	}
+	if actor.Operator {
+		return true, nil
+	}
+	if h.WorkspaceAccess == nil {
+		return false, nil
+	}
+	decision, err := h.WorkspaceAccess.Authorize(ctx, workspaceaccess.Request{
+		Actor:    actor,
+		Target:   workspaceaccess.ScopeTarget(instance.WorkspaceID, instance.ProfileID),
+		ReadOnly: true,
+		Seam:     workspaceaccess.SeamTool,
+	})
+	if err != nil {
+		return false, err
+	}
+	return decision.Allowed, nil
+}
+
 func (api *AgentInstanceAPI) QuietCheckIns(
 	ctx context.Context,
 	instances []agentinstance.Instance,
 	filter agentinstance.CheckInFilter,
 ) (contract.QuietCheckInsResponse, error) {
-	result := contract.QuietCheckInsResponse{QuietCheckSummary: agentinstance.QuietCheckSummary{
-		Groups: []agentinstance.QuietCheckGroup{}, SourceFailures: []agentinstance.QuietSourceFailure{},
-	}, Agents: []contract.QuietCheckAgent{}}
+	result := contract.QuietCheckInsResponse{
+		Groups:         []agentinstance.QuietCheckGroup{},
+		SourceFailures: []agentinstance.QuietSourceFailure{},
+		Agents:         []contract.QuietCheckAgent{},
+	}
 	reader, ok := api.Store.(agentinstance.QuietCheckInReader)
 	if !ok {
 		return result, errors.New("quiet check-in storage unavailable")

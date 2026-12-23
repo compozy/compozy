@@ -56,7 +56,7 @@ func TestCaseResumedSettlement(t *testing.T) {
 			snapshot.Attempts[2].Status != "completed" {
 			t.Fatalf("attempts=%+v", snapshot.Attempts)
 		}
-		value := cases.Assemble(snapshot)
+		value := cases.Assemble(&snapshot)
 		if value.State == "stalled" || value.Counts.Stalls != 1 {
 			t.Fatalf("state=%s counts=%+v", value.State, value.Counts)
 		}
@@ -70,26 +70,30 @@ func TestCaseResumedSettlement(t *testing.T) {
 			ExecContext(t.Context(), `UPDATE session_subagents SET wake_message_id='wake' WHERE id='delegate'`); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.withImmediateTransaction(t.Context(), "record wake fixture", func(exec globalSQLExecutor) error {
-			recordCaseQueueTurn(
-				t.Context(),
-				exec,
-				store.SessionInputQueueEntry{ID: "queue", MessageID: "wake"},
-				"wake-turn",
-				at.Add(2*time.Minute),
-			)
-			recordCaseQueueTurn(
-				t.Context(),
-				exec,
-				store.SessionInputQueueEntry{ID: "unrelated", MessageID: "other"},
-				"other-turn",
-				at.Add(3*time.Minute),
-			)
-			return nil
-		}); err != nil {
+		if err := db.SessionRepo.withImmediateTransaction(
+			t.Context(),
+			"record wake fixture",
+			func(exec globalSQLExecutor) error {
+				recordCaseQueueTurn(
+					t.Context(),
+					exec,
+					store.SessionInputQueueEntry{ID: "queue", MessageID: "wake"},
+					"wake-turn",
+					at.Add(2*time.Minute),
+				)
+				recordCaseQueueTurn(
+					t.Context(),
+					exec,
+					store.SessionInputQueueEntry{ID: "unrelated", MessageID: "other"},
+					"other-turn",
+					at.Add(3*time.Minute),
+				)
+				return nil
+			},
+		); err != nil {
 			t.Fatal(err)
 		}
-		turns, err := db.readQueries.ListCaseAttemptTurns(t.Context(), caseID)
+		turns, err := db.SessionRepo.readQueries.ListCaseAttemptTurns(t.Context(), caseID)
 		if err != nil {
 			t.Fatal(err)
 		}

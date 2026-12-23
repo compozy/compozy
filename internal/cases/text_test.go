@@ -30,7 +30,7 @@ func TestCaseTextBounds(t *testing.T) {
 	}
 	snapshot := flowSnapshot(t, "completed")
 	snapshot.Attempts[1].Returned = strings.Repeat("é", 2001)
-	value := Assemble(snapshot)
+	value := Assemble(&snapshot)
 	if actual := value.Steps[2].Attempts[0].Truncated; !actual {
 		t.Fatalf("value.Steps[2].Attempts[0].Truncated = %v, want true", actual)
 	}

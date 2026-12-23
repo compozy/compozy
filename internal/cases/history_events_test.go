@@ -38,7 +38,7 @@ func TestCaseHistoryEvents(t *testing.T) {
 			s := historySnapshot(t, 2)
 			s.Attempts[1].Kind, s.Attempts[1].CallerAttemptID = "delegated", s.Attempts[0].ID
 			s.Attempts[1].SessionID, s.Attempts[1].EndedAt = session, "2026-01-01T00:05:00Z"
-			linked := slices.ContainsFunc(Assemble(s).Links, func(l Link) bool {
+			linked := slices.ContainsFunc(Assemble(&s).Links, func(l Link) bool {
 				return l.ID == "return_"+s.Attempts[1].ID
 			})
 			if linked != (session != "") {
@@ -69,7 +69,7 @@ func TestCaseHistoryEvents(t *testing.T) {
 				Evidence:  "recorded",
 			},
 		}
-		got := Assemble(s)
+		got := Assemble(&s)
 		for _, kind := range []string{"outcome", "withdrawn"} {
 			index := slices.IndexFunc(got.Events, func(e Event) bool { return e.Kind == kind })
 			if index < 0 || got.Events[index].Outcome == nil || got.Events[index].Outcome.Kind != "resolved" {
@@ -99,7 +99,7 @@ func TestCaseHistoryEvents(t *testing.T) {
 		s.Attempts[1].Kind, s.Attempts[1].CallerAttemptID = "delegated", s.Attempts[0].ID
 		s.Attempts[1].Status, s.Attempts[1].WaitingOn = "failed", "operator"
 		s.Attempts[1].WaitingFor = &WaitingFor{Since: "2026-01-01T00:01:00Z"}
-		got := Assemble(s)
+		got := Assemble(&s)
 		if !got.NeedsOperator || got.Counts.Failures != 1 {
 			t.Fatalf("case=%+v", got)
 		}

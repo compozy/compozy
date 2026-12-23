@@ -157,8 +157,8 @@ func ValidateResult(r Result, l Limits) error {
 	for i := range r.Items {
 		item := &r.Items[i]
 		if item.CaseKey != "" && !itemKeyPattern.MatchString(item.CaseKey) {
-			slog.Warn("case_key_invalid", "item_key", SanitizeText(item.Key, 200))
-			item.Warnings = append(item.Warnings, "case_key_invalid")
+			slog.Warn(warningCaseKeyInvalid, "item_key", SanitizeText(item.Key, 200))
+			item.Warnings = append(item.Warnings, warningCaseKeyInvalid)
 			item.CaseKey = ""
 		}
 		if item.Status != "" && item.Status != "open" && item.Status != "resolved" {

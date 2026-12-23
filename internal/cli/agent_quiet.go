@@ -29,11 +29,11 @@ func (c *daemonClient) InstanceQuietCheckIns(
 
 func newAgentInstanceQuietCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "quiet",
+		Use:   cliQuietKey,
 		Short: "Read recorded quiet check-ins grouped by agent and reason",
 		Args:  cobra.NoArgs,
 	}
-	for _, name := range []string{"instance", "workspace", "since", "until", "reason"} {
+	for _, name := range []string{cliInstanceKey, workspaceSkillSource, cliSinceKey, cliUntilKey, cliReasonKey} {
 		cmd.Flags().String(name, "", "Filter by "+name)
 	}
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
@@ -46,7 +46,7 @@ func newAgentInstanceQuietCommand(deps commandDeps) *cobra.Command {
 			return cliErrorf("cli: quiet check-ins unavailable")
 		}
 		query := url.Values{}
-		for _, name := range []string{"instance", "workspace", "since", "until", "reason"} {
+		for _, name := range []string{cliInstanceKey, workspaceSkillSource, cliSinceKey, cliUntilKey, cliReasonKey} {
 			value, err := cmd.Flags().GetString(name)
 			if err != nil {
 				return err
@@ -68,6 +68,14 @@ func newAgentInstanceQuietCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
+var quietReasonLabels = map[string]string{
+	"source_failed":         "Source failed",
+	"outside_active_window": "Outside active hours",
+	"not_run":               "Did not run",
+	"nothing_changed":       "Nothing changed",
+	"nothing_found":         "Nothing found",
+}
+
 func instanceQuietText(result contract.QuietCheckInsResponse) string {
 	var text strings.Builder
 	fmt.Fprintln(&text, humanLabel("AGENT\tREASON\tCOUNT\tFIRST\tLAST\tSOURCES"))
@@ -79,7 +87,7 @@ func instanceQuietText(result contract.QuietCheckInsResponse) string {
 			}
 		}
 		reason := humanLabel(
-			map[string]string{"source_failed": "Source failed", "outside_active_window": "Outside active hours", "not_run": "Did not run", "nothing_changed": "Nothing changed", "nothing_found": "Nothing found"}[group.Reason],
+			quietReasonLabels[group.Reason],
 		)
 		if reason == "" {
 			reason = group.Reason
@@ -127,7 +135,7 @@ func instanceQuietText(result contract.QuietCheckInsResponse) string {
 }
 
 func checkInTimeFilter(name, value string, now func() time.Time) (string, error) {
-	if name != "since" && name != "until" || value == "" {
+	if name != cliSinceKey && name != cliUntilKey || value == "" {
 		return value, nil
 	}
 	at, err := parseSinceFlag(value, now)
@@ -145,7 +153,7 @@ func quietClock(raw string) string {
 	if err != nil {
 		return raw
 	}
-	return at.Local().Format("15:04")
+	return at.Local().Format(cliClockLayout)
 }
 
 func quietHistoryDate(raw string) string {
