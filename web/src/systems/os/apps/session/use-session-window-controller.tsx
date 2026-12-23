@@ -3,6 +3,7 @@ import { useSessionPageControls } from "@/hooks/routes/use-session-page-controls
 import { shallowEqual } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 
+import { useShortcutActionLabel } from "./hooks/use-shortcut-action-label";
 import { useSessionWindowPullRequest } from "./use-session-window-pull-request";
 import { useSessionWindowSidebar } from "./use-session-window-sidebar";
 import {
@@ -65,6 +66,8 @@ function useRemoteSessionGuard() {
     browserRead:
       !isRemote || scopes.includes("browsers:read") || scopes.includes("browsers:operate"),
     browserOperate: !isRemote || scopes.includes("browsers:operate"),
+    // One scope covers the reads and the controls of another computer's terminals.
+    terminalOperate: !isRemote || scopes.includes("terminal:operate"),
     remoteOfflineComputerName:
       isRemote && remoteComputer?.status === "offline" ? remoteComputer.name : null,
     remoteEntitlementPausedComputerName:
@@ -74,20 +77,36 @@ function useRemoteSessionGuard() {
 
 type SessionBrowserBinding = NonNullable<Parameters<typeof useSessionTopbarSlot>[0]["browser"]>;
 
-function buildSessionBrowserBinding(input: {
+type SessionTerminalBinding = NonNullable<Parameters<typeof useSessionTopbarSlot>[0]["terminal"]>;
+
+interface SessionBindingInput<Binding> {
   enabled: boolean;
   guard: ReturnType<typeof useRemoteSessionGuard>;
-  binding: Omit<SessionBrowserBinding, "readOnly">;
+  binding: Omit<Binding, "readOnly">;
   successorId: string | null | undefined;
   archivedAt: string | null | undefined;
-}): SessionBrowserBinding | undefined {
+}
+
+function computerAnswers(guard: ReturnType<typeof useRemoteSessionGuard>): boolean {
+  return !guard.remoteOfflineComputerName && !guard.remoteEntitlementPausedComputerName;
+}
+
+function buildSessionTerminalBinding({
+  enabled,
+  guard,
+  binding,
+  successorId,
+  archivedAt,
+}: SessionBindingInput<SessionTerminalBinding>): SessionTerminalBinding | undefined {
+  if (!enabled || !guard.terminalOperate || !computerAnswers(guard)) return undefined;
+  return { ...binding, readOnly: Boolean(successorId || archivedAt) };
+}
+
+function buildSessionBrowserBinding(
+  input: SessionBindingInput<SessionBrowserBinding>
+): SessionBrowserBinding | undefined {
   const { guard } = input;
-  const available =
-    input.enabled &&
-    guard.browserRead &&
-    !guard.remoteOfflineComputerName &&
-    !guard.remoteEntitlementPausedComputerName;
-  if (!available) return undefined;
+  if (!input.enabled || !guard.browserRead || !computerAnswers(guard)) return undefined;
   const inactive = Boolean(input.successorId || input.archivedAt);
   return { ...input.binding, readOnly: !guard.browserOperate || inactive };
 }
@@ -283,8 +302,24 @@ export function useSessionWindowController(input: {
     archivedAt: session.archived_at,
   });
 
+  const terminalShortcut = useShortcutActionLabel("session.terminal.toggle");
+  const terminal = buildSessionTerminalBinding({
+    enabled: liveDataEnabled,
+    guard: remoteGuard,
+    binding: {
+      windowId,
+      scope: { workspaceId, computerId, profile: session.profile_name },
+      sessionId,
+      worktreeId: session.worktree_id,
+      shortcut: terminalShortcut ?? undefined,
+    },
+    successorId,
+    archivedAt: session.archived_at,
+  });
+
   useSessionTopbarSlot({
     browser,
+    terminal,
     session,
     pullRequestExit: pullRequest.pullRequestExit,
     pullRequestRefresh: pullRequest.pullRequestRefresh,
