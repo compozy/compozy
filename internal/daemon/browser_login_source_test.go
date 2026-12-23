@@ -33,7 +33,7 @@ func newBrowserLoginSourceForTest(
 		PrivateDir:     filepath.Join(t.TempDir(), "private"),
 		Keychain:       macsec.New(backend),
 		FingerprintKey: func() ([]byte, error) { return bytes.Repeat([]byte{7}, 32), nil },
-	}, t.TempDir()), folder, backend
+	}, func() bool { return true }), folder, backend
 }
 
 func TestBrowserLoginSourceCookies(t *testing.T) {
@@ -181,6 +181,22 @@ func TestBrowserLoginSourceHome(t *testing.T) {
 		}
 		if bytes.Equal(prints[0], prints[1]) {
 			t.Error("two CompozyOS homes have the same fingerprint for one login")
+		}
+	})
+
+	t.Run("Should need only the given folder, not the Chrome app", func(t *testing.T) {
+		folder := filepath.Join(t.TempDir(), "chrome")
+		t.Setenv(browserChromeFolderEnv, folder)
+		t.Setenv("COMPOZY_VAULT_KEY", "")
+		source := newBrowserLoginSource(t.TempDir(), slog.New(slog.DiscardHandler))
+		if source.Installed() {
+			t.Error("Installed() = true for a folder that does not exist")
+		}
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			t.Fatalf("create the folder: %v", err)
+		}
+		if !source.Installed() {
+			t.Error("Installed() = false for a folder that exists")
 		}
 	})
 }
