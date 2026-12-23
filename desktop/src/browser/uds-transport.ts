@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Duplex } from "node:stream";
 
 import { resolveDesktopPaths } from "../home";
+import { cookieEncryptionActive } from "./cookie-encryption";
 
 /** Identifies this app process to the daemon relay. */
 export const desktopClientID = randomUUID();
@@ -21,6 +22,8 @@ const desktopCapabilities = [
   "audio_state",
 ] as const;
 export type DesktopCapability = (typeof desktopCapabilities)[number];
+/** A fact about this build, not a message. The daemon stores imported logins here only with it. */
+const cookieEncryption = "cookie-encryption";
 
 interface RelayTicket {
   ticket: string;
@@ -59,7 +62,12 @@ function parseTicket(raw: string): RelayTicket {
   return { ticket: value.ticket, capabilities, protected_origins: origins };
 }
 
-function mint(socketPath: string, product: number, signal: AbortSignal): Promise<RelayTicket> {
+function mint(
+  socketPath: string,
+  product: number,
+  capabilities: readonly string[],
+  signal: AbortSignal
+): Promise<RelayTicket> {
   return new Promise((resolve, reject) => {
     const data = JSON.stringify({ desktop_client_id: desktopClientID, product_wc_id: product });
     const req = request({
@@ -71,7 +79,7 @@ function mint(socketPath: string, product: number, signal: AbortSignal): Promise
       headers: {
         "Content-Type": "application/json",
         "Content-Length": Buffer.byteLength(data),
-        "Compozy-Desktop-Capabilities": desktopCapabilities.join(","),
+        "Compozy-Desktop-Capabilities": capabilities.join(","),
       },
     });
     const fail = () => {
@@ -275,8 +283,11 @@ function upgrade(socketPath: string, ticket: string, signal: AbortSignal): Promi
 
 export async function openBrowserTransport(product: number, closed: AbortSignal) {
   const socketPath = join(resolveDesktopPaths().home, "daemon.sock");
+  // An unreadable binary proves nothing, so the app reports no encryption. Startup logs the error.
+  const encrypted = await cookieEncryptionActive().catch(() => false);
+  const capabilities = encrypted ? [...desktopCapabilities, cookieEncryption] : desktopCapabilities;
   const signal = AbortSignal.any([closed, AbortSignal.timeout(handshakeTimeout)]);
-  const result = await mint(socketPath, product, signal);
+  const result = await mint(socketPath, product, capabilities, signal);
   const stream = await upgrade(socketPath, result.ticket, signal);
   return {
     stream,

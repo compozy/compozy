@@ -25,6 +25,7 @@ import type { RuntimeHealthMonitor } from "./bootstrap/runtime-health-monitor";
 import { monitorProductRuntime } from "./bootstrap/runtime-reconnect";
 import { bootstrapSnapshot } from "./boot/bootstrap-state";
 import { createBootControl } from "./boot/boot-control";
+import { cookieEncryptionActive } from "./browser/cookie-encryption";
 import { createControlHandler } from "./control/control-handler";
 import { ControlMethodError } from "./control/control-contract";
 import { ControlServer } from "./control/control-server";
@@ -94,6 +95,7 @@ const restart = updateRestart(
 const bootstrapAbort = new AbortController();
 let bootstrapFlow: Promise<void> | null = null;
 const commandLineTool = createDesktopCommandLineTool(paths, logger, __COMPOZY_DESKTOP_E2E_BUILD__);
+void cookieEncryptionActive().catch(error => logger.error("read the Electron fuses", error));
 
 if (app.isPackaged && !__COMPOZY_DESKTOP_E2E_BUILD__) {
   for (const name of ["remote-debugging-port", "remote-debugging-pipe", "inspect", "inspect-brk"]) {
