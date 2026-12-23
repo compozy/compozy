@@ -456,6 +456,41 @@ describe("Heartbeat", () => {
     expect(await screen.findByText("Done. It told you in its main chat.")).toBeTruthy();
   });
 
+  it("Should group today's quiet heartbeats as the daemon counts them", async () => {
+    serveHeartbeat(heartbeatPayload());
+    seedAgentInstanceMock([
+      agentInstanceFixture({ agent_name: agent.name, last_wake_at: new Date().toISOString() }),
+    ]);
+    const at = new Date().toISOString();
+    server.use(
+      http.get("*/api/agent-instances/quiet-check-ins", () =>
+        HttpResponse.json({
+          agents: [],
+          groups: [
+            {
+              id: "grp-1",
+              agent_instance_id: "inst-1",
+              agent_name: agent.name,
+              reason: "nothing_found",
+              evidence: "recorded",
+              count: 4,
+              first_at: at,
+              last_at: at,
+              sources: [],
+            },
+          ],
+          source_failures: [],
+          history_from: "2026-01-01T00:00:00Z",
+          recorded_total: 4,
+          called_model_total: 0,
+          unknown_total: 0,
+        })
+      )
+    );
+    renderEditor(<AgentCheckInsEditor {...props()} />);
+    expect(await screen.findByRole("button", { name: /Nothing found.*4 heartbeats/ })).toBeTruthy();
+  });
+
   it("Should say so plainly when the routes don't answer yet", async () => {
     serveHeartbeat(heartbeatPayload());
     seedAgentInstanceMock([

@@ -294,6 +294,7 @@
     "cases_quiet_empty_help": "A heartbeat appears here after an always-on agent checks its sources.",
     "cases_quiet_paused": "{agent} is paused now.",
     "cases_quiet_none": "No heartbeats recorded in this period.",
+    "cases_quiet_none_quiet": "No quiet heartbeats recorded in this period.",
     "cases_quiet_error": "Couldn't load the heartbeats.",
     "cases_quiet_loading": "Loading heartbeats",
     "cases_quiet_show_source": "Open Heartbeat sources",

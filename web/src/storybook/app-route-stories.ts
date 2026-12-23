@@ -246,6 +246,13 @@ export const appRouteStories = [
     storyName: "Default",
   },
   {
+    system: "runtime",
+    routePath: "/quiet-heartbeats",
+    storybookPath: "/quiet-heartbeats",
+    title: "systems/runtime/routes/QuietHeartbeats",
+    storyName: "Default",
+  },
+  {
     system: "agent",
     routePath: "/agents/$name/$page",
     storybookPath: `/agents/${storyAgentNames.fraud}/memory`,

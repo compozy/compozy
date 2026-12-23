@@ -294,6 +294,7 @@
     "cases_quiet_empty_help": "Um heartbeat aparece aqui depois que um agente sempre ativo verifica suas origens.",
     "cases_quiet_paused": "{agent} está em pausa agora.",
     "cases_quiet_none": "Nenhum heartbeat registrado neste período.",
+    "cases_quiet_none_quiet": "Nenhum heartbeat silencioso registrado neste período.",
     "cases_quiet_error": "Não foi possível carregar os heartbeats.",
     "cases_quiet_loading": "Carregando heartbeats",
     "cases_quiet_show_source": "Abrir origens do Heartbeat",

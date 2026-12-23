@@ -12,13 +12,16 @@ import { useDashboardWindowModel } from "./hooks/use-dashboard-window-model";
 import {
   CaseDetailPage,
   CasesPage,
+  QuietPage,
   validateCaseDetailSearch,
   validateCaseListSearch,
+  validateQuietSearch,
 } from "@/systems/cases";
 import { ActivityPage, HomeDashboard } from "@/systems/dashboard";
 
 const ACTIVITY_PATH = "/activity";
 const CASES_PATH = "/cases";
+const QUIET_PATH = "/quiet-heartbeats";
 const CASE_PATH = /^\/cases\/([^/]+)$/;
 
 function decodeSegment(value: string): string {
@@ -31,8 +34,8 @@ function decodeSegment(value: string): string {
 
 /**
  * Thin shell for the home window: identity, the Live pill, and the one primary
- * action live in the window head; the body is the 7-zone home dashboard. Activity
- * and its cases view share the window, each at its own address.
+ * action live in the window head; the body is the 7-zone home dashboard. Activity,
+ * its cases view and its quiet heartbeats share the window, each at its own address.
  */
 export function DashboardWindow({ windowId }: { windowId: string }) {
   const route = useDesktop(state => state.windows[windowId]?.route);
@@ -46,6 +49,14 @@ export function DashboardWindow({ windowId }: { windowId: string }) {
       <CasesPage
         onBack={() => void navigate({ to: "/" })}
         search={validateCaseListSearch(route?.search ?? {})}
+      />
+    );
+  }
+  if (pathname === QUIET_PATH) {
+    return (
+      <QuietPage
+        onBack={() => void navigate({ to: "/" })}
+        search={validateQuietSearch(route?.search ?? {})}
       />
     );
   }

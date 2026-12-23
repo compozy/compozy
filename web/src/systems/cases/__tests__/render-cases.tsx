@@ -17,7 +17,9 @@ import { TooltipProvider, Topbar, TopbarSlotProvider, useTopbarSlotValue } from 
 
 import { CaseDetailPage } from "../components/case-detail-page";
 import { CasesPage } from "../components/cases-page";
+import { QuietPage } from "../components/quiet-page";
 import { validateCaseDetailSearch, validateCaseListSearch } from "../lib/case-search";
+import { validateQuietSearch } from "../lib/quiet-search";
 
 function Toolbar() {
   const slot = useTopbarSlotValue();
@@ -34,6 +36,11 @@ function DetailRoute() {
   const { id = "" } = useParams({ strict: false }) as { id?: string };
   const search = validateCaseDetailSearch(useSearch({ strict: false }) as Record<string, unknown>);
   return <CaseDetailPage id={id} onBack={() => undefined} search={search} />;
+}
+
+function QuietRoute() {
+  const search = validateQuietSearch(useSearch({ strict: false }) as Record<string, unknown>);
+  return <QuietPage onBack={() => undefined} search={search} />;
 }
 
 export function testQueryClient() {
@@ -71,13 +78,19 @@ export async function renderCases(
     validateSearch: validateCaseDetailSearch,
     component: DetailRoute,
   });
+  const quiet = createRoute({
+    getParentRoute: () => root,
+    path: "/quiet-heartbeats",
+    validateSearch: validateQuietSearch,
+    component: QuietRoute,
+  });
   const session = createRoute({
     getParentRoute: () => root,
     path: "/session/$id",
     component: () => <p>Session window</p>,
   });
   const router = createRouter({
-    routeTree: root.addChildren([home, list, detail, session]),
+    routeTree: root.addChildren([home, list, detail, quiet, session]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   const result = render(<RouterProvider router={router} />);

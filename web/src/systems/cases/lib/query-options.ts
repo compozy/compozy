@@ -1,6 +1,12 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { fetchCase, fetchCases, type CasesQuery } from "../adapters/cases-api";
+import {
+  fetchQuietCheckIns,
+  fetchQuietRows,
+  type QuietReadQuery,
+  type QuietRowsQuery,
+} from "../adapters/quiet-api";
 import { periodStart, stageOf, type CaseListSearch } from "./case-search";
 
 const PAGE = 100;
@@ -12,6 +18,10 @@ export const caseKeys = {
   count: (query: Omit<CasesQuery, "cursor">) => [...caseKeys.all, "count", query] as const,
   detail: (id: string) => [...caseKeys.all, "detail", id] as const,
   session: (sessionId: string) => [...caseKeys.all, "session", sessionId] as const,
+  quiet: () => [...caseKeys.all, "quiet"] as const,
+  quietRead: (query: QuietReadQuery) => [...caseKeys.quiet(), "read", query] as const,
+  quietRows: (instanceId: string, query: QuietRowsQuery) =>
+    [...caseKeys.quiet(), "rows", instanceId, query] as const,
 };
 
 /** The read query of a list address. `now` is the minute that a period counts back from. */
@@ -71,6 +81,33 @@ export function caseOptions(id: string, attemptId?: string) {
     staleTime: 5_000,
     // An absent or denied case stays so: no read again until the reader asks.
     retryOnMount: false,
+    retry: false,
+  });
+}
+
+export const QUIET_PAGE = 72;
+
+export function quietReadOptions(query: QuietReadQuery) {
+  return queryOptions({
+    queryKey: caseKeys.quietRead(query),
+    queryFn: ({ signal }) => fetchQuietCheckIns(query, signal),
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+export function quietRowsOptions(
+  instanceId: string,
+  query: Omit<QuietRowsQuery, "cursor" | "limit">
+) {
+  const paged = { ...query, limit: QUIET_PAGE };
+  return infiniteQueryOptions({
+    queryKey: caseKeys.quietRows(instanceId, paged),
+    queryFn: ({ pageParam, signal }) =>
+      fetchQuietRows(instanceId, { ...paged, ...(pageParam ? { cursor: pageParam } : {}) }, signal),
+    initialPageParam: "",
+    getNextPageParam: page => page.next_cursor || undefined,
+    staleTime: 30_000,
     retry: false,
   });
 }

@@ -23,6 +23,7 @@ import { Route as AppLoopRunsRouteImport } from './routes/_app/loop-runs'
 import { Route as AppLoopsRouteImport } from './routes/_app/loops'
 import { Route as AppMarketplaceRouteImport } from './routes/_app/marketplace'
 import { Route as AppNewTabRouteImport } from './routes/_app/new-tab'
+import { Route as AppQuietHeartbeatsRouteImport } from './routes/_app/quiet-heartbeats'
 import { Route as AppSessionsRouteImport } from './routes/_app/sessions'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppTasksRouteImport } from './routes/_app/tasks'
@@ -154,6 +155,11 @@ const AppMarketplaceRoute = AppMarketplaceRouteImport.update({
 const AppNewTabRoute = AppNewTabRouteImport.update({
   id: '/new-tab',
   path: '/new-tab',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppQuietHeartbeatsRoute = AppQuietHeartbeatsRouteImport.update({
+  id: '/quiet-heartbeats',
+  path: '/quiet-heartbeats',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSessionsRoute = AppSessionsRouteImport.update({
@@ -490,6 +496,7 @@ export interface FileRoutesByFullPath {
   '/loops': typeof AppLoopsRouteWithChildren
   '/marketplace': typeof AppMarketplaceRouteWithChildren
   '/new-tab': typeof AppNewTabRoute
+  '/quiet-heartbeats': typeof AppQuietHeartbeatsRoute
   '/sessions': typeof AppSessionsRoute
   '/settings': typeof AppSettingsRouteWithChildren
   '/tasks': typeof AppTasksRouteWithChildren
@@ -563,6 +570,7 @@ export interface FileRoutesByTo {
   '/loop-runs': typeof AppLoopRunsRouteWithChildren
   '/loops': typeof AppLoopsRouteWithChildren
   '/new-tab': typeof AppNewTabRoute
+  '/quiet-heartbeats': typeof AppQuietHeartbeatsRoute
   '/sessions': typeof AppSessionsRoute
   '/tasks': typeof AppTasksRouteWithChildren
   '/triggers': typeof AppTriggersRouteWithChildren
@@ -640,6 +648,7 @@ export interface FileRoutesById {
   '/_app/loops': typeof AppLoopsRouteWithChildren
   '/_app/marketplace': typeof AppMarketplaceRouteWithChildren
   '/_app/new-tab': typeof AppNewTabRoute
+  '/_app/quiet-heartbeats': typeof AppQuietHeartbeatsRoute
   '/_app/sessions': typeof AppSessionsRoute
   '/_app/settings': typeof AppSettingsRouteWithChildren
   '/_app/tasks': typeof AppTasksRouteWithChildren
@@ -721,6 +730,7 @@ export interface FileRouteTypes {
     | '/loops'
     | '/marketplace'
     | '/new-tab'
+    | '/quiet-heartbeats'
     | '/sessions'
     | '/settings'
     | '/tasks'
@@ -794,6 +804,7 @@ export interface FileRouteTypes {
     | '/loop-runs'
     | '/loops'
     | '/new-tab'
+    | '/quiet-heartbeats'
     | '/sessions'
     | '/tasks'
     | '/triggers'
@@ -870,6 +881,7 @@ export interface FileRouteTypes {
     | '/_app/loops'
     | '/_app/marketplace'
     | '/_app/new-tab'
+    | '/_app/quiet-heartbeats'
     | '/_app/sessions'
     | '/_app/settings'
     | '/_app/tasks'
@@ -1040,6 +1052,13 @@ declare module '@tanstack/react-router' {
       path: '/new-tab'
       fullPath: '/new-tab'
       preLoaderRoute: typeof AppNewTabRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/quiet-heartbeats': {
+      id: '/_app/quiet-heartbeats'
+      path: '/quiet-heartbeats'
+      fullPath: '/quiet-heartbeats'
+      preLoaderRoute: typeof AppQuietHeartbeatsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/sessions': {
@@ -1751,6 +1770,7 @@ interface AppRouteChildren {
   AppLoopsRoute: typeof AppLoopsRouteWithChildren
   AppMarketplaceRoute: typeof AppMarketplaceRouteWithChildren
   AppNewTabRoute: typeof AppNewTabRoute
+  AppQuietHeartbeatsRoute: typeof AppQuietHeartbeatsRoute
   AppSessionsRoute: typeof AppSessionsRoute
   AppSettingsRoute: typeof AppSettingsRouteWithChildren
   AppTasksRoute: typeof AppTasksRouteWithChildren
@@ -1775,6 +1795,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppLoopsRoute: AppLoopsRouteWithChildren,
   AppMarketplaceRoute: AppMarketplaceRouteWithChildren,
   AppNewTabRoute: AppNewTabRoute,
+  AppQuietHeartbeatsRoute: AppQuietHeartbeatsRoute,
   AppSessionsRoute: AppSessionsRoute,
   AppSettingsRoute: AppSettingsRouteWithChildren,
   AppTasksRoute: AppTasksRouteWithChildren,

@@ -391,7 +391,7 @@ function CheckInsSide({ agent, model, onAddToProject }: Omit<AgentCheckInsViewPr
               <CheckInBudgetMeter compact instance={instance} />
             </EditorCard>
           ) : null}
-          <RecentCard activity={model.activity} />
+          <RecentCard activity={model.activity} now={model.now.getTime()} quiet={model.quiet} />
         </>
       )}
     </div>

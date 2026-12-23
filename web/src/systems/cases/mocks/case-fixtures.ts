@@ -1,5 +1,5 @@
 /** Synthetic cases for tests and stories. Every id, key and URL here is made up. */
-import type { Attempt, Case, CasesPage, CaseSummary, Step } from "../types";
+import type { Attempt, Case, CasesPage, CaseSummary, QuietGroup, QuietRead, Step } from "../types";
 
 export const FIXTURE_NOW = Date.parse("2026-03-10T12:00:00Z");
 
@@ -137,4 +137,60 @@ export function waitingAttempt(id: string, since: string, sessionId: string): At
     waiting_for: { kind: "permission", since, title: `Allow the change of ${id}` },
     session: { accessible: true, session_id: sessionId, workspace_id: "workspace-1" },
   });
+}
+
+export function quietGroupFixture(overrides: Partial<QuietGroup> = {}): QuietGroup {
+  return {
+    id: "grp-nothing",
+    agent_instance_id: "inst-1",
+    agent_name: "triage",
+    reason: "nothing_found",
+    evidence: "recorded",
+    count: 3,
+    first_at: "2026-03-10T08:00:00Z",
+    last_at: "2026-03-10T11:00:00Z",
+    sources: [{ source_id: "issues", items: 0 }],
+    ...overrides,
+  };
+}
+
+/** A day with one failed source and one quiet group. */
+export function quietReadFixture(overrides: Partial<QuietRead> = {}): QuietRead {
+  const error = { code: "source_timeout", detail: "The alarm API timed out" };
+  return {
+    agents: [
+      {
+        agent_instance_id: "inst-1",
+        agent_name: "triage",
+        state: "active",
+        checks_enabled: true,
+      },
+    ],
+    groups: [
+      quietGroupFixture(),
+      quietGroupFixture({
+        id: "grp-failed",
+        reason: "source_failed",
+        count: 2,
+        sources: [{ source_id: "alarms", items: 0, error }],
+      }),
+    ],
+    source_failures: [
+      {
+        agent_instance_id: "inst-1",
+        agent_name: "triage",
+        source_id: "alarms",
+        count: 3,
+        called_model_count: 1,
+        first_at: "2026-03-10T08:00:00Z",
+        last_at: "2026-03-10T11:00:00Z",
+        error,
+      },
+    ],
+    history_from: "2026-03-01T00:00:00Z",
+    recorded_total: 6,
+    called_model_total: 1,
+    unknown_total: 0,
+    ...overrides,
+  };
 }

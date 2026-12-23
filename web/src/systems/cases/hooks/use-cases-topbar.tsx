@@ -5,9 +5,9 @@ import { useLocale } from "@compozy/i18n/react";
 
 import { useTopbarSlot } from "@compozy/ui";
 
-import { ActivitySwitch } from "../components/activity-switch";
+import { ActivitySwitch, type ActivityView } from "../components/activity-switch";
 
-export function useCasesTopbar(onBack: () => void) {
+export function useCasesTopbar(onBack: () => void, view: ActivityView = "cases") {
   const locale = useLocale();
   useTopbarSlot({
     crumb: m.cases_title_activity({}, { locale }),
@@ -15,6 +15,6 @@ export function useCasesTopbar(onBack: () => void) {
       { id: "dashboard", label: dashboard.dashboard_dashboard({}, { locale }), onSelect: onBack },
     ],
     onBack,
-    toolbar: <ActivitySwitch view="cases" />,
+    toolbar: <ActivitySwitch view={view} />,
   });
 }

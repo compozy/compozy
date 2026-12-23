@@ -3,6 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useAgentWindowScope } from "./use-agent-window-scope";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
+import { caseKeys } from "@/systems/cases";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
 import { useProfilePerProfileScope, useProfileReadScope, useProfiles } from "@/systems/profiles";
@@ -81,6 +82,7 @@ export function invalidateAgentInstanceReads(
   void queryClient.invalidateQueries({
     queryKey: agentKeys.forComputer(computerId).instanceCheckIns(id),
   });
+  void queryClient.invalidateQueries({ queryKey: caseKeys.quiet() });
 }
 
 export function invalidateAgentInstances(queryClient: QueryClient, computerId?: ComputerId) {

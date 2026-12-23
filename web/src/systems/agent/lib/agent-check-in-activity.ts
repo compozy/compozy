@@ -246,53 +246,32 @@ function single(checkIn: AgentInstanceCheckIn, locale: Locale = getLocale()): Re
   return { ...base, title, description: checkIn.detail || sentence };
 }
 
-function quietRun(
-  run: readonly AgentInstanceCheckIn[],
-  locale: Locale = getLocale()
-): RecentCheckIn {
-  const newest = run[0]!;
-  const oldest = run[run.length - 1]!;
-  return {
-    key: newest.id,
-    time: m.agent_editors_clock_at_to_clock_at_1(
-      {
-        clock_at: String(clockAt(oldest.created_at)),
-        clock_at_1: String(clockAt(newest.created_at)),
-      },
-      { locale }
-    ),
-    title: m.agent_editors_length_quiet_heartbeats({ length: run.length }, { locale }),
-  };
+/**
+ * A heartbeat that the grouped read of the daemon counts, so it has no row of its own. A heartbeat
+ * older than the recorded history is in no group, and one that told, failed or used tools stays.
+ */
+function isGrouped(checkIn: AgentInstanceCheckIn, historyFrom: string | undefined) {
+  if (!historyFrom || Date.parse(checkIn.created_at) < Date.parse(historyFrom)) return false;
+  if (checkIn.called_model || cellOf(checkIn) !== "quiet") return false;
+  return Object.keys(toolFacts(checkIn)).length === 0;
 }
 
-/** Today, oldest first for the strip and newest first with quiet runs folded for the list. */
+/**
+ * Today, oldest first for the strip and newest first for the list. `historyFrom` comes from the
+ * grouped read; without it every heartbeat keeps its row.
+ */
 export function checkInActivity(
   checkIns: readonly AgentInstanceCheckIn[],
   now: Date,
-  locale: Locale = getLocale()
+  locale: Locale = getLocale(),
+  historyFrom?: string
 ): CheckInActivity {
   const today = checkIns
     .filter(item => isToday(item.created_at, now))
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
-  const recent: RecentCheckIn[] = [];
-  let run: AgentInstanceCheckIn[] = [];
-  const flush = () => {
-    if (run.length === 1) recent.push(single(run[0]!, locale));
-    if (run.length > 1) recent.push(quietRun(run, locale));
-    run = [];
-  };
-  for (const item of today) {
-    if (cellOf(item) === "quiet" && Object.keys(toolFacts(item, locale)).length === 0) {
-      run.push(item);
-      continue;
-    }
-    flush();
-    recent.push(single(item, locale));
-  }
-  flush();
   return {
     past: [...today].reverse().map(item => ({ at: item.created_at, cell: cellOf(item) })),
-    recent,
+    recent: today.flatMap(item => (isGrouped(item, historyFrom) ? [] : [single(item, locale)])),
   };
 }
 

@@ -69,3 +69,22 @@ export const relationKindOf = (value: string | undefined): RelationKind | null =
 
 export const pathKindOf = (value: string): PathKind =>
   value === "current" || value === "last_tried" ? value : "main";
+
+export type QuietRead = Schemas["QuietCheckInsResponse"];
+export type QuietGroup = Schemas["QuietCheckGroup"];
+export type QuietSource = Schemas["QuietCheckSource"];
+export type QuietAgent = Schemas["QuietCheckAgent"];
+export type SourceFailure = Schemas["QuietSourceFailure"];
+export type QuietCheckIn = Schemas["AgentInstanceCheckInPayload"];
+export const QUIET_REASONS = [
+  "source_failed",
+  "outside_active_window",
+  "not_run",
+  "nothing_changed",
+  "nothing_found",
+] as const;
+export type QuietReason = (typeof QUIET_REASONS)[number];
+
+/** A reason this client does not know reads as "did not run", never as "nothing found". */
+export const quietReasonOf = (value: string): QuietReason =>
+  isOneOf(QUIET_REASONS, value) ? value : "not_run";

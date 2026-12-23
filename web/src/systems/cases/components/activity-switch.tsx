@@ -5,11 +5,12 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { PillGroup } from "@compozy/ui";
 
-export type ActivityView = "actions" | "cases";
+export type ActivityView = "actions" | "cases" | "quiet";
 
-const ROUTE: Record<ActivityView, "/activity" | "/cases"> = {
+const ROUTE: Record<ActivityView, "/activity" | "/cases" | "/quiet-heartbeats"> = {
   actions: "/activity",
   cases: "/cases",
+  quiet: "/quiet-heartbeats",
 };
 
 export function ActivitySwitch({ view }: { view: ActivityView }) {
@@ -21,6 +22,7 @@ export function ActivitySwitch({ view }: { view: ActivityView }) {
       items={[
         { value: "actions", label: m.cases_activity_actions({}, { locale }) },
         { value: "cases", label: m.cases_activity_cases({}, { locale }) },
+        { value: "quiet", label: m.cases_activity_quiet({}, { locale }) },
       ]}
       onChange={next => {
         if (next !== view) void navigate({ to: ROUTE[next] });

@@ -570,7 +570,7 @@ describe("check-in activity", () => {
     expect(recent.map(item => item.title)).toEqual(["Skipped"]);
   });
 
-  it("Should fold quiet runs and keep what mattered", () => {
+  it("Should leave quiet heartbeats to the grouped read and keep what mattered", () => {
     const { recent, past } = checkInActivity(
       rows([
         { id: "c1", result: "quiet", reason: "digest_empty", created_at: at(9) },
@@ -589,14 +589,18 @@ describe("check-in activity", () => {
           reason: "digest_empty",
           created_at: new Date(2026, 9, 31, 9).toISOString(),
         },
+        { id: "c6", result: "skipped", reason: "quiet_window", created_at: at(7) },
       ]),
-      now
+      now,
+      "en",
+      at(8)
     );
-    expect(past.map(item => item.cell)).toEqual(["quiet", "quiet", "told", "failed"]);
+    expect(past.map(item => item.cell)).toEqual(["quiet", "quiet", "quiet", "told", "failed"]);
     expect(recent.map(item => item.title)).toEqual([
       "Couldn't finish",
       "Told you something",
-      "2 quiet heartbeats",
+      // Older than the recorded history, so no group counts it.
+      "Skipped",
     ]);
     expect(recent[0]?.description).toBe("It ran out of time.");
     expect(recent[1]?.description).toBe("Tokens are stuck.");
