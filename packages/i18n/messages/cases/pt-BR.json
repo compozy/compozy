@@ -393,5 +393,13 @@
     "cases_events_empty": "Nenhum evento para mostrar. Os eventos antigos expiraram.",
     "cases_events_failed": "Não foi possível carregar os eventos.",
     "cases_events_loading": "Carregando eventos",
-    "cases_gaps_title": "Registros ausentes"
+    "cases_gaps_title": "Registros ausentes",
+    "cases_result_conflict": "Este pedido já foi usado com outro conteúdo. Tente novamente.",
+    "cases_result_denied": "Você não pode informar o resultado deste caso.",
+    "cases_result_gone": "Este caso não está mais disponível.",
+    "cases_result_already": "Você já tinha informado este resultado.",
+    "cases_result_withdrawn": "Resultado retirado",
+    "cases_result_newer": "Nada foi retirado. Você informou um resultado mais novo.",
+    "cases_result_none": "Nada foi retirado. Não há resultado seu valendo para este caso.",
+    "cases_result_withdraw_failed": "Não foi possível retirar o resultado. Tente novamente."
 }

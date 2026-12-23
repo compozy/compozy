@@ -63,6 +63,7 @@ interface BrowserMockAgentSeed {
   fixtureAgent?: string;
   agentName?: string;
   category_path?: string[];
+  kind?: "always_on";
 }
 
 interface BrowserWorkspaceSeed {
@@ -232,6 +233,7 @@ interface MockFixtureAgent {
   permissions?: string;
   prompt?: string;
   category_path?: string[];
+  kind?: "always_on";
 }
 
 interface MockFixture {
@@ -969,9 +971,11 @@ async function loadMockAgentRegistration(
     diagnosticsPath,
   ]);
 
-  const resolvedAgent: MockFixtureAgent = spec.category_path
-    ? { ...agent, category_path: spec.category_path }
-    : agent;
+  const resolvedAgent: MockFixtureAgent = {
+    ...agent,
+    ...(spec.category_path ? { category_path: spec.category_path } : {}),
+    ...(spec.kind ? { kind: spec.kind } : {}),
+  };
 
   return { agentName, command, agent: resolvedAgent };
 }
@@ -1047,6 +1051,9 @@ function renderMockAgentDef(
   const prompt = agent.prompt?.trim() || `You are ${name}.`;
   const lines = ["---", `name: ${name}`, `provider: ${provider}`, `command: ${command}`];
 
+  if (agent.kind) {
+    lines.push(`kind: ${agent.kind}`);
+  }
   if (agent.model?.trim()) {
     lines.push(`model: ${agent.model.trim()}`);
   }

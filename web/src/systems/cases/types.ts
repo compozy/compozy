@@ -12,6 +12,10 @@ export type Attempt = Schemas["Attempt"];
 export type CaseLink = Schemas["Link"];
 export type Gap = Schemas["Gap"];
 export type CaseOutcome = Schemas["Outcome"];
+export type StatedResult = Schemas["StatedResult"];
+export type WithdrawnResult = Schemas["WithdrawnResult"];
+/** What the operator can state about a case. */
+export type StatementKind = "resolved" | "no_action";
 export type Signal = Schemas["Signal"];
 export type SessionRef = Schemas["SessionRef"];
 export type AgentRef = Schemas["CasesAgentRef"];

@@ -15,6 +15,7 @@ import { BatchLink, CaseNotes, LastAgent, OtherResults } from "./case-header-fac
 import { ExternalLink } from "./external-link";
 import { NeedsYou } from "./needs-you";
 import { CaseStateLabel, OutcomeMark } from "./outcome-mark";
+import { StateResult } from "./state-result";
 import { UntrustedText } from "./untrusted-text";
 
 interface CountLine {
@@ -205,6 +206,7 @@ export function CaseHeader({
         <CaseStateLabel className="font-medium text-fg-strong" data={data} />
         <LastAgent data={data} />
         <Outcome data={data} />
+        <StateResult data={data} key={data.id} />
         <Fact>
           {data.closed_at
             ? m.cases_total_time({ duration: length }, { locale })

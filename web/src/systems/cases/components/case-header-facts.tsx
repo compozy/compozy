@@ -48,6 +48,9 @@ export function OtherResults({ data }: { data: Case }) {
                 {statedBy(data, outcome, locale)}
                 {outcome.at ? `, ${clock(outcome.at, locale)}` : null}
               </span>
+              {outcome.note ? (
+                <UntrustedText className="text-fg-2">{outcome.note}</UntrustedText>
+              ) : null}
             </li>
           ))}
         </ul>

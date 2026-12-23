@@ -1,0 +1,208 @@
+{
+    "version": 2,
+    "agents": [
+        {
+            "name": "case-watch",
+            "provider": "acpmock",
+            "permissions": "approve-all",
+            "config_options": [
+                {
+                    "id": "mode",
+                    "name": "Mode",
+                    "category": "mode",
+                    "current": "read-only",
+                    "values": [
+                        {
+                            "value": "read-only"
+                        }
+                    ]
+                },
+                {
+                    "id": "model",
+                    "name": "Model",
+                    "category": "model",
+                    "current": "model-v1",
+                    "values": [
+                        {
+                            "value": "model-v1"
+                        }
+                    ]
+                }
+            ],
+            "turns": [
+                {
+                    "name": "triage",
+                    "match": {
+                        "user_text_contains": "Perform a proactive check."
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "{\"proposals\":[{\"title\":\"Investigate checkout\",\"body\":\"Review the alert\",\"item_keys\":[\"source:incoming:CHECKOUT-1\"]}]}"
+                        }
+                    ]
+                },
+                {
+                    "name": "wake",
+                    "match": {
+                        "turn_source": "synthetic"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "Child completion received."
+                        }
+                    ]
+                },
+                {
+                    "name": "pick",
+                    "match": {
+                        "user_text_contains": "Investigate checkout"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__subagent_capabilities",
+                            "tool_call_id": "discover",
+                            "raw_input": {}
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__subagent_delegate",
+                            "tool_call_id": "delegate-probe",
+                            "raw_input": {
+                                "task": "probe the checkout failure",
+                                "title": "probe the checkout failure",
+                                "target": {
+                                    "agent": "case-worker"
+                                }
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__subagent_delegate",
+                            "tool_call_id": "delegate-confirm",
+                            "raw_input": {
+                                "task": "confirm the checkout fix",
+                                "title": "confirm the checkout fix",
+                                "target": {
+                                    "agent": "case-worker"
+                                }
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Delegated the checkout investigation."
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "case-worker",
+            "provider": "acpmock",
+            "permissions": "approve-all",
+            "turns": [
+                {
+                    "name": "probe",
+                    "match": {
+                        "user_text_contains": "probe the checkout failure"
+                    },
+                    "steps": [
+                        {
+                            "kind": "driver_control",
+                            "driver_control": {
+                                "action": "fail_prompt",
+                                "error_message": "checkout probe was rejected"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "confirm",
+                    "match": {
+                        "user_text_contains": "confirm the checkout fix"
+                    },
+                    "steps": [
+                        {
+                            "kind": "driver_control",
+                            "driver_control": {
+                                "action": "delay",
+                                "delay_ms": 4000
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Checkout confirmed."
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "case-asker",
+            "provider": "acpmock",
+            "permissions": "approve-reads",
+            "config_options": [
+                {
+                    "id": "mode",
+                    "name": "Mode",
+                    "category": "mode",
+                    "current": "read-only",
+                    "values": [
+                        {
+                            "value": "read-only"
+                        }
+                    ]
+                },
+                {
+                    "id": "model",
+                    "name": "Model",
+                    "category": "model",
+                    "current": "model-v1",
+                    "values": [
+                        {
+                            "value": "model-v1"
+                        }
+                    ]
+                }
+            ],
+            "turns": [
+                {
+                    "name": "triage",
+                    "match": {
+                        "user_text_contains": "Perform a proactive check."
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "{\"proposals\":[{\"title\":\"Change checkout config\",\"body\":\"Review the alert\",\"item_keys\":[\"source:incoming:PERMIT-1\"]}]}"
+                        }
+                    ]
+                },
+                {
+                    "name": "pick",
+                    "match": {
+                        "user_text_contains": "Change checkout config"
+                    },
+                    "steps": [
+                        {
+                            "kind": "permission",
+                            "tool_call_id": "perm-checkout",
+                            "title": "Edit checkout config",
+                            "tool_kind": "edit",
+                            "path": "checkout.toml",
+                            "status": "pending",
+                            "expect_decision": "allow-once",
+                            "emit_text": "Config updated. "
+                        },
+                        {
+                            "kind": "assistant",
+                            "text": "Done."
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

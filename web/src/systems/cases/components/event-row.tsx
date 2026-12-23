@@ -62,6 +62,9 @@ function EventHead({ data, event }: { data: Case; event: CaseEvent }) {
         )}
       </span>
       {text ? <UntrustedText className="text-fg-2">{text}</UntrustedText> : null}
+      {event.outcome?.note ? (
+        <UntrustedText className="text-muted-foreground">{event.outcome.note}</UntrustedText>
+      ) : null}
     </span>
   );
 }

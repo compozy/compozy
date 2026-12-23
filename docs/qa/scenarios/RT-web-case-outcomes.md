@@ -1,0 +1,20 @@
+---
+id: RT-web-case-outcomes
+area: RT
+title: State, undo and withdraw how a case ended on the screen
+persona: Ada
+journey: J-15
+expected: The control states one result, names its author, stops no work, and Undo never takes back a newer statement.
+entry_points: /cases/{id}; State result; Withdraw result; the Undo action of the toast
+qa_status: untested
+retest_status: pending
+---
+
+Use synthetic source items. Open a case with a working session and state "Resolved" with a note. Confirm that
+the popover names the live work, that a double click records one statement, that the header reads "Stated by
+you", that the focus returns to the button, and that All events shows the note as plain text.
+
+Undo from the toast and confirm that All events keeps both facts. State a result, state another from the CLI,
+then press Undo on the first toast: nothing is withdrawn. Withdraw later with "Withdraw result". Stop the
+daemon before confirming and check that the note stays and the popover says the result was not saved. Open a
+case whose origin you cannot access and confirm there is no control.

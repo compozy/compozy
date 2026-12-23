@@ -8,7 +8,15 @@ import {
   requireResponseData,
 } from "@/lib/api-client";
 
-import type { AttemptsPage, Case, CasesPage, EventsPage } from "../types";
+import type {
+  AttemptsPage,
+  Case,
+  CasesPage,
+  EventsPage,
+  StatedResult,
+  StatementKind,
+  WithdrawnResult,
+} from "../types";
 
 /** A read that failed. `status` 404 means absent or not accessible: the daemon answers both alike. */
 export class CasesApiError extends Error {
@@ -109,6 +117,38 @@ export async function fetchCaseEvents(
   const { data, error, response } = await apiClient.GET("/api/cases/{id}/events", {
     params: { path: { id }, query },
     signal,
+  });
+  if (apiRequestFailed(response, error)) {
+    throw new CasesApiError(defaultApiErrorMessage(fallback, response, error), response.status);
+  }
+  return requireResponseData(data, response, fallback);
+}
+
+export interface Statement {
+  kind: StatementKind;
+  note: string;
+  /** One per intention: a retry sends it again, so the daemon records one statement. */
+  idempotency_key: string;
+}
+
+/** Records the result that the operator states. */
+export async function stateCaseOutcome(id: string, body: Statement): Promise<StatedResult> {
+  const fallback = m.cases_result_failed({}, { locale: getLocale() });
+  const { data, error, response } = await apiClient.POST("/api/cases/{id}/outcome", {
+    params: { path: { id } },
+    body,
+  });
+  if (apiRequestFailed(response, error)) {
+    throw new CasesApiError(defaultApiErrorMessage(fallback, response, error), response.status);
+  }
+  return requireResponseData(data, response, fallback);
+}
+
+/** Withdraws whatever statement of the operator stands. The route takes no identity. */
+export async function withdrawCaseOutcome(id: string): Promise<WithdrawnResult> {
+  const fallback = m.cases_result_withdraw_failed({}, { locale: getLocale() });
+  const { data, error, response } = await apiClient.DELETE("/api/cases/{id}/outcome", {
+    params: { path: { id } },
   });
   if (apiRequestFailed(response, error)) {
     throw new CasesApiError(defaultApiErrorMessage(fallback, response, error), response.status);

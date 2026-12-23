@@ -393,5 +393,13 @@
     "cases_events_empty": "No events to show. Older events have expired.",
     "cases_events_failed": "Couldn't load the events.",
     "cases_events_loading": "Loading events",
-    "cases_gaps_title": "Missing records"
+    "cases_gaps_title": "Missing records",
+    "cases_result_conflict": "This request was already used with other content. Try again.",
+    "cases_result_denied": "You can't state a result for this case.",
+    "cases_result_gone": "This case isn't available any more.",
+    "cases_result_already": "You had already stated this result.",
+    "cases_result_withdrawn": "Result withdrawn",
+    "cases_result_newer": "Nothing was withdrawn. You stated a newer result.",
+    "cases_result_none": "Nothing was withdrawn. No result of yours stands for this case.",
+    "cases_result_withdraw_failed": "Couldn't withdraw the result. Try again."
 }
