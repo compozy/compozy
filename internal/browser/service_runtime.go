@@ -196,9 +196,9 @@ func (m *Manager) launchPage(ctx context.Context, t *liveTab, p ProfileRecord, k
 		return err
 	}
 	t.driver = &headlessPage{
-		Driver:          page,
-		headlessCookies: headlessCookies{open: page.Jar},
-		viewers:         func() []*Viewer { return t.hub.Viewers() },
+		Driver:  page,
+		open:    page.Jar,
+		viewers: func() []*Viewer { return t.hub.Viewers() },
 	}
 	return nil
 }

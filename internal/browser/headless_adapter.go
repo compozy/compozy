@@ -78,7 +78,7 @@ func openIdleJar(pool *headless.Pool) func(headless.Profile) (IdleJar, bool) {
 			return nil, false
 		}
 		open := func() (*headless.Jar, error) { return jar, nil }
-		return idleJar{headlessCookies: headlessCookies{open: open}, jar: jar}, true
+		return idleJar{open: open, jar: jar}, true
 	}
 }
 
