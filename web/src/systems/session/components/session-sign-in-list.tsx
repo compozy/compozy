@@ -1,7 +1,11 @@
 import { useLocale } from "@compozy/i18n/react";
 import type { AgentAvatarAppearance } from "@compozy/ui";
+import { Fragment } from "react";
 
-import { BrowserNeedsYouCard } from "@/systems/browser/components/browser-needs-you-card";
+import {
+  BrowserNeedsYouCard,
+  type BrowserNeedsYouCardProps,
+} from "@/systems/browser/components/browser-needs-you-card";
 import { browserSignInTitle } from "@/systems/browser/lib/browser-sign-in";
 
 import type { SessionSignIn } from "../hooks/use-session-sign-in-requests";
@@ -11,6 +15,8 @@ export interface SessionSignInListProps {
   readOnly: boolean;
   /** The face of the agent of a session, when the conversation knows that agent. */
   appearanceOf?: (sessionId: string) => AgentAvatarAppearance | undefined;
+  /** Draws the card of a request. Without it, the card offers no Chrome login. */
+  renderCard?: (item: SessionSignIn, card: BrowserNeedsYouCardProps) => React.ReactNode;
   onOpenTab: (item: SessionSignIn) => void;
   onDecline: (item: SessionSignIn) => void;
   onDismiss: (item: SessionSignIn) => void;
@@ -21,6 +27,7 @@ export function SessionSignInList({
   items,
   readOnly,
   appearanceOf,
+  renderCard = (_, card) => <BrowserNeedsYouCard {...card} />,
   onOpenTab,
   onDecline,
   onDismiss,
@@ -38,15 +45,16 @@ export function SessionSignInList({
       {items.length > 0 ? (
         <div className="space-y-2" data-slot="session-sign-in-list">
           {items.map(item => (
-            <BrowserNeedsYouCard
-              key={item.request.id}
-              request={item.request}
-              appearance={appearanceOf?.(item.request.sessionId)}
-              readOnly={readOnly}
-              onOpenTab={() => onOpenTab(item)}
-              onDecline={() => onDecline(item)}
-              onDismiss={() => onDismiss(item)}
-            />
+            <Fragment key={item.request.id}>
+              {renderCard(item, {
+                request: item.request,
+                appearance: appearanceOf?.(item.request.sessionId),
+                readOnly,
+                onOpenTab: () => onOpenTab(item),
+                onDecline: () => onDecline(item),
+                onDismiss: () => onDismiss(item),
+              })}
+            </Fragment>
           ))}
         </div>
       ) : null}

@@ -1,6 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 
+import type { BrowserLoginRequest } from "../types";
 import { browserLocation } from "./browser-address";
 
 /** How a sign-in request ended. A status that this client does not know reads as interrupted. */
@@ -22,6 +23,12 @@ export interface BrowserSignInRequest {
   reason: string;
   expiresAt?: string;
   outcome: BrowserSignInOutcome;
+  /** The browser profile of the page. */
+  browserProfile?: string;
+  /** The page can continue with the Chrome login of its site only if this is `available`. */
+  loginImport?: BrowserLoginRequest["login_import"];
+  /** What completed the request. An older daemon does not say it. */
+  completedBy?: BrowserLoginRequest["completed_by"];
 }
 
 export function browserSignInOutcome(status: string): BrowserSignInOutcome {

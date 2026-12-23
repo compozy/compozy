@@ -5,19 +5,21 @@ import { isAutoComputerId, isRemoteComputerId } from "@/lib/computer-scope";
 import { OsShellContext } from "@/systems/os/contexts/os-shell-context";
 import { browserLoginsApi, type BrowserWindowProof } from "../adapters/browser-logins-api";
 import {
-  browserLoginQueries,
   defaultLoginSource,
   emptyLoginSource,
   hasLoginImport,
-  loginImportFailure,
   needsPromptNotice,
-  operationWaits,
   promptWasDenied,
   remoteFailure,
   type BrowserLoginImportFailure,
   type BrowserLoginImportPhase,
   type BrowserLoginImportTarget,
 } from "../lib/browser-login-import";
+import {
+  browserLoginQueries,
+  loginImportFailure,
+  operationWaits,
+} from "../lib/browser-login-queries";
 import { browserKeys } from "../lib/query-keys";
 import type {
   BrowserLoginImportChange,
@@ -204,7 +206,8 @@ export function useBrowserLoginImport(
     }
   }
   async function begin(next: BrowserLoginImportTarget) {
-    if (busy) return;
+    // The daemon refuses an import while another surface runs one.
+    if (sources.isPending || start.isPending || running || change.isPending) return;
     clearResult();
     setTarget(next);
     let from = imported && next.kind !== "sites" ? status?.source_profile?.id : undefined;
