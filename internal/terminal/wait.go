@@ -38,6 +38,10 @@ func (s *session) Wait(ctx context.Context, condition WaitCondition) (*WaitResul
 		return s.waitIdle(waitCtx)
 	}
 	scan := newMatchScanner(matcher)
+	var knownPrompt *pendingInput
+	if condition.ReturnOnInput {
+		knownPrompt = s.manager.inputs.reportedPrompt(s)
+	}
 	for {
 		s.mu.RLock()
 		exit := cloneExit(s.exit)
@@ -66,6 +70,9 @@ func (s *session) Wait(ctx context.Context, condition WaitCondition) (*WaitResul
 		}
 		if readerEnded && until != terminalWaitExit {
 			return s.waitStateResult(waitCtx, "stalled")
+		}
+		if condition.ReturnOnInput && s.manager.inputs.reportPrompt(s, knownPrompt) {
+			return s.waitStateResult(waitCtx, terminalWaitStillRunning)
 		}
 		select {
 		case <-waitCtx.Done():
@@ -118,7 +125,7 @@ func (s *session) waitIdle(ctx context.Context) (*WaitResult, error) {
 			}
 			return nil, cause
 		case <-deadline.C:
-			return s.waitStateResult(ctx, "still_running")
+			return s.waitStateResult(ctx, terminalWaitStillRunning)
 		case <-ticker.C:
 			s.mu.RLock()
 			exit := cloneExit(s.exit)
@@ -171,11 +178,13 @@ func (s *session) currentScreen(ctx context.Context) (string, error) {
 
 func (s *session) waitStateResult(ctx context.Context, reason string) (*WaitResult, error) {
 	screen, err := s.currentScreen(ctx)
-	return &WaitResult{Reason: reason, Screen: screen, Untrusted: true}, err
+	return &WaitResult{
+		Reason: reason, Screen: screen, Untrusted: true, InputPending: s.manager.inputs.hasPending(s),
+	}, err
 }
 
 func (s *session) waitExitResult(ctx context.Context, exit *Exit) (*WaitResult, error) {
 	result, err := s.waitStateResult(ctx, terminalWaitExit)
-	result.ExitCode = exit.Code
+	result.ExitCode, result.InputPending = exit.Code, false
 	return result, err
 }
