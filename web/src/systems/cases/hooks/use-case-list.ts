@@ -1,5 +1,5 @@
 /** The list of cases for one address: pages read from the daemon, the search text and the filters. */
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import type { Filter } from "@compozy/ui";
@@ -7,7 +7,7 @@ import type { Filter } from "@compozy/ui";
 import type { CaseListSearch } from "../lib/case-search";
 import { stageOf } from "../lib/case-search";
 import { searchFromChips } from "../lib/list-filters";
-import { casesListOptions, casesQuery } from "../lib/query-options";
+import { casesListOptions, casesNewerOptions, casesQuery } from "../lib/query-options";
 import type { CaseSummary } from "../types";
 
 const TYPING_MS = 300;
@@ -30,6 +30,9 @@ export interface CaseListModel {
   hasMore: boolean;
   loadMore: () => void;
   retry: () => void;
+  /** Cases that changed after the rows were read, counted by the daemon. Nothing moved yet. */
+  newCount: number;
+  showNew: () => void;
   text: string;
   setText: (text: string) => void;
   setFilters: (filters: Filter<string>[]) => void;
@@ -39,11 +42,14 @@ export interface CaseListModel {
 
 export function useCaseList(
   search: CaseListSearch,
-  onSearch: (next: CaseListSearch) => void
+  onSearch: (next: CaseListSearch) => void,
+  /** The stream reported a change or a new connection since the list opened. */
+  changed = false
 ): CaseListModel {
   // A period counts back from when the list opened, so the query, and its pages, hold still.
   const [openedAt] = useState(() => Date.now());
-  const query = useInfiniteQuery(casesListOptions(casesQuery(search, openedAt)));
+  const read = casesQuery(search, openedAt);
+  const query = useInfiniteQuery(casesListOptions(read));
   const [text, setTextState] = useState(search.q ?? "");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -55,6 +61,12 @@ export function useCaseList(
 
   const first = query.data?.pages[0];
   const rows = query.data?.pages.flatMap(page => page.cases) ?? [];
+  // The newest change the rows know, on the daemon's own clock.
+  const latest = rows.reduce((high, row) => Math.max(high, Date.parse(row.updated_at)), 0);
+  const newer = useQuery({
+    ...casesNewerOptions(read, latest ? new Date(latest + 1).toISOString() : ""),
+    enabled: changed && latest > 0,
+  });
   const commit = (next: CaseListSearch) => {
     if (timer.current) clearTimeout(timer.current);
     onSearch(next);
@@ -77,6 +89,8 @@ export function useCaseList(
       }
     },
     retry: () => void query.refetch(),
+    newCount: newer.data?.total ?? 0,
+    showNew: () => void query.refetch(),
     text,
     setText: value => {
       setTextState(value);

@@ -68,6 +68,24 @@ function Rows({ model, now }: { model: CaseListModel; now: number }) {
   );
 }
 
+function NewRows({ model }: { model: CaseListModel }) {
+  const locale = useLocale();
+  if (model.newCount === 0) return null;
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
+      <Button
+        className="pointer-events-auto shadow-overlay"
+        onClick={model.showNew}
+        size="sm"
+        type="button"
+        variant="secondary"
+      >
+        {plural(model.newCount, m.cases_new_items_one, m.cases_new_items_other, locale)}
+      </Button>
+    </div>
+  );
+}
+
 /** Signals that no agent worked on: counted, never hidden. Below the list, so it is always in sight. */
 function NoWorkRow({ model }: { model: CaseListModel }) {
   const locale = useLocale();
@@ -121,7 +139,11 @@ export function CaseList({
           <ListLoading />
         </div>
       ) : model.rows.length > 0 ? (
-        <Rows model={model} now={now} />
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          {/* Over the rows, so the offer moves nothing. */}
+          <NewRows model={model} />
+          <Rows model={model} now={now} />
+        </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">
           {failedFirst ? null : <ListEmpty model={model} />}

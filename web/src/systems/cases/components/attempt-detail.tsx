@@ -7,18 +7,17 @@ import { ArrowUpRight } from "@compozy/ui/icons";
 import { buttonVariants, cn, MetadataList, MonoId } from "@compozy/ui";
 
 import { number, plural } from "../lib/format";
+import { GapNotes } from "../lib/gap-notes";
 import {
   attemptTime,
   evidenceText,
-  gapHelp,
-  gapLabel,
   linkText,
   questionText,
   relationLabel,
   ruleLabel,
   stepLabel,
 } from "../lib/labels";
-import { gapsFor, inboundLinks, isDeniedStep, signalsOf, stepOf } from "../lib/selectors";
+import { inboundLinks, isDeniedStep, signalsOf, stepOf } from "../lib/selectors";
 import {
   evidenceOf,
   relationKindOf,
@@ -26,7 +25,6 @@ import {
   type Case,
   type CaseLink,
   type Evidence,
-  type Gap,
 } from "../types";
 import { EvidenceLine, EvidenceTag } from "./evidence";
 import { UntrustedText } from "./untrusted-text";
@@ -105,26 +103,96 @@ export function OpenSessionLink({
   );
 }
 
-export function GapNotes({ data, attempt }: { data: Case; attempt: Attempt }) {
-  const locale = useLocale();
-  const step = stepOf(data, attempt.id);
-  const agent = step ? stepLabel(data, step, locale) : "";
-  return gapsFor(data, attempt.id).map((gap: Gap) => {
-    const help = gapHelp(gap.kind, locale);
-    return (
-      <p
-        className="m-0 flex flex-col gap-0.5 border-l-2 border-dotted border-line-focus pl-3 text-small-body"
-        key={gap.id}
-      >
-        <span className="text-fg">{gapLabel(gap, agent, locale)}</span>
-        {help ? <span className="text-muted-foreground">{help}</span> : null}
-      </p>
-    );
-  });
-}
-
 function Text({ children }: { children: string }) {
   return <UntrustedText className="whitespace-pre-wrap">{children}</UntrustedText>;
+}
+
+/** The request and the answer, in the words of the records. */
+function AttemptWords({ attempt }: { attempt: Attempt }) {
+  const locale = useLocale();
+  const question = questionText(attempt, locale);
+  return (
+    <>
+      {attempt.asked ? (
+        <MetadataList.Row label={m.cases_asked({}, { locale })}>
+          <Text>{attempt.asked}</Text>
+        </MetadataList.Row>
+      ) : null}
+      {attempt.returned ? (
+        <MetadataList.Row label={m.cases_replied({}, { locale })}>
+          <Text>{attempt.returned}</Text>
+        </MetadataList.Row>
+      ) : null}
+      {question ? (
+        <MetadataList.Row label={m.cases_asks_you({}, { locale })}>
+          <Text>{question}</Text>
+        </MetadataList.Row>
+      ) : null}
+    </>
+  );
+}
+
+function AttemptFacts({ data, attempt, brief }: { data: Case; attempt: Attempt; brief: boolean }) {
+  const locale = useLocale();
+  const signals = signalsOf(data, attempt);
+  const time = attemptTime(attempt, locale);
+  return (
+    <MetadataList className="gap-y-2.5">
+      {signals.length > 0 ? (
+        <MetadataList.Row label={m.cases_signal({}, { locale })}>
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <UntrustedText>{signals.map(signal => signal.title).join(", ")}</UntrustedText>
+            <EvidenceTag evidence={evidenceOf(attempt.signal_evidence)} />
+          </span>
+        </MetadataList.Row>
+      ) : null}
+      {brief ? null : <AttemptWords attempt={attempt} />}
+      {attempt.stated?.note ? (
+        <MetadataList.Row label={m.cases_refused_because({}, { locale })}>
+          <Text>{attempt.stated.note}</Text>
+        </MetadataList.Row>
+      ) : null}
+      {attempt.error ? (
+        <MetadataList.Row label={m.cases_failed_because({}, { locale })}>
+          <span className="flex flex-col gap-0.5">
+            {attempt.error.code ? <MonoId value={attempt.error.code} /> : null}
+            <Text>{attempt.error.detail}</Text>
+          </span>
+        </MetadataList.Row>
+      ) : null}
+      {time ? (
+        <MetadataList.Row label={m.cases_time({}, { locale })}>
+          <span className="tabular-nums">{time}</span>
+        </MetadataList.Row>
+      ) : null}
+    </MetadataList>
+  );
+}
+
+/** How the attempt is joined to the case, one line for each record. */
+function AttemptJoins({ data, attempt }: { data: Case; attempt: Attempt }) {
+  const locale = useLocale();
+  const links = inboundLinks(data, attempt.id);
+  const relation = attempt.relation;
+  const relationKind = relationKindOf(relation?.kind);
+  if (links.length === 0 && !(relation && relationKind)) return null;
+  return (
+    <ul
+      aria-label={m.cases_joined({}, { locale })}
+      className="m-0 flex list-none flex-col gap-1.5 p-0 text-xs"
+    >
+      {links.map(link => (
+        <LinkRow data={data} key={link.id} link={link} />
+      ))}
+      {relation && relationKind ? (
+        <EvidenceRow
+          evidence={evidenceOf(relation.evidence)}
+          rule={relation.rule}
+          text={relationLabel(relationKind, locale)}
+        />
+      ) : null}
+    </ul>
+  );
 }
 
 export function AttemptDetail({
@@ -143,12 +211,6 @@ export function AttemptDetail({
   className?: string;
 }) {
   const locale = useLocale();
-  const links = inboundLinks(data, attempt.id);
-  const signals = signalsOf(data, attempt);
-  const relation = attempt.relation;
-  const relationKind = relationKindOf(relation?.kind);
-  const question = questionText(attempt, locale);
-  const time = attemptTime(attempt, locale);
   const shared = attempt.shared_with_case_ids?.length;
   return (
     <div
@@ -156,69 +218,11 @@ export function AttemptDetail({
       data-nav-owner={owner}
     >
       {brief ? null : <GapNotes attempt={attempt} data={data} />}
-      <MetadataList className="gap-y-2.5">
-        {signals.length > 0 ? (
-          <MetadataList.Row label={m.cases_signal({}, { locale })}>
-            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <UntrustedText>{signals.map(signal => signal.title).join(", ")}</UntrustedText>
-              <EvidenceTag evidence={evidenceOf(attempt.signal_evidence)} />
-            </span>
-          </MetadataList.Row>
-        ) : null}
-        {attempt.asked && !brief ? (
-          <MetadataList.Row label={m.cases_asked({}, { locale })}>
-            <Text>{attempt.asked}</Text>
-          </MetadataList.Row>
-        ) : null}
-        {attempt.returned && !brief ? (
-          <MetadataList.Row label={m.cases_replied({}, { locale })}>
-            <Text>{attempt.returned}</Text>
-          </MetadataList.Row>
-        ) : null}
-        {question && !brief ? (
-          <MetadataList.Row label={m.cases_asks_you({}, { locale })}>
-            <Text>{question}</Text>
-          </MetadataList.Row>
-        ) : null}
-        {attempt.stated?.note ? (
-          <MetadataList.Row label={m.cases_refused_because({}, { locale })}>
-            <Text>{attempt.stated.note}</Text>
-          </MetadataList.Row>
-        ) : null}
-        {attempt.error ? (
-          <MetadataList.Row label={m.cases_failed_because({}, { locale })}>
-            <span className="flex flex-col gap-0.5">
-              {attempt.error.code ? <MonoId value={attempt.error.code} /> : null}
-              <Text>{attempt.error.detail}</Text>
-            </span>
-          </MetadataList.Row>
-        ) : null}
-        {time ? (
-          <MetadataList.Row label={m.cases_time({}, { locale })}>
-            <span className="tabular-nums">{time}</span>
-          </MetadataList.Row>
-        ) : null}
-      </MetadataList>
+      <AttemptFacts attempt={attempt} brief={brief} data={data} />
       {attempt.truncated ? (
         <p className="m-0 text-muted-foreground">{m.cases_text_cut({}, { locale })}</p>
       ) : null}
-      {links.length > 0 || (relation && relationKind) ? (
-        <ul
-          aria-label={m.cases_joined({}, { locale })}
-          className="m-0 flex list-none flex-col gap-1.5 p-0 text-xs"
-        >
-          {links.map(link => (
-            <LinkRow data={data} key={link.id} link={link} />
-          ))}
-          {relation && relationKind ? (
-            <EvidenceRow
-              evidence={evidenceOf(relation.evidence)}
-              rule={relation.rule}
-              text={relationLabel(relationKind, locale)}
-            />
-          ) : null}
-        </ul>
-      ) : null}
+      <AttemptJoins attempt={attempt} data={data} />
       {shared ? (
         <p className="m-0 text-muted-foreground">
           {m.cases_shared_by({ count: number(shared + 1, locale) }, { locale })}

@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { useSelector } from "@xstate/store-react";
 import type { ReactNode } from "react";
 
 import { Alert, AlertTitle } from "@compozy/ui";
@@ -11,13 +12,16 @@ import { WifiOff } from "@compozy/ui/icons";
 import { useDaemonConnectionStatus } from "@/systems/status";
 
 import { isCaseUnavailable } from "../adapters/cases-api";
+import { useCaseAttempts } from "../hooks/use-case-attempts";
+import { useCaseStream } from "../hooks/use-case-stream";
 import { useCaseTopbar } from "../hooks/use-case-topbar";
 import { useCaseView } from "../hooks/use-case-view";
 import { useMinuteNow } from "../hooks/use-minute-now";
-import type { CaseDetailSearch } from "../lib/case-search";
+import type { CaseDetailSearch, CaseListSearch } from "../lib/case-search";
 import { clock } from "../lib/format";
 import { caseOptions } from "../lib/query-options";
 import { rowOfSession } from "../lib/selectors";
+import { caseMemory } from "../lib/view-memory";
 import type { Case } from "../types";
 import { CaseLoading, CaseReadError, CaseUnavailable } from "./case-placeholders";
 import { CaseScreen } from "./case-screen";
@@ -35,7 +39,7 @@ function StaleNotice({ at }: { at: number }) {
 }
 
 function LoadedCase({
-  data,
+  data: detail,
   search,
   notice,
 }: {
@@ -45,22 +49,46 @@ function LoadedCase({
 }) {
   const navigate = useNavigate();
   const now = useMinuteNow();
+  const remembered = useSelector(caseMemory, state => state.context.view);
   // A link from a session selects that session's attempt until the reader picks another one.
   const selectedId =
     search.attempt ??
-    (search.session ? (rowOfSession(data, search.session)?.attempt.id ?? null) : null);
+    (search.session ? (rowOfSession(detail, search.session)?.attempt.id ?? null) : null);
+  const { data, paging } = useCaseAttempts(detail, selectedId);
+  const go = (next: CaseDetailSearch) =>
+    void navigate({ to: "/cases/$id", params: { id: data.id }, search: next, replace: true });
+  // The address keeps the view and the filter; only the selection changes with a click.
+  const kept: CaseDetailSearch = {
+    ...(search.view ? { view: search.view } : {}),
+    ...(search.kind ? { kind: search.kind } : {}),
+  };
   const model = useCaseView(
     data,
     selectedId,
-    attemptId =>
-      void navigate({
-        to: "/cases/$id",
-        params: { id: data.id },
-        search: attemptId ? { attempt: attemptId } : {},
-        replace: true,
-      })
+    attemptId => go({ ...kept, ...(attemptId ? { attempt: attemptId } : {}) }),
+    paging
   );
-  return <CaseScreen model={model} notice={notice} now={now} />;
+  const selection = selectedId ? { attempt: selectedId } : {};
+  return (
+    <CaseScreen
+      kinds={search.kind ?? []}
+      model={model}
+      notice={notice}
+      now={now}
+      onKinds={kinds =>
+        go({
+          ...selection,
+          view: "events",
+          ...(kinds.length > 0 ? { kind: kinds } : {}),
+        })
+      }
+      onView={view => {
+        caseMemory.trigger.viewChosen({ view });
+        go({ ...kept, ...selection, view });
+      }}
+      view={search.view ?? remembered}
+    />
+  );
 }
 
 export function CaseDetailPage({
@@ -70,13 +98,15 @@ export function CaseDetailPage({
 }: {
   id: string;
   search: CaseDetailSearch;
-  /** Back to the list of cases. */
-  onBack: () => void;
+  /** Back to the list of cases, with the query that the list had. */
+  onBack: (list: CaseListSearch) => void;
 }) {
   const locale = useLocale();
   // The key is the case alone: a later selection stays on the client and reads nothing.
   const query = useQuery(caseOptions(id, search.attempt));
   const connection = useDaemonConnectionStatus();
+  const back = () => onBack(caseMemory.getSnapshot().context.list);
+  useCaseStream();
   const data = query.data;
   const unavailable = query.isError && isCaseUnavailable(query.error);
   useCaseTopbar(
@@ -85,10 +115,10 @@ export function CaseDetailPage({
         ? data.title
         : m.cases_origin_denied({}, { locale })
       : null,
-    onBack
+    back
   );
 
-  if (unavailable) return <CaseUnavailable onBack={onBack} />;
+  if (unavailable) return <CaseUnavailable onBack={back} />;
   if (!data) {
     if (query.isError) {
       return (

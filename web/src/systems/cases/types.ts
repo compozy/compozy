@@ -15,6 +15,31 @@ export type CaseOutcome = Schemas["Outcome"];
 export type Signal = Schemas["Signal"];
 export type SessionRef = Schemas["SessionRef"];
 export type AgentRef = Schemas["CasesAgentRef"];
+export type CaseEvent = Schemas["CasesEvent"];
+export type EventsPage = Schemas["EventsPage"];
+export type AttemptsPage = Schemas["AttemptsPage"];
+export type CaseChange = Schemas["CasesChange"];
+
+/** The kinds that the events read accepts as a filter, in the order of the filter menu. */
+export const EVENT_KINDS = [
+  "signal_collected",
+  "proposed",
+  "picked",
+  "delegated",
+  "prompted",
+  "returned",
+  "failed",
+  "rejected",
+  "retried",
+  "stalled",
+  "resumed",
+  "waiting_operator",
+  "interrupted",
+  "canceled",
+  "outcome",
+  "withdrawn",
+] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
 
 /** The fields that a list row and a case detail share. */
 export type CaseFacts = Case | CaseSummary;

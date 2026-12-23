@@ -9,7 +9,7 @@ import { Button, cn } from "@compozy/ui";
 
 import type { CaseViewModel } from "../hooks/use-case-view";
 import { clock, day, plural, type CountMessage } from "../lib/format";
-import { caseDuration, outcomeLabel, statedBy } from "../lib/labels";
+import { caseDuration, caseStateText, outcomeLabel, statedBy } from "../lib/labels";
 import type { AttemptStatus, Case } from "../types";
 import { BatchLink, CaseNotes, LastAgent, OtherResults } from "./case-header-facts";
 import { ExternalLink } from "./external-link";
@@ -215,6 +215,12 @@ export function CaseHeader({
         </Fact>
         <OnTheWay data={data} onShow={model.openAllGroups} />
       </div>
+      {/* A live change of the state or the result is read out; focus never moves. */}
+      <span className="sr-only" role="status">
+        {[caseStateText(data, locale), data.outcome ? outcomeLabel(data.outcome, locale) : null]
+          .filter(Boolean)
+          .join(". ")}
+      </span>
       <CaseNotes data={data} />
       <NeedsYou data={data} onShow={model.reveal} />
     </header>

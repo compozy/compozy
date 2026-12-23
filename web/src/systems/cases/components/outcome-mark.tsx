@@ -4,14 +4,7 @@ import { Check, CircleHelp, Clock, RotateCcw, TriangleAlert } from "@compozy/ui/
 
 import { cn, StateGlyph } from "@compozy/ui";
 
-import {
-  ATTEMPT_GLYPH,
-  caseStateText,
-  outcomeCount,
-  type CountedStatus,
-  type StateFacts,
-} from "../lib/labels";
-import type { OutcomeCount } from "../lib/selectors";
+import { ATTEMPT_GLYPH, caseStateText, type CountedStatus, type StateFacts } from "../lib/labels";
 import { caseStateOf, type CaseState } from "../types";
 
 /** Finished work stays neutral, so failures and waits are the only colored marks. */
@@ -71,15 +64,4 @@ export function CaseStateLabel({ data, className }: { data: StateFacts; classNam
       {caseStateText(data, locale)}
     </span>
   );
-}
-
-/** `2 failed`, `1 got stuck`: every outcome with its count, worst first. */
-export function OutcomeCounts({ outcomes }: { outcomes: readonly OutcomeCount[] }) {
-  const locale = useLocale();
-  return outcomes.map(({ status, count }) => (
-    <span className="inline-flex items-center gap-1.5 text-muted-foreground" key={status}>
-      <OutcomeMark className="size-3" status={status} />
-      {outcomeCount(status, count, locale)}
-    </span>
-  ));
 }

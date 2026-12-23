@@ -3,11 +3,11 @@ import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
 
 import { duration } from "../lib/format";
+import { GapNotes } from "../lib/gap-notes";
 import { outcomeLabel, questionText, statedBy } from "../lib/labels";
 import { outcomeOf } from "../lib/outcomes";
 import { resumeOf, type PathStop } from "../lib/selectors";
 import type { Attempt, Case, Step } from "../types";
-import { GapNotes } from "./attempt-detail";
 import { ExternalLink } from "./external-link";
 import { CaseStateLabel } from "./outcome-mark";
 import { UntrustedText } from "./untrusted-text";

@@ -8,7 +8,7 @@ import {
   requireResponseData,
 } from "@/lib/api-client";
 
-import type { Case, CasesPage } from "../types";
+import type { AttemptsPage, Case, CasesPage, EventsPage } from "../types";
 
 /** A read that failed. `status` 404 means absent or not accessible: the daemon answers both alike. */
 export class CasesApiError extends Error {
@@ -59,6 +59,55 @@ export async function fetchCase(
   const fallback = m.cases_error_case({}, { locale: getLocale() });
   const { data, error, response } = await apiClient.GET("/api/cases/{id}", {
     params: { path: { id }, query: attemptId ? { attempt_id: attemptId } : {} },
+    signal,
+  });
+  if (apiRequestFailed(response, error)) {
+    throw new CasesApiError(defaultApiErrorMessage(fallback, response, error), response.status);
+  }
+  return requireResponseData(data, response, fallback);
+}
+
+export interface AttemptsQuery {
+  step_id: string;
+  /** Brings this attempt into the first page. */
+  attempt_id?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+/** One page of the attempts of a step. */
+export async function fetchCaseAttempts(
+  id: string,
+  query: AttemptsQuery,
+  signal?: AbortSignal
+): Promise<AttemptsPage> {
+  const fallback = m.cases_page_failed({}, { locale: getLocale() });
+  const { data, error, response } = await apiClient.GET("/api/cases/{id}/attempts", {
+    params: { path: { id }, query },
+    signal,
+  });
+  if (apiRequestFailed(response, error)) {
+    throw new CasesApiError(defaultApiErrorMessage(fallback, response, error), response.status);
+  }
+  return requireResponseData(data, response, fallback);
+}
+
+export interface EventsQuery {
+  kind?: string[];
+  from?: "start" | "end";
+  cursor?: string;
+  limit?: number;
+}
+
+/** One page of the events of a case, oldest first. The daemon filters and counts before the cut. */
+export async function fetchCaseEvents(
+  id: string,
+  query: EventsQuery,
+  signal?: AbortSignal
+): Promise<EventsPage> {
+  const fallback = m.cases_events_failed({}, { locale: getLocale() });
+  const { data, error, response } = await apiClient.GET("/api/cases/{id}/events", {
+    params: { path: { id }, query },
     signal,
   });
   if (apiRequestFailed(response, error)) {

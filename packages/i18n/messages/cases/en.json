@@ -389,5 +389,9 @@
     "cases_field_session": "Session",
     "cases_op_is": "is",
     "cases_op_is_any_of": "is any of",
-    "cases_text_cut": "The text was cut. The session has all of it."
+    "cases_text_cut": "The text was cut. The session has all of it.",
+    "cases_events_empty": "No events to show. Older events have expired.",
+    "cases_events_failed": "Couldn't load the events.",
+    "cases_events_loading": "Loading events",
+    "cases_gaps_title": "Missing records"
 }

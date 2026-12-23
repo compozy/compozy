@@ -1,12 +1,13 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 
-import { fetchCase, fetchCases, type CasesQuery } from "../adapters/cases-api";
+import { fetchCase, fetchCaseEvents, fetchCases, type CasesQuery } from "../adapters/cases-api";
 import {
   fetchQuietCheckIns,
   fetchQuietRows,
   type QuietReadQuery,
   type QuietRowsQuery,
 } from "../adapters/quiet-api";
+import { fetchStepPages, type WantedPages } from "./case-pages";
 import { periodStart, stageOf, type CaseListSearch } from "./case-search";
 
 const PAGE = 100;
@@ -16,7 +17,9 @@ export const caseKeys = {
   lists: () => [...caseKeys.all, "list"] as const,
   list: (query: Omit<CasesQuery, "cursor">) => [...caseKeys.lists(), query] as const,
   count: (query: Omit<CasesQuery, "cursor">) => [...caseKeys.all, "count", query] as const,
-  detail: (id: string) => [...caseKeys.all, "detail", id] as const,
+  newer: () => [...caseKeys.all, "newer"] as const,
+  details: () => [...caseKeys.all, "detail"] as const,
+  detail: (id: string) => [...caseKeys.details(), id] as const,
   session: (sessionId: string) => [...caseKeys.all, "session", sessionId] as const,
   quiet: () => [...caseKeys.all, "quiet"] as const,
   quietRead: (query: QuietReadQuery) => [...caseKeys.quiet(), "read", query] as const,
@@ -49,6 +52,9 @@ export function casesListOptions(query: Omit<CasesQuery, "cursor">) {
     getNextPageParam: page => page.next_cursor || undefined,
     staleTime: 15_000,
     retry: false,
+    // A read that nobody asked for would reorder the rows under the reader.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }
 
@@ -81,6 +87,70 @@ export function caseOptions(id: string, attemptId?: string) {
     staleTime: 5_000,
     // An absent or denied case stays so: no read again until the reader asks.
     retryOnMount: false,
+    retry: false,
+  });
+}
+
+/** How many cases of a query changed after the rows on screen were read. The daemon counts. */
+export function casesNewerOptions(query: Omit<CasesQuery, "cursor">, after: string) {
+  const since = query.since && query.since > after ? query.since : after;
+  const newer = { ...query, since, limit: 1 };
+  return queryOptions({
+    queryKey: [...caseKeys.newer(), newer] as const,
+    queryFn: ({ signal }) => fetchCases(newer, signal),
+    retry: false,
+  });
+}
+
+/** An attempt that no loaded page holds, read through the detail that brings it along. */
+export function caseSelectedOptions(id: string, attemptId: string) {
+  return queryOptions({
+    queryKey: [...caseKeys.detail(id), "selected", attemptId] as const,
+    queryFn: ({ signal }) => fetchCase(id, attemptId, signal),
+    staleTime: 5_000,
+    retry: false,
+  });
+}
+
+/** The pages that the reader asked for. A change reads them again from the first cursor. */
+export function caseAttemptsOptions(id: string, wanted: WantedPages, attemptId?: string) {
+  return queryOptions({
+    queryKey: [...caseKeys.detail(id), "attempts", wanted] as const,
+    queryFn: ({ signal }) => fetchStepPages(id, wanted, attemptId, signal),
+    enabled: Object.keys(wanted).length > 0,
+    placeholderData: keepPreviousData,
+    staleTime: 5_000,
+    retry: false,
+  });
+}
+
+export const EVENTS_PAGE = 50;
+
+/** The events of a case from the oldest one, page by page. */
+export function caseEventsOptions(id: string, kinds: readonly string[]) {
+  const query = { ...(kinds.length > 0 ? { kind: [...kinds] } : {}), limit: EVENTS_PAGE };
+  return infiniteQueryOptions({
+    queryKey: [...caseKeys.detail(id), "events", query] as const,
+    queryFn: ({ pageParam, signal }) =>
+      fetchCaseEvents(id, { ...query, ...(pageParam ? { cursor: pageParam } : {}) }, signal),
+    initialPageParam: "",
+    getNextPageParam: page => page.next_cursor || undefined,
+    staleTime: 5_000,
+    retry: false,
+  });
+}
+
+/** The newest page, so the end of a long case is in sight before the middle is loaded. */
+export function caseEventsEndOptions(id: string, kinds: readonly string[]) {
+  const query = {
+    ...(kinds.length > 0 ? { kind: [...kinds] } : {}),
+    from: "end" as const,
+    limit: EVENTS_PAGE,
+  };
+  return queryOptions({
+    queryKey: [...caseKeys.detail(id), "events-end", query] as const,
+    queryFn: ({ signal }) => fetchCaseEvents(id, query, signal),
+    staleTime: 5_000,
     retry: false,
   });
 }

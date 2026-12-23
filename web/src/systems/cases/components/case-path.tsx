@@ -22,6 +22,7 @@ import {
 import { outcomeOf } from "../lib/outcomes";
 import {
   badOutcomes,
+  findRow,
   markOf,
   outcomesOf,
   pathStops,
@@ -35,6 +36,7 @@ import {
 } from "../lib/selectors";
 import { evidenceOf, type Case, type CaseLink, type Evidence, type Step } from "../types";
 import { AttemptDetail, OpenSessionLink } from "./attempt-detail";
+import { GapList } from "./case-gaps";
 import { EvidenceTag } from "./evidence";
 import { OutcomeGroup } from "./outcome-group";
 import { OutcomeMark } from "./outcome-mark";
@@ -199,6 +201,81 @@ const timeOf = (data: Case, { attempt, step }: PathStop) =>
   outcomeOf(data, step)?.at ??
   (step.kind === "origin" ? data.origin.signals[0]?.first_seen_at : undefined);
 
+/** A clock alone would put a result of the next morning before the work. */
+function newDayOf(time: string | undefined, past: string | undefined, locale: Locale) {
+  if (!time || !past) return null;
+  const date = day(time, locale);
+  return date === day(past, locale) ? null : date;
+}
+
+interface ChapterTimeProps {
+  time: string | undefined;
+  newDay: string | null;
+}
+
+/** The time column of a wide window. */
+function ChapterClock({ time, newDay }: ChapterTimeProps) {
+  const locale = useLocale();
+  return (
+    <time
+      className="hidden pt-1 text-right text-xs text-subtle tabular-nums @2xl/case:block"
+      dateTime={time}
+    >
+      {time ? clock(time, locale) : null}
+      {newDay ? <span className="block">{newDay}</span> : null}
+    </time>
+  );
+}
+
+/** A narrow window has no time column, so the time sits above the title. */
+function ChapterInlineTime({ time, newDay }: ChapterTimeProps) {
+  const locale = useLocale();
+  if (!time) return null;
+  return (
+    <time className="-mb-1.5 text-xs text-subtle tabular-nums @2xl/case:hidden" dateTime={time}>
+      {newDay ? `${newDay}, ` : null}
+      {clock(time, locale)}
+    </time>
+  );
+}
+
+/** The face of the step, and the rail into the next chapter. */
+function ChapterRail({ data, step, next }: { data: Case; step: Step; next: PathStop | undefined }) {
+  return (
+    <div className="relative">
+      <StepFace result={outcomeOf(data, step)} step={step} />
+      {next && (next.inbound || next.step.kind !== "outcome") ? (
+        <Rail evidence={evidenceOf(next.inbound?.evidence)} />
+      ) : null}
+    </div>
+  );
+}
+
+function ChapterHead({
+  model,
+  stop,
+  name,
+  selected,
+}: {
+  model: CaseViewModel;
+  stop: PathStop;
+  name: string;
+  selected: boolean;
+}) {
+  const { attempt } = stop;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <ChapterTitle model={model} name={name} stop={stop} />
+      <StopMeta stop={stop} />
+      {attempt && !selected ? (
+        <span className="ml-auto opacity-0 transition-opacity duration-fast group-focus-within/chapter:opacity-100 group-hover/chapter:opacity-100 @max-2xl/case:hidden pointer-coarse:opacity-100 motion-reduce:transition-none">
+          <OpenSessionLink attempt={attempt} />
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function Chapter({
   model,
   stop,
@@ -216,9 +293,7 @@ function Chapter({
   const { data } = model;
   const { attempt, step, total } = stop;
   const time = timeOf(data, stop);
-  // A clock alone would put a result of the next morning before the work.
-  const past = before && timeOf(data, before);
-  const newDay = time && past && day(time, locale) !== day(past, locale) ? day(time, locale) : null;
+  const newDay = newDayOf(time, before && timeOf(data, before), locale);
   const selected = attempt !== null && model.selectedId === attempt.id;
   return (
     <li
@@ -226,38 +301,11 @@ function Chapter({
       data-chapter={step.id}
       tabIndex={-1}
     >
-      <time
-        className="hidden pt-1 text-right text-xs text-subtle tabular-nums @2xl/case:block"
-        dateTime={time}
-      >
-        {time ? clock(time, locale) : null}
-        {newDay ? <span className="block">{newDay}</span> : null}
-      </time>
-      <div className="relative">
-        <StepFace result={outcomeOf(data, step)} step={step} />
-        {next && (next.inbound || next.step.kind !== "outcome") ? (
-          <Rail evidence={evidenceOf(next.inbound?.evidence)} />
-        ) : null}
-      </div>
+      <ChapterClock newDay={newDay} time={time} />
+      <ChapterRail data={data} next={next} step={step} />
       <div className={cn("flex min-w-0 flex-col gap-2 pt-0.5", next && "pb-7")}>
-        {time ? (
-          <time
-            className="-mb-1.5 text-xs text-subtle tabular-nums @2xl/case:hidden"
-            dateTime={time}
-          >
-            {newDay ? `${newDay}, ` : null}
-            {clock(time, locale)}
-          </time>
-        ) : null}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <ChapterTitle model={model} name={name} stop={stop} />
-          <StopMeta stop={stop} />
-          {attempt && !selected ? (
-            <span className="ml-auto opacity-0 transition-opacity duration-fast group-focus-within/chapter:opacity-100 group-hover/chapter:opacity-100 @max-2xl/case:hidden pointer-coarse:opacity-100 motion-reduce:transition-none">
-              <OpenSessionLink attempt={attempt} />
-            </span>
-          ) : null}
-        </div>
+        <ChapterInlineTime newDay={newDay} time={time} />
+        <ChapterHead model={model} name={name} selected={selected} stop={stop} />
         <HandOver data={data} stop={stop} />
         <StopBody data={data} last={!next} stop={stop} />
         {attempt && selected ? (
@@ -358,6 +406,10 @@ export function CasePath({ model }: { model: CaseViewModel }) {
           />
         ))}
       </ol>
+      <GapList
+        data={data}
+        gaps={data.gaps.filter(gap => !gap.between?.[1] || !findRow(data, gap.between[1]))}
+      />
       <LooseGroup
         help={m.cases_not_linked_help({}, { locale })}
         id={UNLINKED}

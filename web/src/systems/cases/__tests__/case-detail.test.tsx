@@ -14,6 +14,17 @@ vi.mock("@/systems/status/hooks/use-daemon-connection-status", () => ({
   useDaemonConnectionStatus: () => "connected",
 }));
 
+const stream = vi.hoisted(() => ({
+  frame: (_caseId: string) => undefined as void,
+}));
+
+vi.mock("../adapters/case-stream", () => ({
+  openCaseStream: ({ onChange }: { onChange: (change: { case_id: string }) => void }) => {
+    stream.frame = caseId => onChange({ case_id: caseId });
+    return () => undefined;
+  },
+}));
+
 const server = setupServer(...profileHandlers);
 let current: Case | "missing" = caseFixture();
 
@@ -241,5 +252,61 @@ describe("several sessions need the operator (WT-020)", () => {
       "Allow the change of ask-new"
     );
     expect(screen.queryByText("Allow the change of ask-old")).toBeNull();
+  });
+});
+
+describe("long cases (WT-014)", () => {
+  it("Should load more attempts by page without changing the totals of the group", async () => {
+    current = caseFixture({ steps: [ORIGIN, pagedStep()] });
+    serve();
+    server.use(
+      http.get("*/api/cases/:id/attempts", () =>
+        HttpResponse.json({
+          attempts: [
+            ...pagedStep().attempts,
+            attemptFixture({ id: "attempt-4", started_at: "2026-03-10T10:30:00Z" }),
+            attemptFixture({ id: "attempt-5", started_at: "2026-03-10T10:40:00Z" }),
+          ],
+          total: 5,
+          next_cursor: "",
+        })
+      )
+    );
+    const user = userEvent.setup();
+    await renderCases("/cases/case-1");
+    await user.click(await screen.findByTestId("group-step-agent"));
+
+    await user.click(screen.getByRole("button", { name: "Show 2 more" }));
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector('button[data-attempt="attempt-4"]')
+      )
+    );
+    expect(screen.queryByText("3 of 5 shown")).toBeNull();
+    const group = screen.getByTestId("group-step-agent");
+    expect(group).toHaveTextContent("4 other attempts");
+    expect(group).toHaveTextContent("2 failed");
+  });
+});
+
+describe("live updates (WT-008)", () => {
+  it("Should read the case again on a frame and keep the open group and the focus", async () => {
+    current = caseFixture({ steps: [ORIGIN, pagedStep()] });
+    serve();
+    const user = userEvent.setup();
+    await renderCases("/cases/case-1");
+    await user.click(await screen.findByTestId("group-step-agent"));
+    const row = document.querySelector<HTMLElement>('button[data-attempt="attempt-2"]')!;
+    act(() => row.focus());
+
+    current = caseFixture({ steps: [ORIGIN, pagedStep()], title: "The build fails again" });
+    act(() => stream.frame("case-1"));
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "The build fails again" })
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("group-step-agent")).toHaveAttribute("aria-expanded", "true");
+    expect(document.activeElement).toBe(document.querySelector('button[data-attempt="attempt-2"]'));
   });
 });

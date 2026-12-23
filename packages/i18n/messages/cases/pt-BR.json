@@ -389,5 +389,9 @@
     "cases_field_session": "Sessão",
     "cases_op_is": "é",
     "cases_op_is_any_of": "é qualquer um de",
-    "cases_text_cut": "O texto foi cortado. A sessão tem o texto inteiro."
+    "cases_text_cut": "O texto foi cortado. A sessão tem o texto inteiro.",
+    "cases_events_empty": "Nenhum evento para mostrar. Os eventos antigos expiraram.",
+    "cases_events_failed": "Não foi possível carregar os eventos.",
+    "cases_events_loading": "Carregando eventos",
+    "cases_gaps_title": "Registros ausentes"
 }

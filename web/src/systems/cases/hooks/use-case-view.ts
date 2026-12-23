@@ -2,7 +2,9 @@
 import { useState } from "react";
 
 import { earlierPeriodOf, findRow, pathStops, periodSteps, unlinkedSteps } from "../lib/selectors";
+import { caseMemory } from "../lib/view-memory";
 import type { Case } from "../types";
+import type { AttemptPaging } from "./use-case-attempts";
 
 export const UNLINKED = "unlinked";
 export const periodGroup = (index: number) => `period-${index}`;
@@ -13,6 +15,8 @@ export interface CaseViewModel {
   toggleGroup: (groupId: string) => void;
   /** "On the way": every group opens, so nothing behind the path stays hidden. */
   openAllGroups: () => void;
+  closeAllGroups: () => void;
+  paging: AttemptPaging;
   /** An attempt id. The address owns it, so Back and a shared link restore it. */
   selectedId: string | null;
   select: (attemptId: string | null) => void;
@@ -46,13 +50,21 @@ export function groupOf(data: Case, attemptId: string): string | null {
 export function useCaseView(
   data: Case,
   selectedId: string | null,
-  onSelect: (attemptId: string | null) => void
+  onSelect: (attemptId: string | null) => void,
+  paging: AttemptPaging
 ): CaseViewModel {
+  const selectedGroup = selectedId ? groupOf(data, selectedId) : null;
   // A refetch replaces `data`; the open groups are ids, so they survive it (US-006 EC-3).
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => {
-    const group = selectedId ? groupOf(data, selectedId) : null;
-    return new Set(group ? [group] : []);
+    if (caseMemory.getSnapshot().context.groups === "expanded") return new Set(groupIds(data));
+    return new Set(selectedGroup ? [selectedGroup] : []);
   });
+  // The group of a selection opens once: from the address, another view or a late read.
+  const [revealed, setRevealed] = useState(selectedGroup ? selectedId : null);
+  if (selectedGroup && revealed !== selectedId) {
+    setRevealed(selectedId);
+    setOpenGroups(previous => new Set([...previous, selectedGroup]));
+  }
   const [reveals, setReveals] = useState(0);
   const openGroupOf = (attemptId: string) => {
     const group = groupOf(data, attemptId);
@@ -68,6 +80,8 @@ export function useCaseView(
         return next;
       }),
     openAllGroups: () => setOpenGroups(new Set(groupIds(data))),
+    closeAllGroups: () => setOpenGroups(new Set()),
+    paging,
     selectedId,
     select: onSelect,
     reveal: attemptId => {

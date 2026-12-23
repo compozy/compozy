@@ -5,6 +5,7 @@ import { ChevronRight } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
 import {
+  Button,
   cn,
   Collapsible,
   CollapsibleContent,
@@ -14,13 +15,15 @@ import {
 } from "@compozy/ui";
 
 import type { CaseViewModel } from "../hooks/use-case-view";
+import { usePagerFocus } from "../hooks/use-pager-focus";
 import { clock, duration, number } from "../lib/format";
-import { agentText, attemptLabel, attemptTitle, relationLabel } from "../lib/labels";
+import { agentText, attemptLabel, attemptTitle, gapLabel, relationLabel } from "../lib/labels";
+import { OutcomeCounts } from "../lib/outcome-counts";
 import { gapsFor, markOf, startEvidence, type GroupRow, type OutcomeCount } from "../lib/selectors";
 import { relationKindOf, type Case, type Step } from "../types";
 import { AttemptDetail } from "./attempt-detail";
 import { EvidenceTag } from "./evidence";
-import { OutcomeCounts, OutcomeMark } from "./outcome-mark";
+import { OutcomeMark } from "./outcome-mark";
 import { StepFace } from "./step-face";
 import { UntrustedText } from "./untrusted-text";
 
@@ -34,15 +37,17 @@ function RowNotes({ data, row }: { data: Case; row: GroupRow }) {
   const evidence = startEvidence(data, attempt);
   const relation = relationKindOf(attempt.relation?.kind);
   const shared = attempt.shared_with_case_ids?.length;
-  const deleted = gapsFor(data, attempt.id).some(gap => gap.kind === "session_deleted");
-  if (evidence === "recorded" && !shared && !deleted && !relation) return null;
+  const gaps = gapsFor(data, attempt.id);
+  if (evidence === "recorded" && !shared && gaps.length === 0 && !relation) return null;
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
       {relation ? relationLabel(relation, locale) : null}
       {shared ? (
         <span>{m.cases_shared_by({ count: number(shared + 1, locale) }, { locale })}</span>
       ) : null}
-      {deleted ? <span>{m.cases_gap_session_deleted({}, { locale })}</span> : null}
+      {gaps.map(gap => (
+        <span key={gap.id}>{gapLabel(gap, agentText(row.step, locale), locale)}</span>
+      ))}
       {evidence === "recorded" ? null : <EvidenceTag evidence={evidence} />}
     </span>
   );
@@ -120,22 +125,57 @@ export function AttemptRow({
   );
 }
 
-/** The attempts that the first page holds. The group states every total already. */
-function PageNote({ steps }: { steps: readonly Step[] }) {
+/** How much of a long step is loaded, and the way to load more. The group states every total. */
+function PageNote({
+  model,
+  steps,
+  groupId,
+  onLoad,
+}: {
+  model: CaseViewModel;
+  steps: readonly Step[];
+  groupId: string;
+  onLoad: () => void;
+}) {
   const locale = useLocale();
-  return steps.map(step =>
-    step.next_cursor ? (
-      <p className="m-0 py-2 pl-2 text-xs text-muted-foreground" key={step.id} role="status">
-        {m.cases_loaded_of(
-          {
-            loaded: number(step.attempts.length, locale),
-            total: number(step.attempts_total, locale),
-          },
-          { locale }
-        )}
-      </p>
-    ) : null
-  );
+  return steps.map(step => {
+    if (!step.next_cursor) return null;
+    const state = model.paging.stateOf(step.id);
+    return (
+      <div className="flex flex-wrap items-center gap-3 py-2 pl-2 text-xs" key={step.id}>
+        <Button
+          aria-disabled={state === "loading"}
+          data-nav={`more-${step.id}`}
+          data-nav-group={groupId}
+          onClick={() => {
+            onLoad();
+            model.paging.load(step.id);
+          }}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          {state === "failed"
+            ? m.cases_try_again({}, { locale })
+            : m.cases_load_more({ count: number(model.paging.next(step), locale) }, { locale })}
+        </Button>
+        {state === "failed" ? (
+          <span className="text-destructive" role="alert">
+            {m.cases_page_failed({}, { locale })}
+          </span>
+        ) : null}
+        <span className="text-muted-foreground" role="status">
+          {m.cases_loaded_of(
+            {
+              loaded: number(step.attempts.length, locale),
+              total: number(step.attempts_total, locale),
+            },
+            { locale }
+          )}
+        </span>
+      </div>
+    );
+  });
 }
 
 /** When the group's attempts ran, from the step totals: the first page does not change it. */
@@ -179,6 +219,10 @@ export function OutcomeGroup({
   preview?: ReactNode;
 }) {
   const open = model.openGroups.has(id);
+  const pager = usePagerFocus(
+    rows,
+    steps.some(step => step.next_cursor)
+  );
   return (
     <Collapsible className="mt-1" onOpenChange={() => model.toggleGroup(id)} open={open}>
       <CollapsibleTrigger
@@ -197,13 +241,13 @@ export function OutcomeGroup({
         </span>
       </CollapsibleTrigger>
       {open ? null : preview}
-      <CollapsibleContent className="pt-1 pl-1.75">
+      <CollapsibleContent className="pt-1 pl-1.75" ref={pager.region}>
         <TreeBranch>
           {rows.map(row => (
             <AttemptRow groupId={`group-${id}`} key={row.attempt.id} model={model} row={row} />
           ))}
         </TreeBranch>
-        <PageNote steps={steps} />
+        <PageNote groupId={`group-${id}`} model={model} onLoad={pager.remember} steps={steps} />
       </CollapsibleContent>
     </Collapsible>
   );

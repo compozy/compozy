@@ -67,7 +67,7 @@ export function DashboardWindow({ windowId }: { windowId: string }) {
       <CaseDetailPage
         id={id}
         key={id}
-        onBack={() => void navigate({ to: "/cases" })}
+        onBack={list => void navigate({ to: "/cases", search: list })}
         search={validateCaseDetailSearch(route?.search ?? {})}
       />
     );

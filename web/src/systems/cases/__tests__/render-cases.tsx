@@ -8,6 +8,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useNavigate,
   useParams,
   useSearch,
 } from "@tanstack/react-router";
@@ -20,6 +21,7 @@ import { CasesPage } from "../components/cases-page";
 import { QuietPage } from "../components/quiet-page";
 import { validateCaseDetailSearch, validateCaseListSearch } from "../lib/case-search";
 import { validateQuietSearch } from "../lib/quiet-search";
+import { caseMemory } from "../lib/view-memory";
 
 function Toolbar() {
   const slot = useTopbarSlotValue();
@@ -35,7 +37,14 @@ function ListRoute() {
 function DetailRoute() {
   const { id = "" } = useParams({ strict: false }) as { id?: string };
   const search = validateCaseDetailSearch(useSearch({ strict: false }) as Record<string, unknown>);
-  return <CaseDetailPage id={id} onBack={() => undefined} search={search} />;
+  const navigate = useNavigate();
+  return (
+    <CaseDetailPage
+      id={id}
+      onBack={list => void navigate({ to: "/cases", search: list })}
+      search={search}
+    />
+  );
 }
 
 function QuietRoute() {
@@ -52,6 +61,8 @@ export async function renderCases(
   path: string,
   { client = testQueryClient(), ui = null }: { client?: QueryClient; ui?: ReactNode } = {}
 ) {
+  // Each render stands for a new window.
+  caseMemory.trigger.forgotten();
   const root = createRootRoute({
     component: () => (
       <QueryClientProvider client={client}>

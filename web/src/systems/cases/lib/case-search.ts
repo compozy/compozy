@@ -1,4 +1,6 @@
 /** What the address of a case screen carries: the query of the list and the selection of a case. */
+import { EVENT_KINDS } from "../types";
+
 export type CasePeriod = "day" | "week" | "month";
 export type CaseStage = "worked" | "no_work" | "all";
 
@@ -14,11 +16,19 @@ export interface CaseListSearch {
   session?: string;
 }
 
+/** The views of one case. Lanes and Graph add their entries here. */
+export const CASE_VIEWS = ["path", "events"] as const;
+export type CaseViewId = (typeof CASE_VIEWS)[number];
+
 export interface CaseDetailSearch {
   /** The selected attempt. */
   attempt?: string;
   /** Select the attempt of this session once the case loads. */
   session?: string;
+  /** Absent: the view that the window remembers. */
+  view?: CaseViewId;
+  /** The event kinds that All events shows. Absent: every kind. */
+  kind?: string[];
 }
 
 const PERIODS: readonly CasePeriod[] = ["day", "week", "month"];
@@ -60,6 +70,10 @@ export function validateCaseDetailSearch(search: Record<string, unknown>): CaseD
   if (attempt) result.attempt = attempt;
   const session = text(search.session);
   if (session) result.session = session;
+  const view = oneOf(CASE_VIEWS, search.view);
+  if (view) result.view = view;
+  const kind = values(search.kind)?.filter(item => oneOf(EVENT_KINDS, item));
+  if (kind && kind.length > 0) result.kind = kind;
   return result;
 }
 

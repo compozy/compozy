@@ -16,6 +16,7 @@ import {
   type CaseFacts,
   type CaseOutcome,
   type CaseState,
+  type EventKind,
   type Evidence,
   type Gap,
   type RelationKind,
@@ -181,6 +182,29 @@ const RELATION: Record<RelationKind, Message> = {
   resumed: m.cases_relation_resumed,
   separate: m.cases_relation_separate,
 };
+
+const EVENT: Record<EventKind, Message> = {
+  signal_collected: m.cases_event_signal_collected,
+  proposed: m.cases_event_proposed,
+  picked: m.cases_event_picked,
+  delegated: m.cases_event_delegated,
+  prompted: m.cases_event_prompted,
+  returned: m.cases_event_returned,
+  failed: m.cases_event_failed,
+  rejected: m.cases_attempt_rejected,
+  retried: m.cases_event_retried,
+  stalled: m.cases_event_stalled,
+  resumed: m.cases_event_resumed,
+  waiting_operator: m.cases_event_waiting_operator,
+  interrupted: m.cases_event_interrupted,
+  canceled: m.cases_event_canceled,
+  outcome: m.cases_event_outcome,
+  withdrawn: m.cases_event_withdrawn,
+};
+
+/** A kind this client does not know keeps its identifier. */
+export const eventLabel = (kind: string, locale: Locale) =>
+  Object.hasOwn(EVENT, kind) ? EVENT[kind as EventKind]({}, { locale }) : kind;
 
 export const relationLabel = (kind: RelationKind, locale: Locale) => RELATION[kind]({}, { locale });
 

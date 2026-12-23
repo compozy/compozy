@@ -36,6 +36,17 @@ vi.mock("@/systems/status/hooks/use-daemon-connection-status", async () => {
   };
 });
 
+const stream = vi.hoisted(() => ({
+  frame: (_caseId: string) => undefined as void,
+}));
+
+vi.mock("../adapters/case-stream", () => ({
+  openCaseStream: ({ onChange }: { onChange: (change: { case_id: string }) => void }) => {
+    stream.frame = caseId => onChange({ case_id: caseId });
+    return () => undefined;
+  },
+}));
+
 const server = setupServer(
   ...profileHandlers,
   http.get("*/api/workspaces", () =>
@@ -217,5 +228,47 @@ describe("cases list rows (WT-010)", () => {
     expect(
       screen.getByRole("link", { name: /Abrir caso: Nightly build fails on the test job/ })
     ).toBeInTheDocument();
+  });
+});
+
+describe("new items in the list (WT-006)", () => {
+  it("Should offer the changed cases and move no row until the reader asks", async () => {
+    const shown = caseSummaryFixture({ title: "First case" });
+    const fresh = caseSummaryFixture({ id: "case-2", title: "Fresh case" });
+    let changed = false;
+    answer = query => {
+      if (query.get("limit") === "1") return casesPageFixture({ cases: [fresh], total: 1 });
+      return casesPageFixture({ cases: changed ? [fresh, shown] : [shown] });
+    };
+    const user = userEvent.setup();
+    await renderCases("/cases");
+    await screen.findByText("First case");
+
+    changed = true;
+    act(() => stream.frame("case-2"));
+
+    const offer = await screen.findByRole("button", { name: "Show 1 updated case" });
+    expect(screen.queryByText("Fresh case")).toBeNull();
+    // The daemon counts what changed after the newest row on screen.
+    expect(reads.find(query => query.get("limit") === "1")?.get("since")).toBe(
+      "2026-03-10T10:20:00.001Z"
+    );
+    await user.click(offer);
+
+    expect(await screen.findByText("Fresh case")).toBeInTheDocument();
+  });
+});
+
+describe("the way back from a case", () => {
+  it("Should return to the list with the query that it had", async () => {
+    const user = userEvent.setup();
+    server.use(http.get("*/api/cases/:id", () => new HttpResponse(null, { status: 404 })));
+    const { router } = await renderCases("/cases?q=build");
+    await user.click(await screen.findByRole("link", { name: /^Open case/ }));
+
+    await user.click(await screen.findByRole("button", { name: "Back to cases" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/cases"));
+    expect(router.state.location.search).toMatchObject({ q: "build" });
   });
 });

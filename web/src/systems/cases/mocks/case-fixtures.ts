@@ -1,5 +1,15 @@
 /** Synthetic cases for tests and stories. Every id, key and URL here is made up. */
-import type { Attempt, Case, CasesPage, CaseSummary, QuietGroup, QuietRead, Step } from "../types";
+import type {
+  Attempt,
+  Case,
+  CaseEvent,
+  CasesPage,
+  CaseSummary,
+  EventsPage,
+  QuietGroup,
+  QuietRead,
+  Step,
+} from "../types";
 
 export const FIXTURE_NOW = Date.parse("2026-03-10T12:00:00Z");
 
@@ -191,6 +201,30 @@ export function quietReadFixture(overrides: Partial<QuietRead> = {}): QuietRead 
     recorded_total: 6,
     called_model_total: 1,
     unknown_total: 0,
+    ...overrides,
+  };
+}
+
+export function caseEventFixture(overrides: Partial<CaseEvent> = {}): CaseEvent {
+  return {
+    id: "event-1",
+    kind: "delegated",
+    at: "2026-03-10T10:00:00Z",
+    attempt_id: "attempt-1",
+    step_id: "step-agent",
+    summary: "Look at the failing job",
+    evidence: "recorded",
+    ...overrides,
+  };
+}
+
+export function eventsPageFixture(overrides: Partial<EventsPage> = {}): EventsPage {
+  const events = overrides.events ?? [caseEventFixture()];
+  return {
+    events,
+    total: events.length,
+    total_unfiltered: events.length,
+    next_cursor: "",
     ...overrides,
   };
 }
