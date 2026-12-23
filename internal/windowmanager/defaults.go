@@ -5,6 +5,7 @@ var defaultKeymap = map[string]ShortcutBinding{
 	shortcutPaletteViewSessionsAction:    {"meta+KeyE"},
 	shortcutSessionSideToggleAction:      {"meta+alt+KeyS", "control+alt+KeyS"},
 	shortcutSessionPanelToggleAction:     {"meta+alt+KeyP", "control+alt+KeyP"},
+	shortcutSessionTerminalToggleAction:  {"meta+alt+KeyT", "control+alt+KeyT"},
 	shortcutSessionNewAction:             {"meta+KeyN"},
 	shortcutScopeGlobalToggleAction:      {"meta+shift+KeyG"},
 	shortcutWindowNavBackAction:          {"meta+BracketLeft"},
