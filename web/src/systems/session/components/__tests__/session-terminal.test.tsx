@@ -382,7 +382,7 @@ describe("Session Terminal button", () => {
   });
 
   it.each(["a read-only session", "all profiles"])("only reads in the view of %s", async view => {
-    if (view === "all profiles") act(() => setProfileView({ kind: "aggregate" }));
+    if (view === "all profiles") void act(() => setProfileView({ kind: "aggregate" }));
     const { user } = renderButton(
       { terminals: [idle, idleTerminalFixture("term-second")] },
       { readOnly: view === "a read-only session" }

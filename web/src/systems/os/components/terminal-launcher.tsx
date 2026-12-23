@@ -16,14 +16,9 @@ import {
   TreeBranch,
   TreeBranchNode,
 } from "@compozy/ui";
-import {
-  projectTerminals,
-  type SessionTerminal,
-  type TerminalInfo,
-  type TerminalInputRequest,
-} from "@/systems/terminal";
-import { workspaceBadgeIdentity } from "@/systems/workspace";
+import { projectTerminals, type TerminalInfo, type TerminalInputRequest } from "@/systems/terminal";
 
+import { useTerminalLauncherLabels } from "../hooks/use-terminal-launcher-labels";
 import { useTerminalLauncherTree } from "../hooks/use-terminal-launcher-tree";
 import {
   terminalLauncherMatches,
@@ -31,7 +26,6 @@ import {
   type TerminalLauncherDestination,
   type TerminalLauncherProjectView,
 } from "../lib/terminal-launcher-model";
-import { terminalLauncherSearchNames } from "../lib/terminal-launcher-terminals";
 import { TerminalLauncherTerminals } from "./terminal-launcher-terminals";
 
 const NO_REQUESTS: readonly TerminalInputRequest[] = [];
@@ -84,34 +78,17 @@ export function TerminalLauncher({
   const locale = useLocale();
   const listRef = useRef<HTMLDivElement>(null);
   const branchIdPrefix = useId();
-  const projectName = (workspaceId: string) =>
-    workspaceBadgeIdentity(workspaceId, projectNames, locale).name;
-  const sessionTitleOf = (sessionId: string, workspaceId: string) =>
-    sessionTitles.get(sessionId) ?? projectName(workspaceId);
-  const ownerTitleOf = ({ terminal }: SessionTerminal) =>
-    terminal.owner && sessionTitleOf(terminal.owner.home_session_id, terminal.workspace_id);
-  // One project needs no name on each of its rows: they show their folder.
-  const manyProjects = new Set(destinations.map(item => item.workspaceId)).size > 1;
-  // All profiles: the owner tells same-titled terminals apart.
-  const withProfile = ({ terminal }: SessionTerminal, place: string | undefined) =>
-    readOnly ? [terminal.profile_name, place].filter(Boolean).join(" · ") : place;
-  const placeOf = (row: SessionTerminal) =>
-    withProfile(row, manyProjects ? projectName(row.terminal.workspace_id) : undefined);
-  const detailOf = (row: SessionTerminal) => {
-    const session = ownerTitleOf(row);
-    return session === undefined ? placeOf(row) : withProfile(row, session);
-  };
+  const { sessionTitleOf, placeOf, detailOf, searchNames } = useTerminalLauncherLabels({
+    destinations,
+    sessionTitles,
+    projectNames,
+    withProfile: readOnly,
+  });
   const tree = useTerminalLauncherTree({
     destinations,
     defaultDestination,
     terminals: projectTerminals(running, requests),
-    matches: (search, row) =>
-      terminalLauncherMatches(search, [
-        ...terminalLauncherSearchNames(row.terminal, locale),
-        ownerTitleOf(row) ?? "",
-        projectName(row.terminal.workspace_id),
-        ...(readOnly ? [row.terminal.profile_name] : []),
-      ]),
+    matches: (search, row) => terminalLauncherMatches(search, searchNames(row)),
     readOnly,
   });
   const { following, projects, query, selected, terminalRowCount } = tree;
