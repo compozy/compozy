@@ -132,5 +132,5 @@ describe("site build", () => {
     const tasks = plan.tasks.map(task => task.taskId);
     expect(tasks).toContain("@compozy/site#build");
     expect(tasks).not.toContain("//#codegen-check");
-  }, 60_000);
+  });
 });
