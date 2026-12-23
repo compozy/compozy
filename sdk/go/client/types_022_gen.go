@@ -7,6 +7,56 @@ import (
 	"time"
 )
 
+// ProviderStatusPayload is a daemon API value.
+type ProviderStatusPayload struct {
+	Name          string                         `json:"name"`
+	DisplayName   string                         `json:"display_name,omitempty"`
+	Default       bool                           `json:"default"`
+	Mode          string                         `json:"mode,omitempty"`
+	EnvPolicy     string                         `json:"env_policy,omitempty"`
+	HomePolicy    string                         `json:"home_policy,omitempty"`
+	State         string                         `json:"state"`
+	Code          string                         `json:"code,omitempty"`
+	Message       string                         `json:"message,omitempty"`
+	StatusCommand string                         `json:"status_command,omitempty"`
+	Login         ProviderLoginDescriptorPayload `json:"login"`
+	LastProbeAt   *time.Time                     `json:"last_probe_at,omitempty"`
+}
+
+// ProviderSummaryPayload is a daemon API value.
+type ProviderSummaryPayload struct {
+	ReviewerMode     string                                    `json:"reviewer_mode"`
+	SessionEnvStatus []SettingsProviderCredentialStatusPayload `json:"session_env_status,omitempty"`
+	Name             string                                    `json:"name"`
+	DisplayName      string                                    `json:"display_name,omitempty"`
+	RuntimeStrategy  ProviderRuntimeStrategy                   `json:"runtime_strategy,omitempty"`
+	RuntimeLiveApply ProviderRuntimeLiveApply                  `json:"runtime_live_apply,omitempty"`
+	Default          bool                                      `json:"default"`
+	Enabled          bool                                      `json:"enabled"`
+	AuthStatus       ProviderAuthStatusPayload                 `json:"auth_status"`
+	Adapter          *ProviderAdapterPayload                   `json:"adapter,omitempty"`
+}
+
+// ProviderUsageAccount is a daemon API value.
+type ProviderUsageAccount struct {
+	Label string `json:"label"`
+	Plan  string `json:"plan"`
+}
+
+// ProviderUsageAmount is a daemon API value.
+type ProviderUsageAmount struct {
+	Value string `json:"value"`
+	Unit  string `json:"unit"`
+}
+
+// ProviderUsageBalance is a daemon API value.
+type ProviderUsageBalance struct {
+	ID        string              `json:"id"`
+	Label     string              `json:"label"`
+	Remaining ProviderUsageAmount `json:"remaining"`
+	ExpiresAt *time.Time          `json:"expires_at"`
+}
+
 // ProviderUsageEnvelope is a daemon API value.
 type ProviderUsageEnvelope struct {
 	KeychainSupported bool                     `json:"keychain_supported"`
@@ -392,59 +442,4 @@ type RelayTicketResult struct {
 type ReleaseCheckoutDifference struct {
 	Path   string `json:"path"`
 	Change string `json:"change"`
-}
-
-// ReleaseCheckoutIgnored is a daemon API value.
-type ReleaseCheckoutIgnored struct {
-	Entries            []ReleaseCheckoutIgnoredEntry `json:"entries"`
-	Count              int                           `json:"count"`
-	Bytes              int64                         `json:"bytes"`
-	BytesPartial       bool                          `json:"bytes_partial,omitzero"`
-	RegenerablePresent []string                      `json:"regenerable_present"`
-}
-
-// ReleaseCheckoutIgnoredEntry is a daemon API value.
-type ReleaseCheckoutIgnoredEntry struct {
-	Path  string `json:"path"`
-	Bytes int64  `json:"bytes"`
-}
-
-// ReleaseCheckoutPreview is a daemon API value.
-type ReleaseCheckoutPreview struct {
-	WorktreeID     string                      `json:"worktree_id"`
-	Path           string                      `json:"path"`
-	Bytes          int64                       `json:"bytes"`
-	BytesPartial   bool                        `json:"bytes_partial,omitzero"`
-	DifferingFiles []ReleaseCheckoutDifference `json:"differing_files"`
-	DifferingCount int                         `json:"differing_count"`
-	Ignored        ReleaseCheckoutIgnored      `json:"ignored"`
-	PreviewDigest  string                      `json:"preview_digest"`
-}
-
-// ReleaseCheckoutRequest is a daemon API value.
-type ReleaseCheckoutRequest struct {
-	PreviewDigest string `json:"preview_digest"`
-}
-
-// ReleaseCheckoutResponse is a daemon API value.
-type ReleaseCheckoutResponse struct {
-	Removed        bool     `json:"removed"`
-	Path           string   `json:"path"`
-	DifferingFiles []string `json:"differing_files"`
-}
-
-// ReleasePreview is a daemon API value.
-type ReleasePreview struct {
-	WorktreeID     string
-	Path           string
-	Bytes          int64
-	BytesPartial   bool
-	DifferingFiles []MoveDifferingFile
-	Ignored        IgnoredMoveInventory
-	PreviewDigest  string
-}
-
-// ReloadExtensionRequest is a daemon API value.
-type ReloadExtensionRequest struct {
-	GenerationHash string `json:"generation_hash"`
 }

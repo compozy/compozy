@@ -15,11 +15,17 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
+// caseAdmission is the data that only an admission knows. Repair and recovery cannot reconstruct it.
+type caseAdmission struct {
+	PriorSubagentID string
+	SignalKeys      []string
+}
+
 func recordCaseDelegation(
 	ctx context.Context,
 	exec globalSQLExecutor,
 	row sqlcgen.SessionSubagent,
-	signalKeys ...string,
+	admission caseAdmission,
 ) (warnings []string) {
 	if row.Origin != "delegated" {
 		return
@@ -57,7 +63,7 @@ func recordCaseDelegation(
 	}
 	attribution := cases.Attribute(
 		cases.AttributionInput{
-			SignalKeys:     signalKeys,
+			SignalKeys:     admission.SignalKeys,
 			PickKeys:       keys,
 			CallerKeys:     keys,
 			Title:          row.Title,
@@ -128,6 +134,22 @@ func recordCaseDelegation(
 						Rule:      attribution.Rule,
 					},
 				); err != nil {
+					return err
+				}
+			}
+			if admission.PriorSubagentID != "" {
+				previous := "delegated_" + admission.PriorSubagentID + "_" + caseID
+				if _, err := q.GetCaseAttempt(ctx, previous); err == nil {
+					if err := q.SetCaseAttemptPrior(
+						ctx,
+						sqlcgen.SetCaseAttemptPriorParams{
+							ID:             id,
+							PriorAttemptID: sql.NullString{String: previous, Valid: true},
+						},
+					); err != nil {
+						return err
+					}
+				} else if !errors.Is(err, sql.ErrNoRows) {
 					return err
 				}
 			}

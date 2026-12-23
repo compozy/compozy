@@ -86,6 +86,12 @@ func (g *SessionRepo) UpdateSessionState(ctx context.Context, update store.Sessi
 			}
 			var execErr error
 			result, execErr = tx.ExecContext(ctx, query, args...)
+			if execErr == nil {
+				recordCaseSessionActivity(ctx, tx, update, updatedAt)
+				if update.AttentionTransition {
+					recordCaseAttentionChange(ctx, tx, update.ID, updatedAt)
+				}
+			}
 			return execErr
 		},
 	)

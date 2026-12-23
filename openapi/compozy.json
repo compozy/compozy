@@ -161,6 +161,51 @@
         ],
         "type": "object"
       },
+      "AccountChange": {
+        "properties": {
+          "approval": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalResult"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "approval_id": {
+            "type": "string"
+          },
+          "computer_id": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "evict_remote": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "payment_issue": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "security_epoch": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "AccountCheckoutRequest": {
         "properties": {
           "interval": {
@@ -310,6 +355,25 @@
         },
         "required": [
           "marketing_opt_in"
+        ],
+        "type": "object"
+      },
+      "AccountEvent": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AccountChange"
+          },
+          "event": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "event",
+          "id"
         ],
         "type": "object"
       },
@@ -5346,6 +5410,28 @@
         ],
         "type": "object"
       },
+      "AttemptsPage": {
+        "properties": {
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/Attempt"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempts",
+          "next_cursor",
+          "total"
+        ],
+        "type": "object"
+      },
       "AttentionNotificationPayload": {
         "properties": {
           "agent_name": {
@@ -6751,6 +6837,12 @@
           "current_step_id": {
             "type": "string"
           },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/CasesEvent"
+            },
+            "type": "array"
+          },
           "gaps": {
             "items": {
               "$ref": "#/components/schemas/Gap"
@@ -6882,6 +6974,7 @@
         "required": [
           "case_key",
           "counts",
+          "events",
           "gaps",
           "id",
           "key_evidence",
@@ -6947,6 +7040,72 @@
         },
         "required": [
           "agent_name"
+        ],
+        "type": "object"
+      },
+      "CasesChange": {
+        "properties": {
+          "case_id": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "case_id",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "CasesEvent": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "attempt_id": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "signal_key": {
+            "type": "string"
+          },
+          "stated_by": {
+            "type": "string"
+          },
+          "step_id": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence",
+          "id",
+          "kind"
         ],
         "type": "object"
       },
@@ -7190,51 +7349,6 @@
                 "nullable": true
               }
             ]
-          }
-        },
-        "type": "object"
-      },
-      "Change": {
-        "properties": {
-          "approval": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ApprovalResult"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
-          "approval_id": {
-            "type": "string"
-          },
-          "computer_id": {
-            "type": "string"
-          },
-          "device_id": {
-            "type": "string"
-          },
-          "evict_remote": {
-            "type": "boolean"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "payment_issue": {
-            "nullable": true,
-            "type": "boolean"
-          },
-          "plan": {
-            "type": "string"
-          },
-          "security_epoch": {
-            "format": "uint64",
-            "minimum": 0,
-            "type": "integer"
           }
         },
         "type": "object"
@@ -13609,22 +13723,32 @@
         ],
         "type": "object"
       },
-      "Event": {
+      "EventsPage": {
         "properties": {
-          "data": {
-            "$ref": "#/components/schemas/Change"
-          },
-          "event": {
+          "complete_from": {
             "type": "string"
           },
-          "id": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/CasesEvent"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
             "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "total_unfiltered": {
+            "type": "integer"
           }
         },
         "required": [
-          "data",
-          "event",
-          "id"
+          "events",
+          "next_cursor",
+          "total",
+          "total_unfiltered"
         ],
         "type": "object"
       },
@@ -20607,6 +20731,19 @@
           },
           "rule": {
             "type": "string"
+          },
+          "sender": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Sender"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "source_field": {
             "type": "string"
@@ -37238,6 +37375,31 @@
         },
         "required": [
           "prompt"
+        ],
+        "type": "object"
+      },
+      "Sender": {
+        "properties": {
+          "session": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionRef"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session",
+          "title"
         ],
         "type": "object"
       },
@@ -64035,7 +64197,7 @@
             "content": {
               "text/event-stream": {
                 "schema": {
-                  "$ref": "#/components/schemas/Event"
+                  "$ref": "#/components/schemas/AccountEvent"
                 }
               }
             },
@@ -79265,6 +79427,72 @@
         ]
       }
     },
+    "/api/cases/stream": {
+      "get": {
+        "operationId": "streamCases",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/CasesChange"
+                }
+              }
+            },
+            "description": "Case identifiers and revisions without content"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case is absent or inaccessible"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid case filter or cursor"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case ledger unavailable"
+          }
+        },
+        "summary": "Stream case revision changes",
+        "tags": [
+          "cases"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/cases/{id}": {
       "get": {
         "operationId": "getCase",
@@ -79338,6 +79566,232 @@
           }
         },
         "summary": "Read a case and its work history",
+        "tags": [
+          "cases"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/cases/{id}/attempts": {
+      "get": {
+        "operationId": "getCaseAttempts",
+        "parameters": [
+          {
+            "description": "Case identifier",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Snapshot continuation",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size, 1 to 100",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Step identifier",
+            "in": "query",
+            "name": "step_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include an accessible attempt in its first page",
+            "in": "query",
+            "name": "attempt_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttemptsPage"
+                }
+              }
+            },
+            "description": "Case attempt page"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case is absent or inaccessible"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid case filter or cursor"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case ledger unavailable"
+          }
+        },
+        "summary": "Read attempts of a case step",
+        "tags": [
+          "cases"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/cases/{id}/events": {
+      "get": {
+        "operationId": "getCaseEvents",
+        "parameters": [
+          {
+            "description": "Case identifier",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Snapshot continuation",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size, 1 to 100",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Event kinds to include",
+            "explode": true,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Start at the oldest or newest page",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "enum": [
+                "start",
+                "end"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventsPage"
+                }
+              }
+            },
+            "description": "Case event page with filtered totals"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case is absent or inaccessible"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid case filter or cursor"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Case ledger unavailable"
+          }
+        },
+        "summary": "Read case events in time order",
         "tags": [
           "cases"
         ],

@@ -1,4 +1,6 @@
 {
+    "Hidden events": "Eventos ocultos",
+    "Events": "Eventos",
     "In progress": "Em andamento",
     "Stuck": "Travado",
     "Delivered": "Entregue",
@@ -5471,5 +5473,21 @@
     "service: read systemd unit": "service: falha ao ler a unidade do systemd",
     "service: read systemd main PID": "service: falha ao ler o PID principal do systemd",
     "service: create directory for %s": "service: falha ao criar a pasta para %s",
-    "service: write %s": "service: falha ao gravar %s"
+    "service: write %s": "service: falha ao gravar %s",
+    "picked": "selecionada",
+    "delegated": "delegada",
+    "prompted": "mensagem enviada",
+    "returned": "respondeu",
+    "retried": "nova tentativa",
+    "stalled": "sem atividade",
+    "waiting_operator": "aguardando o operador",
+    "withdrawn": "retirado",
+    "outcome": "resultado",
+    "signal_collected": "sinal coletado",
+    "proposed": "proposto",
+    "retry": "nova tentativa",
+    "separate": "trabalho separado",
+    "again": "solicitado novamente",
+    "recorded": "registrado",
+    "derived": "deduzido"
 }

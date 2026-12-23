@@ -96,7 +96,7 @@ func (s *subagentService) resolveDelegationTarget(
 	return target, mode, policy, resolvedParent, nil
 }
 
-func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (Subagent, error) {
+func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (result Subagent, resultErr error) {
 	req, err := normalizeSubagentRequest(req)
 	if err != nil {
 		return Subagent{}, err
@@ -106,6 +106,11 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (Su
 		return Subagent{}, err
 	}
 	id := subagentID(req.Caller.SessionID, req.IdempotencyKey)
+	defer func() {
+		if resultErr != nil {
+			s.recordCaseRefusal(ctx, req, id, resultErr)
+		}
+	}()
 	unlock := s.lock(req.Caller.SessionID)
 	if err := s.resolvePriorDelegation(ctx, &req); err != nil {
 		unlock()
@@ -168,7 +173,7 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (Su
 	if err := s.prepareIsolationOpts(ctx, req, snap.Info, &row, &opts); err != nil {
 		return s.failIsolatedDelegation(ctx, &row, "", err)
 	}
-	result, err := s.startDelegation(ctx, req, &row, &opts, finishFlight)
+	result, err = s.startDelegation(ctx, req, &row, &opts, finishFlight)
 	result.Warnings = row.Warnings
 	return result, err
 }
@@ -443,8 +448,8 @@ func (s *subagentService) reserveDelegation(
 	}
 	taskChars := int32(utf8.RuneCountInString(req.Task)) //nolint:gosec // a task is far below 2^31 runes
 	row := store.SessionSubagent{
-		SignalKeys: req.SignalKeys,
-		Isolation:  req.Isolation, ID: id, WorkspaceID: req.Caller.WorkspaceID, ParentSessionID: req.Caller.SessionID,
+		SignalKeys: req.SignalKeys, PriorSubagentID: req.PriorSubagentID,
+		Isolation: req.Isolation, ID: id, WorkspaceID: req.Caller.WorkspaceID, ParentSessionID: req.Caller.SessionID,
 		ParentTurnID: req.Caller.TurnID, ParentToolCallID: req.Caller.ToolCallID,
 		Origin: store.SubagentOriginDelegated, IdempotencyKey: req.IdempotencyKey, RequestFingerprint: fingerprint,
 		Title: req.Title, Role: req.Role, TaskChars: taskChars, PendingTask: &req.Task,

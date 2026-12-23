@@ -51,6 +51,7 @@ func caseClientFromDeps(deps commandDeps) (caseClient, error) {
 func newCaseCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{Use: "case", Short: "Follow an alert through its work and result"}
 	cmd.AddCommand(newCaseListCommand(deps), newCaseShowCommand(deps))
+	cmd.AddCommand(newCaseAttemptsCommand(deps), newCaseEventsCommand(deps))
 	return cmd
 }
 

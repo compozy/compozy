@@ -15,7 +15,10 @@ import (
 func RegisterCaseRoutes(api gin.IRouter, h *BaseHandlers) {
 	routes := api.Group("/cases")
 	routes.GET("", h.ListCases)
+	routes.GET("/stream", h.StreamCases)
 	routes.GET("/:id", h.GetCase)
+	routes.GET("/:id/attempts", h.GetCaseAttempts)
+	routes.GET("/:id/events", h.GetCaseEvents)
 }
 
 func (h *BaseHandlers) caseService() *cases.Service {
@@ -27,19 +30,27 @@ func (h *BaseHandlers) caseService() *cases.Service {
 }
 
 func (h *BaseHandlers) caseAccess(c *gin.Context) (cases.AccessFilter, bool) {
+	access, respond := h.resolveCaseAccess(c)
+	if respond != nil {
+		respond()
+		return access, false
+	}
+	return access, true
+}
+
+// resolveCaseAccess writes nothing: the returned function, set only on failure, answers the request.
+func (h *BaseHandlers) resolveCaseAccess(c *gin.Context) (cases.AccessFilter, func()) {
 	scope, err := h.resolveProfileReadScope(c)
 	if err != nil {
-		h.respondProfileReadScopeError(c, err)
-		return cases.AccessFilter{}, false
+		return cases.AccessFilter{}, func() { h.respondProfileReadScopeError(c, err) }
 	}
 	access := cases.AccessFilter{ProfileID: scope.ProfileID, AllProfiles: scope.AllProfiles, AllWorkspaces: true}
 	caller, err := h.resolveProfileReadCaller(c, "")
 	if err != nil {
-		h.respondError(c, StatusForAgentIdentityError(err), err)
-		return access, false
+		return access, func() { h.respondError(c, StatusForAgentIdentityError(err), err) }
 	}
 	if caller.sessionProfileID == "" {
-		return access, true
+		return access, nil
 	}
 	access.AllWorkspaces = false
 	access.WorkspaceIDs = []string{caller.caller.Session.WorkspaceID}
@@ -61,15 +72,13 @@ func (h *BaseHandlers) caseAccess(c *gin.Context) (cases.AccessFilter, bool) {
 			Seam:     workspaceaccess.SeamCatalog,
 		})
 		if policyErr != nil {
-			h.respondError(c, StatusForAgentIdentityError(policyErr), policyErr)
-			return access, false
+			return access, func() { h.respondError(c, StatusForAgentIdentityError(policyErr), policyErr) }
 		}
 		access.AllWorkspaces = decision.Allowed
 		if !access.AllWorkspaces && h.Workspaces != nil {
 			workspaces, listErr := h.Workspaces.List(c.Request.Context())
 			if listErr != nil {
-				h.respondError(c, http.StatusServiceUnavailable, listErr)
-				return access, false
+				return access, func() { h.respondError(c, http.StatusServiceUnavailable, listErr) }
 			}
 			for _, workspace := range workspaces {
 				if workspace.ID == caller.caller.Session.WorkspaceID {
@@ -92,8 +101,7 @@ func (h *BaseHandlers) caseAccess(c *gin.Context) (cases.AccessFilter, bool) {
 					Seam:     workspaceaccess.SeamCatalog,
 				})
 				if policyErr != nil {
-					h.respondError(c, StatusForAgentIdentityError(policyErr), policyErr)
-					return access, false
+					return access, func() { h.respondError(c, StatusForAgentIdentityError(policyErr), policyErr) }
 				}
 				if decision.Allowed {
 					access.WorkspaceIDs = append(access.WorkspaceIDs, workspace.ID)
@@ -101,7 +109,7 @@ func (h *BaseHandlers) caseAccess(c *gin.Context) (cases.AccessFilter, bool) {
 			}
 		}
 	}
-	return access, true
+	return access, nil
 }
 
 func (h *BaseHandlers) ListCases(c *gin.Context) {

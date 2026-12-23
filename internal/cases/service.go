@@ -174,6 +174,28 @@ func AssembleForAccess(snapshot Snapshot, access AccessFilter) (Case, error) {
 	snapshot.Gaps = slices.DeleteFunc(slices.Clone(snapshot.Gaps), func(g Gap) bool {
 		return slices.ContainsFunc(g.Between, func(id string) bool { return denied[id] })
 	})
+	snapshot.Events = slices.Clone(snapshot.Events)
+	for i := range snapshot.Events {
+		e := &snapshot.Events[i]
+		if denied[e.AttemptID] || !originAllowed && e.AttemptID == "" {
+			e.Summary, e.SignalKey, e.StatedBy = "", "", ""
+			e.Outcome = nil
+		}
+		if !originAllowed {
+			e.SignalKey = ""
+		}
+	}
+	for i := range snapshot.Links {
+		link := &snapshot.Links[i]
+		if link.Sender != nil {
+			sender := *link.Sender
+			link.Sender = &sender
+			if sender.Session != nil && !access.Allows(sender.ProfileID, sender.Session.WorkspaceID) {
+				sender.Session = &SessionRef{Accessible: false}
+				sender.Title = ""
+			}
+		}
+	}
 	if !originAllowed {
 		snapshot.Summary.Title, snapshot.Summary.CaseKey, snapshot.Summary.KeyEvidence = "", "", ""
 		snapshot.Summary.Origin = CaseOrigin{Kind: snapshot.Origin.Kind, Signals: []Signal{}}

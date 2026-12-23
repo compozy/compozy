@@ -7,6 +7,39 @@ import (
 	"time"
 )
 
+// ExtensionTrustReportPayload is a daemon API value.
+type ExtensionTrustReportPayload struct {
+	Decision         string           `json:"decision"`
+	RegistryTier     string           `json:"registry_tier"`
+	ChecksumVerified bool             `json:"checksum_verified"`
+	AllowUnverified  bool             `json:"allow_unverified"`
+	Warnings         []DiagnosticItem `json:"warnings,omitempty"`
+}
+
+// ExtensionUpdateBatchResponse is a daemon API value.
+type ExtensionUpdateBatchResponse struct {
+	Updates []ManagedExtensionUpdatePayload `json:"updates"`
+}
+
+// ExtensionUpdateResponse is a daemon API value.
+type ExtensionUpdateResponse struct {
+	Update ManagedExtensionUpdatePayload `json:"update"`
+}
+
+// ExtensionsResponse is a daemon API value.
+type ExtensionsResponse struct {
+	Extensions []ExtensionPayload `json:"extensions"`
+}
+
+// FSBrowseResponse is a daemon API value.
+type FSBrowseResponse struct {
+	Path    string           `json:"path"`
+	Parent  string           `json:"parent,omitempty"`
+	Home    string           `json:"home,omitempty"`
+	Roots   []string         `json:"roots"`
+	Entries []FSEntryPayload `json:"entries"`
+}
+
 // FSEntryPayload is a daemon API value.
 type FSEntryPayload struct {
 	Name  string `json:"name"`
@@ -408,43 +441,3 @@ type GoalSnapshot struct {
 
 // GoalSnapshotChangeCause is a daemon API value.
 type GoalSnapshotChangeCause string
-
-// GoalSnapshotChangedPayload is a daemon API value.
-type GoalSnapshotChangedPayload struct {
-	SessionID      string                  `json:"session_id"`
-	RunID          *string                 `json:"run_id"`
-	BoundSessionID *string                 `json:"bound_session_id"`
-	Revision       int64                   `json:"revision"`
-	Cause          GoalSnapshotChangeCause `json:"cause"`
-}
-
-// GoalStatus is a daemon API value.
-type GoalStatus string
-
-// GoalTurn is a daemon API value.
-type GoalTurn struct {
-	Seq            int64                   `json:"seq"`
-	Generation     int64                   `json:"generation"`
-	NodeID         string                  `json:"node_id"`
-	ItemIndex      int                     `json:"item_index"`
-	Turn           int                     `json:"turn"`
-	PromptAttempt  int                     `json:"prompt_attempt"`
-	SessionID      string                  `json:"session_id"`
-	BindingHandle  string                  `json:"binding_handle"`
-	BindingEpoch   int64                   `json:"binding_epoch"`
-	PromptID       string                  `json:"prompt_id"`
-	ResultStatus   *GoalTurnResultStatus   `json:"result_status"`
-	ReasonCode     *GoalReasonCode         `json:"reason_code"`
-	StopReason     *ACPPromptStopReason    `json:"stop_reason"`
-	VerdictOutcome *GoalVerdictOutcome     `json:"verdict_outcome"`
-	BlockingIssues []GoalBlockingIssue     `json:"blocking_issues"`
-	Criteria       []GoalCriterionResult   `json:"criteria"`
-	Warnings       []GoalDiagnosticWarning `json:"warnings"`
-	EvidenceRef    *string                 `json:"evidence_ref"`
-	PromptRef      *string                 `json:"prompt_ref"`
-	TokensUsed     *int64                  `json:"tokens_used"`
-	ActorKind      string                  `json:"actor_kind"`
-	ActorID        string                  `json:"actor_id"`
-	StartedAt      time.Time               `json:"started_at"`
-	EndedAt        *time.Time              `json:"ended_at"`
-}

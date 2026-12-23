@@ -745,8 +745,14 @@ import type {
   GetBrowserStatusData,
   GetBrowserStatusErrors,
   GetBrowserStatusResponses,
+  GetCaseAttemptsData,
+  GetCaseAttemptsErrors,
+  GetCaseAttemptsResponses,
   GetCaseData,
   GetCaseErrors,
+  GetCaseEventsData,
+  GetCaseEventsErrors,
+  GetCaseEventsResponses,
   GetCaseResponses,
   GetCmdPalettePersonalizationData,
   GetCmdPalettePersonalizationErrors,
@@ -7797,6 +7803,42 @@ export class cases extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/cases/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Read attempts of a case step
+   */
+  public getCaseAttempts<ThrowOnError extends boolean = true>(
+    options: Options<GetCaseAttemptsData, ThrowOnError>
+  ): RequestResult<GetCaseAttemptsResponses, GetCaseAttemptsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetCaseAttemptsResponses,
+      GetCaseAttemptsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases/{id}/attempts",
+      ...options,
+    });
+  }
+
+  /**
+   * Read case events in time order
+   */
+  public getCaseEvents<ThrowOnError extends boolean = true>(
+    options: Options<GetCaseEventsData, ThrowOnError>
+  ): RequestResult<GetCaseEventsResponses, GetCaseEventsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetCaseEventsResponses,
+      GetCaseEventsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases/{id}/events",
       ...options,
     });
   }

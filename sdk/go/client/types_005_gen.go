@@ -4,6 +4,29 @@ package client
 
 import "time"
 
+// AutomationSuggestionPayload is a daemon API value.
+type AutomationSuggestionPayload struct {
+	ID          string           `json:"id"`
+	ProfileID   string           `json:"profile_id"`
+	WorkspaceID string           `json:"workspace_id"`
+	Source      SuggestionSource `json:"source"`
+	DedupKey    string           `json:"dedup_key"`
+	Status      SuggestionStatus `json:"status"`
+	Payload     JobPayload       `json:"payload"`
+	CreatedAt   time.Time        `json:"created_at"`
+	ResolvedAt  *time.Time       `json:"resolved_at,omitempty"`
+}
+
+// AutomationSuggestionResponse is a daemon API value.
+type AutomationSuggestionResponse struct {
+	Suggestion AutomationSuggestionPayload `json:"suggestion"`
+}
+
+// AutomationSuggestionsResponse is a daemon API value.
+type AutomationSuggestionsResponse struct {
+	Suggestions []AutomationSuggestionPayload `json:"suggestions"`
+}
+
 // AutonomyMatcher is a daemon API value.
 type AutonomyMatcher struct {
 	TaskID               string `json:"task_id,omitempty"`
@@ -336,6 +359,7 @@ type Case struct {
 	Steps         []Step         `json:"steps"`
 	Links         []Link         `json:"links"`
 	Gaps          []Gap          `json:"gaps"`
+	Events        []CasesEvent   `json:"events"`
 }
 
 // CaseOrigin is a daemon API value.
@@ -347,6 +371,20 @@ type CaseOrigin struct {
 	SourceRef       string   `json:"source_ref,omitempty"`
 	AgentInstanceID string   `json:"agent_instance_id,omitempty"`
 	Signals         []Signal `json:"signals"`
+}
+
+// CasesEvent is a daemon API value.
+type CasesEvent struct {
+	ID        string   `json:"id"`
+	At        string   `json:"at,omitempty"`
+	Kind      string   `json:"kind"`
+	StepID    string   `json:"step_id,omitempty"`
+	AttemptID string   `json:"attempt_id,omitempty"`
+	Summary   string   `json:"summary,omitempty"`
+	SignalKey string   `json:"signal_key,omitempty"`
+	StatedBy  string   `json:"stated_by,omitempty"`
+	Outcome   *Outcome `json:"outcome,omitempty"`
+	Evidence  string   `json:"evidence"`
 }
 
 // CasesSummary is a daemon API value.
@@ -397,15 +435,8 @@ type ChainLocation struct {
 
 // Change is a daemon API value.
 type Change struct {
-	Kind          string          `json:"kind,omitempty"`
-	Plan          string          `json:"plan,omitempty"`
-	PaymentIssue  *bool           `json:"payment_issue,omitempty"`
-	EvictRemote   bool            `json:"evict_remote,omitzero"`
-	Approval      *ApprovalResult `json:"approval,omitempty"`
-	ApprovalID    string          `json:"approval_id,omitempty"`
-	ComputerID    ComputerID      `json:"computer_id,omitempty"`
-	DeviceID      DeviceID        `json:"device_id,omitempty"`
-	SecurityEpoch uint64          `json:"security_epoch,omitzero"`
+	CaseID   string `json:"case_id"`
+	Revision int64  `json:"revision"`
 }
 
 // ChangeBasePayload is a daemon API value.
@@ -413,27 +444,4 @@ type ChangeBasePayload struct {
 	Ref          string `json:"ref"`
 	Source       string `json:"source"`
 	MergeBaseSHA string `json:"merge_base_sha"`
-}
-
-// ChangeBaseRefPayload is a daemon API value.
-type ChangeBaseRefPayload struct {
-	Ref       string `json:"ref"`
-	Kind      string `json:"kind"`
-	IsDefault bool   `json:"is_default,omitzero"`
-	Source    string `json:"source,omitempty"`
-}
-
-// ChangeHeadPayload is a daemon API value.
-type ChangeHeadPayload struct {
-	Branch string `json:"branch"`
-	SHA    string `json:"sha"`
-}
-
-// ChangePatchPayload is a daemon API value.
-type ChangePatchPayload struct {
-	Path        string `json:"path"`
-	Patch       string `json:"patch,omitempty"`
-	TooLarge    bool   `json:"too_large,omitzero"`
-	Sensitive   bool   `json:"sensitive,omitzero"`
-	Fingerprint string `json:"fingerprint"`
 }

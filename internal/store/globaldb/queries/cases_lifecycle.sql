@@ -1,0 +1,75 @@
+-- name: GetCaseSession :one
+SELECT * FROM sessions WHERE id = ?;
+
+-- name: GetCaseAdmission :one
+SELECT * FROM session_prompt_admissions WHERE id = ?;
+
+-- name: ListCaseSessionAttempts :many
+SELECT * FROM case_attempts WHERE session_id = ? AND session_id <> '' ORDER BY started_at, id;
+
+-- name: SetCaseAttemptCaller :exec
+UPDATE case_attempts SET caller_title = ?, caller_agent_name = ? WHERE id = ?;
+
+-- name: SetCaseAttemptPrior :exec
+UPDATE case_attempts SET prior_attempt_id = ? WHERE id = ?;
+
+-- name: SetCaseAttemptStatus :execrows
+UPDATE case_attempts SET last_status = sqlc.arg(last_status), ended_at = sqlc.arg(ended_at), error = sqlc.arg(error) WHERE id = sqlc.arg(id)
+AND (last_status <> sqlc.arg(last_status) OR ended_at <> sqlc.arg(ended_at) OR error <> sqlc.arg(error));
+
+-- name: EndCaseAttemptTurn :exec
+UPDATE case_attempt_turns SET ended_at = ?, outcome = ? WHERE attempt_id = ? AND turn_id = ? AND ended_at = '';
+
+-- name: ListCaseTurnAttempts :many
+SELECT a.* FROM case_attempts a JOIN case_attempt_turns t ON t.attempt_id = a.id WHERE t.session_id = ? AND t.turn_id = ?;
+
+-- name: CaseAttemptTurnExists :one
+SELECT EXISTS (SELECT 1 FROM case_attempt_turns WHERE session_id = ? AND turn_id = ? AND attempt_id = ?);
+
+-- name: CaseTurnOpen :one
+SELECT EXISTS (SELECT 1 FROM case_attempt_turns WHERE session_id = ? AND turn_id = ? AND ended_at = '');
+
+-- name: CaseActivityPending :one
+SELECT EXISTS (
+ SELECT 1 FROM case_attempts a WHERE a.session_id = sqlc.arg(session_id) AND a.session_id <> ''
+ AND (a.whole_session = 1 OR a.ended_at = '')
+ AND (
+ (a.whole_session = 1 AND NOT EXISTS (SELECT 1 FROM case_attempts newer WHERE newer.case_id = a.case_id AND newer.session_id = a.session_id AND (newer.started_at > a.started_at OR (newer.started_at = a.started_at AND newer.id > a.id))))
+ OR EXISTS (SELECT 1 FROM case_attempt_turns t WHERE t.attempt_id = a.id AND t.turn_id = sqlc.arg(turn_id))
+ OR EXISTS (SELECT 1 FROM session_input_queue q WHERE (q.id = a.admission_id OR q.prompt_admission_id = a.admission_id) AND q.turn_id = sqlc.arg(turn_id) AND q.turn_id <> '')
+ OR EXISTS (SELECT 1 FROM session_prompt_admissions p WHERE p.id = a.admission_id AND p.turn_id = sqlc.arg(turn_id) AND p.turn_id <> '')
+ )
+ AND (
+ NOT EXISTS (SELECT 1 FROM case_attempt_turns seen WHERE seen.session_id = a.session_id AND seen.turn_id = sqlc.arg(turn_id) AND seen.attempt_id = a.id)
+ OR CASE WHEN (SELECT f.kind FROM case_facts f WHERE f.attempt_id = a.id AND f.kind IN ('stall_detected','stall_cleared') ORDER BY f.at DESC, f.rowid DESC LIMIT 1) = 'stall_detected' THEN 1 ELSE 0 END <> CAST(sqlc.arg(stalled) AS INTEGER)
+ )
+);
+
+-- name: TombstoneCaseAttempt :exec
+UPDATE case_attempts SET session_deleted_at = ? WHERE id = ? AND session_deleted_at IS NULL;
+
+-- name: ListCaseAdmissionAttempts :many
+SELECT * FROM case_attempts WHERE admission_id = ?;
+
+-- name: ListCaseWakeAttempts :many
+SELECT DISTINCT a.* FROM case_attempts child
+JOIN case_attempts a ON a.id = child.caller_attempt_id
+JOIN session_subagents sub ON sub.id = child.subagent_id
+WHERE sub.wake_message_id = ?;
+
+-- name: GetLatestCaseStall :one
+SELECT * FROM case_facts WHERE attempt_id = ? AND kind IN ('stall_detected','stall_cleared') ORDER BY at DESC, rowid DESC LIMIT 1;
+
+-- name: ListCaseRecentAdmissions :many
+SELECT * FROM session_prompt_admissions WHERE created_at >= sqlc.arg(created_at) AND id > sqlc.arg(after_id)
+AND (origin_json IS NOT NULL OR human_ingress = 1) ORDER BY id LIMIT sqlc.arg(batch_limit);
+
+-- name: ListCaseRevisions :many
+SELECT c.id,c.revision FROM cases c WHERE (
+ (sqlc.arg(all_profiles) = 1 OR c.profile_id = sqlc.arg(profile_id))
+ AND (sqlc.arg(all_workspaces) = 1 OR c.workspace_id IN (SELECT value FROM json_each(sqlc.arg(workspace_ids))))
+) OR EXISTS (
+ SELECT 1 FROM case_attempts a WHERE a.case_id = c.id
+ AND (sqlc.arg(all_profiles) = 1 OR a.profile_id = sqlc.arg(profile_id))
+ AND (sqlc.arg(all_workspaces) = 1 OR a.workspace_id IN (SELECT value FROM json_each(sqlc.arg(workspace_ids))))
+) ORDER BY c.id;

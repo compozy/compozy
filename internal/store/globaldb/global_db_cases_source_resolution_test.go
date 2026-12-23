@@ -133,4 +133,8 @@ func TestCaseSourceWarnings(t *testing.T) {
 	if err != nil || len(statuses) != 1 || statuses[0].Status != "ok" || len(statuses[0].Warnings) != 0 {
 		t.Fatalf("unreadable warnings broke the status read: %+v, %v", statuses, err)
 	}
+	if err := sqlcgen.New(db.DB()).WarnHeartbeatSourceCaseConflict(t.Context(),
+		sqlcgen.WarnHeartbeatSourceCaseConflictParams{InstanceID: instance.ID, SourceID: ref.ID}); err != nil {
+		t.Fatalf("malformed warnings broke the conflict warning: %v", err)
+	}
 }

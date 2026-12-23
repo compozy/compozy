@@ -52,11 +52,13 @@ INSERT INTO case_attempt_turns (session_id, turn_id, attempt_id, rule, started_a
 VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING;
 
 -- name: ListCaseCallerAttempts :many
-SELECT DISTINCT a.* FROM case_attempts a WHERE a.session_id = sqlc.arg(session_id) AND (
- a.whole_session = 1 OR EXISTS (
+SELECT DISTINCT a.* FROM case_attempts a WHERE a.session_id = sqlc.arg(session_id) AND a.session_id <> '' AND (
+ (a.whole_session = 1 AND NOT EXISTS (SELECT 1 FROM case_attempts newer WHERE newer.case_id = a.case_id AND newer.session_id = a.session_id AND (newer.started_at > a.started_at OR (newer.started_at = a.started_at AND newer.id > a.id)))) OR EXISTS (
  SELECT 1 FROM case_attempt_turns t WHERE t.attempt_id = a.id AND t.turn_id = sqlc.arg(turn_id)
  ) OR EXISTS (
- SELECT 1 FROM session_input_queue q WHERE q.id = a.admission_id AND q.turn_id = sqlc.arg(turn_id)
+ SELECT 1 FROM session_input_queue q WHERE (q.id = a.admission_id OR q.prompt_admission_id = a.admission_id) AND q.turn_id = sqlc.arg(turn_id) AND q.turn_id <> ''
+ ) OR EXISTS (
+ SELECT 1 FROM session_prompt_admissions p WHERE p.id = a.admission_id AND p.turn_id = sqlc.arg(turn_id) AND p.turn_id <> ''
  )
 );
 
@@ -113,20 +115,25 @@ WHERE s.workspace_id = sqlc.arg(workspace_id) AND (l.session_id IS NOT NULL OR s
 
 -- name: ListCaseMissingFacts :many
 SELECT f.* FROM case_facts f WHERE f.kind = 'write_missing'
+AND (sqlc.arg(session_id) = ''
+ OR EXISTS (SELECT 1 FROM case_attempts a WHERE a.case_id = f.case_id AND a.session_id = sqlc.arg(session_id))
+ OR EXISTS (SELECT 1 FROM session_subagents s WHERE s.id = json_extract(f.detail, '$.source_id') AND (s.parent_session_id = sqlc.arg(session_id) OR s.child_session_id = sqlc.arg(session_id)))
+ OR EXISTS (SELECT 1 FROM session_prompt_admissions a WHERE a.id = json_extract(f.detail, '$.source_id') AND (a.session_id = sqlc.arg(session_id) OR json_extract(a.origin_json, '$.session_id') = sqlc.arg(session_id))))
 AND ((json_extract(f.detail, '$.transition') IN ('proposal','pick') AND EXISTS (SELECT 1 FROM agent_instance_reports r WHERE r.id = json_extract(f.detail, '$.source_id')))
- OR (json_extract(f.detail, '$.transition') IN ('delegation','child_link') AND EXISTS (SELECT 1 FROM session_subagents s WHERE s.id = json_extract(f.detail, '$.source_id')))
+ OR (json_extract(f.detail, '$.transition') IN ('delegation','child_link','subagent_status') AND EXISTS (SELECT 1 FROM session_subagents s WHERE s.id = json_extract(f.detail, '$.source_id')))
  OR (json_extract(f.detail, '$.transition') = 'check' AND EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.occurrence_id = json_extract(f.detail, '$.source_id')))
+ OR (json_extract(f.detail, '$.transition') = 'message' AND EXISTS (SELECT 1 FROM session_prompt_admissions a WHERE a.id = json_extract(f.detail, '$.source_id')))
  OR json_extract(f.detail, '$.transition') = 'pull_request')
 AND NOT EXISTS (
  SELECT 1 FROM case_facts repaired WHERE repaired.case_id = f.case_id AND repaired.kind = 'write_repaired' AND json_extract(repaired.detail, '$.missing_id') = f.id
-) ORDER BY f.at,f.id LIMIT ?;
+) ORDER BY f.at,f.id LIMIT sqlc.arg(batch_limit);
 
 -- name: ListCaseSourceCases :many
-SELECT c.id FROM cases c WHERE c.profile_id = ? AND c.workspace_id = ? AND c.origin_kind = ? AND c.source_id = ? AND c.source_ref = ?
+SELECT c.id FROM cases c WHERE c.profile_id = sqlc.arg(profile_id) AND c.workspace_id = sqlc.arg(workspace_id) AND c.origin_kind = sqlc.arg(origin_kind) AND c.source_id = sqlc.arg(source_id) AND c.source_ref = sqlc.arg(source_ref)
 AND EXISTS (SELECT 1 FROM case_signals s WHERE s.case_id = c.id AND s.present = 1 AND s.signal_key NOT IN (SELECT value FROM json_each(sqlc.arg(present_keys))));
 
 -- name: MarkOneCaseSignalsAbsent :exec
-UPDATE case_signals SET present = 0 WHERE case_id = ? AND present = 1 AND signal_key NOT IN (SELECT value FROM json_each(sqlc.arg(present_keys)));
+UPDATE case_signals SET present = 0 WHERE case_id = sqlc.arg(case_id) AND present = 1 AND signal_key NOT IN (SELECT value FROM json_each(sqlc.arg(present_keys)));
 
 -- name: ListCaseAttemptSignals :many
 SELECT cas.* FROM case_attempt_signals cas JOIN case_attempts ca ON ca.id = cas.attempt_id
@@ -149,11 +156,11 @@ SELECT s.* FROM sessions s WHERE s.id IN (SELECT session_id FROM case_attempts W
 SELECT s.* FROM session_subagents s WHERE s.id IN (SELECT subagent_id FROM case_attempts WHERE case_id = ?);
 
 -- name: ListCaseLiveQueue :many
-SELECT q.* FROM session_input_queue q WHERE q.id IN (SELECT admission_id FROM case_attempts WHERE case_id = ?);
+SELECT q.* FROM session_input_queue q WHERE EXISTS (SELECT 1 FROM case_attempts a WHERE a.case_id = sqlc.arg(case_id) AND (q.id = a.admission_id OR q.prompt_admission_id = a.admission_id));
 
 -- name: SaveCaseSummary :exec
-UPDATE cases SET state = ?, worked = ?, needs_operator = ?, sessions = ?, attempts = ?, failures = ?, retries = ?, again = ?, stalls = ?, waiting_operator = ?, gaps = ?, last_agent = ?, last_agent_role = ?, outcome_kind = ?, closed_at = ?, summarized_revision = ?, updated_at = MAX(updated_at, sqlc.arg(updated_at))
-WHERE id = ? AND revision = ?;
+UPDATE cases SET state = sqlc.arg(state), worked = sqlc.arg(worked), needs_operator = sqlc.arg(needs_operator), sessions = sqlc.arg(sessions), attempts = sqlc.arg(attempts), failures = sqlc.arg(failures), retries = sqlc.arg(retries), again = sqlc.arg(again), stalls = sqlc.arg(stalls), waiting_operator = sqlc.arg(waiting_operator), gaps = sqlc.arg(gaps), last_agent = sqlc.arg(last_agent), last_agent_role = sqlc.arg(last_agent_role), outcome_kind = sqlc.arg(outcome_kind), closed_at = sqlc.arg(closed_at), summarized_revision = sqlc.arg(summarized_revision), updated_at = MAX(updated_at, sqlc.arg(updated_at))
+WHERE id = sqlc.arg(id) AND revision = sqlc.arg(revision);
 
 -- name: SweepCases :execrows
 DELETE FROM cases WHERE id IN (
@@ -197,7 +204,7 @@ ON CONFLICT (case_id, signal_key) DO UPDATE SET
  status = 'open';
 
 -- name: MarkCaseDirty :exec
-UPDATE cases SET revision = revision + 1, updated_at = MAX(updated_at, sqlc.arg(updated_at)) WHERE id = ?;
+UPDATE cases SET revision = revision + 1, updated_at = MAX(updated_at, sqlc.arg(updated_at)) WHERE id = sqlc.arg(id);
 
 -- name: InsertCaseFact :exec
 INSERT INTO case_facts (id, case_id, attempt_id, signal_id, kind, at, stated_by, outcome_kind, label, url, strength, note, author_session_id, request_key, detail)

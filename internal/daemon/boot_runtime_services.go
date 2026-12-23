@@ -11,6 +11,9 @@ func (d *Daemon) bootRuntimeServices(
 	cleanup *bootCleanup,
 ) error {
 	state.notifier = newHooksNotifier(state.logger, d.now)
+	if writer, ok := state.registry.(caseTrackingWriter); ok {
+		state.notifier.caseWriter = writer
+	}
 	if err := d.bootRuntimeMemoryMonitor(ctx, state, cleanup); err != nil {
 		return err
 	}

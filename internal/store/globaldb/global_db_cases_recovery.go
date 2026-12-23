@@ -85,10 +85,29 @@ func (r *CaseRepo) Maintain(ctx context.Context, limit int) error {
 					return err
 				}
 				for _, row := range rows {
-					recordCaseDelegation(ctx, tx, row)
+					recordCaseDelegation(ctx, tx, row, caseAdmission{})
 					if row.ChildSessionID.Valid {
 						recordCaseChild(ctx, tx, row.ID, row.ChildSessionID.String, r.now())
 					}
+					position.After = row.ID
+				}
+				if len(rows) < limit {
+					position.Phase, position.After = "messages", ""
+				}
+			} else if position.Phase == "messages" {
+				rows, err := q.ListCaseRecentAdmissions(
+					ctx,
+					sqlcgen.ListCaseRecentAdmissionsParams{
+						CreatedAt:  store.FormatTimestamp(r.now().Add(-48 * time.Hour)),
+						AfterID:    position.After,
+						BatchLimit: int64(limit),
+					},
+				)
+				if err != nil {
+					return err
+				}
+				for _, row := range rows {
+					recordCaseMessage(ctx, tx, row)
 					position.After = row.ID
 				}
 				if len(rows) < limit {

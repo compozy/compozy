@@ -4,6 +4,46 @@ package client
 
 import "time"
 
+// GoalSnapshotChangedPayload is a daemon API value.
+type GoalSnapshotChangedPayload struct {
+	SessionID      string                  `json:"session_id"`
+	RunID          *string                 `json:"run_id"`
+	BoundSessionID *string                 `json:"bound_session_id"`
+	Revision       int64                   `json:"revision"`
+	Cause          GoalSnapshotChangeCause `json:"cause"`
+}
+
+// GoalStatus is a daemon API value.
+type GoalStatus string
+
+// GoalTurn is a daemon API value.
+type GoalTurn struct {
+	Seq            int64                   `json:"seq"`
+	Generation     int64                   `json:"generation"`
+	NodeID         string                  `json:"node_id"`
+	ItemIndex      int                     `json:"item_index"`
+	Turn           int                     `json:"turn"`
+	PromptAttempt  int                     `json:"prompt_attempt"`
+	SessionID      string                  `json:"session_id"`
+	BindingHandle  string                  `json:"binding_handle"`
+	BindingEpoch   int64                   `json:"binding_epoch"`
+	PromptID       string                  `json:"prompt_id"`
+	ResultStatus   *GoalTurnResultStatus   `json:"result_status"`
+	ReasonCode     *GoalReasonCode         `json:"reason_code"`
+	StopReason     *ACPPromptStopReason    `json:"stop_reason"`
+	VerdictOutcome *GoalVerdictOutcome     `json:"verdict_outcome"`
+	BlockingIssues []GoalBlockingIssue     `json:"blocking_issues"`
+	Criteria       []GoalCriterionResult   `json:"criteria"`
+	Warnings       []GoalDiagnosticWarning `json:"warnings"`
+	EvidenceRef    *string                 `json:"evidence_ref"`
+	PromptRef      *string                 `json:"prompt_ref"`
+	TokensUsed     *int64                  `json:"tokens_used"`
+	ActorKind      string                  `json:"actor_kind"`
+	ActorID        string                  `json:"actor_id"`
+	StartedAt      time.Time               `json:"started_at"`
+	EndedAt        *time.Time              `json:"ended_at"`
+}
+
 // GoalTurnPage is a daemon API value.
 type GoalTurnPage struct {
 	Turns        []GoalTurn `json:"turns"`
@@ -397,46 +437,3 @@ type HeartbeatWakeStatePayload struct {
 	LastReason       HeartbeatWakeReason `json:"last_reason,omitempty"`
 	UpdatedAt        time.Time           `json:"updated_at"`
 }
-
-// HookCatalogPayload is a daemon API value.
-type HookCatalogPayload struct {
-	Order                 int               `json:"order"`
-	Name                  string            `json:"name"`
-	Event                 string            `json:"event"`
-	Source                string            `json:"source"`
-	SkillSource           string            `json:"skill_source,omitempty"`
-	Mode                  string            `json:"mode"`
-	Required              bool              `json:"required"`
-	Priority              int               `json:"priority"`
-	TimeoutMS             int64             `json:"timeout_ms,omitzero"`
-	ExecutorKind          string            `json:"executor_kind,omitempty"`
-	Matcher               HookMatcher       `json:"matcher"`
-	Metadata              map[string]string `json:"metadata,omitempty"`
-	Retired               bool              `json:"retired,omitzero"`
-	RetirementReplacement string            `json:"retirement_replacement,omitempty"`
-}
-
-// HookCatalogResponse is a daemon API value.
-type HookCatalogResponse struct {
-	Hooks []HookCatalogPayload `json:"hooks"`
-}
-
-// HookEvent is a daemon API value.
-type HookEvent string
-
-// HookEventPayload is a daemon API value.
-type HookEventPayload struct {
-	Event         string `json:"event"`
-	Family        string `json:"family"`
-	SyncEligible  bool   `json:"sync_eligible"`
-	PayloadSchema string `json:"payload_schema"`
-	PatchSchema   string `json:"patch_schema,omitempty"`
-}
-
-// HookEventsResponse is a daemon API value.
-type HookEventsResponse struct {
-	Events []HookEventPayload `json:"events"`
-}
-
-// HookExecutorKind is a daemon API value.
-type HookExecutorKind string

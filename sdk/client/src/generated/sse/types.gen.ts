@@ -4,6 +4,24 @@ export type ClientOptions = {
   baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type AccountChange = {
+  approval?: ApprovalResult | null;
+  approval_id?: string;
+  computer_id?: string;
+  device_id?: string;
+  evict_remote?: boolean;
+  kind?: string;
+  payment_issue?: boolean | null;
+  plan?: string;
+  security_epoch?: number;
+};
+
+export type AccountEvent = {
+  data: AccountChange;
+  event: string;
+  id: string;
+};
+
 export type AccountSignInProgress = {
   attempt_id: string;
   code?: string;
@@ -163,21 +181,14 @@ export type BrowserError = {
   scope?: string;
 };
 
+export type CasesChange = {
+  case_id: string;
+  revision: number;
+};
+
 export type CatalogCursor = {
   epoch: string;
   seq: number;
-};
-
-export type Change = {
-  approval?: ApprovalResult | null;
-  approval_id?: string;
-  computer_id?: string;
-  device_id?: string;
-  evict_remote?: boolean;
-  kind?: string;
-  payment_issue?: boolean | null;
-  plan?: string;
-  security_epoch?: number;
 };
 
 export type Chip = {
@@ -354,12 +365,6 @@ export type ErrorPayload = {
   provider_error?: string;
   retryable?: boolean;
   unknown_keys?: Array<string>;
-};
-
-export type Event = {
-  data: Change;
-  event: string;
-  id: string;
 };
 
 export type FormBody = {
@@ -1771,7 +1776,7 @@ export type StreamAccountResponses = {
   /**
    * Account changes and stream resets
    */
-  200: Event;
+  200: AccountEvent;
 };
 
 export type StreamAccountResponse = StreamAccountResponses[keyof StreamAccountResponses];
@@ -1847,6 +1852,44 @@ export type BrowserCatalogStreamResponses = {
 
 export type BrowserCatalogStreamResponse =
   BrowserCatalogStreamResponses[keyof BrowserCatalogStreamResponses];
+
+export type StreamCasesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/cases/stream";
+};
+
+export type StreamCasesErrors = {
+  /**
+   * Case is absent or inaccessible
+   */
+  404: ErrorPayload;
+  /**
+   * Invalid case filter or cursor
+   */
+  422: ErrorPayload;
+  /**
+   * Case ledger unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type StreamCasesError = StreamCasesErrors[keyof StreamCasesErrors];
+
+export type StreamCasesResponses = {
+  /**
+   * Case identifiers and revisions without content
+   */
+  200: CasesChange;
+};
+
+export type StreamCasesResponse = StreamCasesResponses[keyof StreamCasesResponses];
 
 export type StreamCmdPaletteData = {
   body?: never;

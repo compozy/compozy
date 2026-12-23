@@ -7,6 +7,29 @@ import (
 	"time"
 )
 
+// ChangeBaseRefPayload is a daemon API value.
+type ChangeBaseRefPayload struct {
+	Ref       string `json:"ref"`
+	Kind      string `json:"kind"`
+	IsDefault bool   `json:"is_default,omitzero"`
+	Source    string `json:"source,omitempty"`
+}
+
+// ChangeHeadPayload is a daemon API value.
+type ChangeHeadPayload struct {
+	Branch string `json:"branch"`
+	SHA    string `json:"sha"`
+}
+
+// ChangePatchPayload is a daemon API value.
+type ChangePatchPayload struct {
+	Path        string `json:"path"`
+	Patch       string `json:"patch,omitempty"`
+	TooLarge    bool   `json:"too_large,omitzero"`
+	Sensitive   bool   `json:"sensitive,omitzero"`
+	Fingerprint string `json:"fingerprint"`
+}
+
 // ChangeSet is a daemon API value.
 type ChangeSet struct {
 	TabIDs         []TabID                 `json:"tab_ids,omitempty"`
@@ -415,33 +438,4 @@ type CommandFlag struct {
 	Default    json.RawMessage `json:"default,omitempty"`
 	Minimum    *float64        `json:"minimum,omitempty"`
 	Maximum    *float64        `json:"maximum,omitempty"`
-}
-
-// CommandFlagType is a daemon API value.
-type CommandFlagType string
-
-const (
-	CommandFlagTypeString  CommandFlagType = "string"
-	CommandFlagTypeBoolean CommandFlagType = "boolean"
-	CommandFlagTypeInteger CommandFlagType = "integer"
-	CommandFlagTypeNumber  CommandFlagType = "number"
-)
-
-// CommandID is a daemon API value.
-type CommandID string
-
-// CompleteRequest is a daemon API value.
-type CompleteRequest struct {
-	Protocol              string `json:"protocol"`
-	ControllerID          string `json:"controller_computer_id"`
-	MoveID                string `json:"move_id"`
-	ComputerID            string `json:"computer_id"`
-	SessionID             string `json:"session_id"`
-	Attempt               int64  `json:"attempt"`
-	PreparedReceiptDigest string `json:"prepared_receipt_digest"`
-}
-
-// ComponentImageRequest is a daemon API value.
-type ComponentImageRequest struct {
-	URL string `json:"url"`
 }

@@ -7,6 +7,60 @@ import (
 	"time"
 )
 
+// SessionChangeContentsResponse is a daemon API value.
+type SessionChangeContentsResponse struct {
+	Revision    string             `json:"revision"`
+	Path        string             `json:"path"`
+	OldPath     string             `json:"old_path,omitempty"`
+	Fingerprint string             `json:"fingerprint"`
+	Old         *ChangeSidePayload `json:"old,omitempty"`
+	New         *ChangeSidePayload `json:"new,omitempty"`
+}
+
+// SessionChangePatchesResponse is a daemon API value.
+type SessionChangePatchesResponse struct {
+	Revision string               `json:"revision"`
+	Patches  []ChangePatchPayload `json:"patches"`
+}
+
+// SessionChangesResponse is a daemon API value.
+type SessionChangesResponse struct {
+	Scope       string                     `json:"scope"`
+	Root        FileRootPayload            `json:"root"`
+	Head        ChangeHeadPayload          `json:"head"`
+	Base        ChangeBasePayload          `json:"base"`
+	PullRequest *SessionPullRequestPayload `json:"pull_request,omitempty"`
+	Totals      ChangeTotalsPayload        `json:"totals"`
+	Files       []FileChangePayload        `json:"files"`
+	Truncated   bool                       `json:"truncated"`
+	Revision    string                     `json:"revision"`
+}
+
+// SessionCheckpoint is a daemon API value.
+type SessionCheckpoint struct {
+	MessageID         string    `json:"message_id"`
+	TurnID            string    `json:"turn_id"`
+	CheckpointIndex   int64     `json:"checkpoint_index"`
+	Sequence          int64     `json:"sequence"`
+	CreatedAt         time.Time `json:"created_at"`
+	PromptPreview     string    `json:"prompt_preview"`
+	AttachmentCount   int64     `json:"attachment_count"`
+	FileState         string    `json:"file_state"`
+	UnavailableReason string    `json:"unavailable_reason"`
+	FilesChanged      int64     `json:"files_changed"`
+	Insertions        int64     `json:"insertions"`
+	Deletions         int64     `json:"deletions"`
+	CheckoutRoot      string    `json:"checkout_root,omitempty"`
+	HeadSHA           string    `json:"head_sha,omitempty"`
+}
+
+// SessionCheckpointConflict is a daemon API value.
+type SessionCheckpointConflict struct {
+	SessionID string `json:"session_id"`
+	Title     string `json:"title"`
+	State     string `json:"state"`
+}
+
 // SessionCheckpointsResponse is a daemon API value.
 type SessionCheckpointsResponse struct {
 	SessionID                   string                      `json:"session_id"`
@@ -382,36 +436,4 @@ type SessionDerivePreviewResponse struct {
 type SessionDeriveResponse struct {
 	Session *SessionPayload       `json:"session,omitzero"`
 	Derived SessionDerivedPayload `json:"derived"`
-}
-
-// SessionDerivedPayload is a daemon API value.
-type SessionDerivedPayload struct {
-	Branch                 string `json:"branch,omitempty"`
-	CodeSource             string `json:"code_source,omitempty"`
-	ForkedFromMoved        bool   `json:"forked_from_moved,omitzero"`
-	UncommittedUnavailable *bool  `json:"uncommitted_unavailable,omitzero"`
-	Kind                   string `json:"kind"`
-	SourceSessionID        string `json:"source_session_id"`
-	OriginAgentName        string `json:"origin_agent_name"`
-	OriginMessageID        string `json:"origin_message_id,omitempty"`
-	ThroughTurnID          string `json:"through_turn_id"`
-	Seed                   string `json:"seed"`
-	NativeState            string `json:"native_state,omitempty"`
-	ACPSessionID           string `json:"acp_session_id,omitempty"`
-	NativeForkError        string `json:"native_fork_error,omitempty"`
-	ReplayMessageCount     *int   `json:"replay_message_count,omitzero"`
-	ReplayBytes            *int   `json:"replay_bytes,omitzero"`
-	Truncated              bool   `json:"truncated"`
-	OmittedCount           int    `json:"omitted_count"`
-	SourceTurnInProgress   bool   `json:"source_turn_in_progress"`
-	FirstPrompt            string `json:"first_prompt"`
-	Replayed               bool   `json:"replayed"`
-	ChildDeleted           bool   `json:"child_deleted,omitzero"`
-	ChildSessionID         string `json:"child_session_id"`
-}
-
-// SessionEnvBindingPayload is a daemon API value.
-type SessionEnvBindingPayload struct {
-	Ref      string `json:"ref"`
-	Required bool   `json:"required"`
 }

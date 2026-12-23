@@ -33,7 +33,7 @@ func caseOperations() []OperationSpec {
 		{Status: 404, Description: "Case is absent or inaccessible", Body: contract.ErrorPayload{}},
 		{Status: 503, Description: "Case ledger unavailable", Body: contract.ErrorPayload{}},
 	}
-	return []OperationSpec{
+	operations := []OperationSpec{
 		{
 			Method:      http.MethodGet,
 			Path:        "/api/cases",
@@ -62,6 +62,80 @@ func caseOperations() []OperationSpec {
 			Responses: append(
 				[]ResponseSpec{{Status: 200, Description: "Case detail", Body: cases.Case{}}},
 				responses...),
+		},
+	}
+	return append(operations, caseHistoryOperations(responses)...)
+}
+
+func caseHistoryOperations(errors []ResponseSpec) []OperationSpec {
+	common := []ParameterSpec{
+		pathParam("id", "Case identifier"),
+		queryParam("cursor", "Snapshot continuation", false),
+		intQueryParam("limit", "Page size, 1 to 100"),
+	}
+	return []OperationSpec{
+		{
+			Method:      http.MethodGet,
+			Path:        "/api/cases/{id}/attempts",
+			OperationID: "getCaseAttempts",
+			Summary:     "Read attempts of a case step",
+			Tags:        []string{"cases"},
+			Transports:  []Transport{TransportHTTP, TransportUDS},
+			AppAccess:   AppAccessDenied,
+			Parameters: withProfileSelector(
+				append(
+					append([]ParameterSpec{}, common...),
+					queryParam("step_id", "Step identifier", true),
+					queryParam("attempt_id", "Include an accessible attempt in its first page", false),
+				)...),
+			Responses: append(
+				[]ResponseSpec{{Status: 200, Description: "Case attempt page", Body: cases.AttemptsPage{}}},
+				errors...),
+		},
+		{
+			Method:      http.MethodGet,
+			Path:        "/api/cases/{id}/events",
+			OperationID: "getCaseEvents",
+			Summary:     "Read case events in time order",
+			Tags:        []string{"cases"},
+			Transports:  []Transport{TransportHTTP, TransportUDS},
+			AppAccess:   AppAccessDenied,
+			Parameters: withProfileSelector(
+				append(
+					append([]ParameterSpec{}, common...),
+					ParameterSpec{
+						Name:        "kind",
+						In:          specParameterInQuery,
+						Kind:        specArrayKind,
+						Description: "Event kinds to include",
+					},
+					enumQueryParam("from", "Start at the oldest or newest page", []string{"start", "end"}),
+				)...),
+			Responses: append(
+				[]ResponseSpec{
+					{Status: 200, Description: "Case event page with filtered totals", Body: cases.EventsPage{}},
+				},
+				errors...),
+		},
+		{
+			Method:      http.MethodGet,
+			Path:        "/api/cases/stream",
+			OperationID: "streamCases",
+			Summary:     "Stream case revision changes",
+			Tags:        []string{"cases"},
+			Transports:  []Transport{TransportHTTP, TransportUDS},
+			AppAccess:   AppAccessDenied,
+			Parameters:  withProfileSelector(),
+			Responses: append(
+				[]ResponseSpec{
+					{
+						Status:      200,
+						Description: "Case identifiers and revisions without content",
+						Body:        cases.Change{},
+						ContentType: specContentTypeEventStream,
+					},
+				},
+				errors...),
 		},
 	}
 }

@@ -337,7 +337,9 @@ const warnHeartbeatSourceCaseConflict = `-- name: WarnHeartbeatSourceCaseConflic
 UPDATE agent_instance_source_states
 SET last_error_detail = json_insert(COALESCE(NULLIF(last_error_detail, ''), '[]'), '$[#]', 'case_key_conflict')
 WHERE instance_id = ? AND source_id = ? AND COALESCE(last_error_code, '') = ''
- AND NOT EXISTS (SELECT 1 FROM json_each(COALESCE(NULLIF(last_error_detail, ''), '[]')) WHERE value = 'case_key_conflict')
+ AND CASE WHEN json_valid(COALESCE(NULLIF(last_error_detail, ''), '[]'))
+ THEN NOT EXISTS (SELECT 1 FROM json_each(COALESCE(NULLIF(last_error_detail, ''), '[]')) WHERE value = 'case_key_conflict')
+ ELSE 0 END
 `
 
 type WarnHeartbeatSourceCaseConflictParams struct {

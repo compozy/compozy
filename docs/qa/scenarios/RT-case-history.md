@@ -1,0 +1,39 @@
+---
+id: RT-case-history
+area: RT
+title: Follow case messages, turns and missing history
+persona: Ada
+journey: J-15
+expected: HTTP, UDS and CLI expose the same scoped attempts and chronological events, without attributing unrelated main-session work to the case.
+entry_points: compozy case show; compozy case attempts; compozy case events; GET /api/cases/{id}/attempts; GET /api/cases/{id}/events; GET /api/cases/stream
+qa_status: untested
+retest_status: pending
+---
+
+Use synthetic source items and isolated sessions. Accept a proposal, send work to an existing
+session, reply to wake the caller, and delegate from that reply turn. Confirm all three reads
+retain the recorded turn membership. After the picked turn ends, start unrelated work in the
+main session and confirm the earlier case does not change.
+
+Create concurrent attempts, an explicit retry, a refusal without a child session, and a stalled
+session resumed by an outside sender. Confirm separate, retry and resumed relations, one
+historical stall, and no active stall after the resumed attempt settles. A cycle of messages
+must visit each session once on the reading path.
+
+Create 128 attempts in a step. Select attempt 47 in the first detail and attempts pages, then
+read every cursor. The selected, chosen and operator-waiting extras occur once; totals cover
+all 128 attempts. Unknown and inaccessible selection IDs have the same response as no selection.
+
+Read filtered events from both ends. Confirm filtered and unfiltered totals, stable order,
+untimed events next to their cause, and explicit interrupted, canceled and prompted kinds.
+Listen to the stream during a change: each frame contains only the accessible case ID and its
+revision. Revoke workspace access and confirm subsequent frames do not disclose that case.
+
+Clear a journal and delete a session. Preserve its attempt, last recorded status and explicit
+history gaps. Inject a message ledger write failure, restart, and confirm repair from admission
+rows without replaying the message. Inject a stall/refusal/turn-end failure and confirm the
+unrecoverable gap remains. Delete a parent while a delegation write is pending repair; repair
+runs before deletion, and a failed repair never prevents deletion.
+
+Execution is pending integrated CI and the conductor's scenario run. This slice does not claim
+a local walkthrough or a passing test run.

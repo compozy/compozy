@@ -4,6 +4,20 @@ package client
 
 import "time"
 
+// AgentSoulRevisionPayload is a daemon API value.
+type AgentSoulRevisionPayload struct {
+	ID             string                             `json:"id"`
+	AgentName      string                             `json:"agent_name"`
+	SourcePath     string                             `json:"source_path"`
+	Action         AgentSoulRevisionAction            `json:"action"`
+	PreviousDigest string                             `json:"previous_digest,omitempty"`
+	NewDigest      string                             `json:"new_digest,omitempty"`
+	Diagnostics    []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
+	Actor          AuthoredContextActorPayload        `json:"actor"`
+	Origin         *AuthoredContextActorPayload       `json:"origin,omitempty"`
+	CreatedAt      time.Time                          `json:"created_at"`
+}
+
 // AgentSoulRollbackByPathRequest is a daemon API value.
 type AgentSoulRollbackByPathRequest struct {
 	WorkspaceID    string `json:"workspace_id,omitempty"`
@@ -300,6 +314,13 @@ type AttemptError struct {
 	Detail string `json:"detail"`
 }
 
+// AttemptsPage is a daemon API value.
+type AttemptsPage struct {
+	Attempts   []Attempt `json:"attempts"`
+	Total      int       `json:"total"`
+	NextCursor string    `json:"next_cursor"`
+}
+
 // AttentionClass is a daemon API value.
 type AttentionClass string
 
@@ -418,27 +439,4 @@ type AutomationSchedulerStatePayload struct {
 type AutomationSuggestionAcceptanceResponse struct {
 	Suggestion AutomationSuggestionPayload `json:"suggestion"`
 	Job        JobPayload                  `json:"job"`
-}
-
-// AutomationSuggestionPayload is a daemon API value.
-type AutomationSuggestionPayload struct {
-	ID          string           `json:"id"`
-	ProfileID   string           `json:"profile_id"`
-	WorkspaceID string           `json:"workspace_id"`
-	Source      SuggestionSource `json:"source"`
-	DedupKey    string           `json:"dedup_key"`
-	Status      SuggestionStatus `json:"status"`
-	Payload     JobPayload       `json:"payload"`
-	CreatedAt   time.Time        `json:"created_at"`
-	ResolvedAt  *time.Time       `json:"resolved_at,omitempty"`
-}
-
-// AutomationSuggestionResponse is a daemon API value.
-type AutomationSuggestionResponse struct {
-	Suggestion AutomationSuggestionPayload `json:"suggestion"`
-}
-
-// AutomationSuggestionsResponse is a daemon API value.
-type AutomationSuggestionsResponse struct {
-	Suggestions []AutomationSuggestionPayload `json:"suggestions"`
 }

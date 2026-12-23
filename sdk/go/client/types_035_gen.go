@@ -4,6 +4,50 @@ package client
 
 import "time"
 
+// TabGroup is a daemon API value.
+type TabGroup struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Color int    `json:"color"`
+	Order int    `json:"order"`
+}
+
+// TabID is a daemon API value.
+type TabID string
+
+// TabLife is a daemon API value.
+type TabLife struct {
+	TabID string `json:"tab_id"`
+	Life  int64  `json:"life"`
+}
+
+// TabLoadError is a daemon API value.
+type TabLoadError struct {
+	Code     string `json:"code"`
+	URL      string `json:"url"`
+	RetryURL string `json:"retry_url,omitempty"`
+}
+
+// TabOrigin is a daemon API value.
+type TabOrigin struct {
+	CreatorKind ActorKind `json:"creator_kind"`
+	CreatorID   string    `json:"creator_id,omitempty"`
+	SessionID   string    `json:"session_id,omitempty"`
+	Background  bool      `json:"background"`
+}
+
+// TabPage is a daemon API value.
+type TabPage struct {
+	Awake         int           `json:"awake"`
+	AgentsActive  int           `json:"agents_active"`
+	Audible       int           `json:"audible"`
+	Catalog       CatalogCursor `json:"catalog"`
+	Total         int           `json:"total"`
+	PendingLogins int           `json:"pending_logins"`
+	Tabs          []TabSnapshot `json:"tabs"`
+	NextCursor    string        `json:"next_cursor"`
+}
+
 // TabSnapshot is a daemon API value.
 type TabSnapshot struct {
 	AttachCause         string        `json:"attach_cause,omitempty"`
@@ -404,45 +448,3 @@ type TerminalSpillPayload struct {
 
 // TerminalState is a daemon API value.
 type TerminalState string
-
-// TerminalWaitRequest is a daemon API value.
-type TerminalWaitRequest struct {
-	Until     string `json:"until"`
-	Pattern   string `json:"pattern,omitempty"`
-	TimeoutMs int    `json:"timeout_ms,omitzero"`
-}
-
-// TerminalWaitResponse is a daemon API value.
-type TerminalWaitResponse struct {
-	Reason    string `json:"reason"`
-	ExitCode  *int   `json:"exit_code,omitzero"`
-	Screen    string `json:"screen"`
-	Untrusted bool   `json:"untrusted"`
-}
-
-// TerminateProcessesRequest is a daemon API value.
-type TerminateProcessesRequest struct {
-	Targets []SessionProcessTarget `json:"targets"`
-}
-
-// TerminateSessionProcessesRequest is a daemon API value.
-type TerminateSessionProcessesRequest struct {
-	Targets      []SessionProcessTarget `json:"targets,omitempty"`
-	All          bool                   `json:"all,omitempty"`
-	IncludeTools bool                   `json:"include_tools,omitempty"`
-}
-
-// TerminateSessionProcessesResponse is a daemon API value.
-type TerminateSessionProcessesResponse struct {
-	Supported bool                   `json:"supported"`
-	Results   []SessionProcessResult `json:"results"`
-}
-
-// ThresholdKind is a daemon API value.
-type ThresholdKind string
-
-// TicketRequest is a daemon API value.
-type TicketRequest struct {
-	Mode     string `json:"mode"`
-	Takeover bool   `json:"takeover,omitempty"`
-}

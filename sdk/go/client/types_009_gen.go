@@ -7,6 +7,28 @@ import (
 	"time"
 )
 
+// DeleteSideFamilyResponse is a daemon API value.
+type DeleteSideFamilyResponse struct {
+	DeletedSessionID      string   `json:"deleted_session_id"`
+	DeletedSubagentIDs    []string `json:"deleted_subagent_ids"`
+	DeletedPredecessorIDs []string `json:"deleted_predecessor_ids"`
+}
+
+// Deprecation is a daemon API value.
+type Deprecation struct {
+	Code           string `json:"code"`
+	Surface        string `json:"surface"`
+	Replacement    string `json:"replacement,omitempty"`
+	RemovalRelease string `json:"removal_release"`
+	Message        string `json:"message"`
+}
+
+// DesktopID is a daemon API value.
+type DesktopID string
+
+// DesktopTransition is a daemon API value.
+type DesktopTransition string
+
 // Detail is a daemon API value.
 type Detail struct {
 	ProfileID           string          `json:"profile_id"`
@@ -412,36 +434,13 @@ type EvaluateResult struct {
 
 // Event is a daemon API value.
 type Event struct {
-	ID    string `json:"id"`
-	Event string `json:"event"`
-	Data  Change `json:"data"`
+	ID    string        `json:"id"`
+	Event string        `json:"event"`
+	Data  AccountChange `json:"data"`
 }
 
 // EventSubscription is a daemon API value.
 type EventSubscription struct {
 	Kind   string `json:"kind"`
 	Filter string `json:"filter,omitempty"`
-}
-
-// ExecutionAttemptSummaryPayload is a daemon API value.
-type ExecutionAttemptSummaryPayload struct {
-	ID            string          `json:"id"`
-	Kind          Kind            `json:"kind"`
-	Status        ExecutionStatus `json:"status"`
-	Attempt       int64           `json:"attempt"`
-	RecoveryCount int64           `json:"recovery_count"`
-	MaxAttempts   int64           `json:"max_attempts,omitempty"`
-	SessionID     string          `json:"session_id,omitempty"`
-	WorktreeID    string          `json:"worktree_id,omitempty"`
-	QueuedAt      time.Time       `json:"queued_at"`
-	StartedAt     *time.Time      `json:"started_at,omitempty"`
-	EndedAt       *time.Time      `json:"ended_at,omitempty"`
-	Error         string          `json:"error,omitempty"`
-}
-
-// ExecutionContextLimitsPayload is a daemon API value.
-type ExecutionContextLimitsPayload struct {
-	MaxRuntimeSeconds int64 `json:"max_runtime_seconds"`
-	SummaryMaxBytes   int   `json:"summary_max_bytes"`
-	ContextMaxBytes   int   `json:"context_max_bytes"`
 }

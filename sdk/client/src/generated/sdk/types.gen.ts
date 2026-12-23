@@ -1432,6 +1432,12 @@ export type AttemptError = {
   detail: string;
 };
 
+export type AttemptsPage = {
+  attempts: Array<Attempt>;
+  next_cursor: string;
+  total: number;
+};
+
 export type AttentionNotificationPayload = {
   agent_name?: string;
   badge?: string;
@@ -1830,6 +1836,7 @@ export type Case = {
   closed_at?: string;
   counts: Counts;
   current_step_id?: string;
+  events: Array<CasesEvent>;
   gaps: Array<Gap>;
   id: string;
   key_evidence: string;
@@ -1867,6 +1874,19 @@ export type CaseOrigin = {
 export type CasesAgentRef = {
   agent_name: string;
   role?: string;
+};
+
+export type CasesEvent = {
+  at?: string;
+  attempt_id?: string;
+  evidence: string;
+  id: string;
+  kind: string;
+  outcome?: Outcome | null;
+  signal_key?: string;
+  stated_by?: string;
+  step_id?: string;
+  summary?: string;
 };
 
 export type CasesPage = {
@@ -3566,6 +3586,14 @@ export type EvaluateRequest = {
 export type EvaluateResult = {
   tab_id: string;
   value: unknown;
+};
+
+export type EventsPage = {
+  complete_from?: string;
+  events: Array<CasesEvent>;
+  next_cursor: string;
+  total: number;
+  total_unfiltered: number;
 };
 
 export type ExecutionAttemptSummaryPayload = {
@@ -5653,6 +5681,7 @@ export type Link = {
   id: string;
   kind: string;
   rule?: string;
+  sender?: Sender | null;
   source_field?: string;
   to: string;
 };
@@ -10196,6 +10225,11 @@ export type SendPromptResultPayload = {
 
 export type SendPromptResultResponse = {
   prompt: SendPromptResultPayload;
+};
+
+export type Sender = {
+  session: SessionRef | null;
+  title: string;
 };
 
 export type Server = {
@@ -25376,6 +25410,124 @@ export type GetCaseResponses = {
 };
 
 export type GetCaseResponse = GetCaseResponses[keyof GetCaseResponses];
+
+export type GetCaseAttemptsData = {
+  body?: never;
+  path: {
+    /**
+     * Case identifier
+     */
+    id: string;
+  };
+  query: {
+    /**
+     * Snapshot continuation
+     */
+    cursor?: string;
+    /**
+     * Page size, 1 to 100
+     */
+    limit?: number;
+    /**
+     * Step identifier
+     */
+    step_id: string;
+    /**
+     * Include an accessible attempt in its first page
+     */
+    attempt_id?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/cases/{id}/attempts";
+};
+
+export type GetCaseAttemptsErrors = {
+  /**
+   * Case is absent or inaccessible
+   */
+  404: ErrorPayload;
+  /**
+   * Invalid case filter or cursor
+   */
+  422: ErrorPayload;
+  /**
+   * Case ledger unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetCaseAttemptsError = GetCaseAttemptsErrors[keyof GetCaseAttemptsErrors];
+
+export type GetCaseAttemptsResponses = {
+  /**
+   * Case attempt page
+   */
+  200: AttemptsPage;
+};
+
+export type GetCaseAttemptsResponse = GetCaseAttemptsResponses[keyof GetCaseAttemptsResponses];
+
+export type GetCaseEventsData = {
+  body?: never;
+  path: {
+    /**
+     * Case identifier
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Snapshot continuation
+     */
+    cursor?: string;
+    /**
+     * Page size, 1 to 100
+     */
+    limit?: number;
+    /**
+     * Event kinds to include
+     */
+    kind?: Array<string>;
+    /**
+     * Start at the oldest or newest page
+     */
+    from?: "start" | "end";
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/cases/{id}/events";
+};
+
+export type GetCaseEventsErrors = {
+  /**
+   * Case is absent or inaccessible
+   */
+  404: ErrorPayload;
+  /**
+   * Invalid case filter or cursor
+   */
+  422: ErrorPayload;
+  /**
+   * Case ledger unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetCaseEventsError = GetCaseEventsErrors[keyof GetCaseEventsErrors];
+
+export type GetCaseEventsResponses = {
+  /**
+   * Case event page with filtered totals
+   */
+  200: EventsPage;
+};
+
+export type GetCaseEventsResponse = GetCaseEventsResponses[keyof GetCaseEventsResponses];
 
 export type ListCmdPaletteClientsData = {
   body?: never;

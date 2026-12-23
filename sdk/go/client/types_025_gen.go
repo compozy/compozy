@@ -4,6 +4,61 @@ package client
 
 import "time"
 
+// RuntimeSpec is a daemon API value.
+type RuntimeSpec struct {
+	Provider   string      `json:"provider,omitempty"`
+	Model      string      `json:"model,omitempty"`
+	Reasoning  string      `json:"reasoning,omitempty"`
+	Speed      Speed       `json:"speed,omitempty"`
+	ACPOptions []Selection `json:"acp_options,omitempty"`
+}
+
+// SaveScreenshotResult is a daemon API value.
+type SaveScreenshotResult struct {
+	TabID          string `json:"tab_id"`
+	Title          string `json:"title,omitempty"`
+	URL            string `json:"url,omitempty"`
+	ArtifactID     string `json:"artifact_id"`
+	ArtifactURL    string `json:"artifact_url"`
+	ScreenshotPath string `json:"screenshot_path"`
+}
+
+// ScheduleMode is a daemon API value.
+type ScheduleMode string
+
+// ScheduleSpec is a daemon API value.
+type ScheduleSpec struct {
+	Timezone            string                 `json:"timezone,omitempty"`
+	Mode                ScheduleMode           `json:"mode"`
+	Expr                string                 `json:"expr,omitempty"`
+	Interval            string                 `json:"interval,omitempty"`
+	Time                string                 `json:"time,omitempty"`
+	CatchUpPolicy       SchedulerCatchUpPolicy `json:"catch_up_policy,omitempty"`
+	MisfireGraceSeconds int                    `json:"misfire_grace_seconds,omitempty"`
+}
+
+// SchedulerCatchUpPolicy is a daemon API value.
+type SchedulerCatchUpPolicy string
+
+// SchedulerCountersPayload is a daemon API value.
+type SchedulerCountersPayload struct {
+	Cycles              int        `json:"cycles"`
+	WakeAttempts        int        `json:"wake_attempts"`
+	WakeSkipped         int        `json:"wake_skipped"`
+	WakeSucceeded       int        `json:"wake_succeeded"`
+	WakeFailed          int        `json:"wake_failed"`
+	CapacityWaitingRuns int        `json:"capacity_waiting_runs"`
+	SpawnRequested      int        `json:"spawn_requested"`
+	NeedsAttention      int        `json:"needs_attention"`
+	LastCycleAt         *time.Time `json:"last_cycle_at,omitempty"`
+}
+
+// SchedulerDrainRequest is a daemon API value.
+type SchedulerDrainRequest struct {
+	Reason         string `json:"reason,omitempty"`
+	TimeoutSeconds *int64 `json:"timeout_seconds,omitzero"`
+}
+
 // SchedulerDrainResponse is a daemon API value.
 type SchedulerDrainResponse struct {
 	Scheduler       SchedulerStatusPayload `json:"scheduler"`
@@ -132,6 +187,12 @@ type SendPromptResultPayload struct {
 // SendPromptResultResponse is a daemon API value.
 type SendPromptResultResponse struct {
 	Prompt SendPromptResultPayload `json:"prompt"`
+}
+
+// Sender is a daemon API value.
+type Sender struct {
+	Session *SessionRef `json:"session"`
+	Title   string      `json:"title"`
 }
 
 // Server is a daemon API value.
@@ -383,58 +444,4 @@ type SessionChangeBasesResponse struct {
 	Resolvable bool                   `json:"resolvable"`
 	Refs       []ChangeBaseRefPayload `json:"refs"`
 	Truncated  bool                   `json:"truncated"`
-}
-
-// SessionChangeContentsResponse is a daemon API value.
-type SessionChangeContentsResponse struct {
-	Revision    string             `json:"revision"`
-	Path        string             `json:"path"`
-	OldPath     string             `json:"old_path,omitempty"`
-	Fingerprint string             `json:"fingerprint"`
-	Old         *ChangeSidePayload `json:"old,omitempty"`
-	New         *ChangeSidePayload `json:"new,omitempty"`
-}
-
-// SessionChangePatchesResponse is a daemon API value.
-type SessionChangePatchesResponse struct {
-	Revision string               `json:"revision"`
-	Patches  []ChangePatchPayload `json:"patches"`
-}
-
-// SessionChangesResponse is a daemon API value.
-type SessionChangesResponse struct {
-	Scope       string                     `json:"scope"`
-	Root        FileRootPayload            `json:"root"`
-	Head        ChangeHeadPayload          `json:"head"`
-	Base        ChangeBasePayload          `json:"base"`
-	PullRequest *SessionPullRequestPayload `json:"pull_request,omitempty"`
-	Totals      ChangeTotalsPayload        `json:"totals"`
-	Files       []FileChangePayload        `json:"files"`
-	Truncated   bool                       `json:"truncated"`
-	Revision    string                     `json:"revision"`
-}
-
-// SessionCheckpoint is a daemon API value.
-type SessionCheckpoint struct {
-	MessageID         string    `json:"message_id"`
-	TurnID            string    `json:"turn_id"`
-	CheckpointIndex   int64     `json:"checkpoint_index"`
-	Sequence          int64     `json:"sequence"`
-	CreatedAt         time.Time `json:"created_at"`
-	PromptPreview     string    `json:"prompt_preview"`
-	AttachmentCount   int64     `json:"attachment_count"`
-	FileState         string    `json:"file_state"`
-	UnavailableReason string    `json:"unavailable_reason"`
-	FilesChanged      int64     `json:"files_changed"`
-	Insertions        int64     `json:"insertions"`
-	Deletions         int64     `json:"deletions"`
-	CheckoutRoot      string    `json:"checkout_root,omitempty"`
-	HeadSHA           string    `json:"head_sha,omitempty"`
-}
-
-// SessionCheckpointConflict is a daemon API value.
-type SessionCheckpointConflict struct {
-	SessionID string `json:"session_id"`
-	Title     string `json:"title"`
-	State     string `json:"state"`
 }

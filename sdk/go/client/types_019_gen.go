@@ -7,6 +7,58 @@ import (
 	"time"
 )
 
+// OperatorNotificationEventPayload is a daemon API value.
+type OperatorNotificationEventPayload struct {
+	Kind           string    `json:"kind,omitempty"`
+	Action         string    `json:"action,omitempty"`
+	Resource       string    `json:"resource,omitempty"`
+	NotificationID string    `json:"notification_id"`
+	SessionID      string    `json:"session_id"`
+	ProfileID      string    `json:"profile_id"`
+	ProfileName    string    `json:"profile_name"`
+	WorkspaceID    string    `json:"workspace_id"`
+	Title          string    `json:"title"`
+	Body           string    `json:"body"`
+	At             time.Time `json:"at"`
+}
+
+// OptionalStringList is a daemon API value.
+// OptionalStringList preserves its custom JSON wire representation.
+type OptionalStringList = json.RawMessage
+
+// Origin is a daemon API value.
+type Origin string
+
+const (
+	OriginTool    Origin = "tool"
+	OriginAgent   Origin = "agent"
+	OriginPreview Origin = "preview"
+)
+
+// Outcome is a daemon API value.
+type Outcome struct {
+	Kind      string    `json:"kind"`
+	Strength  int       `json:"strength"`
+	Label     string    `json:"label,omitempty"`
+	Artifact  *Artifact `json:"artifact,omitempty"`
+	URL       string    `json:"url,omitempty"`
+	At        string    `json:"at,omitempty"`
+	AttemptID string    `json:"attempt_id,omitempty"`
+	Note      string    `json:"note,omitempty"`
+	StatedBy  string    `json:"stated_by"`
+	Evidence  string    `json:"evidence"`
+}
+
+// OutlineEntry is a daemon API value.
+type OutlineEntry struct {
+	Origin       *OutlineOrigin `json:"origin,omitempty"`
+	Sequence     int64          `json:"sequence"`
+	TurnID       string         `json:"turn_id"`
+	Preview      string         `json:"preview"`
+	ReplyPreview string         `json:"reply_preview"`
+	At           time.Time      `json:"at"`
+}
+
 // OutlineOrigin is a daemon API value.
 type OutlineOrigin struct {
 	Kind        string `json:"kind"`
@@ -395,56 +447,4 @@ type PanelFileEdits struct {
 type PanelFilter struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
-}
-
-// PanelFinding is a daemon API value.
-type PanelFinding struct {
-	ID           string `json:"id"`
-	ActorID      string `json:"actor_id"`
-	Severity     string `json:"severity"`
-	Disposition  string `json:"disposition"`
-	Title        string `json:"title"`
-	Summary      string `json:"summary,omitempty"`
-	RepairStatus string `json:"repair_status,omitempty"`
-	Location     string `json:"location,omitempty"`
-	OverlapKey   string `json:"overlap_key,omitempty"`
-	Evidence     string `json:"evidence,omitempty"`
-	Ref          string `json:"ref,omitempty"`
-	TimeLabel    string `json:"time_label,omitempty"`
-}
-
-// PanelFocus is a daemon API value.
-type PanelFocus struct {
-	Tab string `json:"tab"`
-	Ref int64  `json:"ref"`
-}
-
-// PanelHostCapabilities is a daemon API value.
-type PanelHostCapabilities struct {
-	ProtocolVersion int      `json:"protocol_version"`
-	Blocks          []string `json:"blocks"`
-	Capabilities    []string `json:"capabilities"`
-}
-
-// PanelItem is a daemon API value.
-type PanelItem struct {
-	Key        string        `json:"key,omitempty"`
-	Number     *int64        `json:"number,omitempty"`
-	Author     string        `json:"author,omitempty"`
-	Kind       string        `json:"kind,omitempty"`
-	Time       string        `json:"time,omitempty"`
-	Spans      []PanelSpan   `json:"spans,omitempty"`
-	Media      []PanelMedia  `json:"media,omitempty"`
-	ID         string        `json:"id,omitempty"`
-	Text       string        `json:"text,omitempty"`
-	Since      string        `json:"since,omitempty"`
-	Actions    []PanelAction `json:"actions,omitempty"`
-	Label      string        `json:"label,omitempty"`
-	Status     string        `json:"status,omitempty"`
-	StartMS    *int64        `json:"start_ms,omitempty"`
-	DurationMS *int64        `json:"duration_ms,omitempty"`
-	Duration   string        `json:"duration,omitempty"`
-	Detail     string        `json:"detail,omitempty"`
-	RepairNote string        `json:"repair_note,omitempty"`
-	Excerpt    string        `json:"excerpt,omitempty"`
 }

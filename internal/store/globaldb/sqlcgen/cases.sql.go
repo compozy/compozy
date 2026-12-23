@@ -996,11 +996,13 @@ func (q *Queries) ListCaseBatch(ctx context.Context, caseID string) ([]ListCaseB
 }
 
 const listCaseCallerAttempts = `-- name: ListCaseCallerAttempts :many
-SELECT DISTINCT a.id, a.case_id, a.kind, a.caller_attempt_id, a.caller_session_id, a.caller_title, a.caller_agent_name, a.session_id, a.workspace_id, a.profile_id, a.whole_session, a.subagent_id, a.report_id, a.proposal_index, a.admission_id, a.agent_name, a.role, a.title, a.prior_attempt_id, a.shared, a.last_status, a.started_at, a.ended_at, a.error, a.session_deleted_at FROM case_attempts a WHERE a.session_id = ?1 AND (
- a.whole_session = 1 OR EXISTS (
+SELECT DISTINCT a.id, a.case_id, a.kind, a.caller_attempt_id, a.caller_session_id, a.caller_title, a.caller_agent_name, a.session_id, a.workspace_id, a.profile_id, a.whole_session, a.subagent_id, a.report_id, a.proposal_index, a.admission_id, a.agent_name, a.role, a.title, a.prior_attempt_id, a.shared, a.last_status, a.started_at, a.ended_at, a.error, a.session_deleted_at FROM case_attempts a WHERE a.session_id = ?1 AND a.session_id <> '' AND (
+ (a.whole_session = 1 AND NOT EXISTS (SELECT 1 FROM case_attempts newer WHERE newer.case_id = a.case_id AND newer.session_id = a.session_id AND (newer.started_at > a.started_at OR (newer.started_at = a.started_at AND newer.id > a.id)))) OR EXISTS (
  SELECT 1 FROM case_attempt_turns t WHERE t.attempt_id = a.id AND t.turn_id = ?2
  ) OR EXISTS (
- SELECT 1 FROM session_input_queue q WHERE q.id = a.admission_id AND q.turn_id = ?2
+ SELECT 1 FROM session_input_queue q WHERE (q.id = a.admission_id OR q.prompt_admission_id = a.admission_id) AND q.turn_id = ?2 AND q.turn_id <> ''
+ ) OR EXISTS (
+ SELECT 1 FROM session_prompt_admissions p WHERE p.id = a.admission_id AND p.turn_id = ?2 AND p.turn_id <> ''
  )
 )
 `
@@ -1139,7 +1141,7 @@ func (q *Queries) ListCaseKeys(ctx context.Context, caseID string) ([]CaseKey, e
 }
 
 const listCaseLiveQueue = `-- name: ListCaseLiveQueue :many
-SELECT q.goal_input_batch_max_rowid, q.id, q.session_id, q.prompt_admission_id, q.message_id, q.idempotency_key, q.turn_id, q.target_turn_id, q.event_id, q.status, q.mode, q.delivery, q.superseded_by, q.steer_delivery, q.text, q.synthetic_prompt_json, q.skill_invocations_json, q.attachments_json, q.origin_json, q.runtime_provider, q.runtime_model, q.runtime_reasoning_effort, q.runtime_speed, q.runtime_acp_options_json, q.session_generation, q.execution_id, q.run_generation, q.attempt_count, q.enqueued_at, q.dispatch_started_at, q.sent_at, q.failed_at, q.failure_summary, q.canceled_at, q.updated_at, q.loop_run_id, q.owner_kind, q.owner_epoch, q.binding_epoch, q.prompt_id, q.prompt_kind, q.operation_usage_base_tokens, q.prompt_attempt, q.dispatchable, q.activated_at, q.dispatch_token_hash, q.fence_kind, q.fence_disposition, q.fence_reason_code, q.fenced_at, q.terminal_event_start_seq, q.terminal_event_end_seq, q.terminal_kind, q.terminal_stop_reason, q.terminal_disposition, q.terminal_reason_code, q.terminal_tokens_reported, q.terminal_tokens_used, q.terminal_at, q.priority, q.origin_class, q.origin_session_id, q.mentions_json, q.human_ingress, q.app_ingress, q.unattended_counted, q.browser_annotations_json FROM session_input_queue q WHERE q.id IN (SELECT admission_id FROM case_attempts WHERE case_id = ?)
+SELECT q.goal_input_batch_max_rowid, q.id, q.session_id, q.prompt_admission_id, q.message_id, q.idempotency_key, q.turn_id, q.target_turn_id, q.event_id, q.status, q.mode, q.delivery, q.superseded_by, q.steer_delivery, q.text, q.synthetic_prompt_json, q.skill_invocations_json, q.attachments_json, q.origin_json, q.runtime_provider, q.runtime_model, q.runtime_reasoning_effort, q.runtime_speed, q.runtime_acp_options_json, q.session_generation, q.execution_id, q.run_generation, q.attempt_count, q.enqueued_at, q.dispatch_started_at, q.sent_at, q.failed_at, q.failure_summary, q.canceled_at, q.updated_at, q.loop_run_id, q.owner_kind, q.owner_epoch, q.binding_epoch, q.prompt_id, q.prompt_kind, q.operation_usage_base_tokens, q.prompt_attempt, q.dispatchable, q.activated_at, q.dispatch_token_hash, q.fence_kind, q.fence_disposition, q.fence_reason_code, q.fenced_at, q.terminal_event_start_seq, q.terminal_event_end_seq, q.terminal_kind, q.terminal_stop_reason, q.terminal_disposition, q.terminal_reason_code, q.terminal_tokens_reported, q.terminal_tokens_used, q.terminal_at, q.priority, q.origin_class, q.origin_session_id, q.mentions_json, q.human_ingress, q.app_ingress, q.unattended_counted, q.browser_annotations_json FROM session_input_queue q WHERE EXISTS (SELECT 1 FROM case_attempts a WHERE a.case_id = ?1 AND (q.id = a.admission_id OR q.prompt_admission_id = a.admission_id))
 `
 
 func (q *Queries) ListCaseLiveQueue(ctx context.Context, caseID string) ([]SessionInputQueue, error) {
@@ -1439,17 +1441,27 @@ func (q *Queries) ListCaseLiveSubagents(ctx context.Context, caseID string) ([]S
 
 const listCaseMissingFacts = `-- name: ListCaseMissingFacts :many
 SELECT f.id, f.case_id, f.attempt_id, f.signal_id, f.kind, f.at, f.stated_by, f.outcome_kind, f.label, f.url, f.strength, f.note, f.author_session_id, f.request_key, f.detail FROM case_facts f WHERE f.kind = 'write_missing'
+AND (?1 = ''
+ OR EXISTS (SELECT 1 FROM case_attempts a WHERE a.case_id = f.case_id AND a.session_id = ?1)
+ OR EXISTS (SELECT 1 FROM session_subagents s WHERE s.id = json_extract(f.detail, '$.source_id') AND (s.parent_session_id = ?1 OR s.child_session_id = ?1))
+ OR EXISTS (SELECT 1 FROM session_prompt_admissions a WHERE a.id = json_extract(f.detail, '$.source_id') AND (a.session_id = ?1 OR json_extract(a.origin_json, '$.session_id') = ?1)))
 AND ((json_extract(f.detail, '$.transition') IN ('proposal','pick') AND EXISTS (SELECT 1 FROM agent_instance_reports r WHERE r.id = json_extract(f.detail, '$.source_id')))
- OR (json_extract(f.detail, '$.transition') IN ('delegation','child_link') AND EXISTS (SELECT 1 FROM session_subagents s WHERE s.id = json_extract(f.detail, '$.source_id')))
+ OR (json_extract(f.detail, '$.transition') IN ('delegation','child_link','subagent_status') AND EXISTS (SELECT 1 FROM session_subagents s WHERE s.id = json_extract(f.detail, '$.source_id')))
  OR (json_extract(f.detail, '$.transition') = 'check' AND EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.occurrence_id = json_extract(f.detail, '$.source_id')))
+ OR (json_extract(f.detail, '$.transition') = 'message' AND EXISTS (SELECT 1 FROM session_prompt_admissions a WHERE a.id = json_extract(f.detail, '$.source_id')))
  OR json_extract(f.detail, '$.transition') = 'pull_request')
 AND NOT EXISTS (
  SELECT 1 FROM case_facts repaired WHERE repaired.case_id = f.case_id AND repaired.kind = 'write_repaired' AND json_extract(repaired.detail, '$.missing_id') = f.id
-) ORDER BY f.at,f.id LIMIT ?
+) ORDER BY f.at,f.id LIMIT ?2
 `
 
-func (q *Queries) ListCaseMissingFacts(ctx context.Context, limit int64) ([]CaseFact, error) {
-	rows, err := q.db.QueryContext(ctx, listCaseMissingFacts, limit)
+type ListCaseMissingFactsParams struct {
+	SessionID  any   `json:"session_id"`
+	BatchLimit int64 `json:"batch_limit"`
+}
+
+func (q *Queries) ListCaseMissingFacts(ctx context.Context, arg ListCaseMissingFactsParams) ([]CaseFact, error) {
+	rows, err := q.db.QueryContext(ctx, listCaseMissingFacts, arg.SessionID, arg.BatchLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -1656,7 +1668,7 @@ func (q *Queries) ListCaseSignals(ctx context.Context, caseID string) ([]CaseSig
 }
 
 const listCaseSourceCases = `-- name: ListCaseSourceCases :many
-SELECT c.id FROM cases c WHERE c.profile_id = ? AND c.workspace_id = ? AND c.origin_kind = ? AND c.source_id = ? AND c.source_ref = ?
+SELECT c.id FROM cases c WHERE c.profile_id = ?1 AND c.workspace_id = ?2 AND c.origin_kind = ?3 AND c.source_id = ?4 AND c.source_ref = ?5
 AND EXISTS (SELECT 1 FROM case_signals s WHERE s.case_id = c.id AND s.present = 1 AND s.signal_key NOT IN (SELECT value FROM json_each(?6)))
 `
 
@@ -1811,7 +1823,7 @@ func (q *Queries) MarkCaseBackfilled(ctx context.Context, id string) error {
 }
 
 const markCaseDirty = `-- name: MarkCaseDirty :exec
-UPDATE cases SET revision = revision + 1, updated_at = MAX(updated_at, ?2) WHERE id = ?
+UPDATE cases SET revision = revision + 1, updated_at = MAX(updated_at, ?1) WHERE id = ?2
 `
 
 type MarkCaseDirtyParams struct {
@@ -1825,7 +1837,7 @@ func (q *Queries) MarkCaseDirty(ctx context.Context, arg MarkCaseDirtyParams) er
 }
 
 const markOneCaseSignalsAbsent = `-- name: MarkOneCaseSignalsAbsent :exec
-UPDATE case_signals SET present = 0 WHERE case_id = ? AND present = 1 AND signal_key NOT IN (SELECT value FROM json_each(?2))
+UPDATE case_signals SET present = 0 WHERE case_id = ?1 AND present = 1 AND signal_key NOT IN (SELECT value FROM json_each(?2))
 `
 
 type MarkOneCaseSignalsAbsentParams struct {
@@ -1848,8 +1860,8 @@ func (q *Queries) ResolveCaseSignal(ctx context.Context, id string) error {
 }
 
 const saveCaseSummary = `-- name: SaveCaseSummary :exec
-UPDATE cases SET state = ?, worked = ?, needs_operator = ?, sessions = ?, attempts = ?, failures = ?, retries = ?, again = ?, stalls = ?, waiting_operator = ?, gaps = ?, last_agent = ?, last_agent_role = ?, outcome_kind = ?, closed_at = ?, summarized_revision = ?, updated_at = MAX(updated_at, ?19)
-WHERE id = ? AND revision = ?
+UPDATE cases SET state = ?1, worked = ?2, needs_operator = ?3, sessions = ?4, attempts = ?5, failures = ?6, retries = ?7, again = ?8, stalls = ?9, waiting_operator = ?10, gaps = ?11, last_agent = ?12, last_agent_role = ?13, outcome_kind = ?14, closed_at = ?15, summarized_revision = ?16, updated_at = MAX(updated_at, ?17)
+WHERE id = ?18 AND revision = ?19
 `
 
 type SaveCaseSummaryParams struct {

@@ -14,9 +14,22 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-func repairCaseFacts(ctx context.Context, exec globalSQLExecutor, limit int, now time.Time) error {
+func repairCaseFacts(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	limit int,
+	now time.Time,
+	sessionIDs ...string,
+) error {
 	q := sqlcgen.New(exec)
-	facts, err := q.ListCaseMissingFacts(ctx, int64(limit))
+	sessionID := ""
+	if len(sessionIDs) > 0 {
+		sessionID = sessionIDs[0]
+	}
+	facts, err := q.ListCaseMissingFacts(
+		ctx,
+		sqlcgen.ListCaseMissingFactsParams{BatchLimit: int64(limit), SessionID: sessionID},
+	)
 	if err != nil {
 		return err
 	}
@@ -31,6 +44,34 @@ func repairCaseFacts(ctx context.Context, exec globalSQLExecutor, limit int, now
 		}
 		repaired := false
 		switch detail.Transition {
+		case "subagent_status":
+			row, err := q.GetSubagent(ctx, detail.SourceID)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			recordCaseSubagentStatus(ctx, exec, row.ID, now)
+			a, err := caseSubagentStatusAttempt(ctx, q, row, fact.CaseID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			repaired = err == nil && a.LastStatus == row.Status && a.EndedAt == row.SettledAt.String
+		case "message":
+			row, err := q.GetCaseAdmission(ctx, detail.SourceID)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			recordCaseMessage(ctx, exec, row)
+			_, err = q.GetCaseAttempt(ctx, "prompted_"+row.ID+"_"+fact.CaseID)
+			repaired = err == nil
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
 		case "check":
 			preview, err := q.GetCaseCheckPreview(ctx, detail.SourceID)
 			if errors.Is(err, sql.ErrNoRows) {
@@ -95,7 +136,7 @@ func repairCaseFacts(ctx context.Context, exec globalSQLExecutor, limit int, now
 			if err != nil {
 				return err
 			}
-			recordCaseDelegation(ctx, exec, row)
+			recordCaseDelegation(ctx, exec, row, caseAdmission{})
 			if row.ChildSessionID.Valid {
 				recordCaseChild(ctx, exec, row.ID, row.ChildSessionID.String, now)
 			}

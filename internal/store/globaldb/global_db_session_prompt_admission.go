@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	commandpkg "github.com/compozy/compozy/internal/command"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
@@ -256,6 +255,9 @@ func claimSessionPromptAdmission(
 	}
 	admission, err := sessionPromptAdmissionFromGenerated(&created)
 	if err == nil {
+		recordCaseMessage(ctx, exec, created)
+	}
+	if err == nil {
 		err = registerAdmissionReplyWatch(ctx, exec, admission)
 	}
 	return admission, true, err
@@ -426,61 +428,6 @@ func promptAdmissionCASFailure(
 		return store.ErrSessionPromptDispatchIndeterminate
 	}
 	return store.ErrSessionPromptAdmissionInProgress
-}
-
-func insertPromptAdmissionClaim(
-	ctx context.Context,
-	queries *sqlcgen.Queries,
-	req *store.SessionPromptAdmissionRequest,
-) error {
-	nowRaw := store.FormatTimestamp(req.Now)
-	skillInvocations := append([]commandpkg.Invocation{}, req.SkillInvocations...)
-	skillInvocationsJSON, err := json.Marshal(skillInvocations)
-	if err != nil {
-		return fmt.Errorf(
-			"store: encode session prompt admission skill invocations: %w",
-			err,
-		)
-	}
-	attachmentsJSON, runtimeOptionsJSON, err := encodeSessionPromptAdmissionPayload(*req)
-	if err != nil {
-		return err
-	}
-	if err := queries.InsertSessionPromptAdmission(ctx, sqlcgen.InsertSessionPromptAdmissionParams{
-		ID:                   req.ID,
-		WorkspaceID:          req.WorkspaceID,
-		SessionID:            req.SessionID,
-		MessageID:            req.MessageID,
-		IdempotencyKey:       req.IdempotencyKey,
-		Operation:            req.Operation,
-		FingerprintVersion:   req.FingerprintVersion,
-		RequestFingerprint:   req.RequestFingerprint,
-		State:                store.SessionPromptAdmissionReserved,
-		Mode:                 req.Mode,
-		AuthoredText:         req.AuthoredText,
-		SkillInvocationsJson: string(skillInvocationsJSON),
-		MentionsJson:         store.NormalizeMentionsJSON(req.MentionsJSON),
-		BrowserAnnotationsJson: sql.NullString{
-			String: req.BrowserAnnotationsJSON,
-			Valid:  req.BrowserAnnotationsJSON != "",
-		},
-		HumanIngress:           boolToInt64(req.HumanIngress),
-		AppIngress:             boolToInt64(req.AppIngress),
-		OriginJson:             sql.NullString{String: string(req.Origin), Valid: len(req.Origin) > 0},
-		AttachmentsJson:        attachmentsJSON,
-		RuntimeProvider:        req.Runtime.Provider,
-		RuntimeModel:           req.Runtime.Model,
-		RuntimeReasoningEffort: req.Runtime.ReasoningEffort,
-		RuntimeSpeed:           req.Runtime.Speed,
-		RuntimeAcpOptionsJson:  runtimeOptionsJSON,
-		TurnID:                 req.TurnID,
-		EventID:                req.EventID,
-		CreatedAt:              nowRaw,
-		UpdatedAt:              nowRaw,
-	}); err != nil {
-		return fmt.Errorf("store: insert session prompt admission: %w", err)
-	}
-	return nil
 }
 
 func resetHumanPromptInstanceState(

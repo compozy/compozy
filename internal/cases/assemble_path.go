@@ -45,7 +45,7 @@ func pathEnd(attempts []AttemptRecord, outcomes []OutcomeRecord) (string, string
 	var selected *AttemptRecord
 	for i := range attempts {
 		a := &attempts[i]
-		if kind == "main" || a.Shared || !live(a.Status) {
+		if kind == "main" || a.Shared || a.Superseded || !live(a.Status) {
 			continue
 		}
 		if selected == nil || laterAttempt(*a, *selected) {
@@ -162,11 +162,13 @@ func attachGroups(c *Case, attempts []AttemptRecord, byID, stepIndexes map[strin
 
 // liveState returns the state that live work gives to a case, or an empty string without live work.
 func liveState(attempts []AttemptRecord) string {
-	if slices.ContainsFunc(attempts, func(a AttemptRecord) bool { return a.WaitingOn == "operator" }) {
+	if slices.ContainsFunc(attempts, func(a AttemptRecord) bool {
+		return !a.Superseded && a.WaitingOn == "operator"
+	}) {
 		return "needs_operator"
 	}
 	if slices.ContainsFunc(attempts, func(a AttemptRecord) bool {
-		return a.Status == "queued" || a.Status == "running" || a.Status == "waiting"
+		return !a.Superseded && (a.Status == "queued" || a.Status == "running" || a.Status == "waiting")
 	}) {
 		return "in_progress"
 	}
@@ -178,7 +180,7 @@ func caseState(attempts []AttemptRecord, outcome *Outcome, end string, byID map[
 		return state
 	}
 	for _, a := range attempts {
-		if a.Status != "stalled" {
+		if a.Status != "stalled" || a.Superseded {
 			continue
 		}
 		if outcome != nil && (outcome.Strength == 3 || outcome.StatedBy == "operator") && a.StallSince != "" &&
@@ -246,8 +248,15 @@ func assignRelation(a *AttemptRecord, previous []Attempt, all []AttemptRecord, b
 		a.Relation = &Relation{Kind: retryKind(prior), To: prior.ID, Evidence: "recorded", Rule: "prior_subagent"}
 		return
 	}
-	if len(a.SignalKeys) > 0 && len(prior.SignalKeys) > 0 &&
-		!slices.ContainsFunc(a.SignalKeys, func(key string) bool { return slices.Contains(prior.SignalKeys, key) }) {
+	allDifferent := len(a.SignalKeys) > 0
+	for _, p := range previous {
+		if len(p.SignalKeys) == 0 ||
+			slices.ContainsFunc(a.SignalKeys, func(key string) bool { return slices.Contains(p.SignalKeys, key) }) {
+			allDifferent = false
+			break
+		}
+	}
+	if allDifferent {
 		a.Relation = &Relation{Kind: "separate", To: prior.ID, Evidence: a.SignalEvidence, Rule: "different_signal"}
 		return
 	}

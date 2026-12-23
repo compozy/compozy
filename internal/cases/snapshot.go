@@ -9,6 +9,7 @@ type Snapshot struct {
 	Links     []Link
 	Gaps      []Gap
 	Sightings []SightingRecord
+	Events    []Event
 }
 
 type AttemptRecord struct {
@@ -27,6 +28,9 @@ type AttemptRecord struct {
 	Denied          bool
 	Deleted         bool
 	StallSince      string
+	Superseded      bool
+	DeletedAt       string
+	EndEvidence     string
 }
 
 type OutcomeRecord struct {

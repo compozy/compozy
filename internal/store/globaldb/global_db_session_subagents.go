@@ -65,7 +65,9 @@ func (g *SessionRepo) ReserveSubagent(
 		}
 		var warnings []string
 		if created {
-			warnings = recordCaseDelegation(ctx, exec, existing, reserved.SignalKeys...)
+			warnings = recordCaseDelegation(ctx, exec, existing, caseAdmission{
+				PriorSubagentID: reserved.PriorSubagentID, SignalKeys: reserved.SignalKeys,
+			})
 		}
 		out, e = subagentFromSQL(&existing)
 		out.Warnings = warnings
@@ -186,6 +188,9 @@ func (g *SessionRepo) FinalizeSubagent(
 		}
 		out, e = readSubagent(ctx, q, in.ID)
 		changed = n == 1
+		if e == nil && changed {
+			recordCaseSubagentStatus(ctx, exec, in.ID, in.SettledAt)
+		}
 		return e
 	})
 	return out, changed, err
@@ -245,6 +250,9 @@ func (g *SessionRepo) UpdateSubagentState(
 		}
 		changed = true
 		out, readErr = readSubagent(ctx, q, id)
+		if readErr == nil {
+			recordCaseSubagentStatus(ctx, exec, id, at)
+		}
 		return readErr
 	})
 	return out, changed, err

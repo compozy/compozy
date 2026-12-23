@@ -209,20 +209,41 @@ type MatchedSignal struct {
 
 type Case struct {
 	Summary
-	Steps []Step `json:"steps"`
-	Links []Link `json:"links"`
-	Gaps  []Gap  `json:"gaps"`
+	Steps  []Step  `json:"steps"`
+	Links  []Link  `json:"links"`
+	Gaps   []Gap   `json:"gaps"`
+	Events []Event `json:"events"`
+}
+
+type Event struct {
+	ID        string   `json:"id"`
+	At        string   `json:"at,omitempty"`
+	Kind      string   `json:"kind"`
+	StepID    string   `json:"step_id,omitempty"`
+	AttemptID string   `json:"attempt_id,omitempty"`
+	Summary   string   `json:"summary,omitempty"`
+	SignalKey string   `json:"signal_key,omitempty"`
+	StatedBy  string   `json:"stated_by,omitempty"`
+	Outcome   *Outcome `json:"outcome,omitempty"`
+	Evidence  string   `json:"evidence"`
+}
+
+type Sender struct {
+	ProfileID string      `json:"-"`
+	Session   *SessionRef `json:"session"`
+	Title     string      `json:"title"`
 }
 
 type Link struct {
-	ID          string `json:"id"`
-	From        string `json:"from"`
-	To          string `json:"to"`
-	Kind        string `json:"kind"`
-	Evidence    string `json:"evidence"`
-	SourceField string `json:"source_field,omitempty"`
-	Rule        string `json:"rule,omitempty"`
-	At          string `json:"at,omitempty"`
+	ID          string  `json:"id"`
+	From        string  `json:"from"`
+	To          string  `json:"to"`
+	Kind        string  `json:"kind"`
+	Evidence    string  `json:"evidence"`
+	SourceField string  `json:"source_field,omitempty"`
+	Rule        string  `json:"rule,omitempty"`
+	At          string  `json:"at,omitempty"`
+	Sender      *Sender `json:"sender,omitempty"`
 }
 
 type Gap struct {

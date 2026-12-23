@@ -7,6 +7,50 @@ import (
 	"time"
 )
 
+// ViewPayload is a daemon API value.
+type ViewPayload struct {
+	Panel    *Panel      `json:"panel,omitempty"`
+	View     string      `json:"view"`
+	Chrome   *ViewChrome `json:"chrome,omitempty"`
+	Sections []Section   `json:"sections,omitempty"`
+	Chips    []Chip      `json:"chips,omitempty"`
+	Empty    *EmptyState `json:"empty,omitempty"`
+	Detail   *DetailBody `json:"detail,omitempty"`
+	Form     *FormBody   `json:"form,omitempty"`
+	Grid     *GridBody   `json:"grid,omitempty"`
+}
+
+// Viewport is a daemon API value.
+type Viewport struct {
+	Mode     string `json:"mode"`
+	PresetID string `json:"preset_id,omitempty"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+}
+
+// Visibility is a daemon API value.
+type Visibility string
+
+// VoiceLocalModelResponse is a daemon API value.
+type VoiceLocalModelResponse struct {
+	State           string `json:"state"`
+	DownloadedBytes int64  `json:"downloaded_bytes"`
+	TotalBytes      int64  `json:"total_bytes"`
+	Error           string `json:"error,omitempty"`
+}
+
+// VoiceStatusResponse is a daemon API value.
+type VoiceStatusResponse struct {
+	Enabled  bool   `json:"enabled"`
+	MaxBytes int64  `json:"max_bytes"`
+	Language string `json:"language,omitempty"`
+}
+
+// VoiceTranscriptionResponse is a daemon API value.
+type VoiceTranscriptionResponse struct {
+	Text string `json:"text"`
+}
+
 // WaitExpiry is a daemon API value.
 type WaitExpiry struct {
 	After    string       `json:"after"`
@@ -399,50 +443,3 @@ type WorkspaceFolderResponse struct {
 
 // WorkspaceID is a daemon API value.
 type WorkspaceID string
-
-// WorkspaceLayoutResponse is a daemon API value.
-type WorkspaceLayoutResponse struct {
-	Folders    []WorkspaceFolderPayload    `json:"folders"`
-	Placements []WorkspacePlacementPayload `json:"placements"`
-}
-
-// WorkspacePayload is a daemon API value.
-type WorkspacePayload struct {
-	RepositoryKey string     `json:"repository_key,omitempty"`
-	RootMissing   bool       `json:"root_missing,omitzero"`
-	ArchivedAt    *time.Time `json:"archived_at,omitzero"`
-	ID            string     `json:"id"`
-	RootDir       string     `json:"root_dir"`
-	AddDirs       []string   `json:"add_dirs"`
-	Name          string     `json:"name"`
-	DefaultAgent  string     `json:"default_agent,omitempty"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
-}
-
-// WorkspacePlacementPayload is a daemon API value.
-type WorkspacePlacementPayload struct {
-	WorkspaceID string `json:"workspace_id"`
-	FolderID    string `json:"folder_id,omitempty"`
-	Position    int    `json:"position"`
-}
-
-// WorkspaceProfileHintPayload is a daemon API value.
-type WorkspaceProfileHintPayload struct {
-	Name    string `json:"name"`
-	Path    string `json:"path"`
-	Message string `json:"message"`
-	Action  string `json:"action"`
-}
-
-// WorkspaceResponse is a daemon API value.
-type WorkspaceResponse struct {
-	Workspace WorkspacePayload `json:"workspace"`
-}
-
-// WorkspaceSkillPayload is a daemon API value.
-type WorkspaceSkillPayload struct {
-	Name   string `json:"name"`
-	Dir    string `json:"dir"`
-	Source string `json:"source"`
-}

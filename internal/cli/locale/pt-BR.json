@@ -1,4 +1,11 @@
 {
+    "Read attempts of a case step": "Ler tentativas de uma etapa do caso",
+    "Read case events in time order": "Ler eventos do caso em ordem cronológica",
+    "Step identifier": "Identificador da etapa",
+    "Snapshot continuation": "Continuação do retrato",
+    "Page size, 1 to 100": "Tamanho da página, de 1 a 100",
+    "Event kinds to include": "Tipos de evento a incluir",
+    "Start at the oldest or newest page": "Começar pela página mais antiga ou mais recente",
     "Follow an alert through its work and result": "Acompanhar um alerta pelo trabalho e resultado",
     "Find cases by signal, state or agent": "Encontrar casos por sinal, estado ou agente",
     "Agent name; repeat to include several": "Nome do agente; repita para incluir vários",

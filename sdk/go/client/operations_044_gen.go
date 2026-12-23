@@ -117,6 +117,24 @@ func (c *Client) StreamAccountSignIn(ctx context.Context) (*Stream[StreamAccount
 	return newStream[StreamAccountSignInFrame](ctx, c, "GET", path, nil, nil, "streamAccountSignIn")
 }
 
+// StreamCasesParams carries the path, query, and header parameters.
+type StreamCasesParams struct {
+	Profile *string `url:"profile"`
+}
+
+// StreamCases Stream case revision changes
+func (c *Client) StreamCases(ctx context.Context, params StreamCasesParams) (*Stream[Change], error) {
+	path := "/api/cases/stream"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return newStream[Change](ctx, c, "GET", path, nil, nil, "streamCases")
+}
+
 // StreamCmdPaletteParams carries the path, query, and header parameters.
 type StreamCmdPaletteParams struct {
 	Workspace   string  `url:"workspace"`

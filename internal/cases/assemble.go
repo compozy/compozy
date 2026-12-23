@@ -9,6 +9,7 @@ import (
 )
 
 func Assemble(snapshot Snapshot) Case {
+	eventSnapshot := snapshot
 	c := Case{
 		Summary: snapshot.Summary,
 		Steps:   []Step{},
@@ -55,6 +56,11 @@ func Assemble(snapshot Snapshot) Case {
 	byID := make(map[string]int, len(attempts))
 	for i := range attempts {
 		byID[attempts[i].ID] = i
+		for j := 0; j < i; j++ {
+			if attempts[i].SessionID != "" && attempts[i].SessionID == attempts[j].SessionID {
+				attempts[j].Superseded = true
+			}
+		}
 	}
 	currentAttempts := slices.DeleteFunc(
 		slices.Clone(attempts),
@@ -128,7 +134,7 @@ func Assemble(snapshot Snapshot) Case {
 		}
 		if a.Deleted {
 			a.Session = nil
-			c.Gaps = append(c.Gaps, Gap{ID: stableID("gap", a.ID), Kind: "session_deleted"})
+			c.Gaps = append(c.Gaps, Gap{ID: stableID("gap", a.ID), Kind: "session_deleted", At: a.DeletedAt})
 		}
 		if _, ok := byID[a.CallerAttemptID]; !ok && a.Kind == "delegated" && !a.Denied {
 			c.Gaps = append(c.Gaps, Gap{ID: stableID("entry_gap", a.ID), Kind: "link_missing", At: a.StartedAt})
@@ -189,10 +195,7 @@ func Assemble(snapshot Snapshot) Case {
 		}
 	}
 	c.Counts.Attempts, c.Counts.Sessions, c.Counts.Gaps = len(attempts), len(sessions), len(c.Gaps)
-	c.NeedsOperator = slices.ContainsFunc(
-		attempts,
-		func(a AttemptRecord) bool { return a.WaitingOn == "operator" },
-	)
+	c.NeedsOperator = liveState(attempts) == "needs_operator"
 	c.State = caseState(currentAttempts, c.Outcome, end, currentByID)
 	// Live work counts in every period: a returned signal must not hide a session that still waits.
 	liveWork := liveState(attempts)
@@ -214,7 +217,7 @@ func Assemble(snapshot Snapshot) Case {
 	last := end
 	liveSelected := false
 	for _, a := range currentAttempts {
-		if live(a.Status) && (!liveSelected || laterAttempt(a, attempts[byID[last]])) {
+		if !a.Superseded && live(a.Status) && (!liveSelected || laterAttempt(a, attempts[byID[last]])) {
 			last = a.ID
 			liveSelected = true
 		}
@@ -243,6 +246,26 @@ func Assemble(snapshot Snapshot) Case {
 	}
 	c.WorkspaceIDs = uniqueKeys(c.WorkspaceIDs)
 	addBoundarySteps(&c)
+	c.Events = assembleEvents(eventSnapshot, attempts)
+	for _, a := range attempts {
+		caller, ok := byID[a.CallerAttemptID]
+		if !ok || a.Denied || attempts[caller].Denied || a.Kind != "delegated" || a.SessionID == "" ||
+			a.EndedAt == "" {
+			continue
+		}
+		c.Links = append(
+			c.Links,
+			Link{
+				ID:          "return_" + a.ID,
+				From:        a.ID,
+				To:          a.CallerAttemptID,
+				Kind:        "returned",
+				Evidence:    "recorded",
+				SourceField: "case_attempts.ended_at",
+				At:          a.EndedAt,
+			},
+		)
+	}
 	slices.SortFunc(c.Links, func(a, b Link) int { return cmp.Or(cmp.Compare(a.At, b.At), cmp.Compare(a.ID, b.ID)) })
 	slices.SortFunc(c.Gaps, func(a, b Gap) int { return cmp.Or(cmp.Compare(a.At, b.At), cmp.Compare(a.ID, b.ID)) })
 	return c

@@ -1821,6 +1821,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/cases/stream": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Stream case revision changes */
+    get: operations["streamCases"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/cases/{id}": {
     parameters: {
       query?: never;
@@ -1830,6 +1847,40 @@ export interface paths {
     };
     /** Read a case and its work history */
     get: operations["getCase"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cases/{id}/attempts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read attempts of a case step */
+    get: operations["getCaseAttempts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cases/{id}/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read case events in time order */
+    get: operations["getCaseEvents"];
     put?: never;
     post?: never;
     delete?: never;
@@ -10665,6 +10716,18 @@ export interface components {
     AccountBillingResponse: {
       url: string;
     };
+    AccountChange: {
+      approval?: components["schemas"]["ApprovalResult"] | null;
+      approval_id?: string;
+      computer_id?: string;
+      device_id?: string;
+      evict_remote?: boolean;
+      kind?: string;
+      payment_issue?: boolean | null;
+      plan?: string;
+      /** Format: uint64 */
+      security_epoch?: number;
+    };
     AccountCheckoutRequest: {
       interval: string;
     };
@@ -10706,6 +10769,11 @@ export interface components {
     AccountEmailPatchRequest: {
       marketing_opt_in: boolean | null;
       source?: string;
+    };
+    AccountEvent: {
+      data: components["schemas"]["AccountChange"];
+      event: string;
+      id: string;
     };
     AccountGrace: {
       message: string;
@@ -12008,6 +12076,11 @@ export interface components {
       code?: string;
       detail: string;
     };
+    AttemptsPage: {
+      attempts: components["schemas"]["Attempt"][];
+      next_cursor: string;
+      total: number;
+    };
     AttentionNotificationPayload: {
       agent_name?: string;
       badge?: string;
@@ -12409,6 +12482,7 @@ export interface components {
       closed_at?: string;
       counts: components["schemas"]["Counts"];
       current_step_id?: string;
+      events: components["schemas"]["CasesEvent"][];
       gaps: components["schemas"]["Gap"][];
       id: string;
       key_evidence: string;
@@ -12444,6 +12518,23 @@ export interface components {
     CasesAgentRef: {
       agent_name: string;
       role?: string;
+    };
+    CasesChange: {
+      case_id: string;
+      /** Format: int64 */
+      revision: number;
+    };
+    CasesEvent: {
+      at?: string;
+      attempt_id?: string;
+      evidence: string;
+      id: string;
+      kind: string;
+      outcome?: components["schemas"]["Outcome"] | null;
+      signal_key?: string;
+      stated_by?: string;
+      step_id?: string;
+      summary?: string;
     };
     CasesPage: {
       backfill_pending?: boolean;
@@ -12492,18 +12583,6 @@ export interface components {
     };
     ChainLocation: {
       next?: components["schemas"]["ComputerMoveParty"] | null;
-    };
-    Change: {
-      approval?: components["schemas"]["ApprovalResult"] | null;
-      approval_id?: string;
-      computer_id?: string;
-      device_id?: string;
-      evict_remote?: boolean;
-      kind?: string;
-      payment_issue?: boolean | null;
-      plan?: string;
-      /** Format: uint64 */
-      security_epoch?: number;
     };
     ChangeBasePayload: {
       merge_base_sha: string;
@@ -14132,10 +14211,12 @@ export interface components {
       tab_id: string;
       value: unknown;
     };
-    Event: {
-      data: components["schemas"]["Change"];
-      event: string;
-      id: string;
+    EventsPage: {
+      complete_from?: string;
+      events: components["schemas"]["CasesEvent"][];
+      next_cursor: string;
+      total: number;
+      total_unfiltered: number;
     };
     ExecutionAttemptSummaryPayload: {
       /** Format: int64 */
@@ -16227,6 +16308,7 @@ export interface components {
       id: string;
       kind: string;
       rule?: string;
+      sender?: components["schemas"]["Sender"] | null;
       source_field?: string;
       to: string;
     };
@@ -20833,6 +20915,10 @@ export interface components {
     };
     SendPromptResultResponse: {
       prompt: components["schemas"]["SendPromptResultPayload"];
+    };
+    Sender: {
+      session: components["schemas"]["SessionRef"] | null;
+      title: string;
     };
     Server: {
       also_in_compozy: boolean;
@@ -29574,7 +29660,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "text/event-stream": components["schemas"]["Event"];
+          "text/event-stream": components["schemas"]["AccountEvent"];
         };
       };
       /** @description Invalid account request */
@@ -40373,6 +40459,56 @@ export interface operations {
       };
     };
   };
+  streamCases: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Case identifiers and revisions without content */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/event-stream": components["schemas"]["CasesChange"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getCase: {
     parameters: {
       query?: {
@@ -40397,6 +40533,128 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Case"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getCaseAttempts: {
+    parameters: {
+      query: {
+        /** @description Snapshot continuation */
+        cursor?: string;
+        /** @description Page size, 1 to 100 */
+        limit?: number;
+        /** @description Step identifier */
+        step_id: string;
+        /** @description Include an accessible attempt in its first page */
+        attempt_id?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Case identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Case attempt page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AttemptsPage"];
+        };
+      };
+      /** @description Case is absent or inaccessible */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Invalid case filter or cursor */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Case ledger unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getCaseEvents: {
+    parameters: {
+      query?: {
+        /** @description Snapshot continuation */
+        cursor?: string;
+        /** @description Page size, 1 to 100 */
+        limit?: number;
+        /** @description Event kinds to include */
+        kind?: string[];
+        /** @description Start at the oldest or newest page */
+        from?: "start" | "end";
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Case identifier */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Case event page with filtered totals */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EventsPage"];
         };
       };
       /** @description Case is absent or inaccessible */
