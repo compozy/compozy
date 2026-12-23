@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -755,6 +756,69 @@ func TestBrowserInteractions(t *testing.T) {
 				if count := requests.Load() - before; count != 1 {
 					t.Fatalf("Got %d link requests, want one.", count)
 				}
+			}
+		}
+	})
+	t.Run("Should keep a page open while it starts hundreds of requests at once", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		const total = 600
+		var requests atomic.Int32
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/item" {
+				requests.Add(1)
+				return
+			}
+			fmt.Fprintf(w, `<!doctype html><script>
+				const items = Array.from({length: %d}, (_, i) => fetch("/item?" + i));
+				Promise.all(items).then(() => { document.body.dataset.done = "true"; });
+				</script><body>`, total)
+		}))
+		defer site.Close()
+		ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+		defer cancel()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL, Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		_, err = m.Wait(ctx, a, tab.TabID, WaitRequest{Selector: "body[data-done]", TimeoutMS: 30_000})
+		requireOK(t, err)
+		if got := requests.Load(); got != total {
+			t.Fatalf("The site received %d requests, want %d.", got, total)
+		}
+	})
+	t.Run("Should list every story link in page order when a table layout exceeds the budget", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		const stories = 30
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `<!doctype html><title>News</title><center><table><tr><td><table>`)
+			for i := range stories {
+				fmt.Fprintf(w, `<tr><td><span>%[1]d.</span></td><td><center><a href="/vote?%[1]d"><div title="upvote">
+					</div></a></center></td><td><span><a href="/story?%[1]d">Story %02[1]d has a headline of usual length</a>
+					<span>(<a href="/from?%[1]d"><span>example.org</span></a>)</span></span></td></tr>
+					<tr><td colspan="2"></td><td><span><span>%[1]d points</span> by <a href="/user?%[1]d">author%[1]d</a>
+					<span><a href="/item?%[1]d">3 hours ago</a></span> | <a href="/hide?%[1]d">hide</a> |
+					<a href="/item?%[1]d">Comments %02[1]d</a></span></td></tr><tr style="height:5px"></tr>`, i)
+			}
+			fmt.Fprint(w, `</table></td></tr></table></center>`)
+		}))
+		defer site.Close()
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL, Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		snap, err := m.Snapshot(ctx, a, tab.TabID, SnapshotRequest{})
+		requireOK(t, err)
+		if !slices.Contains(snap.Omitted, "tree") {
+			t.Fatalf("The fixture fits the budget with %d bytes.", len(snap.Tree))
+		}
+		rest := snap.Tree
+		for i := range stories {
+			for _, link := range []string{fmt.Sprintf(`link "Story %02d has`, i), fmt.Sprintf(`link "Comments %02d"`, i)} {
+				_, after, found := strings.Cut(rest, link)
+				if !found {
+					t.Fatalf("Missing or misplaced %s in:\n%s", link, snap.Tree)
+				}
+				rest = after
 			}
 		}
 	})

@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -2873,6 +2874,53 @@ func TestBrowserService(t *testing.T) {
 		if tab.blockedCount() != 1 {
 			t.Fatal("The tab lost the blocked navigation when Chromium canceled the request.")
 		}
+	})
+	t.Run("Should guard every request of a burst in order while Chromium delays its replies", func(t *testing.T) {
+		t.Parallel()
+		m, _, a, _ := loginService(t)
+		page := &runtimeTestPage{events: make(chan CDPEvent), runtime: RuntimeHeadless}
+		release, continued := make(chan struct{}), make(chan string, 1000)
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			return mockPage{PageDriver: page, call: func(
+				ctx context.Context, sid string, epoch uint64, method string, params, result any,
+			) error {
+				if args, ok := params.(map[string]string); ok && method == "Fetch.continueRequest" {
+					select {
+					case <-release:
+						continued <- args["requestId"]
+						return nil
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
+				return page.Call(ctx, sid, epoch, method, params, result)
+			}}, nil
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		view, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		for i := range cap(continued) {
+			params := fmt.Sprintf(`{"requestId":"%d","resourceType":"Fetch","request":{"url":"https://example.org/"}}`, i)
+			select {
+			case page.events <- CDPEvent{Method: cdpFetchRequestPaused, Params: json.RawMessage(params)}:
+			case <-ctx.Done():
+				t.Fatalf("The page stopped after %d queued requests.", i)
+			}
+		}
+		close(release)
+		for i := range cap(continued) {
+			select {
+			case id := <-continued:
+				if id != strconv.Itoa(i) {
+					t.Fatalf("Request %s passed the guard before request %d.", id, i)
+				}
+			case <-ctx.Done():
+				t.Fatalf("Request %d did not pass the guard.", i)
+			}
+		}
+		_, err = m.Get(ctx, a, view.TabID)
+		requireOK(t, err)
 	})
 	t.Run("Should retire an event worker after an invalid page event", func(t *testing.T) {
 		t.Parallel()
