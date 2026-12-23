@@ -5450,5 +5450,21 @@
     "service: read systemd unit": "service: falha ao ler a unidade do systemd",
     "service: read systemd main PID": "service: falha ao ler o PID principal do systemd",
     "service: create directory for %s": "service: falha ao criar a pasta para %s",
-    "service: write %s": "service: falha ao gravar %s"
+    "service: write %s": "service: falha ao gravar %s",
+    "cli: use \"session search <id> <query>\" for one session, or \"session search --all <query>\" for every session": "cli: use \"session search <id> <query>\" para uma sessão ou \"session search --all <query>\" para todas as sessões",
+    "cli: --match applies to one session and cannot be used with --all": "cli: --match vale para uma sessão e não pode ser usado com --all",
+    "cli: invalid --%s %q (allowed: include, only, exclude)": "cli: valor inválido em --%s: %q (valores aceitos: include, only, exclude)",
+    "cli: --limit must be from 1 to 50 with --all": "cli: com --all, use de 1 a 50 em --limit",
+    "cli: --%s requires --all": "cli: --%s exige --all",
+    "session.archived": "arquivada",
+    " (more results omitted; increase --limit)": " (aumente --limit para exibir os demais resultados)",
+    "Match": "Correspondência",
+    "Automation": "Automação",
+    "The filter %s:%s matches nothing with that name.": "O filtro %s:%s não corresponde a nenhum nome.",
+    "The filter %s:%s has a value that the search cannot use.": "A busca não pode usar o valor do filtro %s:%s.",
+    "Some messages can be missing. Text index: %s, %s of %s sessions.": "Algumas mensagens podem faltar. Índice de texto: %s, %s de %s sessões.",
+    "edit": "edição",
+    "execute": "execução",
+    "message": "mensagem",
+    "messages": "mensagens"
 }

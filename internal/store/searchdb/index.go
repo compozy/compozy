@@ -54,6 +54,8 @@ type Message struct {
 	Author     Author
 	OccurredAt int64
 	Content    string
+	// SenderTitle is the title that another session had when it sent the message.
+	SenderTitle string
 }
 
 // ToolTarget is one file or command with all its uses in a session.
@@ -82,7 +84,9 @@ type Entry struct {
 	Author     Author
 	OccurredAt int64
 	Content    string
-	Uses       []ToolUse
+	// SenderTitle is the title that another session had when it sent the message.
+	SenderTitle string
+	Uses        []ToolUse
 }
 
 // Page is one atomic step of a session: its rows and the progress that includes them.
@@ -138,6 +142,7 @@ func applyEntry(ctx context.Context, q *sqlcgen.Queries, sessionID string, entry
 	} else if err := q.UpsertMessage(ctx, sqlcgen.UpsertMessageParams{
 		SessionID: sessionID, EntryKey: entry.Key, Sequence: entry.Sequence,
 		Author: string(entry.Author), OccurredAt: entry.OccurredAt, Content: entry.Content,
+		SenderTitle: entry.SenderTitle,
 	}); err != nil {
 		return fmt.Errorf("store: save indexed message: %w", err)
 	}
@@ -265,7 +270,7 @@ func (s *Store) Messages(ctx context.Context, sessionID string) ([]Message, erro
 	for index, row := range rows {
 		messages[index] = Message{
 			EntryKey: row.EntryKey, Sequence: row.Sequence, Author: Author(row.Author),
-			OccurredAt: row.OccurredAt, Content: row.Content,
+			OccurredAt: row.OccurredAt, Content: row.Content, SenderTitle: row.SenderTitle,
 		}
 	}
 	return messages, nil

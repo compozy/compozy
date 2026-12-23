@@ -101,6 +101,21 @@ compozy session compact sess_1234 -o json
 
 HTTP e UDS oferecem `POST /api/workspaces/{workspace_id}/sessions/{session_id}/compact`. Os agentes usam `compozy__session_compact`. Um turno ativo ou outra compactação em andamento retorna `409 session_busy`. Se o agente não anunciar nenhum dos dois comandos, a resposta será `409 compaction_unsupported`. Uma sessão parada retorna `400 session_not_promptable`. A ferramenta nativa representa as duas primeiras recusas pelos códigos de erro estruturados `session_busy` e `compaction_unsupported`, sem usar o código genérico `tool_conflict`. Em `POST /api/tools/{id}/invoke`, elas chegam como respostas `409` com esses códigos. O CompozyOS registra o solicitante em `requested_by` (`cli`, `web`, `http`, `tool` ou `goal`) no evento `session.compaction.requested`. Consulte [Compactação de contexto](/docs/sessions/compaction#compact-now-experimental) para ver a solicitação, as respostas e os registros que ficam no histórico.
 
+## Encontre uma conversa anterior
+
+Busque nos títulos e nas mensagens de todas as sessões quando você não sabe em qual delas está o texto. A busca inclui sessões arquivadas e sessões em Mais tarde.
+
+```sh
+compozy session search --all "flaky playwright"
+compozy session search --all '"merge queue"' --all-workspaces -o json
+```
+
+Todas as palavras precisam estar na mesma mensagem ou no mesmo título, em qualquer ordem. A busca ignora maiúsculas e acentos, e as aspas mantêm uma frase exata. O comando busca no projeto atual. Use `--workspace` para outro projeto ou `--all-workspaces` para todos.
+
+HTTP e UDS oferecem `GET /api/sessions/search?q=flaky%20playwright`. A resposta tem uma linha para cada sessão de nível superior: `sessions` correspondem pelo título e `messages` correspondem pelo texto. `match.session_id` identifica a sessão que contém a mensagem, que pode ser um subagente da linha. `truncated` informa quais grupos têm mais resultados. `GET /api/sessions/search/preview` retorna as mensagens ao redor de um resultado. Os agentes usam `compozy__session_search_all`, que omite a própria sessão, exceto quando `include_self` é verdadeiro.
+
+O CompozyOS cria o índice de texto em segundo plano. Enquanto `index.state` não é `ready`, algumas mensagens podem faltar nos resultados. Os resultados por título são completos. Acompanhe o progresso com `compozy session search-index status`.
+
 ## Encontre uma mensagem no histórico preservado
 
 A busca cobre o histórico materializado que a sessão preserva, inclusive mensagens fora do trecho carregado no app web. Ela procura texto literal sem diferenciar maiúsculas de minúsculas. Cada resultado informa a sequência inicial estável da mensagem, o turno, o papel do remetente e um trecho de tamanho limitado.
@@ -111,6 +126,8 @@ compozy session outline <session-id> -o json
 ```
 
 Os endpoints equivalentes em HTTP e UDS são `GET /api/workspaces/{workspace_id}/sessions/{session_id}/transcript/search?q=lifecycle&limit=50` e `GET /api/workspaces/{workspace_id}/sessions/{session_id}/transcript/outline`. Os agentes usam `compozy__session_search` com `session_id`, `workspace` opcional, `q` e `limit` opcional. Também podem usar `compozy__session_outline` com `session_id` e `workspace` opcional.
+
+Use `--match words` (`match=words` em HTTP, UDS e na ferramenta nativa) para encontrar mensagens que têm todas as palavras, em qualquer ordem. Esse modo lê apenas o texto visível das mensagens do usuário e do assistente. Cada resultado também inclui `segments`, que marca as palavras encontradas. O padrão é `literal`.
 
 Após a atualização, as sessões preservadas do antigo registro da pasta pessoal do operador aparecem como sessões de **Usuário**, com `workspace_id` vazio. A identidade de criação original e a titularidade no banco de dados permanecem intactas. Consulte essas sessões em `GET /api/sessions/{session_id}/transcript`, `/transcript/search` ou `/transcript/outline`. O mesmo prefixo oferece `/status`, `/events`, `/history` e `/stream`. Os filtros de eventos, a seleção de arquivamento, os limites de paginação e os cursores de retomada do stream seguem as regras das rotas de projeto. Essas rotas HTTP e UDS aceitam apenas sessões sem projeto e aplicam o escopo de leitura do perfil selecionado. Na CLI, os comandos `session status`, `events` (inclusive `--follow`), `history`, `search` e `outline` selecionam automaticamente a rota adequada. As ferramentas nativas de sessão acessam essas rotas com `workspace: "@user"`.
 

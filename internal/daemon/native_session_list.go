@@ -129,16 +129,25 @@ func (n *daemonNativeTools) sessionList(
 func (n *daemonNativeTools) nativeCatalogPage(
 	ctx context.Context, scope toolspkg.Scope, pager core.SessionPageManager, query *session.ListQuery,
 ) (session.ListPage, error) {
-	var instances *core.AgentInstanceAPI
-	if n.deps.AgentInstances != nil {
-		instances = n.deps.AgentInstances()
-		actor := workspaceaccess.ActorRef{Kind: workspaceaccess.ActorAgentSession, Operator: scope.Operator,
-			SessionID: scope.SessionID, AgentName: scope.AgentName, WorkspaceID: scope.WorkspaceID}
-		if _, err := instances.ProjectCatalog(ctx, actor, query, false); err != nil {
-			return session.ListPage{}, err
-		}
+	instances, err := n.projectNativeCatalog(ctx, scope, query)
+	if err != nil {
+		return session.ListPage{}, err
 	}
 	return instances.CatalogPage(ctx, pager, query)
+}
+
+// projectNativeCatalog applies the instance access of the caller to query.
+func (n *daemonNativeTools) projectNativeCatalog(
+	ctx context.Context, scope toolspkg.Scope, query *session.ListQuery,
+) (*core.AgentInstanceAPI, error) {
+	if n.deps.AgentInstances == nil {
+		return nil, nil
+	}
+	instances := n.deps.AgentInstances()
+	actor := workspaceaccess.ActorRef{Kind: workspaceaccess.ActorAgentSession, Operator: scope.Operator,
+		SessionID: scope.SessionID, AgentName: scope.AgentName, WorkspaceID: scope.WorkspaceID}
+	_, err := instances.ProjectCatalog(ctx, actor, query, false)
+	return instances, err
 }
 
 func (n *daemonNativeTools) sessionListWorkspaceID(

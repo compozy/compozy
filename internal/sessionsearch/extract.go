@@ -14,7 +14,7 @@ import (
 const (
 	// indexFormat identifies the rules in this file. A new value reads each session again. A change of
 	// compozy_search_key needs a new database instead, because the stored index has the older keys.
-	indexFormat = 1
+	indexFormat = 2
 	// maxContentBytes keeps one pasted file from filling the index.
 	maxContentBytes = 1 << 20
 	// moveSeparator joins the two paths of a move in the stored target.
@@ -34,6 +34,9 @@ func indexEntry(source *transcript.FinishedEntry) searchdb.Entry {
 	entry.Content = indexText(transcript.UIMessageText(*source.Message))
 	if source.Kind == transcript.EntryKindUser {
 		entry.Author = messageAuthor(*source.Message)
+		if entry.Author == searchdb.AuthorSession {
+			entry.SenderTitle = source.Message.OutlineOrigin().TitleAtSend
+		}
 		return entry
 	}
 	entry.Uses = toolUses(source.Message.Parts)

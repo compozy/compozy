@@ -70,6 +70,49 @@ func TestSearchDatabaseText(t *testing.T) {
 		assertMatches(t, database, map[string]int{"wording": 0}, map[string]int{"resume": 0})
 	})
 
+	t.Run("Should give the newest candidates of the permitted sessions only", func(t *testing.T) {
+		t.Parallel()
+		database, _ := openTestStore(t)
+		var entries []Entry
+		for index, content := range []string{"flaky one", "flaky two", "flaky three"} {
+			entry := message(content, int64(index+1), content)
+			entry.OccurredAt = int64(index + 1)
+			entries = append(entries, entry)
+		}
+		apply(t, database, "sess-in", entries...)
+		outside := message("outside", 1, "flaky outside")
+		outside.OccurredAt = 100
+		apply(t, database, "sess-out", outside)
+		for _, tc := range []struct {
+			name    string
+			phrases []string
+			limit   int
+			want    []string
+			more    bool
+		}{
+			{name: "text", phrases: []string{"flaky"}, limit: 2, want: []string{"flaky three", "flaky two"}, more: true},
+			{name: "every phrase", phrases: []string{"flaky", "one"}, limit: 2, want: []string{"flaky one"}},
+			{name: "syntax as text", phrases: []string{`flaky" OR "one`}, limit: 2},
+			{name: "newest", limit: 3, want: []string{"flaky three", "flaky two", "flaky one"}},
+		} {
+			var got []string
+			more, err := database.SearchMessages(t.Context(),
+				TextQuery{SessionIDs: []string{"sess-in"}, Phrases: tc.phrases, Limit: tc.limit},
+				func(found *Candidate) { got = append(got, found.Content) })
+			if err != nil || more != tc.more || !reflect.DeepEqual(got, tc.want) {
+				t.Errorf(
+					"%s: candidates = %q, more = %t, error = %v, want %q, %t",
+					tc.name,
+					got,
+					more,
+					err,
+					tc.want,
+					tc.more,
+				)
+			}
+		}
+	})
+
 	t.Run("Should have no copy of removed text in the files", func(t *testing.T) {
 		t.Parallel()
 		database, path := openTestStore(t)

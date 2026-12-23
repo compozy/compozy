@@ -220,3 +220,12 @@ WHERE sessions.id = sqlc.arg(id)
 -- name: SetSubagentSessionName :execrows
 UPDATE sessions SET name = sqlc.arg(name), updated_at = MAX(updated_at, sqlc.arg(now))
 WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id) AND spawn_role = 'subagent';
+
+-- name: ListSessionThreadEdges :many
+SELECT id, CAST(parent_session_id AS TEXT) AS parent_id, lineage_kind AS kind
+FROM sessions
+WHERE parent_session_id > ''
+UNION ALL
+SELECT child_session_id, source_session_id, kind
+FROM session_derivations
+WHERE kind = 'continue' AND child_deleted_at IS NOT NULL;

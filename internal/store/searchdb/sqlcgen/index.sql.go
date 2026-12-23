@@ -236,19 +236,58 @@ func (q *Queries) ListIndexedSessions(ctx context.Context) ([]IndexedSession, er
 	return items, nil
 }
 
+const listMessagesByID = `-- name: ListMessagesByID :many
+SELECT id, session_id, entry_key, sequence, author, occurred_at, content, sender_title
+FROM messages
+WHERE id IN (SELECT value FROM json_each(?1))
+`
+
+func (q *Queries) ListMessagesByID(ctx context.Context, ids any) ([]Message, error) {
+	rows, err := q.db.QueryContext(ctx, listMessagesByID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Message{}
+	for rows.Next() {
+		var i Message
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.EntryKey,
+			&i.Sequence,
+			&i.Author,
+			&i.OccurredAt,
+			&i.Content,
+			&i.SenderTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSessionMessages = `-- name: ListSessionMessages :many
-SELECT entry_key, sequence, author, occurred_at, content
+SELECT entry_key, sequence, author, occurred_at, content, sender_title
 FROM messages
 WHERE session_id = ?1
 ORDER BY sequence
 `
 
 type ListSessionMessagesRow struct {
-	EntryKey   string
-	Sequence   int64
-	Author     string
-	OccurredAt int64
-	Content    string
+	EntryKey    string
+	Sequence    int64
+	Author      string
+	OccurredAt  int64
+	Content     string
+	SenderTitle string
 }
 
 func (q *Queries) ListSessionMessages(ctx context.Context, sessionID string) ([]ListSessionMessagesRow, error) {
@@ -266,6 +305,7 @@ func (q *Queries) ListSessionMessages(ctx context.Context, sessionID string) ([]
 			&i.Author,
 			&i.OccurredAt,
 			&i.Content,
+			&i.SenderTitle,
 		); err != nil {
 			return nil, err
 		}
@@ -414,29 +454,32 @@ func (q *Queries) SaveIndexedSession(ctx context.Context, arg SaveIndexedSession
 }
 
 const upsertMessage = `-- name: UpsertMessage :exec
-INSERT INTO messages (session_id, entry_key, sequence, author, occurred_at, content)
+INSERT INTO messages (session_id, entry_key, sequence, author, occurred_at, content, sender_title)
 VALUES (
 	?1, ?2, ?3, ?4,
-	?5, ?6
+	?5, ?6, ?7
 )
 ON CONFLICT (session_id, entry_key) DO UPDATE SET
 	sequence = excluded.sequence,
 	author = excluded.author,
 	occurred_at = excluded.occurred_at,
-	content = excluded.content
+	content = excluded.content,
+	sender_title = excluded.sender_title
 WHERE messages.content <> excluded.content
 	OR messages.author <> excluded.author
 	OR messages.sequence <> excluded.sequence
 	OR messages.occurred_at <> excluded.occurred_at
+	OR messages.sender_title <> excluded.sender_title
 `
 
 type UpsertMessageParams struct {
-	SessionID  string
-	EntryKey   string
-	Sequence   int64
-	Author     string
-	OccurredAt int64
-	Content    string
+	SessionID   string
+	EntryKey    string
+	Sequence    int64
+	Author      string
+	OccurredAt  int64
+	Content     string
+	SenderTitle string
 }
 
 func (q *Queries) UpsertMessage(ctx context.Context, arg UpsertMessageParams) error {
@@ -447,6 +490,7 @@ func (q *Queries) UpsertMessage(ctx context.Context, arg UpsertMessageParams) er
 		arg.Author,
 		arg.OccurredAt,
 		arg.Content,
+		arg.SenderTitle,
 	)
 	return err
 }

@@ -186,6 +186,31 @@ arrive as `409` responses carrying those codes. CompozyOS records who asked as
 The request, its responses, and what it leaves in the transcript are in
 [Context compaction](/docs/sessions/compaction#compact-now-experimental).
 
+## Find a past conversation
+
+Search the titles and the messages of every session when you do not know which one has the text.
+Archived sessions and sessions in Later are included.
+
+```sh
+compozy session search --all "flaky playwright"
+compozy session search --all '"merge queue"' --all-workspaces -o json
+```
+
+Every word must be in the same message or title, in any order. The search ignores case and accents,
+and quotes keep a phrase together. The command searches the current project. Use `--workspace` for
+another project or `--all-workspaces` for all of them.
+
+HTTP and UDS expose `GET /api/sessions/search?q=flaky%20playwright`. The answer has one row for each
+top-level session: `sessions` match by title and `messages` match by their text. `match.session_id`
+names the session that has the message, which can be a subagent of the row. `truncated` tells which
+groups have more results. `GET /api/sessions/search/preview` returns the messages around a match.
+Agents use `compozy__session_search_all`, which leaves out the calling session unless
+`include_self` is true.
+
+CompozyOS builds the text index in the background. While `index.state` is not `ready`, some messages
+can be missing from the results. Title results are complete. Check the progress with
+`compozy session search-index status`.
+
 ## Find a message in retained history
 
 Search covers the session's retained materialized transcript, including messages outside the
@@ -201,6 +226,10 @@ The HTTP and UDS twins are `GET /api/workspaces/{workspace_id}/sessions/{session
 and `GET /api/workspaces/{workspace_id}/sessions/{session_id}/transcript/outline`.
 Agents use `compozy__session_search` with `session_id`, optional `workspace`, `q` and optional
 `limit`, or `compozy__session_outline` with `session_id` and optional `workspace`.
+
+Add `--match words` (`match=words` in HTTP, UDS and the native tool) to find messages that have every
+word in any order. This mode reads only the visible text of user and assistant messages. Each
+match also has `segments`, which mark the words found. The default is `literal`.
 
 Sessions retained from the former operator-home registration appear as **User** sessions after
 upgrade (empty `workspace_id`). Their original creation identity and database ownership remain

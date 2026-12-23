@@ -9,13 +9,14 @@ CREATE TABLE indexed_sessions (
 ) STRICT;
 
 CREATE TABLE messages (
-	id          INTEGER PRIMARY KEY,
-	session_id  TEXT NOT NULL REFERENCES indexed_sessions(session_id) ON DELETE CASCADE,
-	entry_key   TEXT NOT NULL,
-	sequence    INTEGER NOT NULL,
-	author      TEXT NOT NULL CHECK (author IN ('operator', 'agent', 'session', 'automation')),
-	occurred_at INTEGER NOT NULL,
-	content     TEXT NOT NULL,
+	id           INTEGER PRIMARY KEY,
+	session_id   TEXT NOT NULL REFERENCES indexed_sessions(session_id) ON DELETE CASCADE,
+	entry_key    TEXT NOT NULL,
+	sequence     INTEGER NOT NULL,
+	author       TEXT NOT NULL CHECK (author IN ('operator', 'agent', 'session', 'automation')),
+	occurred_at  INTEGER NOT NULL,
+	content      TEXT NOT NULL,
+	sender_title TEXT NOT NULL DEFAULT '',
 	UNIQUE (session_id, entry_key)
 ) STRICT;
 

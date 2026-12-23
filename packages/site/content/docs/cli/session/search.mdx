@@ -7,6 +7,10 @@ description: "Search the full retained session transcript"
 
 Search the full retained session transcript
 
+### Synopsis
+
+Search the retained transcript of one session. With --all, search the titles and the messages of every session, and give only the query.
+
 ```
 compozy session search <id> <query> [flags]
 ```
@@ -15,13 +19,26 @@ compozy session search <id> <query> [flags]
 
 ```
   compozy session search sess_1234 lifecycle --limit 50 -o json
+
+  # Find messages that have both words, in any order
+  compozy session search sess_1234 "flaky playwright" --match words
+
+  # Search every session of the current project
+  compozy session search --all "flaky playwright"
 ```
 
 ### Options
 
 ```
-  -h, --help        help for search
-      --limit int   Maximum matches (1 to 1000); omitted matches set truncated (default 200)
+      --all                Search every session; the command then takes only the query
+      --all-profiles       Read across every profile and include owner labels
+      --all-workspaces     With --all, search every project
+      --archive string     With --all, archived sessions (include|only|exclude) (default "include")
+  -h, --help               help for search
+      --later string       With --all, sessions parked in Later (include|only|exclude) (default "include")
+      --limit int          Maximum matches (1 to 1000); omitted matches set truncated. With --all, results in each group (1 to 50, default 20) (default 200)
+      --match string       How to match the query in one session (literal|words) (default "literal")
+      --workspace string   With --all, search another project (ID, name, or path)
 ```
 
 ### Options inherited from parent commands

@@ -66,6 +66,7 @@ type stubClient struct {
 	getSessionUsageTurnsFn        func(context.Context, string) (contract.SessionUsageTurnsResponse, error)
 	searchSessionTranscriptFn     func(context.Context, string, transcript.SearchQuery) (contract.SessionTranscriptSearchResponse, error)
 	getSessionOutlineFn           func(context.Context, string) (contract.SessionTranscriptOutlineResponse, error)
+	searchSessionsFn              func(context.Context, SessionSearchAllQuery) (contract.SessionSearchResponse, error)
 	getSessionSearchIndexFn       func(context.Context) (contract.SessionSearchIndexStatus, error)
 	rebuildSessionSearchIndexFn   func(context.Context) (contract.SessionSearchIndexStatus, error)
 	statusFn                      func(context.Context) (StatusRecord, error)
@@ -3366,6 +3367,16 @@ func (s *stubClient) SearchSessionTranscript(
 		return s.searchSessionTranscriptFn(ctx, id, query)
 	}
 	return contract.SessionTranscriptSearchResponse{}, errors.New("unexpected SearchSessionTranscript call")
+}
+
+func (s *stubClient) SearchSessions(
+	ctx context.Context,
+	query SessionSearchAllQuery,
+) (contract.SessionSearchResponse, error) {
+	if s.searchSessionsFn != nil {
+		return s.searchSessionsFn(ctx, query)
+	}
+	return contract.SessionSearchResponse{}, errors.New("unexpected SearchSessions call")
 }
 
 func (s *stubClient) GetSessionOutline(

@@ -171,7 +171,7 @@ JOIN transcript_entries AS e ON e.entry_key = recent.entry_key
 ORDER BY e.start_sequence DESC;
 
 -- name: ListTranscriptSearchCandidates :many
-SELECT entry_key, part_count, complete, message_json, start_sequence, turn_id
+SELECT entry_key, kind, part_count, complete, message_json, start_sequence, turn_id
 FROM transcript_entries
 WHERE message_json IS NOT NULL AND start_sequence > sqlc.arg(after_sequence)
 ORDER BY start_sequence ASC

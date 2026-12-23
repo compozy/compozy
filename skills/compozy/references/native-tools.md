@@ -158,7 +158,7 @@ Session tools: `compozy__session_list`, `compozy__session_create`, `compozy__ses
 `compozy__session_checkpoints`, `compozy__session_rewind_preview`, `compozy__session_rewind`,
 `compozy__session_continue`, `compozy__session_fork`,
 `compozy__session_compact`, `compozy__session_status`, `compozy__session_history`,
-`compozy__session_events`, `compozy__session_describe`, `compozy__session_health`, `compozy__session_runtime_set`,
+`compozy__session_events`, `compozy__session_search`, `compozy__session_search_all`, `compozy__session_describe`, `compozy__session_health`, `compozy__session_runtime_set`,
 `compozy__session_runtime_clear`, `compozy__session_archive`,
 `compozy__session_unarchive`, `compozy__session_archive_stopped`, `compozy__session_cleanup`, `compozy__session_later`, `compozy__session_resume_later`, `compozy__session_pin`, `compozy__session_unpin`, `compozy__session_mark_seen`, `compozy__session_rename`, `compozy__session_reparent`, `compozy__session_move_to_profile`, `compozy__session_wait`,
 `compozy__session_computer_move_propose`, `compozy__session_computer_move_start`,

@@ -12,8 +12,10 @@ import (
 
 var errSessionSearchIndexUnavailable = errors.New("api: session search index is unavailable")
 
-// SessionSearchIndexService reports the text index and builds it again.
+// SessionSearchIndexService searches the text of every session, reports its index and builds it again.
 type SessionSearchIndexService interface {
+	Search(ctx context.Context, request sessionsearch.Request) (sessionsearch.Result, error)
+	Preview(ctx context.Context, request sessionsearch.PreviewRequest) (sessionsearch.Preview, error)
 	Status(ctx context.Context) (sessionsearch.Status, error)
 	Rebuild(ctx context.Context) error
 }

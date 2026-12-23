@@ -221,6 +221,10 @@ func (x *Indexer) updateHidden(change func()) error {
 func (x *Indexer) Serves(sessionID string) bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	return x.servesLocked(sessionID)
+}
+
+func (x *Indexer) servesLocked(sessionID string) bool {
 	if x.store == nil || !x.compared || x.reset != "" {
 		return false
 	}

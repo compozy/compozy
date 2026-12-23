@@ -3,6 +3,7 @@ package searchtext
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -21,8 +22,37 @@ func Fold(text string) string {
 
 // MatchKey returns the form that comparisons use. It is Fold without the final composition, so that
 // a part of a text always has a key inside the key of that text.
+//
+// An ASCII character has no accent and never joins the text before it, so each ASCII run folds alone.
+// A search folds thousands of messages, and most of their text is ASCII.
 func MatchKey(text string) string {
-	return strings.Map(foldRune, norm.NFD.String(text))
+	plain := asciiRun(text)
+	if plain == len(text) {
+		return strings.ToLower(text)
+	}
+	var key strings.Builder
+	key.Grow(len(text))
+	for text != "" {
+		key.WriteString(strings.ToLower(text[:plain]))
+		text = text[plain:]
+		other := strings.IndexFunc(text, func(char rune) bool { return char < utf8.RuneSelf })
+		if other < 0 {
+			other = len(text)
+		}
+		key.WriteString(strings.Map(foldRune, norm.NFD.String(text[:other])))
+		text = text[other:]
+		plain = asciiRun(text)
+	}
+	return key.String()
+}
+
+func asciiRun(text string) int {
+	for index := range len(text) {
+		if text[index] >= utf8.RuneSelf {
+			return index
+		}
+	}
+	return len(text)
 }
 
 func foldRune(char rune) rune {

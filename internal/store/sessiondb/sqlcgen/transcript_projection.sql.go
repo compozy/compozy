@@ -994,7 +994,7 @@ func (q *Queries) ListTranscriptOutlineCandidates(ctx context.Context, arg ListT
 }
 
 const listTranscriptSearchCandidates = `-- name: ListTranscriptSearchCandidates :many
-SELECT entry_key, part_count, complete, message_json, start_sequence, turn_id
+SELECT entry_key, kind, part_count, complete, message_json, start_sequence, turn_id
 FROM transcript_entries
 WHERE message_json IS NOT NULL AND start_sequence > ?1
 ORDER BY start_sequence ASC
@@ -1008,6 +1008,7 @@ type ListTranscriptSearchCandidatesParams struct {
 
 type ListTranscriptSearchCandidatesRow struct {
 	EntryKey      string         `json:"entry_key"`
+	Kind          string         `json:"kind"`
 	PartCount     int64          `json:"part_count"`
 	Complete      int64          `json:"complete"`
 	MessageJson   sql.NullString `json:"message_json"`
@@ -1026,6 +1027,7 @@ func (q *Queries) ListTranscriptSearchCandidates(ctx context.Context, arg ListTr
 		var i ListTranscriptSearchCandidatesRow
 		if err := rows.Scan(
 			&i.EntryKey,
+			&i.Kind,
 			&i.PartCount,
 			&i.Complete,
 			&i.MessageJson,

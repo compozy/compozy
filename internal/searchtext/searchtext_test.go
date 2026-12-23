@@ -237,6 +237,37 @@ func TestSegments(t *testing.T) {
 	}
 }
 
+func TestSnippet(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, text, query, want string
+	}{
+		{name: "Should keep a short text on one line", text: " the\nflaky\ttest ", query: "flaky", want: "the flaky test"},
+		{name: "Should mark both removed ends", text: "aaaaaaaa flaky bbbbbbbb", query: "flaky", want: "…"},
+		{name: "Should return nothing for empty text", text: " \n ", query: "flaky"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const limit = 14
+			got, segments := Snippet(tc.text, Words(tc.query), limit)
+			if joined := joinSegments(segments); joined != got {
+				t.Fatalf("joined segments = %q, want the snippet %q", joined, got)
+			}
+			if tc.want != ellipsis {
+				if got != tc.want {
+					t.Fatalf("Snippet() = %q, want %q", got, tc.want)
+				}
+				return
+			}
+			if !strings.HasPrefix(got, ellipsis) || !strings.HasSuffix(got, ellipsis) ||
+				!strings.Contains(got, tc.query) {
+				t.Fatalf("Snippet() = %q, want %q between two marks", got, tc.query)
+			}
+		})
+	}
+}
+
 func joinSegments(segments []Segment) string {
 	var joined strings.Builder
 	for _, segment := range segments {

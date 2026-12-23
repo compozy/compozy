@@ -5644,6 +5644,154 @@ func TestSessionNavigationCommands(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should forward the match mode only when the person selects one", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			args []string
+			want transcript.SearchMatchMode
+		}{
+			{args: nil, want: transcript.SearchMatchLiteral},
+			{args: []string{"--match", "words"}, want: transcript.SearchMatchWords},
+		} {
+			var got transcript.SearchQuery
+			deps := newWorkspaceTestDeps(t, &stubClient{
+				searchSessionTranscriptFn: func(
+					_ context.Context, _ string, query transcript.SearchQuery,
+				) (contract.SessionTranscriptSearchResponse, error) {
+					got = query
+					return contract.SessionTranscriptSearchResponse{}, nil
+				},
+			})
+			args := append([]string{"session", "search", "sess-1", "flaky playwright", "-o", "json"}, tc.args...)
+			if _, _, err := executeRootCommand(t, deps, args...); err != nil {
+				t.Fatalf("%v error = %v", args, err)
+			}
+			if got.Match != tc.want || got.Limit != 200 || got.Query != "flaky playwright" {
+				t.Fatalf("%v query = %+v, want match %q and limit 200", args, got, tc.want)
+			}
+		}
+	})
+	t.Run("Should search every session and keep the answer in JSON", func(t *testing.T) {
+		t.Parallel()
+		answer := sessionSearchAnswer()
+		for _, tc := range []struct {
+			name string
+			args []string
+			want SessionSearchAllQuery
+		}{
+			{
+				name: "defaults",
+				want: SessionSearchAllQuery{Archive: "include", Later: "include", Limit: 20},
+			},
+			{
+				name: "selected scope",
+				args: []string{"--workspace", "ws-a", "--archive", "exclude", "--later", "only", "--limit", "50"},
+				want: SessionSearchAllQuery{Workspace: "ws-a", Archive: "exclude", Later: "only", Limit: 50},
+			},
+			{
+				name: "every project",
+				args: []string{"--all-workspaces", "--limit", "1"},
+				want: SessionSearchAllQuery{Archive: "include", Later: "include", Limit: 1},
+			},
+		} {
+			var got SessionSearchAllQuery
+			deps := newWorkspaceTestDeps(t, &stubClient{
+				searchSessionsFn: func(
+					_ context.Context, query SessionSearchAllQuery,
+				) (contract.SessionSearchResponse, error) {
+					got = query
+					return answer, nil
+				},
+			})
+			tc.want.Text = "flaky playwright"
+			if tc.name == "defaults" {
+				current, err := deps.getwd()
+				if err != nil {
+					t.Fatal(err)
+				}
+				tc.want.Workspace = current
+			}
+			args := append([]string{"session", "search", "--all", "flaky playwright", "-o", "json"}, tc.args...)
+			stdout, _, err := executeRootCommand(t, deps, args...)
+			if err != nil {
+				t.Fatalf("%s error = %v", tc.name, err)
+			}
+			if got != tc.want {
+				t.Fatalf("%s query = %+v, want %+v", tc.name, got, tc.want)
+			}
+			var printed, want any
+			encoded, err := json.Marshal(answer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(
+				json.Unmarshal([]byte(stdout), &printed),
+				json.Unmarshal(encoded, &want),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(printed, want) {
+				t.Fatalf("%s JSON = %s, want the answer without changes: %s", tc.name, stdout, encoded)
+			}
+		}
+	})
+	t.Run("Should print the author, the date and the text of each match", func(t *testing.T) {
+		t.Parallel()
+		answer := sessionSearchAnswer()
+		answer.Query.Filters = []contract.SessionSearchFilter{{
+			Key: "from", Value: "me", Status: contract.SessionSearchFilterInvalidValue,
+		}}
+		answer.Index.State = contract.SessionSearchIndexBuilding
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			searchSessionsFn: func(context.Context, SessionSearchAllQuery) (contract.SessionSearchResponse, error) {
+				return answer, nil
+			},
+			listWorkspacesFn: func(context.Context) ([]WorkspaceRecord, error) {
+				return []WorkspaceRecord{{ID: "ws-a", Name: "storefront"}}, nil
+			},
+		})
+		stdout, _, err := executeRootCommand(t, deps, "session", "search", "--all", "flaky playwright")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"2 sessions", "3 messages", "sess-title", "sess-text", "storefront", "archived",
+			"You · Apr 02 · the flaky playwright run", "from:me", "2 of 5 sessions",
+		} {
+			if !strings.Contains(stdout, want) {
+				t.Fatalf("output has no %q:\n%s", want, stdout)
+			}
+		}
+	})
+	t.Run("Should refuse the arguments of the other search form", func(t *testing.T) {
+		t.Parallel()
+		const usage = "session search --all <query>"
+		for _, tc := range []struct {
+			args []string
+			want string
+		}{
+			{[]string{"needle"}, usage},
+			{[]string{"sess-1", "needle", "again"}, usage},
+			{[]string{"--all"}, usage},
+			{[]string{"--all", "sess-1", "needle"}, usage},
+			{[]string{"--all", "needle", "--match", "words"}, "--match"},
+			{[]string{"--all", "needle", "--limit", "51"}, "--limit"},
+			{[]string{"--all", "needle", "--limit", "0"}, "--limit"},
+			{[]string{"--all", "needle", "--archive", "all"}, "--archive"},
+			{[]string{"sess-1", "needle", "--archive", "only"}, "--archive requires --all"},
+			{[]string{"sess-1", "needle", "--later", "only"}, "--later requires --all"},
+			{[]string{"sess-1", "needle", "--workspace", "ws-a"}, "--workspace requires --all"},
+			{[]string{"sess-1", "needle", "--all-workspaces"}, "--all-workspaces requires --all"},
+			{[]string{"sess-1", "needle", "--all-profiles"}, "--all-profiles requires --all"},
+		} {
+			args := append([]string{"session", "search"}, tc.args...)
+			_, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, &stubClient{}), args...)
+			failure, ok := errors.AsType[*commandExitError](err)
+			if !ok || failure.cliExitCode() != 2 || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("%v error = %v, want a usage error with %q", args, err, tc.want)
+			}
+		}
+	})
 	t.Run("Should refuse invalid search bounds before calling the daemon", func(t *testing.T) {
 		t.Parallel()
 		for _, args := range [][]string{{"session", "search", "sess-1", " "}, {"session", "search", "sess-1", "x", "--limit", "1001"}, {"session", "search", "sess-1", "x", "--limit", "-1"}} {
@@ -5652,6 +5800,47 @@ func TestSessionNavigationCommands(t *testing.T) {
 			}
 		}
 	})
+}
+
+// sessionSearchAnswer has one session that matches by its title and one that matches by its text.
+func sessionSearchAnswer() contract.SessionSearchResponse {
+	const snippet = "the flaky playwright run"
+	return contract.SessionSearchResponse{
+		Query: contract.SessionSearchQuery{
+			Terms:   []contract.SessionSearchTerm{{Text: "flaky"}, {Text: "playwright"}},
+			Filters: []contract.SessionSearchFilter{},
+		},
+		Sessions: []contract.SessionSearchSessionResult{{
+			Session: contract.SessionPayload{
+				ID: "sess-title", Name: "Flaky playwright", AgentName: "coder", WorkspaceID: "ws-a",
+				State: session.StateStopped, ArchivedAt: new(fixedTestNow),
+			},
+			TitleSegments: []contract.SessionSearchSegment{{Text: "Flaky playwright", Hit: true}},
+			MatchCount:    1, Score: 3000,
+		}},
+		Messages: []contract.SessionSearchMessageResult{{
+			Session: contract.SessionPayload{
+				ID: "sess-text", Name: "Tests", AgentName: "coder", WorkspaceID: "ws-a", State: session.StateActive,
+			},
+			Match: contract.SessionSearchMatch{
+				SessionID: "sess-text",
+				Sequence:  7,
+				Author:    contract.SessionSearchAuthorOperator,
+				At:        fixedTestNow.Add(-24 * time.Hour),
+				Snippet:   snippet,
+				Segments: []contract.SessionSearchSegment{
+					{Text: "the "},
+					{Text: "flaky playwright", Hit: true},
+					{Text: " run"},
+				},
+			},
+			MatchCount: 2, Score: 203,
+		}},
+		Targets: []contract.SessionSearchTargetResult{},
+		Index: contract.SessionSearchIndexSummary{
+			State: contract.SessionSearchIndexReady, IndexedSessions: 2, TotalSessions: 5,
+		},
+	}
 }
 
 func continuedRecord(replayed bool) SessionDeriveRecord {

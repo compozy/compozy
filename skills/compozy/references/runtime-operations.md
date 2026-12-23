@@ -2006,6 +2006,29 @@ through its `through_sequence` before treating the view as current. Rewind and c
 projection generation atomically while preserving the active turn; archived event history
 remains available explicitly. Log resume positions now use stable monotonic sequences.
 
+### Find a past conversation
+
+Use `compozy__session_search_all` when you do not know which session has the text. It reads the
+titles and the messages of every session of one project, archived sessions included. Input: `q`
+(1–512 bytes, words and `"exact phrases"`), optional `workspace`, `archive`
+(`include`, `only`, `exclude`), `include_self` and `limit` (results in each group, default 10,
+maximum 50). The calling session is absent unless `include_self` is true.
+
+Each row is one top-level session. `sessions` match by title, `messages` match by their text, and a
+session is in one group only. `match.session_id` can name a session under the row: use that ID and
+`match.sequence` to read around the match. Then call `compozy__session_search` with `match: "words"`
+and the same `q`, or `compozy__session_history`. `truncated` names the groups with more results.
+
+Read `query.filters` when a result is empty: a filter with a status other than `applied` gives empty
+groups. When `index.state` is not `ready`, some messages can be missing. Title results stay complete.
+`compozy session search-index status -o json` shows the progress, and
+`compozy session search-index rebuild` deletes only the text index and reads the sessions again.
+
+The CLI twin is `compozy session search --all "<query>" -o json`. It searches the current project;
+`--workspace <ref>` selects another one and `--all-workspaces` selects all. HTTP and UDS use
+`GET /api/sessions/search` and `GET /api/sessions/search/preview?session_id=<id>&sequence=<n>&q=<query>`.
+A connected phone cannot use these routes.
+
 ### Navigate a session's retained history
 
 Use `compozy__session_search` (`session_id`, optional `workspace`, literal `q`, optional
@@ -2014,6 +2037,9 @@ Use `compozy__session_search` (`session_id`, optional `workspace`, literal `q`, 
 maximum 1000, query 1–4096 bytes. Matching is case-insensitive and treats wildcard characters
 literally. An empty array is a valid no-match result. Results use stable message start
 sequences in chronological order and never include another workspace's session.
+Set `match` to `words` (CLI `--match words`) to find messages that have every word, in any order
+and without regard to accents. Quotes keep a phrase together. A `words` search reads only the visible
+text of user and assistant messages, and each match adds `segments`, which mark the words found.
 
 Use `compozy__session_outline` (`session_id`, optional `workspace`) for the full retained
 sent-message trail, including peer messages and extension notices. Each entry has

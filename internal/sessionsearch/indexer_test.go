@@ -241,13 +241,16 @@ func TestIndexerRemoval(t *testing.T) {
 		// change is what a session operation does between Remove and the next mark.
 		change   func(library *library)
 		wantText []string
+		// wantFound has the sessions that a search for the kept text gives after the change.
+		wantFound []string
 	}{
 		{name: "Should give nothing after a delete", change: func(l *library) { l.remove("sess-a") }},
 		{name: "Should give nothing after a clear", change: func(l *library) { l.clear("sess-a") }},
 		{
-			name:     "Should give only the kept text after a rewind",
-			change:   func(l *library) { l.rewind("sess-a", 1) },
-			wantText: []string{kept},
+			name:      "Should give only the kept text after a rewind",
+			change:    func(l *library) { l.rewind("sess-a", 1) },
+			wantText:  []string{kept},
+			wantFound: []string{"sess-a"},
 		},
 		{
 			name: "Should give only the new session after a profile move",
@@ -255,6 +258,7 @@ func TestIndexerRemoval(t *testing.T) {
 				l.remove("sess-a")
 				l.say("sess-moved", kept)
 			},
+			wantFound: []string{"sess-moved"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -270,12 +274,17 @@ func TestIndexerRemoval(t *testing.T) {
 			if reads := library.reads("sess-a"); reads != 1 {
 				t.Fatalf("session was read %d times before the change, want 1", reads)
 			}
+			assertFinds(t, x, library, removed)
+			assertFinds(t, x, library, kept)
 			tc.change(library)
 			x.MarkPending(t.Context(), "sess-a")
 			closeIndexer(t, x)
 
 			restarted := startIndexer(t, path, library)
 			waitForState(t, restarted, StateReady)
+			assertFinds(t, restarted, library, removed)
+			assertNoPreview(t, restarted, removed)
+			assertFinds(t, restarted, library, kept, tc.wantFound...)
 			closeIndexer(t, restarted)
 			assertIndexed(t, path, "sess-a", tc.wantText...)
 			assertNoText(t, path, removed)
@@ -338,6 +347,9 @@ func TestIndexerRemoval(t *testing.T) {
 		if x.Serves("sess-a") || !x.Serves("sess-b") {
 			t.Fatal("Serves() must refuse only the session that waits for repair")
 		}
+		assertFinds(t, x, library, removed)
+		assertFinds(t, x, library, kept, "sess-b")
+		assertNoPreview(t, x, removed)
 		closeIndexer(t, x)
 
 		restarted := newTestIndexer(path, library)
@@ -562,18 +574,34 @@ func newLibrary() *library { return &library{sessions: make(map[string]*conversa
 func (l *library) say(sessionID string, texts ...string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	session := l.open(sessionID)
+	for _, text := range texts {
+		session.add(transcript.EntryKindUser, time.Unix(session.last+1, 0), text)
+	}
+}
+
+func (l *library) post(sessionID string, kind transcript.EntryKind, at time.Time, text string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.open(sessionID).add(kind, at, text)
+}
+
+// open needs the lock of the library.
+func (l *library) open(sessionID string) *conversation {
 	session := l.sessions[sessionID]
 	if session == nil {
 		session = &conversation{generation: 1, updatedAt: time.Now().Add(-time.Hour)}
 		l.sessions[sessionID] = session
 	}
-	for _, text := range texts {
-		session.last++
-		session.entries = append(session.entries, transcript.FinishedEntry{
-			Key: fmt.Sprintf("entry-%d", session.last), StartSequence: session.last, UpdatedSequence: session.last,
-			Kind: transcript.EntryKindUser, At: time.Unix(session.last, 0), Message: textMessage(text),
-		})
-	}
+	return session
+}
+
+func (c *conversation) add(kind transcript.EntryKind, at time.Time, text string) {
+	c.last++
+	c.entries = append(c.entries, transcript.FinishedEntry{
+		Key: fmt.Sprintf("entry-%d", c.last), StartSequence: c.last, UpdatedSequence: c.last,
+		Kind: kind, At: at, Message: textMessage(text),
+	})
 }
 
 func (l *library) change(sessionID string, change func(*conversation)) {

@@ -14,6 +14,7 @@ type sessionClientAPI interface {
 		string,
 		transcript.SearchQuery,
 	) (contract.SessionTranscriptSearchResponse, error)
+	SearchSessions(context.Context, SessionSearchAllQuery) (contract.SessionSearchResponse, error)
 	GetSessionOutline(context.Context, string) (contract.SessionTranscriptOutlineResponse, error)
 	GetSessionSearchIndex(context.Context) (contract.SessionSearchIndexStatus, error)
 	RebuildSessionSearchIndex(context.Context) (contract.SessionSearchIndexStatus, error)

@@ -47,6 +47,7 @@ var singleResultSession = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDSessionPromptCancel:                SingleResultMinimal,
 	toolspkg.ToolIDSessionReorder:                     SingleResultMinimal,
 	toolspkg.ToolIDSessionSearch:                      SingleResultContent,
+	toolspkg.ToolIDSessionSearchAll:                   SingleResultContent,
 	toolspkg.ToolIDSessionSideOpen:                    SingleResultMinimal,
 	toolspkg.ToolIDSessionSidePromote:                 SingleResultContent,
 	toolspkg.ToolIDSessionSideDelete:                  SingleResultMinimal,

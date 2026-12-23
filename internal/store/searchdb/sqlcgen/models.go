@@ -15,13 +15,14 @@ type IndexedSession struct {
 }
 
 type Message struct {
-	ID         int64
-	SessionID  string
-	EntryKey   string
-	Sequence   int64
-	Author     string
-	OccurredAt int64
-	Content    string
+	ID          int64
+	SessionID   string
+	EntryKey    string
+	Sequence    int64
+	Author      string
+	OccurredAt  int64
+	Content     string
+	SenderTitle string
 }
 
 type MessagesFt struct {

@@ -81,24 +81,11 @@ func (h *BaseHandlers) sessionCatalogPageResponse(
 	page session.ListPage,
 	skipTotal, includeHealth bool,
 ) (contract.SessionCatalogResponse, error) {
-	project := func(infos []*session.Info) ([]contract.SessionPayload, error) {
-		result := make([]contract.SessionPayload, 0, len(infos))
-		for chunk := range slices.Chunk(infos, session.MaxListLimit) {
-			rows, err := h.sessionPayloadsWithOptionalHealth(ctx, chunk, includeHealth)
-			if err != nil {
-				return nil, err
-			}
-			ApplySessionPlacements(rows, page.Placements)
-			slimMobileSessionRows(ctx, rows)
-			result = append(result, rows...)
-		}
-		return result, nil
-	}
-	payloads, err := project(page.Sessions)
+	payloads, err := h.sessionCatalogRows(ctx, page.Sessions, page.Placements, includeHealth)
 	if err != nil {
 		return contract.SessionCatalogResponse{}, err
 	}
-	ancestors, err := project(page.Ancestors)
+	ancestors, err := h.sessionCatalogRows(ctx, page.Ancestors, page.Placements, includeHealth)
 	if err != nil {
 		return contract.SessionCatalogResponse{}, err
 	}
@@ -121,6 +108,26 @@ func (h *BaseHandlers) sessionCatalogPageResponse(
 			Limit:    page.Limit,
 		},
 	}, nil
+}
+
+// sessionCatalogRows decorates rows in batches that the health read accepts.
+func (h *BaseHandlers) sessionCatalogRows(
+	ctx context.Context,
+	infos []*session.Info,
+	placements map[string]store.SessionPlacement,
+	includeHealth bool,
+) ([]contract.SessionPayload, error) {
+	result := make([]contract.SessionPayload, 0, len(infos))
+	for chunk := range slices.Chunk(infos, session.MaxListLimit) {
+		rows, err := h.sessionPayloadsWithOptionalHealth(ctx, chunk, includeHealth)
+		if err != nil {
+			return nil, err
+		}
+		ApplySessionPlacements(rows, placements)
+		slimMobileSessionRows(ctx, rows)
+		result = append(result, rows...)
+	}
+	return result, nil
 }
 
 func isSessionListWorkspaceError(err error) bool {

@@ -6,12 +6,16 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionsearch"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
@@ -19,6 +23,26 @@ type searchIndexStub struct {
 	status     sessionsearch.Status
 	rebuilds   int
 	rebuildErr error
+	// result and preview answer the reads. err replaces both.
+	result   sessionsearch.Result
+	preview  sessionsearch.Preview
+	err      error
+	searches []sessionsearch.Request
+	previews []sessionsearch.PreviewRequest
+}
+
+func (s *searchIndexStub) Search(
+	_ context.Context, request sessionsearch.Request,
+) (sessionsearch.Result, error) {
+	s.searches = append(s.searches, request)
+	return s.result, s.err
+}
+
+func (s *searchIndexStub) Preview(
+	_ context.Context, request sessionsearch.PreviewRequest,
+) (sessionsearch.Preview, error) {
+	s.previews = append(s.previews, request)
+	return s.preview, s.err
 }
 
 func (s *searchIndexStub) Status(context.Context) (sessionsearch.Status, error) { return s.status, nil }
@@ -99,6 +123,255 @@ func TestBaseHandlersSessionSearchIndex(t *testing.T) {
 		recorder := perform(t, service, http.MethodPost, "/index/rebuild")
 		if recorder.Code != http.StatusInternalServerError || recorder.Body.Len() == 0 {
 			t.Fatalf("status = %d, body = %s, want 500 with an error", recorder.Code, recorder.Body)
+		}
+	})
+}
+
+// searchCatalogStub keeps the queries that select the permitted sessions and the rows.
+type searchCatalogStub struct {
+	*apitestutil.StubSessionManager
+	rows    []*session.Info
+	queries []session.ListQuery
+	ids     []string
+}
+
+func (s *searchCatalogStub) SearchableSessions(
+	_ context.Context, query session.ListQuery,
+) ([]session.SearchableSession, error) {
+	s.queries = append(s.queries, query)
+	return []session.SearchableSession{{ID: "sess-a", RootID: "sess-a", TitleMatch: true}}, nil
+}
+
+func (s *searchCatalogStub) SearchResultPage(
+	_ context.Context, query session.ListQuery, ids []string,
+) (session.ListPage, error) {
+	s.queries, s.ids = append(s.queries, query), ids
+	return session.ListPage{Sessions: s.rows}, nil
+}
+
+func newSearchFixture(t *testing.T, service *searchIndexStub, catalog *searchCatalogStub) handlerFixture {
+	t.Helper()
+	if catalog.StubSessionManager == nil {
+		catalog.StubSessionManager = &apitestutil.StubSessionManager{}
+	}
+	f := newHandlerFixture(
+		t, catalog.StubSessionManager, apitestutil.StubObserver{}, apitestutil.StubWorkspaceService{},
+	)
+	f.Handlers.Sessions, f.Handlers.SessionSearchIndex = catalog, service
+	f.Engine.GET("/search", f.Handlers.SearchSessions)
+	f.Engine.GET("/search/preview", f.Handlers.PreviewSessionSearch)
+	return f
+}
+
+func decodeSearchError(t *testing.T, recorder *httptest.ResponseRecorder) contract.ErrorPayload {
+	t.Helper()
+	var body contract.ErrorPayload
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode error: %v, body = %s", err, recorder.Body)
+	}
+	return body
+}
+
+// Invariant: the route gives the engine one resolved scope, answers with rows of that scope only, and
+// names each refused parameter. Owner: the shared API handlers.
+func TestBaseHandlersSearchSessions(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should search every shelf and drop a session that left the scope", func(t *testing.T) {
+		t.Parallel()
+		service := &searchIndexStub{result: sessionsearch.Result{
+			Sessions: []sessionsearch.SessionHit{{SessionID: "sess-a", Title: "Needle", MatchCount: 2, Score: 9}},
+			Messages: []sessionsearch.MessageHit{{SessionID: "sess-gone", Title: "Gone"}},
+			Index:    sessionsearch.Status{State: sessionsearch.StateReady, IndexedSessions: 1, TotalSessions: 1},
+		}}
+		catalog := &searchCatalogStub{rows: []*session.Info{{
+			ID: "sess-a", Name: "Needle", AgentName: "coder", ProfileID: store.DefaultProfileID,
+			WorkspaceID: "ws-a", State: session.StateStopped,
+		}}}
+		f := newSearchFixture(t, service, catalog)
+		recorder := performRequest(t, f.Engine, http.MethodGet, "/search?q=needle&all_workspaces=true", nil)
+		if recorder.Code != http.StatusOK || len(service.searches) != 1 {
+			t.Fatalf("status = %d, searches = %d, body = %s", recorder.Code, len(service.searches), recorder.Body)
+		}
+		var body contract.SessionSearchResponse
+		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if len(body.Sessions) != 1 || body.Sessions[0].Session.ID != "sess-a" || body.Sessions[0].MatchCount != 2 ||
+			body.Messages == nil || len(body.Messages) != 0 || body.Targets == nil || body.Query.Filters == nil {
+			t.Fatalf("body = %s, want sess-a only and empty lists", recorder.Body)
+		}
+		request := service.searches[0]
+		if request.Text != "needle" || request.Limit != sessionsearch.DefaultLimit ||
+			!slices.Equal(catalog.ids, []string{"sess-a", "sess-gone"}) {
+			t.Fatalf("request = %+v, rows = %v", request, catalog.ids)
+		}
+		if _, err := request.Scope.SearchableSessions(t.Context(), "needle"); err != nil {
+			t.Fatal(err)
+		}
+		for index := range catalog.queries {
+			query := &catalog.queries[index]
+			if query.ReadScope.ProfileID != store.DefaultProfileID || !query.AllWorkspaces ||
+				query.Archive != session.ArchiveInclude || query.Later != session.LaterInclude {
+				t.Fatalf("query %d = %+v, want one scope with every shelf", index, *query)
+			}
+		}
+		if words := catalog.queries[1].Search; words != "needle" || catalog.queries[0].Search != "" {
+			t.Fatalf("catalog words = %q, want the text only for the permitted sessions", words)
+		}
+	})
+
+	for _, tc := range []struct {
+		name, query, code, field string
+		err                      error
+	}{
+		{
+			name: "a text without a word", query: "q=from:me", err: sessionsearch.ErrQueryRequired,
+			code: contract.SessionSearchQueryRequiredCode,
+		},
+		{
+			name: "a long text", query: "q=a", err: sessionsearch.ErrQueryTooLong,
+			code: contract.SessionSearchQueryTooLongCode,
+		},
+		{
+			name: "a limit that is not a number", query: "q=a&limit=many",
+			code: contract.SessionSearchParameterInvalidCode, field: "limit",
+		},
+		{
+			name: "a limit out of range", query: "q=a&limit=51", err: sessionsearch.ErrLimitInvalid,
+			code: contract.SessionSearchParameterInvalidCode, field: "limit",
+		},
+		{
+			name: "an unknown shelf", query: "q=a&archive=all",
+			code: contract.SessionSearchParameterInvalidCode, field: "archive",
+		},
+		{
+			name: "a parameter of the session list", query: "q=a&cursor=x",
+			code: contract.SessionSearchParameterInvalidCode, field: "cursor",
+		},
+	} {
+		t.Run("Should refuse "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newSearchFixture(t, &searchIndexStub{err: tc.err}, &searchCatalogStub{})
+			recorder := performRequest(t, f.Engine, http.MethodGet, "/search?all_workspaces=true&"+tc.query, nil)
+			body := decodeSearchError(t, recorder)
+			if recorder.Code != http.StatusBadRequest || body.Code != tc.code || body.Field != tc.field ||
+				body.Error == "" {
+				t.Fatalf("status = %d, body = %+v, want 400 %s for %q", recorder.Code, body, tc.code, tc.field)
+			}
+		})
+	}
+}
+
+// Invariant: a preview reads a session only when a search can show it to the caller.
+// Owner: the shared API handlers.
+func TestBaseHandlersPreviewSessionSearch(t *testing.T) {
+	t.Parallel()
+	newInfo := func(change func(*session.Info)) *session.Info {
+		info := &session.Info{
+			ID: "sess-a", AgentName: "coder", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-a",
+			Type: session.SessionTypeUser, State: session.StateStopped,
+		}
+		change(info)
+		return info
+	}
+	newFixture := func(t *testing.T, service *searchIndexStub, info *session.Info) handlerFixture {
+		t.Helper()
+		return newSearchFixture(t, service, &searchCatalogStub{StubSessionManager: &apitestutil.StubSessionManager{
+			StatusFn: func(context.Context, string) (*session.Info, error) { return info, nil },
+		}})
+	}
+
+	t.Run("Should give the engine the message and the text", func(t *testing.T) {
+		t.Parallel()
+		service := &searchIndexStub{preview: sessionsearch.Preview{SessionID: "sess-a", MatchCount: 3}}
+		f := newFixture(t, service, newInfo(func(*session.Info) {}))
+		recorder := performRequest(
+			t, f.Engine, http.MethodGet, "/search/preview?session_id=sess-a&sequence=7&q=needle", nil,
+		)
+		var body contract.SessionSearchPreviewResponse
+		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if recorder.Code != http.StatusOK || body.MatchCount != 3 || body.Messages == nil || body.Matches == nil {
+			t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body)
+		}
+		if len(service.previews) != 1 || service.previews[0].Text != "needle" ||
+			service.previews[0].Sequence == nil || *service.previews[0].Sequence != 7 {
+			t.Fatalf("previews = %+v", service.previews)
+		}
+	})
+
+	for _, tc := range []struct {
+		name   string
+		change func(*session.Info)
+	}{
+		{"of another profile", func(info *session.Info) { info.ProfileID = "01ARZ3NDEKTSV4RRFFQ69G5FAV" }},
+		{"that is a side chat", func(info *session.Info) {
+			info.Lineage = &store.SessionLineage{ParentSessionID: "sess-b", Kind: store.LineageKindSide}
+		}},
+		{"that writes a title", func(info *session.Info) {
+			info.Lineage = &store.SessionLineage{
+				ParentSessionID: "sess-b", Kind: store.LineageKindSpawn, SpawnRole: session.SpawnRoleAutoTitle,
+			}
+		}},
+		{"that checks other work", func(info *session.Info) {
+			info.Type, info.VerdictOnly = session.SessionTypeSystem, true
+		}},
+	} {
+		t.Run("Should not read a session "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			service := &searchIndexStub{}
+			f := newFixture(t, service, newInfo(tc.change))
+			recorder := performRequest(t, f.Engine, http.MethodGet, "/search/preview?session_id=sess-a", nil)
+			if body := decodeSearchError(t, recorder); recorder.Code != http.StatusNotFound || body.Error == "" {
+				t.Fatalf("status = %d, body = %+v, want 404", recorder.Code, body)
+			}
+			if len(service.previews) != 0 {
+				t.Fatalf("previews = %+v, want no read", service.previews)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name, query, code, field string
+		err                      error
+		status                   int
+	}{
+		{
+			name: "a message that is gone", query: "session_id=sess-a&sequence=7", err: sessionsearch.ErrMatchGone,
+			status: http.StatusConflict, code: contract.SessionSearchMatchGoneCode,
+		},
+		{
+			name: "a request without a session", query: "q=needle", status: http.StatusBadRequest,
+			code: contract.SessionSearchParameterInvalidCode, field: "session_id",
+		},
+		{
+			name: "a sequence that is not a number", query: "session_id=sess-a&sequence=last",
+			status: http.StatusBadRequest, code: contract.SessionSearchParameterInvalidCode, field: "sequence",
+		},
+	} {
+		t.Run("Should report "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, &searchIndexStub{err: tc.err}, newInfo(func(*session.Info) {}))
+			recorder := performRequest(t, f.Engine, http.MethodGet, "/search/preview?"+tc.query, nil)
+			body := decodeSearchError(t, recorder)
+			if recorder.Code != tc.status || body.Code != tc.code || body.Field != tc.field {
+				t.Fatalf("status = %d, body = %+v, want %d %s", recorder.Code, body, tc.status, tc.code)
+			}
+		})
+	}
+
+	t.Run("Should refuse a search and a preview without an index", func(t *testing.T) {
+		t.Parallel()
+		f := newSearchFixture(t, &searchIndexStub{}, &searchCatalogStub{})
+		f.Handlers.SessionSearchIndex = nil
+		for _, path := range []string{"/search?q=a&all_workspaces=true", "/search/preview?session_id=sess-a"} {
+			recorder := performRequest(t, f.Engine, http.MethodGet, path, nil)
+			if body := decodeSearchError(t, recorder); recorder.Code != http.StatusServiceUnavailable ||
+				!strings.Contains(body.Error, "index") {
+				t.Fatalf("%s = %d %+v, want 503", path, recorder.Code, body)
+			}
 		}
 	})
 }

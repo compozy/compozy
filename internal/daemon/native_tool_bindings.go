@@ -34,7 +34,7 @@ func (n *daemonNativeTools) bindings() map[toolspkg.ToolID]nativeToolBinding {
 	addNativeToolBindings(bindings, n.sessionMonitorToolBindings(availability.sessionMonitors))
 	addNativeToolBindings(bindings, n.sessionProcessToolBindings())
 	addNativeToolBindings(bindings, n.sessionInputToolBindings(availability.sessions))
-	addNativeToolBindings(bindings, n.sessionNavigationToolBindings(availability.sessions))
+	addNativeToolBindings(bindings, n.sessionNavigationToolBindings(availability.sessions, availability.sessionCatalog))
 	addNativeToolBindings(
 		bindings,
 		n.sessionOrchestrationToolBindings(

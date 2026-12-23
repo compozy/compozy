@@ -49,20 +49,22 @@ DELETE FROM messages WHERE session_id = sqlc.arg(session_id);
 DELETE FROM tool_targets WHERE session_id = sqlc.arg(session_id);
 
 -- name: UpsertMessage :exec
-INSERT INTO messages (session_id, entry_key, sequence, author, occurred_at, content)
+INSERT INTO messages (session_id, entry_key, sequence, author, occurred_at, content, sender_title)
 VALUES (
 	sqlc.arg(session_id), sqlc.arg(entry_key), sqlc.arg(sequence), sqlc.arg(author),
-	sqlc.arg(occurred_at), sqlc.arg(content)
+	sqlc.arg(occurred_at), sqlc.arg(content), sqlc.arg(sender_title)
 )
 ON CONFLICT (session_id, entry_key) DO UPDATE SET
 	sequence = excluded.sequence,
 	author = excluded.author,
 	occurred_at = excluded.occurred_at,
-	content = excluded.content
+	content = excluded.content,
+	sender_title = excluded.sender_title
 WHERE messages.content <> excluded.content
 	OR messages.author <> excluded.author
 	OR messages.sequence <> excluded.sequence
-	OR messages.occurred_at <> excluded.occurred_at;
+	OR messages.occurred_at <> excluded.occurred_at
+	OR messages.sender_title <> excluded.sender_title;
 
 -- name: DeleteMessage :exec
 DELETE FROM messages WHERE session_id = sqlc.arg(session_id) AND entry_key = sqlc.arg(entry_key);
@@ -100,10 +102,15 @@ WHERE tool_targets.id = sqlc.arg(id);
 DELETE FROM tool_targets WHERE id = sqlc.arg(id) AND uses = 0;
 
 -- name: ListSessionMessages :many
-SELECT entry_key, sequence, author, occurred_at, content
+SELECT entry_key, sequence, author, occurred_at, content, sender_title
 FROM messages
 WHERE session_id = sqlc.arg(session_id)
 ORDER BY sequence;
+
+-- name: ListMessagesByID :many
+SELECT id, session_id, entry_key, sequence, author, occurred_at, content, sender_title
+FROM messages
+WHERE id IN (SELECT value FROM json_each(sqlc.arg(ids)));
 
 -- name: ListSessionToolTargets :many
 SELECT kind, action, target, uses, last_sequence, last_at

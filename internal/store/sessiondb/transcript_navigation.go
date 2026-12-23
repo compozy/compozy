@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/searchtext"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb/sqlcgen"
 	"github.com/compozy/compozy/internal/transcript"
@@ -75,6 +77,10 @@ func queryTranscriptSearch(
 	if err != nil {
 		return transcript.SearchResult{}, err
 	}
+	find := literalMatch(query.Query)
+	if query.Match == transcript.SearchMatchWords {
+		find = wordsMatch(query.Query)
+	}
 	result := transcript.SearchResult{Matches: make([]transcript.SearchMatch, 0, query.Limit)}
 	err = readTranscriptNavigation(ctx, db, func(queries *sqlcgen.Queries) error {
 		var cursor int64
@@ -91,7 +97,7 @@ func queryTranscriptSearch(
 				if decodeErr != nil {
 					return decodeErr
 				}
-				if match, found := navigationMatch(message, query.Query); found {
+				if match, found := find(transcript.EntryKind(row.Kind), message); found {
 					if len(result.Matches) == query.Limit {
 						result.Truncated = true
 						return nil
@@ -210,10 +216,53 @@ func readTranscriptProjection(
 	return nil
 }
 
+// messageTextField is the type of a visible text part, and its name in a match.
+const messageTextField = "text"
+
+type transcriptMatcher func(transcript.EntryKind, transcript.UIMessage) (transcript.SearchMatch, bool)
+
+func literalMatch(query string) transcriptMatcher {
+	return func(_ transcript.EntryKind, message transcript.UIMessage) (transcript.SearchMatch, bool) {
+		return navigationMatch(message, query)
+	}
+}
+
+// wordsMatch reads only the visible text of a message, as the search across sessions does, so that
+// both name the same messages.
+func wordsMatch(query string) transcriptMatcher {
+	terms := searchtext.Words(query)
+	return func(kind transcript.EntryKind, message transcript.UIMessage) (transcript.SearchMatch, bool) {
+		if kind != transcript.EntryKindUser && kind != transcript.EntryKindAssistant {
+			return transcript.SearchMatch{}, false
+		}
+		text := transcript.UIMessageText(message)
+		if !searchtext.Matches(text, terms) {
+			return transcript.SearchMatch{}, false
+		}
+		match := transcript.SearchMatch{Field: messageTextField}
+		var segments []searchtext.Segment
+		match.Snippet, segments = searchtext.Snippet(text, terms, 200)
+		for _, segment := range segments {
+			match.Segments = append(match.Segments, transcript.SearchSegment(segment))
+		}
+		for index := range message.Parts {
+			// The words can be in different parts. The first part with a word is where the reader starts.
+			part := &message.Parts[index]
+			if part.Type == messageTextField && slices.ContainsFunc(terms, func(term searchtext.Term) bool {
+				return searchtext.Matches(part.Text, []searchtext.Term{term})
+			}) {
+				match.PartIndex = &index
+				break
+			}
+		}
+		return match, true
+	}
+}
+
 func navigationMatch(message transcript.UIMessage, query string) (transcript.SearchMatch, bool) {
 	for index, part := range message.Parts {
 		for _, field := range []struct{ name, text string }{
-			{"text", part.Text}, {sessionEventPayloadTitleKey, part.Title}, {"tool_name", part.ToolName},
+			{messageTextField, part.Text}, {sessionEventPayloadTitleKey, part.Title}, {"tool_name", part.ToolName},
 			{"filename", part.Filename},
 			{"error", part.ErrorText}, {"input", string(part.Input)}, {"output", string(part.Output)},
 		} {

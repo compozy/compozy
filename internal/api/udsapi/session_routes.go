@@ -194,12 +194,15 @@ func registerSessionLifecycleRoutes(sessions gin.IRouter, handlers *Handlers) {
 	sessions.POST("/:session_id/unarchive", handlers.UnarchiveSession)
 }
 
-// registerSessionHistoryCleanupRoutes keeps the archived-history cleanup plan, status and stop together.
+// registerSessionSearchRoutes has only static paths, which come before the session ID parameter.
 func registerSessionSearchRoutes(sessions gin.IRouter, handlers *Handlers) {
+	sessions.GET("/search", handlers.SearchSessions)
+	sessions.GET("/search/preview", handlers.PreviewSessionSearch)
 	sessions.GET("/search/index", handlers.GetSessionSearchIndex)
 	sessions.POST("/search/index/rebuild", handlers.RebuildSessionSearchIndex)
 }
 
+// registerSessionHistoryCleanupRoutes keeps the archived-history cleanup plan, status and stop together.
 func registerSessionHistoryCleanupRoutes(sessions gin.IRouter, handlers *Handlers) {
 	sessions.GET("/history-cleanup", handlers.GetSessionHistoryCleanup)
 	sessions.POST("/history-cleanup", handlers.PlanSessionHistoryCleanup)

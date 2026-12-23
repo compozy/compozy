@@ -35872,6 +35872,12 @@
           "role": {
             "type": "string"
           },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/SearchSegment"
+            },
+            "type": "array"
+          },
           "sequence": {
             "format": "int64",
             "type": "integer"
@@ -35906,6 +35912,20 @@
         "required": [
           "matches",
           "truncated"
+        ],
+        "type": "object"
+      },
+      "SearchSegment": {
+        "properties": {
+          "hit": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
         ],
         "type": "object"
       },
@@ -42476,6 +42496,52 @@
         ],
         "type": "object"
       },
+      "SessionSearchChild": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title_segments": {
+            "items": {
+              "$ref": "#/components/schemas/SearchSegment"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "agent_name",
+          "session_id",
+          "title_segments"
+        ],
+        "type": "object"
+      },
+      "SessionSearchFilter": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "applied",
+              "unknown_value",
+              "invalid_value"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "status",
+          "value"
+        ],
+        "type": "object"
+      },
       "SessionSearchIndexStatus": {
         "properties": {
           "failed_sessions": {
@@ -42514,6 +42580,387 @@
           "size_bytes",
           "state",
           "total_sessions"
+        ],
+        "type": "object"
+      },
+      "SessionSearchIndexSummary": {
+        "properties": {
+          "indexed_sessions": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "building",
+              "degraded",
+              "unavailable"
+            ],
+            "type": "string"
+          },
+          "total_sessions": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "indexed_sessions",
+          "state",
+          "total_sessions"
+        ],
+        "type": "object"
+      },
+      "SessionSearchMatch": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "author": {
+            "enum": [
+              "operator",
+              "agent",
+              "session",
+              "automation"
+            ],
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/SearchSegment"
+            },
+            "type": "array"
+          },
+          "sender_title": {
+            "type": "string"
+          },
+          "sequence": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "session_title": {
+            "type": "string"
+          },
+          "snippet": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "author",
+          "segments",
+          "sequence",
+          "session_id",
+          "snippet"
+        ],
+        "type": "object"
+      },
+      "SessionSearchMessageResult": {
+        "properties": {
+          "match": {
+            "$ref": "#/components/schemas/SessionSearchMatch"
+          },
+          "match_count": {
+            "type": "integer"
+          },
+          "score": {
+            "format": "double",
+            "type": "number"
+          },
+          "session": {
+            "$ref": "#/components/schemas/SessionPayload"
+          }
+        },
+        "required": [
+          "match",
+          "match_count",
+          "score",
+          "session"
+        ],
+        "type": "object"
+      },
+      "SessionSearchPreviewMessage": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "author": {
+            "enum": [
+              "operator",
+              "agent",
+              "session",
+              "automation"
+            ],
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/SearchSegment"
+            },
+            "type": "array"
+          },
+          "selected": {
+            "type": "boolean"
+          },
+          "sender_title": {
+            "type": "string"
+          },
+          "sequence": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "author",
+          "segments",
+          "sequence"
+        ],
+        "type": "object"
+      },
+      "SessionSearchPreviewResponse": {
+        "properties": {
+          "match_count": {
+            "type": "integer"
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/SessionSearchPreviewMessage"
+            },
+            "type": "array"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/SessionSearchPreviewMessage"
+            },
+            "type": "array"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "match_count",
+          "matches",
+          "messages",
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "SessionSearchQuery": {
+        "properties": {
+          "filters": {
+            "items": {
+              "$ref": "#/components/schemas/SessionSearchFilter"
+            },
+            "type": "array"
+          },
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/SessionSearchTerm"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "filters",
+          "terms"
+        ],
+        "type": "object"
+      },
+      "SessionSearchResponse": {
+        "properties": {
+          "index": {
+            "$ref": "#/components/schemas/SessionSearchIndexSummary"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/SessionSearchMessageResult"
+            },
+            "type": "array"
+          },
+          "query": {
+            "$ref": "#/components/schemas/SessionSearchQuery"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionSearchSessionResult"
+            },
+            "type": "array"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/SessionSearchTargetResult"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "$ref": "#/components/schemas/SessionSearchTruncated"
+          }
+        },
+        "required": [
+          "index",
+          "messages",
+          "query",
+          "sessions",
+          "targets",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "SessionSearchSessionResult": {
+        "properties": {
+          "child": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionSearchChild"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "match_count": {
+            "type": "integer"
+          },
+          "score": {
+            "format": "double",
+            "type": "number"
+          },
+          "session": {
+            "$ref": "#/components/schemas/SessionPayload"
+          },
+          "title_segments": {
+            "items": {
+              "$ref": "#/components/schemas/SearchSegment"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "match_count",
+          "score",
+          "session",
+          "title_segments"
+        ],
+        "type": "object"
+      },
+      "SessionSearchTargetMatch": {
+        "properties": {
+          "action": {
+            "enum": [
+              "read",
+              "edit",
+              "write",
+              "delete",
+              "move",
+              "execute"
+            ],
+            "type": "string"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "file",
+              "command"
+            ],
+            "type": "string"
+          },
+          "sequence": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "session_title": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "uses": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "at",
+          "kind",
+          "sequence",
+          "session_id",
+          "target",
+          "uses"
+        ],
+        "type": "object"
+      },
+      "SessionSearchTargetResult": {
+        "properties": {
+          "match": {
+            "$ref": "#/components/schemas/SessionSearchTargetMatch"
+          },
+          "match_count": {
+            "type": "integer"
+          },
+          "score": {
+            "format": "double",
+            "type": "number"
+          },
+          "session": {
+            "$ref": "#/components/schemas/SessionPayload"
+          }
+        },
+        "required": [
+          "match",
+          "match_count",
+          "score",
+          "session"
+        ],
+        "type": "object"
+      },
+      "SessionSearchTerm": {
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "SessionSearchTruncated": {
+        "properties": {
+          "messages": {
+            "type": "boolean"
+          },
+          "sessions": {
+            "type": "boolean"
+          },
+          "targets": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "messages",
+          "sessions",
+          "targets"
         ],
         "type": "object"
       },
@@ -98599,6 +99046,355 @@
         ]
       }
     },
+    "/api/sessions/search": {
+      "get": {
+        "operationId": "searchSessions",
+        "parameters": [
+          {
+            "description": "Text to find, 1 to 512 bytes. Every word must match in one message or title. Supports \"exact phrase\", from:, project:, agent:, before:, after:, is:, file: and cmd:",
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Results in each group, 1 to 50; defaults to 20",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Archived sessions",
+            "in": "query",
+            "name": "archive",
+            "schema": {
+              "default": "include",
+              "enum": [
+                "include",
+                "only",
+                "exclude"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Later sessions",
+            "in": "query",
+            "name": "later",
+            "schema": {
+              "default": "include",
+              "enum": [
+                "include",
+                "only",
+                "exclude"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Workspace id or path",
+            "in": "query",
+            "name": "workspace_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Use the explicit all-workspaces aggregate",
+            "in": "query",
+            "name": "all_workspaces",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Project IDs or @user; repeatable, requires all_workspaces",
+            "explode": true,
+            "in": "query",
+            "name": "workspace_ids",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Project match mode; requires workspace_ids",
+            "in": "query",
+            "name": "workspace_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by exact agent definition name; cannot be combined with agents",
+            "in": "query",
+            "name": "agent",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable session kinds; any selected value matches",
+            "explode": true,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "items": {
+                "enum": [
+                  "root",
+                  "child",
+                  "subagent",
+                  "always_on"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Session kind match mode",
+            "in": "query",
+            "name": "kind_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable exact agent definition names; cannot be combined with agent",
+            "explode": true,
+            "in": "query",
+            "name": "agents",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Agent match mode",
+            "in": "query",
+            "name": "agents_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable effective provider/model selectors; provider/* matches any model of that provider",
+            "explode": true,
+            "in": "query",
+            "name": "model",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Model match mode",
+            "in": "query",
+            "name": "model_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Match any value per group and every selected group",
+            "explode": true,
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Exclude any of these values",
+            "explode": true,
+            "in": "query",
+            "name": "exclude_label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Only owners with no labels",
+            "in": "query",
+            "name": "unlabeled",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Require no value in these groups",
+            "explode": true,
+            "in": "query",
+            "name": "without_label_group",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Guard the source catalog revision",
+            "in": "query",
+            "name": "label_catalog_revision",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionSearchResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "session_search_query_required, session_search_query_too_long or session_search_parameter_invalid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Catalog access denied (session_label_forbidden for label queries)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Project or profile does not exist"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "A label of the filter changed or the label catalog revision is old"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Workspace root is missing"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service unavailable - dependent service missing"
+          }
+        },
+        "summary": "Search sessions by title and by the text of their messages",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/sessions/search/index": {
       "get": {
         "operationId": "getSessionSearchIndex",
@@ -98681,6 +99477,136 @@
           }
         },
         "summary": "Delete the text index and build it again from the stored sessions",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/sessions/search/preview": {
+      "get": {
+        "operationId": "previewSessionSearch",
+        "parameters": [
+          {
+            "description": "Session to read, as match.session_id names it",
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Message to select; without it, the answer has the last five messages",
+            "in": "query",
+            "name": "sequence",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Search text of at most 512 bytes; its words mark the messages, its filters do not",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionSearchPreviewResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "session_search_query_too_long or session_search_parameter_invalid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Agent identity is denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "session_search_match_gone"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service unavailable - dependent service missing"
+          }
+        },
+        "summary": "Read the messages around one search match and the other matches of its session",
         "tags": [
           "sessions"
         ],
@@ -100897,11 +101823,24 @@
             }
           },
           {
-            "description": "Literal case-insensitive text; 1 to 4096 bytes",
+            "description": "Case-insensitive text; 1 to 4096 bytes",
             "in": "query",
             "name": "q",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "literal finds the text as typed in any field; words finds messages that have every word and \"exact phrase\", without accents, and adds segments",
+            "in": "query",
+            "name": "match",
+            "schema": {
+              "default": "literal",
+              "enum": [
+                "literal",
+                "words"
+              ],
               "type": "string"
             }
           },
@@ -100983,7 +101922,7 @@
             "description": "Transcript projection is incompatible"
           }
         },
-        "summary": "Search retained transcript messages with bounded literal matches for a Global session",
+        "summary": "Search retained transcript messages by literal text or by words for a Global session",
         "tags": [
           "sessions"
         ],
@@ -139129,11 +140068,24 @@
             }
           },
           {
-            "description": "Literal case-insensitive text; 1 to 4096 bytes",
+            "description": "Case-insensitive text; 1 to 4096 bytes",
             "in": "query",
             "name": "q",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "literal finds the text as typed in any field; words finds messages that have every word and \"exact phrase\", without accents, and adds segments",
+            "in": "query",
+            "name": "match",
+            "schema": {
+              "default": "literal",
+              "enum": [
+                "literal",
+                "words"
+              ],
               "type": "string"
             }
           },
@@ -139215,7 +140167,7 @@
             "description": "Transcript projection is incompatible"
           }
         },
-        "summary": "Search retained transcript messages with bounded literal matches",
+        "summary": "Search retained transcript messages by literal text or by words",
         "tags": [
           "sessions"
         ],
