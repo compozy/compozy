@@ -4,7 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { terminalInputRequestsQuery, type TerminalInputRequest } from "@/systems/terminal";
 import {
+  AGENT_IDLE_TERMINAL,
+  AGENT_RUNNING_TERMINAL,
+  AGENT_SUDO_TERMINAL,
+  DETECTED_PASSWORD_REQUEST,
   DEV_SERVER_TERMINAL,
   SSH_STAGING_TERMINAL,
 } from "@/systems/terminal/mocks/terminal-fixtures";
@@ -18,6 +23,7 @@ import { terminalCatalogQuery, terminalScope, type TerminalInfo } from "@/system
 
 import { sessionDetailOptions } from "../../lib/query-options";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
+import { stopTerminal } from "../../lib/session-terminal-stop";
 import type { SessionPayload, UIMessage } from "../../types";
 import { SessionToolCallRow } from "../tool-call-card";
 
@@ -32,6 +38,9 @@ vi.mock("@/lib/ticketed-event-source", () => ({
     onopen: null,
   }),
 }));
+
+/** The stop rules have their own suite (session-terminal.test.tsx). */
+vi.mock("../../lib/session-terminal-stop", () => ({ stopTerminal: vi.fn() }));
 
 const ARTIFACT_ID_A = `art_${"a".repeat(64)}`;
 const ARTIFACT_ID_B = `art_${"b".repeat(64)}`;
@@ -120,6 +129,7 @@ function terminalRow(
   options: {
     profileName?: string;
     catalog?: TerminalInfo[];
+    requests?: TerminalInputRequest[];
     expanded?: boolean;
     shell?: OsShellHandle;
   } = {}
@@ -134,6 +144,10 @@ function terminalRow(
       terminalCatalogQuery(terminalScope("ws-atlas", options.profileName)).queryKey,
       options.catalog ?? []
     );
+    client.setQueryData(
+      terminalInputRequestsQuery(terminalScope("ws-atlas", options.profileName)).queryKey,
+      { pending: options.requests ?? [], resolved: [] }
+    );
   }
   return (
     <QueryClientProvider client={client}>
@@ -144,6 +158,33 @@ function terminalRow(
       </OsShellContext>
     </QueryClientProvider>
   );
+}
+
+/** A desktop with no window yet. */
+function terminalShell() {
+  const userOpen = vi.fn().mockResolvedValue("w-terminal");
+  const shell = {
+    coordinator: { userOpen },
+    projection: { get: () => ({ windows: {}, activeDesktopId: "desk" }) },
+  } as unknown as OsShellHandle;
+  return { shell, userOpen };
+}
+
+/** A terminal that the agent of this transcript opened. */
+function ownedTerminal(terminal: TerminalInfo): TerminalInfo {
+  return {
+    ...terminal,
+    owner: { session_id: "sess-77ab", home_session_id: "sess-77ab", opened_by: "agent" },
+  };
+}
+
+function openedMessage(terminalId: string): UIMessage {
+  return makeToolMessage({
+    role: "tool_result",
+    toolName: "compozy__terminal_open",
+    toolInput: {},
+    toolResult: { rawOutput: { terminal_id: terminalId } },
+  });
 }
 
 function queryRoot(): HTMLElement | null {
@@ -856,14 +897,13 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     ["resolved", "work"],
     ["still loading", undefined],
   ])(
-    "Should open the Terminal window bound to the session's project with its scope %s",
+    "Should open the terminal beside the session, bound to its project, with its scope %s",
     async (_state, profileName) => {
       // Invariant: the transcript's open action binds the window to the session's
       // project, so an All projects desktop resolves the terminal — live or reaped —
       // instead of an unbound window that lands on the launcher (#1712). The
       // project comes from the transcript itself, before the session detail settles.
-      const userOpen = vi.fn().mockResolvedValue(undefined);
-      const shell = { coordinator: { userOpen } } as unknown as OsShellHandle;
+      const { shell, userOpen } = terminalShell();
       render(
         terminalRow(terminalMessage({ exit_code: 0, output: "done" }), {
           profileName,
@@ -880,7 +920,86 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
           pathname: `/terminal/${encodeURIComponent(TERMINAL_ID)}`,
           search: { workspace: "ws-atlas" },
         },
+        placement: "split",
       });
+    }
+  );
+
+  it("Should offer Stop beside a program that runs and stop its terminal", async () => {
+    const terminal = ownedTerminal(AGENT_RUNNING_TERMINAL);
+    render(
+      terminalRow(openedMessage(terminal.id), {
+        profileName: "work",
+        catalog: [terminal],
+        expanded: false,
+        shell: terminalShell().shell,
+      })
+    );
+
+    const stop = await screen.findByTestId(`session-terminal-stop-${terminal.id}`);
+    expect(queryStatusIndicator()).toHaveAttribute("data-status", "running");
+    fireEvent.click(stop);
+    await waitFor(() =>
+      expect(stopTerminal).toHaveBeenCalledWith(
+        { workspaceId: "ws-atlas", profile: "work", computerId: "local" },
+        terminal
+      )
+    );
+  });
+
+  it("Should rest once an opened shell is back at its prompt", async () => {
+    const terminal = ownedTerminal(AGENT_IDLE_TERMINAL);
+    render(
+      terminalRow(openedMessage(terminal.id), {
+        profileName: "work",
+        catalog: [terminal],
+        expanded: false,
+        shell: terminalShell().shell,
+      })
+    );
+
+    expect(await screen.findByTestId(`session-terminal-open-${terminal.id}`)).toBeInTheDocument();
+    expect(queryStatusIndicator()).toBeNull();
+    expect(screen.queryByTestId(`session-terminal-stop-${terminal.id}`)).toBeNull();
+  });
+
+  it.each(["card", "terminal"])(
+    "Should lead a terminal that waits for input to its %s",
+    async destination => {
+      // Invariant: the question outranks the running mark, and its mark goes to the card that asks
+      // it. Without a card on screen it goes to the terminal, which asks the same question.
+      const terminal = ownedTerminal(AGENT_SUDO_TERMINAL);
+      const { shell, userOpen } = terminalShell();
+      render(
+        <>
+          {terminalRow(openedMessage(terminal.id), {
+            profileName: "work",
+            catalog: [terminal],
+            requests: [DETECTED_PASSWORD_REQUEST],
+            expanded: false,
+            shell,
+          })}
+          {destination === "card" ? (
+            <div data-terminal-input-card={DETECTED_PASSWORD_REQUEST.id}>
+              <input aria-label="Password" data-terminal-answer type="password" />
+            </div>
+          ) : null}
+        </>
+      );
+
+      const mark = await screen.findByTestId(
+        `session-terminal-input-${DETECTED_PASSWORD_REQUEST.id}`
+      );
+      expect(queryStatusIndicator()).toBeNull();
+      fireEvent.click(mark);
+      if (destination === "card") {
+        expect(screen.getByLabelText("Password")).toHaveFocus();
+        expect(userOpen).not.toHaveBeenCalled();
+      } else {
+        expect(userOpen).toHaveBeenCalledWith(
+          expect.objectContaining({ instanceKey: terminal.id, placement: "split" })
+        );
+      }
     }
   );
 
