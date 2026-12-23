@@ -172,9 +172,6 @@ export function useCodeViewerFind(
 
   // `scheduleSync` stays stable, so Pierre's options never change with the matches.
   const syncRef = React.useRef(sync);
-  React.useLayoutEffect(() => {
-    syncRef.current = sync;
-  });
   const frameRef = React.useRef<number | null>(null);
   const scheduleSync = React.useCallback(() => {
     if (frameRef.current !== null) return;
@@ -183,6 +180,11 @@ export function useCodeViewerFind(
     }
     frameRef.current = requestAnimationFrame(run);
   }, []);
+  // New matches or a new current match repaint on the next frame.
+  React.useLayoutEffect(() => {
+    syncRef.current = sync;
+    scheduleSync();
+  }, [sync, scheduleSync]);
 
   const activeMatch = active === null ? undefined : matches[active];
   const activeLine = activeMatch?.line;
@@ -193,10 +195,6 @@ export function useCodeViewerFind(
     scheduleSync();
   }, [activeLine, activeStart, activeEnd, revealKey, wrap, scheduleSync]);
 
-  // New matches or a new current match repaint on the next frame.
-  React.useEffect(() => {
-    scheduleSync();
-  }, [sync, scheduleSync]);
   React.useEffect(
     () => () => {
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);

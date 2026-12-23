@@ -314,9 +314,9 @@ export function restorePlace(saved: FilesSavedPlace, nonce = 0): FilesPlaceState
 }
 
 function savedPlace(state: FilesPlaceState): FilesSavedPlace {
-  const roots = Object.entries(state.roots)
-    .filter(([, root]) => root.tabs.length > 0)
-    .map(([key, root]) => [key, { tabs: root.tabs }] as const);
+  const roots = Object.entries(state.roots).flatMap(([key, root]) =>
+    root.tabs.length > 0 ? [[key, { tabs: root.tabs }] as const] : []
+  );
   return {
     ...filesPlaceOf(state),
     ...(roots.length > 0 ? { roots: Object.fromEntries(roots) } : {}),

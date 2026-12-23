@@ -16,12 +16,15 @@ export const filesWindowOpenersStore = createStore({
     openedBySession: (
       { openers },
       event: { windowId: string; sessionId: string; live: readonly string[] }
-    ) => ({
-      openers: {
-        ...Object.fromEntries(Object.entries(openers).filter(([id]) => event.live.includes(id))),
-        [event.windowId]: event.sessionId,
-      },
-    }),
+    ) => {
+      const live = new Set(event.live);
+      return {
+        openers: {
+          ...Object.fromEntries(Object.entries(openers).filter(([id]) => live.has(id))),
+          [event.windowId]: event.sessionId,
+        },
+      };
+    },
   },
 });
 

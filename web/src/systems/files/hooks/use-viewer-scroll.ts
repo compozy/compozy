@@ -59,7 +59,7 @@ export function useViewerScroll({ nonce, restoreTop, onScrolled }: UseViewerScro
       const now = performance.now();
       const scroller = viewerScroller(box);
       if (scroller) {
-        found ??= now;
+        if (found === undefined) found = now;
         if (Math.abs(scroller.scrollTop - restoreTop) <= 1) held += 1;
         else {
           held = 0;

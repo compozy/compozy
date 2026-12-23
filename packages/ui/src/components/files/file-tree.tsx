@@ -7,10 +7,10 @@ import * as React from "react";
 
 import { cn } from "../../lib/utils";
 import type { FileTreeDecorations } from "./file-tree-model";
+import { fileTreeRow, fileTreeRowPath } from "./file-tree-row";
 import { FileTreeRowMenu } from "./file-tree-row-menu";
-import { fileTreeRow, fileTreeRowPath, useFileTreeModel } from "./hooks/use-file-tree-model";
+import { useFileTreeModel } from "./hooks/use-file-tree-model";
 
-export { fileTreeRowPath } from "./hooks/use-file-tree-model";
 export type { FileTreeDecoration, FileTreeDecorations, FileTreeStatus } from "./file-tree-model";
 
 export interface FileTreeRowMenuItem {

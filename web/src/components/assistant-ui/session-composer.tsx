@@ -8,7 +8,6 @@ import { SessionMessageEditContext } from "./session-message-edit-context";
 
 import { Button, InputGroup } from "@compozy/ui";
 
-import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { notifyUser } from "@/lib/user-feedback";
 import { cn } from "@/lib/utils";
 import {
@@ -19,7 +18,6 @@ import {
   type SessionSendOutcome,
   type UnconfirmedSend,
 } from "@/systems/session";
-import { appendToSessionComposer } from "@/systems/session/lib/session-composer-append";
 import { SESSION_FOCUS_TARGET } from "@/systems/session/lib/session-focus-target";
 import type { SessionPromptCapability } from "@/systems/session/lib/session-prompt-capability";
 import { commandItemPresentation } from "./session-command-menu-model";
@@ -51,6 +49,7 @@ import {
 import type { SessionBusyInputHandler } from "./hooks/use-session-busy-input-actions";
 import type { SessionComposerState } from "./hooks/use-session-composer-state";
 import { useMentionWorkspaceId } from "./hooks/use-mention-workspace-id";
+import { useSessionComposerMentions } from "./hooks/use-session-composer-mentions";
 import { ThreadContentRail, type SessionThreadContentInset } from "./session-thread-content-rail";
 import { SESSION_THREAD_CONTENT_INSET_DEFAULT } from "./session-thread-content-rail-constants";
 import { SessionComposerProvider } from "./session-composer-provider";
@@ -233,8 +232,7 @@ function SessionComposerEditor() {
   const edit = use(SessionMessageEditContext);
   const state = useSessionComposerStateContext();
   const meta = useSessionComposerMetaContext();
-  const mentionWorkspaceId = useMentionWorkspaceId();
-  const computerId = useCurrentComputerId();
+  const mentions = useSessionComposerMentions(meta.sessionId, meta.canPrompt);
   const refusal = useSessionPromptRefusal(meta.sessionId);
   return (
     <ComposerPrimitive.Unstable_TriggerPopoverRoot>
@@ -244,9 +242,9 @@ function SessionComposerEditor() {
         isCatalogLoading={meta.commandCatalogStatus === "loading"}
         onOpen={meta.onCommandCatalogOpen}
       />
-      {mentionWorkspaceId ? (
+      {mentions.workspaceId ? (
         <SessionComposerMentionMenu
-          workspaceId={mentionWorkspaceId}
+          workspaceId={mentions.workspaceId}
           sessionId={meta.sessionId}
           trigger={meta.canPrompt ? state.mentionTrigger : null}
           recents={state.mentionRecents}
@@ -254,15 +252,7 @@ function SessionComposerEditor() {
       ) : null}
       <SessionComposerDropRoot
         disabled={!meta.canPrompt || !meta.attachments}
-        fileReferences={
-          meta.canPrompt && mentionWorkspaceId
-            ? {
-                sessionId: meta.sessionId,
-                workspaceId: mentionWorkspaceId,
-                onText: text => appendToSessionComposer(meta.sessionId, computerId, text),
-              }
-            : undefined
-        }
+        fileReferences={mentions.fileReferences}
       >
         <InputGroup variant="composer">
           <ComposerPrimitive.Root

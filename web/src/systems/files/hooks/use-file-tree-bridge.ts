@@ -142,7 +142,7 @@ export function useFileTreeBridge(
     entries.push(...result.data.entries);
     if (result.data.truncated) truncated.push(path);
     if (result.data.entries.length === 0 && path !== "") empty.push(path);
-    statusUnavailable ||= result.data.status_unavailable === true;
+    if (result.data.status_unavailable === true) statusUnavailable = true;
   });
   // Collapsed folders keep their cached rows (filter, re-expansion) without an observer.
   const shownSet = new Set(shown);

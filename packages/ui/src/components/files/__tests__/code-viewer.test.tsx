@@ -555,7 +555,9 @@ describe("FileHtmlLivePreview", () => {
       const [first] = frames(container);
       rerender(<FileHtmlLivePreview src="/preview/a" title="index.html" version={2} />);
       const pending = frames(container)[1];
-      act(() => vi.advanceTimersByTime(10_000));
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
       expect(frames(container)).toEqual([pending]);
       expect(first?.isConnected).toBe(false);
     } finally {
@@ -595,7 +597,9 @@ describe("FileHtmlLivePreview", () => {
       frame!.focus();
       onFocus.mockClear();
       fireEvent.blur(window);
-      act(() => vi.advanceTimersByTime(0));
+      act(() => {
+        vi.advanceTimersByTime(0);
+      });
       expect(onFocus).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();

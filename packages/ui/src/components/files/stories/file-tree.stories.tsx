@@ -58,7 +58,7 @@ function LazyExplorer({
   surface,
 }: {
   onExpand?: (dir: string) => void;
-  onSelect?: (path: string) => void;
+  onSelect?: FileTreeProps["onSelect"];
   surface?: FileTreeProps["surface"];
 }) {
   const [paths, setPaths] = React.useState<string[]>(ROOT_LISTING);
@@ -73,9 +73,9 @@ function LazyExplorer({
       loadingPaths={loading}
       decorations={explorerDecorations}
       selectedPath={selected}
-      onSelect={path => {
+      onSelect={(path, clicks) => {
         setSelected(path);
-        onSelect?.(path);
+        onSelect?.(path, clicks);
       }}
       onExpand={dir => {
         onExpand?.(dir);

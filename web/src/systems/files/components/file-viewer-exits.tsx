@@ -72,6 +72,7 @@ export function FileExitActions({ root, path, quiet = false }: FileExitActionsPr
         size={quiet ? "xs" : "sm"}
         render={
           <a
+            aria-label={m.files_download({}, { locale })}
             href={rawDownloadUrl(root, path)}
             download={path.slice(path.lastIndexOf("/") + 1)}
             data-testid="file-viewer-exit-download"

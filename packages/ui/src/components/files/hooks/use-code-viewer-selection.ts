@@ -77,7 +77,8 @@ export function useCodeViewerSelection(enabled: boolean, contentKey: string) {
     };
     /** Scrolling moves the lines, not the selection: the action follows on the next frame. */
     const follow = () => {
-      frame ??= requestAnimationFrame(() => {
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
         frame = null;
         update();
       });

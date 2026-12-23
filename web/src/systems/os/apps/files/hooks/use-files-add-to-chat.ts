@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { ComputerId } from "@/lib/computer-scope";
@@ -95,33 +95,30 @@ export function useFilesAddToChat(windowId: string, workspaceId: string, compute
   const onError = () =>
     notifyUser({ message: m.shell_apps_couldnt_add_to_chat({}, { locale }), tone: "error" });
 
+  /** Puts the text in the composer and shows it. No server data changes, so this is no mutation. */
   const deliver = async (delivery: Delivery) => {
     await stage(delivery, computerId);
     show(delivery.session);
   };
 
-  const { mutate: add } = useMutation({
-    mutationFn: async (reference: FileReference) => {
-      const openerSessionId = filesWindowOpener(windowId);
-      const source = { windowId, workspaceId, computerId, openerSessionId };
-      for (const target of filesChatTargets(manager.getState(), source)) {
-        const session = await promptable(target);
-        if (!session) continue;
-        await deliver({ session, reference });
-        return;
-      }
-      setChoosing(reference);
-    },
-    onError,
-  });
-  const { mutate: addTo } = useMutation({ mutationFn: deliver, onError });
+  const deliverToBest = async (reference: FileReference) => {
+    const openerSessionId = filesWindowOpener(windowId);
+    const source = { windowId, workspaceId, computerId, openerSessionId };
+    for (const target of filesChatTargets(manager.getState(), source)) {
+      const session = await promptable(target);
+      if (!session) continue;
+      await deliver({ session, reference });
+      return;
+    }
+    setChoosing(reference);
+  };
 
   return {
     /** Adds the file to the best session, or asks which one. */
-    add: (reference: FileReference) => add(reference),
+    add: (reference: FileReference) => void deliverToBest(reference).catch(onError),
     choosing,
     choose: (session: SessionPayload) => {
-      if (choosing) addTo({ session, reference: choosing });
+      if (choosing) void deliver({ session, reference: choosing }).catch(onError);
       setChoosing(null);
     },
     cancel: () => setChoosing(null),

@@ -17,8 +17,6 @@ export function useFrameStage(stageRef: React.RefObject<HTMLElement | null>) {
   React.useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    const controller = new AbortController();
-    const { signal } = controller;
     let hover: ReturnType<typeof setInterval> | undefined;
     let settle: ReturnType<typeof setTimeout> | undefined;
     const holdsFocus = () =>
@@ -28,37 +26,35 @@ export function useFrameStage(stageRef: React.RefObject<HTMLElement | null>) {
       clearInterval(hover);
       document.activeElement?.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     };
+    const shield = () => stage.setAttribute("data-shielded", "");
     const release = () => stage.removeAttribute("data-shielded");
+    const onBlur = () => {
+      release();
+      // Some browsers move `activeElement` to the frame only after this event.
+      clearTimeout(settle);
+      settle = setTimeout(announce, 0);
+    };
+    const onPointerEnter = () => {
+      clearInterval(hover);
+      if (!holdsFocus()) hover = setInterval(announce, FOCUS_CHECK_MS);
+    };
+    const onPointerLeave = () => clearInterval(hover);
 
-    window.addEventListener(
-      "blur",
-      () => {
-        release();
-        // Some browsers move `activeElement` to the frame only after this event.
-        clearTimeout(settle);
-        settle = setTimeout(announce, 0);
-      },
-      { signal }
-    );
-    stage.addEventListener(
-      "pointerenter",
-      () => {
-        clearInterval(hover);
-        if (!holdsFocus()) hover = setInterval(announce, FOCUS_CHECK_MS);
-      },
-      { signal }
-    );
-    stage.addEventListener("pointerleave", () => clearInterval(hover), { signal });
-    document.addEventListener("pointerdown", () => stage.setAttribute("data-shielded", ""), {
-      signal,
-      capture: true,
-    });
-    document.addEventListener("pointerup", release, { signal, capture: true });
-    document.addEventListener("pointercancel", release, { signal, capture: true });
+    window.addEventListener("blur", onBlur);
+    stage.addEventListener("pointerenter", onPointerEnter);
+    stage.addEventListener("pointerleave", onPointerLeave);
+    document.addEventListener("pointerdown", shield, true);
+    document.addEventListener("pointerup", release, true);
+    document.addEventListener("pointercancel", release, true);
     return () => {
-      controller.abort();
       clearInterval(hover);
       clearTimeout(settle);
+      window.removeEventListener("blur", onBlur);
+      stage.removeEventListener("pointerenter", onPointerEnter);
+      stage.removeEventListener("pointerleave", onPointerLeave);
+      document.removeEventListener("pointerdown", shield, true);
+      document.removeEventListener("pointerup", release, true);
+      document.removeEventListener("pointercancel", release, true);
     };
   }, [stageRef]);
 }

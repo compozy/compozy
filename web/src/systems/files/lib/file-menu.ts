@@ -254,7 +254,7 @@ function openInNodes(openIn: OpenIn, request: OpenInRequest, locale = getLocale(
       label: m.files_open_in({}, { locale }),
       icon: AppWindow,
       children: [
-        ...editors.filter(target => target !== lead).map(named),
+        ...editors.flatMap(target => (target === lead ? [] : [named(target)])),
         { kind: "separator", id: "apps" },
         // The default app opens files only; a folder has the terminals and the file manager.
         ...(request.directory ? [] : ofKind("default").map(named)),

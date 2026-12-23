@@ -20,6 +20,7 @@ import { absolutePath, loadRootPaths } from "../lib/root-path";
 import { folderGlob } from "../lib/search-globs";
 import { useFileTreeBridge } from "./use-file-tree-bridge";
 import { useFilesAutoRefresh } from "./use-files-auto-refresh";
+import { useFilesExplorerReveal } from "./use-files-explorer-reveal";
 import { filesRootKey, recordRecentFile, useFilesSearchPrefs } from "./use-files-search-prefs";
 import { useFilesTreePrefs } from "./use-files-tree-prefs";
 import { useFilesTreeView } from "./use-files-tree-view";
@@ -40,17 +41,11 @@ export function useFilesExplorer(root: FilesRootRef, target: FileViewerTarget | 
   const [pane, setPane] = useState<ExplorerPane>("files");
   const [goToFileOpen, setGoToFileOpen] = useState(false);
   const [searchFocus, setSearchFocus] = useState(0);
-  // "Reveal in tree" and a Go to file folder choice ask the tree to reveal the selection again,
-  // even after a collapse.
-  const [revealCount, setRevealCount] = useState(0);
-  // A folder chosen in Go to file stays revealed until the next open request.
-  const [folder, setFolder] = useState<{ path: string; nonce: number | null } | null>(null);
   const treeRef = useRef<FileTreeHandle>(null);
   const searchPrefs = useFilesSearchPrefs(root);
   const treePrefs = useFilesTreePrefs(root);
-  const targetPath = target?.kind === "file" ? target.path : null;
-  const directory = target?.kind === "directory" && target.path ? `${target.path}/` : null;
-  const targetNonce = target?.nonce ?? null;
+  const { targetPath, targetNonce, selectedPath, revealKey, revealAgain, revealFolder } =
+    useFilesExplorerReveal(target);
   // A reveal must be visible even if Files was displaying a filtered tree or Search.
   const showWholeTree = () => {
     setPane("files");
@@ -63,8 +58,6 @@ export function useFilesExplorer(root: FilesRootRef, target: FileViewerTarget | 
     showWholeTree();
     setGoToFileOpen(false);
   }
-  const revealedFolder = folder && folder.nonce === targetNonce ? `${folder.path}/` : null;
-  const selectedPath = revealedFolder ?? directory ?? targetPath;
   const { showIgnored } = treePrefs;
   // The expansion without what the filter opened. The filter also opens folders the tree has not
   // listed, which the tree can no longer report as closed once the filter clears.
@@ -157,22 +150,18 @@ export function useFilesExplorer(root: FilesRootRef, target: FileViewerTarget | 
     setPane: (next: ExplorerPane) => (next === "search" ? openSearch() : setPane(next)),
     searchFocus,
     selectedPath,
-    // A new open request (nonce) or "Reveal in tree" reveals the selection; nothing else does.
-    revealKey: `${targetNonce ?? ""}:${revealCount}`,
+    revealKey,
     revealSelection: () => {
       showWholeTree();
-      setRevealCount(count => count + 1);
+      revealAgain();
     },
     recent: searchPrefs.recent,
     goToFileOpen,
     openGoToFile: () => setGoToFileOpen(true),
     closeGoToFile: () => setGoToFileOpen(false),
-    // Every folder choice is a fresh reveal, even of the same folder after a collapse; a file
-    // choice needs none of this, since each open request carries a new target nonce.
     revealFolder: (path: string) => {
       showWholeTree();
-      setFolder({ path, nonce: targetNonce });
-      setRevealCount(count => count + 1);
+      revealFolder(path);
     },
     showFiles: () => setPane("files"),
     onKeyDown,
