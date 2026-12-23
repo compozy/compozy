@@ -82,7 +82,6 @@ export function loginImportFixture(
     chooseSource: noop,
     begin: settled,
     retry: settled,
-    reset: noop,
     sites: sitesFixture(),
     changing: false,
     changeFailure: undefined,

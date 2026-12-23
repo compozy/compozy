@@ -38,6 +38,8 @@ export const browserKeys = {
   clearPreview: (s: BrowserProfileScope, id: string) =>
     [...profileRoot(s), "clear-preview", id] as const,
   loginImport: (s: BrowserProfileScope) => [...profileRoot(s), "login-import", "status"] as const,
+  loginImportSources: (s: BrowserProfileScope, surface: string) =>
+    [...profileRoot(s), "login-import", "sources", surface] as const,
   loginImportSites: (s: BrowserProfileScope, source: string) =>
     [...profileRoot(s), "login-import", "sites", source] as const,
   loginImportOperation: (s: BrowserProfileScope, id: string) =>

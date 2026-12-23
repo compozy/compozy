@@ -166,7 +166,8 @@ func (m *Manager) FinishLogin(ctx context.Context, r LoginReceipt) error {
 				ProfileID:   r.Requester.ProfileID,
 				WorkspaceID: r.Requester.WorkspaceID,
 			}
-			err = m.CheckpointTab(clean, scope, t.id)
+			// The checkpoint takes the login of the operator only after its site leaves the import.
+			err = errors.Join(m.keepSignIn(clean, t, r), m.CheckpointTab(clean, scope, t.id))
 		}
 		err = errors.Join(err, t.finishLogin(clean, r.ID), t.hub.BroadcastControl())
 		m.publishCatalogNow(catalogUpsert(r.Requester, t.id, t.snapshot().HomeSessionID))
