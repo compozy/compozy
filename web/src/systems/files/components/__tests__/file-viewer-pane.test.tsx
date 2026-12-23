@@ -420,9 +420,13 @@ describe("FileViewerPane", () => {
         return requested;
       }
 
-      const granted = (url: string) =>
+      const granted = (url: string, revision = "p1") =>
         Response.json({
-          preview: { url, expires_at: new Date(Date.now() + 3_600_000).toISOString() },
+          preview: {
+            url,
+            expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+            revision,
+          },
         });
 
       const page = () => screen.getByTestId("file-html-live").querySelectorAll("iframe");
@@ -454,6 +458,23 @@ describe("FileViewerPane", () => {
         await waitFor(() => expect(page()).toHaveLength(2));
         expect(page()[0]).toBe(first);
         const next = page()[1]!;
+        fireEvent.load(next);
+        expect([...page()]).toEqual([next]);
+      });
+
+      it("Should replace a page whose URL is lost with one load of the new one", async () => {
+        let grant = () => granted("/api/file-previews/one/page.html");
+        stubPage(() => grant());
+        renderPane(<FileViewerPane root={PROJECT} target={fileViewerTarget("docs/page.html")} />);
+        await screen.findByTestId("file-html-live");
+        const [first] = page();
+        fireEvent.load(first!);
+        // The daemon restarted: the next check answers with another URL and another revision.
+        grant = () => granted("/api/file-previews/two/page.html", "p2");
+        fireEvent.load(first!);
+        await waitFor(() => expect(page()).toHaveLength(2));
+        const next = page()[1]!;
+        expect(next).toHaveAttribute("src", "/api/file-previews/two/page.html");
         fireEvent.load(next);
         expect([...page()]).toEqual([next]);
       });

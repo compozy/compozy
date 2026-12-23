@@ -40,8 +40,10 @@ export interface FileHtmlViewProps {
   path: string;
   /** The markup, for the static form. */
   text: string;
-  /** Changes when the page on screen is out of date. */
+  /** The version of `text`. */
   version: string;
+  /** Counts the reader's refreshes. */
+  refreshes: number;
   /** Opens another file of the same root, such as a relative link in the static form. */
   onOpenFile?: (path: string) => void;
 }
@@ -162,7 +164,12 @@ function PreviewToolbar({
 }
 
 /** The file without its scripts, for where the daemon serves no page. */
-function StaticHtmlView({ root, path, text, onOpenFile }: Omit<FileHtmlViewProps, "version">) {
+function StaticHtmlView({
+  root,
+  path,
+  text,
+  onOpenFile,
+}: Omit<FileHtmlViewProps, "version" | "refreshes">) {
   const locale = useLocale();
 
   return (
@@ -195,11 +202,11 @@ function StaticHtmlView({ root, path, text, onOpenFile }: Omit<FileHtmlViewProps
  * An HTML file as a page. The daemon serves it isolated from the app, so its scripts run; where
  * the daemon cannot serve it, the file shows without them and says so.
  */
-export function FileHtmlView({ version, ...file }: FileHtmlViewProps) {
+export function FileHtmlView({ version, refreshes, ...file }: FileHtmlViewProps) {
   const locale = useLocale();
 
   const { root, path } = file;
-  const preview = useHtmlPreview(root, path, version);
+  const preview = useHtmlPreview(root, path, version, refreshes);
   const [width, setWidth] = useHtmlPreviewWidth();
   const open = useOpenHtmlPreview(root, path);
 

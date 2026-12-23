@@ -19,6 +19,7 @@ export type HtmlPreview =
   | {
       kind: "live";
       url: string;
+      /** Moves when the page on screen is out of date. */
       version: string;
       /** Counts the hard reloads. */
       reloads: number;
@@ -30,14 +31,20 @@ export type HtmlPreview =
     };
 
 /**
- * The live page of one HTML file at `version`. The daemon confirms the URL before each load of
- * the frame, because the `load` event does not tell an error page from the file.
+ * The live page of one HTML file. `version` is the version of its text and `refreshes` counts the
+ * reader's refreshes: a move of either asks the daemon again. The daemon confirms the URL before
+ * each load of the frame, because the `load` event does not tell an error page from the file.
  */
-export function useHtmlPreview(root: FilesRootRef, path: string, version: string): HtmlPreview {
+export function useHtmlPreview(
+  root: FilesRootRef,
+  path: string,
+  version: string,
+  refreshes: number
+): HtmlPreview {
   const live = canPreviewLive(useCurrentComputerId(root.computerId));
   const [reloads, setReloads] = useState(0);
   const { data, error, isPlaceholderData, refetch } = useQuery({
-    ...filePreviewOptions(root, path, version),
+    ...filePreviewOptions(root, path, version, refreshes),
     enabled: live,
   });
   if (!live) return { kind: "static" };

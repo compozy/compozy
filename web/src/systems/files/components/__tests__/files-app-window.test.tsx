@@ -726,50 +726,101 @@ describe("FilesAppWindow", () => {
     await waitFor(() => expect(listed).toEqual(["", ""]));
   });
 
-  // Invariant: the same refresh confirms the URL of an open HTML page, and the page keeps its frame
-  // while the URL and the file are unchanged.
-  it("Should confirm an open HTML page when the browser window gets focus, without a reload", async () => {
-    let grants = 0;
-    let reads = 0;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = new URL(input instanceof Request ? input.url : String(input));
-        const root = { kind: "workspace", workspace_id: "ws_1", name: "compozy" };
-        if (url.pathname.endsWith("/files/previews")) {
-          grants += 1;
-          return Response.json({
-            preview: {
-              url: "/api/file-previews/one/page.html",
-              expires_at: new Date(Date.now() + 3_600_000).toISOString(),
-            },
-          });
-        }
-        if (url.pathname.endsWith("/files/content")) {
-          reads += 1;
-          return Response.json({
-            root,
-            path: "page.html",
-            kind: "text",
-            size: 13,
-            text: "<h1>Page</h1>",
-            revision: "r1",
-            truncated: false,
-          });
-        }
-        if (url.pathname.endsWith("/files/entries")) {
-          return Response.json({ root, entries: [file("page.html")], truncated: false });
-        }
-        return new Response("{}", { status: 404 });
-      })
-    );
-    renderExplorer(fileViewerTarget("page.html"));
-    const live = await screen.findByTestId("file-html-live");
-    const frame = live.querySelector("iframe");
-    expect(grants).toBe(1);
-    fireEvent.focus(window);
-    await waitFor(() => expect([reads, grants]).toEqual([2, 2]));
-    expect([...live.querySelectorAll("iframe")]).toEqual([frame]);
+  describe("Open HTML page", () => {
+    /** Serves `page.html` as `disk` describes it; `gate` holds the next reads of its text. */
+    function stubPage() {
+      const disk = { text: "r1", page: "p1", gate: Promise.resolve() };
+      const requests = { text: 0, page: 0 };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = new URL(input instanceof Request ? input.url : String(input));
+          const root = { kind: "workspace", workspace_id: "ws_1", name: "compozy" };
+          if (url.pathname.endsWith("/files/previews")) {
+            requests.page += 1;
+            return Response.json({
+              preview: {
+                url: "/api/file-previews/one/page.html",
+                expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+                revision: disk.page,
+              },
+            });
+          }
+          if (url.pathname.endsWith("/files/content")) {
+            requests.text += 1;
+            await disk.gate;
+            return Response.json({
+              root,
+              path: "page.html",
+              kind: "text",
+              size: 13,
+              text: `<h1>${disk.text}</h1>`,
+              revision: disk.text,
+              truncated: false,
+            });
+          }
+          if (url.pathname.endsWith("/files/entries")) {
+            return Response.json({ root, entries: [file("page.html")], truncated: false });
+          }
+          return new Response("{}", { status: 404 });
+        })
+      );
+      return { disk, requests };
+    }
+
+    async function openPage() {
+      const { client } = renderExplorer(fileViewerTarget("page.html"));
+      const live = await screen.findByTestId("file-html-live");
+      const frames = () => [...live.querySelectorAll("iframe")];
+      const [first] = frames();
+      fireEvent.load(first!);
+      const settled = () => waitFor(() => expect(client.isFetching()).toBe(0));
+      return { frames, first, settled };
+    }
+
+    // Invariant: the same refresh asks about an open HTML page, which keeps its frame, and so its
+    // scroll and state, while no file that it uses changed.
+    it("Should keep the page when the window gets focus and nothing changed", async () => {
+      const { requests } = stubPage();
+      const { frames, first, settled } = await openPage();
+      fireEvent.focus(window);
+      await waitFor(() => expect(requests).toEqual({ text: 2, page: 2 }));
+      await settled();
+      expect(frames()).toEqual([first]);
+    });
+
+    it("Should load the page again when only another file it uses changed", async () => {
+      const { disk } = stubPage();
+      const { frames, first, settled } = await openPage();
+      disk.page = "p2";
+      fireEvent.focus(window);
+      await waitFor(() => expect(frames()).toHaveLength(2));
+      const [shown, next] = frames();
+      expect(shown).toBe(first);
+      fireEvent.load(next!);
+      await settled();
+      expect(frames()).toEqual([next]);
+    });
+
+    // The page's revision and the text's version report one edit of the file in two responses.
+    it("Should load the page once for one change of the file itself", async () => {
+      const { disk, requests } = stubPage();
+      const { frames, settled } = await openPage();
+      let release = () => {};
+      disk.gate = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      disk.text = "r2";
+      disk.page = "p2";
+      fireEvent.focus(window);
+      await waitFor(() => expect(frames()).toHaveLength(2));
+      const next = frames()[1];
+      fireEvent.load(next!);
+      release();
+      await waitFor(() => expect(requests.page).toBe(3));
+      await settled();
+      expect(frames()).toEqual([next]);
+    });
   });
 
   // Invariant: the copy shortcuts name the row that has focus, else the open file.

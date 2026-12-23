@@ -218,8 +218,9 @@ async function seedReadyWorktree(runtime: BrowserRuntime, workspaceId: string, n
 
 // Invariant: the dock's Files icon (right after Agents) opens one Files window per project on
 // the active project; a Markdown file opens rendered in Preview with Source one click
-// away; an HTML file runs as a page that cannot reach the app or its API; its root
-// picker re-roots the tree on a worktree, and a second dock click focuses that same window.
+// away; an HTML file runs as a page that cannot reach the app or its API and follows its
+// stylesheet on disk; its root picker re-roots the tree on a worktree, and a second dock click
+// focuses that same window.
 // Owner: Files OS app + dock; canonical suite: this file.
 test("E2E-002: the Files dock app browses the active project and switches to a worktree root", async ({
   appPage,
@@ -231,9 +232,10 @@ test("E2E-002: the Files dock app browses the active project and switches to a w
     await writeFile(path.join(repo.rootDir, "web/README.md"), "# web\n\nFiles app fixture.\n");
     await writeFile(
       path.join(repo.rootDir, "web/page.html"),
-      '<!doctype html><title>Page</title><p id="out">scripts off</p><script src="./page.js"></script>\n'
+      '<!doctype html><title>Page</title><link rel="stylesheet" href="./page.css"><p id="out">scripts off</p><script src="./page.js"></script>\n'
     );
     await writeFile(path.join(repo.rootDir, "web/page.js"), PAGE_SCRIPT);
+    await writeFile(path.join(repo.rootDir, "web/page.css"), "#out { color: rgb(1, 2, 3); }\n");
     await completeOnboardingIfPrompted(appPage);
     const workspace = await runtime.resolveWorkspace(repo.rootDir);
     const worktree = await seedReadyWorktree(runtime, workspace.id, "files-app-root");
@@ -283,12 +285,20 @@ test("E2E-002: the Files dock app browses the active project and switches to a w
 
     // An HTML file runs with its own scripts, in an origin that reaches neither the app nor its API.
     await files.locator('[data-type="item"][data-item-path="web/page.html"]').click();
-    const page = files.getByTestId("file-html-live").frameLocator("iframe");
+    // During a swap the next page loads in a second, inert frame.
+    const page = files.getByTestId("file-html-live").frameLocator("iframe:not([inert])");
     await expect(page.locator("#out")).toHaveText("storage works, app blocked, api blocked");
     await files.getByTestId("file-html-width-390").click();
     await expect
       .poll(() => page.locator("html").evaluate(root => root.ownerDocument.defaultView?.innerWidth))
       .toBe(390);
+    // An edit of its stylesheet alone reaches the open page when the operator comes back.
+    await expect(page.locator("#out")).toHaveCSS("color", "rgb(1, 2, 3)");
+    await writeFile(path.join(repo.rootDir, "web/page.css"), "#out { color: rgb(0, 128, 0); }\n");
+    await expect(async () => {
+      await appPage.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(page.locator("#out")).toHaveCSS("color", "rgb(0, 128, 0)", { timeout: 1_000 });
+    }).toPass({ timeout: 20_000 });
     await files.locator('[data-type="item"][data-item-path="web/README.md"]').click();
 
     await appPage.getByTestId("files-root-picker").click();

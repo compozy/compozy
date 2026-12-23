@@ -23,8 +23,10 @@ export interface FileTextPreviewProps {
   root: FilesRootRef;
   path: string;
   text: string;
-  /** Changes when a view that loads the file by URL must load it again. */
+  /** The version of `text`. A view that loads the file by URL asks for its page when it moves. */
   version: string;
+  /** Counts the reader's refreshes, which load such a view again even when nothing changed. */
+  refreshes: number;
   /** Opens another file of the same root in the viewer (a relative link). */
   onOpenFile?: (path: string) => void;
 }
@@ -118,7 +120,7 @@ function MarkdownPreview({
   path,
   text,
   onOpenFile,
-}: Omit<FileTextPreviewProps, "kind" | "version">) {
+}: Omit<FileTextPreviewProps, "kind" | "version" | "refreshes">) {
   const scope = useMarkdownLinkScope(root, path, onOpenFile);
   return (
     <div
@@ -144,7 +146,7 @@ function NotebookPreview({
   path,
   text,
   onOpenFile,
-}: Omit<FileTextPreviewProps, "kind" | "version">) {
+}: Omit<FileTextPreviewProps, "kind" | "version" | "refreshes">) {
   const locale = useLocale();
 
   const scope = useMarkdownLinkScope(root, path, onOpenFile);
@@ -171,6 +173,7 @@ export function FileTextPreview({
   path,
   text,
   version,
+  refreshes,
   onOpenFile,
 }: FileTextPreviewProps) {
   const locale = useLocale();
@@ -195,6 +198,7 @@ export function FileTextPreview({
           path={path}
           text={text}
           version={version}
+          refreshes={refreshes}
           onOpenFile={onOpenFile}
         />
       );

@@ -365,6 +365,7 @@ function previewResponse(path: string) {
     preview: {
       url: `data:text/html;charset=utf-8,${encodeURIComponent(text)}`,
       expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+      revision: "r1",
     },
   });
 }

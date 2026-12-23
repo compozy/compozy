@@ -76,7 +76,8 @@ function PreviewBody({
       root={root}
       path={path}
       text={text}
-      version={`${content.revision ?? content.size}:${refreshes}`}
+      version={content.revision ?? `${content.size}`}
+      refreshes={refreshes}
       onOpenFile={onOpenFile}
     />
   );

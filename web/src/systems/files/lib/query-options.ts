@@ -62,18 +62,27 @@ const PREVIEW_RENEW_MAX_MS = 5 * 60_000;
 
 /**
  * The page URL of one HTML file, renewed well before it expires while a preview shows it. A
- * renewal answers with the same URL, so the page keeps its state. Each `version` asks again, and
- * the answer before it stays in use meanwhile. A URL is a credential: it leaves the cache with
- * the last preview that uses it.
+ * renewal answers with the same URL, so the page keeps its state. A new `version` of the text or a
+ * refresh asks again, and the answer before it stays in use meanwhile.
+ *
+ * The answer's own `version` decides when the page loads again. It holds the daemon's revision,
+ * which covers the file itself and all that the page asked for, and not the version of the text:
+ * the two learn of one change in separate responses, and each would load the page. A URL is a
+ * credential: it leaves the cache with the last preview that uses it.
  */
-export function filePreviewOptions(root: FilesRootRef, path: string, version: string) {
+export function filePreviewOptions(
+  root: FilesRootRef,
+  path: string,
+  version: string,
+  refreshes: number
+) {
   return queryOptions({
-    queryKey: filesKeys.preview(root, path, version),
+    queryKey: filesKeys.preview(root, path, version, refreshes),
     queryFn: async ({ client, signal }) => {
-      const { url, expires_at } = await requestFilePreview(client, root, path, signal);
-      const halfLife = (Date.parse(expires_at) - Date.now()) / 2;
+      const grant = await requestFilePreview(client, root, path, signal);
+      const halfLife = (Date.parse(grant.expires_at) - Date.now()) / 2;
       const renewMs = Math.min(PREVIEW_RENEW_MAX_MS, Math.max(PREVIEW_RENEW_MIN_MS, halfLife));
-      return { url, version, renewMs };
+      return { url: grant.url, version: `${refreshes}:${grant.revision}`, renewMs };
     },
     placeholderData: keepPreviousData,
     refetchInterval: ({ state }) => {

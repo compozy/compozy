@@ -417,7 +417,11 @@ describe("FileMenuItems", () => {
           return Response.json({ error: "not found" }, { status: 404 });
         }
         return Response.json({
-          preview: { url: "/api/file-previews/one/page.html", expires_at: "2099-01-01T00:00:00Z" },
+          preview: {
+            url: "/api/file-previews/one/page.html",
+            expires_at: "2099-01-01T00:00:00Z",
+            revision: "r1",
+          },
         });
       })
     );
