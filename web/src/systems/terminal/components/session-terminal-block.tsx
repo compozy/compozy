@@ -144,7 +144,7 @@ function SessionTerminalBlockBody({
             ? m.terminal_title_watching({ title }, { locale })
             : m.terminal_title_final_screen({ title }, { locale })
         }
-        className="px-2.5 py-2 font-mono text-terminal-preview tracking-mono"
+        className="py-2 pl-2.5 font-mono text-terminal-preview tracking-mono"
         {...(engineLoader ? { engineLoader } : {})}
         handleRef={replay.handleRef}
         // A distinct identity from the app's pane: the preview is a second

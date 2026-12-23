@@ -1,0 +1,50 @@
+import type { TerminalViewHandle } from "@compozy/ui";
+import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
+
+/** True when no control holds the focus: it is on the page, or on a frame around `element`. */
+function keyboardIsFree(element: HTMLElement): boolean {
+  const active = element.ownerDocument.activeElement;
+  return active === null || (active !== element && active.contains(element));
+}
+
+/** Gives one control the keyboard when its window has the focus and nothing else holds it. */
+export function useWindowAutofocus<T extends HTMLElement>(focused: boolean): RefObject<T | null> {
+  const ref = useRef<T | null>(null);
+  useEffect(() => {
+    if (focused && ref.current && keyboardIsFree(ref.current)) {
+      ref.current.focus({ preventScroll: true });
+    }
+  }, [focused]);
+  return ref;
+}
+
+/**
+ * Puts the keyboard in the grid when its window has the focus and nothing else holds it.
+ *
+ * A new window gives the focus to its own root. The grid takes it from there, so a person can
+ * type at once. A field that already has the focus keeps it.
+ */
+export function useTerminalAutofocus(
+  handleRef: RefObject<TerminalViewHandle | null>,
+  focused: boolean,
+  ended: boolean
+): { paneRef: RefObject<HTMLDivElement | null>; claimFocus: () => void } {
+  const paneRef = useRef<HTMLDivElement | null>(null);
+
+  function claimFocus() {
+    const pane = paneRef.current;
+    if (!focused || !pane || !keyboardIsFree(pane)) return;
+    // The emulator refuses the focus while it takes no input. Its container still answers Enter.
+    if (ended) {
+      pane
+        .querySelector<HTMLElement>('[data-slot="terminal-view"]')
+        ?.focus({ preventScroll: true });
+    } else handleRef.current?.focus();
+  }
+  const claim = useEffectEvent(claimFocus);
+  useEffect(() => {
+    if (focused) claim();
+  }, [focused, ended]);
+
+  return { paneRef, claimFocus };
+}

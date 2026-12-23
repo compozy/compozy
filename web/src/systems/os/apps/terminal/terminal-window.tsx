@@ -26,6 +26,7 @@ import { matchSessionInstance, matchTerminalInstance } from "../../lib/app-catal
 import { sessionWindowRouteComputer } from "../../lib/session-window-identity";
 import { useTerminalWindowControllerState } from "./hooks/use-terminal-window-controller-state";
 import { TerminalAggregateLocation } from "./terminal-aggregate-location";
+import { useTerminalOwnerSession } from "./hooks/use-terminal-owner-session";
 import { useTerminalWindowHostActions } from "./hooks/use-terminal-window-host-actions";
 import {
   TerminalWindowControllerContext,
@@ -237,6 +238,10 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
   const isHostShortcut = useTerminalHostShortcut();
   const requestedId = matchTerminalInstance(pathname);
   const terminals = catalog.data ?? [];
+  const owner = useTerminalOwnerSession(
+    terminals.find(terminal => terminal.id === requestedId),
+    computerId
+  );
   const terminalSettings = settings.data?.config.terminal;
 
   if (requestedId === null && create.completedTerminal) {
@@ -279,6 +284,7 @@ function TerminalWindowLoaded({ windowId }: { windowId: string }) {
         <TerminalWindowJournal openTerminal={openTerminal} retargetTerminal={retargetTerminal} />
       }
       limit={terminalSettings?.max_per_workspace}
+      owner={owner}
       recordings={recordings}
       onViewJournal={unlockJournal}
       profile={profile.destination}

@@ -18,6 +18,7 @@ import type {
 import { useTerminalActivity } from "./use-terminal-activity";
 import { useTerminalBell } from "./use-terminal-bell";
 import { useTerminalDirectory } from "./use-terminal-directory";
+import { useTerminalEarlyInput } from "./use-terminal-early-input";
 import type { TerminalAttachmentSocketFactory } from "./use-terminal-attachment";
 import {
   useTerminalWindowConnection,
@@ -31,12 +32,16 @@ export interface UseTerminalWindowBodyControllerOptions {
   computerId?: ComputerId;
   viewer?: TerminalViewerIdentity | null;
   readOnly: boolean;
+  /** An open question hides its answer, so nothing typed may wait in this browser. */
+  asksForSecret?: boolean;
   socketFactory?: TerminalAttachmentSocketFactory;
   actions: TerminalWindowActions;
 }
 
 export interface TerminalWindowBodyController {
   connection: TerminalWindowConnection;
+  /** Keys typed now wait for the first connection. */
+  holdingInput: boolean;
   stop?: () => void;
   startRecording?: () => void;
   stopRecording?: () => void;
@@ -54,6 +59,7 @@ export function useTerminalWindowBodyController({
   computerId,
   viewer,
   readOnly,
+  asksForSecret = false,
   socketFactory,
   actions,
 }: UseTerminalWindowBodyControllerOptions): TerminalWindowBodyController {
@@ -76,6 +82,15 @@ export function useTerminalWindowBodyController({
     socketFactory,
     visible: actions.visible,
     readOnly,
+  });
+  const { pane } = connection;
+  const early = useTerminalEarlyInput({
+    inputEnabled: pane?.inputEnabled ?? false,
+    canHold: !readOnly && running && !asksForSecret && !pane?.exit && !pane?.errorCode,
+    send(data) {
+      connection.attachment.sendInput(data);
+      observeInput(data);
+    },
   });
   const { directory, root } = useTerminalDirectory({
     terminal,
@@ -123,12 +138,10 @@ export function useTerminalWindowBodyController({
       ...connection,
       attachment: {
         ...connection.attachment,
-        sendInput(data) {
-          connection.attachment.sendInput(data);
-          observeInput(data);
-        },
+        sendInput: early.sendInput,
       },
     },
+    holdingInput: early.holding,
     bell,
     activity,
     directory,

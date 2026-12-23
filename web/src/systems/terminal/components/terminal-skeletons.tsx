@@ -2,13 +2,15 @@ import * as m from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
 import { cn, Skeleton, SkeletonRegion, SkeletonText } from "@compozy/ui";
 
-// Terminal-shaped loading placeholders. Static and query-free: they import nothing from the
-// terminal system but `@compozy/ui` primitives, so a window can show them before its code has
+import { TerminalWaitingLine } from "./terminal-connecting-line";
+
+// Terminal-shaped loading placeholders. Static and query-free: they import nothing but
+// `@compozy/ui` primitives and the waiting line, so a window can show them before its code has
 // loaded. A terminal surface is only ever a placeholder here, never the emulator: the live grid
 // (`TerminalPane`) keeps zero animation, and these stand in until it mounts.
 
 /** The emulator surface's padding and type (as `TerminalPane` sets them), so lines sit where output will. */
-const TERMINAL_SURFACE_TEXT_CLASS = "px-3.5 pt-2.5 pb-3 font-mono text-terminal tracking-mono";
+const TERMINAL_SURFACE_TEXT_CLASS = "p-3 font-mono text-terminal tracking-mono";
 
 /** Lines a loading surface stands in with: a prompt and a little output, never a screenful. */
 const TERMINAL_LINES = [
@@ -35,19 +37,22 @@ export interface TerminalWindowSkeletonProps {
 }
 
 /**
- * The Terminal window before its terminal is known: the emulator's dark ground, filling the body
- * the live window fills, with a few mono lines as blocks where the prompt and output go. One busy
- * status for the whole body.
+ * The Terminal window before its terminal is known: the emulator's ground and, after a short beat,
+ * one line where the prompt will be. The live pane says "Connecting…" in the same place, so the
+ * window goes from here to a prompt without a change of shape. One busy status for the whole body.
  */
 export function TerminalWindowSkeleton({ label }: TerminalWindowSkeletonProps) {
   const locale = useLocale();
+  const status = label ?? m.terminal_loading_terminal({}, { locale });
   return (
     <SkeletonRegion
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-terminal-bg"
       data-testid="terminal-window-loading"
-      label={label ?? m.terminal_loading_terminal({}, { locale })}
+      label={status}
     >
-      <TerminalLinesSkeleton />
+      <div aria-hidden="true" className="animate-skeleton-reveal">
+        <TerminalWaitingLine>{status}</TerminalWaitingLine>
+      </div>
     </SkeletonRegion>
   );
 }

@@ -32,7 +32,7 @@ import { TerminalPipeLogPane } from "./terminal-pipe-log-pane";
 import { TerminalPipeLogSkeleton } from "./terminal-skeletons";
 import {
   terminalWorktreeLabel,
-  type TerminalDirectoryActions,
+  type TerminalOwnerSession,
   type TerminalWindowActions,
 } from "../lib/terminal-window-actions";
 
@@ -63,6 +63,10 @@ export interface TerminalWindowBodyProps {
   engineLoader?: TerminalEngineLoader;
   hostChrome?: boolean;
   compact?: boolean;
+  /** The head has room for the owner or the folder, not for both. */
+  narrow?: boolean;
+  /** The session whose agent opened this terminal. */
+  owner?: TerminalOwnerSession;
   /** `[terminal].detached_ttl`, already phrased when known. */
   detachedTtl?: string;
   terminalCount?: number;
@@ -105,6 +109,8 @@ function TerminalInteractiveWindowBody({
   engineLoader,
   hostChrome = false,
   compact = false,
+  narrow = false,
+  owner,
   detachedTtl,
   terminalCount,
   limit,
@@ -129,6 +135,7 @@ function TerminalInteractiveWindowBody({
         : null,
     socketFactory,
     readOnly,
+    asksForSecret: inputRequests.some(request => request.redacted),
     actions,
   });
   const { connection } = controller;
@@ -143,7 +150,9 @@ function TerminalInteractiveWindowBody({
           limit={limit}
           {...newTerminal}
           worktree={terminalWorktreeLabel(terminal, actions.terminalWorktrees)}
+          narrow={narrow}
           onViewJournal={onViewJournal}
+          owner={owner}
           recording={recording}
           statusExtra={headerStatusExtra}
           terminal={{ ...terminal, viewers: pane?.viewers ?? terminal.viewers }}
@@ -174,6 +183,8 @@ function TerminalInteractiveWindowBody({
         worktree={terminalWorktreeLabel(terminal, actions.terminalWorktrees)}
         activity={controller.activity}
         directory={controller.directory}
+        narrow={narrow}
+        owner={owner}
         needsInput={inputRequests.length > 0}
         onFocusRequest={!readOnly && inputRequests.length > 0 ? focusRequest : undefined}
         unreadBell={controller.bell.unread}
@@ -188,6 +199,9 @@ function TerminalInteractiveWindowBody({
       />
       <TerminalPane
         visible={actions.visible}
+        focused={actions.focused === true}
+        holdingInput={controller.holdingInput}
+        onClose={actions.onCloseWindow}
         key={terminalInstanceKey(workspaceId, profile, terminal.id, computerId)}
         files={controller.files}
         directory={controller.directory}
@@ -246,6 +260,8 @@ function TerminalPipeWindowBody({
   actions,
   onViewJournal,
   hostChrome = false,
+  narrow = false,
+  owner,
   terminalCount,
   limit,
 }: TerminalWindowBodyProps) {
@@ -260,6 +276,8 @@ function TerminalPipeWindowBody({
         {...newTerminal}
         worktree={terminalWorktreeLabel(terminal, actions.terminalWorktrees)}
         directory={directory}
+        narrow={narrow}
+        owner={owner}
         onSignal={
           readOnly || terminal.state !== "running" ? undefined : () => actions.onStop(terminal.id)
         }
@@ -272,19 +290,14 @@ function TerminalPipeWindowBody({
       {pipeOutput ? (
         <TerminalPipeLogPane
           exit={exitNoticeFromTerminal(terminal)}
-          directory={directory}
+          onClose={actions.onCloseWindow}
           firstLineNumber={pipeOutput.firstLineNumber}
           lines={pipeOutput.lines}
           selectionActions={terminalSelectionActions(actions, terminal.id)}
           terminal={terminal}
         />
       ) : (
-        <TerminalPipeFetchedOutput
-          actions={actions}
-          directory={directory}
-          scope={scope}
-          terminal={terminal}
-        />
+        <TerminalPipeFetchedOutput actions={actions} scope={scope} terminal={terminal} />
       )}
     </>
   );
@@ -292,12 +305,10 @@ function TerminalPipeWindowBody({
 
 function TerminalPipeFetchedOutput({
   actions,
-  directory,
   scope,
   terminal,
 }: {
   actions: TerminalWindowActions;
-  directory: TerminalDirectoryActions;
   scope: TerminalProfileQueryScope;
   terminal: TerminalInfo;
 }) {
@@ -335,7 +346,7 @@ function TerminalPipeFetchedOutput({
   return (
     <TerminalPipeLogPane
       exit={exitNoticeFromTerminal(terminal)}
-      directory={directory}
+      onClose={actions.onCloseWindow}
       firstLineNumber={1}
       lines={splitTerminalOutput(output.data.content)}
       selectionActions={terminalSelectionActions(actions, terminal.id)}

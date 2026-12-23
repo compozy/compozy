@@ -2,13 +2,15 @@
 
 import { useLocale } from "@compozy/i18n/react";
 import {
+  cn,
   TerminalView,
   type TerminalEngineLoader,
   type TerminalSelectionRange,
   type TerminalViewHandle,
 } from "@compozy/ui";
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 
+import { useTerminalAutofocus } from "../hooks/use-terminal-autofocus";
 import { useTerminalClipboard } from "../hooks/use-terminal-clipboard";
 import { terminalLinks, type TerminalFileLinks } from "../lib/terminal-links";
 import { TerminalContextMenu, type TerminalMenuActions } from "./terminal-context-menu";
@@ -25,7 +27,7 @@ import type { TerminalInfo } from "../types";
 import { useTerminalSearch } from "../hooks/use-terminal-search";
 import { TerminalSearch } from "./terminal-search";
 import { TerminalScrollToBottom } from "./terminal-scroll-to-bottom";
-import { TerminalConnectingLine } from "./terminal-connecting-line";
+import { TerminalConnectingLine, TerminalConnectionMark } from "./terminal-connecting-line";
 import { TerminalSelectionActions } from "./terminal-quote-block";
 import { TerminalExitBar, TerminalSizeVoteBar } from "./terminal-exit-bar";
 import { TerminalGapSeam, TerminalStreamNotice } from "./terminal-notices";
@@ -37,6 +39,10 @@ export interface TerminalPaneProps {
   /** Presentation attachments remain non-interactive. */
   readOnly?: boolean;
   visible?: boolean;
+  /** This window has the desktop focus, so its grid can take the keyboard. */
+  focused?: boolean;
+  /** Keys typed before the first connection wait, so the grid takes them already. */
+  holdingInput?: boolean;
   /** The connection's identity key, so a switch cannot share a buffer. */
   instanceId: string;
   /** What the stream has said about this terminal so far. */
@@ -59,6 +65,8 @@ export interface TerminalPaneProps {
   getDroppedFilePath?: (file: File) => string;
   onSelectionChange?: (selection: TerminalSelectionRange | null) => void;
   onReconnect?: () => void;
+  /** Closes the window of an ended terminal. */
+  onClose?: () => void;
   /** Opens the journal when the terminal itself is gone. */
   onViewJournal?: () => void;
   /** Input-request cards, pinned on the same surface as the grid. */
@@ -96,6 +104,8 @@ export function TerminalPane({
   terminal,
   readOnly: presentationOnly = false,
   visible,
+  focused = false,
+  holdingInput = false,
   instanceId,
   pane,
   attachment,
@@ -111,6 +121,7 @@ export function TerminalPane({
   getDroppedFilePath,
   onSelectionChange,
   onReconnect,
+  onClose,
   onViewJournal,
   requestRegion,
   compact = false,
@@ -121,23 +132,38 @@ export function TerminalPane({
   // with it and leave with it — the range comes from the emulator rather than
   // from a count of newlines, so the numbers match what `--lines` would take.
   const { readSelection, selection } = useTerminalSelection(handleRef, onSelectionChange);
-  const readOnly = presentationOnly || !(pane?.inputEnabled ?? false);
+  const live = pane?.inputEnabled ?? false;
+  const readOnly = presentationOnly || !(live || holdingInput);
   const appearance = useTerminalAppearance();
   const search = useTerminalSearch(handleRef);
   const clipboard = useTerminalClipboard(handleRef, readOnly, terminal.shell, getDroppedFilePath);
   const display = useTerminalPaneStatus(terminal, pane);
+  const ended = display.exit !== null;
+  const { paneRef, claimFocus } = useTerminalAutofocus(handleRef, focused, ended);
+  const restart = terminal.mode === "pty" ? directory?.onRestart : undefined;
+
+  function restartOnEnter(event: KeyboardEvent<HTMLDivElement>) {
+    if (!ended || !restart || !isPlainEnter(event)) return;
+    // Only the grid answers. A button, the search field or a menu keeps its own Enter.
+    const grid = event.currentTarget.querySelector('[data-slot="terminal-view"]');
+    if (!(event.target instanceof Element) || !event.target.contains(grid)) return;
+    if (handleRef.current?.getSelection()) return;
+    event.preventDefault();
+    restart();
+  }
 
   return (
     <div
+      ref={paneRef}
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-terminal-bg"
       data-compact={compact ? "true" : undefined}
       data-testid={`terminal-pane-${terminal.id}`}
     >
       <div
         className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+        onKeyDown={restartOnEnter}
         onKeyDownCapture={search.onKeyDownCapture}
       >
-        {pane?.gap ? <TerminalGapSeam gap={pane.gap} /> : null}
         <TerminalContextMenu
           handleRef={handleRef}
           readOnly={readOnly}
@@ -152,18 +178,26 @@ export function TerminalPane({
             {...clipboard.handlers}
             linkProvider={line => terminalLinks(line, locale, files)}
             aria-label={terminalDisplayTitle(terminal, locale)}
-            className={
-              display.awaitingFirstFrame
-                ? "invisible px-3.5 pt-2.5 pb-3 font-mono text-terminal tracking-mono"
-                : "px-3.5 pt-2.5 pb-3 font-mono text-terminal tracking-mono"
-            }
+            // Transparent, not hidden: a hidden grid cannot take the keys typed meanwhile.
+            className={cn(
+              "font-mono text-terminal tracking-mono",
+              display.awaitingFirstFrame && "opacity-0"
+            )}
+            data-readonly={presentationOnly || !live ? "true" : "false"}
             engineLoader={engineLoader}
             handleRef={handleRef}
             instanceId={instanceId}
             isHostShortcut={isHostShortcut}
             onData={attachment.sendInput}
-            onBell={pane?.inputEnabled ? onBell : undefined}
+            onAttached={claimFocus}
+            onBell={live ? onBell : undefined}
             onProposeDimensions={dimensions => {
+              // Nobody votes on the size of an ended terminal. The bar under the grid takes
+              // rows, so this view fits its own copy and the last lines stay on screen.
+              if (ended) {
+                handleRef.current?.applyDimensions(dimensions);
+                return;
+              }
               const cols = compact ? TERMINAL_MIN_COLS : dimensions.cols;
               const rows = compact ? TERMINAL_MIN_ROWS : dimensions.rows;
               attachment.proposeDimensions(cols, rows);
@@ -195,11 +229,7 @@ export function TerminalPane({
           handleRef={handleRef}
           raised={!!selection && !!selectionActions && search.initialQuery === null}
         />
-        <TerminalPaneConnectionOverlay
-          awaitingFirstFrame={display.awaitingFirstFrame}
-          show={display.showConnecting}
-          status={display.status}
-        />
+        <TerminalPaneConnection display={display} gap={pane?.gap ?? null} />
         <TerminalPaneSelectionBar
           actions={selectionActions}
           selection={search.initialQuery !== null ? null : selection}
@@ -214,28 +244,41 @@ export function TerminalPane({
       />
       <TerminalPaneFooter
         display={display}
-        directory={directory}
         exitRetentionMs={exitRetentionMs}
+        onClose={onClose}
+        onRestart={restart}
         terminal={terminal}
       />
     </div>
   );
 }
 
+function isPlainEnter(event: KeyboardEvent): boolean {
+  return (
+    event.key === "Enter" &&
+    !event.repeat &&
+    !event.nativeEvent.isComposing &&
+    !(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+  );
+}
+
 function TerminalPaneFooter({
   display,
-  directory,
   terminal,
   exitRetentionMs,
-}: Pick<TerminalPaneProps, "directory" | "terminal" | "exitRetentionMs"> & {
-  display: ReturnType<typeof useTerminalPaneStatus>;
+  onClose,
+  onRestart,
+}: Pick<TerminalPaneProps, "terminal" | "exitRetentionMs" | "onClose"> & {
+  display: TerminalPaneDisplay;
+  onRestart?: () => void;
 }) {
   const locale = useLocale();
   if (display.exit)
     return (
       <TerminalExitBar
-        directory={directory}
         exit={display.exit}
+        onClose={onClose}
+        onRestart={onRestart}
         retentionNote={terminalRetentionNote(
           terminal,
           exitRetentionMs,
@@ -250,27 +293,33 @@ function TerminalPaneFooter({
   return <TerminalSizeVoteBar cols={display.settledCols} rows={display.settledRows} />;
 }
 
-function TerminalPaneConnectionOverlay({
-  awaitingFirstFrame,
-  show,
-  status,
+type TerminalPaneDisplay = ReturnType<typeof useTerminalPaneStatus>;
+
+/**
+ * What the connection is doing, on top of the grid and never in its flow: a row above the grid
+ * would change its size for a state that lasts a second.
+ *
+ * The emulator canvas forms its own stacking context, so the layer is explicit.
+ */
+function TerminalPaneConnection({
+  display,
+  gap,
 }: {
-  awaitingFirstFrame: boolean;
-  show: boolean;
-  status: TerminalPaneState["status"];
+  display: TerminalPaneDisplay;
+  gap: TerminalPaneState["gap"];
 }) {
-  if (!show) return null;
+  if (display.awaitingFirstFrame) {
+    return display.showConnecting ? (
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10">
+        <TerminalConnectingLine status={display.status} />
+      </div>
+    ) : null;
+  }
+  if (!display.showConnecting && !gap) return null;
   return (
-    // The emulator canvas forms its own stacking context, so the line needs an
-    // explicit layer to actually paint above the cells.
-    <div
-      className={
-        awaitingFirstFrame
-          ? "absolute inset-0 z-10 bg-terminal-bg"
-          : "pointer-events-none absolute inset-x-0 top-0 z-10"
-      }
-    >
-      <TerminalConnectingLine status={status} />
+    <div className="pointer-events-none absolute end-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-1.5">
+      {gap ? <TerminalGapSeam gap={gap} /> : null}
+      {display.showConnecting ? <TerminalConnectionMark status={display.status} /> : null}
     </div>
   );
 }
@@ -286,7 +335,7 @@ function TerminalPaneSelectionBar({
 }) {
   if (!selection || !actions) return null;
   return (
-    <div className="absolute right-3.5 bottom-3 z-10">
+    <div className="absolute end-3 bottom-3 z-10">
       <TerminalSelectionActions
         hasActiveSession={actions.hasActiveSession}
         onChooseSession={() => actions.onChooseSession(selection)}

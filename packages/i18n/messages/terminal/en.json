@@ -5,7 +5,6 @@
     "terminal_a_recording_event_is_not_readable": "A recording event is not readable.",
     "terminal_a_recording_output_event_is_not_readable": "A recording output event is not readable.",
     "terminal_a_recording_redacted_input_event_is_not_readable": "A recording redacted-input event is not readable.",
-    "terminal_a_terminal_runs_commands_on_this_computer_agents": "A terminal runs commands on this computer. Agents can open one too.",
     "terminal_activity_background": "Background process",
     "terminal_activity_bell": "Terminal bell",
     "terminal_activity_command": "Running {command}",
@@ -120,7 +119,6 @@
     "terminal_no_matches_in_the_examinedcount_value_loaded": "No matches in the {examinedCount} {value} loaded",
     "terminal_no_matches_in_the_rows_loaded": "No matches in the rows loaded",
     "terminal_no_output_recorded": "No output recorded",
-    "terminal_no_terminals_yet": "No terminals yet",
     "terminal_nobody_was_watching_for_a_while_so_it": "Nobody was watching for a while, so it was closed. Its command history is still in the journal.",
     "terminal_not_needed": "not needed",
     "terminal_nothing_has_run_here_yet": "Nothing has run here yet",
@@ -270,5 +268,8 @@
     "terminal_error_new": "New session",
     "terminal_error_add_draft": "Add to draft",
     "terminal_focus_request": "Go to the input request",
-    "terminal_zoom_reset": "Reset font size"
+    "terminal_zoom_reset": "Reset font size",
+    "terminal_none_open": "No terminal is open in this project",
+    "terminal_close_ended": "Close",
+    "terminal_open_owner_session": "Open session {title}"
 }

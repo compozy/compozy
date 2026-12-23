@@ -6,7 +6,11 @@ import type { ReactNode } from "react";
 
 import { Button, Empty } from "@compozy/ui";
 
+import { useWindowAutofocus } from "../hooks/use-terminal-autofocus";
+
 export interface TerminalEmptyStateProps {
+  /** The window has the focus, so Enter opens a terminal at once. */
+  focused?: boolean;
   onOpenTerminal?: () => void;
 }
 
@@ -20,11 +24,12 @@ function TerminalEmptyFrame({ children }: { children: ReactNode }) {
  * A project with no terminals.
  *
  * Reached where opening one is not this window's call — aggregate reads and
- * isolated hosts — or after the cap dialog was dismissed, so it stays a quiet
- * line, not a framed launchpad.
+ * isolated hosts — or after the cap dialog was dismissed. One sentence, one
+ * button, and the key that presses it.
  */
-export function TerminalEmptyState({ onOpenTerminal }: TerminalEmptyStateProps) {
+export function TerminalEmptyState({ focused = false, onOpenTerminal }: TerminalEmptyStateProps) {
   const locale = useLocale();
+  const openRef = useWindowAutofocus<HTMLButtonElement>(focused);
 
   return (
     <TerminalEmptyFrame>
@@ -33,18 +38,19 @@ export function TerminalEmptyState({ onOpenTerminal }: TerminalEmptyStateProps) 
           onOpenTerminal ? (
             <Button
               data-testid="terminal-empty-open"
+              kbd="⏎"
               onClick={onOpenTerminal}
-              size="sm"
+              ref={openRef}
               type="button"
+              variant="primary"
             >
               {m.terminal_open_a_terminal({}, { locale })}
             </Button>
           ) : undefined
         }
         data-testid="terminal-empty"
-        description={m.terminal_a_terminal_runs_commands_on_this_computer_agents({}, { locale })}
         icon={TerminalSquare}
-        title={m.terminal_no_terminals_yet({}, { locale })}
+        title={m.terminal_none_open({}, { locale })}
       />
     </TerminalEmptyFrame>
   );
@@ -73,14 +79,14 @@ function terminalHistoryActions(
   if (!onOpenTerminal && !onViewJournal) return undefined;
   return (
     <>
-      {onViewJournal ? (
-        <Button onClick={onViewJournal} size="sm" type="button" variant="secondary">
-          {m.terminal_view_journal({}, { locale })}
+      {onOpenTerminal ? (
+        <Button onClick={onOpenTerminal} size="sm" type="button" variant="secondary">
+          {m.terminal_open_a_new_terminal({}, { locale })}
         </Button>
       ) : null}
-      {onOpenTerminal ? (
-        <Button onClick={onOpenTerminal} size="sm" type="button" variant="ghost">
-          {m.terminal_open_a_new_terminal({}, { locale })}
+      {onViewJournal ? (
+        <Button onClick={onViewJournal} size="sm" type="button" variant="ghost">
+          {m.terminal_view_journal({}, { locale })}
         </Button>
       ) : null}
     </>
@@ -104,7 +110,6 @@ export function TerminalExpiredState({
           { locale }
         )}
         data-testid="terminal-expired"
-        framed
         icon={Moon}
         title={m.terminal_this_terminal_was_cleaned_up({}, { locale })}
       />
@@ -133,7 +138,6 @@ export function TerminalNotFoundState({
         action={terminalHistoryActions({ onOpenTerminal, onViewJournal }, locale)}
         cause="terminal_not_found"
         data-testid="terminal-not-found"
-        framed
         icon={RotateCcw}
         title={m.terminal_this_terminal_isnt_here({}, { locale })}
       />
