@@ -1,18 +1,19 @@
-/** The heartbeats of one open group, from the check-ins read, in pages. */
+/** The heartbeats of one open group, or of one source that failed, from the check-ins read, in pages. */
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState } from "react";
 
-import { Button, Skeleton } from "@compozy/ui";
+import { Button, cn, Skeleton } from "@compozy/ui";
 
 import {
   periodRange,
   readCheckIns,
+  type CheckInsFilter,
   type QuietFacts,
   type QuietPeriod,
 } from "../case-tracking-shared/fixtures/quiet";
 import { clock, day, number } from "../case-tracking-shared/format";
-import type { CheckInRow, QuietCheckGroup } from "../case-tracking-shared/model";
+import type { CheckInRow } from "../case-tracking-shared/model";
 import { QuietError } from "./quiet-placeholders";
 
 const PAGE = 72;
@@ -29,14 +30,13 @@ function byDay(rows: readonly CheckInRow[]): [string, CheckInRow[]][] {
   return [...days];
 }
 
-/** The fields of the group and the period of the screen give exactly the rows of the group. */
-function pageOf(group: QuietCheckGroup, period: QuietPeriod, facts: QuietFacts, cursor?: string) {
+type RowFilter = Omit<CheckInsFilter, "since" | "until" | "cursor" | "limit">;
+
+/** The filter and the period of the screen give exactly the rows that the count promised. */
+function pageOf(filter: RowFilter, period: QuietPeriod, facts: QuietFacts, cursor?: string) {
   return readCheckIns(
     {
-      agent_instance_id: group.agent_instance_id,
-      quiet_reason: group.reason,
-      raw_reason: group.raw_reason,
-      evidence: group.evidence,
+      ...filter,
       ...periodRange(period, facts),
       cursor,
       limit: PAGE,
@@ -45,20 +45,22 @@ function pageOf(group: QuietCheckGroup, period: QuietPeriod, facts: QuietFacts, 
   );
 }
 
-interface GroupRead {
-  group: QuietCheckGroup;
+interface RowsRead {
+  filter: RowFilter;
+  /** How many rows the first read counted. */
+  total: number;
   period: QuietPeriod;
   facts: QuietFacts;
 }
 
-function CheckInTimes({ group, period, facts }: GroupRead) {
+function CheckInTimes({ filter, total, period, facts }: RowsRead) {
   const locale = useLocale();
   const list = useRef<HTMLDivElement>(null);
-  const [pages, setPages] = useState(() => [pageOf(group, period, facts)]);
+  const [pages, setPages] = useState(() => [pageOf(filter, period, facts)]);
   const rows = pages.flatMap(page => page.check_ins);
   const cursor = pages.at(-1)?.next_cursor;
   const showMore = () => {
-    const next = pageOf(group, period, facts, cursor);
+    const next = pageOf(filter, period, facts, cursor);
     setPages([...pages, next]);
     // The button leaves with the last page, and the focus must not leave with it.
     if (!next.next_cursor) list.current?.focus();
@@ -79,8 +81,11 @@ function CheckInTimes({ group, period, facts }: GroupRead) {
             className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(3em,1fr))] gap-x-2 gap-y-1 p-0 text-xs text-muted-foreground tabular-nums"
           >
             {items.map(row => (
-              <li key={row.id}>
+              <li className={cn(row.called_model && "col-span-full text-fg-2")} key={row.id}>
                 <time dateTime={row.created_at}>{clock(row.created_at, locale)}</time>
+                {row.called_model ? (
+                  <span className="pl-3">{m.cases_quiet_called_model({}, { locale })}</span>
+                ) : null}
               </li>
             ))}
           </ol>
@@ -90,13 +95,13 @@ function CheckInTimes({ group, period, facts }: GroupRead) {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <Button onClick={showMore} size="sm" type="button" variant="secondary">
             {m.cases_load_more(
-              { count: number(Math.min(PAGE, group.count - rows.length), locale) },
+              { count: number(Math.min(PAGE, total - rows.length), locale) },
               { locale }
             )}
           </Button>
           <span role="status">
             {m.cases_loaded_of(
-              { loaded: number(rows.length, locale), total: number(group.count, locale) },
+              { loaded: number(rows.length, locale), total: number(total, locale) },
               { locale }
             )}
           </span>
@@ -106,12 +111,7 @@ function CheckInTimes({ group, period, facts }: GroupRead) {
   );
 }
 
-export function QuietCheckIns({
-  group,
-  period,
-  facts,
-  read,
-}: GroupRead & { read?: "loading" | "error" }) {
+export function QuietCheckIns({ read, ...rows }: RowsRead & { read?: "loading" | "error" }) {
   const locale = useLocale();
   const [retried, setRetried] = useState(false);
   if (read === "loading") {
@@ -129,5 +129,5 @@ export function QuietCheckIns({
     );
   }
   if (read === "error" && !retried) return <QuietError onRetry={() => setRetried(true)} />;
-  return <CheckInTimes facts={facts} group={group} period={period} />;
+  return <CheckInTimes {...rows} />;
 }

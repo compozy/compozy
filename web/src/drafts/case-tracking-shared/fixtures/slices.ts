@@ -1,7 +1,6 @@
 /** Flow 8: a large change goes to Spec Cycle, with six slices, reviews and three pull requests. */
 import type { Case } from "../model";
 import {
-  after,
   askedBy,
   buildCase,
   collected,
@@ -36,10 +35,8 @@ const slice = ([title, start, end]: (typeof SLICES)[number], index: number): Att
     returned: failed ? undefined : "The slice is done and its checks pass.",
     error: failed ? { detail: "The migration ran out of memory at 2.1 million rows." } : undefined,
     cause: askedBy("a_lead"),
-    relation:
-      index === 0
-        ? undefined
-        : after(`a_slice_${index === 5 ? 5 : 1}`, index === 5 ? "retry" : "separate"),
+    // Other slices still ran, so only the caller can say that this one repeats the failed slice.
+    prior: index === 5 ? "a_slice_5" : undefined,
   };
 };
 
@@ -145,7 +142,6 @@ const BASE: CaseSeed = {
         asked: `${title}. Look for lost rates and rounding errors.`,
         returned,
         cause: askedBy("a_lead"),
-        relation: index > 0 ? after("a_review_1", "again") : undefined,
       })),
     },
   ],
@@ -169,6 +165,7 @@ export const HANDED_CASE: Case = buildCase({
   steps: BASE.steps.slice(0, 2),
   outcome: {
     kind: "spec_recommended",
+    strength: 1,
     at: `${DAY}T13:29:00Z`,
     attempt_id: "a_orchestrator",
     stated_by: "agent",

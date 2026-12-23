@@ -196,22 +196,31 @@ function ChapterTitle({
   );
 }
 
+const timeOf = (data: Case, { attempt, step }: PathStop) =>
+  attempt?.started_at ??
+  outcomeOf(data, step)?.at ??
+  (step.kind === "origin" ? data.origin.signals[0]?.first_seen_at : undefined);
+
 function Chapter({
   model,
   stop,
+  before,
   next,
   name,
 }: {
   model: CaseViewModel;
   stop: PathStop;
+  before: PathStop | undefined;
   next: PathStop | undefined;
   name: string;
 }) {
   const locale = useLocale();
   const { data } = model;
   const { attempt, step, total } = stop;
-  const started = attempt?.started_at ?? outcomeOf(data, step)?.at;
-  const time = started ?? data.origin.signals[0]?.first_seen_at;
+  const time = timeOf(data, stop);
+  // A clock alone would put a result of the next morning before the work.
+  const past = before && timeOf(data, before);
+  const newDay = time && past && day(time, locale) !== day(past, locale) ? day(time, locale) : null;
   const selected = attempt !== null && model.selectedId === attempt.id;
   const pages = data.steps.filter(item => item.id === step.id || item.attached_to === step.id);
   return (
@@ -225,6 +234,7 @@ function Chapter({
         dateTime={time}
       >
         {time ? clock(time, locale) : null}
+        {newDay ? <span className="block">{newDay}</span> : null}
       </time>
       <div className="relative">
         <StepFace result={outcomeOf(data, step)} step={step} />
@@ -239,6 +249,7 @@ function Chapter({
             className="-mb-1.5 text-xs text-subtle tabular-nums @2xl/case:hidden"
             dateTime={time}
           >
+            {newDay ? `${newDay}, ` : null}
             {clock(time, locale)}
           </time>
         ) : null}
@@ -345,6 +356,7 @@ export function CaseStory({ model }: { model: CaseViewModel }) {
             key={stop.step.id}
             model={model}
             name={stepName(data, stop, counted.indexOf(stop) + 1, counted.length, locale)}
+            before={stops[index - 1]}
             next={stops[index + 1]}
             stop={stop}
           />

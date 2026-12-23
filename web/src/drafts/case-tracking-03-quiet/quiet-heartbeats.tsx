@@ -2,10 +2,9 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
-import { TriangleAlert } from "@compozy/ui/icons";
 import { useState } from "react";
 
-import { Alert, AlertDescription, AlertTitle, PillGroup } from "@compozy/ui";
+import { PillGroup } from "@compozy/ui";
 
 import { AgentAvatar } from "../always-on-agents-shared/agent-avatar";
 import { ActivitySwitch } from "../case-tracking-shared/activity-switch";
@@ -13,9 +12,10 @@ import { agentName } from "../case-tracking-shared/fixtures/agents";
 import { readQuiet, type QuietPeriod } from "../case-tracking-shared/fixtures/quiet";
 import { day, number, plural } from "../case-tracking-shared/format";
 import type { QuietAgentState, QuietCheckGroup, QuietRead } from "../case-tracking-shared/model";
+import { FailedSources } from "./failed-sources";
 import { QuietGroupRow } from "./quiet-group";
 import { QuietEmpty, QuietError, QuietLoading } from "./quiet-placeholders";
-import { failedSources, standingText } from "./quiet-text";
+import { standingText } from "./quiet-text";
 import type { QuietScenario } from "./scenarios";
 
 function summaryOf(read: QuietRead, locale: Locale): string {
@@ -26,27 +26,6 @@ function summaryOf(read: QuietRead, locale: Locale): string {
   return m.cases_quiet_summary_some(
     { count: number(total - called, locale), total: number(total, locale) },
     { locale }
-  );
-}
-
-function failedCount(read: QuietRead): number {
-  const names = read.groups.flatMap(group =>
-    failedSources(group).map(source => `${group.agent_instance_id}:${source.source_id}`)
-  );
-  return new Set(names).size;
-}
-
-function FailedAlert({ count }: { count: number }) {
-  const locale = useLocale();
-  if (count === 0) return null;
-  return (
-    <Alert variant="warning">
-      <TriangleAlert aria-hidden="true" />
-      <AlertTitle>
-        {plural(count, m.cases_quiet_failed_alert_one, m.cases_quiet_failed_alert_other, locale)}
-      </AlertTitle>
-      <AlertDescription>{m.cases_quiet_failed_help({}, { locale })}</AlertDescription>
-    </Alert>
   );
 }
 
@@ -155,7 +134,7 @@ function Read({
           </p>
         ) : null}
       </div>
-      <FailedAlert count={failedCount(read)} />
+      <FailedSources failures={read.source_failures} period={period} scenario={scenario} />
       {read.agents.map(agent => (
         <AgentBlock
           agent={agent}

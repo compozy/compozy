@@ -8,6 +8,7 @@ import type {
   QuietRead,
   QuietReason,
   QuietSource,
+  SourceFailure,
 } from "../model";
 
 export const QUIET_NOW = "2026-12-20T23:55:00Z";
@@ -25,6 +26,8 @@ export interface QuietFacts {
   historyFrom?: string;
   /** Some heartbeats found work and called a model. */
   calledModel?: boolean;
+  /** At 12:40 one source failed, another returned an item, and the heartbeat called a model. */
+  failedWithModel?: boolean;
   /** Letter Writer is paused now, and Translator has Heartbeat off. */
   paused?: boolean;
 }
@@ -73,13 +76,16 @@ const NOT_RUN: Readonly<Record<string, string>> = {
   "10:30": "session_prompt_active",
   "14:10": "heartbeat_rate_limited",
 };
-const WORKED = new Set(["12:40", "15:20", "16:50"]);
+const MIXED = "12:40";
+const WORKED = new Set([MIXED, "15:20", "16:50"]);
 
 interface Check {
   at: string;
   reason: QuietReason | "called_model";
   raw?: string;
   recorded: boolean;
+  /** The first source of the agent failed in this heartbeat. */
+  failed?: boolean;
 }
 
 function classify(schedule: Schedule, at: string, facts: QuietFacts): Check {
@@ -91,9 +97,12 @@ function classify(schedule: Schedule, at: string, facts: QuietFacts): Check {
   }
   if (schedule === TRIAGE) {
     if (at.startsWith(facts.failedDay ?? "never") && time >= "09:10" && time <= "11:40") {
-      return { at, reason: "source_failed", recorded: true };
+      return { at, reason: "source_failed", recorded: true, failed: true };
     }
-    if (facts.calledModel && WORKED.has(time)) return { at, reason: "called_model", recorded };
+    if (facts.calledModel && WORKED.has(time)) {
+      const failed = facts.failedWithModel && time === MIXED;
+      return { at, reason: "called_model", recorded, failed };
+    }
     const raw = NOT_RUN[time];
     if (raw) return { at, reason: "not_run", raw, recorded: true };
     if (hour >= 8 && hour < 12 && Number(time[3]) % 2 === 0) {
@@ -103,17 +112,26 @@ function classify(schedule: Schedule, at: string, facts: QuietFacts): Check {
   return { at, reason: "nothing_found", raw: "digest_empty", recorded };
 }
 
-function sourcesOf(schedule: Schedule, reason: QuietReason, at: string): QuietSource[] {
+/** A source that fails answered in the heartbeat before its first failure. */
+const lastSuccess = ({ at, reason }: Check) =>
+  reason === "called_model"
+    ? new Date(Date.parse(at) - TRIAGE.every * MINUTE).toISOString()
+    : `${at.slice(0, 10)}T09:00:00Z`;
+
+function sourcesOf(schedule: Schedule, check: Check): QuietSource[] {
+  const { reason } = check;
   if (reason === "not_run" || reason === "outside_active_window") return [];
   return schedule.sources.map((source_id, index) => {
-    if (reason === "source_failed" && index === 0) {
+    if (check.failed && index === 0) {
       return {
         source_id,
         items: 0,
         error: { code: "script_exit", detail: "exit 1: connection refused after 30 s" },
-        last_success_at: `${at.slice(0, 10)}T09:00:00Z`,
+        last_success_at: lastSuccess(check),
       };
     }
+    // Work comes from the last source, and an unchanged result from the first one.
+    if (reason === "called_model") return { source_id, items: index === 2 ? 1 : 0 };
     return { source_id, items: reason === "nothing_changed" && index === 0 ? 2 : 0 };
   });
 }
@@ -150,11 +168,37 @@ function groupsOf(schedule: Schedule, checks: readonly Check[]): QuietCheckGroup
         count: items.length,
         first_at: oldest.at,
         last_at: newest.at,
-        sources: newest.recorded ? sourcesOf(schedule, newest.reason, newest.at) : undefined,
+        sources: newest.recorded ? sourcesOf(schedule, newest) : undefined,
         evidence: evidenceOf(newest),
       } satisfies QuietCheckGroup;
     })
     .sort(byUrgency);
+}
+
+/** Every recorded heartbeat counts, whatever it did next. The groups never do this sum (BR-11). */
+function failuresOf(schedule: Schedule, checks: readonly Check[]): SourceFailure[] {
+  const failures = new Map<string, SourceFailure>();
+  // Newest first, so the first failure of a source is its latest one.
+  for (const check of checks) {
+    for (const { source_id, error, last_success_at } of sourcesOf(schedule, check)) {
+      if (!error || !check.recorded) continue;
+      const called = check.reason === "called_model" ? 1 : 0;
+      const known = failures.get(source_id);
+      failures.set(source_id, {
+        agent_instance_id: schedule.id,
+        agent_name: schedule.name,
+        source_id,
+        last_at: check.at,
+        error,
+        last_success_at,
+        ...known,
+        first_at: check.at,
+        count: (known?.count ?? 0) + 1,
+        called_model_count: (known?.called_model_count ?? 0) + called,
+      });
+    }
+  }
+  return [...failures.values()];
 }
 
 function startOf(period: QuietPeriod, facts: QuietFacts): number {
@@ -202,9 +246,11 @@ export function readQuiet(period: QuietPeriod, facts: QuietFacts): QuietRead {
   const all = reads.flatMap(read => read.checks);
   return {
     groups: reads.flatMap(({ schedule, checks }) => groupsOf(schedule, checks)),
+    source_failures: reads.flatMap(({ schedule, checks }) => failuresOf(schedule, checks)),
     agents: schedules.map(schedule => agentOf(schedule, facts)),
     recorded_total: all.length,
     called_model_total: all.filter(check => check.reason === "called_model").length,
+    unknown_total: all.filter(check => !check.recorded).length,
     history_from: period === "7d" ? facts.historyFrom : undefined,
   };
 }
@@ -215,12 +261,13 @@ export const periodRange = (period: QuietPeriod, facts: QuietFacts) => ({
   until: QUIET_NOW,
 });
 
-/** Filters of the check-ins read: the fields that make a group, and the period. */
+/** Filters of the check-ins read: the fields that make a group, or a source that failed, and the period. */
 export interface CheckInsFilter {
   agent_instance_id: string;
-  quiet_reason: QuietReason;
+  quiet_reason?: QuietReason;
   raw_reason?: string;
-  evidence: Evidence;
+  evidence?: Evidence;
+  failed_source?: string;
   /** Inclusive. */
   since: string;
   /** Exclusive. */
@@ -229,23 +276,30 @@ export interface CheckInsFilter {
   limit: number;
 }
 
-/** The heartbeats of one group in pages, newest first. */
+/** The heartbeats that match in pages, newest first. */
 export function readCheckIns(filter: CheckInsFilter, facts: QuietFacts): CheckInsRead {
   const schedule = [TRIAGE, LETTERS].find(item => item.id === filter.agent_instance_id);
   if (!schedule) return { check_ins: [] };
   const rows = checksOf(schedule, Date.parse(filter.since), facts).flatMap(
     (check): CheckInRow[] => {
-      if (check.reason === "called_model" || check.reason !== filter.quiet_reason) return [];
-      if (filter.raw_reason && check.raw !== filter.raw_reason) return [];
-      if (evidenceOf(check) !== filter.evidence || check.at >= filter.until) return [];
+      const { quiet_reason, raw_reason, evidence, failed_source } = filter;
+      const sources = check.recorded ? sourcesOf(schedule, check) : undefined;
+      if (quiet_reason && check.reason !== quiet_reason) return [];
+      if (raw_reason && check.raw !== raw_reason) return [];
+      if (evidence && evidenceOf(check) !== evidence) return [];
+      if (failed_source && !sources?.some(item => item.source_id === failed_source && item.error)) {
+        return [];
+      }
+      if (check.at >= filter.until) return [];
       return [
         {
           id: `${schedule.id}:${check.at}`,
           created_at: check.at,
           reason: check.raw,
-          quiet_reason: check.reason,
+          quiet_reason: check.reason === "called_model" ? undefined : check.reason,
+          called_model: check.reason === "called_model",
           evidence: evidenceOf(check),
-          sources: check.recorded ? sourcesOf(schedule, check.reason, check.at) : undefined,
+          sources,
         },
       ];
     }

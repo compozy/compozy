@@ -21,7 +21,9 @@ import type { AgentRef, CaseSummary } from "../case-tracking-shared/model";
 import { hasWork, isUntouched } from "./query";
 
 const stateText = (data: CaseSummary, locale: Locale) =>
-  isUntouched(data) ? m.cases_no_work_state({}, { locale }) : caseStateLabel(data.state, locale);
+  isUntouched(data)
+    ? m.cases_no_work_state({}, { locale })
+    : caseStateLabel(data.state, locale, data.outcome !== undefined);
 
 const agentLabel = ({ agent_name, role }: AgentRef, locale: Locale) =>
   agentText({ label: agentName(agent_name), role }, locale);

@@ -27,10 +27,18 @@ export function CaseScreen({ start }: { start: CaseStart }) {
 
   // A change of view, or "Show where", brings the selected attempt back into sight.
   useEffect(() => {
-    if (!selectedId) return;
-    body.current
-      ?.querySelector(`[data-attempt="${CSS.escape(selectedId)}"]`)
-      ?.scrollIntoView({ block: "nearest" });
+    const region = body.current;
+    if (!selectedId || !region) return;
+    const show = () => {
+      const target = region.querySelector(`[data-attempt="${CSS.escape(selectedId)}"]`);
+      target?.scrollIntoView({ block: "nearest" });
+      return target !== null;
+    };
+    if (show()) return;
+    // Lanes draws its bars after it knows its width.
+    const late = new MutationObserver(() => show() && late.disconnect());
+    late.observe(region, { childList: true, subtree: true });
+    return () => late.disconnect();
   }, [view, selectedId]);
 
   const close = () => {

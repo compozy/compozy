@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 
 import { Button, buttonVariants, cn, PillGroup } from "@compozy/ui";
 
-import { clock, duration, plural, type CountMessage } from "../case-tracking-shared/format";
+import { clock, day, duration, plural, type CountMessage } from "../case-tracking-shared/format";
 import { outcomeLabel, statedBy } from "../case-tracking-shared/labels";
 import { CaseStateLabel, OutcomeMark } from "../case-tracking-shared/marks";
 import type { AttemptStatus, Case } from "../case-tracking-shared/model";
@@ -169,6 +169,13 @@ function ViewSwitch({ view, onChange }: { view: CaseView; onChange: (view: CaseV
   );
 }
 
+/** A result of a later day says which one. */
+function statedTime({ opened_at }: Case, at: string, locale: ReturnType<typeof useLocale>): string {
+  const time = clock(at, locale);
+  const date = day(at, locale);
+  return date === day(opened_at, locale) ? time : `${date}, ${time}`;
+}
+
 function Outcome({ data }: { data: Case }) {
   const locale = useLocale();
   const { outcome } = data;
@@ -193,7 +200,10 @@ function Outcome({ data }: { data: Case }) {
       {outcome.stated_by === "forge" ? null : (
         <Fact className="text-muted-foreground">
           {outcome.at
-            ? m.cases_stated_at({ author: by, time: clock(outcome.at, locale) }, { locale })
+            ? m.cases_stated_at(
+                { author: by, time: statedTime(data, outcome.at, locale) },
+                { locale }
+              )
             : by}
         </Fact>
       )}
@@ -221,7 +231,11 @@ export function CaseHeader({ model }: { model: CaseViewModel }) {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small-body text-fg-2">
-        <CaseStateLabel className="font-medium text-fg-strong" state={data.state} />
+        <CaseStateLabel
+          className="font-medium text-fg-strong"
+          state={data.state}
+          withResult={data.outcome !== undefined}
+        />
         <LastAgent data={data} />
         <Outcome data={data} />
         <StateResult model={model} />

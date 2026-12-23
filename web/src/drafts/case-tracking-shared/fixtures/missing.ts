@@ -1,6 +1,6 @@
 /** Flow 12: a deleted session, a cleared journal, a denied step, and events that expired. */
 import type { Case } from "../model";
-import { after, askedBy, buildCase, noCaller, signal, source } from "./build";
+import { askedBy, buildCase, noCaller, signal, source } from "./build";
 
 const DAY = "2026-11-28";
 
@@ -85,20 +85,39 @@ export const MISSING_CASE: Case = buildCase({
           asked: "Update the stock only once for each return. Keep the history.",
           returned: "The return now updates the stock once.",
           cause: askedBy("a_orchestrator"),
-          relation: after("a_implementer_1", "retry"),
         },
         {
-          id: "a_implementer_denied",
-          title: "",
+          id: "a_denied_1",
+          title: "Check the stock history",
           denied: true,
           status: "completed",
           started_at: "16:12:00",
           ended_at: "16:40:00",
+          asked: "Compare the stock history with the returns.",
+          returned: "The history is complete.",
           cause: askedBy("a_orchestrator"),
-          relation: after("a_implementer_1", "separate"),
         },
       ],
       chosen_attempt_id: "a_implementer_2",
+    },
+    {
+      // Another project of the same case. The reader has no access to it.
+      id: "warehouse",
+      label: "Warehouse Keeper",
+      agent: "warehouse-keeper",
+      attempts: [
+        {
+          id: "a_denied_2",
+          title: "Read the warehouse counts",
+          denied: true,
+          status: "failed",
+          started_at: "16:44:00",
+          ended_at: "16:47:00",
+          asked: "Send the counts of the 3 products.",
+          error: { detail: "The warehouse service did not answer." },
+          cause: askedBy("a_orchestrator"),
+        },
+      ],
     },
     {
       id: "auditor",
@@ -125,7 +144,8 @@ export const MISSING_CASE: Case = buildCase({
       { id: "g_2", kind: "session_deleted", between: ["a_triage", "a_investigator"] },
       { id: "g_3", kind: "link_missing", between: ["", "a_orchestrator"], at: `${DAY}T15:44:00Z` },
       { id: "g_4", kind: "journal_cleared", between: ["", "a_implementer_2"] },
-      { id: "g_5", kind: "access_denied", between: ["", "a_implementer_denied"] },
+      { id: "g_5", kind: "access_denied", between: ["", "a_denied_1"] },
+      { id: "g_7", kind: "access_denied", between: ["", "a_denied_2"] },
       { id: "g_6", kind: "link_missing", between: ["", "a_auditor"], at: `${DAY}T17:00:00Z` },
     ],
   },

@@ -27,7 +27,7 @@ import {
   type CountedStatus,
 } from "./labels";
 import type { CaseOutcome, CaseState, Evidence, Step } from "./model";
-import type { OutcomeCount } from "./selectors";
+import { isDeniedStep, type OutcomeCount } from "./selectors";
 
 /** Finished work stays neutral, so failures and waits are the only colored marks. */
 export function OutcomeMark({ status, className }: { status: CountedStatus; className?: string }) {
@@ -75,12 +75,21 @@ export function CaseStateMark({ state, className }: { state: CaseState; classNam
   }
 }
 
-export function CaseStateLabel({ state, className }: { state: CaseState; className?: string }) {
+export function CaseStateLabel({
+  state,
+  withResult = false,
+  className,
+}: {
+  state: CaseState;
+  /** The case shows a result, whatever its strength. */
+  withResult?: boolean;
+  className?: string;
+}) {
   const locale = useLocale();
   return (
     <span className={cn("inline-flex items-baseline gap-1.5", className)}>
       <CaseStateMark className="self-center" state={state} />
-      {caseStateLabel(state, locale)}
+      {caseStateLabel(state, locale, withResult)}
     </span>
   );
 }
@@ -96,20 +105,18 @@ export function OutcomeCounts({ outcomes }: { outcomes: readonly OutcomeCount[] 
   ));
 }
 
-type StepLook = Pick<Step, "kind" | "label" | "agent_name">;
+type StepLook = Pick<Step, "kind" | "label" | "agent_name" | "accessible">;
 
 function StepIcon({
   step,
   result,
-  denied,
   className,
 }: {
   step: StepLook;
   result?: CaseOutcome | null;
-  denied: boolean;
   className: string;
 }) {
-  if (denied) return <Lock className={className} />;
+  if (isDeniedStep(step)) return <Lock className={className} />;
   if (step.kind === "origin") return <Radar className={className} />;
   if (step.kind !== "outcome") return <Activity className={className} />;
   return result?.kind === "pull_request" ? (
@@ -119,20 +126,18 @@ function StepIcon({
   );
 }
 
-/** An agent shows its avatar; the origin and the result show a plain icon plate. */
+/** An agent shows its avatar. The origin, the result and work without access show a plain icon plate. */
 export function StepFace({
   step,
   size = 28,
-  denied = false,
   result,
 }: {
   step: StepLook;
   /** What a result entry shows. */
   result?: CaseOutcome | null;
   size?: number;
-  denied?: boolean;
 }) {
-  if (step.kind === "agent" && !denied) {
+  if (step.kind === "agent" && !isDeniedStep(step)) {
     return (
       <AgentAvatar
         appearance={{ avatar: "generated", seed: step.agent_name ?? step.label }}
@@ -149,12 +154,7 @@ export function StepFace({
       className="grid shrink-0 place-items-center rounded-md bg-surface-2 text-fg-2"
       style={{ height: size, width: size }}
     >
-      <StepIcon
-        className={size < 24 ? "size-3" : "size-4"}
-        denied={denied}
-        result={result}
-        step={step}
-      />
+      <StepIcon className={size < 24 ? "size-3" : "size-4"} result={result} step={step} />
     </span>
   );
 }

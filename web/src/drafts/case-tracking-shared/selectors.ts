@@ -39,6 +39,9 @@ const SEVERITY: readonly AttemptStatus[] = [
 export const rankOf = (attempt: Attempt): AttemptStatus =>
   attempt.stated?.kind === "rejected" ? "failed" : attempt.status;
 
+/** The read names no agent for work that the reader cannot open. */
+export const isDeniedStep = ({ accessible }: Pick<Step, "accessible">) => accessible === false;
+
 const byStart = (a: GroupRow, b: GroupRow) =>
   (a.attempt.started_at ?? "").localeCompare(b.attempt.started_at ?? "");
 

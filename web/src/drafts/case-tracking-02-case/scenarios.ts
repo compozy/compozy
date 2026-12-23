@@ -6,7 +6,11 @@ import {
   OWN_SESSION_CASE,
 } from "../case-tracking-shared/fixtures/edges";
 import { HANDOFF_CASE, HANDOFF_UNSTATED_CASE } from "../case-tracking-shared/fixtures/handoff";
-import { LETTER_CASE } from "../case-tracking-shared/fixtures/letter";
+import {
+  FUTURE_RESULT_CASE,
+  LETTER_CASE,
+  UNKNOWN_RESULT_CASE,
+} from "../case-tracking-shared/fixtures/letter";
 import { LONG_CASE, LONG_EVENTS, LONG_PAGES } from "../case-tracking-shared/fixtures/long";
 import { MISSING_CASE } from "../case-tracking-shared/fixtures/missing";
 import { HANDED_CASE, SLICES_CASE } from "../case-tracking-shared/fixtures/slices";
@@ -16,6 +20,8 @@ import {
   NO_FIX_UNSTATED_CASE,
   NOISY_CASE,
   NOISY_FIRST_PAGE,
+  NOISY_SIGNALS_CASE,
+  PR_UNKNOWN_CASE,
   RETRY_CASE,
   SEEN_AGAIN_CASE,
 } from "../case-tracking-shared/fixtures/straight";
@@ -76,7 +82,12 @@ const SCENARIOS: Record<string, CaseScenario> = {
   "flow-8": { data: SLICES_CASE },
   "flow-8-handed": { data: HANDED_CASE },
   "flow-10": { data: LETTER_CASE },
+  "future-result": { data: FUTURE_RESULT_CASE },
+  "future-result-unknown": { data: UNKNOWN_RESULT_CASE },
+  "pr-unknown": { data: PR_UNKNOWN_CASE },
   "flow-11": LONG,
+  // The attempt is far after the first page. A change of view must keep it.
+  "flow-11-far": { ...LONG, selected: "a_tr_47" },
   "flow-11-page-error": { ...LONG, failedStep: "translator" },
   "flow-12": { data: MISSING_CASE },
   "result-confirm": { data: HANDOFF_CASE, confirming: "resolved" },
@@ -92,6 +103,7 @@ const SCENARIOS: Record<string, CaseScenario> = {
   "came-back": { data: CAME_BACK_CASE },
   "seen-again": { data: SEEN_AGAIN_CASE },
   noise: { data: NOISY_FIRST_PAGE, events: NOISY_CASE.events },
+  "noise-signals": { data: NOISY_SIGNALS_CASE },
   "own-session": { data: OWN_SESSION_CASE },
   "origin-denied": { data: ORIGIN_DENIED_CASE },
 };

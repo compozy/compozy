@@ -124,7 +124,18 @@ export function QuietGroupRow({
             ))}
           </ul>
         ) : null}
-        <QuietCheckIns facts={facts} group={group} period={period} read={checkIns} />
+        <QuietCheckIns
+          facts={facts}
+          filter={{
+            agent_instance_id: group.agent_instance_id,
+            quiet_reason: group.reason,
+            raw_reason: group.raw_reason,
+            evidence: group.evidence,
+          }}
+          period={period}
+          read={checkIns}
+          total={group.count}
+        />
         {failed ? (
           <Button
             className="h-auto min-h-7 max-w-full self-start py-1 whitespace-normal"

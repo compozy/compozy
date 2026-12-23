@@ -7,6 +7,8 @@
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 
 const ITEM = "[data-nav]";
+/** The attempt that another view selected. */
+const SELECTED = '[data-attempt][aria-expanded="true"], [data-attempt][aria-pressed="true"]';
 
 const itemsOf = (region: HTMLElement) => [...region.querySelectorAll<HTMLElement>(ITEM)];
 
@@ -32,6 +34,8 @@ export interface RovingRegion<T extends HTMLElement> {
 
 export function useRovingRegion<T extends HTMLElement>(onEscape?: () => void): RovingRegion<T> {
   const ref = useRef<T>(null);
+  /** The reader moved with the arrows, so the stop is theirs and no longer the selection. */
+  const moved = useRef(false);
 
   // Items come and go with groups and pages, so the stop is checked after every render.
   useEffect(() => {
@@ -39,6 +43,7 @@ export function useRovingRegion<T extends HTMLElement>(onEscape?: () => void): R
     const items = itemsOf(ref.current);
     const stop =
       items.find(item => item === document.activeElement) ??
+      (moved.current ? undefined : items.find(item => item.matches(SELECTED))) ??
       items.find(item => item.tabIndex === 0 && item.hasAttribute("tabindex")) ??
       items[0];
     if (stop) makeStop(items, stop);
@@ -76,6 +81,7 @@ export function useRovingRegion<T extends HTMLElement>(onEscape?: () => void): R
     event.preventDefault();
     const next = move();
     if (!next) return;
+    moved.current = true;
     makeStop(items, next);
     next.focus();
   };

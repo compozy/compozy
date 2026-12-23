@@ -6,6 +6,7 @@ import { list, number, plural } from "../case-tracking-shared/format";
 import {
   agentText,
   evidenceText,
+  linkText,
   outcomeCount,
   outcomeLabel,
   statedBy,
@@ -161,6 +162,9 @@ export function edgeEnds(data: Case, edge: GraphEdge) {
 
 export function edgeName(data: Case, edge: GraphEdge, locale: Locale): string {
   const ends = edgeEnds(data, edge);
+  if (edge.kind === "requests" && ends.from && ends.to?.kind === "no_access") {
+    return linkText("delegated", nodeName(data, ends.from, locale), null, locale);
+  }
   const names = {
     from: ends.from ? nodeName(data, ends.from, locale) : "",
     to: ends.to ? nodeName(data, ends.to, locale) : "",

@@ -7,7 +7,6 @@
  */
 import type { Case, CaseState, Signal } from "../model";
 import {
-  after,
   askedBy,
   buildCase,
   collected,
@@ -115,7 +114,6 @@ function investigation(alarm: Alarm, index: number): AttemptSeed {
     signal_keys: [alarm.key],
     signal_evidence: "derived",
     cause: askedBy("a_triage"),
-    relation: index > 0 ? after("a_inv_timeout", "separate") : undefined,
     ...alarm.attempt,
   };
 }
@@ -264,7 +262,6 @@ export const BATCH_SIGNAL_CASE: Case = buildCase({
           signal_evidence: "unknown",
           shared_with_case_ids: OTHERS.map(caseId),
           cause: askedBy("a_triage"),
-          relation: after("a_inv_timeout", "separate"),
         },
       ],
     },

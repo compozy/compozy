@@ -1,7 +1,6 @@
 /** Flow 6: a stuck session continues after a message, and another one waits for the operator. */
 import type { Attempt, Case } from "../model";
 import {
-  after,
   askedBy,
   buildCase,
   collected,
@@ -86,7 +85,6 @@ const waitingCase = (id: string, waiting_for: Request, others: readonly OtherAsk
             started_at: "10:42:00",
             asked: "The list is in the report of last week. Continue with the fix.",
             cause: outsideMessage({ session: null, title: "Weekly order report" }),
-            relation: after("a_orchestrator_1", "resumed"),
           },
         ],
       },
@@ -112,7 +110,6 @@ const waitingCase = (id: string, waiting_for: Request, others: readonly OtherAsk
             waiting_on: "operator",
             started_at: `10:4${index + 5}:00`,
             cause: askedBy("a_orchestrator_2"),
-            relation: after("a_implementer", "separate"),
           })),
         ],
       },

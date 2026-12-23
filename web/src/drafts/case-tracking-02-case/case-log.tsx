@@ -43,6 +43,8 @@ function eventText(data: Case, event: CaseEvent, locale: Locale): string | null 
     const by = statedBy(data, event.outcome, locale);
     return facts(event.summary ? [result, by, event.summary] : [result, by]);
   }
+  const signal = data.origin.signals.find(item => item.key === event.signal_key);
+  if (signal) return signal.title;
   if (event.kind === "signal_collected" && data.origin.accessible) {
     const source = data.origin.label;
     return plural(

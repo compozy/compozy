@@ -10,6 +10,8 @@ export interface QuietScenario {
   period: QuietPeriod;
   /** Prefix of the group that starts open. */
   open?: string;
+  /** The list of sources that failed starts open. */
+  failuresOpen?: boolean;
   read?: "loading" | "error" | "empty";
   /** The read of the open group. */
   checkIns?: "loading" | "error";
@@ -36,6 +38,17 @@ const SCENARIOS: Record<string, QuietScenario> = {
     facts: { failedDay: TODAY },
     period: "today",
     open: "inst_demo_triage:source_failed",
+  },
+  // No quiet group holds this failure: the heartbeat called a model for another source.
+  "source-failed-model": {
+    facts: { calledModel: true, failedWithModel: true },
+    period: "today",
+    failuresOpen: true,
+  },
+  "source-failed-both": {
+    facts: { failedDay: TODAY, calledModel: true, failedWithModel: true },
+    period: "today",
+    failuresOpen: true,
   },
   "source-failed-week": { facts: { failedDay: "2026-12-17" }, period: "7d" },
   "called-model": { facts: { calledModel: true }, period: "today" },

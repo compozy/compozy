@@ -152,5 +152,6 @@ export const ORIGIN_DENIED_CASE: Case = {
   id: "case_demo_origin_denied",
   case_key: "",
   title: "",
+  events: OWN_SESSION_CASE.events.map(({ signal_key: _key, ...event }) => event),
   origin: { kind: "heartbeat_source", source_id: "", label: "", accessible: false, signals: [] },
 };

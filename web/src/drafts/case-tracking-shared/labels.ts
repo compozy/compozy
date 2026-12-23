@@ -35,8 +35,11 @@ const CASE_STATE: Record<CaseState, Message> = {
   unknown: m.cases_state_unknown,
 };
 
-export const caseStateLabel = (state: CaseState, locale: Locale) =>
-  CASE_STATE[state]({}, { locale });
+/** An ended case can still show a result that is not a success, such as a draft pull request. */
+export const caseStateLabel = (state: CaseState, locale: Locale, withResult = false) =>
+  state === "settled" && withResult
+    ? m.cases_state_settled_result({}, { locale })
+    : CASE_STATE[state]({}, { locale });
 
 const PATH: Record<Case["path_kind"], Message> = {
   main: m.cases_path_main,
@@ -204,8 +207,12 @@ export const roleLabel = (role: string, locale: Locale) =>
   (Object.hasOwn(ROLE, role) ? ROLE[role as Role] : null)?.({}, { locale }) ?? role;
 
 /** One agent in one role, as text of a sentence or of an accessible name. */
-export const agentText = ({ label, role }: Pick<Step, "label" | "role">, locale: Locale) =>
-  role ? m.cases_agent_role({ agent: label, role: roleLabel(role, locale) }, { locale }) : label;
+export function agentText({ label, role }: Pick<Step, "label" | "role">, locale: Locale): string {
+  if (!label) return m.cases_graph_no_access({}, { locale });
+  return role
+    ? m.cases_agent_role({ agent: label, role: roleLabel(role, locale) }, { locale })
+    : label;
+}
 
 export function stepLabel(data: Case, step: Step, locale: Locale): string {
   if (step.kind === "origin") {
@@ -245,6 +252,9 @@ const RULE: Record<string, Message> = {
   follows_failed_attempt: m.cases_rule_follows_failed_attempt,
   follows_completed_attempt: m.cases_rule_follows_completed_attempt,
   overlaps_earlier: m.cases_rule_overlaps_earlier,
+  different_signal: m.cases_rule_different_signal,
+  prior_subagent: m.cases_rule_prior_subagent,
+  same_session: m.cases_rule_same_session,
   session_branch: m.cases_rule_session_branch,
   unique_signal_key: m.cases_rule_unique_signal_key,
 };
@@ -252,8 +262,14 @@ const RULE: Record<string, Message> = {
 /** A known rule has a sentence. The name of any other rule is an identifier and stays as it is. */
 export const ruleLabel = (rule: string, locale: Locale) => RULE[rule]?.({}, { locale }) ?? rule;
 
-/** Whole sentences, so a translation can reorder both names. */
-export function linkText(kind: Link["kind"], from: string, to: string, locale: Locale): string {
+/** Whole sentences, so a translation can reorder both names. `to: null`: an agent without access. */
+export function linkText(
+  kind: Link["kind"],
+  from: string,
+  to: string | null,
+  locale: Locale
+): string {
+  if (to === null) return m.cases_link_no_access({ from }, { locale });
   switch (kind) {
     case "collected":
       return m.cases_link_collected({ from }, { locale });

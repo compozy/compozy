@@ -29,7 +29,7 @@ export function RunPanel({
       data-nav-owner={attempt.id}
     >
       <header className="flex items-start gap-3">
-        <StepFace denied={attempt.session?.accessible === false} size={24} step={step} />
+        <StepFace size={24} step={step} />
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5">
           <h2 className="m-0 text-item-title font-medium text-fg-strong">
             {agentText(step, locale)}

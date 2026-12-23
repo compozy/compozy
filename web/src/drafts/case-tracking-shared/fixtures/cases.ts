@@ -163,7 +163,10 @@ function random(seed: number): () => number {
 function resultOf(state: CaseState, index: number, at: string): CaseOutcome | undefined {
   if (state === "delivered") return pullRequest(100 + (index % 900), "merged", at, "a_demo");
   if (state !== "resolved" && state !== "no_action") return undefined;
-  return { kind: state, at, stated_by: "agent", evidence: "recorded" };
+  // Only the operator or the source can state that a problem is resolved (ADR-006).
+  return state === "resolved"
+    ? { kind: state, strength: 3, at, stated_by: "origin", evidence: "recorded" }
+    : { kind: state, strength: 1, at, stated_by: "agent", evidence: "recorded" };
 }
 
 const LIVE = new Set<CaseState>(["in_progress", "stalled", "needs_operator"]);

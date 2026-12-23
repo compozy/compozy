@@ -1,18 +1,17 @@
 /** The events of a case, from the same attempts and results as the rest of the fixture. */
 import type { AttemptStatus, CaseEvent, CaseOutcome, LinkKind } from "../model";
-import type { AttemptSeed, CaseSeed } from "./build";
+import type { RelatedAttempt, RelatedSeed } from "./relations";
 
 /** A clock on the day of the case, or a full ISO time. */
 export const time = (day: string, clock: string) =>
   clock.includes("T") ? clock : `${day}T${clock}Z`;
 
 const START_EVENT: Partial<Record<LinkKind, CaseEvent["kind"]>> = {
-  collected: "signal_collected",
   picked: "picked",
   prompted: "prompted",
 };
 
-function startKind(item: AttemptSeed): CaseEvent["kind"] {
+function startKind(item: RelatedAttempt): CaseEvent["kind"] {
   if (item.relation?.kind === "retry") return "retried";
   if (item.relation?.kind === "resumed") return "resumed";
   return START_EVENT[item.cause?.kind ?? "delegated"] ?? "delegated";
@@ -33,10 +32,17 @@ interface PlacedEvent {
 }
 
 /** Events that belong to no start and no end of an attempt. */
-function looseEventsOf({ day, steps, sightings = [], messages = [] }: CaseSeed): PlacedEvent[] {
-  const seen = sightings.map((clock, index): CaseEvent => ({
+function looseEventsOf({
+  day,
+  steps,
+  origin,
+  sightings = [],
+  messages = [],
+}: RelatedSeed): PlacedEvent[] {
+  const seen = sightings.map((sighting, index): CaseEvent => ({
     id: `e_seen_${index + 1}`,
-    at: time(day, clock),
+    at: time(day, typeof sighting === "string" ? sighting : sighting.at),
+    signal_key: typeof sighting === "string" ? origin.signals[0]?.key : sighting.key,
     kind: "signal_collected",
     step_id: "origin",
     evidence: "recorded",
@@ -53,7 +59,7 @@ function looseEventsOf({ day, steps, sightings = [], messages = [] }: CaseSeed):
   return [...seen, ...sent].map(event => ({ event, place: Date.parse(event.at ?? "") }));
 }
 
-export function eventsOf(seed: CaseSeed, outcomes: readonly CaseOutcome[]): CaseEvent[] {
+export function eventsOf(seed: RelatedSeed, outcomes: readonly CaseOutcome[]): CaseEvent[] {
   const events = seed.steps.flatMap(step =>
     step.attempts.flatMap((item): PlacedEvent[] => {
       const base = { step_id: step.id, attempt_id: item.id };
@@ -61,7 +67,20 @@ export function eventsOf(seed: CaseSeed, outcomes: readonly CaseOutcome[]): Case
       const started = Date.parse(item.started_at ? time(seed.day, item.started_at) : "");
       const push = (event: CaseEvent) =>
         own.push({ event, place: event.at ? Date.parse(event.at) : started });
-      if (item.started_at) {
+      if (item.started_at && item.cause?.kind === "collected") {
+        // One event for each signal that the heartbeat found, so a later return can name its own.
+        for (const [index, { key, first_seen_at }] of seed.origin.signals.entries()) {
+          if (Date.parse(first_seen_at) > started) continue;
+          push({
+            ...base,
+            id: `e_${item.id}_start${index > 0 ? `_${index + 1}` : ""}`,
+            at: time(seed.day, item.started_at),
+            kind: "signal_collected",
+            signal_key: key,
+            evidence: item.cause.evidence,
+          });
+        }
+      } else if (item.started_at) {
         push({
           ...base,
           id: `e_${item.id}_start`,

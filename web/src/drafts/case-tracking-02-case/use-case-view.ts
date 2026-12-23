@@ -4,12 +4,8 @@ import { useState } from "react";
 import { pageOf } from "../case-tracking-shared/fixtures/build";
 import type { Attempt, Case, CaseEvent } from "../case-tracking-shared/model";
 import { findRow, pathStops, periodSteps, unlinkedSteps } from "../case-tracking-shared/selectors";
-import {
-  withStatements,
-  type Statement,
-  type StatementKind,
-  type StatementLog,
-} from "../case-tracking-shared/statement";
+import { withStatements, type StatementLog } from "../case-tracking-shared/fixtures/state-result";
+import type { Statement, StatementKind } from "../case-tracking-shared/statement";
 import type { CaseStart, CaseView } from "./scenarios";
 import { useCaseOptions, type CaseOptionsModel } from "./use-case-options";
 
@@ -68,21 +64,22 @@ function groupOf(data: Case, attemptId: string): string | null {
   return step.attached_to ?? UNLINKED;
 }
 
-/** The first read plus the pages that the reader asked for. */
+/** The first read, the pages that the reader asked for, and each attempt that another view selected. */
 function withPages(
   data: Case,
   pages: Record<string, Attempt[]> | undefined,
   loaded: Readonly<Record<string, number>>,
+  pinned: ReadonlySet<string>,
   events: CaseEvent[] | undefined,
   eventCount: number
 ): Case {
   const steps = data.steps.map(step => {
-    const count = loaded[step.id];
     const all = pages?.[step.id];
-    if (!count || !all) return step;
+    if (!all) return step;
+    const count = loaded[step.id] ?? PAGE;
     return {
       ...step,
-      attempts: pageOf(all, count, step.chosen_attempt_id),
+      attempts: pageOf(all, count, step.chosen_attempt_id, pinned),
       next_cursor: count < all.length ? String(count) : undefined,
     };
   });
@@ -99,10 +96,15 @@ function allPages({ data, pages, events }: CaseStart["scenario"]): Case {
 
 export function useCaseView({ scenario, view: startView, open }: CaseStart): CaseViewModel {
   const [view, setView] = useState<CaseView>(startView);
-  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(
-    () => new Set(open ? groupIds(scenario.data) : scenario.failedStep ? [scenario.failedStep] : [])
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => {
+    if (open) return new Set(groupIds(scenario.data));
+    const group = scenario.selected && groupOf(allPages(scenario), scenario.selected);
+    return new Set([scenario.failedStep, group].flatMap(id => id || []));
+  });
+  const [selectedId, setSelectedId] = useState<string | null>(scenario.selected ?? null);
+  const [pinned, setPinned] = useState<ReadonlySet<string>>(
+    () => new Set(scenario.selected ? [scenario.selected] : [])
   );
-  const [selectedId, select] = useState<string | null>(scenario.selected ?? null);
   const [graphPick, pickGraph] = useState<string | null>(scenario.picked ?? null);
   const [loaded, setLoaded] = useState<Readonly<Record<string, number>>>({});
   const [eventCount, setEventCount] = useState(EVENT_PAGE);
@@ -114,27 +116,35 @@ export function useCaseView({ scenario, view: startView, open }: CaseStart): Cas
   const [confirming, confirm] = useState<StatementKind | null>(scenario.confirming ?? null);
   const [saveFailed, setSaveFailed] = useState(scenario.saveFails ?? false);
   const data = withStatements(
-    withPages(scenario.data, scenario.pages, loaded, scenario.events, eventCount),
+    withPages(scenario.data, scenario.pages, loaded, pinned, scenario.events, eventCount),
     log
   );
+  const full = withStatements(allPages(scenario), log);
 
   const options = useCaseOptions(
     { groups: open ? "expanded" : "collapsed", startOpen: scenario.optionsOpen ?? false },
     groups => setOpenGroups(new Set(groups === "expanded" ? groupIds(data) : []))
   );
 
+  // All events lists attempts whose page is not loaded, so a selection brings its attempt with it.
+  const select = (attemptId: string | null) => {
+    setSelectedId(attemptId);
+    if (attemptId) setPinned(previous => new Set([...previous, attemptId]));
+  };
   const openGroupOf = (attemptId: string) => {
-    const group = groupOf(data, attemptId);
+    const group = groupOf(full, attemptId);
     if (group) setOpenGroups(previous => new Set([...previous, group]));
   };
   return {
     data,
-    full: withStatements(allPages(scenario), log),
+    full,
     view,
     setView: next => {
       if (selectedId) {
         openGroupOf(selectedId);
         pickGraph(null);
+        const place = (scenario.events ?? []).findIndex(event => event.attempt_id === selectedId);
+        setEventCount(count => Math.max(count, Math.ceil((place + 1) / EVENT_PAGE) * EVENT_PAGE));
       }
       setView(next);
     },

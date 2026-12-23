@@ -4,9 +4,9 @@
  */
 import type {
   Attempt,
-  AttemptRelation,
   AttemptStatus,
   Case,
+  CaseEvent,
   CaseOutcome,
   Evidence,
   Link,
@@ -18,6 +18,7 @@ import type {
 } from "../model";
 import { eventsOf, time } from "./events";
 import { graphOf } from "./graph";
+import { rank, relate, type RelatedAttempt, type RelatedSeed, type RelatedStep } from "./relations";
 
 const WORKSPACE = "ws_demo";
 const IDLE_AFTER_MS = 15 * 60_000;
@@ -36,33 +37,48 @@ export interface Cause {
   sender?: Link["sender"];
 }
 
-export interface AttemptSeed extends Partial<Omit<Attempt, "step_id" | "session" | "status">> {
+/** A return of one signal of the case. */
+export interface Sighting {
+  at: Clock;
+  key: string;
+}
+
+export interface AttemptSeed extends Partial<
+  Omit<Attempt, "step_id" | "session" | "status" | "relation">
+> {
   id: string;
   title: string;
   status: AttemptStatus;
   /** Session id suffix. `null`: the session was deleted. Default: a session of its own. */
   session?: string | null;
+  /** The reader cannot open the session. The read withholds everything that names it. */
   denied?: boolean;
+  /** The caller named this earlier attempt (`prior_subagent_id`). */
+  prior?: string;
   cause?: Cause;
   /** The attempt ends with a proposal, not with a reply. */
   proposes?: boolean;
 }
 
-export interface StepSeed extends Partial<Omit<Step, "attempts">> {
+export interface StepSeed<A = AttemptSeed> extends Partial<Omit<Step, "attempts">> {
   id: string;
   label: string;
-  agent: string;
-  attempts: AttemptSeed[];
+  /** Absent: the reader has no access to the agent. */
+  agent?: string;
+  attempts: A[];
 }
 
-export interface CaseSeed extends Pick<Case, "id" | "title" | "state" | "origin" | "main_path"> {
+export interface CaseSeed<A = AttemptSeed> extends Pick<
+  Case,
+  "id" | "title" | "state" | "origin" | "main_path"
+> {
   day: string;
   opened: Clock;
   updated: Clock;
   closed?: Clock;
-  steps: StepSeed[];
-  /** Each return of the first signal. A poll that finds it still open is not one. */
-  sightings?: readonly Clock[];
+  steps: StepSeed<A>[];
+  /** Each return of a signal: a time alone is the first signal. A poll that finds it still open is not one. */
+  sightings?: readonly (Clock | Sighting)[];
   /** Messages to a session that already works. */
   messages?: readonly { at: Clock; attempt_id: string; text: string }[];
   outcome?: CaseOutcome;
@@ -89,18 +105,6 @@ export const outsideMessage = (sender: NonNullable<Link["sender"]>): Cause => ({
   sender,
 });
 export const noCaller = (): Cause => ({ from: null, kind: "delegated", evidence: "unknown" });
-
-const RULE: Record<RelationKind, string | undefined> = {
-  retry: "follows_failed_attempt",
-  again: "follows_completed_attempt",
-  separate: "overlaps_earlier",
-  resumed: undefined,
-};
-
-export function after(to: string, kind: RelationKind): AttemptRelation {
-  const rule = RULE[kind];
-  return { kind, to, evidence: rule ? "derived" : "recorded", rule };
-}
 
 export function signal(
   key: string,
@@ -140,6 +144,8 @@ export function pullRequest(
 ): CaseOutcome {
   return {
     kind: "pull_request",
+    // A draft or an unknown state proves nothing yet, and a closed one was not merged (BR-01).
+    strength: state === "open" || state === "merged" ? 2 : 0,
     artifact: { ref: `#${number}`, state },
     url: `https://code.example.com/demo/pull/${number}`,
     at,
@@ -148,10 +154,6 @@ export function pullRequest(
     evidence: "derived",
   };
 }
-
-/** A stated refusal ranks as a failure; without the statement it stays a completed attempt. */
-const rank = (attempt: Pick<Attempt, "status" | "stated">): AttemptStatus =>
-  attempt.stated?.kind === "rejected" ? "failed" : attempt.status;
 
 const waitsForOperator = (attempt: Pick<Attempt, "waiting_on">) =>
   attempt.waiting_on === "operator";
@@ -168,19 +170,27 @@ const WORST: readonly AttemptStatus[] = [
   "completed",
 ];
 
-function sessionOf(seed: AttemptSeed, agent: string): SessionRef | null {
+function sessionOf(seed: AttemptSeed, agent?: string): SessionRef | null {
+  if (seed.denied) return { accessible: false };
   if (seed.session === null) return null;
   return {
     session_id: `ses_demo_${seed.session ?? seed.id}`,
     workspace_id: WORKSPACE,
-    title: seed.denied ? "" : seed.title,
+    title: seed.title,
     agent_name: agent,
-    accessible: !seed.denied,
+    accessible: true,
   };
 }
 
-function toAttempt(seed: AttemptSeed, step: StepSeed, day: string): Attempt {
-  const { session: _session, denied: _denied, cause: _cause, proposes: _proposes, ...rest } = seed;
+function toAttempt(seed: RelatedAttempt, step: RelatedStep, day: string): Attempt {
+  const {
+    session: _session,
+    denied: _denied,
+    prior: _prior,
+    cause: _cause,
+    proposes: _proposes,
+    ...rest
+  } = seed;
   return {
     ...rest,
     step_id: step.id,
@@ -208,7 +218,7 @@ function statusTotals(attempts: readonly Attempt[]): Step["status_totals"] {
   return totals;
 }
 
-function toStep(seed: StepSeed, main: ReadonlySet<string>, day: string): Step {
+function toStep(seed: RelatedStep, main: ReadonlySet<string>, day: string): Step {
   const { agent, attempts: seeds, ...rest } = seed;
   const attempts = seeds.map(item => toAttempt(item, seed, day));
   const ranks = new Set(attempts.map(rank));
@@ -252,7 +262,7 @@ function pointStep(id: "origin" | "outcome", label: string, main: ReadonlySet<st
   };
 }
 
-function linksOf(seed: CaseSeed): Link[] {
+function linksOf(seed: RelatedSeed): Link[] {
   const links = seed.steps.flatMap(step =>
     step.attempts.flatMap((item): Link[] => {
       const { cause } = item;
@@ -358,10 +368,19 @@ function lastAgentOf(steps: readonly Step[], path: readonly string[]): Case["las
   return last?.agent_name ? { agent_name: last.agent_name, role: last.role } : undefined;
 }
 
-/** The first page and the attempts that are always in it: the chosen one, and each that asks you. */
-export function pageOf(all: readonly Attempt[], count: number, chosen?: string): Attempt[] {
+const NOTHING: ReadonlySet<string> = new Set();
+
+/** The first page and the attempts that always come with it: the chosen one, each that asks you, and `pinned`. */
+export function pageOf(
+  all: readonly Attempt[],
+  count: number,
+  chosen?: string,
+  pinned = NOTHING
+): Attempt[] {
   const page = all.slice(0, count);
-  const extra = all.slice(count).filter(item => item.id === chosen || waitsForOperator(item));
+  const extra = all
+    .slice(count)
+    .filter(item => item.id === chosen || pinned.has(item.id) || waitsForOperator(item));
   return [...page, ...extra];
 }
 
@@ -371,12 +390,33 @@ function firstPage(step: Step): Step {
   return { ...step, attempts: pageOf(step.attempts, PAGE_SIZE, step.chosen_attempt_id) };
 }
 
-function seenAgain({ day, sightings = [] }: CaseSeed): Case["seen_again"] {
-  const last = sightings.at(-1);
-  return last ? { count: sightings.length, last_at: time(day, last) } : undefined;
+/** The first time of each signal is not a repeat, also when it came after the case opened. */
+function seenAgain(signals: readonly Signal[], events: readonly CaseEvent[]): Case["seen_again"] {
+  const repeats = signals
+    .flatMap(({ key, first_seen_at }) =>
+      events.flatMap(({ at, signal_key }) =>
+        signal_key === key && at && at > first_seen_at ? [at] : []
+      )
+    )
+    .toSorted();
+  const last_at = repeats.at(-1);
+  return last_at ? { count: repeats.length, last_at } : undefined;
 }
 
-export function buildCase(seed: CaseSeed): Case {
+/** CompozyOS knows a signal from the heartbeat that found it, not from the time inside the source. */
+function datedSignals(signals: readonly Signal[], events: readonly CaseEvent[]): Signal[] {
+  return signals.map(item => {
+    const seen = events.flatMap(event => (event.signal_key === item.key && event.at) || []);
+    return {
+      ...item,
+      first_seen_at: seen[0] ?? item.first_seen_at,
+      last_seen_at: [item.last_seen_at, ...seen].toSorted().at(-1) ?? item.last_seen_at,
+    };
+  });
+}
+
+export function buildCase(facts: CaseSeed): Case {
+  const seed = relate(facts);
   const { day, extra = {} } = seed;
   const main = new Set(seed.main_path);
   const opened_at = time(day, seed.opened);
@@ -384,6 +424,8 @@ export function buildCase(seed: CaseSeed): Case {
   const steps = seed.steps.map(step => toStep(step, main, day));
   const outcomes = [...(seed.outcome ? [seed.outcome] : []), ...(extra.other_outcomes ?? [])];
   const links = linksOf(seed);
+  const events = eventsOf(seed, outcomes);
+  const signals = datedSignals(seed.origin.signals, events);
   return {
     id: seed.id,
     case_key: seed.origin.signals[0]?.key ?? "",
@@ -391,14 +433,15 @@ export function buildCase(seed: CaseSeed): Case {
     title: seed.title,
     state: seed.state,
     needs_operator: seed.state === "needs_operator",
-    origin: seed.origin,
+    origin: { ...seed.origin, signals },
     workspace_ids: [WORKSPACE],
     opened_at,
     updated_at,
     closed_at: seed.closed ? time(day, seed.closed) : undefined,
     last_agent: lastAgentOf(steps, seed.main_path),
     worked: seed.steps.some(step => step.attempts.some(item => !item.proposes)),
-    path_kind: seed.outcome ? "main" : seed.closed ? "last_tried" : "current",
+    path_kind:
+      seed.outcome && seed.outcome.strength > 0 ? "main" : seed.closed ? "last_tried" : "current",
     main_path: seed.main_path,
     outcome: seed.outcome,
     idle: idleOf(steps, opened_at, updated_at),
@@ -414,8 +457,8 @@ export function buildCase(seed: CaseSeed): Case {
       rank,
       worst: WORST,
     }),
-    events: eventsOf(seed, outcomes),
-    seen_again: seenAgain(seed),
+    events,
+    seen_again: seenAgain(signals, events),
     gaps: [],
     ...extra,
     steps: [
@@ -429,6 +472,9 @@ export function buildCase(seed: CaseSeed): Case {
 /** Every attempt of each step, for the pages that the first read leaves out. */
 export function attemptPages(seed: CaseSeed): Record<string, Attempt[]> {
   return Object.fromEntries(
-    seed.steps.map(step => [step.id, step.attempts.map(item => toAttempt(item, step, seed.day))])
+    relate(seed).steps.map(step => [
+      step.id,
+      step.attempts.map(item => toAttempt(item, step, seed.day)),
+    ])
   );
 }

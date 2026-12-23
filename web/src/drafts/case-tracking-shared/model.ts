@@ -1,5 +1,5 @@
 /**
- * The shared read-model shape of the case-tracking spec (`_fixture-shape.md`, v8), field for field. The
+ * The shared read-model shape of the case-tracking spec (`_fixture-shape.md`, v9), field for field. The
  * envelope of a paged read is not part of a `Case`; the two fields that come from one say so.
  */
 export type Evidence = "recorded" | "derived" | "unknown";
@@ -51,12 +51,13 @@ export type AttemptStatus =
   | "stalled"
   | "unknown";
 
+/** Without access the server sends only `{ accessible: false }` (BR-12). */
 export interface SessionRef {
-  session_id: string;
-  workspace_id: string;
-  title: string;
-  agent_name: string;
   accessible: boolean;
+  session_id?: string;
+  workspace_id?: string;
+  title?: string;
+  agent_name?: string;
 }
 
 export type RelationKind = "retry" | "separate" | "resumed" | "again";
@@ -99,6 +100,8 @@ export interface Step {
   id: string;
   kind: "origin" | "check" | "proposal" | "agent" | "outcome";
   label: string;
+  /** Set only as `false`: attempts without access form a step of their own, with no agent and no role. */
+  accessible?: false;
   agent_name?: string;
   /** A step is one agent in one role. Absent: the general role. */
   role?: Role | (string & {});
@@ -186,6 +189,8 @@ export interface CaseEvent {
   attempt_id?: string;
   /** Verbatim text only. The client writes the sentence from `kind`. */
   summary?: string;
+  /** On `signal_collected`: which signal. Absent without access to the origin. */
+  signal_key?: string;
   stated_by?: CaseOutcome["stated_by"];
   /** The result that an `outcome` or `withdrawn` event is about. */
   outcome?: CaseOutcome;
@@ -194,6 +199,8 @@ export interface CaseEvent {
 
 export interface CaseOutcome {
   kind: "pull_request" | "no_action" | "spec_recommended" | "failed" | (string & {});
+  /** The server decides it, and 0 is not a success. The client never infers it from `kind` (BR-01). */
+  strength: 0 | 1 | 2 | 3;
   /** Words of the origin, for a kind that the client does not know. */
   label?: string;
   artifact?: { ref: string; state: "draft" | "open" | "merged" | "closed" | "unknown" };
@@ -358,6 +365,7 @@ export interface CheckInRow {
   created_at: string;
   reason?: string;
   quiet_reason?: QuietReason;
+  called_model: boolean;
   evidence: Evidence;
   sources?: QuietSource[];
 }
@@ -367,11 +375,28 @@ export interface CheckInsRead {
   next_cursor?: string;
 }
 
+/** A source that failed in any recorded heartbeat of the period, also in one that called a model. */
+export interface SourceFailure {
+  agent_instance_id: string;
+  agent_name: string;
+  source_id: string;
+  count: number;
+  called_model_count: number;
+  first_at: string;
+  last_at: string;
+  /** Of the latest failure. */
+  error: { code: string; detail: string };
+  last_success_at?: string;
+}
+
 export interface QuietRead {
   groups: QuietCheckGroup[];
+  source_failures: SourceFailure[];
   agents: QuietAgentState[];
   recorded_total: number;
   called_model_total: number;
+  /** Heartbeats whose source results were not all stored, also the ones that called a model. */
+  unknown_total: number;
   /** Set when the period starts before the oldest record. */
   history_from?: string;
 }

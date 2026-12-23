@@ -69,7 +69,6 @@ export function AttemptRow({
   const { attempt, step } = row;
   const { data } = model;
   const open = model.selectedId === attempt.id;
-  const denied = attempt.session?.accessible === false;
   return (
     <TreeBranchNode className="[--branch-arm:1.375rem]">
       <button
@@ -81,7 +80,7 @@ export function AttemptRow({
         onClick={() => model.select(open ? null : attempt.id)}
         type="button"
       >
-        <StepFace denied={denied} size={20} step={step} />
+        <StepFace size={20} step={step} />
         <span className="flex min-w-0 flex-1 flex-col gap-x-2 @2xl/case:flex-row @2xl/case:items-baseline">
           <span className="shrink-0 text-small-body font-medium text-fg">
             {agentText(step, locale)}

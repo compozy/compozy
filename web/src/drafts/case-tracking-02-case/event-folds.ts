@@ -12,10 +12,12 @@ export interface LogItem {
   continues: boolean;
 }
 
-/** An event does not name its signal, so a repeat is certain only in a case with one signal. */
-function firstSighting(data: Case): string | null {
-  if (data.batch || data.origin.signals.length !== 1) return null;
-  return data.events.find(event => event.kind === "signal_collected")?.id ?? null;
+/** The first event of each signal never folds. The signal says when that was, not the loaded page. */
+function isRepeat({ origin }: Case, { at, signal_key }: CaseEvent): boolean {
+  const signal = origin.signals.find(item => item.key === signal_key);
+  return (
+    signal !== undefined && at !== undefined && Date.parse(at) > Date.parse(signal.first_seen_at)
+  );
 }
 
 export function foldEvents(
@@ -24,7 +26,6 @@ export function foldEvents(
   noise: ReadonlySet<Noise>,
   hasMore: boolean
 ): LogItem[] {
-  const first = firstSighting(data);
   // A return after a confirmed fix opens a period. It is "Came back", not noise (BR-04).
   const returns = new Set(
     (data.periods ?? []).slice(1).map(period => Date.parse(period.started_at))
@@ -33,7 +34,7 @@ export function foldEvents(
     // A missing record is a problem, and a problem never folds.
     if (event.evidence === "unknown") return undefined;
     if (event.kind === "prompted" && noise.has("messages")) return "messages";
-    if (event.kind !== "signal_collected" || first === null || event.id === first) return undefined;
+    if (event.kind !== "signal_collected" || !isRepeat(data, event)) return undefined;
     if (event.at && returns.has(Date.parse(event.at))) return undefined;
     return noise.has("repeated_signals") ? "repeated_signals" : undefined;
   };

@@ -7,7 +7,6 @@
  */
 import type { Case } from "../model";
 import {
-  after,
   askedBy,
   buildCase,
   collected,
@@ -129,7 +128,6 @@ function seed(stated: boolean): CaseSeed {
               "Guest carts use the default currency of the store. It is in the store settings.",
             returned: "The fix is ready in pull request #318, with a test for guest carts.",
             cause: outsideMessage(GUIDE),
-            relation: after("a_orchestrator_1", "resumed"),
           },
         ],
       },
@@ -168,7 +166,6 @@ function seed(stated: boolean): CaseSeed {
             asked: "Use the default currency of the store for guest carts. Add a test.",
             returned: "Changed 2 files and added 3 tests. All checks pass.",
             cause: askedBy("a_orchestrator_2"),
-            relation: after("a_implementer_1", stated ? "retry" : "again"),
           },
         ],
       },

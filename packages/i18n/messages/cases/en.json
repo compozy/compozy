@@ -374,5 +374,15 @@
     "cases_graph_attempts_of": "Attempts of {name}",
     "cases_graph_close": "Clear selection",
     "cases_graph_no_attempts": "No attempt of this case.",
-    "cases_list_stale_read": "Connection lost. Last read at {time}."
+    "cases_list_stale_read": "Connection lost. Last read at {time}.",
+    "cases_rule_different_signal": "Other signals than the earlier attempts",
+    "cases_rule_prior_subagent": "The caller named the earlier attempt",
+    "cases_rule_same_session": "The same session went on",
+    "cases_state_settled_result": "Ended, result not confirmed",
+    "cases_quiet_called_model": "This heartbeat called a model",
+    "cases_quiet_called_model_of_one": "{count} of {total} heartbeats called a model",
+    "cases_quiet_called_model_of_other": "{count} of {total} heartbeats called a model",
+    "cases_quiet_last_failure": "Last failure: {time}",
+    "cases_quiet_failed_show": "Failed sources",
+    "cases_link_no_access": "{from} asked an agent you can't see"
 }

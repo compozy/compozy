@@ -19,7 +19,13 @@ import {
 } from "../case-tracking-shared/labels";
 import { EvidenceLine, EvidenceTag } from "../case-tracking-shared/marks";
 import type { Attempt, Case, Evidence, Gap, Link } from "../case-tracking-shared/model";
-import { gapsFor, inboundLinks, signalsOf, stepOf } from "../case-tracking-shared/selectors";
+import {
+  gapsFor,
+  inboundLinks,
+  isDeniedStep,
+  signalsOf,
+  stepOf,
+} from "../case-tracking-shared/selectors";
 
 function EvidenceRow({
   text,
@@ -58,7 +64,12 @@ function LinkRow({ data, link }: { data: Case; link: Link }) {
       evidence={link.evidence}
       field={link.source_field}
       rule={link.rule}
-      text={linkText(link.kind, caller, to ? stepLabel(data, to, locale) : "", locale)}
+      text={linkText(
+        link.kind,
+        caller,
+        to && isDeniedStep(to) ? null : to ? stepLabel(data, to, locale) : "",
+        locale
+      )}
     />
   );
 }
@@ -70,7 +81,9 @@ export function OpenSessionButton({ attempt }: { attempt: Attempt }) {
   if (!session?.accessible) return null;
   return (
     <Button
-      onClick={() => toast.message(m.cases_opens_session({ title: session.title }, { locale }))}
+      onClick={() =>
+        toast.message(m.cases_opens_session({ title: session.title ?? "" }, { locale }))
+      }
       size="sm"
       type="button"
       variant="secondary"

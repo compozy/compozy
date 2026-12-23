@@ -1,31 +1,29 @@
-/** Flow 10: another domain, two agents, no code. The origin gives the words of the result. */
+/**
+ * Flow 10: another domain, two agents, no code. The first version records its end through the Heartbeat
+ * source. A result kind of the origin itself is a future contract (ADR-005), shown in states of its own.
+ */
 import type { Case } from "../model";
-import { askedBy, buildCase, collected, signal, source } from "./build";
+import { askedBy, buildCase, collected, signal, source, type CaseSeed } from "./build";
 
-export const LETTER_CASE: Case = buildCase({
+const LETTER = {
   id: "case_demo_letter",
   title: "Invoice 2041 is 12 days late",
-  state: "delivered",
+  state: "resolved",
   day: "2026-12-17",
   opened: "07:00:10",
-  updated: "07:19:40",
-  closed: "07:19:40",
-  origin: source(
-    "Accounts receivable",
-    [
-      signal("invoice-2041", "Invoice 2041, 12 days late", "2026-12-17T07:00:00Z", {
-        summary: "Two earlier reminders. The customer answered the last one.",
-      }),
-    ],
-    { kind: "extension_source", source_ref: "billing/late-invoices" }
-  ),
+  // The heartbeat of the next morning reports the invoice with `status: "resolved"`.
+  updated: "2026-12-18T07:00:12Z",
+  closed: "2026-12-18T07:00:12Z",
+  origin: source("Accounts receivable", [
+    signal("invoice-2041", "Invoice 2041, 12 days late", "2026-12-17T07:00:00Z", {
+      summary: "Two earlier reminders. The customer answered the last one.",
+    }),
+  ]),
   main_path: ["origin", "billing", "writer", "outcome"],
   outcome: {
-    kind: "billing.reminder_sent",
-    label: "Reminder sent to the customer",
-    url: "https://billing.example.com/invoices/2041",
-    at: "2026-12-17T07:19:40Z",
-    attempt_id: "a_writer",
+    kind: "resolved",
+    strength: 3,
+    at: "2026-12-18T07:00:12Z",
     stated_by: "origin",
     evidence: "recorded",
   },
@@ -65,4 +63,38 @@ export const LETTER_CASE: Case = buildCase({
       ],
     },
   ],
+} satisfies CaseSeed;
+
+export const LETTER_CASE: Case = buildCase(LETTER);
+
+const FUTURE: CaseSeed = {
+  ...LETTER,
+  id: "case_demo_letter_future",
+  state: "delivered",
+  updated: "07:19:40",
+  closed: "07:19:40",
+  origin: { ...LETTER.origin, kind: "extension_source", source_ref: "billing/late-invoices" },
+};
+const REMINDER = {
+  kind: "billing.reminder_sent",
+  label: "Reminder sent to the customer",
+  url: "https://billing.example.com/invoices/2041",
+  at: "2026-12-17T07:19:40Z",
+  attempt_id: "a_writer",
+  stated_by: "origin",
+  evidence: "recorded",
+} as const;
+
+/** Future contract: the origin has a result kind of its own and declares its strength. */
+export const FUTURE_RESULT_CASE: Case = buildCase({
+  ...FUTURE,
+  outcome: { ...REMINDER, strength: 2 },
+});
+
+/** Future contract: the same kind without a declared strength is not a success. */
+export const UNKNOWN_RESULT_CASE: Case = buildCase({
+  ...FUTURE,
+  id: "case_demo_letter_unknown",
+  state: "settled",
+  outcome: { ...REMINDER, strength: 0 },
 });

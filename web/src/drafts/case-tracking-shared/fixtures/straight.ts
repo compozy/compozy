@@ -1,7 +1,6 @@
 /** Flows 2, 3 and 4: the straight path, no fix needed, and a retry after a provider failure. */
 import type { Case, CaseOutcome } from "../model";
 import {
-  after,
   askedBy,
   buildCase,
   collected,
@@ -128,6 +127,38 @@ export const NOISY_CASE: Case = buildCase({
     { at: "14:21:00", attempt_id: "a_implementer", text: "Use the same limit in the preview." },
   ],
 });
+/** Two signals under one explicit key. The second one appears later, and then both return. */
+export const NOISY_SIGNALS_CASE: Case = buildCase({
+  ...DIRECT,
+  id: "case_demo_noisy_signals",
+  updated: "19:10:00",
+  origin: source("Storefront errors", [
+    ...DIRECT.origin.signals,
+    signal(
+      "STOREFRONT-DEMO-39",
+      "Photo preview stays empty after an upload",
+      "2026-12-18T15:10:00Z"
+    ),
+  ]),
+  sightings: [
+    { at: "15:10:00", key: "STOREFRONT-DEMO-39" },
+    { at: "15:40:00", key: "STOREFRONT-DEMO-38" },
+    { at: "16:10:00", key: "STOREFRONT-DEMO-39" },
+    { at: "16:40:00", key: "STOREFRONT-DEMO-38" },
+    { at: "17:10:00", key: "STOREFRONT-DEMO-39" },
+    { at: "19:10:00", key: "STOREFRONT-DEMO-38" },
+  ],
+  extra: { case_key: "photo-upload", key_evidence: "explicit" },
+});
+
+/** The forge did not answer, so the pull request proves nothing. It stays visible (BR-01). */
+export const PR_UNKNOWN_CASE: Case = buildCase({
+  ...DIRECT,
+  id: "case_demo_pr_unknown",
+  state: "settled",
+  outcome: pullRequest(311, "unknown", "2026-12-18T14:58:20Z", "a_implementer"),
+});
+
 export const NOISY_FIRST_PAGE: Case = {
   ...NOISY_CASE,
   events: NOISY_CASE.events.slice(0, 50),
@@ -181,6 +212,7 @@ export const NO_FIX_UNSTATED_CASE: Case = buildCase({ ...NO_FIX, id: "case_demo_
 
 const NO_ACTION: CaseOutcome = {
   kind: "no_action",
+  strength: 1,
   at: "2026-12-19T06:43:12Z",
   attempt_id: "a_investigator",
   stated_by: "agent",
@@ -257,7 +289,6 @@ export const RETRY_CASE: Case = buildCase({
         asked: "Add cancelled orders to the export. Keep the column order.",
         returned: "Cancelled orders are in the export with a status column at the end.",
         cause: askedBy("a_orchestrator"),
-        relation: after("a_implementer_1", "retry"),
       },
     ]),
   ],
