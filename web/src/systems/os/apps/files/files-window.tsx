@@ -6,7 +6,7 @@ import { SkeletonRegion, SkeletonRows } from "@compozy/ui";
 
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
-import { FilesAppNoProjects, FilesAppWindow } from "@/systems/files";
+import { closeActiveFilesTab, FilesAppNoProjects, FilesAppWindow } from "@/systems/files";
 import { useActiveWorkspace } from "@/systems/workspace";
 
 import { WorkspaceSetupDialogBoundary } from "../../components/desktop-shell-dialogs";
@@ -14,6 +14,7 @@ import { useDesktop } from "../../hooks/use-desktop";
 import { useOsShell } from "../../hooks/use-os-shell";
 import { useWorkspaceSetupDefaults } from "../../hooks/use-workspace-setup-defaults";
 import { FILES_APP_PATH, filesAppRoute, matchFilesInstance } from "../../lib/app-catalog";
+import { registerWindowCloseHandler } from "../../lib/window-close-handlers";
 
 const BARE_FILES_ROUTE = { pathname: FILES_APP_PATH, search: {} } as const;
 
@@ -46,6 +47,11 @@ export function FilesWindow({ windowId }: { windowId: string }) {
   useEffect(() => {
     if (fallback !== null) bindFallback(fallback);
   }, [fallback]);
+  // The shell owns Cmd/Ctrl+W, and asks the window first.
+  useEffect(() => {
+    if (workspaceId === null) return;
+    return registerWindowCloseHandler(windowId, () => closeActiveFilesTab(workspaceId, computerId));
+  }, [windowId, workspaceId, computerId]);
   if (workspaceId !== null) {
     return (
       <ComputerScopeContext value={computerId}>

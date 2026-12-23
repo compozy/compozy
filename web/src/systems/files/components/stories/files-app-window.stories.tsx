@@ -8,6 +8,8 @@ import { storyWorkspaceIds, storyWorkspaceNames } from "@/storybook/fintech-scen
 
 import { fileViewerModeStore } from "../../hooks/use-file-viewer-mode";
 import { filesAppPlaceStore } from "../../hooks/use-files-app-place";
+import { recordRecentFile } from "../../hooks/use-files-search-prefs";
+import type { FilesTab } from "../../lib/files-place";
 import { filesTreePrefsStore, filesTreeRootKey } from "../../hooks/use-files-tree-prefs";
 import type { HtmlPreviewWidth } from "../../lib/html-preview";
 import {
@@ -20,16 +22,42 @@ import { FilesAppWindow } from "../files-app-window";
 
 const WORKSPACE_ID = storyWorkspaceIds.hq;
 
-function placeFile(path: string | null) {
-  // The tree saves its open folders, so one story's reveal must not open them in the next.
+/** The tree saves its open folders, so one story's reveal must not open them in the next. */
+function resetTree() {
   filesTreePrefsStore.trigger.changed({
     key: filesTreeRootKey({ kind: "workspace", workspaceId: WORKSPACE_ID }),
     patch: { expanded: [], showIgnored: true },
   });
+}
+
+function placeFile(path: string | null) {
+  resetTree();
   filesAppPlaceStore.trigger.placed({
     workspaceId: WORKSPACE_ID,
     place: { worktreeId: null, path },
   });
+}
+
+/** Opens `tabs` with `path` on screen. Kept tabs are upright; the preview tab is in italics. */
+function placeTabs(path: string | null, tabs: readonly FilesTab[]) {
+  resetTree();
+  filesAppPlaceStore.trigger.placed({
+    workspaceId: WORKSPACE_ID,
+    place: { worktreeId: null, path, roots: { "": { tabs } } },
+  });
+}
+
+const OPEN_TABS: readonly FilesTab[] = [
+  { path: "go.mod", kept: true },
+  { path: "internal/projectfiles/reader.go", kept: true },
+  { path: "docs/guide.md", kept: true },
+  { path: "web/src/main.tsx", kept: false },
+];
+
+function openRecentFiles() {
+  for (const path of ["docs/guide.md", "internal/projectfiles/status.go", "web/src/main.tsx"]) {
+    recordRecentFile(`workspace:${WORKSPACE_ID}:`, path);
+  }
 }
 
 /** Opens the HTML fixture as a page at one of the remembered layout widths. */
@@ -121,6 +149,81 @@ export const Narrow: Story = {
 };
 
 export const NarrowLight: Story = { ...Narrow, globals: { theme: "light" } };
+
+/** Two or more open files show one quiet row of tabs. The lines under both heads meet. */
+export const Tabs: Story = {
+  tags: ["play-fn"],
+  beforeEach: () => placeTabs("internal/projectfiles/reader.go", OPEN_TABS),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findAllByTestId("files-tab")).toHaveLength(4);
+    const preview = canvas.getByRole("tab", { name: "main.tsx, preview" });
+    await userEvent.dblClick(preview);
+    await expect(canvas.getByRole("tab", { name: "main.tsx" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    await expect(canvas.getByTestId("files-story-tab")).toHaveTextContent("main.tsx");
+    const tree = await canvas.findByTestId("files-tree");
+    const header = canvas.getByTestId("file-viewer-header");
+    await expect(
+      Math.abs(tree.getBoundingClientRect().top - header.getBoundingClientRect().bottom)
+    ).toBeLessThan(1);
+    await userEvent.click(canvas.getByRole("button", { name: "Back" }));
+    await expect(canvas.getByRole("tab", { name: "reader.go" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    await expect(canvas.getByRole("button", { name: "Forward" })).toBeEnabled();
+  },
+};
+
+export const TabsLight: Story = { ...Tabs, globals: { theme: "light" } };
+
+/** The tabs reach their minimum width, then the row scrolls and fades at its edges. */
+export const TabsNarrow: Story = {
+  args: { width: 420 },
+  beforeEach: () => placeTabs("web/src/main.tsx", OPEN_TABS),
+};
+
+export const TabsNarrowLight: Story = { ...TabsNarrow, globals: { theme: "light" } };
+
+/** A deleted file keeps its tab, and equal names show the folder that tells them apart. */
+export const TabsMissingAndEqualNames: Story = {
+  tags: ["play-fn"],
+  beforeEach: () =>
+    placeTabs("docs/deleted.md", [
+      { path: "web/README.md", kept: true },
+      { path: "docs/deleted.md", kept: true },
+      { path: "README.md", kept: true },
+    ]),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("tab", { name: "deleted.md, File not found" })
+    ).toBeVisible();
+    await expect(canvas.getByRole("tab", { name: /README.md, web/ })).toBeVisible();
+  },
+};
+
+/** No open file: the recent files, the changed files, and the way to any other file. */
+export const Start: Story = {
+  tags: ["play-fn"],
+  beforeEach: () => {
+    openRecentFiles();
+    placeFile(null);
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const changed = await canvas.findByRole("region", { name: "Changed files" });
+    await expect(await within(changed).findByRole("button", { name: /status.go/ })).toBeVisible();
+    await expect(canvas.getByRole("region", { name: "Recent files" })).toBeVisible();
+  },
+};
+
+export const StartLight: Story = { ...Start, globals: { theme: "light" } };
+
+export const StartNarrow: Story = { ...Start, args: { width: 420 } };
 
 /** #1605: Markdown opens rendered, with Source / Preview / Split in the viewer header. */
 export const MarkdownPreview: Story = {

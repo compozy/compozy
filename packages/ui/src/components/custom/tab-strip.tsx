@@ -5,6 +5,7 @@ import * as React from "react";
 import { XIcon } from "../../icons";
 import { cn } from "../../lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
+import { TabFace } from "./tab-strip-face";
 import {
   TabStripContext,
   useHiddenEdges,
@@ -260,6 +261,12 @@ export interface TabStripTabProps extends Omit<
   /** The accessible name: the title, the group and every state that the tab shows. */
   label: string;
   icon: React.ReactNode;
+  /** Muted text after the title. It tells two equal titles apart. */
+  detail?: string;
+  /** The next page that opens takes the place of this one. The title is in italics. */
+  preview?: boolean;
+  /** What the tab shows does not exist any more. The title is struck through. */
+  missing?: boolean;
   active?: boolean;
   /** Shows the icon alone, with the mark in its corner. */
   pinned?: boolean;
@@ -287,34 +294,6 @@ const HAIRLINE = cn(
   "before:absolute before:-start-[2.5px] before:hidden before:h-3.5 before:w-px before:bg-fg/18",
   "not-data-active:[[data-slot=tab-strip-tab]:not([data-active]):not([data-pinned])+&]:before:block"
 );
-
-/** What a tab shows: its icon, title and mark. A pinned tab keeps the icon, with the mark on it. */
-function TabFace({
-  title,
-  icon,
-  mark,
-  pinned,
-}: Pick<TabStripTabProps, "title" | "icon" | "mark" | "pinned">) {
-  if (pinned) {
-    return (
-      <span className="relative grid size-4 shrink-0 place-items-center">
-        {icon}
-        {mark ? (
-          <span className="absolute -end-1 -top-1 grid place-items-center rounded-pill bg-canvas p-px">
-            {mark}
-          </span>
-        ) : null}
-      </span>
-    );
-  }
-  return (
-    <>
-      <span className="grid size-4 shrink-0 place-items-center">{icon}</span>
-      <span className="min-w-0 flex-1 truncate">{title}</span>
-      {mark ? <span className="grid shrink-0">{mark}</span> : null}
-    </>
-  );
-}
 
 /** The buttons at the end of a tab. Only the active tab shows its close button at rest. */
 function TabActions({
@@ -349,6 +328,9 @@ function TabStripTab({
   title,
   label,
   icon,
+  detail,
+  preview,
+  missing,
   active = false,
   pinned = false,
   tone = "default",
@@ -427,7 +409,15 @@ function TabStripTab({
               />
             }
           >
-            <TabFace title={title} icon={icon} mark={mark} pinned={pinned} />
+            <TabFace
+              title={title}
+              icon={icon}
+              detail={detail}
+              preview={preview}
+              missing={missing}
+              mark={mark}
+              pinned={pinned}
+            />
           </TooltipTrigger>
           {tooltip ? (
             <TooltipContent side="bottom" className="block max-w-72 space-y-0.5">

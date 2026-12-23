@@ -283,6 +283,37 @@ describe("TabStrip", () => {
     expect(owned()).toEqual(["Alpha", "Beta"].map(tab));
   });
 
+  it("Should show a preview, a missing page and what tells two titles apart", () => {
+    render(
+      <TabStrip label="Files" stops={[{ value: "a" }, { value: "b" }]} activeStop="a">
+        <TabStripTab
+          value="a"
+          title="index.ts"
+          detail="lib"
+          label="index.ts, lib, preview"
+          icon={null}
+          preview
+          active
+          onSelect={() => {}}
+        />
+        <TabStripTab
+          value="b"
+          title="gone.ts"
+          label="gone.ts, File not found"
+          icon={null}
+          missing
+          onSelect={() => {}}
+        />
+      </TabStrip>
+    );
+    const preview = tab("index.ts, lib, preview");
+    expect(preview).toHaveTextContent("index.tslib");
+    expect(preview.querySelector(".italic")).toHaveTextContent("index.ts");
+    expect(tab("gone.ts, File not found").querySelector(".line-through")).toHaveTextContent(
+      "gone.ts"
+    );
+  });
+
   it("Should close with a middle-click and open the context menu with Shift+F10", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();

@@ -1,3 +1,4 @@
+import { FileTree as PierreFileTree } from "@pierre/trees";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -78,7 +79,7 @@ describe("FileTree", () => {
     expect(onExpand).toHaveBeenLastCalledWith("src/");
   });
 
-  it("Should fire onSelect for every file click, including the selected row", async () => {
+  it("Should fire onSelect for every file click, with its click count", async () => {
     const onSelect = vi.fn();
     const { container } = render(
       <FileTree
@@ -91,9 +92,13 @@ describe("FileTree", () => {
     await waitFor(() => row(container, "README.md"));
 
     act(() => row(container, "README.md").click());
-    act(() => row(container, "README.md").click());
-    expect(onSelect).toHaveBeenCalledTimes(2);
-    expect(onSelect).toHaveBeenLastCalledWith("README.md");
+    fireEvent.click(row(container, "README.md"), { detail: 1 });
+    fireEvent.click(row(container, "README.md"), { detail: 2 });
+    expect(onSelect.mock.calls).toEqual([
+      ["README.md", 0],
+      ["README.md", 1],
+      ["README.md", 2],
+    ]);
   });
 
   it("Should reveal a selected directory open with its children", async () => {
@@ -196,6 +201,51 @@ describe("FileTree", () => {
       })
     );
     await waitFor(() => expect(row(container, "web/")).toHaveAttribute("aria-expanded", "true"));
+  });
+
+  // Files app UX D4. Invariant: a file opened from the tree does not move the tree, and a click that
+  // opens nothing new (a double click only keeps the tab) never cancels the next reveal.
+  it("Should not scroll to a file activated here, and still reveal it when asked", async () => {
+    const scrollToPath = vi.spyOn(PierreFileTree.prototype, "scrollToPath");
+    try {
+      function OpeningTree() {
+        const [open, setOpen] = React.useState({ path: "README.md", request: 0 });
+        const request = (path: string) =>
+          setOpen(current => ({ path, request: current.request + 1 }));
+        return (
+          <>
+            <button type="button" onClick={() => request(open.path)}>
+              Reveal
+            </button>
+            <FileTree
+              aria-label="Project files"
+              paths={["README.md", "go.mod"]}
+              selectedPath={open.path}
+              revealKey={open.request}
+              onSelect={(path, clicks) => {
+                if (clicks !== 2) request(path);
+              }}
+            />
+          </>
+        );
+      }
+      const { container } = render(<OpeningTree />);
+      await waitFor(() => row(container, "go.mod"));
+      scrollToPath.mockClear();
+
+      fireEvent.click(row(container, "go.mod"), { detail: 1 });
+      await waitFor(() =>
+        expect(row(container, "go.mod")).toHaveAttribute("aria-selected", "true")
+      );
+      fireEvent.click(row(container, "go.mod"), { detail: 2 });
+      await act(() => new Promise<void>(resolve => setTimeout(resolve)));
+      expect(scrollToPath).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
+      expect(scrollToPath).toHaveBeenCalledExactlyOnceWith("go.mod", { offset: "nearest" });
+    } finally {
+      scrollToPath.mockRestore();
+    }
   });
 
   // #1480: single-child chains render as one `cmd / compozy` row. A lazy listing that brings a

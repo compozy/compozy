@@ -31,7 +31,8 @@ export interface UseFileTreeModelOptions {
   loadingPaths?: readonly string[];
   onExpand?: (directoryPath: string) => void;
   onExpandedChange?: (directoryPaths: readonly string[]) => void;
-  onSelect?: (path: string) => void;
+  /** `clicks` is 2 for a double click and 0 for the keyboard. */
+  onSelect?: (path: string, clicks: number) => void;
   paths: readonly string[];
   resetKey?: string | number;
   selectedPath?: string | null;
@@ -177,7 +178,12 @@ export function useFileTreeModel({
       return;
     }
     activatedRef.current = path;
-    onSelectRef.current?.(path);
+    onSelectRef.current?.(path, event.detail);
+    // The host answers in this event. When it opens nothing new (a double click on the open file),
+    // the mark must not stay and cancel a later "Reveal in tree".
+    setTimeout(() => {
+      activatedRef.current = null;
+    });
   };
 
   // A row shows a truncated name, so the tree's tooltip carries the full path. Rows live in

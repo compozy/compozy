@@ -33,13 +33,16 @@ vi.mock("../../../components/desktop-shell-dialogs", () => ({
 vi.mock("@/systems/workspace", () => ({
   useActiveWorkspace: (options?: { enabled?: boolean }) => useActiveWorkspace(options),
 }));
+const closeActiveFilesTab = vi.fn((..._scope: unknown[]) => true);
 vi.mock("@/systems/files", () => ({
+  closeActiveFilesTab: (...scope: unknown[]) => closeActiveFilesTab(...scope),
   FilesAppWindow: ({ workspaceId }: { workspaceId: string }) => (
     <p data-testid="files-app">{workspaceId}</p>
   ),
   FilesAppNoProjects: () => <p data-testid="files-no-projects" />,
 }));
 
+import { closeInsideWindow } from "../../../lib/window-close-handlers";
 import { FilesWindow } from "../files-window";
 
 describe("FilesWindow", () => {
@@ -56,6 +59,15 @@ describe("FilesWindow", () => {
     expect(screen.getByTestId("files-app")).toHaveTextContent("ws_2");
     expect(useActiveWorkspace).toHaveBeenLastCalledWith({ enabled: false });
     expect(userRetarget).not.toHaveBeenCalled();
+  });
+
+  it("Should answer Close window with the file tab of its project while it is mounted", () => {
+    state.route = { pathname: "/files/ws_2", search: {} };
+    const view = render(<FilesWindow windowId="win-1" />);
+    expect(closeInsideWindow("win-1")).toBe(true);
+    expect(closeActiveFilesTab).toHaveBeenCalledExactlyOnceWith("ws_2", "local");
+    view.unmount();
+    expect(closeInsideWindow("win-1")).toBe(false);
   });
 
   it("Should bind an unbound window to the remembered project, else the first", () => {

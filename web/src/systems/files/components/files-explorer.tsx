@@ -20,7 +20,9 @@ import { GoToFileBox } from "./go-to-file-box";
 import { FileTreeUnavailableState, FileViewerMessageState } from "./file-viewer-states";
 import { FileTreeNotes } from "./file-tree-notes";
 import { FileViewerPane } from "./file-viewer-pane";
+import { FilesStartView } from "./files-start-view";
 import { FilesTreeRowMenu } from "./files-tree-row-menu";
+import { FilesViewerPanel, type FilesViewerTabs } from "./files-viewer-panel";
 
 export interface FilesExplorerProps {
   root: FilesRootRef;
@@ -31,6 +33,10 @@ export interface FilesExplorerProps {
    * Search match (`line` plus the Find in file seed).
    */
   onOpenFile: (path: string, line?: number, find?: ViewerFindSeed) => void;
+  /** The open file tabs. Without them a click only changes the target. */
+  tabs?: FilesViewerTabs;
+  /** The Back and Forward buttons, which lead the viewer's header. */
+  history?: React.ReactNode;
   /** The way out of a root that is gone (the Files app's "Switch to project root"). */
   unavailableAction?: React.ReactNode;
 }
@@ -49,11 +55,16 @@ function filterEmptyText(view: FilesTreeView, locale: Locale): string {
 function TreeBody({
   root,
   explorer,
+  onActivateFile,
   onOpenFile,
+  onOpenInNewTab,
 }: {
   root: FilesRootRef;
   explorer: FilesExplorerModel;
+  /** A click or Enter on a file row, with its click count. */
+  onActivateFile: (path: string, clicks: number) => void;
   onOpenFile: (path: string) => void;
+  onOpenInNewTab?: (path: string) => void;
 }) {
   const locale = useLocale();
 
@@ -91,7 +102,7 @@ function TreeBody({
             decorations={view.decorations}
             selectedPath={explorer.selectedPath}
             revealKey={explorer.revealKey}
-            onSelect={onOpenFile}
+            onSelect={onActivateFile}
             onExpand={bridge.expand}
             onExpandedChange={explorer.expandedChanged}
             filter={explorer.filter}
@@ -109,6 +120,7 @@ function TreeBody({
                 root={root}
                 item={item}
                 onOpenFile={onOpenFile}
+                onOpenInNewTab={onOpenInNewTab}
                 onCollapseFolder={
                   bridge.expanded.includes(item.path) ? explorer.collapseFolder : undefined
                 }
@@ -128,11 +140,24 @@ function TreeBody({
  * The project files explorer (`_uiux.md` S3): a lazy tree on the left and the viewer on the
  * right, over a project checkout or worktree root (the Files app).
  */
-export function FilesExplorer({ root, target, onOpenFile, unavailableAction }: FilesExplorerProps) {
+export function FilesExplorer({
+  root,
+  target,
+  onOpenFile,
+  tabs,
+  history,
+  unavailableAction,
+}: FilesExplorerProps) {
   const locale = useLocale();
 
   const explorer = useFilesExplorer(root, target);
   const { bridge, pane } = explorer;
+  // A double click, or Enter (a click with no count) on the open file, keeps its tab.
+  const activateFile = (path: string, clicks: number) => {
+    const open = target?.kind === "file" && target.path === path;
+    if (tabs && open && clicks !== 1) tabs.onKeep(path);
+    else onOpenFile(path);
+  };
   if (bridge.root.status === "unavailable") {
     return <FileTreeUnavailableState action={unavailableAction} />;
   }
@@ -153,7 +178,13 @@ export function FilesExplorer({ root, target, onOpenFile, unavailableAction }: F
             <ExplorerHead root={root} explorer={explorer} />
             {/* Both panes stay mounted, so switching keeps the tree and the last search. */}
             <div className={pane === "files" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-              <TreeBody root={root} explorer={explorer} onOpenFile={path => onOpenFile(path)} />
+              <TreeBody
+                root={root}
+                explorer={explorer}
+                onActivateFile={activateFile}
+                onOpenFile={path => onOpenFile(path)}
+                onOpenInNewTab={tabs?.onOpenInNewTab}
+              />
             </div>
             <div className={pane === "search" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
               <FilesSearchPane
@@ -166,16 +197,28 @@ export function FilesExplorer({ root, target, onOpenFile, unavailableAction }: F
         </ResizablePanel>
         <ResizableHandle aria-label={m.files_resize_file_tree({}, { locale })} />
         <ResizablePanel minSize={240} style={{ overflow: "hidden" }}>
-          <div className="flex h-full min-h-0 flex-col" data-testid="file-viewer">
-            <FileViewerPane
-              root={root}
-              target={target}
-              onRevealInTree={explorer.revealSelection}
-              onRevealFolder={explorer.revealFolder}
-              onRefreshTree={bridge.refresh}
-              onOpenFile={path => onOpenFile(path)}
-            />
-          </div>
+          <FilesViewerPanel root={root} target={target} tabs={tabs}>
+            {target === null || target.kind === "directory" ? (
+              <FilesStartView
+                root={root}
+                recent={explorer.recent}
+                showIgnored={explorer.showIgnored}
+                primaryKey={explorer.primaryKey}
+                onOpenFile={path => onOpenFile(path)}
+                onGoToFile={explorer.openGoToFile}
+              />
+            ) : (
+              <FileViewerPane
+                root={root}
+                target={target}
+                history={history}
+                onRevealInTree={explorer.revealSelection}
+                onRevealFolder={explorer.revealFolder}
+                onRefreshTree={bridge.refresh}
+                onOpenFile={path => onOpenFile(path)}
+              />
+            )}
+          </FilesViewerPanel>
         </ResizablePanel>
       </ResizablePanelGroup>
       {explorer.goToFileOpen ? (

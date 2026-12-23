@@ -3,16 +3,31 @@ import { useSelector } from "@xstate/store-react";
 
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 
+import {
+  activePath,
+  canStep,
+  closeTabs,
+  filesPlaceOf,
+  keepTab,
+  openFile,
+  openTabs,
+  parseSavedPlace,
+  recordScroll,
+  requestPlace,
+  restorePlace,
+  selectRoot,
+  selectTab,
+  serializePlace,
+  step,
+  type FilesAppPlace,
+  type FilesPlaceState,
+  type FilesSavedPlace,
+  type FilesTab,
+  type OpenFileRequest,
+} from "../lib/files-place";
 import type { FileViewerTarget } from "../lib/file-viewer-target";
 
-/** Where a project's Files window left off: its root and the open file. */
-export interface FilesAppPlace {
-  /** `null` is the project checkout. */
-  worktreeId: string | null;
-  path: string | null;
-}
-
-const EMPTY_PLACE: FilesAppPlace = { worktreeId: null, path: null };
+export type { FilesAppPlace } from "../lib/files-place";
 
 function placeScopeKey(workspaceId: string, computerId?: ComputerId): string {
   return isRemoteComputerId(computerId)
@@ -24,109 +39,124 @@ export function filesAppPlaceStorageKey(workspaceId: string, computerId?: Comput
   return `compozy:files:v1:${placeScopeKey(workspaceId, computerId)}`;
 }
 
-function nullableString(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
-}
-
-function readStoredPlace(workspaceId: string, computerId?: ComputerId): FilesAppPlace {
-  if (typeof window === "undefined") return EMPTY_PLACE;
+function readStored(workspaceId: string, computerId?: ComputerId): string | null {
+  if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(filesAppPlaceStorageKey(workspaceId, computerId));
-    if (raw === null) return EMPTY_PLACE;
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) return EMPTY_PLACE;
-    const record = parsed as Record<string, unknown>;
-    return { worktreeId: nullableString(record.worktreeId), path: nullableString(record.path) };
+    return window.localStorage.getItem(filesAppPlaceStorageKey(workspaceId, computerId));
   } catch {
-    return EMPTY_PLACE;
+    return null;
   }
 }
 
-function writeStoredPlace(
-  workspaceId: string,
-  place: FilesAppPlace,
-  computerId?: ComputerId
-): void {
+function writeStored(workspaceId: string, state: FilesPlaceState, computerId?: ComputerId): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(
-      filesAppPlaceStorageKey(workspaceId, computerId),
-      JSON.stringify(place)
-    );
+    const previous = readStored(workspaceId, computerId);
+    const next = serializePlace(state, previous);
+    if (next === previous) return;
+    window.localStorage.setItem(filesAppPlaceStorageKey(workspaceId, computerId), next);
   } catch {
     // Storage full or blocked: the place still holds for this app session.
   }
 }
 
+interface FilesAppPlaceContext {
+  /** By `placeScopeKey`. A window that nobody touched yet has no entry. */
+  byWorkspace: Record<string, FilesPlaceState>;
+}
+
+interface Scoped {
+  workspaceId: string;
+}
+
+function change(
+  context: FilesAppPlaceContext,
+  { workspaceId }: Scoped,
+  next: (state: FilesPlaceState) => FilesPlaceState
+): FilesAppPlaceContext {
+  const state = context.byWorkspace[workspaceId];
+  if (!state) return context;
+  const changed = next(state);
+  if (changed === state) return context;
+  return { byWorkspace: { ...context.byWorkspace, [workspaceId]: changed } };
+}
+
 export const filesAppPlaceStore = createStore({
-  context: {
-    byWorkspace: {} as Record<string, FilesAppPlace>,
-    /** Transient: bumps when another surface asks the window to show a place. */
-    requests: {} as Record<string, number>,
-    /**
-     * Transient: what the last request asked the viewer to show (a line, or a path outside the
-     * root). Never persisted; it holds until the window moves to another place.
-     */
-    targets: {} as Record<string, FileViewerTarget>,
-  },
+  context: { byWorkspace: {} } as FilesAppPlaceContext,
   on: {
-    placed: (context, event: { workspaceId: string; place: FilesAppPlace }) => {
-      const { [event.workspaceId]: _moved, ...targets } = context.targets;
-      return {
-        ...context,
-        byWorkspace: { ...context.byWorkspace, [event.workspaceId]: event.place },
-        targets,
-      };
-    },
-    requested: (
-      context,
-      event: { workspaceId: string; place: FilesAppPlace; target?: FileViewerTarget }
-    ) => {
-      const { [event.workspaceId]: _previous, ...targets } = context.targets;
-      return {
-        byWorkspace: { ...context.byWorkspace, [event.workspaceId]: event.place },
-        requests: {
-          ...context.requests,
-          [event.workspaceId]: (context.requests[event.workspaceId] ?? 0) + 1,
-        },
-        targets: event.target ? { ...targets, [event.workspaceId]: event.target } : targets,
-      };
-    },
+    /** Replaces a window's whole place with a saved one. Every other event needs a place. */
+    placed: (context, event: Scoped & { place: FilesSavedPlace }) => ({
+      byWorkspace: {
+        ...context.byWorkspace,
+        [event.workspaceId]: restorePlace(
+          event.place,
+          context.byWorkspace[event.workspaceId]?.nonce
+        ),
+      },
+    }),
+    requested: (context, event: Scoped & { place: FilesAppPlace; target?: FileViewerTarget }) =>
+      change(context, event, state => requestPlace(state, event.place, event.target)),
+    rootSelected: (context, event: Scoped & { worktreeId: string | null }) =>
+      change(context, event, state => selectRoot(state, event.worktreeId)),
+    fileOpened: (context, event: Scoped & { request: OpenFileRequest }) =>
+      change(context, event, state => openFile(state, event.request)),
+    tabKept: (context, event: Scoped & { path: string }) =>
+      change(context, event, state => keepTab(state, event.path)),
+    tabSelected: (context, event: Scoped & { path: string }) =>
+      change(context, event, state => selectTab(state, event.path)),
+    tabsClosed: (context, event: Scoped & { paths: readonly string[] }) =>
+      change(context, event, state => closeTabs(state, event.paths)),
+    stepped: (context, event: Scoped & { delta: -1 | 1 }) =>
+      change(context, event, state => step(state, event.delta)),
+    scrolled: (context, event: Scoped & { nonce: number; top: number }) =>
+      change(context, event, state => recordScroll(state, event.nonce, event.top)),
   },
 });
 
-/** Reads one project's place, hydrating it from storage on first use. */
-export function filesAppPlace(workspaceId: string, computerId?: ComputerId): FilesAppPlace {
-  const scopeKey = placeScopeKey(workspaceId, computerId);
-  const known = filesAppPlaceStore.getSnapshot().context.byWorkspace[scopeKey];
-  return known ?? readStoredPlace(workspaceId, computerId);
+function currentState(workspaceId: string, computerId?: ComputerId): FilesPlaceState {
+  return (
+    filesAppPlaceStore.getSnapshot().context.byWorkspace[placeScopeKey(workspaceId, computerId)] ??
+    restorePlace(parseSavedPlace(readStored(workspaceId, computerId)))
+  );
 }
 
-/** What the last open request asked a project's Files window to show, until it moves elsewhere. */
+/** Runs one event on a window's place, reads the saved place first, and saves the result. */
+function dispatch(
+  workspaceId: string,
+  computerId: ComputerId | undefined,
+  send: (scopeKey: string) => void
+): void {
+  const scopeKey = placeScopeKey(workspaceId, computerId);
+  const known = () => filesAppPlaceStore.getSnapshot().context.byWorkspace[scopeKey];
+  if (!known()) {
+    filesAppPlaceStore.trigger.placed({
+      workspaceId: scopeKey,
+      place: parseSavedPlace(readStored(workspaceId, computerId)),
+    });
+  }
+  const before = known();
+  send(scopeKey);
+  const after = known();
+  if (after && after !== before) writeStored(workspaceId, after, computerId);
+}
+
+/** The root and the open file of one project's Files window. */
+export function filesAppPlace(workspaceId: string, computerId?: ComputerId): FilesAppPlace {
+  return filesPlaceOf(currentState(workspaceId, computerId));
+}
+
+/** What a project's Files window shows: a file with its line, a folder, or a path outside the root. */
 export function filesAppRequestTarget(
   workspaceId: string,
   computerId?: ComputerId
 ): FileViewerTarget | null {
-  return (
-    filesAppPlaceStore.getSnapshot().context.targets[placeScopeKey(workspaceId, computerId)] ?? null
-  );
-}
-
-function placeFiles(
-  workspaceId: string,
-  patch: Partial<FilesAppPlace>,
-  computerId?: ComputerId
-): void {
-  const scopeKey = placeScopeKey(workspaceId, computerId);
-  const place = { ...filesAppPlace(workspaceId, computerId), ...patch };
-  writeStoredPlace(workspaceId, place, computerId);
-  filesAppPlaceStore.trigger.placed({ workspaceId: scopeKey, place });
+  return currentState(workspaceId, computerId).view;
 }
 
 /**
  * Points a project's Files window at `place` (a transcript path or a changed file, US-002.AC-6):
- * an open window re-roots and opens the path; a new one starts there. `target` carries what the
- * viewer shows beyond the path: its line, or a path outside the root as written.
+ * an open window re-roots and opens the path in its preview tab; a new one starts there. `target`
+ * carries what the viewer shows beyond the path: its line, or a path outside the root as written.
  */
 export function requestFilesAppPlace(
   workspaceId: string,
@@ -134,26 +164,49 @@ export function requestFilesAppPlace(
   target?: FileViewerTarget,
   computerId?: ComputerId
 ): void {
-  const scopeKey = placeScopeKey(workspaceId, computerId);
-  writeStoredPlace(workspaceId, place, computerId);
-  filesAppPlaceStore.trigger.requested({
-    workspaceId: scopeKey,
-    place,
-    ...(target ? { target } : {}),
-  });
+  dispatch(workspaceId, computerId, scopeKey =>
+    filesAppPlaceStore.trigger.requested({
+      workspaceId: scopeKey,
+      place,
+      ...(target ? { target } : {}),
+    })
+  );
+}
+
+/**
+ * Closes the file tab on screen, for the shell's Close window command. False when the window has
+ * no tab strip or shows no file: then the command closes the window.
+ */
+export function closeActiveFilesTab(workspaceId: string, computerId?: ComputerId): boolean {
+  const state = currentState(workspaceId, computerId);
+  const path = activePath(state);
+  if (path === null || openTabs(state).length < 2) return false;
+  dispatch(workspaceId, computerId, scopeKey =>
+    filesAppPlaceStore.trigger.tabsClosed({ workspaceId: scopeKey, paths: [path] })
+  );
+  return true;
 }
 
 export interface UseFilesAppPlaceResult extends FilesAppPlace {
-  /** Counts open requests from other surfaces; a change means "show this place now". */
-  request: number;
-  /** What the last request asked the viewer to show, until the window moves elsewhere. */
-  requestTarget: FileViewerTarget | null;
+  /** What the viewer shows. Its `nonce` changes on every open. */
+  target: FileViewerTarget | null;
+  /** The scroll offset that the target starts from. */
+  restoreTop: number | undefined;
+  tabs: readonly FilesTab[];
+  canGoBack: boolean;
+  canGoForward: boolean;
   /** A root switch keeps the open path; the viewer reports a path the new root lacks. */
   selectRoot: (worktreeId: string | null) => void;
-  openPath: (path: string) => void;
+  openFile: (request: OpenFileRequest) => void;
+  keepTab: (path: string) => void;
+  selectTab: (path: string) => void;
+  closeTabs: (paths: readonly string[]) => void;
+  goBack: () => void;
+  goForward: () => void;
+  recordScroll: (nonce: number, top: number) => void;
 }
 
-/** The persisted root and selected path of one project's Files window (`compozy:files:v1:<id>`). */
+/** The root, tabs and history of one project's Files window (saved in `compozy:files:v1:<id>`). */
 export function useFilesAppPlace(
   workspaceId: string,
   computerId?: ComputerId
@@ -163,20 +216,23 @@ export function useFilesAppPlace(
     filesAppPlaceStore,
     snapshot => snapshot.context.byWorkspace[scopeKey] ?? null
   );
-  const request = useSelector(
-    filesAppPlaceStore,
-    snapshot => snapshot.context.requests[scopeKey] ?? 0
-  );
-  const requestTarget = useSelector(
-    filesAppPlaceStore,
-    snapshot => snapshot.context.targets[scopeKey] ?? null
-  );
-  const place = known ?? readStoredPlace(workspaceId, computerId);
+  const state = known ?? currentState(workspaceId, computerId);
+  const send = (event: (scopeKey: string) => void) => dispatch(workspaceId, computerId, event);
+  const { trigger } = filesAppPlaceStore;
   return {
-    ...place,
-    request,
-    requestTarget,
-    selectRoot: worktreeId => placeFiles(workspaceId, { worktreeId }, computerId),
-    openPath: path => placeFiles(workspaceId, { path }, computerId),
+    ...filesPlaceOf(state),
+    target: state.view,
+    restoreTop: state.restoreTop,
+    tabs: openTabs(state),
+    canGoBack: canStep(state, -1),
+    canGoForward: canStep(state, 1),
+    selectRoot: worktreeId => send(key => trigger.rootSelected({ workspaceId: key, worktreeId })),
+    openFile: request => send(key => trigger.fileOpened({ workspaceId: key, request })),
+    keepTab: path => send(key => trigger.tabKept({ workspaceId: key, path })),
+    selectTab: path => send(key => trigger.tabSelected({ workspaceId: key, path })),
+    closeTabs: paths => send(key => trigger.tabsClosed({ workspaceId: key, paths })),
+    goBack: () => send(key => trigger.stepped({ workspaceId: key, delta: -1 })),
+    goForward: () => send(key => trigger.stepped({ workspaceId: key, delta: 1 })),
+    recordScroll: (nonce, top) => send(key => trigger.scrolled({ workspaceId: key, nonce, top })),
   };
 }

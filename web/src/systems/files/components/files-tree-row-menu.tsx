@@ -8,6 +8,8 @@ export interface FilesTreeRowMenuProps {
   root: FilesRootRef;
   item: FileTreeRowMenuItem;
   onOpenFile?: (path: string) => void;
+  /** Absent where the surface has no file tabs. */
+  onOpenInNewTab?: (path: string) => void;
   /** Absent for a folder that is not expanded: there is nothing to collapse. */
   onCollapseFolder?: (directory: string) => void;
   onSearchInFolder?: (path: string) => void;
@@ -21,6 +23,7 @@ export function FilesTreeRowMenu({
   root,
   item,
   onOpenFile,
+  onOpenInNewTab,
   onCollapseFolder,
   onSearchInFolder,
 }: FilesTreeRowMenuProps) {
@@ -33,6 +36,7 @@ export function FilesTreeRowMenu({
       request={{ path: item.path, directory }}
       shortcuts={copyPathShortcuts()}
       onOpen={!directory && onOpenFile ? () => onOpenFile(path) : undefined}
+      onOpenInNewTab={!directory && onOpenInNewTab ? () => onOpenInNewTab(path) : undefined}
       onCollapseFolder={
         directory && onCollapseFolder ? () => onCollapseFolder(item.path) : undefined
       }

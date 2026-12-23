@@ -16,8 +16,10 @@ import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { ComputerChip, findComputerById, toComputerView, useComputers } from "@/systems/computers";
 
 import { useFilesAppWindow } from "../hooks/use-files-app-window";
+import { useFilesHistoryInput } from "../hooks/use-files-history-input";
 import { FilesProjectSwitcher, FilesRootPicker } from "./files-app-pickers";
 import { FilesExplorer } from "./files-explorer";
+import { FilesHistoryButtons } from "./files-history-buttons";
 
 export interface FilesAppWindowProps {
   /** The window's project; one Files window per project (US-002.AC-5). */
@@ -47,8 +49,12 @@ export function FilesAppWindow({
   const isRemote = isRemoteComputerId(computerId);
   const computers = useComputers({ enabled: isRemote });
   const remoteComputer = isRemote ? findComputerById(computers.computers, computerId) : undefined;
-  const { status, projects, workspaceName, rootOptions, place, target, openFile } =
-    useFilesAppWindow(workspaceId, computerId);
+  const { status, projects, workspaceName, rootOptions, place } = useFilesAppWindow(
+    workspaceId,
+    computerId
+  );
+  const { target } = place;
+  const historyInput = useFilesHistoryInput(place);
 
   // The head keeps the app's identity ("Files"); only the tab names the open file, else the project.
   const named = status === "ready" || status === "archived";
@@ -117,12 +123,23 @@ export function FilesAppWindow({
   };
   return (
     <CodeHighlightPoolProvider workerFactory={createCodeHighlightWorker}>
-      <div className="flex h-full min-h-0 flex-col" data-testid="files-app">
+      <div className="flex h-full min-h-0 flex-col" data-testid="files-app" {...historyInput}>
         <FilesExplorer
           key={place.worktreeId ?? ""}
           root={root}
           target={target}
-          onOpenFile={openFile}
+          // Go to file and Search open at a line, and Search seeds Find in file.
+          onOpenFile={(path, line, find) => place.openFile({ path, line, find })}
+          tabs={{
+            tabs: place.tabs,
+            restoreTop: place.restoreTop,
+            onSelect: place.selectTab,
+            onKeep: place.keepTab,
+            onOpenInNewTab: path => place.openFile({ path, keep: true }),
+            onClose: place.closeTabs,
+            onScrolled: place.recordScroll,
+          }}
+          history={<FilesHistoryButtons place={place} />}
           unavailableAction={
             <Button
               type="button"

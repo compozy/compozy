@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Topbar, TopbarSlotProvider, UIProvider, useTopbarSlotValue } from "@compozy/ui";
@@ -8,11 +8,13 @@ import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { workspaceDetailOptions } from "@/systems/workspace";
 
 import {
+  closeActiveFilesTab,
   filesAppPlace,
   filesAppPlaceStorageKey,
   filesAppPlaceStore,
   requestFilesAppPlace,
 } from "../../hooks/use-files-app-place";
+import { filesSearchPrefsStore } from "../../hooks/use-files-search-prefs";
 import { filesTreePrefsStore, filesTreeRootKey } from "../../hooks/use-files-tree-prefs";
 import {
   directoryViewerTarget,
@@ -888,5 +890,252 @@ describe("FilesAppWindow", () => {
     expect(await screen.findByTestId("files-tree-error")).toHaveTextContent(
       "Reading files isn't allowed from this device"
     );
+  });
+});
+
+// Invariant: a click never piles up tabs, one viewer is mounted whatever the number of tabs, and
+// a file comes back where the operator left it. The model itself is covered in files-place.test.ts.
+describe("FilesAppWindow tabs and history", () => {
+  const FILES: Record<string, { path: string; [field: string]: unknown }[]> = {
+    "": [
+      { name: "src", path: "src", kind: "directory", contains_changes: true },
+      { name: "a.bin", path: "a.bin", kind: "file", size: 1 },
+      { name: "b.bin", path: "b.bin", kind: "file", size: 1, git_status: "modified" },
+      { name: "c.bin", path: "c.bin", kind: "file", size: 1 },
+    ],
+    src: [{ name: "new.bin", path: "src/new.bin", kind: "file", size: 1, git_status: "untracked" }],
+  };
+
+  /** Every file is binary, so a view is one plain scroller. `gone` files are not on the disk. */
+  function stubFiles(gone: ReadonlySet<string> = new Set()) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        const root = { kind: "workspace", workspace_id: "ws_1", name: "compozy" };
+        const path = url.searchParams.get("path") ?? "";
+        if (url.pathname === "/api/workspaces") {
+          const archived = url.searchParams.get("archived") === "true";
+          return Response.json({ workspaces: archived ? [] : [WORKSPACE] });
+        }
+        if (url.pathname.endsWith("/worktrees")) {
+          return Response.json({ worktrees: [], discovered: [], repo: { git_backed: true } });
+        }
+        if (url.pathname.endsWith("/files/content")) {
+          return gone.has(path)
+            ? Response.json({ code: "file_not_found", error: "file not found" }, { status: 404 })
+            : Response.json({ root, path, kind: "binary", size: 1, truncated: false });
+        }
+        if (url.pathname.endsWith("/files/entries")) {
+          const entries = (FILES[path] ?? []).filter(entry => !gone.has(entry.path));
+          return Response.json({ root, entries, truncated: false });
+        }
+        return new Response("{}", { status: 404 });
+      })
+    );
+  }
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    filesTreePrefsStore.trigger.changed({
+      key: filesTreeRootKey(CHECKOUT),
+      patch: { expanded: [], showIgnored: true },
+    });
+    filesAppPlaceStore.trigger.placed({
+      workspaceId: "ws_1",
+      place: { worktreeId: null, path: null },
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const treeRow = (path: string) =>
+    document
+      .querySelector("file-tree-container")
+      ?.shadowRoot?.querySelector<HTMLElement>(`[data-type="item"][data-item-path="${path}"]`) ??
+    null;
+  const clickRow = async (path: string, clicks = 1) => {
+    await waitFor(() => expect(treeRow(path)).not.toBeNull());
+    for (let detail = 1; detail <= clicks; detail += 1) {
+      fireEvent.click(treeRow(path)!, { detail });
+    }
+  };
+  const tabs = () =>
+    screen
+      .queryAllByTestId("files-tab")
+      .map(item => within(item).getByRole("tab").getAttribute("aria-label"));
+  const tab = (name: string | RegExp) => screen.getByRole("tab", { name });
+  const place = () => filesAppPlace("ws_1").path;
+
+  it("Should reuse the preview tab, keep a double-clicked file, and show the strip from two files", async () => {
+    stubFiles();
+    renderWindow();
+    await clickRow("a.bin");
+    await clickRow("b.bin");
+    expect(place()).toBe("b.bin");
+    expect(screen.queryByTestId("files-tabs")).toBeNull();
+
+    await clickRow("b.bin", 2);
+    await clickRow("c.bin");
+    expect(tabs()).toEqual(["b.bin", "c.bin, preview"]);
+    expect(tab("c.bin, preview")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getAllByTestId("file-viewer-header")).toHaveLength(1);
+
+    // Enter on the open file reaches the tree as a click with no count.
+    fireEvent.click(treeRow("c.bin")!, { detail: 0 });
+    expect(tabs()).toEqual(["b.bin", "c.bin"]);
+
+    // Another surface opens in the preview tab too, and never replaces a kept one.
+    act(() =>
+      requestFilesAppPlace(
+        "ws_1",
+        { worktreeId: null, path: "a.bin" },
+        fileViewerTarget("a.bin", 3)
+      )
+    );
+    expect(tabs()).toEqual(["b.bin", "c.bin", "a.bin, preview"]);
+    expect(
+      JSON.parse(window.localStorage.getItem(filesAppPlaceStorageKey("ws_1")) ?? "{}")
+    ).toMatchObject({
+      worktreeId: null,
+      path: "a.bin",
+      roots: {
+        "": {
+          tabs: [
+            { path: "b.bin", kept: true },
+            { path: "c.bin", kept: true },
+            { path: "a.bin", kept: false, line: 3 },
+          ],
+        },
+      },
+    });
+  });
+
+  it("Should keep a file that the tree's menu opens in a new tab, beside the preview tab", async () => {
+    stubFiles();
+    renderWindow();
+    await clickRow("a.bin");
+    fireEvent.contextMenu(treeRow("b.bin")!);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Open in new tab" }));
+    await waitFor(() => expect(tabs()).toEqual(["a.bin, preview", "b.bin"]));
+    expect(place()).toBe("b.bin");
+    // The next click still finds the preview tab.
+    await clickRow("c.bin");
+    expect(tabs()).toEqual(["c.bin, preview", "b.bin"]);
+  });
+
+  it("Should close from the menu, and for the shell only while the strip shows", async () => {
+    stubFiles();
+    renderWindow();
+    for (const path of ["a.bin", "b.bin", "c.bin"]) await clickRow(path, 2);
+    let closed = false;
+    act(() => {
+      closed = closeActiveFilesTab("ws_1");
+    });
+    expect(closed).toBe(true);
+    expect(tabs()).toEqual(["a.bin", "b.bin"]);
+    expect(place()).toBe("b.bin");
+
+    fireEvent.contextMenu(tab("a.bin"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Close other tabs" }));
+    expect(place()).toBe("a.bin");
+    expect(screen.queryByTestId("files-tabs")).toBeNull();
+    expect(closeActiveFilesTab("ws_1")).toBe(false);
+  });
+
+  it("Should step through the files with the header, the side buttons and the chord", async () => {
+    vi.spyOn(window.navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    stubFiles();
+    renderWindow();
+    await clickRow("a.bin");
+    await clickRow("b.bin");
+    const back = () => screen.getByRole("button", { name: "Back" });
+    const forward = () => screen.getByRole("button", { name: "Forward" });
+    expect(forward()).toBeDisabled();
+    fireEvent.click(back());
+    expect(place()).toBe("a.bin");
+    expect(back()).toBeDisabled();
+    fireEvent.click(forward());
+    expect(place()).toBe("b.bin");
+    const app = screen.getByTestId("files-app");
+    expect(fireEvent.mouseUp(app, { button: 3 })).toBe(false);
+    expect(place()).toBe("a.bin");
+    fireEvent.mouseUp(app, { button: 4 });
+    expect(place()).toBe("b.bin");
+    expect(fireEvent.keyDown(app, { key: "[", code: "BracketLeft", ctrlKey: true })).toBe(false);
+    expect(place()).toBe("a.bin");
+    // With no step left the chord goes on to the shell, but a side button never leaves the app.
+    expect(fireEvent.keyDown(app, { key: "[", code: "BracketLeft", ctrlKey: true })).toBe(true);
+    expect(fireEvent.mouseUp(app, { button: 3 })).toBe(false);
+    expect(place()).toBe("a.bin");
+  });
+
+  it("Should bring a file back to its scroll position", async () => {
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(2_000);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(100);
+    stubFiles();
+    renderWindow();
+    await clickRow("a.bin", 2);
+    const scroller = () =>
+      screen.getByTestId("file-viewer").querySelector<HTMLElement>(".overflow-auto")!;
+    await screen.findByTestId("file-viewer-binary");
+    scroller().scrollTop = 640;
+    fireEvent.scroll(scroller());
+    await clickRow("b.bin", 2);
+    await waitFor(() => expect(tab("b.bin")).toHaveAttribute("aria-selected", "true"));
+    expect(scroller().scrollTop).toBe(0);
+    fireEvent.click(tab("a.bin"));
+    await waitFor(() => expect(scroller().scrollTop).toBe(640));
+  });
+
+  // The explorer has one refresh, and coming back to the window is one of its triggers. It rereads
+  // the open file and the folders on screen, and the marks of all the tabs follow those reads.
+  it("Should keep the tabs of deleted files, struck through, after the explorer's refresh", async () => {
+    const gone = new Set<string>();
+    stubFiles(gone);
+    renderWindow();
+    for (const path of ["a.bin", "b.bin", "c.bin"]) await clickRow(path, 2);
+    await screen.findByTestId("file-viewer-binary");
+    expect(tabs()).toEqual(["a.bin", "b.bin", "c.bin"]);
+    gone.add("a.bin").add("c.bin");
+    fireEvent.focus(window);
+    expect(await screen.findByTestId("file-viewer-not-found")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(tabs()).toEqual(["a.bin, File not found", "b.bin", "c.bin, File not found"])
+    );
+  });
+
+  it("Should start with the recent and the changed files, else with the short text", async () => {
+    const gone = new Set<string>();
+    stubFiles(gone);
+    filesSearchPrefsStore.trigger.fileOpened({ key: "workspace:ws_1:", path: "docs/old.md" });
+    const view = renderWindow();
+    const changed = await screen.findByRole("region", { name: "Changed files" });
+    await waitFor(() =>
+      expect(within(changed).getByRole("button", { name: /new\.bin/ })).toHaveTextContent("U")
+    );
+    expect(within(changed).getByRole("img", { name: "Modified" })).toHaveTextContent("M");
+    const recent = screen.getByRole("region", { name: "Recent files" });
+    expect(within(recent).getAllByRole("button")[0]).toHaveAttribute("data-path", "docs/old.md");
+    // The list rereads a folder that the tree keeps closed, with the explorer's own refresh.
+    gone.add("src/new.bin");
+    fireEvent.focus(window);
+    await waitFor(() =>
+      expect(within(changed).queryByRole("button", { name: /new\.bin/ })).toBeNull()
+    );
+    fireEvent.click(within(changed).getByRole("button", { name: /b\.bin/ }));
+    expect(place()).toBe("b.bin");
+    expect(screen.queryByTestId("files-start")).toBeNull();
+    view.unmount();
+
+    stubDaemon();
+    filesAppPlaceStore.trigger.placed({
+      workspaceId: "ws_1",
+      place: { worktreeId: "wt-new", path: null },
+    });
+    renderWindow();
+    expect(await screen.findByTestId("file-viewer-empty")).toHaveTextContent("Select a file");
   });
 });

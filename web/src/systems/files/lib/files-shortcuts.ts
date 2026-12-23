@@ -26,6 +26,23 @@ export function isSearchChord(event: KeyChord): boolean {
   return primaryHeld(event) && event.shiftKey && !event.altKey && keyIs(event, "f");
 }
 
+/** Cmd/Ctrl+[ and Cmd/Ctrl+]: Back and Forward through the opened files (Files window). */
+export function historyChord(event: KeyChord): -1 | 1 | null {
+  if (!primaryHeld(event) || event.shiftKey || event.altKey) return null;
+  if (event.code === "BracketLeft" || event.key === "[") return -1;
+  if (event.code === "BracketRight" || event.key === "]") return 1;
+  return null;
+}
+
+/** The two chords as a tooltip shows them. */
+export function historyShortcuts(): { back: string; forward: string } {
+  const primary = primaryIsCommand() ? "meta" : "control";
+  return {
+    back: shortcutLabel("meta+BracketLeft", primary),
+    forward: shortcutLabel("meta+BracketRight", primary),
+  };
+}
+
 /** Cmd/Ctrl+F: Find in file (viewer-scoped). */
 export function isFindChord(event: KeyChord): boolean {
   return primaryHeld(event) && !event.shiftKey && !event.altKey && keyIs(event, "f");

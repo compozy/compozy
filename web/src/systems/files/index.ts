@@ -41,6 +41,7 @@ export {
   type FilesAppWindowProps,
 } from "./components/files-app-window";
 export {
+  closeActiveFilesTab,
   filesAppPlace,
   filesAppPlaceStorageKey,
   filesAppRequestTarget,

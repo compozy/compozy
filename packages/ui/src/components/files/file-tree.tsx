@@ -62,8 +62,11 @@ export interface FileTreeProps extends Omit<
   onExpandedChange?: (directoryPaths: readonly string[]) => void;
   /** Directories whose children are being fetched; they show a spinner. */
   loadingPaths?: readonly string[];
-  /** Fires for every file activation, including re-clicking the selected row. */
-  onSelect?: (path: string) => void;
+  /**
+   * Fires for every file activation, including re-clicking the selected row. `clicks` is 2 for the
+   * second click of a double click, and 0 for the keyboard.
+   */
+  onSelect?: (path: string, clicks: number) => void;
   /**
    * Controlled selection. The tree selects it, expands its loaded ancestors
    * (which fires `onExpand` for unloaded ones), and scrolls it into view. A
