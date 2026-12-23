@@ -38,8 +38,8 @@ object PushNotifications {
   /** Android applies a change much sooner than this. */
   private const val SETTLE_MS = 5_000L
 
-  /** The last change of a tag. [notification] is null after a removal. */
-  private class Change(val notification: Notification?) {
+  /** The last change of a tag. [notification] is null after a removal, which keeps its [seq]. */
+  private class Change(val notification: Notification?, val seq: Long) {
     val at = SystemClock.elapsedRealtime()
   }
 
@@ -72,13 +72,13 @@ object PushNotifications {
     val seq = data["seq"]?.toLongOrNull() ?: 0
     // FCM does not keep the order. An older event must not replace a newer one.
     val previous = current(context, tag)
-    if (seq < (previous?.extras?.getLong(EXTRA_SEQ) ?: 0)) return
+    if (seq < (changes[tag]?.seq ?: previous?.extras?.getLong(EXTRA_SEQ) ?: 0)) return
     val words = AlertText(context)
     createChannels(context, words)
     val channel = if (data["kind"] == "finished") CHANNEL_FINISHED else CHANNEL_NEEDS_YOU
     val next = build(context, channel, seq, data, words)
     manager(context).notify(tag, NOTIFICATION_ID, next)
-    changes[tag] = Change(next)
+    changes[tag] = Change(next, seq)
     manager(context).notify(channel, SUMMARY_ID, summary(context, channel, data["event_id"], words))
     // A session that finished its turn left the group of the requests.
     if (previous != null && previous.group != channel) removeEmptySummary(context, previous.group)
@@ -90,7 +90,7 @@ object PushNotifications {
     val shown = current(context, tag) ?: return
     if (shown.extras.getString(EXTRA_REQUEST) != requestId) return
     manager(context).cancel(tag, NOTIFICATION_ID)
-    changes[tag] = Change(null)
+    changes[tag] = Change(null, shown.extras.getLong(EXTRA_SEQ))
     removeEmptySummary(context, shown.group)
   }
 
