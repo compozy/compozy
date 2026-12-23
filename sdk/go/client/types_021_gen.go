@@ -2,10 +2,106 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// ProgressRequest is a daemon API value.
+type ProgressRequest struct {
+	Protocol     string `json:"protocol"`
+	ControllerID string `json:"controller_computer_id"`
+	Attempt      int64  `json:"attempt"`
+	Step         string `json:"step"`
+}
+
+// PromoteSessionInputRequest is a daemon API value.
+type PromoteSessionInputRequest struct {
+	Text           string `json:"text"`
+	MessageID      string `json:"message_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+	ExpectedTurnID string `json:"expected_turn_id,omitempty"`
+}
+
+// PromoteSessionSideResponse is a daemon API value.
+type PromoteSessionSideResponse struct {
+	Session               SessionPayload `json:"session"`
+	FormerParentSessionID string         `json:"former_parent_session_id"`
+}
+
+// PromptAttachmentRef is a daemon API value.
+type PromptAttachmentRef struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	MIMEType string `json:"mime_type"`
+	Bytes    int64  `json:"bytes"`
+	SHA256   string `json:"sha256"`
+	Kind     string `json:"kind"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+}
+
+// PromptBrowserAnnotation is a daemon API value.
+type PromptBrowserAnnotation struct {
+	ID            string                           `json:"id"`
+	Kind          string                           `json:"kind"`
+	TabID         string                           `json:"tab_id"`
+	PageURL       string                           `json:"page_url"`
+	PageTitle     string                           `json:"page_title"`
+	Comment       string                           `json:"comment"`
+	TargetSummary string                           `json:"target_summary"`
+	StyleChanges  []BrowserAnnotationStyleChange   `json:"style_changes,omitempty"`
+	Elements      []BrowserAnnotationElementDetail `json:"elements,omitempty"`
+	RegionCount   int                              `json:"region_count,omitempty"`
+	StrokeCount   int                              `json:"stroke_count,omitempty"`
+	AttachmentID  string                           `json:"attachment_id,omitempty"`
+}
+
+// PromptDelivery is a daemon API value.
+type PromptDelivery string
+
+// PromptMode is a daemon API value.
+type PromptMode string
+
+// PromptOriginMeta is a daemon API value.
+type PromptOriginMeta struct {
+	Provenance       string `json:"provenance,omitempty"`
+	Kind             string `json:"kind"`
+	SessionID        string `json:"session_id"`
+	WorkspaceID      string `json:"workspace_id"`
+	AgentName        string `json:"agent_name,omitempty"`
+	TitleAtSend      string `json:"title_at_send,omitempty"`
+	Hop              int    `json:"hop"`
+	NotifyOnComplete bool   `json:"notify_on_complete,omitempty"`
+	ReplyWatchID     string `json:"reply_watch_id,omitempty"`
+	InReplyTo        string `json:"in_reply_to,omitempty"`
+}
+
+// PromptRuntimeSelectionPayload is a daemon API value.
+type PromptRuntimeSelectionPayload struct {
+	Provider        string                    `json:"provider"`
+	Model           string                    `json:"model,omitempty"`
+	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
+	Speed           Speed                     `json:"speed,omitempty"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+}
+
+// ProposalDisposition is a daemon API value.
+type ProposalDisposition struct {
+	InstanceID    string                   `json:"instance_id"`
+	ReportID      string                   `json:"report_id"`
+	ProposalIndex int                      `json:"proposal_index"`
+	State         ProposalDispositionState `json:"state"`
+	SnoozedUntil  *time.Time               `json:"snoozed_until,omitempty"`
+	Actor         string                   `json:"actor"`
+	UpdatedAt     time.Time                `json:"updated_at"`
+}
+
+// ProposalDispositionState is a daemon API value.
+type ProposalDispositionState string
+
+// ProtocolRange is a daemon API value.
+type ProtocolRange struct {
+	Min int `json:"min"`
+	Max int `json:"max"`
+}
 
 // ProvenancePayload is a daemon API value.
 type ProvenancePayload struct {
@@ -351,99 +447,4 @@ type PushError struct {
 	Code    string    `json:"code"`
 	Message string    `json:"message"`
 	At      time.Time `json:"at"`
-}
-
-// PushStatus is a daemon API value.
-type PushStatus struct {
-	Enabled      bool       `json:"enabled"`
-	Preview      string     `json:"preview"`
-	Recipients   int        `json:"recipients"`
-	Unattested   int        `json:"unattested"`
-	Backlog      int        `json:"backlog"`
-	LastEventAt  *time.Time `json:"last_event_at"`
-	LastError    *PushError `json:"last_error"`
-	LastStage    string     `json:"last_stage,omitempty"`
-	LastPlatform string     `json:"last_platform,omitempty"`
-}
-
-// PushTestOutcome is a daemon API value.
-type PushTestOutcome struct {
-	DeviceID      DeviceID `json:"device_id"`
-	Name          string   `json:"name,omitempty"`
-	Stage         string   `json:"stage"`
-	Reason        string   `json:"reason,omitempty"`
-	ProviderCode  string   `json:"provider_code,omitempty"`
-	Platform      string   `json:"platform,omitempty"`
-	Preview       string   `json:"preview,omitempty"`
-	PreviewReason string   `json:"preview_reason,omitempty"`
-}
-
-// PutLoopAnnotationsRequest is a daemon API value.
-type PutLoopAnnotationsRequest struct {
-	Annotations []LoopAnnotationPayload `json:"annotations"`
-}
-
-// PutLoopConfigRequest is a daemon API value.
-type PutLoopConfigRequest struct {
-	Config LoopConfig `json:"config"`
-}
-
-// PutLoopInputDefaultRequest is a daemon API value.
-type PutLoopInputDefaultRequest struct {
-	Scope LoopInputDefaultsScope `json:"scope"`
-	Value any                    `json:"value"`
-}
-
-// PutLoopInputDefaultsRequest is a daemon API value.
-type PutLoopInputDefaultsRequest struct {
-	Scope  LoopInputDefaultsScope `json:"scope"`
-	Values map[string]any         `json:"values"`
-}
-
-// PutResourceRequest is a daemon API value.
-type PutResourceRequest struct {
-	Scope           ResourceScope   `json:"scope"`
-	ExpectedVersion int64           `json:"expected_version,omitzero"`
-	Spec            json.RawMessage `json:"spec"`
-}
-
-// PutSettingsHookRequest is a daemon API value.
-type PutSettingsHookRequest struct {
-	Declaration SettingsHookDeclarationPayload `json:"declaration"`
-}
-
-// PutSettingsMCPServerRequest is a daemon API value.
-type PutSettingsMCPServerRequest struct {
-	Server          SettingsMCPServerPayload              `json:"server"`
-	SecretValues    *SettingsMCPSecretValuesPayload       `json:"secret_values,omitzero"`
-	PreserveSecrets *SettingsMCPSecretPreservationPayload `json:"preserve_secrets,omitzero"`
-	PreserveHeaders bool                                  `json:"preserve_headers,omitzero"`
-	PreserveEnv     []string                              `json:"preserve_env,omitempty"`
-}
-
-// PutSettingsProviderRequest is a daemon API value.
-type PutSettingsProviderRequest struct {
-	Settings      SettingsProviderWritePayload         `json:"settings"`
-	ModelCuration *ProviderModelCurationRequest        `json:"model_curation,omitzero"`
-	Secrets       []SettingsProviderSecretWritePayload `json:"secrets,omitempty"`
-}
-
-// PutVaultSecretRequest is a daemon API value.
-type PutVaultSecretRequest struct {
-	Ref         string `json:"ref"`
-	Kind        string `json:"kind,omitempty"`
-	SecretValue string `json:"secret_value"`
-}
-
-// QuadraticSegment is a daemon API value.
-type QuadraticSegment struct {
-	Control AnnotationPoint
-	End     AnnotationPoint
-}
-
-// QueryHit is a daemon API value.
-type QueryHit struct {
-	Query     string    `json:"query"`
-	CommandID CommandID `json:"command_id"`
-	Weight    float64   `json:"weight"`
 }

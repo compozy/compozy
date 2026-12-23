@@ -131,6 +131,8 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 			"CatalogStream LoginList Find JournalFacets RecentVisits Downloads DownloadDismiss " +
 				"ListAll ServersAll JournalListAll JournalFacetsAll RecentVisitsForProfile " +
 				"ProfileCreateForProfile ProfileDeleteForProfile ProfileClearForProfile ProfileClearPreviewForProfile " +
+				"LoginImportStatus LoginImportSourceProfiles LoginImportSites LoginImportStart " +
+				"LoginImportOperation LoginImportUpdate LoginImportRemove " +
 				"CookieBatchForProfile ProfileImportForProfile VaultPoliciesForProfile VaultPutForProfile VaultDeleteForProfile " +
 				"Install Evaluate Control RelayTicket DesktopRelay Runtime ProfileCreate ProfileClear ProfileClearPreview ProfileDelete ImportSources ProfileImport CookieBatch AnnotationStart Pick StylePreview AnnotationCommit AnnotationCancel RequestLogin LoginGet LoginResolve LoginAck VaultPolicies VaultPut VaultDelete",
 		)
@@ -165,7 +167,7 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 		for op := range strings.FieldsSeq(
 			"find journal-facets recent-visits downloads download-dismiss " +
 				"control evaluate runtime request-login login-resolve vault-put vault-policies " +
-				"profile-create profile-delete cookie-batch import-sources relay-ticket desktop-relay annotation-start",
+				"profile-create profile-delete relay-ticket desktop-relay annotation-start",
 		) {
 			if browser.AllowsApp(op) {
 				t.Errorf("App can call %s", op)

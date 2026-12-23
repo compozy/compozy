@@ -22,7 +22,8 @@ type browserTransport interface {
 }
 
 func browserClientForOperation(deps commandDeps, op string) (browserTransport, error) {
-	if (browser.OperatorOperation(op) || op == browserLoginResolveOp) && agentIdentityEnvironmentPresent(deps) {
+	operator := browser.OperatorOperation(op) || op == browserLoginResolveOp || browserRetiredImport(op)
+	if operator && agentIdentityEnvironmentPresent(deps) {
 		return nil, cliErrorf("browser_operator_only")
 	}
 	base, err := clientFromDeps(deps)
@@ -49,6 +50,9 @@ func runBrowserOperation(
 			"--workspace is deprecated. Omit it before v0.8.15. Browser data belongs to the CompozyOS profile.",
 		)
 		cmd.PrintErrln(warning)
+	}
+	if browserRetiredImport(spec.op) {
+		cmd.PrintErrln(commandLabel(cmd, browserRetiredImportWarning))
 	}
 	spec, err := selectBrowserOperation(cmd, deps, spec, args)
 	if err != nil {

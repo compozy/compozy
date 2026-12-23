@@ -2,7 +2,46 @@
 
 package contracts
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
+
+type ModelSourceOptionValue struct {
+	ValueID     string `json:"value_id"`
+	Label       string `json:"label,omitempty"`
+	Description string `json:"description,omitempty"`
+	GroupID     string `json:"group_id,omitempty"`
+	GroupLabel  string `json:"group_label,omitempty"`
+	Order       int    `json:"order,omitempty"`
+}
+
+type ModelSourceRow struct {
+	SourceID               string                        `json:"source_id"`
+	ProviderID             string                        `json:"provider_id"`
+	ModelID                string                        `json:"model_id"`
+	DisplayName            string                        `json:"display_name,omitempty"`
+	Priority               int                           `json:"priority,omitempty"`
+	Available              *bool                         `json:"available,omitempty"`
+	Stale                  bool                          `json:"stale,omitempty"`
+	RefreshedAt            time.Time                     `json:"refreshed_at"`
+	ExpiresAt              time.Time                     `json:"expires_at"`
+	ContextWindow          *int64                        `json:"context_window,omitempty"`
+	MaxInputTokens         *int64                        `json:"max_input_tokens,omitempty"`
+	MaxOutputTokens        *int64                        `json:"max_output_tokens,omitempty"`
+	SupportsTools          *bool                         `json:"supports_tools,omitempty"`
+	SupportsReasoning      *bool                         `json:"supports_reasoning,omitempty"`
+	ReasoningEfforts       []Effort                      `json:"reasoning_efforts,omitempty"`
+	DefaultReasoningEffort *Effort                       `json:"default_reasoning_effort,omitempty"`
+	ConfigOptions          []ModelSourceOptionDescriptor `json:"config_options,omitempty"`
+	TransportBindings      []ModelSourceTransportBinding `json:"transport_bindings,omitempty"`
+	Cost                   *ModelCatalogCostPayload      `json:"cost,omitempty"`
+	Deprecated             *bool                         `json:"deprecated,omitempty"`
+	Hidden                 *bool                         `json:"hidden,omitempty"`
+	Featured               *bool                         `json:"featured,omitempty"`
+	ReleaseDate            *string                       `json:"release_date,omitempty"`
+	LastError              string                        `json:"last_error,omitempty"`
+}
 
 type ModelSourceTransportBinding struct {
 	TransportModelID string                       `json:"transport_model_id"`
@@ -248,17 +287,4 @@ type PanelField struct {
 	Required bool            `json:"required,omitzero"`
 	Options  []string        `json:"options,omitempty"`
 	Default  json.RawMessage `json:"default,omitempty"`
-}
-
-type PanelFileEdit struct {
-	ColumnID string     `json:"column_id"`
-	Lines    PanelRange `json:"lines"`
-	Summary  string     `json:"summary,omitempty"`
-}
-
-type PanelFileEdits struct {
-	Path       string          `json:"path"`
-	Edits      []PanelFileEdit `json:"edits"`
-	ResolvedBy string          `json:"resolved_by,omitempty"`
-	Recorded   bool            `json:"recorded,omitzero"`
 }

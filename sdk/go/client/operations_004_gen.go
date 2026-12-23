@@ -112,7 +112,7 @@ type BrowserImportSourcesParams struct {
 	Profile *string `url:"profile"`
 }
 
-// BrowserImportSources Browser import sources
+// BrowserImportSources Browser import sources (deprecated, remove in v0.10.0). Use /api/browser/logins.
 func (c *Client) BrowserImportSources(ctx context.Context, params BrowserImportSourcesParams) (*BrowserImportSources, error) {
 	path := "/api/browser/import-sources"
 	query := url.Values{}

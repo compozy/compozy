@@ -335,8 +335,8 @@ type BrowserCookieBatchParams struct {
 	Profile     *string `url:"profile"`
 }
 
-// BrowserCookieBatch Browser cookie batch (deprecated, remove in v0.8.15)
-func (c *Client) BrowserCookieBatch(ctx context.Context, params BrowserCookieBatchParams, body RuntimeImportRequest) (*CookieImportReport, error) {
+// BrowserCookieBatch Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins. (deprecated, remove in v0.8.15)
+func (c *Client) BrowserCookieBatch(ctx context.Context, params BrowserCookieBatchParams, body BrowserImportRequest) (*CookieImportReport, error) {
 	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}/cookies/import-batch"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
@@ -360,8 +360,8 @@ type BrowserCookieBatchForProfileParams struct {
 	Profile *string `url:"profile"`
 }
 
-// BrowserCookieBatchForProfile Browser cookie batch
-func (c *Client) BrowserCookieBatchForProfile(ctx context.Context, params BrowserCookieBatchForProfileParams, body RuntimeImportRequest) (*CookieImportReport, error) {
+// BrowserCookieBatchForProfile Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins.
+func (c *Client) BrowserCookieBatchForProfile(ctx context.Context, params BrowserCookieBatchForProfileParams, body BrowserImportRequest) (*CookieImportReport, error) {
 	path := "/api/browser-profiles/{id}/cookies/import-batch"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}

@@ -1,10 +1,7 @@
 package contract
 
 import (
-	"time"
-
 	"github.com/compozy/compozy/internal/browser"
-	"github.com/compozy/compozy/internal/browser/importer"
 )
 
 type BrowserStatusResult = browser.StatusResult
@@ -106,7 +103,6 @@ type BrowserCreateProfileRequest = browser.CreateProfileRequest
 // BrowserProfileSummary keeps the public schema name when generators inspect the Go type.
 type BrowserProfileSummary browser.ProfileSummary
 
-type BrowserCookieImportReport = browser.CookieImportReport
 type BrowserAnnotationSession = browser.AnnotationSession
 type BrowserPickRequest = browser.MediaPick
 type BrowserPickedTarget = browser.MediaSelection
@@ -129,15 +125,4 @@ type BrowserServersResult struct {
 }
 type BrowserVaultPolicies struct {
 	Policies []browser.VaultBrowserPolicy `json:"policies"`
-}
-type BrowserImportSources struct {
-	Sources []importer.Source `json:"sources"`
-}
-type BrowserImportRequest = browser.RuntimeImportRequest
-type BrowserImportResult struct {
-	ImportConsentID string     `json:"import_consent_id,omitempty"`
-	ExpiresAt       *time.Time `json:"expires_at,omitempty"`
-	ImportedCount   *int       `json:"imported_count,omitempty"`
-	SkippedCount    *int       `json:"skipped_count,omitempty"`
-	SkippedHosts    []string   `json:"skipped_hosts,omitempty"`
 }

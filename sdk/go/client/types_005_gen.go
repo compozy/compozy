@@ -106,6 +106,15 @@ type BrowserClearedProfile struct {
 	Partial      *bool    `json:"partial,omitempty"`
 }
 
+// BrowserImportRequest is a daemon API value.
+type BrowserImportRequest struct {
+	Source          string `json:"source"`
+	SourceProfile   string `json:"source_profile"`
+	HostFilter      string `json:"host_filter,omitempty"`
+	Confirm         bool   `json:"confirm,omitempty"`
+	ImportConsentID string `json:"import_consent_id,omitempty"`
+}
+
 // BrowserImportResult is a daemon API value.
 type BrowserImportResult struct {
 	ImportConsentID string     `json:"import_consent_id,omitempty"`
@@ -115,9 +124,24 @@ type BrowserImportResult struct {
 	SkippedHosts    []string   `json:"skipped_hosts,omitempty"`
 }
 
+// BrowserImportSource is a daemon API value.
+type BrowserImportSource struct {
+	ID       string                       `json:"id"`
+	Name     string                       `json:"name"`
+	Status   string                       `json:"status"`
+	Profiles []BrowserImportSourceProfile `json:"profiles"`
+}
+
+// BrowserImportSourceProfile is a daemon API value.
+type BrowserImportSourceProfile struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	CookieCount int    `json:"cookie_count"`
+}
+
 // BrowserImportSources is a daemon API value.
 type BrowserImportSources struct {
-	Sources []Source `json:"sources"`
+	Sources []BrowserImportSource `json:"sources"`
 }
 
 // BrowserInstallingResponse is a daemon API value.
@@ -421,21 +445,3 @@ type CheckoutRewindRecoverResponse struct {
 
 // ChecksState is a daemon API value.
 type ChecksState string
-
-// Chip is a daemon API value.
-type Chip struct {
-	ID       string            `json:"id"`
-	Label    string            `json:"label"`
-	Count    *int              `json:"count,omitempty"`
-	Requires map[string]string `json:"requires,omitempty"`
-	Fallback string            `json:"fallback,omitempty"`
-}
-
-// ClarificationAnswerRequest is a daemon API value.
-type ClarificationAnswerRequest struct {
-	Cancel        bool                       `json:"cancel,omitempty"`
-	Answers       []ClarifyItemAnswerRequest `json:"answers,omitempty"`
-	ChoiceIndices []int                      `json:"choice_indices,omitempty"`
-	ChoiceIndex   *int                       `json:"choice_index,omitzero"`
-	Text          string                     `json:"text,omitempty"`
-}
