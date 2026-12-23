@@ -155,7 +155,7 @@ func (q *Queries) DetachBrowserLoginSites(ctx context.Context, arg DetachBrowser
 }
 
 const getBrowserLoginImport = `-- name: GetBrowserLoginImport :one
-SELECT profile_id, source, source_profile, source_profile_name, all_sites, keep_in_sync, state, paused_reason, last_error_code, kept_count, offer_dismissed_at, last_synced_at, created_at, updated_at FROM browser_login_imports WHERE profile_id = ?1
+SELECT profile_id, source, source_profile, source_profile_name, all_sites, chosen_sites, keep_in_sync, state, paused_reason, last_error_code, kept_count, offer_dismissed_at, last_synced_at, created_at, updated_at FROM browser_login_imports WHERE profile_id = ?1
 `
 
 func (q *Queries) GetBrowserLoginImport(ctx context.Context, profileID string) (BrowserLoginImport, error) {
@@ -167,6 +167,7 @@ func (q *Queries) GetBrowserLoginImport(ctx context.Context, profileID string) (
 		&i.SourceProfile,
 		&i.SourceProfileName,
 		&i.AllSites,
+		&i.ChosenSites,
 		&i.KeepInSync,
 		&i.State,
 		&i.PausedReason,
@@ -182,13 +183,13 @@ func (q *Queries) GetBrowserLoginImport(ctx context.Context, profileID string) (
 
 const insertBrowserLoginImport = `-- name: InsertBrowserLoginImport :execrows
 INSERT INTO browser_login_imports (
-  profile_id, source, source_profile, source_profile_name, all_sites, keep_in_sync, state,
+  profile_id, source, source_profile, source_profile_name, all_sites, chosen_sites, keep_in_sync, state,
   paused_reason, last_error_code, offer_dismissed_at, last_synced_at, created_at, updated_at
 ) VALUES (
   ?1, ?2, ?3, ?4,
-  ?5, ?6, ?7, ?8,
-  ?9, ?10, ?11,
-  ?12, ?12
+  ?5, ?6, ?7, ?8, ?9,
+  ?10, ?11, ?12,
+  ?13, ?13
 )
 ON CONFLICT (profile_id) DO NOTHING
 `
@@ -199,6 +200,7 @@ type InsertBrowserLoginImportParams struct {
 	SourceProfile     string `json:"source_profile"`
 	SourceProfileName string `json:"source_profile_name"`
 	AllSites          int64  `json:"all_sites"`
+	ChosenSites       string `json:"chosen_sites"`
 	KeepInSync        int64  `json:"keep_in_sync"`
 	State             string `json:"state"`
 	PausedReason      string `json:"paused_reason"`
@@ -215,6 +217,7 @@ func (q *Queries) InsertBrowserLoginImport(ctx context.Context, arg InsertBrowse
 		arg.SourceProfile,
 		arg.SourceProfileName,
 		arg.AllSites,
+		arg.ChosenSites,
 		arg.KeepInSync,
 		arg.State,
 		arg.PausedReason,
@@ -230,7 +233,7 @@ func (q *Queries) InsertBrowserLoginImport(ctx context.Context, arg InsertBrowse
 }
 
 const listActiveBrowserLoginImports = `-- name: ListActiveBrowserLoginImports :many
-SELECT profile_id, source, source_profile, source_profile_name, all_sites, keep_in_sync, state, paused_reason, last_error_code, kept_count, offer_dismissed_at, last_synced_at, created_at, updated_at FROM browser_login_imports WHERE state = 'active' AND keep_in_sync = 1 ORDER BY profile_id
+SELECT profile_id, source, source_profile, source_profile_name, all_sites, chosen_sites, keep_in_sync, state, paused_reason, last_error_code, kept_count, offer_dismissed_at, last_synced_at, created_at, updated_at FROM browser_login_imports WHERE state = 'active' AND keep_in_sync = 1 ORDER BY profile_id
 `
 
 func (q *Queries) ListActiveBrowserLoginImports(ctx context.Context) ([]BrowserLoginImport, error) {
@@ -248,6 +251,7 @@ func (q *Queries) ListActiveBrowserLoginImports(ctx context.Context) ([]BrowserL
 			&i.SourceProfile,
 			&i.SourceProfileName,
 			&i.AllSites,
+			&i.ChosenSites,
 			&i.KeepInSync,
 			&i.State,
 			&i.PausedReason,
@@ -616,11 +620,12 @@ const updateBrowserLoginImport = `-- name: UpdateBrowserLoginImport :execrows
 UPDATE browser_login_imports SET
   source = ?1, source_profile = ?2,
   source_profile_name = ?3, all_sites = ?4,
-  keep_in_sync = ?5, state = ?6, paused_reason = ?7,
-  last_error_code = ?8, offer_dismissed_at = ?9,
-  last_synced_at = ?10,
-  updated_at = max(CAST(?11 AS INTEGER), updated_at + 1)
-WHERE profile_id = ?12 AND updated_at = ?13
+  chosen_sites = ?5,
+  keep_in_sync = ?6, state = ?7, paused_reason = ?8,
+  last_error_code = ?9, offer_dismissed_at = ?10,
+  last_synced_at = ?11,
+  updated_at = max(CAST(?12 AS INTEGER), updated_at + 1)
+WHERE profile_id = ?13 AND updated_at = ?14
 `
 
 type UpdateBrowserLoginImportParams struct {
@@ -628,6 +633,7 @@ type UpdateBrowserLoginImportParams struct {
 	SourceProfile     string `json:"source_profile"`
 	SourceProfileName string `json:"source_profile_name"`
 	AllSites          int64  `json:"all_sites"`
+	ChosenSites       string `json:"chosen_sites"`
 	KeepInSync        int64  `json:"keep_in_sync"`
 	State             string `json:"state"`
 	PausedReason      string `json:"paused_reason"`
@@ -645,6 +651,7 @@ func (q *Queries) UpdateBrowserLoginImport(ctx context.Context, arg UpdateBrowse
 		arg.SourceProfile,
 		arg.SourceProfileName,
 		arg.AllSites,
+		arg.ChosenSites,
 		arg.KeepInSync,
 		arg.State,
 		arg.PausedReason,
