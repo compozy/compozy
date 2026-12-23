@@ -386,15 +386,26 @@ func (j *loginJar) write(ctx context.Context, jar CookieJar, incoming map[string
 
 // settleLogins makes an open jar equal to its rows. It can run again with the same result.
 func (s *runtimeState) settleLogins(ctx context.Context, l *ProfileLease, jar CookieJar, j *loginJar) error {
+	records, err := s.clearLogins(ctx, l, jar, j)
+	if err != nil {
+		return err
+	}
+	return s.receiveLogins(ctx, l, jar, j, records)
+}
+
+// clearLogins reads the rows again and deletes the removed logins of an open jar.
+func (s *runtimeState) clearLogins(
+	ctx context.Context, l *ProfileLease, jar CookieJar, j *loginJar,
+) (loginRecords, error) {
 	records, err := s.loadLogins(ctx, l, j)
 	if err == nil {
 		err = s.removeLogins(ctx, l, jar, j, records)
 	}
 	if err != nil {
 		j.retry = true
-		return err
+		return nil, err
 	}
-	return s.receiveLogins(ctx, l, jar, j, records)
+	return records, nil
 }
 
 // refreshLogins continues the steps that waited for the key, for the condition of the jar or for a retry.
