@@ -34,11 +34,6 @@ export const browserApi = {
       { method: "POST", body: {}, signal }
     );
   },
-  importSources(scope: BrowserProfileScope, signal?: AbortSignal) {
-    return json<Result<"browserImportSources", 200>>(scope, "/api/browser/import-sources", {
-      signal,
-    });
-  },
   relayTicket(scope: BrowserScope, body: Body<"browserRelayTicket">, signal?: AbortSignal) {
     return json<Result<"browserRelayTicket", 200>>(scope, "/api/browser/desktop-relay/ticket", {
       method: "POST",
@@ -212,30 +207,6 @@ export const browserApi = {
   deleteProfile(scope: BrowserProfileScope, id: string, signal?: AbortSignal) {
     return json<Result<"browserProfileDelete", 200>>(scope, profile(id), {
       method: "DELETE",
-      signal,
-    });
-  },
-  importCookies(
-    scope: BrowserProfileScope,
-    id: string,
-    body: Body<"browserProfileImport">,
-    signal?: AbortSignal
-  ) {
-    return json<Result<"browserProfileImport", 200>>(scope, profile(id) + "/cookies/import", {
-      method: "POST",
-      body,
-      signal,
-    });
-  },
-  importBatch(
-    scope: BrowserProfileScope,
-    id: string,
-    body: Body<"browserCookieBatch">,
-    signal?: AbortSignal
-  ) {
-    return json<Result<"browserCookieBatch", 200>>(scope, profile(id) + "/cookies/import-batch", {
-      method: "POST",
-      body,
       signal,
     });
   },

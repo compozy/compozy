@@ -45,6 +45,7 @@ type Options = {
   params?: Params;
   signal?: AbortSignal;
   cache?: RequestCache;
+  headers?: Record<string, string>;
 };
 // An empty session names the workspace Browser here, so it must reach the daemon.
 const homeFilterPaths = ["/browsers", "/browser-login-requests"];
@@ -124,7 +125,7 @@ async function failure(response: Response) {
 async function request(
   scope: BrowserProfileScope & { workspaceId?: string },
   path: string,
-  { method, body, params, signal, cache }: Options
+  { method, body, params, signal, cache, headers }: Options
 ) {
   const url = computerApiBaseUrl(scope.computerId) + browserPath(scope, path, params);
   const payload =
@@ -134,7 +135,8 @@ async function request(
     method,
     cache,
     body: payload,
-    headers: typeof payload === "string" ? { "Content-Type": "application/json" } : undefined,
+    headers:
+      typeof payload === "string" ? { "Content-Type": "application/json", ...headers } : headers,
   });
   if (
     isRemoteComputerId(scope.computerId) &&

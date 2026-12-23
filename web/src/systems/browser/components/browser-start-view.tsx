@@ -12,12 +12,20 @@ import {
   useTopbarSlot,
 } from "@compozy/ui";
 import { Globe, History, Settings } from "@compozy/ui/icons";
+import { useBrowserLoginImport } from "../hooks/use-browser-login-import";
 import { useStartController } from "../hooks/use-browser-start-controller";
 import { browserLocation, browserPageTitle } from "../lib/browser-address";
 import { browserProfileName } from "../lib/browser-profile-name";
 import { BrowserApiError } from "../adapters/browser-http";
 import { browserGroupName, browserPageTab } from "../lib/browser-tab-groups";
-import type { BrowserWindowAppProps, BrowserTab, BrowserLoginRequest } from "../types";
+import { browserKeys } from "../lib/query-keys";
+import type {
+  BrowserLoginRequest,
+  BrowserProfileScope,
+  BrowserTab,
+  BrowserWindowAppProps,
+} from "../types";
+import { BrowserLoginImportCard } from "./browser-login-import-card";
 import { BrowserStartPage } from "./browser-start-page";
 import type { StartTab } from "./browser-start-tabs";
 
@@ -183,6 +191,13 @@ function startErrors({ tabs, engine, status, send }: Controller, locale: Locale 
   };
 }
 
+function StartLoginImport({
+  onSettings,
+  ...scope
+}: BrowserProfileScope & { onSettings: () => void }) {
+  return <BrowserLoginImportCard login={useBrowserLoginImport(scope)} onSettings={onSettings} />;
+}
+
 export function BrowserStartView(
   props: BrowserWindowAppProps & {
     visible?: boolean;
@@ -249,6 +264,16 @@ export function BrowserStartView(
       onChoose={props.onChooseProject}
       {...startErrors(controller, locale)}
       profileAction={props.readOnly && <ProfileAction />}
+      loginImport={
+        !props.readOnly && (
+          <StartLoginImport
+            key={JSON.stringify(browserKeys.profile(props))}
+            computerId={props.computerId}
+            profile={props.profile}
+            onSettings={props.onOpenSettings}
+          />
+        )
+      }
       queued={queued}
       installing={installing ? status : undefined}
       onReload={() => void tabs.refetch()}
