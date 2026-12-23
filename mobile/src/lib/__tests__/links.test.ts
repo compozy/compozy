@@ -14,7 +14,7 @@ describe("openLink", () => {
   beforeEach(() => {
     // The sheet refuses the URL, so the link goes to the system.
     openBrowser.mockReset().mockRejectedValue(new Error("refused"));
-    openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+    openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
   });
 
   afterEach(() => openURL.mockRestore());
