@@ -1218,9 +1218,9 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "59c96cb32d5159ac0513e1599c1072fa17640697a170d26a721064a8c620ac4e",
-    "output_schema_digest": "886d7b7ba697a32b34cf8804cb1c5e3b1150268cfed62fa22d6eba40e772eb10",
+    "output_schema_digest": "91b462a493045acb57200b32acdee2fc5daf88ed70c09e8580d5e41748fb472b",
     "result_contract": "compact_full",
-    "compact_output_schema_digest": "886d7b7ba697a32b34cf8804cb1c5e3b1150268cfed62fa22d6eba40e772eb10",
+    "compact_output_schema_digest": "91b462a493045acb57200b32acdee2fc5daf88ed70c09e8580d5e41748fb472b",
     "full_output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
   },
   {
@@ -1234,9 +1234,9 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "0d76179ac0d394ac2c4a92d77866d982134ba7ee92495b302544e31499e5170b",
-    "output_schema_digest": "401768273d8595103ea5f2326c63da8a8a7588859f1482301e04af3e5d50b637",
+    "output_schema_digest": "8b293bc0441fdfd2737e8316afc673f6360b33e6b1ba4ae98c71771758fa1560",
     "result_contract": "compact_full",
-    "compact_output_schema_digest": "401768273d8595103ea5f2326c63da8a8a7588859f1482301e04af3e5d50b637",
+    "compact_output_schema_digest": "8b293bc0441fdfd2737e8316afc673f6360b33e6b1ba4ae98c71771758fa1560",
     "full_output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
   },
   {
@@ -1250,9 +1250,9 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "e3ee51357720935750bb2ba5979da87f8089888a0f97469ee27037b9915073a4",
-    "output_schema_digest": "53bf67b1f2034b2772065db0bcfd7dbe4034d287e881dd351b06c538673408de",
+    "output_schema_digest": "1e0f5c73e882a4597e15808e013c4f9bb71799e81a629cb604abaf3677f69074",
     "result_contract": "compact_full",
-    "compact_output_schema_digest": "53bf67b1f2034b2772065db0bcfd7dbe4034d287e881dd351b06c538673408de",
+    "compact_output_schema_digest": "1e0f5c73e882a4597e15808e013c4f9bb71799e81a629cb604abaf3677f69074",
     "full_output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
   },
   {

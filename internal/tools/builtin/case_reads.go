@@ -68,27 +68,3 @@ const quietCheckInsInputSchema = `{"type":"object","additionalProperties":false,
  "until":{"type":"string"},
  "reason":{"type":"string","enum":
   ["source_failed","outside_active_window","not_run","nothing_changed","nothing_found"]}}}`
-
-const caseListCompactOutputSchema = `{"type":"object","additionalProperties":false,
- "required":["cases","stage","total","no_work_total","changed_since","next_cursor"],"properties":{
- "cases":{"type":["array","null"],"items":{"type":"object"}},
- "stage":{"type":"string"},"total":{"type":"integer"},"no_work_total":{"type":"integer"},
- "changed_since":{"type":"integer"},"next_cursor":{"type":"string"},"backfill_pending":{"type":"boolean"}}}`
-
-// The case and the attempts page of one step share this tool, so no property is required.
-const caseGetCompactOutputSchema = `{"type":"object","additionalProperties":false,"properties":{
- "id":{"type":"string"},"case_key":{"type":"string"},"key_evidence":{"type":"string"},
- "title":{"type":"string"},"state":{"type":"string"},"needs_operator":{"type":"boolean"},
- "path_kind":{"type":"string"},"main_path":{"type":["array","null"],"items":{"type":"string"}},
- "current_step_id":{"type":"string"},"updated_at":{"type":"string"},"outcome":{"type":"object"},
- "origin":{"type":"object"},"signals_total":{"type":"integer"},"counts":{"type":"object"},
- "steps":{"type":["array","null"],"items":{"type":"object"}},
- "gaps":{"type":["array","null"],"items":{"type":"object"}},
- "attempts":{"type":["array","null"],"items":{"type":"object"}},
- "total":{"type":"integer"},"next_cursor":{"type":"string"}}}`
-
-const caseEventsCompactOutputSchema = `{"type":"object","additionalProperties":false,
- "required":["events","total","total_unfiltered","next_cursor"],"properties":{
- "events":{"type":["array","null"],"items":{"type":"object"}},
- "total":{"type":"integer"},"total_unfiltered":{"type":"integer"},
- "complete_from":{"type":"string"},"next_cursor":{"type":"string"}}}`
