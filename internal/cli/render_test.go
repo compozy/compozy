@@ -289,12 +289,18 @@ func TestTerminalListBundleShouldRenderHumanOutput(t *testing.T) {
 		rows, err := terminalListBundle(command, []contract.TerminalInfoPayload{{
 			ID: "term-9f21c04a3b17", ProfileName: "work", Title: "zsh — status",
 			State: "running", CreatedAt: fixed.Add(-2 * time.Minute),
+			Owner:      &contract.TerminalOwnerPayload{SessionID: "sess-child", HomeSessionID: "sess-root"},
+			Foreground: &contract.TerminalForegroundPayload{Command: "vim", StartedAt: fixed},
+		}, {
+			ID: "term-1c0b77de0a42", ProfileName: "work", Title: "zsh",
+			State: "running", CreatedAt: fixed.Add(-2 * time.Minute),
 		}}, func() time.Time { return fixed }).human()
 		if err != nil {
 			t.Fatalf("terminalListBundle().human() error = %v", err)
 		}
-		wantRows := "ID\tPROFILE\tTITLE\tSTATE\tCREATED\n" +
-			"term-9f21c04a3b17\twork\tzsh — status\trunning\t2m ago"
+		wantRows := "ID\tPROFILE\tTITLE\tSTATE\tSESSION\tPROGRAM\tCREATED\n" +
+			"term-9f21c04a3b17\twork\tzsh — status\trunning\tsess-child\tvim\t2m ago\n" +
+			"term-1c0b77de0a42\twork\tzsh\trunning\t--\t--\t2m ago"
 		if rows != wantRows {
 			t.Fatalf("terminal list = %q, want %q", rows, wantRows)
 		}
