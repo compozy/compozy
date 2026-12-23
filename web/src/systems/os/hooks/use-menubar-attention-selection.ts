@@ -8,13 +8,11 @@ import { mcpAuthNoticeLocation } from "@/systems/settings";
 
 import type { DesktopOverlay } from "./use-desktop-overlays";
 import type { OsAttentionRow } from "../lib/attention-model";
+import { BROWSER_LOGINS_RESOURCE } from "../lib/browser-login-notice";
 import { useAttentionJump } from "./use-attention-jump";
 import { useOpenTarget } from "./use-open-target";
 import { useOsShell } from "./use-os-shell";
 import { useTerminalInputJump } from "./use-terminal-input-jump";
-
-/** The daemon names this resource in the notice of a Chrome login import. */
-const BROWSER_LOGINS_RESOURCE = "browser_logins";
 
 export function useMenubarAttentionSelection(
   onOverlayOpenChange: (overlay: DesktopOverlay, open: boolean) => void

@@ -648,5 +648,8 @@
     "browser_login_import_no_sites_found": "Nenhum site encontrado",
     "browser_login_import_loading_sites": "Carregando sites",
     "browser_login_import_agent_continues": "{agent} continua com seu login do Chrome",
-    "browser_login_import_sign_in_complete": "O login foi concluído. {agent} continua."
+    "browser_login_import_sign_in_complete": "O login foi concluído. {agent} continua.",
+    "browser_login_import_notice_imported": "Logins do Chrome importados",
+    "browser_login_import_notice_source_change": "Logins importados de outro perfil do Chrome",
+    "browser_login_import_notice_facts": "Os agentes podem usar essas contas. Para removê-las, abra Configurações, Navegador."
 }
