@@ -101,6 +101,9 @@ prototype or a report that an agent wrote.
   For a page that needs one, use **Open preview in browser**.
 - The page can load scripts, styles, fonts, images, and media from the project or worktree. Its
   scripts can read data files, such as JSON, only from the page's own folder and the folders below it.
+- The page can use the network. A page that you do not trust can send the files that it reads from its
+  folder to another site. To read its markup without running it, choose **Source**. CompozyOS saves the
+  mode, so choose **Source** in another HTML file first: the next one then opens without running.
 - What the page saves in browser storage lasts only until the page reloads.
 - A URL that starts with `/`, such as `/app.css`, does not load. Use a relative URL, such as
   `./app.css`.

@@ -15,8 +15,10 @@ import (
 )
 
 const (
-	// filePreviewScanBytes bounds the search for the insertion point; markup before it is tiny.
+	// filePreviewScanBytes is the first part of a page that is searched for the insertion point.
 	filePreviewScanBytes = 64 << 10
+	// filePreviewPreambleBytes is added to it for a page whose markup before that point is longer.
+	filePreviewPreambleBytes = 1 << 20
 	// filePreviewCharsetBytes is how far a browser looks for a declared encoding.
 	filePreviewCharsetBytes = 1024
 
@@ -91,7 +93,7 @@ type filePreviewDocument struct {
 // encoding moves to the header because the script can push its meta element out of a browser's reach.
 func newFilePreviewDocument(file projectfiles.OpenedFile) (filePreviewDocument, error) {
 	source, size := io.LimitReader(file.Content, file.Size), file.Size
-	head, err := readPreviewHead(source)
+	head, err := readPreviewHead(source, filePreviewScanBytes)
 	if err != nil {
 		return filePreviewDocument{}, err
 	}
@@ -99,7 +101,7 @@ func newFilePreviewDocument(file projectfiles.OpenedFile) (filePreviewDocument, 
 	if utf16 {
 		decoder := unicode.UTF16(unicode.BigEndian, unicode.UseBOM).NewDecoder()
 		source, size = transform.NewReader(io.MultiReader(bytes.NewReader(head), source), decoder), -1
-		if head, err = readPreviewHead(source); err != nil {
+		if head, err = readPreviewHead(source, filePreviewScanBytes); err != nil {
 			return filePreviewDocument{}, err
 		}
 	}
@@ -107,7 +109,15 @@ func newFilePreviewDocument(file projectfiles.OpenedFile) (filePreviewDocument, 
 	if !utf16 {
 		contentType = previewDocumentContentType(head)
 	}
-	at := previewScriptOffset(head)
+	at, cut := previewScriptOffset(head)
+	if cut && len(head) == filePreviewScanBytes {
+		more, err := readPreviewHead(source, filePreviewPreambleBytes)
+		if err != nil {
+			return filePreviewDocument{}, err
+		}
+		head = append(head, more...)
+		at, _ = previewScriptOffset(head)
+	}
 	if size >= 0 {
 		size += int64(len(filePreviewScript))
 	}
@@ -120,8 +130,8 @@ func newFilePreviewDocument(file projectfiles.OpenedFile) (filePreviewDocument, 
 	}, nil
 }
 
-func readPreviewHead(source io.Reader) ([]byte, error) {
-	head := make([]byte, filePreviewScanBytes)
+func readPreviewHead(source io.Reader, limit int) ([]byte, error) {
+	head := make([]byte, limit)
 	n, err := io.ReadFull(source, head)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return nil, fmt.Errorf("api: read preview document: %w", err)
@@ -133,8 +143,7 @@ func previewDocumentContentType(head []byte) string {
 	if bytes.HasPrefix(head, []byte(utf8ByteOrderMark)) {
 		return utf8HTMLContentType
 	}
-	if match := declaredCharset.FindSubmatch(head[:min(len(head), filePreviewCharsetBytes)]); match != nil {
-		charset := strings.ToLower(string(match[1]))
+	if charset := previewDeclaredCharset(head[:min(len(head), filePreviewCharsetBytes)]); charset != "" {
 		// A page that declares UTF-16 in readable markup is not UTF-16; browsers read it as UTF-8.
 		if strings.HasPrefix(charset, "utf-16") {
 			charset = "utf-8"
@@ -154,10 +163,32 @@ func previewDocumentContentType(head []byte) string {
 	return "text/html"
 }
 
+// previewDeclaredCharset returns the encoding of the first meta element outside a comment.
+func previewDeclaredCharset(doc []byte) string {
+	for {
+		comment := bytes.Index(doc, []byte("<!--"))
+		markup := doc
+		if comment >= 0 {
+			markup = doc[:comment]
+		}
+		if match := declaredCharset.FindSubmatch(markup); match != nil {
+			return strings.ToLower(string(match[1]))
+		}
+		if comment < 0 {
+			return ""
+		}
+		length := markupCommentLength(doc[comment:])
+		if length == 0 {
+			return ""
+		}
+		doc = doc[comment+length:]
+	}
+}
+
 // previewScriptOffset finds the first position after the doctype, which must stay first to keep
-// standards mode, and inside the html and head elements when the page writes them.
-func previewScriptOffset(doc []byte) int {
-	at := 0
+// standards mode, and inside the html and head elements when the page writes them. cut reports that
+// doc ends before the markup that decides the position.
+func previewScriptOffset(doc []byte) (at int, cut bool) {
 	if bytes.HasPrefix(doc, []byte(utf8ByteOrderMark)) {
 		at = len(utf8ByteOrderMark)
 	}
@@ -166,9 +197,19 @@ func previewScriptOffset(doc []byte) int {
 		at = skipMarkupPreamble(doc, end)
 	}
 	if end, ok := skipOpenTag(doc, at, "head"); ok {
-		at = end
+		return end, false
 	}
-	return at
+	return at, endsInsideMarkup(doc[at:])
+}
+
+// endsInsideMarkup reports whether rest, which follows a preamble, is empty or starts with markup
+// that does not end in it.
+func endsInsideMarkup(rest []byte) bool {
+	// The preamble includes each complete comment, doctype and processing instruction.
+	if len(rest) == 0 || bytes.HasPrefix(rest, []byte("<!")) || bytes.HasPrefix(rest, []byte("<?")) {
+		return true
+	}
+	return rest[0] == '<' && bytes.IndexByte(rest, '>') < 0
 }
 
 // skipMarkupPreamble passes whitespace, comments, the doctype and processing instructions.

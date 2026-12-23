@@ -704,6 +704,19 @@ func TestFilePreviewDocument(t *testing.T) {
 			before: `<head>`, after: `<meta charset="windows-1252">` + page + "\xe9",
 			contentType: "text/html; charset=windows-1252",
 		},
+		{
+			name:   "Should ignore an encoding inside a comment",
+			before: `<head>`, after: `<!-- <meta charset="utf-8"> --><meta charset="windows-1252">` + page + "\xe9",
+			contentType: "text/html; charset=windows-1252",
+		},
+		{
+			name:   "Should keep the doctype first after a comment longer than the scanned part",
+			before: "<!--" + strings.Repeat("x", 66_000) + "--><!doctype html><html><head>", after: page,
+		},
+		{
+			name:   "Should find the head when the scanned part ends inside its tag",
+			before: "<!--" + strings.Repeat("x", 64<<10-12) + "--><head>", after: page,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

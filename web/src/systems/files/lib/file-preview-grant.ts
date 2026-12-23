@@ -47,16 +47,38 @@ export function isPreviewRefusal(error: unknown): boolean {
   );
 }
 
-/** Opens the page in the browser: a new tab here, the system browser from the desktop app. */
+/**
+ * Sends a reserved tab to `href`. A link of the tab's own document carries no referrer, so the page,
+ * which is not trusted, does not learn the address of the app.
+ */
+function navigateTab(tab: Window, href: string): void {
+  if (tab.closed) return;
+  const link = tab.document.createElement("a");
+  link.href = href;
+  link.rel = "noreferrer";
+  tab.document.body.append(link);
+  link.click();
+}
+
+/**
+ * Opens the page in the browser: a new tab here, the system browser from the desktop app. The URL
+ * comes after a request, which can outlive the click that a browser needs to open a tab. The click
+ * therefore reserves a blank tab. The desktop app denies it and gets the URL directly.
+ */
 export async function openHtmlPreview(
   client: QueryClient,
   root: FilesRootRef,
   path: string
 ): Promise<void> {
+  const tab = window.open("", "_blank");
+  if (tab) tab.opener = null;
   try {
     const { url } = await requestFilePreview(client, root, path);
-    openExternalLink(new URL(url, window.location.origin).href);
+    const href = new URL(url, window.location.origin).href;
+    if (tab) navigateTab(tab, href);
+    else openExternalLink(href);
   } catch {
+    tab?.close();
     toast.error(m.files_couldnt_open_the_preview({}, { locale: getLocale() }));
   }
 }

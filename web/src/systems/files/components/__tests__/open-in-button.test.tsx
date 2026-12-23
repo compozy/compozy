@@ -442,25 +442,38 @@ describe("FileMenuItems", () => {
     expect(writeText).toHaveBeenCalledWith(text);
   });
 
-  it("Should open an HTML file as a page in the browser", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = new URL(input instanceof Request ? input.url : String(input));
-        if (url.pathname !== "/api/workspaces/ws_1/files/previews") {
+  // Invariant: a browser opens a tab only during a click, and the page's URL comes after a request.
+  // The click reserves the tab; the page gets no opener and no referrer; a failure gives the tab back.
+  describe("Open preview in browser", () => {
+    const PAGE_URL = `${window.location.origin}/api/file-previews/one/page.html`;
+
+    function reservedTab() {
+      const sent: { href: string; rel: string }[] = [];
+      const tabDocument = document.implementation.createHTMLDocument();
+      tabDocument.addEventListener("click", event => {
+        event.preventDefault();
+        const { href, rel } = event.target as HTMLAnchorElement;
+        sent.push({ href, rel });
+      });
+      const tab = { document: tabDocument, opener: window, closed: false, close: vi.fn() };
+      return { tab, sent };
+    }
+
+    /** Chooses the item; the daemon answers only after `grant` or `refuse`. */
+    async function choosePreview(tab: Window | null) {
+      let answer: (response: Response) => void = () => {};
+      const answered = new Promise<Response>(resolve => {
+        answer = resolve;
+      });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = new URL(input instanceof Request ? input.url : String(input));
+          if (url.pathname === "/api/workspaces/ws_1/files/previews") return answered;
           return Response.json({ error: "not found" }, { status: 404 });
-        }
-        return Response.json({
-          preview: {
-            url: "/api/file-previews/one/page.html",
-            expires_at: "2099-01-01T00:00:00Z",
-            revision: "r1",
-          },
-        });
-      })
-    );
-    const openWindow = vi.spyOn(window, "open").mockReturnValue(null);
-    try {
+        })
+      );
+      const openWindow = vi.spyOn(window, "open").mockReturnValue(tab);
       renderWith(
         <DropdownMenu open>
           <DropdownMenuContent aria-label="File">
@@ -471,16 +484,51 @@ describe("FileMenuItems", () => {
       const menu = await screen.findByRole("menu", { name: "File" });
       expect(labels(menu)).toEqual(["Open preview in browser", ...TEXT_FILE_ITEMS]);
       fireEvent.click(within(menu).getByRole("menuitem", { name: "Open preview in browser" }));
-      await waitFor(() =>
-        expect(openWindow).toHaveBeenCalledWith(
-          `${window.location.origin}/api/file-previews/one/page.html`,
-          "_blank",
-          "noopener,noreferrer"
-        )
-      );
-    } finally {
-      openWindow.mockRestore();
-      vi.unstubAllGlobals();
+      expect(openWindow.mock.calls).toEqual([["", "_blank"]]);
+      return {
+        openWindow,
+        grant: () =>
+          answer(
+            Response.json({
+              preview: {
+                url: "/api/file-previews/one/page.html",
+                expires_at: "2099-01-01T00:00:00Z",
+                revision: "r1",
+              },
+            })
+          ),
+        refuse: () => answer(Response.json({ error: "gone", code: "not_found" }, { status: 404 })),
+      };
     }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    it("Should send the tab that the click reserved to the page", async () => {
+      const { tab, sent } = reservedTab();
+      const { grant, openWindow } = await choosePreview(tab as unknown as Window);
+      expect(tab.opener).toBeNull();
+      grant();
+      await waitFor(() => expect(sent).toEqual([{ href: PAGE_URL, rel: "noreferrer" }]));
+      expect(openWindow).toHaveBeenCalledOnce();
+    });
+
+    it("Should give the reserved tab back when the daemon refuses the page", async () => {
+      const { tab, sent } = reservedTab();
+      const { refuse } = await choosePreview(tab as unknown as Window);
+      refuse();
+      await waitFor(() => expect(tab.close).toHaveBeenCalledOnce());
+      expect(sent).toEqual([]);
+    });
+
+    it("Should open the URL directly where no tab can be reserved, as in the desktop app", async () => {
+      const { grant, openWindow } = await choosePreview(null);
+      grant();
+      await waitFor(() =>
+        expect(openWindow).toHaveBeenLastCalledWith(PAGE_URL, "_blank", "noopener,noreferrer")
+      );
+    });
   });
 });
