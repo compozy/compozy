@@ -10,11 +10,14 @@ import (
 	"image/color"
 	"image/png"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/browser/browserdata"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/wire"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
@@ -350,6 +353,406 @@ func TestBrowserServiceTaint(t *testing.T) {
 		requireOK(t, err)
 		if !bytes.Contains(data, []byte(`"allowed_origins":["https://test.invalid"]`)) || f.reads != 0 {
 			t.Fatal("Policy mutation changed the wire contract or read a secret.")
+		}
+	})
+}
+
+const signInAddress = "https://accounts.example.com/login"
+
+// remoteCall marks the context of a remote client.
+type remoteCall struct{}
+
+// signInPage is a page with an open sign-in request of an agent. The logins are in a real store.
+type signInPage struct {
+	m       *Manager
+	agent   Actor
+	window  Actor
+	tab     string
+	profile string
+	request LoginRequestRecord
+	logins  *globaldb.BrowserLogins
+	summary *LoginImportSummary
+
+	mu       sync.Mutex
+	address  string
+	reloads  int
+	onReload func()
+}
+
+func newSignInPage(t *testing.T, address string, open OpenRequest) *signInPage {
+	t.Helper()
+	ctx := t.Context()
+	m, op, _, _ := runtimeService(t)
+	catalog, ok := m.cfg.Runtime.Catalog.(*globaldb.BrowserCatalog)
+	if !ok {
+		t.Fatal("The runtime fixture has no browser catalog.")
+	}
+	p := &signInPage{
+		m: m, window: op,
+		agent: Actor{
+			Kind: ActorAgent, ID: "session", RunID: "run", RunGeneration: 1,
+			ProfileID: op.ProfileID, WorkspaceID: op.WorkspaceID,
+		},
+		logins:  &globaldb.BrowserLogins{DB: catalog.DB, ReadDB: catalog.DB},
+		summary: &LoginImportSummary{Supported: true, Enabled: true},
+	}
+	// The request gives the control to the operator. The app window that imports has its own ID.
+	p.window.ID = "window-1"
+	f := &loginFixture{}
+	f.r.SessionID = p.agent.ID
+	m.cfg.Login.Attention, m.cfg.Login.Waker = f, f
+	m.cfg.Runtime.Remote = func(ctx context.Context) bool { return ctx.Value(remoteCall{}) != nil }
+	m.cfg.Runtime.Logins.Store = p.logins
+	m.cfg.Runtime.LoginImport = func(context.Context, Actor) (*LoginImportSummary, error) { return p.summary, nil }
+	m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return p.driver(), nil }
+	if open.BrowserProfile != "" {
+		_, err := m.CreateProfile(ctx, op, CreateProfileRequest{ID: open.BrowserProfile, Name: "Work"})
+		requireOK(t, err)
+	}
+	open.Runtime = RuntimeHeadless
+	tab, err := m.Open(ctx, p.agent, open)
+	requireOK(t, err)
+	p.tab, p.profile = tab.TabID, tab.BrowserProfile
+	p.show(t, address)
+	p.request, err = m.RequestLogin(ctx, p.agent, p.tab, LoginRequest{Reason: "Sign in"})
+	requireOK(t, err)
+	return p
+}
+
+func (p *signInPage) driver() PageDriver {
+	base := &runtimeTestPage{runtime: RuntimeHeadless}
+	return mockPage{PageDriver: base, call: func(
+		ctx context.Context, sid string, epoch uint64, method string, params, out any,
+	) error {
+		p.mu.Lock()
+		address, onReload := p.address, p.onReload
+		if method == "Page.reload" {
+			p.reloads++
+		}
+		p.mu.Unlock()
+		if method == "Page.reload" && onReload != nil {
+			onReload()
+		}
+		reply, ok := out.(*evaluateReply)
+		if !ok || method != cdpEvaluate {
+			return base.Call(ctx, sid, epoch, method, params, out)
+		}
+		value := any(map[string]string{"url": address, "title": "Sign in"})
+		if args, ok := params.(map[string]any); ok && args[fieldExpression] == "document.readyState" {
+			value = "complete"
+		}
+		var err error
+		reply.Result.Value, err = json.Marshal(value)
+		return err
+	}}
+}
+
+func (p *signInPage) show(t *testing.T, address string) {
+	t.Helper()
+	live, err := p.m.lookup(t.Context(), p.window, p.tab)
+	requireOK(t, err)
+	p.mu.Lock()
+	p.address = address
+	p.mu.Unlock()
+	live.mu.Lock()
+	live.info.URL = address
+	live.mu.Unlock()
+}
+
+func (p *signInPage) duringReload(run func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.onReload = run
+}
+
+func (p *signInPage) reloadCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.reloads
+}
+
+func (p *signInPage) read(ctx context.Context, t *testing.T, a Actor) LoginResult {
+	t.Helper()
+	raw, err := p.m.executeLogin(ctx, a, "login-get", p.tab, []byte(`{"request_id":"`+p.request.ID+`"}`))
+	requireOK(t, err)
+	result, ok := raw.(LoginResult)
+	if !ok {
+		t.Fatalf("The request has the type %T.", raw)
+	}
+	return result
+}
+
+// putLogin stores what one jar has for the site of the request.
+func (p *signInPage) putLogin(
+	t *testing.T, browserProfile string, runtime LoginRuntime, status LoginSiteStatus, record bool,
+) {
+	t.Helper()
+	const site = "example.com"
+	err := p.logins.UpdateLogins(t.Context(), p.agent.ProfileID, []string{browserProfile}, func(
+		state browserdata.LoginState,
+	) (browserdata.LoginUpdate, error) {
+		writes := browserdata.LoginWrites{
+			Generation: state.Profiles[browserProfile].Generation,
+			PutSites: []browserdata.LoginSite{{
+				BrowserProfile: browserProfile, Runtime: runtime, Site: site, Status: status,
+			}},
+		}
+		if record {
+			writes.PutRecords = []browserdata.LoginRecordWrite{{
+				Site: site, Revision: "r1", Sealed: []byte("sealed"), Fingerprint: []byte("state"),
+			}}
+		}
+		return browserdata.LoginUpdate{Profiles: map[string]browserdata.LoginWrites{browserProfile: writes}}, nil
+	})
+	requireOK(t, err)
+}
+
+func (p *signInPage) cancel(t *testing.T) {
+	t.Helper()
+	_, err := p.m.ResolveLogin(t.Context(), p.window, p.tab, p.request.ID, LoginResolution{Outcome: "canceled"})
+	requireOK(t, err)
+}
+
+func TestSignInWithLoginImport(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reload the page and complete the request once after the login arrives", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		p := newSignInPage(t, signInAddress, OpenRequest{})
+		page, err := p.m.ListPendingLogins(ctx, p.window, LoginListRequest{SessionID: p.agent.ID})
+		requireOK(t, err)
+		if len(page.Requests) != 1 || page.Requests[0].LoginImport != LoginImportAvailable {
+			t.Fatalf("pending requests = %+v", page.Requests)
+		}
+		target, err := p.m.LoginImportTarget(ctx, p.window, p.tab, p.request.ID)
+		requireOK(t, err)
+		if target != (LoginImportTarget{BrowserProfile: p.profile, Site: "example.com"}) {
+			t.Fatalf("target = %+v", target)
+		}
+		if err := p.m.CompleteLoginImport(ctx, p.window, p.tab, p.request.ID); err == nil {
+			t.Fatal("The request completed before its browser had the login.")
+		}
+		if got := p.read(ctx, t, p.window); got.Status != loginPending || p.reloadCount() != 0 {
+			t.Fatalf("request without a login = %+v, reloads = %d", got, p.reloadCount())
+		}
+		p.putLogin(t, p.profile, browserdata.LoginRuntimeHeadless, browserdata.LoginSiteImported, true)
+		for range 2 {
+			requireOK(t, p.m.CompleteLoginImport(ctx, p.window, p.tab, p.request.ID))
+		}
+		got := p.read(ctx, t, p.window)
+		if got.Status != loginCompleted || got.CompletedBy != LoginCompletedByImport ||
+			got.LoginImport != LoginImportUnavailable || p.reloadCount() != 1 {
+			t.Fatalf("completed request = %+v, reloads = %d", got, p.reloadCount())
+		}
+		result, err := p.m.waitLogin(ctx, p.agent, p.request)
+		requireOK(t, err)
+		tab, err := p.m.Get(ctx, p.window, p.tab)
+		requireOK(t, err)
+		if result.Status != loginCompleted || tab.Control.LoginReqID != "" || tab.Control.Owner != Unclaimed {
+			t.Fatalf("agent result = %+v, control = %+v", result, tab.Control)
+		}
+	})
+	t.Run("Should give a named browser profile as the only target", func(t *testing.T) {
+		t.Parallel()
+		p := newSignInPage(t, signInAddress, OpenRequest{BrowserProfile: "work"})
+		target, err := p.m.LoginImportTarget(t.Context(), p.window, p.tab, p.request.ID)
+		requireOK(t, err)
+		if target != (LoginImportTarget{BrowserProfile: "work", Site: "example.com"}) {
+			t.Fatalf("target = %+v", target)
+		}
+	})
+	t.Run("Should tell only the local operator about the import", func(t *testing.T) {
+		t.Parallel()
+		p := newSignInPage(t, signInAddress, OpenRequest{})
+		remote := context.WithValue(t.Context(), remoteCall{}, true)
+		device := p.window
+		device.IsOperator = false
+		callers := []struct {
+			ctx   context.Context
+			actor Actor
+		}{{t.Context(), p.agent}, {t.Context(), device}, {remote, p.window}}
+		for _, caller := range callers {
+			_, err := p.m.LoginImportTarget(caller.ctx, caller.actor, p.tab, p.request.ID)
+			requireCode(t, err, ErrorCodeOperatorOnly)
+			err = p.m.CompleteLoginImport(caller.ctx, caller.actor, p.tab, p.request.ID)
+			requireCode(t, err, ErrorCodeOperatorOnly)
+		}
+		page, err := p.m.ListPendingLogins(remote, p.window, LoginListRequest{SessionID: p.agent.ID})
+		requireOK(t, err)
+		if len(page.Requests) != 1 || page.Requests[0].LoginImport != "" {
+			t.Fatalf("remote requests = %+v", page.Requests)
+		}
+		p.putLogin(t, p.profile, browserdata.LoginRuntimeHeadless, browserdata.LoginSiteImported, true)
+		requireOK(t, p.m.CompleteLoginImport(t.Context(), p.window, p.tab, p.request.ID))
+		for _, caller := range callers {
+			got := p.read(caller.ctx, t, caller.actor)
+			if got.Outcome != loginCompleted || got.LoginImport != "" || got.CompletedBy != "" {
+				t.Fatalf("result of another caller = %+v", got)
+			}
+		}
+	})
+	for _, tc := range []struct {
+		name    string
+		open    OpenRequest
+		address string
+		runtime LoginRuntime
+		status  LoginSiteStatus
+		record  bool
+		summary *LoginImportSummary
+		want    LoginImportAvailability
+	}{
+		{name: "Should offer an import for a site with no login", want: LoginImportAvailable},
+		{
+			name:   "Should offer an import for a login that did not arrive",
+			status: browserdata.LoginSiteWaiting, record: true, want: LoginImportAvailable,
+		},
+		{
+			name:   "Should offer an import that replaces the login of the operator",
+			status: browserdata.LoginSiteKept, record: true, want: LoginImportAvailable,
+		},
+		{
+			name:   "Should offer an import for a site that left the sync",
+			status: browserdata.LoginSiteExcluded, want: LoginImportAvailable,
+		},
+		{
+			name:   "Should offer an import for a login with no record",
+			status: browserdata.LoginSiteImported, want: LoginImportAvailable,
+		},
+		{
+			name:    "Should ignore the login of the other jar",
+			runtime: browserdata.LoginRuntimeDesktop, status: browserdata.LoginSiteImported, record: true,
+			want: LoginImportAvailable,
+		},
+		{
+			name:   "Should not offer an import that the page already has",
+			status: browserdata.LoginSiteImported, record: true, want: LoginImportImported,
+		},
+		{
+			name:   "Should not offer an import while the login arrives",
+			status: browserdata.LoginSiteApplying, record: true, want: LoginImportImported,
+		},
+		{
+			name: "Should not offer an import in an Incognito tab",
+			open: OpenRequest{Ephemeral: true}, want: LoginImportUnavailable,
+		},
+		{
+			name:    "Should not offer an import for a page with no site",
+			address: blankURL, want: LoginImportUnavailable,
+		},
+		{
+			name:    "Should not offer an unsupported import",
+			summary: &LoginImportSummary{Enabled: true}, want: LoginImportUnavailable,
+		},
+		{
+			name:    "Should not offer a disabled import",
+			summary: &LoginImportSummary{Supported: true}, want: LoginImportUnavailable,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			address, runtime := tc.address, tc.runtime
+			if address == "" {
+				address = signInAddress
+			}
+			if runtime == "" {
+				runtime = browserdata.LoginRuntimeHeadless
+			}
+			p := newSignInPage(t, address, tc.open)
+			if tc.summary != nil {
+				p.summary = tc.summary
+			}
+			if tc.status != "" {
+				p.putLogin(t, p.profile, runtime, tc.status, tc.record)
+			}
+			if got := p.read(t.Context(), t, p.window); got.LoginImport != tc.want {
+				t.Fatalf("login_import = %q, want %q", got.LoginImport, tc.want)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name     string
+		change   func(*testing.T, *signInPage)
+		target   ErrorCode
+		complete ErrorCode
+		status   string
+		reloads  int
+	}{
+		{
+			name:   "Should follow the page to another host of its site",
+			change: func(t *testing.T, p *signInPage) { p.show(t, "https://www.example.com/") },
+			status: loginCompleted, reloads: 1,
+		},
+		{
+			name:   "Should keep the request open after the page moved to a different site",
+			change: func(t *testing.T, p *signInPage) { p.show(t, "https://example.org/login") },
+			target: ErrorCodeInvalidRequest, complete: ErrorCodeInvalidRequest, status: loginPending,
+		},
+		{
+			name:   "Should keep the outcome of a request that ended before the reload",
+			change: func(t *testing.T, p *signInPage) { p.cancel(t) },
+			target: ErrorCodeInvalidRequest, status: "canceled",
+		},
+		{
+			name:   "Should keep the outcome of a request that ended during the reload",
+			change: func(t *testing.T, p *signInPage) { p.duringReload(func() { p.cancel(t) }) },
+			status: "canceled", reloads: 1,
+		},
+		{
+			name: "Should let the deadline win",
+			change: func(_ *testing.T, p *signInPage) {
+				p.m.cfg.Login.state.handoff.Now = func() time.Time { return p.request.DeadlineAt }
+			},
+			target: ErrorCodeInvalidRequest, status: "timed_out", reloads: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			p := newSignInPage(t, signInAddress, OpenRequest{})
+			p.putLogin(t, p.profile, browserdata.LoginRuntimeHeadless, browserdata.LoginSiteImported, true)
+			tc.change(t, p)
+			check := func(err error, code ErrorCode) {
+				t.Helper()
+				if code == "" {
+					requireOK(t, err)
+					return
+				}
+				requireCode(t, err, code)
+				if strings.Contains(err.Error(), "example") {
+					t.Fatalf("The error names the site: %v", err)
+				}
+			}
+			_, err := p.m.LoginImportTarget(ctx, p.window, p.tab, p.request.ID)
+			check(err, tc.target)
+			check(p.m.CompleteLoginImport(ctx, p.window, p.tab, p.request.ID), tc.complete)
+			if got := p.read(ctx, t, p.window); got.Status != tc.status || p.reloadCount() != tc.reloads {
+				t.Fatalf("request = %+v, reloads = %d", got, p.reloadCount())
+			}
+		})
+	}
+	t.Run("Should reject a request of another tab or another CompozyOS profile", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		p := newSignInPage(t, signInAddress, OpenRequest{})
+		p.putLogin(t, p.profile, browserdata.LoginRuntimeHeadless, browserdata.LoginSiteImported, true)
+		other, err := p.m.Open(ctx, p.agent, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		stranger := p.window
+		stranger.ProfileID = "beta"
+		for _, tc := range []struct {
+			actor Actor
+			tab   string
+		}{{p.window, other.TabID}, {stranger, p.tab}} {
+			_, err := p.m.LoginImportTarget(ctx, tc.actor, tc.tab, p.request.ID)
+			requireCode(t, err, ErrorCodePermissionDenied)
+			requireCode(
+				t,
+				p.m.CompleteLoginImport(ctx, tc.actor, tc.tab, p.request.ID),
+				ErrorCodePermissionDenied,
+			)
+		}
+		if got := p.read(ctx, t, p.window); got.Status != loginPending || p.reloadCount() != 0 {
+			t.Fatalf("request = %+v, reloads = %d", got, p.reloadCount())
 		}
 	})
 }

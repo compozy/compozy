@@ -1736,6 +1736,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # The daemon embeds the pinned web bundle, which a branch does not update. A proof serves this
+      # one through COMPOZY_WEB_DIST_DIR.
+      - name: Build the web bundle for the macOS signing check
+        if: ${{ inputs.macos_signing_check }}
+        run: |
+          set -euo pipefail
+          go run github.com/magefile/mage@v1.17.2 webBuild
+          ditto -c -k --keepParent web/dist "desktop/.artifacts/release/${{ matrix.id }}/web-dist.zip"
+
       # A manual proof needs the signed bundle. The name differs, so no release run can reuse it.
       - name: Upload the macOS signing check bundle
         if: ${{ inputs.macos_signing_check }}
