@@ -30,7 +30,7 @@ O mesmo menu também contém as ações que não saem do CompozyOS, como **Adici
 
 Para usar outro editor, defina [`[desktop] editor_command`](/docs/configuration/config-toml#desktop).
 
-O app considera um editor instalado quando encontra o comando no `PATH` do shell de login ou, no macOS, quando encontra o pacote do aplicativo.
+O app considera um editor instalado quando encontra o comando no `PATH` do shell de login ou, no macOS, quando o aplicativo está em `/Applications`, `/System/Applications` ou `~/Applications`. No macOS, o CompozyOS procura terminais somente nessas pastas. Ele ignora um app em qualquer outra pasta, como a de um projeto.
 
 A parte principal do botão mostra o ícone da marca do editor, quando disponível, ou um ícone genérico de editor. Editores cuja linha de comando aceita um número de linha abrem o arquivo na linha atual. Fleet, Nova e Emacs abrem o arquivo sem indicar a linha.
 

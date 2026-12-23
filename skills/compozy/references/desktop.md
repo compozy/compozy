@@ -111,7 +111,8 @@ In the desktop app, the viewer header carries an **Open in** split button. The s
 targets it can launch: Configured editor (always first), then the installed apps it detects among
 VS Code, Cursor, Zed, Sublime Text, IntelliJ IDEA, WebStorm, GoLand, and Xcode, then Finder
 (macOS) or File manager. Detection resolves each app's command on the operator's login-shell PATH,
-and on macOS also its application bundle. Finder/File manager only reveals the file through the
+and on macOS also its application bundle below `/System/Applications`, `/Applications`, or
+`~/Applications`. Finder/File manager only reveals the file through the
 system file manager; it never launches anything. Choosing a target remembers it in that client;
 Cmd/Ctrl+click on a transcript path then opens the file directly in the remembered target without
 opening the viewer. The remembered default is Configured editor. Browser and remote clients show

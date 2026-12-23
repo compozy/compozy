@@ -110,12 +110,17 @@ export class ConfiguredEditor {
     let handler: string | null = null;
     if (this.#deps.platform === "linux") {
       try {
-        const output = await this.#deps.run("xdg-mime", ["query", "default", "text/plain"], {
-          env: this.#deps.env,
-          timeoutMs: XDG_MIME_TIMEOUT_MS,
-          maxBytes: XDG_MIME_MAX_BYTES,
-        });
-        handler = output.trim() || null;
+        const { PATH = "" } = await this.#locator.env();
+        // Like the editor: a relative PATH entry must not supply the program.
+        const query = await lookPath("xdg-mime", PATH, this.#deps.isExecutable);
+        if (query) {
+          const output = await this.#deps.run(query, ["query", "default", "text/plain"], {
+            env: this.#deps.env,
+            timeoutMs: XDG_MIME_TIMEOUT_MS,
+            maxBytes: XDG_MIME_MAX_BYTES,
+          });
+          handler = output.trim() || null;
+        }
       } catch {
         handler = null;
       }

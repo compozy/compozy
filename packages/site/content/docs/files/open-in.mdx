@@ -40,7 +40,8 @@ actions, and **Download**. See [Browse the tree](/docs/files/files-app#browse-th
 For another editor, set [`[desktop] editor_command`](/docs/configuration/config-toml#desktop).
 
 An editor is installed when its command is on your login shell's `PATH`, or, on macOS, when its
-application bundle is found.
+application is in `/Applications`, `/System/Applications`, or `~/Applications`. On macOS, CompozyOS
+finds terminals only in those folders. It ignores an app in any other folder, such as a project.
 
 The main part of the button shows the editor's brand icon when one is available, otherwise a
 generic editor icon. Editors open the file at the current line when their command line takes one.

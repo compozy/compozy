@@ -32,7 +32,9 @@ Walk:
    Kiro, Trae, Zed, Sublime Text, the JetBrains IDEs, Xcode, Android Studio, Fleet, Nova, TextMate,
    Emacs), then **Default app** and the detected terminals, then **Refresh list** and **Editor
    settings…**. No **Configured editor** entry appears. Applications that are not installed are
-   absent; detection reads the login-shell PATH once per app run, plus macOS application bundles.
+   absent; detection reads the login-shell PATH once per app run, plus the macOS application bundles
+   below `/System/Applications`, `/Applications`, and `~/Applications`. A bundle in a project folder
+   never appears.
 3. Set `desktop.editor_command`, choose **Open in ▸ › Refresh list**: the first row now reads
    **Open in Configured editor** and every detected editor moves into **Open in ▸**; the first row
    does not change when another editor is chosen. On a machine with no editor installed and none

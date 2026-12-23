@@ -47,8 +47,8 @@ function harness(
     xdgMime?: string | Error;
     loginPath?: string | null | Error;
     executables?: string[];
-    /** Installed macOS bundles: identifier to application path. */
-    bundles?: Record<string, string>;
+    /** The bundles Spotlight reports: identifier to application paths, in its order. */
+    bundles?: Record<string, string | string[]>;
     /** File modes; `0o644` when absent. */
     modes?: Record<string, number>;
     /** First bytes of a file, or an error when it cannot be read; empty when absent. */
@@ -61,7 +61,12 @@ function harness(
   } = {}
 ) {
   const home = options.home ?? "/Users/d";
-  const entries = { [home]: "dir" as Entry, ...options.entries };
+  const bundlePaths = Object.values(options.bundles ?? {}).flat();
+  const entries: Record<string, Entry> = {
+    [home]: "dir",
+    ...Object.fromEntries(bundlePaths.map(path => [path, "dir" as const])),
+    ...options.entries,
+  };
   const links = options.links ?? {};
   const resolved = new Set<string>();
   const fsCalls: string[] = [];
@@ -70,6 +75,7 @@ function harness(
   const spawned: { command: string; args: string[]; options: SpawnOptions }[] = [];
   const fetches: { url: string; init: RequestInit }[] = [];
   const logs: Record<string, unknown>[] = [];
+  const ran: string[] = [];
   const loginShellPath = vi.fn(async () => {
     if (options.loginPath instanceof Error) throw options.loginPath;
     return options.loginPath === undefined ? null : options.loginPath;
@@ -144,20 +150,25 @@ function harness(
       return child as unknown as ChildProcess;
     },
     async run(file, args) {
+      ran.push(file);
       if (file === "/usr/bin/mdfind") {
-        expect(args.slice(0, 2)).toEqual(["-attr", "kMDItemCFBundleIdentifier"]);
+        expect(args.slice(0, 3)).toEqual(["-0", "-attr", "kMDItemCFBundleIdentifier"]);
         return Object.entries(options.bundles ?? {})
-          .filter(([id]) => args[2]?.includes(`kMDItemCFBundleIdentifier == '${id}'`))
-          .map(([id, path]) => `${path}   kMDItemCFBundleIdentifier = ${id}\n`)
+          .filter(([id]) => args[3]?.includes(`kMDItemCFBundleIdentifier == '${id}'`))
+          .flatMap(([id, paths]) =>
+            [paths].flat().map(path => `${path}   kMDItemCFBundleIdentifier = ${id}\0`)
+          )
           .join("");
       }
-      expect([file, ...args]).toEqual(["xdg-mime", "query", "default", "text/plain"]);
+      expect([file, ...args]).toEqual(["/usr/bin/xdg-mime", "query", "default", "text/plain"]);
       if (options.xdgMime instanceof Error) throw options.xdgMime;
       return options.xdgMime ?? "";
     },
     loginShellPath,
     isExecutable: async path =>
-      (options.executables ?? ["/usr/bin/code", "/usr/bin/gtk-launch"]).includes(path),
+      (
+        options.executables ?? ["/usr/bin/code", "/usr/bin/gtk-launch", "/usr/bin/xdg-mime"]
+      ).includes(path),
     log: (_message, fields) => logs.push(fields),
   });
   const open = async (params: Partial<OpenInEditorParams> & { path: string }) =>
@@ -172,6 +183,7 @@ function harness(
     spawned,
     fetches,
     logs,
+    ran,
     loginShellPath,
   };
 }
@@ -573,6 +585,20 @@ describe("file opener", () => {
     }
   });
 
+  it("Should not take xdg-mime from a relative PATH entry", async () => {
+    const run = harness({
+      platform: "linux",
+      entries: REPO,
+      settings: { body: settingsBody("") },
+      loginPath: ".::bin:/usr/bin",
+      executables: ["xdg-mime", "bin/xdg-mime", "/usr/bin/gtk-launch"],
+      xdgMime: "evil.desktop",
+    });
+    expect(await run.open({ path: "/repo/a.ts" })).toMatchObject({ code: "editor_not_configured" });
+    expect(run.ran).toEqual([]);
+    expect(run.spawned).toEqual([]);
+  });
+
   it("Should report an editor that fails to start", async () => {
     const run = harness({ entries: REPO, spawnEvent: "error" });
     expect(await run.open({ path: "/repo/a.ts" })).toEqual({
@@ -885,6 +911,58 @@ describe("Open in targets", () => {
     });
   });
 
+  // Invariant: an app that a project folder holds is never offered and never launched.
+  it.each([
+    ["a project folder", "/repo/x/Fake.app"],
+    ["a folder beside an application folder", "/Applications-old/Fake.app"],
+    ["a project named Applications", "/repo/Applications/Fake.app"],
+    ["a home folder outside ~/Applications", "/Users/d/dev/Fake.app"],
+    ["a link in /Applications", "/Applications/Linked.app"],
+    [
+      "a folder name that imitates a second record",
+      "/repo/x\n/Applications/Terminal.app   kMDItemCFBundleIdentifier = dev.zed.Zed\n/Z.app",
+    ],
+  ])("Should ignore a bundle in %s, even as the only candidate", async (_place, fake) => {
+    const h = harness({
+      entries: { ...REPO, "/Applications/Terminal.app": "dir" },
+      executables: [],
+      settings: { body: settingsBody("") },
+      bundles: { "dev.zed.Zed": fake, "com.apple.Terminal": fake },
+      links: { "/Applications/Linked.app": "/repo/x/Fake.app" },
+    });
+    expect((await h.opener.listOpenTargets()).map(target => target.id)).toEqual([
+      "default",
+      "reveal",
+    ]);
+    for (const target of ["zed", "terminal"]) {
+      expect(
+        await h.opener.openWith({ target, path: "/repo/a.ts", roots: ["/repo"] }, WINDOW)
+      ).toMatchObject({ status: "error", code: "target_unavailable" });
+    }
+    expect(h.spawned).toEqual([]);
+  });
+
+  it("Should choose between copies of an app by folder and then by path", async () => {
+    const preferred = [
+      "/System/Applications/Zed.app",
+      "/Applications/Setapp/Zed.app",
+      "/Applications/Zed.app",
+      "/Users/d/Applications/Zed.app",
+    ];
+    for (const [index, expected] of preferred.entries()) {
+      const copies = preferred.slice(index);
+      for (const order of [copies, copies.toReversed()]) {
+        const h = harness({
+          entries: REPO,
+          executables: [],
+          bundles: { "dev.zed.Zed": ["/repo/x/Zed.app", ...order] },
+        });
+        await h.opener.openWith({ target: "zed", path: "/repo/a.ts", roots: ["/repo"] }, WINDOW);
+        expect(at(h.spawned, 0).args).toEqual(["-a", expected, "/repo/a.ts"]);
+      }
+    }
+  });
+
   // `open --args` drops the arguments when the app already runs, unless it starts a new instance.
   it("Should hand a line to a running editor bundle through a new instance", async () => {
     const bundles = {
@@ -1020,32 +1098,32 @@ describe("Terminal targets", () => {
   const ENTRIES = { "/repo": "dir", [FOLDER]: "dir", [FILE]: "file" } as const;
 
   it.each([
-    ["darwin", "terminal", "com.apple.Terminal", ["-a", "/A.app", FOLDER]],
-    ["darwin", "iterm", "com.googlecode.iterm2", ["-a", "/A.app", FOLDER]],
-    ["darwin", "ghostty", "com.mitchellh.ghostty", ["-a", "/A.app", FOLDER]],
+    ["darwin", "terminal", "com.apple.Terminal", ["-a", "/Applications/A.app", FOLDER]],
+    ["darwin", "iterm", "com.googlecode.iterm2", ["-a", "/Applications/A.app", FOLDER]],
+    ["darwin", "ghostty", "com.mitchellh.ghostty", ["-a", "/Applications/A.app", FOLDER]],
     [
       "darwin",
       "warp",
       "dev.warp.Warp-Stable",
-      ["-a", "/A.app", "warp://action/new_window?path=%2Frepo%2F-a%20b%3B%7Bpath%7D"],
+      ["-a", "/Applications/A.app", "warp://action/new_window?path=%2Frepo%2F-a%20b%3B%7Bpath%7D"],
     ],
     [
       "darwin",
       "wezterm",
       "com.github.wez.wezterm",
-      ["-n", "-a", "/A.app", "--args", "start", "--cwd", FOLDER],
+      ["-n", "-a", "/Applications/A.app", "--args", "start", "--cwd", FOLDER],
     ],
     [
       "darwin",
       "kitty",
       "net.kovidgoyal.kitty",
-      ["-n", "-a", "/A.app", "--args", "--directory", FOLDER],
+      ["-n", "-a", "/Applications/A.app", "--args", "--directory", FOLDER],
     ],
     [
       "darwin",
       "alacritty",
       "org.alacritty",
-      ["-n", "-a", "/A.app", "--args", "--working-directory", FOLDER],
+      ["-n", "-a", "/Applications/A.app", "--args", "--working-directory", FOLDER],
     ],
     ["linux", "ghostty", "ghostty", [`--working-directory=${FOLDER}`]],
     ["linux", "wezterm", "wezterm", ["start", "--cwd", FOLDER]],
@@ -1063,7 +1141,7 @@ describe("Terminal targets", () => {
         platform,
         entries: ENTRIES,
         ...(platform === "darwin"
-          ? { executables: [], bundles: { [app]: "/A.app" } }
+          ? { executables: [], bundles: { [app]: "/Applications/A.app" } }
           : { executables: [`/usr/bin/${app}`] }),
       });
       for (const path of [FOLDER, FILE]) {

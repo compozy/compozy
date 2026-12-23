@@ -13,7 +13,8 @@
 - **Remote tunnel.** The remote boundary refuses both mint routes and the read route with `404 route_not_remote`. A remote computer
   and a hosted address keep the static preview without scripts.
 - **Desktop.** Open in gets more editors, terminals and Default app. Default app refuses programs, scripts, installers and shortcuts, and asks
-  for an unknown type. A desktop app from before this change shows its own shorter list.
+  for an unknown type. A desktop app from before this change shows its own shorter list. On macOS, an app counts as installed only when its
+  real path is below `/System/Applications`, `/Applications` or `~/Applications`, so a bundle in a project is never listed or launched.
 - **User state (SD-013, L-040).** No SQLite, `config.toml` or layout migration. Browser storage only: `compozy:files:v1:*` gets `roots` with the
   tabs and keeps `worktreeId` and `path`, so an older client still opens the last file. New keys are `compozy:files:tree:v1` and
   `compozy:files:viewer-wrap:v1`. `compozy:files:viewer-mode:v1` gets `htmlWidth`. Preview URLs are in daemon memory only.

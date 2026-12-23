@@ -1,10 +1,12 @@
-import { win32 } from "node:path";
+import { posix, win32 } from "node:path";
 
 import { lookPath, type CommandRunner } from "./login-shell-path";
 
 const MDFIND_TIMEOUT_MS = 2_000;
 const MDFIND_MAX_BYTES = 64 * 1024;
 const BUNDLE_ATTRIBUTE = "kMDItemCFBundleIdentifier";
+/** Where macOS installs apps for every user, in order of preference; `~/Applications` is last. */
+const SYSTEM_APP_FOLDERS = ["/System/Applications", "/Applications"] as const;
 
 /** What identifies an app on this machine: a CLI name, a macOS bundle identifier, or both. */
 export interface LocatableApp {
@@ -22,6 +24,8 @@ export type AppLocation = { kind: "binary"; path: string } | { kind: "bundle"; p
 export interface OpenTargetLocatorDeps {
   platform: NodeJS.Platform;
   env: NodeJS.ProcessEnv;
+  homedir: () => string;
+  fs: { realpath(path: string): Promise<string> };
   run: CommandRunner;
   /** The operator login-shell PATH; called at most once per opener (one per app run). */
   loginShellPath: () => Promise<string | null>;
@@ -82,7 +86,11 @@ export class OpenTargetLocator {
     return null;
   }
 
-  /** One Spotlight query for every identifier; the first path of each identifier wins. */
+  /**
+   * One Spotlight query for every identifier. Spotlight also indexes projects, and any bundle can
+   * claim any identifier, so only a bundle whose real path is below an application folder counts.
+   * The folder order and then the path decide between copies of the same app.
+   */
   async #bundles(ids: readonly string[], env: NodeJS.ProcessEnv): Promise<Map<string, string>> {
     const found = new Map<string, string>();
     if (ids.length === 0) return found;
@@ -91,6 +99,8 @@ export class OpenTargetLocator {
       output = await this.#deps.run(
         "/usr/bin/mdfind",
         [
+          // NUL ends each record: a folder name can hold a newline and imitate another record.
+          "-0",
           "-attr",
           BUNDLE_ATTRIBUTE,
           ids.map(bundle => `${BUNDLE_ATTRIBUTE} == '${bundle}'`).join(" || "),
@@ -100,10 +110,30 @@ export class OpenTargetLocator {
     } catch {
       return found;
     }
-    for (const line of output.split("\n")) {
-      const [, path, bundle] = /^(\/.*\.app)\s+kMDItemCFBundleIdentifier = (\S+)$/.exec(line) ?? [];
-      if (path && bundle && !found.has(bundle)) found.set(bundle, path);
-    }
+    const records = output.split("\0").flatMap(record => {
+      const [, path, bundle] =
+        /^(\/.*\.app)\s+kMDItemCFBundleIdentifier = (\S+)$/s.exec(record) ?? [];
+      return path && bundle ? [{ path, bundle }] : [];
+    });
+    const folders = await this.#appFolders();
+    const installed = await Promise.all(
+      records.map(async ({ path, bundle }) => {
+        const real = await this.#deps.fs.realpath(path).catch(() => null);
+        const rank = real ? folders.findIndex(folder => real.startsWith(`${folder}/`)) : -1;
+        return real && rank >= 0 ? { bundle, path: real, rank } : null;
+      })
+    );
+    const ordered = installed
+      .filter(app => app !== null)
+      .sort((left, right) => left.rank - right.rank || (left.path < right.path ? -1 : 1));
+    for (const { bundle, path } of ordered) if (!found.has(bundle)) found.set(bundle, path);
     return found;
+  }
+
+  /** The folders themselves are not resolved: an application folder that is a link does not count. */
+  async #appFolders(): Promise<string[]> {
+    const home = this.#deps.homedir();
+    const realHome = await this.#deps.fs.realpath(home).catch(() => home);
+    return [...SYSTEM_APP_FOLDERS, posix.join(realHome, "Applications")];
   }
 }

@@ -46,7 +46,6 @@ export interface FileOpenerDeps
   showItemInFolder?: (path: string) => void;
   /** Opens a file with its default app; resolves an error message, empty on success. */
   openPath: (path: string) => Promise<string>;
-  homedir: () => string;
   fs: {
     realpath(path: string): Promise<string>;
     stat(path: string): Promise<{ isFile(): boolean; isDirectory?(): boolean; mode: number }>;
