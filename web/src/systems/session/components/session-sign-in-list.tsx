@@ -22,12 +22,16 @@ export interface SessionSignInListProps {
   onDismiss: (item: SessionSignIn) => void;
 }
 
+function defaultCard(_: SessionSignIn, card: BrowserNeedsYouCardProps) {
+  return <BrowserNeedsYouCard {...card} />;
+}
+
 /** The sign-in requests above the composer. A new request is announced once, politely. */
 export function SessionSignInList({
   items,
   readOnly,
   appearanceOf,
-  renderCard = (_, card) => <BrowserNeedsYouCard {...card} />,
+  renderCard = defaultCard,
   onOpenTab,
   onDecline,
   onDismiss,

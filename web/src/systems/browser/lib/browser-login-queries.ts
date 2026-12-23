@@ -19,6 +19,18 @@ export const browserLoginQueries = {
       refetchInterval: query => (query.state.data?.state === "importing" ? 1_200 : interval),
       retry: false,
     }),
+  /**
+   * It has no automatic start, because only a click of the operator can read Chrome. A surface keeps
+   * its own answer, so the operator chooses the Chrome profile on the surface of the click.
+   */
+  sources: (scope: BrowserProfileScope, surface: string, proof: () => BrowserWindowProof) =>
+    queryOptions({
+      queryKey: browserKeys.loginImportSources(scope, surface),
+      queryFn: ({ signal }) => browserLoginsApi.sources(scope, proof(), signal),
+      enabled: false,
+      gcTime: 0,
+      retry: false,
+    }),
   /** The names stay in memory only while the dialog shows them. */
   sites: (scope: BrowserProfileScope, source: string, proof: () => BrowserWindowProof) =>
     queryOptions({
