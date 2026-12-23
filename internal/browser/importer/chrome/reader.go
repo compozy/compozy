@@ -258,17 +258,27 @@ func openRows(rows []row, keys decrypter, now time.Time) (cookies []Cookie, comp
 	return cookies, complete
 }
 
-// ProbeKey says if a silent key read works. It drops the key.
-func (r *Reader) ProbeKey(ctx context.Context) error {
-	password, err := r.keychain.ReadSilent(ctx, keychainItem)
+// ProbeKey reads the key one time and drops it. Only an interactive read can open the macOS prompt.
+func (r *Reader) ProbeKey(ctx context.Context, interactive bool) error {
+	password, err := r.readKey(ctx, interactive)
 	clear(password)
-	if err != nil {
-		return keyError(err, false)
-	}
-	return nil
+	return err
 }
 
 func (r *Reader) decrypter(ctx context.Context, interactive bool) (decrypter, error) {
+	password, err := r.readKey(ctx, interactive)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(password)
+	keys, err := newDecrypter(password)
+	if err != nil {
+		return nil, fmt.Errorf("%w: derive the key: %w", ErrFormatUnknown, err)
+	}
+	return keys, nil
+}
+
+func (r *Reader) readKey(ctx context.Context, interactive bool) ([]byte, error) {
 	read := r.keychain.ReadSilent
 	if interactive {
 		read = r.keychain.ReadInteractive
@@ -277,12 +287,7 @@ func (r *Reader) decrypter(ctx context.Context, interactive bool) (decrypter, er
 	if err != nil {
 		return nil, keyError(err, interactive)
 	}
-	defer clear(password)
-	keys, err := newDecrypter(password)
-	if err != nil {
-		return nil, fmt.Errorf("%w: derive the key: %w", ErrFormatUnknown, err)
-	}
-	return keys, nil
+	return password, nil
 }
 
 type siteRows map[string][]row
