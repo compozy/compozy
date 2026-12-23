@@ -150,6 +150,16 @@ describe("a tap on a notification", () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
+  it.each<[NotificationTarget["kind"] & `${string}_list`, string]>([
+    ["needs_you_list", "/needs-you"],
+    ["finished_list", "/sessions"],
+  ])("Should go back to the list of a group: %s", async (kind, list) => {
+    mockRoute = { pathname: "/needs-you/request", params: {} };
+    await renderCoordinator({ notifications: { opens: createOpens({ kind }) } });
+    expect(mockDismissTo.mock.calls).toEqual([[list, { withAnchor: true }]]);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
   it("Should drop a tap when nobody is signed in", async () => {
     const opens = createOpens(CARD);
     await renderCoordinator({ session: { status: "signed_out" }, notifications: { opens } });

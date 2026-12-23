@@ -39,6 +39,17 @@ describe("the target of a notification (US-020.AC-2)", () => {
     expect(readNotificationLink(`compozy://sessions?${query}`)).toBeNull();
   });
 
+  it.each(["needs_you_list", "finished_list"])(
+    "Should read the list from the Android link of a group: %s",
+    kind => {
+      const query = new URLSearchParams({ event_id: "list:evt_1", kind }).toString();
+      expect(readNotificationLink(`compozy://notification?${query}`)).toEqual({
+        eventId: "list:evt_1",
+        target: { kind },
+      });
+    }
+  );
+
   it.each([
     ["a path in an ID", { session_id: "../../v1/devices" }],
     ["a query in an ID", { request_id: "int-1?decision=allow" }],

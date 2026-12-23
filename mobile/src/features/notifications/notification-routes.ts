@@ -14,8 +14,15 @@ export function isStartPath(pathname: string): boolean {
   return START_PATHS.has(pathname);
 }
 
-/** Where a tap goes: the exact card, or the transcript of a finished turn (US-020.AC-2). */
+/** A tap on a group of notifications opens a list. A tap on one notification opens its item. */
+export function opensList(target: NotificationTarget): boolean {
+  return target.kind === "needs_you_list" || target.kind === "finished_list";
+}
+
+/** Where a tap goes: the exact card, the transcript of a finished turn (US-020.AC-2), or a list. */
 export function notificationRoute(target: NotificationTarget): Href {
+  if (target.kind === "needs_you_list") return "/needs-you";
+  if (target.kind === "finished_list") return "/sessions";
   const params = {
     computer: target.computerId,
     workspace: target.workspaceId,
