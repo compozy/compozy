@@ -33,6 +33,12 @@ object PushNotifications {
   private const val LIST_SUFFIX = "_list"
 
   /**
+   * The group of each notification after the last change, by tag. Null after a removal. Android
+   * applies a change later, so its own list can still show the old state.
+   */
+  private val groups = HashMap<String, String?>()
+
+  /**
    * Android keeps the user's settings of a channel. A repeated call changes only the names, so it
    * also applies a new language of the app.
    */
@@ -60,9 +66,10 @@ object PushNotifications {
     createChannels(context, words)
     val channel = if (data["kind"] == "finished") CHANNEL_FINISHED else CHANNEL_NEEDS_YOU
     manager(context).notify(tag, NOTIFICATION_ID, build(context, channel, seq, data, words))
+    groups[tag] = channel
     manager(context).notify(channel, SUMMARY_ID, summary(context, channel, data["event_id"], words))
     // A session that finished its turn left the group of the requests.
-    if (previous != null && previous.group != channel) removeEmptySummary(context, previous.group, tag)
+    if (previous != null && previous.group != channel) removeEmptySummary(context, previous.group)
   }
 
   /** Removes the notification only when it still shows the answered request. */
@@ -71,17 +78,16 @@ object PushNotifications {
     val current = shown(context, tag) ?: return
     if (current.extras.getString(EXTRA_REQUEST) != requestId) return
     manager(context).cancel(tag, NOTIFICATION_ID)
-    removeEmptySummary(context, current.group, tag)
+    groups[tag] = null
+    removeEmptySummary(context, current.group)
   }
 
-  /**
-   * Android shows a summary without notifications as a notification. [leaving] is the tag that left
-   * the group: Android changes its list later, so the list can still hold it.
-   */
-  private fun removeEmptySummary(context: Context, group: String?, leaving: String) {
-    val used = manager(context).activeNotifications.any {
-      it.id == NOTIFICATION_ID && it.tag != leaving && it.notification.group == group
-    }
+  /** Android shows a summary without notifications as a notification. */
+  private fun removeEmptySummary(context: Context, group: String?) {
+    if (group == null) return
+    val active = manager(context).activeNotifications.filter { it.id == NOTIFICATION_ID && it.tag != null }
+    groups.keys.retainAll(active.map { it.tag }.toSet())
+    val used = active.any { (if (it.tag in groups) groups[it.tag] else it.notification.group) == group }
     if (!used) manager(context).cancel(group, SUMMARY_ID)
   }
 
