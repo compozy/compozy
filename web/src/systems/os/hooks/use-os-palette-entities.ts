@@ -73,7 +73,7 @@ export interface OsPaletteSessionResult {
   route: OsWindowRoute;
 }
 
-/** The session search of the text in the field. */
+/** The session search that the rows on screen answer. */
 export interface OsPaletteSessionSearch {
   /** The answer to this text is here, with or without rows. */
   readonly settled: boolean;
@@ -82,7 +82,10 @@ export interface OsPaletteSessionSearch {
 }
 
 export interface OsPaletteEntities {
-  /** Absent while the field has no text that searches sessions. */
+  /**
+   * Absent when no text searched the sessions. A cleared field keeps it until its rows leave, so
+   * an archived or a Later row never loses its mark on the way out.
+   */
   readonly sessionSearch?: OsPaletteSessionSearch;
   readonly sessions: readonly OsPaletteSessionResult[];
   readonly sessionTotal: number;
@@ -327,10 +330,11 @@ export function useOsPaletteEntities({
     false
   );
   const search = paletteSessionSearchState({
-    searching: query.trim() !== "" && sessionSearch.queried,
+    searching: sessionSearch.queried,
     pending: searchPending || sessions.paging,
     read,
-    oneProject: sessionSearch.local && !destination && searchScope?.kind === "project",
+    widenable:
+      query.trim() !== "" && sessionSearch.local && !destination && searchScope?.kind === "project",
   });
   return {
     ...(search === undefined ? {} : { sessionSearch: search }),
@@ -357,19 +361,20 @@ function paletteSessionSearchState({
   searching,
   pending,
   read,
-  oneProject,
+  widenable,
 }: {
   searching: boolean;
   /** The rows on screen answer an earlier text. */
   pending: boolean;
   read: Pick<ReturnType<typeof useOsPaletteSessionRead>, "local" | "loading" | "failed">;
-  oneProject: boolean;
+  /** The field has a text, and one project was searched for it. */
+  widenable: boolean;
 }): OsPaletteSessionSearch | undefined {
   if (!searching) return undefined;
   return {
     settled: !pending && !read.loading && !read.failed,
     // Offered with the first answer, so that Enter on a fast query never widens it.
-    canWiden: oneProject && !read.local.loading,
+    canWiden: widenable && !read.local.loading,
   };
 }
 

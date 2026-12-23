@@ -18,6 +18,7 @@ import type { SessionListFilters, SessionPayload } from "../../types";
 import { sessionKeys } from "../query-keys";
 import { readCachedOfflineThreadsForComputer } from "../session-offline-catalog";
 import { sessionListGroupRowsLogic } from "../session-list-group-rows";
+import { normalizeSessionListFilters } from "../session-list-query";
 import { sessionRowKey } from "../session-row-ref";
 import {
   buildSharedLabelFacets,
@@ -614,11 +615,13 @@ describe("Together layout helpers (T-F6)", () => {
     const match = makeSession({ id: "match", name: "Audit the needle", computerId: offline.key });
     const client = new QueryClient();
     client.setQueryData(
-      sessionKeys.forComputer(offline.key).catalogPage({
-        all_workspaces: true,
-        pinned: "exclude",
-        worktree: "wt-1",
-      }),
+      sessionKeys.forComputer(offline.key).catalogPage(
+        normalizeSessionListFilters({
+          all_workspaces: true,
+          pinned: "exclude",
+          worktree: "wt-1",
+        })
+      ),
       { sessions: [match], page: { has_more: false, next_cursor: "", limit: 50, total: 1 } }
     );
     const read = (filters: SessionListFilters) =>

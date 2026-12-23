@@ -204,7 +204,13 @@ vi.mock("@/systems/session", async importOriginal => ({
   },
   useSessionCatalog: (
     scope: { kind: "all" } | { kind: "user" } | { kind: "project"; workspaceId: string } | null,
-    filters: { q?: string; badge?: string; attention?: boolean },
+    filters: {
+      q?: string;
+      badge?: string;
+      attention?: boolean;
+      archive?: string;
+      later?: string;
+    },
     enabled: boolean
   ) => {
     // Recorded as the selector the catalog sends: `null` = every project, `@user`
@@ -220,10 +226,16 @@ vi.mock("@/systems/session", async importOriginal => ({
     paletteMocks.sessionsWorkspaceId(workspaceId);
     paletteMocks.sessionsFilters(filters);
     paletteMocks.sessionsEnabled(enabled);
-    const population =
+    const scoped =
       workspaceId === null && paletteMocks.workspaceGroups.length > 0
         ? paletteMocks.workspaceGroups.flatMap(group => group.sessions)
         : paletteMocks.sessions;
+    // The daemon leaves a shelf out unless the read names it.
+    const population = scoped.filter(
+      session =>
+        (filters.archive !== undefined || !session.archived_at) &&
+        (filters.later !== undefined || !session.later)
+    );
     const counts = paletteSessionFilterCounts(population as never);
     const filterId = filters.attention
       ? "needs-you"
@@ -930,6 +942,31 @@ describe("useOsPaletteRoot", () => {
     expect(field).toHaveValue("gateway timeout");
     expect(field).toHaveFocus();
     expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("Should keep the mark of an archived result until a cleared field drops the row", async () => {
+    vi.useFakeTimers();
+    paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+    paletteMocks.sessions = [
+      paletteSession({
+        id: "s-archived",
+        name: "Gateway timeout in staging",
+        archived_at: "2026-08-19T12:00:00Z",
+      }),
+    ];
+    renderPalette();
+    const field = screen.getByPlaceholderText("Search apps, sessions, and actions…");
+
+    fireEvent.change(field, { target: { value: "gateway timeout" } });
+    await act(async () => vi.advanceTimersByTimeAsync(180));
+    expect(screen.getByTestId("os-palette-session-s-archived")).toHaveTextContent("Archived");
+
+    fireEvent.change(field, { target: { value: "" } });
+    expect(screen.getByTestId("os-palette-session-s-archived")).toHaveTextContent("Archived");
+    expect(screen.queryByText("Search all projects")).not.toBeInTheDocument();
+
+    await act(async () => vi.advanceTimersByTimeAsync(180));
+    expect(screen.queryByTestId("os-palette-session-s-archived")).not.toBeInTheDocument();
   });
 
   it("Should name the text that no session matches and still offer every project", async () => {
