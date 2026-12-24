@@ -13,7 +13,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const traceInvalidInputCode = "invalid_input"
+const (
+	traceInvalidInputCode = "invalid_input"
+	traceSinceField       = "since"
+	traceUntilField       = "until"
+)
 
 // SessionTraceReader reads the turns and tool calls of one session without their bodies.
 type SessionTraceReader interface {
@@ -72,7 +76,7 @@ func parseSessionTraceQuery(c *gin.Context) (transcript.TraceQuery, error) {
 	for _, bound := range []struct {
 		field  string
 		target *time.Time
-	}{{"since", &query.Since}, {"until", &query.Until}} {
+	}{{traceSinceField, &query.Since}, {traceUntilField, &query.Until}} {
 		value, err := ParseOptionalTime(c.Query(bound.field))
 		if err != nil {
 			return query, &transcript.TraceInputError{

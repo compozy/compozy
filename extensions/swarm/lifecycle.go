@@ -15,6 +15,7 @@ const (
 	leadArchivedCause    = "lead_archived"
 	leadUnavailableCause = "lead_unavailable"
 	pauseOperatorStopped = "operator_stopped"
+	pauseStopped         = "stop"
 )
 
 type controlInput struct {
@@ -144,7 +145,7 @@ func recordPause(ctx context.Context, tx *sql.Tx, id, cause string, update sql.R
 		message = "Swarm paused because the lead session is unavailable in this workspace."
 	case leadArchivedCause:
 		message = "Swarm paused because the lead session was archived. Unarchive it before resuming."
-	case "stop":
+	case pauseStopped:
 		message = "Swarm paused and is stopping its running member turns."
 	default:
 		return nil
@@ -288,7 +289,7 @@ func prepareSwarmStop(ctx context.Context, db *swarmStore, id string) ([]lifecyc
 		return nil, err
 	}
 	defer unlock()
-	if err := recordSwarmPause(ctx, db, id, "stop", nil); err != nil {
+	if err := recordSwarmPause(ctx, db, id, pauseStopped, nil); err != nil {
 		return nil, err
 	}
 	return lifecycleMembers(ctx, db, id, "", stateAdding, stateRetiring)

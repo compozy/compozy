@@ -20,9 +20,21 @@ func stateSentence(r *statusResult, pending int) string {
 	} else if len(cycle) > 2 {
 		return r.locale.format("swarm_cycle_waits", map[string]any{paramCount: len(cycle)})
 	}
-	var members, open, working bool
-	for i := range r.Members {
-		m := &r.Members[i]
+	members, open, working := rosterProgress(r.Members)
+	switch {
+	case open && !working:
+		return r.locale.text("swarm_all_stopped")
+	case !members && !slices.ContainsFunc(r.Members, wasMember):
+		return r.locale.text("swarm_lead_plans")
+	default:
+		return r.locale.text("swarm_no_attention")
+	}
+}
+
+// rosterProgress tells if the swarm has a member besides the lead, an open assignment, and a session that works.
+func rosterProgress(roster []memberSummary) (members, open, working bool) {
+	for i := range roster {
+		m := &roster[i]
 		if m.State != stateLive && m.State != stateAdding {
 			continue
 		}
@@ -33,14 +45,7 @@ func stateSentence(r *statusResult, pending int) string {
 		members = true
 		open = open || m.Assignment != nil && m.Assignment.State == taskOpen
 	}
-	switch {
-	case open && !working:
-		return r.locale.text("swarm_all_stopped")
-	case !members && !slices.ContainsFunc(r.Members, wasMember):
-		return r.locale.text("swarm_lead_plans")
-	default:
-		return r.locale.text("swarm_no_attention")
-	}
+	return members, open, working
 }
 
 func wasMember(m memberSummary) bool {

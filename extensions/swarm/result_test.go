@@ -128,8 +128,7 @@ func testMarkHandledValidation(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	in := markHandledInput{Item: 3, Handled: true}
-	in.SwarmID = id
+	in := markHandledInput{SwarmID: id, Item: 3, Handled: true}
 	_, err = markHandled(t.Context(), operator, in)
 	if got := readFailure(t, err); got != invalidField("item") {
 		t.Fatalf("item 3 of 2 = %+v", got)
@@ -366,8 +365,7 @@ func testMarkHandled(t *testing.T) {
 	}
 	mark := func(handled bool, want int) {
 		t.Helper()
-		in := markHandledInput{Item: 1, Handled: handled}
-		in.SwarmID = id
+		in := markHandledInput{SwarmID: id, Item: 1, Handled: handled}
 		got, err := markHandled(t.Context(), operatorCall(c, "sess-lead"), in)
 		if err != nil || got != (markHandledResult{SwarmID: id, Item: 1, Handled: handled, Open: want}) {
 			t.Fatalf("mark handled %t = %+v, %v; want %d open", handled, got, err, want)
@@ -396,8 +394,7 @@ func testMarkHandledCaller(t *testing.T) {
 	daemon := c
 	daemon.caller = sdk.ToolCaller{Kind: "daemon"}
 	for name, caller := range map[string]call{"lead": c, "member": memberCall(c, "api"), "daemon": daemon} {
-		in := markHandledInput{Item: 1, Handled: true}
-		in.SwarmID = id
+		in := markHandledInput{SwarmID: id, Item: 1, Handled: true}
 		_, err := markHandled(t.Context(), caller, in)
 		if got := domainError(err); got != "forbidden" {
 			t.Errorf("%s error = %v, want forbidden", name, err)
@@ -450,8 +447,7 @@ func testFinishKeepsOutcome(t *testing.T) {
 func testFinishDerivesOutcome(t *testing.T) {
 	t.Parallel()
 	c, id, host := messageFixture(t, "api", "docs")
-	derive := finishInput{DeriveOutcome: true}
-	derive.SwarmID = id
+	derive := finishInput{SwarmID: id, DeriveOutcome: true}
 	_, err := finish(t.Context(), c, derive)
 	if got := readFailure(t, err); got != invalidField("derive_outcome") {
 		t.Fatalf("derive_outcome from the lead = %+v", got)
@@ -470,8 +466,7 @@ func testFinishDerivesOutcome(t *testing.T) {
 	if _, err := finish(t.Context(), operator, derive); !errors.Is(err, errInterrupted) {
 		t.Fatalf("interrupted finish = %v", err)
 	}
-	again := finishInput{Summary: "Changed.", Outcome: outcomeCancelled}
-	again.SwarmID = id
+	again := finishInput{SwarmID: id, Summary: "Changed.", Outcome: outcomeCancelled}
 	ended, err := finish(t.Context(), operator, again)
 	if err != nil || ended.Outcome != outcomePartly {
 		t.Fatalf("finish = %+v, %v; want %s", ended, err, outcomePartly)

@@ -132,9 +132,9 @@ func timeSplitBlock(r *statusResult) (contracts.PanelBlock, bool) {
 		id, tone string
 		value    int64
 	}{
-		{"work", "success", split.Work},
+		{"work", panelToneSuccess, split.Work},
 		{"waiting", panelToneNeutral, split.Waiting},
-		{"idle", panelToneNeutral, split.Idle},
+		{memberIdle, panelToneNeutral, split.Idle},
 	} {
 		label, duration := r.locale.text("swarm_time_"+part.id), durationText(part.value)
 		block.Segments = append(block.Segments, contracts.PanelSegment{

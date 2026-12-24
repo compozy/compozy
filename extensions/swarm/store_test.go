@@ -449,7 +449,7 @@ func TestLeadFacts(t *testing.T) {
 func finishDelivered(t *testing.T, c call, id string) {
 	t.Helper()
 	if _, err := finish(t.Context(), operatorCall(c, ""), finishInput{
-		controlInput: controlInput{SwarmID: id}, Summary: "Billing moved.", Outcome: outcomeDelivered,
+		SwarmID: id, Summary: "Billing moved.", Outcome: outcomeDelivered,
 		Links: []resultLink{{Label: "Pull request", URL: "https://example.com/pull/1"}},
 		Left:  []leftInput{{Title: "Review the pull request"}, {Title: "Merge the pull request"}},
 	}); err != nil {
@@ -459,7 +459,7 @@ func finishDelivered(t *testing.T, c call, id string) {
 
 func markLeft(ctx context.Context, c call, id string, item int) error {
 	_, err := markHandled(ctx, operatorCall(c, ""), markHandledInput{
-		controlInput: controlInput{SwarmID: id}, Item: item, Handled: true,
+		SwarmID: id, Item: item, Handled: true,
 	})
 	return err
 }

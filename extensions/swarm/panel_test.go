@@ -309,7 +309,7 @@ func readPartChunks(t *testing.T, c call, ref string) []contracts.PanelPart {
 	var chunks []contracts.PanelPart
 	for cursor := ""; ; {
 		result, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
-			PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Part: ref, Cursor: cursor},
+			SessionID: "sess-lead", Part: ref, Cursor: cursor,
 		})
 		if err != nil {
 			t.Fatalf("read part %q at %q: %v", ref, cursor, err)
@@ -355,7 +355,7 @@ func testPanelTextParts(t *testing.T) {
 	insideCharacter := strconv.Itoa(strings.Index(text, "𝄞") + 1)
 	for _, cursor := range []string{insideCharacter, "end", "-1", strconv.Itoa(len(text))} {
 		_, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
-			PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Part: ref, Cursor: cursor},
+			SessionID: "sess-lead", Part: ref, Cursor: cursor,
 		})
 		wantCode(t, err, "invalid_input")
 	}
@@ -779,13 +779,13 @@ func testPanelRosterGroups(t *testing.T) {
 		}
 		catalog[m.SessionID] = snapshot("swarm", m.SessionID, m.Kind, m.Name, m.Activity)
 	}
-	roster := &panelRoster{catalog: catalog, statusResult: statusResult{
-		Members: members,
+	roster := &panelRoster{
+		catalog: catalog, Members: members,
 		Groups: []group{
 			{Name: "docs", Title: "Write docs", Kind: "docs"}, {Name: "build", Title: "Build it", Kind: "build"},
 			{Name: "later", Title: "Later"},
 		},
-	}}
+	}
 	var got []string
 	for _, group := range roster.memberBlocks()[0].Groups {
 		line := group.ID + "/" + group.Title + "/" + group.Kind + ":" + strconv.Itoa(group.Count)
@@ -841,8 +841,8 @@ func requireFrameBudget(t *testing.T, tree contracts.Panel) {
 func sendPanelPart(t *testing.T, p *provider, view *swarmPanelView, ref string, closed bool) {
 	t.Helper()
 	err := p.panelPartEvent(t.Context(), sdk.PanelPartRequest{
-		ViewEvent: contracts.ViewEvent{ViewSession: "view", Seq: max(view.detailSeq, view.partSeq) + 1},
-		Ref:       ref, Close: closed, Updates: &panelTestUpdates{},
+		ViewSession: "view", Seq: max(view.detailSeq, view.partSeq) + 1,
+		Ref: ref, Close: closed, Updates: &panelTestUpdates{},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -870,7 +870,7 @@ func testPanelLiveFrames(t *testing.T) {
 		t.Fatalf("open member = %+v, open text = %+v", view.tree.Detail, view.tree.Part)
 	}
 	source, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
-		PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead"},
+		SessionID: "sess-lead",
 	})
 	if err != nil || len(source.Tree.Tabs) != 4 {
 		t.Fatalf("headless tabs = %+v, %v", source.Tree, err)
@@ -934,7 +934,7 @@ func testPanelMemberPart(t *testing.T) {
 		t.Fatalf("the refused member stays in the view: %+v", view.tree.Detail)
 	}
 	read, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
-		PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Part: ref},
+		SessionID: "sess-lead", Part: ref,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -999,8 +999,8 @@ func assertMemberPart(t *testing.T, part *contracts.PanelPart, ref string) {
 		t.Fatalf("member part = %+v, want %q", part, ref)
 	}
 	var roles []string
-	for _, block := range part.Blocks {
-		roles = append(roles, block.Role)
+	for i := range part.Blocks {
+		roles = append(roles, part.Blocks[i].Role)
 	}
 	if !slices.Equal(roles, []string{roleMember, roleBrief, roleMessages}) {
 		t.Fatalf("roles of the member view = %q", roles)

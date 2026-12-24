@@ -14,6 +14,11 @@ import (
 	"golang.org/x/text/message"
 )
 
+const (
+	traceSinceFlag = "since"
+	traceUntilFlag = "until"
+)
+
 // sessionTraceRow is one table line. The turn cells are blank after the first call of a turn.
 type sessionTraceRow struct {
 	turn  transcript.TraceTurn
@@ -35,7 +40,7 @@ func newSessionTraceCommand(deps commandDeps) *cobra.Command {
 			for _, bound := range []struct {
 				flag, raw string
 				target    *time.Time
-			}{{"since", since, &query.Since}, {"until", until, &query.Until}} {
+			}{{traceSinceFlag, since, &query.Since}, {traceUntilFlag, until, &query.Until}} {
 				if bound.raw == "" {
 					continue
 				}
@@ -63,8 +68,8 @@ func newSessionTraceCommand(deps commandDeps) *cobra.Command {
 	flags.IntVar(&query.Limit, "limit", transcript.DefaultTraceLimit, "Maximum calls (1 to 1000)")
 	flags.StringVar(&query.Before, "before", "", "Return older calls from a next_before cursor")
 	flags.StringVar(&query.After, "after", "", "Return changed calls from a next_after cursor")
-	flags.StringVar(&since, "since", "", "Return calls that started at or after an RFC 3339 time")
-	flags.StringVar(&until, "until", "", "Return calls that started before an RFC 3339 time")
+	flags.StringVar(&since, traceSinceFlag, "", "Return calls that started at or after an RFC 3339 time")
+	flags.StringVar(&until, traceUntilFlag, "", "Return calls that started before an RFC 3339 time")
 	return cmd
 }
 
@@ -83,7 +88,7 @@ func (c *daemonClient) GetSessionTrace(
 			values.Set(name, value)
 		}
 	}
-	for name, value := range map[string]time.Time{"since": query.Since, "until": query.Until} {
+	for name, value := range map[string]time.Time{traceSinceFlag: query.Since, traceUntilFlag: query.Until} {
 		if !value.IsZero() {
 			values.Set(name, value.Format(time.RFC3339Nano))
 		}
@@ -106,11 +111,11 @@ func sessionTraceBundle(result contract.SessionTraceResponse) outputBundle {
 		result,
 		rows,
 		"",
-		[]string{"TURN", "START", "LENGTH", "TOKENS", "CALL", "STATUS", "TOOK"},
+		[]string{"TURN", "START", "LENGTH", "TOKENS", "CALL", cliStatusHeader, "TOOK"},
 		"calls",
 		[]string{
-			sessionTurnIDKey, "started_at", "length", "tokens",
-			"call_id", "tool", "target", "status", "call_started_at", "took",
+			sessionTurnIDKey, "started_at", "length", observeTokensLabel,
+			"call_id", toolToolKey, "target", "status", "call_started_at", "took",
 		},
 		sessionTraceHumanRow,
 		sessionTraceToonRow,
