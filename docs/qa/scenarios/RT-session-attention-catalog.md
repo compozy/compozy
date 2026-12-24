@@ -106,6 +106,13 @@ Compare `compozy session list --column needs_you` with `GET /api/sessions?worksp
 The successor must appear on page one. Compare the label bucket and board count with `GET /api/sessions/facets`.
 Repeat after a daemon restart. Set `exclude_instance_main=true` on both routes to exclude both mains.
 
+Give the first main a child with a nested child, continue that child, and fork the main; give the fork a child.
+Read both routes with `instance_threads=exclude` and `instance_threads=only` over HTTP and UDS.
+`exclude` must return only operator sessions, the fork and the fork's child; `only` must return both mains,
+the child, the nested child and the continuation. Together they must equal the default read, rows and facets.
+Each response must echo `instance_threads`. A cursor from `exclude` must fail under `only` with `400`.
+`instance_threads=sideways` must return `400 invalid_request` with `instance_threads: must be include, exclude or only`.
+
 Repeat the reads as the second agent with catalog access.
 The first main must contribute no instance attention or `instance_summary` to that agent.
 As the operator, mark a delivered failure as seen. Verify that the pending proposal and skill review remain open.

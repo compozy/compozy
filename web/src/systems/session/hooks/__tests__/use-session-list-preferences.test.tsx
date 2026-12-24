@@ -23,7 +23,7 @@ import { useSessionListPreferences } from "../use-session-list-preferences";
 type LegacyScope = { value: "workspace" | "all-workspaces"; explicit: boolean; revision: number };
 
 const daemon: {
-  sessions: { sort?: string; group_by?: string; computers?: string };
+  sessions: { sort?: string; group_by?: string; computers?: string; always_on?: string };
   legacy?: LegacyScope;
 } = { sessions: {} };
 
@@ -115,6 +115,22 @@ describe("useSessionListPreferences", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.computers).toBe(computers);
   });
+
+  it.each([
+    [undefined, "inline"],
+    ["inline", "inline"],
+    ["strip", "strip"],
+    ["drawer", "drawer"],
+    ["sideways", "inline"],
+  ] as const)(
+    "UT-013: Should read stored always-on placement %s as %s",
+    async (stored, alwaysOn) => {
+      daemon.sessions = stored === undefined ? {} : { always_on: stored };
+      const { result } = renderPreferences();
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.alwaysOn).toBe(alwaysOn);
+    }
+  );
 
   it.each(["created", "name", "last_activity", "attention", "manual"] as const)(
     "Should read a stored %s sort",

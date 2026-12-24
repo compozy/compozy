@@ -11,18 +11,22 @@ import type { SessionListShelf } from "../../lib/session-list-shelf";
 import type { SessionFoldAll } from "../../lib/session-sidebar-scope";
 import { SessionFoldMenu } from "./session-fold-menu";
 import {
+  SessionAlwaysOnToggle,
   SessionArchivedToggle,
   SessionLaterToggle,
   SessionPinnedToggle,
 } from "./session-toolbar-toggles";
+import type { AlwaysOnScopeSignal } from "../../lib/always-on-scope";
 
 export interface SessionListToolbarProps {
-  /** Active, the archive, Later, or Pinned: the three toggles switch between them. */
+  /** Active, the archive, Later, Pinned or Always-on: the four toggles switch between them. */
   shelf: SessionListShelf;
   /** Sessions parked in Later across the list's scope; `undefined` until counted. */
   laterCount?: number;
   /** Pins in the list's Pinned read; `undefined` while it is not read. */
   pinnedCount?: number;
+  /** Every computer's always-on agents in scope; `undefined` until their instances load. */
+  alwaysOnAgents?: AlwaysOnScopeSignal;
   sort: SessionListSort;
   /** The grouping that renders (an inapplicable stored value renders as `none`). */
   groupBy: SessionListGroupBy;
@@ -46,6 +50,8 @@ export interface SessionListToolbarProps {
   createMenu?: ReactNode;
   /** Together or Separate, in View options; absent when the window shows one computer. */
   computerLayout?: SessionViewOptionsMenuProps["computerLayout"];
+  /** Where always-on agents render (US-001), in View options. */
+  alwaysOn?: SessionViewOptionsMenuProps["alwaysOn"];
   /** "Archive stopped" over the list's scope, in View options. */
   archiveStopped?: SessionViewOptionsMenuProps["archiveStopped"];
   /** Label sort and label grouping options in View options. */
@@ -75,6 +81,7 @@ export function SessionListToolbar({
   shelf,
   laterCount,
   pinnedCount,
+  alwaysOnAgents,
   sort,
   groupBy,
   groupByOptions,
@@ -90,6 +97,7 @@ export function SessionListToolbar({
   newFolderUnavailable,
   createMenu,
   computerLayout,
+  alwaysOn,
   archiveStopped,
   labelOptions,
   filter,
@@ -122,6 +130,13 @@ export function SessionListToolbar({
         onPinnedChange={on => onShelfChange(on ? "pinned" : "active")}
         testId={`${testIdPrefix}-pinned-shelf`}
       />
+      <SessionAlwaysOnToggle
+        agents={alwaysOnAgents}
+        alwaysOn={shelf === "always_on"}
+        announceOff={announceOff}
+        onAlwaysOnChange={on => onShelfChange(on ? "always_on" : "active")}
+        testId={`${testIdPrefix}-always-on-shelf`}
+      />
       <SessionFoldMenu
         className="ml-auto"
         foldAll={foldAll}
@@ -131,6 +146,7 @@ export function SessionListToolbar({
       {filter}
       {viewOptions ?? (
         <SessionViewOptionsMenu
+          alwaysOn={alwaysOn}
           archiveStopped={archiveStopped}
           computerLayout={computerLayout}
           groupBy={groupBy}

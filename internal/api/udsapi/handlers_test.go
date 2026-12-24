@@ -1023,6 +1023,8 @@ func TestSettingsRoutesUseSharedCoreHandlers(t *testing.T) {
 				cfg := compozyconfig.DefaultShellConfig()
 				cfg.Sessions.Computers = compozyconfig.ShellSessionComputersTogether
 				cfg.Sessions.ComputersExplicit = true
+				cfg.Sessions.AlwaysOn = compozyconfig.ShellSessionAlwaysOnDrawer
+				cfg.Sessions.AlwaysOnExplicit = true
 				envelope.Shell = &settingspkg.ShellSection{Config: cfg}
 			case settingspkg.SectionWindowManager:
 				envelope.WindowManager = &settingspkg.WindowManagerSection{
@@ -1184,6 +1186,10 @@ func TestSettingsRoutesUseSharedCoreHandlers(t *testing.T) {
 				var response contract.SettingsShellResponse
 				decodeJSONResponse(t, recorder, &response)
 				layout := response.Config.Sessions.Computers
+				placement := response.Config.Sessions.AlwaysOn
+				if placement == nil || *placement != contract.SettingsShellSessionAlwaysOnDrawer {
+					t.Fatalf("shell response = %#v, want always_on=drawer", response)
+				}
 				if response.Section != contract.SettingsSectionShell ||
 					response.Config.Sessions.Sort != contract.SettingsShellSessionSortCreated ||
 					response.Config.Sessions.Scope != contract.SettingsShellSessionScopeWorkspace ||
@@ -1207,6 +1213,7 @@ func TestSettingsRoutesUseSharedCoreHandlers(t *testing.T) {
 			body: mustJSONBody(t, contract.UpdateSettingsShellRequest{
 				Config: contract.SettingsShellPayload{Sessions: contract.SettingsShellSessionsPayload{
 					Computers: new(contract.SettingsShellSessionComputersTogether),
+					AlwaysOn:  new(contract.SettingsShellSessionAlwaysOnStrip),
 					Sort:      contract.SettingsShellSessionSortAttention,
 					Scope:     contract.SettingsShellSessionScopeAllWorkspaces,
 				}},
@@ -1224,7 +1231,9 @@ func TestSettingsRoutesUseSharedCoreHandlers(t *testing.T) {
 					request.Shell.Sessions.Sort != compozyconfig.ShellSessionSortAttention ||
 					request.Shell.Sessions.Scope != compozyconfig.ShellSessionScopeAllWorkspaces ||
 					request.Shell.Sessions.Computers != compozyconfig.ShellSessionComputersTogether ||
-					!request.Shell.Sessions.ComputersExplicit {
+					!request.Shell.Sessions.ComputersExplicit ||
+					request.Shell.Sessions.AlwaysOn != compozyconfig.ShellSessionAlwaysOnStrip ||
+					!request.Shell.Sessions.AlwaysOnExplicit {
 					t.Fatalf("LastUpdateSectionRequest = %#v, want parsed shell config", request)
 				}
 			},
@@ -1563,6 +1572,30 @@ func TestSessionLabelCapability(t *testing.T) {
 			t.Fatalf("response %d %+v", resp.Code, failure)
 		}
 	})
+}
+
+func TestListSessionsHandlerRejectsUnsupportedInstanceThreads(t *testing.T) {
+	for _, path := range []string{"/api/sessions", "/api/sessions/facets"} {
+		t.Run("Should reject an unsupported instance_threads on "+path+" over UDS", func(t *testing.T) {
+			router := newTestRouter(t, newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t)))
+			resp := performRequest(
+				t,
+				router,
+				http.MethodGet,
+				path+"?all_workspaces=true&instance_threads=sideways",
+				nil,
+			)
+			var failure struct {
+				Code  string `json:"code"`
+				Error string `json:"error"`
+			}
+			decodeJSONResponse(t, resp, &failure)
+			if resp.Code != http.StatusBadRequest || failure.Code != "invalid_request" ||
+				failure.Error != "instance_threads: must be include, exclude or only" {
+				t.Fatalf("response %d %+v", resp.Code, failure)
+			}
+		})
+	}
 }
 
 func TestListSessionsHandlerReturnsAllSessions(t *testing.T) {

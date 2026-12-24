@@ -27,6 +27,9 @@ var (
 type PageQuery struct {
 	// AssignedSequence selects the one entry that owns an event, including late results.
 	AssignedSequence int64
+	// PartHeaders leaves out the text, title, input, output, data and error of streamed parts.
+	// It needs AssignedSequence. Tool identity and presentation stay complete.
+	PartHeaders      bool
 	BeforeSequence   int64
 	Limit            int
 	MetadataOnly     bool
@@ -45,6 +48,9 @@ func (q PageQuery) Normalize() (PageQuery, error) {
 	}
 	if q.ThroughSequence != nil && *q.ThroughSequence < 0 {
 		return PageQuery{}, errors.New("transcript: through sequence cannot be negative")
+	}
+	if q.PartHeaders && q.AssignedSequence == 0 {
+		return PageQuery{}, errors.New("transcript: part headers require an event assignment")
 	}
 	if q.AssignedSequence != 0 {
 		if q.AssignedSequence < 0 || q.BeforeSequence != 0 || q.ThroughSequence != nil || q.ConversationTail ||

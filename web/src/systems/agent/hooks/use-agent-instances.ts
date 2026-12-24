@@ -2,11 +2,17 @@ import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 import { useAgentWindowScope } from "./use-agent-window-scope";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { caseKeys } from "@/systems/cases";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
-import { useProfilePerProfileScope, useProfileReadScope, useProfiles } from "@/systems/profiles";
+import {
+  isArchived,
+  useProfilePerProfileScope,
+  useProfileReadScope,
+  useProfiles,
+} from "@/systems/profiles";
 
 import {
   archiveAgentInstance,
@@ -121,22 +127,110 @@ function remoteProfileListState(profiles: { data: unknown; isError: boolean }): 
   return { settled: answered || profiles.isError, failed: !answered && profiles.isError };
 }
 
+type RemoteProfilesRead = ReturnType<typeof useProfiles>;
+type LocalProfilesRead = ReturnType<typeof useProfilePerProfileScope>;
+
+/**
+ * The profile names an instance read covers. An archived profile refuses the instance read, as the
+ * local selection already skips it.
+ */
+function instanceProfileNames(
+  remote: boolean,
+  remoteProfiles: RemoteProfilesRead,
+  localNames: LocalProfilesRead["names"]
+) {
+  if (!remote) return localNames;
+  return (remoteProfiles.data ?? []).flatMap(row => (isArchived(row) ? [] : [row.name]));
+}
+
+/** Whether the profile list behind an instance read settled, failed, or is rereading. */
+function instanceProfileListState(
+  remote: boolean,
+  remoteProfiles: RemoteProfilesRead,
+  local: LocalProfilesRead
+): ProfileListState & { fetching: boolean } {
+  if (remote) {
+    return { ...remoteProfileListState(remoteProfiles), fetching: remoteProfiles.isFetching };
+  }
+  return { settled: !local.listPending, failed: local.listFailed, fetching: local.listFetching };
+}
+
+/** Rereads what a failed instance read needs: a failed profile list first, else the instances. */
+function retryInstancesRead(input: {
+  remote: boolean;
+  remoteProfiles: RemoteProfilesRead;
+  local: LocalProfilesRead;
+  refetchInstances: () => unknown;
+  queryClient: QueryClient;
+  computerId?: ComputerId;
+}) {
+  const { remote, remoteProfiles, local, queryClient, computerId } = input;
+  if (remote && remoteProfiles.isError) {
+    // The instances read needs the list's names first. When the list already had names, they
+    // may come back the same, so the failed instances read rereads too.
+    const hadNames = remoteProfiles.data !== undefined;
+    void remoteProfiles.refetch().then(result => {
+      if (hadNames && result.isSuccess) void invalidateAgentInstances(queryClient, computerId);
+    });
+  } else if (!remote && local.listFailed) local.retryList();
+  else void input.refetchInstances();
+}
+
+/**
+ * The read a retry hold belongs to: the local profile view, or a remote computer whatever its
+ * profile names, so a hold never carries into another view's or computer's read.
+ */
+function instanceReadScopeKey(
+  remote: boolean,
+  computerId: ComputerId | undefined,
+  localKey: string
+) {
+  return remote ? `remote:${computerId ?? ""}` : `local:${localKey}`;
+}
+
 function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
+  const queryClient = useQueryClient();
   const remote = isRemoteComputerId(computerId);
-  const { key, names: localNames, listPending, listFailed } = useProfilePerProfileScope();
+  const local = useProfilePerProfileScope();
+  // The scope a failed read's retry armed the hold for, or null.
+  const [retrying, setRetrying] = useState<string | null>(null);
   const remoteProfiles = useProfiles(enabled && remote, remote ? computerId : undefined);
-  const names = remote ? (remoteProfiles.data ?? []).map(profile => profile.name) : localNames;
+  const names = instanceProfileNames(remote, remoteProfiles, local.names);
   const query = useQuery({
-    ...agentInstancesOptions(remote ? "remote-all" : key, names, computerId),
+    ...agentInstancesOptions(remote ? "remote-all" : local.key, names, computerId),
     enabled: enabled && names.length > 0,
   });
-  const profileList = remote
-    ? remoteProfileListState(remoteProfiles)
-    : { settled: !listPending, failed: listFailed };
+  const profileList = instanceProfileListState(remote, remoteProfiles, local);
+  const state = instancesReadState(query, { enabled, empty: names.length === 0, profileList });
+  // A retry keeps the failure until its rereads answer: the profile list's new names give the
+  // instances a new, pending key, and a settled-then-pending read would drop the surface showing
+  // the failure and its focused Retry.
+  const inFlight = query.isFetching || profileList.fetching;
+  // The hold ends once the retry's rereads stop, whether they recovered or failed again, and holds
+  // only the scope it was armed for, so another profile's or computer's pending read never
+  // inherits an old failure.
+  const scope = instanceReadScopeKey(remote, computerId, local.key);
+  if (retrying !== null && !(enabled && inFlight)) setRetrying(null);
+  const holding = retrying === scope && enabled && inFlight && !state.failed;
   return {
     query,
     names,
-    ...instancesReadState(query, { enabled, empty: names.length === 0, profileList }),
+    settled: state.settled || holding,
+    failed: state.failed || holding,
+    retry: () => {
+      // Only a failed read arms the hold: a partial read's agents and unread profiles stay cached
+      // through the reread, so its retry must not hide them behind a failure. A repeated click
+      // keeps an armed hold until the rereads stop.
+      setRetrying(held => (state.failed ? scope : held));
+      retryInstancesRead({
+        remote,
+        remoteProfiles,
+        local,
+        refetchInstances: () => query.refetch(),
+        queryClient,
+        computerId,
+      });
+    },
   };
 }
 
@@ -146,7 +240,10 @@ function useAgentInstancesRead(computerId?: ComputerId, enabled = true) {
  * `failed` is true while a failed read (the profile list or the instances) left no instances: the
  * empty list then means "unknown", never "none".
  */
-export function useAgentInstancesState(computerId?: ComputerId): {
+export function useAgentInstancesState(
+  computerId?: ComputerId,
+  enabled = true
+): {
   instances: readonly AgentInstancePayload[];
   settled: boolean;
   failed: boolean;
@@ -154,12 +251,15 @@ export function useAgentInstancesState(computerId?: ComputerId): {
   readProfiles: readonly string[];
   /** Profiles the last read could not reach; their instances are unknown. */
   unreadProfiles: readonly string[];
+  /** Reads a failed list again. */
+  retry: () => void;
 } {
-  const { query, names, settled, failed } = useAgentInstancesRead(computerId);
+  const { query, names, settled, failed, retry } = useAgentInstancesRead(computerId, enabled);
   return {
     instances: query.data?.instances ?? NO_INSTANCES,
     settled,
     failed,
+    retry,
     readProfiles: names,
     unreadProfiles: query.data?.unreadProfiles ?? NO_PROFILES,
   };

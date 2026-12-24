@@ -35,6 +35,7 @@ import type {
 } from "../../types";
 import type { SessionLabelSourcesModel } from "../use-session-label-sources";
 import { useMultiProfileLabelCatalog } from "../use-session-list-multi-profile-labels";
+import { unanimousInstanceThreads } from "../../lib/session-list-multi-profile-labels-helpers";
 import { useSessionListView } from "../use-session-list-view";
 
 vi.mock("../../adapters/session-catalog-api", () => ({
@@ -123,7 +124,9 @@ vi.mock("../use-session-window-order", () => ({
     computerScope: "all",
     setSort: vi.fn(),
     setGroupBy: vi.fn(),
+    alwaysOn: "inline" as const,
     setComputers: vi.fn(),
+    setAlwaysOn: vi.fn(),
     setComputerScope: vi.fn(),
   }),
 }));
@@ -2360,5 +2363,29 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
     remounted.unmount();
     secondWindow.unmount();
     client.clear();
+  });
+});
+
+// Invariant (#2471): the multi-profile catalog echoes the `instance_threads` mode only when every
+// answered profile applied the same one, so Strip and Drawer never hide agents a daemon kept.
+describe("unanimousInstanceThreads", () => {
+  const entry = (status: "ok" | "unavailable", mode?: "include" | "exclude" | "only") => ({
+    status,
+    pages: [mode ? { instance_threads: mode } : {}] as never,
+  });
+
+  it("Should echo a mode every answered profile applied, and none otherwise", () => {
+    expect(unanimousInstanceThreads([entry("ok", "exclude"), entry("ok", "exclude")])).toBe(
+      "exclude"
+    );
+    // A failed profile has no say; one that predates the parameter keeps the list Inline.
+    expect(unanimousInstanceThreads([entry("ok", "exclude"), entry("unavailable")])).toBe(
+      "exclude"
+    );
+    expect(unanimousInstanceThreads([entry("ok", "exclude"), entry("ok")])).toBeUndefined();
+    expect(
+      unanimousInstanceThreads([entry("ok", "exclude"), entry("ok", "include")])
+    ).toBeUndefined();
+    expect(unanimousInstanceThreads([])).toBeUndefined();
   });
 });

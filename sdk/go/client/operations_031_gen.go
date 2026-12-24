@@ -9,6 +9,16 @@ import (
 	"strings"
 )
 
+// ListSessionInteractionsParams carries the path, query, and header parameters.
+type ListSessionInteractionsParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Descendants *bool   `url:"descendants"`
+	Status      *string `url:"status"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // ListSessionInteractions List pending session interactions
 func (c *Client) ListSessionInteractions(ctx context.Context, params ListSessionInteractionsParams) (*SessionInteractionsResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/interactions"
@@ -380,6 +390,7 @@ type ListSessionsParams struct {
 	AncestorScope             *string   `url:"ancestor_scope"`
 	SkipTotal                 *bool     `url:"skip_total"`
 	ExcludeInstanceMain       *bool     `url:"exclude_instance_main"`
+	InstanceThreads           *string   `url:"instance_threads"`
 	ExcludeFinishedAutomation *bool     `url:"exclude_finished_automation"`
 	ExcludeAutomation         *bool     `url:"exclude_automation"`
 	State                     *string   `url:"state"`

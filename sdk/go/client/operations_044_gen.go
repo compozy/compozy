@@ -11,6 +11,38 @@ import (
 	"strings"
 )
 
+// StartComputerMove Start a session move to another computer
+func (c *Client) StartComputerMove(ctx context.Context, body StartComputerMoveRequest) (*StartComputerMoveResponse, error) {
+	path := "/api/session-moves"
+	var out StartComputerMoveResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// StartComputerUpdateParams carries the path, query, and header parameters.
+type StartComputerUpdateParams struct {
+	ID string `url:"id"`
+}
+
+// StartComputerUpdate Start an SSH computer update
+func (c *Client) StartComputerUpdate(ctx context.Context, params StartComputerUpdateParams) (*ComputerUpdateStarted, error) {
+	path := "/api/computers/{id}/update"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out ComputerUpdateStarted
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// StateCaseOutcomeParams carries the path, query, and header parameters.
+type StateCaseOutcomeParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
 // StateCaseOutcome State how a case ended
 func (c *Client) StateCaseOutcome(ctx context.Context, params StateCaseOutcomeParams, body CaseOutcomeRequest) (*CaseStatedResult, error) {
 	path := "/api/cases/{id}/outcome"
@@ -405,15 +437,6 @@ func (f StreamGlobalSessionFrame) AsGoalSnapshotChangedPayload() (*GoalSnapshotC
 // AsSessionCommandsChangedPayload decodes this payload as SessionCommandsChangedPayload.
 func (f StreamGlobalSessionFrame) AsSessionCommandsChangedPayload() (*SessionCommandsChangedPayload, error) {
 	var out SessionCommandsChangedPayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsErrorPayload decodes this payload as ErrorPayload.
-func (f StreamGlobalSessionFrame) AsErrorPayload() (*ErrorPayload, error) {
-	var out ErrorPayload
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
 	}

@@ -289,6 +289,7 @@ export function sessionCatalogPageView(
     ...(firstPage?.label_catalog_revision !== undefined
       ? { labelCatalogRevision: firstPage.label_catalog_revision }
       : {}),
+    ...(firstPage?.instance_threads ? { instanceThreads: firstPage.instance_threads } : {}),
     /** Running sessions under the same scope and filters as `total` (#1926). */
     working: page.data?.pages[0]?.page.working ?? undefined,
     /** Sessions needing you under the same scope and filters as `total`. */

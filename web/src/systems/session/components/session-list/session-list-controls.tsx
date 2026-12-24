@@ -12,6 +12,7 @@ import { SessionListSelectionBar } from "./session-list-selection-bar";
 import { useSessionListViewFilter } from "../../hooks/use-session-list-view-filter";
 import { SessionListFilterButton } from "./session-list-filter";
 import { SessionListToolbar } from "./session-list-toolbar";
+import type { AlwaysOnScopeSignal } from "../../lib/always-on-scope";
 
 /** The list's toolbar, or the selection bar while a bulk selection is open. */
 export function SessionListControls({
@@ -23,6 +24,7 @@ export function SessionListControls({
   computerLayout,
   laterCount,
   pinnedCount,
+  alwaysOnAgents,
   archiveStoppedDisabled = false,
   archiveStoppedSource,
   disableAlwaysOnCreate = false,
@@ -36,6 +38,7 @@ export function SessionListControls({
   computerLayout?: SessionViewOptionsMenuProps["computerLayout"];
   laterCount?: number;
   pinnedCount?: number;
+  alwaysOnAgents?: AlwaysOnScopeSignal;
   archiveStoppedDisabled?: boolean;
   archiveStoppedSource?: ComputerSessionsSource | null;
   disableAlwaysOnCreate?: boolean;
@@ -66,6 +69,7 @@ export function SessionListControls({
         shelf={view.shelf}
         laterCount={laterCount ?? view.laterCount}
         pinnedCount={pinnedCount}
+        alwaysOnAgents={alwaysOnAgents}
         sort={view.sort}
         groupBy={view.groupBy}
         groupByOptions={view.groupByOptions}
@@ -82,6 +86,11 @@ export function SessionListControls({
         onNewFolder={onNewFolder}
         newFolderUnavailable={newFolderUnavailable}
         computerLayout={computerLayout}
+        alwaysOn={
+          view.alwaysOn && view.setAlwaysOn
+            ? { value: view.alwaysOn, onValueChange: view.setAlwaysOn }
+            : undefined
+        }
         createMenu={
           <AlwaysOnCreateMenu
             newFolderUnavailable={newFolderUnavailable}

@@ -211,6 +211,8 @@ sort = "created"
 group_by = "project"
 # Computer layout: "together" or "separate".
 computers = "separate"
+# Agentes always-on na lista de sessões: "inline", "strip" ou "drawer".
+always_on = "inline"
 # Deprecated in v0.4.0, removed in v0.5.0: "workspace" or "all-workspaces".
 # scope = "all-workspaces"
 
@@ -947,6 +949,7 @@ the global defaults.
 | `sort`     | string | `created`   | `created`, `name`, `last_activity`, `attention`, `manual` | Newest created first, name A–Z, recent activity, attention urgency, or manual order.     |
 | `group_by` | string | `project`   | `none`, `project`, `profile`                              | Groups the session list by project (under All projects) or profile (under All profiles). |
 | `computers` | string | `separate` | `together`, `separate`                                      | Sets the default computer layout for List and Kanban.                                    |
+| `always_on` | string | `inline` | `inline`, `strip`, `drawer`                                | Define como os agentes always-on aparecem na lista de sessões.                           |
 | `scope`    | string | `workspace` | `workspace`, `all-workspaces`                             | **Deprecated.** Legacy breadth intent; kept through v0.4.0, removed in v0.5.0.           |
 
 Created keeps parent and nested child rows still while agents work. Name orders the visible title
@@ -970,6 +973,14 @@ sessions are on the loaded page.
 view with computer labels. The daemon stores `computers` when you supply it explicitly.
 `GET /api/settings/shell` omits an unset value. The Web uses **Separate** in that case.
 The computer scope belongs to each window. It starts at **All computers** in a new window.
+
+`always_on` posiciona os agentes always-on nas janelas que ainda não escolheram uma opção em
+**Opções de visualização**. **Inline** mantém a sessão principal de cada agente como uma linha entre
+as sessões do projeto. **Strip** mostra uma faixa de avatares em cada grupo de projeto. **Drawer**
+adiciona ao cabeçalho de cada projeto um botão Always-on, fechado por padrão. A escolha feita em uma
+janela fica nela e não é gravada de volta. O daemon grava `always_on` quando você informa o valor
+explicitamente; `GET /api/settings/shell` omite um valor não definido e a Web usa **Inline**. Outros
+valores falham com `shell.sessions.always_on: must be inline, strip or drawer`.
 
 ### `scope` deprecation
 

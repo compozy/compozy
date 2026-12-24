@@ -167,6 +167,7 @@ var (
 		"shell.sessions.sort":                                      ConfigValueString,
 		"shell.sessions.group_by":                                  ConfigValueString,
 		"shell.sessions.computers":                                 ConfigValueString,
+		"shell.sessions.always_on":                                 ConfigValueString,
 		"shell.sessions.scope":                                     ConfigValueString,
 		"cmd_palette.fallback_targets":                             ConfigValueStringSlice,
 		"cmd_palette.personalization":                              ConfigValueBool,
