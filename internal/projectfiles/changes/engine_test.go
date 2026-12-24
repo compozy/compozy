@@ -748,6 +748,67 @@ func TestEngineLimitsAndRaces(t *testing.T) {
 			t.Fatalf("snapshots = %d, want %d", runner.snapshots.Load(), summaryAttempts)
 		}
 	})
+	// Invariant: a mark that leaves out a state of a changed path proves nothing. Owner: changes engine.
+	t.Run("Should settle only a mark that covers every changed path", func(t *testing.T) {
+		t.Parallel()
+		root, e := repo(t)
+		if err := os.Mkdir(filepath.Join(root.AbsPath, "nested"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		outside := filepath.Join(t.TempDir(), "outside")
+		if err := os.WriteFile(outside, []byte("outside\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(root.AbsPath, "link")); err != nil {
+			t.Fatal(err)
+		}
+		// Each staged rename adds its old path, which does not exist, and its new path.
+		renames := func(count int) treeStatus {
+			var raw strings.Builder
+			for i := range count {
+				fmt.Fprintf(&raw, "2 R. N... 100644 100644 100644 aaaa aaaa R100 src/%d\x00lib/%d\x00", i, i)
+			}
+			return parseTreeStatus([]byte(raw.String()), "")
+		}
+		for _, tt := range []struct {
+			name    string
+			status  treeStatus
+			settled bool
+		}{
+			{name: "renames at the limit", status: renames(FileLimit / 2), settled: true},
+			{name: "renames above the limit", status: renames(FileLimit/2 + 1)},
+			{name: "directory", status: treeStatus{changed: []string{"nested"}}, settled: true},
+			{name: "file that cannot be read", status: treeStatus{changed: []string{"link"}}},
+		} {
+			mark, err := e.mark(t.Context(), root, &tt.status)
+			if err != nil || mark.settled != tt.settled {
+				t.Errorf("%s: settled = %t, error = %v, want %t", tt.name, mark.settled, err, tt.settled)
+			}
+		}
+	})
+	t.Run("Should settle a change time only after the margin of its file system", func(t *testing.T) {
+		t.Parallel()
+		whole := time.Unix(1_700_000_000, 0)
+		fine := whole.Add(time.Millisecond)
+		for _, tt := range []struct {
+			name    string
+			changed time.Time
+			age     time.Duration
+			settled bool
+		}{
+			{name: "fine time at the margin", changed: fine, age: 100 * time.Millisecond},
+			{name: "fine time after the margin", changed: fine, age: 101 * time.Millisecond, settled: true},
+			{name: "whole second after the fine margin", changed: whole, age: time.Second},
+			{name: "whole second at the margin", changed: whole, age: 2 * time.Second},
+			{name: "whole second after the margin", changed: whole, age: 2001 * time.Millisecond, settled: true},
+			{name: "time from the future", changed: fine, age: -time.Hour},
+			{name: "no change time", age: time.Hour},
+		} {
+			if got := settledBefore(tt.changed, tt.changed.Add(tt.age)); got != tt.settled {
+				t.Errorf("%s: settled = %t, want %t", tt.name, got, tt.settled)
+			}
+		}
+	})
 	t.Run("Should read the old path of a rename as a path and not as a record", func(t *testing.T) {
 		t.Parallel()
 		status := parseTreeStatus([]byte(strings.Join([]string{

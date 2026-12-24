@@ -17,7 +17,9 @@ import (
 
 const (
 	// changeTimeMargin covers the clock tick of a local file system. A second write in the same tick
-	// gives the same change time.
+	// gives the same change time. A network file system takes the change time from the clock of its
+	// server. The margin does not cover a server clock that is behind the local clock by more than
+	// the margin, so a rewrite of the same size during a snapshot can then stay undetected.
 	changeTimeMargin = 100 * time.Millisecond
 	// coarseChangeTimeMargin covers file systems that store whole or even seconds only.
 	coarseChangeTimeMargin = 2 * time.Second
@@ -111,7 +113,7 @@ func parseTreeStatus(raw []byte, prefix string) treeStatus {
 }
 
 // mark adds the state of each changed file to status. Git proves that every other file is equal to
-// the index. The paths are sorted, so the limit covers every row that a summary can return.
+// the index. A tree with more paths than the limit is not settled, because the mark is not complete.
 func (e *GitEngine) mark(ctx context.Context, root projectfiles.Root, status *treeStatus) (mark treeMark, err error) {
 	taken := e.now()
 	mark = treeMark{status: status.raw, settled: true}
@@ -129,6 +131,7 @@ func (e *GitEngine) mark(ctx context.Context, root projectfiles.Root, status *tr
 			continue
 		}
 		if rows == FileLimit {
+			mark.settled = false
 			break
 		}
 		state, changed, err := markFile(confined, path)
@@ -136,10 +139,11 @@ func (e *GitEngine) mark(ctx context.Context, root projectfiles.Root, status *tr
 			return treeMark{}, err
 		}
 		mark.files = append(mark.files, state)
-		if state != unavailableMark {
-			rows++
+		if state == notFileMark {
+			continue
 		}
-		if state != unavailableMark && state != missingMark {
+		rows++
+		if state != missingMark {
 			mark.settled = mark.settled && settledBefore(changed, taken)
 		}
 	}
@@ -147,8 +151,11 @@ func (e *GitEngine) mark(ctx context.Context, root projectfiles.Root, status *tr
 }
 
 const (
-	missingMark     = "missing"
-	unavailableMark = "unavailable"
+	missingMark = "missing"
+	// notFileMark is a directory or a special file, which has no content in a summary.
+	notFileMark = "not a file"
+	// unreadableMark has no change time, so it never settles. Two different read errors look equal.
+	unreadableMark = "unreadable"
 )
 
 func markFile(confined *os.Root, path string) (state string, changed time.Time, err error) {
@@ -156,9 +163,11 @@ func markFile(confined *os.Root, path string) (state string, changed time.Time, 
 	if errors.Is(err, fs.ErrNotExist) {
 		return missingMark, time.Time{}, nil
 	}
+	if errors.Is(err, projectfiles.ErrNotAFile) {
+		return notFileMark, time.Time{}, nil
+	}
 	if err != nil {
-		// A directory or a link out of the root has no content in a summary.
-		return unavailableMark, time.Time{}, nil
+		return unreadableMark, time.Time{}, nil
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	info, err := file.Stat()
