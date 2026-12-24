@@ -161,7 +161,7 @@ func (refresh *panelRefresh) render(
 		}
 		roster.loadWorktree(ctx, c)
 	}
-	tabs, err := swarmPanelTabs(ctx, c.db, &in, attention, page, roster)
+	tabs, err := swarmPanelTabs(ctx, c.db, &in, attention, page, roster, byteBudget)
 	if err != nil {
 		return contracts.Panel{}, page, err
 	}
@@ -200,7 +200,7 @@ func (in *panelReadInput) readMessages(ctx context.Context, db *swarmStore, id s
 
 func swarmPanelTabs(
 	ctx context.Context, db *swarmStore, in *panelReadInput, attention swarmAttention, page panelMessagePage,
-	roster *panelRoster,
+	roster *panelRoster, byteBudget int,
 ) ([]contracts.PanelTab, error) {
 	r := &roster.statusResult
 	overview := panel.Tab(overviewTab, r.locale.text("swarm_overview"))
@@ -217,7 +217,7 @@ func swarmPanelTabs(
 		overview.Blocks = roster.overview(attention, &captures)
 	}
 	if in.shows(activityTab) {
-		tab, err := panelActivityTab(ctx, db, r, in.selection)
+		tab, err := panelActivityTab(ctx, db, roster, in.selection, activityBudgetsOf(byteBudget))
 		if err != nil {
 			return nil, err
 		}

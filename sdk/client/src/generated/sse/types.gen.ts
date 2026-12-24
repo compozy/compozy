@@ -975,7 +975,9 @@ export type PanelMark = {
   kind?: string;
   label?: string;
   lane: string;
+  part?: string;
   ref: string;
+  reply_to?: number;
   to?: Array<string>;
   tone?: string;
 };

@@ -25,37 +25,22 @@ func testPanelActivity(t *testing.T) {
 	openActivityView(t, p, c)
 	view := selectPanelTab(t, p, "view", activityTab)
 	live := view.tree
-	timeline := findSwarmPanelBlock(live.Tabs, activityLanes)
+	entries := findSwarmPanelBlock(live.Tabs, activityEntries)
 	graph := findSwarmPanelBlock(live.Tabs, activityGraph)
-	if timeline == nil || len(timeline.Lanes) != 2 || timeline.Lanes[0].ID != roleLead ||
-		len(timeline.Spans) != 2 || timeline.Spans[0].ID != "first" || timeline.Spans[1].ID != "second" ||
-		len(timeline.Marks) != 2 || !timeline.Replay {
-		t.Fatalf("live timeline = %+v", timeline)
+	if entries == nil || len(entries.Lanes) != 3 || entries.Lanes[0].ID != roleLead ||
+		len(entries.Spans) != 2 || entries.Spans[0].ID != "first" || entries.Spans[1].ID != "second" ||
+		len(entries.Marks) != 4 || entries.Next != "" || entries.Range.From != panelFixtureStart.UnixMilli() {
+		t.Fatalf("live entries = %+v", entries)
 	}
-	edge := contracts.PanelEdge{From: "api", To: roleLead, Weight: 2}
-	if graph == nil || len(graph.Nodes) != 2 || !slices.Equal(graph.Edges, []contracts.PanelEdge{edge}) {
+	edges := []contracts.PanelEdge{
+		{From: "api", To: roleLead, Weight: 2},
+		{From: "api", To: "retired", Weight: 1},
+		{From: "retired", To: roleLead, Weight: 1},
+	}
+	if graph == nil || len(graph.Nodes) != 3 || !slices.Equal(graph.Edges, edges) {
 		t.Fatalf("live mention graph = %+v", graph)
 	}
 
-	at := panelFixtureStart.Add(5 * time.Second).UnixMilli()
-	sendPanelFixtureEvent(t, p, "replay", map[string]any{"swarm_id": "other", "block": activityLanes, "at": at})
-	if view.input.selection.replay != nil {
-		t.Fatal("a stale replay changed the current timeline")
-	}
-	sendPanelFixtureEvent(
-		t,
-		p,
-		"replay",
-		map[string]any{"swarm_id": id, "block": activityLanes, "at": at, "live": false},
-	)
-	timeline = findSwarmPanelBlock(view.tree.Tabs, activityLanes)
-	graph = findSwarmPanelBlock(view.tree.Tabs, activityGraph)
-	edge.Weight = 1
-	if timeline == nil || timeline.Playhead == nil || *timeline.Playhead != at ||
-		len(timeline.Spans) != 2 || timeline.Spans[1].To != at || timeline.Spans[1].Tone != "working" ||
-		len(timeline.Marks) != 1 || graph == nil || !slices.Equal(graph.Edges, []contracts.PanelEdge{edge}) {
-		t.Fatalf("replay timeline = %+v, graph = %+v", timeline, graph)
-	}
 	sendPanelFixtureEvent(t, p, "focus", map[string]any{"swarm_id": "other", "block": activityGraph, "node": "api"})
 	assertFocusedPanelMessages(t, panelTabTree(t, view, messagesTab), 1, 2, 3, 4)
 	assertActivitySheet(t, view.tree, "")
@@ -64,7 +49,7 @@ func testPanelActivity(t *testing.T) {
 		t.Fatalf("node focus = %+v", view.input.selection)
 	}
 	assertFocusedPanelMessages(t, panelTabTree(t, view, messagesTab), 1, 2, 4)
-	assertActivitySheet(t, view.tree, "Messages involving api", 1)
+	assertActivitySheet(t, view.tree, "Messages involving api", 1, 2, 4)
 	sendPanelFixtureEvent(t, p, "focus", map[string]any{
 		"block": activityGraph, "edge": map[string]any{"from": "api", "to": roleLead},
 	})
@@ -72,19 +57,13 @@ func testPanelActivity(t *testing.T) {
 		t.Fatalf("edge focus = %+v", view.input.selection)
 	}
 	assertFocusedPanelMessages(t, panelTabTree(t, view, messagesTab), 1, 2)
-	assertActivitySheet(t, view.tree, "Messages where api mentioned lead", 1)
+	assertActivitySheet(t, view.tree, "Messages between api and lead", 1, 2)
 	sendPanelFixtureEvent(t, p, "focus", map[string]any{"block": activityGraph})
 	if view.input.selection.node != "" || view.input.selection.edge.From != "" {
 		t.Fatalf("focus was not cleared: %+v", view.input.selection)
 	}
 	assertFocusedPanelMessages(t, panelTabTree(t, view, messagesTab), 1, 2, 3, 4)
 	assertActivitySheet(t, view.tree, "")
-
-	sendPanelFixtureEvent(t, p, "replay", map[string]any{"block": activityLanes, "at": at, "live": true})
-	if timeline := findSwarmPanelBlock(view.tree.Tabs, activityLanes); timeline.Playhead != nil ||
-		timeline.Spans[1].To != panelFixtureStart.Add(7*time.Second).UnixMilli() {
-		t.Fatalf("timeline did not return to live: %+v", timeline)
-	}
 }
 
 func assertActivitySheet(t *testing.T, tree contracts.Panel, title string, want ...int64) {
@@ -272,10 +251,6 @@ func testPanelHistoryWindows(t *testing.T) {
 	p, c, id, _ := reconciliationFixture(t)
 	const historyCount = 2500
 	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < ?)
-		INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at)
-		SELECT ?, 'lead', printf('turn-%d', i), strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-09', '+'||i||' hours'),
-			strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-09', '+'||(i+1)||' hours') FROM n`, historyCount, id)
-	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < ?)
 		INSERT INTO captures (id, swarm_id, seq, author_name, series, caption, content_type, bytes, width, height,
 			asset_id, thumb_asset_id, created_at)
 		SELECT printf('capture-%d', i), ?, 1, 'lead', 'Screens', ?, 'image/png', 10, 100, 100,
@@ -286,51 +261,27 @@ func testPanelHistoryWindows(t *testing.T) {
 		t.Fatalf("stored capture history must exceed the panel cap, got %d bytes", size)
 	}
 	view := openActivityView(t, p, c)
-	for _, open := range []struct{ tab, block string }{
-		{overviewTab, progressCaptures}, {activityTab, activityLanes},
-	} {
-		blockID := open.block
-		selectPanelTab(t, p, "view", open.tab)
-		initial := requirePanelWindow(t, view.tree, blockID)
-		if initial.First <= 1 || initial.Last != initial.Total || initial.Total < historyCount {
-			t.Fatalf("%s initial window = %+v", blockID, initial)
-		}
-		sendPanelFixtureEvent(
-			t,
-			p,
-			"range",
-			map[string]any{"swarm_id": "other", "block": blockID, "first": 1, "last": 15},
-		)
-		if got := requirePanelWindow(t, view.tree, blockID); got != initial {
-			t.Fatalf("a stale range changed the %s window to %+v", blockID, got)
-		}
-		sendPanelFixtureEvent(t, p, "range", map[string]any{"swarm_id": id, "block": blockID, "first": 1, "last": 15})
-		window := requirePanelWindow(t, view.tree, blockID)
-		if window.First != 1 || window.Last != 15 || window.HasEarlier {
-			t.Fatalf("%s earliest window = %+v", blockID, window)
-		}
-		block := findSwarmPanelBlock(view.tree.Tabs, blockID)
-		switch blockID {
-		case activityLanes:
-			if len(block.Spans) != 15 || block.Spans[0].ID != "turn-1" {
-				t.Fatalf("earliest spans = %+v", block.Spans)
-			}
-		case progressCaptures:
-			if len(block.Series) != 1 || len(block.Series[0].Items) != 15 ||
-				block.Series[0].Items[0].Asset != "thumb-1.png" {
-				t.Fatalf("earliest captures = %+v", block.Series)
-			}
-		}
-		sendPanelFixtureEvent(t, p, "range", map[string]any{"block": blockID, "first": 16, "last": 30})
-		if window := requirePanelWindow(t, view.tree, blockID); window.First != 16 || window.Last != 30 {
-			t.Fatalf("%s next window = %+v", blockID, window)
-		}
+	const blockID = progressCaptures
+	initial := requirePanelWindow(t, view.tree, blockID)
+	if initial.First <= 1 || initial.Last != initial.Total || initial.Total < historyCount {
+		t.Fatalf("initial window = %+v", initial)
 	}
-	sendPanelFixtureEvent(t, p, "range", map[string]any{"block": activityLanes, "first": 625, "last": 640})
-	window := requirePanelWindow(t, view.tree, activityLanes)
-	middle := findSwarmPanelBlock(view.tree.Tabs, activityLanes)
-	if window.First != 625 || window.Last != 640 || len(middle.Spans) != 16 || middle.Spans[0].ID != "turn-625" {
-		t.Fatalf("middle timeline window = %+v, spans=%+v", window, middle.Spans)
+	sendPanelFixtureEvent(t, p, "range", map[string]any{"swarm_id": "other", "block": blockID, "first": 1, "last": 15})
+	if got := requirePanelWindow(t, view.tree, blockID); got != initial {
+		t.Fatalf("a stale range changed the window to %+v", got)
+	}
+	sendPanelFixtureEvent(t, p, "range", map[string]any{"swarm_id": id, "block": blockID, "first": 1, "last": 15})
+	window := requirePanelWindow(t, view.tree, blockID)
+	if window.First != 1 || window.Last != 15 || window.HasEarlier {
+		t.Fatalf("earliest window = %+v", window)
+	}
+	block := findSwarmPanelBlock(view.tree.Tabs, blockID)
+	if len(block.Series) != 1 || len(block.Series[0].Items) != 15 || block.Series[0].Items[0].Asset != "thumb-1.png" {
+		t.Fatalf("earliest captures = %+v", block.Series)
+	}
+	sendPanelFixtureEvent(t, p, "range", map[string]any{"block": blockID, "first": 16, "last": 30})
+	if window := requirePanelWindow(t, view.tree, blockID); window.First != 16 || window.Last != 30 {
+		t.Fatalf("next window = %+v", window)
 	}
 }
 
@@ -345,34 +296,6 @@ func requirePanelWindow(t *testing.T, tree contracts.Panel, id string) contracts
 		t.Fatalf("%s did not publish a window", id)
 	}
 	return *block.Window
-}
-
-func testPanelReplayRetirement(t *testing.T) {
-	t.Parallel()
-	p, c, id, host := reconciliationFixture(t)
-	addLiveReconcileMember(t, c, id)
-	applySQL(t, c.db, "UPDATE swarms SET created_at = ? WHERE id = ?", panelFixtureStart.Format(time.RFC3339Nano), id)
-	storePanelFixtureActivity(t, c, id, host)
-	retiredAt := panelFixtureStart.Add(6*time.Second + 500*time.Millisecond)
-	applySQL(t, c.db, "UPDATE members SET retired_at = ? WHERE name = 'retired'", retiredAt.Format(time.RFC3339Nano))
-	openActivityView(t, p, c)
-	view := selectPanelTab(t, p, "view", activityTab)
-	for _, test := range []struct {
-		at   time.Time
-		live bool
-	}{{retiredAt.Add(-time.Millisecond), true}, {retiredAt, false}} {
-		sendPanelFixtureEvent(t, p, "replay", map[string]any{"block": activityLanes, "at": test.at.UnixMilli()})
-		lanes := findSwarmPanelBlock(view.tree.Tabs, activityLanes).Lanes
-		graph := findSwarmPanelBlock(view.tree.Tabs, activityGraph)
-		includesRetired := func(node contracts.PanelNode) bool { return node.ID == "retired" }
-		hasEdge := slices.ContainsFunc(graph.Edges, func(edge contracts.PanelEdge) bool {
-			return edge.From == "api" && edge.To == "retired" && edge.Weight == 1
-		})
-		if slices.ContainsFunc(lanes, includesRetired) != test.live ||
-			slices.ContainsFunc(graph.Nodes, includesRetired) != test.live || hasEdge != test.live {
-			t.Fatalf("replay at %v: lanes = %+v, graph = %+v", test.at, lanes, graph)
-		}
-	}
 }
 
 func assertFocusedPanelMessages(t *testing.T, tree contracts.Panel, want ...int64) {

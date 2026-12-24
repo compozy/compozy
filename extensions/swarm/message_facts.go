@@ -43,7 +43,7 @@ func loadMessageFacts(ctx context.Context, q feedQuery, r *statusResult) error {
 func loadAssignmentHeadlines(ctx context.Context, q feedQuery, r *statusResult) (err error) {
 	rows, err := q.QueryContext(ctx, `SELECT m.name, f.headline FROM members m
 		JOIN messages f ON f.swarm_id = m.swarm_id AND f.seq = m.done_summary_seq
-		WHERE m.swarm_id = ? AND m.assignment_state = 'finished' AND f.headline IS NOT NULL`, r.SwarmID)
+		WHERE m.swarm_id = ? AND f.headline IS NOT NULL`, r.SwarmID)
 	if err != nil {
 		return fmt.Errorf("swarm %s: read assignment headlines: %w", r.SwarmID, err)
 	}
@@ -57,7 +57,7 @@ func loadAssignmentHeadlines(ctx context.Context, q feedQuery, r *statusResult) 
 		headlines[name] = headline
 	}
 	for i := range r.Members {
-		if work := r.Members[i].Assignment; work != nil {
+		if work := r.Members[i].Assignment; work != nil && work.State == taskFinished {
 			work.Headline = headlines[r.Members[i].Name]
 		}
 	}

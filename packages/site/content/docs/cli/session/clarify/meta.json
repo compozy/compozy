@@ -1,8 +1,4 @@
 {
     "title": "Clarify",
-    "pages": [
-        "index",
-        "answer",
-        "pending"
-    ]
+    "pages": ["index", "answer", "pending"]
 }

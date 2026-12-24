@@ -6,7 +6,7 @@ import type { TeamMemberDetail } from "../../lib/team-run/part-types";
 import type { TeamMember, TeamRun } from "../../lib/team-run/types";
 import type { PanelAction } from "../../types";
 import { teamAction } from "./build-run";
-import { teamImages } from "./images";
+import { TEAM_NOW } from "./members";
 import { teamMessages } from "./messages";
 
 const BRIEFS: Readonly<Record<string, string>> = {
@@ -65,19 +65,18 @@ export function memberActions(member: TeamMember): readonly PanelAction[] {
 
 /** The answer of the member part. */
 export function memberDetail(run: TeamRun, listed: TeamMember): TeamMemberDetail {
-  const start = run.startedAt ?? 0;
   const { name } = listed;
   const messages = teamMessages(run).filter(message => message.from === name);
   const result = listed.state === "finished" ? (RESULTS[name] ?? listed.headline) : undefined;
+  const images = new Map(messages.flatMap(message => message.images).map(item => [item.id, item]));
   const brief = BRIEFS[name] ?? (listed.role === "lead" ? undefined : listed.task);
-  const sent = new Set(messages.flatMap(message => message.images.map(image => image.id)));
   return {
     member: { ...listed, actions: memberActions(listed) },
     needs: run.attention.filter(item => item.member === name),
     brief: brief ? { text: brief, truncated: false } : undefined,
     result: result ? { text: result, truncated: false } : undefined,
     messages,
-    images: teamImages(start).filter(image => sent.has(image.id)),
+    images: [...images.values()],
   };
 }
 
@@ -90,6 +89,9 @@ export function memberSession(member: TeamMember): SessionPayload {
     name: member.name,
     state: "active",
     branch,
+    pull_request_lookup: branch
+      ? { state: "ok", cause: "", observed_at: new Date(TEAM_NOW).toISOString(), stale: false }
+      : null,
     working_dir: branch ? `~/work/${branch.replace("/", "-")}` : "~/work/browser",
     pull_request: pullRequest
       ? {

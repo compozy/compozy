@@ -1,8 +1,4 @@
 {
     "title": "Personalization",
-    "pages": [
-        "index",
-        "reset",
-        "show"
-    ]
+    "pages": ["index", "reset", "show"]
 }

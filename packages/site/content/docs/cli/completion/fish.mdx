@@ -17,14 +17,15 @@ To load completions in your current shell session:
 compozy completion fish | source
 
 ```
+
 To load completions for every new session, execute once:
 
 ```
 compozy completion fish > ~/.config/fish/completions/compozy.fish
 
 ```
-You will need to start a new shell for this setup to take effect.
 
+You will need to start a new shell for this setup to take effect.
 
 ```
 compozy completion fish [flags]
@@ -49,9 +50,9 @@ compozy completion fish [flags]
 
 This command writes its shell-completion script directly to standard output. The inherited `-o, --output` and `--json` flags do not convert that script to a command result.
 
-| Format | Output |
-| --- | --- |
-| `human` | Shell-completion script |
-| `json` | Not a command-result renderer |
+| Format  | Output                        |
+| ------- | ----------------------------- |
+| `human` | Shell-completion script       |
+| `json`  | Not a command-result renderer |
 | `jsonl` | Not a command-result renderer |
-| `toon` | Not a command-result renderer |
+| `toon`  | Not a command-result renderer |

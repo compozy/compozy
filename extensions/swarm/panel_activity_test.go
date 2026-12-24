@@ -1,0 +1,291 @@
+package swarm
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	sdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
+)
+
+func testPanelActivityPages(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api", "gone")
+	applySQL(t, c.db, "UPDATE swarms SET created_at = '2026-12-09T20:00:00Z' WHERE id = ?", id)
+	applySQL(t, c.db, "DELETE FROM messages WHERE swarm_id = ?", id)
+	applySQL(t, c.db, `UPDATE members SET state = 'retired', retired_at = '2026-12-09T20:00:30Z'
+		WHERE swarm_id = ? AND name = 'gone'`, id)
+	// 25 entries have each time, so the limits of the pages fall between entries with the same time.
+	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (0) UNION ALL SELECT i+1 FROM n WHERE i < 309)
+		INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at)
+		SELECT ?, CASE WHEN i < 5 THEN 'gone' ELSE 'api' END, printf('turn-%03d', i),
+			strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-09 20:00:01', '+'||(i*2/25)||' seconds'),
+			CASE WHEN i < 309 THEN '2026-12-09T20:01:00Z' END FROM n`, id)
+	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (0) UNION ALL SELECT i+1 FROM n WHERE i < 309)
+		INSERT INTO messages (swarm_id, seq, time, author_name, author_kind, kind, text, headline, mentions_json)
+		SELECT ?, i+1, strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-09 20:00:01', '+'||(i*2/25)||' seconds'),
+			'api', 'member', 'note', 'Text', ?, '["lead"]' FROM n`, id, strings.Repeat("🐝", 120))
+
+	seen := make(map[string]int)
+	pages := 0
+	for cursor := ""; ; pages++ {
+		part := readActivityPart(t, c, panelPartRef(partKindActivity, id), cursor)
+		block := part.Blocks[0]
+		count := len(block.Spans) + len(block.Marks)
+		if count == 0 || count > activityEntryLimit {
+			t.Fatalf("page %d has %d entries", pages, count)
+		}
+		for i := range block.Spans {
+			seen["turn "+block.Spans[i].ID]++
+		}
+		for i := range block.Marks {
+			seen["message "+block.Marks[i].Ref]++
+		}
+		if part.Next == "" {
+			gone := slices.IndexFunc(block.Lanes, func(lane contracts.PanelNode) bool { return lane.ID == "gone" })
+			if gone < 0 || block.Lanes[gone].Status != laneLeft {
+				t.Fatalf("lanes of the oldest page = %+v", block.Lanes)
+			}
+			break
+		}
+		if pages == 0 {
+			applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, time, author_name, author_kind, kind, text)
+				VALUES (?, 311, '2026-12-09T20:02:00Z', 'lead', 'lead', 'note', 'New')`, id)
+			applySQL(t, c.db, `UPDATE turn_spans SET ended_at = '2026-12-09T20:02:00Z'
+				WHERE swarm_id = ? AND ended_at IS NULL`, id)
+		}
+		if pages > 64 {
+			t.Fatal("the pages do not end")
+		}
+		cursor = part.Next
+	}
+	if len(seen) != 620 {
+		t.Fatalf("the pages have %d entries, want 620", len(seen))
+	}
+	for entry, count := range seen {
+		if count != 1 {
+			t.Fatalf("%s is in %d pages", entry, count)
+		}
+	}
+
+	result, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
+		PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Tab: activityTab},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := findSwarmPanelBlock(result.Tree.Tabs, activityEntries)
+	if live == nil || live.Next == "" || len(live.Lanes) != 3 || !slices.ContainsFunc(
+		live.Spans, func(span contracts.PanelSpan) bool { return span.Lane == "gone" }) {
+		t.Fatalf("the newest entries do not keep the member that left: %+v", live)
+	}
+}
+
+func readActivityPart(t *testing.T, c call, ref, cursor string) contracts.PanelPart {
+	t.Helper()
+	result, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
+		PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Part: ref, Cursor: cursor},
+	})
+	if err != nil {
+		t.Fatalf("read part %q at %q: %v", ref, cursor, err)
+	}
+	part := *result.Tree.Part
+	wire, err := json.Marshal(part)
+	if err != nil || len(wire) > panelPartBudget || len(part.Blocks) != 1 {
+		t.Fatalf("part %q at %q uses %d bytes in %d blocks: %v", ref, cursor, len(wire), len(part.Blocks), err)
+	}
+	return part
+}
+
+// The first 128 pairs have 7 messages, the next 11 pairs have 6, and the last pair has 5 in two directions.
+func testPanelPairPages(t *testing.T) {
+	t.Parallel()
+	p, c, id, _ := reconciliationFixture(t)
+	applySQL(t, c.db, "DELETE FROM messages WHERE swarm_id = ?", id)
+	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < 140)
+		INSERT INTO members (swarm_id, name, kind, state, session_id)
+		SELECT ?, printf('m%03d', i), 'member', 'live', printf('sess-%03d', i) FROM n`, id)
+	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < 139),
+		w(j) AS (VALUES (1) UNION ALL SELECT j+1 FROM w WHERE j < 7)
+		INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text, mentions_json)
+		SELECT ?, ROW_NUMBER() OVER (ORDER BY i, j), printf('m%03d', i), 'member', 'note', 'Text', '["lead"]'
+		FROM n JOIN w ON j < 7 OR i <= 128`, id)
+	last := number(t, c.db, "SELECT MAX(seq) FROM messages WHERE swarm_id = ?", id)
+	for i := range 5 {
+		author, reader := "m140", roleLead
+		if i > 2 {
+			author, reader = reader, author
+		}
+		applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text, mentions_json)
+			VALUES (?, ?, ?, 'member', 'note', 'Text', ?)`, id, last+1+i, author, string(panelJSON([]string{reader})))
+	}
+	view := openActivityView(t, p, c)
+	requirePanelEvent(t, p, sdk.PanelEvent{
+		ViewSession: "view", Seq: 1, Name: panelEventTabSelect, Args: []any{activityTab}, Updates: &panelTestUpdates{},
+	})
+	graph := findSwarmPanelBlock(view.tree.Tabs, activityGraph)
+	if graph == nil || graph.Next == "" || len(graph.Edges) != activityPairLimit || graph.Edges[0].From != "m001" ||
+		graph.Edges[0].Weight != 7 || graph.Edges[127].From != "m128" {
+		t.Fatalf("graph = %+v", graph)
+	}
+
+	ref := panelPartRef(partKindPairs, id)
+	weights := make(map[string]float64)
+	for cursor, page := "", 0; ; page++ {
+		part := readActivityPart(t, c, ref, cursor)
+		for _, edge := range part.Blocks[0].Edges {
+			name, direction := edge.From, "to lead"
+			if name == roleLead {
+				name, direction = edge.To, "from lead"
+			}
+			key := name + " " + direction
+			if weights[key] != 0 {
+				t.Fatalf("pair %s is in two pages", key)
+			}
+			weights[key] = edge.Weight
+		}
+		if part.Next == "" {
+			break
+		}
+		if page == 0 {
+			// A message of a light pair moves it before the end of the first page.
+			applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < 200)
+				INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text, mentions_json)
+				SELECT ?, ? + i, 'm139', 'member', 'note', 'Text', '["lead"]' FROM n`, id, last+5)
+		}
+		cursor = part.Next
+	}
+	if len(weights) != 141 || weights["m140 to lead"] != 3 || weights["m140 from lead"] != 2 ||
+		weights["m139 to lead"] != 6 {
+		t.Fatalf("pairs of the table = %d, %v", len(weights), weights)
+	}
+
+	sendPanelFixtureEvent(t, p, panelEventFocus, map[string]any{
+		"swarm_id": id, "block": activityGraph, "edge": map[string]any{"from": roleLead, "to": "m135"},
+	})
+	talk := findSwarmPanelBlock(view.tree.Tabs, activityGraph).Blocks
+	if len(talk) != 1 || talk[0].Title != "Messages between lead and m135" || talk[0].Window.Total != 6 {
+		t.Fatalf("talk of pair 135 = %+v", talk)
+	}
+	sendPanelFixtureEvent(t, p, panelEventFocus, map[string]any{
+		"swarm_id": id, "block": activityGraph, "edge": map[string]any{"from": "m001", "to": "m002"},
+	})
+	if view.input.selection.edge.To != "m135" {
+		t.Fatalf("a pair without messages opened: %+v", view.input.selection.edge)
+	}
+}
+
+func testPanelTurnTokens(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	applySQL(t, c.db, "UPDATE swarms SET created_at = '2026-12-09T20:00:00.000Z' WHERE id = ?", id)
+	applySQL(t, c.db, `UPDATE messages SET time = '2026-12-09T20:00:00.000Z' WHERE swarm_id = ?`, id)
+	applySQL(t, c.db, "UPDATE members SET brief_seq = 1 WHERE swarm_id = ? AND name = 'api'", id)
+	applySQL(t, c.db, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at, end_reason) VALUES
+		(?1, 'lead', 'before', '2026-12-09T19:00:00Z', '2026-12-09T19:30:00Z', 'done'),
+		(?1, 'lead', 'same', '2026-12-09T20:01:00Z', '2026-12-09T20:05:00Z', 'done'),
+		(?1, 'api', 'same', '2026-12-09T20:02:00Z', '2026-12-09T20:05:00Z', 'done'),
+		(?1, 'api', 'zero', '2026-12-09T20:05:00Z', '2026-12-09T20:06:00Z', 'done'),
+		(?1, 'api', 'broken', '2026-12-09T20:06:00Z', '2026-12-09T20:07:00Z', 'error')`, id)
+
+	reported := map[string]int64{"sess-lead same": 10, "sess-api same": 20, "sess-api zero": 0, "sess-api one": 30}
+	failed := true
+	var asked []string
+	host.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsUsageSummary {
+			return method == sdk.HostAPIMethodSessionsEvents, nil
+		}
+		asked = nil
+		result := out.(*contracts.SessionsUsageSummaryResult)
+		for _, turns := range in.(contracts.SessionsUsageSummaryParams).Turns {
+			for _, turn := range turns.TurnIDs {
+				key := turns.SessionID + " " + turn
+				asked = append(asked, key)
+				if tokens, ok := reported[key]; ok {
+					result.Turns = append(result.Turns, contracts.SessionTurnUsage{
+						SessionID: turns.SessionID, TurnID: turn, TotalTokens: tokens,
+					})
+				}
+			}
+		}
+		if failed {
+			return true, errInterrupted
+		}
+		result.Complete = true
+		result.Sessions = []contracts.SessionUsageRow{
+			{SessionID: "sess-lead", Usage: contracts.SessionUsage{TotalTokens: new(int64(15))}},
+			{SessionID: "sess-api", Usage: contracts.SessionUsage{TotalTokens: new(int64(50))}},
+		}
+		return true, nil
+	}
+	// The session change of an open turn has the model, and the next turn has another one.
+	for i, model := range []string{"model-a", "model-b"} {
+		turn := []string{"one", "two"}[i]
+		applySQL(t, c.db, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at)
+			VALUES (?, 'api', ?, ?)`, id, turn, fmt.Sprintf("2026-12-09T20:1%d:00Z", i))
+		row := snapshot(id, "sess-api", roleMember, "api", "working")
+		row.Turn = &contracts.ExtensionSessionTurn{ID: turn, State: turnStateRunning}
+		row.Runtime = contracts.SessionRuntimePayload{
+			Effective: &contracts.RuntimeSelectionPayload{Provider: "provider", Model: model},
+		}
+		if err := reconcileMember(t.Context(), c, id, memberCheck{
+			name: "api", state: stateLive, sessionID: "sess-api",
+		}, row); err != nil {
+			t.Fatal(err)
+		}
+		applySQL(t, c.db, `UPDATE turn_spans SET ended_at = ? WHERE swarm_id = ? AND turn_id = ?`,
+			fmt.Sprintf("2026-12-09T20:1%d:30Z", i), id, turn)
+	}
+
+	if _, err := readSwarmUsage(t.Context(), c, id); err == nil {
+		t.Fatal("the failed usage read had no error")
+	}
+	if number(t, c.db, "SELECT COUNT(*) FROM turn_spans WHERE total_tokens IS NOT NULL") != 0 {
+		t.Fatal("a failed usage read stored tokens")
+	}
+	failed = false
+	if _, err := readSwarmUsage(t.Context(), c, id); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(asked, "sess-lead before") || !slices.Contains(asked, "sess-api broken") {
+		t.Fatalf("turns of the usage read = %v", asked)
+	}
+	for turn, want := range map[string]int{"lead same": 10, "api same": 20, "api zero": 0, "api one": 30} {
+		member, turnID, _ := strings.Cut(turn, " ")
+		if got := number(t, c.db, `SELECT COALESCE(total_tokens, -1) FROM turn_spans
+			WHERE swarm_id = ? AND member_name = ? AND turn_id = ?`, id, member, turnID); got != want {
+			t.Fatalf("tokens of %s = %d, want %d", turn, got, want)
+		}
+	}
+	if _, err := readSwarmUsage(t.Context(), c, id); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(asked)
+	if !slices.Equal(asked, []string{"sess-api broken", "sess-api two"}) {
+		t.Fatalf("a later read asked for %v", asked)
+	}
+
+	openActivityView(t, p, c)
+	view := selectPanelTab(t, p, "view", activityTab)
+	entries := findSwarmPanelBlock(view.tree.Tabs, activityEntries)
+	for turn, model := range map[string]string{"one": "model-a", "two": "model-b", "zero": ""} {
+		if !slices.ContainsFunc(entries.Spans, func(span contracts.PanelSpan) bool {
+			return span.ID == turn && span.Model == model && (span.Tokens == nil) == (turn == "two")
+		}) {
+			t.Fatalf("turn %s with model %q is not in %+v", turn, model, entries.Spans)
+		}
+	}
+	var rows []string
+	for _, row := range findSwarmPanelBlock(view.tree.Tabs, activityTokens).Groups[0].Rows {
+		rows = append(rows, fmt.Sprintf("%s %s %d", row.Title, row.Subtitle, *row.Tokens))
+	}
+	if want := []string{
+		"api model-a 30", "api Unknown model 20", "lead Unknown model 10", "lead Not assigned to a turn 5",
+	}; !slices.Equal(rows, want) {
+		t.Fatalf("token rows = %q, want %q", rows, want)
+	}
+}

@@ -360,6 +360,8 @@ type PanelMark struct {
 	To       []string `json:"to,omitempty"`
 	Kind     string   `json:"kind,omitempty"`
 	Headline string   `json:"headline,omitempty"`
+	ReplyTo  int64    `json:"reply_to,omitzero"`
+	Part     string   `json:"part,omitempty"`
 }
 
 type PanelRange struct {
