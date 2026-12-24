@@ -188,6 +188,39 @@ func TestImportedLoginFile(t *testing.T) {
 		visit("sign-out", importedHost, "/sign-out", siteVisit{login: site.login(), storage: "kept"})
 		l.restart()
 		visit("next open", importedHost, "/", siteVisit{storage: "kept"})
+
+		// Agents keeps its own account, so the two destinations differ. A check after a restart can then read the
+		// unchanged site again, and Default must stay signed out.
+		_, err := l.m.Open(l.ctx, l.actor, OpenRequest{
+			BrowserProfile: profileAgents, Runtime: RuntimeHeadless, URL: site.address(importedHost, "/own"),
+		})
+		requireOK(t, err)
+		if got := site.next(t); got != (siteVisit{}) {
+			t.Fatal("Agents has a login before its sign-in.")
+		}
+		second := "second-" + rand.Text()
+		change := LoginChange{
+			Targets: []string{profileAgents, profileDefault}, Kind: LoginChangeImportAll, Import: activeImport,
+			Set: []LoginSiteCookies{{
+				Site: importedHost, Fingerprint: []byte("2"),
+				Cookies: []Cookie{{
+					Name: "sid", Value: second, Domain: importedHost, Path: "/", Expires: loginExpiry, HTTPOnly: true,
+				}},
+			}},
+		}
+		if result := l.apply(change); len(result.Failed) != 0 {
+			t.Fatalf("The second import names %d failed browsers.", len(result.Failed))
+		}
+		if status := l.status(profileAgents, jarHeadless, importedHost); status != siteKept {
+			t.Fatalf("Agents has the status %q, want %q.", status, siteKept)
+		}
+		visit("sign-out of the second login", importedHost, "/sign-out", siteVisit{login: second, storage: "kept"})
+		l.restart()
+		change.Kind, change.AddSites, change.Import = LoginChangeSync, true, nil
+		if result := l.apply(change); result.Sites != 0 {
+			t.Errorf("The first check after the restart changed %d sites, want none.", result.Sites)
+		}
+		visit("first check after a restart", importedHost, "/", siteVisit{storage: "kept"})
 	})
 }
 

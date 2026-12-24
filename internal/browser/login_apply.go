@@ -136,15 +136,11 @@ func (s *runtimeState) sealTarget(ctx context.Context, t *loginTarget, c *LoginC
 		old := records[login.Site]
 		cookies := recordCookies(login.Cookies, now)
 		if c.Kind == LoginChangeSync {
-			if old == nil && (!c.AddSites || seen[login.Site]) {
+			if !c.updates(old, seen[login.Site], login) {
 				continue
 			}
-			same := false
-			if cookies, same, err = s.mergeRecord(t.lease.key, old, cookies, now); err != nil {
+			if cookies, err = s.mergeRecord(t.lease.key, old, cookies, now); err != nil {
 				return err
-			}
-			if same && bytes.Equal(old.Fingerprint, login.Fingerprint) {
-				continue
 			}
 		}
 		if len(cookies) == 0 {
@@ -186,23 +182,31 @@ func (s *runtimeState) saveOpenLogins(ctx context.Context, l *ProfileLease) {
 	}
 }
 
-// mergeRecord adds the cookies of a sync to a stored record. It says if the record already has them.
+// updates says if a sync writes a site in one destination. With an equal fingerprint, the source did not change
+// after the last write. The operator can have ended this login in CompozyOS since then, so it must not return.
+func (c *LoginChange) updates(old *browserdata.LoginRecord, seen bool, login LoginSiteCookies) bool {
+	if old == nil {
+		return c.AddSites && !seen
+	}
+	return !bytes.Equal(old.Fingerprint, login.Fingerprint)
+}
+
+// mergeRecord adds the cookies of a sync to a stored record.
 func (s *runtimeState) mergeRecord(
 	key ProcessKey, old *browserdata.LoginRecord, cookies []Cookie, now time.Time,
-) (merged []Cookie, same bool, err error) {
+) ([]Cookie, error) {
 	if old == nil {
-		return cookies, false, nil
+		return cookies, nil
 	}
 	stored, err := openLogin(s.logins.Cipher, key, old)
 	if loginKeyMissing(err) {
-		return nil, false, err
+		return nil, err
 	}
 	if err != nil {
 		// The new cookies replace a record that nobody can read.
-		return cookies, false, nil
+		return cookies, nil
 	}
-	merged = mergeLogin(stored, cookies, now)
-	return merged, slices.Equal(merged, recordCookies(stored, now)), nil
+	return mergeLogin(stored, cookies, now), nil
 }
 
 func (s *runtimeState) commitLogins(
