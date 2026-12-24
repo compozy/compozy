@@ -18,6 +18,11 @@ type memberRecord struct {
 	doneSummarySeq int64
 }
 
+// joined is false for a member that never started, so its task does not count.
+func (m *memberRecord) joined() bool {
+	return m.state != stateAdding && m.state != stateAddFailed
+}
+
 // taskState is the only reader of the stored assignment state for a display or a count.
 // A task of a member that left stays finished when a report exists, also after a mention opened it again.
 func taskState(m memberRecord, swarmFinished bool) taskStatus {

@@ -20,6 +20,8 @@ export interface PanelBlockHost {
   workspaceId?: string;
   actions: PanelActionStore;
   runAction: (action: PanelAction, options?: RunPanelActionOptions) => Promise<boolean>;
+  /** True while the drawn content is older than the current revision. Its actions cannot run. */
+  actionsDisabled?: boolean;
   /** Renders nested blocks through the registry, each under its own error boundary. */
   renderBlocks: (blocks: readonly PanelBlock[] | undefined) => ReactNode;
   /** The header block reads condensed off the panel's first tab (`_uiux.md` S2). */

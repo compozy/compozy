@@ -194,13 +194,12 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": false,
-                "description": "Close the swarm, retire remaining members, record the final summary, and leave the feed read-only.",
+                "description": "Close the swarm, retire remaining members, record the result, and leave the feed read-only. Give outcome, result, links, proof and left, so the operator sees what the swarm delivered.",
                 "destructive": true,
                 "handler": "finish",
                 "input_schema": {
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["summary"],
                     "properties": {
                         "swarm_id": {
                             "type": "string",
@@ -209,7 +208,61 @@
                         "summary": {
                             "type": "string",
                             "maxLength": 32768,
-                            "description": "Final summary recorded in the feed and panel, up to 32,768 bytes."
+                            "description": "Final summary recorded in the feed and panel, up to 32,768 bytes. Required, unless the operator sets derive_outcome."
+                        },
+                        "outcome": {
+                            "type": "string",
+                            "description": "End state: delivered, partly or cancelled. Omit it when none of them is correct."
+                        },
+                        "result": {
+                            "type": "string",
+                            "description": "One sentence for a person without technical knowledge: what the swarm achieved. One line, up to 200 characters."
+                        },
+                        "links": {
+                            "type": "array",
+                            "description": "Where the result is, up to 8 links. Put the most important link first.",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": ["label", "url"],
+                                "properties": {
+                                    "label": {
+                                        "type": "string",
+                                        "description": "Button text, up to 80 characters."
+                                    },
+                                    "url": {
+                                        "type": "string",
+                                        "description": "An http or https URL, up to 2,048 characters."
+                                    }
+                                }
+                            }
+                        },
+                        "proof": {
+                            "type": "string",
+                            "description": "What proves the result, such as the checks that passed. One line, up to 160 characters."
+                        },
+                        "left": {
+                            "type": "array",
+                            "description": "Work that only the operator can do, up to 12 items.",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": ["title"],
+                                "properties": {
+                                    "title": {
+                                        "type": "string",
+                                        "description": "The action for the operator, up to 160 characters."
+                                    },
+                                    "detail": {
+                                        "type": "string",
+                                        "description": "Optional detail, up to 600 characters."
+                                    }
+                                }
+                            }
+                        },
+                        "derive_outcome": {
+                            "type": "boolean",
+                            "description": "Operator only. Write a standard summary and derive the outcome from the final task states. Do not combine it with outcome."
                         }
                     }
                 },
@@ -292,6 +345,39 @@
                 "read_only": true,
                 "risk": "read",
                 "visibility": "model"
+            },
+            "mark_handled": {
+                "backend": {
+                    "handler": "mark_handled",
+                    "kind": "extension_host"
+                },
+                "concurrency_safe": false,
+                "description": "Operator only. Mark an item that a finished swarm left for the operator as handled, or open it again.",
+                "destructive": false,
+                "handler": "mark_handled",
+                "input_schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["item", "handled"],
+                    "properties": {
+                        "swarm_id": {
+                            "type": "string",
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
+                        },
+                        "item": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "ID of the item in result.left of ext__swarm__status."
+                        },
+                        "handled": {
+                            "type": "boolean",
+                            "description": "Set true to mark the item as handled, or false to open it again."
+                        }
+                    }
+                },
+                "read_only": false,
+                "risk": "mutating",
+                "visibility": "operator"
             },
             "panel_read": {
                 "backend": {
@@ -777,7 +863,7 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": true,
-                "description": "Read the swarm roster, assignment progress, wake counts, token usage, kept working copies, and limits. Each member reports its activity, last turn, last message, unread messages, and provider error.",
+                "description": "Read the swarm roster, assignment progress, wake counts, token usage, kept working copies, limits, and the result of a finished swarm. Each member reports its activity, last turn, last message, unread messages, and provider error.",
                 "destructive": false,
                 "handler": "status",
                 "input_schema": {
