@@ -33,7 +33,10 @@ func (q *Queries) GetTranscriptEntryContentEncoding(ctx context.Context, entryKe
 const insertContentBlob = `-- name: InsertContentBlob :exec
 INSERT INTO content_blobs (hash, encoding, size, data)
 VALUES (?1, ?2, ?3, ?4)
-ON CONFLICT(hash) DO NOTHING
+ON CONFLICT(hash) DO UPDATE SET encoding = excluded.encoding, size = excluded.size, data = excluded.data
+WHERE content_blobs.encoding <> excluded.encoding
+   OR content_blobs.size <> excluded.size
+   OR content_blobs.data <> excluded.data
 `
 
 type InsertContentBlobParams struct {
@@ -43,7 +46,8 @@ type InsertContentBlobParams struct {
 	Data     []byte `json:"data"`
 }
 
-// The hash identifies the bytes, so an existing row is already correct and never changes.
+// The hash identifies the literal, so an equal row does not change. A write of the same output
+// replaces a damaged row.
 func (q *Queries) InsertContentBlob(ctx context.Context, arg InsertContentBlobParams) error {
 	_, err := q.db.ExecContext(ctx, insertContentBlob,
 		arg.Hash,

@@ -1,7 +1,6 @@
 package sessiondb
 
 import (
-	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"fmt"
@@ -85,41 +84,10 @@ func (e *contentEncoder) encodeProjection(
 		_, ok := e.known[literal.hash]
 		return !ok
 	})
-	unreadable, err := unreadableReferences(ctx, queries, content, selects)
-	if err != nil {
-		return storedContent{}, err
-	}
-	if len(unreadable) > 0 {
-		literals = append(literals, unreadable...)
-		slices.SortFunc(literals, func(a, b contentLiteral) int { return cmp.Compare(a.start, b.start) })
-	}
 	if len(literals) == 0 {
 		return storedContent{text: content}, nil
 	}
 	return storedContent{text: referenceContentLiterals(content, literals), encoding: contentReferenced}, nil
-}
-
-// unreadableReferences finds the notices of blobs that cannot be read now. A projection built from
-// such a notice keeps the reference, so it shows the original again after the blob is restored.
-func unreadableReferences(
-	ctx context.Context, queries *sqlcgen.Queries, content string, selects func(jsontext.Pointer) bool,
-) ([]contentLiteral, error) {
-	notices := unreadableContentLiterals(content, selects)
-	if len(notices) == 0 {
-		return nil, nil
-	}
-	hashes := make(map[contentHash]struct{}, len(notices))
-	for _, notice := range notices {
-		hashes[notice.hash] = struct{}{}
-	}
-	stored, err := loadContentLiterals(ctx, queries, hashes)
-	if err != nil {
-		return nil, err
-	}
-	// Output that only quotes a notice of a readable blob is ordinary text.
-	return slices.DeleteFunc(notices, func(notice contentLiteral) bool {
-		return stored[notice.hash] != content[notice.start:notice.end]
-	}), nil
 }
 
 func (e *contentEncoder) encodeParts(

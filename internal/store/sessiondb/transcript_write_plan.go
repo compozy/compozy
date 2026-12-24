@@ -196,9 +196,12 @@ func sharesContentReferences(encoding int64, stored, candidate store.SessionEven
 	if encoding != contentReferenced {
 		return false
 	}
-	candidate.Content = referenceContentLiterals(
-		candidate.Content, longEventLiterals(candidate.Type, candidate.Content),
-	)
+	literals := longEventLiterals(candidate.Type, candidate.Content)
+	if len(literals) == 0 {
+		// Text that already looks like a reference is not the content that the reference replaced.
+		return false
+	}
+	candidate.Content = referenceContentLiterals(candidate.Content, literals)
 	return sessionEventsHaveIdenticalIdentity(stored, candidate)
 }
 

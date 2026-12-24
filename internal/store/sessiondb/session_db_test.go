@@ -1546,6 +1546,13 @@ func TestSessionDBContentBlobs(t *testing.T) {
 			if _, _, err := db.AppendEventIfAbsent(ctx, changed); !errors.Is(err, ErrEventIdentityCollision) {
 				t.Fatalf("AppendEventIfAbsent(changed) error = %v, want %v", err, ErrEventIdentityCollision)
 			}
+			marker := db.db.QueryRowContext(ctx, `SELECT content FROM events WHERE id = ?`, events[0].ID)
+			if err := marker.Scan(&changed.Content); err != nil {
+				t.Fatalf("read stored content error = %v", err)
+			}
+			if _, _, err := db.AppendEventIfAbsent(ctx, changed); !errors.Is(err, ErrEventIdentityCollision) {
+				t.Fatalf("AppendEventIfAbsent(stored form) error = %v, want %v", err, ErrEventIdentityCollision)
+			}
 			page, err := db.TranscriptPage(ctx, transcript.PageQuery{})
 			if err != nil {
 				t.Fatalf("TranscriptPage() error = %v", err)
@@ -1563,6 +1570,9 @@ func TestSessionDBContentBlobs(t *testing.T) {
 			if !strings.Contains(string(message), strings.TrimSpace(output)) {
 				t.Errorf("transcript lost the intact output: %q", message)
 			}
+			// A new event with the lost output brings its complete text, so no event stays unreadable.
+			events = append(events, record(t, db, result("again", strings.Repeat("lost ", 300)))...)
+			assertEvents(t, db, events)
 		})
 	}
 
