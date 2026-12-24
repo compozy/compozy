@@ -195,6 +195,8 @@ func browserArguments(cmd *cobra.Command, spec browserCommandSpec, args []string
 		}
 		s := f.Value.String()
 		switch name {
+		case "challenge":
+			name = "challenge_id"
 		case browserSessionFlag:
 			name = automationSessionIDKey
 		case "after":
