@@ -97,6 +97,26 @@ function setup(storage = createMemoryStore()) {
   return { ...open(), open, computer, api, streams, watches, sent, storage, discarded };
 }
 
+/** The notice in the old copy of a session that moved to another computer. */
+const MOVED: FixtureEntry = {
+  message: agentMessage("msg_2", [
+    {
+      type: "data-compozy-event",
+      data: {
+        type: "session.moved",
+        raw: {
+          move_id: "mv_1",
+          role: "source",
+          source: { computer_id: REF.computerId, computer_name: "Studio", session_id: "ses_a" },
+          target: { computer_id: "cmp_home", computer_name: "Home iMac", session_id: "ses_b" },
+        },
+      },
+    },
+  ]),
+  sequence: 21,
+  start_sequence: 20,
+};
+
 function delta(...entries: FixtureEntry[]): TranscriptFrame {
   const cursor = entries.at(-1)!.sequence;
   return {
@@ -306,20 +326,7 @@ describe("SessionStore transcript (US-013)", () => {
   it("Should apply no frame after the session moved away or the screen closed", async () => {
     const { store, stop, open, streams } = setup();
     await advance(0);
-    const moved = {
-      type: "data-compozy-event",
-      data: {
-        type: "session.moved",
-        raw: {
-          move_id: "mv_1",
-          role: "source",
-          source: { computer_id: REF.computerId, computer_name: "Studio", session_id: "ses_a" },
-          target: { computer_id: "cmp_home", computer_name: "Home iMac", session_id: "ses_b" },
-        },
-      },
-    };
-    const entry = { message: agentMessage("msg_2", [moved]), sequence: 21, start_sequence: 20 };
-    streams[0]!.handlers.onEvent(delta(entry));
+    streams[0]!.handlers.onEvent(delta(MOVED));
     streams[0]!.handlers.onEvent(delta(answer(22, "Too late")));
     await paint();
     expect(screenState(store)).toEqual({ status: "moved", computerName: "Home iMac" });
@@ -332,6 +339,18 @@ describe("SessionStore transcript (US-013)", () => {
     next.stop();
     await paint();
     expect(next.store.getSnapshot().entries).toEqual([]);
+  });
+
+  it("Should name the new computer when the old copy is deleted before the next paint", async () => {
+    const { store, stop, computer, streams } = setup();
+    await advance(0);
+    streams[0]!.handlers.onEvent(delta(MOVED));
+    computer.summary = null;
+    store.refresh();
+    await advance(0);
+    await paint();
+    expect(screenState(store)).toEqual({ status: "moved", computerName: "Home iMac" });
+    stop();
   });
 
   it("Should read its status only for a change that can concern it", async () => {

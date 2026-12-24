@@ -368,6 +368,8 @@ export class SessionStore {
   /** Reports a refusal by the computer. Only "not found" changes what the screen shows. */
   private refused(cause: unknown) {
     if (this.leaving) return;
+    // A move that came before the refusal explains it, and names the new computer.
+    this.frames.drain();
     const { status, code } = toComputerApiError(cause);
     if (status > 0) this.dispatch({ type: "refused", status, code });
   }
