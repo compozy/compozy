@@ -48,7 +48,13 @@ export const BROWSER_WIRE = {
   ],
   read: ["ack", "pause", "resume", "frame_cap", "display", "on_screen", "passive_action", "probe"],
   display: { features: ["wide_window", "page_info"] },
-  limits: { max_buffered_bytes: 8388608, max_in_flight: 6, still_delay_ms: 200, motion_scale: 0.5 },
+  limits: {
+    max_buffered_bytes: 8388608,
+    max_in_flight_wide: 16,
+    max_in_flight: 6,
+    still_delay_ms: 200,
+    motion_scale: 0.5,
+  },
 } as const;
 
 export type BrowserServerMessageType = (typeof BROWSER_WIRE.server)[number];

@@ -8,6 +8,7 @@ import (
 
 // LiveConfig holds the defaults for new tabs and the current resource limits.
 type LiveConfig struct {
+	StreamMaxFPS        int
 	HumanControlTimeout time.Duration
 	Disabled            bool
 	DefaultRuntime      RuntimeKind

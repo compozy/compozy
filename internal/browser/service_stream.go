@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -28,6 +29,7 @@ type Stream struct {
 	lastShortcutID  string // Serialized by viewer.input.
 	cursorMoves     chan cursorPoint
 	stopCursor      func()
+	pictureMu       sync.Mutex
 	latest          atomic.Pointer[castFrame]
 	castFailed      atomic.Bool
 }
@@ -190,7 +192,11 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if kind == "display" {
 		return s.handleDisplay(ctx, raw)
 	}
-	msg := streamInput{received: time.Now()}
+	received, ok := ctx.Value(orderedInputKey{}).(time.Time)
+	if !ok {
+		received = time.Now()
+	}
+	msg := streamInput{received: received}
 	if err := json.Unmarshal(raw, &msg); err != nil {
 		return err
 	}

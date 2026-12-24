@@ -37,15 +37,81 @@ func (w *mediaPNGWriter) StorePNG(_ context.Context, _, _, session, _ string, da
 }
 
 func TestBrowserMediaChromium(t *testing.T) {
+	t.Run("Should deliver the last green picture with and without pointer traffic", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		m, a, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `<!doctype html><body style="margin:0;background:red">`)
+		}))
+		defer site.Close()
+		tab, err := m.Open(
+			ctx,
+			a,
+			OpenRequest{URL: site.URL, Viewport: Viewport{Mode: viewportFill, Width: 640, Height: 480}},
+		)
+		requireOK(t, err)
+		h := Actor{Kind: ActorHuman, ID: "operator", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
+		ticket, err := m.MintAttachTicket(ctx, h, AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachOperate})
+		requireOK(t, err)
+		s, err := m.Attach(ctx, h, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, s.Close(ctx)) }()
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"take_control"}`)))
+		reportStreamPhase(t, ctx, s, "first", time.Second)
+		for _, moves := range []int{0, 500} {
+			const script = `{const start=performance.now(); function step(t){const f=Math.min(1,Math.max(0,(t-start)/1000));document.body.style.background='rgb('+255*(1-f)+','+255*f+',0)';if(f<1)requestAnimationFrame(step)}requestAnimationFrame(step)}`
+			requireOK(t, s.tab.driver.Call(ctx, "", 0, "Runtime.evaluate", map[string]any{"expression": script}, nil))
+			before := s.stats(time.Now()).FramesSent
+			done := make(chan error, 1)
+			go func() {
+				start := time.Now()
+				for i := range moves {
+					select {
+					case <-ctx.Done():
+						done <- ctx.Err()
+						return
+					case <-time.After(time.Until(start.Add(time.Duration(i) * 4 * time.Millisecond))):
+					}
+					if err := s.HandleOrdered(
+						ctx,
+						fmt.Appendf(nil, `{"type":"mouse","action":"mouseMoved","x":%d,"y":30}`, i),
+						time.Now(),
+					); err != nil {
+						done <- err
+						return
+					}
+				}
+				done <- nil
+			}()
+			last := reportStreamPhase(t, ctx, s, "animation", 2*time.Second)
+			requireOK(t, <-done)
+			t.Logf("moves=%d pictures=%d", moves, s.stats(time.Now()).FramesSent-before)
+			img, err := jpeg.Decode(bytes.NewReader(last))
+			requireOK(t, err)
+			r, g, b, _ := img.At(20, 20).RGBA()
+			if g < 60000 || r > 5000 || b > 5000 {
+				t.Fatalf("Final color = %d %d %d", r, g, b)
+			}
+		}
+	})
 	t.Run("Should preserve sharp lines in motion and take one still after zoom", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		m, a, _ := chromiumService(t)
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			fmt.Fprint(w, `<!doctype html><style>body{margin:0;height:5000px;background:repeating-linear-gradient(black 0 1px,white 1px 4px)}::-webkit-scrollbar{display:none}</style>`)
+			fmt.Fprint(
+				w,
+				`<!doctype html><style>body{margin:0;height:5000px;background:repeating-linear-gradient(black 0 1px,white 1px 4px)}::-webkit-scrollbar{display:none}</style>`,
+			)
 		}))
 		defer site.Close()
-		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL, Viewport: Viewport{Mode: viewportFill, Width: 1440, Height: 860}})
+		tab, err := m.Open(
+			ctx,
+			a,
+			OpenRequest{URL: site.URL, Viewport: Viewport{Mode: viewportFill, Width: 1440, Height: 860}},
+		)
 		requireOK(t, err)
 		h := Actor{Kind: ActorHuman, ID: "operator", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
 		ticket, err := m.MintAttachTicket(ctx, h, AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachOperate})
@@ -54,7 +120,10 @@ func TestBrowserMediaChromium(t *testing.T) {
 		requireOK(t, err)
 		defer func() { requireOK(t, s.Close(ctx)) }()
 		for _, dpr := range []int{1, 2} {
-			requireOK(t, s.Handle(ctx, fmt.Appendf(nil, `{"type":"display","css_width":1440,"css_height":860,"dpr":%d}`, dpr)))
+			requireOK(
+				t,
+				s.Handle(ctx, fmt.Appendf(nil, `{"type":"display","css_width":1440,"css_height":860,"dpr":%d}`, dpr)),
+			)
 			data := reportStreamPhase(t, ctx, s, "lines", time.Second)
 			img, err := jpeg.Decode(bytes.NewReader(data))
 			requireOK(t, err)
@@ -66,7 +135,19 @@ func TestBrowserMediaChromium(t *testing.T) {
 		}
 		start := s.metrics.stills.Load()
 		animate := func() {
-			requireOK(t, s.tab.driver.Call(ctx, "", 0, cdpEvaluate, map[string]any{fieldExpression: `(()=>{let n=120;function step(){scrollBy(0,3);if(--n)requestAnimationFrame(step)}step()})()`}, nil))
+			requireOK(
+				t,
+				s.tab.driver.Call(
+					ctx,
+					"",
+					0,
+					cdpEvaluate,
+					map[string]any{
+						fieldExpression: `(()=>{let n=120;function step(){scrollBy(0,3);if(--n)requestAnimationFrame(step)}step()})()`,
+					},
+					nil,
+				),
+			)
 		}
 		animate()
 		if reportStreamPhase(t, ctx, s, "retina scroll", 3*time.Second) == nil || s.metrics.stills.Load() != start {
@@ -102,14 +183,21 @@ func TestBrowserMediaChromium(t *testing.T) {
 				}
 				return
 			}
-			fmt.Fprint(w, `<style>body{background:lime}</style><button onclick="window.clicked=true">Press</button><img src="/slow">`)
+			fmt.Fprint(
+				w,
+				`<style>body{background:lime}</style><button onclick="window.clicked=true">Press</button><img src="/slow">`,
+			)
 		}))
 		defer site.Close()
 		defer close(release)
 		v, err := m.Open(ctx, a, OpenRequest{})
 		requireOK(t, err)
 		human := Actor{Kind: ActorHuman, ID: "viewer", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
-		ticket, err := m.MintAttachTicket(ctx, human, AttachBinding{human.ProfileID, human.WorkspaceID, v.TabID, AttachRead})
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			human,
+			AttachBinding{human.ProfileID, human.WorkspaceID, v.TabID, AttachRead},
+		)
 		requireOK(t, err)
 		stream, err := m.Attach(ctx, human, v.TabID, ticket.Token, wire.NewFrameWindow(nil))
 		requireOK(t, err)
@@ -938,10 +1026,18 @@ func TestBrowserMediaChromium(t *testing.T) {
 			if cfg.Width != width {
 				t.Fatalf("frame width %d, want %d", cfg.Width, width)
 			}
+			if !stream.window.CanCapture(time.Now()) {
+				t.Fatal("One picture exhausted the viewer window.")
+			}
+			for range 6 {
+				requireOK(t, stream.window.Probe())
+				_, err = stream.window.Flush(time.Now())
+				requireOK(t, err)
+			}
 			_, active, err = stream.CaptureDelay(ctx)
 			requireOK(t, err)
 			if active {
-				t.Fatal("a capture was scheduled without viewer credit")
+				t.Fatal("A capture was scheduled without viewer credit.")
 			}
 		}
 		snap, err := m.Snapshot(ctx, a, tab.TabID, SnapshotRequest{IncludeImage: true})
@@ -1639,12 +1735,19 @@ func TestBrowserStreamReport(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 70*time.Second)
 	defer cancel()
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `<!doctype html><style>body{margin:0;height:6000px;background:repeating-linear-gradient(black 0 1px,white 1px 4px)}::-webkit-scrollbar{display:none}</style>`)
+		fmt.Fprint(
+			w,
+			`<!doctype html><style>body{margin:0;height:6000px;background:repeating-linear-gradient(black 0 1px,white 1px 4px)}::-webkit-scrollbar{display:none}</style>`,
+		)
 	}))
 	defer site.Close()
 	for _, density := range []int{2, 0} {
 		m, a, _ := chromiumServiceAtDensity(t, false, density)
-		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL, Viewport: Viewport{Mode: viewportFill, Width: 1440, Height: 860}})
+		tab, err := m.Open(
+			ctx,
+			a,
+			OpenRequest{URL: site.URL, Viewport: Viewport{Mode: viewportFill, Width: 1440, Height: 860}},
+		)
 		requireOK(t, err)
 		live, err := m.lookup(ctx, a, tab.TabID)
 		requireOK(t, err)
@@ -1654,7 +1757,17 @@ func TestBrowserStreamReport(t *testing.T) {
 				events, err := subscribeCast(work, live.driver)
 				requireOK(t, err)
 				start := time.Now()
-				requireOK(t, live.driver.Call(work, "", 0, "Page.startScreencast", map[string]any{"format": "jpeg", "quality": quality, "sendLastFrame": true}, nil))
+				requireOK(
+					t,
+					live.driver.Call(
+						work,
+						"",
+						0,
+						"Page.startScreencast",
+						map[string]any{"format": "jpeg", "quality": quality, "sendLastFrame": true},
+						nil,
+					),
+				)
 				select {
 				case event := <-events:
 					var frame struct{ Data string }
@@ -1663,7 +1776,17 @@ func TestBrowserStreamReport(t *testing.T) {
 					requireOK(t, err)
 					cfg, err := jpeg.DecodeConfig(bytes.NewReader(raw))
 					requireOK(t, err)
-					t.Logf("density_probe platform=%s quality=%d width=%d height=%d density=%.3f supported=%t bytes=%d duration=%s", runtime.GOOS, quality, cfg.Width, cfg.Height, float64(cfg.Width)/1440, cfg.Width == 2880, len(raw), time.Since(start))
+					t.Logf(
+						"density_probe platform=%s quality=%d width=%d height=%d density=%.3f supported=%t bytes=%d duration=%s",
+						runtime.GOOS,
+						quality,
+						cfg.Width,
+						cfg.Height,
+						float64(cfg.Width)/1440,
+						cfg.Width == 2880,
+						len(raw),
+						time.Since(start),
+					)
 					requireOK(t, live.driver.Call(work, "", 0, "Page.stopScreencast", nil, nil))
 				case <-work.Done():
 					stop()
@@ -1674,14 +1797,30 @@ func TestBrowserStreamReport(t *testing.T) {
 			continue
 		}
 		human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
-		ticket, err := m.MintAttachTicket(ctx, human, AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachOperate})
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			human,
+			AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachOperate},
+		)
 		requireOK(t, err)
 		s, err := m.Attach(ctx, human, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
 		requireOK(t, err)
 		defer func() { requireOK(t, s.Close(ctx)) }()
 		requireOK(t, s.Handle(ctx, []byte(`{"type":"display","css_width":1440,"css_height":860,"dpr":2}`)))
 		reportStreamPhase(t, ctx, s, "first", time.Second)
-		requireOK(t, live.driver.Call(ctx, "", 0, "Runtime.evaluate", map[string]any{"expression": `{let end=performance.now()+10000;function step(){scrollBy(0,3);if(performance.now()<end)requestAnimationFrame(step)}step()}`}, nil))
+		requireOK(
+			t,
+			live.driver.Call(
+				ctx,
+				"",
+				0,
+				"Runtime.evaluate",
+				map[string]any{
+					"expression": `{let end=performance.now()+10000;function step(){scrollBy(0,3);if(performance.now()<end)requestAnimationFrame(step)}step()}`,
+				},
+				nil,
+			),
+		)
 		reportStreamPhase(t, ctx, s, "scroll", 10*time.Second)
 		reportStreamPhase(t, ctx, s, "static", 30*time.Second)
 	}
@@ -1698,7 +1837,9 @@ func reportStreamPhase(t *testing.T, ctx context.Context, s *Stream, phase strin
 	for {
 		delay, active, err := s.CaptureDelay(ctx)
 		requireOK(t, err)
+		still := false
 		if at, ok := s.window.StillAt(); ok && (!active || time.Until(at) < delay) {
+			still = true
 			delay = time.Until(at)
 			active = true
 		}
@@ -1724,7 +1865,11 @@ func reportStreamPhase(t *testing.T, ctx context.Context, s *Stream, phase strin
 		case <-s.window.WriterReady():
 			messages, err = s.window.Next(time.Now())
 		case <-timer.C:
-			messages, err = s.Next(ctx, time.Now())
+			if still {
+				messages, err = s.window.Next(time.Now())
+			} else {
+				messages, err = s.Next(ctx, time.Now())
+			}
 		}
 		requireOK(t, err)
 		for _, msg := range messages {

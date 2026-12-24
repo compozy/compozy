@@ -63,6 +63,9 @@ func (l captureLimits) jpegQuality() int {
 func (s *Stream) SetCaptureLimits(width, quality, fps int) {
 	s.viewer.mu.Lock()
 	defer s.viewer.mu.Unlock()
+	if !s.remote && s.tab.manager != nil && fps == DefaultStreamFPS {
+		fps = 60
+	}
 	s.ceiling = captureLimits{width, quality, fps}
 	s.limits = s.ceiling
 	s.window.ResetCapture(quality)
@@ -96,11 +99,24 @@ func (s *Stream) applyFrameCap(msg streamInput) {
 	}
 }
 
+// The caller holds viewer.mu. Remote limits remain fixed for this attachment.
+func (s *Stream) fpsLocked() int {
+	fps := s.limits.fps
+	if !s.remote && s.tab != nil && s.tab.manager != nil {
+		live := s.tab.manager.liveConfig().StreamMaxFPS
+		if live == 0 {
+			live = DefaultStreamFPS
+		}
+		fps = min(fps, live)
+	}
+	return max(1, fps)
+}
+
 func (s *Stream) captureDelay(now time.Time) time.Duration {
 	if s.lastCapture.IsZero() {
 		return 0
 	}
-	interval := time.Second / time.Duration(max(1, s.limits.fps))
+	interval := time.Second / time.Duration(s.fpsLocked())
 	return max(0, interval-now.Sub(s.lastCapture))
 }
 
@@ -256,7 +272,13 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 	})
 }
 
-func (s *Stream) frameSize(d displayRequest, info *TabSnapshot, capWidth int, masked bool, meta *wire.FrameMeta) (int, int) {
+func (s *Stream) frameSize(
+	d displayRequest,
+	info *TabSnapshot,
+	capWidth int,
+	masked bool,
+	meta *wire.FrameMeta,
+) (int, int) {
 	if !masked && d.DPR == 0 && capWidth == 0 && info.Scale <= 1 {
 		// Legacy clients request the original capture.
 		return 0, 0
@@ -298,9 +320,14 @@ func (s *Stream) canUseCast(latest *castFrame, meta wire.FrameMeta) bool {
 }
 
 func (s *Stream) takePicture(now time.Time) *castFrame {
+	s.pictureMu.Lock()
 	latest := s.latest.Swap(nil)
 	if latest != nil {
 		s.window.TakePicture(now)
+	}
+	s.pictureMu.Unlock()
+	if latest != nil {
+		s.tab.hub.cast.wake()
 	}
 	return latest
 }

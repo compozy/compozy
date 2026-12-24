@@ -69,7 +69,9 @@ func (m browserWireManifest) validate() error {
 		return errors.New("browser wire requires uncompressed WebSocket transport, JPEG frames and empty RTT probes")
 	}
 	l := m.Limits
-	if l.MaxBufferedBytes <= 0 || l.MaxInFlight <= 0 || l.MaxInFlightWide < l.MaxInFlight || l.StillDelayMS <= 0 || l.MotionScale <= 0 || l.MotionScale > 1 {
+	if l.MaxBufferedBytes <= 0 || l.MaxInFlight <= 0 || l.MaxInFlightWide < l.MaxInFlight || l.StillDelayMS <= 0 ||
+		l.MotionScale <= 0 ||
+		l.MotionScale > 1 {
 		return errors.New("invalid browser wire frame limits")
 	}
 	for _, group := range []struct {
