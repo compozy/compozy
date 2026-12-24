@@ -144,5 +144,7 @@
     "swarm_overview_tokens_went": "Para onde foram os tokens",
     "swarm_overview_tokens_finished": "Trabalho finalizado",
     "swarm_overview_tokens_open": "Em andamento",
-    "swarm_overview_bring_lead_back_failed": "A sessão do lead não voltou."
+    "swarm_overview_bring_lead_back_failed": "A sessão do lead não voltou.",
+    "swarm_overview_loading_tab": "Carregando {title}",
+    "swarm_overview_new_messages": "Novas mensagens"
 }

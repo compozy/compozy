@@ -189,3 +189,5 @@ export function usePanelHostView({
     selectTab,
   };
 }
+
+export type PanelHostView = ReturnType<typeof usePanelHostView>;

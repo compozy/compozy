@@ -1,0 +1,197 @@
+/** Members, groups and the items that need the operator, from the lists of the tree. */
+import type { PanelBlock, PanelItem, PanelNode, PanelRow } from "../../types";
+import { LEAD_GROUP_ID } from "./identity";
+import type {
+  TeamAttention,
+  TeamAttentionCode,
+  TeamGroup,
+  TeamMember,
+  TeamTokenRow,
+} from "./types";
+import {
+  blocksOf,
+  causeOf,
+  groupKindOf,
+  partRef,
+  timeOf,
+  workStateOf,
+  type WireContext,
+} from "./wire";
+
+const LIST: ReadonlySet<string> = new Set(["list"]);
+
+export interface WireTeam {
+  groups: readonly TeamGroup[];
+  /** The lead comes first. */
+  members: readonly TeamMember[];
+}
+
+function memberOfRow(row: PanelRow, groupId: string | undefined, context: WireContext): TeamMember {
+  const lead = groupId === LEAD_GROUP_ID || row.id === LEAD_GROUP_ID;
+  return {
+    name: row.id,
+    role: lead ? "lead" : "member",
+    groupId: lead ? undefined : groupId || undefined,
+    parent: row.parent || undefined,
+    state: workStateOf(row.status),
+    task: row.subtitle ?? "",
+    headline: row.headline || undefined,
+    since: timeOf(row.since),
+    waitingFor: row.waiting_for?.[0],
+    cause: causeOf(row.cause),
+    sessionId: row.session_id || undefined,
+    model: row.model || undefined,
+    tokens: row.tokens ?? undefined,
+    part: partRef(row.part, context),
+    actions: row.actions ?? [],
+  };
+}
+
+/**
+ * One list block has a limited number of rows, so a team can fill more than one. The row of a member
+ * part has the role `member`.
+ */
+export function wireTeam(
+  blocks: readonly PanelBlock[] | undefined,
+  context: WireContext,
+  role = "team"
+): WireTeam | undefined {
+  const lists = blocksOf(blocks, role, LIST);
+  if (lists.length === 0) return undefined;
+  const groups = new Map<string, TeamGroup>();
+  const members = new Map<string, TeamMember>();
+  for (const group of lists.flatMap(block => block.groups ?? [])) {
+    for (const row of group.rows) {
+      const groupId = group.id || row.group;
+      const member = memberOfRow(row, groupId, context);
+      members.set(member.name, member);
+      // A group without a task does not show.
+      if (member.groupId && !groups.has(member.groupId)) {
+        groups.set(member.groupId, {
+          id: member.groupId,
+          // A list that groups by another fact gives no ID, so its title is not the group.
+          title: (group.id && group.title) || member.groupId,
+          kind: group.id ? groupKindOf(group.kind) : undefined,
+        });
+      }
+    }
+  }
+  const ordered = [...members.values()];
+  return {
+    groups: [...groups.values()],
+    members: [
+      ...ordered.filter(member => member.role === "lead"),
+      ...ordered.filter(member => member.role === "member"),
+    ],
+  };
+}
+
+/** The names of a timeline stand in for the roster until a tab with the team loads. */
+export function membersOfLanes(lanes: readonly PanelNode[]): readonly TeamMember[] {
+  return lanes.map(lane => {
+    const lead = lane.id === LEAD_GROUP_ID || lane.group === LEAD_GROUP_ID;
+    return {
+      name: lane.id,
+      role: lead ? "lead" : "member",
+      groupId: lead ? undefined : lane.group || undefined,
+      state: workStateOf(lane.status),
+      task: lane.subtitle ?? "",
+      sessionId: lane.session_id || undefined,
+      actions: [],
+    };
+  });
+}
+
+const ATTENTION_CODES: ReadonlySet<string> = new Set<TeamAttentionCode>([
+  "question",
+  "member_stopped",
+  "lead_archived",
+  "lead_unavailable",
+  "limit",
+  "closing",
+  "undelivered",
+  "wait_cycle",
+  "quiet",
+  "other",
+]);
+
+function attentionOfRow(row: PanelRow, members: readonly TeamMember[]): TeamAttention {
+  const sessionId = row.session_id || undefined;
+  return {
+    id: row.id,
+    code: row.code && ATTENTION_CODES.has(row.code) ? (row.code as TeamAttentionCode) : "other",
+    title: row.title,
+    detail: row.subtitle || undefined,
+    member: members.find(
+      member => member.role === "member" && sessionId && member.sessionId === sessionId
+    )?.name,
+    sessionId,
+    since: timeOf(row.since),
+    cause: causeOf(row.cause),
+    actions: row.actions ?? [],
+  };
+}
+
+/** The kinds of the program items in an `attention` block. */
+const ITEM_CODE: Readonly<Record<string, TeamAttentionCode>> = {
+  failed: "member_stopped",
+  failed_add: "member_stopped",
+  limit: "limit",
+  stall: "quiet",
+};
+
+function attentionOfItem(item: PanelItem): TeamAttention {
+  return {
+    id: item.id || item.text || "",
+    code: ITEM_CODE[item.kind ?? ""] ?? "other",
+    title: item.text ?? "",
+    member: item.author || undefined,
+    sessionId: item.spans?.find(span => span.type === "session")?.id,
+    since: timeOf(item.since),
+    actions: item.actions ?? [],
+  };
+}
+
+/**
+ * The items of the program, in its order (R4). An `attention` block can also have items. They show
+ * when no `needs` list replaces them.
+ */
+export function wireAttention(
+  blocks: readonly PanelBlock[] | undefined,
+  members: readonly TeamMember[]
+): readonly TeamAttention[] {
+  const lists = blocksOf(blocks, "needs", LIST);
+  if (lists.length > 0) {
+    return lists.flatMap(block =>
+      (block.groups ?? []).flatMap(group => group.rows.map(row => attentionOfRow(row, members)))
+    );
+  }
+  return (blocks ?? []).flatMap(block =>
+    block.type === "attention" ? (block.items ?? []).map(attentionOfItem) : []
+  );
+}
+
+/** Sessions with a request that the operator answers in the panel. */
+export function wireAskSessions(blocks: readonly PanelBlock[] | undefined): readonly string[] {
+  return (blocks ?? []).flatMap(block =>
+    block.type === "attention" ? (block.sessions ?? []) : []
+  );
+}
+
+export function wireTokens(
+  blocks: readonly PanelBlock[] | undefined
+): readonly TeamTokenRow[] | undefined {
+  const lists = blocksOf(blocks, "tokens", LIST);
+  if (lists.length === 0) return undefined;
+  return lists.flatMap(block =>
+    (block.groups ?? []).flatMap(group =>
+      group.rows.map(row => ({
+        member: row.title || row.id,
+        groupId: row.group || group.id || undefined,
+        model: row.model || undefined,
+        state: workStateOf(row.status),
+        tokens: row.tokens ?? undefined,
+      }))
+    )
+  );
+}

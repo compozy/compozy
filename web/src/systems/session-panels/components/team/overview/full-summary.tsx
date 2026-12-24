@@ -5,7 +5,8 @@ import { FileText } from "@compozy/ui/icons";
 import { useState } from "react";
 
 import { useTeamPart } from "../../../hooks/use-team-part";
-import type { TeamPartState, TeamText } from "../../../lib/team-run/types";
+import type { TeamPartState } from "../../../lib/team-run/part-types";
+import type { TeamText } from "../../../lib/team-run/types";
 import { Fold } from "../parts/fold";
 
 /** The rest of the text loads, or it failed. */
