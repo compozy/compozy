@@ -121,8 +121,11 @@ func (w *sessionStorageWorker) pass(ctx context.Context) {
 	}
 	pending := w.largestFirst(ids)
 	if len(pending) == 0 {
-		// Only a boot makes proofs, so a session that stops later has none to carry.
-		w.watermarks = nil
+		w.saveWatermarks()
+		if len(w.rewrites) == 0 {
+			// Only a boot makes proofs, so a session that stops later has none to carry.
+			w.watermarks = nil
+		}
 		return
 	}
 	var converted int

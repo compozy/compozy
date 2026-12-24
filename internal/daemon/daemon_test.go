@@ -8938,6 +8938,23 @@ func TestBootSessionRepair(t *testing.T) {
 			if kept = kept || len(unsettled) == 1; kept == tc.userWrite {
 				t.Fatalf("proof kept = %t, want %t", kept, !tc.userWrite)
 			}
+			if tc.userWrite {
+				return
+			}
+			// A pass without more work keeps the proof until the files settle, and then stores it.
+			worker := &sessionStorageWorker{
+				catalog: &storageWorkerFixture{}, sessionsDir: homePaths.SessionsDir,
+				watermarks: watermarks, logger: discardLogger(), rewrites: unsettled,
+			}
+			for !loadBootSessionWatermarks(homePaths, discardLogger()).verified(owner.SessionID) {
+				if worker.watermarks == nil {
+					t.Fatal("the worker released the proofs before it stored them")
+				}
+				if !pauseFor(ctx, 50*time.Millisecond) {
+					t.Fatal("the worker did not store the settled proof")
+				}
+				worker.pass(ctx)
+			}
 		})
 	}
 

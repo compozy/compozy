@@ -1850,6 +1850,40 @@ func TestSessionDBContentBlobs(t *testing.T) {
 		assertEvents(t, reopen(t, db), events)
 	})
 
+	t.Run("Should remove an abandoned copy before it checks the free space", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-convert-abandoned")
+		events := oldEvents(t, db)
+		closeDB(t, db)
+		conversion, err := NewContentConversion(db.owner, db.path)
+		if err != nil {
+			t.Fatalf("NewContentConversion() error = %v", err)
+		}
+		if err := os.WriteFile(conversion.compactCopyPath(), []byte("unfinished copy"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		free, err := store.FreeDiskBytes(filepath.Dir(db.path))
+		if err != nil {
+			t.Fatalf("FreeDiskBytes() error = %v", err)
+		}
+		// The file grows without data blocks, so the disk cannot hold a second copy of its size.
+		size, _, _ := conversion.Sizes()
+		if err := os.Truncate(db.path, size+int64(free)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conversion.Step(testutil.Context(t)); !errors.Is(err, ErrConversionSpace) {
+			t.Fatalf("Step() error = %v, want %v", err, ErrConversionSpace)
+		}
+		if _, err := os.Stat(conversion.compactCopyPath()); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("Stat(abandoned copy) error = %v, want %v", err, os.ErrNotExist)
+		}
+		if err := os.Truncate(db.path, size); err != nil {
+			t.Fatal(err)
+		}
+		convert(t, db)
+		assertEvents(t, reopen(t, db), events)
+	})
+
 	// Invariant: between the conversion of rows and the compaction, an open for write leaves the free
 	// pages to the compaction. After the conversion, an open reclaims pages again.
 	for _, tc := range []struct {

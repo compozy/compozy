@@ -16,15 +16,15 @@ import (
 // compactCopyName does not start with the database name, so no reader of the family sees it.
 const compactCopyName = ".events-compact.db"
 
+func (c *ContentConversion) compactCopyPath() string {
+	return filepath.Join(filepath.Dir(c.path), compactCopyName)
+}
+
 // compact writes a checked copy without free pages and puts it in place of the database.
 // SQLite only reads the database during the copy, so other work can cancel it at any time. An
 // in-place VACUUM cannot stop while it writes the result back.
 func (c *ContentConversion) compact(ctx context.Context, lease *FamilyLease) (err error) {
-	candidate := filepath.Join(filepath.Dir(c.path), compactCopyName)
-	// A stopped process can leave a copy.
-	if err := removeCompactCopy(candidate); err != nil {
-		return err
-	}
+	candidate := c.compactCopyPath()
 	defer func() { err = errors.Join(err, removeCompactCopy(candidate)) }()
 	source, err := c.writeCompactCopy(ctx, lease, candidate)
 	if err == nil {

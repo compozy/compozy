@@ -93,9 +93,6 @@ func (c *ContentConversion) Step(ctx context.Context) (done bool, err error) {
 	if ctx == nil {
 		return false, errors.New("store: convert session content context is required")
 	}
-	if err := c.requireSpace(); err != nil {
-		return false, err
-	}
 	lease, held, err := acquireMaintenanceLease(ctx, c.path)
 	if err != nil {
 		return false, err
@@ -110,6 +107,13 @@ func (c *ContentConversion) Step(ctx context.Context) (done bool, err error) {
 			done, err = false, ErrSessionDBInUse
 		}
 	}()
+	// A stopped process can leave a copy, and that copy can hold the space that this Step needs.
+	if err := removeCompactCopy(c.compactCopyPath()); err != nil {
+		return false, err
+	}
+	if err := c.requireSpace(); err != nil {
+		return false, err
+	}
 	if c.Began != nil {
 		c.Began()
 	}
