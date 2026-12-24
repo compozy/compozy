@@ -1,4 +1,4 @@
-import { createStoreLogic, type EnqueueObject } from "@xstate/store";
+import { createStoreLogic, type EnqueueObject, type ExtractEvents } from "@xstate/store";
 
 import { FEED_EVENT, FEED_RANGE_PAGE } from "../lib/panel-feed";
 import {
@@ -34,48 +34,47 @@ export interface ConversationState {
   epoch: number;
 }
 
-/** An event for the program. */
-interface ConversationSent {
-  type: "sent";
-  handler: string;
-  payload: Record<string, unknown>;
-}
+type NoPayload = Record<never, never>;
 
-/** The list must go to its end. */
-interface ConversationFollowed {
-  type: "followed";
-}
+type ConversationEmitted = {
+  /** An event for the program. */
+  sent: { handler: string; payload: Record<string, unknown> };
+  /** The list must go to its end. */
+  followed: NoPayload;
+};
 
-type ConversationEmitted = { sent: Omit<ConversationSent, "type">; followed: object };
-
-interface ConversationEvents {
+type ConversationEvents = {
   viewPicked: { view: ConversationView };
   memberPicked: { member: string | null };
   queryChanged: { query: string };
-  searchOpened: object;
-  searchClosed: object;
+  searchOpened: NoPayload;
+  searchClosed: NoPayload;
   messageOpened: { number: number; message?: TeamMessage };
-  messageClosed: object;
+  messageClosed: NoPayload;
   /** Another surface asked for a message. The program already sends its page, without a filter. */
   messageRequested: { number: number };
   /** Shows a message in the list. */
   jumped: { number: number };
   /** The message of the jump is not in the list, so the program must send its page. */
-  targetMissing: object;
-  targetReached: object;
-  markEnded: object;
+  targetMissing: NoPayload;
+  targetReached: NoPayload;
+  markEnded: NoPayload;
   notesToggled: { first: number };
-  newestRequested: object;
-  highlightsRequested: object;
+  newestRequested: NoPayload;
+  highlightsRequested: NoPayload;
   /** The operator wrote a message. `newer` is true when the list does not hold the newest one. */
   messageSent: { newer: boolean };
   /** The operator saw every message to this number. */
   read: { through: number };
   /** The program lost its filter, for example after a new connection. */
-  filterLost: object;
-}
+  filterLost: NoPayload;
+};
 
-type Enqueue = EnqueueObject<ConversationState, ConversationSent | ConversationFollowed>;
+type Enqueue = EnqueueObject<
+  ConversationState,
+  ExtractEvents<ConversationEmitted>,
+  ConversationEvents
+>;
 
 const INITIAL: ConversationState = {
   filter: DEFAULT_FILTER,
