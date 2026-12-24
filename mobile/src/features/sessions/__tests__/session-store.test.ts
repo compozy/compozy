@@ -23,8 +23,10 @@ import type {
 
 import { createDraftStorage } from "../composer/draft-storage";
 import { forgetOutboxes } from "../session-outbox";
+import { openSessionViewReader } from "../open-session-view";
 import { sessionScreenModel } from "../session-screen-state";
 import { SessionStore } from "../session-store";
+import { transcriptRows } from "../transcript/transcript-model";
 
 const REF = { computerId: "cmp_studio", workspaceId: "ws_platform", sessionId: "ses_replay" };
 const FENCE = { epoch: 1, generation: 1 };
@@ -118,10 +120,16 @@ const answer = (sequence: number, text: string): FixtureEntry => ({
 });
 
 const advance = (ms: number) => jest.advanceTimersByTimeAsync(ms);
+/** Frames wait for the next paint, or for this time when nothing paints. */
+const paint = () => advance(100);
+const screenState = (store: SessionStore) =>
+  sessionScreenModel(openSessionViewReader(store.getSnapshot)()).state;
 const texts = (store: SessionStore) => {
-  const { state } = sessionScreenModel(store.getSnapshot(), "en");
+  const state = screenState(store);
   if (state.status !== "ready") return state.status;
-  return state.rows.flatMap(row => ("text" in row ? [row.text] : []));
+  const { entries, summary } = store.getSnapshot();
+  const rows = transcriptRows(entries, summary?.turn_running ?? false, "en");
+  return rows.flatMap(row => ("text" in row ? [row.text] : []));
 };
 
 beforeEach(() => {
@@ -147,7 +155,7 @@ describe("SessionStore transcript (US-013)", () => {
 
     streams[0]!.handlers.onError(new ComputerApiError({ status: 0 }));
     streams[0]!.handlers.onClose();
-    expect(sessionScreenModel(store.getSnapshot(), "en").state).toMatchObject({
+    expect(screenState(store)).toMatchObject({
       connection: "reconnecting",
     });
     await advance(1_000);
@@ -156,11 +164,12 @@ describe("SessionStore transcript (US-013)", () => {
     streams[1]!.handlers.onEvent(
       delta(answer(22, "The archive is in order. The importer is not."))
     );
+    await paint();
     expect(texts(store)).toEqual([
       "Find the lost events.",
       "The archive is in order. The importer is not.",
     ]);
-    expect(sessionScreenModel(store.getSnapshot(), "en").state).toMatchObject({
+    expect(screenState(store)).toMatchObject({
       connection: "live",
     });
     stop();
@@ -177,15 +186,16 @@ describe("SessionStore transcript (US-013)", () => {
       state,
       ...extra,
     });
-    const show = (sequence: number, ...parts: TranscriptMessagePart[]) => {
+    const show = async (sequence: number, ...parts: TranscriptMessagePart[]) => {
       const entry = { message: agentMessage("msg_2", parts), sequence, start_sequence: 20 };
       // Each frame comes from JSON, so it has no object of an earlier frame.
       streams[0]!.handlers.onEvent(JSON.parse(JSON.stringify(delta(entry))));
+      await paint();
       return store.getSnapshot().entries.at(-1)!.message.parts;
     };
     const running = call("tool_2", "input-available", { preliminary: true });
-    const first = show(21, call("tool_1", "output-available"), running, textPart("One"));
-    const next = show(
+    const first = await show(21, call("tool_1", "output-available"), running, textPart("One"));
+    const next = await show(
       22,
       call("tool_1", "output-available"),
       call("tool_2", "output-available"),
@@ -199,10 +209,10 @@ describe("SessionStore transcript (US-013)", () => {
 
     // The transcript shows the input as JSON, so the order and every field name count.
     const inputs = ['{"a":1,"b":2}', '{"b":2,"a":1}', '{"__proto__":{"c":3},"b":2,"a":4}'];
-    inputs.forEach((input, index) => {
-      const [part] = show(23 + index, { ...call("tool_1", "x"), input: JSON.parse(input) });
+    for (const [index, input] of inputs.entries()) {
+      const [part] = await show(23 + index, { ...call("tool_1", "x"), input: JSON.parse(input) });
       expect(JSON.stringify(part!.input)).toBe(input);
-    });
+    }
     stop();
   });
 
@@ -212,11 +222,116 @@ describe("SessionStore transcript (US-013)", () => {
     computer.entries = fixtureTranscript([userMessage("msg_9", "Start again.")]);
     const frame = delta(answer(30, "Other history"));
     if (frame.kind === "delta") frame.delta.generation = 2;
+    streams[0]!.handlers.onEvent(delta(answer(21, "This history")));
     streams[0]!.handlers.onEvent(frame);
-    await advance(0);
+    streams[0]!.handlers.onEvent(delta(answer(31, "A late frame")));
+    await paint();
 
     expect(texts(store)).toEqual(["Start again."]);
+    // The late frame did not move the point where the new stream starts.
+    expect(streams[1]!.cursor.afterSequence).toBe(computer.entries.at(-1)!.sequence);
     stop();
+  });
+
+  it("Should apply the frames of one paint in order with one update", async () => {
+    const { store, stop, streams } = setup();
+    await advance(0);
+    const updates = jest.fn();
+    const leave = store.subscribe(updates);
+    streams[0]!.handlers.onEvent(delta(answer(21, "One")));
+    streams[0]!.handlers.onEvent(delta(answer(22, "One two")));
+    streams[0]!.handlers.onEvent(delta(answer(23, "One two three")));
+    expect(updates).not.toHaveBeenCalled();
+
+    await paint();
+    expect(updates).toHaveBeenCalledTimes(1);
+    expect(texts(store)).toEqual(["Find the lost events.", "One two three"]);
+    leave();
+    stop();
+  });
+
+  it("Should keep the view around the transcript until more than text changes", async () => {
+    const { store, stop, streams } = setup();
+    await advance(0);
+    const read = openSessionViewReader(store.getSnapshot);
+    streams[0]!.handlers.onEvent(delta(answer(21, "One")));
+    await paint();
+    const before = read();
+    streams[0]!.handlers.onEvent(delta(answer(22, "One two")));
+    await paint();
+    expect(texts(store)).toContain("One two");
+    expect(read()).toBe(before);
+
+    // One update shows the row of a request and tells the composer about it.
+    const asked = { type: "data-compozy-permission", data: { request_id: "req_1" } };
+    const entry = { message: agentMessage("msg_2", [textPart("One two"), asked]) };
+    streams[0]!.handlers.onEvent(delta({ ...entry, sequence: 23, start_sequence: 20 }));
+    const seen: number[] = [];
+    const leave = store.subscribe(() => seen.push(read().permissions.length));
+    await paint();
+    expect(seen).toEqual([1]);
+    leave();
+    stop();
+  });
+
+  it("Should keep the waiting frames when an older page arrives", async () => {
+    const { stop: leave, open, api, streams } = setup();
+    leave();
+    const newest = await api.transcript!(REF);
+    let answerOlder = () => undefined as void;
+    api.transcript = (_ref, query) => {
+      if (!query?.beforeSequence) {
+        return Promise.resolve({ ...newest, has_older: true, next_before_sequence: 10 });
+      }
+      const entries = fixtureTranscript([userMessage("msg_0", "The first prompt.")]).map(entry => ({
+        ...entry,
+        sequence: 5,
+        start_sequence: 5,
+      }));
+      return new Promise(resolve => {
+        answerOlder = () => resolve({ ...newest, entries, has_older: false });
+      });
+    };
+    const { store, stop } = open();
+    await advance(0);
+    const older = store.loadOlder();
+    streams.at(-1)!.handlers.onEvent(delta(answer(21, "New text")));
+    answerOlder();
+    await older;
+
+    expect(texts(store)).toEqual(["The first prompt.", "Find the lost events.", "New text"]);
+    stop();
+  });
+
+  it("Should apply no frame after the session moved away or the screen closed", async () => {
+    const { store, stop, open, streams } = setup();
+    await advance(0);
+    const moved = {
+      type: "data-compozy-event",
+      data: {
+        type: "session.moved",
+        raw: {
+          move_id: "mv_1",
+          role: "source",
+          source: { computer_id: REF.computerId, computer_name: "Studio", session_id: "ses_a" },
+          target: { computer_id: "cmp_home", computer_name: "Home iMac", session_id: "ses_b" },
+        },
+      },
+    };
+    const entry = { message: agentMessage("msg_2", [moved]), sequence: 21, start_sequence: 20 };
+    streams[0]!.handlers.onEvent(delta(entry));
+    streams[0]!.handlers.onEvent(delta(answer(22, "Too late")));
+    await paint();
+    expect(screenState(store)).toEqual({ status: "moved", computerName: "Home iMac" });
+    expect(JSON.stringify(store.getSnapshot().entries)).not.toContain("Too late");
+    stop();
+
+    const next = open();
+    await advance(0);
+    streams.at(-1)!.handlers.onEvent(delta(answer(21, "Too late")));
+    next.stop();
+    await paint();
+    expect(next.store.getSnapshot().entries).toEqual([]);
   });
 
   it("Should read its status only for a change that can concern it", async () => {
@@ -370,6 +485,7 @@ describe("SessionStore prompts (US-014)", () => {
     streams[0]!.handlers.onEvent(
       delta({ message: userMessage(messageId, "Continue"), sequence: 30, start_sequence: 30 })
     );
+    await paint();
     expect(outgoing(store)).toEqual([]);
     expect(queued(store)).toEqual([]);
     expect(texts(store)).toContain("Continue");

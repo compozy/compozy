@@ -1,14 +1,10 @@
 import {
-  INITIAL_TRANSCRIPT_STREAM_STATE,
   SESSION_MOVED_EVENT_TYPE,
-  applyTranscriptDelta,
-  applyTranscriptSnapshot,
   entriesSessionMoveEvents,
   flattenTranscriptEntries,
   nextTranscriptPageParam,
   reconcileTranscriptTail,
   reduceTranscriptStream,
-  transcriptFrameCanApply,
   transcriptPageFromResponse,
   transcriptPageMatchesFence,
   transcriptStreamCursor,
@@ -16,7 +12,6 @@ import {
   type TranscriptPageParam,
   type TranscriptPages,
   type TranscriptStreamAction,
-  type TranscriptStreamState,
 } from "@compozy/client-core";
 import { AppState } from "react-native";
 
@@ -31,33 +26,16 @@ import type {
   TranscriptMessage,
 } from "@/data/sessions";
 import { pacedRuns } from "@/lib/paced-runs";
+import { PaintBatch } from "@/lib/paint-batch";
 
 import type { ComposerDraft } from "./composer/composer-store";
 import { QueueActions } from "./composer/queue-actions";
-import type { QueuedPrompt } from "./composer/queued-prompts";
 import type { SendFeedback } from "./composer/send-feedback";
 import type { PromptOutbox, PromptOutboxView, SendOptions } from "./prompt-outbox";
 import { sessionOutbox, type SessionOutboxDeps } from "./session-outbox";
+import { FIRST_SNAPSHOT, type SessionSnapshot } from "./session-snapshot";
 import { shareLoadedEntries } from "./share-equal";
-import type { OutgoingPrompt } from "./transcript/outgoing-message";
-
-export interface SessionSnapshot {
-  /** "unreachable" only when nothing loaded yet. A loaded transcript stays on the screen. */
-  status: "loading" | "unreachable" | "ready";
-  stream: TranscriptStreamState;
-  entries: TranscriptEntry<TranscriptMessage>[];
-  summary: SessionSummary | null;
-  /** The user's prompts on their way, or not sent. They show below the transcript. */
-  outgoing: OutgoingPrompt[];
-  /** The computer's queue in its order. It shows above the composer. */
-  queued: QueuedPrompt[];
-  /** What happened to the last prompt, for a short time. */
-  feedback: SendFeedback | null;
-  loadingOlder: boolean;
-  /** The first message of the session is loaded. */
-  atStart: boolean;
-  stopping: boolean;
-}
+import { applyTranscriptFrames } from "./transcript-frames";
 
 const SUMMARY_POLL_MS = 10_000;
 /** A turn reports changes all the time, and each read asks for the status and the queue. */
@@ -66,25 +44,12 @@ const REOPEN_MIN_MS = 1_000;
 const REOPEN_MAX_MS = 15_000;
 const FEEDBACK_MS = 6_000;
 
-const FIRST: SessionSnapshot = {
-  status: "loading",
-  stream: INITIAL_TRANSCRIPT_STREAM_STATE,
-  entries: [],
-  summary: null,
-  outgoing: [],
-  queued: [],
-  feedback: null,
-  loadingOlder: false,
-  atStart: false,
-  stopping: false,
-};
-
 /**
  * One open session: its transcript with the live stream, its status, and the prompts on their way
  * (US-013 to US-015). The transcript pages own the resume cursor, so a drop loses no event.
  */
 export class SessionStore {
-  private snapshot = FIRST;
+  private snapshot = FIRST_SNAPSHOT;
   private pages: TranscriptPages<TranscriptMessage> | undefined;
   private queue: QueuedInput[] = [];
   private shown: ReadonlySet<string> = new Set();
@@ -99,6 +64,8 @@ export class SessionStore {
   private running = false;
   private connecting: Promise<void> | null = null;
   private stream: StreamHandle | null = null;
+  /** The frames of `stream` that wait for the next paint. */
+  private readonly frames = new PaintBatch<TranscriptFrame>(frames => this.applyFrames(frames));
   private watch: StreamHandle | null = null;
   private stopListening: (() => void) | null = null;
   private poll: ReturnType<typeof setInterval> | null = null;
@@ -172,6 +139,7 @@ export class SessionStore {
     try {
       const { beforeSequence } = next;
       const response = await this.deps.api.transcript(this.ref, { beforeSequence });
+      this.frames.drain();
       const current = this.olderPage();
       const same = current?.beforeSequence === beforeSequence;
       // A rewind or a long live turn can change the history during the read.
@@ -248,7 +216,7 @@ export class SessionStore {
     this.queue = [];
     this.shown = new Set();
     this.seenAt = null;
-    this.snapshot = FIRST;
+    this.snapshot = FIRST_SNAPSHOT;
   }
 
   private startPoll() {
@@ -281,6 +249,7 @@ export class SessionStore {
     try {
       const response = await this.deps.api.transcript(this.ref);
       if (!this.running) return;
+      this.frames.drain();
       this.followMoves(response.entries);
       const entries = shareLoadedEntries(this.pages, response.entries);
       const tail = transcriptPageFromResponse({ ...response, entries });
@@ -311,15 +280,19 @@ export class SessionStore {
       transcriptStreamCursor(this.pages),
       {
         onEvent: frame => {
-          if (this.stream === handle) this.applyFrame(frame);
+          if (this.stream === handle) this.frames.push(frame);
         },
         onError: error => {
           if (this.stream !== handle || isSuspended(error)) return;
+          // The frames came before the error. One of them can end this stream.
+          this.frames.drain();
+          if (this.stream !== handle) return;
           this.dispatch({ type: "error" });
           // The session can be gone. The stream error alone does not say so.
           void this.readSummary();
         },
         onClose: () => {
+          if (this.stream === handle) this.frames.drain();
           if (this.stream !== handle) return;
           this.stream = null;
           this.reopenLater();
@@ -330,6 +303,7 @@ export class SessionStore {
   }
 
   private closeStream() {
+    this.frames.clear();
     if (this.reopenTimer) clearTimeout(this.reopenTimer);
     this.reopenTimer = null;
     this.stream?.close();
@@ -346,23 +320,18 @@ export class SessionStore {
     this.reopenDelay = Math.min(this.reopenDelay * 2, REOPEN_MAX_MS);
   }
 
-  private applyFrame(frame: TranscriptFrame) {
-    const payload = frame.kind === "snapshot" ? frame.snapshot : frame.delta;
-    if (!transcriptFrameCanApply(this.pages, payload)) {
-      // The frame belongs to another history, such as after a rewind. Read the history again.
-      this.closeStream();
-      this.pages = undefined;
-      void this.connect();
-      return;
+  private applyFrames(frames: readonly TranscriptFrame[]) {
+    const applied = applyTranscriptFrames(this.pages, this.snapshot.stream, frames);
+    if (applied.pages && applied.pages !== this.pages) {
+      this.reopenDelay = REOPEN_MIN_MS;
+      this.setPages(applied.pages, { stream: applied.stream });
     }
-    this.reopenDelay = REOPEN_MIN_MS;
-    this.dispatch({ type: "event", moveEvents: entriesSessionMoveEvents(payload.entries) });
-    const entries = shareLoadedEntries(this.pages, payload.entries);
-    this.setPages(
-      frame.kind === "snapshot"
-        ? applyTranscriptSnapshot(this.pages, { ...frame.snapshot, entries }, frame.cursor)
-        : applyTranscriptDelta(this.pages, { ...frame.delta, entries }, frame.cursor)
-    );
+    if (!this.available()) this.closeStream();
+    if (!applied.otherHistory) return;
+    // Read the history again.
+    this.closeStream();
+    this.pages = undefined;
+    void this.connect();
   }
 
   private olderPage(): TranscriptPageParam {
@@ -370,7 +339,10 @@ export class SessionStore {
     return oldest && nextTranscriptPageParam(oldest);
   }
 
-  private setPages(pages: TranscriptPages<TranscriptMessage>) {
+  private setPages(
+    pages: TranscriptPages<TranscriptMessage>,
+    change: Partial<SessionSnapshot> = {}
+  ) {
     this.pages = pages;
     const entries = flattenTranscriptEntries(pages);
     if (entries !== this.snapshot.entries) {
@@ -379,7 +351,7 @@ export class SessionStore {
       );
       this.outbox.settle(this.shown);
     }
-    this.publish({ status: "ready", entries, atStart: !this.olderPage() });
+    this.publish({ ...change, status: "ready", entries, atStart: !this.olderPage() });
   }
 
   private available(): boolean {
@@ -447,6 +419,8 @@ export class SessionStore {
         this.deps.api.queuedPrompts(this.ref).catch(() => null),
       ]);
       if (!this.running) return;
+      // These frames are older than the answer, and a stopped session closes its stream.
+      this.frames.drain();
       const wasStopped = this.snapshot.summary?.state === "stopped";
       if (queue) {
         this.queue = queue;
