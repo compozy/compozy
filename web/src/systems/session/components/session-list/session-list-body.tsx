@@ -335,7 +335,8 @@ function SessionListMultiComputerContent(
         onSelectSession={onSelectSession}
         onThreadBranchChange={onThreadBranchChange}
         scope={scope}
-        search={search}
+        // The settled text: the placement in `filterParams` belongs to it, not to the draft.
+        search={view.groupFilters.q ?? ""}
         sectionRank={index}
         sessionActions={sessionActions}
         shelf={view.shelf}
@@ -441,7 +442,9 @@ export function SessionListMultiComputerBody(props: SessionListMultiComputerBody
   } = props;
   const separate = scopedSource === null && computersLayout === "separate";
   const together = scopedSource === null && computersLayout === "together";
-  const emptyMessage = emptySessionListMessage(props.search.trim(), view, locale);
+  // The computers still answer the text before this one, so nothing on screen tells about this one.
+  const settled = props.search.trim() === (view.groupFilters.q ?? "").trim();
+  const emptyMessage = settled ? emptySessionListMessage(props.search.trim(), view, locale) : null;
   const togetherLabelHealth = together
     ? summarizeLabelSourceHealth({
         labelSources: view.labelSources,

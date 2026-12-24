@@ -51,9 +51,7 @@ func normalizeListQuery(query ListQuery) (ListQuery, error) {
 	if err := query.NormalizeFacets(); err != nil {
 		return ListQuery{}, err
 	}
-	if err := normalizeListSearch(&query); err != nil {
-		return ListQuery{}, err
-	}
+	normalizeListSearch(&query)
 	badges, err := ParseBadgeFilters(badgeStrings(query.Badges))
 	if err != nil {
 		return ListQuery{}, fmt.Errorf("%w: %w", ErrListQueryInvalid, err)
@@ -154,19 +152,14 @@ func explicitSessionLookup(query ListQuery) bool {
 		query.Pinned == PinnedOnly
 }
 
-func normalizeListSearch(query *ListQuery) error {
-	query.SearchFields = strings.TrimSpace(query.SearchFields)
-	if query.SearchFields != "" && query.SearchFields != sessionCatalogSearchTitleAgent {
-		return fmt.Errorf("%w: unsupported search_fields %q", ErrListQueryInvalid, query.SearchFields)
-	}
+func normalizeListSearch(query *ListQuery) {
 	query.Search = strings.TrimSpace(query.Search)
-	if query.SearchFields == sessionCatalogSearchTitleAgent {
+	if query.SearchTitleAgent {
 		query.Search = store.LowerSessionCatalogSearchText(query.Search)
 	} else {
 		query.Search = strings.ToLower(query.Search)
 	}
 	query.parsedSearch = parseListSearch(query.Search)
-	return nil
 }
 
 func sessionMatchesListQuery(info *Info, query *ListQuery, now time.Time) bool {

@@ -415,8 +415,8 @@ function compatibleOfflinePopulation(cached: SessionListFilters, wanted: Session
 }
 
 /**
- * A search reads every shelf and every worktree. The rows that the narrower list left in the cache
- * are part of that answer, so its population counts as the wider one.
+ * A search reads every shelf, every worktree and every thread. The rows that the narrower list left
+ * in the cache are part of that answer, so its population counts as the wider one.
  */
 function widenedLike(cached: SessionListFilters, wanted: SessionListFilters): SessionListFilters {
   if (!wanted.q) return cached;
@@ -425,5 +425,6 @@ function widenedLike(cached: SessionListFilters, wanted: SessionListFilters): Se
     archive: cached.archive ?? (wanted.archive === "include" ? "include" : undefined),
     later: cached.later ?? (wanted.later === "include" ? "include" : undefined),
     worktree: wanted.worktree ? cached.worktree : undefined,
+    instance_threads: wanted.instance_threads ? cached.instance_threads : undefined,
   });
 }

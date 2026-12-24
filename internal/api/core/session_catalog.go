@@ -199,7 +199,7 @@ func (h *BaseHandlers) parseSessionListQuery(c *gin.Context) (session.ListQuery,
 		RootSessionID:    strings.TrimSpace(c.Query("root")),
 		// Lists every session outside one tree, such as the parents a session may move under.
 		ExcludeRootSessionID: strings.TrimSpace(c.Query("exclude_root")),
-		SearchFields:         strings.TrimSpace(c.Query("search_fields")),
+		SearchTitleAgent:     flags.searchTitleAgent,
 		Search:               strings.TrimSpace(c.Query("q")),
 		Resumable:            flags.resumable,
 		AttentionOnly:        flags.attentionOnly,
@@ -261,6 +261,7 @@ type sessionListFlags struct {
 	includeAncestors bool
 	resumable        bool
 	attentionOnly    bool
+	searchTitleAgent bool
 }
 
 func parseSessionListFlags(c *gin.Context) (sessionListFlags, error) {
@@ -281,6 +282,11 @@ func parseSessionListFlags(c *gin.Context) (sessionListFlags, error) {
 		}
 		*flag.target = value
 	}
+	titleAgent, err := session.ParseListSearchFields(c.Query("search_fields"))
+	if err != nil {
+		return sessionListFlags{}, err
+	}
+	flags.searchTitleAgent = titleAgent
 	return flags, nil
 }
 

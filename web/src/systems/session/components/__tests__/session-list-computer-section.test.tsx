@@ -8,10 +8,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { UIProvider } from "@compozy/ui";
 
 import { WindowScopeContext } from "@/hooks/use-window-scope";
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { computersListOptions } from "@/systems/computers/lib/query-options";
+import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
 import {
   LOCAL_COMPUTER,
   makeComputerFixture,
@@ -33,6 +35,7 @@ import { SessionLabelPickerContext } from "../../contexts/session-label-picker-c
 import { SessionListGroupSelectionContext } from "../../contexts/session-list-group-selection-context-value";
 import { useSessionListComputerView } from "../../hooks/use-session-list-computer-view";
 import { useSessionListSelection } from "../../hooks/use-session-list-selection";
+import { useSessionListView } from "../../hooks/use-session-list-view";
 import { sessionSidebarStore } from "../../hooks/use-session-sidebar-state";
 import { sessionCatalogOptions } from "../../lib/session-catalog-options";
 import { SessionListComputerContext } from "../../lib/session-list-computer";
@@ -51,6 +54,7 @@ import {
 } from "../../lib/session-offline-catalog";
 import { sessionRowKey } from "../../lib/session-row-ref";
 import { sessionListViewFixture } from "../../mocks/session-list-view-fixtures";
+import { SessionList } from "../session-list/session-list";
 import { SessionListGroupBody } from "../session-list/session-list-group-body";
 import { SessionListRow } from "../session-list/session-list-row";
 import {
@@ -372,6 +376,138 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       client: offlineClient,
     });
     expect(noMatchRender.container).toBeEmptyDOMElement();
+  });
+
+  // Invariant: the text and the placement of a section belong to the same read. A draft that the
+  // list does not read yet hides no section and says nothing about its matches (BR-8).
+  it("Should keep the sections of a Drawer list until its text settles", async () => {
+    clearActiveWorkspaceSelection();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const scopeId = "separate-drawer-draft-search";
+    const registry = {
+      local: DEFAULT_COMPUTERS_LIST.local,
+      computers: [
+        {
+          ...DEFAULT_COMPUTERS_LIST.computers[0]!,
+          id: "cmp_studio",
+          name: "Studio",
+          status: "connected" as const,
+          enabled: true,
+        },
+      ],
+    };
+    client.setQueryData(computersListOptions(true).queryKey, registry);
+    sessionSidebarStore.trigger.groupByChanged({ scopeId, groupBy: "project" });
+    sessionSidebarStore.trigger.computersChanged({ scopeId, computers: "separate" });
+    sessionSidebarStore.trigger.alwaysOnChanged({ scopeId, alwaysOn: "drawer" });
+
+    const main = { ...primarySessionFixture, id: "main", name: "Audit", workspace_id: "ws_studio" };
+    const searches: URL[] = [];
+    const json = (body: unknown, status = 200) => Response.json(body, { status });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
+      const { pathname, searchParams } = url;
+      const studio = pathname.startsWith("/c/cmp_studio/");
+      const path = pathname.replace("/c/cmp_studio", "");
+      // Each computer holds always-on agents only, so a placed read has no rows.
+      const placed = searchParams.get("instance_threads") === "exclude";
+      const all = studio && !placed ? 1 : 0;
+      if (path === "/api/computers") return json(registry);
+      if (path === "/api/profiles/selection") return json({ active: "default", view: "default" });
+      if (path === "/api/profiles")
+        return json([{ id: "default", name: "default", default: true }]);
+      if (path === "/api/workspaces") {
+        return json({
+          workspaces: studio ? [{ id: "ws_studio", name: "Studio app", root_dir: "/tmp/app" }] : [],
+        });
+      }
+      if (path === "/api/agent-instances") {
+        return json({ instances: [], next_cursor: "", max_active_instances: 0, active_count: 0 });
+      }
+      if (path === "/api/session-labels") {
+        return json({
+          revision: "c1",
+          groups: [],
+          labels: [],
+          page: { has_more: false, limit: 100 },
+        });
+      }
+      if (path === "/api/settings/shell") return json({ config: { sessions: {} } });
+      if (path === "/api/sessions/folders") return json({ folders: [] });
+      if (path === "/api/sessions/facets") {
+        const facets = {
+          all,
+          working: 0,
+          needs_you: 0,
+          idle: all,
+          finished: 0,
+          terminal_approvals: 0,
+          instances_needing_attention: 0,
+          board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 0 },
+        };
+        return json({
+          facets,
+          by_workspace: all > 0 ? [{ workspace_id: "ws_studio", facets }] : [],
+          by_profile: [],
+          later: 0,
+          ...(placed ? { instance_threads: "exclude" } : {}),
+        });
+      }
+      if (path === "/api/sessions") {
+        if (searchParams.has("q")) searches.push(url);
+        const sessions = searchParams.get("pinned") === "only" || all === 0 ? [] : [main];
+        return json({
+          sessions,
+          page: { has_more: false, next_cursor: "", limit: 50, total: sessions.length },
+        });
+      }
+      return json({ error: "not found" }, 404);
+    });
+
+    function DrawerList() {
+      const view = useSessionListView({ scope: { kind: "all" } });
+      return (
+        <SessionList
+          collapsedThreadIds={[]}
+          disconnected={false}
+          onNewSession={vi.fn()}
+          onSelectSession={vi.fn()}
+          onThreadBranchChange={vi.fn()}
+          sessionActions={sessionLifecycleActionsFixture()}
+          sessions={view.catalog?.sessions ?? []}
+          subagentThreadIds={[]}
+          testIdPrefix="drawer"
+          view={view}
+        />
+      );
+    }
+
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <WindowScopeContext value={scopeId}>
+              <DrawerList />
+            </WindowScopeContext>
+          </UIProvider>
+        </QueryClientProvider>
+      );
+      const toggle = () => screen.getByTestId("drawer-computer-cmp_studio-toggle");
+      await waitFor(() => expect(toggle()).toHaveTextContent(/0$/));
+
+      fireEvent.change(screen.getByRole("searchbox", { name: "Search sessions" }), {
+        target: { value: "Audit" },
+      });
+      expect(toggle()).toBeInTheDocument();
+      expect(screen.queryByText(/^No sessions match/)).not.toBeInTheDocument();
+
+      await waitFor(() => expect(toggle()).toHaveTextContent(/1$/));
+      expect(searches.some(url => url.pathname.startsWith("/c/cmp_studio/"))).toBe(true);
+      expect(searches.filter(url => url.searchParams.has("instance_threads"))).toEqual([]);
+    } finally {
+      fetchSpy.mockRestore();
+      client.clear();
+    }
   });
 
   it("Should select the same Profile group from both computer sections", () => {

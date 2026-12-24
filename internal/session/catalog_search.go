@@ -1,6 +1,7 @@
 package session
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +18,27 @@ func sessionCatalogDisplayTitle(info *Info) string {
 		return name
 	}
 	return "New session"
+}
+
+// ParseListSearchFields reads the search_fields parameter. It reports whether the search reads the
+// visible title and the agent instead of the default fields.
+func ParseListSearchFields(value string) (titleAgent bool, err error) {
+	switch fields := strings.TrimSpace(value); fields {
+	case "":
+		return false, nil
+	case sessionCatalogSearchTitleAgent:
+		return true, nil
+	default:
+		return false, fmt.Errorf("%w: unsupported search_fields %q", ErrListQueryInvalid, fields)
+	}
+}
+
+// searchFields gives the search_fields value that the cursor fingerprint has.
+func (query *ListQuery) searchFields() string {
+	if query.SearchTitleAgent {
+		return sessionCatalogSearchTitleAgent
+	}
+	return ""
 }
 
 // listSearch is the parsed form of ListQuery.Search. It does not change after the parse.
@@ -39,7 +61,7 @@ func sessionMatchesSearch(info *Info, query *ListQuery) bool {
 		return true
 	}
 	fields := []string{info.ID, info.Name, info.AgentName, info.Provider}
-	if query.SearchFields == sessionCatalogSearchTitleAgent {
+	if query.SearchTitleAgent {
 		fields = []string{sessionCatalogDisplayTitle(info), info.AgentName}
 	}
 	branches, numbers := sessionLinkedWorkSearchFields(info)

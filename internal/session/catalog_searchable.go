@@ -46,7 +46,7 @@ func (m *Manager) SearchableSessions(ctx context.Context, query ListQuery) (Sear
 	if ctx == nil {
 		return SearchableCatalog{}, fmt.Errorf("%w: context is required", ErrListQueryInvalid)
 	}
-	query.SearchFields = sessionCatalogSearchTitleAgent
+	query.SearchTitleAgent = true
 	normalized, err := normalizeListQuery(query)
 	if err != nil {
 		return SearchableCatalog{}, err
