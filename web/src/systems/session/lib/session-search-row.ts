@@ -48,6 +48,8 @@ export interface SessionSearchResultView {
   readonly title: readonly SessionSearchSegment[];
   readonly agentName: string;
   readonly badge?: SessionPayload["badge"];
+  /** The child session that has the best message, when the title matched. */
+  readonly matchedChild?: { readonly title: string; readonly agentName: string };
   /** The time of the message, or of the last activity when the title matched. */
   readonly at?: string;
   readonly said?: SessionSearchSaid;
@@ -111,9 +113,13 @@ export function sessionSearchTitleView(
   row: SessionSearchSessionRow,
   context: SessionSearchRowContext = {}
 ): SessionSearchResultView {
-  const { session, child } = row;
+  const { session, child, match } = row;
+  const childTitle = match?.session_title?.trim();
   return {
     ...sessionFacts(row, context),
+    matchedChild: childTitle
+      ? { title: childTitle, agentName: match?.agent_name?.trim() ?? "" }
+      : undefined,
     title: row.title_segments.length > 0 ? row.title_segments : plainTitle(session, context),
     at: session.updated_at,
     // The title that matched is the one of a child, so the row says which.

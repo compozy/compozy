@@ -30,9 +30,10 @@ export interface SessionSearchPreviewProps {
 }
 
 /** The session that holds the message: the child when the match is in one. */
-function conversationOf({ said, title, used, agentName }: SessionSearchResultView) {
+function conversationOf({ said, title, used, agentName, matchedChild }: SessionSearchResultView) {
   const child =
     used?.child ??
+    matchedChild ??
     (said?.childTitle ? { title: said.childTitle, agentName: said.agentName } : undefined);
   return {
     title: child?.title ?? title.map(segment => segment.text).join(""),

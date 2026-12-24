@@ -178,7 +178,11 @@ const paletteMocks = vi.hoisted(() => {
     linkedCounts: vi.fn<(linked: unknown) => void>(),
     /** How the answer of a search read its filters. */
     searchFilters: [] as SessionSearchQueryFilter[],
+    previewStepped: false,
     previewAuthor: vi.fn<(from: string | null) => void>(),
+    previewTarget: vi.fn<(target: unknown) => void>(),
+    /** The best message of each session whose title matches. */
+    titleMatch: null as null | Record<string, unknown>,
     sessionsLoading: false,
     sessionsWorkspaceId: vi.fn(),
     sessionsFilters: vi.fn(),
@@ -322,7 +326,13 @@ vi.mock("@/systems/session", async importOriginal => ({
           session =>
             searched && `${session.name} ${session.agent_name}`.toLowerCase().includes(words)
         )
-        .map(session => ({ session, title_segments: [], match_count: 0, score: 1 })),
+        .map(session => ({
+          session,
+          title_segments: [],
+          ...(paletteMocks.titleMatch ? { match: paletteMocks.titleMatch } : {}),
+          match_count: paletteMocks.titleMatch ? 1 : 0,
+          score: 1,
+        })),
       messages: paletteMocks.messages
         .filter(message => searched && message.text.toLowerCase().includes(words))
         .map(({ session, sequence, text: sentence, computer }) => ({
@@ -350,8 +360,17 @@ vi.mock("@/systems/session", async importOriginal => ({
       failed: false,
     };
   },
-  useSessionSearchPreview: ({ selected, from }: { selected: string; from: string | null }) => {
+  useSessionSearchPreview: ({
+    selected,
+    targetOf,
+    from,
+  }: {
+    selected: string;
+    targetOf: (value: string) => unknown;
+    from: string | null;
+  }) => {
     paletteMocks.previewAuthor(from);
+    paletteMocks.previewTarget(targetOf(selected));
     return paletteMocks.previewSequence === null
       ? null
       : {
@@ -363,7 +382,7 @@ vi.mock("@/systems/session", async importOriginal => ({
           position: 1,
           matchCount: 2,
           first: true,
-          stepped: false,
+          stepped: paletteMocks.previewStepped,
           next: paletteMocks.nextMatch,
           previous: paletteMocks.previousMatch,
         };
@@ -887,7 +906,10 @@ function resetPaletteHarness() {
   paletteMocks.linkedSearches.mockClear();
   paletteMocks.linkedCounts.mockClear();
   paletteMocks.searchFilters = [];
+  paletteMocks.previewStepped = false;
   paletteMocks.previewAuthor.mockClear();
+  paletteMocks.previewTarget.mockClear();
+  paletteMocks.titleMatch = null;
   paletteMocks.sessionsLoading = false;
   paletteMocks.sessionsWorkspaceId.mockClear();
   paletteMocks.sessionsFilters.mockClear();
@@ -2417,6 +2439,51 @@ describe("palette nested views", () => {
 
       await user.type(input, " from:");
       expect(paletteMocks.linkedCounts).toHaveBeenLastCalledWith(linked);
+    }
+  );
+
+  it.each([
+    {
+      name: "its own session",
+      stepped: false,
+      opened: { sessionId: "parent", agentName: "claude" },
+    },
+    {
+      name: "the child at the match that the operator went to",
+      stepped: true,
+      opened: {
+        sessionId: "child",
+        agentName: "reviewer",
+        find: { text: "payments", sequence: 7 },
+      },
+    },
+  ])(
+    "Should preview the child that has the match of a title and open $name",
+    async ({ stepped, opened }) => {
+      const user = userEvent.setup();
+      paletteMocks.previewSequence = 7;
+      paletteMocks.previewStepped = stepped;
+      paletteMocks.sessions = [paletteSession({ id: "parent", name: "Payments" })];
+      paletteMocks.titleMatch = {
+        session_id: "child",
+        session_title: "Refund worker",
+        agent_name: "reviewer",
+        sequence: 7,
+      };
+      renderPalette();
+      await user.type(await pushSessionsView(user), "payments");
+
+      await waitFor(() =>
+        expect(paletteMocks.previewTarget).toHaveBeenLastCalledWith(
+          expect.objectContaining({ sessionId: "child", sequence: 7 })
+        )
+      );
+      expect(screen.getByRole("region", { name: "Preview of Refund worker" })).toBeInTheDocument();
+      await user.keyboard("{Enter}");
+      expect(paletteMocks.jumpToSession).toHaveBeenCalledExactlyOnceWith({
+        ...opened,
+        workspaceId: "workspace:alpha",
+      });
     }
   );
 

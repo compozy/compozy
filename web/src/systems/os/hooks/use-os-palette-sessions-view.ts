@@ -173,6 +173,22 @@ function previewSources(
   return new Map(results.map(result => [paletteSessionRowValue(result), { result, words, from }]));
 }
 
+/**
+ * The result with the match that the preview is on. A title row opens its own session: a match of a
+ * child opens the child only after the operator goes to it.
+ */
+function atPreviewedMatch(
+  { result, words }: PaletteSessionPreviewSource,
+  { sequence, stepped }: Pick<SessionSearchPreviewModel, "sequence" | "stepped">
+): PaletteSearchResult {
+  const { match, sessionId, agentName } = result;
+  if (sequence === null) return result;
+  const find = { text: words, sequence };
+  if (match === undefined || match.sessionId === sessionId) return { ...result, find };
+  if (!stepped) return result;
+  return { ...result, sessionId: match.sessionId, agentName: match.agentName || agentName, find };
+}
+
 /** A value of a filter shows the first session that stays with it. */
 function suggestionPreviews(
   suggestions: readonly PaletteFilterSuggestion[],
@@ -286,7 +302,6 @@ export function useOsPaletteSessionsView({
     },
     suggestions,
     placeOf: result => placeOfResult(result, naming),
-    openAt: ({ result, words }, { sequence }) =>
-      openResult(sequence === null ? result : { ...result, find: { text: words, sequence } }),
+    openAt: (source, preview) => openResult(atPreviewedMatch(source, preview)),
   };
 }

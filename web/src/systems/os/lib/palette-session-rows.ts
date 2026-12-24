@@ -28,6 +28,8 @@ export interface PaletteSearchResult extends OsPaletteSessionResult {
   /** The profile that owns the session, for a read of its conversation. */
   readonly profile: string;
   readonly view: SessionSearchResultView;
+  /** The best message of a session whose title matched. It can be in a child session. */
+  readonly match?: SessionSearchDestination;
 }
 
 /** `#944` when the query is that number and the session's lead carries it; never a guess. */
@@ -160,13 +162,20 @@ function eachSession<T extends SearchRow>(rows: readonly T[]): T[] {
 
 /** Sessions that the text names, in the order of the search. */
 export function projectPaletteTitleResults(
-  results: Pick<SessionSearchResults, "sessions">,
+  results: Pick<SessionSearchResults, "sessions" | "query">,
   options: ProjectPaletteSessionsOptions
 ): PaletteSearchResult[] {
   const read = searchRowReader(options);
   return eachSession(results.sessions).map(row => {
     const { context, target } = read(row);
-    return { ...target, view: sessionSearchTitleView(row, context) };
+    const { session, match } = row;
+    return {
+      ...target,
+      view: sessionSearchTitleView(row, context),
+      ...(match
+        ? { match: sessionSearchDestination({ session, match }, options.query, results.query) }
+        : {}),
+    };
   });
 }
 

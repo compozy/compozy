@@ -5,9 +5,10 @@ import { compozyApiMock } from "@/storybook/openapi-msw";
 import { distinctNeedles } from "../lib/session-search-text";
 import type {
   SessionSearchIndexSummary,
-  SessionSearchMessageResult,
+  SessionSearchMatch,
   SessionSearchResponse,
   SessionSearchSegment,
+  SessionSearchSessionResult,
   SessionSearchTargetResult,
 } from "../types";
 import { sessionFixtures } from "./fixtures";
@@ -68,31 +69,36 @@ export function searchFixtureSnippet(text: string, words: readonly string[], lea
   return first <= lead ? line : `…${line.slice(line.indexOf(" ", first - lead) + 1)}`;
 }
 
-function messageResult(
+function bestMatch(
   { session }: SearchableSession,
   matches: readonly SearchableMessage[],
-  words: readonly string[],
-  score: number
-): SessionSearchMessageResult {
+  words: readonly string[]
+): SessionSearchMatch {
   // The words of the operator stand for the session before those of anybody else.
   const best = matches.find(message => message.author === "operator") ?? matches[0]!;
   const text = searchFixtureSnippet(best.text, words);
   return {
-    session,
-    match: {
-      session_id: best.child?.id ?? session.id,
-      sequence: best.sequence,
-      author: best.author,
-      at: best.at,
-      agent_name: best.child?.agentName ?? session.agent_name,
-      session_title: best.child?.title,
-      sender_title: best.senderTitle,
-      snippet: text,
-      segments: searchFixtureSegments(text, words),
-    },
-    match_count: matches.length,
-    score,
+    session_id: best.child?.id ?? session.id,
+    sequence: best.sequence,
+    author: best.author,
+    at: best.at,
+    agent_name: best.child?.agentName ?? session.agent_name,
+    session_title: best.child?.title,
+    sender_title: best.senderTitle,
+    snippet: text,
+    segments: searchFixtureSegments(text, words),
   };
+}
+
+/** The best message of a title row: one of the session itself before any one of a child. */
+function titleMatch(
+  entry: SearchableSession,
+  matches: readonly SearchableMessage[],
+  words: readonly string[]
+): Pick<SessionSearchSessionResult, "match"> {
+  if (matches.length === 0) return {};
+  const own = matches.filter(({ child }) => child === undefined);
+  return { match: bestMatch(entry, own.length > 0 ? own : matches, words) };
 }
 
 /** The last use of a target that has the text of a `file:` or of a `cmd:`. */
@@ -150,11 +156,17 @@ export function searchSessionFixtures(
       response.sessions.push({
         session: entry.session,
         title_segments: searchFixtureSegments(title, words),
+        ...titleMatch(entry, matches, words),
         match_count: matches.length,
         score,
       });
     } else if (matches.length > 0) {
-      response.messages.push(messageResult(entry, matches, words, score));
+      response.messages.push({
+        session: entry.session,
+        match: bestMatch(entry, matches, words),
+        match_count: matches.length,
+        score,
+      });
     }
   }
   return response;

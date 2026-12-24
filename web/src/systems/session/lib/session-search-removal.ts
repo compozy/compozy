@@ -68,8 +68,8 @@ function showsSession({ queryKey, state }: Query, ids: ReadonlySet<string>): boo
   const answer = state.data as SessionSearchAnswer | undefined;
   if (answer === undefined) return false;
   return (
-    answer.sessions.some(({ session, child }) =>
-      [session.id, child?.session_id].some(id => id !== undefined && ids.has(id))
+    answer.sessions.some(({ session, child, match }) =>
+      [session.id, child?.session_id, match?.session_id].some(id => id !== undefined && ids.has(id))
     ) ||
     [...answer.messages, ...answer.targets].some(
       ({ session, match }) => ids.has(session.id) || ids.has(match.session_id)

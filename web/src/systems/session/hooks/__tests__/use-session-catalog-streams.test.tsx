@@ -1563,8 +1563,14 @@ describe("useSessionCatalogStreams", () => {
     });
     const shownKey = sessionKeys.search({ q: "shown" });
     const unseenKey = sessionKeys.search({ q: "unseen" });
+    const titleKey = sessionKeys.search({ q: "title" });
     const otherKey = sessionKeys.search({ q: "other" });
     queryClient.setQueryData(unseenKey, answerWith(SESSION_ID));
+    queryClient.setQueryData(titleKey, {
+      sessions: [{ session: { id: "root" }, match: { session_id: SESSION_ID } }],
+      messages: [],
+      targets: [],
+    });
     queryClient.setQueryData(otherKey, answerWith("sess-other"));
     const answers: Array<(value: ReturnType<typeof answerWith>) => void> = [];
     const read = vi.fn(
@@ -1592,6 +1598,7 @@ describe("useSessionCatalogStreams", () => {
     // The first answer started before the change, so it rereads once after it comes.
     act(() => change("upserted"));
     expect(queryClient.getQueryData(unseenKey)).toBeUndefined();
+    expect(queryClient.getQueryData(titleKey)).toBeUndefined();
     expect(queryClient.getQueryData(otherKey)).toBeDefined();
     await act(async () => answers[0]?.(answerWith(SESSION_ID)));
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));

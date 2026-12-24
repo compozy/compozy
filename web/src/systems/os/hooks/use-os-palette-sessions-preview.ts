@@ -13,8 +13,14 @@ function previewTarget({
   computerId,
   profile,
   find,
+  match,
 }: PaletteSearchResult): SessionSearchPreviewTarget {
-  return { sessionId, computerId, profile, sequence: find?.sequence ?? undefined };
+  return {
+    sessionId: match?.sessionId ?? sessionId,
+    computerId,
+    profile,
+    sequence: (match?.find ?? find)?.sequence ?? undefined,
+  };
 }
 
 export interface OsPaletteSessionsPreview {
