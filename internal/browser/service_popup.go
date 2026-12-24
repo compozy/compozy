@@ -72,7 +72,12 @@ func (p *popupPage) FillFocusedIfMatched(
 func (p *popupPage) FenceTakeover(ctx context.Context, epoch uint64) error {
 	p.mu.Lock()
 	p.epoch = epoch
+	closed := p.closed
 	p.mu.Unlock()
+	// A fence after detach would interrupt the opener's title read.
+	if closed {
+		return nil
+	}
 	return p.PageDriver.FenceTakeover(ctx, p.opener.control.Observe().Epoch)
 }
 
