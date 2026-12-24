@@ -129,14 +129,19 @@ const TURN_KIND: Record<TeamSpanKind, TraceTurnKind> = {
 };
 
 /** A call as it was at `at`. A later result is not known yet. */
-function callAt(call: TraceCall, at: number): TraceCall {
-  if (call.end !== null && call.end <= at) return call;
+function callAt(call: TraceCall, at: number, turnOver: boolean): TraceCall {
+  // The end of its turn tells that a call without an end has no result to wait for.
+  if (call.end === null ? turnOver : call.end <= at) return call;
   return { ...call, end: null, state: "running", error: undefined };
 }
 
-function callsAt(calls: readonly TraceCall[], { at, live }: ActivityMoment): readonly TraceCall[] {
+function callsAt(
+  calls: readonly TraceCall[],
+  { at, live }: ActivityMoment,
+  turnOver: boolean
+): readonly TraceCall[] {
   if (live) return calls;
-  return calls.flatMap(call => (call.start <= at ? [callAt(call, at)] : []));
+  return calls.flatMap(call => (call.start <= at ? [callAt(call, at, turnOver)] : []));
 }
 
 function turnState(span: TeamSpan): TraceTurnState {
@@ -157,7 +162,7 @@ function detailOf(
   const calls = trace?.calls.get(span.id);
   if (calls && trace?.status !== "unavailable") {
     return {
-      calls: callsAt(calls, moment),
+      calls: callsAt(calls, moment, span.to !== null),
       partial: trace?.hasOlder === true && trace.oldestTurn === span.id,
     };
   }

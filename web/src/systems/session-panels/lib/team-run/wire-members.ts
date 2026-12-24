@@ -6,7 +6,7 @@ import type {
   TeamAttentionCode,
   TeamGroup,
   TeamMember,
-  TeamTokenRow,
+  TeamOverview,
 } from "./types";
 import {
   blocksOf,
@@ -198,10 +198,10 @@ export function wireAskSessions(blocks: readonly PanelBlock[] | undefined): read
 
 export function wireTokens(
   blocks: readonly PanelBlock[] | undefined
-): readonly TeamTokenRow[] | undefined {
+): Pick<TeamOverview, "tokens" | "tokensCut"> {
   const lists = blocksOf(blocks, "tokens", LIST_BLOCKS);
-  if (lists.length === 0) return undefined;
-  return lists.flatMap(block =>
+  if (lists.length === 0) return {};
+  const tokens = lists.flatMap(block =>
     (block.groups ?? []).flatMap(group =>
       group.rows.map(row => ({
         member: row.title || row.id,
@@ -213,4 +213,5 @@ export function wireTokens(
       }))
     )
   );
+  return { tokens, tokensCut: lists.some(block => block.truncated) || undefined };
 }

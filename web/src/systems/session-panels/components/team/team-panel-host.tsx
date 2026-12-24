@@ -7,6 +7,7 @@ import type { PanelHostView } from "../../hooks/use-panel-host-view";
 import { useTeamNav } from "../../hooks/use-team-nav";
 import { useTeamNow } from "../../hooks/use-team-now";
 import { useTeamParts } from "../../hooks/use-team-parts";
+import { panelTabItem } from "../../lib/panel-tree";
 import { teamLimitsForm } from "../../lib/team-run/to-team-run";
 import type { TeamRun } from "../../lib/team-run/types";
 import { isTeamTabId } from "../../lib/team-run/wire";
@@ -42,7 +43,10 @@ export interface TeamPanelHostProps {
   children: ReactNode;
 }
 
-/** The team presentation of a live panel. Mount it again for another swarm. */
+/**
+ * The team presentation of a live panel. A tab that has no team view keeps its place in the row and
+ * uses the standard renderer. Mount it again for another swarm.
+ */
 export function TeamPanelHost({ run, tree, view, frame, crash, children }: TeamPanelHostProps) {
   const locale = useLocale();
   const { connection, currentTab, host } = view;
@@ -53,7 +57,7 @@ export function TeamPanelHost({ run, tree, view, frame, crash, children }: TeamP
     send: connection.trySendEvent,
   });
   const form = teamLimitsForm(state.heldTabs.tabs.get("overview"));
-  const { limitsOpen, closeLimits, ...navigation } = useTeamNav({
+  const { limitsOpen, closeLimits, leaveViews, ...navigation } = useTeamNav({
     selectTab: view.selectTab,
     openSession: host.onOpenSession,
     hasLimits: form !== undefined && run.state !== "finished" && run.pauseCause !== "finishing",
@@ -89,9 +93,17 @@ export function TeamPanelHost({ run, tree, view, frame, crash, children }: TeamP
           />
         }
         onTabChange={tab => {
-          if (isTeamTabId(tab)) nav.openTab(tab);
+          if (isTeamTabId(tab)) {
+            nav.openTab(tab);
+            return;
+          }
+          leaveViews();
+          view.selectTab(tab);
         }}
-        tabs={run.tabs.map(tab => teamTabItem(tab, locale))}
+        tabs={view.tabs.map(tab => {
+          const info = run.tabs.find(entry => entry.id === tab.id);
+          return info ? teamTabItem(info, locale) : panelTabItem(tab);
+        })}
       >
         {crash ? (
           <PanelDimmed className="flex min-h-0 flex-[1_0_auto] flex-col has-[[data-fill]]:flex-1">

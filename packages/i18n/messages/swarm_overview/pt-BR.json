@@ -149,5 +149,9 @@
     "swarm_overview_tokens_open": "Em andamento",
     "swarm_overview_bring_lead_back_failed": "A sessão do lead não voltou.",
     "swarm_overview_loading_tab": "Carregando {title}",
-    "swarm_overview_new_messages": "Novas mensagens"
+    "swarm_overview_new_messages": "Novas mensagens",
+    "swarm_overview_tab_overview": "Visão geral",
+    "swarm_overview_tab_activity": "Atividade",
+    "swarm_overview_tab_messages": "Conversa",
+    "swarm_overview_tab_members": "Equipe"
 }

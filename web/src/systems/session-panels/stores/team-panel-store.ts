@@ -1,6 +1,6 @@
 import { createStoreLogic } from "@xstate/store";
 
-import type { TeamActivityView, TeamFocus } from "../lib/team-run/types";
+import type { ActivityTarget, TeamFocus } from "../lib/team-run/types";
 
 interface TeamPanelContext {
   /** The member view that covers the tab. */
@@ -37,20 +37,11 @@ export const teamPanelLogic = createStoreLogic({
       requests: context.requests + 1,
       focus: { tab: "overview" as const, key: context.requests + 1, need },
     }),
-    activityRequested: (
-      context,
-      target: { view?: TeamActivityView; at?: number; turn?: string }
-    ) => ({
+    activityRequested: (context, target: ActivityTarget) => ({
       member: null,
       limits: false,
       requests: context.requests + 1,
-      focus: {
-        tab: "activity" as const,
-        key: context.requests + 1,
-        view: target.view,
-        at: target.at,
-        turn: target.turn,
-      },
+      focus: { tab: "activity" as const, key: context.requests + 1, ...target },
     }),
     messagesRequested: (context, target: { message?: number; to?: string }) => ({
       member: null,

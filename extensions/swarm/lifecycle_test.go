@@ -878,8 +878,9 @@ func testPanelStopCause(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r.applySessionActivity(map[string]contracts.AnnotatedSessionSummary{"sess-api": row})
-		roster := panelRoster{statusResult: r}
+		catalog := map[string]contracts.AnnotatedSessionSummary{"sess-api": row}
+		r.applySessionActivity(catalog)
+		roster := panelRoster{statusResult: r, catalog: catalog}
 		member = roster.teamRow(r.Members[1])
 		if r.Members[1].Cause == nil {
 			return ""

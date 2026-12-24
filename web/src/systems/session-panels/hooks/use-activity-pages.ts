@@ -3,10 +3,12 @@ import { useEffect } from "react";
 
 import {
   canLoadOlder,
+  ENTRY_LIMIT,
   isComplete,
   shownFrom,
   wantedCursor,
 } from "../lib/team-run/activity-entries";
+import { isOlderTurn } from "../lib/team-run/activity-moment";
 import type { TeamActivity } from "../lib/team-run/types";
 import type { TeamActivityStore } from "../stores/team-activity-store";
 import { useTeamPart } from "./use-team-part";
@@ -25,7 +27,9 @@ export interface ActivityPages {
 /** Keeps the store filled: each frame, the pages that the tab wants, and the pages between two frames. */
 export function useActivityPages(store: TeamActivityStore, activity: TeamActivity): ActivityPages {
   const held = useSelector(store, snapshot => snapshot.context.held);
-  const target = useSelector(store, snapshot => snapshot.context.target);
+  const target = useSelector(store, ({ context }) =>
+    isOlderTurn(context.held, context) ? ENTRY_LIMIT : context.target
+  );
   const cursor = activity.part ? wantedCursor(held, target) : undefined;
   const page = useTeamPart("activity", cursor ? activity.part : undefined, cursor);
   const { content, next, status } = page;

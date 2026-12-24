@@ -5,6 +5,7 @@ import type {
   PanelBlock,
   PanelItem,
   PanelRow,
+  PanelTab,
   PanelTree,
   PanelViewCollection,
   PanelViewFrame,
@@ -250,4 +251,9 @@ export function applyPanelFrame(
     return { kind: "resync", reason: error instanceof Error ? error.message : "invalid frame" };
   }
   return { kind: "applied", snapshot: { tree: current.tree, revision: frame.revision } };
+}
+
+/** The entry of a root tab in the tab row, in the words of the program. */
+export function panelTabItem({ id, title, badge }: PanelTab) {
+  return { value: id, label: title, count: badge ?? undefined };
 }

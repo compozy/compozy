@@ -289,7 +289,7 @@ func pixRecoveryTurns() []map[string]any {
 				),
 			}, pixRecoveryTeam,
 			textStep(
-				"Inspect the release gate in Progress. Reply “"+pixApprove+"” or “"+pixHold+"”",
+				"Inspect the release gate in Overview. Reply “"+pixApprove+"” or “"+pixHold+"”",
 			),
 		),
 		pixTurn(

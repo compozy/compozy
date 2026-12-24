@@ -8,9 +8,17 @@ import { MotionConfig } from "motion/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ActivityTab } from "../components/team/activity/activity-tab";
+import { ActivityView } from "../components/team/activity/activity-view";
 import { TeamPartsContext } from "../contexts/team-parts-context";
 import { formatTeamClock } from "../lib/team-run/format";
-import type { TeamActivity, TeamMark, TeamRun, TeamSpan } from "../lib/team-run/types";
+import type {
+  ActivityTarget,
+  TeamActivity,
+  TeamMark,
+  TeamRun,
+  TeamSpan,
+} from "../lib/team-run/types";
+import { activityScene, NO_MORE_PAIRS, type ActivitySetup } from "../mocks/team-run/activity-scene";
 import { FIXTURE_NAV } from "../mocks/team-run/host";
 import { MINUTE } from "../mocks/team-run/members";
 import { WORKING_RUN } from "../mocks/team-run/runs";
@@ -74,26 +82,29 @@ function frame(from: number, to: number, talk: ReadonlyMap<number, string>): Tea
   };
 }
 
-/** The answer of the program for the entries before `cursor`. */
-function page(cursor: number, size: number, talk: ReadonlyMap<number, string>): PanelPart {
-  const from = Math.max(0, cursor - size);
-  const { spans, marks } = entriesBetween(from, cursor, talk);
+/** One answer of the program. Without `next`, nothing is older. */
+function answer(
+  cursor: string,
+  from: number,
+  next: string | undefined,
+  entries: Entries
+): PanelPart {
   return {
     ref: PART,
-    cursor: String(cursor),
-    next: from === 0 ? undefined : String(from),
+    cursor,
+    next,
     blocks: [
       {
         type: "timeline",
-        range: { from: timeOf(from), to: timeOf(cursor) },
-        spans: spans.map(({ id, member, from: start, to, label }) => ({
+        range: { from: timeOf(from), to: timeOf(from + 1) },
+        spans: entries.spans.map(({ id, member, from: start, to, label }) => ({
           id,
           lane: member,
           from: start,
           to: to ?? undefined,
           label,
         })),
-        marks: marks.map(({ member, to, at, kind, number, headline }) => ({
+        marks: entries.marks.map(({ member, to, at, kind, number, headline }) => ({
           lane: member,
           to: [...to],
           at,
@@ -106,15 +117,29 @@ function page(cursor: number, size: number, talk: ReadonlyMap<number, string>): 
   };
 }
 
+/** The answer of the program for the entries before `cursor`. */
+function page(cursor: number, size: number, talk: ReadonlyMap<number, string>): PanelPart {
+  const from = Math.max(0, cursor - size);
+  const next = from === 0 ? undefined : String(from);
+  return answer(String(cursor), from, next, entriesBetween(from, cursor, talk));
+}
+
 interface TabOptions {
   reducedMotion?: boolean;
   members?: TeamRun["members"];
+  state?: TeamRun["state"];
+  focus?: ActivityTarget;
 }
 
 function renderTab(
   activity: TeamActivity,
   minutes: number,
-  { reducedMotion = false, members = WORKING_RUN.members }: TabOptions = {}
+  {
+    reducedMotion = false,
+    members = WORKING_RUN.members,
+    state = WORKING_RUN.state,
+    focus = { view: "map" },
+  }: TabOptions = {}
 ) {
   const parts = teamPartsLogic.createStore(undefined);
   parts.trigger.connected({ view: "view-1" });
@@ -122,10 +147,10 @@ function renderTab(
     <MotionConfig reducedMotion={reducedMotion ? "always" : "never"}>
       <TeamPartsContext value={parts}>
         <ActivityTab
-          focus={{ tab: "activity", view: "map", key: 1 }}
+          focus={{ ...focus, tab: "activity", key: 1 }}
           nav={FIXTURE_NAV}
           now={timeOf(now)}
-          run={{ ...WORKING_RUN, members, activity: next }}
+          run={{ ...WORKING_RUN, members, state, activity: next }}
         />
       </TeamPartsContext>
     </MotionConfig>
@@ -173,6 +198,21 @@ function expectTalk(sent: number, answered: number) {
   ).toHaveLength(total);
 }
 
+/** The charts with the calls of each lane, as the readers of the traces left them. */
+function renderScene(run: TeamRun, setup: ActivitySetup) {
+  const scene = activityScene(run, setup);
+  render(
+    <TeamPartsContext value={teamPartsLogic.createStore(undefined)}>
+      <ActivityView
+        {...scene}
+        morePairs={NO_MORE_PAIRS}
+        nav={FIXTURE_NAV}
+        now={scene.activity.timeline.to}
+      />
+    </TeamPartsContext>
+  );
+}
+
 describe("one clock over the loaded entries [UT-058]", () => {
   // Three messages of the pair are older than the first 500 entries, and two are in them.
   const talk = new Map([
@@ -202,17 +242,36 @@ describe("one clock over the loaded entries [UT-058]", () => {
     expect(screen.queryByTestId("team-activity-from")).not.toBeInTheDocument();
   });
 
-  it("Should keep the start of the loaded part when the run has more than 5,000 entries", () => {
-    const tab = renderTab(frame(200, 5_200, new Map()), 5_200);
+  it("Should hold the newest 5,000 entries while pages and frames bring more", () => {
+    // 999 must leave with the last page. 1,000 and 1,009 must leave with the live frame.
+    const messages = new Map([
+      [999, FIRST],
+      [1_000, SECOND],
+      [1_009, SECOND],
+      [1_010, FIRST],
+      [5_900, FIRST],
+      [5_901, SECOND],
+    ]);
+    const tab = renderTab(frame(5_800, 6_000, messages), 6_000);
+    const bar = screen.getByTestId("team-activity-from");
 
     fireEvent.click(screen.getByRole("button", { name: "Play the run from the start" }));
+    for (let cursor = tab.wanted(); cursor !== undefined; cursor = tab.wanted()) {
+      tab.answer(page(Number(cursor), 190, messages));
+    }
 
-    expect(tab.wanted()).toBeUndefined();
-    const start = formatTeamClock(timeOf(200), "en");
-    const bar = screen.getByTestId("team-activity-from");
+    // The last page has 190 entries, and only 50 of them have room.
+    const start = formatTeamClock(timeOf(1_000), "en");
     expect(bar).toHaveTextContent(`From ${start}`);
     expect(within(bar).queryByRole("button")).not.toBeInTheDocument();
     expect(screen.getByTestId("team-activity-time")).toHaveTextContent(start);
+    show("Back to now");
+    expectTalk(2, 3);
+
+    tab.update(frame(5_810, 6_010, messages), 6_010);
+    expect(bar).toHaveTextContent(`From ${formatTeamClock(timeOf(1_010), "en")}`);
+    expect(tab.wanted()).toBeUndefined();
+    expectTalk(2, 1);
   });
 
   it("Should load the entries between two frames that do not overlap", () => {
@@ -237,6 +296,126 @@ describe("one clock over the loaded entries [UT-058]", () => {
     expect(tab.wanted()).toBeUndefined();
     expect(screen.queryByTestId("team-activity-from")).not.toBeInTheDocument();
     expectTalk(2, 1);
+  });
+
+  it("Should load a message that a cut between two entries with the same time hides", () => {
+    // Three messages have the time of minute 99. The first frame ends at one of them, and the next
+    // frame starts at the last one. The last turn of the lead comes again in each frame.
+    const first = frame(0, 100, new Map([[99, FIRST]]));
+    const later = frame(100, 300, new Map());
+    const [known] = first.timeline.marks;
+    const sameTime = (number: number, member: string): TeamMark => ({
+      ...known!,
+      id: `message:${number}`,
+      member,
+      to: [member === FIRST ? SECOND : FIRST],
+      number,
+      headline: `Talk ${number}`,
+    });
+    const tab = renderTab(first, 100);
+
+    tab.update(
+      {
+        ...later,
+        timeline: {
+          ...later.timeline,
+          from: timeOf(99),
+          spans: [...first.timeline.spans.slice(-1), ...later.timeline.spans],
+          marks: [sameTime(1_001, FIRST)],
+        },
+        next: "tie",
+      },
+      300
+    );
+    expect(tab.wanted()).toBe("tie");
+
+    tab.answer(answer("tie", 99, "99", { spans: [], marks: [known!, sameTime(1_000, SECOND)] }));
+    expect(tab.wanted()).toBeUndefined();
+    expect(screen.queryByTestId("team-activity-from")).not.toBeInTheDocument();
+    expectTalk(2, 1);
+  });
+});
+
+describe("timeline of the run [US-007]", () => {
+  it("Should give a lane and its messages to a participant without a loaded turn", () => {
+    // Only the lead has turns. Each of the two members has a message, and one of them left.
+    const activity = frame(0, 12, new Map([[2, FIRST]]));
+    const lanes = LANES.map(lane => (lane.id === SECOND ? { ...lane, left: true } : lane));
+    renderTab({ ...activity, timeline: { ...activity.timeline, lanes } }, 12, { members: [] });
+    show("Timeline");
+
+    const chart = within(screen.getByRole("region", { name: "Who did what, and when" }));
+    for (const name of ["lead", FIRST, SECOND]) expect(chart.getByText(name)).toBeVisible();
+    expect(
+      chart.getByRole("button", { name: new RegExp(`${FIRST}.*${SECOND}.*Talk 2`) })
+    ).toBeVisible();
+  });
+});
+
+describe("held moment [UT-042]", () => {
+  it("Should name a turn from the messages until the moment", () => {
+    const activity = frame(
+      0,
+      12,
+      new Map([
+        [2, FIRST],
+        [10, FIRST],
+      ])
+    );
+    const turn: TeamSpan = {
+      id: "turn:long",
+      member: FIRST,
+      from: START,
+      to: timeOf(11),
+      kind: "work",
+    };
+    const { timeline } = activity;
+    renderTab({ ...activity, timeline: { ...timeline, spans: [turn, ...timeline.spans] } }, 12);
+    show("Timeline");
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${FIRST}, .*Talk 10`) }));
+    const title = () => within(screen.getByTestId("team-turn")).getByRole("heading", { level: 3 });
+    expect(title()).toHaveTextContent("Talk 10");
+
+    const slider = screen.getByRole("slider");
+    fireEvent.keyDown(slider, { key: "Home" });
+    expect(title()).not.toHaveTextContent("Talk");
+
+    // One press is a fortieth of the run, so the moment is after the first message.
+    for (let press = 0; press < 10; press += 1) fireEvent.keyDown(slider, { key: "ArrowRight" });
+    expect(title()).toHaveTextContent("Talk 2");
+    expect(screen.queryByRole("button", { name: /Talk 10/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("a turn that another surface asks for [UT-058]", () => {
+  const talk = new Map<number, string>();
+  const turnAt = (minute: number): TabOptions => ({
+    focus: { view: "timeline", turn: `turn:${minute}`, turnFrom: timeOf(minute) },
+  });
+
+  it("Should load the older pages until the turn is here, and select it", () => {
+    const tab = renderTab(frame(600, 1_100, talk), 1_100, turnAt(200));
+    expect(screen.queryByTestId("team-turn")).not.toBeInTheDocument();
+    expect(tab.wanted()).toBe("600");
+
+    tab.answer(page(600, 250, talk));
+    expect(tab.wanted()).toBe("350");
+    tab.answer(page(350, 250, talk));
+
+    expect(
+      within(screen.getByTestId("team-turn")).getByRole("heading", { name: "turn:200" })
+    ).toBeVisible();
+    expect(tab.wanted()).toBeUndefined();
+  });
+
+  it("Should tell that the turn is too old when no older page can come", () => {
+    const tab = renderTab({ ...frame(200, 260, talk), part: undefined }, 260, turnAt(100));
+
+    expect(tab.wanted()).toBeUndefined();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The selected turn is older than the part of the run that Activity can show."
+    );
+    expect(screen.queryByTestId("team-turn")).not.toBeInTheDocument();
   });
 });
 
@@ -336,6 +515,32 @@ describe("replay clock [UT-042]", () => {
     expect(time()).toBe(formatTeamClock(timeOf(20), "en"));
   });
 
+  it("Should count the tokens of a member that works at the held moment as work in progress", () => {
+    const span = { member: FIRST, kind: "work", model: "model-a" } as const;
+    const activity: TeamActivity = {
+      ...frame(0, 0, new Map()),
+      timeline: {
+        from: START,
+        to: timeOf(LENGTH),
+        lanes: LANES,
+        spans: [
+          { ...span, id: "turn-1", from: START, to: timeOf(100), tokens: 700 },
+          { ...span, id: "turn-2", from: timeOf(200), to: timeOf(LENGTH), tokens: 300 },
+        ],
+        marks: [],
+      },
+      tokens: [{ member: FIRST, model: "model-a", state: "ready", tokens: 1_000 }],
+    };
+    renderTab(activity, LENGTH, { reducedMotion: true, state: "finished" });
+    show("Tokens");
+    expect(screen.getByRole("button", { name: /^Finished work, / })).toBeInTheDocument();
+
+    play();
+    wait(30_000);
+    expect(screen.getByRole("button", { name: /^In progress, 700 tokens/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Finished work, / })).toBeNull();
+  });
+
   /** Elements that change when the clock moves and no turn starts or ends. */
   function changedByOneStep(view: string, chart: string, members: number): number {
     // One step is 15 seconds of this run, so the texts keep their minute.
@@ -395,4 +600,20 @@ describe("replay clock [UT-042]", () => {
       expect(changedByOneStep(view, chart, 12)).toBe(few);
     }
   );
+});
+
+describe("calls at a held moment [UT-042]", () => {
+  // The turn works from minute 58 to minute 131, and one of its commands has no result.
+  it.each([
+    { when: "running before the end of its turn", minute: 130, unknown: 0 },
+    { when: "without a result after the end of its turn", minute: 135, unknown: 1 },
+  ])("Should show a call that has no result as $when", ({ minute, unknown }) => {
+    renderScene(WORKING_RUN, { calls: "no-result", turn: "s1-stream:0", minute });
+
+    const turn = within(screen.getByTestId("team-turn"));
+    expect(turn.queryAllByRole("button", { name: /, No result recorded$/ })).toHaveLength(unknown);
+    const running = turn.queryAllByRole("button", { name: /, Running, / });
+    if (unknown > 0) expect(running).toHaveLength(0);
+    else expect(running.length).toBeGreaterThan(0);
+  });
 });

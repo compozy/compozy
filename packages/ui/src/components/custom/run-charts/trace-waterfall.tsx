@@ -17,7 +17,13 @@ import { useTraceWaterfall } from "./hooks/use-trace-waterfall";
 import { formatChartTick } from "./shared/format";
 import { axisPercent, clockLabels, type TraceAxis } from "./trace-axis-model";
 import { lineTag } from "./trace-line-tag";
-import { reachesNow, rowsState, type TraceCounts, type TraceRoot } from "./trace-model";
+import {
+  callCoverage,
+  reachesNow,
+  rowsState,
+  type TraceCounts,
+  type TraceRoot,
+} from "./trace-model";
 import { TRACE_STATE_TEXT, TRACE_STATE_TONE } from "./trace-texts";
 import type { TraceFilter, TraceRow, TraceTarget, TraceTurnState } from "./trace-types";
 import { TraceWaterfallDetails } from "./trace-waterfall-details";
@@ -39,6 +45,13 @@ export interface TraceWaterfallProps extends Omit<ComponentProps<"section">, "ti
   /** Buttons in the details of a line. */
   renderActions?: (target: TraceTarget) => ReactNode;
 }
+
+/** Only a complete read can tell that no call failed. */
+const NO_ERRORS_TEXT = {
+  complete: m.ui_trace_charts_no_errors,
+  loading: m.ui_trace_charts_details_loading,
+  partial: m.ui_trace_charts_no_errors_partial,
+};
 
 function filterItems(errors: number, locale: Locale) {
   return [
@@ -204,7 +217,7 @@ export function TraceWaterfall({
       {trace.lines.length === 0 ? (
         <p className="m-0 py-4 text-small-body text-muted-foreground">
           {trace.filter === "errors"
-            ? m.ui_trace_charts_no_errors({}, { locale })
+            ? NO_ERRORS_TEXT[callCoverage(rows)]({}, { locale })
             : m.ui_trace_charts_no_turns({}, { locale })}
         </p>
       ) : (

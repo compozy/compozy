@@ -115,7 +115,9 @@ export function OverviewResult({
           title={m.swarm_overview_what_changed({}, { locale })}
         />
         {timeline ? <RunStory nav={nav} run={run} timeline={timeline} /> : null}
-        {tokens.length > 0 ? <RunTokens rows={tokens} run={run} /> : null}
+        {tokens.length > 0 ? (
+          <RunTokens cut={run.overview?.tokensCut} rows={tokens} run={run} />
+        ) : null}
       </div>
       <SideColumn
         className="flex flex-col gap-7 px-4 pb-6 @min-[26rem]/team-panel:px-5 @min-[56rem]/team-panel:px-6 @min-[56rem]/team-panel:py-7"

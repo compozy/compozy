@@ -17,6 +17,7 @@ export interface TeamChartSpan {
   from: number;
   to: number | null;
   label?: string;
+  labelFrom?: number;
 }
 
 /** A member that asks does no work, so its open turn ends at the question. */
@@ -41,5 +42,6 @@ export function chartSpans(spans: readonly TeamSpan[]): readonly TeamChartSpan[]
     from: span.from,
     to: span.to,
     label: span.label,
+    labelFrom: span.labelFrom,
   }));
 }

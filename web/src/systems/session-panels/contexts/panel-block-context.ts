@@ -3,7 +3,6 @@ import { createContext, type ReactNode } from "react";
 import type { ProfileScopeParams } from "@/systems/profiles";
 
 import type { RunPanelActionOptions } from "../hooks/use-panel-actions";
-import type { MemberInspectorStore } from "../stores/member-inspector-store";
 import type { PanelActionStore } from "../stores/panel-action-store";
 import type { PanelAction, PanelBlock } from "../types";
 
@@ -29,16 +28,8 @@ export interface PanelBlockHost {
   feedCitation?: { block: string; number: number };
   onTabLink?: (id: string, ref?: string) => (() => void) | undefined;
   onOpenSession?: (sessionId: string) => void;
-  /** Originating header identity, supplied only by the Swarm inspector host. */
-  swarmId?: string;
   /** A member read may use all profiles, but the Swarm has one owner. `SwarmPanelScope` sets it. */
   memberReadScope?: { params: ProfileScopeParams; owner: string };
-  memberInspector?: MemberInspectorStore;
-  /** A local member destination, available only inside the owning panel. */
-  inspectMember?: (sessionId: string, trigger?: HTMLElement) => void;
-  /** A live ask can outlast the visible roster when the panel drops a tab for space. */
-  canInspectActiveMember?: (sessionId: string) => boolean;
-  memberSessionId?: (name: string) => string | undefined;
   /**
    * Sends a program event (`range`, `filter`, `search`, `focus`, `replay`) under the drawn
    * revision. A handler the latest frame did not declare is dropped. Absent outside a live view.

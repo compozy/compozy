@@ -1,4 +1,3 @@
-import { memberGroupLabel } from "../../lib/panel-member-roster";
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import { cn, Empty, Eyebrow, useVirtualList, VirtualList } from "@compozy/ui";
@@ -7,8 +6,6 @@ import { useState } from "react";
 
 import type { PanelBlock, PanelRow } from "../../types";
 import { PanelListRow } from "./list-row";
-import { waitReports } from "../../lib/panel-wait-chain";
-import { WaitChain } from "./wait-chain";
 
 type PanelRowGroup = NonNullable<PanelBlock["groups"]>[number];
 
@@ -77,7 +74,7 @@ function PanelListHeading({
   if (inspect && !group.collapsed)
     return (
       <div className="flex min-h-8 items-center gap-2 px-2">
-        <Eyebrow className="text-muted-foreground">{memberGroupLabel(group.title, locale)}</Eyebrow>
+        <Eyebrow className="text-muted-foreground">{group.title}</Eyebrow>
         <span className="text-micro text-subtle tabular-nums">
           {group.count.toLocaleString(locale)}
         </span>
@@ -98,7 +95,7 @@ function PanelListHeading({
         )}
       />
       <Eyebrow className="text-muted-foreground group-hover:text-fg">
-        {inspect ? memberGroupLabel(group.title, locale) : group.title}
+        {group.title}
         {inspect ? ` (${group.count.toLocaleString(locale)})` : null}
       </Eyebrow>
       <span className="ml-auto text-micro text-subtle tabular-nums">
@@ -162,8 +159,7 @@ export function ListBlock({
       </div>
     );
   }
-  const reports = onInspect ? null : waitReports(block);
-  const list = (
+  return (
     <div className="flex min-w-0 flex-col gap-2" data-slot="panel-list-block">
       {groups.map(group => (
         <PanelListGroup
@@ -175,5 +171,4 @@ export function ListBlock({
       ))}
     </div>
   );
-  return reports ? <WaitChain reports={reports}>{list}</WaitChain> : list;
 }
