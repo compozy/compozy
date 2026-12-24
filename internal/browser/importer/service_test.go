@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/browser/browserdata"
 	"github.com/compozy/compozy/internal/macsec"
 	"github.com/compozy/compozy/internal/macsec/macsectest"
+	"github.com/compozy/compozy/internal/testutil"
 )
 
 // serviceCall is one operation of the permission table. The table runs them in this order on one import.
@@ -461,6 +462,24 @@ func TestServiceImportFailures(t *testing.T) {
 	})
 }
 
+// promptSource gives the test the context of each read that can open the macOS prompt.
+type promptSource struct {
+	*testSource
+	reads chan<- context.Context
+}
+
+func (s promptSource) Cookies(
+	ctx context.Context,
+	profile string,
+	sites []string,
+	access KeyAccess,
+) ([]browser.LoginSiteCookies, error) {
+	if access == KeyInteractive {
+		s.reads <- ctx
+	}
+	return s.testSource.Cookies(ctx, profile, sites, access)
+}
+
 func TestServicePrompts(t *testing.T) {
 	t.Parallel()
 
@@ -556,18 +575,28 @@ func TestServicePrompts(t *testing.T) {
 		h.source.put("alpha.example", "one")
 		h.importAll(t)
 		h.keychain.Revoke(testChromeKey)
+		reads := make(chan context.Context, 1)
+		h.service.Source = promptSource{testSource: h.source, reads: reads}
 		opened, release := h.holdPrompt(t, macsectest.AlwaysAllow)
-		started, err := h.service.Import(t.Context(), testWindow, everySite())
+		request, endRequest := context.WithCancel(t.Context())
+		defer endRequest()
+		started, err := h.service.Import(request, testWindow, everySite())
 		if err != nil {
 			t.Fatal(err)
 		}
 		waitForPrompt(t, opened)
+		endRequest()
 		h.source.put("alpha.example", "two")
 		h.tick(t)
-		if h.key.State(t.Context()) != browser.LoginKeyReady || h.status(t).State != StateImporting {
-			t.Fatal("an open prompt stopped the record key or the import")
+		joined, err := h.service.Import(t.Context(), testWindow, everySite())
+		if err != nil || joined.State != StateImporting || joined.OperationID != started.OperationID {
+			t.Fatalf("second click = %+v, error = %v, want the operation %s", joined, err, started.OperationID)
 		}
-		h.advance(10 * time.Minute)
+		// Only a read with no time limit and no link to its request can wait ten minutes.
+		read := testutil.Receive(t, "the read that opens the prompt", 10*time.Second, reads)
+		if limit, limited := read.Deadline(); limited || read.Err() != nil {
+			t.Fatalf("the prompt has the limit %v and the error %v, want none", limit, read.Err())
+		}
 		release()
 		if operation := h.finish(t, started.OperationID); operation.Result != OperationDone {
 			t.Fatalf("import = %+v, want done", operation)

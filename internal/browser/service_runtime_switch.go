@@ -86,7 +86,7 @@ func (m *Manager) SwitchRuntime(
 		if len(tab.lease.tabs) == 0 {
 			tab.lease.idleLocked()
 		}
-		m.endIdleLogins(cleanup, tab.lease)
+		m.endIdleLogins(context.WithoutCancel(cleanup), tab.lease)
 	}()
 	if len(result.MigratedTabs) == 0 {
 		return result, err

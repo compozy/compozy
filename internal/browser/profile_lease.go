@@ -25,10 +25,39 @@ type ProfileLeases struct {
 	profiles map[ProcessKey]*ProfileLease
 }
 
+// leaseLock is a mutex with a wait that can end, because a step in a slow browser holds it for seconds.
+type leaseLock chan struct{}
+
+func (l leaseLock) Lock() { l <- struct{}{} }
+
+func (l leaseLock) Unlock() { <-l }
+
+func (l leaseLock) TryLock() bool {
+	select {
+	case l <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+// LockUntil reports false if done ends the wait. It takes a free lock also after that.
+func (l leaseLock) LockUntil(done <-chan struct{}) bool {
+	if l.TryLock() {
+		return true
+	}
+	select {
+	case l <- struct{}{}:
+		return true
+	case <-done:
+		return false
+	}
+}
+
 type ProfileLease struct {
 	digest          [32]byte
 	savedGeneration uint64
-	mu              sync.Mutex
+	mu              leaseLock
 	key             ProcessKey
 	generation      uint64
 	runtime         RuntimeKind
@@ -64,7 +93,9 @@ func (p *ProfileLeases) For(key ProcessKey, generation uint64) (*ProfileLease, e
 	if l := p.profiles[key]; l != nil {
 		return l, nil
 	}
-	l := &ProfileLease{key: key, generation: generation, tabs: make(map[pageKey]struct{})}
+	l := &ProfileLease{
+		mu: make(leaseLock, 1), key: key, generation: generation, tabs: make(map[pageKey]struct{}),
+	}
 	p.profiles[key] = l
 	return l, nil
 }
@@ -146,6 +177,10 @@ func (l *ProfileLease) tryAcquire(
 func (l *ProfileLease) markClosing(tab pageKey, processDone <-chan struct{}) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.markClosingLocked(tab, processDone)
+}
+
+func (l *ProfileLease) markClosingLocked(tab pageKey, processDone <-chan struct{}) {
 	if _, ok := l.tabs[tab]; !ok {
 		return
 	}

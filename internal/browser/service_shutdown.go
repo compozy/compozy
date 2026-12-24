@@ -1,0 +1,77 @@
+package browser
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+)
+
+const (
+	// poolCloseTime is the part of the deadline of a shutdown that stays for Pool.Close.
+	poolCloseTime = time.Second
+	// lateShutdownTime lets a shutdown that starts at its deadline still run the last sweep.
+	lateShutdownTime = 500 * time.Millisecond
+)
+
+// Shutdown gives all steps before Pool.Close one deadline. A canceled caller does not skip a step, because the
+// last sweep takes the imported logins out of the files of the headless browsers.
+func (m *Manager) Shutdown(ctx context.Context) error {
+	m.mu.Lock()
+	m.closed = true
+	for _, t := range m.tabs {
+		if t.opening && t.restore != nil {
+			t.restore.cancel()
+		}
+	}
+	m.mu.Unlock()
+	ctx, cancel := context.WithDeadline(context.WithoutCancel(ctx), m.shutdownDeadline(ctx))
+	defer cancel()
+	// A page close has its own limit. This also ends the one that is active at the deadline.
+	context.AfterFunc(ctx, m.end)
+	err := errors.Join(
+		m.waitCleanup(ctx),
+		m.checkpointRuntime(ctx, time.Now().Add(10*time.Second)),
+		m.closeRuntime(ctx),
+		m.closeMatching(ctx, func(*liveTab) bool { return true }, false),
+		m.sweepIdleLogins(ctx),
+	)
+	if open := m.cfg.Runtime.state.leases.openLogins(); open > 0 {
+		slog.WarnContext(ctx, "The browser stopped before it could take each imported login out of its file.",
+			"jars", open)
+	}
+	if m.cfg.Pool != nil {
+		err = errors.Join(err, m.cfg.Pool.Close())
+	}
+	return errors.Join(err, m.cfg.Installer.Close())
+}
+
+// shutdownDeadline leaves time for Pool.Close. A caller with no deadline gives the time of one page close.
+func (m *Manager) shutdownDeadline(ctx context.Context) time.Time {
+	now := time.Now()
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return now.Add(m.cfg.Runtime.CleanupTimeout)
+	}
+	deadline = deadline.Add(-poolCloseTime)
+	if late := now.Add(lateShutdownTime); deadline.Before(late) {
+		return late
+	}
+	return deadline
+}
+
+// waitCleanup joins each page close and each runtime switch that is still active.
+func (m *Manager) waitCleanup(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		m.cleanup.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("wait for the browser cleanup: %w", ctx.Err())
+	}
+}

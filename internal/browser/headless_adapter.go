@@ -169,6 +169,9 @@ func (p *headlessPage) broadcast(ctx context.Context, value any) error {
 
 func driverError(err error) error {
 	switch {
+	case errors.Is(err, &Error{Code: ErrorCodeLoginRemovalPending}):
+		// Its cause can be a browser that ended, and the caller must still learn about the removal.
+		return err
 	case errors.Is(err, headless.ErrEngineInstalling):
 		return failure(ErrorCodeEngineInstalling, "Chromium installation is in progress.")
 	case errors.Is(err, headless.ErrProcessLimitReached):

@@ -24,6 +24,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/workspacedb"
+	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/vault"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -172,6 +173,40 @@ func TestBrowserLoginImport(t *testing.T) {
 		h.requireJar(t, loginImportAgents, map[string]string{
 			"login@alpha.example": "second", "login@gamma.example": "own",
 		})
+	})
+
+	t.Run("Should save the logins of an open page while a macOS prompt is open", func(t *testing.T) {
+		t.Parallel() // UT-017
+		h := newLoginImportHome(t, macsectest.AlwaysAllow)
+		tab := h.open(t, loginImportOperator)
+		h.importFrom(t, "Default")
+		before := h.revision(t, "alpha.example")
+		h.keychain.Revoke(chrometest.Item)
+		opened, answered := make(chan struct{}, 1), make(chan struct{})
+		h.keychain.SetAnswer(func(macsec.Item) macsectest.Answer {
+			opened <- struct{}{}
+			<-answered
+			return macsectest.AlwaysAllow
+		})
+		answer := sync.OnceFunc(func() { close(answered) })
+		t.Cleanup(answer)
+		operationID := h.startImport(t, "Default")
+		testutil.Receive(t, "the macOS prompt", 10*time.Second, opened)
+		h.jar(importer.DefaultDestination).put(loginImportAccount("alpha.example", "renewed"))
+		if err := h.runtime.CheckpointTab(t.Context(), loginImportOperator, tab); err != nil {
+			t.Fatal(err)
+		}
+		if h.revision(t, "alpha.example") == before {
+			t.Error("the checkpoint did not store the renewed login")
+		}
+		if state := h.status(t).State; state != importer.StateImporting {
+			t.Errorf("state = %s, want importing", state)
+		}
+		answer()
+		h.finishImport(t, operationID)
+		if prompts := h.keychain.Prompts(); prompts != 2 {
+			t.Errorf("prompts = %d, want one for each import", prompts)
+		}
 	})
 }
 
@@ -329,18 +364,28 @@ func (h *loginImportHome) close(t *testing.T, a browser.Actor, tabID string) {
 // importFrom imports every site from an app window and waits for the result.
 func (h *loginImportHome) importFrom(t *testing.T, sourceProfile string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
-	started, err := h.runtime.logins.Import(ctx, loginImportWindow, importer.LoginImportRequest{
+	h.finishImport(t, h.startImport(t, sourceProfile))
+}
+
+func (h *loginImportHome) startImport(t *testing.T, sourceProfile string) (operationID string) {
+	t.Helper()
+	started, err := h.runtime.logins.Import(t.Context(), loginImportWindow, importer.LoginImportRequest{
 		SourceProfile: sourceProfile, PromptAnnounced: true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return started.OperationID
+}
+
+func (h *loginImportHome) finishImport(t *testing.T, operationID string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
 	tick := time.NewTicker(5 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		operation, err := h.runtime.logins.Operation(ctx, loginImportWindow, started.OperationID)
+		operation, err := h.runtime.logins.Operation(ctx, loginImportWindow, operationID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -357,6 +402,23 @@ func (h *loginImportHome) importFrom(t *testing.T, sourceProfile string) {
 			t.Fatal("the import did not end")
 		}
 	}
+}
+
+// revision names the stored login of a site in Default. Each new value of the login changes it.
+func (h *loginImportHome) revision(t *testing.T, site string) string {
+	t.Helper()
+	logins := globaldb.BrowserLogins{DB: h.db.DB(), ReadDB: h.db.ReadDB()}
+	rows, err := logins.Logins(t.Context(), store.DefaultProfileID, importer.DefaultDestination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range rows.Records {
+		if rows.Records[i].Site == site {
+			return rows.Records[i].Revision
+		}
+	}
+	t.Fatal("Default has no stored login for the site")
+	return ""
 }
 
 func (h *loginImportHome) remove(t *testing.T) importer.LoginImportRemoval {
