@@ -65,20 +65,13 @@ func (d *Daemon) bootSessionSearch(state *bootState, cleanup *bootCleanup) {
 	)
 	manager.SetSearchIndexNotifier(state.sessionSearch)
 	cleanup.add(state.sessionSearch.Close)
+	state.deps.SessionSearchIndex = state.sessionSearch
 }
 
 func startSessionSearch(ctx context.Context, state *bootState) {
 	if state.sessionSearch != nil {
 		state.sessionSearch.Start(ctx)
 	}
-}
-
-// sessionSearchIndexService keeps a missing index a nil interface.
-func sessionSearchIndexService(state *bootState) core.SessionSearchIndexService {
-	if state.sessionSearch == nil {
-		return nil
-	}
-	return state.sessionSearch
 }
 
 type sessionSearchCatalogReader struct {
