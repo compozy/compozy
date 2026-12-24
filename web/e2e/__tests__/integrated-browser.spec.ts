@@ -26,11 +26,18 @@ import {
   watchStream,
   type StreamTraceReport,
 } from "../fixtures/browser-stream-trace";
-import { appWindow, sessionWindow } from "../fixtures/os-navigation";
-import { createNamedSessionForAgent } from "../fixtures/os-shell-helpers";
+import { appWindow, sessionWindow, windowID } from "../fixtures/os-navigation";
+import {
+  boxCenter,
+  createNamedSessionForAgent,
+  movePointer,
+  startPointerDrag,
+} from "../fixtures/os-shell-helpers";
 import {
   nodeWindowIds,
+  openFixtureWindows,
   showTab,
+  splitWindowBeside,
   tabForWindow,
   windowManagerSnapshot,
 } from "../fixtures/os-shell-wm";
@@ -1097,15 +1104,134 @@ test.describe("Streamed browser scale and motion", () => {
   });
   test.afterEach(() => site.close());
 
+  async function projectBrowsers(appPage: Page, runtime: BrowserRuntime) {
+    await ensureProjectWorkspace(appPage, runtime);
+    if (!runtime.paths) throw new Error("A streamed page requires a launch-mode runtime.");
+    const { id: workspaceId } = await runtime.resolveWorkspace(runtime.paths.workspaceDir);
+    const browsers = `/api/workspaces/${encodeURIComponent(workspaceId)}/browsers`;
+    /** Opens the page of the site in the Browser window. The result is its tab. */
+    const show = async (pathname: string) => {
+      const { tab_id } = await runtime.requestJSON<{ tab_id: string }>(browsers, {
+        method: "POST",
+        body: JSON.stringify({ url: site.url(pathname) }),
+      });
+      await appPage.goto(runtime.url(`/browser/${tab_id}`), { waitUntil: "domcontentloaded" });
+      await completeOnboardingIfPrompted(appPage);
+      return tab_id;
+    };
+    return { workspaceId, browsers, show };
+  }
+
+  // E2E-002 of Browser Quality (US-003.EC-4).
+  test("keeps the last picture while the stream connects again", async ({ appPage, runtime }) => {
+    const { show } = await projectBrowsers(appPage, runtime);
+    const blue = "#1d4ed8";
+    const paint = `document.body.style.background='${blue}'`;
+    site.serve("/lost", browserRowPage(green, `<button onclick="${paint}">Blue</button>`));
+    let dropStream: (() => Promise<void>) | undefined;
+    await appPage.routeWebSocket(/\/browsers\/[^/]+\/stream\?/, stream => {
+      const daemon = stream.connectToServer();
+      dropStream = async () => {
+        await daemon.close();
+        await stream.close();
+      };
+    });
+    await show("/lost");
+    const browser = appWindow(appPage, "browser");
+    await browserPageOnScreen(browser, green);
+
+    const link = createDeferred<void>();
+    await appPage.route(/\/browsers\/[^/]+\/attach-ticket(?:\?.*)?$/, async route => {
+      await link.promise;
+      await route.continue();
+    });
+    if (!dropStream) throw new Error("The Browser has no stream.");
+    await dropStream();
+    await expect(browser.getByText("Reconnecting…")).toBeVisible();
+    // The picture stays and takes no input, as under the control of an agent.
+    await browserPageOnScreen(browser, green, { agentControl: true });
+
+    link.resolve();
+    const page = await browserPageOnScreen(browser, green);
+    await expect(browser.getByText("Reconnecting…")).toHaveCount(0);
+    await clickBrowserRow(page, 0);
+    await browserPageOnScreen(browser, blue);
+  });
+
+  // E2E-003 of Browser Quality (US-004).
+  test("keeps a picture on the canvas while a split changes its size", async ({
+    appPage,
+    runtime,
+  }) => {
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const { workspaceId, show } = await projectBrowsers(appPage, runtime);
+    site.serve("/split", browserRowPage(green));
+    await show("/split");
+    const browser = appWindow(appPage, "browser");
+    await browserPageOnScreen(browser, green);
+    const browserId = await windowID(browser);
+    const [agentsId] = await openFixtureWindows(runtime, workspaceId, ["agents"]);
+    if (!agentsId) throw new Error("The split needs a second window.");
+    await splitWindowBeside(runtime, workspaceId, agentsId, browserId, "right");
+    await showTab(appPage, runtime, workspaceId, browserId);
+    const page = await browserPageOnScreen(browser, green);
+    const pictureSize = () =>
+      page.evaluate(element => {
+        if (!(element instanceof HTMLCanvasElement)) throw new Error("The page has no canvas.");
+        return {
+          width: element.width / devicePixelRatio,
+          height: element.height / devicePixelRatio,
+        };
+      });
+    const before = await pictureSize();
+
+    const seam = appPage.locator('[data-slot="os-split-seam"][role="separator"]:visible');
+    const from = await boxCenter(seam);
+    await startPointerDrag(appPage, from);
+    const drag = page.evaluate(async element => {
+      let held = true;
+      window.addEventListener("pointerup", () => (held = false), { capture: true, once: true });
+      let frames = 0;
+      let blank = 0;
+      while (held) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        if (!(element instanceof HTMLCanvasElement)) throw new Error("The page has no canvas.");
+        const context = element.getContext("2d");
+        const pixel = context?.getImageData(element.width / 2, element.height - 4, 1, 1).data;
+        frames++;
+        // The page is green, and an empty canvas is black.
+        if (!pixel || (pixel[1] ?? 0) < 64) blank++;
+      }
+      return { frames, blank };
+    });
+    // The pane gets smaller, then larger than at the start.
+    await movePointer(appPage, { x: from.x - 200, y: from.y });
+    await movePointer(appPage, { x: from.x + 150, y: from.y });
+    await appPage.mouse.up();
+    const { frames, blank } = await drag;
+    expect(frames).toBeGreaterThan(0);
+    expect(blank).toBe(0);
+
+    await browserPageOnScreen(browser, green);
+    await expect
+      .poll(async () => {
+        const [picture, box] = await Promise.all([pictureSize(), page.boundingBox()]);
+        return (
+          !!box &&
+          picture.width > before.width + 100 &&
+          Math.abs(picture.width - box.width) <= 2 &&
+          Math.abs(picture.height - box.height) <= 2
+        );
+      })
+      .toBe(true);
+  });
+
   // E2E-014 of Browser Quality. The numbers are a report, because CI runners share their CPU.
   test("paints a reference scroll to its last state on each link", async ({
     appPage,
     runtime,
   }, testInfo) => {
-    await ensureProjectWorkspace(appPage, runtime);
-    if (!runtime.paths) throw new Error("The stream trace requires a launch-mode runtime.");
-    const { id: workspaceId } = await runtime.resolveWorkspace(runtime.paths.workspaceDir);
-    const browsers = `/api/workspaces/${encodeURIComponent(workspaceId)}/browsers`;
+    const { browsers, show } = await projectBrowsers(appPage, runtime);
     await installStreamTrace(appPage);
     const runs = [
       { name: "local", conditions: {} },
@@ -1118,13 +1244,8 @@ test.describe("Streamed browser scale and motion", () => {
       await test.step(name, async () => {
         const pathname = `/${name}`;
         site.serve(pathname, streamTracePage(green));
-        const { tab_id } = await runtime.requestJSON<{ tab_id: string }>(browsers, {
-          method: "POST",
-          body: JSON.stringify({ url: site.url(pathname) }),
-        });
         await setStreamConditions(appPage, conditions);
-        await appPage.goto(runtime.url(`/browser/${tab_id}`), { waitUntil: "domcontentloaded" });
-        await completeOnboardingIfPrompted(appPage);
+        const tab_id = await show(pathname);
         await browserPageOnScreen(appWindow(appPage, "browser"), green);
         if (watched) {
           const stream = `${browsers}/${encodeURIComponent(tab_id)}`;

@@ -214,7 +214,7 @@ export class BrowserWireClient {
       // A reader gets no frames. The daemon checks its wheel against the page of this moment.
       (input.type === "passive_action" && input.action === "wheel" && !this.options.readOnly);
     if (pageInput && (this.paused || !this.picture.accepts(input))) return false;
-    socket.send(JSON.stringify(pageInput ? { ...input, ...this.picture.stamp } : input));
+    socket.send(JSON.stringify(pageInput ? { ...input, ...this.picture.stamp(input) } : input));
     // Only a press on the page has a release that is sure to follow.
     if (input.type === "mouse" && input.action === "mousePressed") this.buttonHeld = true;
     return true;
@@ -372,7 +372,10 @@ export class BrowserWireClient {
         if (!event) return;
         if (event.type === "control") {
           if (event.features?.includes("resize_keys")) this.picture.resizeKeys = true;
-          if (event.features?.includes("client_features")) this.supportsClientFeatures = true;
+          if (event.features?.includes("client_features")) {
+            this.supportsClientFeatures = true;
+            this.picture.resizeMotion = true;
+          }
           if (event.features?.includes("display") && !this.supportsDisplay) {
             this.supportsDisplay = true;
             if (this.dialogOpen) this.displayWaits = true;
