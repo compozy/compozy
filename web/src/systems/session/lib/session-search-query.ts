@@ -5,6 +5,7 @@
 import type { Filter } from "@compozy/ui";
 
 import type { SessionSearchMatch, SessionSearchQueryFilter } from "../types";
+import { caseFoldForSearch } from "./session-find-text";
 
 const FILTER_KEYS = ["from", "project", "agent", "before", "after", "is", "file", "cmd"] as const;
 
@@ -87,6 +88,18 @@ export function takeFinishedFilters(
     kept = end + (/^\s*/.exec(text.slice(end))?.[0].length ?? 0);
   }
   return filters.length === 0 ? { filters, text } : { filters, text: rest + text.slice(kept) };
+}
+
+/**
+ * A name or a value as the daemon compares it, without case, accents or spaces around it: `from:ME`
+ * is `from:me`.
+ */
+export function searchFilterKey(text: string): string {
+  const plain = text
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]|[\u1ab0-\u1aff]|[\u1dc0-\u1dff]/g, "");
+  return caseFoldForSearch(plain).folded.replaceAll("ς", "σ");
 }
 
 /** What a message quotes from a search: its words, or the whole text when it has only filters. */

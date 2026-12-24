@@ -43,6 +43,10 @@ export {
   takeFinishedFilters,
   type SessionSearchChip,
 } from "../../lib/session-search-query";
+export {
+  checkSearchFilters,
+  type SessionSearchFilterNames,
+} from "../../lib/session-search-filter-check";
 export { sessionSearchFilterProblem } from "../../lib/session-list-messages";
 export {
   sessionSearchSuggestions,
