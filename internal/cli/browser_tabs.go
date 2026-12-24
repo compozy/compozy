@@ -152,7 +152,18 @@ func browserOperationOutput(cmd *cobra.Command, op string, raw json.RawMessage) 
 				density = strings.ReplaceAll(density, ".", ",")
 				fps = strings.ReplaceAll(fps, ".", ",")
 			}
-			return string(data) + "\n" + fmt.Sprintf(humanLabel("Stream   density %s · %d×%d · %s of %d fps · %d dropped · input p95 %d ms"), density, stream.Width, stream.Height, fps, stream.MaxFPS, stream.FramesDropped, stream.InputP95MS), nil
+			return string(
+				data,
+			) + "\n" + fmt.Sprintf(
+				humanLabel("Stream   density %s · %d×%d · %s of %d fps · %d dropped · input p95 %d ms"),
+				density,
+				stream.Width,
+				stream.Height,
+				fps,
+				stream.MaxFPS,
+				stream.FramesDropped,
+				stream.InputP95MS,
+			), nil
 		}})
 	case browserReopenOp:
 		return writeCommandOutput(cmd, outputBundle{jsonValue: raw, human: func() (string, error) {

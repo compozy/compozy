@@ -52,14 +52,21 @@ func TestBrowserMediaChromium(t *testing.T) {
 				}
 				return
 			}
-			fmt.Fprint(w, `<style>body{background:lime}</style><button onclick="window.clicked=true">Press</button><img src="/slow">`)
+			fmt.Fprint(
+				w,
+				`<style>body{background:lime}</style><button onclick="window.clicked=true">Press</button><img src="/slow">`,
+			)
 		}))
 		defer site.Close()
 		defer close(release)
 		v, err := m.Open(ctx, a, OpenRequest{})
 		requireOK(t, err)
 		human := Actor{Kind: ActorHuman, ID: "viewer", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
-		ticket, err := m.MintAttachTicket(ctx, human, AttachBinding{human.ProfileID, human.WorkspaceID, v.TabID, AttachRead})
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			human,
+			AttachBinding{human.ProfileID, human.WorkspaceID, v.TabID, AttachRead},
+		)
 		requireOK(t, err)
 		stream, err := m.Attach(ctx, human, v.TabID, ticket.Token, wire.NewFrameWindow(nil))
 		requireOK(t, err)
@@ -1589,12 +1596,19 @@ func TestBrowserStreamReport(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 70*time.Second)
 	defer cancel()
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `<!doctype html><style>body{margin:0;height:6000px;background:repeating-linear-gradient(black 0 1px,white 1px 4px)}::-webkit-scrollbar{display:none}</style>`)
+		fmt.Fprint(
+			w,
+			`<!doctype html><style>body{margin:0;height:6000px;background:repeating-linear-gradient(black 0 1px,white 1px 4px)}::-webkit-scrollbar{display:none}</style>`,
+		)
 	}))
 	defer site.Close()
 	for _, density := range []int{2, 0} {
 		m, a, _ := chromiumServiceAtDensity(t, false, density)
-		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL, Viewport: Viewport{Mode: viewportFill, Width: 1440, Height: 860}})
+		tab, err := m.Open(
+			ctx,
+			a,
+			OpenRequest{URL: site.URL, Viewport: Viewport{Mode: viewportFill, Width: 1440, Height: 860}},
+		)
 		requireOK(t, err)
 		live, err := m.lookup(ctx, a, tab.TabID)
 		requireOK(t, err)
@@ -1604,7 +1618,17 @@ func TestBrowserStreamReport(t *testing.T) {
 				events, err := subscribeCast(work, live.driver)
 				requireOK(t, err)
 				start := time.Now()
-				requireOK(t, live.driver.Call(work, "", 0, "Page.startScreencast", map[string]any{"format": "jpeg", "quality": quality, "sendLastFrame": true}, nil))
+				requireOK(
+					t,
+					live.driver.Call(
+						work,
+						"",
+						0,
+						"Page.startScreencast",
+						map[string]any{"format": "jpeg", "quality": quality, "sendLastFrame": true},
+						nil,
+					),
+				)
 				select {
 				case event := <-events:
 					var frame struct{ Data string }
@@ -1613,7 +1637,17 @@ func TestBrowserStreamReport(t *testing.T) {
 					requireOK(t, err)
 					cfg, err := jpeg.DecodeConfig(bytes.NewReader(raw))
 					requireOK(t, err)
-					t.Logf("density_probe platform=%s quality=%d width=%d height=%d density=%.3f supported=%t bytes=%d duration=%s", runtime.GOOS, quality, cfg.Width, cfg.Height, float64(cfg.Width)/1440, cfg.Width == 2880, len(raw), time.Since(start))
+					t.Logf(
+						"density_probe platform=%s quality=%d width=%d height=%d density=%.3f supported=%t bytes=%d duration=%s",
+						runtime.GOOS,
+						quality,
+						cfg.Width,
+						cfg.Height,
+						float64(cfg.Width)/1440,
+						cfg.Width == 2880,
+						len(raw),
+						time.Since(start),
+					)
 					requireOK(t, live.driver.Call(work, "", 0, "Page.stopScreencast", nil, nil))
 				case <-work.Done():
 					stop()
@@ -1624,14 +1658,30 @@ func TestBrowserStreamReport(t *testing.T) {
 			continue
 		}
 		human := Actor{Kind: ActorHuman, ID: "operator", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
-		ticket, err := m.MintAttachTicket(ctx, human, AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachOperate})
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			human,
+			AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachOperate},
+		)
 		requireOK(t, err)
 		s, err := m.Attach(ctx, human, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
 		requireOK(t, err)
 		defer func() { requireOK(t, s.Close(ctx)) }()
 		requireOK(t, s.Handle(ctx, []byte(`{"type":"display","css_width":1440,"css_height":860,"dpr":2}`)))
 		reportStreamPhase(t, ctx, s, "first", time.Second)
-		requireOK(t, live.driver.Call(ctx, "", 0, "Runtime.evaluate", map[string]any{"expression": `{let end=performance.now()+10000;function step(){scrollBy(0,3);if(performance.now()<end)requestAnimationFrame(step)}step()}`}, nil))
+		requireOK(
+			t,
+			live.driver.Call(
+				ctx,
+				"",
+				0,
+				"Runtime.evaluate",
+				map[string]any{
+					"expression": `{let end=performance.now()+10000;function step(){scrollBy(0,3);if(performance.now()<end)requestAnimationFrame(step)}step()}`,
+				},
+				nil,
+			),
+		)
 		reportStreamPhase(t, ctx, s, "scroll", 10*time.Second)
 		reportStreamPhase(t, ctx, s, "static", 30*time.Second)
 	}

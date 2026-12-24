@@ -31,7 +31,8 @@ func TestValidateActRequest(t *testing.T) {
 				events = append(events, p[fieldType].(string))
 				return nil
 			}))
-			if len(events) != 2 || events[0] != cdpKeyDown || events[1] != cdpKeyUp || (streamInput{Key: tc.name}).virtualKey() != tc.virtual {
+			if len(events) != 2 || events[0] != cdpKeyDown || events[1] != cdpKeyUp ||
+				(streamInput{Key: tc.name}).virtualKey() != tc.virtual {
 				t.Fatal(tc.name, events)
 			}
 			if warning := keyWarning(tc.name); (tc.name == "Esc") != strings.Contains(warning, "Escape") {

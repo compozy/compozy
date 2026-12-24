@@ -460,14 +460,20 @@ func TestBrowserLocalTransports(t *testing.T) {
 				break
 			}
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/api/workspaces/other/browsers/"+tab.TabID, nil)
+		req, err := http.NewRequestWithContext(
+			ctx,
+			http.MethodGet,
+			origin+"/api/workspaces/other/browsers/"+tab.TabID,
+			nil,
+		)
 		browserCheck(t, err)
 		denied, err := http.DefaultClient.Do(req)
 		browserCheck(t, err)
 		body, err := io.ReadAll(denied.Body)
 		browserCheck(t, denied.Body.Close())
 		browserCheck(t, err)
-		if denied.StatusCode != http.StatusNotFound || !bytes.Contains(body, []byte("browser_tab_not_found")) || bytes.Contains(body, []byte(`"stream"`)) {
+		if denied.StatusCode != http.StatusNotFound || !bytes.Contains(body, []byte("browser_tab_not_found")) ||
+			bytes.Contains(body, []byte(`"stream"`)) {
 			t.Fatalf("Cross-workspace result = %d %s", denied.StatusCode, body)
 		}
 		list, err := m.List(ctx, human, browser.ListRequest{})
