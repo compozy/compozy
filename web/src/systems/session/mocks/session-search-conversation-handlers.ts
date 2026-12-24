@@ -24,6 +24,7 @@ const TRANSCRIPT_ROUTE = "/api/workspaces/{workspace_id}/sessions/{session_id}/t
 const SEARCH_ROUTE = "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/search";
 const GOAL_ROUTE = "/api/workspaces/{workspace_id}/sessions/{session_id}/goal";
 const INTERACTIONS_ROUTE = "/api/workspaces/{workspace_id}/sessions/{session_id}/interactions";
+const CLARIFICATIONS_ROUTE = "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications";
 const OUTLINE_ROUTE = "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/outline";
 
 function turnId(message: SearchableMessage): string {
@@ -107,6 +108,9 @@ function searchConversation(
           sequence: message.sequence,
           snippet,
           turn_id: turnId(message),
+          // Each message has one part. The jump uses it to keep the text clear of the find list.
+          part_index: 0,
+          field: "text",
           segments: mode === "words" ? searchFixtureSegments(snippet, words) : undefined,
         },
       ];
@@ -148,6 +152,14 @@ export function searchedConversationHandlers(entry: SearchableSession) {
     }),
     compozyApiMock.get(GOAL_ROUTE, () => HttpResponse.json({ goal: null })),
     compozyApiMock.get(INTERACTIONS_ROUTE, () => HttpResponse.json({ interactions: [] })),
+    compozyApiMock.get(CLARIFICATIONS_ROUTE, () => HttpResponse.json({ clarifications: [] })),
+    // The composer asks whether it can offer dictation, and a browser with WebGPU asks for the model.
+    compozyApiMock.get("/api/voice", () =>
+      HttpResponse.json({ enabled: false, max_bytes: 25 * 1024 * 1024, language: "" })
+    ),
+    compozyApiMock.get("/api/voice/local-model", () =>
+      HttpResponse.json({ state: "absent", downloaded_bytes: 0, total_bytes: 593_000_000 })
+    ),
     compozyApiMock.get(TRANSCRIPT_ROUTE, () =>
       HttpResponse.json({
         entries: messages.map(message => ({
