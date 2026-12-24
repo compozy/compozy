@@ -209,6 +209,7 @@ export function useHeadlessBrowserSurface({
         break;
       case "navigation":
         pageFirst.clear();
+        setMenu(undefined);
         refresh();
         break;
       case "page_info":
