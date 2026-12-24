@@ -80,6 +80,7 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
    For the dialog, have the agent trigger an alert. Check both marks before you take control.
    - The tab says **Needs you to answer a dialog**.
    - The session's Browser button says **A tab needs you to answer a dialog**.
+   On **This computer**, type immediately after each prompt opens. Verify that the page behind it receives no character.
 10. Wait past the timeout. Verify that control stays with you. For `browser_control_human`, check `held_by`.
     Keep the alert open. Connect a second viewer and check that it receives the control state and the alert.
     Verify that both streams stay connected. The second viewer must wait for its first image.

@@ -22,7 +22,7 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
   const view = useBrowserWindow(app, tab);
   const addressRef = useBrowserShortcuts(app, tab, view);
   const nativeTabId = view.desktop && view.chrome.canUseDesktop ? tab.tab_id : undefined;
-  const { page, takeControl } = useBrowserPageFocus(view.takeControl, nativeTabId);
+  const { page, takeControl } = useBrowserPageFocus(app, tab, view.takeControl, nativeTabId);
   const onTake = () => void takeControl();
   const { chip, strip } = useBrowserControlState(app, tab, view, onTake);
   useTopbarSlot({

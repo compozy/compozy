@@ -810,6 +810,33 @@ it("focuses the page when Take control succeeds", async () => {
   expect(page).toHaveFocus();
 });
 
+it.each<[string, Partial<BrowserTab>]>([
+  ["a sign-in form", { pending_dialog: promptFixtures.auth }],
+  ["a file chooser", { pending_file_choosers: [promptFixtures.chooser] }],
+])("gives the keyboard to %s of a desktop page after Take control", async (_name, prompt) => {
+  const stage = document.createElement("div");
+  stage.dataset.browserGuest = tab.tab_id;
+  const guest = document.createElement("webview");
+  guest.tabIndex = 0;
+  stage.append(guest);
+  document.body.append(stage);
+  onTestFinished(() => stage.remove());
+  // Electron confirms this focus later, and then takes the keyboard from the prompt.
+  const focusPage = vi.spyOn(guest, "focus");
+  vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+  const current: BrowserTab = { ...tab, ...prompt, runtime: "desktop" };
+  const control = { ...tab.control, epoch: 2 };
+  vi.spyOn(browserApi, "control").mockResolvedValue({ tab_id: tab.tab_id, control });
+  displayTab({ ...current, control: { ...tab.control, owner: "agent:review" } });
+  const take = await screen.findByRole("button", { name: "Take control" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  vi.mocked(browserApi.get).mockResolvedValue({ ...current, control });
+  await userEvent.click(take);
+  const dialog = await screen.findByRole("dialog");
+  await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+  expect(focusPage).not.toHaveBeenCalled();
+});
+
 it("names the sign-in requester separately from the driver with the annotation panel closed", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   const control = { ...tab.control, owner: "agent:review", login_req_id: "login" };
