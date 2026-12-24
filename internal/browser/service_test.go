@@ -457,6 +457,41 @@ func TestBrowserService(t *testing.T) {
 		}
 	})
 
+	t.Run("Should ignore replays after DevTools without losing distinct errors", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			tab := &liveTab{logs: NewLogBuffers("tab", nil)}
+			events, stop, err := tab.subscribeBrowser(t.Context(), monitor.Spec{Until: monitor.UntilConsoleError})
+			requireOK(t, err)
+			defer stop()
+			for i, tc := range []struct{ method, raw string }{
+				{"Runtime.exceptionThrown", `{"timestamp":1.25,"exceptionDetails":{"text":"same"}}`},
+				{"Runtime.consoleAPICalled", `{"timestamp":1.25,"type":"error","args":[{"value":"same"}]}`},
+				{"Log.entryAdded", `{"entry":{"timestamp":1.25,"level":"error","source":"security","text":"same"}}`},
+			} {
+				send := func(raw string) {
+					t.Helper()
+					requireOK(t, tab.consoleEvent(CDPEvent{Method: tc.method, Params: []byte(raw)}))
+				}
+				send(tc.raw)
+				send(strings.Replace(tc.raw, "1.25", "1.50", 1))
+				time.Sleep(2 * time.Second)
+				send(tc.raw)
+				logs, err := tab.logs.Read(LogsRequest{})
+				requireOK(t, err)
+				if want := (i + 1) * 2; len(events) != want || len(logs.Entries) != want {
+					t.Fatal(tc.method, len(events), len(logs.Entries))
+				}
+			}
+			tab.logs.newDocument()
+			requireOK(t, tab.consoleEvent(CDPEvent{Method: "Runtime.exceptionThrown",
+				Params: []byte(`{"timestamp":1.25,"exceptionDetails":{"text":"same"}}`)}))
+			if len(events) != 7 {
+				t.Fatal("A different document lost its exception")
+			}
+		})
+	})
+
 	t.Run("Should redact an exception and notify the monitor and hook once", func(t *testing.T) {
 		t.Parallel()
 		values := new(RedactedValues)

@@ -294,6 +294,10 @@ func (p *closingGuest) CancelPageClose()          { p.closed = nil }
 func (p *closingGuest) RequestPageClose(ctx context.Context, closed chan<- struct{}) error {
 	p.requests++
 	p.closed = closed
+	if p.tab.control.Observe().DevTools {
+		close(closed)
+		return nil
+	}
 	_, err := p.tab.mediaEvent(ctx, CDPEvent{Method: "Page.javascriptDialogOpening",
 		Params: []byte(`{"type":"beforeunload"}`)})
 	return err
@@ -318,6 +322,26 @@ func (p *closingGuest) Call(ctx context.Context, sid string, epoch uint64, metho
 
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
+	t.Run("Should release a native page while DevTools owns the debugger", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		page.tab.control.mu.Lock()
+		page.tab.control.state.DevTools = true
+		page.tab.control.mu.Unlock()
+		page.exportErr = errors.New("DevTools owns the debugger")
+		result, err := m.CloseLife(ctx, a, tab.TabID, tab.Life)
+		requireOK(t, err)
+		if !result.Closed || page.requests != 1 {
+			t.Fatal(result, page.requests)
+		}
+	})
 	t.Run("Should preserve the native tab on Stay and close it once on Leave", func(t *testing.T) {
 		t.Parallel()
 		m, a, desktop, _ := runtimeService(t)

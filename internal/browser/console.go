@@ -74,8 +74,9 @@ func (s consoleStack) apply(e *LogEntry) {
 
 func (t *liveTab) consoleEvent(event CDPEvent) error {
 	var p struct {
-		Type string
-		Args []struct {
+		Type      string
+		Timestamp float64
+		Args      []struct {
 			Value       json.RawMessage
 			Description string
 		}
@@ -83,6 +84,7 @@ func (t *liveTab) consoleEvent(event CDPEvent) error {
 		ExceptionDetails exceptionDetails
 		Entry            struct {
 			Level, Source, Category, Text, URL string
+			Timestamp                          float64
 			LineNumber                         *int
 			StackTrace                         consoleStack
 		}
@@ -111,6 +113,7 @@ func (t *liveTab) consoleEvent(event CDPEvent) error {
 		ex.StackTrace.apply(&e)
 	case "Log.entryAdded":
 		entry := p.Entry
+		p.Timestamp = entry.Timestamp
 		// Chromium can report a CORS failure under the request's source.
 		if entry.Category == "cors" {
 			entry.Source = "security"
@@ -130,7 +133,7 @@ func (t *liveTab) consoleEvent(event CDPEvent) error {
 		}
 		entry.StackTrace.apply(&e)
 	}
-	added, err := t.logs.appendEntry(e)
+	added, err := t.logs.appendEntry(e, p.Timestamp)
 	if added && e.Level == eventError {
 		t.observe("console_error", "", 0)
 	}

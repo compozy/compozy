@@ -28,3 +28,17 @@ func (d *Driver) PageClosed() bool {
 	defer d.relay.mu.Unlock()
 	return d.pageClosed
 }
+
+func (d *Driver) detachPageLocked(reason string) {
+	if reason == "closed" && d.pageClose != nil {
+		// Keep the event subscription and the last dialog reply until the manager commits the close.
+		d.pageClosed = true
+		close(d.pageClose)
+		d.pageClose = nil
+		return
+	}
+	if reason == "unmounted" || d.pageClosed {
+		return
+	}
+	d.invalidateLocked()
+}

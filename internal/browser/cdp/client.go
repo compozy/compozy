@@ -396,7 +396,25 @@ func (s *Session) ReleaseForClose(ctx context.Context, session string) error {
 	}, nil)
 }
 
+// ResumeWithUserAgent writes both commands in order. A paused renderer can defer
+// its emulation reply until resume. Fetch already holds the first request.
+func (s *Session) ResumeWithUserAgent(ctx context.Context, session string, identity map[string]any) error {
+	override := &request{ctx: ctx, scope: s, session: session, method: "Emulation.setUserAgentOverride"}
+	if err := s.enqueue(override, identity); err != nil {
+		return err
+	}
+	err := s.Call(ctx, session, 0, "Runtime.runIfWaitingForDebugger", nil, nil)
+	return errors.Join(s.awaitReply(override, nil), err)
+}
+
 func (s *Session) send(r *request, params, result any) error {
+	if err := s.enqueue(r, params); err != nil {
+		return err
+	}
+	return s.awaitReply(r, result)
+}
+
+func (s *Session) enqueue(r *request, params any) error {
 	ctx := r.ctx
 	c := s.client
 	c.mu.Lock()
@@ -428,7 +446,12 @@ func (s *Session) send(r *request, params, result any) error {
 	case <-c.done:
 		return c.err
 	case c.writes <- r:
+		return nil
 	}
+}
+
+func (s *Session) awaitReply(r *request, result any) error {
+	ctx, c := r.ctx, s.client
 	select {
 	case <-ctx.Done():
 		c.cancelRequest(r)

@@ -112,9 +112,8 @@ func (m *Manager) closeLife(
 		m.mu.Unlock()
 		return out, invalidAction()
 	}
-	if single && a.Kind == ActorHuman && a.IsOperator && target.ready && target.view.Runtime == RuntimeDesktop &&
-		target.view.PendingDialog == nil {
-		if guest, ok := target.tab.driver.(closeGuest); ok && guest.Supports(pageDialogsCapability) {
+	if single {
+		if guest := target.interactiveGuest(a); guest != nil {
 			return m.requestCloseLocked(ctx, a, &target, guest)
 		}
 	}
