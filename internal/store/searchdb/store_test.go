@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -183,6 +184,47 @@ func TestSearchDatabaseText(t *testing.T) {
 					}
 				}
 			}
+		}
+	})
+
+	t.Run("Should not collect the messages of a large scope", func(t *testing.T) {
+		t.Parallel()
+		database, _ := openTestStore(t)
+		apply(t, database, "sess-a", message("first", 1, "old note"))
+		add := func(from, to int) {
+			t.Helper()
+			if _, err := database.db.ExecContext(t.Context(), `WITH RECURSIVE place(n) AS (
+	SELECT ? UNION ALL SELECT n + 1 FROM place WHERE n < ?
+)
+INSERT INTO messages (session_id, entry_key, sequence, author, occurred_at, content)
+SELECT 'sess-a', 'entry-' || n, n, 'operator', n, 'old note' FROM place`, from, to); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// The index looks as expensive as it can be, so only the size of the scope decides.
+		readBySession := func() (done bool) {
+			t.Helper()
+			reader := messageReader{
+				query:   &TextQuery{SessionIDs: []string{"sess-a"}, Authors: everyAuthor},
+				phrases: []string{"absent"}, visit: func(*Candidate) {},
+				from: math.MinInt64, at: math.MaxInt64, id: math.MinInt64, left: 1, indexCost: math.MaxInt64,
+			}
+			err := database.snapshot(t.Context(), func(tx *sql.Tx) (err error) {
+				done, err = reader.readBySession(t.Context(), tx)
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return done
+		}
+		add(2, scopeMessages)
+		if !readBySession() {
+			t.Fatalf("a scope of %d messages went to the full-text index", scopeMessages)
+		}
+		add(scopeMessages+1, scopeMessages+1)
+		if readBySession() {
+			t.Fatalf("a scope of %d messages was collected", scopeMessages+1)
 		}
 	})
 

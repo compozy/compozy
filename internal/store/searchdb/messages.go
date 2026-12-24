@@ -54,6 +54,9 @@ const (
 	// messageCost is the cost to read and fold one message, in matches that the full-text index finds,
 	// checks and sorts.
 	messageCost = 3
+	// scopeMessages is the largest number of IDs that a read by session holds in memory. The sessions give
+	// their messages without a check of the words, so the number of candidates is no limit for them.
+	scopeMessages = 10_000
 )
 
 var everyAuthor = []Author{AuthorOperator, AuthorAgent, AuthorSession, AuthorAutomation}
@@ -191,9 +194,9 @@ func (r *messageReader) timeCostsLess(matched, taken, stored int64) bool {
 }
 
 // readBySession reads the messages of the permitted sessions only. It returns false when they are too many,
-// because the full-text index then costs less.
+// because the full-text index then costs less or holds fewer IDs.
 func (r *messageReader) readBySession(ctx context.Context, tx *sql.Tx) (done bool, err error) {
-	most := int(r.indexCost / messageCost)
+	most := int(min(r.indexCost/messageCost, scopeMessages))
 	if len(r.query.SessionIDs) > most {
 		return false, nil
 	}
