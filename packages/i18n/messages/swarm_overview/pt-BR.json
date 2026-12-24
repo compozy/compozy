@@ -52,6 +52,7 @@
     "swarm_overview_legend_closed": "encerradas sem relatório",
     "swarm_overview_progress": "Progresso",
     "swarm_overview_of_total": "de {total}",
+    "swarm_overview_task_finished": "tarefa finalizada",
     "swarm_overview_tasks_finished": "tarefas finalizadas",
     "swarm_overview_planning": "Planejando o trabalho",
     "swarm_overview_time_since_start": "Tempo desde o início",
@@ -141,11 +142,16 @@
     "swarm_overview_finish_open": "{count} tarefas não estão finalizadas.",
     "swarm_overview_finish_effect": "Todos os membros saem. As mensagens e as imagens ficam. O trabalho sem merge fica na própria pasta.",
     "swarm_overview_keep_working": "Continuar trabalhando",
+    "swarm_overview_task_progress": "{finished} de {total} tarefa finalizada",
     "swarm_overview_tasks_progress": "{finished} de {total} tarefas finalizadas",
     "swarm_overview_tokens_went": "Para onde foram os tokens",
     "swarm_overview_tokens_finished": "Trabalho finalizado",
     "swarm_overview_tokens_open": "Em andamento",
     "swarm_overview_bring_lead_back_failed": "A sessão do lead não voltou.",
     "swarm_overview_loading_tab": "Carregando {title}",
-    "swarm_overview_new_messages": "Novas mensagens"
+    "swarm_overview_new_messages": "Novas mensagens",
+    "swarm_overview_tab_overview": "Visão geral",
+    "swarm_overview_tab_activity": "Atividade",
+    "swarm_overview_tab_messages": "Conversa",
+    "swarm_overview_tab_members": "Equipe"
 }

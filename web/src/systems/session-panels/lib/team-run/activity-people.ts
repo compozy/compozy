@@ -25,7 +25,6 @@ export interface ActivityPerson {
   waitingFor?: string;
   headline?: string;
   sessionId?: string;
-  left: boolean;
   canOpen: boolean;
 }
 
@@ -51,7 +50,6 @@ function personOf(
     waitingFor: member?.waitingFor,
     headline: member?.headline,
     sessionId: member?.sessionId ?? lane?.sessionId,
-    left: member === undefined,
     canOpen: Boolean(member?.part),
   };
 }

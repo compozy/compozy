@@ -165,7 +165,8 @@ describe("team run selector", () => {
   });
 
   it("Should keep the threads, the text parts and the unassigned tokens of Activity [UT-062]", () => {
-    const { activity } = runOf(teamTree({ blocks: { activity: sentActivity() } }));
+    const tree = teamTree({ blocks: { activity: sentActivity() } });
+    const { activity } = runOf(tree, { handlers: ["part"] });
 
     expect(activity?.timeline.marks).toEqual([
       expect.objectContaining({ number: 4, member: "lead", to: ["api"], kind: "handoff" }),
@@ -177,6 +178,15 @@ describe("team run selector", () => {
       expect.objectContaining({ member: "web", tokens: undefined }),
     ]);
     expect(activity?.tokens[0]?.unassigned).toBeUndefined();
+  });
+
+  it("Should keep the text of a message in Activity but not its part when the program has no parts [UT-063]", () => {
+    const run = runOf(teamTree({ blocks: { activity: sentActivity() } }));
+
+    expect(run.activity?.timeline.marks).toEqual([
+      expect.objectContaining({ number: 4, headline: "Build the API.", part: undefined }),
+      expect.objectContaining({ number: 5, headline: "The API is ready.", part: undefined }),
+    ]);
   });
 
   it("Should read the tiles, the partial use and the lost notifications of a run [UT-062]", () => {
@@ -202,6 +212,21 @@ describe("team run selector", () => {
     expect(run.overview?.tokens).toEqual([
       expect.objectContaining({ member: "api", state: "closed", tokens: 120, unassigned: true }),
     ]);
+  });
+
+  it("Should tell both token views that the program sent only the first rows", () => {
+    const cut = (tree: PanelTree) => {
+      for (const tab of tree.tabs ?? []) {
+        for (const block of tab.blocks) if (block.role === "tokens") block.truncated = true;
+      }
+      return runOf(tree);
+    };
+    const active = () => teamTree({ blocks: { activity: sentActivity() } });
+
+    expect(cut(active()).activity?.tokensCut).toBe(true);
+    expect(cut(sentRun({ finished: true })).overview?.tokensCut).toBe(true);
+    expect(runOf(active()).activity?.tokensCut).toBeUndefined();
+    expect(runOf(sentRun({ finished: true })).overview?.tokensCut).toBeUndefined();
   });
 
   it("Should offer the complete detail of a left item only to a host that can load it", () => {
@@ -264,6 +289,7 @@ describe("team run selector", () => {
       ["gone", "closed"],
       ["docs", "finished"],
     ]);
+    expect(run.activity?.timeline.lanes.map(lane => lane.left)).toEqual([true, true]);
   });
 
   it("Should add the name of a turn, the stop and the question that the entries do not have [UT-062]", () => {
@@ -552,8 +578,7 @@ describe("parts of the panel [UT-063]", () => {
 
   it("Should tell the program one time that no view shows a member, and never for a text", () => {
     const { store } = openSummary();
-    const released: string[] = [];
-    store.on("released", ({ ref }) => released.push(ref));
+    const release = () => store.getSnapshot().context.release;
     const member = { kind: "member", ref: "member:sw_1:api", first: "" } as const;
     const key = partKey(member.ref, "");
     store.trigger.opened(member);
@@ -561,8 +586,32 @@ describe("parts of the panel [UT-063]", () => {
 
     store.trigger.closed({ key });
     store.trigger.closed({ key: partKey(SUMMARY, "") });
-    expect(released).toEqual([]);
+    expect(release()).toBeUndefined();
     store.trigger.closed({ key });
-    expect(released).toEqual([member.ref]);
+    const waiting = release();
+    expect(waiting).toEqual({ ref: member.ref });
+    if (!waiting) throw new Error("no member waits for its close");
+    store.trigger.releaseAdmitted({ release: waiting });
+    expect(release()).toBeUndefined();
+  });
+
+  it("Should also close the member that the program still has when the next one never came", () => {
+    const { store } = openSummary();
+    const release = () => store.getSnapshot().context.release;
+    const api = { kind: "member", ref: "member:sw_1:api", first: "" } as const;
+    const web = { ...api, ref: "member:sw_1:web" };
+    store.trigger.opened(api);
+    store.trigger.treeArrived({ detail: { ref: api.ref } });
+    store.trigger.closed({ key: partKey(api.ref, "") });
+
+    store.trigger.opened(web);
+    expect(release()).toBeUndefined();
+    store.trigger.closed({ key: partKey(web.ref, "") });
+    const last = release();
+    if (!last) throw new Error("no member waits for its close");
+    store.trigger.releaseAdmitted({ release: last });
+
+    expect(last.ref).toBe(web.ref);
+    expect(release()).toEqual({ ref: api.ref });
   });
 });

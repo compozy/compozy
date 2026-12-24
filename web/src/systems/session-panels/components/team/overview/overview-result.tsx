@@ -52,13 +52,14 @@ function RunTimeSplit({ split }: { split: TeamTimeSplit }) {
 }
 
 function tasksHint(run: TeamRun, locale: Locale): string {
-  return m.swarm_overview_tasks_progress(
-    {
-      finished: run.tasks.finished.toLocaleString(locale),
-      total: run.tasks.total.toLocaleString(locale),
-    },
-    { locale }
-  );
+  const { finished, total } = run.tasks;
+  const counts = {
+    finished: finished.toLocaleString(locale),
+    total: total.toLocaleString(locale),
+  };
+  return total === 1
+    ? m.swarm_overview_task_progress(counts, { locale })
+    : m.swarm_overview_tasks_progress(counts, { locale });
 }
 
 function foldersHint(count: number, locale: Locale): string {
@@ -114,7 +115,9 @@ export function OverviewResult({
           title={m.swarm_overview_what_changed({}, { locale })}
         />
         {timeline ? <RunStory nav={nav} run={run} timeline={timeline} /> : null}
-        {tokens.length > 0 ? <RunTokens rows={tokens} run={run} /> : null}
+        {tokens.length > 0 ? (
+          <RunTokens cut={run.overview?.tokensCut} rows={tokens} run={run} />
+        ) : null}
       </div>
       <SideColumn
         className="flex flex-col gap-7 px-4 pb-6 @min-[26rem]/team-panel:px-5 @min-[56rem]/team-panel:px-6 @min-[56rem]/team-panel:py-7"

@@ -155,9 +155,18 @@ func testPanelActivityCursors(t *testing.T) {
 		{partKindActivity, "1:1:000000000001"},
 		{partKindPairs, "999:1"},
 		{partKindPairs, last + ":1"},
+		{partKindTalk, ""},
+		{partKindTalk + ":api:lead", "0"},
+		{partKindTalk + ":api:lead", "x"},
+		{partKindTalk + ":api:nobody", ""},
 	} {
+		kind, pair, _ := strings.Cut(part.kind, ":")
+		ref := panelPartRef(kind, id)
+		if pair != "" {
+			ref += ":" + pair
+		}
 		_, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
-			SessionID: "sess-lead", Part: panelPartRef(part.kind, id), Cursor: part.cursor,
+			SessionID: "sess-lead", Part: ref, Cursor: part.cursor,
 		})
 		wantCode(t, err, "invalid_input")
 	}
@@ -177,6 +186,27 @@ func readActivityPart(t *testing.T, c call, ref, cursor string) contracts.PanelP
 		t.Fatalf("part %q at %q uses %d bytes in %d blocks: %v", ref, cursor, len(wire), len(part.Blocks), err)
 	}
 	return part
+}
+
+// talkNumbers reads all pages of a pair and returns the message numbers, oldest first.
+func talkNumbers(t *testing.T, c call, ref string) []int64 {
+	t.Helper()
+	var numbers []int64
+	for cursor, pages := "", 0; ; pages++ {
+		part := readActivityPart(t, c, ref, cursor)
+		page := make([]int64, 0, len(part.Blocks[0].Items))
+		for i := range part.Blocks[0].Items {
+			page = append(page, *part.Blocks[0].Items[i].Number)
+		}
+		numbers = append(page, numbers...)
+		if part.Next == "" {
+			return numbers
+		}
+		if pages > 8 {
+			t.Fatal("the pages of the pair do not end")
+		}
+		cursor = part.Next
+	}
 }
 
 // The first 128 pairs have 7 messages, the next 11 pairs have 6, and the last pair has 5 in two directions.
@@ -213,6 +243,7 @@ func testPanelPairPages(t *testing.T) {
 
 	ref := panelPartRef(partKindPairs, id)
 	weights := make(map[string]float64)
+	talks := make(map[string]string)
 	for cursor, page := "", 0; ; page++ {
 		part := readActivityPart(t, c, ref, cursor)
 		for _, edge := range part.Blocks[0].Edges {
@@ -225,6 +256,7 @@ func testPanelPairPages(t *testing.T) {
 				t.Fatalf("pair %s is in two pages", key)
 			}
 			weights[key] = edge.Weight
+			talks[key] = edge.Part
 		}
 		if part.Next == "" {
 			break
@@ -240,6 +272,17 @@ func testPanelPairPages(t *testing.T) {
 	if len(weights) != 141 || weights["m140 to lead"] != 3 || weights["m140 from lead"] != 2 ||
 		weights["m139 to lead"] != 6 {
 		t.Fatalf("pairs of the table = %d, %v", len(weights), weights)
+	}
+	if talks["m140 to lead"] == "" || talks["m140 to lead"] != talks["m140 from lead"] {
+		t.Fatalf("the directions of one pair have the parts %q and %q", talks["m140 to lead"], talks["m140 from lead"])
+	}
+	if both := talkNumbers(t, c, talks["m140 to lead"]); len(both) != 5 {
+		t.Fatalf("messages of the pair with two directions = %v", both)
+	}
+	// 206 messages are more than one page. Each message is in one page, from the newest page to the oldest.
+	if all := talkNumbers(t, c, talks["m139 to lead"]); len(all) != 206 || !slices.IsSorted(all) ||
+		len(slices.Compact(all)) != 206 {
+		t.Fatalf("messages of the pair with more than one page = %v", all)
 	}
 
 	sendPanelFixtureEvent(t, p, panelEventFocus, map[string]any{

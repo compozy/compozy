@@ -52,6 +52,7 @@
     "swarm_overview_legend_closed": "closed without a report",
     "swarm_overview_progress": "Progress",
     "swarm_overview_of_total": "of {total}",
+    "swarm_overview_task_finished": "task finished",
     "swarm_overview_tasks_finished": "tasks finished",
     "swarm_overview_planning": "Planning the work",
     "swarm_overview_time_since_start": "Time since the start",
@@ -141,11 +142,16 @@
     "swarm_overview_finish_open": "{count} tasks are not finished.",
     "swarm_overview_finish_effect": "All members leave. Messages and images stay. Work that is not merged stays in its own folder.",
     "swarm_overview_keep_working": "Keep working",
+    "swarm_overview_task_progress": "{finished} of {total} task finished",
     "swarm_overview_tasks_progress": "{finished} of {total} tasks finished",
     "swarm_overview_tokens_went": "Where the tokens went",
     "swarm_overview_tokens_finished": "Finished work",
     "swarm_overview_tokens_open": "In progress",
     "swarm_overview_bring_lead_back_failed": "The lead session did not come back.",
     "swarm_overview_loading_tab": "Loading {title}",
-    "swarm_overview_new_messages": "New messages"
+    "swarm_overview_new_messages": "New messages",
+    "swarm_overview_tab_overview": "Overview",
+    "swarm_overview_tab_activity": "Activity",
+    "swarm_overview_tab_messages": "Conversation",
+    "swarm_overview_tab_members": "Team"
 }

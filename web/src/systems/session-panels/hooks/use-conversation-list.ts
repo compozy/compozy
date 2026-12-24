@@ -82,14 +82,14 @@ export function useConversationList({
     estimateSize: estimateRow,
     initialScroll: place === null ? "end" : { key: place, align: "center" },
   });
-  const { newer = false, unreadFrom, last } = conversation;
+  const { newer = false, unreadFrom, first, last } = conversation;
 
-  const showTarget = useEffectEvent((number: number, asked: boolean) => {
+  const showTarget = useEffectEvent((number: number) => {
     if (list.scrollToKey(keyOfMessage(number), "center")) store.trigger.targetReached();
-    else if (!asked) store.trigger.targetMissing();
+    else store.trigger.targetMissing({ first, last, newer });
   });
   useEffect(() => {
-    if (target && ready) showTarget(target.number, target.asked);
+    if (target && ready) showTarget(target.number);
   }, [target, ready, rows]);
 
   const goToEnd = useEffectEvent(() => list.scrollToEnd());

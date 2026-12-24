@@ -2,7 +2,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/swarm_overview";
 
-import type { TeamPauseCause, TeamRun } from "./types";
+import type { TeamOutcome, TeamPauseCause, TeamRun } from "./types";
 import { waitCycle } from "./waits";
 import { countWorkStates } from "./work-state";
 
@@ -44,7 +44,7 @@ function othersWork(run: TeamRun, locale: Locale): string {
 
 function needsSentence(needs: PendingNeeds, locale: Locale): StateSentence {
   if (needs.count > 1) {
-    return { text: m.swarm_overview_sentence_needs({ count: needs.count }, { locale }) };
+    return { text: needsCountText(needs.count, locale) };
   }
   const member = needs.only?.member;
   if (member !== undefined) {
@@ -57,7 +57,7 @@ function needsSentence(needs: PendingNeeds, locale: Locale): StateSentence {
         return { text: m.swarm_overview_sentence_stopped({ member }, { locale }), member };
     }
   }
-  return { text: m.swarm_overview_sentence_one_need({}, { locale }) };
+  return { text: needsCountText(needs.count, locale) };
 }
 
 function cycleSentence(names: readonly string[], locale: Locale): string {
@@ -65,6 +65,25 @@ function cycleSentence(names: readonly string[], locale: Locale): string {
   return names.length === 2
     ? m.swarm_overview_sentence_wait_pair({ first, second }, { locale })
     : m.swarm_overview_sentence_wait_circle({ count: names.length }, { locale });
+}
+
+export function needsCountText(count: number, locale: Locale): string {
+  return count === 1
+    ? m.swarm_overview_sentence_one_need({}, { locale })
+    : m.swarm_overview_sentence_needs({ count }, { locale });
+}
+
+export function outcomeWord(outcome: TeamOutcome | undefined, locale: Locale): string {
+  switch (outcome) {
+    case "delivered":
+      return m.swarm_overview_outcome_delivered({}, { locale });
+    case "partly":
+      return m.swarm_overview_outcome_partly({}, { locale });
+    case "cancelled":
+      return m.swarm_overview_outcome_cancelled({}, { locale });
+    case undefined:
+      return m.swarm_overview_outcome_none({}, { locale });
+  }
 }
 
 function nobodyWorks(run: TeamRun): boolean {

@@ -2,6 +2,7 @@
 // Invariant: Team keeps the order of the plan, and a member view starts with what waits for the
 // operator, offers only what can still reach the member, and returns to the control that opened it.
 // The real panel body, navigation and mappers run. Session reads are replaced at their I/O boundary.
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { UIProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
@@ -366,6 +367,24 @@ describe("member view [UT-054]", () => {
     );
     expect(selectTab).toHaveBeenCalledExactlyOnceWith("messages", 42);
     expect(screen.queryByTestId("team-member")).not.toBeInTheDocument();
+  });
+
+  it("Should name the tab of Back in the active language while the member stays open", async () => {
+    const previous = getLocalePreference();
+    const { user, groups } = renderTeam(WORKING_RUN);
+    await user.click(groups.getByRole("button", { name: "s2-native" }));
+    expect(screen.getByRole("button", { name: "Back to Team" })).toBeVisible();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByRole("button", { name: "Voltar para Equipe" })).toBeVisible();
+      expect(screen.getByRole("heading", { name: "s2-native" })).toBeVisible();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should write to the member in Conversation from its view", async () => {

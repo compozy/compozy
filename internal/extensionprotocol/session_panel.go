@@ -376,6 +376,8 @@ type PanelEdge struct {
 	Critical bool    `json:"critical,omitzero"`
 	Since    string  `json:"since,omitempty"`
 	Ref      string  `json:"ref,omitempty"`
+	// Part is the reference of the messages between the two nodes.
+	Part string `json:"part,omitempty"`
 }
 
 type PanelMediaSeries struct {

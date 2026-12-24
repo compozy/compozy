@@ -204,6 +204,8 @@ export interface TeamSpan {
   /** The turn ended with an error. The stop after it is an interval of the kind `failed`. */
   failed?: boolean;
   label?: string;
+  /** Time of the message that gave the label. A label of the program has none. */
+  labelFrom?: number;
   model?: string;
   tokens?: number;
 }
@@ -216,6 +218,8 @@ export interface TeamLane {
   sessionId?: string;
   /** The member is not in the swarm now. */
   left: boolean;
+  /** The member left after its report. */
+  reported?: boolean;
 }
 
 /** A message on the time axis. */
@@ -267,6 +271,8 @@ export interface TeamOverview {
   images: readonly TeamImage[];
   /** Tokens of each member, on a finished run. */
   tokens?: readonly TeamTokenRow[];
+  /** The program sent only the first rows, so their sum is not the total. */
+  tokensCut?: boolean;
   /** Sessions whose own questions and approvals the operator answers here. */
   askSessions: readonly string[];
 }
@@ -301,6 +307,8 @@ export interface TeamActivity {
   pairsPart?: string;
   pairsNext?: string;
   tokens: readonly TeamTokenRow[];
+  /** The program sent only the first rows, so their sum is not the total. */
+  tokensCut?: boolean;
 }
 
 export interface TeamRoster {
@@ -366,6 +374,12 @@ export type TeamActivityView = "timeline" | "trace" | "map" | "messages" | "toke
  */
 export type TeamFocus =
   | {
+      tab: "overview";
+      key: number;
+      /** An item that needs the operator, by its ID. */
+      need: string;
+    }
+  | {
       tab: "activity";
       key: number;
       view?: TeamActivityView;
@@ -391,6 +405,8 @@ export type ActivityTarget = Omit<Extract<TeamFocus, { tab: "activity" }>, "tab"
 /** All moves between the tabs, a member and a session. Views never change the tab by another way. */
 export interface TeamNav {
   openTab: (tab: TeamTabId) => void;
+  /** Opens one item that needs the operator, by its ID. */
+  openNeed: (id: string) => void;
   openActivity: (target?: ActivityTarget) => void;
   openMessage: (number: number) => void;
   /** Opens the conversation with the name of a member or a group in the text field. */

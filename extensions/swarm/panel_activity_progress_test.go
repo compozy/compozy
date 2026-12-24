@@ -33,9 +33,9 @@ func testPanelActivity(t *testing.T) {
 		t.Fatalf("live entries = %+v", entries)
 	}
 	edges := []contracts.PanelEdge{
-		{From: "api", To: roleLead, Weight: 2},
-		{From: "api", To: "retired", Weight: 1},
-		{From: "retired", To: roleLead, Weight: 1},
+		{From: "api", To: roleLead, Weight: 2, Part: panelPartRef(partKindTalk, id, "api", roleLead)},
+		{From: "api", To: "retired", Weight: 1, Part: panelPartRef(partKindTalk, id, "api", "retired")},
+		{From: "retired", To: roleLead, Weight: 1, Part: panelPartRef(partKindTalk, id, roleLead, "retired")},
 	}
 	if graph == nil || len(graph.Nodes) != 3 || !slices.Equal(graph.Edges, edges) {
 		t.Fatalf("live mention graph = %+v", graph)

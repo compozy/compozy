@@ -117,7 +117,7 @@ function TalkArea({ run, conversation, nav, store, ready }: TalkAreaProps) {
     open: item => open(item.number, item),
     jump: number => store.trigger.jumped({ number }),
     openMember: nav.openMember,
-    answer: () => nav.openTab("overview"),
+    answer: number => nav.openNeed(String(number)),
   };
 
   return (
@@ -224,7 +224,7 @@ export function ConversationView({
           key={focus?.to === undefined ? "draft" : `to-${focus.key}`}
           onSent={() => store.trigger.messageSent({ newer })}
           run={run}
-          to={focus?.to}
+          request={focus}
         />
       ) : null}
       {finished ? (

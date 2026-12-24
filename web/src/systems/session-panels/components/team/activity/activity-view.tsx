@@ -173,7 +173,9 @@ function ActivityCharts({ run, activity, nav, now, store, pages, morePairs }: Ac
             <MapView model={model} nav={nav} pairs={pairs} run={run} store={store} />
           ) : null}
           {view === "messages" ? <MessagesView model={model} onReadMessage={readMessage} /> : null}
-          {view === "tokens" ? <TokensView model={model} rows={tokens} run={run} /> : null}
+          {view === "tokens" ? (
+            <TokensView cut={activity.tokensCut} model={model} rows={tokens} run={run} />
+          ) : null}
         </div>
       </div>
       <SideColumn

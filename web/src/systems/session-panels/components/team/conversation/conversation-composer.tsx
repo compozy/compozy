@@ -6,8 +6,9 @@ import { ArrowUp, AtSign, PauseCircle, Users } from "@compozy/ui/icons";
 import { useId, useRef } from "react";
 
 import { useTeamComposer } from "../../../hooks/use-team-composer";
+import { useTeamDraft } from "../../../hooks/use-team-draft";
 import { memberOf } from "../../../lib/team-run/identity";
-import type { TeamRun } from "../../../lib/team-run/types";
+import type { TeamFocus, TeamRun } from "../../../lib/team-run/types";
 import type { PanelBlock } from "../../../types";
 import { PanelActionNote } from "../../blocks/panel-action-button";
 import { GroupMark } from "../parts/group-mark";
@@ -101,19 +102,20 @@ function PausedLine({ text }: { text: string }) {
 export interface ConversationComposerProps {
   run: TeamRun;
   block: PanelBlock;
-  /** A member or a group that another surface asked to write to. */
-  to?: string;
+  /** Another surface asked to write to a member or a group. */
+  request?: Extract<TeamFocus, { tab: "messages" }>;
   onSent: () => void;
 }
 
 /** Writes to the team. Without a name, the lead gets the message. */
-export function ConversationComposer({ run, block, to, onSent }: ConversationComposerProps) {
+export function ConversationComposer({ run, block, request, onSent }: ConversationComposerProps) {
   const locale = useLocale();
   const listId = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const composer = useTeamComposer({
     block,
-    start: to === undefined ? undefined : `@${to} `,
+    draft: useTeamDraft({ swarmId: run.id, initial: block.text ?? "", request }),
+    takesFocus: request?.to !== undefined,
     inputRef,
     onSent,
   });

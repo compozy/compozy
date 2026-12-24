@@ -67,20 +67,29 @@ export function lastMomentAt(moments: readonly number[], at: number): number {
   return moments[low - 1] ?? Number.NEGATIVE_INFINITY;
 }
 
-/** A turn as it was at `at`. Its tokens and its error are known only after its end. */
-function spanAt(span: TeamSpan, at: number): TeamSpan {
-  if (span.to === null || span.to <= at) return span;
-  return { ...span, to: null, tokens: undefined, failed: undefined };
+/** The name of a turn from its last message until the moment. `sent` has that message of each member. */
+function labelAt(span: TeamSpan, sent: ReadonlyMap<string, TeamMark>): string | undefined {
+  if (span.labelFrom === undefined) return span.label;
+  const last = sent.get(span.member);
+  return last && last.at >= span.from ? last.headline || undefined : undefined;
+}
+
+/** A turn as it was at `at`. Its tokens, its error and its later messages were not known yet. */
+function spanAt(span: TeamSpan, at: number, sent: ReadonlyMap<string, TeamMark>): TeamSpan {
+  if (span.to !== null && span.to <= at) return span;
+  return { ...span, to: null, tokens: undefined, failed: undefined, label: labelAt(span, sent) };
 }
 
 export function momentOf(shown: ShownEntries, at: number, live: boolean): ActivityMoment {
   if (live) return { ...shown, at, live };
+  const marks = shown.marks.filter(mark => mark.at <= at);
+  const sent = new Map(marks.map(mark => [mark.member, mark]));
   return {
     from: shown.from,
     at,
     live,
-    spans: shown.spans.flatMap(span => (span.from <= at ? [spanAt(span, at)] : [])),
-    marks: shown.marks.filter(mark => mark.at <= at),
+    spans: shown.spans.flatMap(span => (span.from <= at ? [spanAt(span, at, sent)] : [])),
+    marks,
   };
 }
 

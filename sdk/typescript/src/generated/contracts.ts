@@ -4287,6 +4287,7 @@ export interface PanelEdge {
   critical?: boolean;
   since?: string;
   ref?: string;
+  part?: string;
 }
 
 export interface PanelMediaSeries {

@@ -22,6 +22,8 @@ export interface UseTeamNavResult {
   closeLimits: () => void;
   /** Returns to the tab, and gives the focus back to the control that opened the member. */
   closeMember: () => void;
+  /** The operator goes to a tab that is not a team view. */
+  leaveViews: () => void;
 }
 
 /** The moves of one team panel. Mount it again for another swarm. */
@@ -40,6 +42,10 @@ export function useTeamNav({
     openTab: tab => {
       store.trigger.tabRequested();
       selectTab(tab);
+    },
+    openNeed: need => {
+      store.trigger.needRequested({ need });
+      selectTab("overview");
     },
     openActivity: (target = {}) => {
       store.trigger.activityRequested(target);
@@ -76,6 +82,7 @@ export function useTeamNav({
     focus,
     limitsOpen,
     closeLimits: () => store.trigger.limitsClosed(),
+    leaveViews: () => store.trigger.tabRequested(),
     closeMember: () => {
       store.trigger.memberClosed();
       const target = opener.current;

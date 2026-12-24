@@ -1,11 +1,12 @@
 // Suite: Conversation tab of the team panel (US-010, US-011, UT-050, UT-051, UT-052)
 // Invariant: the list draws what the program sends, in its order; an empty list says why it is empty;
-// the text field is there only while somebody can read; and the tab counts only what is for the
-// operator, from the counts of the tree.
+// the text field is there only while somebody can read; the tab counts only what is for the operator,
+// from the counts of the tree; a jump ends at its message; and only an open question offers an answer.
 // Boundary IN: the real panel body, its view state and the mappers, over the blocks of the program.
 // Boundary OUT: transport (panel session suite), VirtualList internals (its own suite), the filters
 // and the counts of the program (Go suite of the extension).
 import { UIProvider } from "@compozy/ui";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -16,9 +17,10 @@ import { TeamPanel } from "../components/team/team-panel";
 import { teamTabItem } from "../components/team/team-tabs";
 import { PanelBlockHostContext } from "../contexts/panel-block-context";
 import { TeamPartsContext } from "../contexts/team-parts-context";
+import { useTeamNav } from "../hooks/use-team-nav";
 import { toTeamRun } from "../lib/team-run/to-team-run";
 import type { TeamMessage, TeamMessageKind } from "../lib/team-run/conversation-types";
-import type { TeamRun } from "../lib/team-run/types";
+import type { TeamAttention, TeamRun, TeamTabId } from "../lib/team-run/types";
 import {
   conversationOf,
   DEFAULT_QUERY,
@@ -57,35 +59,59 @@ function message(
   };
 }
 
+interface PanelProps {
+  run: TeamRun;
+  messages: readonly TeamMessage[];
+  /** The number of messages that fill the page of a jump. */
+  jumpPage?: number;
+}
+
 /** The panel over a program that applies each filter and each search. */
-function Panel({ run, messages }: { run: TeamRun; messages: readonly TeamMessage[] }) {
+function Panel({ run, messages, jumpPage }: PanelProps) {
+  const [client] = useState(() => new QueryClient());
+  const [tab, setTab] = useState<TeamTabId>("messages");
+  const { nav, member, focus, closeMember } = useTeamNav({
+    selectTab: next => setTab(next),
+    openSession: FIXTURE_NAV.openSession,
+  });
   const [query, setQuery] = useState(DEFAULT_QUERY);
   const [parts] = useState(() => teamPartsLogic.createStore({ entries: notesParts({ messages }) }));
   const host = fixtureHost({
-    sendEvent: (handler, args = []) =>
-      setQuery(held => nextQuery(held, handler, args[0] as FeedPayload, messages)),
+    sendEvent: (handler, args = []) => {
+      const payload = args[0] as FeedPayload;
+      const { first } = payload;
+      const full = payload.citation && first !== undefined && jumpPage !== undefined;
+      const sent = full ? { ...payload, last: first + jumpPage - 1 } : payload;
+      setQuery(held => nextQuery(held, handler, sent, messages));
+    },
   });
   return (
-    <UIProvider reducedMotion="always" skipAnimations>
-      <PanelBlockHostContext value={host}>
-        <TeamPartsContext value={parts}>
-          <TeamPanel
-            closeMember={() => undefined}
-            focus={null}
-            member={null}
-            nav={FIXTURE_NAV}
-            now={TEAM_NOW}
-            run={{ ...run, conversation: conversationOf({ run, messages, query }) }}
-            tab="messages"
-          />
-        </TeamPartsContext>
-      </PanelBlockHostContext>
-    </UIProvider>
+    <QueryClientProvider client={client}>
+      <UIProvider reducedMotion="always" skipAnimations>
+        <PanelBlockHostContext value={host}>
+          <TeamPartsContext value={parts}>
+            <TeamPanel
+              closeMember={closeMember}
+              focus={focus}
+              member={member}
+              nav={nav}
+              now={TEAM_NOW}
+              run={{ ...run, conversation: conversationOf({ run, messages, query }) }}
+              tab={tab}
+            />
+          </TeamPartsContext>
+        </PanelBlockHostContext>
+      </UIProvider>
+    </QueryClientProvider>
   );
 }
 
-function renderConversation(run: TeamRun, messages: readonly TeamMessage[]) {
-  render(<Panel messages={messages} run={run} />);
+function renderConversation(
+  run: TeamRun,
+  messages: readonly TeamMessage[],
+  options: Pick<PanelProps, "jumpPage"> = {}
+) {
+  render(<Panel messages={messages} run={run} {...options} />);
   return userEvent.setup();
 }
 
@@ -201,6 +227,57 @@ describe("highlights and the notes between them [UT-051]", () => {
 
     await user.click(open);
     expect(drawnRows()).toHaveLength(5);
+  });
+});
+
+function bubble(number: number): HTMLElement {
+  const row = screen.getByRole("feed").querySelector<HTMLElement>(`[data-message="${number}"]`);
+  if (!row) throw new Error(`message ${number} is not in the list`);
+  return row;
+}
+
+describe("jump to a message", () => {
+  it("Should show the message when long messages fill the page before it", async () => {
+    const messages = Array.from({ length: 120 }, (_, index) => message(index + 1, "decision"));
+    messages[119] = { ...message(120, "decision"), replyTo: 41 };
+    const user = renderConversation(WORKING_RUN, messages, { jumpPage: 10 });
+    await waitFor(() => expect(drawnRows()).toContain("120"));
+    expect(drawnRows()).not.toContain("41");
+
+    await user.click(within(bubble(120)).getByRole("button", { name: /^Go to the earlier/ }));
+
+    await waitFor(() => expect(drawnRows()).toContain("41"));
+  });
+});
+
+describe("questions of one member", () => {
+  const question = (id: string, title: string): TeamAttention => ({
+    id,
+    code: "question",
+    title,
+    member: "s2-native",
+    actions: [],
+  });
+  const ASKED = [10, 20, 30].map(number => message(number, "question", "s2-native", "you"));
+  const RUN: TeamRun = {
+    ...WORKING_RUN,
+    attention: [question("20", "Which schema?"), question("30", "Which port?")],
+  };
+
+  it("Should offer an answer only for the open ones, and open the one of the message", async () => {
+    const user = renderConversation(RUN, ASKED);
+    await waitFor(() => expect(drawnRows()).toEqual(["10", "20", "30"]));
+
+    const answer = (number: number) =>
+      within(bubble(number)).queryByRole("button", { name: "Answer" });
+    expect(answer(10)).toBeNull();
+    expect(within(bubble(10)).queryByText("Needs you")).toBeNull();
+    expect(answer(20)).toBeVisible();
+
+    await user.click(within(bubble(30)).getByRole("button", { name: "Answer" }));
+
+    expect(await screen.findByTestId("team-need-30")).toBeVisible();
+    expect(screen.getByTestId("team-need-row-20")).toBeVisible();
   });
 });
 

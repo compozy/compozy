@@ -55,7 +55,9 @@ export function ProgressHero({ run, nav, now, needs, filter, onFilter }: Progres
                   </span>
                 </span>{" "}
                 <span className="text-small-body text-muted-foreground">
-                  {m.swarm_overview_tasks_finished({}, { locale })}
+                  {total === 1
+                    ? m.swarm_overview_task_finished({}, { locale })
+                    : m.swarm_overview_tasks_finished({}, { locale })}
                 </span>
               </>
             ) : (

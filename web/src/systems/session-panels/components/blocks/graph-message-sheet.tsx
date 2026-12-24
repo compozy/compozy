@@ -5,31 +5,28 @@ import { ArrowRight, ArrowUpRight, X } from "@compozy/ui/icons";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { feedItemNumber } from "../../lib/panel-feed";
 import { panelKeyedEntries } from "../../lib/panel-keys";
-import type { PanelBlock, PanelNode } from "../../types";
-import { ActivityMember } from "./graph-member";
+import type { PanelBlock } from "../../types";
 import { PanelFeedItemRow } from "./feed-item-row";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 
-function Participant({ name, nodes }: { name: string; nodes: readonly PanelNode[] }) {
+function Participant({ name }: { name: string }) {
   return (
-    <ActivityMember member={nodes.find(node => node.id === name)}>
+    <>
       <PanelMemberAvatar name={name} size={18} />
       <span className="max-w-28 truncate font-medium text-fg-strong" title={name}>
         {name}
       </span>
-    </ActivityMember>
+    </>
   );
 }
 
 export function GraphMessageSheet({
-  nodes,
   feed,
   mentionCount,
   partial,
   onClose,
   onName,
 }: {
-  nodes: readonly PanelNode[];
   feed: PanelBlock;
   mentionCount: number;
   partial: boolean;
@@ -64,11 +61,11 @@ export function GraphMessageSheet({
     >
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b border-line-soft bg-canvas-soft px-2 py-1.5">
         <div className="flex min-w-0 flex-1 basis-56 flex-wrap items-center gap-1.5 text-meta">
-          {from ? <Participant name={from} nodes={nodes} /> : null}
+          {from ? <Participant name={from} /> : null}
           {to ? (
             <>
               <ArrowRight aria-hidden="true" className="size-3.5 shrink-0 text-brand-strong" />
-              <Participant name={to} nodes={nodes} />
+              <Participant name={to} />
             </>
           ) : null}
           <span aria-hidden="true" className="text-subtle">
