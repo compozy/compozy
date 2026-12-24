@@ -473,7 +473,7 @@ func (m *Manager) holdLastCheckpoint(ctx context.Context, t *liveTab) (func(), e
 	l.mu.Lock()
 	// A driver that is still stopping cannot export the latest cookies.
 	guest, native := t.driver.(closeGuest)
-	if len(l.tabs)-len(l.closing) == 1 && !(native && guest.PageClosed()) {
+	if len(l.tabs)-len(l.closing) == 1 && (!native || !guest.PageClosed()) {
 		err = s.saveCookies(ctx, t)
 		if err != nil && t.driverStopped() {
 			// A crashed driver cannot export cookies. Keep the last committed checkpoint.

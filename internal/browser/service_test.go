@@ -4913,7 +4913,7 @@ func TestBrowserCertificateEvents(t *testing.T) {
 		tab := &liveTab{values: &RedactedValues{}, requests: make(map[string]pendingRequest)}
 		tab.info.NavigationID, tab.info.Life, tab.info.Loading = 1, 1, true
 		tab.nav.documentRequest = "first"
-		tab.requests["first"] = pendingRequest{LogEntry: LogEntry{URL: address}}
+		tab.requests["first"] = pendingRequest{URL: address}
 		if tab.inspectCertificate(t.Context(), address, code, "first", 1, 1) {
 			t.Fatal("An unknown certificate passed.")
 		}

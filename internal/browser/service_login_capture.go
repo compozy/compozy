@@ -345,7 +345,7 @@ func (s *Stream) maskedJPEG(width, height, quality int) ([]byte, error) {
 func (s *Stream) canUseCast(latest *castFrame, meta wire.FrameMeta, blank bool) bool {
 	return latest != nil && latest.revision == meta.Revision &&
 		latest.generation == meta.Generation && latest.scale == meta.Scale &&
-		!(blank && s.window.NeedsFrame())
+		(!blank || !s.window.NeedsFrame())
 }
 
 func (s *Stream) takePicture(now time.Time) *castFrame {

@@ -351,18 +351,25 @@ func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, rea
 	if reason != "" {
 		m.notifyClosed(ctx, a, &view, reason)
 	}
-	if reason != "" && !t.profile.Ephemeral && m.cfg.Journal != nil {
-		a.LoopRunID = t.owner.LoopRunID
-		save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		if err := m.recordClose(save, a, &view, t.values, reason); err != nil {
-			recordErr = err
-		}
-		cancel()
+	if err := m.journalClose(ctx, t, a, &view, reason); err != nil {
+		recordErr = err
 	}
 	if err := errors.Join(childErr, checkpointErr, m.closeLogin(ctx, t, reason != ""), t.stop(ctx)); err != nil {
 		return err
 	}
 	return recordErr
+}
+
+func (m *Manager) journalClose(
+	ctx context.Context, t *liveTab, a Actor, view *TabSnapshot, reason CloseReason,
+) error {
+	if reason == "" || t.profile.Ephemeral || m.cfg.Journal == nil {
+		return nil
+	}
+	a.LoopRunID = t.owner.LoopRunID
+	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return m.recordClose(save, a, view, t.values, reason)
 }
 
 func (m *Manager) retireMatching(ctx context.Context, match func(*liveTab) bool, reason CloseReason) error {
