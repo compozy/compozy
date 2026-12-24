@@ -38,7 +38,7 @@ func sessionSearchIndexOperations() []OperationSpec {
 func sessionSearchIndexResponses(accepted ResponseSpec) []ResponseSpec {
 	return []ResponseSpec{
 		accepted,
-		{Status: 403, Description: "Operator surface", Body: contract.ErrorPayload{}},
+		{Status: 403, Description: specOperatorSurfaceDescription, Body: contract.ErrorPayload{}},
 		{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 		{
 			Status:      503,
