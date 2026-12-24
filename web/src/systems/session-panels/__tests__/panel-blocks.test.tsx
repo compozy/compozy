@@ -45,6 +45,7 @@ import {
   extensionAssetUrl,
   listSessionPanels,
   openSessionPanel,
+  PANEL_FRAME_EVENT,
   sendPanelViewEvent,
 } from "../adapters/session-panels-api";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
@@ -59,7 +60,7 @@ import { usePanelHostView } from "../hooks/use-panel-host-view";
 import { SessionPanelApiError } from "../lib/panel-api-error";
 import { formatTeamClock } from "../lib/team-run/format";
 import { toTeamRun } from "../lib/team-run/to-team-run";
-import type { TeamResult, TeamRun } from "../lib/team-run/types";
+import type { TeamResult, TeamRun, TeamTabId } from "../lib/team-run/types";
 import { unhealthyPanelReason, useSessionPanelsHost } from "../hooks/use-session-panels-host";
 import {
   feedItems,
@@ -989,6 +990,25 @@ function quietEventSource(): StreamEventSource {
   };
 }
 
+/** A stream that gives the frames of the test to the host. */
+function frameSource() {
+  let deliver: EventListenerOrEventListenerObject | undefined;
+  const source: StreamEventSource = {
+    ...quietEventSource(),
+    addEventListener: (type, listener) => {
+      if (type === PANEL_FRAME_EVENT) deliver = listener;
+    },
+  };
+  return {
+    open: () => source,
+    send: (frame: PanelViewFrame) =>
+      act(() => {
+        if (typeof deliver !== "function") throw new Error("the host does not read the stream");
+        deliver(new MessageEvent(PANEL_FRAME_EVENT, { data: JSON.stringify(frame) }));
+      }),
+  };
+}
+
 function mockPanelOpen(frame: PanelViewFrame, lastEventSeq = 0) {
   vi.mocked(openSessionPanel).mockResolvedValue({
     view_session: FIXTURE_VIEW_SESSION,
@@ -1006,7 +1026,8 @@ function renderHost(
   attachment: PanelAttachmentSource = { current: { token: "attach", workspace: "global" } },
   lastEventSeq = 0,
   descriptor = FIXTURE_PANEL,
-  handlers = ["tab.select"]
+  handlers = ["tab.select"],
+  eventSourceFactory: () => StreamEventSource = quietEventSource
 ) {
   mockPanelOpen({ ...fullFrame("r1", tree), handlers }, lastEventSeq);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -1019,7 +1040,7 @@ function renderHost(
             activeTab={tab}
             attachment={proof}
             descriptor={descriptor}
-            eventSourceFactory={quietEventSource}
+            eventSourceFactory={eventSourceFactory}
             onClose={() => undefined}
             onSelectTab={() => undefined}
             scope={{ workspaceId: "ws-1", sessionId: "sess-1" }}
@@ -1047,9 +1068,13 @@ function blockEventFrame(revision: string, id?: string) {
   };
 }
 
-async function openEventHost(panelId: string, headerId?: string) {
+async function openEventHost(
+  panelId: string,
+  headerId?: string,
+  frame: PanelViewFrame = blockEventFrame("r1", headerId)
+) {
   vi.mocked(sendPanelViewEvent).mockClear();
-  mockPanelOpen(blockEventFrame("r1", headerId));
+  mockPanelOpen(frame);
   const { result } = renderHook(() =>
     usePanelHostView({
       scope: { workspaceId: "ws-1", sessionId: "sess-1" },
@@ -1119,6 +1144,52 @@ describe("panel block event ownership", () => {
       ]);
     }
   );
+});
+
+describe("panel tab selection", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("Should open a message of a deferred tab with one event", async () => {
+    const tree = teamTree({ deferred: ["activity", "messages", "members"] });
+    const view = await openEventHost("ext.swarm.swarm", "sw_1", fullFrame("r1", tree));
+
+    act(() => view.current.host.onTabLink?.("messages", "12")?.());
+
+    expect(
+      vi.mocked(sendPanelViewEvent).mock.calls.map(([, , { handler, args }]) => [handler, args])
+    ).toEqual([["tab.select", ["messages", { ref: "12", swarm_id: "sw_1" }]]]);
+  });
+
+  it("Should send a selection again when a new frame came first, and only the last one", async () => {
+    const view = await openEventHost("ext.swarm.swarm", "sw-a");
+    const send = vi.mocked(sendPanelViewEvent);
+    const refusal = new SessionPanelApiError("The revision is old.", 400, "invalid_request");
+    const selections = () =>
+      send.mock.calls.map(([, , { args, revision }]) => [args?.[0], revision]);
+    vi.useFakeTimers();
+
+    send.mockRejectedValueOnce(refusal);
+    act(() => view.current.selectTab("log"));
+    act(() => {
+      view.current.connection.store.trigger.frameReceived({ frame: blockEventFrame("r2", "sw-a") });
+    });
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(selections()).toEqual([
+      ["log", "r1"],
+      ["log", "r2"],
+    ]);
+
+    send.mockRejectedValueOnce(refusal);
+    act(() => view.current.selectTab("log"));
+    act(() => view.current.selectTab("people"));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(selections().slice(2)).toEqual([
+      ["log", "r2"],
+      ["people", "r2"],
+    ]);
+  });
 });
 
 /** Aggregate work from progress blocks, including collapsed groups, without reading labels as state. */
@@ -1714,6 +1785,51 @@ describe("team presentation in the host", () => {
     expect(screen.queryByTestId("team-overview")).toBeNull();
     host.showTab("overview");
     expect(await screen.findByTestId("team-overview")).toBeVisible();
+  });
+
+  it("Should show a cached tab without its actions until a frame has it again [UT-057]", async () => {
+    const frame = (revision: string, deferred: TeamTabId[]) => {
+      const need: PanelRow = {
+        id: "pause-limit",
+        code: "limit",
+        title: "The swarm used its token limit.",
+        actions: [CLOSE_SWARM],
+      };
+      return fullFrame(
+        revision,
+        teamTree({
+          header: { state: { code: "limit", word: "Limit reached", tone: "idle" } },
+          blocks: { overview: [teamTasks(2, 1), teamNeeds(need)] },
+          deferred,
+        })
+      );
+    };
+    const stream = frameSource();
+    const first = frame("r1", ["activity", "messages", "members"]).payload?.panel;
+    if (!first) throw new Error("the frame has no tree");
+    const host = renderHost(
+      first,
+      "overview",
+      undefined,
+      0,
+      FIXTURE_PANEL,
+      ["tab.select"],
+      stream.open
+    );
+    const close = () => screen.getByRole("button", { name: "Close the swarm" });
+    await screen.findByTestId("team-overview");
+    expect(close()).toBeEnabled();
+
+    // A tab without content shows its load state, and not an empty view.
+    host.showTab("members");
+    expect(screen.getByTestId("team-tab-loading")).toBeVisible();
+    stream.send(frame("r2", ["overview", "activity", "messages"]));
+    expect(screen.queryByTestId("team-tab-loading")).toBeNull();
+
+    host.showTab("overview");
+    expect(close()).toBeDisabled();
+    stream.send(frame("r3", ["activity", "messages", "members"]));
+    expect(close()).toBeEnabled();
   });
 
   it("Should show only the text of the diagnostic tree of a damaged store [UT-024]", async () => {

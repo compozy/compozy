@@ -139,6 +139,9 @@ inside an event callback so the host can correlate it with the triggering event.
   with `more: true` when another page is available. For an open view, handle the host's `range`
   event and send the requested window. The event handler also receives `tab.select`, `filter`,
   `search`, `focus`, `replay`, `visibility` and `resync` events.
+- `tab.select` sends the tab ID. When the operator opens one message of a tab with `deferred: true`,
+  the event also has `{ref}` with the message number as text. Answer with the tab, the page of that
+  message and `focus: {tab, ref}`.
 - Declare the `view/patch` permission for live updates. The host validates frames before delivery.
   Keep each frame within 256 KiB and each feed or list window within 200 items. A panel can have
   up to 1,500 blocks and eight tabs. A view session delivers up to ten ordinary frames per second.

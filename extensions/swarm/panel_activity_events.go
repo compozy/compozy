@@ -38,16 +38,30 @@ func (v *swarmPanelView) focusSwarmPanel(ctx context.Context, event sdk.PanelEve
 			input.selection.ref = 0
 			break
 		}
-		seq, err := strconv.ParseInt(strings.TrimPrefix(args.Ref, "#"), 10, 64)
-		if err != nil || seq < 1 || !panelHasCaptureRef(v.tree.Tabs, seq) {
+		seq := messageRef(args.Ref)
+		if seq == 0 || !panelHasCaptureRef(v.tree.Tabs, seq) {
 			return nil
 		}
 		input.selection.node, input.selection.edge, input.selection.ref = "", panelMention{}, seq
-		input.messages = panelMessageQuery{first: seq, last: seq + min(49, math.MaxInt64-seq), flat: true}
+		input.messages = messagesFrom(seq)
 	default:
 		return nil
 	}
 	return v.updateInput(ctx, input, event.Updates)
+}
+
+// messageRef reads the number of a message, for example "12" or "#12". Without a number it gives 0.
+func messageRef(ref string) int64 {
+	seq, err := strconv.ParseInt(strings.TrimPrefix(ref, "#"), 10, 64)
+	if err != nil || seq < 1 {
+		return 0
+	}
+	return seq
+}
+
+// messagesFrom is the page that starts at one message, with each message on its own row.
+func messagesFrom(seq int64) panelMessageQuery {
+	return panelMessageQuery{first: seq, last: seq + min(49, math.MaxInt64-seq), flat: true}
 }
 
 func (s swarmPanelSelection) graphFocused() bool {
