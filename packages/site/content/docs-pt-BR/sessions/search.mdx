@@ -113,7 +113,9 @@ O CompozyOS mantém o texto pesquisável em um arquivo local separado. Ele é um
 
 O índice tem o texto de todas as sessões do computador, inclusive das conversas laterais. A busca só devolve as sessões que o solicitante pode ler.
 
-Quando você exclui uma sessão, limpa uma conversa ou a retrocede, o CompozyOS remove esse texto do índice antes de informar o sucesso da ação. Ele também sobrescreve o texto removido no arquivo. Se o índice recusar a alteração, a sessão sai dos resultados até que o CompozyOS repare o índice. O arquivo `compozy.db.search.db.hidden.json` guarda os IDs dessas sessões durante o reparo. Os backups que você já fez mantêm a própria cópia.
+Quando você exclui uma sessão, limpa uma conversa ou a retrocede, o CompozyOS remove esse texto do índice antes de informar o sucesso da ação. Ele também sobrescreve o texto removido no arquivo. Uma busca que está lendo o índice nesse momento pode atrasar essa etapa. Nesse caso, o CompozyOS a repete, mesmo após uma reinicialização, e nenhum resultado mostra o texto enquanto isso.
+
+Se o índice recusar a alteração, a sessão sai dos resultados até que o CompozyOS repare o índice. O arquivo `compozy.db.search.db.hidden.json` guarda os IDs dessas sessões durante o reparo. Os backups que você já fez mantêm a própria cópia.
 
 ### Verifique o índice
 

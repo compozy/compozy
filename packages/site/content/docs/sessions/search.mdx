@@ -148,8 +148,11 @@ The index has text from every session on the computer, side chats included. Sear
 gives only the sessions that the caller can read.
 
 When you delete a session, clear a conversation, or rewind it, CompozyOS removes that text from the index
-before the action reports success. It also overwrites the removed text in the file. If the index refuses the
-change, that session leaves the search results until CompozyOS repairs the index. The file
+before the action reports success. It also overwrites the removed text in the file. A search that is reading at
+that moment can delay the overwrite. CompozyOS then repeats it, also after a restart, and no result shows the
+text in the meantime.
+
+If the index refuses the change, that session leaves the search results until CompozyOS repairs the index. The file
 `compozy.db.search.db.hidden.json` keeps the IDs of those sessions during the repair.
 Backups that you made earlier keep their own copy.
 

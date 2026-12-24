@@ -4,7 +4,7 @@ area: RT
 title: Build, clean and repair the text index of the session search
 persona: Dora
 journey: J-15
-expected: The daemon builds the index in the background without a delay of its start or of a prompt, the newest sessions first, and reports the progress. A finished message becomes searchable, and a deleted, cleared or rewound message leaves the index and its file before the action reports success. A rebuild, a damaged file, a newer file or a missing file never changes a session. The state is truthful on HTTP, UDS, CLI and the app, and title results continue while the index is unavailable.
+expected: The daemon builds the index in the background without a delay of its start or of a prompt, the newest sessions first, and reports the progress. A finished message becomes searchable, and a deleted, cleared or rewound message leaves the index before the action reports success and its file soon after, or when a search that still reads ends. A rebuild, a damaged file, a newer file or a missing file never changes a session. The state is truthful on HTTP, UDS, CLI and the app, and title results continue while the index is unavailable.
 entry_points: compozy session search-index status; compozy session search-index rebuild; GET /api/sessions/search/index; POST /api/sessions/search/index/rebuild; compozy logs --type session.search.index_ready; $COMPOZY_HOME/compozy.db.search.db
 qa_status: untested
 bug_ids:
@@ -34,7 +34,8 @@ Walk:
 5. Send a prompt with a unique token. During the turn, the token of the operator message becomes searchable. The reply becomes searchable after it
    is complete. A token that exists only in a tool output has no result.
 6. Send a unique token T1 in a session. Search finds it. Delete the session. The next search has no result, and the bytes of T1
-   are not in `compozy.db.search.db` or its `-wal` file.
+   are not in `compozy.db.search.db` or its `-wal` file. A search that is reading can keep them in the `-wal` file. In that
+   case, wait until it ends and look again after some seconds.
 7. Repeat step 6 with a conversation clear and with a rewind to before the message. Text before the rewind point stays searchable.
 8. Fork a session. A search for a text from before the fork gives only the source session.
 9. Run `compozy session search-index rebuild`. The command returns at once, the state is `building`, and
