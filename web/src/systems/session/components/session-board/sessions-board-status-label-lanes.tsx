@@ -16,7 +16,7 @@ import {
   useStatusLaneMoveFocus,
   type BoardStatusLaneLabelMoves,
 } from "../../hooks/use-board-status-lane-label-moves";
-import { useSharedEntries } from "../../hooks/use-session-list-row-wiring";
+import { useMergedRowComputers } from "../../hooks/use-session-list-row-wiring";
 import { useSessionSidebarState } from "../../hooks/use-session-sidebar-state";
 import { useSessionsBoardStatusLabelLanes } from "../../hooks/use-sessions-board-status-label-lanes";
 import { useSessionsBoardStatusLane } from "../../hooks/use-together-board-columns";
@@ -99,17 +99,6 @@ function sourceDisplayNameMap(labelSources: SessionLabelSourcesModel) {
   return map;
 }
 
-function mergeLaneComputerMap(
-  parentComputerMap: ReadonlyMap<string, SessionRowComputerInfo> | undefined,
-  computerBySessionId: ReadonlyMap<string, SessionRowComputerInfo>
-) {
-  const merged = new Map<string, SessionRowComputerInfo>(parentComputerMap ?? []);
-  for (const [key, info] of computerBySessionId) {
-    merged.set(key, info);
-  }
-  return merged;
-}
-
 function computeStatusLaneShownIds({
   collapsed,
   activeColumns,
@@ -189,7 +178,6 @@ function SessionsBoardStatusLabelLaneRow({
 
   const sidebar = useSessionSidebarState();
   const writable = use(SessionWritableComputersContext);
-  const parentComputerMap = use(SessionListComputerContext);
   const foldKey = sessionLabelFoldKey("board-lane", groupRef, lane.foldBucketId, bandComputerId);
   const defaultCollapsed = sidebar.foldAll === "collapsed";
   const collapsed = labelView.folds[foldKey] ?? defaultCollapsed;
@@ -220,9 +208,7 @@ function SessionsBoardStatusLabelLaneRow({
   const partial = (unavailableSpecs.size > 0 || boardPartial) && displayCount !== undefined;
   const ariaLabel = formatBoardStatusLaneAriaLabel(lane, displayCount, partial, locale);
   const testId = `sessions-board-label-lane-${lane.testIdSuffix}`;
-  const mergedComputerMap = useSharedEntries(
-    mergeLaneComputerMap(parentComputerMap, computerBySessionId)
-  );
+  const mergedComputerMap = useMergedRowComputers(computerBySessionId);
   const allLaneSessions = activeColumns.flatMap(col => col.sessions);
   const shownIds = computeStatusLaneShownIds({
     collapsed,

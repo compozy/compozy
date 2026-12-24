@@ -1,6 +1,10 @@
 import { replaceEqualDeep } from "@tanstack/react-query";
-import { useLayoutEffect, useState } from "react";
+import { use, useLayoutEffect, useState } from "react";
 
+import {
+  SessionListComputerContext,
+  type SessionRowComputerInfo,
+} from "../lib/session-list-computer";
 import type { SessionThreadBranchChange } from "../lib/session-thread-branch";
 import type { SessionListTarget, SessionPayload } from "../types";
 import type { SessionLifecycleActionHandlers } from "./use-session-lifecycle-actions";
@@ -39,6 +43,14 @@ export function useSharedEntries<
   const next = shared && value && sameEntries(shared, value) ? shared : value;
   if (next !== shared) setShared(next);
   return next;
+}
+
+/** The computers a list provides above, with the ones of a nested lane on top. */
+export function useMergedRowComputers(
+  computerBySessionId: ReadonlyMap<string, SessionRowComputerInfo>
+): ReadonlyMap<string, SessionRowComputerInfo> {
+  const inherited = use(SessionListComputerContext);
+  return useSharedEntries(new Map([...(inherited ?? []), ...computerBySessionId]));
 }
 
 function createHandlerRelay() {
