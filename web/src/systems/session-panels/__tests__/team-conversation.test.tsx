@@ -1,11 +1,12 @@
 // Suite: Conversation tab of the team panel (US-010, US-011, UT-050, UT-051, UT-052)
 // Invariant: the list draws what the program sends, in its order; an empty list says why it is empty;
-// the text field is there only while somebody can read; and the tab counts only what is for the
-// operator, from the counts of the tree.
+// the text field is there only while somebody can read; the tab counts only what is for the operator,
+// from the counts of the tree; and a jump ends at its message.
 // Boundary IN: the real panel body, its view state and the mappers, over the blocks of the program.
 // Boundary OUT: transport (panel session suite), VirtualList internals (its own suite), the filters
 // and the counts of the program (Go suite of the extension).
 import { UIProvider } from "@compozy/ui";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -16,8 +17,10 @@ import { TeamPanel } from "../components/team/team-panel";
 import { teamTabItem } from "../components/team/team-tabs";
 import { PanelBlockHostContext } from "../contexts/panel-block-context";
 import { TeamPartsContext } from "../contexts/team-parts-context";
+import { useTeamNav } from "../hooks/use-team-nav";
 import { toTeamRun } from "../lib/team-run/to-team-run";
-import type { TeamMessage, TeamMessageKind, TeamRun } from "../lib/team-run/types";
+import type { TeamMessage, TeamMessageKind } from "../lib/team-run/conversation-types";
+import type { TeamRun, TeamTabId } from "../lib/team-run/types";
 import {
   conversationOf,
   DEFAULT_QUERY,
@@ -31,7 +34,7 @@ import { TEAM_NOW } from "../mocks/team-run/members";
 import { teamMessages } from "../mocks/team-run/messages";
 import { DELIVERED_RUN } from "../mocks/team-run/results";
 import { PAUSED_RUN, STARTING_RUN, WORKING_RUN } from "../mocks/team-run/runs";
-import { teamTree } from "../mocks/team-run/tree";
+import { SIZE_NOTICE, teamNotice, teamTree } from "../mocks/team-run/tree";
 import { teamPartsLogic } from "../stores/team-parts-store";
 import type { PanelTab } from "../types";
 
@@ -56,35 +59,59 @@ function message(
   };
 }
 
+interface PanelProps {
+  run: TeamRun;
+  messages: readonly TeamMessage[];
+  /** The number of messages that fill the page of a jump. */
+  jumpPage?: number;
+}
+
 /** The panel over a program that applies each filter and each search. */
-function Panel({ run, messages }: { run: TeamRun; messages: readonly TeamMessage[] }) {
+function Panel({ run, messages, jumpPage }: PanelProps) {
+  const [client] = useState(() => new QueryClient());
+  const [tab, setTab] = useState<TeamTabId>("messages");
+  const { nav, member, focus, closeMember } = useTeamNav({
+    selectTab: next => setTab(next),
+    openSession: FIXTURE_NAV.openSession,
+  });
   const [query, setQuery] = useState(DEFAULT_QUERY);
   const [parts] = useState(() => teamPartsLogic.createStore({ entries: notesParts({ messages }) }));
   const host = fixtureHost({
-    sendEvent: (handler, args = []) =>
-      setQuery(held => nextQuery(held, handler, args[0] as FeedPayload, messages)),
+    sendEvent: (handler, args = []) => {
+      const payload = args[0] as FeedPayload;
+      const { first } = payload;
+      const full = payload.citation && first !== undefined && jumpPage !== undefined;
+      const sent = full ? { ...payload, last: first + jumpPage - 1 } : payload;
+      setQuery(held => nextQuery(held, handler, sent, messages));
+    },
   });
   return (
-    <UIProvider reducedMotion="always" skipAnimations>
-      <PanelBlockHostContext value={host}>
-        <TeamPartsContext value={parts}>
-          <TeamPanel
-            closeMember={() => undefined}
-            focus={null}
-            member={null}
-            nav={FIXTURE_NAV}
-            now={TEAM_NOW}
-            run={{ ...run, conversation: conversationOf({ run, messages, query }) }}
-            tab="messages"
-          />
-        </TeamPartsContext>
-      </PanelBlockHostContext>
-    </UIProvider>
+    <QueryClientProvider client={client}>
+      <UIProvider reducedMotion="always" skipAnimations>
+        <PanelBlockHostContext value={host}>
+          <TeamPartsContext value={parts}>
+            <TeamPanel
+              closeMember={closeMember}
+              focus={focus}
+              member={member}
+              nav={nav}
+              now={TEAM_NOW}
+              run={{ ...run, conversation: conversationOf({ run, messages, query }) }}
+              tab={tab}
+            />
+          </TeamPartsContext>
+        </PanelBlockHostContext>
+      </UIProvider>
+    </QueryClientProvider>
   );
 }
 
-function renderConversation(run: TeamRun, messages: readonly TeamMessage[]) {
-  render(<Panel messages={messages} run={run} />);
+function renderConversation(
+  run: TeamRun,
+  messages: readonly TeamMessage[],
+  options: Pick<PanelProps, "jumpPage"> = {}
+) {
+  render(<Panel messages={messages} run={run} {...options} />);
   return userEvent.setup();
 }
 
@@ -122,6 +149,16 @@ describe("states of the list [UT-050]", () => {
     expect(screen.getByText(/^No messages yet\. The lead writes here/)).toBeVisible();
     expect(screen.queryByRole("feed")).not.toBeInTheDocument();
     expect(textField()).toBeEnabled();
+  });
+
+  it("Should show only the notice when the messages are over the size limit of the panel", () => {
+    const run = toTeamRun(teamTree({ blocks: { messages: [teamNotice("messages")] } }));
+    if (!run) throw new Error("the tree has no team presentation");
+    renderConversation(run, []);
+
+    expect(screen.getByText(SIZE_NOTICE)).toBeVisible();
+    expect(screen.queryByText(/^No messages yet/)).not.toBeInTheDocument();
+    expect(textField()).not.toBeInTheDocument();
   });
 
   it("Should name the search that found nothing and show the messages again after it", async () => {
@@ -190,6 +227,26 @@ describe("highlights and the notes between them [UT-051]", () => {
 
     await user.click(open);
     expect(drawnRows()).toHaveLength(5);
+  });
+});
+
+function bubble(number: number): HTMLElement {
+  const row = screen.getByRole("feed").querySelector<HTMLElement>(`[data-message="${number}"]`);
+  if (!row) throw new Error(`message ${number} is not in the list`);
+  return row;
+}
+
+describe("jump to a message", () => {
+  it("Should show the message when long messages fill the page before it", async () => {
+    const messages = Array.from({ length: 120 }, (_, index) => message(index + 1, "decision"));
+    messages[119] = { ...message(120, "decision"), replyTo: 41 };
+    const user = renderConversation(WORKING_RUN, messages, { jumpPage: 10 });
+    await waitFor(() => expect(drawnRows()).toContain("120"));
+    expect(drawnRows()).not.toContain("41");
+
+    await user.click(within(bubble(120)).getByRole("button", { name: /^Go to the earlier/ }));
+
+    await waitFor(() => expect(drawnRows()).toContain("41"));
   });
 });
 

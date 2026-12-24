@@ -60,9 +60,10 @@ describe("TokenFlow", () => {
   });
 
   it("Should name the member without a report and mark the total as not complete (UT-047)", () => {
-    const chart = (entries: readonly TokenFlowEntry[]) => (
+    const chart = (entries: readonly TokenFlowEntry[], incomplete?: boolean) => (
       <TokenFlow
         entries={entries}
+        incomplete={incomplete}
         models={MODELS}
         outcomes={OUTCOMES}
         sources={SOURCES}
@@ -75,7 +76,13 @@ describe("TokenFlow", () => {
     expect(screen.getByText("No report from s6-home.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Unknown model, 100 tokens/ })).toBeInTheDocument();
 
-    rerender(chart(ENTRIES.filter(entry => entry.uses !== null)));
+    const reported = ENTRIES.filter(entry => entry.uses !== null);
+    rerender(chart(reported));
     expect(screen.queryByText("Not complete")).not.toBeInTheDocument();
+
+    // A list without its last entries has no name to tell.
+    rerender(chart(reported, true));
+    expect(screen.getByText("Not complete")).toBeInTheDocument();
+    expect(screen.queryByText(/^No report from/)).not.toBeInTheDocument();
   });
 });

@@ -3,10 +3,9 @@ import * as m from "@compozy/i18n/messages/swarm_activity";
 import { RunTimeline } from "@compozy/ui";
 
 import { useShownTime, type ActivityModel } from "../../../hooks/use-activity-model";
-import type { ShownEntries } from "../../../lib/team-run/activity-moment";
 import type { ActivityPerson } from "../../../lib/team-run/activity-people";
 import { chartSpans } from "../../../lib/team-run/chart-spans";
-import type { TeamNav, TeamRun } from "../../../lib/team-run/types";
+import type { TeamMark, TeamNav, TeamRun } from "../../../lib/team-run/types";
 import type { TeamActivityStore } from "../../../stores/team-activity-store";
 import { GroupLegend } from "../parts/group-mark";
 import { ActivityMark } from "./activity-mark";
@@ -15,31 +14,24 @@ import { ActivityMark } from "./activity-mark";
 const LIVE_ROOM = 1.03;
 const HELD_ROOM = 1.05;
 
-/** One lane for each participant with a turn. A member that left keeps its lane. */
-function lanesOf({ spans }: ShownEntries, people: readonly ActivityPerson[]) {
-  const active = new Set(spans.map(span => span.member));
-  return people.flatMap(person =>
-    active.has(person.id)
-      ? [
-          {
-            id: person.id,
-            title: person.name,
-            color: person.chartColor,
-            mark: <ActivityMark id={person.id} people={people} size={22} />,
-            canOpen: person.canOpen,
-          },
-        ]
-      : []
-  );
+/** One lane for each participant, also without a loaded turn. A member that left keeps its lane. */
+function lanesOf(people: readonly ActivityPerson[]) {
+  return people.map(person => ({
+    id: person.id,
+    title: person.name,
+    color: person.chartColor,
+    mark: <ActivityMark id={person.id} people={people} size={22} />,
+    canOpen: person.canOpen,
+  }));
 }
 
-/** One line for each reader that has a lane. */
-function edgesOf({ spans, marks }: ShownEntries) {
-  const active = new Set(spans.map(span => span.member));
+/** One line for each reader. The operator has no lane. */
+function edgesOf(marks: readonly TeamMark[], people: readonly ActivityPerson[]) {
+  const lanes = new Set(people.map(person => person.id));
   return marks.flatMap(mark => {
-    if (mark.kind === "system" || !active.has(mark.member)) return [];
+    if (mark.kind === "system" || !lanes.has(mark.member)) return [];
     return mark.to.flatMap(target =>
-      active.has(target) && target !== mark.member
+      lanes.has(target) && target !== mark.member
         ? [
             {
               id: `${mark.number}-${target}`,
@@ -79,8 +71,8 @@ export function TimelineView({
   return (
     <>
       <RunTimeline
-        edges={edgesOf(shown)}
-        lanes={lanesOf(shown, people)}
+        edges={edgesOf(shown.marks, people)}
+        lanes={lanesOf(people)}
         live={moment.live && !over}
         onOpenLane={nav.openMember}
         onSelectEdge={id => onReadMessage(Number.parseInt(id, 10))}

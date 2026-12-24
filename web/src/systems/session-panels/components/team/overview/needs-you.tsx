@@ -60,10 +60,12 @@ function ClosedEntry({ entry, onOpen }: { entry: NeedEntry; onOpen: () => void }
 interface OpenEntryProps {
   entry: NeedEntry;
   position: string | null;
+  /** The operator works in this item. */
+  onEnter: () => void;
   onClose: () => void;
 }
 
-function OpenEntry({ entry, position, onClose }: OpenEntryProps) {
+function OpenEntry({ entry, position, onEnter, onClose }: OpenEntryProps) {
   const locale = useLocale();
   const titleId = useId();
   const title = entry.ownTitle ? (entry.member ?? entry.title) : entry.title;
@@ -72,6 +74,7 @@ function OpenEntry({ entry, position, onClose }: OpenEntryProps) {
       aria-labelledby={titleId}
       className="flex min-w-0 flex-col gap-2.5 p-3"
       data-testid={`team-need-${entry.id}`}
+      onFocusCapture={onEnter}
       role="group"
     >
       <div className="flex min-w-0 items-start gap-2.5">
@@ -134,7 +137,10 @@ export interface NeedsYouProps {
   unavailable?: number;
 }
 
-/** One surface for everything that waits for the operator. The first item is open. */
+/**
+ * One surface for everything that waits for the operator. The first item is open. An item that the
+ * operator works in stays open when a new one comes before it.
+ */
 export function NeedsYou({ entries, unavailable = 0 }: NeedsYouProps) {
   const locale = useLocale();
   // `undefined` follows the first item. `null` is a list that the operator folded.
@@ -155,6 +161,7 @@ export function NeedsYou({ entries, unavailable = 0 }: NeedsYouProps) {
               <OpenEntry
                 entry={entry}
                 onClose={() => setSelected(null)}
+                onEnter={() => setSelected(entry.id)}
                 position={positionLabel(index, entries.length, locale)}
               />
             ) : (

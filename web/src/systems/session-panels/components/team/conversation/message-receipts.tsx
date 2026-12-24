@@ -13,7 +13,7 @@ import {
 } from "@compozy/ui/icons";
 
 import { formatTeamList } from "../../../lib/team-run/format";
-import type { TeamReceipt, TeamReceiptState } from "../../../lib/team-run/types";
+import type { TeamReceipt, TeamReceiptState } from "../../../lib/team-run/conversation-types";
 
 interface ReceiptLook {
   icon: LucideIcon;

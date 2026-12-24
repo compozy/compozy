@@ -39,7 +39,7 @@ export function LeadRecovery({ sessionId, swarmId, secondary = false }: LeadReco
         type="button"
         variant={secondary ? "secondary" : "primary"}
       >
-        {unarchive.isPending ? <Spinner className="size-3" /> : null}
+        {unarchive.isPending ? <Spinner aria-hidden="true" className="size-3" /> : null}
         {m.swarm_overview_bring_lead_back({}, { locale })}
       </Button>
       {unarchive.error ? (

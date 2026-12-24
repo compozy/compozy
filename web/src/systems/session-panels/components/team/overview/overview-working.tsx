@@ -42,7 +42,7 @@ export function OverviewWorking({
   const locale = useLocale();
   const [selected, setSelected] = useState<WorkState | null>(null);
   const counts = countWorkStates(run.members);
-  const started = run.members.some(member => member.role === "member");
+  const started = run.tasks.total > 0;
   // The last member can leave the selected state while the list is open.
   const filter = selected !== null && counts[selected] > 0 ? selected : null;
   const waits = run.overview?.waits ?? [];

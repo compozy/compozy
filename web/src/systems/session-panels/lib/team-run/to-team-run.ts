@@ -2,6 +2,7 @@
 import type { PanelAction, PanelBlock, PanelTab, PanelTree } from "../../types";
 import { toTeamActivity } from "./activity";
 import type { TeamDelivery, TeamUsage } from "./overview-types";
+import type { TeamTabInfo } from "./tab-types";
 import type {
   TeamActivity,
   TeamControls,
@@ -13,7 +14,6 @@ import type {
   TeamRun,
   TeamRunState,
   TeamTabId,
-  TeamTabInfo,
   TeamTasks,
 } from "./types";
 import {
@@ -57,6 +57,11 @@ interface WireTabs {
   fresh: readonly TeamTabId[];
 }
 
+/** Why the tab has less content, in the words of the program. */
+function noticeOf(blocks: readonly PanelBlock[] | undefined): string | undefined {
+  return blockOf(blocks, "notice", "text")?.text || undefined;
+}
+
 function wireTab(
   id: TeamTabId,
   tab: PanelTab,
@@ -64,12 +69,17 @@ function wireTab(
 ): { info: TeamTabInfo; blocks?: readonly PanelBlock[] } {
   const info = { id, title: tab.title, badge: tab.badge ?? undefined, unread: tab.unread ?? false };
   if (!tab.deferred) {
-    return hasTeamBlocks(id, tab)
-      ? { info: { ...info, status: "ready" }, blocks: tab.blocks }
-      : { info: { ...info, status: "standard" } };
+    const notice = noticeOf(tab.blocks);
+    if (hasTeamBlocks(id, tab)) {
+      return { info: { ...info, status: "ready", notice }, blocks: tab.blocks };
+    }
+    return { info: { ...info, status: notice ? "cut" : "standard", notice } };
   }
   const held = cached && hasTeamBlocks(id, { ...tab, blocks: [...cached] }) ? cached : undefined;
-  return { info: { ...info, status: held ? "stale" : "loading" }, blocks: held };
+  return {
+    info: { ...info, status: held ? "stale" : "loading", notice: noticeOf(held) },
+    blocks: held,
+  };
 }
 
 function wireTabs(tree: PanelTree, cached: ToTeamRunOptions["cached"]): WireTabs {
@@ -211,7 +221,7 @@ function wireOverview(
     timeSplit: wireTimeSplit(blocks),
     waits: wireWaits(blocks),
     images: wireImages(blocks),
-    tokens: wireTokens(blocks),
+    ...wireTokens(blocks),
     askSessions: wireAskSessions(blocks),
   };
 }
@@ -225,8 +235,10 @@ function wireActivity(
   if (!tab || !blocks) return undefined;
   const activity = toTeamActivity({ ...tab, blocks: [...blocks], deferred: false });
   if (parts || !activity) return activity;
+  const marks = activity.timeline.marks.map(mark => ({ ...mark, part: undefined }));
   return {
     ...activity,
+    timeline: { ...activity.timeline, marks },
     part: undefined,
     next: undefined,
     pairsPart: undefined,

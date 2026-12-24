@@ -5,6 +5,7 @@ import type { CSSProperties } from "react";
 import { cn } from "../../../lib/utils";
 import {
   edgeStopId,
+  itemAt,
   spanPhase,
   spanShape,
   spanStopId,
@@ -346,7 +347,7 @@ export function TimelineOpen({
             dim={shownId !== null && shownId !== stop}
             dot={clock}
             gradients={gradients}
-            item={item}
+            item={itemAt(item, moment)}
             key={item.span.id}
             open
             pulse={live}
@@ -376,7 +377,7 @@ export function TimelineTip({ layout, scale, moment, position, shownId }: Timeli
   if (spanItem) {
     const open = spanPhase(spanItem, moment) === "open";
     const end = open ? (position ?? scale.to) : (spanItem.to ?? spanItem.from);
-    const { span, lane } = spanItem;
+    const { span, lane } = itemAt(spanItem, moment);
     return (
       <ChartTip
         anchor={{

@@ -3,8 +3,10 @@
  * the panel tree, and every team view reads this model. Each time is a number of milliseconds since
  * the epoch, and each length is a number of milliseconds.
  */
-import type { PanelAction, PanelBlock } from "../../types";
+import type { PanelAction } from "../../types";
+import type { TeamConversation } from "./conversation-types";
 import type { TeamDelivery, TeamTiles, TeamUsage } from "./overview-types";
+import type { TeamTabInfo } from "./tab-types";
 
 /** The wire IDs of the root tabs. The titles are Overview, Activity, Conversation and Team. */
 export type TeamTabId = "overview" | "activity" | "messages" | "members";
@@ -202,6 +204,8 @@ export interface TeamSpan {
   /** The turn ended with an error. The stop after it is an interval of the kind `failed`. */
   failed?: boolean;
   label?: string;
+  /** Time of the message that gave the label. A label of the program has none. */
+  labelFrom?: number;
   model?: string;
   tokens?: number;
 }
@@ -265,6 +269,8 @@ export interface TeamOverview {
   images: readonly TeamImage[];
   /** Tokens of each member, on a finished run. */
   tokens?: readonly TeamTokenRow[];
+  /** The program sent only the first rows, so their sum is not the total. */
+  tokensCut?: boolean;
   /** Sessions whose own questions and approvals the operator answers here. */
   askSessions: readonly string[];
 }
@@ -299,97 +305,13 @@ export interface TeamActivity {
   pairsPart?: string;
   pairsNext?: string;
   tokens: readonly TeamTokenRow[];
-}
-
-/** `problem` is a `blocked` or an `error` message. `system` is a line of Swarm itself. */
-export type TeamMessageKind =
-  | "question"
-  | "decision"
-  | "handoff"
-  | "problem"
-  | "result"
-  | "note"
-  | "system";
-
-export type TeamReceiptState =
-  | "waiting"
-  | "waiting_for_resume"
-  | "read"
-  | "not_notified"
-  | "not_confirmed"
-  | "not_delivered";
-
-export interface TeamReceipt {
-  member: string;
-  state: TeamReceiptState;
-  cause?: string;
-}
-
-export interface TeamMessage {
-  type: "message";
-  number: number;
-  at?: number;
-  /** `you` is the operator in the panel. `operator` is the operator on another surface. */
-  from: string;
-  to: readonly string[];
-  kind: TeamMessageKind;
-  headline: string;
-  body: TeamText;
-  replyTo?: number;
-  receipts: readonly TeamReceipt[];
-  images: readonly TeamImage[];
-}
-
-/** Messages between two highlights, as one closed row. `part` holds them. */
-export interface TeamNotes {
-  type: "notes";
-  id: string;
-  count: number;
-  first: number;
-  last: number;
-  part?: string;
-}
-
-export type TeamFeedEntry = TeamMessage | TeamNotes;
-
-export interface TeamConversation {
-  feedId: string;
-  entries: readonly TeamFeedEntry[];
-  first: number;
-  last: number;
-  total: number;
-  hasEarlier: boolean;
-  /** Messages exist after `last`, because the reader went to an earlier message. */
-  newer?: boolean;
-  /** Number of the first unread message. */
-  unreadFrom?: number;
-  /** IDs of the filters that the program accepts. */
-  filters?: readonly string[];
-  /** The field that writes to the team. Absent when nobody can read. */
-  composer?: PanelBlock;
+  /** The program sent only the first rows, so their sum is not the total. */
+  tokensCut?: boolean;
 }
 
 export interface TeamRoster {
   run?: TeamTimeline;
   waits: readonly TeamWait[];
-}
-
-/**
- * - `ready`: the tab has its content from the current revision.
- * - `stale`: the tab has its last content while the new one loads. Its actions are disabled.
- * - `loading`: the tab has no content yet.
- * - `standard`: a required block is absent, so the standard block renderer draws the tab.
- */
-export type TeamTabStatus = "ready" | "stale" | "loading" | "standard";
-
-export interface TeamTabInfo {
-  id: TeamTabId;
-  title: string;
-  status: TeamTabStatus;
-  /** Counts only what the operator must handle. */
-  badge?: number;
-  /** New messages between members: a dot, never a number. */
-  unread: boolean;
 }
 
 /** An earlier swarm of the same lead. */
@@ -457,6 +379,8 @@ export type TeamFocus =
       at?: number;
       /** A turn to select, by its span ID. */
       turn?: string;
+      /** Start of that turn. The tab loads its older entries back to it. */
+      turnFrom?: number;
     }
   | {
       tab: "messages";
@@ -467,10 +391,13 @@ export type TeamFocus =
       to?: string;
     };
 
+/** What Activity must show. */
+export type ActivityTarget = Omit<Extract<TeamFocus, { tab: "activity" }>, "tab" | "key">;
+
 /** All moves between the tabs, a member and a session. Views never change the tab by another way. */
 export interface TeamNav {
   openTab: (tab: TeamTabId) => void;
-  openActivity: (target?: { view?: TeamActivityView; at?: number; turn?: string }) => void;
+  openActivity: (target?: ActivityTarget) => void;
   openMessage: (number: number) => void;
   /** Opens the conversation with the name of a member or a group in the text field. */
   writeTo: (name: string) => void;

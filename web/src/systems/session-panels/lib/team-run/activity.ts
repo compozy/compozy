@@ -9,11 +9,11 @@ import type {
   PanelTab,
 } from "../../types";
 import type { TeamActivityPage } from "./activity-types";
+import type { TeamMessageKind } from "./conversation-types";
 import type {
   TeamActivity,
   TeamLane,
   TeamMark,
-  TeamMessageKind,
   TeamPair,
   TeamSpan,
   TeamSpanKind,
@@ -146,6 +146,7 @@ export function toTeamActivity(tab: PanelTab): TeamActivity | undefined {
     pairsPart: pairs?.part,
     pairsNext: pairs?.next,
     tokens: (tokens?.groups ?? []).flatMap(group => (group.rows ?? []).map(toTokenRow)),
+    tokensCut: tokens?.truncated || undefined,
   };
 }
 

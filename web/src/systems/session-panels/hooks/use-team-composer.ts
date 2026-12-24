@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 
 import { mentionSuggestions } from "../lib/panel-mentions";
 import type { PanelBlock } from "../types";
 import { usePanelComposer } from "./use-panel-composer";
+import type { PanelDraftSlot } from "./use-panel-draft";
 
 /** The list scrolls, so it can hold a large team. */
 const MAX_NAMES = 60;
@@ -11,16 +12,23 @@ const NO_NAMES: readonly string[] = [];
 
 export interface UseTeamComposerInput {
   block: PanelBlock;
-  /** The first draft. The field then takes the focus. */
-  start?: string;
+  draft: PanelDraftSlot;
+  /** Another surface asked to write here, so the field takes the focus. */
+  takesFocus: boolean;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   /** The swarm accepted the message. */
   onSent: () => void;
 }
 
 /** The text field of the team, with a list of names that the keyboard can walk. */
-export function useTeamComposer({ block, start, inputRef, onSent }: UseTeamComposerInput) {
-  const composer = usePanelComposer(block, start);
+export function useTeamComposer({
+  block,
+  draft: slot,
+  takesFocus,
+  inputRef,
+  onSent,
+}: UseTeamComposerInput) {
+  const composer = usePanelComposer(block, slot);
   const { draft, mentions, disabled } = composer;
   const { typed, suggestions } = mentionSuggestions(draft, mentions, MAX_NAMES);
   const [picked, setPicked] = useState(0);
@@ -29,12 +37,12 @@ export function useTeamComposer({ block, start, inputRef, onSent }: UseTeamCompo
   const complete = suggestions.length === 1 && suggestions[0] === typed;
   const names = disabled || complete || closedAt === draft ? NO_NAMES : suggestions;
   const active = Math.min(picked, names.length - 1);
-  const withStart = useRef(start !== undefined);
+  const focuses = useRef(takesFocus);
 
   useEffect(() => {
     const input = inputRef.current;
-    if (!input || !withStart.current) return;
-    withStart.current = false;
+    if (!input || !focuses.current) return;
+    focuses.current = false;
     input.focus({ preventScroll: true });
     input.setSelectionRange(input.value.length, input.value.length);
   }, [inputRef]);

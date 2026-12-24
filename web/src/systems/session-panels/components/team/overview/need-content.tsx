@@ -10,30 +10,35 @@ import {
   Spinner,
 } from "@compozy/ui";
 import { ArrowUp } from "@compozy/ui/icons";
-import { useState, type FormEvent, type ReactNode } from "react";
+import type { FormEvent, ReactNode } from "react";
 
 import { usePanelActionStatus } from "../../../hooks/use-panel-action-status";
 import { usePanelBlockHost } from "../../../hooks/use-panel-block-host";
+import { usePanelDraft, usePanelDrafts } from "../../../hooks/use-panel-draft";
 import { teamCauseText } from "../../../lib/team-run/cause";
 import type { TeamAttention, TeamNav } from "../../../lib/team-run/types";
 import { PanelActionButton, PanelActionNote } from "../../blocks/panel-action-button";
 
 type TeamAnswer = NonNullable<TeamAttention["answer"]>;
 
-/** Sends one line as the answer to a message. The action holds the number of the message. */
+/**
+ * Sends one line as the answer to a message. The ID of the action has the swarm and the number of the
+ * message, so the text of one question never shows in another one.
+ */
 function AnswerField({ answer, title }: { answer: TeamAnswer; title: string }) {
   const { action, field, mention } = answer;
   const locale = useLocale();
   const { runAction, actionsDisabled } = usePanelBlockHost();
   const status = usePanelActionStatus(action.id);
-  const [draft, setDraft] = useState("");
+  const draft = usePanelDraft({ drafts: usePanelDrafts(), key: action.id, start: "" });
   const sending = status?.status === "running";
-  const text = draft.trim();
+  const text = draft.text.trim();
 
   const send = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!text || sending || actionsDisabled) return;
-    if (await runAction(action, { fields: { [field]: `${mention}${text}` } })) setDraft("");
+    const accepted = draft.submit();
+    if (await runAction(action, { fields: { [field]: `${mention}${text}` } })) accepted();
   };
 
   return (
@@ -43,9 +48,9 @@ function AnswerField({ answer, title }: { answer: TeamAnswer; title: string }) {
           aria-label={m.swarm_overview_answer_to({ title }, { locale })}
           autoComplete="off"
           disabled={status?.status === "denied"}
-          onChange={event => setDraft(event.target.value)}
+          onChange={event => draft.setText(event.target.value)}
           placeholder={m.swarm_overview_answer_placeholder({}, { locale })}
-          value={draft}
+          value={draft.text}
         />
         <InputGroupAddon align="inline-end">
           <InputGroupButton

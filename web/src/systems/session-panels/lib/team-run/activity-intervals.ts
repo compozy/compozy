@@ -26,7 +26,7 @@ function endOf(span: TeamSpan): number {
 function namedTurn(turn: TeamSpan, sent: readonly TeamMark[]): TeamSpan {
   if (turn.label) return turn;
   const last = sent.filter(mark => mark.at >= turn.from && mark.at <= endOf(turn)).at(-1);
-  return last?.headline ? { ...turn, label: last.headline } : turn;
+  return last?.headline ? { ...turn, label: last.headline, labelFrom: last.at } : turn;
 }
 
 /** A member can work while a wait is open, so the wait shows only between its turns. */

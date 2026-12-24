@@ -12,7 +12,7 @@ import {
   type ConversationTalk,
 } from "../../../lib/team-run/conversation-talk";
 import { formatTeamClock } from "../../../lib/team-run/format";
-import type { TeamMessage } from "../../../lib/team-run/types";
+import type { TeamMessage } from "../../../lib/team-run/conversation-types";
 import { MemberMark } from "../parts/member-mark";
 import { MessageThumbs } from "./message-images";
 import { MessageReceipts } from "./message-receipts";

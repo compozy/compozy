@@ -42,6 +42,13 @@ export function teamWaits(...pairs: readonly (readonly [from: string, to: string
   return { type: "graph", id: "waits", role: "waits", nodes: [], edges };
 }
 
+/** The words of the program in a tab that is over the size limit of the panel (`panel_budget.go`). */
+export const SIZE_NOTICE = "Some Swarm details exceed the panel size limit.";
+
+export function teamNotice(tab: TeamTabId): PanelBlock {
+  return { type: "text", id: `swarm-size-limit-${tab}`, role: "notice", text: SIZE_NOTICE };
+}
+
 const TAB_TITLES: Readonly<Record<TeamTabId, string>> = {
   overview: "Overview",
   activity: "Activity",

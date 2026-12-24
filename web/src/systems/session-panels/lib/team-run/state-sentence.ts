@@ -73,7 +73,7 @@ function nobodyWorks(run: TeamRun): boolean {
   return open > 0 && !run.members.some(member => member.state === "working");
 }
 
-/** The first match wins. */
+/** The first match wins. The text is empty when the tree has too little to tell. */
 export function stateSentence(run: TeamRun, needs: PendingNeeds, locale: Locale): StateSentence {
   if (run.state === "finished") {
     return { text: run.result?.sentence || m.swarm_overview_result_no_sentence({}, { locale }) };
@@ -90,7 +90,9 @@ export function stateSentence(run: TeamRun, needs: PendingNeeds, locale: Locale)
     return { text: `${cycleSentence(cycle, locale)}${othersWork(run, locale)}` };
   }
   if (!run.members.some(member => member.role === "member")) {
-    return { text: m.swarm_overview_sentence_planning({}, { locale }) };
+    // With tasks but no members, the program cut the team from the tree, and its notice says so.
+    const planning = run.tasks.total === 0;
+    return { text: planning ? m.swarm_overview_sentence_planning({}, { locale }) : "" };
   }
   if (nobodyWorks(run)) return { text: m.swarm_overview_sentence_nobody_works({}, { locale }) };
   return { text: m.swarm_overview_sentence_calm({}, { locale }) };

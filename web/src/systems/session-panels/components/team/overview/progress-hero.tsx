@@ -74,9 +74,11 @@ export function ProgressHero({ run, nav, now, needs, filter, onFilter }: Progres
             </span>
           )}
         </div>
-        <p className="m-0 text-small-body text-fg-2" data-testid="team-sentence">
-          <SentenceText {...sentence} />
-        </p>
+        {sentence.text ? (
+          <p className="m-0 text-small-body text-fg-2" data-testid="team-sentence">
+            <SentenceText {...sentence} />
+          </p>
+        ) : null}
       </div>
       {total > 0 ? <GroupBars filter={filter} nav={nav} onFilter={onFilter} run={run} /> : null}
     </section>

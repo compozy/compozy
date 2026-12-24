@@ -3,13 +3,12 @@ import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, Eyebrow, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import { ArrowUpRight, Lock, Pin } from "@compozy/ui/icons";
-import { useState, type KeyboardEvent, type MouseEventHandler } from "react";
+import { useState, type KeyboardEvent } from "react";
 
 import { usePanelBoundSession } from "../../hooks/use-panel-bound-session";
 import { panelSessionFacts, type PanelBoundSession } from "../../lib/panel-bound-session";
 import {
-  memberGroupKey,
-  PREVIOUS_MEMBERS,
+  rosterCounts,
   verticalMemberCell,
   type PanelMemberCell,
 } from "../../lib/panel-member-roster";
@@ -57,16 +56,10 @@ function focusMemberCell(event: KeyboardEvent<HTMLButtonElement>) {
 }
 
 export function MemberGrid({ cells, filter, onInspect }: MemberGridProps) {
-  const locale = useLocale();
-
-  const { inspectMember } = usePanelBlockHost();
-  const visible = cells.filter(cell => !filter || memberGroupKey(cell.group) === filter);
-  const live = visible.filter(cell => cell.group !== "Lead" && cell.group !== PREVIOUS_MEMBERS);
-  const previous = visible.filter(cell => cell.group === PREVIOUS_MEMBERS);
+  const candidates = cells.filter(cell => !filter || cell.group === filter);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const candidates = [...live, ...previous];
   const pinned = candidates.find(cell => cell.row.id === pinnedId);
   const focused = candidates.find(cell => cell.row.id === focusedId);
   const hovered = candidates.find(cell => cell.row.id === hoveredId);
@@ -75,20 +68,14 @@ export function MemberGrid({ cells, filter, onInspect }: MemberGridProps) {
   const tabStop = (focused ?? pinned ?? candidates[0])?.row.id;
 
   const cellProps = ({ row }: PanelMemberCell): MemberCellControls => ({
-    "aria-pressed": inspectMember && row.session_id ? undefined : row.id === pinnedId,
+    "aria-pressed": row.id === pinnedId,
     tabIndex: row.id === tabStop ? 0 : -1,
     className: cn(
       "outline-none transition-colors duration-fast focus-visible:shadow-focus-ring motion-reduce:transition-none",
       preview?.row.id === row.id && "bg-selected",
       row.id === pinnedId && "border-line-strong"
     ),
-    onClick: event => {
-      if (inspectMember && row.session_id) {
-        inspectMember(row.session_id, event.currentTarget);
-        return;
-      }
-      setPinnedId(id => (id === row.id ? null : row.id));
-    },
+    onClick: () => setPinnedId(id => (id === row.id ? null : row.id)),
     onFocus: () => {
       setFocusedId(row.id);
       setHoveredId(null);
@@ -112,51 +99,21 @@ export function MemberGrid({ cells, filter, onInspect }: MemberGridProps) {
       data-panel-member-grid=""
       onMouseLeave={() => setHoveredId(null)}
     >
-      {live.length > 0 ? (
-        <section aria-label={m.panels_live_members({}, { locale })} className="flex flex-col gap-2">
+      {rosterCounts(candidates).map(([group, count]) => (
+        <section aria-label={group} className="flex flex-col gap-2" key={group}>
           <div className="flex items-center justify-between">
-            <Eyebrow className="text-muted-foreground">{m.panels_live({}, { locale })}</Eyebrow>
-            <span className="text-micro text-subtle tabular-nums">{live.length}</span>
+            <Eyebrow className="text-muted-foreground">{group}</Eyebrow>
+            <span className="text-micro text-subtle tabular-nums">{count}</span>
           </div>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-1.5">
-            {live.map(cell => (
-              <LiveMemberCell key={cell.row.id} cell={cell} controls={cellProps(cell)} />
-            ))}
+            {candidates.map(cell =>
+              cell.group === group ? (
+                <MemberCell key={cell.row.id} cell={cell} controls={cellProps(cell)} />
+              ) : null
+            )}
           </div>
         </section>
-      ) : null}
-      {previous.length > 0 ? (
-        <section
-          aria-label={m.panels_previous_members({}, { locale })}
-          className="flex flex-col gap-2 border-t border-line pt-3"
-        >
-          <Eyebrow className="text-muted-foreground">
-            {m.panels_previous_members({}, { locale })} ({previous.length})
-          </Eyebrow>
-          <div className="grid grid-cols-[repeat(auto-fill,1.5rem)] gap-1">
-            {previous.map((cell, index) => {
-              const { className, ...controls } = cellProps(cell);
-              return (
-                <button
-                  {...controls}
-                  aria-label={
-                    cell.row.session_id
-                      ? m.panels_previous_member_value({ value: index + 1 }, { locale })
-                      : cell.row.title
-                  }
-                  className={cn(
-                    "grid size-6 place-items-center rounded-sm border border-transparent after:size-3 after:rounded-xxs after:bg-viz-other hover:bg-surface-2",
-                    className
-                  )}
-                  data-member-cell=""
-                  key={cell.row.id}
-                  type="button"
-                />
-              );
-            })}
-          </div>
-        </section>
-      ) : null}
+      ))}
       {preview ? (
         <MemberPreview cell={preview} onInspect={onInspect} pinned={preview.row.id === pinnedId} />
       ) : null}
@@ -165,10 +122,10 @@ export function MemberGrid({ cells, filter, onInspect }: MemberGridProps) {
 }
 
 interface MemberCellControls {
-  "aria-pressed": boolean | undefined;
+  "aria-pressed": boolean;
   tabIndex: number;
   className: string;
-  onClick: MouseEventHandler<HTMLButtonElement>;
+  onClick: () => void;
   onFocus: () => void;
   onMouseEnter: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
@@ -200,13 +157,7 @@ function memberCellDisplay(cell: PanelMemberCell, bound: PanelBoundSession, loca
   };
 }
 
-function LiveMemberCell({
-  cell,
-  controls,
-}: {
-  cell: PanelMemberCell;
-  controls: MemberCellControls;
-}) {
+function MemberCell({ cell, controls }: { cell: PanelMemberCell; controls: MemberCellControls }) {
   const locale = useLocale();
 
   const { workspaceId } = usePanelBlockHost();
@@ -302,7 +253,7 @@ function MemberPreview({
 function PreviewText({ bound, cell }: { bound: PanelBoundSession; cell: PanelMemberCell }) {
   const locale = useLocale();
 
-  if (bound.kind === "live" && cell.group !== PREVIOUS_MEMBERS) {
+  if (bound.kind === "live") {
     return <PanelSessionRowText bound={bound} row={cell.row} />;
   }
   return (
@@ -310,9 +261,7 @@ function PreviewText({ bound, cell }: { bound: PanelBoundSession; cell: PanelMem
       <span className="truncate text-small-body font-medium" title={cell.row.title}>
         {cell.row.title}
       </span>
-      {cell.group === PREVIOUS_MEMBERS ? (
-        <span className="truncate text-meta text-subtle">{m.panels_retired({}, { locale })}</span>
-      ) : cell.row.session_id && bound.kind === "deleted" ? (
+      {cell.row.session_id && bound.kind === "deleted" ? (
         <span className="truncate text-meta text-subtle">
           {m.panels_no_longer_exists({}, { locale })}
         </span>
