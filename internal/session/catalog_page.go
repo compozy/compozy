@@ -94,6 +94,7 @@ type ListQuery struct {
 	AttentionOnly   bool
 	// ExcludeInstanceMain hides InstanceMainIDs from pages and facets.
 	ExcludeInstanceMain bool
+	InstanceThreads     store.SessionInstanceThreads // removes or isolates the InstanceMainIDs threads
 	// ExcludeFinishedAutomation hides settled automation-run sessions from a
 	// default read; normalizeListQuery clears it for an explicit lookup.
 	ExcludeFinishedAutomation bool
@@ -161,6 +162,8 @@ type sessionListFingerprint struct {
 	// ExcludeInstanceMain binds the population, not the current main IDs, so a
 	// rotation between pages keeps the cursor valid.
 	ExcludeInstanceMain bool `json:"exclude_instance_main,omitempty"`
+	// InstanceThreads stays empty for include so existing cursors remain valid.
+	InstanceThreads store.SessionInstanceThreads `json:"instance_threads,omitempty"`
 	// ExcludeFinishedAutomation stays empty when unset so existing cursors remain valid.
 	ExcludeFinishedAutomation bool `json:"exclude_finished_automation,omitempty"`
 	// ExcludeAutomation stays empty when unset so existing cursors remain valid.
@@ -387,6 +390,7 @@ func sessionCatalogPageQuery(
 	if normalized.SessionType == "" {
 		query.ExcludeVerdictOnly = true
 	}
+	query.Facets = withInstanceThreads(normalized.Facets, normalized.InstanceThreads, normalized.InstanceMainIDs)
 	return query
 }
 
@@ -450,6 +454,7 @@ func sessionListFingerprintForQuery(query ListQuery) (string, error) {
 		Sort:            query.Sort,
 
 		ExcludeInstanceMain:       query.ExcludeInstanceMain,
+		InstanceThreads:           query.InstanceThreads,
 		ExcludeFinishedAutomation: query.ExcludeFinishedAutomation,
 		ExcludeAutomation:         query.ExcludeAutomation,
 

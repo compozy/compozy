@@ -9,6 +9,25 @@ import (
 	"strings"
 )
 
+// PutLoopConfig Replace Loop config override
+func (c *Client) PutLoopConfig(ctx context.Context, params PutLoopConfigParams, body PutLoopConfigRequest) (*LoopConfigResponse, error) {
+	path := "/api/workspaces/{workspace_id}/loops/{name}/config"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoopConfigResponse
+	if err := c.doContent(ctx, "PUT", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // PutLoopInputDefaultParams carries the path, query, and header parameters.
 type PutLoopInputDefaultParams struct {
 	WorkspaceID string `url:"workspace_id"`
@@ -404,42 +423,4 @@ type ReadLoopExecutionResultParams struct {
 	AllProfiles *bool   `url:"all_profiles"`
 	Offset      *int64  `url:"offset"`
 	Limit       *int    `url:"limit"`
-}
-
-// ReadLoopExecutionResult Read one exact byte page of a Loop execution result
-func (c *Client) ReadLoopExecutionResult(ctx context.Context, params ReadLoopExecutionResultParams) (*ResultPage, error) {
-	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}/result"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
-	path = strings.ReplaceAll(path, "{execution_id}", url.PathEscape(params.ExecutionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if params.Offset != nil {
-		query.Set("offset", strconv.FormatInt(*params.Offset, 10))
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ResultPage
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ReadSessionAttachmentBytesParams carries the path, query, and header parameters.
-type ReadSessionAttachmentBytesParams struct {
-	WorkspaceID  string  `url:"workspace_id"`
-	SessionID    string  `url:"session_id"`
-	AttachmentID string  `url:"attachment_id"`
-	Profile      *string `url:"profile"`
-	AllProfiles  *bool   `url:"all_profiles"`
 }

@@ -132,6 +132,9 @@ func validateListQueryEnums(query *ListQuery) error {
 	default:
 		return fmt.Errorf("%w: unsupported type %q", ErrListQueryInvalid, query.SessionType)
 	}
+	if !query.InstanceThreads.Valid() {
+		return fmt.Errorf("%w: unsupported instance_threads %q", ErrListQueryInvalid, query.InstanceThreads)
+	}
 	return nil
 }
 

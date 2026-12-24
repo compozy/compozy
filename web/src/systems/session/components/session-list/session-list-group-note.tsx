@@ -16,9 +16,12 @@ export function GroupNote({ children }: { children: React.ReactNode }) {
 export function GroupLoadFailure({
   retryTestId,
   onRetry,
+  message,
 }: {
   retryTestId: string;
   onRetry: () => void;
+  /** What failed to load; sessions by default. */
+  message?: string;
 }) {
   const locale = useLocale();
 
@@ -27,7 +30,7 @@ export function GroupLoadFailure({
       <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-2">
           <Icon as={TriangleAlert} size="sm" className="text-warning" />
-          {m.session_sidebar_couldnt_load_sessions({}, { locale })}
+          {message ?? m.session_sidebar_couldnt_load_sessions({}, { locale })}
         </span>
         <Button variant="ghost" size="sm" data-testid={retryTestId} onClick={onRetry}>
           {m.session_sidebar_retry({}, { locale })}
@@ -38,7 +41,14 @@ export function GroupLoadFailure({
 }
 
 /** A failed refresh/continuation over loaded rows, and the group's own Load more footer. */
-export function GroupPager({ catalog }: { catalog: SessionCatalogResult }) {
+export function GroupPager({
+  catalog,
+}: {
+  catalog: Pick<
+    SessionCatalogResult,
+    "failed" | "sessions" | "loadMoreFailed" | "retry" | "paging" | "hasMore" | "loadMore"
+  >;
+}) {
   const locale = useLocale();
 
   const showRetry = catalog.failed && catalog.sessions.length > 0;
@@ -76,5 +86,46 @@ export function GroupPager({ catalog }: { catalog: SessionCatalogResult }) {
         </GroupNote>
       ) : null}
     </>
+  );
+}
+
+/**
+ * Where a drawer or strip reports a failed instance read: its agents are unknown, and the list's
+ * threads exclude them, so the list says so and offers a retry instead of dropping them silently.
+ * Its callers mount it whenever a drawer or strip could show, so the status region exists, empty
+ * and visually hidden, before the read settles; a failure only fills its text, which screen readers
+ * announce. Retry sits beside the region, not inside it.
+ */
+export function AlwaysOnReadStatus({
+  failure,
+  testId,
+}: {
+  failure: { retry: () => void } | null | undefined;
+  testId: string;
+}) {
+  const locale = useLocale();
+  return (
+    <div className={failure ? undefined : "sr-only"} data-testid={testId}>
+      <GroupNote>
+        <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            {failure ? <Icon as={TriangleAlert} size="sm" className="text-warning" /> : null}
+            <span role="status" data-testid={`${testId}-status`}>
+              {failure ? m.session_sidebar_always_on_read_failed({}, { locale }) : null}
+            </span>
+          </span>
+          {failure ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid={`${testId}-retry`}
+              onClick={failure.retry}
+            >
+              {m.session_sidebar_retry({}, { locale })}
+            </Button>
+          ) : null}
+        </div>
+      </GroupNote>
+    </div>
   );
 }

@@ -16,6 +16,28 @@ type SessionCatalogResponse struct {
 	Page                 SessionCatalogPagePayload  `json:"page"`
 	// Ancestors provides hierarchy context outside the ranked page when requested.
 	Ancestors []SessionPayload `json:"ancestors,omitempty"`
+	// InstanceThreads echoes the applied always-on thread mode; a daemon that
+	// predates the instance_threads parameter omits it.
+	InstanceThreads SessionCatalogInstanceThreads `json:"instance_threads,omitempty"`
+}
+
+// SessionCatalogInstanceThreads selects how a catalog read treats always-on
+// instance threads: an always-on main session and the sessions nested under it.
+type SessionCatalogInstanceThreads string
+
+const (
+	SessionCatalogInstanceThreadsInclude SessionCatalogInstanceThreads = "include"
+	SessionCatalogInstanceThreadsExclude SessionCatalogInstanceThreads = "exclude"
+	SessionCatalogInstanceThreadsOnly    SessionCatalogInstanceThreads = "only"
+)
+
+// SessionCatalogInstanceThreadsValues lists the supported instance thread modes.
+func SessionCatalogInstanceThreadsValues() []string {
+	return []string{
+		string(SessionCatalogInstanceThreadsInclude),
+		string(SessionCatalogInstanceThreadsExclude),
+		string(SessionCatalogInstanceThreadsOnly),
+	}
 }
 
 // SessionCatalogPagePayload preserves exact totals by default. Clients may opt
@@ -95,4 +117,6 @@ type SessionCatalogFacetsResponse struct {
 	// Later counts the scope's sessions parked in Later regardless of the
 	// request's `later` filter; omitted when none are parked.
 	Later int `json:"later,omitempty"`
+	// InstanceThreads echoes the applied always-on thread mode, like the page response.
+	InstanceThreads SessionCatalogInstanceThreads `json:"instance_threads,omitempty"`
 }

@@ -412,5 +412,9 @@
     "session_list_search_invalid_shelf": "“{value}” isn't a state. Use is:active, is:later or is:archived.",
     "session_list_search_invalid_filter": "{filter}: can't use “{value}”",
     "session_list_search_one_result": "1 result",
-    "session_list_search_results": "{count} results"
+    "session_list_search_results": "{count} results",
+    "session_list_copy_ids_failed": "Couldn't copy the IDs",
+    "session_list_always_on_agents": "always-on agents",
+    "session_list_always_on_shelf": "Always-on agents",
+    "session_list_showing_always_on_agents": "Showing always-on agents"
 }

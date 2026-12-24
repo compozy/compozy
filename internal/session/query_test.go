@@ -1297,6 +1297,86 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 		}
 	})
 
+	t.Run("Should partition live rows between instance threads and operator rows", func(t *testing.T) {
+		t.Parallel()
+		catalog := &instanceThreadRecordingSessionCatalog{
+			multiPagedRecordingSessionCatalog: &multiPagedRecordingSessionCatalog{
+				recordingSessionCatalog: newRecordingSessionCatalog(),
+			},
+		}
+		h := newHarness(t, WithSessionCatalog(catalog))
+		ctx := testutil.Context(t)
+		create := func(parentID string, kind store.LineageKind) string {
+			t.Helper()
+			opts := CreateOpts{AgentName: "coder", Workspace: h.workspaceID}
+			if parentID != "" {
+				opts.Lineage = &store.SessionLineage{ParentSessionID: parentID, Kind: kind}
+				if kind.Derived() {
+					opts.Lineage.OriginAgentName = "coder"
+				}
+			}
+			created, err := h.manager.Create(ctx, &opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, created.ID) })
+			return created.ID
+		}
+		main := create("", "")
+		ordinary := create("", "")
+		fork := create(main, store.LineageKindFork)
+		savedChild := create(main, store.LineageKindProvenance)
+		// Rows the catalog has not saved yet join through their live thread parent,
+		// transitively: a child of the saved child, a continuation of the saved
+		// child before its receipt commits, and that continuation's own child.
+		unsavedChild := create(savedChild, store.LineageKindProvenance)
+		continued := create(savedChild, store.LineageKindContinue)
+		grandchild := create(continued, store.LineageKindProvenance)
+		catalog.saved = []string{savedChild}
+		read := func(mode store.SessionInstanceThreads) ([]string, int) {
+			t.Helper()
+			query := ListQuery{
+				ReadScope:       store.ReadScope{AllProfiles: true},
+				WorkspaceID:     h.workspaceID,
+				Limit:           MaxListLimit,
+				InstanceThreads: mode,
+				InstanceMainIDs: []string{main},
+			}
+			page, err := h.manager.ListPage(ctx, query)
+			if err != nil {
+				t.Fatalf("%s page: %v", mode, err)
+			}
+			facets, err := h.manager.CatalogFacets(ctx, query)
+			if err != nil {
+				t.Fatalf("%s facets: %v", mode, err)
+			}
+			ids := make([]string, 0, len(page.Sessions))
+			for _, info := range page.Sessions {
+				ids = append(ids, info.ID)
+			}
+			if page.Total != len(ids) || facets.Facets.All != len(ids) {
+				t.Fatalf("%s total = %d, facets = %d, rows = %v", mode, page.Total, facets.Facets.All, ids)
+			}
+			slices.Sort(ids)
+			return ids, facets.Facets.All
+		}
+		include, includeAll := read(store.SessionInstanceThreadsInclude)
+		only, onlyAll := read(store.SessionInstanceThreadsOnly)
+		exclude, excludeAll := read(store.SessionInstanceThreadsExclude)
+		wantOnly := []string{main, savedChild, unsavedChild, continued, grandchild}
+		wantExclude := []string{ordinary, fork}
+		slices.Sort(wantOnly)
+		slices.Sort(wantExclude)
+		if !slices.Equal(only, wantOnly) || !slices.Equal(exclude, wantExclude) {
+			t.Fatalf("only = %v, exclude = %v; want %v and %v", only, exclude, wantOnly, wantExclude)
+		}
+		union := append(slices.Clone(only), exclude...)
+		slices.Sort(union)
+		if !slices.Equal(union, include) || onlyAll+excludeAll != includeAll {
+			t.Fatalf("only %v + exclude %v do not partition include %v", only, exclude, include)
+		}
+	})
+
 	t.Run(
 		"Should hide verdict-only judges before counting and preserve actionable system sessions",
 		func(t *testing.T) {
@@ -2826,6 +2906,30 @@ type automationRunRecordingSessionCatalog struct {
 	hidden     []string
 	asked      []string
 	initiators []string
+}
+
+// instanceThreadRecordingSessionCatalog answers thread membership for the rows
+// it has saved; the store suite owns the thread walk itself.
+type instanceThreadRecordingSessionCatalog struct {
+	*multiPagedRecordingSessionCatalog
+	saved []string
+}
+
+func (c *instanceThreadRecordingSessionCatalog) InstanceThreadMembers(
+	_ context.Context, mainIDs []string, candidateIDs []string,
+) ([]store.SessionInstanceThreadMember, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	members := make([]store.SessionInstanceThreadMember, 0, len(candidateIDs))
+	for _, id := range candidateIDs {
+		if slices.Contains(mainIDs, id) || slices.Contains(c.saved, id) {
+			info := c.sessions[id]
+			members = append(members, store.SessionInstanceThreadMember{
+				ID: id, WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID,
+			})
+		}
+	}
+	return members, nil
 }
 
 func (c *automationRunRecordingSessionCatalog) AutomationRunSessionIDs(

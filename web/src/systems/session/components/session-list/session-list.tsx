@@ -3,10 +3,9 @@ import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { hasMultipleLabelSections } from "../../lib/session-list-label-occurrence";
 import { useSelector } from "@xstate/store-react";
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 
 import { useWorktreeScopeId } from "@/hooks/use-window-scope";
-import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { useComputers } from "@/systems/computers";
 
 import { SessionListExcludedRowKeysContext } from "../../contexts/session-list-excluded-row-keys-context";
@@ -27,21 +26,11 @@ import {
 } from "../../hooks/use-session-sidebar-state";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
-import {
-  resolveEffectiveTopTab,
-  sessionListActiveTopExcludedKeys,
-  sessionListShowNeedsYouTab,
-  type SessionListTopTab,
-} from "../../lib/session-list-needs-you";
-import {
-  SESSION_LIST_PINNED_FOLD_KEY,
-  sessionListPinnedToggleCount,
-} from "../../lib/session-list-pinned";
+import { sessionListPinnedToggleCount } from "../../lib/session-list-pinned";
 import { getSessionListNewFolderMultiComputerNote } from "../../lib/session-list-view-helpers";
 import { SessionListLookContext } from "../../lib/session-list-look";
 import { onSessionListResultKey } from "../../lib/session-list-result-keys";
 import { sessionListSearchesShelf } from "../../lib/session-list-shelf";
-import { sessionListVisibleCount } from "../../lib/session-list-visible-count";
 import { sessionThreadFolds } from "../../lib/session-sidebar-scope";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import type { SessionListTarget, SessionPayload } from "../../types";
@@ -62,6 +51,12 @@ import {
 } from "./session-list-scope-notice";
 import { SessionListStatus } from "./session-list-status";
 import { SessionListSubagentActionsHost } from "./session-list-subagent-actions";
+import {
+  listComputerControls,
+  openToolbarSession,
+  sessionListVisibleCount,
+} from "./session-list-core-helpers";
+import { useSessionListTopShelf } from "../../hooks/use-session-list-top-shelf";
 
 export interface SessionListProps {
   sessions: readonly SessionPayload[];
@@ -259,15 +254,10 @@ function SessionListCore({
     computerLayoutOption,
   } = listComputerControls(multi, view);
 
-  const pinnedShelf = view.shelf === "pinned";
+  // The Pinned and Always-on shelves list the one read alone, flat across computers.
+  const { pinnedShelf, alwaysOnAgents, topTab, setTopTab, needsYouRead, excludedBodyRowKeys } =
+    useSessionListTopShelf(view, multi, pinnedRead);
   const facetsMatchNothing = filterMatchesNothing(view, pinnedRead, multi, scopedRemoteSource);
-  const [topTab, setTopTab] = useState<SessionListTopTab>("needs_you");
-  const { needsYouRead, excludedBodyRowKeys } = resolvePriorityTopTabState(
-    view,
-    pinnedRead,
-    pinnedShelf,
-    topTab
-  );
   const pinnedSection = (
     <SessionListPriorityTabs
       activeTab={topTab}
@@ -364,7 +354,12 @@ function SessionListCore({
                 computerLayout={computerLayoutOption}
                 disableAlwaysOnCreate={isRemoteOrMulti}
                 laterCount={effectiveLaterCount}
-                pinnedCount={sessionListPinnedToggleCount(pinnedRead, filtering, locale)}
+                pinnedCount={
+                  view.shelf === "always_on"
+                    ? undefined
+                    : sessionListPinnedToggleCount(pinnedRead, filtering, locale)
+                }
+                alwaysOnAgents={alwaysOnAgents}
                 view={view}
                 onNewSession={toolbarNewSession}
                 {...toolbarNewFolder}
@@ -441,53 +436,4 @@ function SessionListCore({
       </SessionMenuOpenContext>
     </SessionLabelGroupsContext>
   );
-}
-
-function resolvePriorityTopTabState(
-  view: SessionListViewModel,
-  pinnedRead: SessionListViewModel["pinned"],
-  pinnedShelf: boolean,
-  topTab: SessionListTopTab
-) {
-  const showNeedsYouTab = !pinnedShelf && sessionListShowNeedsYouTab(view.shelf, view.sort);
-  const needsYouRead = showNeedsYouTab ? view.needsYou : undefined;
-  const hasNeedsYou = Boolean(
-    needsYouRead && !needsYouRead.loading && (needsYouRead.sessions.length > 0 || needsYouRead.more)
-  );
-  const hasPinned = Boolean(
-    pinnedRead && !pinnedRead.loading && (pinnedRead.sessions.length > 0 || pinnedRead.more)
-  );
-  const effectiveTopTab = resolveEffectiveTopTab(topTab, hasNeedsYou, hasPinned);
-  const excludedBodyRowKeys = sessionListActiveTopExcludedKeys({
-    collapsed: view.collapsedGroupKeys.has(SESSION_LIST_PINNED_FOLD_KEY),
-    activeTab: effectiveTopTab,
-    needsYouSessions: needsYouRead?.sessions ?? [],
-  });
-  return { needsYouRead, excludedBodyRowKeys };
-}
-
-function listComputerControls(multi: MultiComputerListState | null, view: SessionListViewModel) {
-  const multiComputerVisible = multi?.multiComputerVisible === true;
-  const scopedRemoteSource = multi?.scopedRemoteSource ?? null;
-  const computersLayout = multi?.computersLayout ?? "separate";
-  return {
-    multiComputerVisible,
-    scopedRemoteSource,
-    computersLayout,
-    isRemoteOrMulti: multiComputerVisible || scopedRemoteSource !== null,
-    toolbarComputer:
-      scopedRemoteSource?.key ?? (multi?.isScopedToLocal ? LOCAL_COMPUTER_ID : undefined),
-    computerLayoutOption:
-      multiComputerVisible && view.setComputers
-        ? { value: computersLayout, onValueChange: view.setComputers }
-        : undefined,
-  };
-}
-
-function openToolbarSession(
-  open: SessionListProps["onNewSession"],
-  computerId: ComputerSessionsSource["key"] | undefined
-) {
-  if (computerId) open({ computerId });
-  else open();
 }

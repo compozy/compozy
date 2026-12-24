@@ -40,6 +40,16 @@ vi.mock("../../adapters/session-catalog-api", () => ({
   fetchSessionCatalogPage: vi.fn(),
 }));
 
+const mockAgentInstancesRead = vi.hoisted(() =>
+  vi.fn(async (_computerId?: string) => ({ instances: [], capacity: {} }))
+);
+
+vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/agent/adapters/agent-instance-api")>()),
+  fetchAgentInstances: (_profiles: readonly string[], _signal?: AbortSignal, computerId?: string) =>
+    mockAgentInstancesRead(computerId),
+}));
+
 vi.mock("@/systems/profiles", async importOriginal => {
   const actual = await importOriginal<typeof import("@/systems/profiles")>();
   return {
@@ -1216,6 +1226,50 @@ describe("SessionListTogetherFlatBody (UT-009)", () => {
     expect(transportFooterRow).toHaveAttribute("role", "alert");
     expect(transportFooterRow.querySelector("button")).toHaveTextContent("Retry");
     groupedRendered.unmount();
+    client.clear();
+  });
+});
+
+// Invariant (#2471): a Together grouped list mounts the always-on read notice per answered
+// computer, over that computer's own read and groups, so no computer reports another's state.
+describe("SessionListTogetherProjectGroups always-on read notice", () => {
+  it("Should report a computer's failed read once, only for that computer", async () => {
+    mockAgentInstancesRead.mockReset().mockRejectedValue(new Error("down"));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const facets = { by_workspace: [], instance_threads: "exclude" } as never;
+    const local = makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer", facets });
+    const offline = makeComputerSource({ key: "cmp_omarchy", name: "omarchy", read: "failed" });
+    render(
+      <QueryClientProvider client={client}>
+        <SessionListTogetherProjectGroups
+          collapsedThreads={EMPTY_SET}
+          emptyMessage="No matching sessions."
+          filtering={false}
+          onNewSession={vi.fn()}
+          onSelectSession={vi.fn()}
+          onThreadBranchChange={vi.fn()}
+          sessionActions={sessionLifecycleActionsFixture()}
+          sources={[local, offline]}
+          subagentThreads={{ has: () => false }}
+          testIdPrefix="session-sidebar"
+          view={sessionListViewFixture({
+            groupBy: "project",
+            allProjects: true,
+            alwaysOn: "drawer",
+            alwaysOnPlacement: "drawer",
+            placementParams: { instance_threads: "exclude" },
+          })}
+        />
+      </QueryClientProvider>
+    );
+
+    const status = await screen.findByTestId(
+      `session-sidebar-${LOCAL_COMPUTER_ID}-always-on-read-status`
+    );
+    await waitFor(() => expect(status).toHaveTextContent("Couldn’t load always-on agents"));
+    expect(mockAgentInstancesRead).not.toHaveBeenCalledWith("cmp_omarchy");
+    expect(screen.queryByTestId("session-sidebar-cmp_omarchy-always-on-read-status")).toBeNull();
+    expect(screen.getAllByText("Couldn’t load always-on agents")).toHaveLength(1);
     client.clear();
   });
 });

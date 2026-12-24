@@ -3002,7 +3002,12 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		applyLoopSubstrateSpecCutover(t, baseline, current)
 		addSessionComputerMoveSchemas(t, baseline, newComponents)
 		assertAlwaysOnHardeningFields(t, current)
+		// #2471: catalog reads accept instance_threads and echo the applied mode. It runs
+		// before the facet parameters, which insert at their index in the current document.
+		addSessionCatalogInstanceThreads(t, baseline)
 		addSessionCatalogListFacetParameters(t, baseline, current)
+		// #2471: the session detail read names the main of the always-on thread that holds it.
+		addSessionInstanceThreadMainField(t, baseline, newComponents)
 		addSessionQuestionnaireFields(t, baseline, newComponents)
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
@@ -5428,6 +5433,13 @@ func addShellSettingsSchemaFields(t *testing.T, baseline map[string]any) {
 		sessionProperties["computers"] = map[string]any{
 			"type": "string", "nullable": true, "enum": []any{"together", "separate"},
 		}
+		// #2471: the session list's always-on placement.
+		if _, exists := sessionProperties["always_on"]; exists {
+			t.Fatal("approved always-on placement addition: always_on already exists in the historical baseline")
+		}
+		sessionProperties["always_on"] = map[string]any{
+			"type": "string", "nullable": true, "enum": []any{"inline", "strip", "drawer"},
+		}
 	}
 }
 
@@ -5783,6 +5795,48 @@ func addSessionCatalogPinnedParameter(t *testing.T, baseline map[string]any) {
 			schema := parameter["schema"].(map[string]any)
 			schema["enum"] = append(schema["enum"].([]any), "pinned")
 		}
+	}
+}
+
+// addSessionCatalogInstanceThreads inserts the always-on thread mode after
+// exclude_instance_main on each catalog read and adds its optional echo to the
+// page and facets responses.
+func addSessionCatalogInstanceThreads(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	mode := func() map[string]any {
+		return map[string]any{"type": "string", "enum": []any{"include", "exclude", "only"}}
+	}
+	paths := baseline["paths"].(map[string]any)
+	for _, path := range []string{"/api/sessions", "/api/workspaces/{workspace_id}/sessions", "/api/sessions/facets"} {
+		operation := paths[path].(map[string]any)["get"].(map[string]any)
+		parameters := operation["parameters"].([]any)
+		at := slices.IndexFunc(parameters, func(parameter any) bool {
+			return parameter.(map[string]any)["name"] == "exclude_instance_main"
+		})
+		if at < 0 {
+			t.Fatalf("approved instance_threads: %s has no exclude_instance_main parameter", path)
+		}
+		operation["parameters"] = slices.Insert(parameters, at+1, any(map[string]any{
+			"in": "query", "name": "instance_threads", "schema": mode(),
+		}))
+		schema := operation
+		for _, key := range []string{"responses", "200", "content", "application/json", "schema", "properties"} {
+			next, ok := schema[key].(map[string]any)
+			if !ok {
+				t.Fatalf("approved instance_threads: %s response has no %s", path, key)
+			}
+			schema = next
+		}
+		schema["instance_threads"] = mode()
+	}
+}
+
+func addSessionInstanceThreadMainField(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	source := components["SessionPayload"].(map[string]any)["properties"].(map[string]any)
+	if addSchemaPropertiesBySignature(baseline, []string{"agent_name", "attachable", "runtime", "state"}, 0,
+		[]string{"instance_thread_main_session_id"}, source, components) == 0 {
+		t.Fatal("approved instance_thread_main_session_id: no historical session schemas found")
 	}
 }
 

@@ -5,6 +5,7 @@ import { workspaceSelectorOrAll, type DataScope, type WorkspacePayload } from "@
 
 import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
 import type { useSessionsBoardComputers } from "../hooks/use-sessions-board-computers";
+import type { SessionGroupFolds } from "../hooks/use-session-group-folds";
 import type {
   SessionsBoardColumnView,
   SessionsBoardPage,
@@ -234,7 +235,7 @@ export function assembleSessionsBoardView(
     arrangedLoadError: { retry: () => void } | undefined;
     groupingLoading: boolean;
     groupingError: { retry?: () => void } | undefined;
-    folds: { isCollapsed: (key: string) => boolean; toggle: (key: string) => void };
+    folds: SessionGroupFolds;
     archive: SessionsBoardPage;
     later: SessionsBoardPage;
     shared: SessionListFilters;

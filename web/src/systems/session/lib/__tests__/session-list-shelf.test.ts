@@ -31,7 +31,16 @@ import {
   sessionListThreadsWithoutExcluded,
 } from "../session-list-needs-you";
 import { normalizeSessionListFilters } from "../session-list-query";
-import { sessionListShelfFilters } from "../session-list-shelf";
+import {
+  SESSION_LIST_PINNED_LIMIT,
+  sessionListPinnedFilters,
+  sessionListShelfReadsPins,
+} from "../session-list-pinned";
+import {
+  sessionListShelfFilters,
+  sessionListShelfListsAlone,
+  sessionListShelfReadsRows,
+} from "../session-list-shelf";
 import type { SessionThreadModel } from "../session-list-threads";
 import { buildTogetherProjectGroups } from "../session-list-together";
 import { projectGroupsForView } from "../workspace-folders";
@@ -91,6 +100,51 @@ describe("sessionListShelfFilters (UT-010)", () => {
     for (const shelf of ["active", "pinned", "archive", "later"] as const) {
       expect(sessionListShelfFilters(shelf).exclude_instance_main).toBeUndefined();
     }
+  });
+
+  it("UT-062/UT-066: Should read the Always-on shelf as the agents' main sessions alone", () => {
+    expect(sessionListShelfFilters("always_on")).toEqual({
+      kind: ["always_on"],
+      exclude_instance_main: false,
+      exclude_automation: true,
+    });
+    expect(sessionListShelfFilters("always_on", true)).toEqual({
+      kind: ["always_on"],
+      exclude_instance_main: false,
+    });
+    // The shelf's read rides the Pinned read; the groups and rows are not read.
+    expect(sessionListShelfReadsRows(true, "always_on")).toBe(false);
+    expect(sessionListShelfReadsPins("always_on")).toBe(true);
+    expect(sessionListShelfListsAlone("always_on")).toBe(true);
+    expect(sessionListShelfListsAlone("archive")).toBe(false);
+    // The Type facet cannot widen it, and it is never narrowed to pins or a placement.
+    expect(
+      sessionListPinnedFilters(
+        {
+          q: "triage",
+          kind: ["root"],
+          kind_match: "is_not",
+          pinned: "exclude",
+          instance_threads: "exclude",
+          include_ancestors: true,
+          exclude_automation: true,
+        },
+        "always_on"
+      )
+    ).toEqual({
+      q: "triage",
+      kind: ["always_on"],
+      exclude_instance_main: false,
+      exclude_automation: true,
+      limit: SESSION_LIST_PINNED_LIMIT,
+    });
+  });
+
+  it("UT-062: Should list the Always-on shelf in the window's sort, and pins in Pinned order", () => {
+    expect(sessionListPinnedFilters({}, "always_on", "attention").sort).toBe("attention");
+    // The shelf spans projects, so a per-folder Manual order reads as last activity.
+    expect(sessionListPinnedFilters({}, "always_on", "manual").sort).toBe("last_activity");
+    expect(sessionListPinnedFilters({}, "active", "attention").sort).toBe("pinned");
   });
 
   it("Should keep explicit exclude_instance_main: true for opt-in API callers", () => {
@@ -300,6 +354,35 @@ describe("Group by: Project ordering (User first, UT-010)", () => {
       "en"
     );
     expect(togetherGroups.map(group => group.scope.kind)).toEqual(["user", "project"]);
+  });
+
+  it("UT-027: Should keep a project holding only always-on agents while empty projects are hidden", () => {
+    // Strip/Drawer read facets without instance threads: beta lists only for its agent's needs-you.
+    const groups = withInstanceProjectGroups(
+      projectSessionGroups(
+        {
+          by_workspace: [
+            { workspace_id: "ws-alpha", facets: facet(2) },
+            { workspace_id: "ws-beta", facets: { ...facet(0), instances_needing_attention: 1 } },
+          ],
+        },
+        { workspaces, lens: { profile: "default" } },
+        "en"
+      ),
+      ["ws-beta", "ws-beta"],
+      { workspaces, lens: { profile: "default" }, ready: true },
+      "en"
+    );
+    const viewGroups = projectGroupsForView(
+      groups,
+      { workspaces, lens: { profile: "default" }, showEmpty: false },
+      "en"
+    );
+
+    expect(viewGroups.map(group => [group.key, group.total])).toEqual([
+      ["project:ws-beta", 0],
+      ["project:ws-alpha", 2],
+    ]);
   });
 });
 

@@ -29,6 +29,7 @@ import {
   isLabelConstrainedTogetherRead,
 } from "../lib/session-together-frontier";
 import type { SessionListFilters } from "../types";
+import { sessionListShelfListsAlone } from "../lib/session-list-shelf";
 import type { SessionListViewModel } from "./session-list-view-types";
 import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
 import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
@@ -133,13 +134,13 @@ export function useSessionListTogetherFlatPages({
   const queries = useQueries({
     queries: slots.map(slot => {
       const gateEntry = hasLabelConstraints ? (gateBySpec.get(slot.specKey)?.entry ?? null) : null;
-      // The Pinned shelf lists the pins alone: no computer's rows are read (#2136).
+      // The Pinned and Always-on shelves list their read alone: no computer's rows are read.
       const canFetch =
         enabled &&
         slot.source.read === "ok" &&
         !slot.emptyRemoteMatch &&
         scope !== null &&
-        view.shelf !== "pinned";
+        !sessionListShelfListsAlone(view.shelf);
       return {
         ...sessionCatalogPageQueryOptions(slot.filters, slot.cursor, slot.source.key),
         // `#846`: denied readers keep main recovery triggers; only retryable (503) awaits user Retry.
@@ -166,7 +167,7 @@ export function useSessionListTogetherFlatPages({
     locale
   );
 
-  const canReadOnline = enabled && scope !== null && view.shelf !== "pinned";
+  const canReadOnline = enabled && scope !== null && !sessionListShelfListsAlone(view.shelf);
   const discoveryPending =
     canReadOnline &&
     hasLabelConstraints &&

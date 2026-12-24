@@ -403,6 +403,15 @@ The two agent kinds, set by the AGENT.md `kind` field and fixed at creation. Wir
 
 `stays_on` is the retired spelling of `always_on`. The release after v0.5.2 rejects it on every input with `agent_kind_invalid`; use `always_on`. The old config table and paths are removed; use `[agents.always_on]` and `agents.always_on.*`. The kind is a renamed wire value, not a UI alias.
 
+### Always-on placement
+
+Where a Session List window shows always-on agents: `inline` (the default; main sessions are rows
+among the project's sessions), `strip` (one avatar strip per project) or `drawer` (a collapsible
+"Always-on agents" toggle in each project header, closed by default). Each window keeps its own
+choice; `shell.sessions.always_on` seeds windows that never chose. Strip and Drawer read rows with
+the catalog's `instance_threads=exclude` (an instance thread is a main and every session nested under
+it); filters and search suspend the placement. The Kanban board ignores it.
+
 ### `always_on` (skill source preset)
 
 A different concept from the agent kind: a boolean on a skill source preset meaning "always loaded" (`internal/config/skill_source_presets.go`). Settings → Skill sources keeps its own wording, and no agent copy reuses it.

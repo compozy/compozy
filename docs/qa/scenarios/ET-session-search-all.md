@@ -77,7 +77,10 @@ Walk — session list:
     scroll position stay.
 20. Select a worktree for the window and search for a text of another worktree. The search finds it.
 21. Open Archived and search. Only archived sessions show. "Search all sessions" keeps the text and searches the active list. Repeat on Later.
-22. Open Pinned and search. Titles narrow and "In messages" is absent.
+22. Open Pinned and search. Titles narrow and "In messages" is absent. Repeat on Always-on agents.
+    In View options, select Always-on agents → Drawer in a project with an always-on agent, then search a word of its
+    conversation. The drawer leaves, the agent's matches show in the groups and in "In messages" with the other sessions, and
+    the group counts include them. Empty the field: the drawer returns as it was. Repeat with Avatar strip.
 23. Open the row of a message result. The session opens at the message. The message rows take no selection and no drag.
 24. Type `project:alpha lighthouse` in the list. Title matches show in a separate "Sessions" group. Type `file:package.json`:
     F is under "Files and commands" with "Changed once", and its row opens the session at the last use.

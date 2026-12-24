@@ -26,6 +26,14 @@ func settingsShellSessionComputersValues() []string {
 	}
 }
 
+func settingsShellSessionAlwaysOnValues() []string {
+	return []string{
+		string(contract.SettingsShellSessionAlwaysOnInline),
+		string(contract.SettingsShellSessionAlwaysOnStrip),
+		string(contract.SettingsShellSessionAlwaysOnDrawer),
+	}
+}
+
 func settingsShellTextSizeValues() []string {
 	return []string{
 		string(contract.SettingsShellTextSizeSmall),

@@ -143,6 +143,7 @@ export function buildTogetherProfileGroups(
       computerIconKind: source.computer.iconKind,
       offline: source.read === "offline",
       qualifyKey: true,
+      residentProfileIds: source.residentProfileIds,
     });
     for (const group of perComputer) {
       groups.push({ group, sourceIndex: index });

@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { StatusDot, cn } from "@compozy/ui";
 
@@ -96,6 +96,8 @@ export interface SessionListGroupHeaderProps {
   arrange?: SessionListGroupArrange;
   /** Suppresses create/folder controls (offline or lacking `sessions:operate`). */
   readOnly?: boolean;
+  /** The always-on drawer toggle (Drawer placement): after the group toggle, before the `+`. */
+  drawer?: ReactNode;
 }
 
 /** How a project header takes part in project folders: drag, drop edge, and its Move ▸ verbs. */
@@ -194,6 +196,7 @@ export function SessionListGroupHeader({
   testIdPrefix,
   arrange,
   readOnly = false,
+  drawer,
 }: SessionListGroupHeaderProps) {
   const locale = useLocale();
 
@@ -249,6 +252,7 @@ export function SessionListGroupHeader({
             onToggle={onToggle}
             testId={testId}
           />
+          {drawer}
           {muted ? null : alwaysOn ? (
             <AlwaysOnCreateMenu
               {...createMenu}

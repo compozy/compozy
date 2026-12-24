@@ -1,11 +1,10 @@
-import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 
 import { cn } from "@compozy/ui";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
-import { emptyForScope, type ProfileScopeParams } from "@/systems/profiles";
+import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
 import {
@@ -23,10 +22,8 @@ import type {
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
-import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
 import type { SessionListComputerLayout } from "../../lib/session-list-preferences";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
-import { sessionListShelfNoun } from "../../lib/session-list-shelf";
 import type { buildSessionListThreads } from "../../lib/session-list-threads";
 import type { SessionThreadFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
@@ -39,39 +36,21 @@ import {
 } from "./session-list-computer-groups";
 import { SessionListComputerSection } from "./session-list-computer-section";
 import { SessionListCatalogNavigation } from "./session-list-controls";
+import { emptySessionListMessage } from "./session-list-empty-message";
 import { SessionListGroups } from "./session-list-groups";
 import { SessionListLabelSectionsBody } from "./session-list-label-sections";
 import { SessionListNoMatch } from "./session-list-search";
 import { SessionListSections } from "./session-list-sections";
 import { SessionListSkeleton } from "./session-list-skeleton";
 import { SessionListThreadList } from "./session-list-thread-list";
-import {
-  collectTogetherFooterExclusions,
-  summarizeLabelSourceHealth,
-} from "../../lib/session-label-source-health";
+import { summarizeLabelSourceHealth } from "../../lib/session-label-source-health";
 import { computerFilterParams } from "../../lib/session-list-filter";
 import { SessionLabelSourceNotices } from "../session-labels/session-label-source-notices";
 import { SessionListTogetherLabelSectionsBody } from "./session-list-together-label-sections";
+import { collectTogetherFooterExclusions } from "../../lib/session-list-together-footer";
+import { SessionListAlwaysOnTop } from "./session-list-always-on-placement";
 
 type SessionListFolderLayoutModel = ReturnType<typeof useSessionListFolderLayout>;
-
-/**
- * Say what is empty AND for whom: an operator in Marketing needs to know the
- * list is empty in Marketing, not on the machine (US-009.EC-3). A text that
- * finds nothing is named instead, once its own answer is on screen.
- */
-function emptySessionListMessage(
-  search: string,
-  view: SessionListViewModel,
-  locale: Locale
-): ReactNode {
-  if (sessionListHasPriorityRows(view)) return null;
-  if (search !== "")
-    return view.catalog?.placeholder ? null : (
-      <SessionListNoMatch search={view.search ?? search} shelf={view.shelf} />
-    );
-  return `${emptyForScope(sessionListShelfNoun(view.shelf, locale), view.scopeLabel, locale)}.`;
-}
 
 export interface SessionListSingleBodyProps {
   pinnedSection: ReactNode;
@@ -238,14 +217,24 @@ export function SessionListSingleBody(props: SessionListSingleBodyProps) {
     mode: "list",
     computerId: props.view.computerId ?? LOCAL_COMPUTER_ID,
   });
+  // A headerless list's top drawer or strip sits after the Pinned section (US-006 AC-1).
+  const withTop = {
+    ...props,
+    pinnedSection: (
+      <>
+        {props.pinnedSection}
+        <SessionListAlwaysOnTop rows={props} />
+      </>
+    ),
+  };
   const body = props.view.labelView?.groupBy ? (
     <SessionListLabelSectionsBody {...props} />
   ) : props.view.groupBy !== "none" ? (
     <SessionListGroupedBody {...props} />
   ) : props.folders.sections && props.folders.layout && !props.readOnly ? (
-    <SessionListSectionsBody {...props} />
+    <SessionListSectionsBody {...withTop} />
   ) : (
-    <SessionListFlatBody {...props} />
+    <SessionListFlatBody {...withTop} />
   );
   if (!labelHealth.active) return body;
   return (

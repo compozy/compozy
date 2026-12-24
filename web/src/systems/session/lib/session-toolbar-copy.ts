@@ -65,6 +65,25 @@ export const SESSION_PINNED_COPY = (locale: Locale) =>
     },
   }) as const;
 
+export const SESSION_ALWAYS_ON_COPY = (locale: Locale) =>
+  ({
+    get controlName() {
+      return m.session_list_always_on_shelf({}, { locale });
+    },
+    get tooltipOn() {
+      return m.session_list_showing_always_on_agents({}, { locale });
+    },
+    get tooltipOff() {
+      return m.session_list_always_on_shelf({}, { locale });
+    },
+    get liveOn() {
+      return m.session_list_always_on_shelf({}, { locale });
+    },
+    get liveOff() {
+      return m.session_list_active_sessions({}, { locale });
+    },
+  }) as const;
+
 /**
  * The sidebar's collapsed-header leading glyph name: it draws needs-you over working
  * (#1926), so its name reports both, e.g. "1 needs you, 4 sessions working".

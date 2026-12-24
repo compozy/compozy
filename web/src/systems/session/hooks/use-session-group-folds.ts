@@ -34,6 +34,9 @@ export function sessionGroupFoldLens(
 export interface SessionGroupFolds {
   isCollapsed: (key: string) => boolean;
   toggle: (key: string) => void;
+  /** A group's always-on drawer, stored under the same qualified id as its fold. */
+  isDrawerOpen: (key: string) => boolean;
+  toggleDrawer: (key: string) => void;
 }
 
 /**
@@ -68,5 +71,7 @@ export function useSessionGroupFolds(
       (resolvedProfile && !remote ? sidebar.groupFlag(`${fallbackLens}\u0000${key}`) : undefined) ??
       sidebar.groupFolds.has(groupId(key)),
     toggle: key => sidebar.toggleGroup(groupId(key)),
+    isDrawerOpen: key => sidebar.drawerOpen(groupId(key)),
+    toggleDrawer: key => sidebar.toggleDrawer(groupId(key)),
   };
 }

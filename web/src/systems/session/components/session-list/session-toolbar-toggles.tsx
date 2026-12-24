@@ -1,21 +1,37 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
-import { useState } from "react";
 import {
   Archive,
   Bookmark,
+  Bot,
   ChevronsDownUp,
   ChevronsUpDown,
   Pin,
   type LucideIcon,
 } from "@compozy/ui/icons";
 
-import { Button, Icon, Toggle, Tooltip, TooltipContent, TooltipTrigger, cn } from "@compozy/ui";
-
 import {
+  Button,
+  Icon,
+  StatusDot,
+  Toggle,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  cn,
+} from "@compozy/ui";
+
+import { workspaceWorkingLabel } from "@/systems/workspace";
+
+import { useToggleAnnouncement } from "../../hooks/use-toggle-announcement";
+import type { AlwaysOnScopeSignal } from "../../lib/always-on-scope";
+import {
+  SESSION_ALWAYS_ON_COPY,
   SESSION_ARCHIVED_COPY,
   SESSION_LATER_COPY,
   SESSION_PINNED_COPY,
+  needsYouLabel,
 } from "../../lib/session-toolbar-copy";
 
 interface ToolbarToggleCopy {
@@ -41,12 +57,50 @@ interface ToolbarToggleProps {
    * between shelves announces only the destination, through the toggle that turned on.
    */
   announceOff?: boolean;
+  /**
+   * What the population hides while the toggle is off: the needs-you or working dot, and its words
+   * in the control's name. Nothing renders while the toggle is on: its rows carry the signal.
+   */
+  signal?: { tone: "needs_you" | "working"; label: string } | null;
 }
 
-/** The words a toggle's change announces: its on words, its off words, or none while another shelf took over. */
-function toggleAnnouncement(copy: ToolbarToggleCopy, on: boolean, announceOff: boolean): string {
-  if (on) return copy.liveOn;
-  return announceOff ? copy.liveOff : "";
+/** The quiet population count beside a toggle's icon: none at zero or while unknown, capped at 99+. */
+function toolbarToggleCount(count: number | undefined): string | null {
+  if (count === undefined || !(count > 0)) return null;
+  return count > 99 ? "99+" : String(count);
+}
+
+/** The signal dot and count a toggle shows beside its icon. */
+function ToolbarToggleMarks({
+  count,
+  signal,
+  slot,
+  testId,
+}: {
+  count: string | null;
+  signal: ToolbarToggleProps["signal"];
+  slot: string;
+  testId: string;
+}) {
+  return (
+    <>
+      {signal ? (
+        <StatusDot
+          data-slot={`${slot}-${signal.tone}`}
+          size="sm"
+          tone={signal.tone === "needs_you" ? "attn" : "success"}
+        />
+      ) : null}
+      {count ? (
+        <span
+          className="text-eyebrow tabular-nums @max-[285px]/sessions:hidden"
+          data-testid={`${testId}-count`}
+        >
+          {count}
+        </span>
+      ) : null}
+    </>
+  );
 }
 
 /**
@@ -65,14 +119,14 @@ function ToolbarToggle({
   testId,
   count,
   announceOff,
+  signal,
 }: ToolbarToggleProps) {
-  const shownCount = count !== undefined && count > 0 ? (count > 99 ? "99+" : String(count)) : null;
-  const [prevOn, setPrevOn] = useState(on);
-  const [announcement, setAnnouncement] = useState("");
-  if (on !== prevOn) {
-    setPrevOn(on);
-    setAnnouncement(toggleAnnouncement(copy, on, announceOff !== false));
-  }
+  const shownCount = toolbarToggleCount(count);
+  const shownSignal = on ? null : (signal ?? null);
+  const controlName = [copy.controlName, shownCount, shownSignal?.label]
+    .filter(part => part)
+    .join(", ");
+  const announcement = useToggleAnnouncement(copy, on, announceOff);
 
   const handlePressedChange = (next: boolean) => {
     if (busy) return;
@@ -86,10 +140,10 @@ function ToolbarToggle({
           render={
             <Toggle
               aria-disabled={busy || undefined}
-              aria-label={shownCount ? `${copy.controlName}, ${shownCount}` : copy.controlName}
+              aria-label={controlName}
               className={cn(
                 "size-7 min-w-7 p-0 text-muted-foreground hover:bg-surface-2 hover:text-fg",
-                shownCount && "w-auto gap-1 px-1.5",
+                (shownCount || shownSignal) && "w-auto gap-1 px-1.5",
                 // Pressed is a quiet surface-2 plate with fg ink — never a ring, never accent.
                 "aria-pressed:bg-surface-2 aria-pressed:text-fg",
                 "data-[state=on]:bg-surface-2 data-[state=on]:text-fg",
@@ -102,14 +156,12 @@ function ToolbarToggle({
               pressed={on}
             >
               <Icon as={icon} size="lg" />
-              {shownCount ? (
-                <span
-                  className="text-eyebrow tabular-nums @max-[285px]/sessions:hidden"
-                  data-testid={`${testId}-count`}
-                >
-                  {shownCount}
-                </span>
-              ) : null}
+              <ToolbarToggleMarks
+                count={shownCount}
+                signal={shownSignal}
+                slot={slot}
+                testId={testId}
+              />
             </Toggle>
           }
         />
@@ -221,6 +273,56 @@ export function SessionPinnedToggle({
       announceOff={announceOff}
       onChange={onPinnedChange}
       slot="session-pinned-toggle"
+      testId={testId}
+    />
+  );
+}
+
+export interface SessionAlwaysOnToggleProps {
+  alwaysOn: boolean;
+  /** See `ToolbarToggleProps.announceOff`. */
+  announceOff?: boolean;
+  onAlwaysOnChange: (alwaysOn: boolean) => void;
+  /** Every computer's agents in the list's scope; `undefined` until their instances load. */
+  agents?: AlwaysOnScopeSignal;
+  testId: string;
+}
+
+/** The needs-you or working words a closed population announces (US-004 precedence). */
+function alwaysOnToggleSignal(
+  agents: AlwaysOnScopeSignal | undefined,
+  locale: Locale
+): ToolbarToggleProps["signal"] {
+  if (agents?.signal === "needs_you") {
+    return { tone: "needs_you", label: needsYouLabel(agents.needsYou, locale) };
+  }
+  if (agents?.signal === "working") {
+    return { tone: "working", label: workspaceWorkingLabel(agents.working, locale) };
+  }
+  return null;
+}
+
+/** Session-list contents: the active catalog, or only the always-on agents in scope (#2471). */
+export function SessionAlwaysOnToggle({
+  alwaysOn,
+  announceOff,
+  onAlwaysOnChange,
+  agents,
+  testId,
+}: SessionAlwaysOnToggleProps) {
+  const locale = useLocale();
+
+  return (
+    <ToolbarToggle
+      copy={SESSION_ALWAYS_ON_COPY(locale)}
+      count={agents?.count}
+      icon={Bot}
+      on={alwaysOn}
+      busy={false}
+      announceOff={announceOff}
+      onChange={onAlwaysOnChange}
+      signal={alwaysOnToggleSignal(agents, locale)}
+      slot="session-always-on-toggle"
       testId={testId}
     />
   );

@@ -27,11 +27,15 @@ import {
   buildRemoteFacetsQuerySpec,
   buildRemoteSource,
   enabledComputerViews,
-  residentQueryOptions,
-  residentWorkspaceIds,
   resolveProfilesDiscovery,
   sourceWorkspaces,
 } from "../lib/computer-sessions-source-helpers";
+import { computerReadsAlwaysOnShelf } from "../lib/always-on-shelf";
+import {
+  residentProfileIds,
+  residentQueryOptions,
+  residentWorkspaceIds,
+} from "../lib/computer-sessions-residents";
 import { sessionFacetsOptions } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import {
@@ -79,6 +83,8 @@ export interface ComputerSessionsSource {
   /** Retries only the profiles discovery query when `profilesStatus === "error"`. */
   retryProfiles?: () => void;
   residentWorkspaceIds?: readonly string[];
+  /** Profiles holding a non-archived always-on agent in the list's scope on this computer. */
+  residentProfileIds?: readonly string[];
   /**
    * When the topbar focuses one project (`Q5`), the workspace ids on this computer
    * whose `repository_key` matches that project; `null` under All projects or User.
@@ -148,6 +154,9 @@ export function useComputerSessionsSources(options: {
     hasRemoteComputers
   );
 
+  // A daemon older than `kind=always_on` would answer the Always-on shelf with its whole catalog.
+  const readsShelf = (version: string) =>
+    shelf !== "always_on" || computerReadsAlwaysOnShelf(version);
   const basePopulation: SessionListFilters = {
     ...buildComputerPopulationFilters({ shelf, showAutomation, filterParams, search, worktreeId }),
     ...population,
@@ -183,7 +192,7 @@ export function useComputerSessionsSources(options: {
           focusedRepoKey,
           scope,
           basePopulation,
-          enabled,
+          enabled: enabled && readsShelf(computer.version),
         })
       ),
     },
@@ -201,7 +210,7 @@ export function useComputerSessionsSources(options: {
           focusedRepoKey,
           scope,
           basePopulation,
-          enabled: enabled && !options.disableDenialRecoveryProbe,
+          enabled: enabled && !options.disableDenialRecoveryProbe && readsShelf(computer.version),
           facetsError: remoteFacetsQueries[index]?.error,
           queryClient,
           hasLabelFilter: options.hasLabelFilter,
@@ -290,6 +299,7 @@ export function useComputerSessionsSources(options: {
   const sources = [localSource, ...remoteSources].map((source, index) => ({
     ...source,
     residentWorkspaceIds: residentWorkspaceIds(source, residentQueries[index]?.data?.instances),
+    residentProfileIds: residentProfileIds(source, scope, residentQueries[index]?.data?.instances),
   }));
   return {
     hasRemoteComputers: true,

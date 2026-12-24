@@ -1,8 +1,10 @@
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import {
+  SESSION_LIST_ALWAYS_ON_PLACEMENTS,
   SESSION_LIST_COMPUTER_LAYOUTS,
   SESSION_LIST_GROUP_BYS,
   SESSION_LIST_SORTS,
+  type SessionListAlwaysOnPlacement,
   type SessionListComputerLayout,
   type SessionListGroupBy,
   type SessionListSort,
@@ -129,6 +131,17 @@ export interface SessionSidebarScopeState {
    */
   computers: SessionListComputerLayout | null;
   /**
+   * Where always-on agents render in this window's List. `null` follows the daemon's
+   * `shell.sessions.always_on` seed, which defaults to `inline`. Window-only, like `computers`.
+   */
+  alwaysOn: SessionListAlwaysOnPlacement | null;
+  /**
+   * Open always-on drawers, keyed by the same qualified group id as `collapsedGroups` (a
+   * headerless list keys its one drawer by the list scope). Drawers start closed, so only an open
+   * one is stored. Expand all / Collapse all never write it.
+   */
+  alwaysOnDrawers: Record<string, boolean>;
+  /**
    * Which computer this window shows: `"all"`, `"local"`, or a remote computer id. Window-only:
    * remembered per window, never seeds a new window (Q6).
    */
@@ -167,6 +180,8 @@ export const DEFAULT_SCOPE_STATE: SessionSidebarScopeState = {
   sort: null,
   groupBy: null,
   computers: null,
+  alwaysOn: null,
+  alwaysOnDrawers: {},
   computerScope: "all",
   showEmptyProjects: false,
   filters: DEFAULT_SESSION_LIST_FILTERS,
@@ -212,6 +227,9 @@ export function normalizedScopeState(value: unknown): SessionSidebarScopeState {
     sort: oneOf(SESSION_LIST_SORTS, value.sort),
     groupBy: oneOf(SESSION_LIST_GROUP_BYS, value.groupBy),
     computers: oneOf(SESSION_LIST_COMPUTER_LAYOUTS, value.computers),
+    // Absent in blobs written before #2471; an unknown value follows the daemon seed.
+    alwaysOn: oneOf(SESSION_LIST_ALWAYS_ON_PLACEMENTS, value.alwaysOn),
+    alwaysOnDrawers: normalizedCollapsedFlags(value.alwaysOnDrawers),
     computerScope: normalizedComputerScope(value.computerScope),
     // Absent in blobs written before #1085: the default (off) holds.
     showEmptyProjects: value.showEmptyProjects === true,

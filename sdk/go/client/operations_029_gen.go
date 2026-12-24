@@ -370,6 +370,7 @@ func (c *Client) ListSessionEvents(ctx context.Context, params ListSessionEvents
 // ListSessionFacetsParams carries the path, query, and header parameters.
 type ListSessionFacetsParams struct {
 	ExcludeInstanceMain       *bool     `url:"exclude_instance_main"`
+	InstanceThreads           *string   `url:"instance_threads"`
 	ExcludeFinishedAutomation *bool     `url:"exclude_finished_automation"`
 	ExcludeAutomation         *bool     `url:"exclude_automation"`
 	WorkspaceID               *string   `url:"workspace_id"`
