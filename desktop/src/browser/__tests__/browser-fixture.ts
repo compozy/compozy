@@ -185,6 +185,12 @@ export function electronFixture() {
   };
 }
 
+/** The certificate that Electron gives with a certificate error. */
+export function certificateOf(data: string) {
+  const validExpiry = Date.UTC(2027, 0) / 1000;
+  return { data, subjectName: "a.invalid", issuerName: "Orchard CA", validExpiry };
+}
+
 // Writes are daemon-bound frames. Inject replies independently so a request never echoes to the relay.
 export function relayPeer() {
   type Frame = Record<string, unknown>;

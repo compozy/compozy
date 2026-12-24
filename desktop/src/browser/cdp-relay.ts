@@ -14,6 +14,7 @@ import { InputLeases } from "./input-lease";
 import { modifierKeys } from "./modifier-keys";
 import { saveBrowserDownload } from "./native-download";
 import { NavigationGuard, type NavigationPolicy } from "./navigation";
+import { type CertificateDecision, PageCertificates } from "./page-certificates";
 import { PageLease } from "./page-lease";
 import { type PagePosition, validPagePosition } from "./page-restore";
 import { ownSignIn, type SignInAnswer, signInLimit } from "./page-sign-in";
@@ -23,7 +24,7 @@ import { browserOpenRequest } from "./renderer-bridge";
 import type { DesktopCapability } from "./uds-transport";
 import type { AttachGrant } from "./webview-gate";
 
-interface Envelope extends Command, NavigationPolicy, SignInAnswer {
+interface Envelope extends Command, NavigationPolicy, SignInAnswer, CertificateDecision {
   product_wc_id: number;
   workspace_id?: string;
   attach_nonce: string;
@@ -44,6 +45,7 @@ interface Guest {
   menu: GuestMenu;
   effects: GuestEffects;
   lease: PageLease | undefined;
+  certificates: PageCertificates | undefined;
   contents: WebContents;
   window: BrowserWindow;
 }
@@ -203,6 +205,9 @@ export class CdpRelay {
     };
     const life = new AbortController();
     const lease = this.#leases && new PageLease(this.#leases, contents.id, emit);
+    const certificates = this.#capabilities.has("certificate_trust")
+      ? new PageCertificates(contents, emit)
+      : undefined;
     const isPrivate = partitionHash(partition) === null;
     const effects = new GuestEffects(contents, {
       capabilities: this.#capabilities,
@@ -252,6 +257,7 @@ export class CdpRelay {
           dependents: effects.dependents,
           pressed: effects.pressed,
           operatorActed: () => effects.gestures.operatorActed,
+          untrusted: certificates && (certificate => certificates.report(certificate)),
           prompt: async message => {
             if (window.isDestroyed() || !window.isVisible()) return false;
             const answer = await dialog.showMessageBox(window, {
@@ -301,7 +307,16 @@ export class CdpRelay {
         const point = { x: Number(data.x) / zoom, y: Number(data.y) / zoom };
         tellShell("context_menu", { ...data, ...point });
       });
-      this.#guests.set(tab_id, { driver, menu, effects, lease, grant, contents, window });
+      this.#guests.set(tab_id, {
+        driver,
+        menu,
+        effects,
+        lease,
+        certificates,
+        grant,
+        contents,
+        window,
+      });
       contents.once("destroyed", () => driver.close("crashed"));
       contents.once("render-process-gone", () => {
         if (this.#guests.get(tab_id)?.driver !== driver) return;
@@ -385,6 +400,10 @@ export class CdpRelay {
         break;
       case "input_lease_end":
         guest.lease?.end(frame.request_id);
+        break;
+      case "certificate_trust_req":
+        // Without a relay, the operator cannot learn the result, so nothing changes.
+        if (!this.#stream.destroyed) guest.certificates?.decide(frame);
         break;
       case "fence_drain":
         guest.lease?.cancel();

@@ -7,7 +7,8 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { BrowserSession, browserUserAgent, PartitionGrants, tlsKey } from "../browser-session";
 import { GuestGestures } from "../guest-gestures";
 import { NavigationGuard } from "../navigation";
-import { electronFixture, origin, policy, userAgent } from "./browser-fixture";
+import type { UntrustedCertificate } from "../page-certificates";
+import { certificateOf, electronFixture, origin, policy, userAgent } from "./browser-fixture";
 
 const a = "https://a.invalid";
 const b = "https://b.invalid";
@@ -74,9 +75,8 @@ describe("guest navigation", () => {
   });
 });
 
-function attachedSession() {
+function attachedSession(grants = new PartitionGrants("", "incognito-0123456789abcdef")) {
   const electron = electronFixture();
-  const grants = new PartitionGrants("", "incognito-0123456789abcdef");
   const session = new BrowserSession(electron.session, grants);
   const guard = new NavigationGuard([origin]);
   guard.update(policy);
@@ -98,7 +98,15 @@ function attachedSession() {
   function certificate(data: string, main = true, url = a, error = "expired") {
     const event = { preventDefault: vi.fn() };
     const result = new Promise<boolean>(resolve => {
-      electron.guest.emit("certificate-error", event, url, error, { data }, resolve, main);
+      electron.guest.emit(
+        "certificate-error",
+        event,
+        url,
+        error,
+        certificateOf(data),
+        resolve,
+        main
+      );
     });
     expect(event.preventDefault).toHaveBeenCalledOnce();
     return result;
@@ -309,6 +317,47 @@ describe("Electron partition handlers", () => {
     const stale = certificate(pem, true, b);
     guest.close();
     expect(await stale).toBe(false);
+  });
+
+  // UT-064, the partition file.
+  it("saves a trusted certificate in the partition file while its page is open", async () => {
+    const root = mkdtempSync(join(tmpdir(), "guest-grants-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const partition = "persist:browser-0123456789abcdef0123";
+    const { certificate, guest, guestPolicy, window } = attachedSession(
+      new PartitionGrants(root, partition)
+    );
+    const untrusted = vi.fn<(certificate: UntrustedCertificate) => void>();
+    Object.assign(guestPolicy, { untrusted });
+    const pem = rootCertificates[0]!;
+    // The operator can open the card later, so a hidden window does not matter.
+    window.isVisible.mockReturnValue(false);
+    expect(await certificate(pem)).toBe(false);
+    const { failure, trust } = untrusted.mock.lastCall![0];
+    expect(failure).toEqual({
+      url: a,
+      origin: a,
+      error_code: "expired",
+      fingerprint: expect.stringMatching(/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/),
+      subject: "a.invalid",
+      issuer: "Orchard CA",
+      expires_at: "2027-01-01T00:00:00.000Z",
+    });
+    const saved = (url: string) =>
+      new PartitionGrants(root, partition).permits(tlsKey(url, failure.fingerprint, "expired"));
+    expect(saved(a)).toBe(false);
+    expect(trust()).toBe(true);
+    expect(saved(a)).toBe(true);
+    expect(await certificate(pem)).toBe(true);
+    expect(await certificate(pem, false, a + "/app.js")).toBe(true);
+    expect(await certificate(pem, false, b)).toBe(false);
+    expect(untrusted).toHaveBeenCalledOnce();
+
+    expect(await certificate(pem, true, b)).toBe(false);
+    guest.close();
+    expect(untrusted.mock.lastCall![0].trust()).toBe(false);
+    expect(saved(b)).toBe(false);
+    expect(guestPolicy.prompt).not.toHaveBeenCalled();
   });
 
   it("serializes purge, drops grants and releases the partition even on failure", async () => {
