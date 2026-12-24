@@ -15,6 +15,7 @@ import (
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/toolruntime"
 	"github.com/compozy/compozy/internal/workspace"
 )
 
@@ -259,6 +260,38 @@ func TestActiveChildWorkDeadline(t *testing.T) {
 			got := activeChildWorkDeadline(info, until)
 			if !got.Equal(tc.want) {
 				t.Fatalf("activeChildWorkDeadline() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// Invariant: every live process stays visible as tool work, and only a terminal that the
+// daemon owns is outside the provider runtime.
+func TestSessionWorkSourcesTools(t *testing.T) {
+	t.Parallel()
+	for source, outside := range map[toolruntime.ProcessSource]bool{
+		toolruntime.ProcessSourceTerminal:    true,
+		toolruntime.ProcessSourceACPTerminal: false,
+		toolruntime.ProcessSourceSubprocess:  false,
+		toolruntime.ProcessSourceHook:        false,
+	} {
+		t.Run("Should classify a live "+string(source)+" process", func(t *testing.T) {
+			t.Parallel()
+			registry := toolruntime.NewRegistry(toolruntime.NewMemoryStore())
+			if _, err := registry.Register(t.Context(), toolruntime.RegisterConfig{
+				ID: "tool-1", Source: source, PID: os.Getpid(), Command: "server",
+				Owner: toolruntime.ProcessOwner{SessionID: "sess-1", TerminalID: "term-1"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			sources := sessionWorkSources{state: &bootState{processRegistry: registry}}
+			signals, err := sources.tools(t.Context(), "sess-1")
+			if err != nil || len(signals) != 1 {
+				t.Fatalf("tools() = %+v, %v; want one signal", signals, err)
+			}
+			got := signals[0]
+			if got.Kind != session.WorkSignalToolRunning || got.Ref != "tool-1" || got.OutsideRuntime != outside {
+				t.Fatalf("tools() signal = %+v, want tool work with OutsideRuntime %t", got, outside)
 			}
 		})
 	}

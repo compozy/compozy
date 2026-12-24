@@ -316,7 +316,9 @@ Após observar silêncio por `session.supervision.quiet_after` em um turno (padr
 
 ### Liberação do runtime ocioso
 
-Uma sessão ociosa mantém o processo do agente por `session.supervision.idle_release_after` (padrão `30m`). Depois disso, o CompozyOS para o processo em silêncio e mantém a sessão. Isso só ocorre sem turno em andamento, sinal de trabalho, fonte de sinal `unknown` ou pedido de permissão ou esclarecimento pendente. O agente também precisa ter anunciado o recurso ACP `session/load`. Agentes sem `session/load` mantêm o runtime. A configuração `idle_release_after = "0"` desativa a liberação. No app Web, edite essa chave em Configurações → Geral → **Pausar agentes ociosos após**.
+Uma sessão ociosa mantém o processo do agente por `session.supervision.idle_release_after` (padrão `30m`). Depois disso, o CompozyOS para o processo em silêncio e mantém a sessão. Isso só ocorre sem turno em andamento, sinal de trabalho que dependa do processo do agente, fonte de sinal `unknown` ou pedido de permissão ou esclarecimento pendente. O agente também precisa ter anunciado o recurso ACP `session/load`. Agentes sem `session/load` mantêm o runtime. A configuração `idle_release_after = "0"` desativa a liberação. No app Web, edite essa chave em Configurações → Geral → **Pausar agentes ociosos após**.
+
+Três sinais não impedem a liberação: um monitor gerenciado pelo daemon, uma entrada retida e um terminal que o CompozyOS executa para a sessão. O terminal mantém o processo e continua visível.
 
 A sessão com runtime liberado continua em `state: "active"` com `runtime.status: "unbound"`. Ela mantém a transcrição e o ID de sessão ACP e mostra o indicador normal `idle`. A liberação não registra aviso de supervisão nem evento de parada e não dispara o hook `session.post_stop`. O hook de processo `agent.stopped` é acionado, como em qualquer substituição de runtime.
 

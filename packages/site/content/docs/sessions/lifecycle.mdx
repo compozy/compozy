@@ -506,10 +506,14 @@ cancels the pending automatic stop. `quiet_after = "0"` disables the watchdog;
 
 An idle session keeps its agent process for `session.supervision.idle_release_after` (default
 `30m`). After that, CompozyOS silently stops the agent process and keeps the session. This happens
-only when the session has no turn in flight, no work signal, no `unknown` signal source, no pending
-permission or clarify request, and its agent advertised ACP `session/load`. Agents without
-`session/load` keep their runtime. `idle_release_after = "0"` disables the release. In the web
+only when the session has no turn in flight, no work signal that needs the agent process, no
+`unknown` signal source, no pending permission or clarify request, and its agent advertised ACP
+`session/load`. Agents without `session/load` keep their
+runtime. `idle_release_after = "0"` disables the release. In the web
 app, Settings → General → **Pause idle agents after** edits this key.
+
+Three signals do not prevent the release: a daemon-owned monitor, a held input, and a terminal that
+CompozyOS runs for the session. The terminal keeps its process and stays visible.
 
 A released session stays `state: "active"` with `runtime.status: "unbound"`. It keeps its
 transcript and ACP session ID and shows the normal `idle` badge. The release records no supervision

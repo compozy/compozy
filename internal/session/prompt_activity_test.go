@@ -1785,13 +1785,31 @@ func TestSupervisionReleasesIdleRuntime(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
 		load  bool
-		other WorkSignalKind
+		other WorkSignal
+		held  bool
 	}{
-		{"Should release a reloadable runtime waiting on a monitor", true, ""},
-		{"Should retain a monitor runtime without session load", false, ""},
-		{"Should retain a runtime with a monitor and task lease", true, WorkSignalTaskLease},
-		{"Should retain a runtime with a monitor and scheduled wait", true, WorkSignalScheduledWait},
-		{"Should release a runtime with a monitor and held input", true, WorkSignalHeldInput},
+		{name: "Should release a reloadable runtime waiting on a monitor", load: true},
+		{name: "Should retain a monitor runtime without session load", held: true},
+		{
+			name: "Should retain a runtime with a monitor and task lease", load: true,
+			other: WorkSignal{Kind: WorkSignalTaskLease}, held: true,
+		},
+		{
+			name: "Should retain a runtime with a monitor and scheduled wait", load: true,
+			other: WorkSignal{Kind: WorkSignalScheduledWait}, held: true,
+		},
+		{
+			name: "Should release a runtime with a monitor and held input", load: true,
+			other: WorkSignal{Kind: WorkSignalHeldInput},
+		},
+		{
+			name: "Should release a runtime while a daemon terminal runs", load: true,
+			other: WorkSignal{Kind: WorkSignalToolRunning, Ref: "tool-1", OutsideRuntime: true},
+		},
+		{
+			name: "Should retain a runtime while a provider process runs", load: true,
+			other: WorkSignal{Kind: WorkSignalToolRunning, Ref: "tool-1"}, held: true,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -1815,16 +1833,23 @@ func TestSupervisionReleasesIdleRuntime(t *testing.T) {
 					return signals, nil
 				}),
 			})
-			if tt.other != "" {
+			if tt.other.Kind != "" {
 				h.manager.SetWorkSignalSources(WorkSignalSource{
-					Kind: tt.other,
+					Kind: tt.other.Kind,
 					Source: SignalSourceFunc(func(context.Context, string) ([]WorkSignal, error) {
-						return []WorkSignal{{Kind: tt.other, Since: clock(), ValidUntil: clock().Add(time.Hour)}}, nil
+						signal := tt.other
+						signal.Since, signal.ValidUntil = clock(), clock().Add(time.Hour)
+						return []WorkSignal{signal}, nil
 					}),
 				})
 			}
 			superviseFor(t, h, clock, advance, 3)
-			if !tt.load || (tt.other != "" && tt.other != WorkSignalHeldInput) {
+			if tt.other.Kind != "" && !slices.ContainsFunc(target.Info().Supervision.WorkSignals, func(s WorkSignal) bool {
+				return s.Kind == tt.other.Kind && s.Ref == tt.other.Ref
+			}) {
+				t.Fatalf("signal %q left the session view: %+v", tt.other.Kind, target.Info().Supervision)
+			}
+			if tt.held {
 				if info := target.Info(); info.RuntimeStatus != RuntimeStatusReady {
 					t.Fatalf("blocked runtime = %s", info.RuntimeStatus)
 				}
