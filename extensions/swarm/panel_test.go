@@ -41,6 +41,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should page all entries without a loss or a repeat [IT-007]", testPanelActivityPages)
 	t.Run("Should show the heaviest pairs and page all of them [IT-008]", testPanelPairPages)
 	t.Run("Should store the tokens and the model of each turn [IT-020]", testPanelTurnTokens)
+	t.Run("Should ask for an old turn behind 200 turns without a report", testOldTurnTokens)
 	t.Run("Should project capture series in time order [UT-055]", testPanelProgress)
 	t.Run("Should preserve the selected tab when a capture jump crosses Swarms", testPanelCaptureRollover)
 	t.Run("Should navigate history beyond the panel wire cap [UT-055]", testPanelHistoryWindows)
