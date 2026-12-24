@@ -558,8 +558,10 @@ describe("traces of the member sessions [UT-056]", () => {
         })
       );
     });
-    const { user, groups } = renderTeam(run);
-    await user.click(groups.getByRole("button", { name: "lead" }));
+    const { user } = renderPanel(run, "members");
+    // A finished run shows Team over time.
+    const section = within(screen.getByRole("region", { name: "Lead" }));
+    await user.click(section.getByRole("button", { name: "lead" }));
 
     const card = within(screen.getByRole("region", { name: "What lead does now" }));
     expect(await card.findByRole("listitem")).toHaveTextContent(/in-the-run/);
