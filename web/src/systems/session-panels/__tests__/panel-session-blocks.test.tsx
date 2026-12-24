@@ -53,7 +53,12 @@ import { MemberRoster } from "../components/blocks/member-roster";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { SwarmPanelScope } from "../components/swarm-panel-scope";
 import { LeadRecovery } from "../components/team/overview/lead-recovery";
+import { OverviewTab } from "../components/team/overview/overview-tab";
 import { panelReconnectDelay } from "../lib/panel-session";
+import type { TeamRun } from "../lib/team-run/types";
+import { FIXTURE_NAV } from "../mocks/team-run/host";
+import { TEAM_NOW } from "../mocks/team-run/members";
+import { CALM_RUN } from "../mocks/team-run/runs";
 import { createPanelActionStore } from "../stores/panel-action-store";
 import type { PanelBlock, PanelRow, PanelTab } from "../types";
 
@@ -1812,6 +1817,27 @@ function renderLeadRecovery(lead: SessionPayload) {
   io.sessions.set("sess-lead", live(lead));
   render(<LeadRecovery sessionId="sess-lead" swarmId="sw_1" />, { wrapper: Providers });
 }
+
+describe("team requests of a session that the panel cannot read", () => {
+  it("Should keep the count of the program and not say that nothing waits", () => {
+    io.sessions.set("sess-api", {
+      error: new SessionApiError("Forbidden", 403, "sess-api"),
+      fetchStatus: "idle",
+    });
+    const { overview } = CALM_RUN;
+    const run: TeamRun = {
+      ...CALM_RUN,
+      overview: overview && { ...overview, askSessions: ["sess-api"] },
+      tabs: CALM_RUN.tabs.map(tab => (tab.id === "overview" ? { ...tab, badge: 1 } : tab)),
+    };
+    render(<OverviewTab nav={FIXTURE_NAV} now={TEAM_NOW} run={run} />, { wrapper: Providers });
+
+    const progress = screen.getByTestId("team-progress");
+    expect(progress).toHaveTextContent("1 item needs you.");
+    expect(progress).not.toHaveTextContent("Nothing needs your input right now.");
+    expect(screen.getByTestId("panel-attention-unavailable")).toBeVisible();
+  });
+});
 
 describe("team lead recovery [UT-059]", () => {
   it("Should bring back the archived lead of this swarm with the unarchive operation", async () => {
