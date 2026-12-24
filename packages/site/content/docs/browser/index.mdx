@@ -141,9 +141,11 @@ On Linux, run `compozy browser setup` on the host if the daemon reports `browser
 ## Respond to a permission request
 
 On the desktop, the prompt names the site and the action it requests.
-A site can request permission to copy text, read the clipboard, enter full screen or use pointer lock.
-It can also request your location or access to your camera and microphone.
+A site can request permission to read the clipboard, get your location or use your camera and microphone.
 Check the site and the action. Select **Allow** or **Deny**.
+
+A site can copy text, enter full screen or use pointer lock immediately after your click or key press in the page.
+Browser shows no prompt for these actions. It denies them when an agent caused the request.
 
 ## Answer a page prompt
 

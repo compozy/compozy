@@ -47,9 +47,10 @@ Browser UX · S3 · S4 · US-001 · US-002 · US-009 · UT-011 · UT-018 · UT-0
     - In an Incognito desktop tab, click a download link. Close the tab before you select **Save**.
     - Verify that the unsaved file expires and the saved copy remains.
 17. Open the sign-in popup. Confirm that it can send its result to the opener and cannot access protected origins.
-18. Request full screen. Confirm that the app window retains its bounds.
-19. On a fresh site, request clipboard access, full screen, pointer lock, camera and microphone access, and location access.
-20. Check each prompt for the site origin and a plain action. Distinguish “copy text” from “read the clipboard”.
+18. Click a page control that requests full screen. Confirm that no prompt appears and the app window retains its bounds.
+    Repeat with a **Copy** button and with pointer lock. Have an agent click each control and confirm that the request fails.
+19. On a fresh site, request clipboard read, camera and microphone access, and location access.
+20. Check each prompt for the site origin and a plain action.
 21. Open the same unused local port in separate desktop and headless profiles.
 22. Run `compozy browser get "$TAB_ID" -o json` for each tab. Confirm both report `net::ERR_CONNECTION_REFUSED` in `load_error.code`.
 23. Start a popup during a headless-to-desktop switch. Confirm that the switch completes and only the migrated tabs remain.

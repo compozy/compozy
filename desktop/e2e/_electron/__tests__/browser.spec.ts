@@ -1,4 +1,5 @@
-import { createServer } from "node:http";
+import { once } from "node:events";
+import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -12,8 +13,9 @@ import {
   prepareBrowserAgents,
   typeAtFocus,
 } from "../browser-agents";
-import { choosePageMenuItem, clickPage } from "../browser-guest";
-import { expect, test } from "../fixtures";
+import { choosePageMenuItem, clickPage, showDesktopPage } from "../browser-guest";
+import { foreground, openWorkspacePages, reviewer, shopper } from "../browser-pages";
+import { expect, test, type DesktopInstance } from "../fixtures";
 import { completeOnboarding, ensureProjectWorkspaceID } from "../helpers";
 import {
   browserPageOnScreen,
@@ -228,8 +230,6 @@ for (const scale of [1, 2])
 
 // The pages of an agent run in the daemon's Chromium, and never in a guest of the app.
 test.describe("Agent work beside the operator", () => {
-  const shopper = "browser-shopper";
-  const reviewer = "browser-reviewer";
   const blue = "#2563eb";
   const green = "#16a34a";
   /** This page asks for the keyboard all the time. Its button starts work that needs frames and timers. */
@@ -297,7 +297,7 @@ test.describe("Agent work beside the operator", () => {
     launchDesktop,
   }) => {
     const desktop = await launchDesktop({
-      environment: { COMPOZY_DESKTOP_E2E_FOREGROUND: "1" },
+      environment: foreground,
       prepare: ({ home }) => prepareBrowserAgents(home, shopper, reviewer),
     });
     const { browser, composer, conversation, product, runtime, subagent, workspaceId } =
@@ -392,5 +392,172 @@ test.describe("Agent work beside the operator", () => {
     await conversation.getByRole("button", { name: /^Browser, 2 tabs/ }).click();
     await browserStripTab(browser, receipt).getByRole("tab").click();
     await browserPageOnScreen(browser, green, { agentControl: true });
+  });
+});
+
+test.describe("A page that the app hosts", () => {
+  let site: BrowserTestSite;
+
+  test.describe.configure({ timeout: 240_000 });
+  test.beforeEach(async () => {
+    site = await startBrowserTestSite();
+  });
+  test.afterEach(() => site.close());
+
+  /** Runs a script in the page and returns its result. */
+  const inPage = <T>(desktop: DesktopInstance, contentsId: number, script: string): Promise<T> =>
+    desktop.app.evaluate(
+      ({ webContents }, page) =>
+        webContents.fromId(page.contentsId)?.executeJavaScript(page.script),
+      { contentsId, script }
+    );
+
+  // E2E-010 and the desktop part of UT-041
+  test("has a white canvas, its own zoom and the identity of a browser", async ({
+    launchDesktop,
+  }) => {
+    const desktop = await launchDesktop({ environment: foreground });
+    const { browser, product, pages } = await openWorkspacePages(
+      desktop,
+      site,
+      "/first",
+      "/second"
+    );
+    const [firstTab = "", secondTab = ""] = pages;
+    const first = await showDesktopPage(product, browser, firstTab, "/first");
+    expect(await desktop.app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors)).toBe(
+      true
+    );
+    await expect
+      .poll(() =>
+        desktop.app.evaluate(async ({ webContents }, id) => {
+          const bitmap = (await webContents.fromId(id)?.capturePage())?.toBitmap();
+          if (!bitmap?.length) return [];
+          const middle = Math.floor(bitmap.length / 8) * 4;
+          return Array.from(bitmap.subarray(middle, middle + 4));
+        }, first)
+      )
+      .toEqual([255, 255, 255, 255]);
+
+    const second = await showDesktopPage(product, browser, secondTab, "/second");
+    const zooms = () =>
+      desktop.app.evaluate(
+        ({ webContents }, ids) =>
+          ids.map(id => Number(webContents.fromId(id)?.getZoomFactor().toFixed(2))),
+        [first, second]
+      );
+    const density = () => inPage<number>(desktop, second, "devicePixelRatio");
+    const native = await density();
+    await browser.getByRole("button", { name: "More", exact: true }).click();
+    for (const level of ["110%", "125%", "150%"]) {
+      await product.getByRole("button", { name: "Zoom in", exact: true }).click();
+      await expect(product.getByRole("button", { name: "Reset zoom", exact: true })).toHaveText(
+        level
+      );
+    }
+    await product.keyboard.press("Escape");
+    await expect.poll(zooms).toEqual([1, 1.5]);
+    await expect.poll(density).toBeCloseTo(native * 1.5, 2);
+
+    await desktop.app.evaluate(
+      async ({ webContents }, ids) => {
+        for (const id of ids) {
+          const page = webContents.fromId(id);
+          if (!page) throw new Error("The page has no contents.");
+          const loaded = new Promise<void>(resolve =>
+            page.once("did-finish-load", () => resolve())
+          );
+          page.reload();
+          await loaded;
+        }
+      },
+      [first, second]
+    );
+    await expect.poll(zooms).toEqual([1, 1.5]);
+
+    const window = await desktop.app.browserWindow(product);
+    await desktop.app.evaluate(({ Menu }) => {
+      const view = Menu.getApplicationMenu()?.items.find(item => item.label === "View");
+      const zoomIn = view?.submenu?.items.find(item => item.label === "Zoom In");
+      if (!zoomIn) throw new Error("The Zoom In menu item is missing.");
+      zoomIn.click();
+    });
+    await expect
+      .poll(() =>
+        window.evaluate((target: Electron.BrowserWindow) => target.webContents.getZoomLevel())
+      )
+      .toBe(1);
+    await expect.poll(zooms).toEqual([1, 1.5]);
+    await expect.poll(density).toBeCloseTo(native * 1.5, 2);
+
+    const server = createServer((_request, response) => response.end());
+    try {
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      const { port } = server.address() as AddressInfo;
+      const received = once(server, "request") as Promise<[IncomingMessage]>;
+      const identity = await inPage<{
+        agent: string;
+        brands: { brand: string; version: string }[];
+      }>(
+        desktop,
+        second,
+        `fetch("http://127.0.0.1:${port}/", { mode: "no-cors" }).then(() => ({
+          agent: navigator.userAgent,
+          brands: navigator.userAgentData.brands.map(({ brand, version }) => ({ brand, version })),
+        }))`
+      );
+      const [{ headers }] = await received;
+      const major = /Chrome\/(\d+)\./u.exec(identity.agent)?.[1];
+      expect(headers["user-agent"]).toBe(identity.agent);
+      expect(identity.brands).toContainEqual({ brand: "Chromium", version: major });
+      expect(headers["sec-ch-ua"]).toContain(`"Chromium";v="${major}"`);
+      expect(JSON.stringify([identity, headers["sec-ch-ua"]])).not.toMatch(/electron|compozy/iu);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  // E2E-011
+  test("copies text after a click and leaves select mode on Escape", async ({ launchDesktop }) => {
+    site.serve(
+      "/invoice",
+      `<button onclick="navigator.clipboard.writeText('Total 42 EUR')">Copy</button>
+        <script>addEventListener("keydown", event => { document.title = event.key; });</script>`
+    );
+    const desktop = await launchDesktop({ environment: foreground });
+    const { browser, product, pages } = await openWorkspacePages(desktop, site, "/invoice");
+    const [tab = ""] = pages;
+    const page = await showDesktopPage(product, browser, tab, "/invoice");
+    await desktop.app.evaluate(({ clipboard }) => clipboard.clear());
+    // A message box would hold the text until the operator answers it.
+    await clickPage(desktop, page, "button");
+    await expect
+      .poll(() => desktop.app.evaluate(({ clipboard }) => clipboard.readText()))
+      .toBe("Total 42 EUR");
+
+    const annotate = browser.getByRole("button", { name: "Annotate", exact: true });
+    const selecting = () =>
+      inPage<boolean>(desktop, page, `document.querySelector(":popover-open") !== null`);
+    await annotate.click();
+    await expect(annotate).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(selecting).toBe(true);
+    await product
+      .locator(`[data-browser-guest="${tab}"] webview`)
+      .evaluate(node => (node as Electron.WebviewTag).focus());
+    await expect
+      .poll(() =>
+        desktop.app.evaluate(({ webContents }, id) => webContents.fromId(id)?.isFocused(), page)
+      )
+      .toBe(true);
+    await desktop.app.evaluate(({ webContents }, id) => {
+      for (const type of ["keyDown", "keyUp"] as const)
+        webContents.fromId(id)?.sendInputEvent({ type, keyCode: "Escape" });
+    }, page);
+    await expect(annotate).toHaveAttribute("aria-pressed", "false");
+    expect(await selecting()).toBe(false);
+    // The page did not get the key.
+    expect(await inPage(desktop, page, "document.title")).toBe("invoice");
   });
 });

@@ -20,13 +20,13 @@ function site(raw: string): string | null {
 }
 
 const permissionActions = new Map([
-  ["clipboard-sanitized-write", m.desktop_dialog_allow_copy],
-  ["fullscreen", m.desktop_dialog_allow_fullscreen],
-  ["pointerLock", m.desktop_dialog_allow_pointer_lock],
   ["media", m.desktop_dialog_allow_media],
   ["geolocation", m.desktop_dialog_allow_location],
   ["clipboard-read", m.desktop_dialog_allow_read_clipboard],
 ]);
+
+// The click or the key of the operator is the consent, so there is no question and no stored grant.
+const gesturePermissions = new Set(["clipboard-sanitized-write", "fullscreen", "pointerLock"]);
 
 function guestPermissionAction(
   permission: string,
@@ -110,6 +110,8 @@ export interface GuestPolicy {
   dependents: (count: number) => void;
   /** The operator pressed a key or a button in a dependent window. */
   pressed: () => void;
+  /** The operator pressed in the page a moment ago, and the agent did nothing after it. */
+  operatorActed: () => boolean;
   download: (item: DownloadItem) => boolean;
   prompt: (message: string) => Promise<boolean>;
 }
@@ -125,6 +127,14 @@ function reportPresses(wc: WebContents, pressed: () => void) {
   });
 }
 
+/**
+ * Electron adds the name of the app and its own name to the identity. The other tokens are true, and
+ * Chromium gives the same version in the client hints.
+ */
+export function browserUserAgent(raw: string): string {
+  return raw.replace(/(\(KHTML, like Gecko\)).*?( Chrome\/\S+).*?( Safari\/\S+)$/u, "$1$2$3");
+}
+
 // Install exactly one set of request and permission handlers per Electron session.
 export class BrowserSession {
   readonly #guests = new Map<number, GuestPolicy>();
@@ -136,6 +146,8 @@ export class BrowserSession {
   constructor(session: Session, grants: PartitionGrants) {
     this.#session = session;
     this.#grants = grants;
+    // Only a page that starts later gets this identity, and the first guest comes after it.
+    session.setUserAgent(browserUserAgent(session.getUserAgent()));
     session.on("will-download", (event, item, wc) => {
       const policy = wc && this.#guests.get(wc.id);
       if (!policy || this.#purging || policy.window.isDestroyed() || !policy.download(item))
@@ -149,17 +161,19 @@ export class BrowserSession {
       const top = wc.getURL();
       if (details.embeddingOrigin && site(details.embeddingOrigin) !== site(top)) return false;
       if (details.securityOrigin && site(details.securityOrigin) !== site(origin)) return false;
+      if (gesturePermissions.has(permission))
+        return site(origin) !== null && wc.isFocused() && guest.operatorActed();
       const action = guestPermissionAction(permission, origin, top, details.isMainFrame);
-      return (
-        action !== undefined &&
-        (permission !== "fullscreen" || wc.isFocused()) &&
-        grants.permits(JSON.stringify([site(top), permission]))
-      );
+      return action !== undefined && grants.permits(JSON.stringify([site(top), permission]));
     });
     session.setPermissionRequestHandler((wc, permission, reply, details) => {
       const guest = this.#guests.get(wc.id);
       if (!guest || this.#purging || guest.window.isDestroyed() || !guest.window.isVisible())
         return reply(false);
+      if (gesturePermissions.has(permission))
+        return reply(
+          site(details.requestingUrl) !== null && wc.isFocused() && guest.operatorActed()
+        );
       const top = wc.getURL();
       const action = guestPermissionAction(
         permission,
@@ -167,7 +181,7 @@ export class BrowserSession {
         top,
         details.isMainFrame
       );
-      if (!action || (permission === "fullscreen" && !wc.isFocused())) return reply(false);
+      if (!action) return reply(false);
       const origin = site(top);
       if (!origin) return reply(false);
       const key = JSON.stringify([origin, permission]);
@@ -179,7 +193,6 @@ export class BrowserSession {
               ok &&
                 !wc.isDestroyed() &&
                 site(wc.getURL()) === origin &&
-                (permission !== "fullscreen" || wc.isFocused()) &&
                 this.#guests.get(wc.id) === guest
             ),
           () => reply(false)
