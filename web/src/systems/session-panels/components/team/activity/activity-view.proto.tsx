@@ -109,11 +109,26 @@ const PRESETS: Record<string, Preset> = {
   "wide-tokens": { view: "tokens", width: WIDE },
 };
 
+/** Questions that the sessions of the run have for the operator. Overview shows the same ones. */
+const ASKS = new Map<TeamRun, number>([
+  [WORKING_RUN, 1],
+  [VOLUME_RUN, 1],
+  [MANY_RUN, 2],
+]);
+
+function withBadge(run: TeamRun, asks: number): TeamRun {
+  const badge = asks + run.attention.length || undefined;
+  return {
+    ...run,
+    tabs: run.tabs.map(tab => (tab.id === "overview" ? { ...tab, badge } : tab)),
+  };
+}
+
 function Scene({ preset }: { preset: Preset }) {
   const { run = WORKING_RUN, width, ...setup } = preset;
   const [scene] = useState(() => activityScene(run, setup));
   return (
-    <TeamScene run={scene.run} tab="activity" width={width}>
+    <TeamScene run={withBadge(scene.run, ASKS.get(run) ?? 0)} tab="activity" width={width}>
       <ActivityView
         {...scene}
         morePairs={NO_MORE_PAIRS}
