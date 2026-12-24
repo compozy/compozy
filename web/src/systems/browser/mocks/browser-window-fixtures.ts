@@ -114,6 +114,7 @@ export const noticeFixtures = {
   reconnecting: { text: "Reconnecting…" },
   error: { text: "Could not refresh this tab.", label: "Retry" },
   command: { text: "The page did not answer in time." },
+  leave: { text: "You can leave now. Repeat your last action on the page." },
 };
 export const closeFailures = ["Order confirmed · Northstar", "Checkout · Northstar"];
 export const viewportFixtures = {

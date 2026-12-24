@@ -713,7 +713,7 @@ it("follows new console messages beyond the first page and returns to the previo
 function displayTab(current: BrowserTab, visible = true) {
   const client = new QueryClient();
   vi.spyOn(browserApi, "get").mockResolvedValue(current);
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <TopbarSlotProvider>
         <WindowTabLabel />
@@ -722,6 +722,7 @@ function displayTab(current: BrowserTab, visible = true) {
       </TopbarSlotProvider>
     </QueryClientProvider>
   );
+  return { ...view, client };
 }
 
 it("finds text on a free page without evaluating code or taking control", async () => {
@@ -1229,6 +1230,42 @@ it("answers a native prompt once and recovers from a document conflict", async (
   await screen.findByRole("button", { name: "Refresh" });
   expect(confirm).toBeDisabled();
 });
+
+// UT-037 of Browser Quality: the page stays, and the operator repeats the action.
+it.each(["the navigation", "30 seconds"])(
+  "asks the operator to repeat the action after Leave until %s",
+  async end => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+      const page: BrowserTab = { ...tab, runtime: "desktop", navigation_id: 4 };
+      vi.spyOn(browserApi, "answerDialog").mockResolvedValue({
+        action: "dialog",
+        tab_id: tab.tab_id,
+        title: tab.title,
+        url: tab.url,
+        epoch: 2,
+        ok: true,
+        leave: "repeat_action",
+      });
+      const dialog = { ...promptFixtures.dialog, type: "beforeunload" };
+      const { client } = displayTab({ ...page, pending_dialog: dialog });
+      const leave = await screen.findByRole("button", { name: "Leave" });
+      vi.mocked(browserApi.get).mockResolvedValue(page);
+      fireEvent.click(leave);
+      const notice = "You can leave now. Repeat your last action on the page.";
+      expect(await screen.findByText(notice)).toBeVisible();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      act(() => {
+        if (end === "30 seconds") vi.advanceTimersByTime(30_000);
+        else client.setQueryData(browserKeys.tab(app, tab.tab_id), { ...page, navigation_id: 5 });
+      });
+      await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+);
 
 it("requires explicit control before an agent's native prompt and hides its session ID on refusal", async () => {
   vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });

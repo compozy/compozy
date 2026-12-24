@@ -187,6 +187,16 @@ describe("browserApi", () => {
       clearResult,
     });
   });
+  it.each([
+    [false, "The operator is typing in the app. The action did not run."],
+    [true, "The operator started to type, so the action stopped."],
+  ])("tells if an action ran while the operator types (%s)", async (effect, message) => {
+    const code = "browser_operator_typing";
+    respond({ code, message: "raw", effect_may_have_committed: effect }, 409);
+    await expect(
+      browserApi.act(scope, "tab", { action: "press", key: "Enter" })
+    ).rejects.toMatchObject({ code, message: expect.stringContaining(message) });
+  });
   it("submits a dialog answer for the original document", async () => {
     const request = respond({ ok: true });
     const dialog = { dialog_id: "prompt", document_gen: 9, accept: false };
