@@ -1389,7 +1389,8 @@ test.describe("swarm panel journey", () => {
     runtime,
   }) => {
     test.setTimeout(600_000);
-    const longestName = "s4-media-journal";
+    // A name has at most 32 characters, and at 560 px two cards stand side by side.
+    const longestName = "s4-media-journal-moving-pictures";
     const tabs = [
       { name: "Overview", content: '[data-testid="team-overview"]' },
       { name: "Activity", content: '[data-testid="team-activity"] [data-slot="run-timeline"]' },

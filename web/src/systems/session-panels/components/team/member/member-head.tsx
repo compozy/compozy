@@ -62,10 +62,7 @@ export function MemberHead({
       <div className="flex items-center gap-3">
         <MemberMark name={member.name} provider={member.provider} size={44} state={member.state} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <h2
-            className="m-0 truncate text-detail-h1 font-medium text-fg-strong"
-            title={member.name}
-          >
+          <h2 className="m-0 text-detail-h1 font-medium wrap-anywhere text-fg-strong">
             {member.name}
           </h2>
           <p className="m-0 truncate text-small-body text-muted-foreground" title={member.task}>
