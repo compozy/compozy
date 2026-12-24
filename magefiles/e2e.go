@@ -215,7 +215,21 @@ func addWebLaneBinaries(
 		return cleanups, err
 	}
 	// Playwright starts and stops a fresh lab for each selected remote scenario.
-	return addLaneBinary(ctx, values, cleanups, "COMPOZY_E2E_REMOTETEST_BIN", "remotetest", buildRemoteTestBinary)
+	cleanups, err = addLaneBinary(
+		ctx, values, cleanups, "COMPOZY_E2E_REMOTETEST_BIN", "remotetest", buildRemoteTestBinary,
+	)
+	if err != nil {
+		return cleanups, err
+	}
+	// Only the scenarios of the Chrome login import use this daemon. All other tests keep the production one.
+	return addLaneBinary(
+		ctx,
+		values,
+		cleanups,
+		"COMPOZY_E2E_LOGIN_IMPORT_DAEMON_BIN",
+		"login-import-daemon",
+		buildLoginImportDaemonBinary,
+	)
 }
 
 func buildDaemonBinary(ctx context.Context, outputPath string) error {
@@ -240,6 +254,13 @@ func buildRemoteTestBinary(ctx context.Context, outputPath string) error {
 	return runCommandInDir(
 		ctx, ".", "go", "build", "-tags", "integration",
 		"-o", outputPath, "./internal/testutil/remotetest/cmd/remotetest",
+	)
+}
+
+func buildLoginImportDaemonBinary(ctx context.Context, outputPath string) error {
+	return runCommandInDir(
+		ctx, ".", "go", "build", "-ldflags", buildLDFlags(),
+		"-o", outputPath, "./web/e2e/fixtures/login-import-daemon",
 	)
 }
 

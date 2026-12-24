@@ -4,6 +4,168 @@ package client
 
 import "time"
 
+// Summary is a daemon API value.
+type Summary struct {
+	Days []Day `json:"days"`
+}
+
+// SupervisionState is a daemon API value.
+type SupervisionState struct {
+	WorkSignals  []WorkSignal        `json:"work_signals"`
+	Sources      []SignalSourceState `json:"sources"`
+	QuietWarning *QuietWarning       `json:"quiet_warning"`
+}
+
+// SupportBundleManifestArtifactPayload is a daemon API value.
+type SupportBundleManifestArtifactPayload struct {
+	Path             string `json:"path"`
+	Included         bool   `json:"included"`
+	OmittedReason    string `json:"omitted_reason,omitempty"`
+	Bytes            int64  `json:"bytes"`
+	Truncated        bool   `json:"truncated"`
+	RedactionVersion string `json:"redaction_version,omitempty"`
+}
+
+// SupportBundleManifestPayload is a daemon API value.
+type SupportBundleManifestPayload struct {
+	SchemaVersion        string                                 `json:"schema_version"`
+	OperationID          string                                 `json:"operation_id"`
+	CreatedAt            time.Time                              `json:"created_at"`
+	BundleMaxBytes       int64                                  `json:"bundle_max_bytes"`
+	ArtifactMaxBytes     int64                                  `json:"artifact_max_bytes"`
+	LogTailMaxBytes      int64                                  `json:"log_tail_max_bytes"`
+	EventSummaryMaxBytes int64                                  `json:"event_summary_max_bytes"`
+	RedactionVersion     string                                 `json:"redaction_version"`
+	Artifacts            []SupportBundleManifestArtifactPayload `json:"artifacts"`
+}
+
+// SupportBundleOperationPayload is a daemon API value.
+type SupportBundleOperationPayload struct {
+	OperationID   string                        `json:"operation_id"`
+	Status        string                        `json:"status"`
+	StatusURL     string                        `json:"status_url"`
+	DownloadURL   string                        `json:"download_url,omitempty"`
+	FileName      string                        `json:"file_name,omitempty"`
+	SizeBytes     int64                         `json:"size_bytes,omitzero"`
+	Manifest      *SupportBundleManifestPayload `json:"manifest,omitzero"`
+	FailureReason string                        `json:"failure_reason,omitempty"`
+	CreatedAt     time.Time                     `json:"created_at"`
+	UpdatedAt     time.Time                     `json:"updated_at"`
+	CompletedAt   *time.Time                    `json:"completed_at,omitempty"`
+}
+
+// SupportBundleOperationResponse is a daemon API value.
+type SupportBundleOperationResponse struct {
+	Operation SupportBundleOperationPayload `json:"operation"`
+}
+
+// SwitchRuntimeRequest is a daemon API value.
+type SwitchRuntimeRequest struct {
+	Runtime RuntimeKind `json:"runtime"`
+	Scope   string      `json:"scope"`
+}
+
+// TabGroup is a daemon API value.
+type TabGroup struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Color int    `json:"color"`
+	Order int    `json:"order"`
+}
+
+// TabID is a daemon API value.
+type TabID string
+
+// TabLife is a daemon API value.
+type TabLife struct {
+	TabID string `json:"tab_id"`
+	Life  int64  `json:"life"`
+}
+
+// TabLoadError is a daemon API value.
+type TabLoadError struct {
+	Certificate *CertificateDetails `json:"certificate,omitempty"`
+	Code        string              `json:"code"`
+	URL         string              `json:"url"`
+	RetryURL    string              `json:"retry_url,omitempty"`
+}
+
+// TabOrigin is a daemon API value.
+type TabOrigin struct {
+	CreatorKind ActorKind `json:"creator_kind"`
+	CreatorID   string    `json:"creator_id,omitempty"`
+	SessionID   string    `json:"session_id,omitempty"`
+	Background  bool      `json:"background"`
+}
+
+// TabPage is a daemon API value.
+type TabPage struct {
+	Awake         int           `json:"awake"`
+	AgentsActive  int           `json:"agents_active"`
+	Audible       int           `json:"audible"`
+	Catalog       CatalogCursor `json:"catalog"`
+	Total         int           `json:"total"`
+	PendingLogins int           `json:"pending_logins"`
+	Tabs          []TabSnapshot `json:"tabs"`
+	NextCursor    string        `json:"next_cursor"`
+}
+
+// TabSnapshot is a daemon API value.
+type TabSnapshot struct {
+	WaitingForServer    *ServerWait   `json:"waiting_for_server,omitempty"`
+	Stream              *StreamStats  `json:"stream,omitempty"`
+	AttachCause         string        `json:"attach_cause,omitempty"`
+	HomeSessionID       string        `json:"home_session_id"`
+	Group               TabGroup      `json:"group"`
+	Position            int64         `json:"position"`
+	Pinned              bool          `json:"pinned"`
+	Audible             bool          `json:"audible"`
+	Muted               bool          `json:"muted"`
+	Use                 AgentUse      `json:"use"`
+	Life                int64         `json:"life"`
+	ClosedAt            time.Time     `json:"closed_at,omitzero"`
+	WorkspaceID         string        `json:"workspace_id,omitempty"`
+	MonitorPinned       bool          `json:"monitor_pinned,omitempty"`
+	NavigationID        uint64        `json:"navigation_id,omitempty"`
+	OpenerTabID         string        `json:"opener_tab_id,omitempty"`
+	State               TabState      `json:"state,omitempty"`
+	CanGoBack           bool          `json:"can_go_back,omitempty"`
+	CanGoForward        bool          `json:"can_go_forward,omitempty"`
+	Loading             bool          `json:"loading,omitempty"`
+	LoadError           *TabLoadError `json:"load_error,omitempty"`
+	FaviconURL          string        `json:"favicon_url,omitempty"`
+	Scale               float64       `json:"scale,omitempty"`
+	LastActivityAt      time.Time     `json:"last_activity_at,omitzero"`
+	Origin              *TabOrigin    `json:"origin,omitempty"`
+	RuntimeReason       string        `json:"runtime_reason,omitempty"`
+	Viewer              *TabViewer    `json:"viewer,omitempty"`
+	Zoom                float64       `json:"zoom,omitempty"`
+	ColorScheme         string        `json:"color_scheme,omitempty"`
+	TabID               string        `json:"tab_id"`
+	BrowserProfile      string        `json:"browser_profile"`
+	URL                 string        `json:"url"`
+	Title               string        `json:"title"`
+	Runtime             RuntimeKind   `json:"runtime"`
+	Viewport            Viewport      `json:"viewport"`
+	Control             ControlState  `json:"control"`
+	VaultTainted        bool          `json:"vault_tainted"`
+	PendingFileChoosers []FileChooser `json:"pending_file_choosers"`
+	PendingDialog       *Dialog       `json:"pending_dialog"`
+}
+
+// TabState is a daemon API value.
+type TabState string
+
+// TabViewer is a daemon API value.
+type TabViewer struct {
+	CanDrive bool `json:"can_drive"`
+	Driving  bool `json:"driving"`
+	CanClose bool `json:"can_close"`
+}
+
+// TargetKind is a daemon API value.
+type TargetKind string
+
 // TerminalActivityPayload is a daemon API value.
 type TerminalActivityPayload struct {
 	State    TerminalActivityState    `json:"state"`
@@ -278,169 +440,4 @@ type TerminalPendingInputRequest struct {
 	ExpiresAt     *time.Time                `json:"expires_at,omitzero"`
 	SessionID     string                    `json:"session_id,omitempty"`
 	HomeSessionID string                    `json:"home_session_id,omitempty"`
-}
-
-// TerminalReadResponse is a daemon API value.
-type TerminalReadResponse struct {
-	ModePreamble string                `json:"mode_preamble,omitempty"`
-	Content      string                `json:"content"`
-	Seq          TerminalSequence      `json:"seq"`
-	Truncated    bool                  `json:"truncated"`
-	Busy         bool                  `json:"busy"`
-	Untrusted    bool                  `json:"untrusted"`
-	Spill        *TerminalSpillPayload `json:"spill,omitzero"`
-	InputPending bool                  `json:"input_pending,omitzero"`
-}
-
-// TerminalRecordingAction is a daemon API value.
-type TerminalRecordingAction string
-
-// TerminalRecordingPayload is a daemon API value.
-type TerminalRecordingPayload struct {
-	ID         string                 `json:"id"`
-	State      TerminalRecordingState `json:"state"`
-	TerminalID TerminalID             `json:"terminal_id"`
-	ProfileID  string                 `json:"profile_id"`
-	Digest     string                 `json:"digest"`
-	StartedAt  time.Time              `json:"started_at"`
-	StoppedAt  *time.Time             `json:"stopped_at,omitempty"`
-	Bytes      int64                  `json:"bytes"`
-	ExpiresAt  time.Time              `json:"expires_at"`
-}
-
-// TerminalRecordingRequest is a daemon API value.
-type TerminalRecordingRequest struct {
-	Action TerminalRecordingAction `json:"action"`
-}
-
-// TerminalRecordingResponse is a daemon API value.
-type TerminalRecordingResponse struct {
-	Recording TerminalRecordingPayload `json:"recording"`
-}
-
-// TerminalRecordingState is a daemon API value.
-type TerminalRecordingState string
-
-// TerminalRejectInputRequest is a daemon API value.
-type TerminalRejectInputRequest struct {
-	Reason string `json:"reason"`
-}
-
-// TerminalResolvedInputRequest is a daemon API value.
-type TerminalResolvedInputRequest struct {
-	ID          string                         `json:"id"`
-	TerminalID  TerminalID                     `json:"terminal_id"`
-	WorkspaceID string                         `json:"workspace_id,omitempty"`
-	ProfileID   string                         `json:"profile_id"`
-	ProfileName string                         `json:"profile_name"`
-	Requester   TerminalInputActorPayload      `json:"requester"`
-	Outcome     TerminalInputResolutionOutcome `json:"outcome"`
-	ResolvedBy  TerminalInputActorPayload      `json:"resolved_by"`
-	Reason      string                         `json:"reason,omitempty"`
-	Redacted    bool                           `json:"redacted"`
-	Length      int                            `json:"length"`
-	RequestedAt time.Time                      `json:"requested_at"`
-	ResolvedAt  time.Time                      `json:"resolved_at"`
-}
-
-// TerminalResponse is a daemon API value.
-type TerminalResponse struct {
-	Terminal TerminalInfoPayload `json:"terminal"`
-}
-
-// TerminalRunPayload is a daemon API value.
-type TerminalRunPayload struct {
-	SessionID  string `json:"session_id"`
-	RunID      string `json:"run_id"`
-	Generation int64  `json:"generation"`
-}
-
-// TerminalSequence is a daemon API value.
-type TerminalSequence string
-
-// TerminalSignal is a daemon API value.
-type TerminalSignal string
-
-// TerminalSignalRequest is a daemon API value.
-type TerminalSignalRequest struct {
-	Signal TerminalSignal `json:"signal"`
-}
-
-// TerminalSpillPayload is a daemon API value.
-type TerminalSpillPayload struct {
-	ArtifactID string `json:"artifact_id"`
-	Bytes      int64  `json:"bytes"`
-}
-
-// TerminalState is a daemon API value.
-type TerminalState string
-
-// TerminalWaitRequest is a daemon API value.
-type TerminalWaitRequest struct {
-	Until     string `json:"until"`
-	Pattern   string `json:"pattern,omitempty"`
-	TimeoutMs int    `json:"timeout_ms,omitzero"`
-}
-
-// TerminalWaitResponse is a daemon API value.
-type TerminalWaitResponse struct {
-	Reason       string `json:"reason"`
-	ExitCode     *int   `json:"exit_code,omitzero"`
-	Screen       string `json:"screen"`
-	Untrusted    bool   `json:"untrusted"`
-	InputPending bool   `json:"input_pending,omitzero"`
-}
-
-// TerminateProcessesRequest is a daemon API value.
-type TerminateProcessesRequest struct {
-	Targets []SessionProcessTarget `json:"targets"`
-}
-
-// TerminateSessionProcessesRequest is a daemon API value.
-type TerminateSessionProcessesRequest struct {
-	Targets      []SessionProcessTarget `json:"targets,omitempty"`
-	All          bool                   `json:"all,omitempty"`
-	IncludeTools bool                   `json:"include_tools,omitempty"`
-}
-
-// TerminateSessionProcessesResponse is a daemon API value.
-type TerminateSessionProcessesResponse struct {
-	Supported bool                   `json:"supported"`
-	Results   []SessionProcessResult `json:"results"`
-}
-
-// ThresholdKind is a daemon API value.
-type ThresholdKind string
-
-// TicketRequest is a daemon API value.
-type TicketRequest struct {
-	Mode     string `json:"mode"`
-	Takeover bool   `json:"takeover,omitempty"`
-}
-
-// TicketResult is a daemon API value.
-type TicketResult struct {
-	Ticket    string    `json:"ticket"`
-	Mode      string    `json:"mode"`
-	ExpiresAt time.Time `json:"expires_at"`
-}
-
-// TimelineEntry is a daemon API value.
-type TimelineEntry struct {
-	Seq        int64        `json:"seq"`
-	FirstSeq   int64        `json:"first_seq,omitzero"`
-	Kind       RunEventKind `json:"kind"`
-	Generation int64        `json:"generation,omitzero"`
-	NodeID     NodeID       `json:"node_id,omitempty"`
-	Attempt    int          `json:"attempt,omitzero"`
-	Title      string       `json:"title"`
-	At         time.Time    `json:"at"`
-}
-
-// TimelinePage is a daemon API value.
-type TimelinePage struct {
-	RunID      RunID           `json:"run_id"`
-	HeadSeq    int64           `json:"head_seq"`
-	Entries    []TimelineEntry `json:"entries"`
-	NextCursor string          `json:"next_cursor,omitempty"`
 }

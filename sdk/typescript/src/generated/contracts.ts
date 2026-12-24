@@ -1497,6 +1497,10 @@ export interface BrowserListParams {
 
 export type CloseReason = string;
 
+export type LoginImportAvailability = string;
+
+export type LoginCompletedBy = string;
+
 export interface BrowserLoginRequestRecord {
   close_reason?: CloseReason;
   request_id: string;
@@ -1506,6 +1510,8 @@ export interface BrowserLoginRequestRecord {
   delivery_mode: string;
   delivery_state: string;
   deadline_at: ISODateTime;
+  login_import?: LoginImportAvailability;
+  completed_by?: LoginCompletedBy;
   reason: string;
   expected_url_pattern: string;
   timeout_seconds: number;

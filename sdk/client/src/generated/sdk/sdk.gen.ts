@@ -205,6 +205,27 @@ import type {
   BrowserLoginGetData,
   BrowserLoginGetErrors,
   BrowserLoginGetResponses,
+  BrowserLoginImportOperationData,
+  BrowserLoginImportOperationErrors,
+  BrowserLoginImportOperationResponses,
+  BrowserLoginImportRemoveData,
+  BrowserLoginImportRemoveErrors,
+  BrowserLoginImportRemoveResponses,
+  BrowserLoginImportSitesData,
+  BrowserLoginImportSitesErrors,
+  BrowserLoginImportSitesResponses,
+  BrowserLoginImportSourceProfilesData,
+  BrowserLoginImportSourceProfilesErrors,
+  BrowserLoginImportSourceProfilesResponses,
+  BrowserLoginImportStartData,
+  BrowserLoginImportStartErrors,
+  BrowserLoginImportStartResponses,
+  BrowserLoginImportStatusData,
+  BrowserLoginImportStatusErrors,
+  BrowserLoginImportStatusResponses,
+  BrowserLoginImportUpdateData,
+  BrowserLoginImportUpdateErrors,
+  BrowserLoginImportUpdateResponses,
   BrowserLoginListData,
   BrowserLoginListErrors,
   BrowserLoginListResponses,
@@ -5051,7 +5072,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Browser profile import
+   * Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins.
    */
   public browserProfileImportForProfile<ThrowOnError extends boolean = true>(
     options: Options<BrowserProfileImportForProfileData, ThrowOnError>
@@ -5078,7 +5099,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Browser cookie batch
+   * Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins.
    */
   public browserCookieBatchForProfile<ThrowOnError extends boolean = true>(
     options: Options<BrowserCookieBatchForProfileData, ThrowOnError>
@@ -5254,7 +5275,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Browser import sources
+   * Browser import sources (deprecated, remove in v0.10.0). Use /api/browser/logins.
    */
   public browserImportSources<ThrowOnError extends boolean = true>(
     options?: Options<BrowserImportSourcesData, ThrowOnError>
@@ -5272,6 +5293,175 @@ export class workspaces extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/browser/import-sources",
+      ...options,
+    });
+  }
+
+  /**
+   * Remove the imported logins from CompozyOS. Chrome does not change.
+   */
+  public browserLoginImportRemove<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserLoginImportRemoveData, ThrowOnError>
+  ): RequestResult<
+    BrowserLoginImportRemoveResponses,
+    BrowserLoginImportRemoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).delete<
+      BrowserLoginImportRemoveResponses,
+      BrowserLoginImportRemoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/logins",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the state of the imported logins. An agent reads only the coarse state.
+   */
+  public browserLoginImportStatus<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserLoginImportStatusData, ThrowOnError>
+  ): RequestResult<
+    BrowserLoginImportStatusResponses,
+    BrowserLoginImportStatusErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      BrowserLoginImportStatusResponses,
+      BrowserLoginImportStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/logins",
+      ...options,
+    });
+  }
+
+  /**
+   * Change the sync of the imported logins or dismiss the offer
+   */
+  public browserLoginImportUpdate<ThrowOnError extends boolean = true>(
+    options: Options<BrowserLoginImportUpdateData, ThrowOnError>
+  ): RequestResult<
+    BrowserLoginImportUpdateResponses,
+    BrowserLoginImportUpdateErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).patch<
+      BrowserLoginImportUpdateResponses,
+      BrowserLoginImportUpdateErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/logins",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Import logins from Chrome. Only an app window can start it.
+   */
+  public browserLoginImportStart<ThrowOnError extends boolean = true>(
+    options: Options<BrowserLoginImportStartData, ThrowOnError>
+  ): RequestResult<
+    BrowserLoginImportStartResponses,
+    BrowserLoginImportStartErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserLoginImportStartResponses,
+      BrowserLoginImportStartErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/logins/import",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read the result of an import. The daemon keeps results until it stops.
+   */
+  public browserLoginImportOperation<ThrowOnError extends boolean = true>(
+    options: Options<BrowserLoginImportOperationData, ThrowOnError>
+  ): RequestResult<
+    BrowserLoginImportOperationResponses,
+    BrowserLoginImportOperationErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      BrowserLoginImportOperationResponses,
+      BrowserLoginImportOperationErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/logins/operations/{operation_id}",
+      ...options,
+    });
+  }
+
+  /**
+   * List the sites with logins in a Chrome profile
+   */
+  public browserLoginImportSites<ThrowOnError extends boolean = true>(
+    options: Options<BrowserLoginImportSitesData, ThrowOnError>
+  ): RequestResult<
+    BrowserLoginImportSitesResponses,
+    BrowserLoginImportSitesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      BrowserLoginImportSitesResponses,
+      BrowserLoginImportSitesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/logins/sites",
+      ...options,
+    });
+  }
+
+  /**
+   * List the Chrome profiles of this Mac
+   */
+  public browserLoginImportSourceProfiles<ThrowOnError extends boolean = true>(
+    options?: Options<BrowserLoginImportSourceProfilesData, ThrowOnError>
+  ): RequestResult<
+    BrowserLoginImportSourceProfilesResponses,
+    BrowserLoginImportSourceProfilesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).post<
+      BrowserLoginImportSourceProfilesResponses,
+      BrowserLoginImportSourceProfilesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/browser/logins/source-profiles",
       ...options,
     });
   }
@@ -5907,7 +6097,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Browser cookie batch (deprecated, remove in v0.8.15)
+   * Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins.
    */
   public browserCookieBatch<ThrowOnError extends boolean = true>(
     options: Options<BrowserCookieBatchData, ThrowOnError>
@@ -5929,7 +6119,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Browser profile import (deprecated, remove in v0.8.15)
+   * Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins.
    */
   public browserProfileImport<ThrowOnError extends boolean = true>(
     options: Options<BrowserProfileImportData, ThrowOnError>

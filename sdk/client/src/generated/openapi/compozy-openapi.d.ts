@@ -1607,7 +1607,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Browser profile import */
+    /** Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins. */
     post: operations["browserProfileImportForProfile"];
     delete?: never;
     options?: never;
@@ -1624,7 +1624,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Browser cookie batch */
+    /** Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins. */
     post: operations["browserCookieBatchForProfile"];
     delete?: never;
     options?: never;
@@ -1743,10 +1743,97 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Browser import sources */
+    /** Browser import sources (deprecated, remove in v0.10.0). Use /api/browser/logins. */
     get: operations["browserImportSources"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser/logins": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the state of the imported logins. An agent reads only the coarse state. */
+    get: operations["browserLoginImportStatus"];
+    put?: never;
+    post?: never;
+    /** Remove the imported logins from CompozyOS. Chrome does not change. */
+    delete: operations["browserLoginImportRemove"];
+    options?: never;
+    head?: never;
+    /** Change the sync of the imported logins or dismiss the offer */
+    patch: operations["browserLoginImportUpdate"];
+    trace?: never;
+  };
+  "/api/browser/logins/import": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Import logins from Chrome. Only an app window can start it. */
+    post: operations["browserLoginImportStart"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser/logins/operations/{operation_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the result of an import. The daemon keeps results until it stops. */
+    get: operations["browserLoginImportOperation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser/logins/sites": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the sites with logins in a Chrome profile */
+    get: operations["browserLoginImportSites"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/browser/logins/source-profiles": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** List the Chrome profiles of this Mac */
+    post: operations["browserLoginImportSourceProfiles"];
     delete?: never;
     options?: never;
     head?: never;
@@ -6734,7 +6821,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Browser cookie batch (deprecated, remove in v0.8.15) */
+    /** Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins. */
     post: operations["browserCookieBatch"];
     delete?: never;
     options?: never;
@@ -6751,7 +6838,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Browser profile import (deprecated, remove in v0.8.15) */
+    /** Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins. */
     post: operations["browserProfileImport"];
     delete?: never;
     options?: never;
@@ -12100,6 +12187,7 @@ export interface components {
       ttl_seconds?: number;
     };
     AttentionNotificationPayload: {
+      action?: string;
       agent_name?: string;
       badge?: string;
       detail: string;
@@ -12116,6 +12204,7 @@ export interface components {
       occurred_at: string;
       redacted: boolean;
       request_kind?: string;
+      resource?: string;
       run_id?: string;
       session_type?: string;
       source_id: string;
@@ -16282,6 +16371,106 @@ export interface components {
       available: boolean;
       status: string;
     };
+    LoginImportDestination: {
+      browser_profile: string;
+      /** @enum {string} */
+      runtime: "desktop" | "headless";
+    };
+    LoginImportFailure: {
+      code: string;
+      message: string;
+    };
+    LoginImportOperation: {
+      error?: components["schemas"]["LoginImportFailure"] | null;
+      operation_id: string;
+      /** @enum {string} */
+      result: "running" | "done" | "failed" | "unknown";
+    };
+    LoginImportProfile: {
+      id: string;
+      last_used: boolean;
+      name: string;
+    };
+    LoginImportProfiles: {
+      source_profiles: components["schemas"]["LoginImportProfile"][];
+    };
+    LoginImportRemoval: {
+      failed_destinations: components["schemas"]["LoginImportDestination"][];
+      removed_sites: number;
+      waiting_destinations: components["schemas"]["LoginImportDestination"][];
+    };
+    LoginImportRequest: {
+      /** @description Null keeps the current choice. */
+      keep_in_sync?: boolean | null;
+      login_request?: components["schemas"]["LoginImportRequestLink"] | null;
+      prompt_announced?: boolean;
+      /** @description Null imports every site. A list replaces the current login of these sites. */
+      sites?: string[] | null;
+      source_profile: string;
+    };
+    LoginImportRequestLink: {
+      request_id: string;
+      tab_id: string;
+      workspace_id: string;
+    };
+    LoginImportSite: {
+      cookie_count: number;
+      selected: boolean;
+      site: string;
+    };
+    LoginImportSites: {
+      sites: components["schemas"]["LoginImportSite"][];
+    };
+    LoginImportSourceProfile: {
+      id: string;
+      name: string;
+    };
+    /** @description An agent gets only supported, enabled and state. */
+    LoginImportStatus: {
+      all_sites?: boolean | null;
+      enabled: boolean;
+      failed_destinations?: components["schemas"]["LoginImportDestination"][];
+      keep_in_sync?: boolean;
+      kept_count?: number;
+      /** Format: date-time */
+      last_synced_at?: string | null;
+      needs_macos_prompt?: boolean;
+      offer?: boolean;
+      operation_id?: string;
+      /** @enum {string} */
+      paused_reason?:
+        | ""
+        | "key_access"
+        | "key_locked"
+        | "key_lost"
+        | "protection_missing"
+        | "source_missing"
+        | "format_unknown"
+        | "file_access";
+      removing_destinations?: components["schemas"]["LoginImportDestination"][];
+      site_count?: number;
+      source?: string;
+      source_profile?: components["schemas"]["LoginImportSourceProfile"] | null;
+      /** @enum {string} */
+      state: "none" | "importing" | "imported" | "active" | "paused";
+      supported: boolean;
+      /** @enum {string} */
+      unsupported_reason?:
+        | "browser_unsupported_platform"
+        | "browser_login_import_unprotected"
+        | "browser_login_import_custom_browser";
+      waiting_destinations?: components["schemas"]["LoginImportDestination"][];
+    };
+    LoginImportSummary: {
+      /** @enum {string} */
+      state: "none" | "importing" | "imported" | "active" | "paused";
+      supported: boolean;
+    };
+    LoginImportUpdate: {
+      keep_in_sync?: boolean | null;
+      offer_dismissed?: boolean | null;
+      prompt_announced?: boolean;
+    };
     LoginPage: {
       requests: components["schemas"]["PendingLogin"][];
     };
@@ -16308,11 +16497,15 @@ export interface components {
         | "crashed"
         | "session_archived"
         | "session_deleted";
+      /** @enum {string} */
+      completed_by?: "operator" | "import";
       /** Format: date-time */
       deadline_at: string;
       delivery_mode: string;
       delivery_state: string;
       expected_url_pattern: string;
+      /** @enum {string} */
+      login_import?: "available" | "imported" | "unavailable";
       outcome?: string;
       reason: string;
       request_id: string;
@@ -19203,12 +19396,16 @@ export interface components {
         | "crashed"
         | "session_archived"
         | "session_deleted";
+      /** @enum {string} */
+      completed_by?: "operator" | "import";
       /** Format: date-time */
       deadline_at: string;
       delivery_mode: string;
       delivery_state: string;
       expected_url_pattern: string;
       home_session_id: string;
+      /** @enum {string} */
+      login_import?: "available" | "imported" | "unavailable";
       reason: string;
       request_id: string;
       session_id: string;
@@ -24960,6 +25157,7 @@ export interface components {
       dev_servers: components["schemas"]["DevServerInfo"][];
       engine: components["schemas"]["EngineStatus"];
       limit: number;
+      login_import?: components["schemas"]["LoginImportSummary"] | null;
     };
     SteerPromptRequest: {
       attachments?: components["schemas"]["PromptAttachmentRef"][];
@@ -40047,6 +40245,751 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BrowserImportSources"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginImportStatus: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginImportStatus"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginImportRemove: {
+    parameters: {
+      query?: {
+        /** @description Finish only the open removals. The import stays. */
+        outstanding?: boolean;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginImportRemoval"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginImportUpdate: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LoginImportUpdate"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginImportStatus"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginImportStart: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LoginImportRequest"];
+      };
+    };
+    responses: {
+      /** @description The daemon owns the import. Read its result with operation_id. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginImportStatus"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginImportOperation: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        operation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginImportOperation"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginImportSites: {
+    parameters: {
+      query: {
+        /** @description Chrome profile identifier */
+        source_profile: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginImportSites"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserLoginImportSourceProfiles: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LoginImportProfiles"];
         };
       };
       /** @description Browser operation failed */

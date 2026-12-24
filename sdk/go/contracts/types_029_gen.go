@@ -7,6 +7,38 @@ import (
 	"time"
 )
 
+type TranscriptNodeType string
+
+const (
+	TranscriptNodeTypeCard      TranscriptNodeType = "card"
+	TranscriptNodeTypeStack     TranscriptNodeType = "stack"
+	TranscriptNodeTypeText      TranscriptNodeType = "text"
+	TranscriptNodeTypeMarkdown  TranscriptNodeType = "markdown"
+	TranscriptNodeTypeBadge     TranscriptNodeType = "badge"
+	TranscriptNodeTypeMetadata  TranscriptNodeType = "metadata"
+	TranscriptNodeTypeTable     TranscriptNodeType = "table"
+	TranscriptNodeTypeStat      TranscriptNodeType = "stat"
+	TranscriptNodeTypeProgress  TranscriptNodeType = "progress"
+	TranscriptNodeTypeImage     TranscriptNodeType = "image"
+	TranscriptNodeTypeActions   TranscriptNodeType = "actions"
+	TranscriptNodeTypeChart     TranscriptNodeType = "chart"
+	TranscriptNodeTypeBreakdown TranscriptNodeType = "breakdown"
+	TranscriptNodeTypeList      TranscriptNodeType = "list"
+	TranscriptNodeTypeTimeline  TranscriptNodeType = "timeline"
+	TranscriptNodeTypeGallery   TranscriptNodeType = "gallery"
+	TranscriptNodeTypeDraft     TranscriptNodeType = "draft"
+	TranscriptNodeTypeSources   TranscriptNodeType = "sources"
+	TranscriptNodeTypeChoice    TranscriptNodeType = "choice"
+)
+
+type TranscriptOrigin string
+
+const (
+	TranscriptOriginTool    TranscriptOrigin = "tool"
+	TranscriptOriginAgent   TranscriptOrigin = "agent"
+	TranscriptOriginPreview TranscriptOrigin = "preview"
+)
+
 type Trigger struct {
 	TargetInstanceScope  string                    `json:"target_instance_scope,omitempty"`
 	ID                   string                    `json:"id"`
@@ -255,7 +287,3 @@ type Viewport struct {
 	Width    int    `json:"width"`
 	Height   int    `json:"height"`
 }
-
-type Visibility string
-
-type Weekday string

@@ -4,6 +4,17 @@ package client
 
 import "time"
 
+// CopyEffect is a daemon API value.
+type CopyEffect struct {
+	Content string `json:"content"`
+}
+
+// CostSource is a daemon API value.
+type CostSource string
+
+// CostStatus is a daemon API value.
+type CostStatus string
+
 // CountedCursorPagePayload is a daemon API value.
 type CountedCursorPagePayload struct {
 	NextCursor string `json:"next_cursor,omitempty"`
@@ -432,14 +443,3 @@ type DismissRequest struct {
 	ControllerID string `json:"controller_computer_id"`
 	SessionID    string `json:"session_id,omitempty"`
 }
-
-// Disposition is a daemon API value.
-type Disposition string
-
-const (
-	DispositionDirect       Disposition = "direct"
-	DispositionSteering     Disposition = "steering"
-	DispositionQueued       Disposition = "queued"
-	DispositionInterrupting Disposition = "interrupting"
-	DispositionLater        Disposition = "later"
-)

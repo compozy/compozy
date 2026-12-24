@@ -2,6 +2,26 @@
 
 package contracts
 
+import "time"
+
+type WorktreePreRemovePayload struct {
+	Event      HookEvent       `json:"event"`
+	Timestamp  time.Time       `json:"timestamp"`
+	Worktree   WorktreeContext `json:"worktree"`
+	Force      bool            `json:"force"`
+	Risk       WorktreeRisk    `json:"risk"`
+	Denied     bool            `json:"denied,omitempty"`
+	DenyReason string          `json:"deny_reason,omitempty"`
+}
+
+type WorktreeRisk struct {
+	ChangedFiles    int  `json:"changed_files"`
+	Insertions      int  `json:"insertions"`
+	Deletions       int  `json:"deletions"`
+	UnpushedCommits int  `json:"unpushed_commits"`
+	ExistsOnRemote  bool `json:"exists_on_remote"`
+}
+
 type WorktreesGetParams struct {
 	WorkspaceID string `json:"workspace_id"`
 	WorktreeID  string `json:"worktree_id"`

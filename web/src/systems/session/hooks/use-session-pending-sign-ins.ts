@@ -3,16 +3,12 @@ import {
   useBrowserPendingLogins,
   useBrowserTabs,
   type BrowserScope,
+  type BrowserSignInRequest,
 } from "@/systems/browser";
 
 /** A sign-in that waits for the operator, from a session or from one of its subagents. */
-export interface PendingSignIn {
-  id: string;
+export interface PendingSignIn extends Omit<BrowserSignInRequest, "outcome" | "completedBy"> {
   tabId: string;
-  sessionId: string;
-  agentName: string;
-  url: string;
-  reason: string;
   expiresAt: string;
 }
 
@@ -44,6 +40,8 @@ export function useSessionPendingSignIns({
     url: item.tab.url,
     reason: item.reason,
     expiresAt: item.deadline_at,
+    browserProfile: item.tab.browser_profile,
+    loginImport: item.login_import,
   }));
   const own = read.flatMap((item): PendingSignIn[] =>
     item.status === "pending" && item.session_id === sessionId

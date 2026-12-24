@@ -268,6 +268,10 @@ jobs:
       - name: Verify the cloud image build context
         run: bash .github/scripts/cloud-build-context.sh
 
+      # Only the operator can run this proof, so CI compiles it and runs none of its code.
+      - name: Compile the signed login proof
+        run: python3 -m py_compile scripts/browser-login-proof/*.py
+
       - name: Verify generated artifacts
         run: make codegen-check
 
@@ -684,6 +688,16 @@ jobs:
           gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 \
             --jsonfile /tmp/gotest-json/gotest-darwin-procutil.json --packages ./internal/procutil -- \
             -run '^(TestDarwin|TestScanned)' -count=1
+        env:
+          CGO_ENABLED: 0
+
+      # These tests load the Security framework. They never create or read a keychain item.
+      - name: Verify the Darwin keychain binding and the Chrome reader
+        run: |
+          mkdir -p /tmp/gotest-json
+          gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 \
+            --jsonfile /tmp/gotest-json/gotest-darwin-macsec.json \
+            --packages "./internal/macsec ./internal/browser/importer/chrome" -- -count=1
         env:
           CGO_ENABLED: 0
 

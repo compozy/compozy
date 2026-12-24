@@ -1,13 +1,19 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Duplex } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
+import { cookieEncryptionActive, readCookieEncryptionFuse } from "../cookie-encryption";
 import { openBrowserTransport, relayStream } from "../uds-transport";
+
+vi.mock("../cookie-encryption", async importOriginal => ({
+  ...(await importOriginal<typeof import("../cookie-encryption")>()),
+  cookieEncryptionActive: vi.fn(),
+}));
 
 function fixture(head = Buffer.alloc(0)) {
   const sent: Buffer[] = [];
@@ -72,9 +78,65 @@ describe("local browser relay", () => {
   });
 });
 
-it.skipIf(process.platform === "win32")(
-  "exchanges one local ticket and verifies the WebSocket upgrade",
-  async () => {
+describe("cookie encryption fuse", () => {
+  const sentinel = "dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX";
+  const chunk = 4 * 1024 * 1024;
+  const wire = (fuses: string, version = 1) =>
+    Buffer.concat([
+      Buffer.from(sentinel),
+      Buffer.from([version, fuses.length]),
+      Buffer.from(fuses),
+    ]);
+
+  async function read(...parts: Buffer[]) {
+    const home = await mkdtemp(join(tmpdir(), "cy-fuse-"));
+    try {
+      const binary = join(home, "Electron Framework");
+      await writeFile(binary, Buffer.concat(parts));
+      return await readCookieEncryptionFuse(binary);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  }
+
+  it.each<[string, Buffer[], boolean]>([
+    ["on", [wire("010011011")], true],
+    ["off", [wire("000011011")], false],
+    ["removed", [wire("0r0011011")], false],
+    ["on in one architecture only", [wire("010011011"), wire("000011011")], false],
+    ["in a layout that this app does not know", [wire("010011011", 2)], false],
+  ])("reads a fuse that is %s", async (_name, wires, expected) => {
+    const padding = Buffer.alloc(512);
+    await expect(read(...wires.flatMap(item => [padding, item]), padding)).resolves.toBe(expected);
+  });
+
+  it.each([1, 20, sentinel.length, sentinel.length + 3])(
+    "finds a wire with %i bytes before the end of a read",
+    async before => {
+      await expect(read(Buffer.alloc(chunk - before), wire("010011011"))).resolves.toBe(true);
+    }
+  );
+
+  it("rejects a binary without a complete wire", async () => {
+    await expect(read(Buffer.alloc(64))).rejects.toThrow("no fuse wire");
+    await expect(read(Buffer.from(sentinel))).rejects.toThrow("no fuse wire");
+  });
+});
+
+it.skipIf(process.platform === "win32").each([
+  ["encrypts its cookie store", async (): Promise<boolean> => true, ["cookie-encryption"]],
+  ["does not encrypt its cookie store", async (): Promise<boolean> => false, []],
+  [
+    "cannot read its fuses",
+    async (): Promise<boolean> => {
+      throw new Error("unreadable");
+    },
+    [],
+  ],
+] as const)(
+  "exchanges one local ticket and verifies the WebSocket upgrade for an app that %s",
+  async (_name, encryption, facts) => {
+    vi.mocked(cookieEncryptionActive).mockImplementation(encryption);
     const home = await mkdtemp(join(tmpdir(), "cy-uds-"));
     const paths: string[] = [];
     const peers = new Set<Duplex>();
@@ -141,6 +203,7 @@ it.skipIf(process.platform === "win32")(
         "hook_workspaces",
         "page_position",
         "certificate_trust",
+        ...facts,
       ]);
       expect(connection.capabilities).toEqual(["input_activity", "page_open"]);
     } finally {

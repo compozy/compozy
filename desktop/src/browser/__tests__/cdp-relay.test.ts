@@ -1317,12 +1317,16 @@ describe("a page with a saved position", () => {
     expect(await f.next()).toEqual(reply("DOM.getDocument"));
   });
 
-  it("reads the cookies while the server does not answer", async () => {
-    const f = await restored();
-    f.call("Network.getAllCookies");
-    expect(await f.next()).toEqual(reply("Network.getAllCookies"));
-    expect(f.frames).toEqual([]);
-  });
+  // An import or a removal of logins can use this page for its whole browser profile.
+  it.each(["Network.getAllCookies", "Network.setCookies", "Network.deleteCookies"])(
+    "runs %s while the server does not answer",
+    async method => {
+      const f = await restored();
+      f.call(method);
+      expect(await f.next()).toEqual(reply(method));
+      expect(f.frames).toEqual([]);
+    }
+  );
 
   it.each([
     { method: "Page.navigate", end: "did-navigate", blank: [] },

@@ -37,12 +37,21 @@ export const browserKeys = {
   profiles: (s: BrowserProfileScope) => [...profileRoot(s), "profiles"] as const,
   clearPreview: (s: BrowserProfileScope, id: string) =>
     [...profileRoot(s), "clear-preview", id] as const,
-  importSources: (s: BrowserProfileScope) => [...profileRoot(s), "import-sources"] as const,
+  loginImport: (s: BrowserProfileScope) => [...profileRoot(s), "login-import", "status"] as const,
+  loginImportSources: (s: BrowserProfileScope, surface: string) =>
+    [...profileRoot(s), "login-import", "sources", surface] as const,
+  loginImportSites: (s: BrowserProfileScope, surface: string, opening: number, source: string) =>
+    [...profileRoot(s), "login-import", "sites", surface, opening, source] as const,
+  loginImportOperation: (s: BrowserProfileScope, id: string) =>
+    [...profileRoot(s), "login-import", "operation", id] as const,
   policies: (s: BrowserProfileScope) => [...profileRoot(s), "policies"] as const,
   servers: (s: BrowserScope) => [...root(s), "servers"] as const,
   /** Every sign-in request of a workspace, alone or listed. */
   logins: (s: BrowserScope) => [...root(s), "login"] as const,
   login: (s: BrowserScope, tab: string, id: string) => [...root(s), "login", tab, id] as const,
+  /** Apart from `login`, because an older answer of that key can still say that the request waits. */
+  loginAfterImport: (s: BrowserScope, tab: string, id: string) =>
+    [...root(s), "login", tab, id, "after-import"] as const,
   /** Without a session, the pending requests of every session. */
   pendingLogins: (s: BrowserScope, session?: string) =>
     [...root(s), "login", "pending", ...(session === undefined ? [] : [session])] as const,

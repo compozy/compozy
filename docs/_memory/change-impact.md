@@ -157,6 +157,38 @@
 - **QA.** `ET-files-app` gets steps 14–25, `ET-files-search` steps 15 and 16, and `APP-open-in-targets` steps 11–13.
   `ET-transcript-paths-files-app` and `APP-open-transcript-paths-in-editor` carry an impact note. No new step is walked.
 
+## Import of Chrome logins in the Browser (`browser-login-import`, PR #2508) — 2026-12-23
+
+- **Behavior.** On a Mac, the operator imports Chrome logins into **Default** and **Agents** from the start view, Settings or a sign-in
+  request. **Keep in sync** copies later changes from Chrome every 30 seconds. **Remove imported logins** deletes them from each jar.
+- **User state / SQLite (L-040).** Migration `00267` adds `browser_login_imports`, `browser_login_import_sites` and
+  `browser_login_records`. No existing row changes. The keychain record key seals each record. `app_metadata` gains three
+  `browser.login.*` keys. The deletion of a CompozyOS profile deletes its rows.
+- **Desktop cookie store.** The signed macOS app encrypts a cookie at its next write. This change is one-way: an earlier app cannot read
+  these cookies and can damage the store. The release note says so. The `macos_signing_check` input of the release workflow builds and signs
+  the app without a publication.
+- **Config.** `browser.cookie_import_enabled` is `true` by default. An explicit `false` stays, stops the sync and hides the import. Agents
+  still cannot write it.
+- **HTTP, UDS and CLI.** `/api/browser/logins*` and `compozy browser logins status|sync|remove` are new. An import starts only in a
+  registered app window. A sign-in request gains `login_import` and `completed_by`. An attention notice gains `resource` and `action`.
+- **Compatibility (SD-013).** `compozy browser profiles import`, `compozy browser profiles import-sources` and their routes stay for one
+  release. They still parse the old fields, import nothing and name the replacement. **Delete them, their contract types and the shim in
+  v0.10.0.** No shipped host could complete an import with them.
+- **Native tools.** `compozy__browser_status` gains `login_import` with `supported` and `state`. `compozy__browser_request_login` keeps its
+  outcomes. An import returns `completed`.
+- **Permissions and isolation.** One import belongs to one CompozyOS profile. Projects and User share its jars. Agents read only the coarse
+  state. Extensions and app tokens get `browser_operator_only`. Remote clients get `browser_login_import_local_only`. Only the local
+  operator sees sites and Chrome profile names. Logs, errors, events, notices and Journal entries name none of them.
+- **Accepted risk.** A process of the same macOS user is not an isolation boundary. The site page lists this limit and the others of ADR-005.
+- **Hooks, extensions and SDKs.** No new hook, permission or extension method. The generated clients gain the new routes and fields.
+- **Web.** The start card, the site list, the request card, the Settings row, the Journal labels and the notice text are new in English and
+  Brazilian Portuguese. The consent wizard of the cookie import is gone.
+- **Docs and skill.** The page `browser/chrome-logins` is new in both languages. The Browser and `desktop-release` pages, the glossary entry
+  **Login import** and the official `browser.md` reference change. The anchor `#import-cookies-for-agents` is gone.
+- **QA.** `BR-browser-import-chrome-logins` owns the new walk. `BR-browser-bind-import-consent` now covers the retired commands and routes.
+  `BR-browser-resolve-login` and `BR-browser-isolate-accounts` get new sections. They are not walked. The macOS prompt needs the operator and
+  a signed build.
+
 ## Phone app links and remote updates — 2026-12-22
 
 - **Links.** A link from another app or a web page no longer opens a screen of the phone app. A link that launches the app shows the first

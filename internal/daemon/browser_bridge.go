@@ -15,6 +15,7 @@ import (
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/browser/importer"
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store/workspacedb"
@@ -26,6 +27,7 @@ const browserSystemActorID = "daemon"
 
 type browserRuntime struct {
 	*browser.Manager
+	logins          *importer.Service
 	settings        browserSettings
 	changes         browserSessionChanges
 	db              *workspacedb.Pool
@@ -76,7 +78,10 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 		ObserveTab:  s.browserTabObservation,
 	}
 	options.Runtime.Cipher = newBrowserCookieCipher(d.homePaths.HomeDir)
-	s.configureRuntime(&options)
+	logins := s.configureRuntime(&options)
+	options.Runtime.LoginImport = func(ctx context.Context, a browser.Actor) (*browser.LoginImportSummary, error) {
+		return b.loginImportSummary(ctx, a, options.Runtime.Remote(ctx))
+	}
 	s.configureMedia(&options)
 	s.configureLogin(&options)
 	// A session can look stopped until recovery runs, including after deferred sign-in.
@@ -91,7 +96,9 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 	worker, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	b.Manager, b.cancel = mgr, cancel
 	b.changes.fence = mgr.FenceSessionOpens
+	// The login sync reads the settings of s.browser at once in its own goroutine.
 	s.browser = b
+	s.startBrowserLogins(worker, b, logins, newBrowserLoginSource(d.homePaths.HomeDir, s.logger), journal)
 	cleanup.add(b.shutdown)
 	go func() {
 		defer close(b.stopped)
@@ -223,12 +230,17 @@ func (s *bootState) browserAccess(ctx context.Context, a browser.Actor, profileO
 
 func (b *browserRuntime) shutdown(ctx context.Context) error {
 	b.cancel()
+	var err error
+	if b.logins != nil {
+		// A write of the import needs the browser, so it ends first.
+		err = b.logins.Close(ctx)
+	}
 	select {
 	case <-b.stopped:
 	case <-ctx.Done():
 		return errors.Join(ctx.Err(), b.Shutdown(ctx))
 	}
-	return b.Shutdown(ctx)
+	return errors.Join(err, b.Shutdown(ctx))
 }
 
 type browserRemoval struct {

@@ -4,22 +4,12 @@ import * as m from "@compozy/i18n/messages/web_routes";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, ConfirmDialog, Input, Pill, toast } from "@compozy/ui";
-import {
-  Download,
-  Eraser,
-  Globe,
-  Lock,
-  Plus,
-  Trash2,
-  UserRound,
-  Users,
-  X,
-} from "@compozy/ui/icons";
+import { Eraser, Lock, Plus, Trash2, UserRound, Users, X } from "@compozy/ui/icons";
 import { BrowserProfileConfirm, useProfileActionScope } from "@/systems/browser";
 import { SettingRow, SettingsGroup } from "@/systems/settings";
 import type { BrowserProfile, BrowserScope, BrowserSettingsApi } from "./-browser-settings-api";
 import { BrowserSettingLabel } from "./-browser-setting-label";
-import { BrowserCookieImportDialog } from "./-browser-cookie-import-dialog";
+import { BrowserChromeLogins } from "./-browser-chrome-logins";
 
 type Action = { kind: "clear" | "delete"; profile: BrowserProfile };
 interface Props {
@@ -27,24 +17,15 @@ interface Props {
   profiles: BrowserProfile[];
   scope: BrowserScope;
   viewer: boolean;
-  importDisabled: boolean;
   cookiePreference?: React.ReactNode;
 }
 
-export function BrowserProfiles({
-  api,
-  profiles,
-  scope,
-  viewer,
-  importDisabled,
-  cookiePreference,
-}: Props) {
+export function BrowserProfiles({ api, profiles, scope, viewer, cookiePreference }: Props) {
   const locale = useLocale();
 
   const client = useQueryClient();
   const [draft, setDraft] = useState<string | null>(null);
   const [selected, setSelected] = useState<Action | null>(null);
-  const [importing, setImporting] = useState(false);
   const persistent = profiles.flatMap(p =>
     p.kind === "persistent" && p.id !== "incognito"
       ? [{ ...p, name: browserProfileName(p.id, p.name, locale) }]
@@ -115,13 +96,7 @@ export function BrowserProfiles({
           profiles={profiles}
         />
       )}
-      {!viewer && (
-        <CookieImportRow
-          importDisabled={importDisabled}
-          hasProfiles={persistent.length > 0}
-          onImport={() => setImporting(true)}
-        />
-      )}
+      {!viewer && <BrowserChromeLogins scope={scope} />}
       {persistent.map(profile => (
         <PersistentProfileRow
           key={profile.id}
@@ -169,55 +144,7 @@ export function BrowserProfiles({
           onConfirm={() => change.mutate(selected)}
         />
       )}
-      {!viewer && importing && !importDisabled && (
-        <BrowserCookieImportDialog
-          api={api}
-          profiles={persistent}
-          scope={scope}
-          onClose={() => setImporting(false)}
-        />
-      )}
     </SettingsGroup>
-  );
-}
-
-function CookieImportRow({
-  importDisabled,
-  hasProfiles,
-  onImport,
-}: {
-  importDisabled: boolean;
-  hasProfiles: boolean;
-  onImport: () => void;
-}) {
-  const locale = useLocale();
-
-  return (
-    <SettingRow
-      label={
-        <BrowserSettingLabel icon={Globe}>
-          {m.web_routes_import_cookies({}, { locale })}
-        </BrowserSettingLabel>
-      }
-      description={
-        importDisabled
-          ? m.web_routes_cookie_import_is_disabled_on_this_computer({}, { locale })
-          : m.web_routes_use_a_browser_profile_on_this_computer({}, { locale })
-      }
-      control={
-        <div>
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={importDisabled || !hasProfiles}
-            onClick={onImport}
-          >
-            <Download />
-            {m.web_routes_import_cookies_from_another_browser({}, { locale })}
-          </Button>
-        </div>
-      }
-    />
   );
 }
 

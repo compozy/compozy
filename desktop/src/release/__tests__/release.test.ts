@@ -70,6 +70,20 @@ describe("desktop release policy", () => {
     });
   });
 
+  // Invariant: the cookie store changes one way, so only a build that keeps its signature encrypts it.
+  // Owner: release configuration. Canonical suite: release.test.ts.
+  it("Should encrypt cookies only in the signed macOS release", () => {
+    const base = { arch: "x64", channel: "stable", version: "1.2.0" } as const;
+    expect(buildReleaseConfig({ ...base, platform: "mac", notarize: true })).toMatchObject({
+      electronFuses: { enableCookieEncryption: true },
+    });
+    for (const platform of ["mac", "win", "linux"] as const) {
+      expect(buildReleaseConfig({ ...base, platform, notarize: false })).not.toHaveProperty(
+        "electronFuses"
+      );
+    }
+  });
+
   it("Should publish an NSIS installer on the same update channel as the Windows app", () => {
     expect(
       buildReleaseConfig({

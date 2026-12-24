@@ -201,7 +201,7 @@ func (t *liveTab) waitReady(ctx context.Context, r NavigateRequest, revision uin
 			if err := t.read(ctx, "document.readyState", &state); err != nil {
 				return false, err
 			}
-			return (state == "complete" || state == "interactive" && r.Readiness == "domcontentloaded") &&
+			return (state == "complete" || state == "interactive" && r.Readiness == readinessContent) &&
 				(r.Readiness != "network_idle" || t.idle()), nil
 		}); err != nil {
 			return result, err

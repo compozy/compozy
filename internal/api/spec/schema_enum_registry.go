@@ -10,6 +10,8 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/browserdata"
+	"github.com/compozy/compozy/internal/browser/importer"
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/loop/dsl"
@@ -69,6 +71,19 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 			string(browser.CloseLoopCanceled), string(browser.CloseLoopEnded), string(browser.CloseProfileCleared),
 			string(browser.CloseRuntimeSwitch), string(browser.CloseCrashed),
 			string(browser.CloseSessionArchived), string(browser.CloseSessionDeleted),
+		},
+		reflect.TypeFor[browser.LoginImportAvailability](): {
+			string(browser.LoginImportAvailable), string(browser.LoginImportImported),
+			string(browser.LoginImportUnavailable),
+		},
+		reflect.TypeFor[browser.LoginCompletedBy](): {
+			string(browser.LoginCompletedByOperator), string(browser.LoginCompletedByImport),
+		},
+		reflect.TypeFor[importer.State]():                importer.StateValues(),
+		reflect.TypeFor[importer.OperationResult]():      importer.OperationResultValues(),
+		reflect.TypeFor[browserdata.LoginPausedReason](): importer.PausedReasonValues(),
+		reflect.TypeFor[browserdata.LoginRuntime](): {
+			string(browserdata.LoginRuntimeDesktop), string(browserdata.LoginRuntimeHeadless),
 		},
 		reflect.TypeFor[agentinstance.ProposalDispositionState](): {"dismissed", "snoozed"},
 		reflect.TypeFor[contract.AutoAcceptStatus](): {

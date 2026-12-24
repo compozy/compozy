@@ -1,12 +1,21 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { useLocale } from "@compozy/i18n/react";
-import { Button, type AgentAvatarAppearance } from "@compozy/ui";
+import { Alert, AlertTitle, Button, Spinner, type AgentAvatarAppearance } from "@compozy/ui";
+import { AlertTriangle } from "@compozy/ui/icons";
 import { useEffect, useState } from "react";
 
 import { AgentMark } from "@/systems/agent/components/agent-mark";
 
+import type { BrowserLoginImport } from "../hooks/use-browser-login-import";
+import { browserLocation } from "../lib/browser-address";
+import { canRetryImport } from "../lib/browser-login-import";
 import { browserSignInTitle, type BrowserSignInRequest } from "../lib/browser-sign-in";
+import {
+  BrowserLoginImportConsent,
+  BrowserLoginImportFailureAlert,
+  BrowserLoginImportProgress,
+} from "./browser-login-import-consent";
 
 export interface BrowserNeedsYouCardProps {
   request: BrowserSignInRequest;
@@ -17,16 +26,32 @@ export interface BrowserNeedsYouCardProps {
   readOnly?: boolean;
   /** An answer is on its way, or the page of the request is not known yet. */
   pending?: boolean;
+  /** Present only if the page can continue with the Chrome login of its site. */
+  login?: BrowserLoginImport;
+  /** The import of this card ended, but the page did not load and the request still waits. */
+  pageNotLoaded?: boolean;
+  onImport?: () => void;
   onOpenTab: () => void;
   onDecline: () => void;
   onDismiss?: () => void;
+}
+
+function completedText({ agentName: agent, completedBy }: BrowserSignInRequest, locale: Locale) {
+  switch (completedBy) {
+    case "import":
+      return m.browser_login_import_agent_continues({ agent }, { locale });
+    case "operator":
+      return m.browser_you_signed_in_from_another_window({ agent }, { locale });
+    default:
+      return m.browser_login_import_sign_in_complete({ agent }, { locale });
+  }
 }
 
 function outcomeText(request: BrowserSignInRequest, locale: Locale): string {
   const agent = request.agentName;
   switch (request.outcome) {
     case "completed":
-      return m.browser_you_signed_in_from_another_window({ agent }, { locale });
+      return completedText(request, locale);
     case "canceled":
       return m.browser_request_declined_agent_continued({ agent }, { locale });
     case "expired":
@@ -52,15 +77,12 @@ export function BrowserNeedsYouCard({
   request,
   appearance,
   countLabel,
-  readOnly,
-  pending,
-  onOpenTab,
-  onDecline,
-  onDismiss,
+  login,
+  pageNotLoaded = false,
+  ...actions
 }: BrowserNeedsYouCardProps) {
   const locale = useLocale();
   const active = request.outcome === "pending";
-  const disabled = readOnly || pending;
   const title = browserSignInTitle(request, locale);
   return (
     <section
@@ -93,26 +115,110 @@ export function BrowserNeedsYouCard({
           )}
         </p>
       </div>
-      <div className="ml-auto flex items-center gap-1.5">
+      {active && login ? (
+        <RequestLoginImport request={request} login={login} pageNotLoaded={pageNotLoaded} />
+      ) : null}
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
         {countLabel ? (
           <span className="text-micro text-subtle tabular-nums">{countLabel}</span>
         ) : null}
         {active ? (
-          <>
-            <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={onDecline}>
-              {m.browser_decline({}, { locale })}
-            </Button>
-            <Button type="button" size="sm" disabled={disabled} onClick={onOpenTab}>
-              {m.browser_open_tab({}, { locale })}
-            </Button>
-          </>
-        ) : onDismiss ? (
-          <Button type="button" size="sm" variant="ghost" onClick={onDismiss}>
-            {m.browser_dismiss({}, { locale })}
-          </Button>
-        ) : null}
+          <PendingActions login={login} {...actions} />
+        ) : (
+          <EndedActions onDismiss={actions.onDismiss} />
+        )}
       </div>
     </section>
+  );
+}
+
+function PendingActions({
+  readOnly,
+  pending,
+  login,
+  onImport,
+  onOpenTab,
+  onDecline,
+}: Omit<BrowserNeedsYouCardProps, "request" | "appearance" | "countLabel" | "pageNotLoaded">) {
+  const locale = useLocale();
+  // Another surface can run an import at the same time. This request does not wait for that one.
+  const importing = Boolean(login?.active && login.busy);
+  const disabled = readOnly || pending || importing;
+  return (
+    <>
+      <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={onDecline}>
+        {m.browser_decline({}, { locale })}
+      </Button>
+      {login && onImport && offersImport(login) ? (
+        <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={onImport}>
+          {login.phase === "starting" ? <Spinner aria-hidden className="size-3.5" /> : null}
+          {m.browser_login_import_import_from_chrome({}, { locale })}
+        </Button>
+      ) : null}
+      <Button type="button" size="sm" disabled={disabled} onClick={onOpenTab}>
+        {m.browser_open_tab({}, { locale })}
+      </Button>
+    </>
+  );
+}
+
+function EndedActions({ onDismiss }: Pick<BrowserNeedsYouCardProps, "onDismiss">) {
+  const locale = useLocale();
+  if (!onDismiss) return null;
+  return (
+    <Button type="button" size="sm" variant="ghost" onClick={onDismiss}>
+      {m.browser_dismiss({}, { locale })}
+    </Button>
+  );
+}
+
+/**
+ * The card offers no second import after its own. The request stays open if the page did not load
+ * again, and the operator then continues in the tab.
+ */
+function offersImport(login: BrowserLoginImport) {
+  return login.phase !== "done" && canRetryImport(login.failure);
+}
+
+/** What an import for this request does, or how the import of this card goes. */
+function RequestLoginImport({
+  request,
+  login,
+  pageNotLoaded,
+}: {
+  request: BrowserSignInRequest;
+  login: BrowserLoginImport;
+  pageNotLoaded: boolean;
+}) {
+  const { host } = browserLocation(request.url);
+  return (
+    <div className="flex min-w-0 basis-full flex-col gap-2.5 empty:hidden">
+      {login.active && (login.phase === "prompt" || login.phase === "importing") ? (
+        <BrowserLoginImportProgress phase={login.phase} />
+      ) : (
+        <>
+          <BrowserLoginImportFailureAlert failure={login.failure} host={host} />
+          {pageNotLoaded ? <PageNotLoadedAlert /> : null}
+          {offersImport(login) ? (
+            <BrowserLoginImportConsent
+              cover={{ kind: "request", host, browserProfile: request.browserProfile }}
+              login={login}
+            />
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The cookies are here, so the operator only loads the page and ends the request. */
+function PageNotLoadedAlert() {
+  const locale = useLocale();
+  return (
+    <Alert variant="warning" role="status">
+      <AlertTriangle aria-hidden />
+      <AlertTitle>{m.browser_login_import_page_not_loaded({}, { locale })}</AlertTitle>
+    </Alert>
   );
 }
 

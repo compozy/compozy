@@ -16,8 +16,12 @@ export interface SessionSignIn {
   request: BrowserSignInRequest;
 }
 
-function signIn({ tabId, ...request }: PendingSignIn, outcome: BrowserSignInOutcome) {
-  return { tabId, request: { ...request, outcome } } satisfies SessionSignIn;
+function signIn(
+  { tabId, ...request }: PendingSignIn,
+  outcome: BrowserSignInOutcome,
+  completedBy?: BrowserSignInRequest["completedBy"]
+) {
+  return { tabId, request: { ...request, outcome, completedBy } } satisfies SessionSignIn;
 }
 
 /** The request that a mutation of this client answered, or null for another mutation. */
@@ -82,7 +86,7 @@ export function useSessionSignInRequests({
         if (current) return [signIn(current, "pending")];
         const last = settled[index]?.data;
         return last && last.status !== "pending"
-          ? [signIn(item, browserSignInOutcome(last.status))]
+          ? [signIn(item, browserSignInOutcome(last.status), last.completed_by)]
           : [];
       })
     : [];

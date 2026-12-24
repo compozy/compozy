@@ -13,7 +13,7 @@ retest_status:
 fix_commits:
 evidence:
 last_report: reports/2026-12-19-integrated-browser.md
-overlaps:
+overlaps: BR-browser-import-chrome-logins
 ---
 
 Browser UX · S6 · S8 · US-016 · IT-010 · E2E-008
@@ -72,6 +72,32 @@ Browser UX · S6 · S8 · US-016 · IT-010 · E2E-008
 8. Answer a request from another window of the application. Verify that the conversation keeps a notice until you select **Dismiss**.
 9. Let a request expire, then close the page of another request. Verify one notice for each.
 10. Repeat steps 1 to 6 on a Remote Computer that runs the previous release. Only the requests of the session itself show.
+
+## Answer a request with a Chrome login
+
+Browser login import · US-004 · IT-004 · E2E-004
+
+Use a synthetic Chrome folder and fixture sites. Follow the safety rules of **BR-browser-import-chrome-logins**.
+
+1. With no earlier import, have an agent request sign-in on a fixture site. Verify **Decline**, **Import from Chrome** and **Open tab**.
+   Check the site, the destinations, the sentence about agents and **Keep in sync** before any click.
+2. Select **Import from Chrome**. Verify "{agent} continues with your Chrome login".
+   Verify that the page reloads and that the agent receives `completed` once.
+3. Verify that **Default** and **Agents** have only the login of that site.
+4. Request sign-in on a site that has no login in the folder. Select **Import from Chrome**.
+   Verify "Chrome has no login for" with the site. Verify that the request stays open and that **Open tab** works.
+5. Request sign-in again on an imported site. Verify that the card offers no import.
+6. Move the page to a different site while the import runs. Verify that the request stays open.
+7. Select **Decline** while the import runs. Verify `canceled` once. Verify that the import still finishes.
+8. Request sign-in in an Incognito tab. Verify that the card offers no import.
+9. Request sign-in in a named browser profile. Import, then verify that **Default** and **Agents** did not change.
+10. Import a site, then sign in by hand on a new request and select **Done signing in**. Change that login in the folder.
+    Verify that this browser profile keeps the account of the operator.
+11. Import from a request, and stop the fixture site before the page loads again. Verify that the request stays open.
+    Verify "Your Chrome login is imported, but the page did not load" on the card, with no second import.
+    Start the site, select **Open tab**, load the page and select **Done signing in**. Verify `completed` once.
+    After that, change the login in the folder. Verify that this browser profile receives the change.
+12. Request sign-in again on the site of step 11. Verify that the card does not show the text about the page.
 
 ## Profile and All Projects coverage
 

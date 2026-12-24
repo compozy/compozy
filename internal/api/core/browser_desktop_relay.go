@@ -21,7 +21,7 @@ func (h *BaseHandlers) DesktopRelay(c *gin.Context) {
 		return
 	}
 	svc, ok := h.Browser.(desktopRelayService)
-	if !ok || !actor.IsOperator || actor.ID != "operator" || c.Query("ticket") == "" {
+	if !ok || !actor.IsOperator || actor.ID != browserOperatorID || c.Query("ticket") == "" {
 		browserError(c, browserDenied(browser.ErrorCodeOperatorOnly))
 		return
 	}

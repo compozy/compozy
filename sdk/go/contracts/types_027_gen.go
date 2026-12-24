@@ -7,6 +7,28 @@ import (
 	"time"
 )
 
+type SubagentWorktreePayload struct {
+	ID                string                      `json:"id"`
+	Name              string                      `json:"name"`
+	Branch            string                      `json:"branch"`
+	BaseRef           string                      `json:"base_ref"`
+	BaseSHA           string                      `json:"base_sha,omitempty"`
+	Path              string                      `json:"path"`
+	HeadSHA           string                      `json:"head_sha,omitempty"`
+	CommitsAhead      *int                        `json:"commits_ahead,omitempty"`
+	DirtyFiles        *int                        `json:"dirty_files,omitempty"`
+	ObservedAt        *time.Time                  `json:"observed_at,omitempty"`
+	PullRequestStatus string                      `json:"pull_request_status,omitempty"`
+	PullRequest       *SubagentPullRequestPayload `json:"pull_request,omitempty"`
+}
+
+type TabGroup struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Color int    `json:"color"`
+	Order int    `json:"order"`
+}
+
 type TabLoadError struct {
 	Certificate *CertificateDetails `json:"certificate,omitempty"`
 	Code        string              `json:"code"`
@@ -312,39 +334,4 @@ type TerminalRecordingStartedPayload struct {
 	Generation  int64     `json:"generation,omitempty"`
 	At          time.Time `json:"at"`
 	RecordingID string    `json:"recording_id"`
-}
-
-type TerminalRecordingStoppedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	WorkspaceID string    `json:"workspace_id"`
-	ProfileID   string    `json:"profile_id"`
-	TerminalID  string    `json:"terminal_id,omitempty"`
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	SessionID   string    `json:"session_id,omitempty"`
-	RunID       string    `json:"run_id,omitempty"`
-	Generation  int64     `json:"generation,omitempty"`
-	At          time.Time `json:"at"`
-	RecordingID string    `json:"recording_id"`
-	Digest      string    `json:"digest"`
-	Bytes       int64     `json:"bytes"`
-	Reason      string    `json:"reason"`
-	Truncated   bool      `json:"truncated"`
-}
-
-type TerminalSubscriberEvictedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	WorkspaceID string    `json:"workspace_id"`
-	ProfileID   string    `json:"profile_id"`
-	TerminalID  string    `json:"terminal_id,omitempty"`
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	SessionID   string    `json:"session_id,omitempty"`
-	RunID       string    `json:"run_id,omitempty"`
-	Generation  int64     `json:"generation,omitempty"`
-	At          time.Time `json:"at"`
-	Flow        string    `json:"flow"`
-	Reason      string    `json:"reason"`
 }

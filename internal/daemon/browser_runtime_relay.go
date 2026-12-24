@@ -21,6 +21,8 @@ type browserDesktop struct {
 	hub      desktoprelay.Hub
 	sessions map[string]*browserRelaySession
 	closed   bool
+	// appConnected gets the cookie protection of each app that connects. It can be nil.
+	appConnected func(ctx context.Context, encrypted bool)
 }
 
 var _ browser.DesktopRuntime = (*browserDesktop)(nil)
@@ -267,6 +269,10 @@ func (d *browserDesktop) connect(ctx context.Context, s *browserRelaySession) er
 	)
 	if err != nil {
 		return err
+	}
+	encrypted, _ := d.hub.ReportApp(cfg.Capabilities)
+	if d.appConnected != nil {
+		d.appConnected(ctx, encrypted)
 	}
 	d.sessions[cfg.ProfileID] = s
 	return nil

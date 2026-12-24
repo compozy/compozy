@@ -12,7 +12,9 @@ type BrowserLoginRequest struct {
 	CloseReason                                                           string
 	ID, ProfileID, TabID, SessionID, RequesterActorKind, RequesterActorID string
 	Reason, ExpectedURLPattern, Status, DeliveryMode, DeliveryState       string
-	CreatedAt, DeadlineAt                                                 int64
+	// ResolvedByActorID is empty for a request that no caller resolved.
+	ResolvedByActorID     string
+	CreatedAt, DeadlineAt int64
 }
 
 func browserLogin(row sqlcgen.BrowserLoginRequest) BrowserLoginRequest {
@@ -29,6 +31,7 @@ func browserLogin(row sqlcgen.BrowserLoginRequest) BrowserLoginRequest {
 		Status:             row.Status,
 		DeliveryMode:       row.DeliveryMode,
 		DeliveryState:      row.DeliveryState,
+		ResolvedByActorID:  row.ResolvedByActorID.String,
 		CreatedAt:          row.CreatedAt,
 		DeadlineAt:         row.DeadlineAt,
 	}

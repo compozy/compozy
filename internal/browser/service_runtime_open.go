@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"time"
 )
 
 const (
@@ -277,10 +276,10 @@ func (m *Manager) openProfilePage(
 	if err := m.launchProfilePage(ctx, t, p, kind, background); err != nil {
 		return nil, err
 	}
-	if first && !t.profile.Ephemeral {
-		return nil, m.restoreProfileCookies(ctx, t, p)
+	if t.lease == nil {
+		return nil, nil
 	}
-	return nil, nil
+	return nil, s.joinJar(ctx, t.lease, t.pageKey(), t.driver)
 }
 
 func (m *Manager) launchProfilePage(
@@ -320,35 +319,6 @@ func (m *Manager) reconcileRuntimeChoice(ctx context.Context, t *liveTab, kind R
 				return err
 			}
 			t.requestedRuntime = kind
-		}
-	}
-	return nil
-}
-
-func (m *Manager) restoreProfileCookies(ctx context.Context, t *liveTab, p ProfileRecord) error {
-	cfg := &m.cfg.Runtime
-	s := cfg.state
-	if cfg.Cipher != nil && cfg.Purges != nil {
-		row, err := s.store.checkpoint(ctx, p.ProcessKey)
-		if err != nil {
-			return err
-		}
-		if len(row.CookieSyncBlob) > 0 {
-			// A persistent driver can retain a newer jar than the last checkpoint.
-			current, err := t.driver.ExportCookies(ctx)
-			if err != nil || len(current) > 0 {
-				return err
-			}
-			cookies, err := s.cookies.Open(p.ProcessKey, p.Generation, row.CookieSyncBlob)
-			if err != nil {
-				return err
-			}
-			cookies = liveCookies(cookies, time.Now())
-			report, err := t.driver.ImportCookies(ctx, cookies)
-			if err == nil && (report.SkippedCount != 0 || report.ImportedCount != len(cookies)) {
-				return failure(ErrorCodeProfileRuntimeConflict, "The browser did not restore all cookies.")
-			}
-			return err
 		}
 	}
 	return nil

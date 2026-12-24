@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -26,6 +27,13 @@ type Hub struct {
 	PurgeSendTimeout time.Duration
 	mu               sync.Mutex
 	profiles         map[string]*Relay
+	app              appReport
+}
+
+// appReport describes the desktop app that connected last. It outlives the connection.
+type appReport struct {
+	known           bool
+	encryptsCookies bool
 }
 
 type TabBinding struct {
@@ -161,6 +169,35 @@ func (h *Hub) Connect(
 		return nil, errors.Join(err, r.Close())
 	}
 	return r, nil
+}
+
+// RestoreApp sets the answer that an earlier daemon run stored. It never replaces a live report.
+func (h *Hub) RestoreApp(encrypted bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.app.known {
+		h.app = appReport{known: true, encryptsCookies: encrypted}
+	}
+}
+
+// ReportApp records the capabilities of the desktop app that connected last. Call it after Connect
+// succeeds. An older app declares none, and that replaces the report of a newer one. The caller
+// stores the answer when changed is true.
+func (h *Hub) ReportApp(capabilities []string) (encrypted, changed bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	next := appReport{known: true, encryptsCookies: slices.Contains(capabilities, CapabilityCookieEncryption)}
+	changed = next != h.app
+	h.app = next
+	return next.encryptsCookies, changed
+}
+
+// CookieEncryption says if the desktop app that connected last encrypts its cookie store. The answer
+// stays after the app closes. known is false until the first app connects to this CompozyOS home.
+func (h *Hub) CookieEncryption() (encrypted, known bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.app.encryptsCookies, h.app.known
 }
 
 func (r *Relay) invalidate() bool {

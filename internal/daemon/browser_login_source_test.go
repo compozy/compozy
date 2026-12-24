@@ -1,0 +1,202 @@
+package daemon
+
+import (
+	"bytes"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/importer"
+	"github.com/compozy/compozy/internal/browser/importer/chrome"
+	"github.com/compozy/compozy/internal/browser/importer/chrome/chrometest"
+	"github.com/compozy/compozy/internal/macsec"
+	"github.com/compozy/compozy/internal/macsec/macsectest"
+)
+
+func newBrowserLoginSourceForTest(
+	t *testing.T,
+	answer macsectest.Answer,
+) (*browserLoginSource, chrometest.Folder, *macsectest.Backend) {
+	t.Helper()
+	backend := macsectest.New()
+	backend.AddForeign(chrometest.Item, []byte(chrometest.Phrase))
+	backend.SetAnswer(func(macsec.Item) macsectest.Answer { return answer })
+	folder := chrometest.New(t)
+	return openBrowserLoginSource(chrome.Config{
+		UserDataDir:    string(folder),
+		PrivateDir:     filepath.Join(t.TempDir(), "private"),
+		Keychain:       macsec.New(backend),
+		FingerprintKey: func() ([]byte, error) { return bytes.Repeat([]byte{7}, 32), nil },
+	}, func() bool { return true }), folder, backend
+}
+
+func TestBrowserLoginSourceCookies(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should give both drivers the expiry and the partition of each login", func(t *testing.T) {
+		t.Parallel()
+		source, folder, _ := newBrowserLoginSourceForTest(t, macsectest.Allow)
+		expires := time.Now().Add(time.Hour).Truncate(time.Second)
+		folder.WriteCookies(t, "Default",
+			chrometest.Cookie{
+				Host: ".alpha.example", Name: "keep", Value: "one", Expires: expires,
+				Secure: true, HTTPOnly: true, SameSite: 1,
+			},
+			chrometest.Cookie{Host: "beta.example", Name: "session", Value: "two", Path: "/app", SameSite: -1},
+			chrometest.Cookie{
+				Host: "gamma.example", Name: "embedded", Value: "three", Secure: true,
+				TopFrameSite: "https://top.example", CrossSite: true,
+			},
+		)
+		logins, err := source.Cookies(t.Context(), "Default", nil, importer.KeyInteractive)
+		if err != nil {
+			t.Fatalf("Cookies() error = %v", err)
+		}
+		_, changed, err := source.Changed(t.Context(), "Default", importer.SourceState{
+			Sites: map[string][]byte{logins[0].Site: logins[0].Fingerprint},
+		})
+		if err != nil || !reflect.DeepEqual(changed, []string{"beta.example", "gamma.example"}) {
+			t.Fatalf("Changed() = %v, %v, want only the two sites with no known fingerprint", changed, err)
+		}
+		for i := range logins {
+			logins[i].Fingerprint = nil
+		}
+		want := []browser.LoginSiteCookies{
+			{Site: "alpha.example", Cookies: []browser.Cookie{{
+				Name: "keep", Value: "one", Domain: ".alpha.example", Path: "/", SameSite: "Lax",
+				Expires: float64(expires.Unix()), Secure: true, HTTPOnly: true,
+			}}},
+			{Site: "beta.example", Cookies: []browser.Cookie{{
+				Name: "session", Value: "two", Domain: "beta.example", Path: "/app", Session: true,
+			}}},
+			{Site: "gamma.example", Cookies: []browser.Cookie{{
+				Name: "embedded", Value: "three", Domain: "gamma.example", Path: "/", SameSite: "None",
+				Secure: true, Session: true,
+				PartitionKey: `{"topLevelSite":"https://top.example","hasCrossSiteAncestor":true}`,
+			}}},
+		}
+		if !reflect.DeepEqual(logins, want) {
+			t.Errorf("Cookies() = %+v, want %+v", logins, want)
+		}
+	})
+}
+
+func TestBrowserLoginSourceErrors(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name    string
+		profile string
+		access  importer.KeyAccess
+		prepare func(*macsectest.Backend)
+		empty   bool
+		want    error
+	}{
+		{name: "Should ask for the prompt after a silent read with no access", want: importer.ErrPromptRequired},
+		{name: "Should report a denied key", access: importer.KeyInteractive, want: importer.ErrKeyDenied},
+		{
+			name: "Should not report a locked keychain as a denied key", access: importer.KeyInteractive,
+			prepare: func(b *macsectest.Backend) { b.SetLocked(true) }, want: importer.ErrKeyUnavailable,
+		},
+		{
+			name: "Should report an unknown format if Chrome has no key", access: importer.KeyInteractive,
+			prepare: func(b *macsectest.Backend) { b.Remove(chrometest.Item) }, want: importer.ErrFormatUnknown,
+		},
+		{name: "Should report a missing profile", profile: "Profile 9", want: importer.ErrSourceMissing},
+		{name: "Should report an invalid profile as missing", profile: "../Default", want: importer.ErrSourceMissing},
+		{name: "Should report a profile with no login", empty: true, want: importer.ErrSourceEmpty},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			source, folder, backend := newBrowserLoginSourceForTest(t, macsectest.Deny)
+			if !tc.empty {
+				folder.WriteCookies(t, "Default", chrometest.Cookie{Host: "alpha.example", Name: "a", Value: "one"})
+			}
+			if tc.prepare != nil {
+				tc.prepare(backend)
+			}
+			profile := "Default"
+			if tc.profile != "" {
+				profile = tc.profile
+			}
+			if logins, err := source.Cookies(t.Context(), profile, nil, tc.access); !errors.Is(err, tc.want) {
+				t.Errorf("Cookies() = %d sites, %v, want %v", len(logins), err, tc.want)
+			}
+		})
+	}
+
+	t.Run("Should keep a silent read quiet while a macOS prompt is open", func(t *testing.T) {
+		t.Parallel()
+		source, _, backend := newBrowserLoginSourceForTest(t, macsectest.Allow)
+		var during error
+		backend.SetAnswer(func(macsec.Item) macsectest.Answer {
+			during = source.ProbeKey(t.Context(), importer.KeySilent)
+			return macsectest.AlwaysAllow
+		})
+		if err := source.ProbeKey(t.Context(), importer.KeyInteractive); err != nil {
+			t.Fatalf("ProbeKey(interactive) error = %v", err)
+		}
+		if !errors.Is(during, importer.ErrKeyUnavailable) {
+			t.Errorf("ProbeKey(silent) error = %v during the prompt, want %v", during, importer.ErrKeyUnavailable)
+		}
+		if err := source.ProbeKey(t.Context(), importer.KeySilent); err != nil {
+			t.Errorf("ProbeKey(silent) error = %v after Always Allow", err)
+		}
+		if prompts := backend.Prompts(); prompts != 1 {
+			t.Errorf("prompts = %d, want 1", prompts)
+		}
+	})
+}
+
+// This test sets the environment of the process, so it does not run in parallel. It reads no key.
+func TestBrowserLoginSourceHome(t *testing.T) {
+	t.Run("Should read the given folder and delete the copies of a stopped daemon", func(t *testing.T) {
+		folder := chrometest.New(t)
+		folder.WriteCookies(t, "Default", chrometest.Cookie{Host: "alpha.example", Name: "a", Value: "one"})
+		t.Setenv(browserChromeFolderEnv, string(folder))
+		t.Setenv("COMPOZY_VAULT_KEY", "") // Each home then makes its own key.
+		homes := []string{t.TempDir(), t.TempDir()}
+		stale := filepath.Join(homes[0], browserLoginCopyFolder, "stale")
+		if err := os.MkdirAll(stale, 0o700); err != nil {
+			t.Fatalf("create the old copy: %v", err)
+		}
+
+		prints := make([][]byte, len(homes))
+		for i, home := range homes {
+			source := newBrowserLoginSource(home, slog.New(slog.DiscardHandler))
+			if _, err := os.Stat(stale); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("the old copy still exists after the start: %v", err)
+			}
+			state, sites, err := source.Changed(t.Context(), "Default", importer.SourceState{})
+			if err != nil || !reflect.DeepEqual(sites, []string{"alpha.example"}) {
+				t.Fatalf("Changed() = %v, %v, want the site of the given folder", sites, err)
+			}
+			prints[i] = state.Sites["alpha.example"]
+		}
+		if bytes.Equal(prints[0], prints[1]) {
+			t.Error("two CompozyOS homes have the same fingerprint for one login")
+		}
+	})
+
+	t.Run("Should need only the given folder, not the Chrome app", func(t *testing.T) {
+		folder := filepath.Join(t.TempDir(), "chrome")
+		t.Setenv(browserChromeFolderEnv, folder)
+		t.Setenv("COMPOZY_VAULT_KEY", "")
+		source := newBrowserLoginSource(t.TempDir(), slog.New(slog.DiscardHandler))
+		if source.Installed() {
+			t.Error("Installed() = true for a folder that does not exist")
+		}
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			t.Fatalf("create the folder: %v", err)
+		}
+		if !source.Installed() {
+			t.Error("Installed() = false for a folder that exists")
+		}
+	})
+}

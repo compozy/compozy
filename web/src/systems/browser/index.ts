@@ -10,7 +10,8 @@ export {
   useBrowserLoginRequests,
   useBrowserPendingLogins,
 } from "./hooks/use-browser-login-requests";
-export { useBrowserProfiles, useBrowserImportSources } from "./hooks/use-browser-profiles";
+export { useBrowserLoginImport, type BrowserLoginImport } from "./hooks/use-browser-login-import";
+export { useBrowserProfiles } from "./hooks/use-browser-profiles";
 export {
   subscribeBrowserReveals,
   useBrowserCatalogStream,
@@ -66,7 +67,9 @@ export {
   type BrowserTabFilters,
   type BrowserOpenRequest,
   type BrowserNavigateRequest,
-  type BrowserImportRequest,
+  type BrowserLoginDestination,
+  type BrowserLoginImportStatus,
+  type BrowserLoginRemoval,
   type BrowserAnnotation,
   type BrowserAnnotationSession,
   type BrowserSelection,
@@ -110,15 +113,24 @@ export {
   type BrowserDeviceToolbarProps,
 } from "./components/browser-device-toolbar";
 export {
-  BrowserNeedsYouCard,
-  type BrowserNeedsYouCardProps,
-} from "./components/browser-needs-you-card";
-export {
   browserSignInOutcome,
   browserSignInTitle,
   type BrowserSignInOutcome,
   type BrowserSignInRequest,
 } from "./lib/browser-sign-in";
+export {
+  BrowserLoginImportConsent,
+  BrowserLoginImportFailureAlert,
+  BrowserLoginImportProgress,
+  BrowserLoginMacosNotice,
+} from "./components/browser-login-import-consent";
+export {
+  BrowserLoginImportActions,
+  BrowserLoginImportOffer,
+} from "./components/browser-login-import-offer";
+export { BrowserSignInCard } from "./components/browser-sign-in-card";
+export { BrowserLoginImportSites } from "./components/browser-login-import-sites";
+export { canRetryImport, loginImportFailureText } from "./lib/browser-login-import";
 export { BrowserTabDrawer } from "./components/browser-tab-drawer";
 export {
   BrowserWorkspaceJournal,

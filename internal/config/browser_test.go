@@ -20,7 +20,7 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 		SearchEngine:         "duckduckgo",
 		LinkTarget:           "app",
 		JournalRetentionDays: 30,
-		CookieImportEnabled:  false,
+		CookieImportEnabled:  true,
 		VaultAllowedOrigins:  []string{},
 		Remote:               BrowserRemoteConfig{Enabled: true, MaxFPS: 30, MaxQuality: 60, MaxWidth: 1440},
 		Enabled:              true,
@@ -44,7 +44,7 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 			global: "render_density = 1\nmax_tabs_daemon = 1",
 			want: BrowserConfig{
 				StreamMaxFPS: 30, RenderDensity: 1, DefaultViewport: "fill", DefaultZoom: 1, DefaultAppearance: "system", SearchEngine: "duckduckgo", LinkTarget: "app",
-				JournalRetentionDays: 30, CookieImportEnabled: false, VaultAllowedOrigins: []string{},
+				JournalRetentionDays: 30, CookieImportEnabled: true, VaultAllowedOrigins: []string{},
 				Remote:  BrowserRemoteConfig{Enabled: true, MaxFPS: 30, MaxQuality: 60, MaxWidth: 1440},
 				Enabled: true, Sandbox: true, DefaultRuntime: "auto",
 				MaxTabsPerWorkspace: 1, MaxTabsDaemon: 1, MaxBrowserProcesses: 8,
@@ -54,9 +54,10 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 			},
 		},
 		{
-			name: "Should merge profile and workspace keys under the daemon limit",
+			name: "Should merge profile and workspace keys under the daemon limit and keep an explicit false [IT-008]",
 			global: `executable_path = "/bin/chrome"
 sandbox = false
+cookie_import_enabled = false
 max_tabs_daemon = 12
 max_browser_processes = 16`,
 			profile: `enabled = false

@@ -2,14 +2,10 @@ package browser
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"io"
 	"sync"
 	"time"
-
-	"github.com/compozy/compozy/internal/browser/importer"
 )
 
 type DesktopPolicy func(profileID, workspaceID string) (revision int64, hook NavigationHook)
@@ -81,8 +77,11 @@ type RuntimeConfig struct {
 	Purges           PurgeRepository
 	Cipher           CookieCipher
 	ProfileIDs       func(context.Context) ([]string, error)
-	Importer         *importer.CookieImporter
-	state            *runtimeState
+	// Logins connects the imported logins. An empty value turns them off.
+	Logins LoginImportConfig
+	// LoginImport reports the coarse import state in the browser status.
+	LoginImport LoginImportSummaryFunc
+	state       *runtimeState
 }
 
 type runtimeState struct {
@@ -91,6 +90,7 @@ type runtimeState struct {
 	leases   ProfileLeases
 	store    runtimeProfiles
 	cookies  CookieSync
+	logins   LoginImportConfig
 	mu       sync.Mutex
 	tickets  map[[32]byte]relayTicket
 	saved    map[ProcessKey]time.Time
@@ -108,6 +108,7 @@ func (cfg *ServiceConfig) initRuntime() {
 		profiles: ProfileManager{Profiles: db, Purges: r.Purges},
 		store:    db,
 		cookies:  CookieSync{Cipher: r.Cipher, Store: db},
+		logins:   r.Logins,
 		tickets: make(
 			map[[32]byte]relayTicket,
 		),
@@ -197,7 +198,11 @@ func (m *Manager) launchPage(ctx context.Context, t *liveTab, p ProfileRecord, k
 	if err != nil {
 		return err
 	}
-	t.driver = &headlessPage{Driver: page, viewers: func() []*Viewer { return t.hub.Viewers() }}
+	t.driver = &headlessPage{
+		Driver:  page,
+		open:    page.Jar,
+		viewers: func() []*Viewer { return t.hub.Viewers() },
+	}
 	return nil
 }
 
@@ -315,13 +320,11 @@ func (m *Manager) clearRuntimeProfile(ctx context.Context, a Actor, id string, r
 
 func (m *Manager) removeRuntimeData(ctx context.Context, p ProfileRecord) error {
 	s := m.cfg.Runtime.state
-	s.leases.mu.Lock()
-	defer s.leases.mu.Unlock()
-	if l := s.leases.profiles[p.ProcessKey]; l != nil {
+	if l := s.leases.lookup(p.ProcessKey); l != nil {
 		if _, _, tabs := l.State(); len(tabs) > 0 {
 			return failure(ErrorCodeProfileRuntimeConflict, "Close the active tabs before you clear this profile.")
 		}
-		delete(s.leases.profiles, p.ProcessKey)
+		s.leases.forget(p.ProcessKey)
 	}
 	s.mu.Lock()
 	delete(s.saved, p.ProcessKey)
@@ -341,18 +344,18 @@ func (m *Manager) dispatchPurges(ctx context.Context) error {
 	return cfg.Desktop.Purge(ctx, rows)
 }
 
-func (m *Manager) closeRuntime() error {
+func (m *Manager) closeRuntime(ctx context.Context) error {
 	gate := &m.cfg.Runtime.state.gate
-	// Wait for active runtime operations, then release the gate before closing the relay.
-	if err := gate.Lock(context.Background()); err != nil {
-		return err
+	// Wait for active runtime operations, then release the gate before closing the relay. The relay also closes
+	// after the deadline, and that stops an operation that still uses it.
+	err := gate.Lock(ctx)
+	if err == nil {
+		gate.Unlock()
 	}
-	desktop := m.cfg.Runtime.Desktop
-	gate.Unlock()
-	if desktop == nil {
-		return nil
+	if desktop := m.cfg.Runtime.Desktop; desktop != nil {
+		err = errors.Join(err, desktop.Close())
 	}
-	return desktop.Close()
+	return err
 }
 
 func (m *Manager) CheckpointTab(ctx context.Context, a Actor, id string) error {
@@ -396,7 +399,9 @@ func (m *Manager) saveRuntime(ctx context.Context, t *liveTab, now time.Time) er
 		return err
 	}
 	defer s.gate.RUnlock()
-	l.mu.Lock()
+	if !l.mu.LockUntil(ctx.Done()) {
+		return ctx.Err()
+	}
 	defer l.mu.Unlock()
 	if _, ok := l.tabs[t.pageKey()]; !ok {
 		return nil
@@ -413,39 +418,8 @@ func (m *Manager) saveRuntime(ctx context.Context, t *liveTab, now time.Time) er
 	if !live {
 		return nil
 	}
+	s.refreshLogins(ctx, l, t.driver)
 	return s.saveCookies(ctx, t)
-}
-
-// The caller holds the profile lease until the checkpoint commits.
-func (s *runtimeState) saveCookies(ctx context.Context, t *liveTab) error {
-	l := t.lease
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	cookies, err := t.driver.ExportCookies(ctx)
-	if err != nil {
-		return err
-	}
-	cookies = liveCookies(cookies, time.Now())
-	raw, err := json.Marshal(cookies)
-	if err != nil {
-		return err
-	}
-	digest := sha256.Sum256(raw)
-	clear(raw)
-	if l.savedGeneration == l.generation && l.digest == digest {
-		s.mu.Lock()
-		s.saved[l.key] = time.Now()
-		s.mu.Unlock()
-		return nil
-	}
-	if err := s.cookies.Save(ctx, l.key, l.generation, l.generation, cookies); err != nil {
-		return err
-	}
-	l.savedGeneration, l.digest = l.generation, digest
-	s.mu.Lock()
-	s.saved[l.key] = time.Now()
-	s.mu.Unlock()
-	return nil
 }
 
 // driverStopped reports whether the driver event stream ended before the close.
@@ -456,34 +430,4 @@ func (t *liveTab) driverStopped() bool {
 	default:
 		return false
 	}
-}
-
-// Workspace removal can retire the last driver after the workspace store has gone.
-func (m *Manager) holdLastCheckpoint(ctx context.Context, t *liveTab) (func(), error) {
-	s := m.cfg.Runtime.state
-	l := t.lease
-	if l == nil || s.cookies.Cipher == nil || m.cfg.Runtime.Purges == nil {
-		return func() {}, nil
-	}
-	// Serialize the final snapshot and lease release with the next first tab.
-	release, err := s.beginOpen(ctx, l.key)
-	if err != nil {
-		return nil, err
-	}
-	l.mu.Lock()
-	// A driver that is still stopping cannot export the latest cookies.
-	guest, native := t.driver.(closeGuest)
-	if len(l.tabs)-len(l.closing) == 1 && (!native || !guest.PageClosed()) {
-		err = s.saveCookies(ctx, t)
-		if err != nil && t.driverStopped() {
-			// A crashed driver cannot export cookies. Keep the last committed checkpoint.
-			err = nil
-		}
-	}
-	l.mu.Unlock()
-	if err != nil {
-		release()
-		return nil, err
-	}
-	return release, nil
 }

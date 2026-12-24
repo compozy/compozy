@@ -13,6 +13,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// browserOperatorID names a local operator that is not a registered window.
+const browserOperatorID = "operator"
+
 func browserDenied(code browser.ErrorCode) error {
 	return &browser.Error{Code: code, Message: "The caller cannot perform this browser operation."}
 }
@@ -139,7 +142,7 @@ func (h *BaseHandlers) browserHumanActor(c *gin.Context, a browser.Actor) (brows
 		a.WorkspaceID,
 		a.ProfileID,
 		clientID,
-		terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: "operator", ProfileID: a.ProfileID},
+		terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: browserOperatorID, ProfileID: a.ProfileID},
 	)
 	if err != nil {
 		return a, browserDenied(browser.ErrorCodePermissionDenied)

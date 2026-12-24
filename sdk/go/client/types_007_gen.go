@@ -4,6 +4,20 @@ package client
 
 import "time"
 
+// ComputerMoveMonitorResult is a daemon API value.
+type ComputerMoveMonitorResult struct {
+	Recreated []string `json:"recreated"`
+	Canceled  []string `json:"cancelled"`
+}
+
+// ComputerMoveParty is a daemon API value.
+type ComputerMoveParty struct {
+	ComputerID   string `json:"computer_id"`
+	ComputerName string `json:"computer_name"`
+	SessionID    string `json:"session_id"`
+	Profile      string `json:"profile,omitempty"`
+}
+
 // ComputerMovePayload is a daemon API value.
 type ComputerMovePayload struct {
 	MoveID        string                       `json:"move_id"`
@@ -430,14 +444,3 @@ type CookieImportReport struct {
 	SkippedCount  int      `json:"skipped_count"`
 	SkippedHosts  []string `json:"skipped_hosts"`
 }
-
-// CopyEffect is a daemon API value.
-type CopyEffect struct {
-	Content string `json:"content"`
-}
-
-// CostSource is a daemon API value.
-type CostSource string
-
-// CostStatus is a daemon API value.
-type CostStatus string

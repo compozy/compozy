@@ -13,7 +13,7 @@ retest_status: pass
 fix_commits: d2261b1a0
 evidence: evidence/2026-12-19-integrated-browser/lastagaincheck.json;evidence/2026-12-19-integrated-browser/browser-private-history.png
 last_report: reports/2026-12-19-integrated-browser.md
-overlaps:
+overlaps: BR-browser-import-chrome-logins
 ---
 
 Integrated Browser · S5 · US-005 · E2E-004
@@ -57,6 +57,18 @@ Use disposable CompozyOS profiles and synthetic accounts. Omit `runtime` and `br
    Verify Guest and the operator's unchanged account.
 9. Delete **Agents**. Verify the profile disappears. Keep the desktop app connected and open the fixture as an agent.
    Verify **Agents** returns with no sign-in. Check that the count of named profiles remains 24.
+
+## Keep imported logins in their CompozyOS profile
+
+Use a synthetic Chrome folder and fixture sites. Follow the safety rules of **BR-browser-import-chrome-logins**.
+
+1. Import all sites in one CompozyOS profile. Open an imported site in two projects and User. Verify the same account.
+2. Open the site in another CompozyOS profile. Verify Guest. Verify that Settings there shows no import.
+3. Open the site in a named browser profile and in an Incognito tab. Verify Guest in both.
+4. Select **Clear cookies and cache** for **Agents**. Verify Guest there and the imported account in **Default**.
+   Verify that **Keep in sync** is off. Change the login in the folder and verify that **Agents** stays Guest.
+5. Import again. Verify the account in **Agents**.
+6. Delete the CompozyOS profile. Create one with the same name. Verify that it has no import and no imported login.
 
 ## Profile and All Projects coverage
 

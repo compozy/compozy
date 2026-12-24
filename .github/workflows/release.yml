@@ -49,6 +49,11 @@ on:
         required: false
         default: false
         type: boolean
+      macos_signing_check:
+        description: Sign and notarize macOS arm64 desktop without publishing; keeps the bundle as a run artifact
+        required: false
+        default: false
+        type: boolean
 
 # Release merges ("build: release "/"build: prepare release ", plus legacy
 # "release:"/"ci(release):" subjects) land in their
@@ -60,7 +65,7 @@ on:
 # cancel an active PR validation run.
 concurrency:
   group: >-
-    release-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}${{ inputs.windows_signing_check && '-windows-signing-check' || '' }}${{ (github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'ci(release):') || startsWith(github.event.head_commit.message, 'build: release ') || startsWith(github.event.head_commit.message, 'build: prepare release '))) && '-publish' || '' }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'ci:full' && format('-ignored-label-{0}', github.run_id) || '' }}
+    release-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}${{ inputs.windows_signing_check && '-windows-signing-check' || '' }}${{ inputs.macos_signing_check && format('-macos-signing-check-{0}', inputs.release_version) || '' }}${{ (github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'ci(release):') || startsWith(github.event.head_commit.message, 'build: release ') || startsWith(github.event.head_commit.message, 'build: prepare release '))) && '-publish' || '' }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'ci:full' && format('-ignored-label-{0}', github.run_id) || '' }}
   cancel-in-progress: >-
     ${{ !(github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'ci(release):') || startsWith(github.event.head_commit.message, 'build: release ') || startsWith(github.event.head_commit.message, 'build: prepare release '))) }}
 
@@ -471,13 +476,14 @@ jobs:
       fail-fast: false
       matrix: &desktop-release-matrix
         include: >-
-          ${{ fromJSON(format('[{0}{1}{2}]',
+          ${{ fromJSON(format('[{0}{1}{2}{3}]',
             !inputs.windows_signing_check &&
-            '{"name":"macOS arm64","id":"macos-arm64","runner":"macos-15","platform":"mac","arch":"arm64","smoke":"macOS arm64 DMG","extension":"dmg"},
-             {"name":"macOS x64","id":"macos-x64","runner":"macos-15-intel","platform":"mac","arch":"x64","smoke":"macOS x64 DMG","extension":"dmg"},
+            '{"name":"macOS arm64","id":"macos-arm64","runner":"macos-15","platform":"mac","arch":"arm64","smoke":"macOS arm64 DMG","extension":"dmg"}' || '',
+            !inputs.windows_signing_check && !inputs.macos_signing_check &&
+            ',{"name":"macOS x64","id":"macos-x64","runner":"macos-15-intel","platform":"mac","arch":"x64","smoke":"macOS x64 DMG","extension":"dmg"},
              {"name":"Linux x86_64","id":"linux","runner":"ubuntu-22.04","platform":"linux","arch":"x64","smoke":"Linux AppImage","extension":"AppImage"}' || '',
-            !inputs.windows_signing_check && vars.WINDOWS_DESKTOP_RELEASE == 'true' && ',' || '',
-            (inputs.windows_signing_check || vars.WINDOWS_DESKTOP_RELEASE == 'true') &&
+            !inputs.windows_signing_check && !inputs.macos_signing_check && vars.WINDOWS_DESKTOP_RELEASE == 'true' && ',' || '',
+            !inputs.macos_signing_check && (inputs.windows_signing_check || vars.WINDOWS_DESKTOP_RELEASE == 'true') &&
             '{"name":"Windows x64","id":"windows","runner":"windows-latest","platform":"win","arch":"x64","smoke":"Windows x64 NSIS","extension":"exe"}' || '')) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
@@ -875,8 +881,8 @@ jobs:
           ref: ${{ inputs.release_ref || github.sha }}
           fetch-depth: 0
           fetch-tags: true
-          token: ${{ inputs.windows_signing_check && github.token || secrets.RELEASE_TOKEN }}
-          persist-credentials: ${{ !inputs.windows_signing_check }}
+          token: ${{ (inputs.windows_signing_check || inputs.macos_signing_check) && github.token || secrets.RELEASE_TOKEN }}
+          persist-credentials: ${{ !inputs.windows_signing_check && !inputs.macos_signing_check }}
 
       - uses: ./.github/actions/setup-go
         with:
@@ -892,12 +898,12 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - uses: ./.github/actions/setup-bun
-        if: github.event_name == 'workflow_dispatch' && !inputs.windows_signing_check
+        if: github.event_name == 'workflow_dispatch' && !inputs.windows_signing_check && !inputs.macos_signing_check
         with:
           install-playwright: "false"
 
       - name: Synchronize explicit release web assets
-        if: github.event_name == 'workflow_dispatch' && !inputs.windows_signing_check
+        if: github.event_name == 'workflow_dispatch' && !inputs.windows_signing_check && !inputs.macos_signing_check
         env:
           COMPOZY_WEB_ASSETS_TOKEN: ${{ secrets.COMPOZY_WEB_ASSETS_TOKEN }}
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
@@ -1035,7 +1041,7 @@ jobs:
     name: Release Preflight & Cross-Compile Cache
     needs: release-plan
     if: |
-      !inputs.windows_signing_check &&
+      !inputs.windows_signing_check && !inputs.macos_signing_check &&
       needs.release-plan.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -1125,7 +1131,7 @@ jobs:
     name: Stage Production Release
     needs: [release-plan, release-preflight, desktop-compatibility, desktop-build, desktop-smoke]
     if: |
-      !inputs.windows_signing_check &&
+      !inputs.windows_signing_check && !inputs.macos_signing_check &&
       needs.release-plan.result == 'success' &&
       needs.release-preflight.result == 'success' &&
       needs.desktop-build.result == 'success' &&
@@ -1415,7 +1421,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.release-plan.outputs.release_ref }}
-          persist-credentials: ${{ !inputs.windows_signing_check }}
+          persist-credentials: ${{ !inputs.windows_signing_check && !inputs.macos_signing_check }}
 
       - uses: ./.github/actions/setup-go
         with:
@@ -1475,11 +1481,11 @@ jobs:
           ref: ${{ needs.release-plan.outputs.release_ref }}
           fetch-depth: 0
           fetch-tags: true
-          persist-credentials: ${{ !inputs.windows_signing_check }}
+          persist-credentials: ${{ !inputs.windows_signing_check && !inputs.macos_signing_check }}
 
       - name: Resolve reusable desktop artifact
         id: reuse
-        if: inputs.desktop_artifacts_run_id != '' && !inputs.windows_signing_check
+        if: inputs.desktop_artifacts_run_id != '' && !inputs.windows_signing_check && !inputs.macos_signing_check
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ inputs.desktop_artifacts_run_id }}
@@ -1722,13 +1728,32 @@ jobs:
           fi
 
       - name: Upload exact desktop artifacts
-        if: ${{ !inputs.windows_signing_check }}
+        if: ${{ !inputs.windows_signing_check && !inputs.macos_signing_check }}
         uses: actions/upload-artifact@v7
         with:
           name: desktop-release-${{ matrix.id }}-${{ needs.release-plan.outputs.desktop_channel }}
           path: desktop/.artifacts/release/${{ matrix.id }}/*
           if-no-files-found: error
           retention-days: 14
+
+      # The daemon embeds the pinned web bundle, which a branch does not update. A proof serves this
+      # one through COMPOZY_WEB_DIST_DIR.
+      - name: Build the web bundle for the macOS signing check
+        if: ${{ inputs.macos_signing_check }}
+        run: |
+          set -euo pipefail
+          go run github.com/magefile/mage@v1.17.2 webBuild
+          ditto -c -k --keepParent web/dist "desktop/.artifacts/release/${{ matrix.id }}/web-dist.zip"
+
+      # A manual proof needs the signed bundle. The name differs, so no release run can reuse it.
+      - name: Upload the macOS signing check bundle
+        if: ${{ inputs.macos_signing_check }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-signing-check-${{ needs.release-plan.outputs.release_version }}
+          path: desktop/.artifacts/release/${{ matrix.id }}/*.zip
+          if-no-files-found: error
+          retention-days: 7
 
   desktop-publish:
     name: Publish Desktop Channel
@@ -1834,7 +1859,7 @@ jobs:
     name: Smoke Packaged Desktop ${{ matrix.smoke }}
     needs: [release-plan, desktop-build]
     if: |
-      !inputs.windows_signing_check &&
+      !inputs.windows_signing_check && !inputs.macos_signing_check &&
       needs.release-plan.result == 'success' &&
       needs.desktop-build.result == 'success'
     strategy:
