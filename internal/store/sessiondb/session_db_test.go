@@ -3350,6 +3350,165 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preview replies exactly as their decoded text", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		const sessionID = "sess-outline-preview"
+		db := openTestSessionDB(t, sessionID)
+		text := func(value string) acp.AgentEvent {
+			return acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: value}
+		}
+		thought := acp.AgentEvent{Type: acp.EventTypeThought, Text: "hidden reasoning"}
+		tool := acp.AgentEvent{
+			Type: acp.EventTypeToolCall, ToolCallID: "preview-call", Title: "large output",
+			Raw: json.RawMessage(`{"rawInput":{"path":"` + strings.Repeat("tool payload ", 4096) + `"}}`),
+		}
+		chunks := make([]acp.AgentEvent, 0, 200)
+		for i := range 200 {
+			chunks = append(chunks, text(fmt.Sprintf("%d ", i%10)))
+		}
+		var input []SessionEvent
+		for i, reply := range [][]acp.AgentEvent{
+			{tool},
+			{thought, text("before the tool"), tool, text("after the tool")},
+			{text(strings.Repeat("é", 160))},
+			{text(strings.Repeat("é", 160) + " \n ")},
+			{text(strings.Repeat("é", 161))},
+			{text(strings.Repeat(" ", 400) + "late text"), tool, text("  next part  ")},
+			chunks,
+		} {
+			turn := fmt.Sprintf("preview-%d", i)
+			events := append([]acp.AgentEvent{{Type: acp.EventTypeUserMessage, Text: "question"}}, reply...)
+			events = append(events, acp.AgentEvent{
+				Type: acp.EventTypeDone, StopReason: string(acp.PromptStopReasonEndTurn),
+			})
+			for _, event := range events {
+				event.SessionID, event.TurnID = sessionID, turn
+				event.Timestamp = time.Date(2026, 12, 24, 12, 0, i, 0, time.UTC)
+				input = append(input, canonicalStoreEvent(t, event, "coder"))
+			}
+		}
+		// The euro sign is split between two stored chunks.
+		at := time.Date(2026, 12, 24, 12, 1, 0, 0, time.UTC)
+		input = append(input, canonicalStoreEvent(t, acp.AgentEvent{
+			Type: acp.EventTypeUserMessage, SessionID: sessionID, TurnID: "preview-runes", Text: "question", Timestamp: at,
+		}, "coder"))
+		for _, content := range []string{strings.Repeat("a", 159), "\xe2\x82", "\xac", "\xff tail"} {
+			input = append(input, SessionEvent{
+				TurnID: "preview-runes", Type: acp.EventTypeAgentMessage, AgentName: "coder", Content: content, Timestamp: at,
+			})
+		}
+		for _, event := range input {
+			if err := db.Record(ctx, event); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		assertPreviews := func(label string) {
+			t.Helper()
+			page, err := db.TranscriptPage(ctx, transcript.PageQuery{Limit: 100})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := make([]string, 0, 8)
+			for _, entry := range page.Entries {
+				if entry.Message.Role == transcript.UIRoleAssistant {
+					want = append(want, navigationPreview(transcript.UIMessageText(entry.Message), 160))
+				}
+			}
+			outline, err := db.TranscriptOutline(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := make([]string, 0, len(outline.Entries))
+			for _, entry := range outline.Entries {
+				got = append(got, entry.ReplyPreview)
+			}
+			if len(got) != 8 || !slices.Equal(got, want) {
+				t.Fatalf("%s previews = %q, want %q", label, got, want)
+			}
+		}
+		assertPreviews("part rows")
+
+		// Older projections and rewinds store the complete reply in one JSON document.
+		page, err := db.TranscriptPage(ctx, transcript.PageQuery{Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range page.Entries {
+			var encoder projectionMessageEncoder
+			encoded, err := encoder.encode(&entry.Message)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.db.ExecContext(
+				ctx, `UPDATE transcript_entries SET message_json=?, part_count=0 WHERE start_sequence=?`,
+				encoded, entry.StartSequence,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.db.ExecContext(ctx, `DELETE FROM transcript_entry_parts`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.db.ExecContext(ctx, `UPDATE transcript_projection_state SET generation=generation+1`); err != nil {
+			t.Fatal(err)
+		}
+		assertPreviews("inline rows")
+	})
+
+	t.Run("Should read a settled reply once per generation while another reply streams", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		const sessionID = "sess-outline-reuse"
+		db := openTestSessionDB(t, sessionID)
+		record := func(turn, eventType, text string) {
+			t.Helper()
+			event := acp.AgentEvent{
+				Type: eventType, SessionID: sessionID, TurnID: turn, Text: text,
+				Timestamp: time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC),
+			}
+			if err := db.Record(ctx, canonicalStoreEvent(t, event, "coder")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		assertReplies := func(want ...string) {
+			t.Helper()
+			outline, err := db.TranscriptOutline(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := make([]string, 0, len(outline.Entries))
+			for _, entry := range outline.Entries {
+				got = append(got, entry.ReplyPreview)
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("reply previews = %q, want %q", got, want)
+			}
+		}
+		record("settled", acp.EventTypeUserMessage, "first")
+		record("settled", acp.EventTypeAgentMessage, "settled reply")
+		record("settled", acp.EventTypeDone, "")
+		record("active", acp.EventTypeUserMessage, "second")
+		assertReplies("settled reply", "")
+
+		// A direct edit keeps the revision, so only a new read of the reply can show it.
+		if _, err := db.db.ExecContext(
+			ctx, `UPDATE transcript_entry_parts SET content='reread' WHERE content='settled reply'`,
+		); err != nil {
+			t.Fatal(err)
+		}
+		record("active", acp.EventTypeAgentMessage, "str")
+		assertReplies("settled reply", "str")
+		record("active", acp.EventTypeAgentMessage, "eamed")
+		assertReplies("settled reply", "streamed")
+
+		if _, err := db.db.ExecContext(ctx, `UPDATE transcript_projection_state SET generation=generation+1`); err != nil {
+			t.Fatal(err)
+		}
+		assertReplies("reread", "streamed")
+	})
+
 	t.Run(
 		"Should migrate projected display facts without changing transcript identity or event content",
 		func(t *testing.T) {
