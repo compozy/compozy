@@ -261,7 +261,7 @@ Cada bloco tem um `role` que indica a finalidade dele. O host web encontra o blo
 | `activity` | `entries`    | `timeline`               | Sim         | `lanes`, `range`, `part`, `next`, `spans` para os turnos e `marks` para as mensagens                                   |
 | `activity` | `pairs`      | `graph`                  | Não         | `nodes`, `edges` com `from`, `to`, `weight`, `part`                                                                    |
 | `activity` | `tokens`     | `list`                   | Não         | Linhas: `id`, `title` (membro), `group`, `model`, `status`, `code`, `tokens`                                           |
-| `messages` | `feed`       | `feed`                   | Sim         | `id`, `window`, itens com `number`, `time`, `author`, `kind`, `to`, `reply_to`, `headline`, `receipts`                 |
+| `messages` | `feed`       | `feed`                   | Sim         | `id`, `window`, itens com `number`, `time`, `author`, `kind`, `to`, `reply_to`, `headline`, `receipts`, `status`       |
 | `messages` | `composer`   | `composer`               | Não         | Os campos do bloco                                                                                                     |
 | `members`  | `team`       | `list`                   | Sim         | Os campos de `team` em `overview`, além de `subtitle`, `parent`, `waiting_for`, `cause`, `tokens`, `actions`           |
 | `members`  | `run`        | `timeline`               | Não         | Como em `overview`                                                                                                     |
@@ -278,6 +278,7 @@ Alguns valores da tabela têm um significado fixo:
 - `tiles`: o valor de `work_time` está em milissegundos. Coloque o mesmo tempo como texto em `hint`. Quando houver um limite de tokens, envie `tokens` também com o valor 0.
 - `tokens`: uma linha pode ter o `code` `unassigned` ou `unreported`. `unassigned` contém os tokens de um membro que nenhum turno informou. `unreported` é um membro sem relatório de tokens, e a linha dele não tem `tokens`.
 - `entries`: defina o `status` de uma raia apenas para um membro que saiu. Use `finished` quando o membro entregou o relatório da tarefa e `left` quando não entregou.
+- `feed`: defina o `status` de um item como `open` para uma pergunta que espera o operador. Envie o item sem `status` quando a pergunta fechar. A linha da pergunta em `needs` tem o mesmo `id` que o `key` do item.
 
 Uma aba usa a visualização de equipe quando tem todos os blocos obrigatórios. Se faltar algum, essa aba usa os blocos padrão e as outras não mudam. A visualização de equipe ignora um `role` desconhecido.
 

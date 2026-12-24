@@ -27,6 +27,7 @@ func attachActivityMessages(
 		subject = panelMention{From: selection.node}
 	}
 	query := selection.messageQuery(panelMessageQuery{limit: 50, budget: activityMessagesBytes}, r.locale)
+	query.questions = r.questions
 	page, err := readPanelMessages(ctx, db, r.SwarmID, query)
 	if err != nil {
 		return err

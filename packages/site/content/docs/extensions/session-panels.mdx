@@ -319,7 +319,7 @@ blocks. Keep the visible text of each block.
 | `activity` | `entries`    | `timeline`               | Yes      | `lanes`, `range`, `part`, `next`, `spans` for turns and `marks` for messages                                     |
 | `activity` | `pairs`      | `graph`                  | No       | `nodes`, `edges` with `from`, `to`, `weight`, `part`                                                             |
 | `activity` | `tokens`     | `list`                   | No       | Rows: `id`, `title` (member), `group`, `model`, `status`, `code`, `tokens`                                       |
-| `messages` | `feed`       | `feed`                   | Yes      | `id`, `window`, items with `number`, `time`, `author`, `kind`, `to`, `reply_to`, `headline`, `receipts`          |
+| `messages` | `feed`       | `feed`                   | Yes      | `id`, `window`, items with `number`, `time`, `author`, `kind`, `to`, `reply_to`, `headline`, `receipts`, `status`|
 | `messages` | `composer`   | `composer`               | No       | The fields of the block                                                                                          |
 | `members`  | `team`       | `list`                   | Yes      | The fields of `team` in `overview`, and `subtitle`, `parent`, `waiting_for`, `cause`, `tokens`, `actions`        |
 | `members`  | `run`        | `timeline`               | No       | As in `overview`                                                                                                 |
@@ -343,6 +343,9 @@ Some values in the table have a fixed meaning:
   that no turn reported. `unreported` is a member without a token report, and its row has no `tokens`.
 - `entries`: set the `status` of a lane only for a member that left. Use `finished` when the member
   reported its task, and `left` when it did not.
+- `feed`: set the `status` of an item to `open` for a question that waits for the operator. Send the item
+  without `status` when the question closes. The row of the question in `needs` has the same `id` as the `key` of
+  the item.
 
 A tab uses the team view when it has all its required blocks. Without one of them, that tab uses the
 standard blocks and the other tabs do not change. The team view ignores an unknown role.

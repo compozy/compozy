@@ -141,6 +141,7 @@ func withMemberMessages(
 		authored:  true,
 		itemLimit: memberMessageBytes,
 		budget:    memberHistoryBytes,
+		questions: r.questions,
 	})
 	if err != nil {
 		return nil, err
