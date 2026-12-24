@@ -2212,7 +2212,7 @@ func TestInstanceCallApproval(t *testing.T) {
 				`{"type":"object","properties":{"enabled":{"type":"boolean"},"dry_run":{"type":"boolean"},` +
 					`"mode":{"type":"string","enum":["run","dry_run","read_preview"]},` +
 					`"action":{"type":"string"},"name":{"type":"string"},"inputs":{"type":"object"},` +
-					`"force":{"type":"boolean"}},` +
+					`"force":{"type":"boolean"},"kind":{"type":"string"}},` +
 					`"additionalProperties":false}`,
 			)
 			provider := providerWithDescriptors(d.Source, d)

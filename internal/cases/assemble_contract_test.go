@@ -115,8 +115,13 @@ func TestCasePathContract(t *testing.T) {
 		if actual := got.State; actual != "delivered" {
 			t.Fatalf("got.State = %#v, want %#v", actual, "delivered")
 		}
-		if actual := len(got.Links); actual != 0 {
-			t.Fatalf("len(got.Links) = %d, want zero", actual)
+		for _, link := range got.Links {
+			if link.Kind != kindReturned || link.To != investigator.CallerAttemptID {
+				t.Fatalf("got link %#v, want only returns to the caller", link)
+			}
+		}
+		if actual := len(got.Links); actual != 2 {
+			t.Fatalf("len(got.Links) = %d, want one return per completed sibling", actual)
 		}
 		assertCaseTotals(t, &got)
 	})
