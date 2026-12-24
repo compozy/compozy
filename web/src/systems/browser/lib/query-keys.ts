@@ -49,6 +49,9 @@ export const browserKeys = {
   /** Every sign-in request of a workspace, alone or listed. */
   logins: (s: BrowserScope) => [...root(s), "login"] as const,
   login: (s: BrowserScope, tab: string, id: string) => [...root(s), "login", tab, id] as const,
+  /** Apart from `login`, because an older answer of that key can still say that the request waits. */
+  loginAfterImport: (s: BrowserScope, tab: string, id: string) =>
+    [...root(s), "login", tab, id, "after-import"] as const,
   /** Without a session, the pending requests of every session. */
   pendingLogins: (s: BrowserScope, session?: string) =>
     [...root(s), "login", "pending", ...(session === undefined ? [] : [session])] as const,

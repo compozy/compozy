@@ -2425,13 +2425,16 @@ func TestImportedLoginShutdown(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			// The shutdown saves the open tab. The database stays outside the fake clock.
+			base, _, op, _ := loginService(t)
 			synctest.Test(t, func(t *testing.T) {
 				jar := slowJar{testJarClient{jar: &testJar{runtime: jarHeadless}, process: make(chan struct{})}}
 				m := NewService(&ServiceConfig{
+					Database:    base.cfg.Database,
 					OpenIdleJar: func(headless.Profile) (IdleJar, bool) { return jar, true },
 				})
 				lease := func(profile string) *ProfileLease {
-					l, err := m.cfg.Runtime.state.leases.For(ProcessKey{"p", profile}, 1)
+					l, err := m.cfg.Runtime.state.leases.For(ProcessKey{op.ProfileID, profile}, 1)
 					requireOK(t, err)
 					l.logins = newLoginJar(RuntimeHeadless, jar)
 					l.logins.held[alphaSite] = heldLogin{}
@@ -2440,7 +2443,6 @@ func TestImportedLoginShutdown(t *testing.T) {
 				// The first jar has an open page. The last page of the second jar closed before.
 				open, closed := lease(profileDefault), lease(profileAgents)
 				closed.idle = closed.logins
-				op := Actor{Kind: ActorHuman, ID: "operator", IsOperator: true, ProfileID: "p", WorkspaceID: "ws"}
 				tab := m.newLiveTab(op, "tab", OpenRequest{Runtime: RuntimeHeadless, BrowserProfile: profileDefault})
 				page := &servicePage{}
 				tab.driver, tab.control, tab.lease = page, NewSessionControl(page), open
@@ -2448,6 +2450,7 @@ func TestImportedLoginShutdown(t *testing.T) {
 				tab.watchDone = tab.media.life.Done()
 				tab.ready, tab.opening = true, false
 				m.tabs[tab.id] = tab
+				requireOK(t, m.persist(t.Context(), tab, saveNewTab))
 				_, err := open.Acquire(tab.pageKey(), RuntimeHeadless, false)
 				requireOK(t, err)
 				release := func() {}
