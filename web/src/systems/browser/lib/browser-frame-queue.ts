@@ -25,6 +25,7 @@ export class BrowserFrameQueue {
     while (this.waiting) {
       const next = this.waiting;
       this.waiting = undefined;
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop -- one picture at a time is the point: a picture that arrives during the decode replaces the one that waits.
       await this.show(next);
     }
     this.busy = false;
