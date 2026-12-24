@@ -167,6 +167,8 @@ A streamed page accepts only loopback origins. The daemon reads a separate TLS c
 The desktop app stores native decisions. If the relay loses the answer, read the tab before another attempt.
 
 ## Native input and dialogs
+The User-Agent header and `navigator.userAgent` report the Chromium version. Client hints identify Chromium.
+Browser preserves automation signals such as `navigator.webdriver`.
 
 A native action waits for a two-second pause in operator input outside the page.
 For `browser_operator_typing`, retry only if `retryable` is true. Inspect the page after any possible effect.
