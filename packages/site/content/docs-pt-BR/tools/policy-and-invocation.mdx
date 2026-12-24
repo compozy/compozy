@@ -73,6 +73,8 @@ Use diagnósticos por escopo nos seguintes casos.
 - O conjunto de ferramentas de um agente é mais restrito que o disponível para o operador.
 - Uma decisão de política depende do contexto da sessão ativa.
 
+Uma ferramenta com a visibilidade `operator` é exclusiva para pessoas. No shell de uma sessão gerenciada, os comandos `compozy tool` e `compozy extension exec` tratam quem chama como um agente. Uma chamada à ferramenta retorna `tool_denied` com o motivo `visibility_denied`.
+
 ## Ferramentas que exigem aprovação
 
 Algumas ferramentas exigem aprovação antes da execução. Nesse caso, o descritor e os diagnósticos devem indicar o que falta para a chamada. Você pode informar um token de aprovação de uso único.
