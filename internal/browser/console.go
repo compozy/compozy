@@ -82,9 +82,9 @@ func (t *liveTab) consoleEvent(event CDPEvent) error {
 		StackTrace       consoleStack
 		ExceptionDetails exceptionDetails
 		Entry            struct {
-			Level, Source, Text, URL string
-			LineNumber               *int
-			StackTrace               consoleStack
+			Level, Source, Category, Text, URL string
+			LineNumber                         *int
+			StackTrace                         consoleStack
 		}
 	}
 	if err := json.Unmarshal(event.Params, &p); err != nil {
@@ -111,7 +111,11 @@ func (t *liveTab) consoleEvent(event CDPEvent) error {
 		ex.StackTrace.apply(&e)
 	case "Log.entryAdded":
 		entry := p.Entry
-		if entry.Level != eventError || entry.Source == "network" {
+		// Chromium can report a CORS failure under the request's source.
+		if entry.Category == "cors" {
+			entry.Source = "security"
+		}
+		if entry.Level != eventError || entry.Source == logNetwork {
 			return nil
 		}
 		switch entry.Source {

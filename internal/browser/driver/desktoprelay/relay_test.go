@@ -89,6 +89,43 @@ func attach(t *testing.T, r *Relay, s *testSocket) *Driver {
 
 func TestRelay(t *testing.T) {
 	t.Parallel()
+	t.Run("Should await the matching native close only with page dialogs", func(t *testing.T) {
+		t.Parallel()
+		r, s := connect(t, &Hub{})
+		d := attach(t, r, s)
+		closed := make(chan struct{})
+		if err := d.RequestPageClose(t.Context(), closed); err == nil || len(s.frames) != 0 {
+			t.Fatal("The old app received close_page")
+		}
+		r.callbacks.Capabilities = []string{CapabilityPageDialogs}
+		must(t, d.RequestPageClose(t.Context(), closed))
+		if e := <-s.frames; e.Type != "close_page" || e.TabID != "tab" || e.DriverGen != 1 {
+			t.Fatal(e)
+		}
+		d.CancelPageClose()
+		next := make(chan struct{})
+		must(t, d.RequestPageClose(t.Context(), next))
+		<-s.frames
+		must(t, send(t, r, &Envelope{Type: "detached", TabID: "tab", DriverGen: 1, Reason: "closed"}))
+		select {
+		case <-next:
+		default:
+			t.Fatal("The close did not complete")
+		}
+		select {
+		case <-closed:
+			t.Fatal("The app completed a canceled close")
+		default:
+		}
+		must(t, d.Close(t.Context()))
+		must(t, d.Close(t.Context()))
+		if !d.PageClosed() || len(s.frames) != 1 {
+			t.Fatal("The shell must receive one release")
+		}
+		if frame := <-s.frames; frame.Type != envelopeRelease || frame.TabID != "tab" || frame.DriverGen != 1 {
+			t.Fatal(frame)
+		}
+	})
 	t.Run("Should require the matching certificate answer and flag a lost reply", func(t *testing.T) {
 		t.Parallel()
 		r, s := connect(t, &Hub{})

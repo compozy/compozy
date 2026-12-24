@@ -53,6 +53,7 @@ type tabMedia struct {
 	replayMu                   sync.Mutex
 	document                   uint64
 	answering                  *Dialog
+	closeRequest               *pageClose
 	transfers                  chan mediaTransfer
 	streamEpoch                uint64
 	journal                    interactionJournal
@@ -273,6 +274,7 @@ func (t *liveTab) dialogEvent(ctx context.Context, e CDPEvent, p *pageEvent) err
 		dialog.DialogID = "dlg_" + rand.Text()
 		dialog.DocumentGen = t.media.document
 	}
+	t.closeDialogLocked(dialog)
 	t.media.answering = nil
 	resume := t.pageDialogLocked() && dialog == nil
 	wasWaiting := t.waitingForInputLocked()
@@ -364,6 +366,10 @@ func (t *liveTab) submitDialog(
 		t.mu.Unlock()
 		return err
 	}
+	intent := t.media.closeRequest
+	if intent != nil && intent.dialog != dialog {
+		intent = nil
+	}
 	t.media.answering = dialog
 	t.mu.Unlock()
 	defer func() {
@@ -381,6 +387,9 @@ func (t *liveTab) submitDialog(
 		}
 		result.Leave = t.leaveResult(dialog, answer, result.Leave)
 		t.finishDialogAnswer(dialog)
+		if intent != nil {
+			return t.finishPageClose(ctx, intent, answer.Accept, result)
+		}
 		return nil
 	}
 	if err := t.answerAuth(ctx, sid, epoch, auth, answer); err != nil {
@@ -468,6 +477,7 @@ func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error)
 	resume := false
 	if main {
 		resume = t.pageDialogLocked()
+		t.closeDialogLocked(nil)
 		t.media.document++
 		t.media.windowOpen = nil
 		t.media.blockedPopups = nil

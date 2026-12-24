@@ -197,7 +197,7 @@ func (t *liveTab) answerPageDialog(
 		defer cancel()
 	}
 	var reply any
-	if guest, ok := t.driver.(interface{ Supports(string) bool }); ok && guest.Supports("page_dialogs") {
+	if guest, ok := t.driver.(interface{ Supports(string) bool }); ok && guest.Supports(pageDialogsCapability) {
 		reply = result
 	}
 	if err := t.driver.Call(ctx, sid, epoch, "Page.handleJavaScriptDialog",

@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	dependentWindow           = "dependent_window"
-	httpAuthCapability string = "http_auth"
+	pageDialogsCapability        = "page_dialogs"
+	dependentWindow              = "dependent_window"
+	httpAuthCapability    string = "http_auth"
 )
 
 type desktopCapabilitiesKey struct{}
@@ -29,7 +30,12 @@ func desktopCapabilities(ctx context.Context) (advertised, negotiated []string) 
 		"page_open",
 		"gesture",
 		"audio_state",
-		"input_lease", "page_dialogs", httpAuthCapability, "hook_workspaces", "page_position", certificateCapability,
+		"input_lease",
+		pageDialogsCapability,
+		httpAuthCapability,
+		"hook_workspaces",
+		"page_position",
+		certificateCapability,
 	}
 	for value := range strings.SplitSeq(header, ",") {
 		name := strings.TrimSpace(value)

@@ -311,7 +311,14 @@ func (d *Driver) startFenceLocked(epoch uint64) {
 func (d *Driver) handleLocked(e *Envelope) error {
 	switch e.Type {
 	case "detached":
-		if e.Reason == "unmounted" {
+		if e.Reason == "closed" && d.pageClose != nil {
+			// Keep the event subscription and the last dialog reply until the manager commits the close.
+			d.pageClosed = true
+			close(d.pageClose)
+			d.pageClose = nil
+			return nil
+		}
+		if e.Reason == "unmounted" || d.pageClosed {
 			return nil
 		}
 		d.invalidateLocked()

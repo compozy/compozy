@@ -73,10 +73,12 @@ func openingCloseView(t *liveTab) TabSnapshot {
 }
 
 func (m *Manager) CloseLife(ctx context.Context, a Actor, id string, life int64) (CloseResult, error) {
-	return m.closeLife(ctx, a, id, life, nil)
+	return m.closeLife(ctx, a, id, life, nil, true)
 }
 
-func (m *Manager) closeLife(ctx context.Context, a Actor, id string, life int64, home *string) (CloseResult, error) {
+func (m *Manager) closeLife(
+	ctx context.Context, a Actor, id string, life int64, home *string, single bool,
+) (CloseResult, error) {
 	out := CloseResult{TabID: id}
 	if id == "" || life < 0 {
 		return out, invalidAction()
@@ -109,6 +111,12 @@ func (m *Manager) closeLife(ctx context.Context, a Actor, id string, life int64,
 	if home != nil && target.view.HomeSessionID != *home {
 		m.mu.Unlock()
 		return out, invalidAction()
+	}
+	if single && a.Kind == ActorHuman && a.IsOperator && target.ready && target.view.Runtime == RuntimeDesktop &&
+		target.view.PendingDialog == nil {
+		if guest, ok := target.tab.driver.(closeGuest); ok && guest.Supports(pageDialogsCapability) {
+			return m.requestCloseLocked(ctx, a, &target, guest)
+		}
 	}
 	reason := CloseByAgent
 	if a.Kind == ActorHuman {
