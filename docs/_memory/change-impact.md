@@ -46,14 +46,15 @@
     navigation that the page started needs the action again (`repeat_action`). While DevTools is open, Electron still shows its own box.
   - `hook_workspaces`: the app asks the daemon for each resource only if a hook applies to the workspace of the tab. A protected port always
     needs a daemon decision. The relay runs at most 32 guard checks, and 8 for one tab.
-  - `page_position` and `certificate_trust`: the daemon side only.
+  - `page_position`: the app restores the saved history of a page, and the daemon restores its scroll position.
+  - `certificate_trust`: the daemon side only.
 - **Logs.** `browser.stream.closed`, `browser.stream.legacy_client`, `browser.density.unavailable`, `browser.server_wait.ended` and
   `browser.certificate.trusted`. None has a credential or a page address with a path.
 - **CI.** `go-integration.yml` gets a stream report on Linux, macOS and Windows. The web E2E lane keeps the browser stream trace.
 - **Web and docs.** The `browser` catalog has all new text in both locales, and three `desktop_dialog` messages are deleted. Both site locales
   update `browser/index`, `browser/automation` and `browser/settings`, and add `cli/browser/trust-certificate`. The official skill updates
   `browser.md` and `native-tools.md`. Release note: `.release-notes/browser-quality.md`.
-- **Open slices.** Update this entry when they land: the desktop side of `page_position` (S11) and of `certificate_trust` (S12).
+- **Open slices.** Update this entry when it lands: the desktop side of `certificate_trust` (S12).
 - **QA.** `BR-browser-reconnect-remote-viewer`, `BR-browser-take-control`, `BR-browser-keyboard-shortcuts`, `BR-browser-wake-on-error`,
   `BR-browser-guard-navigation`, `BR-browser-use-page-files`, `BR-browser-restore-window`, `BR-browser-open-worktree-server`,
   `BR-browser-review-style-preview`, `BR-browser-switch-runtime`, `BR-browser-send-annotation` and `BR-browser-move-between-displays` have new
