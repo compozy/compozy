@@ -338,5 +338,8 @@
     "session_list_subagent_title_copied": "Subagent title copied",
     "session_list_copy_subagent_title_failed": "Couldn't copy the subagent title",
     "session_list_ids_copied": "IDs copied",
-    "session_list_copy_ids_failed": "Couldn't copy the IDs"
+    "session_list_copy_ids_failed": "Couldn't copy the IDs",
+    "session_list_always_on_agents": "always-on agents",
+    "session_list_always_on_shelf": "Always-on agents",
+    "session_list_showing_always_on_agents": "Showing always-on agents"
 }

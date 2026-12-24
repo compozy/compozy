@@ -42,6 +42,9 @@ func (c *Client) ListSessions(ctx context.Context, params ListSessionsParams) (*
 	if params.ExcludeInstanceMain != nil {
 		query.Set("exclude_instance_main", strconv.FormatBool(*params.ExcludeInstanceMain))
 	}
+	if params.InstanceThreads != nil {
+		query.Set("instance_threads", *params.InstanceThreads)
+	}
 	if params.ExcludeFinishedAutomation != nil {
 		query.Set("exclude_finished_automation", strconv.FormatBool(*params.ExcludeFinishedAutomation))
 	}

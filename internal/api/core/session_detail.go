@@ -54,6 +54,10 @@ func (h *BaseHandlers) GetSessionByID(c *gin.Context) {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
+	if err := h.withInstanceThreadMain(c.Request.Context(), &payload); err != nil {
+		h.respondError(c, StatusForSessionError(err), err)
+		return
+	}
 	if !skipMCPSummary {
 		if err := h.withSessionMCPSummary(c.Request.Context(), &payload); err != nil {
 			h.respondError(c, StatusForSessionError(err), err)
@@ -97,5 +101,35 @@ func (h *BaseHandlers) withSessionFolder(ctx context.Context, payload *contract.
 		return fmt.Errorf("api: read folder for session %q: %w", payload.ID, err)
 	}
 	payload.FolderID = folderID
+	return nil
+}
+
+// instanceThreadMainReader names the main of the always-on thread that holds a session.
+type instanceThreadMainReader interface {
+	InstanceThreadMainSessionID(ctx context.Context, sessionID string) (string, error)
+}
+
+// withInstanceThreadMain decorates a single-session detail read with the main of the always-on
+// thread that holds the session, by the catalog's instance_threads membership, so clients need
+// not walk ancestors a deleted continuation no longer serves. Without always-on instances it is
+// empty; an instance store that cannot answer leaves it unset, and a failed read fails the detail
+// read like the folder placement.
+func (h *BaseHandlers) withInstanceThreadMain(ctx context.Context, payload *contract.SessionPayload) error {
+	if payload == nil || payload.ID == "" {
+		return nil
+	}
+	mainID := ""
+	if h.AgentInstances != nil && h.AgentInstances.Store != nil {
+		reader, ok := h.AgentInstances.Store.(instanceThreadMainReader)
+		if !ok {
+			return nil
+		}
+		id, err := reader.InstanceThreadMainSessionID(ctx, payload.ID)
+		if err != nil {
+			return fmt.Errorf("api: read always-on thread main for session %q: %w", payload.ID, err)
+		}
+		mainID = id
+	}
+	payload.InstanceThreadMainSessionID = &mainID
 	return nil
 }

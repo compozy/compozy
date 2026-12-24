@@ -26,6 +26,13 @@ type SessionListFacets struct {
 	WorkspaceMatch SessionFacetMatch `json:"workspace_match,omitempty"`
 	// WorkspaceScopeIDs bounds the population before negating a project selection.
 	WorkspaceScopeIDs []string `json:"workspace_scope_ids,omitempty"`
+	// InstanceThreads removes (exclude) or keeps only (only) the sessions of the
+	// threads seeded by InstanceThreadMainIDs; empty includes them. The session
+	// layer sets both on the durable query only, so cursors never carry them.
+	// They live here because SessionCatalogPageQuery is passed by value and sits
+	// at the hugeParam size limit.
+	InstanceThreads       SessionInstanceThreads `json:"-"`
+	InstanceThreadMainIDs []string               `json:"-"`
 }
 
 func (facets *SessionListFacets) MatchesKind(kind string) bool {

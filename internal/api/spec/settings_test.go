@@ -411,6 +411,7 @@ func TestSettingsRoutesAndSchemas(t *testing.T) {
 			"tight", "default", "relaxed", "wide",
 		)
 		assertEnumValues(t, propertySchema(t, shellSessionsSchema, "group_by"), "none", "project", "profile")
+		assertEnumValues(t, propertySchema(t, shellSessionsSchema, "always_on"), "inline", "strip", "drawer")
 		assertEnumValues(
 			t,
 			propertySchema(t, shellSessionsSchema, "sort"),

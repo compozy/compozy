@@ -27,7 +27,7 @@ def run(*args):
 
 
 def changed_proto_paths():
-    """Return changed web-relative draft/flow paths for PRs, or None to check all."""
+    """Return changed web-relative prototype/draft/flow paths for PRs, or None to check all."""
     if os.environ.get('GITHUB_EVENT_NAME') != 'pull_request':
         return None
     event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
@@ -36,7 +36,7 @@ def changed_proto_paths():
         run('git', 'fetch', '--no-tags', '--depth=1', '--filter=blob:none', 'origin', base)
         proc = subprocess.run(
             ['git', 'diff', '--name-only', '--no-renames', base, 'HEAD', '--',
-             'web/src/drafts/', 'web/flows/'],
+             'web/src/drafts/', 'web/flows/', ':(glob)web/src/**/*.proto.tsx'],
             check=True, capture_output=True, text=True,
         )
     except subprocess.CalledProcessError:
@@ -66,6 +66,8 @@ def verify_protos():
     if changed == []:
         return
     slugs = set()
+    # The coverage rule below is only for drafts, so component prototypes have their own set.
+    component_slugs = set()
     flows = set()
     files = set(changed or ())
     for rel in files:
@@ -74,6 +76,9 @@ def verify_protos():
             slugs.add(parts[2])
         elif len(parts) >= 2 and parts[0] == 'flows' and rel.endswith('.flow.ts'):
             flows.add(Path(rel).name.removesuffix('.flow.ts'))
+        elif rel.endswith('.proto.tsx'):
+            name = parts[-1].removesuffix('.proto.tsx')
+            component_slugs.add(parts[-2] if name == 'index' else name)
 
     code, report = parse_proto_json(['bun', 'run', 'proto', 'check', '--json'])
     if report.get('error'):
@@ -83,7 +88,7 @@ def verify_protos():
     if changed is not None:
         problems = [
             p for p in problems
-            if p.get('file') in files or p.get('slug') in slugs or p.get('flow') in flows
+            if p.get('file') in files or p.get('slug') in slugs | component_slugs or p.get('flow') in flows
         ]
     if problems or (changed is None and code != 0):
         print(json.dumps({'problems': problems}, indent=2), file=sys.stderr)

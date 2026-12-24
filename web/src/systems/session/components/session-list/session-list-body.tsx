@@ -49,6 +49,8 @@ import { summarizeLabelSourceHealth } from "../../lib/session-label-source-healt
 import { computerFilterParams } from "../../lib/session-list-filter";
 import { SessionLabelSourceNotices } from "../session-labels/session-label-source-notices";
 import { SessionListTogetherLabelSectionsBody } from "./session-list-together-label-sections";
+import { collectTogetherFooterExclusions } from "../../lib/session-list-together-footer";
+import { SessionListAlwaysOnTop } from "./session-list-always-on-placement";
 
 type SessionListFolderLayoutModel = ReturnType<typeof useSessionListFolderLayout>;
 
@@ -227,14 +229,24 @@ export function SessionListSingleBody(props: SessionListSingleBodyProps) {
     mode: "list",
     computerId: props.view.computerId ?? LOCAL_COMPUTER_ID,
   });
+  // A headerless list's top drawer or strip sits after the Pinned section (US-006 AC-1).
+  const withTop = {
+    ...props,
+    pinnedSection: (
+      <>
+        {props.pinnedSection}
+        <SessionListAlwaysOnTop rows={props} />
+      </>
+    ),
+  };
   const body = props.view.labelView?.groupBy ? (
     <SessionListLabelSectionsBody {...props} />
   ) : props.view.groupBy !== "none" ? (
     <SessionListGroupedBody {...props} />
   ) : props.folders.sections && props.folders.layout && !props.readOnly ? (
-    <SessionListSectionsBody {...props} />
+    <SessionListSectionsBody {...withTop} />
   ) : (
-    <SessionListFlatBody {...props} />
+    <SessionListFlatBody {...withTop} />
   );
   if (!labelHealth.active) return body;
   return (
@@ -269,23 +281,6 @@ export interface SessionListMultiComputerBodyProps {
   sessionActions: SessionLifecycleActionHandlers;
   testIdPrefix: string;
   onOpenComputerDetails?: (computerId: string) => void;
-}
-
-function collectTogetherFooterExclusions(
-  together: boolean,
-  sources: readonly ComputerSessionsSource[]
-) {
-  const footerFailedIds = new Set<string>();
-  const footerLoadingIds = new Set<string>();
-  const footerUncountedNames = new Set<string>();
-  if (together) {
-    for (const source of sources) {
-      if (source.read === "failed" || source.read === "denied") footerFailedIds.add(source.key);
-      if (source.read === "connecting") footerLoadingIds.add(source.key);
-      if (source.read !== "ok") footerUncountedNames.add(source.name);
-    }
-  }
-  return { footerFailedIds, footerLoadingIds, footerUncountedNames };
 }
 
 function SessionListMultiComputerContent(

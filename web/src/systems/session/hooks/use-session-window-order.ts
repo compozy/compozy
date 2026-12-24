@@ -4,6 +4,7 @@ import { useSelector } from "@xstate/store-react";
 import { useWorktreeScopeId } from "@/hooks/use-window-scope";
 
 import type {
+  SessionListAlwaysOnPlacement,
   SessionListComputerLayout,
   SessionListGroupBy,
   SessionListSort,
@@ -18,11 +19,14 @@ export interface SessionWindowOrder {
   groupBy: SessionListGroupBy;
   /** How remote computers share the window: Together or Separate (seed from `shell.sessions.computers`). */
   computers: SessionListComputerLayout;
+  /** Where always-on agents render in this window's List (seed from `shell.sessions.always_on`). */
+  alwaysOn: SessionListAlwaysOnPlacement;
   /** Per-window computer filter: `"all"`, `"local"`, or a remote computer id. */
   computerScope: SessionWindowComputerScope;
   setSort: (sort: SessionListSort) => void;
   setGroupBy: (groupBy: SessionListGroupBy) => void;
   setComputers: (computers: SessionListComputerLayout) => void;
+  setAlwaysOn: (alwaysOn: SessionListAlwaysOnPlacement) => void;
   setComputerScope: (computerScope: SessionWindowComputerScope) => void;
 }
 
@@ -45,10 +49,12 @@ export function useSessionWindowOrder(): SessionWindowOrder {
     sort: stored.sort ?? seed.sort,
     groupBy: stored.groupBy ?? seed.groupBy,
     computers: stored.computers ?? seed.computers,
+    alwaysOn: stored.alwaysOn ?? seed.alwaysOn,
     computerScope: stored.computerScope,
     setSort: sort => sessionSidebarStore.trigger.sortChanged({ scopeId, sort }),
     setGroupBy: groupBy => sessionSidebarStore.trigger.groupByChanged({ scopeId, groupBy }),
     setComputers: computers => sessionSidebarStore.trigger.computersChanged({ scopeId, computers }),
+    setAlwaysOn: alwaysOn => sessionSidebarStore.trigger.alwaysOnChanged({ scopeId, alwaysOn }),
     setComputerScope: computerScope =>
       sessionSidebarStore.trigger.computerScopeChanged({ scopeId, computerScope }),
   };

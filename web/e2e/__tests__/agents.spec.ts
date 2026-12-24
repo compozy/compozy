@@ -380,6 +380,80 @@ test.describe("always-on agent vocabulary", () => {
     });
   });
 
+  // always-on-placement E2E-001 (#2471 US-001, US-003, US-007): the Drawer tucks the project's
+  // agents behind one header toggle that stays open across a reload, and the Always-on shelf lists
+  // the agents alone.
+  test("always-on placement: the Drawer holds the agents and the shelf lists them alone", async ({
+    appPage,
+    runtime,
+  }) => {
+    await createAlwaysOnAgent(appPage, runtime, "drawer-captain");
+    await createAlwaysOnAgent(appPage, runtime, "drawer-scout");
+    await ensureProjectWorkspace(appPage, runtime);
+    const workspace =
+      runtime.seeded.workspace ??
+      (runtime.paths && (await runtime.resolveWorkspace(runtime.paths.workspaceDir)));
+    if (!workspace) throw new Error("The session catalog needs a workspace.");
+    const mains: string[] = [];
+    const own: string[] = [];
+    for (const agent of ["drawer-captain", "drawer-scout"]) {
+      const { instance } = await runtime.requestJSON<{ instance: { main_session_id: string } }>(
+        "/api/agent-instances",
+        { method: "POST", body: JSON.stringify({ agent, workspace: workspace.id }) }
+      );
+      mains.push(instance.main_session_id);
+      const { session } = await runtime.requestJSON<{ session: { id: string } }>("/api/sessions", {
+        method: "POST",
+        body: JSON.stringify({ agent_name: agent, workspace: workspace.id }),
+      });
+      own.push(session.id);
+    }
+
+    await appPage.goto(runtime.url("/sessions"), { waitUntil: "domcontentloaded" });
+    const win = appWindow(appPage, "session");
+    await win.getByRole("group", { name: "View" }).getByRole("button", { name: "List" }).click();
+    const row = (id: string) => win.locator(`[data-testid$="-session-${id}"]`);
+    for (const id of [...own, ...mains]) await expect(row(id)).toBeVisible();
+
+    await test.step("View options → Drawer tucks the agents behind the header toggle", async () => {
+      await win.locator('[data-testid$="-view-options-trigger"]').first().click();
+      await appPage.getByRole("menuitemradio", { name: "Drawer" }).click();
+      await appPage.keyboard.press("Escape");
+      const drawer = win.getByRole("button", { name: /^Always-on agents, 2, collapsed/ });
+      await expect(drawer).toBeVisible();
+      for (const id of own) await expect(row(id)).toBeVisible();
+      for (const id of mains) await expect(row(id)).toHaveCount(0);
+
+      await drawer.click();
+      const open = win.getByRole("button", { name: /^Always-on agents, 2, expanded/ });
+      await expect(open).toHaveAttribute("aria-expanded", "true");
+      const block = win.locator(`[id="${await open.getAttribute("aria-controls")}"]`);
+      for (const id of mains)
+        await expect(block.locator(`[data-testid$="-session-${id}"]`)).toBeVisible();
+    });
+
+    await test.step("the window keeps Drawer and the open drawer across a reload", async () => {
+      await appPage.reload({ waitUntil: "domcontentloaded" });
+      await completeOnboardingIfPrompted(sessionLifecycleSelectors(appPage));
+      const open = win.getByRole("button", { name: /^Always-on agents, 2, expanded/ });
+      await expect(open).toBeVisible();
+      for (const id of mains) await expect(row(id)).toBeVisible();
+    });
+
+    await test.step("the Always-on shelf lists only the agents", async () => {
+      const shelf = win.locator('[data-testid$="-always-on-shelf"]').first();
+      await expect(shelf).toHaveAccessibleName(/^Always-on agents, 2/);
+      await shelf.click();
+      await expect(shelf).toHaveAttribute("aria-pressed", "true");
+      const body = win.locator('[data-testid$="-always-on-agents"]').first();
+      for (const id of mains)
+        await expect(body.locator(`[data-testid$="-session-${id}"]`)).toBeVisible();
+      for (const id of own) await expect(row(id)).toHaveCount(0);
+      await shelf.click();
+      for (const id of own) await expect(row(id)).toBeVisible();
+    });
+  });
+
   test("E2E-002: the setup rows and pages use one noun, and old slugs still open them", async ({
     appPage,
     runtime,

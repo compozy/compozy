@@ -110,6 +110,7 @@ func sessionCatalogListParameters() []ParameterSpec {
 		sessionAncestorScopeQueryParam(),
 		boolQueryParam("skip_total", "Omit the exact catalog count for a bounded cursor read"),
 		boolQueryParam("exclude_instance_main", "Exclude always-on main sessions from the page and its total"),
+		sessionInstanceThreadsQueryParam(),
 		boolQueryParam("exclude_finished_automation", finishedAutomationParamDescription),
 		boolQueryParam("exclude_automation", automationParamDescription),
 		enumQueryParam(
@@ -371,6 +372,7 @@ func sessionCatalogFacetsOperation() OperationSpec {
 		Transports:  []Transport{TransportHTTP, TransportUDS},
 		Parameters: withProfileScope(append([]ParameterSpec{
 			boolQueryParam("exclude_instance_main", "Exclude always-on main sessions from all session counts"),
+			sessionInstanceThreadsQueryParam(),
 			boolQueryParam("exclude_finished_automation", finishedAutomationParamDescription),
 			boolQueryParam("exclude_automation", automationFacetsParamDescription),
 			queryParam("workspace_id", "Workspace id or path", false),
@@ -449,4 +451,16 @@ func sessionCatalogListResponses() []ResponseSpec {
 		},
 		{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 	}
+}
+
+// sessionInstanceThreadsQueryParam documents the always-on thread mode shared by
+// the catalog page and its facets.
+func sessionInstanceThreadsQueryParam() ParameterSpec {
+	return enumQueryParam(
+		"instance_threads",
+		"Include (default), exclude, or keep only always-on instance threads: each always-on main session "+
+			"and the sessions nested under it. Forks and continuations of a main are not part of its thread. "+
+			"exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value.",
+		contract.SessionCatalogInstanceThreadsValues(),
+	)
 }
