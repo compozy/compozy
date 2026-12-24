@@ -3,13 +3,14 @@
 // different messages, and a hidden tab plays nothing. One step of the clock costs the same for each
 // number of members.
 // The real tab, stores and mappers run. The panel connection is replaced at the parts store.
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { MotionConfig } from "motion/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ActivityTab } from "../components/team/activity/activity-tab";
 import { ActivityView } from "../components/team/activity/activity-view";
 import { TeamPartsContext } from "../contexts/team-parts-context";
+import { useTeamNow } from "../hooks/use-team-now";
 import { formatTeamClock } from "../lib/team-run/format";
 import type {
   ActivityTarget,
@@ -350,6 +351,64 @@ describe("timeline of the run [US-007]", () => {
     expect(
       chart.getByRole("button", { name: new RegExp(`${FIRST}.*${SECOND}.*Talk 2`) })
     ).toBeVisible();
+  });
+});
+
+describe("members of the newest frame [US-007]", () => {
+  it("Should show who left and who came after the roster of another tab", () => {
+    // Overview sent the roster while the first member worked. This tab has newer lanes and turns.
+    const roster = WORKING_RUN.members.flatMap(member =>
+      member.name === FIRST ? [{ ...member, state: "working" as const, headline: "Old work" }] : []
+    );
+    const activity = frame(0, 12, new Map([[2, FIRST]]));
+    const { timeline } = activity;
+    const turn = { from: timeOf(3), kind: "work" as const };
+    const spans: readonly TeamSpan[] = [
+      ...timeline.spans,
+      { ...turn, id: "turn:gone", member: FIRST, to: timeOf(6), label: "First version" },
+      { ...turn, id: "turn:new", member: SECOND, to: null, label: "New work" },
+    ];
+    const lanes = LANES.map(lane =>
+      lane.id === FIRST ? { ...lane, left: true, reported: true } : lane
+    );
+    renderTab({ ...activity, timeline: { ...timeline, lanes, spans } }, 12, { members: roster });
+
+    screen.getByLabelText(`${FIRST}, Finished`);
+    screen.getByLabelText(`${SECOND}, Working, New work`);
+    show("Timeline");
+    const workers = within(screen.getByTestId("team-moment-workers"));
+    expect(workers.getByText(SECOND)).toBeVisible();
+    expect(workers.queryByText(FIRST)).not.toBeInTheDocument();
+  });
+});
+
+describe("live edge of the run [US-007]", () => {
+  // The program sends the last full minute as the end of an open run.
+  const END = 65;
+  const SECONDS = 1_000;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ["is five minutes slow", -5 * MINUTE, 0],
+    ["is right", 20 * SECONDS, 20 * SECONDS],
+    ["is five minutes fast", 5 * MINUTE, MINUTE],
+  ])("Should follow the program when the browser clock %s", (_, browser, expected) => {
+    vi.setSystemTime(timeOf(END) + browser);
+    const run = { ...WORKING_RUN, activity: frame(0, END, new Map()) };
+    const { result } = renderHook(() => useTeamNow(run, "activity"));
+
+    expect(result.current - timeOf(END)).toBe(expected);
+    act(() => {
+      vi.advanceTimersByTime(3 * SECONDS);
+    });
+    expect(result.current - timeOf(END)).toBe(expected + 3 * SECONDS);
   });
 });
 
