@@ -2,17 +2,16 @@ import { useReducedMotionConfig } from "motion/react";
 import { useState } from "react";
 
 import { useMeasure } from "../../../../hooks/use-measure";
-import { freshOnRoutes, highlightOf, type MapTarget } from "../talk-map-highlight";
-import { drawnPairs, layoutMap, mapHeight } from "../talk-map-layout";
-import { routePairs } from "../talk-map-routes";
-import { keyOfPair, MAX_MAP_PAIRS, pairsAt, pairWeight, type TalkData } from "../talk-model";
+import { useStableList } from "../../../../hooks/use-stable-list";
+import { freshProblems, highlightOf, type MapTarget } from "../talk-map-highlight";
+import { mapHeight } from "../talk-map-layout";
+import { keyOfPair, lastTalkAt, type TalkData } from "../talk-model";
 import type { TalkNode } from "../talk-types";
+import { useTalkDrawing } from "./use-talk-drawing";
 import { type PairEnds, useTalkMapFocus } from "./use-talk-map-focus";
 
 /** Width before the first measurement, so the first render has a real map. */
 const FALLBACK_WIDTH = 640;
-/** With fewer messages than this on the busiest link, no link gets the full width. */
-const FULL_WEIGHT = 4;
 
 export interface UseTalkMapOptions extends TalkData {
   nodes: readonly TalkNode[];
@@ -22,11 +21,14 @@ export interface UseTalkMapOptions extends TalkData {
   onSelectPair?: (pair: PairEnds | null) => void;
 }
 
-/** Layout and highlight of the talk map. The ref stands alone, because the render reads the map. */
+/**
+ * Layout and highlight of the talk map. `map` does not have the clock: it keeps its identity while a
+ * replay moves between two messages. The ref stands alone, because the render reads the map.
+ */
 export function useTalkMap({
-  nodes,
+  nodes: givenNodes,
   messages,
-  pairs,
+  pairs: givenPairs,
   now,
   height,
   freshMs,
@@ -37,31 +39,31 @@ export function useTalkMap({
   const [stageRef, stage] = useMeasure<HTMLDivElement>();
   const [pointed, setPointed] = useState<MapTarget | null>(null);
 
-  const all = pairsAt({ messages, pairs, now });
-  const drawn = drawnPairs(all, nodes, MAX_MAP_PAIRS);
-  // Places come from all pairs, so a node keeps its place while the clock moves.
-  const layout = layoutMap(
+  const nodes = useStableList(givenNodes);
+  const drawing = useTalkDrawing({
     nodes,
-    drawnPairs(pairsAt({ messages, pairs, now: Infinity }), nodes, MAX_MAP_PAIRS),
-    stage.width || FALLBACK_WIDTH,
-    mapHeight(nodes.length, height)
-  );
-  const routes = routePairs(drawn, layout);
+    messages,
+    pairs: givenPairs,
+    until: lastTalkAt(messages, now),
+    width: stage.width || FALLBACK_WIDTH,
+    height: mapHeight(nodes.length, height),
+  });
+  const { pairs, layout, routes } = drawing;
+  const problems = useStableList(freshProblems(messages, routes, now, freshMs));
   const selectedKey = selectedPair ? keyOfPair(selectedPair) : null;
   const selected: MapTarget | null = selectedKey ? { kind: "pair", id: selectedKey } : null;
-  const highlight = highlightOf(drawn, pointed ?? selected);
-  const focus = useTalkMapFocus({ nodes, drawn, layout, selectedKey, onSelectPair });
+  const highlight = highlightOf(pairs, pointed ?? selected);
+  const focus = useTalkMapFocus({ nodes, drawn: pairs, layout, selectedKey, onSelectPair });
 
   const map = {
+    ...drawing,
     ...focus,
+    nodes,
+    byId: new Map(nodes.map(node => [node.id, node])),
     reduced,
-    layout,
-    routes,
-    pairs: drawn,
-    total: all.reduce((sum, pair) => sum + pairWeight(pair), 0),
-    most: Math.max(FULL_WEIGHT, ...drawn.map(pairWeight)),
     centerId: (nodes.find(node => node.center) ?? nodes[0])?.id,
-    fresh: freshOnRoutes(messages, routes, now, freshMs),
+    /** Links with a new problem. */
+    problems,
     selectedKey,
     litPairs: highlight?.pairs ?? null,
     litNodes: highlight?.nodes ?? null,
