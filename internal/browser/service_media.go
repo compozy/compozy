@@ -130,6 +130,18 @@ func (t *liveTab) clearChooserLocked() {
 	t.info.PendingFileChoosers = []FileChooser{}
 }
 
+// The chooser ends with its document, its frame or the session of its frame.
+func (t *liveTab) chooserEndedLocked(method string, p pageEvent, main bool) bool {
+	c := t.media.chooser
+	if c == nil {
+		return false
+	}
+	frameChanged := c.node.FrameID != "" && (c.node.FrameID == p.FrameID || c.node.FrameID == p.Frame.ID) &&
+		(method == cdpPageFrameNavigated || method == cdpFrameDetached)
+	sessionClosed := c.node.CDPSessionID != "" && c.node.CDPSessionID == p.SessionID
+	return main || frameChanged || sessionClosed
+}
+
 func (t *liveTab) openChooser(ctx context.Context, sid string, p pageEvent) {
 	if p.BackendNodeID <= 0 {
 		return
@@ -461,13 +473,8 @@ func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error)
 	if main || e.Method == cdpPageNavigatedWithinDocument && e.SessionID == "" {
 		t.media.pdf.Invalidate()
 	}
-	if c := t.media.chooser; c != nil {
-		frameChanged := c.node.FrameID != "" && (c.node.FrameID == p.FrameID || c.node.FrameID == p.Frame.ID) &&
-			(e.Method == cdpPageFrameNavigated || e.Method == cdpFrameDetached)
-		sessionClosed := c.node.CDPSessionID != "" && c.node.CDPSessionID == p.SessionID
-		if main || frameChanged || sessionClosed {
-			t.clearChooserLocked()
-		}
+	if t.chooserEndedLocked(e.Method, p, main) {
+		t.clearChooserLocked()
 	}
 	resume := false
 	if main {
