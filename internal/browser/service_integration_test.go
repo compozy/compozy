@@ -740,6 +740,119 @@ func TestBrowserMenuSelection(t *testing.T) {
 }
 
 func TestBrowserInteractions(t *testing.T) {
+	t.Run("Should expose one Chromium identity in request headers and the page", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx := t.Context()
+		requests := make(chan http.Header, 1)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/identity" {
+				http.NotFound(w, r)
+				return
+			}
+			select {
+			case requests <- r.Header.Clone():
+			default:
+			}
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<!doctype html><body id="identity">Chromium</body>`)
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL + "/identity"})
+		requireOK(t, err)
+		_, err = m.Wait(ctx, a, tab.TabID, WaitRequest{Selector: "#identity"})
+		requireOK(t, err)
+		result, err := m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{AwaitPromise: true, Expression: `(async () => {
+            const data = navigator.userAgentData;
+            const {fullVersionList} = await data.getHighEntropyValues(["fullVersionList"]);
+            return {ua: navigator.userAgent, platform: data.platform, brands: data.brands, fullVersionList};
+        })()`})
+		requireOK(t, err)
+		type brand struct{ Brand, Version string }
+		var page struct {
+			UA, Platform            string
+			Brands, FullVersionList []brand
+		}
+		requireOK(t, json.Unmarshal(result.Value, &page))
+		var headers http.Header
+		select {
+		case headers = <-requests:
+		default:
+			t.Fatal("The fixture did not receive a document request.")
+		}
+		major, _, _ := strings.Cut(headless.Version, ".")
+		if headers.Get("User-Agent") != page.UA || !strings.Contains(page.UA, " Chrome/"+headless.Version+" ") ||
+			headers.Get("Sec-CH-UA") != fmt.Sprintf(`"Chromium";v="%s"`, major) ||
+			page.Platform == "" || headers.Get("Sec-CH-UA-Platform") != fmt.Sprintf("%q", page.Platform) ||
+			!slices.Equal(page.Brands, []brand{{"Chromium", major}}) ||
+			!slices.Equal(page.FullVersionList, []brand{{"Chromium", headless.Version}}) {
+			t.Fatalf("Inconsistent Chromium identity: page=%+v, hints=%q", page, headers.Get("Sec-CH-UA"))
+		}
+		for _, token := range []string{"HeadlessChrome", "Compozy", "Electron", "Google Chrome"} {
+			if strings.Contains(page.UA, token) {
+				t.Fatalf("Unexpected product token %q", token)
+			}
+		}
+	})
+	t.Run("Should allow the page to prevent editing and end hover outside the page", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		m, owner, _ := chromiumService(t)
+		tab, err := m.Open(ctx, owner, OpenRequest{URL: browserForm(t)})
+		requireOK(t, err)
+		human := Actor{Kind: ActorHuman, ID: "viewer", ProfileID: owner.ProfileID, WorkspaceID: owner.WorkspaceID}
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			human,
+			AttachBinding{human.ProfileID, human.WorkspaceID, tab.TabID, AttachOperate},
+		)
+		requireOK(t, err)
+		s, err := m.Attach(ctx, human, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, s.Close(ctx)) }()
+		send := func(raw string) { t.Helper(); requireOK(t, s.Handle(ctx, []byte(raw))) }
+		eval := func(expr string) string {
+			t.Helper()
+			got, err := m.Evaluate(ctx, human, tab.TabID, EvaluateRequest{Expression: expr})
+			requireOK(t, err)
+			return string(got.Value)
+		}
+		send(`{"type":"take_control"}`)
+		eval(
+			`(()=>{const field=document.querySelector("#field");field.focus();field.value="abcd";field.setSelectionRange(4,4);return true})()`,
+		)
+		selectAll := func() {
+			send(`{"type":"key","key":"a","code":"KeyA","action":"rawKeyDown","modifiers":4,"platform":"mac"}`)
+			send(`{"type":"key","key":"a","code":"KeyA","action":"keyUp","modifiers":4,"platform":"mac"}`)
+		}
+		selectAll()
+		send(`{"type":"key","key":"Backspace","code":"Backspace","action":"rawKeyDown"}`)
+		send(`{"type":"key","key":"Backspace","code":"Backspace","action":"keyUp"}`)
+		if got := eval(`document.querySelector("#field").value`); got != `""` {
+			t.Fatalf("The field contains %s", got)
+		}
+		eval(`(()=>{const field=document.querySelector("#field");field.value="abcd";field.setSelectionRange(4,4);
+ field.addEventListener("keydown",e=>{if(e.code==="KeyA"){e.preventDefault();field.dataset.used="yes"}},{once:true});return true})()`)
+		selectAll()
+		if got := eval(
+			`(()=>{const field=document.querySelector("#field");return [field.dataset.used,field.selectionStart,field.selectionEnd]})()`,
+		); got != `["yes",4,4]` {
+			t.Fatalf("Canceled edit = %s", got)
+		}
+		eval(
+			`(()=>{document.body.innerHTML='<style>#region{position:fixed;left:0;top:0;width:100px;height:100px}#menu{display:none}#region:hover #menu{display:block}</style><div id="region"><div id="menu">Menu</div></div>';return true})()`,
+		)
+		const menu = `getComputedStyle(document.querySelector("#menu")).display`
+		send(`{"type":"mouse","action":"mouseMoved","x":30,"y":30}`)
+		if got := eval(menu); got != `"block"` {
+			t.Fatalf("Hover menu = %s", got)
+		}
+		send(`{"type":"mouse","action":"mouseMoved","left":true,"x":30,"y":30}`)
+		if got := eval(menu); got != `"none"` {
+			t.Fatalf("Menu after exit = %s", got)
+		}
+	})
 	t.Run(
 		"Should report exceptions and blocked CORS once and keep a missing image in network logs",
 		func(t *testing.T) {
@@ -2036,7 +2149,7 @@ func TestLocalServerNavigation(t *testing.T) {
 		live, err := m.lookup(ctx, op, tab.TabID)
 		requireOK(t, err)
 		active.Store(&second)
-		if live.inspectCertificate(ctx, site.URL+"/", tab.LoadError.Code) {
+		if live.inspectCertificate(ctx, site.URL+"/", tab.LoadError.Code, "", 0, 0) {
 			t.Fatal("accepted a new leaf")
 		}
 		requireOK(t, m.Close(ctx, op, tab.TabID))

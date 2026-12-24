@@ -35,6 +35,7 @@ type certificateChallenge struct {
 }
 
 type tabCertificates struct {
+	reads     chan struct{}
 	challenge *certificateChallenge
 	private   map[browserdata.CertificateKey]bool
 }
@@ -127,31 +128,54 @@ func (t *liveTab) certificateEvent(ctx context.Context, e CDPEvent) error {
 	if err := json.Unmarshal(e.Params, &event); err != nil {
 		return err
 	}
-	action := "cancel"
-	if e.SessionID == "" && t.snapshot().Runtime == RuntimeHeadless &&
-		t.inspectCertificate(ctx, event.RequestURL, event.ErrorType) {
-		action = "continue"
+	answer := func(action string) error {
+		return t.driver.Call(
+			ctx,
+			e.SessionID,
+			0,
+			"Security.handleCertificateError",
+			map[string]any{"eventId": event.EventID, "action": action},
+			nil,
+		)
 	}
-	return t.driver.Call(
-		ctx,
-		e.SessionID,
-		0,
-		"Security.handleCertificateError",
-		map[string]any{"eventId": event.EventID, "action": action},
-		nil,
-	)
+	if e.SessionID != "" || t.snapshot().Runtime != RuntimeHeadless {
+		return answer("cancel")
+	}
+	t.mu.Lock()
+	if t.nav.certificates.reads == nil {
+		t.nav.certificates.reads = make(chan struct{}, 4)
+	}
+	slots := t.nav.certificates.reads
+	request := t.nav.documentRequest
+	nav, life := t.info.NavigationID, t.info.Life
+	t.mu.Unlock()
+	select {
+	case slots <- struct{}{}:
+	default:
+		return answer("cancel")
+	}
+	// Chromium holds this request until the answer. Publish its challenge first.
+	t.workers.Go(func() {
+		defer func() { <-slots }()
+		action := "cancel"
+		if t.inspectCertificate(ctx, event.RequestURL, event.ErrorType, request, nav, life) {
+			action = "continue"
+		}
+		if err := answer(action); err != nil && ctx.Err() == nil {
+			slog.DebugContext(ctx, "Cannot answer the certificate request.", fieldTabID, t.id)
+		}
+	})
+	return nil
 }
 
-func (t *liveTab) inspectCertificate(ctx context.Context, raw, code string) bool {
+func (t *liveTab) inspectCertificate(ctx context.Context, raw, code, request string, nav uint64, life int64) bool {
 	u, err := url.Parse(raw)
 	if err != nil || certificateOrigin(u) == "" || !strings.HasPrefix(code, "net::ERR_CERT_") ||
 		networkCode(code) != code {
 		return false
 	}
 	t.mu.Lock()
-	request := t.nav.documentRequest
-	nav, life := t.info.NavigationID, t.info.Life
-	main := request != "" && t.requests[request].URL == raw
+	main := request != "" && t.requests[request].URL == raw && nav == t.info.NavigationID && life == t.info.Life
 	t.mu.Unlock()
 	var details CertificateDetails
 	if endpoint, ok := loopbackEndpoint(u); ok {
@@ -187,7 +211,7 @@ func (t *liveTab) attachCertificateLocked() {
 	failure := t.info.LoadError
 	if c == nil || failure == nil || failure.Certificate == &c.details || c.life != t.info.Life ||
 		c.navigation != t.info.NavigationID ||
-		t.nav.retryURL != c.url ||
+		t.nav.retryURL != t.values.Scrub(c.url) ||
 		t.info.VaultTainted {
 		return
 	}
@@ -206,7 +230,8 @@ func changedCertificate() error {
 
 func (c *certificateChallenge) currentLocked(t *liveTab, id string) bool {
 	return c != nil && t.nav.certificates.challenge == c && c.life == t.info.Life && c.navigation == t.info.NavigationID &&
-		c.url == t.nav.retryURL && c.details.ChallengeID == id && id != "" && c.details.Trustable &&
+		t.values.Scrub(c.url) == t.nav.retryURL && c.details.ChallengeID == id && id != "" &&
+		c.details.Trustable &&
 		t.info.LoadError != nil &&
 		t.info.LoadError.Certificate == &c.details &&
 		t.info.LoadError.Code == c.key.ErrorCode &&
