@@ -126,19 +126,31 @@ export interface GuestPolicy {
   dependents: (count: number) => void;
   /** The operator pressed a key or a button in a dependent window. */
   pressed: () => void;
-  /** The operator pressed in the page a moment ago, and the agent did nothing after it. */
-  operatorActed: () => boolean;
+  /**
+   * The operator pressed in the page a moment ago, and the agent did nothing after it. A dependent
+   * window gives the time of its own last press.
+   */
+  operatorActed: (pressedAt?: number) => boolean;
   download: (item: DownloadItem) => boolean;
   prompt: (message: string) => Promise<boolean>;
   /**
-   * Shows the certificate in CompozyOS. Without it, an app message box asks the operator, because an
-   * older daemon and a dependent window have no card. Remove the case of the daemon in v0.10.0.
+   * Shows the certificate in CompozyOS, or returns true when the operator already accepted it for
+   * this load. Without it, an app message box asks the operator, because an older daemon and a
+   * dependent window have no card. Remove the case of the daemon in v0.10.0.
    */
-  untrusted?: ((certificate: UntrustedCertificate) => void) | undefined;
+  untrusted?: ((certificate: UntrustedCertificate) => boolean) | undefined;
 }
 
-// A dependent window has no control of its own, so its input goes to it at once.
-function reportPresses(wc: WebContents, pressed: () => void) {
+/**
+ * A dependent window has no control of its own, so its input goes to it at once. Returns the time of
+ * the last press in its current document.
+ */
+function watchPresses(wc: WebContents, report: () => void): () => number {
+  let pressedAt = 0;
+  const pressed = () => {
+    pressedAt = Date.now();
+    report();
+  };
   wc.on("before-input-event", (_event, input) => {
     const modifier = ["Meta", "Control", "Alt", "Shift"].includes(input.key);
     if (input.type === "keyDown" && !input.isAutoRepeat && !modifier) pressed();
@@ -146,6 +158,10 @@ function reportPresses(wc: WebContents, pressed: () => void) {
   wc.on("before-mouse-event", (_event, mouse) => {
     if (mouse.type === "mouseDown") pressed();
   });
+  wc.on("did-navigate", () => {
+    pressedAt = 0;
+  });
+  return () => pressedAt;
 }
 
 /**
@@ -255,7 +271,7 @@ export class BrowserSession {
       throw new Error("Browser partition unavailable.");
     const id = wc.id;
     this.#guests.set(id, policy);
-    this.#pages.set(id, { workspace: policy.workspace, permitted: false });
+    this.#pages.set(id, { workspace: policy.workspace, permittedBy: undefined });
     this.#closeGuest.set(id, () => {
       if (wc.isDestroyed()) return Promise.resolve();
       return new Promise<void>((resolve, reject) => {
@@ -289,10 +305,15 @@ export class BrowserSession {
         child.destroy();
         return;
       }
-      this.attach(child.webContents, { ...policy, window: child, untrusted: undefined });
+      const pressedAt = watchPresses(child.webContents, policy.pressed);
+      this.attach(child.webContents, {
+        ...policy,
+        window: child,
+        untrusted: undefined,
+        operatorActed: () => policy.operatorActed(pressedAt()),
+      });
       policy.dependents(++dependents);
       child.once("closed", () => policy.dependents(--dependents));
-      reportPresses(child.webContents, policy.pressed);
       child.webContents.setWindowOpenHandler(({ url, disposition, postBody }) => {
         // A dependent window cannot have one of its own, or replay a form.
         if (disposition !== "new-window" && !postBody && policy.guard.staticAllowed(url, true))
@@ -345,7 +366,7 @@ export class BrowserSession {
         if (this.#grants.permits(key)) return reply(true);
         if (!main) return reply(false);
         if (policy.untrusted) {
-          policy.untrusted({
+          const accepted = policy.untrusted({
             failure: {
               url,
               origin,
@@ -361,7 +382,7 @@ export class BrowserSession {
               return true;
             },
           });
-          return reply(false);
+          return reply(accepted);
         }
         if (!policy.window.isVisible()) return reply(false);
         void this.#grants

@@ -109,6 +109,8 @@ Check its address and confirm that the source stays selected. Close the new tab 
 46. Triple-click the same paragraph. Copy the selection and verify that it contains the entire paragraph.
     - On **This computer**, right-click the selection and select **Copy**. Check the clipboard.
     - Right-click a text field and select **Paste**. Verify the text in the field.
+    - On **This computer**, click a button that opens a window with an opener. Let that window copy text without a click.
+      Verify that the clipboard stays unchanged. Then click the copy button in that window and check the clipboard.
 47. Click a download link. Verify that the tab stops showing the loading icon and the original page stays visible.
 
 **Agent input while you type**
