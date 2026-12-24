@@ -22,12 +22,13 @@ import { TeamPanel } from "../components/team/team-panel";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { TeamPartsContext } from "../contexts/team-parts-context";
 import { useTeamNav } from "../hooks/use-team-nav";
+import type { SessionTraceCall, SessionTraceTurn } from "../lib/session-trace";
 import type { TeamRun, TeamTabId } from "../lib/team-run/types";
 import { CLOSED_RUN } from "../mocks/team-run/closed-run";
 import { HELPERS_RUN } from "../mocks/team-run/helpers-run";
 import { fixtureHost } from "../mocks/team-run/host";
 import { memberActions, memberSession, removeMember } from "../mocks/team-run/member-details";
-import { TEAM_NOW } from "../mocks/team-run/members";
+import { MINUTE, TEAM_NOW } from "../mocks/team-run/members";
 import { STOPPED_RUN, WORKING_RUN } from "../mocks/team-run/runs";
 import { teamGroupOf, teamList } from "../mocks/team-run/tree";
 import { teamPartsLogic } from "../stores/team-parts-store";
@@ -75,6 +76,34 @@ function seedSession(run: TeamRun, name: string, asks: SessionPendingInteraction
   if (!member) throw new Error(`The run has no member ${name}`);
   const data = { ...memberSession(member), pending_interactions: asks };
   io.sessions.set(data.id, { data, error: undefined, fetchStatus: "idle" });
+}
+
+const isoOf = (at: number) => new Date(at).toISOString();
+
+/** A complete turn of one minute with one command. */
+function tracedTurn(id: string, at: number, call: Partial<SessionTraceCall>): SessionTraceTurn {
+  return {
+    turn_id: id,
+    sequence: at,
+    changed_sequence: at,
+    started_at: isoOf(at),
+    ended_at: isoOf(at + MINUTE),
+    end_reason: "completed",
+    calls: [
+      {
+        id: `${id}.call`,
+        sequence: at,
+        changed_sequence: at,
+        tool: "Bash",
+        kind: "run",
+        target: id,
+        status: "done",
+        started_at: isoOf(at + 1_000),
+        ended_at: isoOf(at + MINUTE / 2),
+        ...call,
+      },
+    ],
+  };
 }
 
 type SelectTab = (tab: TeamTabId, item?: number) => void;
@@ -224,6 +253,24 @@ describe("member view [UT-054]", () => {
       STOPPED_RUN.attention[0]?.actions[0],
       expect.anything()
     );
+  });
+
+  it("Should give no length to a step without a result", async () => {
+    seedSession(WORKING_RUN, "s1-stream");
+    const unknown = { status: "unknown", ended_at: undefined } as const;
+    const turn = tracedTurn("lost-command", TEAM_NOW - 10 * MINUTE, unknown);
+    vi.mocked(fetchSessionTrace).mockResolvedValue({
+      session_id: "sess-s1-stream",
+      turns: [turn],
+      has_more: false,
+      next_after: "after-1",
+    });
+    const { user, groups } = renderTeam(WORKING_RUN);
+    await user.click(groups.getByRole("button", { name: "s1-stream" }));
+
+    const card = within(screen.getByRole("region", { name: "What s1-stream does now" }));
+    const steps = within(await card.findByRole("list", { name: "Steps" }));
+    expect(steps.getByRole("listitem")).toHaveTextContent(/lost-command.*, no result recorded$/);
   });
 
   it("Should save the model with the form that the program sends for the member", async () => {

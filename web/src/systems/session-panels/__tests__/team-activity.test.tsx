@@ -8,9 +8,11 @@ import { MotionConfig } from "motion/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ActivityTab } from "../components/team/activity/activity-tab";
+import { ActivityView } from "../components/team/activity/activity-view";
 import { TeamPartsContext } from "../contexts/team-parts-context";
 import { formatTeamClock } from "../lib/team-run/format";
 import type { TeamActivity, TeamMark, TeamRun, TeamSpan } from "../lib/team-run/types";
+import { activityScene, NO_MORE_PAIRS, type ActivitySetup } from "../mocks/team-run/activity-scene";
 import { FIXTURE_NAV } from "../mocks/team-run/host";
 import { MINUTE } from "../mocks/team-run/members";
 import { WORKING_RUN } from "../mocks/team-run/runs";
@@ -171,6 +173,21 @@ function expectTalk(sent: number, answered: number) {
   expect(
     within(screen.getByRole("region", { name: "Messages in order" })).getAllByText(/^Talk /)
   ).toHaveLength(total);
+}
+
+/** The charts with the calls of each lane, as the readers of the traces left them. */
+function renderScene(run: TeamRun, setup: ActivitySetup) {
+  const scene = activityScene(run, setup);
+  render(
+    <TeamPartsContext value={teamPartsLogic.createStore(undefined)}>
+      <ActivityView
+        {...scene}
+        morePairs={NO_MORE_PAIRS}
+        nav={FIXTURE_NAV}
+        now={scene.activity.timeline.to}
+      />
+    </TeamPartsContext>
+  );
 }
 
 describe("one clock over the loaded entries [UT-058]", () => {
@@ -395,4 +412,20 @@ describe("replay clock [UT-042]", () => {
       expect(changedByOneStep(view, chart, 12)).toBe(few);
     }
   );
+});
+
+describe("calls at a held moment [UT-042]", () => {
+  // The turn works from minute 58 to minute 131, and one of its commands has no result.
+  it.each([
+    { when: "running before the end of its turn", minute: 130, unknown: 0 },
+    { when: "without a result after the end of its turn", minute: 135, unknown: 1 },
+  ])("Should show a call that has no result as $when", ({ minute, unknown }) => {
+    renderScene(WORKING_RUN, { calls: "no-result", turn: "s1-stream:0", minute });
+
+    const turn = within(screen.getByTestId("team-turn"));
+    expect(turn.queryAllByRole("button", { name: /, No result recorded$/ })).toHaveLength(unknown);
+    const running = turn.queryAllByRole("button", { name: /, Running, / });
+    if (unknown > 0) expect(running).toHaveLength(0);
+    else expect(running.length).toBeGreaterThan(0);
+  });
 });
