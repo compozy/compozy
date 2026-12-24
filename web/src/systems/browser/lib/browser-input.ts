@@ -1,6 +1,11 @@
 import { primaryShortcutModifier } from "@/systems/os/lib/window-manager-shortcuts";
 import type { BrowserTab, BrowserViewport } from "../types";
-import type { BrowserPageFirstKeys, BrowserShell } from "./browser-shell-keys";
+import {
+  installKeyboard,
+  modifiers,
+  type SendBrowserInput,
+  type ShellKeys,
+} from "./browser-keyboard-input";
 import type { BrowserWireInput } from "./browser-wire-client";
 
 type BrowserBox = { width: number; height: number; zoom?: number };
@@ -86,9 +91,6 @@ export function browserClientPoint(
   };
 }
 
-function modifiers(e: Pick<MouseEvent, "altKey" | "ctrlKey" | "metaKey" | "shiftKey">) {
-  return Number(e.altKey) + 2 * Number(e.ctrlKey) + 4 * Number(e.metaKey) + 8 * Number(e.shiftKey);
-}
 const pageCursors = new Set([
   "auto",
   "default",
@@ -132,14 +134,7 @@ export function browserCursor(css: string) {
 }
 
 type MouseInput = Extract<BrowserWireInput, { type: "mouse" }>;
-type KeyInput = Extract<BrowserWireInput, { type: "key" }>;
 type WheelInput = Extract<BrowserWireInput, { type: "wheel" }>;
-type Send = (input: BrowserWireInput) => boolean;
-/** The shell commands that have a key, and the one that waits for the page. */
-type ShellKeys = { match: BrowserShell["match"]; pageFirst: BrowserPageFirstKeys };
-
-/** Keys of the Browser window, and the paste that the browser turns into text. */
-const windowKeys = new Set(["v", "l", "f", "r", "+", "-", "0", "="]);
 
 /** Adds one event to the wheel steps that wait for the next frame. */
 function wheelStep(
@@ -162,7 +157,7 @@ function wheelStep(
 }
 
 /** Scrolls a page without a change of its control. */
-export function installPassiveWheel(el: HTMLElement, viewport: BrowserBox, send: Send) {
+export function installPassiveWheel(el: HTMLElement, viewport: BrowserBox, send: SendBrowserInput) {
   const controller = new AbortController();
   let wheel: WheelInput | undefined;
   let scheduled: number | undefined;
@@ -191,7 +186,7 @@ export function sendPageMenuClick(
   el: Element,
   event: Pick<MouseEvent, "clientX" | "clientY" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey">,
   viewport: BrowserBox,
-  send: Send
+  send: SendBrowserInput
 ) {
   const click = {
     type: "mouse",
@@ -206,131 +201,10 @@ export function sendPageMenuClick(
   );
 }
 
-function installKeyboard(
-  proxy: HTMLTextAreaElement,
-  send: Send,
-  signal: AbortSignal,
-  shell?: ShellKeys
-) {
-  const pressed = new Map<string, KeyInput>();
-  const reset = () => {
-    proxy.value = "\u200b";
-    proxy.setSelectionRange(1, 1);
-  };
-  reset();
-  let composing = false;
-  let committed = "";
-  const key = (event: KeyboardEvent) => {
-    if (
-      event.isComposing ||
-      composing ||
-      event.keyCode === 229 ||
-      ["Process", "Dead"].includes(event.key)
-    )
-      return;
-    const command = (event.ctrlKey || event.metaKey) && !event.getModifierState("AltGraph");
-    const up = event.type === "keyup";
-    const shortcut = up ? undefined : shell?.match(event);
-    if (
-      shortcut ? shortcut.kind !== "page-first" : command && windowKeys.has(event.key.toLowerCase())
-    )
-      return;
-    if (event.shiftKey && event.key === "Escape") {
-      proxy.blur();
-      return;
-    }
-    const id = event.code || event.key;
-    if (up && !pressed.has(id)) return;
-    event.preventDefault();
-    const asks = shell?.pageFirst.supported && shortcut && !event.repeat;
-    const text =
-      up || command || asks
-        ? ""
-        : event.key === "Enter"
-          ? "\r"
-          : Array.from(event.key).length === 1
-            ? event.key
-            : "";
-    const input: KeyInput = {
-      type: "key",
-      action: up ? "keyUp" : text ? "keyDown" : "rawKeyDown",
-      key: event.key,
-      code: event.code,
-      text,
-      windowsVirtualKeyCode: event.keyCode,
-      modifiers: modifiers(event),
-    };
-    if (up) pressed.delete(id);
-    const sent = send(
-      asks ? { ...input, shortcut_id: shell.pageFirst.expect(proxy, shortcut.run) } : input
-    );
-    if (sent && !up) pressed.set(id, input);
-    else if (asks) shell.pageFirst.clear();
-  };
-  const insert = (text: string) => {
-    if (text) send({ type: "text", text });
-    reset();
-  };
-  // A composition or paste can emit another input event in the same task.
-  const commit = (text: string) => {
-    committed = text;
-    insert(text);
-    queueMicrotask(() => {
-      committed = "";
-    });
-  };
-  proxy.addEventListener("keydown", key, { signal });
-  proxy.addEventListener("keyup", key, { signal });
-  proxy.addEventListener(
-    "compositionstart",
-    () => {
-      composing = true;
-      committed = "";
-    },
-    { signal }
-  );
-  proxy.addEventListener(
-    "compositionend",
-    event => {
-      composing = false;
-      commit(event.data);
-    },
-    { signal }
-  );
-  proxy.addEventListener(
-    "paste",
-    event => {
-      event.preventDefault();
-      commit(event.clipboardData?.getData("text/plain") ?? "");
-    },
-    { signal }
-  );
-  proxy.addEventListener(
-    "input",
-    event => {
-      if (composing) return;
-      const text =
-        (event instanceof InputEvent ? event.data : null) ?? proxy.value.replace("\u200b", "");
-      if (text !== committed) insert(text);
-      else reset();
-      committed = "";
-    },
-    { signal }
-  );
-  return () => {
-    for (const input of pressed.values())
-      send({ ...input, action: "keyUp", text: "", modifiers: 0 });
-    pressed.clear();
-    composing = false;
-    committed = "";
-    reset();
-  };
-}
-
 export function installBrowserInput(
   el: HTMLCanvasElement,
   viewport: BrowserViewport,
-  send: Send,
+  send: SendBrowserInput,
   proxy: HTMLTextAreaElement,
   shell?: ShellKeys
 ) {
@@ -454,6 +328,16 @@ export function installBrowserInput(
   el.addEventListener("pointerdown", pointer, { signal: pointing.signal });
   el.addEventListener("pointerup", pointer, { signal: pointing.signal });
   el.addEventListener("pointermove", pointer, { signal });
+  el.addEventListener(
+    "pointerleave",
+    event => {
+      // A tap also ends here, and its hover must stay. A captured pointer leaves after its release.
+      if (event.pointerType === "touch") return;
+      move = { ...mouse(event, "mouseMoved", 0), left: true };
+      schedule();
+    },
+    { signal }
+  );
   el.addEventListener("contextmenu", e => e.preventDefault(), { signal });
   el.addEventListener(
     "wheel",
