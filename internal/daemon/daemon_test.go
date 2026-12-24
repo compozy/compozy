@@ -8836,6 +8836,111 @@ func TestBootSessionRepair(t *testing.T) {
 		expect("settle window is never trusted", []string{"sess-idle"}, nil)
 	})
 
+	// Invariant: a proof covers only the files that maintenance wrote itself. The hooks of a real
+	// conversion run while no user can write, so a write right after a step ends the proof.
+	for _, tc := range []struct {
+		name      string
+		userWrite bool
+	}{
+		{"Should carry a proof across a real storage conversion", false},
+		{"Should end the proof when a user writes right after a conversion step", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+				t.Skip("without an inode identity every session takes the full boot checks")
+			}
+			ctx := testutil.Context(t)
+			home := t.TempDir()
+			homePaths := compozyconfig.HomePaths{HomeDir: home, SessionsDir: filepath.Join(home, "sessions")}
+			owner := store.SessionDBOwner{SessionID: "sess-idle", WorkspaceID: "ws-storage"}
+			dir := filepath.Join(homePaths.SessionsDir, owner.SessionID)
+			database, meta := store.SessionDBFile(dir), filepath.Join(dir, store.SessionMetaName)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(meta, []byte(`{"id":"sess-idle"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			content := fmt.Sprintf(`{"tool_call_id":"call","tool_result":{"content":%q}}`,
+				strings.Repeat("output of a tool\n", 12000))
+			write := func() error {
+				db, err := sessiondb.OpenSessionDB(ctx, owner, database)
+				if err != nil {
+					return err
+				}
+				err = db.Record(ctx, store.SessionEvent{
+					TurnID: "turn", Type: acp.EventTypeToolResult, AgentName: "coder", Content: content,
+				})
+				return errors.Join(err, db.Close(ctx))
+			}
+			for range 8 {
+				if err := write(); err != nil {
+					t.Fatalf("write session error = %v", err)
+				}
+			}
+			raw, err := sql.Open("sqlite", database)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = raw.ExecContext(ctx, `UPDATE events SET content = ?, content_encoding = 0`, content)
+			if err := errors.Join(err, raw.Close()); err != nil {
+				t.Fatalf("store content inline error = %v", err)
+			}
+			settledAt := time.Now().Add(-time.Hour)
+			for _, path := range []string{database, meta} {
+				if err := os.Chtimes(path, settledAt, settledAt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			watermarks := loadBootSessionWatermarks(homePaths, discardLogger())
+			watermarks.recordVerified(owner.SessionID)
+			if _, ok := watermarks.current(owner.SessionID); !ok {
+				t.Fatal("fixture has no proof")
+			}
+
+			conversion, err := sessiondb.NewContentConversion(owner, database)
+			if err != nil {
+				t.Fatalf("NewContentConversion() error = %v", err)
+			}
+			rewrite := watermarks.rewrite(owner.SessionID)
+			var written chan error
+			conversion.Began = rewrite.began
+			conversion.Ended = func() {
+				if tc.userWrite && written == nil {
+					written = make(chan error, 1)
+					go func() { written <- write() }()
+					select {
+					case err := <-written:
+						t.Errorf("a user wrote before the end of a step, error = %v", err)
+						written <- err
+					case <-time.After(50 * time.Millisecond):
+					}
+				}
+				rewrite.ended()
+			}
+			for step, done := 0, false; !done; step++ {
+				if done, err = conversion.Step(ctx); err != nil {
+					t.Fatalf("Step(%d) error = %v", step, err)
+				}
+				if step == 0 && tc.userWrite {
+					if err := <-written; err != nil {
+						t.Fatalf("user write error = %v", err)
+					}
+				}
+			}
+			if before, after, _ := conversion.Sizes(); after >= before {
+				t.Fatalf("database = %d bytes after %d, want a compact file", after, before)
+			}
+			// The new files are too recent to be recorded, so a valid proof is returned for later.
+			unsettled := watermarks.recordRewritten([]*bootSessionRewrite{rewrite})
+			_, kept := watermarks.current(owner.SessionID)
+			if kept = kept || len(unsettled) == 1; kept == tc.userWrite {
+				t.Fatalf("proof kept = %t, want %t", kept, !tc.userWrite)
+			}
+		})
+	}
+
 	// Invariant: rewind recovery leaves a database closed only while the exact files that were read
 	// without a pending receipt are still on disk. Every doubt opens the database.
 	t.Run("Should open a session for rewind recovery unless its current files are proven clear", func(t *testing.T) {
