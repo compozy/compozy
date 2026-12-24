@@ -354,6 +354,9 @@ func newExportPolicy(agents []e2etest.MockAgentSpec) exportPolicy {
 		key(telemetry.AttrMCPProjectionLoop): oneOf(
 			telemetry.MCPProjectionHostedStream, telemetry.MCPProjectionSessionSummary,
 		),
+		key(telemetry.AttrCaseTransition): oneOf(
+			"sighting", "absence", "proposal", "pick", "delegation", "child_link", "pull_request", "check",
+		),
 		key(telemetry.AttrTokenType): oneOf(
 			telemetry.TokenInput, telemetry.TokenOutput, telemetry.TokenCacheRead, telemetry.TokenCacheWrite,
 		),
@@ -398,7 +401,9 @@ var (
 		telemetry.MetricDBWriteAdmissionWait, telemetry.MetricTokens, telemetry.MetricCost,
 		telemetry.MetricToolCalls, telemetry.MetricPermissionRequests, telemetry.MetricAgentErrors,
 		telemetry.MetricSessionActive, telemetry.MetricAgentActive, telemetry.MetricUptime,
-		telemetry.MetricMCPProjectionObservations,
+		telemetry.MetricMCPProjectionObservations, telemetry.MetricCaseWriteFailures,
+		telemetry.MetricCaseSummaryPending, telemetry.MetricCaseSummaryAge,
+		telemetry.MetricCaseAssemblyDuration, telemetry.MetricCaseRetentionRemoved,
 	}
 )
 
