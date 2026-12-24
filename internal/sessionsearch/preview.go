@@ -126,38 +126,51 @@ func (x *Indexer) indexedPreview(
 func (x *Indexer) transcriptPreview(
 	ctx context.Context, request *PreviewRequest, terms []searchtext.Term,
 ) (*previewBuilder, error) {
-	messages, err := x.readConversation(ctx, request.SessionID)
+	source, err := x.readConversation(ctx, request)
 	if err != nil {
 		return nil, err
 	}
 	builder := newPreviewBuilder(request.Sequence, terms)
-	for index := range messages {
-		builder.add(&messages[index])
+	builder.toolUse = source.toolUse
+	for index := range source.messages {
+		builder.add(&source.messages[index])
 	}
 	return builder, nil
 }
 
-// readConversation gives the messages that the index would have for a session, in transcript order.
-func (x *Indexer) readConversation(ctx context.Context, sessionID string) ([]searchdb.Message, error) {
+// previewSource is what the index would have for one session.
+type previewSource struct {
+	messages []searchdb.Message
+	// toolUse is true when the selected sequence has a file or a command.
+	toolUse bool
+}
+
+// readConversation gives the messages in transcript order.
+func (x *Indexer) readConversation(ctx context.Context, request *PreviewRequest) (previewSource, error) {
 	byKey := make(map[string]searchdb.Message)
+	toolUse := false
 	var cursor, generation int64
 	for {
-		page, err := x.transcripts.TranscriptFinished(ctx, sessionID, transcript.FinishedQuery{
+		page, err := x.transcripts.TranscriptFinished(ctx, request.SessionID, transcript.FinishedQuery{
 			AfterUpdated: cursor, Limit: pageEntries,
 		})
 		if errors.Is(err, ErrNoTranscript) {
-			return nil, nil
+			return previewSource{}, nil
 		}
 		if err != nil {
-			return nil, fmt.Errorf("sessionsearch: read session for preview: %w", err)
+			return previewSource{}, fmt.Errorf("sessionsearch: read session for preview: %w", err)
 		}
-		if cursor > 0 && page.Generation != generation {
+		// A new generation, or an older end, tells that clear or rewind replaced the history.
+		if cursor > 0 && (page.Generation != generation || page.LastSequence < cursor) {
 			clear(byKey)
-			cursor = 0
+			cursor, toolUse = 0, false
 			continue
 		}
 		for index := range page.Entries {
 			entry := indexEntry(&page.Entries[index])
+			if request.Sequence != nil && entry.Sequence == *request.Sequence {
+				toolUse = len(entry.Uses) > 0
+			}
 			if entry.Content == "" {
 				delete(byKey, entry.Key)
 				continue
@@ -177,7 +190,7 @@ func (x *Indexer) readConversation(ctx context.Context, sessionID string) ([]sea
 		messages = append(messages, byKey[key])
 	}
 	slices.SortFunc(messages, func(a, b searchdb.Message) int { return cmp.Compare(a.Sequence, b.Sequence) })
-	return messages, nil
+	return previewSource{messages: messages, toolUse: toolUse}, nil
 }
 
 // previewBuilder reads a conversation one message at a time and keeps only the rows of the answer.

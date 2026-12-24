@@ -383,8 +383,17 @@ func TestSearchPreview(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Preview() error = %v", err)
 		}
-		if got := previewSequences(preview.Messages); !slices.Equal(got, []int64{1, 2, 3, 5, 6}) {
-			t.Fatalf("messages = %v, want the messages around the command", got)
+		// An indexer that did not start reads the session itself, as during a rebuild.
+		fallback, err := newTestIndexer(searchPath(t), library).Preview(t.Context(), PreviewRequest{
+			SessionID: "sess-a", Sequence: &result.Targets[0].Match.Sequence,
+		})
+		if err != nil {
+			t.Fatalf("Preview() without the index error = %v", err)
+		}
+		for _, answer := range []*Preview{&preview, &fallback} {
+			if got := previewSequences(answer.Messages); !slices.Equal(got, []int64{1, 2, 3, 5, 6}) {
+				t.Fatalf("messages = %v, want the messages around the command", got)
+			}
 		}
 	})
 
