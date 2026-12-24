@@ -1,6 +1,6 @@
 ---
 title: Old session files become smaller in the background
-type: perf
+type: highlight
 ---
 
 CompozyOS now stores each long tool input or output one time in a session database. Earlier releases
