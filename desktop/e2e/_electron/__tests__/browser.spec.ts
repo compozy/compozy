@@ -1051,6 +1051,8 @@ test.describe("A page that the app hosts", () => {
     const opened = await openWorkspacePages(desktop, site, "/first");
     const [tab = ""] = opened.pages;
     await showDesktopPage(opened.product, opened.browser, tab, "/first");
+    // The document of the attach is not a page of the operator.
+    await expect(opened.browser.getByRole("button", { name: "Back", exact: true })).toBeDisabled();
     const address = opened.browser.getByRole("combobox", { name: "Address", exact: true });
     for (const pathname of ["/second", "/third"]) {
       await address.fill(site.url(pathname));

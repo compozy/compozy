@@ -16,7 +16,7 @@ import { saveBrowserDownload } from "./native-download";
 import { NavigationGuard, type NavigationPolicy } from "./navigation";
 import { type CertificateDecision, PageCertificates } from "./page-certificates";
 import { PageLease } from "./page-lease";
-import { type PagePosition, validPagePosition } from "./page-restore";
+import { dropAttachEntry, type PagePosition, validPagePosition } from "./page-restore";
 import { ownSignIn, type SignInAnswer, signInLimit } from "./page-sign-in";
 import { partitionSession, purgePartition } from "./partitions";
 import { RelayRequests } from "./relay-requests";
@@ -304,6 +304,7 @@ export class CdpRelay {
           const valid = reply.tab_id === tab_id && reply.driver_gen === driver_gen;
           return valid && reply.type === "http_auth_res" ? reply : {};
         });
+      dropAttachEntry(contents);
       const menu = new GuestMenu(contents, data => {
         // Electron gives the point in the product window, and that window has its own zoom.
         const zoom = this.#product.getZoomFactor();

@@ -110,6 +110,9 @@ export function electronFixture() {
     setAudioMuted: vi.fn(),
     loadURL: vi.fn(async (_url: string) => {}),
     navigationHistory: {
+      getActiveIndex: vi.fn(() => 0),
+      getEntryAtIndex: vi.fn((_index: number) => ({ url: site + "/home", title: "" })),
+      removeEntryAtIndex: vi.fn((_index: number) => true),
       restore: vi.fn((_options: Electron.RestoreOptions) => Promise.withResolvers<void>().promise),
     },
     send: vi.fn(),
