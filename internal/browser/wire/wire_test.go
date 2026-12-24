@@ -116,8 +116,8 @@ func TestFrameWindow(t *testing.T) {
 			t.Fatalf("unexpected frame order: %d, %v", len(out), err)
 		}
 		w.Ack(now)
-		if w.CanCapture(now) {
-			t.Fatal("probe ACK granted frame credit")
+		if w.inFlight() != 1 {
+			t.Fatal("probe ACK released the JPEG")
 		}
 		w.Ack(now)
 		if err := w.OfferFrame(sampleJPEG(t, 26), true, now, meta, w.CaptureVersion()); err != nil {
@@ -168,7 +168,7 @@ func TestFrameWindow(t *testing.T) {
 		if err := w.OfferFrame(first, true, now, FrameMeta{}, version); err != nil {
 			t.Fatal(err)
 		}
-		if !w.NeedsFrame() || w.CanCapture(now) {
+		if !w.NeedsFrame() || w.inFlight() != 1 {
 			t.Fatal("A stale frame survived navigation or the writer received extra credit.")
 		}
 		w.Ack(now)
@@ -185,45 +185,56 @@ func TestFrameWindow(t *testing.T) {
 			t.Fatal("The new page did not receive its first full-resolution frame.")
 		}
 	})
-	t.Run("Should measure transfer time and bound outstanding frames", func(t *testing.T) {
+	t.Run("Should use the minimum round trip and count probes in both windows", func(t *testing.T) {
 		t.Parallel()
-		w := NewFrameWindow(func() { t.Error("socket closed") })
-		now := time.Unix(0, 0)
-		width := 20
-		send := func(want int) {
-			t.Helper()
-			width++
-			if err := w.Offer(sampleJPEG(t, width), false, now); err != nil {
+		for _, wide := range []bool{false, true} {
+			w := NewFrameWindow(nil)
+			w.SetWideWindow(wide)
+			now := time.Now()
+			if err := w.Probe(); err != nil {
 				t.Fatal(err)
 			}
-			out, err := w.Next(now)
-			if err != nil || len(out) != want {
-				t.Fatalf("frames = %d, error = %v", len(out), err)
+			if _, err := w.Flush(now); err != nil {
+				t.Fatal(err)
 			}
-			if want == 2 && (!out[0].Binary || len(out[0].Data) > 0) {
-				t.Fatal("missing RTT probe")
+			now = now.Add(120 * time.Millisecond)
+			w.Ack(now)
+			for i := range 5 {
+				at := now.Add(time.Duration(i) * time.Second / 30)
+				if !w.CanCapture(at) {
+					t.Fatalf("No credit for frame %d", i)
+				}
+				if err := w.Offer(sampleJPEG(t, 20+i), false, at); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := w.Next(at); err != nil {
+					t.Fatal(err)
+				}
 			}
-		}
-		for range 2 {
-			send(2)
-			send(0)
-			w.Ack(now.Add(10 * time.Millisecond))
-			w.Ack(now.Add(20 * time.Millisecond))
-			now = now.Add(30 * time.Millisecond)
-		}
-		if w.Limit(now) != 6 {
-			t.Fatal("fast window unavailable")
-		}
-		send(2)
-		for range 5 {
-			send(1)
-		}
-		send(0)
-		w.Ack(now.Add(time.Millisecond))
-		w.Ack(now.Add(80 * time.Millisecond))
-		w.Ack(now.Add(90 * time.Millisecond))
-		if w.Limit(now.Add(95*time.Millisecond)) != 1 {
-			t.Fatal("slow window unavailable")
+			if w.CanCapture(now.Add(221 * time.Millisecond)) {
+				t.Fatal("The window exceeded the RTT allowance.")
+			}
+			for range 20 {
+				if err := w.Probe(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := w.Flush(now); err != nil {
+				t.Fatal(err)
+			}
+			want := 6
+			if wide {
+				want = 16
+			}
+			if len(w.sent) != want || w.inFlight() != 5 {
+				t.Fatalf("Unexpected transmissions: %d", len(w.sent))
+			}
+			for range want {
+				w.Ack(now.Add(300 * time.Millisecond))
+			}
+			if w.Limit(now.Add(time.Minute)) < 2 {
+				t.Fatal("Lost the minimum window.")
+			}
 		}
 	})
 	t.Run("Should shed stale frames and retain the latest control and crisp still", func(t *testing.T) {
@@ -279,11 +290,11 @@ func TestFrameWindow(t *testing.T) {
 		expect := func(elapsed time.Duration, width int) {
 			t.Helper()
 			out, err := w.Next(now.Add(elapsed))
-			if err != nil || width == 0 && len(out) != 0 || width != 0 && len(out) != 2 {
+			if err != nil || width == 0 && len(out) != 0 || width != 0 && len(out) == 0 {
 				t.Fatalf("at %s: %d messages, %v", elapsed, len(out), err)
 			}
 			if width > 0 {
-				cfg, err := jpeg.DecodeConfig(bytes.NewReader(out[1].Data))
+				cfg, err := jpeg.DecodeConfig(bytes.NewReader(out[len(out)-1].Data))
 				if err != nil || cfg.Width != width {
 					t.Fatalf("at %s: width = %d, want %d, %v", elapsed, cfg.Width, width, err)
 				}
@@ -300,10 +311,10 @@ func TestFrameWindow(t *testing.T) {
 		offer(changed, 100*time.Millisecond)
 		expect(100*time.Millisecond, 12)
 		offer(changed, 250*time.Millisecond)
-		expect(300*time.Millisecond, 0)
+		expect(300*time.Millisecond, 24)
 		w.Ack(now.Add(310 * time.Millisecond))
 		w.Ack(now.Add(310 * time.Millisecond))
-		expect(310*time.Millisecond, 24)
+		expect(310*time.Millisecond, 0)
 		w.Ack(now.Add(320 * time.Millisecond))
 		w.Ack(now.Add(320 * time.Millisecond))
 		offer(changed, time.Second)

@@ -58,6 +58,11 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 36. Release control. Navigate again without an explicit control request. Check that the page accepts input at the current dimensions.
 37. Repeat steps 34 to 36 at 1× and 2×. Confirm that each change in panel size updates Fill once.
 
+38. Set `browser.stream_max_fps` to 60 during an animation. Check the local limit without a reconnect.
+39. Keep the remote viewer open without acknowledgments. Check that local pictures continue.
+40. Hide both viewers. Show one again and check that the animation resumes.
+41. Connect an older viewer. Delay acknowledgments and check that the connection stays open.
+
 ## Profile and All Projects coverage
 
 - Open an address directly from remote All Projects. Verify the stream reconnects with the literal `@user` owner.

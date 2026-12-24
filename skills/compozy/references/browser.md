@@ -149,5 +149,8 @@ Only a streamed tab with visible viewers returns this field. Lists omit it.
 `viewers` counts visible viewers. Other fields describe the viewer with the highest send rate.
 `fps` measures sends over five seconds. `input_p95_ms` ends at the Chromium response. Neither measures client paint.
 
+User setting `browser.stream_max_fps` accepts 1–60 (default 30). It applies immediately to local viewers.
+Remote viewers use `browser.remote.max_fps` (default 30). An explicit limit of 15 stays at 15.
+
 User setting `browser.render_density` accepts 1 or 2 (default). It applies at the next Chromium process start.
 At 100% zoom, the stream uses up to 16,777,216 pixels. Check `stream.backlogged` for a viewer that lacks credit.

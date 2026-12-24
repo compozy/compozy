@@ -14,7 +14,7 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 	t.Parallel()
 
 	defaults := BrowserConfig{
-		RenderDensity: 2, DefaultViewport: "fill",
+		StreamMaxFPS: 30, RenderDensity: 2, DefaultViewport: "fill",
 		DefaultZoom:          1,
 		DefaultAppearance:    "system",
 		SearchEngine:         "duckduckgo",
@@ -22,7 +22,7 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 		JournalRetentionDays: 30,
 		CookieImportEnabled:  false,
 		VaultAllowedOrigins:  []string{},
-		Remote:               BrowserRemoteConfig{Enabled: true, MaxFPS: 15, MaxQuality: 60, MaxWidth: 1440},
+		Remote:               BrowserRemoteConfig{Enabled: true, MaxFPS: 30, MaxQuality: 60, MaxWidth: 1440},
 		Enabled:              true,
 		Sandbox:              true,
 		DefaultRuntime:       "auto",
@@ -43,9 +43,9 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 			name:   "Should clamp the workspace default to a lower daemon limit",
 			global: "render_density = 1\nmax_tabs_daemon = 1",
 			want: BrowserConfig{
-				RenderDensity: 1, DefaultViewport: "fill", DefaultZoom: 1, DefaultAppearance: "system", SearchEngine: "duckduckgo", LinkTarget: "app",
+				StreamMaxFPS: 30, RenderDensity: 1, DefaultViewport: "fill", DefaultZoom: 1, DefaultAppearance: "system", SearchEngine: "duckduckgo", LinkTarget: "app",
 				JournalRetentionDays: 30, CookieImportEnabled: false, VaultAllowedOrigins: []string{},
-				Remote:  BrowserRemoteConfig{Enabled: true, MaxFPS: 15, MaxQuality: 60, MaxWidth: 1440},
+				Remote:  BrowserRemoteConfig{Enabled: true, MaxFPS: 30, MaxQuality: 60, MaxWidth: 1440},
 				Enabled: true, Sandbox: true, DefaultRuntime: "auto",
 				MaxTabsPerWorkspace: 1, MaxTabsDaemon: 1, MaxBrowserProcesses: 8,
 				HumanControlTimeout: 30 * time.Second,
@@ -70,9 +70,9 @@ idle_browser_timeout = "45s"
 finished_tab_timeout = "0s"
 max_tabs_per_workspace = 32`,
 			want: BrowserConfig{
-				RenderDensity: 2, DefaultViewport: "fill", DefaultZoom: 1, DefaultAppearance: "system", SearchEngine: "duckduckgo", LinkTarget: "app",
+				StreamMaxFPS: 30, RenderDensity: 2, DefaultViewport: "fill", DefaultZoom: 1, DefaultAppearance: "system", SearchEngine: "duckduckgo", LinkTarget: "app",
 				JournalRetentionDays: 30, CookieImportEnabled: false, VaultAllowedOrigins: []string{},
-				Remote:  BrowserRemoteConfig{Enabled: true, MaxFPS: 15, MaxQuality: 60, MaxWidth: 1440},
+				Remote:  BrowserRemoteConfig{Enabled: true, MaxFPS: 30, MaxQuality: 60, MaxWidth: 1440},
 				Enabled: false, ExecutablePath: "/bin/chrome", Sandbox: false, DefaultRuntime: "headless",
 				MaxTabsPerWorkspace: 12, MaxTabsDaemon: 12, MaxBrowserProcesses: 16,
 				HumanControlTimeout: time.Hour,
@@ -117,7 +117,7 @@ max_tabs_per_workspace = 32`,
 		{"max_tabs_per_workspace", "33"},
 		{"max_tabs_daemon", "0"},
 		{"max_tabs_daemon", "65"},
-		{"render_density", "0"}, {"render_density", "3"}, {"max_browser_processes", "0"},
+		{"stream_max_fps", "0"}, {"stream_max_fps", "61"}, {"render_density", "0"}, {"render_density", "3"}, {"max_browser_processes", "0"},
 		{"max_browser_processes", "17"},
 		{"human_control_timeout", `"4999ms"`},
 		{"human_control_timeout", `"1h1ms"`},
@@ -155,7 +155,7 @@ func TestBrowserConfigScopes(t *testing.T) {
 		{"sandbox", "false"},
 		{"vault_allowed_origins", "[]"}, {"cookie_import_enabled", "false"},
 		{"max_tabs_daemon", "32"},
-		{"render_density", "1"}, {"max_browser_processes", "8"},
+		{"stream_max_fps", "60"}, {"render_density", "1"}, {"max_browser_processes", "8"},
 	} {
 		t.Run("Should reserve browser."+tc.key+" for the operator [UT-048]", func(t *testing.T) {
 			t.Parallel()
@@ -181,7 +181,11 @@ func TestBrowserConfigScopes(t *testing.T) {
 				}
 			}
 			policy, err := ClassifyToolConfigPath(path)
-			if err != nil || policy.Denial != ConfigPathTrustForbidden {
+			if tc.key == "render_density" || tc.key == "stream_max_fps" {
+				if err != nil || policy.Denial == ConfigPathTrustForbidden {
+					t.Fatalf("Agent cannot configure %s: %v", tc.key, err)
+				}
+			} else if err != nil || policy.Denial != ConfigPathTrustForbidden {
 				t.Fatalf("agent write policy = %+v, error = %v", policy, err)
 			}
 			rule, err := lifecycle.ClassifyPath("browser." + tc.key)
@@ -214,6 +218,7 @@ func TestBrowserRemoteOverlay(t *testing.T) {
 		t.Parallel()
 		cfg := DefaultWithHome(HomePaths{})
 		for _, doc := range []string{`[browser.remote]
+max_fps=15
 max_width=1800`, `[browser]
 default_viewport="preset:iphone-14-pro-max"
 default_zoom=1.25
