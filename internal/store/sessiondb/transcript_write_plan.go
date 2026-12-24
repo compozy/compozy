@@ -183,25 +183,23 @@ func (s *SessionDB) findIdenticalEvent(
 	if err := referenced.hydrate(ctx, queries, restored); err != nil {
 		return store.SessionEvent{}, false, err
 	}
-	if !sessionEventsHaveIdenticalIdentity(restored[0], event) &&
-		!sharesContentReferences(row.ContentEncoding, existing, event) {
+	if !isStoredEvent(row.ContentEncoding, existing, event) {
 		return store.SessionEvent{}, false, fmt.Errorf("%w: %s", ErrEventIdentityCollision, event.ID)
 	}
 	return restored[0], true, nil
 }
 
-// sharesContentReferences compares an event with a stored row through the references of the row.
-// They identify the original bytes even when a blob cannot be read.
-func sharesContentReferences(encoding int64, stored, candidate store.SessionEvent) bool {
-	if encoding != contentReferenced {
-		return false
+// isStoredEvent compares an event with the stored form of a row. The references of a row identify
+// the original bytes. Its restored text does not, because it can hold the notice of a lost blob.
+func isStoredEvent(encoding int64, stored, candidate store.SessionEvent) bool {
+	if encoding == contentReferenced {
+		literals := longEventLiterals(candidate.Type, candidate.Content)
+		if len(literals) == 0 {
+			// Text that already looks like a reference is not the content that the reference replaced.
+			return false
+		}
+		candidate.Content = referenceContentLiterals(candidate.Content, literals)
 	}
-	literals := longEventLiterals(candidate.Type, candidate.Content)
-	if len(literals) == 0 {
-		// Text that already looks like a reference is not the content that the reference replaced.
-		return false
-	}
-	candidate.Content = referenceContentLiterals(candidate.Content, literals)
 	return sessionEventsHaveIdenticalIdentity(stored, candidate)
 }
 

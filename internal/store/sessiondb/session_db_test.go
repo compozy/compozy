@@ -1541,7 +1541,10 @@ func TestSessionDBContentBlobs(t *testing.T) {
 			if _, inserted, err := db.AppendEventIfAbsent(ctx, events[0]); err != nil || inserted {
 				t.Fatalf("AppendEventIfAbsent(identical) = %t, %v; want the stored event", inserted, err)
 			}
-			changed := events[0]
+			changed := got[0]
+			if _, _, err := db.AppendEventIfAbsent(ctx, changed); !errors.Is(err, ErrEventIdentityCollision) {
+				t.Fatalf("AppendEventIfAbsent(notice) error = %v, want %v", err, ErrEventIdentityCollision)
+			}
 			changed.Content = result("lost", strings.Repeat("gone ", 300)).Content
 			if _, _, err := db.AppendEventIfAbsent(ctx, changed); !errors.Is(err, ErrEventIdentityCollision) {
 				t.Fatalf("AppendEventIfAbsent(changed) error = %v, want %v", err, ErrEventIdentityCollision)
