@@ -400,9 +400,11 @@ func writeMemberSnapshot(
 ) error {
 	_, err := tx.ExecContext(ctx, `UPDATE members SET activity = ?, pending_questions = ?, pending_approvals = ?,
 		last_provider_error = NULLIF(?, ''), operator_stopped = operator_stopped OR (? > last_stop_seq AND ?),
-		last_stop_seq = ?, latest_turn_id = NULLIF(?, '') WHERE swarm_id = ? AND name = ?`,
+		last_stop_seq = ?, latest_turn_id = NULLIF(?, ''),
+		stopped_by = CASE WHEN ? THEN NULL ELSE stopped_by END WHERE swarm_id = ? AND name = ?`,
 		activity(row), row.Pending.Questions, row.Pending.Approvals, row.LastProviderError,
-		row.StopSeq, row.StoppedBy == stopActorHuman, row.StopSeq, sessionTurnID(row), id, name)
+		row.StopSeq, row.StoppedBy == stopActorHuman, row.StopSeq, sessionTurnID(row),
+		row.Activity == activityWorking, id, name)
 	return err
 }
 

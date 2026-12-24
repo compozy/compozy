@@ -72,6 +72,9 @@ func validateTree(tree *extensionprotocol.Panel, extension string) (map[string]b
 	if tree.ProtocolVersion != 0 && tree.ProtocolVersion != ProtocolVersion {
 		return nil, protocolMismatch(tree.ProtocolVersion)
 	}
+	if err := validatePresentation(tree.Presentation); err != nil {
+		return nil, err
+	}
 	validator := treeValidator{extension: extension, bindings: make(map[string]binding)}
 	if tree.Header != nil {
 		if err := validator.block(tree.Header, "tree.header"); err != nil {
@@ -85,7 +88,10 @@ func validateTree(tree *extensionprotocol.Panel, extension string) (map[string]b
 		!slices.ContainsFunc(tree.Tabs, func(tab extensionprotocol.PanelTab) bool { return tab.ID == focus.Tab })) {
 		return nil, fmt.Errorf("tree.focus: expected a root tab and a positive message number")
 	}
-	return validator.bindings, validator.visitBlocks(tree.Blocks, "tree.blocks")
+	if err := validator.visitBlocks(tree.Blocks, "tree.blocks"); err != nil {
+		return nil, err
+	}
+	return validator.bindings, validator.visitParts(tree)
 }
 
 func (v *treeValidator) visitTabs(tabs []extensionprotocol.PanelTab, path string) error {
@@ -99,6 +105,9 @@ func (v *treeValidator) visitTabs(tabs []extensionprotocol.PanelTab, path string
 			return fmt.Errorf("%s[%d]: requires a unique id and a title", path, i)
 		}
 		seen[tab.ID] = struct{}{}
+		if tab.Deferred && len(tab.Blocks) != 0 {
+			return fmt.Errorf("%s[%d].blocks: a deferred tab has no blocks", path, i)
+		}
 		if err := v.visitBlocks(tab.Blocks, fmt.Sprintf("%s[%d].blocks", path, i)); err != nil {
 			return err
 		}
@@ -223,7 +232,7 @@ func validatePresentationHints(block *extensionprotocol.PanelBlock, path string)
 	if block.Rail && block.Type != feedBlockType {
 		return fmt.Errorf("%s.rail: only a feed block accepts rail", path)
 	}
-	return nil
+	return validateHeaderResult(block, path)
 }
 
 func validateMediaSeries(series extensionprotocol.PanelMediaSeries, path string) error {

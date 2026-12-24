@@ -150,6 +150,11 @@
                             "maxLength": 32768,
                             "description": "Concise completion report, up to 32,768 bytes, with outcome, changed paths, key signatures, commits, and check results."
                         },
+                        "headline": {
+                            "type": "string",
+                            "maxLength": 120,
+                            "description": "Optional result of your assignment in plain words, for a person who scans the panel. Use one line of up to 120 characters."
+                        },
                         "request_id": {
                             "type": "string",
                             "description": "Unique idempotency key for this completion report. Reuse the same value on retry."
@@ -324,6 +329,16 @@
                         "swarm_id": {
                             "type": "string",
                             "description": "Optional for the operator or the lead reading its own session to select an earlier swarm of session_id. Required for other callers outside the swarm."
+                        },
+                        "part": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "A part value from an earlier read: the rest of a cut text, one member, or an older page. The value has its swarm. Do not combine it with tab, after or limit."
+                        },
+                        "cursor": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "The next value of the part read before. Use it only with part."
                         }
                     }
                 },
@@ -391,6 +406,20 @@
                                     "title": {
                                         "type": "string",
                                         "description": "Human-readable group heading shown in the Swarm panel."
+                                    },
+                                    "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                            "research",
+                                            "build",
+                                            "review",
+                                            "check",
+                                            "docs",
+                                            "design",
+                                            "mobile",
+                                            "other"
+                                        ],
+                                        "description": "Optional kind of work in this group. It selects the group icon in the Swarm panel."
                                     }
                                 }
                             }
@@ -422,8 +451,27 @@
                         },
                         "kind": {
                             "type": "string",
-                            "enum": ["note", "blocked", "error"],
-                            "description": "Message kind. Defaults to note (wakes explicit @mentions only). Both blocked and error from a member or helper also wake the lead automatically."
+                            "enum": ["note", "blocked", "error", "question", "decision", "handoff"],
+                            "description": "Message kind. Defaults to note. The kinds note, question, decision, and handoff wake explicit @mentions only. Both blocked and error from a member or helper also wake the lead automatically. Mention the member that you wait for in blocked. Mention @operator in a question that only the operator can answer."
+                        },
+                        "headline": {
+                            "type": "string",
+                            "maxLength": 120,
+                            "description": "Optional closed line of this message in the Swarm panel, in plain words. Use one line of up to 120 characters."
+                        },
+                        "reply_to": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "Optional number of the earlier message that this one answers. It sets the thread and answers that question or wait."
+                        },
+                        "via": {
+                            "type": "string",
+                            "enum": ["panel"],
+                            "description": "Operator only. The Swarm panel sets it on messages from its composer."
+                        },
+                        "as_member": {
+                            "type": "boolean",
+                            "description": "Operator only. Set true to post as the member session that you selected. The feed keeps reported_by: operator."
                         },
                         "request_id": {
                             "type": "string",
@@ -491,7 +539,11 @@
                         },
                         "kind": {
                             "type": "string",
-                            "description": "Optional filter for one feed message kind: brief, note, blocked, done, error, or system."
+                            "description": "Optional filter for one feed message kind: brief, note, blocked, done, error, question, decision, handoff, or system."
+                        },
+                        "highlights": {
+                            "type": "boolean",
+                            "description": "Set true to return only questions, decisions, handoffs, blocked, error, and done messages, and messages to or from the operator. Combine it with author, after, and limit, but not with kind or seq. As a filter, it leaves your read cursor unchanged by default."
                         },
                         "mentions_me": {
                             "type": "boolean",

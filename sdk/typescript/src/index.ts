@@ -367,6 +367,7 @@ export type {
   PanelEvent,
   PanelHandlers,
   PanelOpenRequest,
+  PanelPartRequest,
   PanelReadRequest,
   PanelSession,
 } from "./session-panel.js";

@@ -3908,7 +3908,7 @@
     "read_only": true,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "97265dbb4dffecc1a5f2300af81d688fd5d3736ee470f9407c566e7915c80e78",
+    "input_schema_digest": "2d2edd10396cc0e7b7d7cc9f336808f0971b3b0bc89f5d784e6876f4dcfabd85",
     "output_schema_digest": "95e8641d8a828f61129a894ad09a4993685cf282104e1e7e254768b8d9148618",
     "result_contract": "single",
     "single_result_reason": "caller_bounded"
