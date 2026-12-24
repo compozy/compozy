@@ -78,12 +78,16 @@ export function ListNotices({ model, online }: { model: CaseListModel; online: b
 
 export function PausedNotice({ agents }: { agents: QuietAgent[] }) {
   const locale = useLocale();
-  return agents.map(agent => (
-    <Alert key={agent.agent_instance_id} role="status" variant="warning">
-      <CircleAlert aria-hidden="true" />
-      <AlertTitle>{m.cases_agent_paused({ agent: agent.agent_name }, { locale })}</AlertTitle>
-    </Alert>
-  ));
+  return (
+    <>
+      {agents.map(agent => (
+        <Alert key={agent.agent_instance_id} role="status" variant="warning">
+          <CircleAlert aria-hidden="true" />
+          <AlertTitle>{m.cases_agent_paused({ agent: agent.agent_name }, { locale })}</AlertTitle>
+        </Alert>
+      ))}
+    </>
+  );
 }
 
 export function ListEmpty({ model }: { model: CaseListModel }) {
