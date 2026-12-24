@@ -1,16 +1,13 @@
 /** One situation of the Activity tab: a run, its loaded part, its calls and what is selected. */
 import type { ActivityPages } from "../../hooks/use-activity-pages";
 import type { ActivityPairs } from "../../hooks/use-activity-pairs";
-import {
-  laneWithoutTrace,
-  type LaneTrace,
-  type LaneTraces,
-} from "../../lib/team-run/activity-trace";
+import { laneWithoutTrace, toLaneTrace, type LaneTrace } from "../../lib/team-run/activity-trace";
+import type { SessionTrace, SessionTraceCall } from "../../lib/session-trace";
 import type { TeamActivity, TeamActivityView, TeamRun } from "../../lib/team-run/types";
 import { teamActivityLogic, type TeamActivityStore } from "../../stores/team-activity-store";
 import { withActivity } from "./activity";
 import { MINUTE } from "./members";
-import { patchLastRun, teamTraces } from "./traces";
+import { memberTrace } from "./traces";
 
 const ignore = () => undefined;
 
@@ -40,25 +37,39 @@ export interface ActivitySetup {
   earlier?: "ready" | "loading" | "failed" | "limit";
 }
 
-/** The turn and the lane that the states of a single call use. */
-const CALL_LANE = "s1-stream";
+/** The turn of `s1-stream` that the states of a single call use. */
 const CALL_TURN = "s1-stream:0";
 
-function tracesOf(run: ReturnType<typeof withActivity>, calls: ActivitySetup["calls"]): LaneTraces {
-  const traces = teamTraces(run);
-  switch (calls) {
-    case undefined:
-      return traces;
-    case "no-result":
-      return patchLastRun(traces, CALL_LANE, CALL_TURN, { state: "unknown", end: null });
-    case "background":
-      return patchLastRun(traces, CALL_LANE, CALL_TURN, { state: "background" });
-    case "loading":
-    case "unavailable":
-      return Object.fromEntries(
-        Object.keys(traces).map((lane): [string, LaneTrace] => [lane, laneWithoutTrace(calls)])
-      );
-  }
+/** Changes the last command of the turn, for the results that most runs do not have. */
+function patchLastCommand(trace: SessionTrace, patch: Partial<SessionTraceCall>): SessionTrace {
+  return {
+    turns: trace.turns.map(turn => {
+      if (turn.turn_id !== CALL_TURN) return turn;
+      const last = turn.calls.findLastIndex(call => call.kind === "run");
+      return {
+        ...turn,
+        calls: turn.calls.map((call, index) => (index === last ? { ...call, ...patch } : call)),
+      };
+    }),
+  };
+}
+
+function traceOf(run: TeamRun, lane: string, calls: ActivitySetup["calls"]): LaneTrace {
+  if (calls === "loading" || calls === "unavailable") return laneWithoutTrace(calls);
+  const complete = memberTrace(run, lane);
+  const patched =
+    calls === undefined
+      ? complete
+      : patchLastCommand(
+          complete,
+          calls === "background"
+            ? { status: "background" }
+            : { status: "unknown", ended_at: undefined }
+        );
+  return toLaneTrace(
+    { trace: patched, unavailable: false, error: false, hasOlder: false, loadingOlder: false },
+    "en"
+  );
 }
 
 /** The part of the run that the program sent, when older entries are still on its side. */
@@ -100,8 +111,8 @@ export function activityScene(source: TeamRun, setup: ActivitySetup = {}): Activ
       at: setup.minute === undefined ? undefined : start + setup.minute * MINUTE,
     },
   });
-  for (const [lane, trace] of Object.entries(tracesOf(complete, setup.calls))) {
-    store.trigger.traceArrived({ lane, trace });
+  for (const { name } of complete.members) {
+    store.trigger.traceArrived({ lane: name, trace: traceOf(complete, name, setup.calls) });
   }
   if (setup.errorsOnly) store.trigger.filterChanged({ filter: "errors" });
   if (setup.pair) store.trigger.pairPicked({ pair: setup.pair });

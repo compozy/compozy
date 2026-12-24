@@ -1,8 +1,4 @@
 {
     "title": "Journal",
-    "pages": [
-        "index",
-        "export",
-        "list"
-    ]
+    "pages": ["index", "export", "list"]
 }

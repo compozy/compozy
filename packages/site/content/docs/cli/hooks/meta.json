@@ -1,10 +1,4 @@
 {
     "title": "Hooks",
-    "pages": [
-        "index",
-        "events",
-        "info",
-        "list",
-        "runs"
-    ]
+    "pages": ["index", "events", "info", "list", "runs"]
 }

@@ -1,7 +1,4 @@
 {
     "title": "Processes",
-    "pages": [
-        "index",
-        "stop"
-    ]
+    "pages": ["index", "stop"]
 }
