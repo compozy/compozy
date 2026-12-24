@@ -3354,6 +3354,12 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		{"a missing part", `UPDATE transcript_entries SET part_count=part_count+1 WHERE kind='assistant'`},
 		{"text without a header", `DELETE FROM transcript_entry_parts WHERE part_index=1 AND field=0`},
 		{"an invalid header", `UPDATE transcript_entry_parts SET content='{broken' WHERE part_index=1 AND field=0`},
+		{
+			"a wrong value in a header",
+			`UPDATE transcript_entry_parts SET content='{"type":"text","id":123}' WHERE part_index=1 AND field=0`,
+		},
+		{"two headers for one part", `INSERT INTO transcript_entry_parts (entry_key,part_index,field,sequence,content)
+			SELECT entry_key,part_index,field,sequence+1,content FROM transcript_entry_parts WHERE part_index=1 AND field=0`},
 	} {
 		t.Run("Should report projection corruption for a reply with "+tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -3439,6 +3445,8 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			{text(strings.Repeat("é", 160) + " \n ")},
 			{text(strings.Repeat("é", 161))},
 			{text(strings.Repeat(" ", 400) + "late text"), tool, text("  next part  ")},
+			{text("first"), tool, text(" \n\u00a0 "), thought, text("\tlast"), text(" \n ")},
+			{text("start"), text(strings.Repeat(" ", 200)), text("end")},
 			chunks,
 		} {
 			turn := fmt.Sprintf("preview-%d", i)
@@ -3482,7 +3490,7 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := make([]string, 0, 8)
+			want := make([]string, 0, 10)
 			for _, entry := range page.Entries {
 				if entry.Message.Role == transcript.UIRoleAssistant {
 					want = append(want, navigationPreview(transcript.UIMessageText(entry.Message), 160))
@@ -3496,7 +3504,7 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			for _, entry := range outline.Entries {
 				got = append(got, entry.ReplyPreview)
 			}
-			if len(got) != 8 || !slices.Equal(got, want) {
+			if len(got) != 10 || !slices.Equal(got, want) {
 				t.Fatalf("%s previews = %q, want %q", label, got, want)
 			}
 		}
