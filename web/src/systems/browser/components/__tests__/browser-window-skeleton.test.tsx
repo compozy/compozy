@@ -15,6 +15,7 @@ import { readAttachingView } from "../../lib/desktop-wake";
 import { browserQueries } from "../../lib/query-options";
 import { BrowserWindowApp } from "../browser-window-app";
 import { HeadlessBrowserSurface } from "../headless-browser-surface";
+import type { ElectronBrowserHostProps } from "../electron-browser-host";
 import { BrowserPagePrompts } from "../browser-page-prompts";
 import { useBrowserRecentlyClosed } from "../../hooks/use-browser-home";
 import { useBrowserWindow } from "../../hooks/use-browser-window";
@@ -51,6 +52,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   shownPage.stream = undefined;
+  shownPage.native = undefined;
   browserDownloadsStore.trigger.scopeEvicted();
   browserTabViewStore.trigger.scopeEvicted();
   vi.unstubAllGlobals();
@@ -87,7 +89,12 @@ describe("Browser window integration", () => {
 });
 
 const shownPage = vi.hoisted(
-  (): { stream?: BrowserPageStream; events?: ContextType<typeof BrowserPageContext> } => ({})
+  (): {
+    stream?: BrowserPageStream;
+    events?: ContextType<typeof BrowserPageContext>;
+    /** The window shows the real host of a page of the desktop app. */
+    native?: boolean;
+  } => ({})
 );
 /** Stands for the surface of the page, which gives its stream to the window. */
 function usePageStream() {
@@ -101,18 +108,9 @@ function usePageStream() {
     return () => connect?.(undefined);
   }, [connect]);
 }
-vi.mock("../electron-browser-host", () => ({
-  ElectronBrowserHost: function PageStandIn({
-    interactive,
-    readOnly,
-    onFirstPress,
-    onPopup,
-  }: {
-    interactive: boolean;
-    readOnly: boolean;
-    onFirstPress: () => Promise<boolean>;
-    onPopup: (url: string) => void;
-  }) {
+vi.mock("../electron-browser-host", async importOriginal => {
+  const original = await importOriginal<typeof import("../electron-browser-host")>();
+  function PageStandIn({ interactive, readOnly, onFirstPress, onPopup }: ElectronBrowserHostProps) {
     usePageStream();
     return (
       <canvas
@@ -121,13 +119,18 @@ vi.mock("../electron-browser-host", () => ({
         data-interactive={interactive}
         data-read-only={readOnly}
         onPointerDown={() => {
-          if (interactive) void onFirstPress();
+          if (interactive) void onFirstPress?.();
         }}
         onDoubleClick={() => onPopup("https://payment.example/start")}
       />
     );
-  },
-}));
+  }
+  function ElectronBrowserHost(props: ElectronBrowserHostProps) {
+    const Host = shownPage.native ? original.ElectronBrowserHost : PageStandIn;
+    return <Host {...props} />;
+  }
+  return { ElectronBrowserHost };
+});
 const app: BrowserWindowAppProps = {
   workspaceId: "workspace",
   tabId: "brw_1",
@@ -1526,6 +1529,94 @@ it("lets the operator retry the same prompt after a temporary control conflict",
   expect(answer).toHaveBeenCalledOnce();
   await userEvent.click(confirm);
   expect(answer).toHaveBeenCalledTimes(2);
+});
+describe("The transfer of a page of the desktop app", () => {
+  const draining: BrowserTab = {
+    ...tab,
+    runtime: "desktop",
+    state: "ready",
+    control: { ...tab.control, epoch: 2, draining: true },
+    viewer: { can_close: true, can_drive: false, driving: true },
+    pending_dialog: promptFixtures.dialog,
+  };
+  const taken: BrowserTab = {
+    ...draining,
+    control: { ...draining.control, draining: false },
+    viewer: { can_close: true, can_drive: true, driving: true },
+  };
+  function showNativeTab(current: BrowserTab) {
+    shownPage.native = true;
+    let release: ((data: Record<string, unknown>) => void) | undefined;
+    const on: BrowserDesktopBridge["on"] = (event, handler) => {
+      if (event === "release") release = handler;
+      return () => {};
+    };
+    vi.stubGlobal("compozyShell", {
+      browser: {
+        authorize: vi.fn().mockResolvedValue({ src: "about:blank#page", partition: "page" }),
+        setDisplay: vi.fn().mockResolvedValue(undefined),
+        on,
+      },
+    });
+    // The guest outlives its window until the app releases it.
+    onTestFinished(() => release?.({ tab_id: tab.tab_id }));
+    vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
+    vi.spyOn(browserApi, "attachTicket").mockResolvedValue({
+      mode: "read",
+      ticket: "once",
+      expires_at: "2026-12-19T02:00:00Z",
+    });
+    const sockets: ReadSocket[] = [];
+    class ReadSocket {
+      static OPEN = 1;
+      readyState = 1;
+      onmessage?: (event: { data: string }) => void;
+      send = vi.fn();
+      close = vi.fn();
+      constructor() {
+        sockets.push(this);
+      }
+    }
+    vi.stubGlobal("WebSocket", ReadSocket);
+    displayTab(current);
+    const changeControl = (next: BrowserTab) => {
+      vi.mocked(browserApi.get).mockResolvedValue(next);
+      act(() =>
+        sockets[0]?.onmessage?.({ data: JSON.stringify({ type: "control", ...next.control }) })
+      );
+    };
+    return { sockets, changeControl };
+  }
+  const transfer = { name: "Transferring control…" };
+  it("ends after a late drain when the request to take control failed", async () => {
+    const notice = vi.spyOn(toast, "error").mockReturnValue("control");
+    vi.spyOn(browserApi, "control").mockImplementation(async () => {
+      vi.mocked(browserApi.get).mockResolvedValue(draining);
+      throw new BrowserApiError("The driver did not answer.", 409, "browser_control_lost");
+    });
+    const { sockets, changeControl } = showNativeTab({
+      ...taken,
+      control: { ...tab.control, owner: "agent:review" },
+      viewer: { can_close: true, can_drive: true, driving: false },
+    });
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    fireEvent.click(await screen.findByRole("button", { name: "Take control" }));
+    expect(await screen.findByRole("img", transfer)).toBeInTheDocument();
+    expect(notice).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "OK" })).toBeNull();
+    changeControl(taken);
+    expect(await screen.findByRole("button", { name: "OK" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(transfer.name)).toBeNull();
+    expect(sockets).toHaveLength(1);
+  });
+  it("ends when the window opened during a transfer from another caller", async () => {
+    const { sockets, changeControl } = showNativeTab(draining);
+    expect(await screen.findByRole("img", transfer)).toBeInTheDocument();
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    changeControl(taken);
+    expect(await screen.findByRole("button", { name: "OK" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(transfer.name)).toBeNull();
+  });
 });
 it("translates the desktop attachment failure without requesting a new guest", async () => {
   const client = new QueryClient();

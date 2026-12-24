@@ -120,6 +120,10 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 22. On a native page, have the agent press a button whose `mousedown` handler blocks the page for five seconds.
     Give the action a time limit of two seconds. Move the pointer after the action ends.
     Verify that the page receives one release, that nothing is dragged and that the shell has the keyboard.
+23. On a native page, have the agent open a sign-in prompt while the machine is under load. Select **Take control**.
+    If the app reports that it could not change control, wait for the page to answer.
+    Verify that **Transferring control…** goes away and the prompt opens without a reload.
+24. Open the same tab in a second window as the control changes in the first. Verify the same result in both windows.
 
 ## Check the previous desktop app with the new daemon
 
