@@ -16,6 +16,7 @@ const (
 	partSourceMessage = "message" // With the message number.
 	partSourceBrief   = "brief"   // With the member name.
 	partSourceSummary = "summary" // The final summary, without an ID.
+	partSourceLeft    = "left"    // The detail of an open item, with the item ID.
 )
 
 // partEnvelope is the space for the reference, the cursors and the JSON fields of a part.
@@ -58,6 +59,10 @@ func partText(ctx context.Context, q rowQuery, req *panelPartRequest) (string, [
 			if m := &r.Members[i]; m.Name == id && m.briefSeq > 0 {
 				return messageText(ctx, q, r, m.briefSeq)
 			}
+		}
+	case partSourceLeft:
+		if detail := r.Result.leftDetail(id); detail != "" {
+			return detail, nil, nil
 		}
 	}
 	return "", nil, unknownPart()

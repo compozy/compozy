@@ -361,7 +361,7 @@ func TestPanelProjection(t *testing.T) {
 		t.Parallel()
 		page := protocol.PanelBlock{Type: "timeline", ID: "entries", Part: "activity:sw_1", Next: "10"}
 		nested := protocol.PanelBlock{Type: "text", Text: "Schema", Part: "text:sw_1:message:41", Truncated: true}
-		for _, tc := range []struct {
+		cases := []struct {
 			name string
 			part protocol.PanelPart
 			want []string
@@ -375,7 +375,9 @@ func TestPanelProjection(t *testing.T) {
 			{"the block and the part have different pages",
 				protocol.PanelPart{Ref: page.Part, Next: "20", Blocks: []protocol.PanelBlock{page}},
 				[]string{"--part 'activity:sw_1' --cursor '10'", "--part 'activity:sw_1' --cursor '20'"}},
-		} {
+		}
+		for i := range cases {
+			tc := &cases[i]
 			var got []string
 			for text := range strings.Lines(renderText(&protocol.Panel{Part: &tc.part})) {
 				if command, ok := strings.CutPrefix(strings.TrimSpace(text), "More: "); ok {

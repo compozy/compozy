@@ -3,7 +3,7 @@ import * as overview from "@compozy/i18n/messages/swarm_overview";
 import * as m from "@compozy/i18n/messages/swarm_team";
 import { Button, Skeleton, SkeletonRegion, SkeletonText } from "@compozy/ui";
 import { FileText, Hourglass } from "@compozy/ui/icons";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import type { SessionPayload } from "@/systems/session/types";
 
@@ -15,7 +15,7 @@ import type { TeamMemberProps, TeamNav, TeamRun, TeamText } from "../../../lib/t
 import { isOver } from "../../../lib/team-run/work-state";
 import { NeedsYou } from "../overview/needs-you";
 import { RunImages } from "../overview/run-images";
-import { LongText } from "../parts/long-text";
+import { CutText } from "../parts/cut-text";
 import { MemberLink } from "../parts/member-link";
 import { MemberMark } from "../parts/member-mark";
 import { SectionHead } from "../parts/section-head";
@@ -25,24 +25,12 @@ import { MemberSide } from "./member-side";
 
 function Result({ result }: { result: TeamText }) {
   const locale = useLocale();
-  const [complete, setComplete] = useState(false);
   const title = m.swarm_team_result({}, { locale });
   return (
     <section aria-label={title} className="flex flex-col gap-2" data-testid="team-member-result">
       <SectionHead icon={FileText} title={title} />
-      <div className="flex flex-col items-start gap-2 rounded-lg bg-card p-4 shadow-card">
-        <LongText complete={complete} text={result} />
-        {result.truncated && result.part && !complete ? (
-          <Button
-            className="-ml-2.5"
-            onClick={() => setComplete(true)}
-            size="sm"
-            type="button"
-            variant="quiet"
-          >
-            {m.swarm_team_show_all({}, { locale })}
-          </Button>
-        ) : null}
+      <div className="rounded-lg bg-card p-4 shadow-card">
+        <CutText text={result} />
       </div>
     </section>
   );

@@ -16,15 +16,24 @@ func textChunk(text, cursor string, limit int) (chunk, next string, err error) {
 			return "", "", wrongPartCursor()
 		}
 	}
+	chunk = encodedPrefix(text[start:], limit)
+	if end := start + len(chunk); end < len(text) {
+		next = strconv.Itoa(end)
+	}
+	return chunk, next, nil
+}
+
+// encodedPrefix returns the start of the text whose encoded JSON is at most limit bytes. It does not cut a
+// character, and it has at least one.
+func encodedPrefix(text string, limit int) string {
 	size := len(`""`)
-	for i, r := range text[start:] {
+	for i, r := range text {
 		size += encodedRuneSize(r)
 		if size > limit && i > 0 {
-			end := start + i
-			return text[start:end], strconv.Itoa(end), nil
+			return text[:i]
 		}
 	}
-	return text[start:], "", nil
+	return text
 }
 
 // encodedRuneSize is the largest JSON size of a character with HTML escaping.
