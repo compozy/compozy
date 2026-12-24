@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"github.com/compozy/compozy/internal/store/searchdb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/transcript"
 	compozyworkspace "github.com/compozy/compozy/internal/workspace"
 )
@@ -194,6 +196,124 @@ func TestSearchStoredConversations(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Invariant: a file, a command, a date and a name only narrow what the caller can read, and a project
+// outside the scope is equal to one that does not exist. Owner: the search engine with the session catalog.
+func TestSearchStoredFilters(t *testing.T) {
+	t.Parallel()
+	h := newStoredSearch(t)
+	yesterday := h.at
+	edit := func(call string) []acp.AgentEvent { return toolCall(call, toolmeta.CategoryEdit, "web/tokens.css") }
+	h.at = yesterday.Add(-9 * 24 * time.Hour)
+	h.addSession(t, storedSession{id: "sess-edit", project: projectAlpha, title: "Styles"}, slices.Concat(
+		turn("fix the contrast", "I change the file"), edit("call-1"), edit("call-2"),
+		toolCall("call-3", toolmeta.CategoryExecute, "make gate"),
+	))
+	h.at = yesterday
+	h.addSession(t, storedSession{id: "sess-read", project: projectAlpha, title: "Reader"}, slices.Concat(
+		turn("look at the colors", "I read the file"), toolCall("call-1", toolmeta.CategoryRead, "web/tokens.css"),
+	))
+	h.addSession(t, storedSession{id: "sess-words", project: projectAlpha, title: "Contrast plan"},
+		turn("contrast of the buttons", "done"))
+	h.addSession(
+		t,
+		storedSession{id: "sess-archived", project: projectAlpha, title: "Contrast archive", archived: true},
+		turn("old work", "done"),
+	)
+	h.addSession(t,
+		storedSession{id: "sess-profile", profile: editorialProfile, project: projectBeta, title: "Contrast beta"},
+		slices.Concat(turn("contrast in another profile", "done"), edit("call-1")))
+	h.start(t)
+	search := func(t *testing.T, scope store.ReadScope, text string) *sessionsearch.Result {
+		t.Helper()
+		answer := h.search(t, &session.ListQuery{ReadScope: scope, AllWorkspaces: true}, text)
+		if want := len(answer.Result.Sessions) + len(answer.Result.Messages) + len(answer.Result.Targets); len(
+			answer.Page.Sessions) != want {
+			t.Errorf("catalog rows of %q = %d, want %d", text, len(answer.Page.Sessions), want)
+		}
+		return &answer.Result
+	}
+	mine := store.ReadScope{ProfileID: store.DefaultProfileID}
+
+	t.Run("Should narrow each group inside the scope", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			text                      string
+			titles, messages, targets []string
+		}{
+			// A change comes before a newer read.
+			{
+				text:    "file:TOKENS.css",
+				targets: []string{"sess-edit edit web/tokens.css 2", "sess-read read web/tokens.css 1"},
+			},
+			{text: `cmd:"make gate"`, targets: []string{"sess-edit execute make gate 1"}},
+			// The full-text index cannot find two characters.
+			{text: "cmd:ma", targets: []string{"sess-edit execute make gate 1"}},
+			{text: `file:tokens.css cmd:"make gate"`, targets: []string{"sess-edit edit web/tokens.css 2"}},
+			{text: "file:tokens.css after:3d", targets: []string{"sess-read read web/tokens.css 1"}},
+			{text: "file:tokens.css from:me"},
+			{text: "file:tokens.css contrast", messages: []string{"sess-edit"}},
+			{text: "file:to contrast", messages: []string{"sess-edit"}},
+			{text: "file:tokens.css reader", titles: []string{"sess-read"}},
+			{text: "contrast from:me", messages: []string{"sess-edit", "sess-words"}},
+			{text: "contrast from:agent"},
+			{text: "contrast before:3d", messages: []string{"sess-edit"}},
+			{text: "contrast after:3d", titles: []string{"sess-archived", "sess-words"}},
+			{text: "contrast is:archived", titles: []string{"sess-archived"}},
+			{text: "contrast project:alpha is:active", titles: []string{"sess-words"}, messages: []string{"sess-edit"}},
+		} {
+			result := search(t, mine, tc.text)
+			titles, messages := titleSessions(result), messageSessions(result)
+			slices.Sort(titles)
+			slices.Sort(messages)
+			targets := make([]string, len(result.Targets))
+			for index := range result.Targets {
+				match := &result.Targets[index].Match
+				targets[index] = fmt.Sprintf("%s %s %s %d", match.SessionID, match.Action, match.Target, match.Uses)
+			}
+			if !slices.Equal(titles, tc.titles) || !slices.Equal(messages, tc.messages) ||
+				!slices.Equal(targets, tc.targets) {
+				t.Errorf("search %q = %v / %v / %v, want %v / %v / %v",
+					tc.text, titles, messages, targets, tc.titles, tc.messages, tc.targets)
+			}
+		}
+	})
+
+	t.Run("Should give one answer for a project outside the scope and for no project", func(t *testing.T) {
+		t.Parallel()
+		if got := titleSessions(search(t, store.ReadScope{AllProfiles: true}, "contrast project:beta")); !slices.Equal(
+			got, []string{"sess-profile"}) {
+			t.Fatalf("title rows = %v, want the session of the other profile", got)
+		}
+		for _, words := range []string{"contrast ", "file:tokens.css "} {
+			outside, absent := search(t, mine, words+"project:beta"), search(t, mine, words+"project:nope")
+			last := len(outside.Filters) - 1
+			if outside.Filters[last].Status != sessionsearch.FilterUnknownValue {
+				t.Fatalf("filters = %+v, want an unknown project", outside.Filters)
+			}
+			absent.Filters[last].Value, absent.Index = outside.Filters[last].Value, outside.Index
+			if !reflect.DeepEqual(outside, absent) ||
+				len(outside.Sessions)+len(outside.Messages)+len(outside.Targets) != 0 {
+				t.Fatalf("answers = %+v and %+v, want the same empty answer", outside, absent)
+			}
+		}
+	})
+}
+
+// toolCall gives the events of one finished tool call.
+func toolCall(id string, category toolmeta.ToolCategory, target string) []acp.AgentEvent {
+	call := acp.AgentEvent{Type: acp.EventTypeToolCall, Title: string(category), ToolCallID: id}
+	return []acp.AgentEvent{
+		call.WithToolIdentity(toolmeta.ToolIdentity{
+			CanonicalToolID: string(category), Category: category, Target: target, Strength: 4,
+			Visibility: toolmeta.VisibilityVisible,
+		}, nil),
+		{
+			Type: acp.EventTypeToolResult, ToolCallID: id,
+			Raw: json.RawMessage(`{"status":"completed","rawOutput":{"stdout":"ok"}}`),
+		},
+	}
 }
 
 // storedSearch is an index over real session databases and the real session catalog.

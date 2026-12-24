@@ -17,6 +17,10 @@ import (
 )
 
 const (
+	archiveKey     = "archive"
+	profileKey     = "profile"
+	allProfilesKey = "all_profiles"
+
 	sessionSearchSequenceParam  = "sequence"
 	sessionSearchShelfValues    = "include, only or exclude"
 	sessionSearchBooleanValues  = "true or false"
@@ -28,20 +32,20 @@ var errSessionSearchCatalogMissing = errors.New("api: searchable session catalog
 // sessionSearchParams are the parameters of a search. The search refuses the other parameters of the
 // session list, because it cannot apply them.
 var sessionSearchParams = []string{
-	"q", limitKey, "archive", "later",
-	"workspace_id", "all_workspaces", "workspace_ids", "workspace_match",
-	"profile", "all_profiles",
+	"q", limitKey, archiveKey, "later",
+	workspaceIDKey, "all_workspaces", "workspace_ids", "workspace_match",
+	profileKey, allProfilesKey,
 	"agent", "agents", "agents_match", "model", "model_match", "kind", "kind_match",
 	"label", "exclude_label", "unlabeled", "without_label_group", "label_catalog_revision",
 }
 
 var sessionSearchPreviewParams = []string{
-	sessionIDKey, sessionSearchSequenceParam, "q", "profile", "all_profiles",
+	sessionIDKey, sessionSearchSequenceParam, "q", profileKey, allProfilesKey,
 }
 
 // SessionSearchCatalog reads the sessions that one search can use and the rows of its answer.
 type SessionSearchCatalog interface {
-	SearchableSessions(ctx context.Context, query session.ListQuery) ([]session.SearchableSession, error)
+	SearchableSessions(ctx context.Context, query session.ListQuery) (session.SearchableCatalog, error)
 	SearchResultPage(ctx context.Context, query session.ListQuery, ids []string) (session.ListPage, error)
 }
 
@@ -70,18 +74,18 @@ type sessionSearchScope struct {
 
 func (s sessionSearchScope) SearchableSessions(
 	ctx context.Context, words string,
-) ([]sessionsearch.SessionRef, error) {
+) (sessionsearch.Population, error) {
 	query := *s.query
 	query.Search = words
-	sessions, err := s.catalog.SearchableSessions(ctx, query)
+	catalog, err := s.catalog.SearchableSessions(ctx, query)
 	if err != nil {
-		return nil, err
+		return sessionsearch.Population{}, err
 	}
-	refs := make([]sessionsearch.SessionRef, len(sessions))
-	for index := range sessions {
-		refs[index] = sessionsearch.SessionRef(sessions[index])
+	refs := make([]sessionsearch.SessionRef, len(catalog.Sessions))
+	for index := range catalog.Sessions {
+		refs[index] = sessionsearch.SessionRef(catalog.Sessions[index])
 	}
-	return refs, nil
+	return sessionsearch.Population{Sessions: refs, Projects: catalog.Projects, Agents: catalog.Agents}, nil
 }
 
 // RunSessionSearch searches the sessions of query, and reads the rows of the answer with the same
@@ -99,12 +103,15 @@ func RunSessionSearch(
 	if err != nil {
 		return SessionSearchAnswer{}, err
 	}
-	ids := make([]string, 0, len(result.Sessions)+len(result.Messages))
+	ids := make([]string, 0, len(result.Sessions)+len(result.Messages)+len(result.Targets))
 	for index := range result.Sessions {
 		ids = append(ids, result.Sessions[index].SessionID)
 	}
 	for index := range result.Messages {
 		ids = append(ids, result.Messages[index].SessionID)
+	}
+	for index := range result.Targets {
+		ids = append(ids, result.Targets[index].SessionID)
 	}
 	page, err := catalog.SearchResultPage(ctx, *query, ids)
 	if err != nil {
@@ -229,14 +236,14 @@ func parseSessionSearchRequest(c *gin.Context) (sessionsearch.Request, error) {
 	if err := checkSessionSearchParams(c, sessionSearchParams); err != nil {
 		return sessionsearch.Request{}, err
 	}
-	for _, name := range []string{"archive", "later"} {
+	for _, name := range []string{archiveKey, "later"} {
 		switch strings.TrimSpace(c.Query(name)) {
 		case "", string(session.ArchiveInclude), string(session.ArchiveOnly), string(session.ArchiveExclude):
 		default:
 			return sessionsearch.Request{}, &sessionSearchParameterError{field: name, values: sessionSearchShelfValues}
 		}
 	}
-	for _, name := range []string{"all_workspaces", "all_profiles", "unlabeled"} {
+	for _, name := range []string{"all_workspaces", allProfilesKey, "unlabeled"} {
 		if _, err := parseBoolQuery(c, name); err != nil {
 			return sessionsearch.Request{}, &sessionSearchParameterError{
 				field:  name,

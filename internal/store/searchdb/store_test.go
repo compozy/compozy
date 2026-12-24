@@ -1,14 +1,18 @@
 package searchdb
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/searchtext"
 	"github.com/compozy/compozy/internal/store"
@@ -110,6 +114,106 @@ func TestSearchDatabaseText(t *testing.T) {
 					tc.more,
 				)
 			}
+		}
+	})
+
+	t.Run("Should give the messages of one author and one period only", func(t *testing.T) {
+		t.Parallel()
+		database, _ := openTestStore(t)
+		reply := message("reply", 2, "flaky reply")
+		reply.Author = AuthorAgent
+		apply(t, database, "sess-a", message("one", 1, "flaky one"), reply, message("three", 3, "flaky three"))
+		// Each message is one second after the message before it.
+		at := func(second int64) time.Time { return time.Unix(second, 0) }
+		operator := []Author{AuthorOperator}
+		for _, tc := range []struct {
+			name    string
+			authors []Author
+			period  Period
+			want    []string
+		}{
+			{name: "author", authors: operator, want: []string{"flaky three", "flaky one"}},
+			{name: "start included", period: Period{From: at(2)}, want: []string{"flaky three", "flaky reply"}},
+			{name: "end left out", period: Period{Before: at(2)}, want: []string{"flaky one"}},
+			{name: "both", authors: operator, period: Period{From: at(2), Before: at(3)}},
+		} {
+			// The full-text read and the newest read must apply the same limits.
+			for _, phrases := range [][]string{{"flaky"}, nil} {
+				var got []string
+				_, err := database.SearchMessages(t.Context(), TextQuery{
+					SessionIDs: []string{"sess-a"}, Phrases: phrases, Authors: tc.authors, Period: tc.period, Limit: 5,
+				}, func(found *Candidate) { got = append(got, found.Content) })
+				if err != nil || !reflect.DeepEqual(got, tc.want) {
+					t.Errorf("%s with %q: candidates = %q, %v, want %q", tc.name, phrases, got, err, tc.want)
+				}
+			}
+		}
+	})
+
+	t.Run("Should give the targets of the permitted sessions and keep changes at the limit", func(t *testing.T) {
+		t.Parallel()
+		database, _ := openTestStore(t)
+		use := func(sequence int64, uses ...ToolUse) Entry {
+			entry := message(fmt.Sprintf("entry-%d", sequence), sequence, "work")
+			entry.Uses = uses
+			return entry
+		}
+		file := func(action, target string) ToolUse {
+			return ToolUse{Kind: TargetFile, Action: action, Target: target, Uses: 1}
+		}
+		run := ToolUse{Kind: TargetCommand, Action: "execute", Target: "cat tokens.css", Uses: 1}
+		apply(t, database, "sess-in",
+			use(1, file("edit", "ui/Tokens.css")), use(2, file("edit", "ui/Tokens.css"), run),
+			use(3, file("read", "ui/tokens.css")), use(4, file("read", "docs/index.md")))
+		apply(t, database, "sess-out", use(9, file("edit", "other/tokens.css")))
+		for _, tc := range []struct {
+			name    string
+			phrases []string
+			kind    TargetKind
+			period  Period
+			limit   int
+			want    []string
+			more    bool
+		}{
+			{
+				name: "a change before a newer read", phrases: []string{"tokens.css"}, limit: 1, more: true,
+				want: []string{"edit ui/Tokens.css 2 at 2"},
+			},
+			{
+				name: "one of the phrases", phrases: []string{"index.md", "tokens.css"}, limit: 9,
+				want: []string{"edit ui/Tokens.css 2 at 2", "read docs/index.md 1 at 4", "read ui/tokens.css 1 at 3"},
+			},
+			{
+				name: "the uses of the period", phrases: []string{"tokens.css"}, limit: 9,
+				period: Period{Before: time.Unix(2, 0)}, want: []string{"edit ui/Tokens.css 1 at 1"},
+			},
+			{name: "the newest", limit: 1, want: []string{"read docs/index.md 1 at 4"}, more: true},
+			{
+				name: "a command", phrases: []string{"tokens.css"}, kind: TargetCommand, limit: 9,
+				want: []string{"execute cat tokens.css 1 at 2"},
+			},
+		} {
+			query := TargetQuery{
+				SessionIDs: []string{"sess-in"}, Kind: cmp.Or(tc.kind, TargetFile), Phrases: tc.phrases,
+				Period: tc.period, Limit: tc.limit,
+			}
+			var got []string
+			more, err := database.SearchTargets(t.Context(), query, func(found *FoundTarget) {
+				got = append(
+					got,
+					fmt.Sprintf("%s %s %d at %d", found.Action, found.Target, found.Uses, found.LastSequence),
+				)
+			})
+			slices.Sort(got)
+			if err != nil || more != tc.more || !slices.Equal(got, tc.want) {
+				t.Errorf("%s: targets = %q, more = %t, %v, want %q, %t", tc.name, got, more, err, tc.want, tc.more)
+			}
+		}
+		sessions, err := database.TargetSessions(t.Context(), TargetQuery{
+			SessionIDs: []string{"sess-in"}, Kind: TargetFile, Phrases: []string{"tokens.css"},
+		})
+		if _, found := sessions["sess-in"]; err != nil || !found || len(sessions) != 1 {
+			t.Errorf("TargetSessions() = %v, %v, want only the permitted session", sessions, err)
 		}
 	})
 

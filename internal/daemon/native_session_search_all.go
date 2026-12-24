@@ -73,7 +73,7 @@ func (n *daemonNativeTools) sessionSearchAll(
 	}
 	payload := core.SessionSearchToolPayload(&answer)
 	return structuredResult(payload, fmt.Sprintf(
-		"%d sessions match by title and %d by message (index: %s)",
-		len(payload.Sessions), len(payload.Messages), payload.Index.State,
+		"%d sessions match by title, %d by message and %d by file or command (index: %s)",
+		len(payload.Sessions), len(payload.Messages), len(payload.Targets), payload.Index.State,
 	))
 }

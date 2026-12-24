@@ -9,7 +9,8 @@ import (
 func sessionSearchAllDescriptor() toolspkg.Descriptor {
 	descriptor := nativeDescriptor(toolspkg.ToolIDSessionSearchAll, "session_search_all", "Session Search All",
 		"Search the titles and the messages of every session of one project, also archived sessions. "+
-			"Each row names one top-level session with its best match. To read around a match, call "+
+			"Each row names one top-level session with its best match. With file: or cmd: and no other word, "+
+			"targets has the sessions that used the file or ran the command. To read around a match, call "+
 			"compozy__session_search with match=words, or compozy__session_history, for match.session_id. "+
 			"When index.state is not ready, some messages can be missing.",
 		sessionSearchAllInputSchema, toolspkg.RiskRead, true, false, false,
@@ -22,7 +23,10 @@ func sessionSearchAllDescriptor() toolspkg.Descriptor {
 const sessionSearchAllInputSchema = `{
  "type":"object","required":["q"],
  "properties":{
-  "q":{"type":"string","minLength":1,"maxLength":512,"description":"Words to find. Every word must match in one message or title. Supports \"exact phrase\", from:me, from:agent, project:, agent:, before:, after:, is:, file: and cmd:."},
+  "q":{"type":"string","minLength":1,"maxLength":512,
+   "description":"Words to find. Every word must match in one message or title. ` +
+	`Supports \"exact phrase\", from:me, from:agent, project:, agent:, before:, after:, is:, file: and cmd:. ` +
+	`A date is YYYY-MM-DD, or an age such as 7d or 2w."},
   "workspace":{"type":"string","description":"Project to search. Omit it to use the project of the calling session."},
   "archive":{"type":"string","enum":["include","only","exclude"],"default":"include"},
   "include_self":{"type":"boolean","default":false,"description":"Include the calling session."},

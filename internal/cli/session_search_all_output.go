@@ -18,6 +18,11 @@ const (
 
 	sessionSearchSnippetKey = "snippet"
 	sessionSearchTargetsKey = "targets"
+
+	sessionSearchFromFilter   = "from"
+	sessionSearchBeforeFilter = "before"
+	sessionSearchAfterFilter  = "after"
+	sessionSearchShelfFilter  = "is"
 )
 
 // sessionSearchAllRow is one result of any group. Only one of the matches is present.
@@ -141,7 +146,11 @@ func sessionSearchAllNotes(result *contract.SessionSearchResponse) []string {
 		default:
 			continue
 		}
-		notes = append(notes, fmt.Sprintf(humanLabel(label), filter.Key, filter.Value))
+		note := fmt.Sprintf(humanLabel(label), filter.Key, filter.Value)
+		if filter.Status == contract.SessionSearchFilterInvalidValue {
+			note += sessionSearchFilterForm(filter.Key)
+		}
+		notes = append(notes, note)
 	}
 	if result.Index.State != contract.SessionSearchIndexReady {
 		notes = append(notes, fmt.Sprintf(
@@ -153,11 +162,25 @@ func sessionSearchAllNotes(result *contract.SessionSearchResponse) []string {
 	return notes
 }
 
+// sessionSearchFilterForm tells which values a filter takes. A name filter takes any text.
+func sessionSearchFilterForm(key string) string {
+	switch key {
+	case sessionSearchBeforeFilter, sessionSearchAfterFilter:
+		return " " + humanLabel("Use a date as YYYY-MM-DD, or an age such as 7d or 2w.")
+	case sessionSearchFromFilter:
+		return " " + humanLabel("Use me or agent.")
+	case sessionSearchShelfFilter:
+		return " " + humanLabel("Use archived, later or active.")
+	default:
+		return ""
+	}
+}
+
 // shelf names where the session is. The state of its process matters only on the active shelf.
 func (row sessionSearchAllRow) shelf() string {
 	switch {
 	case row.session.ArchivedAt != nil:
-		return "archived"
+		return cliArchivedKey
 	case row.session.Later != nil:
 		return sessionSearchLaterFlag
 	default:
@@ -172,8 +195,12 @@ func (row sessionSearchAllRow) humanMatch(now time.Time) string {
 			row.author(), humanShortDate(row.message.At, now), clipSearchSnippet(row.message.Segments),
 		}, " · ")
 	case row.target != nil:
+		action := humanLabel(string(row.target.Action))
+		if row.target.Uses > 1 {
+			action += " ×" + humanNumber(int64(row.target.Uses))
+		}
 		return strings.Join([]string{
-			humanLabel(string(row.target.Action)), humanShortDate(row.target.At, now), row.target.Target,
+			action, humanShortDate(row.target.At, now), row.target.Target,
 		}, " · ")
 	case row.child != nil:
 		return row.child.AgentName + " · " + joinSearchSegments(row.child.TitleSegments)

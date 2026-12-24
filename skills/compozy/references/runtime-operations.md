@@ -2019,6 +2019,13 @@ session is in one group only. `match.session_id` can name a session under the ro
 `match.sequence` to read around the match. Then call `compozy__session_search` with `match: "words"`
 and the same `q`, or `compozy__session_history`. `truncated` names the groups with more results.
 
+Filters narrow the results: `from:me` or `from:agent`, `project:` and `agent:` (a part of the name,
+`project:user` for work outside a project), `before:` and `after:` (`2026-12-01`, `7d`, `2w`),
+`is:archived`, `is:later` or `is:active`, `file:` and `cmd:`. The values of one key are alternatives,
+and different keys must all be true. With `file:` or `cmd:` and no other word, `targets` lists the
+sessions that used the file or ran the command, changed files before read files. With other words,
+they narrow `sessions` and `messages`.
+
 Read `query.filters` when a result is empty: a filter with a status other than `applied` gives empty
 groups. When `index.state` is not `ready`, some messages can be missing. Title results stay complete.
 `compozy session search-index status -o json` shows the progress, and

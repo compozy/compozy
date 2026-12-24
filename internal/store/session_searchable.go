@@ -11,6 +11,10 @@ type SearchableSession struct {
 	Title      string
 	AgentName  string
 	ActivityAt time.Time
+	// WorkspaceID is empty for work outside a project.
+	WorkspaceID string
+	Archived    bool
+	Later       bool
 	// Permitted is false for a session that only the facets or the labels leave out. It can still be
 	// the top-level session of another one.
 	Permitted bool
@@ -34,6 +38,8 @@ type SearchableSessions struct {
 	OverlayMains map[string]SessionCatalogMainOwner
 	// LabelMembers has the stored and live sessions that the labels select. It is nil without labels.
 	LabelMembers map[string]struct{}
+	// ProjectNames has every registered project by workspace ID, also projects outside the scope.
+	ProjectNames map[string]string
 }
 
 // SearchableSessionReader reads every session of a scope for the text search.

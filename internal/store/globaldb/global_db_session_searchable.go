@@ -40,7 +40,7 @@ func (g *SessionRepo) SearchableSessions(
 	if err != nil {
 		return result, err
 	}
-	if err := readSearchThreads(ctx, tx, &result); err != nil {
+	if err := readSearchNames(ctx, tx, &result); err != nil {
 		return result, err
 	}
 	if query.Labels.Enabled() && query.Labels.Scoped() {
@@ -63,7 +63,8 @@ func readSearchShelf(
 		return nil, err
 	}
 	statement := store.AppendWhere("SELECT id, "+sessionCatalogDisplayTitleExpression+", agent_name, "+
-		catalogPageActivity(shelf)+" FROM sessions", where)
+		catalogPageActivity(shelf)+
+		", workspace_id, archived_at IS NOT NULL, parked_at IS NOT NULL FROM sessions", where)
 	// dynamic-sql: the scope, the shelves and the live exclusions alter the predicates.
 	rows, err := tx.QueryContext(ctx, statement, args...)
 	if err != nil {
@@ -73,7 +74,10 @@ func readSearchShelf(
 	for rows.Next() {
 		var session store.SearchableSession
 		var activity string
-		if err := rows.Scan(&session.ID, &session.Title, &session.AgentName, &activity); err != nil {
+		if err := rows.Scan(
+			&session.ID, &session.Title, &session.AgentName, &activity,
+			&session.WorkspaceID, &session.Archived, &session.Later,
+		); err != nil {
 			return nil, fmt.Errorf("store: scan searchable session: %w", err)
 		}
 		session.ActivityAt, err = store.ParseTimestamp(activity)
@@ -88,8 +92,17 @@ func readSearchShelf(
 	return sessions, nil
 }
 
-func readSearchThreads(ctx context.Context, tx *sql.Tx, result *store.SearchableSessions) error {
+// readSearchNames reads the thread links and the project names of the same snapshot.
+func readSearchNames(ctx context.Context, tx *sql.Tx, result *store.SearchableSessions) error {
 	queries := sqlcgen.New(tx)
+	projects, err := queries.ListWorkspaces(ctx)
+	if err != nil {
+		return fmt.Errorf("store: read project names: %w", err)
+	}
+	result.ProjectNames = make(map[string]string, len(projects))
+	for index := range projects {
+		result.ProjectNames[projects[index].ID] = projects[index].Name
+	}
 	edges, err := queries.ListSessionThreadEdges(ctx)
 	if err != nil {
 		return fmt.Errorf("store: read session thread edges: %w", err)

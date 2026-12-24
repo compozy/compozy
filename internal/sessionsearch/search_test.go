@@ -18,8 +18,8 @@ import (
 // fixedScope permits its sessions and marks no other one.
 type fixedScope []SessionRef
 
-func (s fixedScope) SearchableSessions(context.Context, string) ([]SessionRef, error) {
-	return slices.Clone(s), nil
+func (s fixedScope) SearchableSessions(context.Context, string) (Population, error) {
+	return Population{Sessions: slices.Clone(s), Agents: []string{"coder", "reviewer"}}, nil
 }
 
 // topLevel permits sessions that are not under another one.
@@ -199,16 +199,33 @@ func TestSearchGroups(t *testing.T) {
 		}
 	})
 
-	t.Run("Should give no result and the reason for a filter that it cannot apply", func(t *testing.T) {
+	t.Run("Should apply a filter to each group and give nothing for a value that it does not know", func(t *testing.T) {
 		t.Parallel()
 		x, scope := newThreads(t)
-		result, err := x.Search(t.Context(), Request{Text: "needle from:me", Limit: DefaultLimit, Scope: scope})
-		if err != nil {
-			t.Fatalf("Search() error = %v", err)
-		}
-		if len(result.Sessions)+len(result.Messages) != 0 || len(result.Filters) != 1 ||
-			result.Filters[0].Status != FilterInvalidValue {
-			t.Fatalf("result = %+v, want empty groups with the filter", result)
+		for _, tc := range []struct {
+			text             string
+			status           FilterStatus
+			titles, messages []string
+		}{
+			// A title has no author, so the session with a title match shows its message.
+			{text: "needle from:me", status: FilterApplied, messages: []string{"sess-root", "sess-titled"}},
+			{text: "needle agent:review", status: FilterApplied, messages: []string{"sess-root"}},
+			{text: "needle before:1d", status: FilterApplied, titles: []string{"sess-titled"}},
+			{text: "needle agent:nobody", status: FilterUnknownValue},
+			{text: "needle before:yesterdayish", status: FilterInvalidValue},
+		} {
+			result, err := x.Search(t.Context(), Request{Text: tc.text, Limit: DefaultLimit, Scope: scope})
+			if err != nil {
+				t.Fatalf("Search(%q) error = %v", tc.text, err)
+			}
+			var titles []string
+			for index := range result.Sessions {
+				titles = append(titles, result.Sessions[index].SessionID)
+			}
+			if len(result.Filters) != 1 || result.Filters[0].Status != tc.status || !slices.Equal(titles, tc.titles) ||
+				!slices.Equal(messageRows(&result), tc.messages) {
+				t.Errorf("Search(%q) = %+v, want %s with %v and %v", tc.text, result, tc.status, tc.titles, tc.messages)
+			}
 		}
 	})
 
@@ -233,10 +250,143 @@ func TestSearchGroups(t *testing.T) {
 	})
 }
 
+// Invariant: the values of one key are alternatives, different keys must all be true, and a name that is
+// not in the population is unknown. Owner: the search engine.
+func TestSearchFilters(t *testing.T) {
+	t.Parallel()
+	population := Population{
+		Sessions: []SessionRef{
+			{ID: "plan", AgentName: "Maestro", WorkspaceID: "ws-a"},
+			{ID: "later", AgentName: "coder", WorkspaceID: "ws-a", Later: true},
+			{ID: "archived", AgentName: "coder", WorkspaceID: "ws-b", Archived: true, Later: true},
+			{ID: "outside", AgentName: "coder"},
+		},
+		Projects: map[string]string{"ws-a": "Compozy", "ws-b": "Ação web"},
+		Agents:   []string{"Maestro", "coder"},
+	}
+	// This moment is already the next day in UTC.
+	now := time.Date(2026, time.December, 22, 22, 30, 0, 0, time.FixedZone("local", -3*60*60))
+	resolve := func(t *testing.T, text string) ([]FilterStatus, filterSet) {
+		t.Helper()
+		query, err := searchtext.Parse(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		filters, set := resolveFilters(query.Filters, &population, now)
+		statuses := make([]FilterStatus, len(filters))
+		for index := range filters {
+			statuses[index] = filters[index].Status
+		}
+		return statuses, set
+	}
+
+	t.Run("Should combine the filters of the sessions", func(t *testing.T) {
+		t.Parallel()
+		for text, want := range map[string][]string{
+			"project:compo":                       {"plan", "later"},
+			"project:acao":                        {"archived"},
+			"project:compozy project:acao":        {"plan", "later", "archived"},
+			"project:compozy agent:coder":         {"later"},
+			"project:user":                        {"outside"},
+			"project:user project:acao":           {"archived", "outside"},
+			"agent:MAEST":                         {"plan"},
+			"is:active":                           {"plan", "outside"},
+			"is:later":                            {"later"},
+			"is:archived is:later":                {"later", "archived"},
+			"is:archived agent:coder project:com": nil,
+		} {
+			statuses, set := resolve(t, text)
+			for _, status := range statuses {
+				if status != FilterApplied {
+					t.Errorf("status of %q = %v, want every filter applied", text, statuses)
+				}
+			}
+			var got []string
+			for _, ref := range set.narrow(population.Sessions) {
+				got = append(got, ref.ID)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("sessions of %q = %v, want %v", text, got, want)
+			}
+		}
+	})
+
+	t.Run("Should tell an unknown name from a value that no filter can use", func(t *testing.T) {
+		t.Parallel()
+		for text, want := range map[string][]FilterStatus{
+			"project:nope":              {FilterUnknownValue},
+			"agent:nope":                {FilterUnknownValue},
+			"agent:coder project:nope":  {FilterApplied, FilterUnknownValue},
+			"project:":                  {FilterInvalidValue},
+			"from:them":                 {FilterInvalidValue},
+			"is:open":                   {FilterInvalidValue},
+			"before:yesterdayish":       {FilterInvalidValue},
+			"after:2026-13-01":          {FilterInvalidValue},
+			"after:-3d":                 {FilterInvalidValue},
+			"after:7m":                  {FilterInvalidValue},
+			"after:":                    {FilterInvalidValue},
+			"file:":                     {FilterInvalidValue},
+			"from:ME from:agent file:a": {FilterApplied, FilterApplied, FilterApplied},
+		} {
+			if got, _ := resolve(t, text); !slices.Equal(got, want) {
+				t.Errorf("status of %q = %v, want %v", text, got, want)
+			}
+		}
+	})
+
+	t.Run("Should read dates in the time zone of the computer", func(t *testing.T) {
+		t.Parallel()
+		local := func(day, hour, minute int) time.Time {
+			return time.Date(2026, time.December, day, hour, minute, 0, 0, now.Location())
+		}
+		for text, want := range map[string]searchdb.Period{
+			"after:2026-12-22":                    {From: local(22, 0, 0)},
+			"before:2026-12-22":                   {Before: local(22, 0, 0)},
+			"after:7d before:2d":                  {From: local(15, 22, 30), Before: local(20, 22, 30)},
+			"after:2w":                            {From: local(8, 22, 30)},
+			"after:2026-12-10 after:2026-12-05":   {From: local(5, 0, 0)},
+			"before:2026-12-10 before:2026-12-15": {Before: local(15, 0, 0)},
+		} {
+			_, set := resolve(t, text)
+			if !set.period.From.Equal(want.From) || !set.period.Before.Equal(want.Before) {
+				t.Errorf("period of %q = %+v, want %+v", text, set.period, want)
+			}
+		}
+	})
+}
+
 // Invariant: a preview shows the selected message with its neighbors, and every match of the session.
 // Owner: the search engine.
 func TestSearchPreview(t *testing.T) {
 	t.Parallel()
+	t.Run("Should show the messages around a command that has no message", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-a", "one", "two", "three")
+		library.change("sess-a", func(c *conversation) {
+			c.add(transcript.EntryKindAssistant, time.Unix(4, 0), "")
+			c.entries[len(c.entries)-1].Message.Parts = []transcript.UIMessagePart{toolPart("execute", "make gate")}
+		})
+		library.say("sess-a", "five", "six", "seven")
+		x := startIndexer(t, searchPath(t), library)
+		waitForState(t, x, StateReady)
+		result, err := x.Search(t.Context(), Request{
+			Text: `cmd:"make gate"`, Limit: DefaultLimit, Scope: topLevel("sess-a"),
+		})
+		if err != nil || len(result.Targets) != 1 || result.Targets[0].Match.Sequence != 4 {
+			t.Fatalf("Search() = %+v, %v, want the command at sequence 4", result.Targets, err)
+		}
+		preview, err := x.Preview(t.Context(), PreviewRequest{
+			SessionID: "sess-a", Sequence: &result.Targets[0].Match.Sequence,
+		})
+		if err != nil {
+			t.Fatalf("Preview() error = %v", err)
+		}
+		if got := previewSequences(preview.Messages); !slices.Equal(got, []int64{1, 2, 3, 5, 6}) {
+			t.Fatalf("messages = %v, want the messages around the command", got)
+		}
+	})
+
 	for _, tc := range []struct {
 		name string
 		// indexed is false for a session that only its own database can serve.

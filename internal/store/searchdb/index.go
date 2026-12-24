@@ -292,6 +292,17 @@ func (s *Store) ToolTargets(ctx context.Context, sessionID string) ([]ToolTarget
 	return targets, nil
 }
 
+// HasToolUse tells if one entry of a session used a file or a command.
+func (s *Store) HasToolUse(ctx context.Context, sessionID string, sequence int64) (bool, error) {
+	targets, err := sqlcgen.New(s.readDB).ListEntryToolTargetIDs(ctx, sqlcgen.ListEntryToolTargetIDsParams{
+		SessionID: sessionID, Sequence: sequence,
+	})
+	if err != nil {
+		return false, fmt.Errorf("store: read tool uses of an entry: %w", err)
+	}
+	return len(targets) > 0, nil
+}
+
 func sessionFromRow(row sqlcgen.IndexedSession) Session {
 	return Session{
 		ID: row.SessionID, Generation: row.Generation, Sequence: row.IndexedSequence, Format: row.Format,

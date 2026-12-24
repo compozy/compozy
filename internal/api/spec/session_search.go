@@ -75,7 +75,7 @@ func sessionSearchOperations() []OperationSpec {
 
 func sessionSearchSequenceParameter() ParameterSpec {
 	param := intQueryParam("sequence", "Message to select; without it, the answer has the last five messages")
-	param.Format = "int64"
+	param.Format = specFormatInt64
 	return param
 }
 

@@ -27,8 +27,8 @@ type searchSize struct {
 	candidates int
 }
 
-// Search finds the sessions of a scope by their titles and by their messages. A search database that
-// cannot answer gives titles and an index state, and not an error.
+// Search finds the sessions of a scope by their titles, their messages, and the files and commands of
+// their tools. A search database that cannot answer gives an index state, and not an error.
 func (x *Indexer) Search(ctx context.Context, request Request) (Result, error) {
 	started := time.Now()
 	query, err := request.validate()
@@ -39,39 +39,55 @@ func (x *Indexer) Search(ctx context.Context, request Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	result := Result{Terms: query.Terms, Filters: rejectFilters(query.Filters), Index: status}
-	if len(result.Filters) > 0 {
-		return result, nil
-	}
-	refs, err := request.Scope.SearchableSessions(ctx, catalogWords(query.Terms))
+	population, err := request.Scope.SearchableSessions(ctx, catalogWords(query.Terms))
 	if err != nil {
 		return Result{}, fmt.Errorf("sessionsearch: read searchable sessions: %w", err)
 	}
-	refs = withoutSession(refs, request.ExcludeSessionID)
-	groups, size, err := x.findMessages(ctx, query.Terms, refs, &result)
-	if err != nil {
-		return Result{}, err
+	result := Result{Terms: query.Terms, Index: status}
+	var filters filterSet
+	result.Filters, filters = resolveFilters(query.Filters, &population, started)
+	if !allApplied(result.Filters) {
+		return result, nil
 	}
-	fillTitles(&result, rankTitles(refs, query.Terms), groups, request.Limit)
-	if err := x.fillMessages(ctx, &result, groups, refs, query.Terms, request.Limit); err != nil {
+	refs := filters.narrow(withoutSession(population.Sessions, request.ExcludeSessionID))
+	size := searchSize{permitted: len(refs)}
+	if len(query.Terms) == 0 {
+		err = x.searchTargets(ctx, refs, &filters, request.Limit, &result, &size)
+	} else {
+		err = x.searchText(ctx, refs, &filters, request.Limit, &result, &size)
+	}
+	if err != nil {
 		return Result{}, err
 	}
 	if elapsed := time.Since(started); elapsed > slowSearch {
 		x.logger.Warn("session search: slow search", "duration", elapsed,
 			"sessions", size.permitted, "candidates", size.candidates,
-			"title_results", len(result.Sessions), "message_results", len(result.Messages))
+			"title_results", len(result.Sessions), "message_results", len(result.Messages),
+			"target_results", len(result.Targets))
 	}
 	return result, nil
 }
 
-// rejectFilters lists each filter as a value that this daemon cannot use. The caller then gets empty
-// groups with the reason, and never results that ignore the filter.
-func rejectFilters(parsed []searchtext.Filter) []Filter {
-	filters := make([]Filter, len(parsed))
-	for index, filter := range parsed {
-		filters[index] = Filter{Filter: filter, Status: FilterInvalidValue}
+// searchText fills the title and the message group. A file or a command narrows the sessions first,
+// at any time, because the dates of a search with words belong to the messages and the titles.
+func (x *Indexer) searchText(
+	ctx context.Context, refs []SessionRef, filters *filterSet, limit int, result *Result, size *searchSize,
+) error {
+	refs, more, err := x.withTargets(ctx, refs, filters.targets, searchdb.Period{}, result)
+	if err != nil {
+		return err
 	}
-	return filters
+	groups, err := x.findMessages(ctx, refs, filters, result, size)
+	if err != nil {
+		return err
+	}
+	fillTitles(result, rankTitles(refs, result.Terms), groups, limit)
+	if err := x.fillMessages(ctx, result, groups, refs, limit); err != nil {
+		return err
+	}
+	result.SessionsTruncated = result.SessionsTruncated || more
+	result.MessagesTruncated = result.MessagesTruncated || more
+	return nil
 }
 
 func withoutSession(refs []SessionRef, sessionID string) []SessionRef {
@@ -90,15 +106,17 @@ func withoutSession(refs []SessionRef, sessionID string) []SessionRef {
 // findMessages reads and groups the messages that match. Only served sessions reach the database, so
 // the text of another session never uses a part of the candidate limit.
 func (x *Indexer) findMessages(
-	ctx context.Context, terms []searchtext.Term, refs []SessionRef, result *Result,
-) ([]messageGroup, searchSize, error) {
-	size := searchSize{permitted: len(refs)}
-	match := newMatcher(terms)
+	ctx context.Context, refs []SessionRef, filters *filterSet, result *Result, size *searchSize,
+) ([]messageGroup, error) {
+	match := newMatcher(result.Terms)
 	database, served := x.served(refs)
 	if match.longest < textCharacters || database == nil || len(served) == 0 {
-		return nil, size, nil
+		return nil, nil
 	}
-	query := searchdb.TextQuery{SessionIDs: served, Phrases: match.indexPhrases(), Limit: candidateLimit}
+	query := searchdb.TextQuery{
+		SessionIDs: served, Phrases: match.indexPhrases(), Authors: filters.authors, Period: filters.period,
+		Limit: candidateLimit,
+	}
 	if len(query.Phrases) == 0 {
 		query.Limit = newestLimit
 	}
@@ -114,11 +132,11 @@ func (x *Indexer) findMessages(
 		}
 	})
 	if err != nil {
-		return nil, size, x.readFailed(ctx, result, err)
+		return nil, x.readFailed(ctx, result, err)
 	}
 	result.MessagesTruncated = more
 	// A clear or a rewind can hide a session while the query runs.
-	return groupMessages(found, x.servedRoots(refs)), size, nil
+	return groupMessages(found, x.servedRoots(refs)), nil
 }
 
 // served returns the open database and the sessions whose rows it can show.
@@ -157,6 +175,7 @@ func (x *Indexer) readFailed(ctx context.Context, result *Result, cause error) e
 	// The cause of a query failure can quote the query, so the log has only the code.
 	x.logger.Warn("session search: search database cannot answer", "code", codeReadFailed)
 	result.Messages, result.MessagesTruncated = nil, false
+	result.Targets, result.TargetsTruncated = nil, false
 	if _, status, _ := x.snapshot(); status.State == StateBuilding {
 		result.Index.State = StateBuilding
 		return nil
@@ -183,8 +202,7 @@ func fillTitles(result *Result, hits []SessionHit, groups []messageGroup, limit 
 // fillMessages leaves out the sessions that the title group shows, applies the limit and reads the
 // text of the rows that stay.
 func (x *Indexer) fillMessages(
-	ctx context.Context, result *Result, groups []messageGroup, refs []SessionRef,
-	terms []searchtext.Term, limit int,
+	ctx context.Context, result *Result, groups []messageGroup, refs []SessionRef, limit int,
 ) error {
 	shown := make(map[string]struct{}, len(result.Sessions))
 	for index := range result.Sessions {
@@ -214,10 +232,7 @@ func (x *Indexer) fillMessages(
 	if err != nil {
 		return x.readFailed(ctx, result, err)
 	}
-	byID := make(map[string]*SessionRef, len(refs))
-	for index := range refs {
-		byID[refs[index].ID] = &refs[index]
-	}
+	byID := refsByID(refs)
 	for index := range rows {
 		row := &rows[index]
 		// The indexer can remove or replace a row between the two reads.
@@ -228,10 +243,18 @@ func (x *Indexer) fillMessages(
 		ref := byID[message.SessionID]
 		result.Messages = append(result.Messages, MessageHit{
 			SessionID: row.rootID, Title: ref.RootTitle, MatchCount: row.count, Score: row.best.score,
-			Match: newMatch(&message, ref, terms),
+			Match: newMatch(&message, ref, result.Terms),
 		})
 	}
 	return nil
+}
+
+func refsByID(refs []SessionRef) map[string]*SessionRef {
+	byID := make(map[string]*SessionRef, len(refs))
+	for index := range refs {
+		byID[refs[index].ID] = &refs[index]
+	}
+	return byID
 }
 
 func newMatch(message *searchdb.FoundMessage, ref *SessionRef, terms []searchtext.Term) Match {

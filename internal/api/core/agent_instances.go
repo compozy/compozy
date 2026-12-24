@@ -158,7 +158,7 @@ func (h *BaseHandlers) EnsureAgentInstanceMain(c *gin.Context) {
 	h.mutateAgentInstance(c, "ensure_main")
 }
 func (h *BaseHandlers) ArchiveAgentInstance(c *gin.Context) {
-	h.changeInstanceArchive(c, "archive")
+	h.changeInstanceArchive(c, archiveKey)
 }
 func (h *BaseHandlers) UnarchiveAgentInstance(c *gin.Context) {
 	h.changeInstanceArchive(c, "unarchive")
@@ -199,14 +199,14 @@ func (h *BaseHandlers) mutateAgentInstance(c *gin.Context, verb string) {
 		}
 	case "ensure_main":
 		instance, err = h.AgentInstances.Service.EnsureMain(c.Request.Context(), instance.ID)
-	case "archive":
+	case archiveKey:
 		err = h.AgentInstances.Service.Archive(c.Request.Context(), instance.ID)
 	}
 	if err != nil {
 		h.instanceError(c, err)
 		return
 	}
-	if verb == "archive" {
+	if verb == archiveKey {
 		c.Status(http.StatusNoContent)
 		return
 	}

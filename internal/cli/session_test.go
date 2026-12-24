@@ -5738,9 +5738,10 @@ func TestSessionNavigationCommands(t *testing.T) {
 	t.Run("Should print the author, the date and the text of each match", func(t *testing.T) {
 		t.Parallel()
 		answer := sessionSearchAnswer()
-		answer.Query.Filters = []contract.SessionSearchFilter{{
-			Key: "from", Value: "me", Status: contract.SessionSearchFilterInvalidValue,
-		}}
+		answer.Query.Filters = []contract.SessionSearchFilter{
+			{Key: "before", Value: "yesterdayish", Status: contract.SessionSearchFilterInvalidValue},
+			{Key: "project", Value: "nope", Status: contract.SessionSearchFilterUnknownValue},
+		}
 		answer.Index.State = contract.SessionSearchIndexBuilding
 		deps := newWorkspaceTestDeps(t, &stubClient{
 			searchSessionsFn: func(context.Context, SessionSearchAllQuery) (contract.SessionSearchResponse, error) {
@@ -5755,8 +5756,9 @@ func TestSessionNavigationCommands(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, want := range []string{
-			"2 sessions", "3 messages", "sess-title", "sess-text", "storefront", "archived",
-			"You · Apr 02 · the flaky playwright run", "from:me", "2 of 5 sessions",
+			"3 sessions", "3 messages", "sess-title", "sess-text", "storefront", "archived",
+			"You · Apr 02 · the flaky playwright run", "2 of 5 sessions",
+			"edit ×3 · Apr 02 · web/playwright.config.ts", "before:yesterdayish", "YYYY-MM-DD", "project:nope",
 		} {
 			if !strings.Contains(stdout, want) {
 				t.Fatalf("output has no %q:\n%s", want, stdout)
@@ -5802,7 +5804,7 @@ func TestSessionNavigationCommands(t *testing.T) {
 	})
 }
 
-// sessionSearchAnswer has one session that matches by its title and one that matches by its text.
+// sessionSearchAnswer has one session in each group.
 func sessionSearchAnswer() contract.SessionSearchResponse {
 	const snippet = "the flaky playwright run"
 	return contract.SessionSearchResponse{
@@ -5836,7 +5838,21 @@ func sessionSearchAnswer() contract.SessionSearchResponse {
 			},
 			MatchCount: 2, Score: 203,
 		}},
-		Targets: []contract.SessionSearchTargetResult{},
+		Targets: []contract.SessionSearchTargetResult{{
+			Session: contract.SessionPayload{
+				ID: "sess-file", Name: "Config", AgentName: "coder", WorkspaceID: "ws-a", State: session.StateStopped,
+			},
+			Match: contract.SessionSearchTargetMatch{
+				SessionID: "sess-file",
+				Kind:      contract.SessionSearchTargetFile,
+				Action:    contract.SessionSearchTargetEdit,
+				Target:    "web/playwright.config.ts",
+				Uses:      3,
+				Sequence:  11,
+				At:        fixedTestNow.Add(-24 * time.Hour),
+			},
+			MatchCount: 1, Score: 1.1,
+		}},
 		Index: contract.SessionSearchIndexSummary{
 			State: contract.SessionSearchIndexReady, IndexedSessions: 2, TotalSessions: 5,
 		},

@@ -36,6 +36,8 @@ CREATE TABLE tool_targets (
 	UNIQUE (session_id, action, target)
 ) STRICT;
 
+CREATE INDEX tool_targets_by_time ON tool_targets(kind, last_at DESC);
+
 CREATE TABLE tool_target_uses (
 	target_id  INTEGER NOT NULL REFERENCES tool_targets(id) ON DELETE CASCADE,
 	session_id TEXT NOT NULL,

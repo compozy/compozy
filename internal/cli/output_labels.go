@@ -20,6 +20,7 @@ const (
 	cliFilesKey       = "files"
 	cliInsertionsKey  = "insertions"
 	cliDeletionsKey   = "deletions"
+	cliArchivedKey    = "archived"
 	cliReplayedKey    = "replayed"
 	cliOriginKey      = "origin"
 	cliPathKey        = "path"

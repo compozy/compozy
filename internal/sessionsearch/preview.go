@@ -22,7 +22,8 @@ const (
 // PreviewRequest selects a part of one conversation. The caller checks that the session is readable.
 type PreviewRequest struct {
 	SessionID string
-	// Sequence selects one message. Without it, the preview has the last messages.
+	// Sequence selects one message, or one use of a file or a command. Without it, the preview has the
+	// last messages.
 	Sequence *int64
 	// Text is a search text. Its words mark the messages, and its filters have no effect.
 	Text string
@@ -84,7 +85,13 @@ func (x *Indexer) indexedPreview(
 		return nil, false
 	}
 	builder := newPreviewBuilder(request.Sequence, terms)
-	if err := database.VisitConversation(ctx, request.SessionID, builder.add); err != nil {
+	if request.Sequence != nil {
+		builder.toolUse, err = database.HasToolUse(ctx, request.SessionID, *request.Sequence)
+	}
+	if err == nil {
+		err = database.VisitConversation(ctx, request.SessionID, builder.add)
+	}
+	if err != nil {
 		x.logger.Warn("session search: preview reads the session", "code", codeReadFailed)
 		return nil, false
 	}
@@ -152,6 +159,9 @@ func (x *Indexer) readConversation(ctx context.Context, sessionID string) ([]sea
 // previewBuilder reads a conversation one message at a time and keeps only the rows of the answer.
 type previewBuilder struct {
 	sequence *int64
+	// toolUse is true when the selected sequence has a file or a command. It can have no message, and
+	// then the preview has the messages around it.
+	toolUse  bool
 	terms    []searchtext.Term
 	match    matcher
 	before   []searchdb.Message
@@ -171,15 +181,16 @@ func newPreviewBuilder(sequence *int64, terms []searchtext.Term) *previewBuilder
 }
 
 func (b *previewBuilder) add(message *searchdb.Message) {
+	passed := b.selected != nil || b.toolUse && message.Sequence > *b.sequence
 	if _, ok := b.match.score(message.Content, message.Author, 0); ok {
-		b.addMatch(message)
+		b.addMatch(message, passed)
 	}
 	switch {
 	case b.sequence != nil && message.Sequence == *b.sequence:
 		b.selected = message
-	case b.selected == nil:
+	case !passed:
 		b.before = keepLast(b.before, *message, previewMessages)
-	case len(b.after) < previewMessages-1:
+	case len(b.after) < previewMessages:
 		b.after = append(b.after, *message)
 	}
 }
@@ -194,9 +205,9 @@ func (b *previewBuilder) row(message *searchdb.Message) PreviewMessage {
 }
 
 // addMatch keeps the list that has the selected message, so that a reader can step from it.
-func (b *previewBuilder) addMatch(message *searchdb.Message) {
+func (b *previewBuilder) addMatch(message *searchdb.Message, passed bool) {
 	b.count++
-	if len(b.matches) < previewMatches || b.sequence != nil && b.selected == nil {
+	if len(b.matches) < previewMatches || b.sequence != nil && !passed {
 		b.matches = keepLast(b.matches, b.row(message), previewMatches)
 	}
 }
@@ -208,18 +219,22 @@ func keepLast[T any](rows []T, row T, limit int) []T {
 	return append(rows, row)
 }
 
-// complete reports that the conversation has the message that the caller selected.
-func (b *previewBuilder) complete() bool { return b.sequence == nil || b.selected != nil }
+// complete reports that the conversation has what the caller selected.
+func (b *previewBuilder) complete() bool { return b.sequence == nil || b.selected != nil || b.toolUse }
 
 func (b *previewBuilder) preview(sessionID string) Preview {
 	preview := Preview{SessionID: sessionID, Matches: b.matches, MatchCount: b.count}
 	shown := b.before
-	if b.selected != nil {
+	if b.sequence != nil {
+		var selected []searchdb.Message
+		if b.selected != nil {
+			selected = append(selected, *b.selected)
+		}
 		// Each side gives its free places to the other side.
-		const others = previewMessages - 1
+		others := previewMessages - len(selected)
 		after := min(len(b.after), max(others/2, others-len(b.before)))
 		before := min(len(b.before), others-after)
-		shown = slices.Concat(b.before[len(b.before)-before:], []searchdb.Message{*b.selected}, b.after[:after])
+		shown = slices.Concat(b.before[len(b.before)-before:], selected, b.after[:after])
 	}
 	for index := range shown {
 		preview.Messages = append(preview.Messages, b.row(&shown[index]))

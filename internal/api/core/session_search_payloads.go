@@ -18,7 +18,7 @@ func sessionSearchResponse(
 		Query:     sessionSearchQuery(result),
 		Sessions:  make([]contract.SessionSearchSessionResult, 0, len(result.Sessions)),
 		Messages:  make([]contract.SessionSearchMessageResult, 0, len(result.Messages)),
-		Targets:   []contract.SessionSearchTargetResult{},
+		Targets:   make([]contract.SessionSearchTargetResult, 0, len(result.Targets)),
 		Truncated: sessionSearchTruncated(result),
 		Index:     sessionSearchIndexSummary(result),
 	}
@@ -56,7 +56,24 @@ func sessionSearchResponse(
 			},
 		})
 	}
+	for index := range result.Targets {
+		hit := &result.Targets[index]
+		if row := byID[hit.SessionID]; row != nil {
+			response.Targets = append(response.Targets, contract.SessionSearchTargetResult{
+				Session: *row, Match: sessionSearchTargetMatch(&hit.Match),
+				MatchCount: hit.MatchCount, Score: hit.Score,
+			})
+		}
+	}
 	return response
+}
+
+func sessionSearchTargetMatch(match *sessionsearch.TargetMatch) contract.SessionSearchTargetMatch {
+	return contract.SessionSearchTargetMatch{
+		SessionID: match.SessionID, SessionTitle: match.SessionTitle, AgentName: match.AgentName,
+		Kind: contract.SessionSearchTargetKind(match.Kind), Action: contract.SessionSearchTargetAction(match.Action),
+		Target: match.Target, Uses: int(match.Uses), Sequence: match.Sequence, At: match.At,
+	}
 }
 
 // SessionSearchToolPayload keeps the groups of the answer and makes each row compact.
@@ -70,7 +87,7 @@ func SessionSearchToolPayload(answer *SessionSearchAnswer) contract.SessionSearc
 		Query:     sessionSearchQuery(result),
 		Sessions:  make([]contract.SessionSearchToolSession, 0, len(result.Sessions)),
 		Messages:  make([]contract.SessionSearchToolMessage, 0, len(result.Messages)),
-		Targets:   []contract.SessionSearchToolTarget{},
+		Targets:   make([]contract.SessionSearchToolTarget, 0, len(result.Targets)),
 		Truncated: sessionSearchTruncated(result),
 		Index:     sessionSearchIndexSummary(result),
 	}
@@ -94,6 +111,15 @@ func SessionSearchToolPayload(answer *SessionSearchAnswer) contract.SessionSearc
 				SenderTitle: hit.Match.SenderTitle, At: hit.Match.At, Snippet: hit.Match.Snippet,
 			},
 		})
+	}
+	for index := range result.Targets {
+		hit := &result.Targets[index]
+		if info := infos[hit.SessionID]; info != nil {
+			response.Targets = append(response.Targets, contract.SessionSearchToolTarget{
+				SessionSearchToolSession: sessionSearchToolSession(info, hit.Title, hit.MatchCount),
+				Match:                    sessionSearchTargetMatch(&hit.Match),
+			})
+		}
 	}
 	return response
 }
@@ -122,7 +148,9 @@ func sessionSearchQuery(result *sessionsearch.Result) contract.SessionSearchQuer
 }
 
 func sessionSearchTruncated(result *sessionsearch.Result) contract.SessionSearchTruncated {
-	return contract.SessionSearchTruncated{Sessions: result.SessionsTruncated, Messages: result.MessagesTruncated}
+	return contract.SessionSearchTruncated{
+		Sessions: result.SessionsTruncated, Messages: result.MessagesTruncated, Targets: result.TargetsTruncated,
+	}
 }
 
 func sessionSearchIndexSummary(result *sessionsearch.Result) contract.SessionSearchIndexSummary {

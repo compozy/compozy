@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
@@ -137,9 +138,12 @@ type searchCatalogStub struct {
 
 func (s *searchCatalogStub) SearchableSessions(
 	_ context.Context, query session.ListQuery,
-) ([]session.SearchableSession, error) {
+) (session.SearchableCatalog, error) {
 	s.queries = append(s.queries, query)
-	return []session.SearchableSession{{ID: "sess-a", RootID: "sess-a", TitleMatch: true}}, nil
+	return session.SearchableCatalog{
+		Sessions: []session.SearchableSession{{ID: "sess-a", RootID: "sess-a", TitleMatch: true}},
+		Projects: map[string]string{"ws-a": "storefront"}, Agents: []string{"coder"},
+	}, nil
 }
 
 func (s *searchCatalogStub) SearchResultPage(
@@ -182,6 +186,7 @@ func TestBaseHandlersSearchSessions(t *testing.T) {
 		service := &searchIndexStub{result: sessionsearch.Result{
 			Sessions: []sessionsearch.SessionHit{{SessionID: "sess-a", Title: "Needle", MatchCount: 2, Score: 9}},
 			Messages: []sessionsearch.MessageHit{{SessionID: "sess-gone", Title: "Gone"}},
+			Targets:  []sessionsearch.TargetHit{{SessionID: "sess-gone", Title: "Gone"}},
 			Index:    sessionsearch.Status{State: sessionsearch.StateReady, IndexedSessions: 1, TotalSessions: 1},
 		}}
 		catalog := &searchCatalogStub{rows: []*session.Info{{
@@ -198,16 +203,18 @@ func TestBaseHandlersSearchSessions(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(body.Sessions) != 1 || body.Sessions[0].Session.ID != "sess-a" || body.Sessions[0].MatchCount != 2 ||
-			body.Messages == nil || len(body.Messages) != 0 || body.Targets == nil || body.Query.Filters == nil {
+			body.Messages == nil || len(body.Messages) != 0 || body.Targets == nil || len(body.Targets) != 0 || body.Query.Filters == nil {
 			t.Fatalf("body = %s, want sess-a only and empty lists", recorder.Body)
 		}
 		request := service.searches[0]
 		if request.Text != "needle" || request.Limit != sessionsearch.DefaultLimit ||
-			!slices.Equal(catalog.ids, []string{"sess-a", "sess-gone"}) {
+			!slices.Equal(catalog.ids, []string{"sess-a", "sess-gone", "sess-gone"}) {
 			t.Fatalf("request = %+v, rows = %v", request, catalog.ids)
 		}
-		if _, err := request.Scope.SearchableSessions(t.Context(), "needle"); err != nil {
-			t.Fatal(err)
+		population, err := request.Scope.SearchableSessions(t.Context(), "needle")
+		if err != nil || len(population.Sessions) != 1 || population.Projects["ws-a"] != "storefront" ||
+			!slices.Equal(population.Agents, []string{"coder"}) {
+			t.Fatalf("population = %+v, %v, want the sessions and the names of the catalog", population, err)
 		}
 		for index := range catalog.queries {
 			query := &catalog.queries[index]
@@ -218,6 +225,49 @@ func TestBaseHandlersSearchSessions(t *testing.T) {
 		}
 		if words := catalog.queries[1].Search; words != "needle" || catalog.queries[0].Search != "" {
 			t.Fatalf("catalog words = %q, want the text only for the permitted sessions", words)
+		}
+	})
+
+	t.Run("Should give the file of a session to the route and to the agent tool", func(t *testing.T) {
+		t.Parallel()
+		at := time.Date(2026, time.December, 1, 9, 0, 0, 0, time.UTC)
+		result := sessionsearch.Result{
+			Targets: []sessionsearch.TargetHit{{
+				SessionID: "sess-a", Title: "Styles", MatchCount: 2, Score: 1.5,
+				Match: sessionsearch.TargetMatch{
+					SessionID: "sess-child", SessionTitle: "Review", AgentName: "reviewer",
+					Kind: "file", Action: "edit", Target: "ui/tokens.css", Uses: 3, Sequence: 42, At: at,
+				},
+			}},
+			TargetsTruncated: true,
+		}
+		info := &session.Info{
+			ID: "sess-a", Name: "Styles", AgentName: "coder", ProfileID: store.DefaultProfileID,
+			WorkspaceID: "ws-a", State: session.StateStopped,
+		}
+		f := newSearchFixture(t, &searchIndexStub{result: result}, &searchCatalogStub{rows: []*session.Info{info}})
+		recorder := performRequest(
+			t, f.Engine, http.MethodGet, "/search?q=file:tokens.css&all_workspaces=true", nil,
+		)
+		var body contract.SessionSearchResponse
+		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		want := contract.SessionSearchTargetMatch{
+			SessionID: "sess-child", SessionTitle: "Review", AgentName: "reviewer",
+			Kind: contract.SessionSearchTargetFile, Action: contract.SessionSearchTargetEdit,
+			Target: "ui/tokens.css", Uses: 3, Sequence: 42, At: at,
+		}
+		if recorder.Code != http.StatusOK || len(body.Targets) != 1 || body.Targets[0].Session.ID != "sess-a" ||
+			body.Targets[0].Match != want || body.Targets[0].MatchCount != 2 || !body.Truncated.Targets {
+			t.Fatalf("status = %d, body = %s, want one target", recorder.Code, recorder.Body)
+		}
+		payload := core.SessionSearchToolPayload(&core.SessionSearchAnswer{
+			Result: result, Page: session.ListPage{Sessions: []*session.Info{info}},
+		})
+		if len(payload.Targets) != 1 || payload.Targets[0].SessionID != "sess-a" ||
+			payload.Targets[0].Title != "Styles" || payload.Targets[0].Match != want || !payload.Truncated.Targets {
+			t.Fatalf("tool targets = %+v, want the same target", payload.Targets)
 		}
 	})
 

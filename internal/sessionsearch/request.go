@@ -22,7 +22,7 @@ const (
 
 var (
 	// ErrQueryRequired reports a search without a word, a file or a command.
-	ErrQueryRequired = errors.New("add a word to search, or use file: or cmd:")
+	ErrQueryRequired = errors.New("add a word to search, or use file: or cmd: with a value")
 	// ErrQueryTooLong reports a text of more than MaxQueryBytes.
 	ErrQueryTooLong = errors.New("use a search of 512 bytes or less")
 	// ErrQueryInvalid reports text that no message can have.
@@ -45,13 +45,26 @@ type SessionRef struct {
 	RootID         string
 	RootTitle      string
 	RootActivityAt time.Time
+	// WorkspaceID is empty for work outside a project.
+	WorkspaceID string
+	Archived    bool
+	Later       bool
+}
+
+// Population is everything that one caller can read, before any limit.
+type Population struct {
+	Sessions []SessionRef
+	// Projects has the project names of the scope by workspace ID, and Agents has its agent names. A
+	// name outside the scope is absent, so a filter cannot show that it exists.
+	Projects map[string]string
+	Agents   []string
 }
 
 // Scope gives the sessions that one caller can read.
 type Scope interface {
-	// SearchableSessions returns every session of the scope, before any limit. words marks the title
-	// matches and never makes the list shorter.
-	SearchableSessions(ctx context.Context, words string) ([]SessionRef, error)
+	// SearchableSessions returns the complete population of the scope. words marks the title matches
+	// and never makes the list shorter.
+	SearchableSessions(ctx context.Context, words string) (Population, error)
 }
 
 // Request is one search.
@@ -72,6 +85,18 @@ const (
 	FilterUnknownValue FilterStatus = "unknown_value"
 	// FilterInvalidValue has a value that this daemon cannot use.
 	FilterInvalidValue FilterStatus = "invalid_value"
+)
+
+// The filter keys of the query language.
+const (
+	filterFrom    = "from"
+	filterProject = "project"
+	filterAgent   = "agent"
+	filterBefore  = "before"
+	filterAfter   = "after"
+	filterIs      = "is"
+	filterFile    = "file"
+	filterCommand = "cmd"
 )
 
 // Filter is one key:value pair of the text. Any status other than applied gives empty groups.
@@ -123,14 +148,42 @@ type Match struct {
 	Segments    []searchtext.Segment
 }
 
+// TargetHit is one session that used a file or ran a command.
+type TargetHit struct {
+	SessionID string
+	Title     string
+	Match     TargetMatch
+	// MatchCount is the number of files and commands that match in the thread.
+	MatchCount int
+	Score      float64
+}
+
+// TargetMatch is the best file or command of a session. A changed file is better than a read file.
+type TargetMatch struct {
+	// SessionID used the target. It can be a child of the session in the row.
+	SessionID string
+	// SessionTitle and AgentName are empty unless SessionID is a child.
+	SessionTitle string
+	AgentName    string
+	Kind         searchdb.TargetKind
+	Action       string
+	Target       string
+	Uses         int64
+	// Sequence and At belong to the last use.
+	Sequence int64
+	At       time.Time
+}
+
 // Result is the answer of one search.
 type Result struct {
 	Terms             []searchtext.Term
 	Filters           []Filter
 	Sessions          []SessionHit
 	Messages          []MessageHit
+	Targets           []TargetHit
 	SessionsTruncated bool
 	MessagesTruncated bool
+	TargetsTruncated  bool
 	Index             Status
 }
 
@@ -169,7 +222,7 @@ func (r *Request) validate() (searchtext.Query, error) {
 
 func hasTargetFilter(filters []searchtext.Filter) bool {
 	for _, filter := range filters {
-		if filter.Key == "file" || filter.Key == "cmd" {
+		if filter.Key == filterFile || filter.Key == filterCommand {
 			return true
 		}
 	}

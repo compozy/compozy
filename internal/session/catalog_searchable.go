@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,28 +23,41 @@ type SearchableSession struct {
 	RootID         string
 	RootTitle      string
 	RootActivityAt time.Time
+	// WorkspaceID is empty for work outside a project.
+	WorkspaceID string
+	Archived    bool
+	Later       bool
+}
+
+// SearchableCatalog has the sessions that a text search can use, and the names of their scope.
+type SearchableCatalog struct {
+	Sessions []SearchableSession
+	// Projects and Agents have only the names of sessions in the scope, also of a session that a facet
+	// or a label leaves out. They never tell that a name exists outside the scope.
+	Projects map[string]string
+	Agents   []string
 }
 
 // SearchableSessions returns every session of the query scope, before any limit. The search text
 // marks title matches and does not make the list shorter.
-func (m *Manager) SearchableSessions(ctx context.Context, query ListQuery) ([]SearchableSession, error) {
+func (m *Manager) SearchableSessions(ctx context.Context, query ListQuery) (SearchableCatalog, error) {
 	if ctx == nil {
-		return nil, fmt.Errorf("%w: context is required", ErrListQueryInvalid)
+		return SearchableCatalog{}, fmt.Errorf("%w: context is required", ErrListQueryInvalid)
 	}
 	query.SearchFields = sessionCatalogSearchTitleAgent
 	normalized, err := normalizeListQuery(query)
 	if err != nil {
-		return nil, err
+		return SearchableCatalog{}, err
 	}
 	reader, ok := m.sessionCatalog.(store.SearchableSessionReader)
 	if !ok {
-		return nil, errors.New("session: searchable session catalog is required")
+		return SearchableCatalog{}, errors.New("session: searchable session catalog is required")
 	}
 	shelf := normalized.searchShelf()
 	infos, excluded := m.activeCatalogSnapshots(ctx, shelf)
 	active, activeIDs, live, err := m.projectActiveCatalogRows(ctx, shelf, infos, excluded, nil)
 	if err != nil {
-		return nil, err
+		return SearchableCatalog{}, err
 	}
 	durableQuery := sessionCatalogPageQuery(normalized, nil, activeIDs)
 	if normalized.Search != "" {
@@ -54,12 +69,29 @@ func (m *Manager) SearchableSessions(ctx context.Context, query ListQuery) ([]Se
 	stored, err := reader.SearchableSessions(ctx, durableQuery)
 	if err != nil {
 		if _, ok := errors.AsType[*store.LabelError](err); ok {
-			return nil, err
+			return SearchableCatalog{}, err
 		}
-		return nil, fmt.Errorf("session: read searchable sessions: %w", err)
+		return SearchableCatalog{}, fmt.Errorf("session: read searchable sessions: %w", err)
 	}
 	m.overlaySearchableSessions(&stored, normalized, active, live)
-	return searchableThreads(&stored), nil
+	catalog := SearchableCatalog{Sessions: searchableThreads(&stored)}
+	catalog.Projects, catalog.Agents = searchableNames(&stored)
+	return catalog, nil
+}
+
+// searchableNames reads the names from the sessions of the shelf, so that a project or an agent that
+// the caller cannot read is equal to one that does not exist.
+func searchableNames(stored *store.SearchableSessions) (projects map[string]string, agents []string) {
+	projects = make(map[string]string)
+	names := make(map[string]struct{})
+	for index := range stored.Sessions {
+		row := &stored.Sessions[index]
+		names[row.AgentName] = struct{}{}
+		if name := stored.ProjectNames[row.WorkspaceID]; name != "" {
+			projects[row.WorkspaceID] = name
+		}
+	}
+	return projects, slices.Sorted(maps.Keys(names))
 }
 
 // searchShelf keeps the scope and the shelves. A top-level session stays in it when only a facet, a
@@ -93,7 +125,8 @@ func (m *Manager) overlaySearchableSessions(
 		permitted := (labeled || stored.LabelMembers == nil) && sessionMatchesListQuery(info, &facets, now)
 		stored.Sessions = append(stored.Sessions, store.SearchableSession{
 			ID: row.ID, Title: sessionCatalogDisplayTitle(info), AgentName: info.AgentName,
-			ActivityAt: catalogLastActivity(row), Permitted: permitted,
+			ActivityAt: catalogLastActivity(row), Permitted: permitted, WorkspaceID: row.WorkspaceID,
+			Archived: info.ArchivedAt != nil, Later: info.Later != nil,
 			TitleMatch: permitted && query.Search != "" && sessionMatchesSearch(info, &query),
 		})
 	}
@@ -122,6 +155,7 @@ func searchableThreads(stored *store.SearchableSessions) []SearchableSession {
 		result = append(result, SearchableSession{
 			ID: row.ID, Title: row.Title, AgentName: row.AgentName, ActivityAt: row.ActivityAt,
 			TitleMatch: row.TitleMatch, RootID: root.ID, RootTitle: root.Title, RootActivityAt: root.ActivityAt,
+			WorkspaceID: row.WorkspaceID, Archived: row.Archived, Later: row.Later,
 		})
 	}
 	return result

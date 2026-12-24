@@ -70,7 +70,7 @@ func browserCatalogMessage(e browser.CatalogEvent) SSEMessage {
 		return SSEMessage{ID: e.EventID, Name: e.Kind, Data: gin.H{"catalog": e.Cursor}}
 	}
 	data := gin.H{
-		"workspace_id": e.WorkspaceID, "profile_id": e.ProfileID,
+		workspaceIDKey: e.WorkspaceID, "profile_id": e.ProfileID,
 		"tab_id": e.TabID, "home_session_id": e.HomeSessionID,
 	}
 	if e.Reveal != nil {
