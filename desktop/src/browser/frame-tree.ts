@@ -3,6 +3,7 @@ export interface Frame {
   securityOrigin: string;
   loaderId: string;
   parentId?: string;
+  url?: string;
 }
 
 export interface FrameTree {

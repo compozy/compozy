@@ -76,6 +76,11 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
       Verify that the server receives nothing and that the notice asks you to repeat the action.
       Submit it again within 30 seconds. Verify one request with the original method and body, and no second question.
     - Repeat with a typed address, **Back** and **Reload**. Verify that **Leave** continues each one without a notice.
+    - On **This computer**, edit the form and close the tab with ×. Expect the tab to return with the **Leave this page?** question.
+      Select **Stay**. Verify that the tab keeps your text. Close it again and select **Leave**.
+      Verify that the tab closes one time and that **Reopen closed tab** finds it.
+    - Close the tab of a page without a `beforeunload` handler. Verify that it closes at once, without a question.
+    - Repeat the edit and select **Close all** on Start. Verify that the tab closes without a question.
     - Accept the **Leave** question of the form and of the reload with the HTTP API. Expect `leave: "repeat_action"` for the form and `leave: "continued"` for the reload.
 31. Refuse a streamed answer and keep the same dialog ID. Verify the error, then retry without reloading the page.
 32. Select a file. Open the same chooser again and select **Cancel**. Verify that the previous file remains selected.

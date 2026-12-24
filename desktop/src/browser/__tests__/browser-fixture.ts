@@ -85,7 +85,11 @@ export function electronFixture() {
   const guest = Object.assign(new EventEmitter(), {
     session,
     id: 42,
-    mainFrame: { origin: site, frames: [] },
+    mainFrame: {
+      origin: site,
+      frames: [],
+      executeJavaScript: vi.fn(async (_code: string) => {}),
+    },
     hostWebContents: product,
     ipc: new EventEmitter(),
     isFocused: vi.fn(() => true),

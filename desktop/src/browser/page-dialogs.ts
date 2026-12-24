@@ -23,6 +23,8 @@ interface PageDialogsHost {
   gestures: GuestGestures;
   /** Who controls the page now. Only this actor can answer a dialog. */
   actor: () => Actor;
+  /** The control epoch of the agent that has the page. The operator has zero in each epoch. */
+  control: () => number;
   /** Reports a debugger event to the daemon. */
   report: (method: string, params: Params) => void;
 }
@@ -49,7 +51,7 @@ export class PageDialogs {
   #question: { operation: Operation | undefined } | undefined;
   #operation: Operation | undefined;
   #repeats = false;
-  #permission: { actor: Actor; presses: number; until: number } | undefined;
+  #permission: { actor: Actor; control: number; presses: number; until: number } | undefined;
   #document = "";
 
   constructor(guest: WebContents, host: PageDialogsHost) {
@@ -120,6 +122,7 @@ export class PageDialogs {
     const actor = this.#host.actor();
     this.#permission = {
       actor,
+      control: this.#host.control(),
       presses: this.#host.gestures.presses(actor),
       until: Date.now() + permissionLifetime,
     };
@@ -165,6 +168,7 @@ export class PageDialogs {
     if (
       permission &&
       Date.now() < permission.until &&
+      this.#host.control() === permission.control &&
       this.#host.gestures.presses(permission.actor) > permission.presses
     ) {
       this.#permission = undefined;
