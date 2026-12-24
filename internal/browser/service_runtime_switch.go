@@ -235,13 +235,17 @@ func (op *runtimeSwitch) Quiesce(ctx context.Context, ids []string) error {
 		epoch := c.state.Epoch
 		c.refs.takeover(epoch)
 		c.mu.Unlock()
-		op.paused = append(op.paused, t)
 		if err := t.driver.FenceTakeover(ctx, epoch); err != nil {
 			c.mu.Lock()
-			c.invalid = true
+			if c.state.Epoch == epoch {
+				c.failedFenceLocked(err, nil)
+			} else {
+				cancelFence(err)
+			}
 			c.mu.Unlock()
 			return err
 		}
+		op.paused = append(op.paused, t)
 		if err := t.callPage(
 			ctx,
 			"",

@@ -9,6 +9,7 @@ type tabSave uint8
 
 const (
 	saveNewTab tabSave = iota
+	saveOpeningTab
 	saveNavigation
 	saveTitle
 	saveDisplay
@@ -66,9 +67,10 @@ func (m *Manager) persistPage(ctx context.Context, t *liveTab, reason tabSave, e
 			return nil
 		}
 	}
+	writeReason := t.writeReasonLocked(reason, info.Loading)
 	t.mu.Unlock()
 
-	if err := m.writeTab(ctx, t, &info, failed, reason, position); err != nil {
+	if err := m.writeTab(ctx, t, &info, failed, writeReason, position); err != nil {
 		return err
 	}
 	if reason != saveNewTab {
@@ -82,12 +84,27 @@ func (m *Manager) persistPage(ctx context.Context, t *liveTab, reason tabSave, e
 	defer t.mu.Unlock()
 	if t.pageVersionLocked() == version {
 		t.nav.savedURL, t.nav.savedTitle = info.URL, info.Title
-		t.nav.titleSynced = reason != saveDisplay || unchanged
-		if reason == saveNavigation || reason == saveNewTab {
-			t.nav.pendingVisit = false
-		}
+		t.markSavedLocked(reason, unchanged, position != nil)
 	}
 	return nil
+}
+
+// Save the requested address now. Only the committed document counts as a visit.
+func (t *liveTab) writeReasonLocked(reason tabSave, loading bool) tabSave {
+	if reason == saveNewTab && loading && t.awaitingFirstCommitLocked() {
+		return saveOpeningTab
+	}
+	return reason
+}
+
+func (t *liveTab) markSavedLocked(reason tabSave, unchanged, positioned bool) {
+	t.nav.titleSynced = reason != saveDisplay || unchanged
+	if reason == saveNewTab && !positioned && t.nav.openingID != 0 {
+		t.nav.titleSynced = false
+	}
+	if reason == saveNavigation || reason == saveNewTab {
+		t.nav.pendingVisit = false
+	}
 }
 
 type navigationState struct {

@@ -112,12 +112,20 @@ func (s *Stream) fpsLocked() int {
 	return max(1, fps)
 }
 
-func (s *Stream) captureDelay(now time.Time) time.Duration {
-	if s.lastCapture.IsZero() {
-		return 0
-	}
+// The caller holds viewer.mu. Count a cast interval only once. A viewer
+// with a lower limit still waits for its own slot. Keep the slot across
+// restarts and rate changes so a change of source cannot reset the budget.
+func (s *Stream) capturePlan(now time.Time, frame *castFrame) (time.Duration, time.Time) {
 	interval := time.Second / time.Duration(s.fpsLocked())
-	return max(0, interval-now.Sub(s.lastCapture))
+	due := s.captureSlot.Add(interval)
+	slot := due
+	if now.After(slot) {
+		slot = now
+	}
+	if frame != nil && frame.ackInterval >= interval {
+		due = s.captureSlot
+	}
+	return max(0, due.Sub(now)), slot
 }
 
 // CaptureDelay disables the capture clock on idle, hidden or credit-starved sockets.
@@ -146,8 +154,9 @@ func (s *Stream) CaptureDelay(ctx context.Context) (time.Duration, bool, error) 
 	still := tainted || native || s.tab.canCaptureStill(info.NavigationID)
 	s.viewer.mu.Lock()
 	defer s.viewer.mu.Unlock()
-	delay := s.captureDelay(now)
-	if s.latest.Load() != nil || native && !tainted {
+	frame := s.latest.Load()
+	delay, _ := s.capturePlan(now, frame)
+	if frame != nil || native && !tainted {
 		return delay, true, nil
 	}
 	if !still {
@@ -181,15 +190,13 @@ func (s *Stream) Next(ctx context.Context, now time.Time) ([]wire.Message, error
 		s.viewer.mu.Unlock()
 		return nil, io.EOF
 	}
-	if s.captureDelay(now) > 0 {
+	delay, slot := s.capturePlan(now, s.latest.Load())
+	if delay > 0 || !s.window.CanCapture(now) {
 		s.viewer.mu.Unlock()
 		return s.window.Flush(now)
 	}
-	s.lastCapture = now
+	s.captureSlot = slot
 	s.viewer.mu.Unlock()
-	if s.window.Paused() {
-		return s.window.Flush(now)
-	}
 	// A dialog can open after the timer fires or while Chromium holds a
 	// screenshot. Release the socket writer without dropping the driver reply.
 	err := s.tab.withPageCommand(ctx, func(work context.Context) error {
@@ -205,6 +212,19 @@ func (s *Stream) Next(ctx context.Context, now time.Time) ([]wire.Message, error
 		return s.window.Flush(now)
 	}
 	return s.window.Next(now)
+}
+
+// A restart or a page change can replace the cast between Next and
+// takePicture. Never transfer its ACK interval to a screenshot.
+func (s *Stream) frameLimits(
+	now time.Time, frame *castFrame, info *TabSnapshot, blank, tainted bool,
+) (captureLimits, bool) {
+	s.viewer.mu.Lock()
+	defer s.viewer.mu.Unlock()
+	if s.captureSlot.After(now) && (frame == nil || tainted || blank || info.Runtime == RuntimeDesktop) {
+		return captureLimits{}, false
+	}
+	return s.limits, true
 }
 
 func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
@@ -227,12 +247,14 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		return nil
 	}
 	latest := s.takePicture(now)
-	s.viewer.mu.Lock()
-	limits := s.limits
-	s.viewer.mu.Unlock()
+	tainted := v.Tainted(t.id) || info.VaultTainted
+	blank = blank && !s.window.HasGeneration(gen)
+	limits, ok := s.frameLimits(now, latest, &info, blank, tainted)
+	if !ok {
+		return nil
+	}
 	quality := limits.jpegQuality()
 	meta := wire.FrameMeta{Type: "frame_meta", Revision: revision, Generation: gen, Scale: info.Scale}
-	tainted := v.Tainted(t.id) || info.VaultTainted
 	width, height := s.frameSize(display, &info, limits.width, tainted, &meta)
 	var err error
 	var motionWidth int
@@ -246,7 +268,7 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 			// A stale picture does not advance the recovery deadline.
 			return nil
 		}
-		if blank && !s.window.HasGeneration(gen) {
+		if blank {
 			latest = nil
 		}
 		if latest != nil {

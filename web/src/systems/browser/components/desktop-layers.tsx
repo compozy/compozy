@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { cn, OverlayContainerContext, useOverlayContainer } from "@compozy/ui";
-import { useDesktopLayer } from "../hooks/use-desktop-layer";
+import { useDesktopLayer, useSeamLayer } from "../hooks/use-desktop-layer";
 
 /** The tab of the native page in this window. A streamed page needs no layer. */
 const NativePageContext = createContext<string | undefined>(undefined);
@@ -78,6 +78,44 @@ export function AbovePage({
       <DesktopLayer ref={setLayer} tabId={tabId} className={className}>
         {children}
       </DesktopLayer>
+    </>
+  );
+}
+
+/**
+ * Puts the line between the windows of a split above the native page of one of them. The page
+ * covers half of the line, and a pointer on that half goes to the page. The line is also above the
+ * tools of the page, and below the modals of the window.
+ */
+export function WindowSeamLayer({
+  windowIds,
+  axis,
+  gap,
+  children,
+}: {
+  windowIds: readonly string[];
+  axis: "horizontal" | "vertical";
+  gap: number;
+  children: ReactNode;
+}) {
+  const { native, setLine, setLayer } = useSeamLayer(windowIds);
+  if (!native) return children;
+  const row = axis === "horizontal";
+  return (
+    <>
+      <div ref={setLine} className="shrink-0" style={row ? { width: gap } : { height: gap }} />
+      {createPortal(
+        <div
+          ref={setLayer}
+          className={cn(
+            "pointer-events-none fixed z-4 flex [&>*]:pointer-events-auto",
+            !row && "flex-col"
+          )}
+        >
+          {children}
+        </div>,
+        document.body
+      )}
     </>
   );
 }

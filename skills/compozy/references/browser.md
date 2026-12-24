@@ -24,6 +24,12 @@ Use `group` for a creator group and `state` for `awake` or `asleep`.
 The response state `dormant` means asleep. The list leaves the tab asleep. A `get` request wakes it.
 Obtain new references after a tab wakes. Read `audible` for reported playback and `muted` for the mute setting.
 
+By default, `compozy__browser_open` waits for `load`. Set `readiness: "none"` to receive the tab before the server responds.
+Use `domcontentloaded` for the parsed document or `network_idle` for a loaded page with no pending requests.
+Older remote computers reject `readiness`. Omit the field for those computers.
+After a 30-second wait, Browser returns the open tab. If `loading` is true, keep the same `tab_id`.
+Use `compozy__browser_get` to check `loading` and `load_error`. The operator can select **Stop**.
+
 By default, your page opens in the background. Use `reveal: true` only when the operator must see the page.
 Reveal never takes keyboard focus. The workspace Browser receives only a signal.
 With `reuse_existing: true`, Browser prefers your tab, then a tab in your Browser, then another workspace tab.

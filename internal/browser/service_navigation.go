@@ -4,12 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/url"
 	"strings"
 	"time"
 
-	"github.com/compozy/compozy/internal/browser/cdp"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
@@ -72,7 +70,7 @@ func (t *liveTab) navigate(
 		return result, invalidAction()
 	}
 	if r.TimeoutMS == 0 {
-		r.TimeoutMS = 30000
+		r.TimeoutMS = defaultNavigationMS
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer cancel()
@@ -158,16 +156,21 @@ func (t *liveTab) navigationResult(
 	err error,
 ) (NavigateResult, error) {
 	blocked := before != t.blockedCount()
+	t.mu.Lock()
+	opening := t.nav.openWait != nil
+	t.mu.Unlock()
 	defer func() {
-		if !errors.Is(context.Cause(ctx), errOpeningSignIn) {
-			t.finishNavigation(revision, r.Readiness != readinessNone || err != nil || blocked)
+		if opening && !blocked && openingWaitEnded(ctx, err) {
+			return
 		}
+		complete := r.Readiness != readinessNone && (!opening || r.Readiness != readinessDOM)
+		t.finishNavigation(revision, complete || err != nil || blocked)
 	}()
 	if blocked {
 		return result, navigationBlocked()
 	}
 	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || opening && openingWaitEnded(ctx, err) {
 			return result, driverError(err)
 		}
 		result.LoadError = "Chromium could not load the page."
@@ -188,7 +191,11 @@ func (t *liveTab) navigationResult(
 		t.mu.Unlock()
 		return result, nil
 	}
-	return t.waitReady(ctx, r, revision)
+	if opening && r.Readiness == readinessNone {
+		return t.currentNavigation(), nil
+	}
+	result, err = t.waitReady(ctx, r, revision)
+	return result, err
 }
 func (t *liveTab) waitReady(ctx context.Context, r NavigateRequest, revision uint64) (NavigateResult, error) {
 	result := NavigateResult{TabID: t.id}
@@ -201,8 +208,8 @@ func (t *liveTab) waitReady(ctx context.Context, r NavigateRequest, revision uin
 			if err := t.read(ctx, "document.readyState", &state); err != nil {
 				return false, err
 			}
-			return (state == "complete" || state == "interactive" && r.Readiness == readinessContent) &&
-				(r.Readiness != "network_idle" || t.idle()), nil
+			return (state == "complete" || state == "interactive" && r.Readiness == readinessDOM) &&
+				(r.Readiness != readinessIdle || t.idle()), nil
 		}); err != nil {
 			return result, err
 		}
@@ -257,7 +264,8 @@ func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
 }
 
 type tabNavigation struct {
-	openWait        context.CancelCauseFunc
+	openWait        *openingWait
+	openingID       uint64
 	paint           *paintFence
 	paintOrder      uint64
 	blankDocument   uint64
@@ -327,6 +335,9 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 		t.endServerWaitLocked("connected")
 	}
 	t.info.NavigationID++
+	if t.nav.openWait != nil {
+		t.nav.openingID = t.info.NavigationID
+	}
 	if n := attemptFor(ctx); n != nil {
 		n.revision = t.info.NavigationID
 		n.previousLoader = t.nav.loader
@@ -362,88 +373,6 @@ func (t *liveTab) finishNavigation(id uint64, complete bool) {
 	}
 }
 
-func (t *liveTab) queueMetadata() {
-	select {
-	case t.nav.refresh <- struct{}{}:
-	default:
-	}
-}
-
-func (t *liveTab) watchMetadata(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.nav.refresh:
-			refresh, cancel := context.WithTimeout(ctx, 3*time.Second)
-			t.refreshCommittedPage(refresh)
-			cancel()
-		}
-	}
-}
-
-// The observer sends only one event per title change.
-func (t *liveTab) retryMetadataAfterTakeover(ctx context.Context, version pageVersion, err error) {
-	generation, ok := cdp.WaitForTakeover(ctx, err)
-	if !ok {
-		if ctx.Err() == nil {
-			slog.DebugContext(ctx, "Cannot read the browser title.", fieldTabID, t.id, "error", pageFailure(err))
-		}
-		return
-	}
-	if t.driverStopped() || t.driver.DriverGeneration() != generation {
-		return
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if version == t.pageVersionLocked() && t.info.LoadError == nil && t.info.PendingDialog == nil {
-		t.queueMetadata()
-	}
-}
-
-func (t *liveTab) refreshCommittedPage(ctx context.Context) {
-	m := t.manager
-	if m == nil {
-		return
-	}
-	t.mu.Lock()
-	version := t.pageVersionLocked()
-	blocked := t.info.LoadError != nil || t.info.PendingDialog != nil
-	t.mu.Unlock()
-	if blocked {
-		return
-	}
-	defer t.notifyNavigation()
-	t.refreshHistory(ctx, version.navigation)
-	var state struct{ URL, Title string }
-	if err := t.read(ctx, "({url:location.href,title:document.title.slice(0,1024)})", &state); err != nil {
-		t.retryMetadataAfterTakeover(ctx, version, err)
-		return
-	}
-	t.mu.Lock()
-	url := t.values.Scrub(state.URL)
-	firstPopup := t.info.OpenerTabID != "" && t.info.URL == blankURL && !strings.HasPrefix(url, chromeErrorPrefix)
-	if version != t.pageVersionLocked() || t.info.LoadError != nil || (url != t.info.URL && !firstPopup) {
-		t.mu.Unlock()
-		return
-	}
-	if firstPopup && url != blankURL && !t.nav.pendingVisit {
-		t.nav.trackVisit(true)
-		version = t.pageVersionLocked()
-	}
-	t.info.Title = t.values.Scrub(state.Title)
-	t.info.URL = url
-	t.mu.Unlock()
-	m.mu.Lock()
-	current := m.tabs[t.id] == t && t.ready && !m.closed
-	m.mu.Unlock()
-	if current {
-		if err := m.persistPage(ctx, t, saveTitle, &version); err != nil && ctx.Err() == nil {
-			slog.WarnContext(ctx, "Cannot save the browser location.", fieldTabID, t.id)
-		}
-	}
-}
-
 func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 	if e.SessionID != "" {
 		return
@@ -452,6 +381,7 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 	case cdpPageFrameNavigated:
 		if p.Frame.ParentID == "" {
 			t.commitNavigationLocked(p)
+			t.releaseOpenLocked()
 			t.pageContext = 0
 			t.iconVersion++
 			t.info.FaviconURL = ""

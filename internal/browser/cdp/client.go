@@ -55,6 +55,8 @@ type request struct {
 	releaseForClose  bool
 	releaseObserved  bool
 	pausedRequestID  string
+	lateFence        bool
+	inputRelease     bool
 	lateMetrics      func()
 	stopLate         func() bool
 }
@@ -75,6 +77,7 @@ type Client struct {
 	pending     map[uint64]*request
 	dialogs     map[string]bool
 	holders     map[*Session]struct{}
+	fences      map[*pendingFence]struct{}
 	subscribers map[chan Event]eventFilter
 	eventOrder  uint64
 	err         error
@@ -91,17 +94,17 @@ func newClient(pipe PipeTransport, limit int) *Client {
 	c := &Client{
 		pipe: pipe, limit: limit, writes: make(chan *request), done: make(chan struct{}),
 		pending: make(map[uint64]*request), subscribers: make(map[chan Event]eventFilter),
-		holders: make(map[*Session]struct{}),
+		holders: make(map[*Session]struct{}), fences: make(map[*pendingFence]struct{}),
 	}
-	c.Session = c.NewSession()
+	c.Session = c.NewSession("")
 	c.workers.Go(c.read)
 	c.workers.Go(c.write)
 	return c
 }
 
 // NewSession gives a page and its child targets an independent control fence.
-func (c *Client) NewSession() *Session {
-	return &Session{client: c, held: make(map[inputKey]release), generation: 1}
+func (c *Client) NewSession(root string) *Session {
+	return &Session{client: c, root: root, held: make(map[inputKey]release), generation: 1}
 }
 
 func (c *Client) Done() <-chan struct{} { return c.done }
@@ -116,6 +119,9 @@ func (c *Client) shutdown(err error) {
 		}
 		clear(c.subscribers)
 		for _, r := range c.pending {
+			if r.mutation && !r.dialogPaused {
+				r.scope.finishMutation()
+			}
 			if r.stopLate != nil {
 				r.stopLate()
 			}
@@ -202,6 +208,12 @@ func (c *Client) receive(m message) error {
 		}
 		return nil
 	}
+	if r.lateFence {
+		m.Result = nil
+	}
+	if m.Error != nil && r.inputRelease && r.scope.fence != nil {
+		r.scope.fence.cancel()
+	}
 	res := response{result: m.Result}
 	if m.Error != nil {
 		res.err = &CommandError{
@@ -245,7 +257,7 @@ func (c *Client) observeReleaseLocked(e Event) {
 		return
 	}
 	if e.Method != pausedEvent {
-		c.retirePageLocked(sid, e.Method == "Target.detachedFromTarget")
+		c.retirePageLocked(sid, e.Method != "Inspector.targetCrashed")
 	}
 	if !release || sid == "" {
 		return
@@ -265,35 +277,6 @@ func (c *Client) observeReleaseLocked(e Event) {
 		if r.frame == nil {
 			c.finishReleaseLocked(r)
 		}
-	}
-}
-
-func (c *Client) retirePageLocked(sid string, detached bool) {
-	delete(c.dialogs, sid)
-	c.retireHeldLocked(sid)
-	for id, r := range c.pending {
-		if r.session != sid {
-			continue
-		}
-		switch {
-		case r.fenceRelease != nil:
-			if r.mutation {
-				r.scope.finishMutation()
-			}
-			r.reply <- response{err: ErrInputInterrupted}
-		case r.stopLate != nil:
-			r.stopLate()
-		case r.waitingForSignIn || detached && r.mutation:
-			// A popup can close before the click reply. Its discarded commands
-			// must leave the shared fence before the opener receives the detach.
-			c.retireMutationLocked(r)
-			continue
-		case r.dialogPaused:
-			r.reply <- response{err: ErrControlLost}
-		default:
-			continue
-		}
-		delete(c.pending, id)
 	}
 }
 

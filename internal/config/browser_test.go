@@ -158,7 +158,7 @@ func TestBrowserConfigScopes(t *testing.T) {
 		{"max_tabs_daemon", "32"},
 		{"stream_max_fps", "60"}, {"render_density", "1"}, {"max_browser_processes", "8"},
 	} {
-		t.Run("Should reserve browser."+tc.key+" for the operator [UT-048]", func(t *testing.T) {
+		t.Run("Should restrict browser."+tc.key+" to user scope [UT-048]", func(t *testing.T) {
 			t.Parallel()
 			path := []string{"browser", tc.key}
 			assignment := tc.key + " = " + tc.value
@@ -183,8 +183,8 @@ func TestBrowserConfigScopes(t *testing.T) {
 			}
 			policy, err := ClassifyToolConfigPath(path)
 			if tc.key == "render_density" || tc.key == "stream_max_fps" {
-				if err != nil || policy.Denial == ConfigPathTrustForbidden {
-					t.Fatalf("Agent cannot configure %s: %v", tc.key, err)
+				if err != nil || policy.Denial != ConfigPathAllowed || policy.Kind != ConfigValueInt {
+					t.Fatalf("agent write policy for %s = %+v, error = %v", tc.key, policy, err)
 				}
 			} else if err != nil || policy.Denial != ConfigPathTrustForbidden {
 				t.Fatalf("agent write policy = %+v, error = %v", policy, err)

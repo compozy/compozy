@@ -1,5 +1,7 @@
 import type { WebContents } from "electron";
 
+import type { PageSize } from "./window-moves";
+
 interface DisplayHost {
   closed: () => boolean;
   devTools: () => boolean;
@@ -16,6 +18,7 @@ export class GuestDisplay {
   #nativeFill = true;
   #zoom: number | undefined;
   #lastMetrics: Record<string, unknown> | undefined;
+  #held: PageSize | undefined;
 
   constructor(guest: WebContents, host: DisplayHost) {
     this.#guest = guest;
@@ -89,13 +92,48 @@ export class GuestDisplay {
     if (!this.#host.closed() && this.#zoom !== undefined) this.#guest.setZoomFactor(this.#zoom);
   }
 
+  /** Keeps this size, also when Chromium gives another size to the page. Only Fill needs it. */
+  hold(size: PageSize) {
+    if (this.#host.closed() || this.#host.devTools() || !this.#fills()) return;
+    if (this.#held?.width === size.width && this.#held.height === size.height) return;
+    this.#held = size;
+    void this.#applyFill().catch(() => {
+      // The page can close, or DevTools can take the debugger.
+    });
+  }
+
+  free() {
+    if (!this.#held) return;
+    this.#held = undefined;
+    if (this.#host.closed() || this.#host.devTools()) return;
+    void this.#applyFill().catch(() => {
+      // The debugger detached, and Chromium removed the held size with it.
+    });
+  }
+
+  #fills() {
+    return this.#nativeFill && !this.#lastMetrics?.mobile;
+  }
+
+  async #applyFill() {
+    const debug = this.#guest.debugger;
+    const result = await (this.#held
+      ? debug.sendCommand("Emulation.setDeviceMetricsOverride", {
+          ...this.#held,
+          mobile: false,
+          deviceScaleFactor: 0,
+          // Chromium keeps the size of the view, which the shell sets.
+          dontSetVisibleSize: true,
+        })
+      : debug.sendCommand("Emulation.clearDeviceMetricsOverride"));
+    this.report();
+    return result;
+  }
+
   async setMetrics(params: Record<string, unknown>) {
     this.#lastMetrics = params;
-    if (this.#nativeFill && !params.mobile) {
-      const result = await this.#guest.debugger.sendCommand("Emulation.clearDeviceMetricsOverride");
-      this.report();
-      return result;
-    }
+    if (this.#fills()) return this.#applyFill();
+    this.#held = undefined;
     return this.#guest.debugger.sendCommand("Emulation.setDeviceMetricsOverride", {
       ...params,
       deviceScaleFactor: 0,

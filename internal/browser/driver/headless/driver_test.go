@@ -52,7 +52,7 @@ func scriptedPagePipe(t *testing.T, steps []step) (*Driver, <-chan []command, ne
 	proc, b := pagePipe(t)
 	d := &Driver{
 		proc:      proc,
-		control:   proc.client.NewSession(),
+		control:   proc.client.NewSession("root"),
 		root:      "root",
 		sessions:  map[string]string{"root": "page"},
 		documents: map[string]document{},

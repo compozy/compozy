@@ -275,6 +275,24 @@ func (p *pendingDocumentPage) Call(
 
 func TestBrowserLocalTransports(t *testing.T) {
 	for _, local := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should return the loading tab on open over UDS=%t", local), func(t *testing.T) {
+			t.Parallel()
+			page := &pendingDocumentPage{events: make(chan browser.CDPEvent)}
+			m := browser.NewService(
+				&browser.ServiceConfig{
+					OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return page, nil },
+				},
+			)
+			defer func() { browserCheck(t, m.Shutdown(t.Context())) }()
+			send := browserTabRequests(t, browserHTTP(t, m), browserSocket(t, m), "/api/workspaces/")
+			const request = `{"url":"https://slow.test/","readiness":"none","runtime":"headless","ephemeral":true}`
+			var tab browser.TabSnapshot
+			send(local, "POST", "ws/browsers", request, 200, &tab)
+			if tab.TabID == "" || tab.URL != "https://slow.test/" || tab.NavigationID == 0 || !tab.Loading ||
+				tab.LoadError != nil {
+				t.Fatalf("Open = %+v", tab)
+			}
+		})
 		t.Run(
 			fmt.Sprintf("Should report a committed navigation on readiness timeout over UDS=%t", local),
 			func(t *testing.T) {

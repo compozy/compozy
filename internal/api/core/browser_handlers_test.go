@@ -244,6 +244,80 @@ func TestBrowserStream(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) { testQueuedSignIn(t, true) })
 	})
+	t.Run("Should keep the annotation stream open when a late pointer move arrives", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			moves := 0
+			page := &probePage{mouse: func(p map[string]any) {
+				if p["type"] == "mouseMoved" {
+					moves++
+				}
+			}}
+			m, actor, id := newProbeTab(t, page)
+			ticket, err := m.MintAttachTicket(ctx, actor, browser.AttachBinding{
+				ProfileID: actor.ProfileID, WorkspaceID: actor.WorkspaceID, TabID: id, Mode: browser.AttachOperate,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := wire.NewFrameWindow(nil)
+			stream, err := m.Attach(ctx, actor, id, ticket.Token, w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := stream.Close(t.Context()); err != nil {
+					t.Error(err)
+				}
+			}()
+			q := newBrowserInputQueue(ctx)
+			stop := q.start(ctx, stream, cancel)
+			defer stop()
+			send := func(data string) {
+				t.Helper()
+				if err := q.receive(stream, w, []byte(data), time.Now()); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+			}
+			send(`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"x":20,"y":20}`)
+			send(`{"type":"key","action":"rawKeyDown","key":"Shift","code":"ShiftLeft"}`)
+			if !page.held.Load() || !page.shift.Load() {
+				t.Fatal("The page did not receive both presses.")
+			}
+			var session browser.AnnotationSession
+			start := make(chan error, 1)
+			go func() {
+				var startErr error
+				session, startErr = m.StartAnnotation(ctx, actor, id)
+				start <- startErr
+			}()
+			synctest.Wait()
+			send(`{"type":"mouse","action":"mouseReleased","button":"left","buttons":0,"x":20,"y":20}`)
+			if len(start) != 0 || page.held.Load() {
+				t.Fatal("The annotation must wait for Shift after the mouse release.")
+			}
+			send(`{"type":"key","action":"keyUp","key":"Shift","code":"ShiftLeft"}`)
+			if err := <-start; err != nil || page.shift.Load() {
+				t.Fatal("The page must receive the key release before annotation.", err)
+			}
+			const move = `{"type":"mouse","action":"mouseMoved","x":20,"y":20}`
+			send(move)
+			tab, err := m.Get(ctx, actor, id)
+			if err != nil || ctx.Err() != nil || !tab.Control.Annotating || moves != 0 {
+				t.Fatalf("Late move during annotation: %v, stream = %v, moves = %d", err, ctx.Err(), moves)
+			}
+			if err := m.CancelAnnotation(ctx, actor, id, session.ID); err != nil {
+				t.Fatal(err)
+			}
+			send(move)
+			if moves != 1 {
+				t.Fatalf("Moves after cancel = %d, want 1", moves)
+			}
+		})
+	})
 	t.Run("Should send a pointer exit only after the drag ends", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -830,7 +904,7 @@ func checkBlockedSignIn(t *testing.T, w *wire.FrameWindow, send func(string), au
 type probePage struct {
 	pageEvents          chan browser.CDPEvent
 	auth                chan string
-	held                atomic.Bool
+	held, shift         atomic.Bool
 	mouse               func(map[string]any)
 	shots, starts, acks atomic.Int32
 	stopped             chan struct{}
@@ -857,6 +931,11 @@ func (p *probePage) Call(ctx context.Context, _ string, _ uint64, method string,
 		case p.auth <- params.(map[string]any)["requestId"].(string):
 		case <-ctx.Done():
 			return ctx.Err()
+		}
+	case "Input.dispatchKeyEvent":
+		key := params.(map[string]any)
+		if key["code"] == "ShiftLeft" {
+			p.shift.Store(key["type"] != "keyUp")
 		}
 	case "Input.dispatchMouseEvent":
 		switch params.(map[string]any)["type"] {

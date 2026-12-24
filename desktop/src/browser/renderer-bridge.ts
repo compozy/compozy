@@ -25,6 +25,11 @@ export function validBrowserZoom(value: unknown): value is number {
   return typeof value === "number" && value >= 0.25 && value <= 5;
 }
 
+/** One side of a page in the window, in CSS pixels of the shell. */
+export function validBrowserLength(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= 100_000;
+}
+
 const shortcutKeys = new Set(["l", "r", "f", "[", "]", "=", "+", "-", "0", "w"]);
 
 export function isBrowserShortcut(key: unknown): key is string {
@@ -171,6 +176,12 @@ export function createBrowserBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | "re
       if (!validBrowserID(tab) || typeof fill !== "boolean" || !validBrowserZoom(zoom))
         throw new TypeError("Invalid browser viewport.");
       await ipc.invoke("browser:display", tab, fill, zoom);
+    },
+    /** The size of the page in the window, which the page keeps in a move to another display. */
+    async setPlace(tab: string, width: number, height: number): Promise<void> {
+      if (!validBrowserID(tab) || !validBrowserLength(width) || !validBrowserLength(height))
+        throw new TypeError("Invalid browser place.");
+      await ipc.invoke("browser:place", tab, width, height);
     },
     /** The keys of the web shell, which a page of this window does not get or gets first. */
     async setKeymap(keymap: BrowserChord[]): Promise<void> {

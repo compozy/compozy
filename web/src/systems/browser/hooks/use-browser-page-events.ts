@@ -13,7 +13,7 @@ import type { BrowserWireEvent } from "../lib/browser-wire-client";
 import { desktopGuestElement } from "../lib/desktop-guest-layer";
 import { refreshBrowserCatalog } from "../lib/query-catalog";
 import { browserKeys } from "../lib/query-keys";
-import type { BrowserTab, BrowserWindowAppProps } from "../types";
+import type { BrowserScope, BrowserTab, BrowserWindowAppProps } from "../types";
 import { useBrowserBlockedPopups } from "./use-browser-blocked-popups";
 import { useBrowserDownloads } from "./use-browser-downloads";
 import type { useBrowserOpenPage } from "./use-browser-open-page";
@@ -41,12 +41,22 @@ interface PageEvents {
 }
 export const BrowserPageContext = createContext<PageEvents | null>(null);
 
-export function useBrowserPageFocus(take: () => Promise<boolean>, guestId?: string) {
+export function useBrowserPageFocus(
+  scope: BrowserScope,
+  tab: BrowserTab,
+  take: () => Promise<boolean>,
+  guestId?: string
+) {
+  const client = useQueryClient();
   const page = useRef<HTMLDivElement>(null);
   async function takeControl() {
     const trigger = document.activeElement;
     if (!(await take()) || !page.current || page.current.closest("[inert]")) return;
     if (document.activeElement !== trigger && document.activeElement !== document.body) return;
+    const current = client.getQueryData<BrowserTab>(browserKeys.tab(scope, tab.tab_id)) ?? tab;
+    // The prompt of a native page opens only after this change of control. Electron confirms the
+    // focus of a webview later, and takes the keyboard from the prompt.
+    if (guestId && (current.pending_dialog || current.pending_file_choosers?.length)) return;
     const target = guestId
       ? desktopGuestElement(guestId)
       : page.current.querySelector<HTMLElement>("canvas");

@@ -91,6 +91,7 @@ type Viewport struct {
 	Height   int    `json:"height"`
 }
 type OpenRequest struct {
+	Readiness   string  `json:"readiness,omitempty"`
 	Background  bool    `json:"background,omitempty"`
 	SessionID   *string `json:"session_id,omitempty"`
 	OpenerTabID *string `json:"opener_tab_id,omitempty"`

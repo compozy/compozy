@@ -44,8 +44,15 @@ export function watchPlace(elements: Iterable<HTMLElement>, place: () => void) {
   };
 }
 
-/** Keeps a layer of the document on the place of a pane. It hides and locks with the pane. */
-export function followPane(layer: HTMLElement, pane: HTMLElement) {
+/**
+ * Keeps a layer of the document on the place of a pane. It hides and locks with the pane.
+ * `moving` gives the elements whose size changes when the pane moves.
+ */
+export function followPane(
+  layer: HTMLElement,
+  pane: HTMLElement,
+  moving: () => Iterable<HTMLElement> = () => [pane]
+) {
   const place = () => {
     const { left, top, width, height } = pane.getBoundingClientRect();
     layer.inert = !!pane.closest("[inert]");
@@ -61,7 +68,7 @@ export function followPane(layer: HTMLElement, pane: HTMLElement) {
   // A window that moves gets other parents.
   const follow = () => {
     stop?.();
-    stop = watchPlace([pane], place);
+    stop = watchPlace(moving(), place);
     place();
   };
   document.addEventListener(SCROLL_RESTORE_EVENT, follow, true);

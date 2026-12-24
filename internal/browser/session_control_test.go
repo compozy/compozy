@@ -41,6 +41,7 @@ func TestSessionControl(t *testing.T) {
 	t.Parallel()
 	agent := Actor{Kind: ActorAgent, ID: "a", RunID: "r", RunGeneration: 1}
 	human := Actor{Kind: ActorHuman, ID: "h"}
+	testControlRecovery(t, agent, human)
 	t.Run("Should transfer control during a lease wait before target resolution", func(t *testing.T) {
 		t.Parallel()
 		for _, action := range []string{actionClick, actionDoubleClick, actionHover, actionDrag, actionPress, actionType, actionFill, actionSelect, actionScroll} {
@@ -857,6 +858,65 @@ func TestSessionControl(t *testing.T) {
 			}
 		})
 	})
+	for _, tc := range []struct {
+		name  string
+		early bool
+	}{
+		{name: "Should retain a desktop acknowledgment before the transfer records its timeout", early: true},
+		{name: "Should resume operator control after a late desktop acknowledgment"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				tab := &liveTab{id: "tab", ready: true}
+				tab.manager = &Manager{tabs: map[string]*liveTab{tab.id: tab}}
+				ack := func(epoch uint64) error {
+					return tab.notifyDesktop(ctx, "fence_drained", false, epoch, "")
+				}
+				var takeover uint64
+				c := NewSessionControl(fenceDriver{fence: func(drain context.Context, epoch uint64) error {
+					if epoch != takeover {
+						return nil
+					}
+					<-drain.Done()
+					if tc.early {
+						requireOK(t, ack(epoch))
+						if !tab.control.Observe().Draining {
+							t.Fatal("The acknowledgment admitted input before the fence returned.")
+						}
+					}
+					return drain.Err()
+				}})
+				defer c.Close()
+				tab.control = c
+				tab.hub = NewStreamHub("", "", tab.id, NewAttachTickets(), c)
+				c.bindPage(tab)
+				requireOK(t, c.Take(ctx, agent))
+				takeover = c.Observe().Epoch + 1
+				requireCode(t, c.Take(ctx, human), ErrorCodeControlLost)
+				if !tc.early {
+					requireOK(t, ack(takeover-1))
+					time.Sleep(defaultHumanTimeout)
+					if !c.Observe().Draining {
+						t.Fatal("The gate opened without a matching acknowledgment.")
+					}
+					requireOK(t, ack(takeover))
+				}
+				time.Sleep(defaultHumanTimeout - time.Second)
+				synctest.Wait()
+				if state := c.Observe(); state.Draining || state.Owner != human.OwnerKey() || state.Epoch != takeover {
+					t.Fatal(state)
+				}
+				requireOK(t, ack(takeover))
+				time.Sleep(time.Second)
+				synctest.Wait()
+				if state := c.Observe(); state.Draining || state.Owner != Unclaimed {
+					t.Fatal(state)
+				}
+			})
+		})
+	}
 	t.Run("Should retain the gate after timeout or disconnect until a clean generation arrives", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

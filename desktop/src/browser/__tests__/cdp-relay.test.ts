@@ -11,6 +11,7 @@ vi.mock("electron", () => ({
   app: { getPath: () => "" },
   session: { fromPartition: vi.fn() },
   dialog: { showMessageBox: vi.fn() },
+  screen: { getAllDisplays: () => [{ scaleFactor: 1 }] },
 }));
 
 const identity = { tab_id: grant.tab_id, driver_gen: grant.driver_gen, guest_wc_id: 42 };

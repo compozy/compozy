@@ -19,9 +19,14 @@ overlaps: BR-browser-restore-window;BR-browser-switch-runtime;BR-browser-reconne
 Use a computer with a 2× display and a 1× display. Use a different browser profile for each runtime.
 
 1. Open one native page and one streamed page in a split. Select Fill and 100% zoom.
+   Drag the line between the panes from its center and from each side, at the height of the native page.
+   Verify that the line follows the pointer each time, and that no gap shows beside a page.
 2. Enter unsaved text, scroll each page and record its tab ID, runtime, scroll position and `performance.timeOrigin`.
 3. On the 2× display, compare the guest and shell `devicePixelRatio`. Compare guest `innerWidth` with the webview width.
 4. Move the app to the 1× display, then back. Repeat the comparisons after each move.
+   - Record each `resize` event of the native page. A move must not cause one, and `scrollY` must stay the same.
+   - Drag the window slowly, drag it fast, then move it with a menu or a window manager. Check the same values.
+   - Two seconds after a move, change the split width. The native page must follow its pane.
 5. Verify sharp text, stable layout and correct clicks near all four corners. Check the cursor and annotation positions.
 6. Let the window span both displays. Move its center across the boundary. Check for stretched frames or blank pages.
 7. Place the window on the external display. Disconnect it. Confirm that all window controls fit the remaining work area.

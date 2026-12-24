@@ -6,10 +6,11 @@ import { isProductMainFrame } from "../product/product-bridge-controller";
 import { desktopClientID, openBrowserTransport, type DesktopCapability } from "./uds-transport";
 import { isGuestMenuAction } from "./menu-event";
 import { setBrowserKeymap, validBrowserKeymap } from "./browser-keymap";
-import { validBrowserID, validBrowserZoom } from "./renderer-bridge";
+import { validBrowserID, validBrowserLength, validBrowserZoom } from "./renderer-bridge";
 import { CdpRelay } from "./cdp-relay";
 import { saveKeptDownload, showBrowserDownload } from "./native-download";
 import { partitionHash } from "./browser-session";
+import { windowMoves } from "./window-moves";
 
 export interface AttachGrant {
   tab_id: string;
@@ -243,6 +244,21 @@ export function installWebviewGate(
       await relay.setDisplay(window, tab, fill, zoom);
     }
   );
+  product.ipc.handle("browser:place", (event, tab: unknown, width: unknown, height: unknown) => {
+    if (
+      !isProductMainFrame(event, { window, origin }) ||
+      !validBrowserID(tab) ||
+      !validBrowserLength(width) ||
+      !validBrowserLength(height)
+    )
+      throw new Error("Browser place denied.");
+    const guest = relays.get(product)?.guestForWindow(window, tab);
+    if (!guest) throw new Error("Browser guest unavailable.");
+    // The shell has its own zoom, and the page does not.
+    const zoom = product.getZoomFactor();
+    const size = { width: Math.round(width * zoom), height: Math.round(height * zoom) };
+    windowMoves(window).place(guest, size);
+  });
   product.ipc.handle("browser:release-focus", (event, tab: unknown) => {
     if (!isProductMainFrame(event, { window, origin }) || !validBrowserID(tab))
       throw new Error("Browser focus change denied.");

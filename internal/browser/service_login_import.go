@@ -167,7 +167,7 @@ func (m *Manager) reloadForLogin(ctx context.Context, a Actor, tab, id string) e
 		ctx,
 		t.loginController(a),
 		t,
-		NavigateRequest{Reload: true, Readiness: readinessContent},
+		NavigateRequest{Reload: true, Readiness: readinessDOM},
 	)
 	if err != nil {
 		return err

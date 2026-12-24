@@ -12,6 +12,7 @@ const browserTabInputSchema = `{"type":"object","properties":{"tab_id":{"type":"
 
 const browserTabOutputSchema = `{"type":"object","properties":{"tab_id":{},"runtime":{},"url":{},"title":{},` +
 	`"browser_profile":{},"control":{},"state":{},"origin":{},"home_session_id":{},"group":{},"position":{},` +
+	`"loading":{},"navigation_id":{},"load_error":{},` +
 	`"pinned":{},"muted":{},"audible":{},"use":{},"life":{},"closed_at":{}}}`
 
 var browserSpecs = []struct {
@@ -35,6 +36,9 @@ var browserSpecs = []struct {
 		"Open a headless browser tab in this workspace. Use ephemeral for a private tab. " +
 			"The Agents profile has separate sign-ins. Use compozy__browser_request_login when the site requires sign-in.",
 		`{"type":"object","properties":{"url":{"type":"string"},` +
+			`"readiness":{"type":"string","enum":["load","domcontentloaded","network_idle","none"],` +
+			`"description":"Omit to wait for load. Use none to open while the page loads. ` +
+			`Older remote computers reject this field."},` +
 			`"browser_profile":{"type":"string","description":"Omit for the usual account. ` +
 			`With the local desktop app connected or running default, Browser creates the Agents profile (compozy_agents). ` +
 			`Later opens keep that profile after the app closes. Without desktop use, agents keep using default. ` +

@@ -18,6 +18,7 @@ import (
 // most one pending image. The socket writer owns encoding and frame credit.
 type castFrame struct {
 	received             time.Time
+	ackInterval          time.Duration
 	data                 string
 	quality, maxWidth    int
 	initial              bool
@@ -30,6 +31,7 @@ type tabCast struct {
 	mu               sync.Mutex
 	ready            chan struct{}
 	lastAck          time.Time
+	ackInterval      time.Duration
 	pending          *castFrame
 
 	readers     sync.RWMutex
@@ -180,6 +182,7 @@ func (t *liveTab) restartCastLocked(next headless.ScreencastOptions) error {
 	c.cancel = cancel
 	c.options = next
 	c.lastAck = time.Time{}
+	c.ackInterval = 0
 	c.done = make(chan struct{})
 	go t.forwardCast(life, events, c.done)
 	return nil
@@ -229,14 +232,15 @@ func (t *liveTab) deliverCast(ctx context.Context, e CDPEvent) error {
 	c.pending = nil
 	if current && available && painted && !t.vault.Tainted(t.id) && !info.VaultTainted {
 		c.pending = &castFrame{
-			received:   received,
-			data:       pic.Data,
-			quality:    c.options.Quality,
-			maxWidth:   c.options.MaxWidth,
-			initial:    initial,
-			revision:   rev,
-			generation: gen,
-			scale:      info.Scale,
+			received:    received,
+			ackInterval: c.ackInterval,
+			data:        pic.Data,
+			quality:     c.options.Quality,
+			maxWidth:    c.options.MaxWidth,
+			initial:     initial,
+			revision:    rev,
+			generation:  gen,
+			scale:       info.Scale,
 		}
 		c.publish(c.pending)
 	}
@@ -266,7 +270,7 @@ func (c *tabCast) wake() {
 }
 
 // Only the cast goroutine owns pending and lastAck. A slow viewer cannot delay its peers.
-func (c *tabCast) ackDelay(now time.Time) (time.Duration, bool) {
+func (c *tabCast) ackDelay(now time.Time) (time.Duration, time.Duration, bool) {
 	c.readers.RLock()
 	defer c.readers.RUnlock()
 	fps, visible := 0, 0
@@ -283,15 +287,22 @@ func (c *tabCast) ackDelay(now time.Time) (time.Duration, bool) {
 		s.viewer.mu.Unlock()
 	}
 	if fps == 0 {
-		return 0, visible == 0
+		return 0, 0, visible == 0
 	}
-	return max(0, time.Second/time.Duration(fps)-now.Sub(c.lastAck)), true
+	if c.lastAck.IsZero() {
+		return 0, 0, true
+	}
+	interval := time.Second / time.Duration(fps)
+	return max(0, interval-now.Sub(c.lastAck)), interval, true
 }
 
 func (c *tabCast) pace(ctx context.Context) error {
 	for {
-		delay, ok := c.ackDelay(time.Now())
+		delay, interval, ok := c.ackDelay(time.Now())
 		if ok && delay == 0 {
+			// One picture is in flight. This ACK sets the pace of the next
+			// picture, even if the fastest viewer leaves before it arrives.
+			c.ackInterval = interval
 			return ctx.Err()
 		}
 		var wake <-chan time.Time

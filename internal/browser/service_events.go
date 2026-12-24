@@ -268,6 +268,9 @@ func (t *liveTab) continueRequest(ctx context.Context, cfg *ServiceConfig, sid s
 		args["errorReason"] = "BlockedByClient"
 	}
 	err := t.driver.Call(ctx, sid, 0, method, args, nil)
+	if err == nil && method != cdpFailRequest && req.TopLevel && sid == "" {
+		t.releaseGuardedOpen(p.FrameID)
+	}
 	if method == cdpFailRequest && req.TopLevel && sid == "" && t.snapshot().OpenerTabID != "" {
 		t.retirePopupAt(CloseBlocked, req.URL)
 	}

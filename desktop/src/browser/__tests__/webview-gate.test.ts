@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { app, session, shell, type WebPreferences } from "electron";
+import { app, screen, session, shell, type WebPreferences } from "electron";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { openBrowserTransport, type DesktopCapability } from "../uds-transport";
@@ -21,6 +21,7 @@ vi.mock("electron", () => ({
   shell: { showItemInFolder: vi.fn() },
   session: { fromPartition: vi.fn() },
   dialog: {},
+  screen: { getAllDisplays: vi.fn(() => [{ scaleFactor: 1 }]) },
 }));
 vi.mock("../uds-transport", () => ({ openBrowserTransport: vi.fn() }));
 
@@ -378,6 +379,62 @@ describe("product webview gate", () => {
     expect(f.guest.debugger.sendCommand.mock.calls.map(([method]) => method)).not.toContain(
       "Emulation.setDeviceMetricsOverride"
     );
+  });
+
+  it("keeps the size of a page while its window moves between displays of different scales", async () => {
+    const displays = (...scales: number[]) =>
+      vi
+        .mocked(screen.getAllDisplays)
+        .mockReturnValue(scales.map(scaleFactor => ({ scaleFactor }) as Electron.Display));
+    displays(2);
+    onTestFinished(() => {
+      vi.useRealTimers();
+      displays(1);
+    });
+    const f = await attachedGate();
+    vi.useFakeTimers();
+    const place = f.handlers.get("browser:place")!;
+    expect(() => place({ ...f.event, senderFrame: {} }, approved.tab_id, 590, 555)).toThrow();
+    expect(() => place(f.event, "other", 590, 555)).toThrow();
+    expect(() => place(f.event, approved.tab_id, 0, 555)).toThrow();
+    const sent = () => {
+      const { calls } = f.guest.debugger.sendCommand.mock;
+      const metrics = calls.filter(([method]) => method.includes("DeviceMetricsOverride"));
+      f.guest.debugger.sendCommand.mockClear();
+      return metrics.map(([method, params]) => [method, params]);
+    };
+    const held = (width: number, height: number) => [
+      "Emulation.setDeviceMetricsOverride",
+      { width, height, mobile: false, deviceScaleFactor: 0, dontSetVisibleSize: true },
+    ];
+    const free = ["Emulation.clearDeviceMetricsOverride", undefined];
+    f.product.getZoomFactor.mockReturnValue(1.5);
+    place(f.event, approved.tab_id, 590, 400);
+    f.window.emit("move");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sent()).toEqual([]);
+
+    // The command goes in the event itself, before the shell knows the new scale.
+    displays(2, 1);
+    f.window.emit("move");
+    expect(sent()).toEqual([held(885, 600)]);
+    await vi.advanceTimersByTimeAsync(900);
+    f.window.emit("move");
+    place(f.event, approved.tab_id, 590, 400);
+    await vi.advanceTimersByTimeAsync(900);
+    expect(sent()).toEqual([]);
+    place(f.event, approved.tab_id, 400, 400);
+    expect(sent()).toEqual([held(600, 600)]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sent()).toEqual([free]);
+
+    // The window goes back to the last display when the operator disconnects the other one.
+    displays(2);
+    f.window.emit("move");
+    expect(sent()).toEqual([held(600, 600)]);
+    f.guest.close();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sent()).toEqual([]);
   });
 
   it.each([

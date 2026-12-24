@@ -156,7 +156,9 @@ const (
 	blankURL            = "about:blank"
 	targetPage          = "page"
 	readinessNone       = "none"
-	readinessContent    = "domcontentloaded"
+	readinessDOM        = "domcontentloaded"
+	readinessIdle       = "network_idle"
+	defaultNavigationMS = 30000
 	targetIFrame        = "iframe"
 	resourceDocument    = "Document"
 	mimePDF             = "application/pdf"

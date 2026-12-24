@@ -920,6 +920,7 @@
     "level": "nível",
     "direction": "direção",
     "readiness": "prontidão",
+    "Use load (default), domcontentloaded, network_idle or none. Older remote computers reject this flag.": "Use load (padrão), domcontentloaded, network_idle ou none. Computadores remotos antigos recusam esta opção.",
     "reload": "recarregar",
     "browser profile": "perfil do navegador",
     "ephemeral": "temporário",

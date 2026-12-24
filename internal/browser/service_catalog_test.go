@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -11,6 +12,36 @@ func TestBrowserCatalogStream(t *testing.T) {
 	t.Parallel()
 	a := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "p", WorkspaceID: "ws", IsOperator: true}
 	change := CatalogEvent{Kind: "upserted", ProfileID: "p", WorkspaceID: "ws", TabID: "tab"}
+	t.Run("Should remove the attaching view when the caller cancels a new tab", func(t *testing.T) {
+		t.Parallel()
+		m, op, desktop, _ := runtimeService(t)
+		events, err := m.CatalogStream(t.Context(), op, CatalogRequest{WorkspaceID: op.WorkspaceID})
+		requireOK(t, err)
+		<-events
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var preview TabSnapshot
+		desktop.onAttach = func(work context.Context, tab DesktopTab) {
+			var getErr error
+			preview, getErr = m.Get(work, op, tab.ID)
+			requireOK(t, getErr)
+			cancel()
+		}
+		_, err = m.Open(ctx, op, OpenRequest{Runtime: RuntimeDesktop, URL: firstVisitURL})
+		if !errors.Is(err, context.Canceled) || preview.State != "attaching" || preview.TabID == "" {
+			t.Fatalf("Preview = %+v, open error = %v", preview, err)
+		}
+		if len(events) != 1 {
+			t.Fatalf("Expected one immediate removal, got %d changes", len(events))
+		}
+		event := <-events
+		if event.Kind != catalogRemoved || event.TabID != preview.TabID ||
+			event.HomeSessionID != preview.HomeSessionID {
+			t.Fatalf("Change after cancellation = %+v", event)
+		}
+		_, err = m.Get(t.Context(), op, event.TabID)
+		requireCode(t, err, ErrorCodeTabNotFound)
+	})
 	t.Run("Should update only tabs that show a renamed creator or active agent", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

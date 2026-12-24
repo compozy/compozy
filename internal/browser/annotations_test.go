@@ -3,6 +3,7 @@ package browser
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -34,8 +35,86 @@ func (s *testStyles) Set(_ context.Context, _ uint64, _ PickedTarget, _ string, 
 	return nil
 }
 
+func startTestAnnotation(
+	ctx, viewer context.Context, engine *AnnotationEngine, actor Actor, doc uint64,
+) (AnnotationSession, error) {
+	state := &mediaAnnotation{doc: doc}
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	return engine.Start(ctx, viewer, actor, "tab", state, engine.control.Observe().Epoch)
+}
+
 func TestAnnotations(t *testing.T) {
 	t.Parallel()
+	t.Run(
+		"Should wait for accepted input only while the request and the control epoch remain valid",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, outcome := range []string{"drain", "cancel", "timeout", "takeover"} {
+				t.Run(outcome, func(t *testing.T) {
+					synctest.Test(t, func(t *testing.T) {
+						viewer := t.Context()
+						ctx, cancel := context.WithCancel(viewer)
+						defer cancel()
+						actor := Actor{Kind: ActorHuman, ID: "viewer"}
+						c := NewSessionControl(fenceDriver{})
+						defer c.Close()
+						requireOK(t, c.Take(viewer, actor))
+						release := make(chan struct{})
+						input := make(chan error, 1)
+						go func() {
+							input <- c.Mutate(viewer, actor, func(context.Context, uint64) error {
+								<-release
+								return nil
+							})
+						}()
+						synctest.Wait()
+						engine := NewAnnotationEngine(c, &testStyles{})
+						start := make(chan error, 1)
+						go func() {
+							_, err := startTestAnnotation(ctx, viewer, engine, actor, 1)
+							start <- err
+						}()
+						synctest.Wait()
+						if len(start) != 0 || c.Observe().Annotating {
+							t.Fatal("The annotation did not wait for the accepted input.")
+						}
+						switch outcome {
+						case "drain":
+							close(release)
+							requireOK(t, <-input)
+							requireOK(t, <-start)
+							cancel()
+							synctest.Wait()
+							if !c.Observe().Annotating {
+								t.Fatal("The request ended the active annotation.")
+							}
+							return
+						case "cancel":
+							cancel()
+							if err := <-start; !errors.Is(err, context.Canceled) {
+								t.Fatal(err)
+							}
+						case "timeout":
+							requireCode(t, <-start, ErrorCodeTimeout)
+						case "takeover":
+							requireOK(t, c.Take(viewer, Actor{Kind: ActorHuman, ID: "other"}))
+							requireCode(t, <-start, ErrorCodeControlLost)
+						}
+						close(release)
+						if outcome == "takeover" {
+							requireCode(t, <-input, ErrorCodeControlLost)
+						} else {
+							requireOK(t, <-input)
+						}
+						if c.Observe().Annotating {
+							t.Fatal("A failed request started an annotation.")
+						}
+					})
+				})
+			}
+		},
+	)
 	t.Run("Should check a detached target once after a burst of node removals", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -45,7 +124,7 @@ func TestAnnotations(t *testing.T) {
 			requireOK(t, tab.control.Take(ctx, actor))
 			styles := new(removalStyles)
 			engine := NewAnnotationEngine(tab.control, styles)
-			session, err := engine.Start(ctx, actor, "tab", 1)
+			session, err := startTestAnnotation(ctx, ctx, engine, actor, 1)
 			requireOK(t, err)
 			state := &tab.media.annotation
 			state.engine, state.actor, state.id, state.doc = engine, actor, session.ID, 1
@@ -73,7 +152,7 @@ func TestAnnotations(t *testing.T) {
 		engine := NewAnnotationEngine(c, &testStyles{})
 		var ended []string
 		engine.ended = func(session AnnotationSession) { ended = append(ended, session.ID) }
-		session, err := engine.Start(t.Context(), a, "tab", 1)
+		session, err := startTestAnnotation(t.Context(), t.Context(), engine, a, 1)
 		requireOK(t, err)
 		state := &tab.media.annotation
 		state.engine, state.actor, state.id, state.doc = engine, a, session.ID, 1
@@ -162,7 +241,7 @@ func TestAnnotations(t *testing.T) {
 				baseline := InlineStyle{"blue", "important", true}
 				styles := &testStyles{baseline}
 				a := NewAnnotationEngine(c, styles)
-				run, err := a.Start(viewer, actor, "tab", 2)
+				run, err := startTestAnnotation(t.Context(), viewer, a, actor, 2)
 				requireOK(t, err)
 				req := StylePreviewRequest{
 					Target:   PickedTarget{Binding: FocusedReceiverBinding{BackendNodeID: 10}},

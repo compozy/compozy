@@ -67,6 +67,13 @@ compozy browser get "$TAB_ID" -o json
 CLI calls with `COMPOZY_SESSION_ID` retain the agent's identity. Operator-only commands return `browser_operator_only` for these calls.
 
 The Browser accepts input when Chromium commits the document. The readiness setting controls when the command returns.
+
+By default, `compozy browser open` waits for the page to load (`load`).
+Use `--readiness none` to get the tab before the server responds.
+Use `domcontentloaded` for the parsed document or `network_idle` for a loaded page with no pending requests.
+If the 30-second wait expires, the tab stays open. Check `loading` and `load_error` with `compozy browser get "$TAB_ID" -o json`.
+The operator can select **Stop**. Older remote computers reject `readiness`. Omit the flag for those computers.
+
 A new navigation replaces an unfinished request. The previous command returns the current URL.
 An HTTP 204 response or a download keeps the current page.
 

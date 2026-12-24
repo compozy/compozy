@@ -105,7 +105,8 @@ export function useBrowserStrip(app: BrowserWindowOptions) {
       .navigate(owner, tab.tab_id, {
         url: "",
         direction: "",
-        readiness: "",
+        // A slow page is usable before its load ends, so the wait must not end as a failure.
+        readiness: "none",
         timeout_ms: 30_000,
         reload: true,
       })

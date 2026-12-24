@@ -31,6 +31,11 @@ function guestLayout({ element, preview }: Slot) {
 // Moving a webview to another DOM parent destroys the Electron guest. Only the
 // slot moves. Each mounted slot holds one lease until its layout cleanup.
 const guests = new Map<string, DesktopGuest>();
+const slotListeners = new Set<() => void>();
+
+function slotsChanged() {
+  for (const listener of slotListeners) listener();
+}
 
 class DesktopGuest {
   readonly slots = new Set<Slot>();
@@ -45,6 +50,7 @@ class DesktopGuest {
   #agentActive = false;
   #fill: boolean | undefined;
   #zoom: number | undefined;
+  #place: string | undefined;
   #failure: DesktopGuestFailure | undefined;
   #retry: ReturnType<typeof setTimeout> | undefined;
   #unwatch: (() => void) | undefined;
@@ -148,6 +154,7 @@ class DesktopGuest {
     this.#ready = false;
     this.#agentActive = false;
     this.#fill = undefined;
+    this.#place = undefined;
     this.#stage.replaceChildren();
     this.fail(undefined);
     void this.#bridge
@@ -224,6 +231,14 @@ class DesktopGuest {
       });
     }
     const { rect, width, height } = guestLayout(active);
+    const place = `${width}x${height}`;
+    if (this.#ready && active.ready && fill && this.#place !== place) {
+      this.#place = place;
+      const attempt = this.#attempt;
+      void this.#bridge.setPlace?.(this.#id, width, height).catch(() => {
+        if (attempt === this.#attempt) this.#place = undefined;
+      });
+    }
     const scaleX = rect.width / width;
     const scaleY = rect.height / height;
     let top = 0,
@@ -272,11 +287,13 @@ class DesktopGuest {
     this.slots.add(slot);
     slot.failure(this.#failure);
     this.observe();
+    slotsChanged();
     return () => {
       slot.element.removeEventListener(SCROLL_RESTORE_EVENT, placed);
       this.slots.delete(slot);
       if (this.#released && !this.slots.size) this.dispose();
       else this.observe();
+      slotsChanged();
     };
   }
 
@@ -300,6 +317,25 @@ export function leaseDesktopGuest(bridge: BrowserDesktopBridge, id: string, slot
     guest.attach();
   }
   return guest.lease(slot);
+}
+
+/** Calls `listener` when a window gets or loses its native page. */
+export function watchDesktopSlots(listener: () => void) {
+  slotListeners.add(listener);
+  return () => {
+    slotListeners.delete(listener);
+  };
+}
+
+/** Whether one of these windows has a native page. */
+export function holdsDesktopGuest(windowIds: readonly string[]) {
+  const members = new Set(windowIds);
+  return Array.from(guests.values()).some(({ slots }) =>
+    Array.from(slots).some(({ element }) => {
+      const window = element.closest<HTMLElement>("[data-window-id]");
+      return members.has(window?.dataset.windowId ?? "");
+    })
+  );
 }
 
 /** The native page, which stays in its own stage when its window changes panes. */

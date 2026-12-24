@@ -355,6 +355,7 @@ type OpenAppEffect struct {
 
 // OpenRequest is a daemon API value.
 type OpenRequest struct {
+	Readiness      string      `json:"readiness,omitempty"`
 	Background     bool        `json:"background,omitempty"`
 	SessionID      *string     `json:"session_id,omitempty"`
 	OpenerTabID    *string     `json:"opener_tab_id,omitempty"`

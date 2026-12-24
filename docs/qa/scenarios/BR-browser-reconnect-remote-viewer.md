@@ -26,6 +26,10 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 6. Disconnect the network. Restore it during retry. Confirm that the viewer requests one new ticket immediately.
 7. Repeat after sleep and after a focus change. Check that the last image stays visible during reconnection.
 8. Check that text stays sharp during scrolling at 100% zoom with available credit.
+   - Use the default limit of 30 fps on the reference computer.
+   - Repeat the same scroll in the local viewer on 1× and 2× displays.
+   - Check that the 95th percentile of the time from input to paint stays below 100 ms.
+   - Check that the sustained frame rate stays at or below 30 fps during scrolling and during animation without input.
 9. Withhold credit for 150 ms during motion. Check that only this viewer loses quality. Restore credit and stop. Check for a sharp picture after 200 ms.
    - Scroll on one 2× viewer at 120 ms round trip and 20 Mbit/s. Expect at least 20 fps.
    - Check that the decode queue stays below 100 ms. Stop scrolling. Check for one sharp picture and no repeated updates.
@@ -73,11 +77,14 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 42. Resize a page while you hover and scroll. Check that the pointer follows the same relative position.
 43. Click before the new picture arrives. Check that the page ignores the click.
 
-44. Remove `browser.remote.max_fps` from the user configuration of the linked computer. Open an animation in the remote viewer only.
+44. Remove `browser.remote.max_fps` from the user configuration of the linked computer. Run `compozy config reload`.
+    Open an animation in the remote viewer only.
     Run `compozy browser get "$TAB_ID"` on the linked computer. Check that the `Stream` line ends its rate with `of 30 fps`.
 45. Compare the size and density in that line with `stream` in `-o json`. Close the viewer. Check that both outputs omit the measurements.
-46. On the linked computer, run `compozy config set browser.remote.max_fps 12`. Reconnect the viewer. Check for `of 12 fps` and a rate of 12 or less.
-47. Set the limit to 15 and reconnect. Check for `of 15 fps`. Restore the original value.
+46. On the linked computer, edit the user `config.toml`. Set `max_fps = 12` under `[browser.remote]`.
+    Run `compozy config reload`. Reconnect the viewer. Check for `of 12 fps` and a rate of 12 or less.
+47. Set the limit to 15. Run `compozy config reload`. Reconnect the viewer. Check for `of 15 fps`.
+    Restore the original value and run `compozy config reload`.
 
 ## Profile and All Projects coverage
 
