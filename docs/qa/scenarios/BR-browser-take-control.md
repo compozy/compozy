@@ -58,6 +58,7 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 
 1. Open a page with an image that never answers. Verify that the page is visible and accepts clicks.
 2. After 10 seconds, verify that the toolbar shows **Still loading** with the host and **Stop**. The page must not move.
+   Verify that a thin progress line is visible at the top edge of the page. Repeat this check on **This computer**.
 3. Select **Stop**. Verify that the page keeps its content and that the bar goes away.
 4. Load a page that answers in less than 200 ms. Verify that no bar appears.
 5. Open a tab with the title "React docs". In a different tab, type `react` and press Enter. Verify that the browser searches.
