@@ -176,6 +176,7 @@
     "Turn the sync with Chrome on or off": "Ativar ou desativar a sincronização com o Chrome",
     "Remove the imported logins from CompozyOS": "Remover do CompozyOS os logins importados",
     "Confirm the removal": "Confirmar a remoção",
+    "Finish only the open removals; the import stays": "Concluir só as remoções abertas; a importação continua",
     "Manage browser profiles": "Gerenciar perfis do navegador",
     "List browser profiles for the active CompozyOS profile.": "Listar os perfis do navegador do perfil ativo do CompozyOS.",
     "Switch the browser runtime for a profile.": "Trocar o runtime do navegador de um perfil.",

@@ -471,14 +471,20 @@ func (q *Queries) ListBrowserLoginSites(ctx context.Context, arg ListBrowserLogi
 }
 
 const listPendingBrowserLoginJars = `-- name: ListPendingBrowserLoginJars :many
-SELECT DISTINCT browser_profile, runtime FROM browser_login_import_sites
+SELECT browser_profile, runtime,
+  CAST(max(status <> 'removing') AS INTEGER) AS receives,
+  CAST(max(status = 'removing') AS INTEGER) AS removes
+FROM browser_login_import_sites
 WHERE profile_id = ?1 AND status IN ('waiting', 'applying', 'removing')
+GROUP BY browser_profile, runtime
 ORDER BY browser_profile, runtime
 `
 
 type ListPendingBrowserLoginJarsRow struct {
 	BrowserProfile string `json:"browser_profile"`
 	Runtime        string `json:"runtime"`
+	Receives       int64  `json:"receives"`
+	Removes        int64  `json:"removes"`
 }
 
 func (q *Queries) ListPendingBrowserLoginJars(ctx context.Context, profileID string) ([]ListPendingBrowserLoginJarsRow, error) {
@@ -490,7 +496,12 @@ func (q *Queries) ListPendingBrowserLoginJars(ctx context.Context, profileID str
 	items := []ListPendingBrowserLoginJarsRow{}
 	for rows.Next() {
 		var i ListPendingBrowserLoginJarsRow
-		if err := rows.Scan(&i.BrowserProfile, &i.Runtime); err != nil {
+		if err := rows.Scan(
+			&i.BrowserProfile,
+			&i.Runtime,
+			&i.Receives,
+			&i.Removes,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

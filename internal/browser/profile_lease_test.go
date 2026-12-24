@@ -1811,6 +1811,41 @@ func TestImportedLogins(t *testing.T) {
 			t.Error("The browser kept a cookie of the removed login.")
 		}
 	})
+	t.Run("Should finish only the open removal of an earlier import", func(t *testing.T) {
+		t.Parallel()
+		l := newLoginLab(t)
+		finish := func(step string, sites int, failed, waiting []LoginJar) {
+			t.Helper()
+			result := l.apply(LoginChange{Targets: []string{profileDefault}, Outstanding: true})
+			if result.Sites != sites || !slices.Equal(result.Failed, failed) ||
+				!slices.Equal(result.Waiting, waiting) {
+				t.Errorf("%s: %d sites are done. %d browsers wait and %d failed.",
+					step, result.Sites, len(result.Waiting), len(result.Failed))
+			}
+		}
+		jar := []LoginJar{{BrowserProfile: profileDefault, Runtime: jarDesktop}}
+		tab := l.open(profileDefault, jarDesktop)
+		l.importAll(profileDefault, chromeLogin(alphaSite, chromeOne))
+		desktop := l.jar(profileDefault, jarDesktop)
+		desktop.refuse(0)
+		l.apply(LoginChange{RemoveAll: true})
+		l.importAll(profileDefault, chromeLogin(gammaSite, chromeOne))
+		finish("refusal", 0, jar, nil)
+		l.require("refusal", profileDefault, jarDesktop, alphaSite, jarState{siteRemoving, chromeOne})
+		desktop.refuse(-1)
+		finish("repeat", 1, nil, nil)
+		l.require("repeat", profileDefault, jarDesktop, alphaSite, jarState{})
+		l.require("repeat", profileDefault, jarDesktop, gammaSite, jarState{siteImported, chromeOne})
+		l.requireRecord("repeat", profileDefault, gammaSite, chromeOne)
+
+		l.close(tab)
+		l.apply(LoginChange{RemoveAll: true})
+		l.importAll(profileDefault, chromeLogin(alphaSite, chromeTwo))
+		finish("closed browser", 0, nil, jar)
+		l.requireRecord("closed browser", profileDefault, alphaSite, chromeTwo)
+		l.requireLoaded("next page", l.open(profileDefault, jarDesktop), map[string]string{alphaSite: chromeTwo})
+		finish("next page", 0, nil, nil)
+	})
 }
 
 // activeImport is the import of all sites with an active sync.

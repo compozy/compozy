@@ -74,9 +74,11 @@ type LoginImportDetails struct {
 	NeedsMacOSPrompt bool `json:"needs_macos_prompt"`
 	// UnsupportedReason has a code only if Supported is false.
 	UnsupportedReason browser.ErrorCode `json:"unsupported_reason,omitempty"`
-	// WaitingDestinations is information. A jar can wait until its next use.
+	// WaitingDestinations receive logins before their next page. A jar can wait until its next use.
 	WaitingDestinations []LoginImportDestination `json:"waiting_destinations"`
-	// FailedDestinations lists the open jars whose last removal failed. It lives in memory.
+	// RemovingDestinations still have a removed login. They lose it before their next page.
+	RemovingDestinations []LoginImportDestination `json:"removing_destinations"`
+	// FailedDestinations is the part of RemovingDestinations whose last try failed. It lives in memory.
 	FailedDestinations []LoginImportDestination `json:"failed_destinations"`
 	// OperationID is present in the answer to a request that started an import.
 	OperationID string `json:"operation_id,omitempty"`

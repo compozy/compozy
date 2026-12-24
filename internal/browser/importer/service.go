@@ -108,7 +108,7 @@ type Service struct {
 	closed     bool
 	running    *operation
 	operations map[string]*operation
-	// failed has the open jars whose last removal failed, per CompozyOS profile.
+	// failed has the open jars whose last removal failed, per CompozyOS profile. Each change replaces the list.
 	failed map[string][]browserdata.LoginJar
 	// checked has the time of the last check that found no change, per CompozyOS profile.
 	checked map[string]int64
@@ -197,13 +197,14 @@ func (s *Service) status(ctx context.Context, profileID string) (LoginImportStat
 	state, reason := s.state(row)
 	unsupported, enabled := s.unsupported(ctx), s.Enabled()
 	details := &LoginImportDetails{
-		KeepInSync:          row.KeepInSync,
-		PausedReason:        reason,
-		Offer:               unsupported == "" && enabled && row.OfferDismissedAt == 0,
-		NeedsMacOSPrompt:    !granted,
-		UnsupportedReason:   unsupported,
-		WaitingDestinations: destinations(counts.Pending),
-		FailedDestinations:  destinations(s.failedJars(profileID, counts.Pending)),
+		KeepInSync:           row.KeepInSync,
+		PausedReason:         reason,
+		Offer:                unsupported == "" && enabled && row.OfferDismissedAt == 0,
+		NeedsMacOSPrompt:     !granted,
+		UnsupportedReason:    unsupported,
+		WaitingDestinations:  destinations(counts.Pending),
+		RemovingDestinations: destinations(counts.Removing),
+		FailedDestinations:   destinations(s.failedJars(profileID, counts.Removing)),
 	}
 	if row.State != browserdata.LoginImportNone {
 		details.Source = row.Source
@@ -362,11 +363,12 @@ func destinations(jars []browserdata.LoginJar) []LoginImportDestination {
 	return out
 }
 
-// failedJars drops a jar that finished its removal in the meantime.
-func (s *Service) failedJars(profileID string, pending []browserdata.LoginJar) []browserdata.LoginJar {
+// failedJars forgets a jar that finished its removal in the meantime, because the stored rows decide.
+func (s *Service) failedJars(profileID string, removing []browserdata.LoginJar) []browserdata.LoginJar {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.DeleteFunc(slices.Clone(s.failed[profileID]), func(jar browserdata.LoginJar) bool {
-		return !slices.Contains(pending, jar)
+	s.failed[profileID] = slices.DeleteFunc(slices.Clone(s.failed[profileID]), func(jar browserdata.LoginJar) bool {
+		return !slices.Contains(removing, jar)
 	})
+	return s.failed[profileID]
 }

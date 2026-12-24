@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/spf13/cobra"
@@ -19,6 +20,9 @@ type browserTransport interface {
 	workspaceLookupClient
 	doJSON(context.Context, string, string, url.Values, any, any) error
 	doRequest(context.Context, string, string, any) (*http.Response, error)
+	doRequestWithCredentials(
+		context.Context, string, string, url.Values, any, string, agentidentity.Credentials,
+	) (*http.Response, error)
 }
 
 func browserClientForOperation(deps commandDeps, op string) (browserTransport, error) {

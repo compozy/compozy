@@ -57,6 +57,10 @@ func serviceCalls() []serviceCall {
 			_, err := s.Remove(ctx, caller)
 			return err
 		}},
+		{"finish the removal", func(ctx context.Context, s *Service, caller Caller) error {
+			_, err := s.FinishRemoval(ctx, caller)
+			return err
+		}},
 	}
 }
 
@@ -865,23 +869,25 @@ func TestServiceSignInRequest(t *testing.T) {
 func TestServiceRemove(t *testing.T) {
 	t.Parallel()
 
+	agents := browser.LoginJar{BrowserProfile: "compozy_agents", Runtime: browserdata.LoginRuntimeHeadless}
+	want := []LoginImportDestination{LoginImportDestination(agents)}
+
 	t.Run("Should name a failed destination and finish it with a repeat [IT-007]", func(t *testing.T) {
 		t.Parallel()
 		h := newTestHome(t, macsectest.AlwaysAllow)
 		h.source.put("alpha.example", "one")
 		h.source.put("beta.example", "two")
 		h.importAll(t)
-		agents := browser.LoginJar{BrowserProfile: "compozy_agents", Runtime: browserdata.LoginRuntimeHeadless}
 		h.jars.setFailed(agents)
 
 		removal, err := h.service.Remove(t.Context(), testOperator)
-		want := []LoginImportDestination{LoginImportDestination(agents)}
 		if err != nil || removal.RemovedSites != 2 || !slices.Equal(removal.FailedDestinations, want) {
 			t.Fatalf("removal = %+v, error = %v, want two sites and one failed destination", removal, err)
 		}
 		status := h.status(t)
 		if status.State != StateNone || status.SourceProfile != nil || status.AllSites != nil || status.Offer ||
-			!slices.Equal(status.FailedDestinations, want) || !slices.Equal(status.WaitingDestinations, want) {
+			!slices.Equal(status.FailedDestinations, want) || !slices.Equal(status.RemovingDestinations, want) ||
+			len(status.WaitingDestinations) != 0 {
 			t.Fatalf("status = %+v, details = %+v, want no import and one failed destination",
 				status, status.LoginImportDetails)
 		}
@@ -894,7 +900,7 @@ func TestServiceRemove(t *testing.T) {
 		if err != nil || len(removal.FailedDestinations) != 0 {
 			t.Fatalf("second removal = %+v, error = %v, want no failure", removal, err)
 		}
-		if status := h.status(t); len(status.FailedDestinations) != 0 || len(status.WaitingDestinations) != 0 {
+		if status := h.status(t); len(status.FailedDestinations) != 0 || len(status.RemovingDestinations) != 0 {
 			t.Fatalf("details = %+v, want no open destination", status.LoginImportDetails)
 		}
 		_, err = h.service.Remove(t.Context(), testOperator)
@@ -905,6 +911,56 @@ func TestServiceRemove(t *testing.T) {
 			Kind: EventRemoved, ProfileID: testProfile, CallerID: testOperator.ID, Sites: 2,
 		}) {
 			t.Fatalf("events = %+v, want one import and one removal", events)
+		}
+	})
+
+	t.Run("Should finish an open removal and keep the import that came after it [IT-007]", func(t *testing.T) {
+		t.Parallel()
+		h := newTestHome(t, macsectest.AlwaysAllow)
+		h.source.put("alpha.example", "one")
+		h.importAll(t)
+		h.jars.setFailed(agents)
+		if _, err := h.service.Remove(t.Context(), testOperator); err != nil {
+			t.Fatal(err)
+		}
+		h.jars.setFailed()
+		h.source.put("gamma.example", "two")
+		later := everySite()
+		later.Sites = []string{"gamma.example"}
+		if operation := h.run(t, later); operation.Result != OperationDone {
+			t.Fatalf("later import = %+v, want done", operation)
+		}
+		status := h.status(t)
+		if status.State != StateActive || !slices.Equal(status.RemovingDestinations, want) ||
+			!slices.Equal(status.FailedDestinations, want) || len(status.WaitingDestinations) != 0 {
+			t.Fatalf("details = %+v, want an active import and one open removal", status.LoginImportDetails)
+		}
+		// The stored rows name the open removal, so the end of the daemon does not hide it.
+		h.stop(t, h.service)
+		h.start(t)
+		status = h.status(t)
+		if !slices.Equal(status.RemovingDestinations, want) || len(status.FailedDestinations) != 0 {
+			t.Fatalf("details after a restart = %+v, want one open removal", status.LoginImportDetails)
+		}
+
+		row, changes := h.row(t), len(h.jars.changes())
+		// The second request comes from an alert that is older than the end of the removal.
+		for _, sites := range []int{1, 0} {
+			removal, err := h.service.FinishRemoval(t.Context(), testOperator)
+			if err != nil || removal.RemovedSites != sites || removal.FailedDestinations == nil ||
+				len(removal.FailedDestinations)+len(removal.WaitingDestinations) != 0 {
+				t.Fatalf("removal = %+v, error = %v, want %d sites and no open destination", removal, err, sites)
+			}
+		}
+		if !reflect.DeepEqual(h.row(t), row) || len(h.jars.changes()) != changes+1 {
+			t.Fatal("a repeat changed the import, or it ran without an open removal")
+		}
+		status = h.status(t)
+		if status.State != StateActive || status.SiteCount != 1 || len(status.RemovingDestinations) != 0 {
+			t.Fatalf("details = %+v, want the later import and no open removal", status.LoginImportDetails)
+		}
+		if events := h.reported(); len(events) != 3 || events[2].Kind != EventImported {
+			t.Fatalf("events = %+v, want two imports and one removal", events)
 		}
 	})
 

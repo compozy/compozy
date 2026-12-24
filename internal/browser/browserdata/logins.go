@@ -106,8 +106,10 @@ type LoginJar struct {
 type LoginCounts struct {
 	// Sites counts the sites that at least one jar has or receives.
 	Sites int64
-	// Pending names the jars that change before their next page load.
+	// Pending names the jars that receive a login before their next page load.
 	Pending []LoginJar
+	// Removing names the jars that still have a removed login. They lose it before their next page load.
+	Removing []LoginJar
 }
 
 // LoginRows is the current state of the imported logins of one browser profile.

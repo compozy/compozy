@@ -60,8 +60,8 @@ func (m *Manager) ApplyLogins(ctx context.Context, profileID string, c LoginChan
 	}
 	changed := make(map[string]bool)
 	for _, t := range targets {
+		s.applyTarget(ctx, t, &c, &result)
 		maps.Copy(changed, t.edit.changed)
-		s.applyTarget(ctx, t, &result)
 	}
 	result.Sites = len(changed)
 	return result, nil
@@ -328,14 +328,21 @@ func (e *loginEdit) move(runtime LoginRuntime, site string, event loginEvent, ha
 
 // applyTarget makes an open jar equal to its rows, and names each jar that is not complete. The change is
 // already durable, so a failure only delays it.
-func (s *runtimeState) applyTarget(ctx context.Context, t *loginTarget, result *LoginApplyResult) {
+func (s *runtimeState) applyTarget(ctx context.Context, t *loginTarget, c *LoginChange, result *LoginApplyResult) {
 	l, j := t.lease, t.lease.logins
-	var open bool
+	var open, cleared bool
 	var err error
 	if j != nil && j.prepared {
 		step, cancel := context.WithTimeout(ctx, loginApplyTimeout)
 		defer cancel()
-		open, err = l.withPageLocked(func(page CookieJar) error { return s.settleLogins(step, l, page, j) })
+		open, err = l.withPageLocked(func(page CookieJar) error {
+			records, err := s.clearLogins(step, l, page, j)
+			if err != nil {
+				return err
+			}
+			cleared = true
+			return s.receiveLogins(step, l, page, j, records)
+		})
 		if !open {
 			// Each page is closing, or a new page does not have its jar yet. The new page completes the change.
 			j.retry = true
@@ -344,6 +351,10 @@ func (s *runtimeState) applyTarget(ctx context.Context, t *loginTarget, result *
 	if err != nil {
 		slog.WarnContext(ctx, "Cannot apply the imported logins to an open browser.", "error", err)
 	}
+	if c.Outstanding {
+		t.finishRemovals(open, cleared, result)
+		return
+	}
 	for _, runtime := range loginRuntimes(t.id()) {
 		jar := LoginJar{BrowserProfile: t.id(), Runtime: runtime}
 		current := open && runtime == j.runtime
@@ -351,6 +362,31 @@ func (s *runtimeState) applyTarget(ctx context.Context, t *loginTarget, result *
 		case current && (err != nil || !t.holds(j)):
 			result.Failed = append(result.Failed, jar)
 		case current && len(j.sitesWhere(loginPendingInJar)) > 0, !current && t.edit.waits(runtime):
+			result.Waiting = append(result.Waiting, jar)
+		}
+	}
+}
+
+// finishRemovals names the jars that still have a removed login. A newer import that the open jar did not take is
+// not a failure of the removal.
+func (t *loginTarget) finishRemovals(open, cleared bool, result *LoginApplyResult) {
+	left := make(map[LoginRuntime]bool)
+	for key, site := range t.edit.rows {
+		switch {
+		case site.Status != browserdata.LoginSiteRemoving:
+		case cleared && key.runtime == t.lease.logins.runtime:
+			t.edit.changed[key.site] = true
+		default:
+			left[key.runtime] = true
+		}
+	}
+	for _, runtime := range loginRuntimes(t.id()) {
+		jar := LoginJar{BrowserProfile: t.id(), Runtime: runtime}
+		switch {
+		case !left[runtime]:
+		case open && runtime == t.lease.logins.runtime:
+			result.Failed = append(result.Failed, jar)
+		default:
 			result.Waiting = append(result.Waiting, jar)
 		}
 	}

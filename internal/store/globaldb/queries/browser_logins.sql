@@ -71,8 +71,12 @@ SELECT count(DISTINCT site) FROM browser_login_import_sites
 WHERE profile_id = sqlc.arg(profile_id) AND status IN ('waiting', 'applying', 'imported');
 
 -- name: ListPendingBrowserLoginJars :many
-SELECT DISTINCT browser_profile, runtime FROM browser_login_import_sites
+SELECT browser_profile, runtime,
+  CAST(max(status <> 'removing') AS INTEGER) AS receives,
+  CAST(max(status = 'removing') AS INTEGER) AS removes
+FROM browser_login_import_sites
 WHERE profile_id = sqlc.arg(profile_id) AND status IN ('waiting', 'applying', 'removing')
+GROUP BY browser_profile, runtime
 ORDER BY browser_profile, runtime;
 
 -- name: UpsertBrowserLoginSite :exec

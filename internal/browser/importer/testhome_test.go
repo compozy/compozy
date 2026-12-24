@@ -489,11 +489,14 @@ func (j *testJars) ApplyLogins(
 		state browserdata.LoginState,
 	) (browserdata.LoginUpdate, error) {
 		clear(changed)
-		row, err := change.Import(state.Import)
-		if err != nil {
-			return browserdata.LoginUpdate{}, err
+		update := browserdata.LoginUpdate{Profiles: make(map[string]browserdata.LoginWrites)}
+		if change.Import != nil {
+			row, err := change.Import(state.Import)
+			if err != nil {
+				return browserdata.LoginUpdate{}, err
+			}
+			update.Import = &row
 		}
-		update := browserdata.LoginUpdate{Import: &row, Profiles: make(map[string]browserdata.LoginWrites)}
 		for id, rows := range state.Profiles {
 			update.Profiles[id] = planTestLogins(id, rows, change, failed, changed)
 		}
@@ -542,11 +545,14 @@ func planTestLogins(
 		}
 	}
 	for _, site := range rows.Sites {
-		if !change.RemoveAll {
+		if !change.RemoveAll && (!change.Outstanding || site.Status != browserdata.LoginSiteRemoving) {
 			continue
 		}
-		changed[site.Site] = true
-		if !slices.Contains(failed, browser.LoginJar{BrowserProfile: id, Runtime: site.Runtime}) {
+		stays := slices.Contains(failed, browser.LoginJar{BrowserProfile: id, Runtime: site.Runtime})
+		if change.RemoveAll || !stays {
+			changed[site.Site] = true
+		}
+		if !stays {
 			writes.DropSites = append(writes.DropSites, site)
 			continue
 		}

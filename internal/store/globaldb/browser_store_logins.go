@@ -276,10 +276,14 @@ func (d *BrowserLogins) LoginCounts(ctx context.Context, profile string) (browse
 	if err != nil {
 		return browserdata.LoginCounts{}, browserLoginError("list pending jars", err)
 	}
-	counts := browserdata.LoginCounts{Sites: sites, Pending: make([]browserdata.LoginJar, len(jars))}
-	for i, jar := range jars {
-		counts.Pending[i] = browserdata.LoginJar{
-			BrowserProfile: jar.BrowserProfile, Runtime: browserdata.LoginRuntime(jar.Runtime),
+	counts := browserdata.LoginCounts{Sites: sites}
+	for _, row := range jars {
+		jar := browserdata.LoginJar{BrowserProfile: row.BrowserProfile, Runtime: browserdata.LoginRuntime(row.Runtime)}
+		if row.Receives == 1 {
+			counts.Pending = append(counts.Pending, jar)
+		}
+		if row.Removes == 1 {
+			counts.Removing = append(counts.Removing, jar)
 		}
 	}
 	return counts, nil
