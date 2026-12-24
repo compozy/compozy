@@ -144,6 +144,48 @@ func testPanelActivityLimit(t *testing.T) {
 	}
 }
 
+// More members than the limit have two turns. The end of an old turn is in the newest entries.
+func testPanelActivityOldTurn(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	applySQL(t, c.db, "UPDATE swarms SET created_at = '2026-12-09T20:00:00Z' WHERE id = ?", id)
+	applySQL(t, c.db, "DELETE FROM messages WHERE swarm_id = ?", id)
+	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < 50)
+		INSERT INTO members (swarm_id, name, kind, state, session_id, retired_at)
+		SELECT ?, printf('m%03d', i), 'member', 'retired', printf('sess-%03d', i), '2026-12-09T20:30:00Z' FROM n`, id)
+	applySQL(t, c.db, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at) VALUES
+		(?1, 'lead', 'first', '2026-12-09T20:00:01Z', '2026-12-09T20:00:02Z'),
+		(?1, 'lead', 'long', '2026-12-09T20:00:03Z', NULL)`, id)
+	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < 50)
+		INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at)
+		SELECT ?, printf('m%03d', i), printf('turn-%03d-%d', i, j), printf('2026-12-09T20:0%d:00Z', j),
+			printf('2026-12-09T20:0%d:30Z', j) FROM n JOIN (SELECT 1 AS j UNION ALL SELECT 2)`, id)
+	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < 201)
+		INSERT INTO messages (swarm_id, seq, time, author_name, author_kind, kind, text)
+		SELECT ?, i, strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-09 20:10:00', '+'||i||' seconds'),
+			'api', 'member', 'note', 'Text' FROM n`, id)
+
+	end := time.Date(2026, 12, 9, 20, 20, 0, 0, time.UTC)
+	for _, want := range []int64{0, end.UnixMilli()} {
+		if want != 0 {
+			applySQL(t, c.db, "UPDATE turn_spans SET ended_at = ? WHERE swarm_id = ? AND turn_id = 'long'",
+				end.Format(time.RFC3339), id)
+		}
+		result, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
+			SessionID: "sess-lead", Tab: activityTab,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		live := findSwarmPanelBlock(result.Tree.Tabs, activityEntries)
+		if live == nil || live.Next == "" || !slices.ContainsFunc(live.Spans, func(span contracts.PanelSpan) bool {
+			return span.ID == "long" && span.To == want
+		}) {
+			t.Fatalf("the newest entries do not have the old turn with the end %d: %+v", want, live)
+		}
+	}
+}
+
 func testPanelActivityCursors(t *testing.T) {
 	t.Parallel()
 	c, id, _ := messageFixture(t, "api")

@@ -50,6 +50,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should show stored turns and open the messages of a pair [UT-055]", testPanelActivity)
 	t.Run("Should page all entries without a loss or a repeat [IT-007]", testPanelActivityPages)
 	t.Run("Should count the last turns of a member in the limit of the newest entries", testPanelActivityLimit)
+	t.Run("Should keep the end of an old turn in the newest entries", testPanelActivityOldTurn)
 	t.Run("Should refuse a cursor that no page gave", testPanelActivityCursors)
 	t.Run("Should show the heaviest pairs and page all of them [IT-008]", testPanelPairPages)
 	t.Run("Should store the tokens and the model of each turn [IT-020]", testPanelTurnTokens)
