@@ -65,6 +65,25 @@ func async(f func() error) <-chan error {
 }
 
 func TestPipe(t *testing.T) {
+	t.Run("Should resume a guarded popup before its renderer replies to the identity command", func(t *testing.T) {
+		t.Parallel()
+		c, p := newPeer(t, MaxFrameSize)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		done := async(func() error {
+			return c.ResumeWithUserAgent(ctx, "child", map[string]any{"userAgent": "Chromium"})
+		})
+		override := p.next(t, "Emulation.setUserAgentOverride")
+		resume := p.next(t, "Runtime.runIfWaitingForDebugger")
+		if override.SessionID != "child" || resume.SessionID != "child" {
+			t.Fatal(override, resume)
+		}
+		p.ack(t, resume)
+		p.ack(t, override)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("Should replace only the matching picture and preserve ordered guard events", func(t *testing.T) {
 		t.Parallel()
 		c, p := newPeer(t, MaxFrameSize)

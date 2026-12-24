@@ -253,6 +253,9 @@ func (d *Driver) Call(ctx context.Context, id string, epoch uint64, method strin
 	}
 	// A popup can send its first request before the resume reply arrives.
 	if method == resumeDebugger && d.pageSession(session) {
+		if session != d.root {
+			return d.control.ResumeWithUserAgent(ctx, session, d.identity)
+		}
 		if err := d.control.Call(ctx, session, 0, overrideUserAgent, d.identity, nil); err != nil {
 			return err
 		}
