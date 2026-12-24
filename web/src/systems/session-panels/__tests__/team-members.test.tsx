@@ -1,0 +1,240 @@
+// Suite: Team tab and member view of the team panel (US-013, US-014, UT-053, UT-054)
+// Invariant: Team keeps the order of the plan, and a member view starts with what waits for the
+// operator, offers only what can still reach the member, and returns to the control that opened it.
+// The real panel body, navigation and mappers run. Session reads are replaced at their I/O boundary.
+import { UIProvider } from "@compozy/ui";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+import { questionnairePendingFixture } from "@/systems/session/mocks/session-questionnaire-fixtures";
+import type {
+  ClarificationPending,
+  NormalizedSessionTranscriptResponse,
+  SessionPayload,
+  SessionPendingInteraction,
+} from "@/systems/session/types";
+
+import { TeamPanel } from "../components/team/team-panel";
+import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
+import { useTeamNav } from "../hooks/use-team-nav";
+import type { TeamRun } from "../lib/team-run/types";
+import { CLOSED_RUN } from "../mocks/team-run/closed-run";
+import { HELPERS_RUN } from "../mocks/team-run/helpers-run";
+import { fixtureHost } from "../mocks/team-run/host";
+import { memberActions, memberSession } from "../mocks/team-run/member-details";
+import { TEAM_NOW } from "../mocks/team-run/members";
+import { STOPPED_RUN, WORKING_RUN } from "../mocks/team-run/runs";
+
+interface SessionRead {
+  data?: SessionPayload;
+  error: unknown;
+  fetchStatus: "fetching" | "paused" | "idle";
+}
+
+const io = vi.hoisted(() => ({
+  sessions: new Map<string, SessionRead>(),
+  transcript: vi.fn<() => Promise<NormalizedSessionTranscriptResponse>>(),
+  clarifications: vi.fn<() => Promise<ClarificationPending[]>>(),
+}));
+
+function readOf(id: string): SessionRead {
+  return io.sessions.get(id) ?? { error: undefined, fetchStatus: "fetching" };
+}
+
+vi.mock("@/systems/session/hooks/use-sessions", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/session/hooks/use-sessions")>()),
+  useSession: (id: string) => readOf(id),
+  useSessionDetails: (ids: readonly string[]) => ids.map(readOf),
+}));
+
+vi.mock("@/systems/session/adapters/session-transcript-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/session/adapters/session-transcript-api")>()),
+  fetchSessionTranscript: io.transcript,
+}));
+
+vi.mock("@/systems/session/adapters/session-clarification-api", async importOriginal => ({
+  ...(await importOriginal<
+    typeof import("@/systems/session/adapters/session-clarification-api")
+  >()),
+  fetchSessionClarifications: io.clarifications,
+}));
+
+const QUESTION = "Should a page stay signed in when you move it to another window?";
+
+/** The session of a member, as this panel reads it. */
+function seedSession(run: TeamRun, name: string, asks: SessionPendingInteraction[] = []) {
+  const member = run.members.find(item => item.name === name);
+  if (!member) throw new Error(`The run has no member ${name}`);
+  const data = { ...memberSession(member), pending_interactions: asks };
+  io.sessions.set(data.id, { data, error: undefined, fetchStatus: "idle" });
+}
+
+function Panel({ run }: { run: TeamRun }) {
+  const { nav, member, focus, closeMember } = useTeamNav({
+    selectTab: () => undefined,
+    openSession: () => undefined,
+  });
+  return (
+    <TeamPanel
+      closeMember={closeMember}
+      focus={focus}
+      member={member}
+      nav={nav}
+      now={TEAM_NOW}
+      run={run}
+      tab="members"
+    />
+  );
+}
+
+function renderTeam(run: TeamRun, overrides: Partial<PanelBlockHost> = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <UIProvider reducedMotion="always" skipAnimations>
+        <PanelBlockHostContext
+          value={fixtureHost({ workspaceId: primarySessionFixture.workspace_id, ...overrides })}
+        >
+          <Panel run={run} />
+        </PanelBlockHostContext>
+      </UIProvider>
+    </QueryClientProvider>
+  );
+  const groups = within(screen.getByRole("list", { name: "Team by group" }));
+  return { user: userEvent.setup(), groups };
+}
+
+beforeEach(() => {
+  io.sessions.clear();
+  io.transcript.mockReset().mockResolvedValue({
+    entries: [],
+    max_sequence: 0,
+    epoch: 1,
+    generation: 1,
+    has_older: false,
+    limit: 24,
+  });
+  io.clarifications.mockReset().mockResolvedValue([]);
+});
+
+describe("Team by group [UT-053]", () => {
+  it("Should show the lead first, then the groups in the order of the plan", () => {
+    const plan = [...HELPERS_RUN.groups].reverse();
+    const { groups } = renderTeam({ ...HELPERS_RUN, groups: plan });
+
+    expect(groups.getAllByRole("button")[0]).toHaveAccessibleName("lead");
+    expect(
+      groups.getAllByRole("region").map(region => within(region).getByRole("heading").textContent)
+    ).toEqual(plan.map(group => group.title));
+  });
+
+  it("Should put a helper under the member that added it, and not in a card of its own", () => {
+    const { groups } = renderTeam(HELPERS_RUN);
+    const phone = within(groups.getByRole("region", { name: "Phone" }));
+    const helpers = within(phone.getByRole("list", { name: "Members that phone-tabs added" }));
+
+    expect(helpers.getAllByRole("button").map(button => button.textContent)).toEqual([
+      "phone-gestures",
+      "phone-keyboard",
+    ]);
+    expect(phone.getByRole("article", { name: "phone-tabs" })).toBeInTheDocument();
+    expect(phone.queryByRole("article", { name: "phone-gestures" })).not.toBeInTheDocument();
+  });
+
+  it("Should keep the finished members behind the fold of their group", async () => {
+    const { user, groups } = renderTeam(HELPERS_RUN);
+    const build = within(groups.getByRole("region", { name: "Build" }));
+
+    expect(build.getByRole("article", { name: "s1-stream" })).toBeInTheDocument();
+    expect(build.queryByRole("button", { name: "s3-contracts" })).not.toBeInTheDocument();
+
+    await user.click(build.getByRole("button", { expanded: false }));
+    expect(build.getByRole("button", { name: "s3-contracts" })).toBeVisible();
+  });
+});
+
+describe("member view [UT-054]", () => {
+  it("Should put the question of the member before everything else", async () => {
+    seedSession(WORKING_RUN, "s2-native", [
+      {
+        session_id: "sess-s2-native",
+        interaction_id: "int-sign-in",
+        kind: "clarify",
+        provider_request_id: "ask-sign-in",
+        title: QUESTION,
+        decisions: [],
+        status: "pending",
+        created_at: "2026-12-09T16:22:00Z",
+      } as SessionPendingInteraction,
+    ]);
+    io.clarifications.mockResolvedValue([
+      questionnairePendingFixture({
+        requestId: "ask-sign-in",
+        questions: [{ question: QUESTION, choices: ["Yes", "No"] }],
+      }),
+    ]);
+    const { user, groups } = renderTeam(WORKING_RUN);
+    await user.click(groups.getByRole("button", { name: "s2-native" }));
+
+    const view = within(screen.getByTestId("team-member"));
+    const needs = view.getByRole("region", { name: "Needs you" });
+    expect(await within(needs).findByText(QUESTION)).toBeVisible();
+    expect(view.getAllByRole("region")[0]).toBe(needs);
+    expect(view.getByRole("region", { name: "What s2-native does now" })).toBeVisible();
+  });
+
+  it("Should offer the recovery that the program sends for the stop", async () => {
+    const runAction = vi.fn(async () => true);
+    const { user, groups } = renderTeam(STOPPED_RUN, { runAction });
+    await user.click(groups.getByRole("button", { name: "s4-media-journal" }));
+
+    const view = within(screen.getByTestId("team-member"));
+    expect(view.queryByRole("region", { name: "Needs you" })).not.toBeInTheDocument();
+    await user.click(view.getByRole("button", { name: "Try again" }));
+    expect(runAction).toHaveBeenCalledExactlyOnceWith(
+      STOPPED_RUN.attention[0]?.actions[0],
+      expect.anything()
+    );
+  });
+
+  it("Should offer no live action for a member that left", async () => {
+    const run: TeamRun = {
+      ...CLOSED_RUN,
+      members: CLOSED_RUN.members.map(member => ({ ...member, actions: memberActions(member) })),
+    };
+    const { user, groups } = renderTeam(run);
+    const build = within(groups.getByRole("region", { name: "Build" }));
+
+    await user.click(build.getByRole("button", { name: "s1-stream" }));
+    expect(screen.getByRole("button", { name: "Message" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "More actions for s1-stream" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Back to Team" }));
+
+    await user.click(build.getByRole("button", { expanded: false }));
+    await user.click(build.getByRole("button", { name: "s3-contracts" }));
+    const view = within(screen.getByTestId("team-member"));
+    expect(view.getByText(/^This member left the swarm/)).toBeVisible();
+    expect(view.queryByRole("button", { name: "Message" })).not.toBeInTheDocument();
+    expect(view.queryByRole("button", { name: /^More actions/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { way: "Back", key: "{Enter}" },
+    { way: "Escape", key: "{Escape}" },
+  ])("Should return to the tab and to the member that opened it with $way", async ({ key }) => {
+    const { user, groups } = renderTeam(WORKING_RUN);
+    const opener = groups.getByRole("button", { name: "s5-window" });
+    await user.click(opener);
+
+    expect(screen.getByRole("button", { name: "Back to Team" })).toHaveFocus();
+    expect(opener).not.toBeVisible();
+
+    await user.keyboard(key);
+    expect(screen.queryByTestId("team-member")).not.toBeInTheDocument();
+    expect(opener).toBeVisible();
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+});
