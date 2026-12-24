@@ -405,7 +405,7 @@ func newSignInPage(t *testing.T, address string, open OpenRequest) *signInPage {
 	m.cfg.Runtime.Logins.Store = p.logins
 	m.cfg.Runtime.LoginImport = func(context.Context, Actor) (*LoginImportSummary, error) { return p.summary, nil }
 	m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return p.driver(), nil }
-	if open.BrowserProfile != "" {
+	if open.BrowserProfile != "" && open.BrowserProfile != profileDefault {
 		_, err := m.CreateProfile(ctx, op, CreateProfileRequest{ID: open.BrowserProfile, Name: "Work"})
 		requireOK(t, err)
 	}
@@ -619,7 +619,8 @@ func TestSignInWithLoginImport(t *testing.T) {
 			status: browserdata.LoginSiteImported, want: LoginImportAvailable,
 		},
 		{
-			name:    "Should ignore the login of the other jar",
+			// Agents has only a headless jar. Default has both.
+			name: "Should ignore the login of the other jar", open: OpenRequest{BrowserProfile: profileDefault},
 			runtime: browserdata.LoginRuntimeDesktop, status: browserdata.LoginSiteImported, record: true,
 			want: LoginImportAvailable,
 		},
