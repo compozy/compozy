@@ -18,7 +18,7 @@ import {
 } from "../fixtures/browser-agent";
 import {
   installStreamTrace,
-  lastPaintedStep,
+  lastPaintedPicture,
   setStreamConditions,
   streamTracePage,
   traceReferenceScroll,
@@ -1122,6 +1122,42 @@ test.describe("Streamed browser scale and motion", () => {
     return { workspaceId, browsers, show };
   }
 
+  // E2E-001 of Browser Quality (US-001). The canvas can scale a small picture, so this reads the
+  // pictures and not the canvas.
+  test.describe("page of an agent", () => {
+    const agentName = "browser-shopper";
+    test.use({ runtimeOptions: browserAgentRuntimeOptions(agentName) });
+
+    test("has the density of the display before and during a scroll", async ({
+      appPage,
+      runtime,
+    }) => {
+      const { workspaceId } = await projectBrowsers(appPage, runtime);
+      await installStreamTrace(appPage);
+      site.serve("/report", streamTracePage(green));
+      const agent = await startBrowserAgent(appPage, runtime, workspaceId, agentName);
+      try {
+        await agent.open(site.url("/report"));
+        await agent.window.getByRole("button", { name: /^Browser, 1 tab/ }).click();
+        const browser = sessionBrowser(appPage, workspaceId, agent.sessionId);
+        const page = await browserPageOnScreen(browser, green);
+        const pane = await page.evaluate(element => {
+          const { width, height } = element.getBoundingClientRect();
+          return { width: width * devicePixelRatio, height: height * devicePixelRatio };
+        });
+        const picture = await lastPaintedPicture(appPage);
+        expect(Math.abs((picture?.width ?? 0) - pane.width)).toBeLessThanOrEqual(2);
+        expect(Math.abs((picture?.height ?? 0) - pane.height)).toBeLessThanOrEqual(2);
+
+        const { painted, pictureWidth } = await traceReferenceScroll(appPage);
+        expect(painted).toBeGreaterThan(0);
+        expect(pictureWidth).toEqual({ min: picture?.width, max: picture?.width });
+      } finally {
+        await agent.close();
+      }
+    });
+  });
+
   // E2E-002 of Browser Quality (US-003.EC-4).
   test("keeps the last picture while the stream connects again", async ({ appPage, runtime }) => {
     const { show } = await projectBrowsers(appPage, runtime);
@@ -1190,7 +1226,10 @@ test.describe("Streamed browser scale and motion", () => {
     await startPointerDrag(appPage, from);
     const drag = page.evaluate(async element => {
       let held = true;
-      window.addEventListener("pointerup", () => (held = false), { capture: true, once: true });
+      const release = () => {
+        held = false;
+      };
+      window.addEventListener("pointerup", release, { capture: true, once: true });
       let frames = 0;
       let blank = 0;
       while (held) {
@@ -1224,6 +1263,34 @@ test.describe("Streamed browser scale and motion", () => {
         );
       })
       .toBe(true);
+  });
+
+  // E2E-004 of Browser Quality (US-008, US-009).
+  test("shows and drives a page whose load never ends, until Stop", async ({
+    appPage,
+    runtime,
+  }) => {
+    const { show } = await projectBrowsers(appPage, runtime);
+    const blue = "#1d4ed8";
+    const paint = `document.body.style.background='${blue}'`;
+    // The site holds this request until the end of the test.
+    site.serve("/never", new Promise<string>(() => undefined));
+    site.serve(
+      "/slow",
+      browserRowPage(green, `<button onclick="${paint}">Blue</button>`, `<img hidden src="/never">`)
+    );
+    await show("/slow");
+    const browser = appWindow(appPage, "browser");
+    const page = await browserPageOnScreen(browser, green);
+    expect(site.requests()).toContain("/never");
+    const stop = browser.getByRole("button", { name: "Stop", exact: true });
+    await expect(stop).toBeVisible();
+    await clickBrowserRow(page, 0);
+    await browserPageOnScreen(browser, blue);
+
+    await stop.click();
+    await expect(browser.getByRole("button", { name: "Reload", exact: true })).toBeVisible();
+    await browserPageOnScreen(browser, blue);
   });
 
   // E2E-014 of Browser Quality. The numbers are a report, because CI runners share their CPU.
@@ -1268,7 +1335,9 @@ test.describe("Streamed browser scale and motion", () => {
             .map(url => Number(new URL(url, site.url("/")).searchParams.get("step")))
             .at(-1) ?? 0;
         await expect.poll(pageStep).toBeGreaterThan(0);
-        await expect.poll(async () => (await lastPaintedStep(appPage)) === pageStep()).toBe(true);
+        await expect
+          .poll(async () => (await lastPaintedPicture(appPage))?.step === pageStep())
+          .toBe(true);
         if (watched) expect(await watchedPictures(appPage)).toBeGreaterThan(0);
       });
     }

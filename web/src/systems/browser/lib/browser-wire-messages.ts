@@ -7,7 +7,7 @@ export type BrowserPoint = { x: number; y: number };
 /** Actions that the daemon does for one page menu. */
 export type BrowserContextAction = "paste" | "select_all" | "copy_image" | "save_image" | "inspect";
 /** What this client can do. The daemon then changes the stream for it. */
-export type BrowserClientFeature = "wide_window";
+export type BrowserClientFeature = (typeof BROWSER_WIRE.display.features)[number];
 export type BrowserWireInput =
   | { type: "ack" | "pause" | "resume" | "probe" | "take_control" | "release_control" }
   | {
@@ -85,7 +85,10 @@ export type BrowserWireEvent =
       zoom?: number;
     }
   | ({ type: "frame_meta" } & FrameMeta)
+  /** The main document is new. An older daemon also sends this in place of `page_info`. */
   | { type: "navigation" }
+  /** The title, the address, the history or the load state changed. The document is the same. */
+  | { type: "page_info" }
   | { type: "annotation_ended"; annotation_session_id: string; document_seq: number }
   | { type: "cursor"; css: string }
   | { type: "pointer"; x?: number; y?: number; active?: boolean; owner?: string; action?: string }
