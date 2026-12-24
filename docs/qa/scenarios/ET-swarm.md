@@ -109,6 +109,11 @@ that Swarm withdraws the original queued notice without sending it again.
    turn fail. In **Overview**, verify one bar for each group, with one segment
    for each task. Distinguish the waiting member from the failed turn in **Needs
    you**. Verify that each item has a cause and only the actions that can work now.
+   Verify that the stopped member has **Try again** beside **Open session**. Choose it, and
+   verify that the member starts a new turn and its item goes away. Pause the swarm with a
+   stopped member, and verify that its item has no **Try again**. When a notification is lost
+   or refused, verify that a quiet note below **Needs
+   you** opens **Conversation**.
    Have the third member also wait for `invoices`, and have `invoices` wait for
    `receipts`. Open the **Waiting** tile. Verify both waits on `invoices` and a loop
    that names only `invoices` and `receipts`. Compare with `blocked_on`. The lead's
