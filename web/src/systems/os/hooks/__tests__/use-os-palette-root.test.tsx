@@ -13,6 +13,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 // availability evaluation (cmd-palette-availability), overlay lifetime
 // (use-desktop-overlays), stack and filter mechanics (palette-view-stack,
 // palette-session-filters), and daemon command transport.
+import { computersListOptions } from "@/systems/computers/lib/query-options";
+import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtures";
+import { computerWorkspacesOptions } from "@/systems/workspace/lib/query-options";
 import { sessionLinkDialogStore } from "@/systems/session/hooks/use-session-link-dialog";
 import { sessionParentPickerStore } from "@/systems/session/hooks/use-session-parent-picker";
 import { subscribeSessionSameSetup } from "@/systems/session/lib/session-same-setup-request";
@@ -116,6 +119,9 @@ type PaletteSessionFixture = {
   later?: { parked_at: string };
 };
 
+type LinkedScopeOf = (computer: { id: string }) => unknown;
+const LINKED_COMPUTER_ID = "cmp_studio";
+
 // The view path is the one piece of palette state a click has to move, so the
 // mock is a real subscribable store rather than a value: pushing a view in a
 // test re-renders the palette exactly as it does in the shell.
@@ -160,6 +166,9 @@ const paletteMocks = vi.hoisted(() => {
     nextMatch: vi.fn(),
     previousMatch: vi.fn(),
     searches: vi.fn<(options: { text: string; local: Record<string, unknown> | null }) => void>(),
+    /** What a search, or the counts of the filter values, ask of a linked computer. */
+    linkedSearches: vi.fn<(options: { text: string; linked: unknown }) => void>(),
+    linkedCounts: vi.fn<(linked: unknown) => void>(),
     /** How the answer of a search read its filters. */
     searchFilters: [] as SessionSearchQueryFilter[],
     previewAuthors: vi.fn<(authors: readonly string[] | null) => void>(),
@@ -191,7 +200,7 @@ const paletteMocks = vi.hoisted(() => {
       { id: "workspace:home", name: "Home" },
       { id: "workspace:alpha", name: "Alpha" },
       { id: "workspace:beta", name: "Beta" },
-    ],
+    ] as Array<{ id: string; name: string; repository_key?: string }>,
     agentOptions: [] as Array<{ name: string; label: string }>,
     readViewStack: () => viewStack,
     subscribeViewStack: (listener: () => void) => {
@@ -282,8 +291,17 @@ vi.mock("@/systems/session", async importOriginal => ({
       retry: vi.fn(),
     };
   },
-  useSessionSearch: ({ text, local }: { text: string; local: Record<string, unknown> | null }) => {
+  useSessionSearch: ({
+    text,
+    local,
+    remote,
+  }: {
+    text: string;
+    local: Record<string, unknown> | null;
+    remote: LinkedScopeOf | null;
+  }) => {
     paletteMocks.searches({ text, local });
+    paletteMocks.linkedSearches({ text, linked: remote?.({ id: LINKED_COMPUTER_ID }) ?? null });
     // Filters are not words of a title or a message.
     const words = text.replace(/\b[a-z]+:\S+\s*/gi, "").toLowerCase();
     const scoped =
@@ -347,7 +365,10 @@ vi.mock("@/systems/session", async importOriginal => ({
           previous: paletteMocks.previousMatch,
         };
   },
-  useSessionSearchCounts: () => new Map(),
+  useSessionSearchCounts: ({ remote }: { remote: LinkedScopeOf | null }) => {
+    paletteMocks.linkedCounts(remote?.({ id: LINKED_COMPUTER_ID }) ?? null);
+    return new Map();
+  },
   useSessionListAgentOptions: () => paletteMocks.agentOptions,
   useSessions: (
     workspaceId: string | null,
@@ -859,6 +880,8 @@ function resetPaletteHarness() {
   paletteMocks.nextMatch.mockClear();
   paletteMocks.previousMatch.mockClear();
   paletteMocks.searches.mockClear();
+  paletteMocks.linkedSearches.mockClear();
+  paletteMocks.linkedCounts.mockClear();
   paletteMocks.searchFilters = [];
   paletteMocks.previewAuthors.mockClear();
   paletteMocks.sessionsLoading = false;
@@ -2026,6 +2049,36 @@ async function pushSessionsView(user: ReturnType<typeof userEvent.setup>) {
   return screen.getByPlaceholderText("Search titles and messages…");
 }
 
+/** A linked computer that has one project. */
+function linkComputer(project: { id: string; name: string; repository_key: string }) {
+  paletteQueryClient.setQueryData(computersListOptions(true).queryKey, {
+    computers: [
+      {
+        id: LINKED_COMPUTER_ID,
+        name: "studio",
+        platform: "darwin_arm64",
+        version: "1.0.0",
+        status: "connected",
+        enabled: true,
+        scopes: ["sessions:operate", "settings:write"],
+        diagnosis: null,
+        account_id: "acct_1",
+        added_at: "2026-08-15T00:00:00Z",
+        last_connected_at: "2026-08-15T10:00:00Z",
+        load_balancing_weight: 1,
+        plan_state: "ok",
+        protocol: { min: 1, max: 1 },
+        route_in_use: null,
+        routes: [],
+      },
+    ],
+    local: LOCAL_COMPUTER,
+  } as never);
+  paletteQueryClient.setQueryData(computerWorkspacesOptions(LINKED_COMPUTER_ID).queryKey, [
+    project,
+  ] as never);
+}
+
 describe("palette nested views", () => {
   beforeEach(() => {
     resetPaletteHarness();
@@ -2241,6 +2294,63 @@ describe("palette nested views", () => {
       expect(paletteMocks.previewAuthors).toHaveBeenLastCalledWith(options.authors)
     );
   });
+
+  it.each([
+    { name: "no session of another project", repository: "acme/other", linked: null },
+    {
+      name: "only the same project",
+      repository: "acme/alpha",
+      linked: { all_workspaces: true, workspace_ids: ["workspace:studio"], all_profiles: true },
+    },
+    {
+      name: "every project after Search all projects",
+      repository: "acme/other",
+      widen: true,
+      linked: { all_workspaces: true, all_profiles: true },
+    },
+    {
+      name: "only User sessions in User",
+      repository: "acme/alpha",
+      scope: "user" as const,
+      linked: { workspace_id: "@user", all_profiles: true },
+    },
+  ])(
+    "Should search $name on a linked computer, in the root, the Sessions view and its suggestions",
+    async ({ repository, linked, widen = false, scope = "workspace" as const }) => {
+      const user = userEvent.setup();
+      paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+      paletteMocks.scope = scope;
+      paletteMocks.registeredWorkspaces = [
+        { id: "workspace:alpha", name: "Alpha", repository_key: "acme/alpha" },
+      ];
+      paletteMocks.sessions = [paletteSession({ id: "s-gateway", name: "Gateway timeout" })];
+      linkComputer({ id: "workspace:studio", name: "Studio", repository_key: repository });
+      renderPalette();
+
+      await user.type(
+        screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
+        "gateway"
+      );
+      if (widen) await user.click(await screen.findByText("Search all projects"));
+      await waitFor(() =>
+        expect(paletteMocks.linkedSearches).toHaveBeenLastCalledWith({ text: "gateway", linked })
+      );
+
+      await user.click(await screen.findByRole("option", { name: /Show all results in Sessions/ }));
+      const input = screen.getByPlaceholderText("Search titles and messages…");
+      paletteMocks.linkedSearches.mockClear();
+      await user.type(input, " timeout");
+      await waitFor(() =>
+        expect(paletteMocks.linkedSearches).toHaveBeenCalledWith({
+          text: "gateway timeout",
+          linked,
+        })
+      );
+
+      await user.type(input, " from:");
+      expect(paletteMocks.linkedCounts).toHaveBeenLastCalledWith(linked);
+    }
+  );
 
   it("Should step the matches from the end of the text and open the session at the match on screen", async () => {
     const user = userEvent.setup();

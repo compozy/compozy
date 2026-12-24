@@ -79,6 +79,8 @@ Walk — scope, computers and language:
     `project:` with a project of that profile reads "No project named …".
 26. Connect a second computer with this version and search with it in scope. Its rows name the computer and open there. Connect one with
     an older version: its title matches show, with "{computer} shows title matches only. Update it to search messages.".
+    In a project that the second computer does not have, its rows are absent from the palette root and from the Sessions view.
+    "Search all projects" adds them.
 27. Change the language to Brazilian Portuguese. Repeat steps 1, 9, 13 and 19. All text is Portuguese and the filter keys stay English.
 28. Repeat step 9 with a screen reader. It announces the result count, and the marked words read as part of the sentence.
 

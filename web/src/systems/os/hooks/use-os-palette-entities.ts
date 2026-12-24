@@ -25,6 +25,7 @@ import { usePaletteTabs } from "./use-os-palette-tabs";
 import {
   useOsPaletteSessionResults,
   type OsPaletteSessionResults,
+  type UseOsPaletteSessionResultsOptions,
 } from "./use-os-palette-session-results";
 import type { CmdPaletteRankSignals } from "../lib/cmd-palette-types";
 import { paletteEntityQueryEnabled } from "../lib/palette-entity-query";
@@ -92,7 +93,7 @@ export interface UseOsPaletteEntitiesOptions {
   readonly destination: boolean;
   readonly query: string;
   readonly signals: CmdPaletteRankSignals | null;
-  readonly workspaces: ReadonlyArray<{ id: string; name: string }>;
+  readonly workspaces: UseOsPaletteSessionResultsOptions["workspaces"];
 }
 
 function rankEntityRows<T>(

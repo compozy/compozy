@@ -394,7 +394,7 @@ export function buildTogetherComputerMap(
 
 /** Computes scope-aware query filters for one computer participating in a Together read. */
 export function buildTogetherComputerFilters(
-  source: ComputerSessionsSource,
+  source: Parameters<typeof resolveTogetherWorkspaceMatchState>[0],
   scope: DataScope | null,
   baseFilters: SessionListFilters,
   localLens: ProfileScopeParams

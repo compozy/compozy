@@ -10,6 +10,7 @@ import {
   sessionCatalogScopedFilters,
   sessionSearchFindText,
   sessionSearchText,
+  useLinkedSearchScope,
   useSessionAgentLabelOf,
   useSessionCatalog,
   useSessionSearch,
@@ -41,8 +42,6 @@ import type { PaletteViewContent } from "../lib/palette-view-registry";
 import { useAttentionJump } from "./use-attention-jump";
 import type { OsPaletteSessionsField } from "./use-os-palette-sessions-field";
 import { useOsPaletteSessionsSuggestions } from "./use-os-palette-sessions-suggestions";
-
-const everyProject = () => ({ all_workspaces: true });
 
 /** What the preview shows for one row. */
 export interface PaletteSessionPreviewSource {
@@ -114,6 +113,7 @@ function useSessionsReach(field: OsPaletteSessionsField, locale: Locale) {
   const agentLabelOf = useSessionAgentLabelOf();
   // Breadth is the topbar globe's: a project, User (`@user`), or All projects.
   const scope = searchScope(field, dataScope);
+  const linked = useLinkedSearchScope({ scope, workspaces: registeredWorkspaces });
   const naming: Omit<ProjectPaletteSessionsOptions, "query"> = {
     agentLabelOf,
     dataScope: scope,
@@ -123,11 +123,12 @@ function useSessionsReach(field: OsPaletteSessionsField, locale: Locale) {
   };
   return {
     dataScope,
+    linked,
     naming,
     scope,
     reach: {
       local: scope === null ? null : sessionCatalogScopedFilters(scope, {}, profile.params),
-      remote: scope === null ? null : everyProject,
+      remote: linked.remote,
     },
     workspaces: registeredWorkspaces,
   };
@@ -202,7 +203,7 @@ export function useOsPaletteSessionsView({
 }): OsPaletteSessionsViewModel {
   const locale = useLocale();
   const openResult = useOpenResult(onDismiss);
-  const { dataScope, naming, reach, scope, workspaces } = useSessionsReach(field, locale);
+  const { dataScope, linked, naming, reach, scope, workspaces } = useSessionsReach(field, locale);
   const { before, sources, suggestions } = useOsPaletteSessionsSuggestions({
     field,
     locale,
@@ -216,7 +217,9 @@ export function useOsPaletteSessionsView({
   const wanted = canSearchSessions(asked) ? asked : "";
   const text = useDebouncedValue(wanted);
   const browse = useSessionsBrowse(dataScope, text === "");
-  const search = useSessionSearch({ ...reach, text });
+  const found = useSessionSearch({ ...reach, text });
+  // No result is not final while a linked computer can still have the project.
+  const search = linked.waiting ? { ...found, settled: false } : found;
   const answered = useAnsweredText(text, search);
 
   const projection: ProjectPaletteSessionsOptions = { ...naming, query: answered };

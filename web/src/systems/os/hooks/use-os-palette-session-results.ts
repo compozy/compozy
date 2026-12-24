@@ -4,6 +4,7 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 import { useProfileReadScope } from "@/systems/profiles";
 import {
   sessionCatalogScopedFilters,
+  useLinkedSearchScope,
   useRemoteSessionsFanout,
   useSessionAgentLabelOf,
   useSessionCatalog,
@@ -12,7 +13,7 @@ import {
   type SessionSearchIndexSummary,
   type SessionSearchResults,
 } from "@/systems/session";
-import type { DataScope } from "@/systems/workspace";
+import type { DataScope, WorkspacePayload } from "@/systems/workspace";
 
 import type { CmdPaletteRankSignals } from "../lib/cmd-palette-types";
 import { paletteSessionSearchEnabled } from "../lib/palette-entity-query";
@@ -83,7 +84,7 @@ export interface UseOsPaletteSessionResultsOptions extends ReadOptions {
   readonly settledQuery: string;
   /** The focused window's worktree. Only the list without text stays inside it. */
   readonly worktree: { readonly worktreeId?: string; readonly resolved: boolean };
-  readonly workspaces: ReadonlyArray<{ id: string; name: string }>;
+  readonly workspaces: ReadonlyArray<Pick<WorkspacePayload, "id" | "name" | "repository_key">>;
 }
 
 /** Without text there is nothing to widen: the palette reads the scope it opened on. */
@@ -108,8 +109,6 @@ function searchesSessions(
   );
 }
 
-const everyProject = () => ({ all_workspaces: true });
-
 /**
  * The sessions of the palette. A text searches titles and messages, on a shelf or not, in any
  * worktree and on every computer. A destination without text lists the sessions it can open.
@@ -124,11 +123,16 @@ export function useOsPaletteSessionResults(
   const agentLabelOf = useSessionAgentLabelOf({ enabled: options.open });
   const searching = searchesSessions(options, settledQuery);
   const scope = paletteSearchScope(dataScope, settledQuery, options.searchAllProjects);
+  const { remote, waiting } = useLinkedSearchScope({
+    scope,
+    workspaces: options.workspaces,
+    enabled: searching,
+  });
   const search = useSessionSearch({
     text: searching ? settledQuery : "",
     local:
       searching && scope !== null ? sessionCatalogScopedFilters(scope, {}, profile.params) : null,
-    remote: searching ? everyProject : null,
+    remote,
   });
   const projection: ProjectPaletteSessionsOptions = {
     agentLabelOf,
@@ -141,6 +145,7 @@ export function useOsPaletteSessionResults(
   const listed = useListedSessions(options, scope, projection);
   return searching
     ? searchedSessions(options, search, projection, {
+        linkedWaiting: waiting,
         messages: lowWindow ? ROOT_MESSAGES_LOW_WINDOW : ROOT_MESSAGES,
         widenable: scope?.kind === "project",
       })
@@ -198,7 +203,11 @@ function searchedSessions(
   options: UseOsPaletteSessionResultsOptions,
   search: SessionSearchResults,
   projection: ProjectPaletteSessionsOptions,
-  { messages: messageLimit, widenable }: { messages: number; widenable: boolean }
+  {
+    linkedWaiting,
+    messages: messageLimit,
+    widenable,
+  }: { linkedWaiting: boolean; messages: number; widenable: boolean }
 ): PaletteSessionRead {
   const { destination, query, signals } = options;
   const waiting = isWaiting(options);
@@ -213,7 +222,7 @@ function searchedSessions(
   const pending = search.pending || (typing && total === 0);
   return {
     sessionSearch: {
-      settled: !waiting && search.settled,
+      settled: !waiting && !linkedWaiting && search.settled,
       pending,
       // Offered with the first answer, so that Enter on a fast query never widens it.
       canWiden: widenable && query.trim() !== "" && !destination && !pending,
