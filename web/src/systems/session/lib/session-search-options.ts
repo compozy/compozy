@@ -198,6 +198,8 @@ export function sessionSearchOptions(
       return isRemoteComputerId(computerId) ? REMOTE_SESSION_REFETCH_MS : false;
     },
     refetchOnWindowFocus: false,
+    // The daemon is on this computer. A paused read would keep removed text without a new answer.
+    networkMode: "always",
     retry: false,
   });
 }

@@ -36,6 +36,8 @@ export function sessionSearchPreviewOptions(
     // A linked computer sends no event when a rewind there removes a message.
     refetchInterval: isRemoteComputerId(computerId) ? REMOTE_SESSION_REFETCH_MS : false,
     refetchOnWindowFocus: false,
+    // The daemon is on this computer. A paused read would keep removed text without a new answer.
+    networkMode: "always",
     retry: false,
   });
 }

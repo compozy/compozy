@@ -10,10 +10,10 @@
 //            change the match and never the selected session. The steps go through every match of
 //            the conversation, or of one author, before they go to the other end.
 // Owning layer: hook (systems/session/hooks/use-session-search, use-session-search-preview)
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { computersListOptions } from "@/systems/computers/lib/query-options";
 import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtures";
@@ -21,7 +21,10 @@ import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtu
 import { SessionApiError } from "../../adapters/session-api-errors";
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
 import { fetchSessionSearchPreview, searchSessions } from "../../adapters/session-search-api";
-import { withdrawSessionSearches } from "../../lib/session-search-removal";
+import {
+  createSessionSearchReconciler,
+  withdrawSessionSearches,
+} from "../../lib/session-search-removal";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { SearchableSession } from "../../mocks/session-search-fixtures";
 import { searchFixturePreview } from "../../mocks/session-search-preview-handler";
@@ -286,6 +289,19 @@ describe("useSessionSearch", () => {
 
     act(() => withdrawSessionSearches(client));
     await waitFor(() => expect(result.current).toMatchObject({ messages: [], pending: true }));
+  });
+
+  it("Should drop the rows of a changed session when its new read fails without a network", async () => {
+    search.mockResolvedValueOnce(response({ messages: [messageRow("cleared", 1)] }));
+    const { client, result } = setup();
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+
+    onTestFinished(() => onlineManager.setOnline(true));
+    onlineManager.setOnline(false);
+    search.mockRejectedValue(new SessionApiError("Failed", 503));
+    act(() => createSessionSearchReconciler(client).wake("cleared", "changed"));
+
+    await waitFor(() => expect(result.current).toMatchObject({ messages: [], failed: true }));
   });
 
   it.each(["building", "degraded", "unavailable"] as const)(
@@ -565,6 +581,15 @@ describe("useSessionSearchPreview", () => {
 
     expect(result.current).toMatchObject({ value: "studio", sequence: 5, matchCount: 1 });
     expect(result.current?.messages.map(message => message.sequence)).toEqual([5]);
+  });
+
+  it("Should read the conversation without a network", async () => {
+    onTestFinished(() => onlineManager.setOnline(true));
+    onlineManager.setOnline(false);
+    readPreview.mockImplementation(async request => conversation(request.session_id, [10], 10));
+    const { result } = setupPreview();
+
+    await waitFor(() => expect(result.current?.status).toBe("ready"));
   });
 
   it("Should step through the matches and stay on the selected session [UT-015]", async () => {
