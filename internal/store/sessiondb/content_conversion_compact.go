@@ -161,7 +161,7 @@ func setJournalMode(ctx context.Context, db *sql.DB, want string) error {
 	return nil
 }
 
-// syncCompactCopy cannot be cancelled. Other work that needs the database waits until the disk has
+// syncCompactCopy cannot be canceled. Other work that needs the database waits until the disk has
 // the copy, which can take seconds for a large file.
 func syncCompactCopy(candidate string) (err error) {
 	// Windows permits a sync only through a handle that can write.
