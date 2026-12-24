@@ -46,7 +46,9 @@ func (t *liveTab) metadata(ctx context.Context) (SnapshotPage, error) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if revision == t.info.NavigationID && t.info.LoadError == nil && !strings.HasPrefix(state.URL, chromeErrorPrefix) {
+	placeholder := state.URL == blankURL && (t.nav.stoppedWake || t.awaitingFirstCommitLocked())
+	if revision == t.info.NavigationID && t.info.LoadError == nil && !placeholder &&
+		!strings.HasPrefix(state.URL, chromeErrorPrefix) {
 		t.info.Title = t.values.Scrub(state.Title)
 		t.info.URL = t.values.Scrub(state.URL)
 	}
@@ -57,6 +59,22 @@ func (t *liveTab) metadata(ctx context.Context) (SnapshotPage, error) {
 		Viewport:    t.info.pageViewport(),
 		VisibleText: t.values.Scrub(state.Text),
 	}, nil
+}
+
+func (t *liveTab) navigationTarget(
+	ctx context.Context, epoch uint64, r NavigateRequest, guard NavGuard,
+) (historyTarget, error) {
+	if r.Direction != "" {
+		return t.historyEntry(ctx, epoch, r.Direction, guard)
+	}
+	target := historyTarget{url: r.URL}
+	if r.Reload {
+		target = t.stoppedPosition()
+	}
+	if target.url == "" {
+		return target, nil
+	}
+	return target, guard.CheckURL(ctx, target.url, true)
 }
 
 func (t *liveTab) navigate(
@@ -75,26 +93,20 @@ func (t *liveTab) navigate(
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer cancel()
 	before := t.blockedCount()
-	var target historyTarget
-	if r.Direction != "" {
-		var err error
-		target, err = t.historyEntry(ctx, epoch, r.Direction, guard)
-		if err != nil {
-			return result, err
-		}
-		if target.dismissed {
-			return t.currentNavigation(), nil
-		}
-	} else if r.URL != "" {
-		if err := guard.CheckURL(ctx, r.URL, true); err != nil {
-			return result, err
-		}
+	target, err := t.navigationTarget(ctx, epoch, r, guard)
+	if err != nil {
+		return result, err
+	}
+	if target.dismissed {
+		return t.currentNavigation(), nil
 	}
 	revision, err := t.beginNavigation(ctx)
 	if err != nil {
 		return result, driverError(err)
 	}
 	switch {
+	case r.Reload && target.url != "":
+		err = t.retryWake(ctx, epoch, revision, target)
 	case r.Reload:
 		err = t.callPage(ctx, "", epoch, "Page.reload", nil, nil)
 	case r.Direction != "":
@@ -267,6 +279,7 @@ type tabNavigation struct {
 	openWait        *openingWait
 	openingID       uint64
 	pendingScroll   *PagePosition
+	stoppedWake     bool
 	paint           *paintFence
 	paintOrder      uint64
 	blankDocument   uint64
@@ -336,6 +349,7 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 		t.endServerWaitLocked("connected")
 	}
 	t.nextNavigationLocked()
+	t.nav.stoppedWake = false
 	if t.nav.openWait != nil {
 		t.nav.openingID = t.info.NavigationID
 	}
@@ -386,9 +400,18 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 	switch e.Method {
 	case cdpPageFrameNavigated:
 		if p.Frame.ParentID == "" {
+			t.media.mainFrameID = p.Frame.ID
+			t.media.capturedLoaderID = ""
+			t.pageContext = 0
+			t.info.PendingFileChoosers = []FileChooser{}
+			t.info.PendingDialog = nil
+			if t.nav.stoppedWake && p.Frame.URL == blankURL {
+				t.commitStreamLocked(p)
+				return
+			}
+			t.nav.stoppedWake = false
 			t.commitNavigationLocked(p)
 			t.releaseOpenLocked()
-			t.pageContext = 0
 			t.iconVersion++
 			t.info.FaviconURL = ""
 			t.nav.trackVisit(!strings.HasPrefix(p.Frame.URL, chromeErrorPrefix))
@@ -400,10 +423,6 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 				t.info.Title = ""
 			}
 			t.queueMetadata()
-			t.media.mainFrameID = p.Frame.ID
-			t.media.capturedLoaderID = ""
-			t.info.PendingFileChoosers = []FileChooser{}
-			t.info.PendingDialog = nil
 		}
 	case cdpPageNavigatedWithinDocument:
 		if p.FrameID != "" && p.FrameID == t.media.mainFrameID {

@@ -413,7 +413,9 @@ func (t *liveTab) stopNavigation(ctx context.Context, a Actor, r NavigateRequest
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
+	t.markStoppingWake(r.NavigationID, true)
 	if err := t.callPage(ctx, "", epoch, "Page.stopLoading", nil, nil); err != nil {
+		t.markStoppingWake(r.NavigationID, false)
 		if errors.Is(err, errReplacedNavigation) {
 			return result, staleRef()
 		}

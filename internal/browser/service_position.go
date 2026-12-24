@@ -234,6 +234,48 @@ func openingWaitEnded(ctx context.Context, err error) bool {
 		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, &Error{Code: ErrorCodeTimeout})
 }
 
+// The desktop guest needs a blank document if Stop interrupts its first GET.
+// A streamed target already has one. Neither document is the saved page.
+func (t *liveTab) markStoppingWake(id uint64, stopping bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if id == t.info.NavigationID && t.awaitingFirstCommitLocked() && t.info.URL != blankURL &&
+		(t.restore != nil || t.nav.history.restoring != nil) {
+		t.nav.stoppedWake = stopping
+	}
+}
+
+func (t *liveTab) stoppedPosition() historyTarget {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.nav.stoppedWake {
+		return historyTarget{}
+	}
+	return historyTarget{url: t.info.URL, saved: t.positionLocked()}
+}
+
+func (t *liveTab) retryWake(ctx context.Context, epoch, revision uint64, target historyTarget) error {
+	t.mu.Lock()
+	if revision != t.info.NavigationID {
+		t.mu.Unlock()
+		return errReplacedNavigation
+	}
+	t.nav.openingID = revision
+	t.nav.stoppedWake = true
+	t.mu.Unlock()
+	if target.saved == nil {
+		return t.navigateURL(ctx, epoch, target.url)
+	}
+	// Replace the guest's fallback entry and keep both saved history ranges.
+	if err := t.navigateHistory(ctx, epoch, target); err != nil {
+		return err
+	}
+	if target.saved.current(target.url) {
+		t.deferOpeningScroll(target.saved)
+	}
+	return nil
+}
+
 type openingWait struct {
 	cancel context.CancelCauseFunc
 	early  bool
@@ -265,9 +307,13 @@ func (t *liveTab) openDocument(ctx context.Context, r OpenRequest) error {
 		if guest, ok := t.driver.(interface {
 			RestorePage(context.Context, *PagePosition) error
 		}); ok {
-			if _, err := t.beginNavigation(ctx); err != nil {
+			id, err := t.beginNavigation(ctx)
+			if err != nil {
 				return err
 			}
+			t.mu.Lock()
+			t.nav.openingID = id
+			t.mu.Unlock()
 			// The guest restores scroll. Publish now so Stop can interrupt the saved GET.
 			return guest.RestorePage(ctx, r.position)
 		}

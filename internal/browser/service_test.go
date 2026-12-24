@@ -4911,6 +4911,7 @@ func TestNavigationQueue(t *testing.T) {
 func TestSavedPagePosition(t *testing.T) {
 	t.Parallel()
 	testLateOpeningScroll(t)
+	testStoppedWake(t)
 	t.Run("Should remove the farthest entries and keep the current one", func(t *testing.T) {
 		t.Parallel()
 		var p PagePosition
