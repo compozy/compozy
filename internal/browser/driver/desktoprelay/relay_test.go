@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -87,6 +88,30 @@ func attach(t *testing.T, r *Relay, s *testSocket) *Driver {
 
 func TestRelay(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve optional relay fields and explicit negative answers", func(t *testing.T) {
+		t.Parallel()
+		no := false
+		for _, frame := range []Envelope{
+			{Type: InputLeaseRequest, LeaseTimeoutMS: 123, ExpectedEpoch: 4},
+			{Type: InputLeaseResponse, OK: &no, Reason: "operator_typing"},
+			{Type: InputLeaseEnd}, {Type: InputLeaseLost, Reason: "cancelled"},
+			{Type: HTTPAuthRequest, URL: "https://example.org", Realm: "test", Proxy: true},
+			{Type: HTTPAuthResponse, Accept: &no},
+			{Type: HTTPAuthResponse, Accept: new(true), Username: "sample", Password: "fixture"},
+			{Type: envelopeCDPReply, Result: json.RawMessage(`{"leave":"repeat_action"}`)},
+			{Type: "nav_guard_policy", HookWorkspaces: []string{}},
+			{Type: "authorize_tab_res", WorkspaceID: "ws"},
+		} {
+			frame.TabID, frame.DriverGen, frame.RequestID = "tab", 2, "request"
+			raw, err := json.Marshal(frame)
+			must(t, err)
+			var got Envelope
+			must(t, json.Unmarshal(raw, &got))
+			if !reflect.DeepEqual(frame, got) {
+				t.Fatalf("lost fields in %s", frame.Type)
+			}
+		}
+	})
 	t.Run("Should keep the new guest when an earlier incarnation retires", func(t *testing.T) {
 		t.Parallel()
 		r, s := connect(t, &Hub{})

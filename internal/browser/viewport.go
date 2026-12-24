@@ -172,10 +172,7 @@ func (s *ViewportState) Current() (Viewport, uint64) {
 	return s.current, s.revision
 }
 
-type DialogAnswer struct {
-	DialogResponse
-	Username, Password string
-}
+type DialogAnswer DialogResponse
 
 func HandleDialog(actor Actor, dialog Dialog, answer DialogAnswer) error {
 	switch dialog.Type {

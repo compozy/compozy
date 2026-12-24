@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -288,16 +289,20 @@ func (s *Stream) handleDisplay(ctx context.Context, raw []byte) error {
 	// The client invalidates its painted frame before each display request.
 	// Even a rejected request needs a fresh frame at the last accepted settings.
 	defer s.resetCapture()
-	var next displayRequest
+	var next struct {
+		displayRequest
+		Features []string `json:"features"`
+	}
 	if err := json.Unmarshal(raw, &next); err != nil || !next.valid() {
 		return s.sendViewerError(ErrorCodeInvalidRequest, "The browser display settings are invalid.")
 	}
+	s.window.SetPageInfo(slices.Contains(next.Features, "page_info"))
 	if s.remote {
 		next.DPR = min(next.DPR, 2)
 	} else {
 		next.DPR = min(next.DPR, 3)
 	}
-	if err := s.setDisplay(ctx, next); err != nil {
+	if err := s.setDisplay(ctx, next.displayRequest); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

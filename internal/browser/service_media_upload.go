@@ -15,7 +15,7 @@ func noMediaChooser() error { return failure(ErrorCodeNoFileChooser, "Select a l
 
 func (t *liveTab) actMedia(ctx context.Context, a Actor, epoch uint64, r ActRequest) error {
 	if r.Action == actionDialog && r.Dialog != nil {
-		return t.answerDialog(ctx, a, epoch, DialogAnswer{DialogResponse: *r.Dialog})
+		return t.answerDialog(ctx, a, epoch, DialogAnswer(*r.Dialog))
 	}
 	if r.Action != actionUpload || t.media.cfg.UploadRoots == nil ||
 		(a.Kind != ActorAgent && (a.Kind != ActorHuman || !a.IsOperator)) {
