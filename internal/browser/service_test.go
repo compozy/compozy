@@ -4130,6 +4130,99 @@ func TestBrowserService(t *testing.T) {
 			t.Fatalf("remaining requests = %v", tab.requests)
 		}
 	})
+	t.Run("Should reject an unknown readiness only on open", func(t *testing.T) {
+		t.Parallel()
+		m := NewService(&ServiceConfig{})
+		defer func() { requireOK(t, m.Shutdown(t.Context())) }()
+		_, err := m.Open(t.Context(), actor, OpenRequest{Readiness: "later", Ephemeral: true})
+		requireCode(t, err, ErrorCodeInvalidRequest)
+		if !(NavigateRequest{URL: "https://example.org/", Readiness: "later"}).validNavigation() {
+			t.Fatal("Navigate rejected a previously accepted readiness value.")
+		}
+	})
+	for _, readiness := range []string{"", "load", readinessDOM, readinessIdle, readinessNone} {
+		t.Run(
+			"Should keep the loading tab when the open deadline expires for "+readiness,
+			func(t *testing.T) {
+				t.Parallel()
+				synctest.Test(t, func(t *testing.T) {
+					page := mockPage{
+						PageDriver: &servicePage{},
+						call: func(ctx context.Context, _ string, _ uint64, method string, params, out any) error {
+							switch method {
+							case "Page.navigate":
+								if readiness == "load" || readiness == readinessIdle {
+									return json.Unmarshal([]byte(`{"loaderId":"main"}`), out)
+								}
+								<-ctx.Done()
+								return ctx.Err()
+							case cdpEvaluate:
+								if args, ok := params.(map[string]any); ok &&
+									args[fieldExpression] == "document.readyState" {
+									return json.Unmarshal([]byte(`{"result":{"value":"interactive"}}`), out)
+								}
+							}
+							return nil
+						},
+					}
+					m := NewService(
+						&ServiceConfig{
+							OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil },
+						},
+					)
+					defer func() { requireOK(t, m.Shutdown(t.Context())) }()
+					start := time.Now()
+					req := OpenRequest{URL: "http://127.0.0.1:8081/", Readiness: readiness, Ephemeral: true}
+					tab, err := m.Open(t.Context(), actor, req)
+					requireOK(t, err)
+					if time.Since(start) != 30*time.Second || !tab.Loading || tab.NavigationID == 0 ||
+						tab.URL != req.URL ||
+						tab.LoadError != nil {
+						t.Fatalf("Open after %v = %+v", time.Since(start), tab)
+					}
+					current, err := m.Get(t.Context(), actor, tab.TabID)
+					requireOK(t, err)
+					if !current.Loading || current.NavigationID != tab.NavigationID || current.URL != req.URL {
+						t.Fatalf("Pending page = %+v", current)
+					}
+					listed, err := m.List(t.Context(), actor, ListRequest{})
+					requireOK(t, err)
+					if len(listed.Tabs) != 1 || listed.Tabs[0].TabID != tab.TabID || !listed.Tabs[0].Loading ||
+						listed.Tabs[0].NavigationID != tab.NavigationID || listed.Tabs[0].URL != req.URL {
+						t.Fatalf("Listed pages = %+v", listed)
+					}
+				})
+			},
+		)
+	}
+	t.Run("Should discard the opening tab when its caller cancels", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		base := &servicePage{}
+		page := mockPage{
+			PageDriver: base,
+			call: func(work context.Context, _ string, _ uint64, method string, _, _ any) error {
+				if method == "Page.navigate" {
+					cancel()
+					return work.Err()
+				}
+				return nil
+			},
+		}
+		m := NewService(
+			&ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }},
+		)
+		defer func() { requireOK(t, m.Shutdown(t.Context())) }()
+		req := OpenRequest{URL: "http://127.0.0.1:8081/", Ephemeral: true, Readiness: readinessNone}
+		_, err := m.Open(ctx, actor, req)
+		if !errors.Is(err, context.Canceled) || !base.isClosed() {
+			t.Fatalf("Canceled open = %v, closed = %t", err, base.isClosed())
+		}
+		req.URL = "file:///blocked"
+		_, err = m.Open(t.Context(), actor, req)
+		requireCode(t, err, ErrorCodeNavigationBlocked)
+	})
 	t.Run("Should install guards before navigation and close partial pages on failure", func(t *testing.T) {
 		t.Parallel()
 		page := &servicePage{fail: "Network.enable"}

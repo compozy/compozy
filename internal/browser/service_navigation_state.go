@@ -9,6 +9,7 @@ type tabSave uint8
 
 const (
 	saveNewTab tabSave = iota
+	saveOpeningTab
 	saveNavigation
 	saveTitle
 	saveDisplay
@@ -66,9 +67,14 @@ func (m *Manager) persistPage(ctx context.Context, t *liveTab, reason tabSave, e
 			return nil
 		}
 	}
+	// Save the requested address now. Only the committed document counts as a visit.
+	writeReason := reason
+	if reason == saveNewTab && info.Loading && t.awaitingFirstCommitLocked() {
+		writeReason = saveOpeningTab
+	}
 	t.mu.Unlock()
 
-	if err := m.writeTab(ctx, t, &info, failed, reason, position); err != nil {
+	if err := m.writeTab(ctx, t, &info, failed, writeReason, position); err != nil {
 		return err
 	}
 	if reason != saveNewTab {
@@ -83,6 +89,9 @@ func (m *Manager) persistPage(ctx context.Context, t *liveTab, reason tabSave, e
 	if t.pageVersionLocked() == version {
 		t.nav.savedURL, t.nav.savedTitle = info.URL, info.Title
 		t.nav.titleSynced = reason != saveDisplay || unchanged
+		if reason == saveNewTab && position == nil && t.nav.openingID != 0 {
+			t.nav.titleSynced = false
+		}
 		if reason == saveNavigation || reason == saveNewTab {
 			t.nav.pendingVisit = false
 		}

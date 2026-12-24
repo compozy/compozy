@@ -154,7 +154,7 @@ func (t *liveTab) journalNavigation(raw string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	j := &t.media.journal
-	if j.queue == nil || t.media.navigations != 0 {
+	if j.queue == nil || t.media.navigations != 0 || t.awaitingFirstCommitLocked() {
 		return
 	}
 	location := journalLocation(raw, t.values)

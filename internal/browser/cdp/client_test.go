@@ -401,6 +401,35 @@ func TestFenceTakeover(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("Should transfer control while the first document waits for a response", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			ctx, cancel := context.WithCancelCause(t.Context())
+			defer cancel(nil)
+			call := async(func() error { return c.Call(ctx, "page", 1, "Page.navigate", nil, nil) })
+			nav := p.next(t, "Page.navigate")
+			cancel(ErrOpenPublished)
+			if err := <-call; !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			if err := c.FenceTakeover(
+				t.Context(),
+				2,
+			); err != nil || time.Since(start) != 0 ||
+				c.DriverGeneration() != 1 {
+				t.Fatalf("Takeover took %v with error %v", time.Since(start), err)
+			}
+			stop := async(func() error { return c.Call(t.Context(), "page", 2, "Page.stopLoading", nil, nil) })
+			cmd := p.next(t, "Page.stopLoading")
+			p.ack(t, nav)
+			p.ack(t, cmd)
+			if err := <-stop; err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
 	t.Run("Should transfer control during sign-in and ignore the old navigation reply", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

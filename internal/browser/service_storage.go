@@ -36,7 +36,7 @@ func (m *Manager) writeTab(
 	reason tabSave,
 	position *PagePosition,
 ) error {
-	create := reason == saveNewTab
+	create := reason == saveNewTab || reason == saveOpeningTab
 	q, _, err := m.storage(ctx, t.owner)
 	if err != nil {
 		return err
@@ -83,7 +83,8 @@ func (m *Manager) writeTab(
 		return err
 	}
 	catalog := m.cfg.Runtime.Catalog
-	if catalog != nil && t.driver != nil && reason != saveDisplay && !failed && !info.VaultTainted &&
+	if catalog != nil && t.driver != nil && reason != saveDisplay && reason != saveOpeningTab &&
+		!failed && !info.VaultTainted &&
 		info.Control.LoginReqID == "" {
 		url := journalLocation(info.URL, t.values)
 		if url != "" && url != blankURL {

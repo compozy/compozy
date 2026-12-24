@@ -8,6 +8,10 @@ import (
 	"time"
 )
 
+// ErrOpenPublished ends only the wait for the first page. The tab now
+// observes the load through page events and can accept Stop or a takeover.
+var ErrOpenPublished = errors.New("the browser tab owns the first navigation")
+
 var ErrControlLost = errors.New("browser_control_lost")
 
 var ErrDisplayInterrupted = errors.New("browser display update interrupted by a JavaScript dialog")
@@ -153,6 +157,10 @@ func (c *Client) cancelRequest(r *request) {
 		return
 	}
 	cause := context.Cause(r.ctx)
+	if r.method == "Page.navigate" && errors.Is(cause, ErrOpenPublished) {
+		c.retireMutationLocked(r)
+		return
+	}
 	if strings.HasPrefix(r.method, inputPrefix) {
 		if dialog, ok := errors.AsType[*inputDialog](cause); ok {
 			r.scope.deferInputLocked(r.session, dialog)

@@ -59,6 +59,13 @@ compozy browser get "$TAB_ID" -o json
 As chamadas da CLI com `COMPOZY_SESSION_ID` mantêm a identidade do agente. Comandos exclusivos do operador retornam `browser_operator_only` para essas chamadas.
 
 O Browser aceita entrada assim que o Chromium confirma o documento. A opção de prontidão controla quando o comando retorna.
+
+Por padrão, `compozy browser open` espera a página carregar (`load`).
+Use `--readiness none` para receber a aba antes da resposta do servidor.
+Use `domcontentloaded` para esperar o Chromium interpretar o documento ou `network_idle` para esperar o carregamento terminar sem solicitações pendentes.
+Se a espera atingir 30 segundos, a aba continua aberta. Consulte `loading` e `load_error` com `compozy browser get "$TAB_ID" -o json`.
+O operador pode selecionar **Parar**. Computadores remotos com versões anteriores recusam `readiness`. Omita a opção nesses computadores.
+
 Uma nova navegação substitui a solicitação pendente. O comando anterior retorna a URL atual.
 Uma resposta HTTP 204 ou um download mantém a página atual.
 

@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"slices"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
 type HistoryEntry struct {
@@ -199,7 +201,40 @@ func (t *liveTab) hasNativePosition() bool {
 
 var errOpeningSignIn = errors.New("the first page requires sign-in")
 
-// Only the wait belongs to Open. Chromium keeps the request until the operator answers.
+func openingWaitEnded(ctx context.Context, err error) bool {
+	if errors.Is(err, &Error{Code: ErrorCodeNavigationBlocked}) {
+		return false
+	}
+	return errors.Is(context.Cause(ctx), errOpeningSignIn) || errors.Is(context.Cause(ctx), cdp.ErrOpenPublished) ||
+		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, &Error{Code: ErrorCodeTimeout})
+}
+
+type openingWait struct {
+	cancel context.CancelCauseFunc
+	early  bool
+}
+
+func (t *liveTab) awaitingFirstCommitLocked() bool {
+	return t.nav.openingID != 0 && t.nav.openingID == t.info.NavigationID && t.nav.committedID != t.nav.openingID
+}
+
+// A server can accept a request without sending the first byte. The main
+// request has passed the guard, so the viewer can now show the URL and Stop.
+func (t *liveTab) releaseOpenLocked() {
+	if w := t.nav.openWait; w != nil && w.early && t.nav.openingID != 0 {
+		w.cancel(cdp.ErrOpenPublished)
+	}
+}
+
+func (t *liveTab) releaseGuardedOpen(frame string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if frame != "" && frame == t.media.mainFrameID {
+		t.releaseOpenLocked()
+	}
+}
+
+// Chromium keeps the first request when only the caller's wait ends.
 func (t *liveTab) openDocument(ctx context.Context, r OpenRequest) error {
 	if r.position != nil && t.hasNativePosition() {
 		if guest, ok := t.driver.(interface {
@@ -213,19 +248,26 @@ func (t *liveTab) openDocument(ctx context.Context, r OpenRequest) error {
 		}
 	}
 	if r.URL != blankURL {
-		work, cancel := context.WithCancelCause(ctx)
+		deadline, finish := context.WithTimeoutCause(ctx, defaultNavigationMS*time.Millisecond, cdp.ErrOpenPublished)
+		defer finish()
+		work, cancel := context.WithCancelCause(deadline)
 		defer cancel(nil)
 		t.mu.Lock()
-		t.nav.openWait = cancel
+		t.nav.openWait = &openingWait{cancel: cancel, early: r.Readiness == readinessNone}
 		t.mu.Unlock()
-		_, err := t.navigate(work, 1, NavigateRequest{URL: r.URL}, t.manager.cfg.Guard)
+		nav := NavigateRequest{URL: r.URL, Readiness: r.Readiness}
+		_, err := t.navigate(work, 1, nav, t.manager.cfg.Guard)
 		t.mu.Lock()
 		t.nav.openWait = nil
+		started := t.nav.openingID != 0
 		t.mu.Unlock()
-		if errors.Is(context.Cause(work), errOpeningSignIn) {
-			return nil
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 		if err != nil {
+			if started && openingWaitEnded(work, err) {
+				return nil
+			}
 			return err
 		}
 	}

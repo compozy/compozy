@@ -130,7 +130,13 @@ func (m *Manager) desktopGuard(t *liveTab) func(context.Context, string, string,
 			return err
 		}
 		req := NavigationRequest{URL: url, ResourceType: resource, TopLevel: top}
-		return t.checkNavigation(ctx, &m.cfg, req)
+		err := t.checkNavigation(ctx, &m.cfg, req)
+		if err == nil && top {
+			t.mu.Lock()
+			t.releaseOpenLocked()
+			t.mu.Unlock()
+		}
+		return err
 	}
 }
 

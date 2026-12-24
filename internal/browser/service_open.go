@@ -313,6 +313,14 @@ func (m *Manager) openReserved(ctx context.Context, t *liveTab, r OpenRequest) (
 		return view, nil
 	}
 	t.ready = true
+	// A commit can race the first database write. A refresh before publication
+	// cannot persist that visit or its history position.
+	t.mu.Lock()
+	if !t.profile.Ephemeral && t.nav.openingID != 0 && t.nav.committedID == t.nav.openingID &&
+		(t.nav.pendingVisit || !t.nav.titleSynced) {
+		t.queueMetadata()
+	}
+	t.mu.Unlock()
 	t.activity = time.Now()
 	view := t.viewLocked(ctx, a)
 	m.mu.Unlock()
@@ -336,6 +344,11 @@ func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest, rest
 		return err
 	}
 
+	switch r.Readiness {
+	case "", "load", readinessNone, readinessDOM, readinessIdle:
+	default:
+		return invalidAction()
+	}
 	if r.URL == "" {
 		r.URL = blankURL
 	}

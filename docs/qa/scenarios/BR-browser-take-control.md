@@ -76,6 +76,15 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
    Press Backspace. Verify that the search is the first suggestion.
 7. Type with an IME. Press Enter to end the composition. Verify that no page opens.
 
+### Open a new tab before the first byte
+
+1. Open a new tab for a server that accepts the connection but sends no data.
+2. Verify that the address appears immediately. After 10 seconds, check **Still loading** and select **Stop**.
+3. Repeat with `compozy browser open "$URL" --readiness none -o json`. Check the URL, `loading: true` and a nonzero `navigation_id`.
+4. Repeat without the flag. After 30 seconds, verify that the command returns the loading tab without HTTP 504.
+5. Release the response. Verify one tab, one history entry and one open operation in the journal.
+6. Repeat with a page that sends the document but never completes an image. Verify that the page accepts clicks.
+
 ## Wait for control
 
 1. Take control. Have the agent try to interact. Expect `browser_control_human` with `release_after_seconds: 30` at the default setting.

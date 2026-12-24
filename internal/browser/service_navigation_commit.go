@@ -304,7 +304,7 @@ func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRe
 		return NavigateResult{}, invalidAction()
 	}
 	if r.TimeoutMS == 0 {
-		r.TimeoutMS = 30000
+		r.TimeoutMS = defaultNavigationMS
 	}
 	ctx, finish := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer finish()
@@ -332,7 +332,7 @@ func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRe
 	if out.LoadError == "" && !aborted && r.Readiness != readinessNone {
 		out, err = t.waitReady(ctx, r, n.revision)
 		err = readinessError(driverError(err), committed)
-		if err == nil && r.Readiness != "domcontentloaded" {
+		if err == nil && r.Readiness != readinessDOM {
 			t.finishNavigation(n.revision, true)
 		}
 	}

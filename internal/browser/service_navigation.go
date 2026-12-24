@@ -71,7 +71,7 @@ func (t *liveTab) navigate(
 		return result, invalidAction()
 	}
 	if r.TimeoutMS == 0 {
-		r.TimeoutMS = 30000
+		r.TimeoutMS = defaultNavigationMS
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer cancel()
@@ -157,16 +157,21 @@ func (t *liveTab) navigationResult(
 	err error,
 ) (NavigateResult, error) {
 	blocked := before != t.blockedCount()
+	t.mu.Lock()
+	opening := t.nav.openWait != nil
+	t.mu.Unlock()
 	defer func() {
-		if !errors.Is(context.Cause(ctx), errOpeningSignIn) {
-			t.finishNavigation(revision, r.Readiness != readinessNone || err != nil || blocked)
+		if opening && !blocked && openingWaitEnded(ctx, err) {
+			return
 		}
+		complete := r.Readiness != readinessNone && (!opening || r.Readiness != readinessDOM)
+		t.finishNavigation(revision, complete || err != nil || blocked)
 	}()
 	if blocked {
 		return result, navigationBlocked()
 	}
 	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || opening && openingWaitEnded(ctx, err) {
 			return result, driverError(err)
 		}
 		result.LoadError = "Chromium could not load the page."
@@ -187,7 +192,11 @@ func (t *liveTab) navigationResult(
 		t.mu.Unlock()
 		return result, nil
 	}
-	return t.waitReady(ctx, r, revision)
+	if opening && r.Readiness == readinessNone {
+		return t.currentNavigation(), nil
+	}
+	result, err = t.waitReady(ctx, r, revision)
+	return result, err
 }
 func (t *liveTab) waitReady(ctx context.Context, r NavigateRequest, revision uint64) (NavigateResult, error) {
 	result := NavigateResult{TabID: t.id}
@@ -200,8 +209,8 @@ func (t *liveTab) waitReady(ctx context.Context, r NavigateRequest, revision uin
 			if err := t.read(ctx, "document.readyState", &state); err != nil {
 				return false, err
 			}
-			return (state == "complete" || state == "interactive" && r.Readiness == "domcontentloaded") &&
-				(r.Readiness != "network_idle" || t.idle()), nil
+			return (state == "complete" || state == "interactive" && r.Readiness == readinessDOM) &&
+				(r.Readiness != readinessIdle || t.idle()), nil
 		}); err != nil {
 			return result, err
 		}
@@ -256,7 +265,8 @@ func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
 }
 
 type tabNavigation struct {
-	openWait        context.CancelCauseFunc
+	openWait        *openingWait
+	openingID       uint64
 	paint           *paintFence
 	paintOrder      uint64
 	blankDocument   uint64
@@ -326,6 +336,9 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 		t.endServerWaitLocked("connected")
 	}
 	t.info.NavigationID++
+	if t.nav.openWait != nil {
+		t.nav.openingID = t.info.NavigationID
+	}
 	if n := attemptFor(ctx); n != nil {
 		n.revision = t.info.NavigationID
 		n.previousLoader = t.nav.loader
@@ -431,6 +444,7 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 	case cdpPageFrameNavigated:
 		if p.Frame.ParentID == "" {
 			t.commitNavigationLocked(p)
+			t.releaseOpenLocked()
 			t.pageContext = 0
 			t.iconVersion++
 			t.info.FaviconURL = ""
