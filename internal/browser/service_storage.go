@@ -284,7 +284,7 @@ func (m *Manager) SaveScreenshot(ctx context.Context, a Actor, id string) (SaveS
 			"Private tabs cannot save screenshots.",
 		)
 	}
-	data, page, err := t.capturePNG(ctx, 0)
+	data, page, err := t.capturePNG(ctx, captureSurface)
 	if err != nil {
 		return SaveScreenshotResult{}, err
 	}

@@ -346,10 +346,18 @@ func (m *Manager) trustCertificate(ctx context.Context, a Actor, id string, raw 
 		if err := t.saveCertificate(ctx, c); err != nil {
 			return nil, err
 		}
+		t.logCertificateTrust(ctx, &result)
 	}
 	if err := t.retryCertificate(ctx, a, certificateRetry{challenge: c}); err != nil {
 		return nil, err
 	}
+	if native {
+		t.logCertificateTrust(ctx, &result)
+	}
+	return result, nil
+}
+
+func (t *liveTab) logCertificateTrust(ctx context.Context, result *TrustedCertificate) {
 	slog.InfoContext(
 		ctx,
 		"browser.certificate.trusted",
@@ -360,7 +368,6 @@ func (m *Manager) trustCertificate(ctx context.Context, a Actor, id string, raw 
 		"fingerprint",
 		result.Fingerprint,
 	)
-	return result, nil
 }
 
 func (t *liveTab) retryCertificate(ctx context.Context, a Actor, retry certificateRetry) error {

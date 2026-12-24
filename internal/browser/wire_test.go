@@ -1163,7 +1163,7 @@ func TestStreamInput(t *testing.T) {
 			before := tab.snapshot()
 			captured := make(chan error, 1)
 			go func() {
-				_, _, err := tab.captureScreenshot(ctx, nil, 0, &before.NavigationID)
+				_, _, err := tab.captureScreenshot(ctx, nil, captureSurface, &before.NavigationID)
 				captured <- err
 			}()
 			<-started
@@ -1431,7 +1431,7 @@ func TestStreamInput(t *testing.T) {
 			synctest.Wait()
 			captured := make(chan error, 1)
 			go func() {
-				_, err := s.tab.capture(ctx, 1)
+				_, err := s.tab.capture(ctx, captureCSS)
 				captured <- err
 			}()
 			synctest.Wait()
@@ -1461,7 +1461,7 @@ func TestStreamInput(t *testing.T) {
 					return nil
 				},
 			})
-			_, err := s.tab.capture(t.Context(), 1)
+			_, err := s.tab.capture(t.Context(), captureCSS)
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("The screenshot did not expire: %v", err)
 			}

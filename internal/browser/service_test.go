@@ -455,6 +455,22 @@ func TestBrowserService(t *testing.T) {
 		if len(logs.Entries) != 1 || logs.Entries[0].Source != "security" || logs.Entries[0].Text != "blocked" {
 			t.Fatal(logs)
 		}
+		events, stop, err := tab.subscribeBrowser(t.Context(), monitor.Spec{Until: monitor.UntilConsoleError})
+		requireOK(t, err)
+		defer stop()
+		for _, raw := range []string{
+			`{"entry":{"level":"error","source":"javascript","category":"cors","text":"policy","timestamp":25}}`,
+			`{"entry":{"level":"error","source":"network","category":"cors","text":"Failed to load resource",
+				"networkRequestId":"123.4","url":"https://example.org/","timestamp":26}}`,
+		} {
+			requireOK(t, tab.consoleEvent(CDPEvent{Method: "Log.entryAdded", Params: []byte(raw)}))
+		}
+		logs, err = tab.logs.Read(LogsRequest{AfterSeq: logs.NextAfterSeq})
+		requireOK(t, err)
+		if len(events) != 1 || len(logs.Entries) != 1 || logs.Entries[0].Source != "security" ||
+			logs.Entries[0].Text != "policy" {
+			t.Fatal(logs, len(events))
+		}
 	})
 
 	t.Run("Should ignore replays after DevTools without losing distinct errors", func(t *testing.T) {
