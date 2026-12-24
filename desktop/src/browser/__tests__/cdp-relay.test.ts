@@ -886,12 +886,23 @@ describe("the owner of page prompts", () => {
     expect(f.frames).toEqual([]);
   });
 
-  it("closes a page without a question while DevTools owns its debugger", async () => {
+  it("closes a page without a question after a release while DevTools does not close", async () => {
     const f = await prompts();
     f.guest.emit("devtools-opened");
     expect(await f.next()).toMatchObject({ type: "devtools", open: true });
+    f.guest.debugger.attach.mockClear();
     f.receive({ ...identity, type: "close_page" });
+    expect(f.guest.closeDevTools).toHaveBeenCalledOnce();
+    expect(f.guest.close).not.toHaveBeenCalled();
+    f.receive({ ...identity, type: "release" });
     expect(await f.next()).toEqual(detached);
+    // DevTools can close late. The close that waited for it must not use the page again.
+    f.guest.emit("devtools-closed");
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(f.guest.debugger.attach).not.toHaveBeenCalled();
+    expect(f.guest.debugger.sendCommand).not.toHaveBeenCalled();
+    expect(f.guest.close).toHaveBeenCalledOnce();
+    expect(f.frames).toEqual([]);
   });
 
   async function permittedPage() {
