@@ -47,7 +47,10 @@ export interface SessionListMessages {
   readonly index: SessionSearchIndexSummary | null;
   readonly olderComputers: readonly string[];
   readonly incompleteComputers: SessionSearchResults["incompleteComputers"];
-  /** A group that the search gives has more rows, or the search did not read everything for it. */
+  /**
+   * A group of the answer has more rows, or the search did not read everything for it. The titles
+   * are in `settledCount` with and without a filter, so a cut there counts too.
+   */
   readonly limited: boolean;
   /** Why a filter word of the text gave no result, or why the search does not take the text. */
   readonly filterProblems: readonly string[];
@@ -130,12 +133,6 @@ function filterProblems({ query, refused }: SessionSearchResults, locale: Locale
   return query.filters.flatMap(filter => sessionSearchFilterProblem(filter, locale) ?? []);
 }
 
-/** Without a filter, the groups of the list have every title match, so a cut there hides nothing. */
-function isLimited({ query, truncatedGroups }: SessionSearchResults): boolean {
-  const { sessions, messages, targets } = truncatedGroups;
-  return messages || (query.filters.length > 0 && (sessions || targets));
-}
-
 /** A text without a word, a file or a command. The search refuses it, so the list answers itself. */
 function wordlessMessages(
   text: string,
@@ -205,7 +202,7 @@ export function useSessionListMessages(
     index: search.refused ? null : search.index,
     olderComputers: search.olderComputers,
     incompleteComputers: search.incompleteComputers,
-    limited: isLimited(search),
+    limited: search.truncated,
     filterProblems: filterProblems(search, locale),
   };
 }

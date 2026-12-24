@@ -7098,17 +7098,31 @@ describe("SessionList search field", () => {
       expect(screen.queryByText(/^No sessions match/)).not.toBeInTheDocument();
     });
 
-    it("Should say that a cut search without results did not read everything", async () => {
-      truncated = { sessions: false, messages: true, targets: false };
-      renderList({ sessions: [], view: filteredOut("ci") });
+    // Invariant: the count that the list announces is exact, or the limit comes with it.
+    it.each([
+      {
+        name: "a cut search without results",
+        group: "messages",
+        shown: () => renderList({ sessions: [], view: filteredOut("ci") }),
+        count: "",
+      },
+      {
+        name: "more titles than the answer has, without a filter",
+        group: "sessions",
+        shown: () => renderList({ sessions: [sessions[1]!], view: searching("stopped work") }),
+        count: "1 result",
+      },
+    ])("Should say that $name did not read everything", async ({ group, shown, count }) => {
+      truncated = { ...truncated, [group]: true };
+      shown();
 
-      expect(await screen.findByTestId("session-sidebar-filter-empty")).toBeVisible();
       const limit = "The search didn't read everything. Try a longer word or add a filter.";
       // One is the note on screen, and one is in the region that a screen reader reads.
-      expect(screen.getAllByText(limit)).toHaveLength(2);
+      await waitFor(() => expect(screen.getAllByText(limit)).toHaveLength(2));
       expect(document.querySelector("[data-slot='session-list-search-count']")).toHaveTextContent(
-        limit
+        `${count}${limit}`
       );
+      expect(screen.queryByTestId("session-sidebar-filter-empty") !== null).toBe(count === "");
     });
 
     // Invariant: the route refuses a text that only has filters, so the list never sends one. It

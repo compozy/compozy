@@ -97,6 +97,8 @@ Walk — scope, computers and language:
 28. Repeat step 9 with a screen reader. It announces the result count, and the marked words read as part of the sentence.
     Search for a two-letter text that is only in an old message of a home with more than 20,000 messages. The note "The search didn't
     read everything. Try a longer word or add a filter." shows without results, and the screen reader announces it.
+    In the session list, search a word that is in more than 50 titles, without a filter. The same note shows, and the screen
+    reader announces it with the count.
 
 Walk — CLI and native tool:
 
