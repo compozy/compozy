@@ -139,7 +139,7 @@ func (x *Indexer) finishRead(ctx context.Context, database *searchdb.Store, read
 func (x *Indexer) applyRead(ctx context.Context, database *searchdb.Store, read *activeRead) error {
 	session, page := read.saved, &read.page
 	if read.err != nil {
-		return x.sessionFailed(ctx, database, session.ID, read.err)
+		return x.sessionFailed(ctx, database, read)
 	}
 	session.Generation, session.Sequence, session.Format = page.Generation, page.Next, indexFormat
 	session.State, session.FailureCode = searchdb.StatePending, ""
@@ -190,17 +190,20 @@ func (x *Indexer) stopReads() {
 }
 
 // sessionFailed records that one session cannot be read, and lets the worker continue.
-func (x *Indexer) sessionFailed(
-	ctx context.Context, database *searchdb.Store, sessionID string, cause error,
-) error {
+func (x *Indexer) sessionFailed(ctx context.Context, database *searchdb.Store, read *activeRead) error {
+	sessionID, cause := read.saved.ID, read.err
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if isTransient(cause) && x.tryLater(sessionID) {
+	if isTransient(cause) && x.tryLater(read) {
 		return nil
 	}
 	code := failureCode(cause)
-	if err := database.MarkFailed(ctx, sessionID, indexFormat, code); err != nil {
+	err := database.MarkFailed(ctx, sessionID, indexFormat, code, func() error { return x.admit(read) })
+	if errors.Is(err, errSessionChanged) {
+		return nil
+	}
+	if err != nil {
 		return databaseError(codeWriteFailed, err)
 	}
 	x.mu.Lock()
@@ -308,13 +311,14 @@ func (x *Indexer) readAgain(sessionID string) {
 	}
 }
 
-func (x *Indexer) tryLater(sessionID string) bool {
+func (x *Indexer) tryLater(read *activeRead) bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if _, held := x.held[sessionID]; held {
-		// The next mark plans the read.
+	if read.stale {
+		// The failure belongs to the removed text, and the next mark plans the read.
 		return true
 	}
+	sessionID := read.saved.ID
 	x.attempts[sessionID]++
 	if x.attempts[sessionID] >= transientAttempts {
 		return false

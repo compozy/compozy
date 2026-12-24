@@ -648,6 +648,38 @@ func TestIndexerRemoval(t *testing.T) {
 		assertIndexed(t, path, "sess-a")
 	})
 
+	for _, tc := range []struct {
+		name    string
+		failure error
+		change  func(library *library, x *Indexer)
+	}{
+		{"Should not record the damage of a session that was deleted", transcript.ErrProjectionCorrupt,
+			func(l *library, _ *Indexer) { l.remove("sess-a") }},
+		{"Should not count a timeout from before a rewind", context.DeadlineExceeded,
+			func(l *library, x *Indexer) {
+				l.rewind("sess-a", 1)
+				x.MarkPending(context.Background(), "sess-a")
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			library := newLibrary()
+			library.say("sess-a", kept, removed)
+			library.fail("sess-a", tc.failure)
+			x := newTestIndexer(searchPath(t), library)
+			readStep(t, x)
+			removeText(t, x, "sess-a")
+			tc.change(library, x)
+			x.step(t.Context())
+			status, err := x.Status(t.Context())
+			if err != nil || status.FailedSessions != 0 || len(x.attempts) != 0 || x.lastError != "" {
+				t.Fatalf("Status() = %#v, %v with attempts %v and last error %q, want no failure",
+					status, err, x.attempts, x.lastError)
+			}
+			x.shutdown(t.Context())
+		})
+	}
+
 	t.Run("Should clean the files before a removal reports success", func(t *testing.T) {
 		t.Parallel()
 		library := newLibrary()
@@ -774,6 +806,13 @@ func newTestIndexer(path string, library *library, options ...Option) *Indexer {
 // finishStep starts one read and writes its page, for a test without a worker.
 func finishStep(t *testing.T, x *Indexer) {
 	t.Helper()
+	readStep(t, x)
+	x.step(t.Context())
+}
+
+// readStep starts one read and waits for its page. The next step writes the page.
+func readStep(t *testing.T, x *Indexer) {
+	t.Helper()
 	x.step(t.Context())
 	select {
 	case read := <-x.pages:
@@ -781,7 +820,6 @@ func finishStep(t *testing.T, x *Indexer) {
 	case <-time.After(waitBudget):
 		t.Fatal("the step did not start a read")
 	}
-	x.step(t.Context())
 }
 
 func startIndexer(t *testing.T, path string, library *library, options ...Option) *Indexer {

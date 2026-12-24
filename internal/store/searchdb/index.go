@@ -205,15 +205,18 @@ func (s *Store) MarkPending(ctx context.Context, sessionIDs []string, format int
 	})
 }
 
-// MarkFailed keeps the older rows of a session that cannot be read now.
-func (s *Store) MarkFailed(ctx context.Context, sessionID string, format int64, code string) error {
+// MarkFailed keeps the older rows of a session that cannot be read now. admit has the same task as in
+// ApplyPage.
+func (s *Store) MarkFailed(
+	ctx context.Context, sessionID string, format int64, code string, admit func() error,
+) error {
 	return s.write(ctx, "mark session index failure", func(ctx context.Context, q *sqlcgen.Queries) error {
 		if err := q.MarkSessionFailed(ctx, sqlcgen.MarkSessionFailedParams{
 			SessionID: sessionID, Format: format, FailureCode: code,
 		}); err != nil {
 			return fmt.Errorf("store: mark indexed session failed: %w", err)
 		}
-		return nil
+		return admit()
 	})
 }
 

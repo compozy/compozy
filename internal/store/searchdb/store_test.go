@@ -415,7 +415,8 @@ func TestSearchDatabaseSessions(t *testing.T) {
 		if err := database.MarkPending(t.Context(), []string{"sess-a", "sess-new"}, testFormat); err != nil {
 			t.Fatalf("MarkPending() error = %v", err)
 		}
-		if err := database.MarkFailed(t.Context(), "sess-bad", testFormat, "damaged"); err != nil {
+		admit := func() error { return nil }
+		if err := database.MarkFailed(t.Context(), "sess-bad", testFormat, "damaged", admit); err != nil {
 			t.Fatalf("MarkFailed() error = %v", err)
 		}
 		closeStore(t, database)
