@@ -19,9 +19,11 @@ const (
 	memberBlockPrefix = "member-"
 )
 
-// The limits of a member view. A cut text has its own part.
+// The limits of a member view, for the encoded JSON of a block or an item. A cut text has its own part.
 const (
-	memberTextBytes    = 4 << 10
+	memberTextBytes = 4 << 10
+	// memberTextEnvelope is the space of the other fields of the brief and the result.
+	memberTextEnvelope = 512
 	memberMessageBytes = 1 << 10
 	memberMessages     = 10
 	memberNeeds        = 20
@@ -115,7 +117,7 @@ func memberText(
 	if err != nil {
 		return contracts.PanelBlock{}, err
 	}
-	short, next, err := textChunk(text, "", memberTextBytes)
+	short, next, err := textChunk(text, "", memberTextBytes-memberTextEnvelope)
 	block := contracts.PanelBlock{Text: short}
 	if next != "" {
 		block.Truncated, block.Part = true, panelPartRef(partKindText, r.SwarmID, source, id)
@@ -133,7 +135,7 @@ func memberHistory(
 		limit:     memberMessages,
 		flat:      true,
 		authored:  true,
-		textLimit: memberMessageBytes,
+		itemLimit: memberMessageBytes,
 		budget:    memberHistoryBytes,
 	})
 	if err != nil {

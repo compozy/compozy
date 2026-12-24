@@ -35,6 +35,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should discard delayed feed actions after the lead starts another Swarm", testPanelFeedScope)
 	t.Run("Should select earlier swarms as read-only history [UT-067]", testPanelHistory)
 	t.Run("Should bound feed items and find older indexed messages", testPanelBoundedFeed)
+	t.Run("Should keep each complete message inside the byte limit of its list", testPanelItemLimit)
 	t.Run("Should show the highlights and fold the messages between them [IT-019]", testPanelHighlights)
 	t.Run("Should send a long text in parts without a cut character [UT-019]", testPanelTextParts)
 	t.Run("Should page the lead history selector", testPanelHistoryPages)
@@ -175,6 +176,86 @@ func testPanelBoundedFeed(t *testing.T) {
 	raw, err := json.Marshal(got.items)
 	if err != nil || len(raw) > panelFeedBytes {
 		t.Fatalf("feed items use %d bytes: %v", len(raw), err)
+	}
+}
+
+func testPanelItemLimit(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	id := startTestSwarm(t, p, c).SwarmID
+	applySQL(t, c.db, `INSERT INTO members (swarm_id, name, kind, state, session_id)
+		VALUES (?, 'api', 'member', 'live', 'sess-api')`, id)
+	texts := map[int64]string{
+		10: "A short report",
+		// The text alone fits the limit of each list with its two quotes.
+		11: strings.Repeat("a", memberMessageBytes-2),
+		12: strings.Repeat("a", panelMessageBytes-2),
+		13: strings.Repeat("@lead <é> ", 1<<10),
+		14: strings.Repeat("a", 900),
+	}
+	for _, author := range []string{"api", roleOperator} {
+		for seq, text := range texts {
+			if author == roleOperator {
+				seq += 10
+			}
+			applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, time, author_name, author_kind, kind, text)
+				VALUES (?, ?, '2026-12-10T12:00:00Z', ?, IIF(?3 = 'api', 'member', ?3), 'note', ?)`, id, seq, author, text)
+		}
+	}
+	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 8)
+		INSERT INTO captures (id, swarm_id, seq, author_name, series, caption, content_type, bytes, width, height,
+			asset_id, thumb_asset_id) SELECT 'image-' || i, ?, 14, 'api', 'Billing', ?, 'image/png', 10, 100, 100,
+			i || '.png', i || '-thumb.png' FROM n`, id, strings.Repeat("<", 280))
+	applySQL(t, c.db, `INSERT INTO message_receipts (swarm_id, seq, member_name)
+		SELECT ?, seq, 'api' FROM messages WHERE author_kind = 'operator'`, id)
+
+	page, err := readPanelMessages(t.Context(), c.db, id, panelMessageQuery{first: 10, flat: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireItemLimit(t, id, page.items, panelMessageBytes, map[string]bool{
+		"10": true, "11": true, "12": false, "13": false, "14": false,
+		"20": true, "21": true, "22": false, "23": false, "24": true,
+	})
+	read, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
+		SessionID: "sess-lead", Part: panelPartRef(partKindMember, id, "api"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks := read.Tree.Detail.Blocks
+	index := slices.IndexFunc(blocks, func(block contracts.PanelBlock) bool { return block.Role == roleMessages })
+	if index < 0 {
+		t.Fatalf("the member view has no messages: %+v", blocks)
+	}
+	requireItemLimit(t, id, blocks[index].Items, memberMessageBytes, map[string]bool{
+		"10": true, "11": false, "12": false, "13": false, "14": false,
+	})
+}
+
+// requireItemLimit checks the encoded items. complete tells which messages have all their content without a part.
+func requireItemLimit(t *testing.T, id string, items []contracts.PanelItem, limit int, complete map[string]bool) {
+	t.Helper()
+	if len(items) != len(complete) {
+		t.Fatalf("the list has %d messages, want %d", len(items), len(complete))
+	}
+	for i := range items {
+		item := &items[i]
+		wire, err := json.Marshal(item)
+		if err != nil || len(wire) > limit {
+			t.Fatalf("message #%s uses %d bytes, want at most %d: %v", item.Key, len(wire), limit, err)
+		}
+		want := ""
+		if !complete[item.Key] {
+			want = panelPartRef(partKindText, id, partSourceMessage, item.Key)
+		}
+		if item.Part != want || item.Truncated == complete[item.Key] {
+			t.Fatalf("message #%s in a list of %d bytes = truncated %t, part %q, want %q",
+				item.Key, limit, item.Truncated, item.Part, want)
+		}
+		if item.Author == roleOperator && len(item.Receipts) != 1 {
+			t.Fatalf("message #%s has %d receipts, want 1", item.Key, len(item.Receipts))
+		}
 	}
 }
 
@@ -1095,7 +1176,7 @@ func assertMemberPart(t *testing.T, part *contracts.PanelPart, ref string) {
 	}
 	row, brief, feed := part.Blocks[0].Groups[0].Rows[0], part.Blocks[1], part.Blocks[2]
 	if row.ID != "m7" || len(row.Actions) == 0 || !brief.Truncated || brief.Part == "" ||
-		len(brief.Text) > memberTextBytes || len(feed.Items) != memberMessages {
+		len(panelJSON(brief)) > memberTextBytes || len(feed.Items) != memberMessages {
 		t.Fatalf("member row = %+v, brief part = %q, %d messages", row, brief.Part, len(feed.Items))
 	}
 }
