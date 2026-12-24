@@ -6,6 +6,8 @@ import { CaseList } from "./case-list";
 
 export function CasesPage({ search, onBack }: { search: CaseListSearch; onBack: () => void }) {
   useCasesTopbar(onBack);
-  const { model, fields, now, online } = useCasesPage(search);
-  return <CaseList fields={fields} model={model} now={now} online={online} />;
+  const { model, fields, now, online, pausedAgents } = useCasesPage(search);
+  return (
+    <CaseList fields={fields} model={model} now={now} online={online} pausedAgents={pausedAgents} />
+  );
 }
