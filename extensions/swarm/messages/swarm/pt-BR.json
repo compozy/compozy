@@ -74,6 +74,7 @@
     "swarm_open_lead": "Abrir sessão do líder",
     "swarm_open_member": "Abrir {member}",
     "swarm_overview": "Visão geral",
+    "swarm_part_failed": "Não foi possível ler esta parte.",
     "swarm_partial": " · Parcial",
     "swarm_pause": "Pausar swarm",
     "swarm_pause_closing": "O swarm está fechando. Alguns membros ainda não pararam.",

@@ -28,6 +28,7 @@ type Contribution struct {
 	Extension string
 	Healthy   bool
 	Tools     map[string]bool // Profile-visible extension tool ID to destructive flag.
+	Parts     bool            // The source tool accepts the inputs part and cursor.
 }
 
 type PanelBadge struct {

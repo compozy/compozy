@@ -1,0 +1,391 @@
+import { useLocale } from "@compozy/i18n/react";
+import * as m from "@compozy/i18n/messages/ui_run_charts";
+import type { CSSProperties } from "react";
+
+import { cn } from "../../../lib/utils";
+import {
+  edgeStopId,
+  spanPhase,
+  spanShape,
+  spanStopId,
+  type PlacedEdge,
+  type PlacedSpan,
+  type RunSpanState,
+  type TimelineLayout,
+} from "./run-timeline-model";
+import { describeEdge, describeSpan, describeSpanTime, spanStateWord } from "./run-timeline-text";
+import { runChartColor } from "./shared/chart-color";
+import { ChartTip } from "./shared/chart-tip";
+import { formatChartClock } from "./shared/format";
+import { timeToX, type TimeScale } from "./shared/time-scale";
+
+const EDGE_HIT_W = 10;
+/** A label needs this much room inside its step. */
+const LABEL_MIN_W = 40;
+const DOT_R = 2.5;
+
+const STATE_COLOR: Record<Exclude<RunSpanState, "work">, string> = {
+  wait: "var(--color-muted-foreground)",
+  attention: "var(--color-attn)",
+  failed: "var(--color-destructive)",
+};
+
+function spanColor({ span, lane }: PlacedSpan): string {
+  return span.state === "work" ? runChartColor(lane.color) : STATE_COLOR[span.state];
+}
+
+/** A fill that fades to the baseline. One gradient for each color that the layout uses. */
+function gradientId(prefix: string, color: string): string {
+  return `${prefix}-${color.replace(/[^a-z0-9]/gi, "")}`;
+}
+
+export function TimelineGradients({ id, layout }: { id: string; layout: TimelineLayout }) {
+  const colors = [...new Set(layout.spans.map(spanColor))];
+  return (
+    <svg aria-hidden="true" className="absolute size-0">
+      <defs>
+        {colors.map(color => (
+          <linearGradient id={gradientId(id, color)} key={color} x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0" stopColor={color} stopOpacity="0.2" />
+            <stop offset="1" stopColor={color} stopOpacity="0.03" />
+          </linearGradient>
+        ))}
+      </defs>
+    </svg>
+  );
+}
+
+interface TimelineSpanProps {
+  item: PlacedSpan;
+  scale: TimeScale;
+  /** End of the visible part: its own end, or the clock position while it is open. */
+  end: number;
+  open: boolean;
+  gradients: string;
+  selected: boolean;
+  dim: boolean;
+  tabStop: boolean;
+  /** Draws the dot at the end of an open step. */
+  dot: boolean;
+  /** The dot pulses only while the run is live. */
+  pulse: boolean;
+}
+
+function TimelineSpan({
+  item,
+  scale,
+  end,
+  open,
+  gradients,
+  selected,
+  dim,
+  tabStop,
+  dot,
+  pulse,
+}: TimelineSpanProps) {
+  const locale = useLocale();
+  const { span, y, base } = item;
+  const color = spanColor(item);
+  const shape = spanShape(item, scale, end, open);
+  const width = shape.x1 - shape.x0;
+  const text = span.label ?? spanStateWord(span.state, locale);
+  const dashed = span.state === "wait" || span.state === "attention";
+  return (
+    <li
+      className={cn("transition-opacity duration-base ease-out", dim && "opacity-30")}
+      style={{ "--span": color } as CSSProperties}
+    >
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 size-full overflow-visible"
+      >
+        <path d={shape.area} fill={`url(#${gradientId(gradients, color)})`} />
+        <path
+          d={shape.line}
+          fill="none"
+          stroke={color}
+          strokeDasharray={dashed ? "3 3" : undefined}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="1.5"
+        />
+        {dot && open ? (
+          <>
+            {pulse ? (
+              <circle
+                className="origin-center animate-ping opacity-45 [transform-box:fill-box] motion-reduce:hidden"
+                cx={shape.x1}
+                cy={y}
+                fill={color}
+                r={3}
+              />
+            ) : null}
+            <circle
+              className="stroke-card"
+              cx={shape.x1}
+              cy={y}
+              fill={color}
+              r={3}
+              strokeWidth="1.5"
+            />
+          </>
+        ) : null}
+      </svg>
+      <button
+        aria-label={describeSpan(item, end, open, locale)}
+        aria-pressed={selected}
+        className={cn(
+          "absolute z-10 cursor-pointer overflow-hidden rounded-t-xxs text-left focus-visible:shadow-focus-ring",
+          selected
+            ? "bg-[color-mix(in_srgb,var(--span)_18%,transparent)] outline-[1.5px] -outline-offset-[1.5px] outline-solid"
+            : "outline-none"
+        )}
+        data-selected={selected ? "true" : undefined}
+        data-state={span.state}
+        data-stop={spanStopId(span.id)}
+        style={{
+          left: shape.x0,
+          top: y - 3,
+          width: Math.max(4, width),
+          height: base - y + 3,
+          outlineColor: selected ? color : undefined,
+        }}
+        tabIndex={tabStop ? 0 : -1}
+        type="button"
+      >
+        {width > LABEL_MIN_W ? (
+          <span
+            className={cn(
+              "absolute top-1.5 right-1.5 left-1.5 truncate text-micro/4",
+              span.state === "wait"
+                ? "text-muted-foreground"
+                : "font-medium text-[color-mix(in_srgb,var(--span)_72%,var(--color-fg-strong))]"
+            )}
+          >
+            {text}
+          </span>
+        ) : null}
+      </button>
+    </li>
+  );
+}
+
+interface TimelineEdgeProps {
+  item: PlacedEdge;
+  scale: TimeScale;
+  dim: boolean;
+  shown: boolean;
+  tabStop: boolean;
+}
+
+function TimelineEdge({ item, scale, dim, shown, tabStop }: TimelineEdgeProps) {
+  const locale = useLocale();
+  const { edge, source, y1, y2 } = item;
+  const x = timeToX(scale, edge.at);
+  const top = Math.min(y1, y2);
+  const color = runChartColor(source.color);
+  return (
+    <li
+      className={cn(
+        "transition-opacity duration-base ease-out starting:opacity-0",
+        dim && "opacity-30"
+      )}
+    >
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 size-full overflow-visible"
+      >
+        <line
+          className={shown ? "opacity-100" : "opacity-40"}
+          stroke={color}
+          strokeDasharray="3 3"
+          strokeWidth={shown ? 1.5 : 1}
+          x1={x}
+          x2={x}
+          y1={y1}
+          y2={y2}
+        />
+        <circle className="fill-card" cx={x} cy={y2} r={DOT_R} stroke={color} strokeWidth="1.25" />
+      </svg>
+      <button
+        aria-label={describeEdge(item, locale)}
+        className="absolute z-10 cursor-pointer rounded-xxs outline-none focus-visible:shadow-focus-ring"
+        data-stop={edgeStopId(edge.id)}
+        style={{
+          left: x - EDGE_HIT_W / 2,
+          top: top - 4,
+          width: EDGE_HIT_W,
+          height: Math.abs(y2 - y1) + 8,
+        }}
+        tabIndex={tabStop ? 0 : -1}
+        type="button"
+      />
+    </li>
+  );
+}
+
+export interface TimelineLayerProps {
+  layout: TimelineLayout;
+  scale: TimeScale;
+  moment: number;
+  gradients: string;
+  selectedId: string | null;
+  shownId: string | null;
+  tabStopId: string | null;
+}
+
+/** The items that cannot change until the next moment. A frame of the clock skips this layer. */
+export function TimelineSettled({
+  layout,
+  scale,
+  moment,
+  gradients,
+  selectedId,
+  shownId,
+  tabStopId,
+}: TimelineLayerProps) {
+  return (
+    <>
+      {layout.spans.map(item => {
+        if (spanPhase(item, moment) !== "done") return null;
+        const stop = spanStopId(item.span.id);
+        return (
+          <TimelineSpan
+            dim={shownId !== null && shownId !== stop}
+            dot={false}
+            end={item.to ?? item.from}
+            gradients={gradients}
+            item={item}
+            key={item.span.id}
+            open={false}
+            pulse={false}
+            scale={scale}
+            selected={selectedId === item.span.id}
+            tabStop={tabStopId === stop}
+          />
+        );
+      })}
+      {layout.edges.map(item => {
+        if (item.edge.at > moment) return null;
+        const stop = edgeStopId(item.edge.id);
+        return (
+          <TimelineEdge
+            dim={shownId !== null && shownId !== stop}
+            item={item}
+            key={item.edge.id}
+            scale={scale}
+            shown={shownId === stop}
+            tabStop={tabStopId === stop}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+export interface TimelineOpenProps extends TimelineLayerProps {
+  /** Undefined for a run without a clock. An open step then runs to the end of the range. */
+  position: number | undefined;
+  live: boolean;
+}
+
+/** The steps that are open at the clock position. Their ends move with the playhead. */
+export function TimelineOpen({
+  layout,
+  scale,
+  moment,
+  gradients,
+  selectedId,
+  shownId,
+  tabStopId,
+  position,
+  live,
+}: TimelineOpenProps) {
+  return (
+    <>
+      {layout.spans.map(item => {
+        if (spanPhase(item, moment) !== "open") return null;
+        const stop = spanStopId(item.span.id);
+        return (
+          <TimelineSpan
+            dim={shownId !== null && shownId !== stop}
+            dot={position !== undefined}
+            end={position ?? scale.to}
+            gradients={gradients}
+            item={item}
+            key={item.span.id}
+            open
+            pulse={live}
+            scale={scale}
+            selected={selectedId === item.span.id}
+            tabStop={tabStopId === stop}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+export interface TimelineTipProps {
+  layout: TimelineLayout;
+  scale: TimeScale;
+  moment: number;
+  position: number | undefined;
+  shownId: string | null;
+}
+
+/** The card of the item under the pointer or the focus: who, what, when and how long. */
+export function TimelineTip({ layout, scale, moment, position, shownId }: TimelineTipProps) {
+  const locale = useLocale();
+  if (shownId === null) return null;
+  const spanItem = layout.spans.find(item => spanStopId(item.span.id) === shownId);
+  if (spanItem) {
+    const open = spanPhase(spanItem, moment) === "open";
+    const end = open ? (position ?? scale.to) : (spanItem.to ?? spanItem.from);
+    const { span, lane } = spanItem;
+    return (
+      <ChartTip
+        anchor={{
+          x: (timeToX(scale, spanItem.from) + timeToX(scale, end)) / 2,
+          top: spanItem.y,
+          bottom: spanItem.base,
+        }}
+        plotHeight={layout.height}
+        plotWidth={scale.width}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          {lane.mark ? <span className="shrink-0">{lane.mark}</span> : null}
+          <span className="min-w-0 flex-1 truncate font-medium text-fg-strong">{lane.title}</span>
+          <span
+            className="shrink-0 text-micro font-medium"
+            style={{ color: span.state === "work" ? undefined : spanColor(spanItem) }}
+          >
+            {spanStateWord(span.state, locale)}
+          </span>
+        </span>
+        {span.label ? <span className="line-clamp-3 text-fg">{span.label}</span> : null}
+        <span className="text-micro/4 tabular-nums">
+          {describeSpanTime(spanItem, end, open, locale)}
+        </span>
+      </ChartTip>
+    );
+  }
+  const edgeItem = layout.edges.find(item => edgeStopId(item.edge.id) === shownId);
+  if (!edgeItem) return null;
+  const { edge, source, target, y1, y2 } = edgeItem;
+  return (
+    <ChartTip
+      anchor={{ x: timeToX(scale, edge.at), top: Math.min(y1, y2), bottom: Math.max(y1, y2) }}
+      plotHeight={layout.height}
+      plotWidth={scale.width}
+    >
+      <span className="font-medium wrap-anywhere text-fg-strong">
+        {source.title} <span className="font-normal text-muted-foreground">→</span> {target.title}
+      </span>
+      {edge.label ? <span className="line-clamp-3 text-fg">{edge.label}</span> : null}
+      <span className="text-micro/4 tabular-nums">
+        {m.ui_run_charts_edge_time({ time: formatChartClock(edge.at, locale) }, { locale })}
+      </span>
+    </ChartTip>
+  );
+}
