@@ -377,7 +377,7 @@ func TestBrowserStorage(t *testing.T) {
 		tab := sqlcgen.InsertBrowserTabParams{
 			ID: "one", ProfileID: "a", BrowserProfile: "default", CreatorKind: "session",
 			CreatorID: "agent", OwnerSessionID: "session", OwnerLoopRunID: "run", Autonomous: 1,
-			TaintedSecretRefsJson: "[]", ViewportJson: "{}", Zoom: 1, ColorScheme: "system",
+			TaintedSecretRefsJson: "[]", ViewportJson: "{}", PositionJson: "{}", Zoom: 1, ColorScheme: "system",
 		}
 		if err := q.InsertBrowserTab(ctx, tab); err != nil {
 			t.Fatal(err)
