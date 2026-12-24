@@ -693,11 +693,13 @@ func TestRelay(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			h := &Hub{}
-			if _, err := h.ChromeFiles(t.Context(), ChromeFilesProfiles, ""); !errors.Is(err, ErrChromeFilesUnavailable) {
+			_, err := h.ChromeFiles(t.Context(), ChromeFilesProfiles, "")
+			if !errors.Is(err, ErrChromeFilesUnavailable) {
 				t.Fatalf("error without an app = %v", err)
 			}
 			r, s := connect(t, h)
-			if _, err := h.ChromeFiles(t.Context(), ChromeFilesProfiles, ""); !errors.Is(err, ErrChromeFilesUnavailable) {
+			_, err = h.ChromeFiles(t.Context(), ChromeFilesProfiles, "")
+			if !errors.Is(err, ErrChromeFilesUnavailable) {
 				t.Fatalf("error with an old app = %v", err)
 			}
 			r.callbacks.Capabilities = []string{CapabilityChromeFiles}

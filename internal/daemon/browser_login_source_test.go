@@ -203,7 +203,10 @@ func TestBrowserLoginAppFolder(t *testing.T) {
 	t.Run("Should write only the store files of the answer", func(t *testing.T) {
 		t.Parallel()
 		folder := folderWith(t, &desktoprelay.ChromeFiles{Version: "7", Files: map[string][]byte{
-			"Cookies": []byte("store"), "Cookies-wal": []byte("journal"), "../escape": []byte("no"), "other": []byte("no"),
+			"Cookies":     []byte("store"),
+			"Cookies-wal": []byte("journal"),
+			"../escape":   []byte("no"),
+			"other":       []byte("no"),
 		}})
 		parent := t.TempDir()
 		dir := filepath.Join(parent, "copy")
