@@ -502,6 +502,7 @@ func TestSessionControl(t *testing.T) {
 				`{"type":"wheel","deltaY":6,"modifiers":1}`,
 				`{"type":"wheel","deltaY":7,"modifiers":1,"revision":0,"generation":0}`,
 				`{"type":"wheel","deltaY":8}`,
+				`{"type":"wheel","deltaY":9,"buttons":1}`,
 				`{"type":"wheel","deltaY":100,"modifiers":2}`,
 				`{"type":"wheel","deltaY":-40,"modifiers":2}`,
 			} {
@@ -510,7 +511,7 @@ func TestSessionControl(t *testing.T) {
 			close(start)
 			requireOK(t, <-done)
 			requireOK(t, <-done)
-			if !slices.Equal(order, []int{1, 15, 6, 7, 8, 100, -40, 2}) || before != c.Observe() {
+			if !slices.Equal(order, []int{1, 15, 6, 7, 8, 9, 100, -40, 2}) || before != c.Observe() {
 				t.Fatalf("Action order = %v, state = %+v", order, c.Observe())
 			}
 			reader := testInputStream(t, AttachRead, mockPage{})

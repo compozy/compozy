@@ -348,6 +348,81 @@ func TestBrowserStream(t *testing.T) {
 			t.Fatal("Disconnect left the button down.", err)
 		}
 	})
+	t.Run("Should combine waiting wheel steps while Chromium handles the first step", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		page := &probePage{}
+		m, actor, id := newProbeTab(t, page)
+		ticket, err := m.MintAttachTicket(ctx, actor, browser.AttachBinding{
+			ProfileID: actor.ProfileID, WorkspaceID: actor.WorkspaceID, TabID: id, Mode: browser.AttachOperate,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := wire.NewFrameWindow(nil)
+		s, err := m.Attach(ctx, actor, id, ticket.Token, w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := s.Close(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+		q := newBrowserInputQueue(ctx)
+		defer q.stop()
+		for _, kind := range []string{"wheel", "passive_action"} {
+			send := func(x, dy int) {
+				t.Helper()
+				const step = `{"type":%q,"action":"wheel","x":%d,"y":20,"deltaX":1,"deltaY":%d}`
+				if err := q.receive(s, w, fmt.Appendf(nil, step, kind, x, dy), time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var events []map[string]any
+			page.mouse = func(args map[string]any) {
+				events = append(events, args)
+				if len(events) == 1 {
+					for i := range 100 {
+						send(i, 1)
+					}
+					send(100, -40)
+				}
+			}
+			send(0, 10)
+			for item, ok := q.next(); ok; item, ok = q.next() {
+				if err := q.dispatch(ctx, s, item); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(events) != 3 || events[0]["deltaY"] != float64(10) ||
+				events[1]["deltaX"] != float64(100) || events[1]["deltaY"] != float64(100) ||
+				events[1]["x"] != float64(99) || events[2]["deltaY"] != float64(-40) {
+				t.Fatalf("%s dispatches = %v", kind, events)
+			}
+		}
+	})
+	t.Run("Should keep wheel changes in separate queue entries", func(t *testing.T) {
+		t.Parallel()
+		q := newBrowserInputQueue(t.Context())
+		defer q.stop()
+		for _, step := range []string{
+			`{"type":"wheel","deltaX":1,"deltaY":2}`,
+			`{"type":"wheel","deltaX":-1,"deltaY":2}`,
+			`{"type":"wheel","deltaY":2,"buttons":1}`,
+			`{"type":"wheel","deltaY":2,"buttons":1,"modifiers":2}`,
+			`{"type":"wheel","deltaY":2,"buttons":1,"modifiers":2,"revision":0}`,
+			`{"type":"wheel","deltaY":2,"buttons":1,"modifiers":2,"revision":1}`,
+			`{"type":"wheel","deltaY":2,"buttons":1,"modifiers":2,"revision":1,"generation":1}`,
+		} {
+			if err := q.receive(nil, nil, []byte(step), time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(q.items) != 7 {
+			t.Fatalf("Wheel boundaries left %d events", len(q.items))
+		}
+	})
 	t.Run("Should merge only adjacent moves while acknowledgments bypass input", func(t *testing.T) {
 		t.Parallel()
 		q := newBrowserInputQueue(t.Context())
@@ -381,16 +456,21 @@ func TestBrowserStream(t *testing.T) {
 		if len(q.items) != 7 || !bytes.Contains(q.items[6].data, []byte("-40")) {
 			t.Fatal("The queue lost an input boundary.")
 		}
-		for range 250 {
-			send(`{"type":"wheel","deltaY":1}`)
+		alternate := func(n int) {
+			for i := range n {
+				if i%2 == 0 {
+					send(`{"type":"wheel","deltaY":1}`)
+				} else {
+					send(`{"type":"wheel","deltaY":-1}`)
+				}
+			}
 		}
+		alternate(250)
 		if len(q.items) != 256 || q.items[0].move {
 			t.Fatal("The oldest move survived overflow.")
 		}
 		old := q.work
-		for range 300 {
-			send(`{"type":"wheel","deltaY":-1}`)
-		}
+		alternate(300)
 		if old.Err() == nil || len(q.items) > 256 || q.items[0].data != nil {
 			t.Fatal("Overflow did not fence the worker.")
 		}

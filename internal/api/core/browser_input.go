@@ -12,23 +12,42 @@ import (
 	"github.com/compozy/compozy/internal/browser/wire"
 )
 
-const browserInputPause string = "pause"
+const (
+	browserInputPause = "pause"
+	browserInputWheel = "wheel"
+)
 
 type queuedBrowserInput struct {
-	ctx                context.Context
-	received           time.Time
-	data               []byte
-	move               bool
-	buttons, modifiers int
-	revision           *uint64
-	generation         uint64
+	ctx                 context.Context
+	received            time.Time
+	data                []byte
+	move, wheel, merged bool
+	pointer             browserPointer
 }
 
-func (i queuedBrowserInput) replaces(prev queuedBrowserInput) bool {
-	return i.move && prev.move && i.buttons == prev.buttons && i.modifiers == prev.modifiers &&
-		i.generation == prev.generation &&
-		(i.revision == nil && prev.revision == nil ||
-			i.revision != nil && prev.revision != nil && *i.revision == *prev.revision)
+type browserPointer struct {
+	wire.PointerState
+	Type       string  `json:"type"`
+	Action     string  `json:"action,omitempty"`
+	Event      string  `json:"event,omitempty"`
+	Button     string  `json:"button,omitempty"`
+	Left       bool    `json:"left,omitempty"`
+	ClickCount int     `json:"clickCount,omitempty"`
+	X          float64 `json:"x"`
+	Y          float64 `json:"y"`
+}
+
+func (i *queuedBrowserInput) merge(prev *queuedBrowserInput) bool {
+	if i.move && prev.move {
+		return i.pointer.Matches(prev.pointer.PointerState)
+	}
+	if !i.wheel || !prev.wheel || i.pointer.Type != prev.pointer.Type ||
+		!i.pointer.AddWheel(prev.pointer.PointerState) {
+		return false
+	}
+	i.received = prev.received
+	i.merged = true
+	return true
 }
 
 type browserInputQueue struct {
@@ -69,21 +88,17 @@ func (q *browserInputQueue) receive(s *browser.Stream, w *wire.FrameWindow, data
 			return err
 		}
 	}
-	if kind == "mouse" {
-		var mouse struct {
-			Action, Event, Button string
-			Buttons, Modifiers    int
-			Revision              *uint64
-			Generation            uint64
-			Left                  bool
-		}
-		if err := json.Unmarshal(data, &mouse); err != nil {
+	if kind == "mouse" || kind == browserInputWheel || kind == "passive_action" {
+		p := &item.pointer
+		if err := json.Unmarshal(data, p); err != nil {
 			return err
 		}
-		item.move = !mouse.Left && mouse.Button != "right" &&
-			(mouse.Action == "mouseMoved" || mouse.Action == "" && mouse.Event == "mouseMoved")
-		item.buttons, item.modifiers = mouse.Buttons, mouse.Modifiers
-		item.revision, item.generation = mouse.Revision, mouse.Generation
+		action := p.Action
+		if action == "" {
+			action = p.Event
+		}
+		item.move = kind == "mouse" && !p.Left && p.Button != "right" && action == "mouseMoved"
+		item.wheel = !p.Left && (kind == browserInputWheel || kind == "passive_action" && action == browserInputWheel)
 	}
 	q.push(item)
 	return nil
@@ -93,7 +108,7 @@ func (q *browserInputQueue) push(item queuedBrowserInput) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	n := len(q.items)
-	if n > 0 && item.replaces(q.items[n-1]) {
+	if n > 0 && item.merge(&q.items[n-1]) {
 		q.items[n-1] = item
 		return
 	}
@@ -157,6 +172,13 @@ func (q *browserInputQueue) run(ctx context.Context, s *browser.Stream) {
 func (q *browserInputQueue) dispatch(ctx context.Context, s *browser.Stream, item queuedBrowserInput) error {
 	if item.data == nil {
 		return s.CancelInputs(ctx)
+	}
+	if item.merged {
+		data, err := json.Marshal(item.pointer)
+		if err != nil {
+			return err
+		}
+		item.data = data
 	}
 	return s.HandleOrdered(item.ctx, item.data, item.received)
 }

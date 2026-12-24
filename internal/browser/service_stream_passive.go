@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"slices"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/wire"
 )
 
 const (
@@ -37,28 +39,24 @@ func (c *SessionControl) admitsPassiveLocked(v *Viewer, action string) bool {
 		!c.closed && !c.state.Draining && !c.state.DevTools && !c.state.Annotating
 }
 
-// A legacy wheel event has no revision. It must not absorb a stamped event
-// that needs a second frame check after it leaves the queue.
-func (msg *streamInput) sameFrame(other *streamInput) bool {
-	if msg.Generation != other.Generation {
-		return false
+func (msg *streamInput) pointerState() wire.PointerState {
+	return wire.PointerState{
+		Buttons: msg.Buttons, Modifiers: msg.Modifiers, Revision: msg.Revision, Generation: msg.Generation,
+		DeltaX: msg.DeltaX, DeltaY: msg.DeltaY,
 	}
-	if msg.Revision == nil || other.Revision == nil {
-		return msg.Revision == other.Revision
-	}
-	return *msg.Revision == *other.Revision
 }
 
 // Only adjacent steps with the same input state can share one dispatch.
 func (p *passiveInput) mergeWheel(next *passiveInput) bool {
 	a, b := p.wheel, next.wheel
-	if p.viewer != next.viewer || a == nil || b == nil || a.Modifiers != b.Modifiers || a.DeltaX*b.DeltaX < 0 ||
-		a.DeltaY*b.DeltaY < 0 ||
-		!a.sameFrame(b) {
+	if p.viewer != next.viewer || a == nil || b == nil {
 		return false
 	}
-	a.DeltaX += b.DeltaX
-	a.DeltaY += b.DeltaY
+	sum := a.pointerState()
+	if !sum.AddWheel(b.pointerState()) {
+		return false
+	}
+	a.DeltaX, a.DeltaY = sum.DeltaX, sum.DeltaY
 	a.X, a.Y = b.X, b.Y
 	return true
 }

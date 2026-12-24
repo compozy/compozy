@@ -41,6 +41,7 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 21. Click a field. Type a short word. Check that the word appears without a reconnect.
 22. Disconnect the operator. Let an agent take control and focus a text field. Reconnect the operator.
 23. In the remote viewer with `browsers:operate`, move the pointer. Scroll with the wheel. Click the field. Type a letter.
+    - Scroll rapidly in one direction. Reverse direction. Verify that the page responds without replaying a long queue of steps.
     Verify that the page scrolls but receives no pointer movement, click or keystroke.
     Verify that the agent retains control until you select **Take control**.
 24. Select **Take control**. Type into the field. Check that only the new text appears.
