@@ -240,7 +240,7 @@ describe("useSessionWindowController", () => {
     };
     mocks.instances.set("local", [agentInstanceFixture({ main_session_id: session.id })]);
     const { rerender } = renderHook(() => useSessionWindowController(input));
-    expect(mocks.sessionTopbar.mock.lastCall?.[0].caseChip).toBeNull();
+    expect(mocks.sessionTopbar.mock.lastCall?.[0].caseChip.props.cases).toBeNull();
     const cases = { first: { id: "case-1" }, total: 1 };
     mocks.sessionCases.mockReturnValue(cases);
     rerender();

@@ -24,7 +24,7 @@ const EN: Record<CaseState, string> = {
 };
 
 const PT_BR: Record<CaseState, string> = {
-  needs_operator: "Requer atenção",
+  needs_operator: "Precisa de você",
   stalled: "Travado",
   in_progress: "Em andamento",
   failed: "Falhou",

@@ -40,6 +40,11 @@ describe("case chip of a session header", () => {
     );
   });
 
+  it("Should show nothing for a session with no case", async () => {
+    await renderCases("/", { ui: <SessionCaseChip cases={null} sessionId="session-1" /> });
+    expect(screen.queryByTestId("session-case-chip")).not.toBeInTheDocument();
+  });
+
   it("Should not name a case whose origin the reader cannot see", async () => {
     const summary = caseSummaryFixture();
     const first = { ...summary, origin: { ...summary.origin, accessible: false } };

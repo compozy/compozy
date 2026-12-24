@@ -244,7 +244,7 @@ export function useSessionWindowController(input: {
 
   const sessionCases = useSessionCases(sessionId, { enabled: liveDataEnabled });
   useSessionTopbarSlot({
-    caseChip: sessionCases ? <SessionCaseChip cases={sessionCases} sessionId={sessionId} /> : null,
+    caseChip: <SessionCaseChip cases={sessionCases} sessionId={sessionId} />,
     browser,
     terminal,
     session,

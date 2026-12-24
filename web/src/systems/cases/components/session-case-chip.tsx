@@ -17,8 +17,15 @@ import { UntrustedText } from "./untrusted-text";
 
 const CHIP = buttonVariants({ size: "sm", variant: "quiet", className: "shrink-0" });
 
-export function SessionCaseChip({ cases, sessionId }: { cases: SessionCases; sessionId: string }) {
+export function SessionCaseChip({
+  cases,
+  sessionId,
+}: {
+  cases: SessionCases | null;
+  sessionId: string;
+}) {
   const locale = useLocale();
+  if (!cases) return null;
   const { first, total } = cases;
   if (total > 1) {
     return (
