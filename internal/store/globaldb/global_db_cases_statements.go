@@ -493,15 +493,3 @@ func writeAgentTarget(
 	}
 	return true, insertCaseStatement(ctx, q, fact, retires)
 }
-
-// SubagentTracked reports whether a delegation is an attempt of a case.
-func (r *CaseRepo) SubagentTracked(ctx context.Context, subagentID string) (bool, error) {
-	ids, err := r.readQueries.ListCasesBySubagent(ctx, subagentID)
-	return len(ids) > 0, err
-}
-
-// AdmissionTracked reports whether a queued input is an attempt of a case.
-func (r *CaseRepo) AdmissionTracked(ctx context.Context, admissionID string) (bool, error) {
-	ids, err := r.readQueries.ListCasesByAdmission(ctx, admissionID)
-	return len(ids) > 0, err
-}

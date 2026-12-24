@@ -348,6 +348,7 @@ function serveStatements(): Writes {
       );
     }),
     http.delete("*/api/cases/:id/outcome", ({ request }) => {
+      if (current === "missing") return new HttpResponse(null, { status: 404 });
       const standing = current.outcome;
       if (standing?.at !== new URL(request.url).searchParams.get("stated_at")) {
         return HttpResponse.json({

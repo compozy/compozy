@@ -63,6 +63,9 @@ export function agentLanes(data: Case): AgentLane[] {
 export const rowLaneId = (lane: AgentLane, attemptId: string) =>
   lane.total > 1 ? attemptId : lane.id;
 
+/** The five ticks of the axis stay on different seconds. */
+const SHORTEST_RANGE_MS = 10_000;
+
 /** From the first stored time to the end. A closed case ends at `closed_at`; an open one is at now. */
 export function laneRange(data: Case, now: number): { from: string; to: string } {
   const rows = allRows(data);
@@ -80,7 +83,7 @@ export function laneRange(data: Case, now: number): { from: string; to: string }
   const times = (values: readonly (string | undefined)[]) =>
     values.flatMap(value => (value ? [Date.parse(value)] : []));
   const from = Math.min(...times(stored));
-  const to = Math.max(from + 60_000, ...times(ended), data.closed_at ? from : now);
+  const to = Math.max(from + SHORTEST_RANGE_MS, ...times(ended), data.closed_at ? from : now);
   return { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
 }
 

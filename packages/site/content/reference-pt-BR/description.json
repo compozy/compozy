@@ -22,6 +22,7 @@
     "Inclusive update time in RFC3339": "Início inclusivo das atualizações em RFC3339",
     "Exclusive update time in RFC3339": "Fim exclusivo das atualizações em RFC3339",
     "Snapshot continuation": "Continuação do retrato",
+    "Withdraw only the statement made at this time, as the case gives it": "Retira só a declaração feita neste horário, como o caso informa",
     "Page size, 1 to 100": "Tamanho da página, de 1 a 100",
     "Match any selected state": "Corresponder a qualquer estado selecionado",
     "Match any selected source": "Corresponder a qualquer origem selecionada",
