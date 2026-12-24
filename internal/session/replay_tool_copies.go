@@ -33,8 +33,8 @@ func keepsReplacedToolResult(messages, pruned []transcript.Message, budget repla
 func oldestKeepableMessage(messages []transcript.Message, budget replayBudget) int {
 	empty := replayMessageBytes(transcript.Message{})
 	free := budget.MaxBytes
-	for index := len(messages) - 1; index >= 0; index-- {
-		size := replayMessageBytes(messages[index])
+	for index, message := range slices.Backward(messages) {
+		size := replayMessageBytes(message)
 		if size > budget.MaxMessageBytes/replayQuoteGrowth {
 			size = empty
 		}
