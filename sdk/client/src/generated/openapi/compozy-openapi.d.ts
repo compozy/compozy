@@ -6866,6 +6866,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Trust the current browser certificate */
+    post: operations["browserTrustCertificate"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/browsers/{tab_id}/control": {
     parameters: {
       query?: never;
@@ -12372,6 +12389,15 @@ export interface components {
       category?: string;
       keywords?: string[];
       use_when?: string;
+    };
+    CertificateDetails: {
+      challenge_id?: string;
+      /** Format: date-time */
+      expires_at: string;
+      fingerprint: string;
+      issuer: string;
+      subject: string;
+      trustable: boolean;
     };
     ChainLocation: {
       next?: components["schemas"]["ComputerMoveParty"] | null;
@@ -20628,6 +20654,11 @@ export interface components {
       target: string;
       transport: string;
     };
+    ServerWait: {
+      address: string;
+      /** Format: date-time */
+      since: string;
+    };
     SessionActivityHealthPayload: {
       current_tool?: string;
       /** Format: date-time */
@@ -24857,6 +24888,7 @@ export interface components {
       tab_id: string;
     };
     TabLoadError: {
+      certificate?: components["schemas"]["CertificateDetails"] | null;
       /**
        * @description Both browser runtimes report the same network codes. Other failures use load_failed.
        * @enum {string}
@@ -24952,6 +24984,7 @@ export interface components {
       vault_tainted: boolean;
       viewer?: components["schemas"]["TabViewer"] | null;
       viewport: components["schemas"]["Viewport"];
+      waiting_for_server?: components["schemas"]["ServerWait"] | null;
       workspace_id?: string;
       /** Format: double */
       zoom?: number;
@@ -26364,6 +26397,15 @@ export interface components {
     TriggersResponse: {
       page: components["schemas"]["CountedCursorPagePayload"];
       triggers: components["schemas"]["TriggerPayload"][];
+    };
+    TrustCertificateRequest: {
+      challenge_id: string;
+    };
+    TrustedCertificate: {
+      error_code: string;
+      fingerprint: string;
+      origin: string;
+      tab_id: string;
     };
     TurnHistoryPayload: {
       events: components["schemas"]["SessionEventPayload"][];
@@ -66602,6 +66644,120 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["TicketResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserTrustCertificate: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TrustCertificateRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrustedCertificate"];
         };
       };
       /** @description Browser operation failed */

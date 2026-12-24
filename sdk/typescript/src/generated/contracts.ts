@@ -1268,6 +1268,11 @@ export interface BrowserCloseParams {
   tab_id?: string;
 }
 
+export interface ServerWait {
+  address: string;
+  since: ISODateTime;
+}
+
 export interface StreamStats {
   viewers: number;
   density: number;
@@ -1303,7 +1308,17 @@ export interface AgentUse {
 
 export type TabState = string;
 
+export interface CertificateDetails {
+  subject: string;
+  issuer: string;
+  expires_at: ISODateTime;
+  fingerprint: string;
+  trustable: boolean;
+  challenge_id?: string;
+}
+
 export interface TabLoadError {
+  certificate?: CertificateDetails;
   code: string;
   url: string;
   retry_url?: string;
@@ -1351,6 +1366,7 @@ export interface Dialog {
 }
 
 export interface BrowserTabSnapshot {
+  waiting_for_server?: ServerWait;
   stream?: StreamStats;
   attach_cause?: string;
   home_session_id: string;
