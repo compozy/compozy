@@ -63,6 +63,7 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
 27. Repeat with **Cancel** and Escape on both runtimes. Verify one response per prompt and no visible session ID.
 28. Trigger an alert. Check for **OK** only. Trigger a navigation warning. Test **Stay** and **Leave** separately.
 29. Request HTTP authentication from another host. Check that the sign-in title names the host that requested credentials.
+    - Sign in as `staging` on `staging.example.org`. Reopen the tab and verify the exact address.
 30. Repeat step 29 on **This computer**. Verify that the credentials form opens above the page.
     - Enter a wrong password. Verify that an empty form opens again.
     - Enter the correct password. Verify that the page loads in the same tab.
