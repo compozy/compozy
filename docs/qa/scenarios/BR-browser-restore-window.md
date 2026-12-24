@@ -103,6 +103,7 @@ Browser UX · S5 · US-005 · US-026 · E2E-011
 5. Wake a saved page whose server never replies. Select **Stop**. Verify that loading ends.
 6. Wake that page again. Enter another address before the server replies. Verify that the new page opens and stays.
 7. Wake that page again and close its tab. Verify that the tab closes.
+8. Open DevTools for one page and keep it open. Wake a second saved page. Verify that the second page opens.
 
 ## Remove a workspace
 

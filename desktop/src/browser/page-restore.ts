@@ -22,6 +22,18 @@ export function validPagePosition(raw: unknown): raw is PagePosition {
 }
 
 /**
+ * Lets the debugger reach a page that has no document. While a DevTools window or another debugger
+ * looks for targets, Chromium makes the debugger endpoint of a page before the page has a renderer.
+ * Only the end of a navigation connects them. Without it, no command of the daemon gets a reply, and
+ * the daemon never sends the position. This navigation ends before its commit, so the history of the
+ * page stays empty and Chromium can still restore the saved one.
+ */
+export function connectEmptyPage(guest: WebContents): void {
+  void guest.loadURL("data:,").catch(() => undefined);
+  guest.stop();
+}
+
+/**
  * A webview needs a document before its first address, and Chromium keeps that document in the
  * history. Without this, **Back** from the first page and a restored history show a blank page.
  */
