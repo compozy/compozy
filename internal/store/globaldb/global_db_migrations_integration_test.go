@@ -42,7 +42,7 @@ func TestGlobalDBCaseLedgerMigration(t *testing.T) {
 		func(t *testing.T) {
 			t.Parallel()
 			path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-			prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00268_schema.sql"))
+			prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00269_schema.sql"))
 			if err != nil {
 				t.Fatalf("unexpected error = %v, want nil", err)
 			}

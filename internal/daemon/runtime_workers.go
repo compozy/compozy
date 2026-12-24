@@ -46,9 +46,12 @@ type daemonRuntimeWorkers struct {
 	terminalWindows       *ownedWorkerGroup
 	archivedTerminals     *ownedWorkerGroup
 	sessionMoves          *ownedWorkerGroup
+	sessionStorage        *ownedWorkerGroup
 }
 
 func (w daemonRuntimeWorkers) shutdown(ctx context.Context, errs *[]error) {
+	appendWrappedError(errs, "daemon: stop session storage conversion",
+		stopOwnedWorker(ctx, sessionStorageWorkerLabel, w.sessionStorage))
 	appendWrappedError(
 		errs,
 		"daemon: stop session move recovery",

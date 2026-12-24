@@ -104,12 +104,16 @@ func (c ownerGuardFamilyCopy) requireCurrent(path string) error {
 	if err != nil {
 		return err
 	}
-	if !os.SameFile(c.main, current) || c.main.Size() != current.Size() ||
-		!c.main.ModTime().Equal(current.ModTime()) ||
-		sessionDBFileChangeToken(c.main) != sessionDBFileChangeToken(current) {
+	if !unchangedSessionDBFile(c.main, current) {
 		return errOwnerGuardSnapshotChanged
 	}
 	return requireOwnerGuardWALPrefix(path+"-wal", c.wal, c.walHeader)
+}
+
+func unchangedSessionDBFile(before, after os.FileInfo) bool {
+	return os.SameFile(before, after) && before.Size() == after.Size() &&
+		before.ModTime().Equal(after.ModTime()) &&
+		sessionDBFileChangeToken(before) == sessionDBFileChangeToken(after)
 }
 
 // requireOwnerGuardWALPrefix accepts frames appended by a live writer after

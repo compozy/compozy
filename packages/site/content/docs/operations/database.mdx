@@ -309,6 +309,34 @@ compozy session events "$session_id" -o json
 If a blob is missing or damaged, only that value shows a notice, and the daemon log names the blob.
 Do not delete rows from `content_blobs`.
 
+### Automatic conversion of old session databases
+
+A session database from an earlier release holds long tool output as inline JSON, often more than one
+time. The daemon converts these databases in the background. There is no setting and no command.
+
+- The conversion starts about two minutes after the daemon is ready. It converts stopped sessions one
+  at a time, and the largest database is first.
+- The daemon compares each converted row with its original bytes before it commits. If they are
+  different, the session keeps its old format and stays readable.
+- If you open, resume, clear or delete a session during its conversion, the conversion stops and gives
+  the database to you. A later pass continues. For a very large database, this can take a few seconds
+  while the disk saves the compact copy.
+- After the conversion, the daemon writes a compact copy of the database, checks it and puts it in place
+  of the original. This returns the unused space to the disk. If you resume the session before this
+  step, the file keeps the unused space until the session stops and a later pass completes the step.
+- The conversion of a database needs free disk space of the file size plus 256 MiB. Without that space,
+  the daemon tries again later.
+- A restart does not repeat finished sessions. The `session_storage_conversions` table in `compozy.db`
+  records them.
+
+The daemon log shows the number of sessions, the bytes before and after each pass, and the bytes written:
+
+```text
+daemon: session storage conversion pass complete
+```
+
+If a database is open in another program, such as the `sqlite3` shell, the daemon does not replace it.
+
 ## Clean up old session directories
 
 `compozy session archive` removes a stopped session from default listings but does not reclaim its
