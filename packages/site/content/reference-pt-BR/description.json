@@ -1188,6 +1188,8 @@
     "Session panel error": "Erro no painel da sessão",
     "Canonical panel ID": "ID canônico do painel",
     "Select one panel tab": "Selecionar uma aba do painel",
+    "Read one part of the panel": "Ler uma parte do painel",
+    "Continue the part from its next value": "Continuar a parte a partir do valor next",
     "Collection sequence cursor": "Cursor de sequência da coleção",
     "Maximum collection items": "Máximo de itens na coleção",
     "Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace.": "Partição de registro do cliente do navegador (ID do projeto, global ou user). O padrão é o workspace de dados da rota.",

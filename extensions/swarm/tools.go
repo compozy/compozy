@@ -210,7 +210,12 @@ func registerInspectTools(ext *sdk.Extension, p *provider) error {
 				`for the messages tab, from 1 to 200 (defaults to 50)."},`+
 				`"swarm_id":{"type":"string","description":"Optional for the operator or the lead reading `+
 				`its own session to select an earlier swarm of session_id. Required for other callers `+
-				`outside the swarm."}}}`),
+				`outside the swarm."},`+
+				`"part":{"type":"string","minLength":1,"description":"A part value from an earlier read: the rest `+
+				`of a cut text, one member, or an older page. The value has its swarm. Do not combine it with tab, `+
+				`after or limit."},`+
+				`"cursor":{"type":"string","minLength":1,"description":"The next value of the part read before. `+
+				`Use it only with part."}}}`),
 			true, panelRead),
 	)
 }

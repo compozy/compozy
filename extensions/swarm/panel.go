@@ -63,6 +63,9 @@ func panelRead(ctx context.Context, c call, input panelReadInput) (contracts.Pan
 	if strings.TrimSpace(input.SessionID) == "" {
 		return contracts.PanelSourceResult{}, invalid("session_id", "select a lead or member session")
 	}
+	if err := input.selectPart(); err != nil {
+		return contracts.PanelSourceResult{}, err
+	}
 	if input.After < 0 || input.Limit < 0 || input.Limit > panelFeedLimit {
 		return contracts.PanelSourceResult{}, invalid("range", "use a nonnegative cursor and a limit up to 200")
 	}
@@ -76,6 +79,9 @@ func panelRead(ctx context.Context, c call, input panelReadInput) (contracts.Pan
 	}
 	if err := authorizePanelRead(ctx, c, &input); err != nil {
 		return contracts.PanelSourceResult{}, err
+	}
+	if input.Part != "" {
+		return readPanelPart(ctx, c, input)
 	}
 	if input.Tab == messagesTab && input.After < math.MaxInt64 {
 		input.messages = panelMessageQuery{first: input.After + 1, limit: cmp.Or(input.Limit, 50)}
@@ -156,7 +162,17 @@ func (refresh *panelRefresh) render(
 	}) {
 		tree.Focus = &contracts.PanelFocus{Tab: messagesTab, Ref: selection.ref}
 	}
-	tree, err = limitSwarmPanel(tree, byteBudget, cmp.Or(in.Tab, overviewTab), in.locale)
+	var open contracts.Panel
+	source.status = r
+	if err := selection.showParts(ctx, c, &open, &source); err != nil {
+		return contracts.Panel{}, page, err
+	}
+	used, err := panelPartBytes(&open)
+	if err != nil {
+		return contracts.Panel{}, page, err
+	}
+	tree, err = limitSwarmPanel(tree, byteBudget-used, cmp.Or(in.Tab, overviewTab), in.locale)
+	tree.Detail, tree.Part = open.Detail, open.Part
 	return tree, page, err
 }
 

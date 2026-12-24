@@ -43,6 +43,7 @@ func (d *Daemon) configureSessionPanels(state *bootState, views *cmdpalette.Serv
 				item := &items[i]
 				result = append(result, sessionpanel.Contribution{
 					Manifest: item.Panel, Extension: item.Extension, Healthy: item.Healthy, Tools: item.Tools,
+					Parts: item.Parts,
 				})
 			}
 			return result, nil

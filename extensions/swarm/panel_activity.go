@@ -39,6 +39,8 @@ type swarmPanelSelection struct {
 	edge                                        panelMention
 	ref                                         int64
 	activityWindow, progressWindow, graphWindow contracts.PanelRange
+	// detail is the open member view. part is any other open part.
+	detail, part panelPartSelection
 }
 
 func panelActivityTab(
