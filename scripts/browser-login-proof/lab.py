@@ -12,6 +12,7 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import shutil
 import socket
 import sqlite3
@@ -27,8 +28,12 @@ BUILDS = ROOT / "builds"
 CHROME_APP = pathlib.Path("/Applications/Google Chrome.app")
 # The folder is beside the real one, so the same parent folders apply.
 CHROME_DIR = pathlib.Path.home() / "Library/Application Support/Google/CompozyOS Login Proof"
+# Only the disposable Chrome. The second argument ends the folder name, so a folder with a longer name does not match.
+CHROME = f"{CHROME_APP}/Contents/MacOS/Google Chrome --user-data-dir={CHROME_DIR} --no-first-run"
 AGENTS = "compozy_agents"
 BROWSERS = "/api/workspaces/@user/browsers"
+AWAY = ROOT / "chrome-away"  # The disposable folder is here for a moment, while the script tests the daemon.
+MARK = "compozy-login-proof-owner"  # The proof writes this file in each folder that it makes.
 
 
 class ProofError(Exception):
@@ -67,6 +72,25 @@ def wait_for(description, probe, timeout, error=KitError, show=False):
         if show:
             print(flush=True)
     raise error(f"timed out after {timeout} s: {description}")
+
+
+def owner(folder):
+    """Returns the ID of the proof that made the folder."""
+    mark = folder / MARK
+    return mark.read_text() if mark.is_file() and not folder.is_symlink() else None
+
+
+def claim(folder, mark):
+    folder.mkdir(mode=0o700, parents=True)
+    (folder / MARK).write_text(mark)
+
+
+def require_owned():
+    """Stops before each deletion if a folder exists that this proof did not make."""
+    found = {folder: owner(folder) for folder in (ROOT, CHROME_DIR) if folder.exists() or folder.is_symlink()}
+    if None in found.values() or len(set(found.values())) > 1:
+        names = " and ".join(str(folder) for folder in found)
+        raise KitError(f"this proof did not make {names}. Nothing was changed. Look at the content first")
 
 
 def say(text):
@@ -155,7 +179,6 @@ class PromptLog:
     KEYCHAIN = "displaying keychain prompt for"
     AGENT = "new SecurityAgentXPCQuery"
     PRIVACY = "AUTHREQ_PROMPTING"
-    CONTROL = "CompozyOS login proof control"
 
     def __init__(self):
         self.events = []
@@ -177,15 +200,17 @@ class PromptLog:
 
     def control(self):
         """Opens one prompt for a synthetic item. If the log does not show it, only the operator can count."""
-        run("/usr/bin/security", "add-generic-password", "-s", self.CONTROL, "-a", "proof", "-w", "synthetic", "-T", "")
+        name = f"CompozyOS login proof control {secrets.token_hex(4)}"
+        item = ("-s", name, "-a", name)  # No other item can have this service and account.
+        run("/usr/bin/security", "add-generic-password", *item, "-w", "synthetic", "-T", "")
         try:
-            click("A macOS dialog for \"CompozyOS login proof control\" opens now. Select DENY.")
+            click(f"A macOS dialog for \"{name}\" opens now. Select DENY.")
             start = time.monotonic()
-            run("/usr/bin/security", "find-generic-password", "-s", self.CONTROL, "-w", check=False)
+            run("/usr/bin/security", "find-generic-password", *item, "-w", check=False)
             time.sleep(2)
             self.works = bool(self.since(start, "keychain"))
         finally:
-            run("/usr/bin/security", "delete-generic-password", "-s", self.CONTROL)
+            run("/usr/bin/security", "delete-generic-password", *item)
 
     def require_alive(self):
         if self.process.poll() is not None:
@@ -215,8 +240,12 @@ class PromptLog:
         return [event for event in list(self.events) if event[0] >= start and event[1] == kind]
 
     def ours(self, start):
-        """Prompts of the proof, and prompts of a program that already ended."""
-        return [e for e in self.since(start, "keychain") if not e[3] or e[3].startswith(str(ROOT))]
+        """Prompts of the programs of the proof."""
+        return [e for e in self.since(start, "keychain") if e[3].startswith(f"{ROOT}/")]
+
+    def unknown(self, start):
+        """Prompts of a program that ended before the script could read its name."""
+        return [e for e in self.since(start, "keychain") if not e[3]]
 
 
 def program_of(pid):
@@ -306,11 +335,26 @@ class Home:
         return self.call("GET", "/api/browser/logins")
 
     def supported(self):
-        """The daemon waits for the first connection of the app before it supports the import."""
+        """Waits for the first connection of the app, and proves that the daemon uses the disposable folder."""
         try:
             wait_for("the import is supported", lambda: self.logins()["supported"], 60, ProofFailed)
         except ProofFailed as error:
             raise ProofFailed(f"not supported: {self.logins().get('unsupported_reason')}") from error
+        # Without its folder, the daemon does not support the import. A daemon with the folder of the operator does.
+        # The status opens no file of Chrome, so this test reads no profile.
+        CHROME_DIR.rename(AWAY)
+        try:
+            if self.logins()["supported"]:
+                raise KitError("the daemon does not use the disposable Chrome folder. The script asked for no site")
+        finally:
+            AWAY.rename(CHROME_DIR)
+
+    def drop_checkpoint(self, profile):
+        """Deletes the saved copy of the cookies of one browser profile, so CompozyOS cannot restore them."""
+        with sqlite3.connect(self.path / "compozy.db") as database:
+            query = "UPDATE browser_profiles SET cookie_sync_blob = NULL, cookie_synced_at = NULL WHERE id = ?"
+            if database.execute(query, (profile,)).rowcount != 1:
+                raise KitError(f"the database does not have the browser profile {profile}")
 
     def sync(self, on):
         self.call("PATCH", "/api/browser/logins", {"keep_in_sync": on})
@@ -385,23 +429,36 @@ class Home:
 
     def headless_rows(self, name):
         """Counts the rows of one synthetic cookie in all headless cookie files of this home."""
-        count = 0
-        for source in (self.path / "browser" / "profiles-v2").rglob("Cookies"):
-            work = ROOT / "copy"
-            if work.exists():
-                shutil.rmtree(work)
-            work.mkdir()
-            for suffix in ("", "-journal", "-wal"):
-                if source.with_name("Cookies" + suffix).exists():
-                    shutil.copy(source.with_name("Cookies" + suffix), work)
-            with sqlite3.connect(work / "Cookies") as database:
-                query = "SELECT count(*) FROM cookies WHERE host_key = ? AND name = ?"
-                count += database.execute(query, (Site.CHROME, name)).fetchone()[0]
-        return count
+        sources = list((self.path / "browser" / "profiles-v2").rglob("Cookies"))
+        if not sources:
+            raise KitError("this home has no headless cookie file, so zero rows prove nothing")
+        return sum(cookie_names(source).count(name) for source in sources)
+
+
+def cookie_names(source, changed=None):
+    """Returns the name of each cookie of the Chrome site, or only of those that changed after a time.
+
+    It reads a copy, because a browser can hold the file open. It reads no value.
+    """
+    if not source.is_file():
+        raise KitError(f"the cookie file does not exist: {source}")
+    work = ROOT / "copy"
+    if work.exists():
+        shutil.rmtree(work)
+    work.mkdir()
+    for suffix in ("", "-journal", "-wal"):
+        if source.with_name("Cookies" + suffix).exists():
+            shutil.copy(source.with_name("Cookies" + suffix), work)
+    # Chromium counts microseconds from the year 1601.
+    since = int((changed + 11_644_473_600) * 1_000_000) if changed else 0
+    with sqlite3.connect(work / "Cookies") as database:
+        query = "SELECT name FROM cookies WHERE host_key = ? AND last_update_utc >= ? ORDER BY name"
+        return [name for (name,) in database.execute(query, (Site.CHROME, since))]
 
 
 def stop_programs(path):
-    pattern = "^" + path
+    """Stops the programs whose command line is this text, or starts with this text and a space."""
+    pattern = "^" + re.sub(r"([^\w/ =-])", r"\\\1", str(path)) + "( |$)"
     run("/usr/bin/pkill", "-TERM", "-f", pattern, check=False)
     wait_for(
         "the program stops",
@@ -419,11 +476,22 @@ def install(build):
 
 def chrome_login(site, value):
     """Signs in to the synthetic site in the disposable Chrome, and closes it so that it writes its store."""
-    tag = f"chrome-{value}"
+    tag, started = f"chrome-{value}", time.time()
     run(
         "/usr/bin/open", "-n", "-a", CHROME_APP, "--args", f"--user-data-dir={CHROME_DIR}", "--no-first-run",
         "--no-default-browser-check", site.url(Site.CHROME, "login", value=value, tag=tag),
     )
     wait_for("Chrome signs in to the synthetic site", lambda: tag in site.visits, 90)
     time.sleep(3)
-    stop_programs(f"{CHROME_APP}/Contents/MacOS/Google Chrome --user-data-dir={CHROME_DIR}")
+    stop_programs(CHROME)
+
+    def saved():
+        moved = CHROME_DIR / "Default" / "Network"
+        store = moved if (moved / "NetworkDataMigrated").exists() else moved.parent
+        try:
+            return cookie_names(store / "Cookies", started) == ["proof_keep", "proof_session"]
+        except (KitError, sqlite3.Error):  # The file can be absent or incomplete at this moment.
+            return False
+
+    # A visit does not prove that Chrome saved the cookies. A helper of Chrome can write after the main program stops.
+    wait_for("Chrome saves the two new synthetic cookies", saved, 15)

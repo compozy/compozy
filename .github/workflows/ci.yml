@@ -270,7 +270,7 @@ jobs:
 
       # Only the operator can run this proof, so CI compiles it and runs none of its code.
       - name: Compile the signed login proof
-        run: python3 -m py_compile scripts/browser-login-proof/lab.py scripts/browser-login-proof/prove.py
+        run: python3 -m py_compile scripts/browser-login-proof/*.py
 
       - name: Verify generated artifacts
         run: make codegen-check
