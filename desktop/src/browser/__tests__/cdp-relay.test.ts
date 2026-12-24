@@ -826,6 +826,33 @@ describe("the owner of page prompts", () => {
     expect(f.guest.close).toHaveBeenCalledOnce();
   });
 
+  it.each([true, false])(
+    "closes DevTools before a close, and asks if CDP is back: %s",
+    async back => {
+      const f = await prompts();
+      f.guest.emit("devtools-opened");
+      const devTools = (shown: boolean) => ({ ...identity, type: "devtools", open: shown });
+      expect(await f.next()).toEqual(devTools(true));
+      f.guest.closeDevTools.mockImplementation(() => void f.guest.emit("devtools-closed"));
+      const leaving = Promise.withResolvers<void>();
+      f.guest.debugger.sendCommand.mockImplementation(async method => {
+        if (!back) throw new Error("The debugger is not available.");
+        if (method === "Page.navigate") leaving.resolve();
+        return {};
+      });
+      f.receive({ ...identity, type: "close_page" });
+      expect(await f.next()).toEqual(devTools(!back));
+      if (!back) {
+        expect(await f.next()).toEqual(detached);
+        return;
+      }
+      await leaving.promise;
+      expect(f.leaves()).toBe(false);
+      expect(await f.next()).toEqual(question);
+      expect(f.guest.close).not.toHaveBeenCalled();
+    }
+  );
+
   it("keeps the tab usable after Stay in a close, and asks again", async () => {
     const f = await closing();
     expect(f.leaves()).toBe(false);
@@ -1152,6 +1179,39 @@ describe("a page with a saved position", () => {
     expect(f.frames).toEqual([]);
     f.load.reject(new Error("ERR_ABORTED"));
     expect(await f.next()).toEqual(reply("DOM.getDocument"));
+  });
+
+  it("reads the cookies while the server does not answer", async () => {
+    const f = await restored();
+    f.call("Network.getAllCookies");
+    expect(await f.next()).toEqual(reply("Network.getAllCookies"));
+    expect(f.frames).toEqual([]);
+  });
+
+  it.each([
+    { method: "Page.navigate", end: "did-navigate", blank: [] },
+    { method: "Page.navigateToHistoryEntry", end: "did-navigate", blank: [] },
+    { method: "Page.reload", end: "did-navigate", blank: [] },
+    // For example, the new address is a download.
+    { method: "Page.navigate", end: "did-stop-loading", blank: [["about:blank"]] },
+  ])("lets $method replace the saved entry at once, until $end", async ({ method, end, blank }) => {
+    const f = await restored();
+    f.receive({
+      ...identity,
+      type: "cdp_call",
+      request_id: method,
+      method,
+      params: {},
+      expected_epoch: 1,
+    });
+    expect(await f.next()).toEqual(reply(method));
+    f.load.reject(new Error("ERR_ABORTED"));
+    await expect(f.load.promise).rejects.toThrow("ERR_ABORTED");
+    expect(f.guest.loadURL).not.toHaveBeenCalled();
+    expect(f.frames).toEqual([]);
+    f.guest.emit(end);
+    expect(await f.next()).toEqual(reply("DOM.getDocument"));
+    expect(f.guest.loadURL.mock.calls).toEqual(blank);
   });
 
   it.each([

@@ -1833,6 +1833,16 @@ it("keeps a drag and a held key for a new title, and ends them for a new documen
   expect(input().slice(3)).toEqual(["mouseReleased", "keyUp"]);
   expect(canvas).toHaveAttribute("tabindex", "-1");
 });
+it("does not show the options of the old document on the next picture", async () => {
+  const { canvas, socket, receive } = await showFreePage();
+  await receive(promptFixtures.menu);
+  expect(await screen.findByRole("listbox")).toBeInTheDocument();
+  await receive({ type: "navigation" });
+  expect(canvas).toHaveAttribute("tabindex", "-1");
+  act(() => socket.onmessage?.({ data: new ArrayBuffer(8) }));
+  await waitFor(() => expect(canvas).toHaveAttribute("tabindex", "0"));
+  expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+});
 it("scales the last picture with the pane and scrolls it until the new picture (UT-016)", async () => {
   const { canvas, socket, receive } = await showFreePage([
     "display",

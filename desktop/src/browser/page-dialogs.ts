@@ -6,7 +6,12 @@ const permissionLifetime = 30_000;
 /** A page answers a navigation of CompozyOS in this time, or another navigation asks. */
 const operationLifetime = 5_000;
 
-const operations = new Set(["Page.navigate", "Page.navigateToHistoryEntry", "Page.reload"]);
+/** Commands that replace the page of the main frame. */
+export const rootNavigations = new Set([
+  "Page.navigate",
+  "Page.navigateToHistoryEntry",
+  "Page.reload",
+]);
 const opening = "Page.javascriptDialogOpening";
 const closed = "Page.javascriptDialogClosed";
 
@@ -105,7 +110,7 @@ export class PageDialogs {
 
   /** Records an operation of CompozyOS that can make the page unload. */
   started(method: string, again: () => void): void {
-    if (operations.has(method)) this.#operation = { again, at: Date.now() };
+    if (rootNavigations.has(method)) this.#operation = { again, at: Date.now() };
   }
 
   /** Answers the open question, or gives nothing if the dialog belongs to the debugger. */
