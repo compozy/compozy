@@ -163,10 +163,9 @@ describe("origin not accessible (WT-012)", () => {
     serve();
     await renderCases("/cases/case-1");
 
-    // The window bar and the page both show the title.
     expect(
-      await screen.findAllByRole("heading", { level: 1, name: "Origin not accessible" })
-    ).toHaveLength(2);
+      await screen.findByRole("heading", { level: 1, name: "Origin not accessible" })
+    ).toBeInTheDocument();
     expect(screen.queryByText("Nightly build fails on the test job")).toBeNull();
     expect(screen.queryByText("Hidden monitor")).toBeNull();
     expect(screen.queryByText("build-1042")).toBeNull();
@@ -307,10 +306,9 @@ describe("live updates (WT-008)", () => {
     current = caseFixture({ steps: [ORIGIN, pagedStep()], title: "The build fails again" });
     act(() => stream.frame("case-1"));
 
-    // The window bar and the page both show the title.
     expect(
-      await screen.findAllByRole("heading", { level: 1, name: "The build fails again" })
-    ).toHaveLength(2);
+      await screen.findByRole("heading", { level: 1, name: "The build fails again" })
+    ).toBeInTheDocument();
     expect(screen.getByTestId("group-step-agent")).toHaveAttribute("aria-expanded", "true");
     expect(document.activeElement).toBe(document.querySelector('button[data-attempt="attempt-2"]'));
   });
@@ -519,7 +517,7 @@ describe("state a result (WT-015, WT-001)", () => {
     serve();
     await renderCases("/cases/case-1");
 
-    await screen.findAllByRole("heading", { level: 1 });
+    await screen.findByRole("heading", { level: 1 });
     expect(screen.queryByRole("button", { name: "State result" })).toBeNull();
   });
 });

@@ -193,13 +193,14 @@ export function CaseHeader({
         <CaseSource data={data} />
       </div>
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <h1 className="m-0 min-w-0 flex-[1_1_min(24rem,100%)] text-detail-h1 font-semibold text-fg-strong">
+        {/* A barra da janela já é o h1 da página. */}
+        <h2 className="m-0 min-w-0 flex-[1_1_min(24rem,100%)] text-detail-h1 font-semibold text-fg-strong">
           {data.origin.accessible ? (
             <UntrustedText>{data.title}</UntrustedText>
           ) : (
             m.cases_origin_denied({}, { locale })
           )}
-        </h1>
+        </h2>
         {controls ? <div className="flex max-w-full items-center gap-1.5">{controls}</div> : null}
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small-body text-fg-2">
