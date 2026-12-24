@@ -73,7 +73,7 @@ func (w *FrameWindow) TakePicture(now time.Time) {
 	w.link.wait = time.Time{}
 }
 
-// CastRestart retires the cancelled CDP slot. Keep the credit history and the late viewer's deadline.
+// CastRestart retires the canceled CDP slot. Keep the credit history and the late viewer's deadline.
 func (w *FrameWindow) CastRestart(now time.Time, restore bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

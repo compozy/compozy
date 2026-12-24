@@ -121,11 +121,15 @@ func testLateViewerCast(t *testing.T, shared, missing bool) {
 		fast.tab = tab
 		viewers = append(viewers, fast)
 	}
+	defer func() {
+		for _, v := range viewers {
+			requireOK(t, v.setCasting(ctx, false))
+		}
+	}()
 	for _, v := range viewers {
 		v.viewer.display = displayRequest{CSSWidth: 4, CSSHeight: 4, DPR: 2}
 		v.SetCaptureLimits(0, DefaultStreamQuality, 5)
 		requireOK(t, v.setCasting(ctx, true))
-		defer func() { requireOK(t, v.setCasting(ctx, false)) }()
 	}
 	read := func(v *Stream, messages []wire.Message, want []byte) {
 		t.Helper()
