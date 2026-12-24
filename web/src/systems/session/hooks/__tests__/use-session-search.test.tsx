@@ -2,6 +2,7 @@
 // Invariant: The rows of all computers join by score, a late answer to an earlier text never
 //            replaces the rows of the new one, the earlier rows stay until the new answer comes,
 //            and a computer without the search route gives titles and its name.
+//            A computer with several scopes answers when all of them do.
 // Owning layer: hook (systems/session/hooks/use-session-search)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -16,7 +17,7 @@ import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
 import { searchSessions } from "../../adapters/session-search-api";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { SessionPayload, SessionSearchResponse } from "../../types";
-import { useSessionSearch } from "../use-session-search";
+import { useSessionSearch, type SessionSearchScope } from "../use-session-search";
 
 vi.mock("../../adapters/session-search-api", () => ({ searchSessions: vi.fn() }));
 vi.mock("../../adapters/session-catalog-api", () => ({
@@ -63,7 +64,10 @@ function messageRow(id: string, score: number): SessionSearchResponse["messages"
   };
 }
 
-function setup(remoteNames: readonly string[] = []) {
+function setup(
+  remoteNames: readonly string[] = [],
+  local: SessionSearchScope = { all_workspaces: true }
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(computersListOptions(true).queryKey, {
     computers: remoteNames.map(name => ({
@@ -93,7 +97,7 @@ function setup(remoteNames: readonly string[] = []) {
     ({ text }: { text: string }) =>
       useSessionSearch({
         text,
-        local: { all_workspaces: true },
+        local,
         remote: () => ({ all_workspaces: true }),
       }),
     { initialProps: { text: "gateway" }, wrapper }
@@ -188,5 +192,27 @@ describe("useSessionSearch", () => {
       },
     ]);
     expect(result.current.messages.map(row => row.session.id)).toEqual(["local"]);
+  });
+
+  it("Should wait for every scope of this computer and join their rows by score", async () => {
+    const waiting = new Map<string, (answer: SessionSearchResponse) => void>();
+    search.mockImplementation(
+      request =>
+        new Promise(resolve => waiting.set(request.profile ?? "", answer => resolve(answer)))
+    );
+    const { result } = setup(
+      [],
+      [
+        { all_workspaces: true, profile: "default", label: ["lbl_default"] },
+        { all_workspaces: true, profile: "work", label: ["lbl_work"] },
+      ]
+    );
+
+    await act(async () => waiting.get("default")?.(response({ messages: [messageRow("low", 1)] })));
+    expect(result.current).toMatchObject({ messages: [], pending: true, settled: false });
+
+    await act(async () => waiting.get("work")?.(response({ messages: [messageRow("high", 9)] })));
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    expect(result.current.messages.map(row => row.session.id)).toEqual(["high", "low"]);
   });
 });

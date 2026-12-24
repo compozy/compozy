@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { maskHashedAssetNames } from "../fixtures/artifacts";
 import {
   appWindow,
+  openCommandPalette,
   sessionWindow,
   setGlobalScope,
   switchWorkspace,
@@ -3321,5 +3322,92 @@ test.describe("session checkpoint rewind E2E-001..E2E-006", () => {
     await expect(dialog).toHaveCount(0);
     await expect(ui.chatView).toContainText("Zero anchor turn keep me");
     await expect(ui.chatView).not.toContainText("Filler checkpoint turn 52");
+  });
+});
+
+test.describe("session search", () => {
+  test.use({
+    runtimeOptions: {
+      seed: {
+        mockAgents: [{ fixturePath: rewindFixture, fixtureAgent: rewindCheckpointAgent }],
+      },
+    },
+  });
+
+  test("a phrase in an old message of an archived session opens the session at that message, from the palette and from the list", async ({
+    appPage,
+    runtime,
+  }) => {
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const phrase = "cobalt lighthouse";
+    const message = `Keep the ${phrase} rule for the release notes`;
+    const session = await createSession(runtime, rewindCheckpointAgent, workspace.id);
+    await runtime.requestJSON(`${sessionAPIPath(workspace.id, session.id)}?profile=default`, {
+      method: "PATCH",
+      body: JSON.stringify({ name: "Archived planning" }),
+    });
+    await sendCompletedTurnViaAPI(runtime, workspace.id, session.id, message);
+    await sendCompletedTurnViaAPI(runtime, workspace.id, session.id, "Continue with other work");
+    await runtime.requestJSON(
+      `${sessionAPIPath(workspace.id, session.id, "/archive")}?profile=default&stop=true`,
+      { method: "POST" }
+    );
+    // The index reads stored messages behind the write.
+    const search = new URLSearchParams({
+      q: phrase,
+      workspace_id: workspace.id,
+      profile: "default",
+    });
+    await expect
+      .poll(
+        async () => {
+          const answer = await runtime.requestJSON<{ messages: { session: { id: string } }[] }>(
+            `/api/sessions/search?${search}`
+          );
+          return answer.messages.map(result => result.session.id);
+        },
+        { timeout: 30_000 }
+      )
+      .toEqual([session.id]);
+
+    const palette = await openCommandPalette(appPage);
+    await palette.getByPlaceholder("Search apps, sessions, messages, and actions…").fill(phrase);
+    const result = palette
+      .getByTestId("os-palette-section-messages")
+      .getByTestId(`os-palette-session-${session.id}`);
+    await expect(result).toContainText("Archived planning");
+    await expect(result).toContainText(message);
+    await expect(result).toHaveAttribute("aria-selected", "true");
+    await appPage.keyboard.press("Enter");
+    await expect(palette).toHaveCount(0);
+
+    const sessionWin = sessionWindow(appPage, session.id);
+    const find = sessionWin.getByTestId("session-find-bar");
+    const expectFindAtMessage = async () => {
+      await expect(find.getByTestId("session-find-input")).toHaveValue(phrase);
+      await expect(find).toHaveAttribute("data-state", "matches");
+      const match = find.getByTestId("session-find-match");
+      await expect(match).toHaveCount(1);
+      await expect(match).toHaveAttribute("aria-selected", "true");
+      await expect(
+        sessionWindowSelectors(sessionWin, appPage).chatView.getByText(message)
+      ).toBeInViewport();
+    };
+    await expectFindAtMessage();
+    await find.getByTestId("session-find-close").click();
+    await expect(find).toHaveCount(0);
+
+    const sidebar = sessionWin.getByTestId("session-sidebar");
+    const field = sidebar.getByRole("searchbox", { name: "Search sessions" });
+    await field.fill(phrase);
+    const row = sidebar
+      .getByRole("region", { name: "In messages" })
+      .getByRole("button", { name: /Archived planning/ });
+    await expect(row).toContainText(message);
+    await field.press("ArrowDown");
+    await expect(row).toBeFocused();
+    await row.press("Enter");
+    await expectFindAtMessage();
   });
 });

@@ -12,6 +12,8 @@ export interface SessionSearchNoteProps {
   index: SessionSearchIndexSummary | null;
   /** Connected computers whose version has no message search. */
   olderComputers?: readonly string[];
+  /** Why a filter word of the text gave no result. */
+  filterProblems?: readonly string[];
   className?: string;
 }
 
@@ -91,6 +93,7 @@ function NoteLine({
 export function SessionSearchNote({
   index,
   olderComputers = [],
+  filterProblems = [],
   className,
 }: SessionSearchNoteProps) {
   const locale = useLocale();
@@ -102,6 +105,11 @@ export function SessionSearchNote({
           {note.content}
         </NoteLine>
       ) : null}
+      {filterProblems.map(problem => (
+        <NoteLine className={className} key={problem}>
+          {problem}
+        </NoteLine>
+      ))}
       {olderComputers.map(computer => (
         <NoteLine className={className} key={computer}>
           {m.session_list_search_older_computer({ computer }, { locale })}

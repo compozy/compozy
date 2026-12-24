@@ -96,6 +96,11 @@ export interface SessionListViewModel {
   openThreadIds: readonly string[];
   /** Filters every group query shares; each group adds its scope, lens, and order. */
   groupFilters: SessionListFilters;
+  /**
+   * What the text searches in the messages of this computer, one entry for each label catalog.
+   * Absent while the list does not search messages: it has no text, or it shows the pins alone.
+   */
+  messageScopes?: readonly SessionListFilters[];
   /** The aggregate is on — rows name their owner (US-011.AC-1). */
   aggregate: boolean;
   /**

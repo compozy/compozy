@@ -356,5 +356,14 @@
     "session_list_search_progress": "{indexed} de {total}",
     "session_list_search_progress_sessions": "sessões",
     "session_list_search_unavailable": "A busca nas mensagens não está disponível agora. Estes resultados são dos títulos.",
-    "session_list_search_older_computer": "{computer} mostra só resultados dos títulos. Atualize-o para buscar nas mensagens."
+    "session_list_search_older_computer": "{computer} mostra só resultados dos títulos. Atualize-o para buscar nas mensagens.",
+    "session_list_search_offline_computer": "{computer} · Offline",
+    "session_list_search_no_project_named": "Nenhum projeto com o nome “{name}”",
+    "session_list_search_no_agent_named": "Nenhum agente com o nome “{name}”",
+    "session_list_search_invalid_date": "“{value}” não é uma data. Use {filter}:2026-12-31 ou {filter}:7d.",
+    "session_list_search_invalid_author": "“{value}” não é um autor. Use from:me ou from:agent.",
+    "session_list_search_invalid_shelf": "“{value}” não é um estado. Use is:active, is:later ou is:archived.",
+    "session_list_search_invalid_filter": "{filter}: não aceita “{value}”",
+    "session_list_search_one_result": "1 resultado",
+    "session_list_search_results": "{count} resultados"
 }

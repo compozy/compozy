@@ -143,6 +143,12 @@ const TITLES_ONLY: readonly SearchableSession[] = sessionFixtures.map(session =>
   messages: [],
 }));
 
+/** `exclude` leaves out the flagged rows, `only` keeps them alone, and any other value keeps all. */
+function inShelf(mode: string | null, flagged: boolean): boolean {
+  if (mode === "only") return flagged;
+  return mode !== "exclude" || !flagged;
+}
+
 export function sessionSearchHandler({
   sessions = TITLES_ONLY,
   index,
@@ -156,10 +162,12 @@ export function sessionSearchHandler({
       return HttpResponse.json({ error: "not found" }, { status: 404 });
     }
     const project = url.searchParams.get("workspace_id");
-    const scoped =
-      project === null
-        ? sessions
-        : sessions.filter(entry => entry.session.workspace_id === project);
+    const scoped = sessions.filter(
+      ({ session }) =>
+        (project === null || session.workspace_id === project) &&
+        inShelf(url.searchParams.get("archive"), session.archived_at != null) &&
+        inShelf(url.searchParams.get("later"), session.later != null)
+    );
     return HttpResponse.json(searchSessionFixtures(scoped, url.searchParams.get("q") ?? "", index));
   });
 }

@@ -61,6 +61,7 @@ import {
   projectGroupsForView,
   projectGroupTreeGroups,
 } from "../../lib/workspace-folders";
+import { searchSessionFixtures } from "../../mocks/session-search-handlers";
 import { workspaceFolderFixture } from "../../mocks/workspace-layout-handlers";
 import {
   sessionListCatalogFixture,
@@ -85,6 +86,7 @@ import { sessionWindowDrawerLogic } from "../../contexts/session-window-drawer-s
 import { sessionParentPickerStore } from "../../hooks/use-session-parent-picker";
 import { sessionScopedDetailOptions, sessionTranscriptOptions } from "../../lib/query-options";
 import { preloadSessionEntry } from "../../lib/session-entry-preload";
+import { sessionFindRequestStore } from "../../lib/session-find-request";
 import { sessionRowKey } from "../../lib/session-row-ref";
 import { subagentViewFromPayload } from "../../lib/subagent-payload";
 import { SessionListChildBranch } from "../session-list/session-list-child-branch";
@@ -6887,6 +6889,115 @@ describe("SessionList search field", () => {
     expect(scroller().scrollTop).toBe(0);
     fireEvent.change(field(), { target: { value: "" } });
     expect(scroller().scrollTop).toBe(240);
+  });
+
+  // Invariant: a session where only a message has the text comes after the title matches, once, and
+  // the list says "no match" only when neither a title nor a message has it.
+  describe("in the messages", () => {
+    const corpus = [
+      { session: sessions[1]!, messages: [] },
+      {
+        session: { ...sessions[2]!, id: "spoken", name: "Nightly review" },
+        messages: [
+          {
+            sequence: 7,
+            author: "operator" as const,
+            at: "2026-10-28T09:00:00Z",
+            text: "The gateway stopped at night",
+          },
+        ],
+      },
+    ];
+    let answer: Promise<void>;
+    let fetcher: MockInstance<typeof globalThis.fetch>;
+    beforeEach(() => {
+      answer = Promise.resolve();
+      fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+        const url = new URL((input as Request).url);
+        if (url.pathname !== "/api/sessions/search") {
+          return Response.json({ error: "not found" }, { status: 404 });
+        }
+        await answer;
+        return Response.json(searchSessionFixtures(corpus, url.searchParams.get("q") ?? ""));
+      });
+    });
+    afterEach(() => fetcher.mockRestore());
+
+    const searching = (
+      search: string,
+      overrides: Partial<SessionListViewModel> = {}
+    ): SessionListViewModel => ({
+      ...view,
+      search,
+      setSearch: vi.fn(),
+      groupFilters: { q: search },
+      messageScopes: [{ all_workspaces: true }],
+      ...overrides,
+    });
+    const filteredOut = (search: string) =>
+      searching(search, {
+        listFilters: {
+          ...DEFAULT_SESSION_LIST_FILTERS,
+          agent: { match: "is" as const, values: ["reviewer"] },
+        },
+        filtering: true,
+        catalog: sessionListCatalogFixture({ total: 0 }),
+      });
+
+    it("Should go from the title matches into the messages with the arrows and open at the message", async () => {
+      const user = userEvent.setup();
+      const setSearch = vi.fn();
+      const { onSelect } = renderList({
+        sessions: [sessions[1]!],
+        view: searching("stopped", { setSearch }),
+      });
+
+      const group = await screen.findByRole("region", { name: "In messages" });
+      const result = within(group).getByRole("button", { name: /Nightly review/ });
+      expect(result).toHaveTextContent("The gateway stopped at night");
+      expect(within(group).queryByText("Stopped work")).not.toBeInTheDocument();
+
+      await user.click(field());
+      await user.keyboard("{ArrowDown}");
+      expect(screen.getByTestId("session-sidebar-session-stopped")).toHaveFocus();
+      await user.keyboard("{ArrowDown}");
+      expect(result).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "spoken" }));
+      expect(sessionFindRequestStore.getSnapshot().context.request).toMatchObject({
+        session: sessionRowKey({ sessionId: "spoken" }),
+        sequence: 7,
+      });
+
+      await user.keyboard("{Escape}");
+      expect(setSearch).toHaveBeenCalledExactlyOnceWith("");
+      expect(field()).toHaveFocus();
+    });
+
+    it("Should keep the message rows when the filters leave no title match", async () => {
+      renderList({ sessions: [], view: filteredOut("gateway") });
+
+      expect(await screen.findByRole("region", { name: "In messages" })).toBeVisible();
+      expect(screen.queryByTestId("session-sidebar-filter-empty")).not.toBeInTheDocument();
+    });
+
+    it("Should wait for the messages before it says that nothing matches", async () => {
+      let send = () => {};
+      answer = new Promise(resolve => {
+        send = resolve;
+      });
+      renderList({ sessions: [], view: filteredOut("kubernetes") });
+
+      await waitFor(() => {
+        const paths = fetcher.mock.calls.map(([input]) => new URL((input as Request).url).pathname);
+        expect(paths).toContain("/api/sessions/search");
+      });
+      expect(screen.queryByTestId("session-sidebar-filter-empty")).not.toBeInTheDocument();
+      send();
+      const empty = await screen.findByTestId("session-sidebar-filter-empty");
+      expect(empty).toHaveTextContent("No sessions match “kubernetes”");
+      expect(within(empty).getByRole("button", { name: "Clear filters" })).toBeVisible();
+    });
   });
 });
 

@@ -64,13 +64,17 @@ export interface SessionSearchResults {
   readonly failed: boolean;
 }
 
+/**
+ * What to search on one computer. `null` leaves it out. A list has one request for each entry: the
+ * id of a label belongs to one profile, so a label filter over several profiles needs one each.
+ */
+export type SessionSearchScope = SessionListFilters | readonly SessionListFilters[] | null;
+
 export interface UseSessionSearchOptions {
   /** The text to search. Send the settled text of the field. Empty searches nothing. */
   readonly text: string;
-  /** The scope on this computer. `null` leaves this computer out. */
-  readonly local: SessionListFilters | null;
-  /** The scope on a linked computer. `null` leaves that computer out. */
-  readonly remote: ((computer: ComputerPayload) => SessionListFilters | null) | null;
+  readonly local: SessionSearchScope;
+  readonly remote: ((computer: ComputerPayload) => SessionSearchScope) | null;
 }
 
 interface SearchSource {
@@ -91,6 +95,15 @@ const LOCAL_SOURCE: SessionSearchComputer = {
   name: "",
   offline: false,
 };
+
+function isScopeList(scope: SessionSearchScope): scope is readonly SessionListFilters[] {
+  return Array.isArray(scope);
+}
+
+function scopeRequests(text: string, scope: SessionSearchScope): SessionSearchRequest[] {
+  if (scope === null) return [];
+  return (isScopeList(scope) ? scope : [scope]).map(filters => sessionSearchRequest(text, filters));
+}
 
 /**
  * Searches every connected computer and joins the answers by score.
@@ -133,7 +146,10 @@ export function useSessionSearch({
   if (answered && !sameAnswers(held, answers)) setHeld(answers);
   const present = new Set(sources.map(source => source.computer.id));
   const shown = answered ? answers : held.filter(entry => present.has(entry.computer.id));
-  const failed = queries[0]?.isError === true;
+  const failed = sources.some(
+    (source, index) =>
+      source.computer.id === sources[0]?.computer.id && queries[index]?.isError === true
+  );
   const joined = joinAnswers(shown);
   const hasRows = joined.sessions.length > 0 || joined.messages.length > 0;
 
@@ -148,31 +164,25 @@ export function useSessionSearch({
 
 function searchSources(
   text: string,
-  local: SessionListFilters | null,
+  local: SessionSearchScope,
   remote: UseSessionSearchOptions["remote"],
   computers: readonly ComputerPayload[],
   isDenied: (computerId: ComputerId) => boolean
 ): SearchSource[] {
-  const sources: SearchSource[] = [];
-  if (local !== null) {
-    sources.push({
-      computer: LOCAL_SOURCE,
-      request: sessionSearchRequest(text, local),
-      enabled: true,
-    });
-  }
+  const sources: SearchSource[] = scopeRequests(text, local).map(request => ({
+    computer: LOCAL_SOURCE,
+    request,
+    enabled: true,
+  }));
   if (remote === null) return sources;
   for (const computer of computers) {
     // A denied computer keeps its cached rows until the eviction runs, so it gets no observer.
     if (isRemoteSessionScopeDenied(computer) || isDenied(computer.id)) continue;
-    const filters = remote(computer);
-    if (filters === null) continue;
     const connected = computer.status === "connected";
-    sources.push({
-      computer: { id: computer.id, name: computer.name, offline: !connected },
-      request: sessionSearchRequest(text, filters),
-      enabled: connected,
-    });
+    const owner = { id: computer.id, name: computer.name, offline: !connected };
+    for (const request of scopeRequests(text, remote(computer))) {
+      sources.push({ computer: owner, request, enabled: connected });
+    }
   }
   return sources;
 }
@@ -191,7 +201,11 @@ function isAnswered(
   ready: readonly boolean[]
 ): boolean {
   const first = sources[0];
-  if (first !== undefined && !isRemoteComputerId(first.computer.id)) return ready[0] === true;
+  if (first !== undefined && !isRemoteComputerId(first.computer.id)) {
+    return sources.every(
+      (source, index) => source.computer.id !== first.computer.id || ready[index] === true
+    );
+  }
   return queries.some(query => query.isSuccess) || ready.every(Boolean);
 }
 
@@ -213,7 +227,7 @@ function joinAnswers(
 > {
   const sessions: SessionSearchSessionRow[] = [];
   const messages: SessionSearchMessageRow[] = [];
-  const olderComputers: string[] = [];
+  const olderComputers = new Set<string>();
   const received = answers.flatMap(({ computer, answer }) =>
     answer === undefined ? [] : [{ computer, answer }]
   );
@@ -221,7 +235,7 @@ function joinAnswers(
     const owner = isRemoteComputerId(computer.id) ? { computer } : {};
     sessions.push(...answer.sessions.map(row => ({ ...row, ...owner })));
     messages.push(...answer.messages.map(row => ({ ...row, ...owner })));
-    if (answer.index === null) olderComputers.push(computer.name);
+    if (answer.index === null) olderComputers.add(computer.name);
   }
   // Array sort is stable: with equal scores, this computer comes first.
   sessions.sort((left, right) => right.score - left.score);
@@ -232,7 +246,7 @@ function joinAnswers(
     messages,
     query: first?.query ?? NO_QUERY,
     index: first?.index ?? null,
-    olderComputers,
+    olderComputers: [...olderComputers],
     truncated: received.some(({ answer }) => answer.truncated),
   };
 }

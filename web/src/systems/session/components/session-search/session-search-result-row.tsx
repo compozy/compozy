@@ -48,8 +48,9 @@ function shelfWord(shelf: SessionSearchResultView["shelf"], locale: Locale): str
 
 function ResultMark({ result, size }: Required<SessionSearchResultRowProps>) {
   if (size === "list") {
+    // The last line has the words for a state that asks for something.
     return (
-      <span className="grid h-5 w-4 shrink-0 place-items-center self-start">
+      <span aria-hidden="true" className="grid h-5 w-4 shrink-0 place-items-center self-start">
         <SessionBadgeMark badge={result.badge} />
       </span>
     );

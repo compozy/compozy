@@ -3,8 +3,9 @@ import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, Empty, Icon, SearchInput, cn } from "@compozy/ui";
 import { Globe, MessagesSquare } from "@compozy/ui/icons";
-import type { KeyboardEvent, ReactNode, RefObject } from "react";
+import { use, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
+import { SessionListMessageStatusContext } from "../../contexts/session-list-message-status-context-value";
 import { useSessionListSearchScroll } from "../../hooks/use-session-list-search-scroll";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import { firstSessionListResult } from "../../lib/session-list-stops";
@@ -63,7 +64,10 @@ export function SessionListSearchField({
   );
 }
 
-/** Says that no session has the text, on the shelf the search reads. */
+/**
+ * Says that no session has the text, on the shelf the search reads. It waits for the messages: a
+ * list without a title match can still have a session where somebody said the words.
+ */
 export function SessionListNoMatch({
   shelf,
   search,
@@ -74,6 +78,8 @@ export function SessionListNoMatch({
   className?: string;
 }) {
   const locale = useLocale();
+  const messages = use(SessionListMessageStatusContext);
+  if (messages === "searching" || messages === "found") return null;
   return (
     <p
       className={cn("px-2 py-2 text-small-body text-muted-foreground", className)}

@@ -1,0 +1,154 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
+import { useLocale } from "@compozy/i18n/react";
+
+import { computerWorkspaceBadgeIdentity } from "../lib/session-list-computer-filter";
+import { remoteMessageScopes } from "../lib/session-list-message-scopes";
+import {
+  sessionListFilteredTitleRows,
+  sessionListMessageRows,
+  sessionSearchFilterProblem,
+  type SessionListRowNames,
+  type SessionListSearchRow,
+} from "../lib/session-list-messages";
+import type { SessionSearchIndexSummary } from "../types";
+import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
+import { useSessionAgentLabelOf } from "./use-session-display-title";
+import type { useSessionListComputers } from "./use-session-list-computers";
+import type { SessionListViewModel } from "./session-list-view-types";
+import { useSessionSearch, type SessionSearchResults } from "./use-session-search";
+
+/**
+ * What the messages add to a text in the list. `off`: they are not searched. `searching`: no row
+ * yet, and an answer can still bring one. `none`: every answer is here, and there is no row.
+ */
+export type SessionListMessageStatus = "off" | "searching" | "found" | "none";
+
+export interface SessionListMessages {
+  readonly status: SessionListMessageStatus;
+  /** Title matches that the groups of the list cannot read, because the text has filter words. */
+  readonly titles: readonly SessionListSearchRow[];
+  /** Sessions where only a message has the text, the best first. */
+  readonly messages: readonly SessionListSearchRow[];
+  /** A computer had more rows than it sent. */
+  readonly truncated: boolean;
+  /** The rows still answer an earlier text, so nothing opens from them. */
+  readonly busy: boolean;
+  /** Every result of the text, after the answers settle. `null` before that. */
+  readonly settledCount: number | null;
+  readonly index: SessionSearchIndexSummary | null;
+  readonly olderComputers: readonly string[];
+  /** Why a filter word of the text gave no result. */
+  readonly filterProblems: readonly string[];
+}
+
+const OFF: SessionListMessages = {
+  status: "off",
+  titles: [],
+  messages: [],
+  truncated: false,
+  busy: false,
+  settledCount: null,
+  index: null,
+  olderComputers: [],
+  filterProblems: [],
+};
+
+/** The search did not answer, so the list has its title matches alone. */
+const NO_ANSWER: SessionSearchIndexSummary = {
+  state: "unavailable",
+  indexed_sessions: 0,
+  total_sessions: 0,
+};
+
+const NO_COMPUTERS: ReturnType<typeof remoteMessageScopes> = new Map();
+
+type Computers = ReturnType<typeof useSessionListComputers>;
+
+/** The computers that the list shows now, without this one. */
+function listedComputers(multi: Computers | null): readonly ComputerSessionsSource[] {
+  if (multi === null) return [];
+  if (multi.scopedRemoteSource) return [multi.scopedRemoteSource];
+  return multi.multiComputerVisible ? multi.computerSources.sources : [];
+}
+
+/** All projects names the project of each row. A list of several computers names the computer. */
+function placeReader(
+  view: SessionListViewModel,
+  scoped: ComputerSessionsSource | null,
+  locale: Locale
+): SessionListRowNames["placeOf"] {
+  const names = new Map(scoped?.workspaces.map(({ id, name }) => [id, name] as const));
+  return (session, computer) => {
+    if (computer === undefined) return view.badgeOf?.(session).name;
+    if (scoped === null) {
+      return computer.offline
+        ? m.session_list_search_offline_computer({ computer: computer.name }, { locale })
+        : computer.name;
+    }
+    if (!view.allProjects) return undefined;
+    return computerWorkspaceBadgeIdentity(session.workspace_id, names, locale, { isRemote: true })
+      .name;
+  };
+}
+
+function messageStatus(
+  search: SessionSearchResults,
+  rows: number,
+  waiting: boolean
+): SessionListMessageStatus {
+  if (rows > 0) return "found";
+  return !waiting && (search.settled || search.failed) ? "none" : "searching";
+}
+
+/**
+ * Searches the messages of the sessions that the list shows: the same computers, the same shelf and
+ * the same filters, in any worktree. `text` is the text in the field, before it settles.
+ */
+export function useSessionListMessages(
+  view: SessionListViewModel,
+  multi: Computers | null,
+  text: string
+): SessionListMessages {
+  const locale = useLocale();
+  const agentLabelOf = useSessionAgentLabelOf();
+  const settledText = view.messageScopes ? (view.groupFilters.q?.trim() ?? "") : "";
+  const scoped = multi?.scopedRemoteSource ?? null;
+  const local = scoped === null ? (view.messageScopes ?? []) : [];
+  const remote =
+    settledText === ""
+      ? NO_COMPUTERS
+      : remoteMessageScopes(listedComputers(multi), multi?.dataScope ?? null, view);
+  const search = useSessionSearch({
+    text: settledText,
+    local,
+    remote: remote.size > 0 ? computer => remote.get(computer.id) ?? null : null,
+  });
+  // A label filter can leave no session to search, and then the titles decide alone.
+  if (settledText === "" || local.length + remote.size === 0) return OFF;
+
+  const names: SessionListRowNames = {
+    locale,
+    agentLabelOf,
+    placeOf: placeReader(view, scoped, locale),
+    ...(view.aggregate ? { ownerOf: view.ownerOf } : {}),
+  };
+  const titles = sessionListFilteredTitleRows(search, names);
+  const messages = sessionListMessageRows(search, settledText, names);
+  const waiting = text.trim() !== settledText;
+  const status = messageStatus(search, titles.length + messages.length, waiting);
+  return {
+    status,
+    titles,
+    messages,
+    truncated: search.truncated,
+    busy: waiting || search.stale,
+    settledCount: !waiting && search.settled ? search.sessions.length + messages.length : null,
+    index: search.failed ? NO_ANSWER : search.index,
+    olderComputers: search.olderComputers,
+    filterProblems: search.query.filters.flatMap(filter => {
+      const problem = sessionSearchFilterProblem(filter, locale);
+      return problem === null ? [] : [problem];
+    }),
+  };
+}

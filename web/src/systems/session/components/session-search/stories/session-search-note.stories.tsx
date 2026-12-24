@@ -41,6 +41,11 @@ export const Unavailable: Story = {
 /** A connected computer whose version has no message search. */
 export const OlderComputer: Story = { args: { olderComputers: ["devbox"] } };
 
+/** A filter word with a value that nobody has. */
+export const UnknownFilter: Story = {
+  args: { filterProblems: ["No project named “nope”"] },
+};
+
 /** The first search, before any answer. */
 export const FirstSearch: Story = {
   render: () => (

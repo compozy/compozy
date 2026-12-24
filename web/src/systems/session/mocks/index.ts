@@ -55,6 +55,13 @@ export {
   sessionSearchHandler,
   type SessionSearchHandlerOptions,
 } from "./session-search-handlers";
+export {
+  sessionListSearchHandlers,
+  sessionListSearchModels,
+  sessionListSearchPopulationFixture,
+  sessionListSearchProjects,
+  sessionListSearchWorkspacesHandler,
+} from "./session-list-search-fixtures";
 export { sessionListCatalogFixture, sessionListViewFixture } from "./session-list-view-fixtures";
 export {
   processesLeftRunningFixture,

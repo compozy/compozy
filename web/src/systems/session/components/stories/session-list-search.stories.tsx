@@ -1,127 +1,52 @@
 import { useLocale } from "@compozy/i18n/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { HttpResponse } from "msw";
-import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
 import { fn } from "storybook/test";
 
 import { storybookMswParameters } from "@/storybook/msw";
-import { compozyApiMock } from "@/storybook/openapi-msw";
 import { CenteredSurface } from "@/storybook/story-layout";
 import { AgentIdentityCatalogContext } from "@/systems/agent";
+import { computersListOptions } from "@/systems/computers/lib/query-options";
+import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
 import { SessionList } from "@/systems/session/components/session-list/session-list";
+import { SessionRuntimeCatalogContext } from "@/systems/session/hooks/use-session-catalog-metadata";
 import { DEFAULT_SESSION_LIST_FILTERS } from "@/systems/session/lib/session-list-filter";
 import { projectSessionGroup } from "@/systems/session/lib/session-list-groups";
+import { localMessageScopes } from "@/systems/session/lib/session-list-message-scopes";
 import type { SessionListShelf } from "@/systems/session/lib/session-list-shelf";
 import { sessionListGroupFiltersFor } from "@/systems/session/lib/session-list-view-helpers";
-import { sessionListViewFixture } from "@/systems/session/mocks";
-import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+import {
+  sessionListSearchHandlers,
+  sessionListSearchModels,
+  sessionListSearchPopulationFixture,
+  sessionListSearchProjects,
+  sessionListSearchWorkspacesHandler,
+  sessionListViewFixture,
+} from "@/systems/session/mocks";
 import { agentCatalog } from "@/systems/session/mocks/session-list-declutter-fixtures";
 import { sessionLifecycleActionsFixture } from "@/systems/session/mocks/session-row-fixtures";
-import type { SessionPayload } from "@/systems/session/types";
+import { enableAllProjects, workspaceBadgeIdentity } from "@/systems/workspace";
+import { handlers as workspaceHandlers } from "@/systems/workspace/mocks";
 
 /**
- * The session list's search, on the production `SessionList` over a mocked catalog. The field is
- * live: the text also finds archived sessions and sessions in Later, in their own project, and a
- * search on a shelf stays there until its last row carries the text to every session.
+ * The session list's search, on the production `SessionList` over a mocked daemon. The field is
+ * live: titles stay in their project, archived sessions and sessions in Later included, and the
+ * sessions where only a message has the text come below them, in "In messages".
  */
 
-const PROJECTS = [
-  { id: "ws_compozy", name: "compozy" },
-  { id: "ws_worqio", name: "worqio-platform" },
-];
+const LENS = { profile: "default" };
+const PROJECT_NAMES = new Map(sessionListSearchProjects.map(({ id, name }) => [id, name]));
+const AGENTS = agentCatalog();
+const RUNTIME_CATALOG = { providers: undefined, models: sessionListSearchModels };
+const FOLDED = ["search-merge", "search-filters"];
 
-const DAY = 24 * 60;
-const NOW = Date.now();
-const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
-
-function session(
-  id: string,
-  name: string,
-  workspaceId: string,
-  minutes: number,
-  patch: Partial<SessionPayload> = {}
-): SessionPayload {
-  return {
-    ...primarySessionFixture,
-    lineage: undefined,
-    id,
-    name,
-    workspace_id: workspaceId,
-    agent_name: "code_implementer",
-    runtime: {
-      status: "ready",
-      transition: "initial_bind",
-      effective: { provider: "codex", model: "gpt-6.2-sol", reasoning_effort: "high" },
-      selection_revision: 0,
-    },
-    state: "active",
-    badge: "idle",
-    archived_at: null,
-    pull_request: null,
-    linked_work: null,
-    created_at: ago(minutes + 40),
-    updated_at: ago(minutes),
-    ...patch,
-  };
+/** The linked computer of the registry, which the shell reads before a list opens. */
+function LinkedComputer({ children }: { children: ReactNode }) {
+  const client = useQueryClient();
+  useState(() => client.setQueryData(computersListOptions().queryKey, DEFAULT_COMPUTERS_LIST));
+  return children;
 }
-
-const archived = (minutes: number): Partial<SessionPayload> => ({
-  state: "stopped",
-  badge: "done",
-  archived_at: ago(minutes - 5),
-});
-
-const SESSIONS: readonly SessionPayload[] = [
-  session("search-archive", "Archived list shows children flat", "ws_compozy", 4, {
-    badge: "waiting-for-input",
-  }),
-  session("search-filter", "Ship the session list Filter", "ws_compozy", 30, { badge: "running" }),
-  session("search-migration", "Fix migration 0385 zero-row update", "ws_worqio", 12, {
-    badge: "running",
-  }),
-  session("search-raise", "Raise the gateway timeout for live sockets", "ws_worqio", 2 * DAY, {
-    later: {
-      parked_at: ago(2 * DAY),
-      reason: "Wait for the staging window",
-      return_at: new Date(NOW + 2 * DAY * 60_000).toISOString(),
-      pending_messages: 0,
-    },
-  }),
-  session("search-runbook", "Runbook: gateway timeouts and retries", "ws_worqio", 9 * DAY, {
-    ...archived(9 * DAY),
-    agent_name: "docs-writer",
-  }),
-  session("search-seed", "Build the staging seed for new modules", "ws_worqio", 10 * DAY, {
-    ...archived(10 * DAY),
-  }),
-];
-
-/** `exclude` hides the flagged rows, `only` keeps them alone, and `include` keeps every row. */
-function inPopulation(mode: string | null, flagged: boolean): boolean {
-  if (mode === "include") return true;
-  return mode === "only" ? flagged : !flagged;
-}
-
-function population(archive: string | null, later: string | null): SessionPayload[] {
-  return SESSIONS.filter(
-    row => inPopulation(archive, row.archived_at !== null) && inPopulation(later, row.later != null)
-  );
-}
-
-const catalogHandler = compozyApiMock.get("/api/sessions", ({ request }) => {
-  const query = new URL(request.url).searchParams;
-  const words = (query.get("q") ?? "").toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  const workspaceId = query.get("workspace_id");
-  const sessions = population(query.get("archive"), query.get("later")).filter(
-    row =>
-      (!workspaceId || row.workspace_id === workspaceId) &&
-      words.every(word => (row.name ?? "").toLocaleLowerCase().includes(word))
-  );
-  return HttpResponse.json({
-    sessions,
-    page: { has_more: false, limit: 100, total: sessions.length },
-  });
-});
 
 function SessionListSearchStory({
   text = "",
@@ -139,44 +64,58 @@ function SessionListSearchStory({
     shelf,
     DEFAULT_SESSION_LIST_FILTERS
   );
-  const rows = population(groupFilters.archive ?? null, groupFilters.later ?? null);
-  const groups = PROJECTS.flatMap(project => {
-    const all = rows.filter(row => row.workspace_id === project.id).length;
+  const rows = sessionListSearchPopulationFixture(groupFilters.archive, groupFilters.later);
+  const groups = sessionListSearchProjects.flatMap(({ id }) => {
+    const all = rows.filter(row => row.workspace_id === id).length;
     if (all === 0) return [];
     return projectSessionGroup(
-      project.id,
+      id,
       { all, working: 0, needs_you: 0 },
-      { workspaces: PROJECTS, lens: { profile: "default" } },
+      { workspaces: sessionListSearchProjects, lens: LENS },
       locale
     );
   });
-  const catalog = agentCatalog();
   return (
-    <AgentIdentityCatalogContext value={() => catalog}>
-      <div className="flex h-160 w-90 overflow-hidden rounded-lg border border-line bg-canvas-soft">
-        <SessionList
-          sessions={[]}
-          disconnected={false}
-          collapsedThreadIds={[]}
-          subagentThreadIds={[]}
-          view={sessionListViewFixture({
-            storedGroupBy: "project",
-            groupBy: "project",
-            groupByOptions: ["none", "project"],
-            groups,
-            groupFilters,
-            search,
-            setSearch,
-            shelf,
-            setShelf,
-          })}
-          onThreadBranchChange={fn()}
-          onSelectSession={fn()}
-          onNewSession={fn()}
-          sessionActions={sessionLifecycleActionsFixture()}
-          testIdPrefix="list-search"
-        />
-      </div>
+    <AgentIdentityCatalogContext value={() => AGENTS}>
+      <SessionRuntimeCatalogContext value={() => RUNTIME_CATALOG}>
+        <div className="flex h-160 w-90 overflow-hidden rounded-lg border border-line bg-canvas-soft">
+          <SessionList
+            sessions={[]}
+            disconnected={false}
+            collapsedThreadIds={FOLDED}
+            subagentThreadIds={[]}
+            currentSessionId="search-archive"
+            view={sessionListViewFixture({
+              storedGroupBy: "project",
+              groupBy: "project",
+              groupByOptions: ["none", "project"],
+              computers: "together",
+              allProjects: true,
+              badgeOf: session =>
+                workspaceBadgeIdentity(session.workspace_id, PROJECT_NAMES, locale),
+              groups,
+              groupFilters,
+              messageScopes: localMessageScopes({
+                scope: { kind: "all" },
+                lens: LENS,
+                shelf,
+                filters: groupFilters,
+                labelView: undefined,
+                labelSources: undefined,
+              }),
+              search,
+              setSearch,
+              shelf,
+              setShelf,
+            })}
+            onThreadBranchChange={fn()}
+            onSelectSession={fn()}
+            onNewSession={fn()}
+            sessionActions={sessionLifecycleActionsFixture()}
+            testIdPrefix="list-search"
+          />
+        </div>
+      </SessionRuntimeCatalogContext>
     </AgentIdentityCatalogContext>
   );
 }
@@ -186,7 +125,7 @@ const meta: Meta<typeof SessionListSearchStory> = {
   component: SessionListSearchStory,
   parameters: {
     layout: "fullscreen",
-    ...storybookMswParameters({ session: [catalogHandler] }),
+    ...storybookMswParameters({ session: sessionListSearchHandlers() }),
   },
   decorators: [
     Story => (
@@ -200,9 +139,14 @@ const meta: Meta<typeof SessionListSearchStory> = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The titles that hold the words, in their project: one is in Later and one is archived. */
+/** Titles in their project, one in Later and one archived, then "In messages". */
 export const Results: Story = {
   args: { text: "gateway timeout" },
+};
+
+/** No title has the words, so "In messages" is alone. */
+export const MessageOnly: Story = {
+  args: { text: "scroll position" },
 };
 
 /** On the Archived shelf the search stays there, and the last row carries it to every session. */
@@ -218,7 +162,44 @@ export const LaterShelf: Story = {
 /** No text: the list as it is without a search. */
 export const NoText: Story = {};
 
-/** No session holds the text, so the list names it. */
+/** The first build of the index: the rows that are ready show, with the progress above them. */
+export const Building: Story = {
+  args: { text: "gateway timeout" },
+  parameters: storybookMswParameters({
+    session: sessionListSearchHandlers({
+      index: { state: "building", indexed_sessions: 1_240, total_sessions: 5_200 },
+    }),
+  }),
+};
+
+/** The index cannot answer, so the titles answer alone. */
+export const Unavailable: Story = {
+  args: { text: "gateway timeout" },
+  parameters: storybookMswParameters({
+    session: sessionListSearchHandlers({
+      index: { state: "unavailable", indexed_sessions: 0, total_sessions: 5_200 },
+    }),
+  }),
+};
+
+/** A linked computer whose version has no message search. */
+export const OlderComputer: Story = {
+  args: { text: "gateway timeout" },
+  beforeEach: () => enableAllProjects(),
+  parameters: storybookMswParameters({
+    session: sessionListSearchHandlers({ olderComputers: true }),
+    workspace: [sessionListSearchWorkspacesHandler, ...workspaceHandlers],
+  }),
+  decorators: [
+    Story => (
+      <LinkedComputer>
+        <Story />
+      </LinkedComputer>
+    ),
+  ],
+};
+
+/** No title and no message has the text, so the list names it. */
 export const NoMatch: Story = {
   args: { text: "kubernetes" },
 };

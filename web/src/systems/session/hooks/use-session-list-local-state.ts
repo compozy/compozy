@@ -3,7 +3,9 @@ import { useRef, useState } from "react";
 
 import { buildSessionListThreads } from "../lib/session-list-threads";
 import type { SessionPayload, WorkspaceFolderPayload } from "../types";
+import type { useSessionListComputers } from "./use-session-list-computers";
 import type { SessionFolderDialogState } from "./use-session-list-folder-layout";
+import { useSessionListMessages } from "./use-session-list-messages";
 import type { SessionListViewModel } from "./use-session-list-view";
 import { useSubagentContextSessions } from "./use-subagent-context-sessions";
 import { useSessionAgentLabelOf } from "./use-session-display-title";
@@ -28,10 +30,12 @@ export function useSessionListLocalState(lens: string) {
   };
 }
 
+/** The text of the list, with the threads and the messages that it finds. */
 export function useSessionListSearch(
-  view: Pick<SessionListViewModel, "search" | "selectionKey" | "shelf" | "filtering">,
+  view: SessionListViewModel,
   sessions: readonly SessionPayload[],
-  revealedSession: SessionPayload | null | undefined
+  revealedSession: SessionPayload | null | undefined,
+  multi: ReturnType<typeof useSessionListComputers> | null
 ) {
   const locale = useLocale();
 
@@ -55,5 +59,16 @@ export function useSessionListSearch(
     locale
   );
 
-  return { ...local, activeSearch, normalizedFilter, listed, threads, searchInputRef };
+  const messages = useSessionListMessages(view, multi, activeSearch);
+
+  return {
+    ...local,
+    activeSearch,
+    setSearch: view.setSearch ?? local.setFilter,
+    normalizedFilter,
+    listed,
+    threads,
+    messages,
+    searchInputRef,
+  };
 }
