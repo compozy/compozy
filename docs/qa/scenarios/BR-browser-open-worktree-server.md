@@ -38,6 +38,8 @@ Browser Quality · S12 · US-015, US-022 · E2E-013
 17. Start two servers in the same session. Verify its name on both rows. Switch projects and verify isolation.
 18. Open the address of a local server that does not run. Verify **Waiting for** with that address and **Stop**.
     - Read the tab as JSON. Verify the address and the start time in `waiting_for_server`.
+    - Compare the `Waiting` line of `compozy browser get <tab-id>` with the JSON timestamp in local time.
+    - Repeat with `COMPOZY_LANG=pt-BR` and verify the `Aguardando` line.
     - Switch control during the wait. Start the server. Verify that the page opens one time without another action.
     - Stop the server, reload the page and select **Stop**. Start the server. Verify that the page does not open alone and that **Retry** opens it.
     - With a second viewer that only reads, verify the same card without **Stop**.

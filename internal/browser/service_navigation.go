@@ -265,6 +265,8 @@ func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
 }
 
 type tabNavigation struct {
+	paint           *paintFence
+	blankDocument   uint64
 	certificates    tabCertificates
 	wait            *serverRetry
 	waited          uint64
@@ -435,7 +437,7 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 	case cdpPageFrameNavigated:
 		if p.Frame.ParentID == "" {
 			t.settleLocked(p.Frame.LoaderID, false)
-			t.nav.document++
+			t.commitStreamLocked(p)
 			t.pageContext = 0
 			t.iconVersion++
 			t.info.FaviconURL = ""

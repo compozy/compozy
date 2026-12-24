@@ -13,7 +13,12 @@ import {
   prepareBrowserAgents,
   typeAtFocus,
 } from "../browser-agents";
-import { choosePageMenuItem, clickPage, showDesktopPage } from "../browser-guest";
+import {
+  choosePageMenuItem,
+  clickPage,
+  desktopPageOnScreen,
+  showDesktopPage,
+} from "../browser-guest";
 import {
   foreground,
   openSessionPage,
@@ -23,6 +28,7 @@ import {
 } from "../browser-pages";
 import { expect, test, type DesktopInstance } from "../fixtures";
 import { completeOnboarding, ensureProjectWorkspaceID } from "../helpers";
+import { startPageServer } from "../page-server";
 import {
   browserPageOnScreen,
   browserStripTab,
@@ -718,5 +724,337 @@ test.describe("A page that the app hosts", () => {
     expect(result.late).toEqual([]);
     expect(received).toBe(result.typed);
     expect(result.slowest).toBeLessThan(250);
+  });
+
+  /** Types in the frame that has the keyboard at each key, as the keyboard does. */
+  const typeWithKeyboard = (desktop: DesktopInstance, contentsId: number, text: string) =>
+    desktop.app.evaluate(
+      async ({ webContents }, typing) => {
+        const guest = webContents.fromId(typing.contentsId);
+        const shell = guest?.hostWebContents;
+        if (!guest || !shell) throw new Error("The page has no contents.");
+        for (const keyCode of typing.text) {
+          for (const type of ["keyDown", "char", "keyUp"] as const)
+            (guest.focusedFrame ? guest : shell).sendInputEvent({ type, keyCode });
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+      },
+      { contentsId, text }
+    );
+
+  // E2E-008
+  test("keeps each key of the operator while an agent types in a page", async ({
+    launchDesktop,
+  }) => {
+    // The page is busy after a press, so the operator can type before the agent sends its text.
+    site.serve(
+      "/form",
+      `<input id="name"><input id="slow"><script>
+        document.querySelector("#slow").addEventListener("mousedown", () => {
+          const end = performance.now() + 300;
+          while (performance.now() < end);
+        });
+      </script>`
+    );
+    const { composer, desktop, page, product, subagent, tabId } = await openSessionPage(
+      launchDesktop,
+      { site, agents },
+      "/form"
+    );
+    const value = (id: string) =>
+      inPage<string>(desktop, page, `document.querySelector("#${id}").value`);
+    toolOutput(
+      await subagent.call("wait", { tab_id: tabId, control_available: true, timeout_ms: 45_000 })
+    );
+    await focusProduct(desktop, product);
+    await composer.click();
+    await expect(composer).toBeFocused();
+
+    const sentence = "thequickbrownfoxjumpsoverthelazydogatnoonagainand".padEnd(50, "z").repeat(10);
+    expect(sentence).toHaveLength(500);
+    const typing = typeWithKeyboard(desktop, page, sentence);
+    await expect(composer).toHaveText(/^thequick/u);
+    const fill = subagent.call("act", {
+      tab_id: tabId,
+      action: "fill",
+      selector: "#name",
+      text: "Ada Lovelace",
+      timeout_ms: 45_000,
+    });
+    await typing;
+    // The agent waits for the pause.
+    expect(await value("name")).toBe("");
+    toolOutput(await fill);
+    expect(await value("name")).toBe("Ada Lovelace");
+    await expect(composer).toHaveText(sentence);
+    await expect(composer).toBeFocused();
+
+    // The first key arrives while the press of the agent is on its way.
+    const later = "alphabet";
+    const slow = await inPage<{ x: number; y: number }>(
+      desktop,
+      page,
+      `(() => {
+        const box = document.querySelector("#slow").getBoundingClientRect();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      })()`
+    );
+    await desktop.app.evaluate(
+      ({ webContents }, { contentsId, text }) => {
+        const guest = webContents.fromId(contentsId);
+        const shell = guest?.hostWebContents;
+        if (!guest || !shell) throw new Error("The page has no contents.");
+        const start = async (_event: Electron.Event, mouse: Electron.MouseInputEvent) => {
+          if (mouse.type !== "mouseDown") return;
+          guest.removeListener("before-mouse-event", start);
+          for (const keyCode of text) {
+            await new Promise(resolve => setTimeout(resolve, 10));
+            for (const type of ["keyDown", "char", "keyUp"] as const)
+              (guest.focusedFrame ? guest : shell).sendInputEvent({ type, keyCode });
+          }
+        };
+        guest.on("before-mouse-event", start);
+      },
+      { contentsId: page, text: later }
+    );
+    const stopped = await subagent.call("act", {
+      tab_id: tabId,
+      action: "type",
+      ...slow,
+      text: "Ada Lovelace",
+      timeout_ms: 45_000,
+    });
+    expect(stopped.isError).toBe(true);
+    expect(JSON.stringify(stopped.content)).toContain("browser_operator_typing");
+    expect(stopped.structuredContent).toMatchObject({
+      effect_may_have_committed: true,
+      retryable: false,
+    });
+    await expect(composer).toHaveText(sentence + later);
+    expect(await value("slow")).toBe("");
+
+    // Another window has the focus. The agent types, and the app stays behind that window.
+    const other = await desktop.app.evaluate(({ BrowserWindow }) => {
+      const window = new BrowserWindow({ width: 320, height: 240 });
+      return window.id;
+    });
+    const focused = () =>
+      desktop.app.evaluate(({ BrowserWindow }, id) => {
+        const window = BrowserWindow.fromId(id);
+        return window?.isFocused() === true && BrowserWindow.getFocusedWindow()?.id === id;
+      }, other);
+    await expect
+      .poll(async () => {
+        await desktop.app.evaluate(({ BrowserWindow }, id) => {
+          BrowserWindow.fromId(id)?.focus();
+        }, other);
+        return focused();
+      })
+      .toBe(true);
+    toolOutput(
+      await subagent.call("act", {
+        tab_id: tabId,
+        action: "fill",
+        selector: "#name",
+        text: "Grace Hopper",
+        timeout_ms: 45_000,
+      })
+    );
+    expect(await value("name")).toBe("Grace Hopper");
+    expect(await focused()).toBe(true);
+  });
+
+  // E2E-009
+  test("shows each dialog of a page once and leaves the page one time", async ({
+    launchDesktop,
+  }) => {
+    const requests: string[] = [];
+    const server = await startPageServer(
+      createServer(async (request, response) => {
+        let body = "";
+        for await (const part of request) body += String(part);
+        requests.push([request.method, request.url, body].join(" ").trim());
+        response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        response.end(
+          request.url === "/notes"
+            ? `<!doctype html><title>notes</title>
+              <button id="alert" onclick="alert('Draft saved'); document.title = 'read'">Alert</button>
+              <button id="confirm" onclick="document.title = confirm('Delete the draft?')">Confirm</button>
+              <button id="prompt" onclick="document.title = prompt('Name the draft', 'Draft 1')">Prompt</button>
+              <form method="post" action="/saved">
+                <input name="note" value="Buy milk"><button id="save">Save</button>
+              </form>
+              <script>addEventListener("beforeunload", event => event.preventDefault());</script>`
+            : `<!doctype html><title>${request.url}</title>`
+        );
+      })
+    );
+    try {
+      const desktop = await launchDesktop({ environment: foreground });
+      // The app of an operator would show these boxes over CompozyOS.
+      await desktop.app.evaluate(({ dialog }) => {
+        const boxes: unknown[] = [];
+        Object.assign(globalThis, { nativeBoxes: boxes });
+        dialog.showMessageBox = (...args: unknown[]) => {
+          boxes.push(args.at(-1));
+          return Promise.resolve({ response: 0, checkboxChecked: false });
+        };
+      });
+      const { browser, pages, product, runtime, workspaceId } = await openWorkspacePages(
+        desktop,
+        server,
+        "/start"
+      );
+      const [tab = ""] = pages;
+      const page = await showDesktopPage(product, browser, tab, "/start");
+      const address = browser.getByRole("combobox", { name: "Address", exact: true });
+      const visit = async (pathname: string) => {
+        await address.fill(server.url(pathname));
+        await address.press("Enter");
+      };
+      const dialog = product.getByRole("dialog");
+      const answer = async (text: string, button: string) => {
+        await expect(dialog).toHaveCount(1);
+        await expect(dialog).toContainText(text);
+        await dialog.getByRole("button", { name: button, exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+      };
+      const title = () => inPage<string>(desktop, page, "document.title");
+      const count = (request: string) => requests.filter(entry => entry === request).length;
+
+      await visit("/notes");
+      await desktopPageOnScreen(product, tab, "/notes");
+      await clickPage(desktop, page, "#alert");
+      await answer("Draft saved", "OK");
+      await expect.poll(title).toBe("read");
+      await clickPage(desktop, page, "#confirm");
+      await answer("Delete the draft?", "OK");
+      await expect.poll(title).toBe("true");
+      await clickPage(desktop, page, "#confirm");
+      await answer("Delete the draft?", "Cancel");
+      await expect.poll(title).toBe("false");
+      await clickPage(desktop, page, "#prompt");
+      const response = dialog.getByRole("textbox", { name: "Response" });
+      await expect(response).toHaveValue("Draft 1");
+      await response.fill("Groceries");
+      await answer("Name the draft", "OK");
+      await expect.poll(title).toBe("Groceries");
+
+      const leaving = "Leave this page?";
+      await browser.getByRole("button", { name: "Reload", exact: true }).click();
+      await answer(leaving, "Stay");
+      expect(count("GET /notes")).toBe(1);
+      await browser.getByRole("button", { name: "Reload", exact: true }).click();
+      await answer(leaving, "Leave");
+      await expect.poll(title).toBe("notes");
+      expect(count("GET /notes")).toBe(2);
+
+      // Chromium asks only for a page that the operator used.
+      await clickPage(desktop, page, "input");
+      await visit("/list");
+      await answer(leaving, "Leave");
+      await desktopPageOnScreen(product, tab, "/list");
+      expect(count("GET /list")).toBe(1);
+
+      await visit("/notes");
+      await desktopPageOnScreen(product, tab, "/notes");
+      const position = () =>
+        desktop.app.evaluate(
+          ({ webContents }, id) => webContents.fromId(id)?.navigationHistory.getActiveIndex(),
+          page
+        );
+      const before = await position();
+      await clickPage(desktop, page, "input");
+      await browser.getByRole("button", { name: "Back", exact: true }).click();
+      await answer(leaving, "Leave");
+      await desktopPageOnScreen(product, tab, "/list");
+      expect(await position()).toBe((before ?? 0) - 1);
+
+      await visit("/notes");
+      await desktopPageOnScreen(product, tab, "/notes");
+      await clickPage(desktop, page, "#save");
+      await answer(leaving, "Leave");
+      await expect(
+        browser.getByText("You can leave now. Repeat your last action on the page.")
+      ).toBeVisible();
+      const saved = () => requests.filter(entry => entry.includes("/saved"));
+      expect(saved()).toEqual([]);
+      await clickPage(desktop, page, "#save");
+      await desktopPageOnScreen(product, tab, "/saved");
+      expect(saved()).toEqual(["POST /saved note=Buy+milk"]);
+      await expect(dialog).toHaveCount(0);
+
+      await visit("/notes");
+      await desktopPageOnScreen(product, tab, "/notes");
+      await clickPage(desktop, page, "#alert");
+      await expect(dialog).toContainText("Draft saved");
+      const pagePath = `/api/workspaces/${encodeURIComponent(workspaceId)}/browsers/${tab}`;
+      await runtime.requestJSON(pagePath, { method: "DELETE" });
+      await expect(product.locator(`[data-browser-guest="${tab}"]`)).toHaveCount(0);
+      await expect(dialog).toHaveCount(0);
+      expect(
+        await desktop.app.evaluate(
+          ({ webContents }, id) => webContents.fromId(id) === undefined,
+          page
+        )
+      ).toBe(true);
+      expect(
+        await desktop.app.evaluate(
+          () => (globalThis as unknown as { nativeBoxes: unknown[] }).nativeBoxes
+        )
+      ).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  // E2E-012
+  test("signs in to a site with HTTP authentication", async ({ launchDesktop }) => {
+    const answers: string[] = [];
+    const server = await startPageServer(
+      createServer((request, response) => {
+        const [, given = ""] = request.headers.authorization?.split(" ") ?? [];
+        const credentials = Buffer.from(given, "base64").toString();
+        if (request.url === "/orders") answers.push(credentials);
+        const known = credentials === "ada:correct horse";
+        response.writeHead(known ? 200 : 401, {
+          "content-type": "text/html; charset=utf-8",
+          ...(known ? {} : { "www-authenticate": 'Basic realm="Orders"' }),
+        });
+        response.end(`<!doctype html><title>orders</title><p>${known ? "Order 817" : "No access"}`);
+      })
+    );
+    try {
+      const desktop = await launchDesktop({ environment: foreground });
+      const { browser, pages, product } = await openWorkspacePages(desktop, server, "/orders");
+      const [tab = ""] = pages;
+      const dialog = product.getByRole("dialog", {
+        name: `Sign in to ${new URL(server.url("/")).host}`,
+      });
+      const username = dialog.getByRole("textbox", { name: "Username" });
+      const password = dialog.getByLabel("Password", { exact: true });
+      const signIn = async (secret: string) => {
+        await expect(username).toHaveValue("");
+        await username.fill("ada");
+        await password.fill(secret);
+        await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
+      };
+
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      const page = await showDesktopPage(product, browser, tab, "/orders");
+      const text = () => inPage<string>(desktop, page, "document.body.textContent");
+      expect(await text()).toBe("No access");
+      await expect(dialog).toHaveCount(0);
+
+      await browser.getByRole("button", { name: "Reload", exact: true }).click();
+      await signIn("wrong horse");
+      await expect.poll(() => answers.at(-1)).toBe("ada:wrong horse");
+      await signIn("correct horse");
+      await expect.poll(text).toBe("Order 817");
+      await expect(dialog).toHaveCount(0);
+      expect(answers.filter(Boolean)).toEqual(["ada:wrong horse", "ada:correct horse"]);
+    } finally {
+      await server.close();
+    }
   });
 });

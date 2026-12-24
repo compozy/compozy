@@ -91,10 +91,23 @@ export class GuestFence {
     this.#interrupted.clear();
     for (const [key, input] of this.#late) {
       this.#late.delete(key);
-      this.#send(input.method, input.release).catch(() => {
-        // The next fence tries again if the debugger detached.
-        if (!this.#held.has(key)) this.#held.set(key, input);
-      });
+      this.#end(key, input);
+    }
+  }
+
+  #end(key: string, input: HeldInput) {
+    this.#send(input.method, input.release).catch(() => {
+      // The next fence tries again if the debugger detached.
+      if (!this.#held.has(key)) this.#held.set(key, input);
+    });
+  }
+
+  /** Ends each held press without a wait for the page, because the writer has no more time. */
+  interrupt(): void {
+    for (const [key, input] of this.#held) {
+      this.#held.delete(key);
+      if (this.#dialog) this.#late.set(key, input);
+      else this.#end(key, input);
     }
   }
 

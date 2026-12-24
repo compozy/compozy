@@ -122,7 +122,7 @@ func (t *liveTab) notifyNavigation() {
 	}
 	if changed && t.hub != nil {
 		if committed {
-			t.broadcastMedia(map[string]string{fieldType: "navigation"})
+			t.announceDocument(next.document)
 			return
 		}
 		for _, v := range t.hub.Viewers() {

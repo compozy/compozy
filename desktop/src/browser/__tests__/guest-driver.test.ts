@@ -4,6 +4,8 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { BrowserChord } from "../browser-keymap";
 import { type Command, GuestDriver, type GuestOptions } from "../guest-driver";
+import { InputLeases } from "../input-lease";
+import { PageLease } from "../page-lease";
 
 function makeGuest(
   sendCommand: (method: string, params: unknown) => Promise<unknown>,
@@ -1029,5 +1031,233 @@ describe("keys of the web shell (UT-023)", () => {
     expect(guest.type({ ...press("KeyL", row.modifiers), key: row.typed })).toBe(true);
     expect(guest.type({ ...press("KeyL", row.modifiers), key: row.command })).toBe(false);
     expect(guest.shortcuts()).toHaveLength(1);
+  });
+});
+
+// UT-034, UT-035, UT-036 and UT-061, the desktop part.
+describe("the keyboard during an agent action", () => {
+  const key = { ...command, method: "Input.dispatchKeyEvent" };
+  const text = { ...command, method: "Input.insertText", params: { text: "agent" } };
+  const mouse = { ...command, method: "Input.dispatchMouseEvent" };
+
+  function typingApp() {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const shellId = 1;
+    let keyboard = shellId;
+    const product = Object.assign(new EventEmitter(), {
+      id: shellId,
+      isDestroyed: () => false,
+      sendInputEvent: vi.fn(),
+      focusedFrame: null,
+    });
+    const leases = new InputLeases(product as unknown as WebContents);
+    onTestFinished(() => leases.close());
+
+    function openPage(id: number) {
+      const send = vi.fn(async (_method: string, _params: unknown) => ({}));
+      let lease: PageLease | undefined;
+      const { contents, driver, emit } = makeGuest(send, { lease: () => lease?.lease });
+      Object.defineProperties(contents, {
+        id: { value: id },
+        focusedFrame: { get: () => (keyboard === id ? {} : null) },
+      });
+      leases.add({
+        contents: contents as unknown as WebContents,
+        releaseInput: () => driver.interruptInput(),
+        moveKeyboard: toPage => {
+          keyboard = toPage ? id : shellId;
+        },
+      });
+      const page = new PageLease(leases, id, emit);
+      lease = page;
+      driver.setAgentActive(true);
+      return { contents, driver, emit, page, send };
+    }
+
+    /** The operator presses a key. It tells if the app stopped the key there. */
+    function press(contents: EventEmitter, name: string): boolean {
+      const event = { preventDefault: vi.fn() };
+      const none = { alt: false, control: false, meta: false, shift: false };
+      contents.emit("before-input-event", event, { type: "keyDown", key: name, ...none });
+      return event.preventDefault.mock.calls.length > 0;
+    }
+
+    return {
+      openPage,
+      press,
+      product,
+      keyboard: () => keyboard,
+      useShell: () => {
+        keyboard = shellId;
+      },
+    };
+  }
+
+  const granted = (request_id: string) => ["input_lease_res", { request_id, ok: true }];
+  const refused = (request_id: string, reason: string) => [
+    "input_lease_res",
+    { request_id, ok: false, reason },
+  ];
+
+  async function openedPage() {
+    const app = typingApp();
+    const opened = app.openPage(2);
+    void opened.page.request("action", 10_000);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(opened.emit).toHaveBeenCalledExactlyOnceWith(...granted("action"));
+    expect(app.keyboard()).toBe(2);
+    opened.emit.mockClear();
+    return { ...app, ...opened };
+  }
+
+  it("waits for two seconds without a key of the operator outside the page", async () => {
+    const { keyboard, openPage, press, product } = typingApp();
+    const { contents, emit, page } = openPage(2);
+    press(product, "a");
+    void page.request("first", 10_000);
+    await vi.advanceTimersByTimeAsync(1_990);
+    expect(emit).not.toHaveBeenCalled();
+    expect(keyboard()).toBe(product.id);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(emit).toHaveBeenLastCalledWith(...granted("first"));
+    page.end("first");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(keyboard()).toBe(product.id);
+
+    press(contents, "a");
+    void page.request("second", 10_000);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(emit).toHaveBeenLastCalledWith(...granted("second"));
+  });
+
+  it("refuses the lease when the operator types until the deadline", async () => {
+    const { keyboard, openPage, press, product } = typingApp();
+    const { emit, page, send } = openPage(2);
+    press(product, "a");
+    void page.request("action", 3_000);
+    for (let second = 0; second < 3; second++) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      press(product, "a");
+    }
+    expect(emit).toHaveBeenCalledExactlyOnceWith(...refused("action", "operator_typing"));
+    expect(send).not.toHaveBeenCalled();
+    expect(keyboard()).toBe(product.id);
+  });
+
+  it("serves one page at a time, after the keyboard is back", async () => {
+    const { keyboard, openPage } = typingApp();
+    const first = openPage(2);
+    const second = openPage(3);
+    void first.page.request("first", 10_000);
+    void second.page.request("second", 10_000);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(first.emit).toHaveBeenLastCalledWith(...granted("first"));
+    expect(second.emit).not.toHaveBeenCalled();
+    expect(keyboard()).toBe(2);
+    first.page.end("first");
+    expect(keyboard()).toBe(1);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(second.emit).toHaveBeenLastCalledWith(...granted("second"));
+    expect(keyboard()).toBe(3);
+  });
+
+  it.each([
+    {
+      action: "fill",
+      before: { ...key, params: { type: "rawKeyDown", key: "a", commands: ["selectAll"] } },
+      release: { type: "keyUp", key: "a", modifiers: 0 },
+      after: text,
+    },
+    {
+      action: "press",
+      before: { ...key, params: { type: "keyDown", key: "Enter" } },
+      release: { type: "keyUp", key: "Enter", modifiers: 0 },
+      after: { ...key, params: { type: "keyDown", key: "b" } },
+    },
+  ])("gives the first key of the operator to the shell during a $action", async step => {
+    const { contents, driver, emit, keyboard, press, product, send } = await openedPage();
+    await driver.call(step.before);
+    send.mockClear();
+    emit.mockClear();
+
+    expect(press(contents, "x")).toBe(true);
+    // The page gets the release while it still has the keyboard.
+    expect(send).toHaveBeenCalledExactlyOnceWith(key.method, step.release);
+    expect(emit).toHaveBeenCalledExactlyOnceWith("input_lease_lost", {
+      request_id: "action",
+      reason: "operator_typing",
+    });
+    await driver.call(step.after);
+    expect(emit).toHaveBeenLastCalledWith("cdp_reply", {
+      request_id: "r",
+      error: "Browser command failed.",
+    });
+    await driver.call({ ...key, params: { type: "keyUp", key: "a" } });
+    expect(emit).toHaveBeenLastCalledWith("cdp_reply", { request_id: "r", result: {} });
+    expect(send).toHaveBeenCalledOnce();
+
+    await vi.advanceTimersByTimeAsync(10);
+    expect(keyboard()).toBe(product.id);
+    const event = { keyCode: "x", modifiers: [] };
+    expect(product.sendInputEvent.mock.calls).toEqual([
+      [{ ...event, type: "keyDown" }],
+      [{ ...event, type: "char" }],
+      [{ ...event, type: "keyUp" }],
+    ]);
+  });
+
+  it("keeps the order of the keys that arrive during the return", async () => {
+    const { contents, press, product } = await openedPage();
+    expect(press(contents, "a")).toBe(true);
+    expect(press(product, "b")).toBe(true);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(press(product, "c")).toBe(false);
+    const typed = product.sendInputEvent.mock.calls.filter(([event]) => event.type === "char");
+    expect(typed.map(([event]) => event.keyCode)).toEqual(["a", "b"]);
+  });
+
+  it("sends no text after a click of the operator moved the keyboard", async () => {
+    const { driver, emit, send, useShell } = await openedPage();
+    useShell();
+    await driver.call(text);
+    expect(send).not.toHaveBeenCalled();
+    expect(emit).toHaveBeenCalledWith("input_lease_lost", {
+      request_id: "action",
+      reason: "operator_typing",
+    });
+  });
+
+  it("sends no key or text of an agent without a lease", async () => {
+    const { openPage } = typingApp();
+    const { driver, send } = openPage(2);
+    await driver.call(text);
+    await driver.call({ ...key, params: { type: "keyDown", key: "a" } });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("ends a lease after five seconds and gives the keyboard back", async () => {
+    const { driver, emit, keyboard, product, send } = await openedPage();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(emit).toHaveBeenCalledExactlyOnceWith("input_lease_lost", {
+      request_id: "action",
+      reason: "cancelled",
+    });
+    expect(keyboard()).toBe(product.id);
+    await driver.call({ ...mouse, params: { type: "mousePressed", button: "left" } });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("ends the wait at once when the call is cancelled", async () => {
+    const { openPage, press, product } = typingApp();
+    const { emit, page } = openPage(2);
+    press(product, "a");
+    void page.request("action", 10_000);
+    page.end("other");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(emit).not.toHaveBeenCalled();
+    page.end("action");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(emit).toHaveBeenCalledExactlyOnceWith(...refused("action", "cancelled"));
   });
 });

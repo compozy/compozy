@@ -203,7 +203,10 @@ func (t *liveTab) navigateURL(ctx context.Context, epoch uint64, url string) err
 	}
 	t.mu.Lock()
 	t.settleLocked("", false)
+	t.info.Loading = false
+	t.nav.awaitingStart = false
 	t.mu.Unlock()
+	t.notifyNavigation()
 	return nil
 }
 
@@ -331,5 +334,6 @@ func (t *liveTab) stopNavigation(ctx context.Context, a Actor, r NavigateRequest
 	}
 	t.mu.Unlock()
 	t.notifyNavigation()
+	t.finishUnpainted()
 	return result, nil
 }
