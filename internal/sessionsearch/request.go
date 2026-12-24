@@ -193,6 +193,10 @@ type Result struct {
 	TargetsTruncated  bool
 	// Index counts only the sessions of the scope.
 	Index Status
+
+	// revision and refs let DropRemoved find the sessions that lost text after the search started.
+	revision uint64
+	refs     []SessionRef
 }
 
 // parseText checks the size before the content, so that a long text costs nothing.

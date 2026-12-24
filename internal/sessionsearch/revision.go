@@ -32,10 +32,11 @@ func (x *Indexer) removedSince(revision uint64, sessionID string) bool {
 	return x.removals[sessionID] > revision
 }
 
-// dropRemoved takes the threads that lost text after revision out of an answer. Their rows and
-// their counts can come from the text that is gone.
-func (x *Indexer) dropRemoved(revision uint64, refs []SessionRef, result *Result) {
-	roots := x.removedRoots(revision, refs)
+// DropRemoved takes the threads that lost text after the search started out of its answer. Their rows
+// and their counts can come from the text that is gone. A caller that reads more data for the answer
+// calls it again after that read, because a removal can complete in the meantime.
+func (x *Indexer) DropRemoved(result *Result) {
+	roots := x.removedRoots(result.revision, result.refs)
 	if len(roots) == 0 {
 		return
 	}

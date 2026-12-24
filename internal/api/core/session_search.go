@@ -124,6 +124,8 @@ func RunSessionSearch(
 	if err != nil {
 		return SessionSearchAnswer{}, err
 	}
+	// A clear or a rewind can complete while the catalog gives the rows.
+	service.DropRemoved(&result)
 	return SessionSearchAnswer{Result: result, Page: page}, nil
 }
 

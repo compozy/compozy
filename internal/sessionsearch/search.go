@@ -45,13 +45,14 @@ func (x *Indexer) Search(ctx context.Context, request Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	result := Result{Terms: query.Terms, Index: status}
+	result := Result{Terms: query.Terms, Index: status, revision: revision}
 	var filters filterSet
 	result.Filters, filters = resolveFilters(query.Filters, &population, started)
 	if !allApplied(result.Filters) {
 		return result, nil
 	}
 	refs := filters.narrow(permitted)
+	result.refs = refs
 	size := searchSize{permitted: len(refs)}
 	if len(query.Terms) == 0 {
 		err = x.searchTargets(ctx, refs, &filters, request.Limit, &result, &size)
@@ -61,7 +62,7 @@ func (x *Indexer) Search(ctx context.Context, request Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	x.dropRemoved(revision, refs, &result)
+	x.DropRemoved(&result)
 	if elapsed := time.Since(started); elapsed > slowSearch {
 		x.logger.Warn("session search: slow search", "duration", elapsed,
 			"sessions", size.permitted, "candidates", size.candidates,

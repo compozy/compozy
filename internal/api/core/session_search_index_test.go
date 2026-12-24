@@ -35,6 +35,8 @@ type searchIndexStub struct {
 	err      error
 	searches []sessionsearch.Request
 	previews []sessionsearch.PreviewRequest
+	// removed is the thread that lost its text after the search.
+	removed string
 }
 
 func (s *searchIndexStub) Search(
@@ -42,6 +44,18 @@ func (s *searchIndexStub) Search(
 ) (sessionsearch.Result, error) {
 	s.searches = append(s.searches, request)
 	return s.result, s.err
+}
+
+func (s *searchIndexStub) DropRemoved(result *sessionsearch.Result) {
+	result.Sessions = slices.DeleteFunc(slices.Clone(result.Sessions), func(hit sessionsearch.SessionHit) bool {
+		return hit.SessionID == s.removed
+	})
+	result.Messages = slices.DeleteFunc(slices.Clone(result.Messages), func(hit sessionsearch.MessageHit) bool {
+		return hit.SessionID == s.removed
+	})
+	result.Targets = slices.DeleteFunc(slices.Clone(result.Targets), func(hit sessionsearch.TargetHit) bool {
+		return hit.SessionID == s.removed
+	})
 }
 
 func (s *searchIndexStub) Preview(
@@ -139,6 +153,8 @@ type searchCatalogStub struct {
 	rows    []*session.Info
 	queries []session.ListQuery
 	ids     []string
+	// duringPage runs while the catalog reads the rows of an answer.
+	duringPage func()
 }
 
 func (s *searchCatalogStub) SearchableSessions(
@@ -155,6 +171,9 @@ func (s *searchCatalogStub) SearchResultPage(
 	_ context.Context, query session.ListQuery, ids []string,
 ) (session.ListPage, error) {
 	s.queries, s.ids = append(s.queries, query), ids
+	if s.duringPage != nil {
+		s.duringPage()
+	}
 	return session.ListPage{Sessions: s.rows}, nil
 }
 
@@ -230,6 +249,48 @@ func TestBaseHandlersSearchSessions(t *testing.T) {
 		}
 		if words := catalog.queries[1].Search; words != "needle" || catalog.queries[0].Search != "" {
 			t.Fatalf("catalog words = %q, want the text only for the permitted sessions", words)
+		}
+	})
+
+	t.Run("Should leave out a thread that loses its text while the rows are read", func(t *testing.T) {
+		t.Parallel()
+		var rows []*session.Info
+		var result sessionsearch.Result
+		for _, id := range []string{"sess-a", "sess-b"} {
+			rows = append(rows, &session.Info{
+				ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: "ws-a", State: session.StateStopped,
+			})
+			result.Sessions = append(result.Sessions, sessionsearch.SessionHit{SessionID: id, MatchCount: 1})
+			result.Messages = append(result.Messages, sessionsearch.MessageHit{SessionID: id, MatchCount: 1})
+			result.Targets = append(result.Targets, sessionsearch.TargetHit{SessionID: id, MatchCount: 1})
+		}
+		service := &searchIndexStub{result: result}
+		catalog := &searchCatalogStub{rows: rows, duringPage: func() { service.removed = "sess-a" }}
+		f := newSearchFixture(t, service, catalog)
+		recorder := performRequest(t, f.Engine, http.MethodGet, "/search?q=needle&all_workspaces=true", nil)
+		var body contract.SessionSearchResponse
+		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if recorder.Code != http.StatusOK || len(body.Sessions) != 1 || body.Sessions[0].Session.ID != "sess-b" ||
+			len(body.Messages) != 1 || body.Messages[0].Session.ID != "sess-b" ||
+			len(body.Targets) != 1 || body.Targets[0].Session.ID != "sess-b" {
+			t.Fatalf("status = %d, body = %s, want only sess-b", recorder.Code, recorder.Body)
+		}
+
+		// The agent tool makes its answer from the same search.
+		service.removed = ""
+		answer, err := core.RunSessionSearch(
+			t.Context(), service, catalog, f.Handlers.AgentInstances, &session.ListQuery{}, sessionsearch.Request{},
+		)
+		if err != nil {
+			t.Fatalf("RunSessionSearch() error = %v", err)
+		}
+		payload := core.SessionSearchToolPayload(&answer)
+		if len(payload.Sessions) != 1 || payload.Sessions[0].SessionID != "sess-b" ||
+			len(payload.Messages) != 1 || payload.Messages[0].SessionID != "sess-b" ||
+			len(payload.Targets) != 1 || payload.Targets[0].SessionID != "sess-b" {
+			t.Fatalf("tool answer = %+v, want only sess-b", payload)
 		}
 	})
 

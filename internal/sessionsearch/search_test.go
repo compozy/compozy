@@ -549,7 +549,7 @@ func TestSearchDuringRemoval(t *testing.T) {
 	t.Run("Should drop the rows that were read before a removal", func(t *testing.T) {
 		t.Parallel()
 		library := newLibrary()
-		for _, id := range []string{"sess-a", "sess-b"} {
+		for _, id := range []string{"sess-a", "sess-b", "sess-child"} {
 			library.post(id, transcript.EntryKindAssistant, time.Now(), removed)
 			library.change(id, func(c *conversation) {
 				c.entries[0].Message.Parts = append(c.entries[0].Message.Parts, toolPart("execute", "make gate"))
@@ -557,19 +557,21 @@ func TestSearchDuringRemoval(t *testing.T) {
 		}
 		x := startIndexer(t, searchPath(t), library)
 		waitForState(t, x, StateReady)
-		scope := topLevel("sess-a", "sess-b")
-		revision := x.currentRevision()
+		scope := append(topLevel("sess-a", "sess-b", "sess-parent"), SessionRef{
+			ID: "sess-child", RootID: "sess-parent", Ancestors: []string{"sess-parent"},
+		})
 		var results []Result
 		for _, text := range []string{removed, `cmd:"make gate"`} {
 			result, err := x.Search(t.Context(), Request{Text: text, Limit: DefaultLimit, Scope: scope})
-			if err != nil || len(result.Messages)+len(result.Targets) != 2 {
-				t.Fatalf("Search(%q) = %+v, %v, want both sessions", text, result, err)
+			if err != nil || len(result.Messages)+len(result.Targets) != 3 {
+				t.Fatalf("Search(%q) = %+v, %v, want every thread", text, result, err)
 			}
 			results = append(results, result)
 		}
 		removeText(t, x, "sess-a")
+		removeText(t, x, "sess-child")
 		for index := range results {
-			x.dropRemoved(revision, scope, &results[index])
+			x.DropRemoved(&results[index])
 		}
 		messages, targets := results[0].Messages, results[1].Targets
 		if len(messages) != 1 || messages[0].SessionID != "sess-b" ||
