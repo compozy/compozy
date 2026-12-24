@@ -1892,6 +1892,37 @@ func reportStreamPhase(t *testing.T, ctx context.Context, s *Stream, phase strin
 	}
 }
 
+func nextStreamPicture(t *testing.T, ctx context.Context, s *Stream, wantNavigation bool) []byte {
+	t.Helper()
+	var data []byte
+	navigation := false
+	requireOK(t, s.tab.until(ctx, func() (bool, error) {
+		_, _, err := s.CaptureDelay(ctx)
+		if err != nil {
+			return false, err
+		}
+		messages, err := s.Next(ctx, time.Now())
+		for _, message := range messages {
+			if !message.Binary {
+				if string(message.Data) == `{"type":"navigation"}` {
+					navigation = true
+				}
+				continue
+			}
+			s.window.Ack(time.Now())
+			if len(message.Data) == 0 {
+				continue
+			}
+			if wantNavigation && !navigation {
+				t.Fatal("picture preceded navigation")
+			}
+			data = message.Data
+		}
+		return data != nil, err
+	}))
+	return data
+}
+
 func TestStreamFirstPaint(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -1960,33 +1991,7 @@ func TestStreamFirstPaint(t *testing.T) {
 	defer stopTrace()
 	nextPicture := func(wantNavigation bool) []byte {
 		t.Helper()
-		var data []byte
-		navigation := false
-		requireOK(t, s.tab.until(ctx, func() (bool, error) {
-			_, _, err := s.CaptureDelay(ctx)
-			if err != nil {
-				return false, err
-			}
-			messages, err := s.Next(ctx, time.Now())
-			for _, message := range messages {
-				if !message.Binary {
-					if string(message.Data) == `{"type":"navigation"}` {
-						navigation = true
-					}
-					continue
-				}
-				s.window.Ack(time.Now())
-				if len(message.Data) == 0 {
-					continue
-				}
-				if wantNavigation && !navigation {
-					t.Fatal("picture preceded navigation")
-				}
-				data = message.Data
-			}
-			return data != nil, err
-		}))
-		return data
+		return nextStreamPicture(t, ctx, s, wantNavigation)
 	}
 	nextPicture(false)
 	exercisePendingDocument(t, ctx, m, s, human, pending, nextPicture)
