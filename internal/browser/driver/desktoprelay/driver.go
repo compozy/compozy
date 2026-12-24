@@ -432,12 +432,9 @@ func (d *Driver) Close(ctx context.Context) error {
 		d.relay.mu.Unlock()
 		return nil
 	}
-	closed := d.pageClosed
 	d.invalidateLocked()
 	d.relay.mu.Unlock()
-	if closed {
-		return nil
-	}
+	// The shell still owns the stage after the guest closes itself.
 	return d.send(ctx, &Envelope{Type: envelopeRelease})
 }
 

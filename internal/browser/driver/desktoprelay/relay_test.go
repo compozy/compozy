@@ -118,8 +118,12 @@ func TestRelay(t *testing.T) {
 		default:
 		}
 		must(t, d.Close(t.Context()))
-		if !d.PageClosed() || len(s.frames) != 0 {
-			t.Fatal("The daemon sent a second close")
+		must(t, d.Close(t.Context()))
+		if !d.PageClosed() || len(s.frames) != 1 {
+			t.Fatal("The shell must receive one release")
+		}
+		if frame := <-s.frames; frame.Type != envelopeRelease || frame.TabID != "tab" || frame.DriverGen != 1 {
+			t.Fatal(frame)
 		}
 	})
 	t.Run("Should require the matching certificate answer and flag a lost reply", func(t *testing.T) {
