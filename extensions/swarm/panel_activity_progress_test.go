@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -21,7 +22,8 @@ func testPanelActivity(t *testing.T) {
 	addLiveReconcileMember(t, c, id)
 	applySQL(t, c.db, "UPDATE swarms SET created_at = ? WHERE id = ?", panelFixtureStart.Format(time.RFC3339Nano), id)
 	storePanelFixtureActivity(t, c, id, host)
-	view := openActivityView(t, p, c)
+	openActivityView(t, p, c)
+	view := selectPanelTab(t, p, "view", activityTab)
 	live := view.tree
 	entries := findSwarmPanelBlock(live.Tabs, activityEntries)
 	graph := findSwarmPanelBlock(live.Tabs, activityGraph)
@@ -40,13 +42,13 @@ func testPanelActivity(t *testing.T) {
 	}
 
 	sendPanelFixtureEvent(t, p, "focus", map[string]any{"swarm_id": "other", "block": activityGraph, "node": "api"})
-	assertFocusedPanelMessages(t, view.tree, 1, 2, 3, 4)
+	assertFocusedPanelMessages(t, panelTabTree(t, view, messagesTab), 1, 2, 3, 4)
 	assertActivitySheet(t, view.tree, "")
 	sendPanelFixtureEvent(t, p, "focus", map[string]any{"swarm_id": id, "block": activityGraph, "node": "api"})
 	if view.input.selection.node != "api" {
 		t.Fatalf("node focus = %+v", view.input.selection)
 	}
-	assertFocusedPanelMessages(t, view.tree, 1, 2, 4)
+	assertFocusedPanelMessages(t, panelTabTree(t, view, messagesTab), 1, 2, 4)
 	assertActivitySheet(t, view.tree, "Messages involving api", 1, 2, 4)
 	sendPanelFixtureEvent(t, p, "focus", map[string]any{
 		"block": activityGraph, "edge": map[string]any{"from": "api", "to": roleLead},
@@ -54,13 +56,13 @@ func testPanelActivity(t *testing.T) {
 	if view.input.selection.edge != (panelMention{From: "api", To: roleLead}) {
 		t.Fatalf("edge focus = %+v", view.input.selection)
 	}
-	assertFocusedPanelMessages(t, view.tree, 1, 2)
+	assertFocusedPanelMessages(t, panelTabTree(t, view, messagesTab), 1, 2)
 	assertActivitySheet(t, view.tree, "Messages between api and lead", 1, 2)
 	sendPanelFixtureEvent(t, p, "focus", map[string]any{"block": activityGraph})
 	if view.input.selection.node != "" || view.input.selection.edge.From != "" {
 		t.Fatalf("focus was not cleared: %+v", view.input.selection)
 	}
-	assertFocusedPanelMessages(t, view.tree, 1, 2, 3, 4)
+	assertFocusedPanelMessages(t, panelTabTree(t, view, messagesTab), 1, 2, 3, 4)
 	assertActivitySheet(t, view.tree, "")
 }
 
@@ -165,11 +167,36 @@ func testPanelProgress(t *testing.T) {
 		t.Fatalf("capture jump = %+v", focus)
 	}
 	assertFocusedPanelMessages(t, view.tree, 1, 2)
-	requirePanelEvent(t, p, sdk.PanelEvent{
-		ViewSession: "view", Seq: 1, Name: panelEventTabSelect, Args: []any{progressTab}, Updates: &panelTestUpdates{},
-	})
-	if view.tree.Focus != nil || view.input.Tab != progressTab {
-		t.Fatal("returning to Progress retained the capture jump")
+	selectPanelTab(t, p, "view", overviewTab)
+	if view.tree.Focus != nil || view.input.Tab != overviewTab {
+		t.Fatal("returning to Overview retained the capture jump")
+	}
+	assertProgressRead(t, c, block.Series)
+}
+
+// assertProgressRead checks the old tab, which only the public read gives.
+func assertProgressRead(t *testing.T, c call, want []contracts.PanelMediaSeries) {
+	t.Helper()
+	read := func(tab string) *contracts.Panel {
+		t.Helper()
+		source, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
+			PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Tab: tab},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return source.Tree
+	}
+	if tree := read(""); len(tree.Tabs) != 4 || len(tree.Warnings) != 0 {
+		t.Fatalf("a read without a tab has %d tabs and warnings %q", len(tree.Tabs), tree.Warnings)
+	}
+	tree := read(progressTab)
+	if len(tree.Tabs) != 5 || tree.Tabs[4].ID != progressTab || len(tree.Warnings) != 1 ||
+		!strings.Contains(tree.Warnings[0], "Progress") {
+		t.Fatalf("the Progress read has %d tabs and warnings %q", len(tree.Tabs), tree.Warnings)
+	}
+	if got := tree.Tabs[4].Blocks[0]; got.ID != progressCaptures || !reflect.DeepEqual(got.Series, want) {
+		t.Fatalf("Progress images = %+v, want %+v", got.Series, want)
 	}
 }
 
@@ -188,22 +215,9 @@ func testPanelCaptureRollover(t *testing.T) {
 	postLeadReports(t, c)
 	addCapture(previous)
 	view := openActivityView(t, p, c)
-	requirePanelEvent(t, p, sdk.PanelEvent{
-		ViewSession: "view", Seq: 1, Name: panelEventTabSelect, Args: []any{progressTab}, Updates: &panelTestUpdates{},
-	})
 	current := nextPanelSwarm(t, p, c)
 	addCapture(current)
 
-	// Leave the old tree displayed and force the next render to reduce at least one tab.
-	full, _, err := renderSwarmPanel(t.Context(), c, view.input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wire, err := json.Marshal(full)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.db.options.panelLiveBytes = len(wire) - 128
 	jump := func(id string) {
 		t.Helper()
 		sendPanelFixtureEvent(t, p, panelEventFocus, map[string]any{
@@ -211,7 +225,7 @@ func testPanelCaptureRollover(t *testing.T) {
 		})
 	}
 	jump(previous)
-	if view.tree.Header.ID != current || view.tree.Focus != nil || view.input.Tab != progressTab {
+	if view.tree.Header.ID != current || view.tree.Focus != nil || view.input.Tab != overviewTab {
 		t.Fatalf(
 			"stale jump published Swarm %q, focus %+v, tab %q",
 			view.tree.Header.ID,
@@ -219,10 +233,10 @@ func testPanelCaptureRollover(t *testing.T) {
 			view.input.Tab,
 		)
 	}
-	if !panelTabWasReduced(view.tree, activityTab) || !panelHasCaptureRef(view.tree.Tabs, 2) {
-		t.Fatal("the new Swarm lost Progress priority under the panel byte limit")
+	if !panelHasCaptureRef(view.tree.Tabs, 2) {
+		t.Fatal("Overview has no image of the new Swarm")
 	}
-	assertFocusedPanelMessages(t, view.tree, 1, 2, 3)
+	assertFocusedPanelMessages(t, panelTabTree(t, view, messagesTab), 1, 2, 3)
 
 	jump(current)
 	focus := view.tree.Focus

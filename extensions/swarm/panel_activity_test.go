@@ -269,7 +269,8 @@ func testPanelTurnTokens(t *testing.T) {
 		t.Fatalf("a later read asked for %v", asked)
 	}
 
-	view := openActivityView(t, p, c)
+	openActivityView(t, p, c)
+	view := selectPanelTab(t, p, "view", activityTab)
 	entries := findSwarmPanelBlock(view.tree.Tabs, activityEntries)
 	for turn, model := range map[string]string{"one": "model-a", "two": "model-b", "zero": ""} {
 		if !slices.ContainsFunc(entries.Spans, func(span contracts.PanelSpan) bool {
