@@ -21,6 +21,18 @@ type pageClose struct {
 	dialog         *Dialog
 }
 
+func (target *closeTarget) interactiveGuest(a Actor) closeGuest {
+	if a.Kind != ActorHuman || !a.IsOperator || !target.ready || target.view.Runtime != RuntimeDesktop ||
+		target.view.PendingDialog != nil {
+		return nil
+	}
+	guest, ok := target.tab.driver.(closeGuest)
+	if !ok || !guest.Supports(pageDialogsCapability) {
+		return nil
+	}
+	return guest
+}
+
 // The page can disappear as soon as the app receives close_page. Save its state first.
 func (m *Manager) requestCloseLocked(
 	ctx context.Context, a Actor, target *closeTarget, guest closeGuest,
@@ -34,12 +46,15 @@ func (m *Manager) requestCloseLocked(
 		m.mu.Unlock()
 	}()
 	out := CloseResult{TabID: t.id}
-	t.saveScroll(ctx)
-	if err := m.persist(ctx, t, saveDisplay); err != nil {
-		return out, err
-	}
-	if err := m.saveRuntime(ctx, t, time.Time{}); err != nil {
-		return out, err
+	// DevTools owns the debugger. The app can still close the page without CDP.
+	if !target.view.Control.DevTools {
+		t.saveScroll(ctx)
+		if err := m.persist(ctx, t, saveDisplay); err != nil {
+			return out, err
+		}
+		if err := m.saveRuntime(ctx, t, time.Time{}); err != nil {
+			return out, err
+		}
 	}
 	intent := &pageClose{actor: a, guest: guest, prompt: make(chan struct{}), closed: make(chan struct{})}
 	if err := m.lockIndexed(ctx, a); err != nil {
@@ -76,6 +91,13 @@ func (m *Manager) requestCloseLocked(
 	case <-time.After(pageCloseTimeout):
 	}
 	return t.commitPageClose(ctx, intent)
+}
+
+func (t *liveTab) pageCloseForLocked(dialog *Dialog) *pageClose {
+	if intent := t.media.closeRequest; intent != nil && intent.dialog == dialog {
+		return intent
+	}
+	return nil
 }
 
 // The app can report javascriptDialogClosed before the answer reply.
