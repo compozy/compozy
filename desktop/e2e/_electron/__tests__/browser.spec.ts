@@ -1,8 +1,11 @@
+import { execFile } from "node:child_process";
+import { X509Certificate } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 import type { Page } from "@playwright/test";
 
@@ -1048,6 +1051,53 @@ test.describe("A page that the app hosts", () => {
     ).toEqual([1, ["/first", "/second", "/third"].map(pathname => site.url(pathname))]);
     await browser.getByRole("button", { name: "Forward", exact: true }).click();
     await desktopPageOnScreen(product, tab, "/third");
+  });
+
+  // E2E-013
+  test("opens a self-signed local site after Trust and open, and does not ask again", async ({
+    launchDesktop,
+  }, testInfo) => {
+    const keyFile = testInfo.outputPath("site.key");
+    const certFile = testInfo.outputPath("site.crt");
+    await promisify(execFile)("openssl", [
+      ...["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2"],
+      ...["-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"],
+      ...["-keyout", keyFile, "-out", certFile],
+    ]);
+    const cert = await readFile(certFile, "utf8");
+    const secure = await startBrowserTestSite({ key: await readFile(keyFile, "utf8"), cert });
+    try {
+      const desktop = await launchDesktop({ environment: foreground });
+      const { browser, pages, product } = await openWorkspacePages(desktop, site, "/home");
+      const [tab = ""] = pages;
+      await showDesktopPage(product, browser, tab, "/home");
+      const address = browser.getByRole("combobox", { name: "Address", exact: true });
+      const visit = async (url: string) => {
+        await address.fill(url);
+        await address.press("Enter");
+      };
+
+      await visit(secure.url("/secure"));
+      const refused = browser.getByRole("heading", { name: "This certificate is not trusted" });
+      await expect(refused).toBeVisible();
+      await expect(
+        browser.getByText(new X509Certificate(cert).fingerprint256, { exact: true })
+      ).toBeVisible();
+      expect(secure.requests()).toEqual([]);
+      await browser.getByRole("button", { name: "Trust and open", exact: true }).click();
+      const page = await desktopPageOnScreen(product, tab, "/secure");
+      // The exception also covers what the page loads from its own site.
+      const loadsData = "fetch('/data', { cache: 'no-store' }).then(({ ok }) => ok)";
+      expect(await inPage<boolean>(desktop, page, loadsData)).toBe(true);
+
+      await visit(site.url("/home"));
+      await desktopPageOnScreen(product, tab, "/home");
+      await visit(secure.url("/secure"));
+      await desktopPageOnScreen(product, tab, "/secure");
+      await expect(refused).toHaveCount(0);
+    } finally {
+      await secure.close();
+    }
   });
 
   // E2E-012

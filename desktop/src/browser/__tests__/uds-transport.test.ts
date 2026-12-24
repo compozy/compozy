@@ -140,6 +140,7 @@ it.skipIf(process.platform === "win32")(
         "http_auth",
         "hook_workspaces",
         "page_position",
+        "certificate_trust",
       ]);
       expect(connection.capabilities).toEqual(["input_activity", "page_open"]);
     } finally {

@@ -11,6 +11,7 @@ import {
   type NavigationPolicy,
   type RequestingPage,
 } from "./navigation";
+import type { UntrustedCertificate } from "./page-certificates";
 
 export function partitionHash(partition: string): string | null {
   if (/^incognito-[A-Za-z0-9_-]{16,80}$/u.test(partition)) return null;
@@ -69,6 +70,12 @@ export class PartitionGrants {
     if (this.permits(key)) return true;
     const generation = this.#generation;
     if (!(await ask()) || generation !== this.#generation) return false;
+    this.allow(key);
+    return true;
+  }
+
+  /** The replacement of the partition file is the commit point. An error leaves the old grants. */
+  allow(key: string): void {
     const next = new Set(this.#keys).add(key);
     if (this.#path) {
       mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
@@ -81,7 +88,6 @@ export class PartitionGrants {
       }
     }
     this.#keys = next;
-    return true;
   }
 
   clear(): void {
@@ -90,6 +96,9 @@ export class PartitionGrants {
     if (this.#path) rmSync(this.#path, { force: true });
   }
 }
+
+// The daemon refuses a name of more than 4,096 bytes, and a character has at most four.
+const maxName = 1024;
 
 export function tlsKey(url: string, fingerprint: string, error: string): string {
   const origin = site(url);
@@ -121,6 +130,11 @@ export interface GuestPolicy {
   operatorActed: () => boolean;
   download: (item: DownloadItem) => boolean;
   prompt: (message: string) => Promise<boolean>;
+  /**
+   * Shows the certificate in CompozyOS. Without it, an app message box asks the operator, because an
+   * older daemon and a dependent window have no card. Remove the case of the daemon in v0.10.0.
+   */
+  untrusted?: ((certificate: UntrustedCertificate) => void) | undefined;
 }
 
 // A dependent window has no control of its own, so its input goes to it at once.
@@ -275,7 +289,7 @@ export class BrowserSession {
         child.destroy();
         return;
       }
-      this.attach(child.webContents, { ...policy, window: child });
+      this.attach(child.webContents, { ...policy, window: child, untrusted: undefined });
       policy.dependents(++dependents);
       child.once("closed", () => policy.dependents(--dependents));
       reportPresses(child.webContents, policy.pressed);
@@ -322,13 +336,34 @@ export class BrowserSession {
     });
     wc.on("certificate-error", (event, url, error, cert, reply, main) => {
       event.preventDefault();
-      if (!main || this.#purging || policy.window.isDestroyed() || !policy.window.isVisible())
-        return reply(false);
+      if (this.#purging || policy.window.isDestroyed()) return reply(false);
       try {
         const origin = site(url);
         if (!origin) return reply(false);
         const fingerprint = new X509Certificate(cert.data).fingerprint256;
         const key = tlsKey(url, fingerprint, error);
+        if (this.#grants.permits(key)) return reply(true);
+        if (!main) return reply(false);
+        if (policy.untrusted) {
+          policy.untrusted({
+            failure: {
+              url,
+              origin,
+              error_code: error,
+              fingerprint,
+              subject: cert.subjectName.slice(0, maxName),
+              issuer: cert.issuerName.slice(0, maxName),
+              expires_at: new Date(cert.validExpiry * 1000).toISOString(),
+            },
+            trust: () => {
+              if (this.#purging || this.#guests.get(id) !== policy) return false;
+              this.#grants.allow(key);
+              return true;
+            },
+          });
+          return reply(false);
+        }
+        if (!policy.window.isVisible()) return reply(false);
         void this.#grants
           .request(key, () =>
             policy.prompt(

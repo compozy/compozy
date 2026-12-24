@@ -56,5 +56,7 @@ Browser Quality · S12 · US-015, US-022 · E2E-013
     - Trust the certificate in an Incognito tab. Close the tab and open the address in a new one. Verify that Browser asks again.
     - Try the operation as an agent and as an App. Verify that both fail. Repeat as the operator on a linked computer.
 21. Open a site with an untrusted certificate on another host in a streamed tab. Verify that the card has no **Trust and open**.
+    - Open the same site on **This computer**. Verify that the card has **Trust and open**, that no message box appears,
+      and that the page loads with its images and styles after the decision.
 
 2026-12-19 · Local scope. The operator opened the loopback fixture. TestListWorkspaceDevServers ran. No paired worktree terminals or terminal opener.

@@ -24,6 +24,7 @@ const desktopCapabilities = [
   "http_auth",
   "hook_workspaces",
   "page_position",
+  "certificate_trust",
 ] as const;
 export type DesktopCapability = (typeof desktopCapabilities)[number];
 
