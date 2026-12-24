@@ -183,3 +183,13 @@ Defina `browser.render_density` como `1` ou `2` (padrão) na configuração do u
 O próximo processo do Chromium de cada perfil usa esse valor. A densidade 1 consome menos memória e CPU.
 Em zoom de 100%, as imagens respeitam a densidade da tela, a largura máxima e o limite de 16.777.216 pixels.
 Só o espectador que aguarda crédito por 150 ms recebe imagens menores. A qualidade volta após 200 ms sem mudanças.
+
+Use `compozy config set` ou `compozy__config_set` no escopo do usuário apenas para estas duas chaves do Browser.
+
+```bash
+compozy config set --scope user browser.stream_max_fps 60
+compozy config set --scope user browser.render_density 1
+```
+
+Para alterar o limite remoto, edite `max_fps` em `[browser.remote]` no `config.toml` do usuário no computador vinculado.
+Execute `compozy config reload` nesse computador.

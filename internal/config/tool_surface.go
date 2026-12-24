@@ -60,6 +60,8 @@ var (
 	configToolDurationType = reflect.TypeFor[time.Duration]()
 
 	agentMutableConfigKinds = mergeAgentMutableConfigKinds(map[string]ValueKind{
+		browserConfigKey + "." + browserStreamMaxFPSKey:            ConfigValueInt,
+		browserConfigKey + "." + browserRenderDensityKey:           ConfigValueInt,
 		"provider_usage.enabled":                                   ConfigValueBool,
 		"provider_usage.refresh_interval":                          ConfigValueDuration,
 		"provider_adapters.auto_update":                            ConfigValueBool,

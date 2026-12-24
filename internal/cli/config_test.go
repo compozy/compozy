@@ -26,6 +26,37 @@ import (
 
 func TestConfigCommandsMutateValidateAndInspectTempHome(t *testing.T) {
 	t.Parallel()
+	t.Run("Should write only valid browser stream settings at user scope", func(t *testing.T) {
+		t.Parallel()
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		home, err := deps.resolveHome()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			key, value string
+			wantErr    bool
+		}{
+			{"browser.stream_max_fps", "60", false},
+			{"browser.render_density", "1", false},
+			{"browser.stream_max_fps", "61", true},
+			{"browser.render_density", "3", true},
+			{"browser.remote.max_fps", "12", true},
+		} {
+			_, _, err := executeRootCommand(t, deps, "config", "set", "--scope", "user", tc.key, tc.value, "-o", "json")
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("config set %s %s error = %v, wantErr = %v", tc.key, tc.value, err, tc.wantErr)
+			}
+		}
+		cfg, err := compozyconfig.LoadGlobalConfig(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Browser.StreamMaxFPS != 60 || cfg.Browser.RenderDensity != 1 || cfg.Browser.Remote.MaxFPS != 30 {
+			t.Fatalf("stored browser settings = %+v", cfg.Browser)
+		}
+	})
+
 	t.Run("Should warn once and ignore every retired window-manager mutation", func(t *testing.T) {
 		t.Parallel()
 		for _, key := range []string{
