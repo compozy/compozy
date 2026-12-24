@@ -63,16 +63,18 @@ type browserInputQueue struct {
 	canInterrupt, interrupted bool
 	mergeTail                 bool
 	parent, work              context.Context
-	stop                      context.CancelFunc
+	cancel                    context.CancelCauseFunc
 }
 
 func newBrowserInputQueue(ctx context.Context) *browserInputQueue {
-	work, cancel := context.WithCancel(ctx)
+	work, cancel := context.WithCancelCause(ctx)
 	return &browserInputQueue{
-		parent: ctx, work: work, stop: cancel,
+		parent: ctx, work: work, cancel: cancel,
 		ready: make(chan struct{}, 1), controlReady: make(chan struct{}, 1),
 	}
 }
+
+func (q *browserInputQueue) stop() { q.cancel(nil) }
 
 // The reader handles flow control directly. A navigation reserves its place
 // before the worker waits on any previous page command.
@@ -143,8 +145,8 @@ func (q *browserInputQueue) push(item queuedBrowserInput) {
 		} else if item.move {
 			return
 		} else {
-			q.stop()
-			q.work, q.stop = context.WithCancel(q.parent)
+			q.cancel(browser.ErrInputOverflow)
+			q.work, q.cancel = context.WithCancelCause(q.parent)
 			q.items = []queuedBrowserInput{{ctx: q.work}}
 			q.controls = 0
 			// New controls must wait for the release fence in the new context.
