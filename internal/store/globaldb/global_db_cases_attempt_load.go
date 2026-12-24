@@ -53,7 +53,7 @@ func (l *caseAttemptLoader) read(ctx context.Context) (err error) {
 			l.latest[row.SessionID] = row.ID
 		}
 	}
-	if err = l.readLive(ctx, id); err != nil {
+	if err := l.readLive(ctx, id); err != nil {
 		return err
 	}
 	if l.links, err = l.q.ListCaseAttemptSignals(ctx, id); err != nil {
@@ -127,13 +127,11 @@ func (l *caseAttemptLoader) observe(row *sqlcgen.CaseAttempt) {
 
 func (l *caseAttemptLoader) record(row *sqlcgen.CaseAttempt) cases.AttemptRecord {
 	a := cases.AttemptRecord{
-		Attempt: cases.Attempt{
-			ID:        row.ID,
-			Title:     row.Title,
-			Status:    row.LastStatus,
-			StartedAt: row.StartedAt,
-			EndedAt:   row.EndedAt,
-		},
+		ID:              row.ID,
+		Title:           row.Title,
+		Status:          row.LastStatus,
+		StartedAt:       row.StartedAt,
+		EndedAt:         row.EndedAt,
 		Kind:            row.Kind,
 		AgentName:       row.AgentName,
 		Role:            row.Role,

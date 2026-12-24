@@ -72,7 +72,8 @@ func loadCaseSnapshot(ctx context.Context, q *sqlcgen.Queries, id string) (snaps
 	if err != nil {
 		return snapshot, err
 	}
-	return snapshot, applyCaseFacts(&snapshot, facts, signalKeys)
+	err = applyCaseFacts(&snapshot, facts, signalKeys)
+	return snapshot, err
 }
 
 // loadCaseSignals fills the origin signals and returns each signal id with its key.
@@ -217,17 +218,15 @@ func caseOutcomeRecord(fact *sqlcgen.CaseFact, signalKey string) (cases.OutcomeR
 		ID:        fact.ID,
 		SignalID:  fact.SignalID.String,
 		SignalKey: signalKey,
-		Outcome: cases.Outcome{
-			Kind:      fact.OutcomeKind,
-			Strength:  int(fact.Strength),
-			Label:     fact.Label,
-			URL:       fact.Url,
-			At:        fact.At,
-			AttemptID: fact.AttemptID.String,
-			Note:      fact.Note,
-			StatedBy:  fact.StatedBy,
-			Evidence:  caseEvidenceRecorded,
-		},
+		Kind:      fact.OutcomeKind,
+		Strength:  int(fact.Strength),
+		Label:     fact.Label,
+		URL:       fact.Url,
+		At:        fact.At,
+		AttemptID: fact.AttemptID.String,
+		Note:      fact.Note,
+		StatedBy:  fact.StatedBy,
+		Evidence:  caseEvidenceRecorded,
 	}
 	if fact.OutcomeKind != caseKindPullRequest {
 		return record, nil

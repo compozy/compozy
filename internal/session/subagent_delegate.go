@@ -121,17 +121,14 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 		unlock()
 		return Subagent{}, err
 	}
-	existing, lookupErr := s.store.GetSubagent(ctx, req.Caller.WorkspaceID, id)
-	if lookupErr == nil {
+	existing, found, err := s.savedDelegation(ctx, req.Caller.WorkspaceID, id, fingerprint)
+	if err != nil {
 		unlock()
-		if existing.RequestFingerprint != fingerprint {
-			return Subagent{}, invalidSubagent("idempotency_key reused with a different request.")
-		}
-		return s.replay(ctx, &existing)
+		return Subagent{}, err
 	}
-	if !errors.Is(lookupErr, store.ErrSubagentNotFound) {
+	if found {
 		unlock()
-		return Subagent{}, lookupErr
+		return s.replay(ctx, &existing)
 	}
 	// A saved delegation replayed above outlives its target, so only new work resolves permissions.
 	target, mode, policy, resolvedParent, err := s.resolveDelegationTarget(ctx, snap.Info, req)
@@ -170,10 +167,40 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 	unlock()
 	opts := subagentSpawnOptions(&row, target, mode, policy)
 	opts.resolvedParentAuthority = resolvedParent
-	if err := s.prepareIsolationOpts(ctx, req, snap.Info, &row, &opts); err != nil {
-		return s.failIsolatedDelegation(ctx, &row, "", err)
+	return s.launchDelegation(ctx, req, snap.Info, &row, &opts, finishFlight)
+}
+
+// savedDelegation returns the delegation already stored for an idempotency key.
+func (s *subagentService) savedDelegation(
+	ctx context.Context,
+	workspaceID, id, fingerprint string,
+) (store.SessionSubagent, bool, error) {
+	existing, err := s.store.GetSubagent(ctx, workspaceID, id)
+	if errors.Is(err, store.ErrSubagentNotFound) {
+		return existing, false, nil
 	}
-	result, err = s.startDelegation(ctx, req, &row, &opts, finishFlight)
+	if err != nil {
+		return existing, false, err
+	}
+	if existing.RequestFingerprint != fingerprint {
+		return existing, false, invalidSubagent("idempotency_key reused with a different request.")
+	}
+	return existing, true, nil
+}
+
+// launchDelegation isolates and starts the child of a reserved delegation.
+func (s *subagentService) launchDelegation(
+	ctx context.Context,
+	req SubagentRequest,
+	parent *Info,
+	row *store.SessionSubagent,
+	opts *SpawnOpts,
+	finishFlight func(),
+) (Subagent, error) {
+	if err := s.prepareIsolationOpts(ctx, req, parent, row, opts); err != nil {
+		return s.failIsolatedDelegation(ctx, row, "", err)
+	}
+	result, err := s.startDelegation(ctx, req, row, opts, finishFlight)
 	result.Warnings = row.Warnings
 	return result, err
 }

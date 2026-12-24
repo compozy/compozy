@@ -36,7 +36,8 @@ func pathEnd(attempts []AttemptRecord, outcomes []OutcomeRecord) (string, string
 			continue
 		}
 		kind = pathMain
-		for _, a := range attempts {
+		for index := range attempts {
+			a := &attempts[index]
 			if a.ID == o.AttemptID && !a.Shared {
 				return a.ID, kind
 			}
@@ -57,7 +58,7 @@ func latestLive(attempts []AttemptRecord) string {
 		if a.Shared || a.Superseded || !live(a.Status) {
 			continue
 		}
-		if selected == nil || laterAttempt(*a, *selected) {
+		if selected == nil || laterAttempt(a, selected) {
 			selected = a
 		}
 	}
@@ -70,7 +71,8 @@ func latestLive(attempts []AttemptRecord) string {
 // lastLeaf returns the attempt that ended last among those that asked no other attempt.
 func lastLeaf(attempts []AttemptRecord, endedOnly bool) string {
 	parents := map[string]bool{}
-	for _, a := range attempts {
+	for index := range attempts {
+		a := &attempts[index]
 		if !a.Shared {
 			parents[a.CallerAttemptID] = true
 		}
@@ -91,7 +93,7 @@ func lastLeaf(attempts []AttemptRecord, endedOnly bool) string {
 	return selected.ID
 }
 
-func laterAttempt(a, b AttemptRecord) bool {
+func laterAttempt(a, b *AttemptRecord) bool {
 	return a.StartedAt > b.StartedAt || a.StartedAt == b.StartedAt && a.ID < b.ID
 }
 
@@ -111,14 +113,15 @@ func readingPath(end string, attempts []AttemptRecord, byID map[string]int) []st
 		}
 		visit(a.CallerAttemptID)
 		if a.CallerAttemptID != "" {
-			siblings := []AttemptRecord{}
-			for _, other := range attempts {
+			siblings := []*AttemptRecord{}
+			for index := range attempts {
+				other := &attempts[index]
 				if other.ID != a.ID && other.CallerAttemptID == a.CallerAttemptID && !other.Shared &&
 					other.EndedAt != "" && other.EndedAt < a.StartedAt && other.Status == statusCompleted {
 					siblings = append(siblings, other)
 				}
 			}
-			slices.SortFunc(siblings, func(a, b AttemptRecord) int {
+			slices.SortFunc(siblings, func(a, b *AttemptRecord) int {
 				return cmp.Or(cmp.Compare(a.EndedAt, b.EndedAt), cmp.Compare(a.ID, b.ID))
 			})
 			for _, sibling := range siblings {
@@ -149,7 +152,8 @@ func readingPath(end string, attempts []AttemptRecord, byID map[string]int) []st
 }
 
 func attachGroups(c *Case, attempts []AttemptRecord, byID, stepIndexes map[string]int) {
-	for _, a := range attempts {
+	for index := range attempts {
+		a := &attempts[index]
 		step := &c.Steps[stepIndexes[a.StepID]]
 		if step.OnMainPath || step.AttachedTo != nil {
 			continue

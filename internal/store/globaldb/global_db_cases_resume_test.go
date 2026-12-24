@@ -77,14 +77,14 @@ func TestCaseResumedSettlement(t *testing.T) {
 				recordCaseQueueTurn(
 					t.Context(),
 					exec,
-					store.SessionInputQueueEntry{ID: "queue", MessageID: "wake"},
+					&store.SessionInputQueueEntry{ID: "queue", MessageID: "wake"},
 					"wake-turn",
 					at.Add(2*time.Minute),
 				)
 				recordCaseQueueTurn(
 					t.Context(),
 					exec,
-					store.SessionInputQueueEntry{ID: "unrelated", MessageID: "other"},
+					&store.SessionInputQueueEntry{ID: "unrelated", MessageID: "other"},
 					"other-turn",
 					at.Add(3*time.Minute),
 				)

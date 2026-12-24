@@ -11,6 +11,7 @@ const (
 	cliOccurrenceKey = "occurrence"
 	cliQuietKey      = "quiet"
 	cliSinceKey      = "since"
+	cliFromKey       = "from"
 	cliUnknownLabel  = "Unknown"
 	cliUntilKey      = "until"
 )

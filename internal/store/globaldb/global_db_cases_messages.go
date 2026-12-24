@@ -35,13 +35,13 @@ type caseMessagePrior struct {
 	subagentID string
 }
 
-func recordCaseMessage(ctx context.Context, exec globalSQLExecutor, row sqlcgen.SessionPromptAdmission) {
-	origin, ok := caseMessageSender(ctx, &row)
+func recordCaseMessage(ctx context.Context, exec globalSQLExecutor, row *sqlcgen.SessionPromptAdmission) {
+	origin, ok := caseMessageSender(ctx, row)
 	if !ok {
 		return
 	}
 	q := sqlcgen.New(exec)
-	message := &caseMessage{row: &row, origin: origin}
+	message := &caseMessage{row: row, origin: origin}
 	callers, ok := message.callers(ctx, q)
 	if !ok {
 		return
@@ -265,7 +265,7 @@ func copyCaseMessageSignals(ctx context.Context, q *sqlcgen.Queries, caseID, cal
 func recordCaseQueueTurn(
 	ctx context.Context,
 	exec globalSQLExecutor,
-	entry store.SessionInputQueueEntry,
+	entry *store.SessionInputQueueEntry,
 	turnID string,
 	now time.Time,
 ) {

@@ -255,7 +255,7 @@ func claimSessionPromptAdmission(
 	}
 	admission, err := sessionPromptAdmissionFromGenerated(&created)
 	if err == nil {
-		recordCaseMessage(ctx, exec, created)
+		recordCaseMessage(ctx, exec, &created)
 	}
 	if err == nil {
 		err = registerAdmissionReplyWatch(ctx, exec, admission)

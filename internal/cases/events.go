@@ -9,7 +9,8 @@ func assembleEvents(snapshot *Snapshot, attempts []AttemptRecord) []Event {
 	events := slices.Clone(snapshot.Events)
 	steps := map[string]string{}
 	anchors := map[string]string{}
-	for _, a := range attempts {
+	for index := range attempts {
+		a := &attempts[index]
 		steps[a.ID] = a.StepID
 		anchors[a.ID] = a.StartedAt
 		if a.Kind != kindCheck {
@@ -32,7 +33,7 @@ func assembleEvents(snapshot *Snapshot, attempts []AttemptRecord) []Event {
 }
 
 // appendAttemptEvents adds the start, retry, wait and end of one attempt.
-func appendAttemptEvents(events []Event, a AttemptRecord) []Event {
+func appendAttemptEvents(events []Event, a *AttemptRecord) []Event {
 	kind := a.Kind
 	if kind == kindPick {
 		kind = kindPicked
@@ -67,7 +68,7 @@ func appendAttemptEvents(events []Event, a AttemptRecord) []Event {
 	return events
 }
 
-func attemptEndEvent(a AttemptRecord, summary, evidence string) (Event, bool) {
+func attemptEndEvent(a *AttemptRecord, summary, evidence string) (Event, bool) {
 	kind := ""
 	switch a.Status {
 	case statusFailed, statusInterrupted, statusCanceled:

@@ -349,7 +349,7 @@ func (s *caseSighting) upsertSignal(ctx context.Context, q *sqlcgen.Queries, occ
 	occurrence := newSignal || previous.Present == 0 || previous.Status == caseStatusResolved
 	changed := occurrence || previous.Title != title || previous.Summary != summary || previous.Url != s.item.URL ||
 		previous.Attributes != attributes
-	if err = q.UpsertCaseSignal(
+	if err := q.UpsertCaseSignal(
 		ctx,
 		sqlcgen.UpsertCaseSignalParams{
 			ID:          signalID,

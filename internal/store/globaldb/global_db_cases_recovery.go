@@ -92,7 +92,8 @@ func loadCaseBackfillPosition(ctx context.Context, q *sqlcgen.Queries) (caseBack
 	if err != nil {
 		return position, err
 	}
-	return position, json.Unmarshal([]byte(value), &position)
+	err = json.Unmarshal([]byte(value), &position)
+	return position, err
 }
 
 func (r *CaseRepo) saveCaseBackfillPosition(
@@ -176,7 +177,7 @@ func (b *caseBackfill) subagents(ctx context.Context) error {
 	}
 	for index := range rows {
 		row := &rows[index]
-		recordCaseDelegation(ctx, b.tx, *row, caseAdmission{})
+		recordCaseDelegation(ctx, b.tx, row, caseAdmission{})
 		if row.ChildSessionID.Valid {
 			recordCaseChild(ctx, b.tx, row.ID, row.ChildSessionID.String, b.now())
 		}
@@ -199,7 +200,7 @@ func (b *caseBackfill) messages(ctx context.Context) error {
 		return err
 	}
 	for index := range rows {
-		recordCaseMessage(ctx, b.tx, rows[index])
+		recordCaseMessage(ctx, b.tx, &rows[index])
 		b.position.After = rows[index].ID
 	}
 	b.advance(len(rows), "pull_requests")

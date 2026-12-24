@@ -25,7 +25,7 @@ func Assemble(snapshot *Snapshot) Case {
 	outcomes := setCaseOutcomes(&c, stated, currentPeriod)
 	current := slices.DeleteFunc(
 		slices.Clone(attempts),
-		func(a AttemptRecord) bool { return attemptPeriods[a.ID] != currentPeriod.Index },
+		func(a *AttemptRecord) bool { return attemptPeriods[a.ID] != currentPeriod.Index },
 	)
 	end, pathKind := pathEnd(current, outcomes)
 	c.PathKind = pathKind
@@ -141,12 +141,12 @@ func setCurrentAgent(c *Case, attempts, current []AttemptRecord, byID map[string
 		current,
 		attempts,
 		byID,
-		func(a AttemptRecord) bool { return !a.Superseded && live(a.Status) },
+		func(a *AttemptRecord) bool { return !a.Superseded && live(a.Status) },
 	)
 	// Only an attempt of an earlier period explains the state, so the current agent must match it.
 	if liveWork := liveState(attempts); liveWork != "" && liveState(current) == "" {
-		match := latestAttempt(attempts, attempts, byID, func(a AttemptRecord) bool {
-			return liveState([]AttemptRecord{a}) == liveWork
+		match := latestAttempt(attempts, attempts, byID, func(a *AttemptRecord) bool {
+			return liveState([]AttemptRecord{*a}) == liveWork
 		})
 		last = cmp.Or(match, last)
 	}
@@ -165,11 +165,12 @@ func setCurrentAgent(c *Case, attempts, current []AttemptRecord, byID map[string
 func latestAttempt(
 	candidates, all []AttemptRecord,
 	byID map[string]int,
-	match func(AttemptRecord) bool,
+	match func(*AttemptRecord) bool,
 ) string {
 	selected := ""
-	for _, a := range candidates {
-		if match(a) && (selected == "" || laterAttempt(a, all[byID[selected]])) {
+	for index := range candidates {
+		a := &candidates[index]
+		if match(a) && (selected == "" || laterAttempt(a, &all[byID[selected]])) {
 			selected = a.ID
 		}
 	}
@@ -178,7 +179,8 @@ func latestAttempt(
 
 func returnLinks(attempts []AttemptRecord, byID map[string]int) []Link {
 	links := []Link{}
-	for _, a := range attempts {
+	for index := range attempts {
+		a := &attempts[index]
 		caller, ok := byID[a.CallerAttemptID]
 		if !ok || a.Denied || attempts[caller].Denied || a.Kind != kindDelegated || a.SessionID == "" ||
 			a.EndedAt == "" {

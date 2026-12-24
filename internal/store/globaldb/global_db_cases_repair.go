@@ -117,7 +117,7 @@ func (r *caseRepair) subagentStatus(ctx context.Context, fact *sqlcgen.CaseFact,
 		return false, err
 	}
 	recordCaseSubagentStatus(ctx, r.exec, row.ID, r.now)
-	a, err := caseSubagentStatusAttempt(ctx, r.q, row, fact.CaseID)
+	a, err := caseSubagentStatusAttempt(ctx, r.q, &row, fact.CaseID)
 	if err != nil {
 		return false, err
 	}
@@ -129,7 +129,7 @@ func (r *caseRepair) message(ctx context.Context, fact *sqlcgen.CaseFact, source
 	if err != nil {
 		return false, err
 	}
-	recordCaseMessage(ctx, r.exec, row)
+	recordCaseMessage(ctx, r.exec, &row)
 	_, err = r.q.GetCaseAttempt(ctx, "prompted_"+row.ID+"_"+fact.CaseID)
 	return err == nil, err
 }
@@ -189,7 +189,7 @@ func (r *caseRepair) delegation(
 	if err != nil {
 		return false, err
 	}
-	recordCaseDelegation(ctx, r.exec, row, caseAdmission{})
+	recordCaseDelegation(ctx, r.exec, &row, caseAdmission{})
 	if row.ChildSessionID.Valid {
 		recordCaseChild(ctx, r.exec, row.ID, row.ChildSessionID.String, r.now)
 	}

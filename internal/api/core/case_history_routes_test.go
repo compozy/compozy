@@ -68,7 +68,8 @@ func TestCaseHistoryRoutes(t *testing.T) {
 			t.Parallel()
 			fixture := caseRouteFixture(t)
 			response := httptest.NewRecorder()
-			fixture.Engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, http.NoBody)
+			fixture.Engine.ServeHTTP(response, request)
 			var body contract.ErrorPayload
 			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 				t.Fatal(err)
@@ -84,7 +85,9 @@ func TestCaseHistoryRoutes(t *testing.T) {
 		response := httptest.NewRecorder()
 		fixture.Engine.ServeHTTP(
 			response,
-			httptest.NewRequest(http.MethodGet, "/api/cases/case-visible/events?from=end", nil),
+			httptest.NewRequestWithContext(
+				t.Context(), http.MethodGet, "/api/cases/case-visible/events?from=end", http.NoBody,
+			),
 		)
 		var page cases.EventsPage
 		if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {

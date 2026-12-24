@@ -62,7 +62,7 @@ func caseConcludeRefusal(err error) (toolspkg.ToolResult, error) {
 		if !errors.Is(err, refusal.cause) {
 			continue
 		}
-		payload := map[string]any{"error": refusal.message, "code": refusal.cause.Error()}
+		payload := map[string]any{watchEventsPayloadErrorKey: refusal.message, daemonCodeKey: refusal.cause.Error()}
 		if target, ok := errors.AsType[*cases.OutcomeTargetError](err); ok {
 			payload["signal_keys"] = target.SignalKeys
 		}

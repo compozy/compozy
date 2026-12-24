@@ -24,7 +24,7 @@ func recordCaseSubagentStatus(ctx context.Context, exec globalSQLExecutor, id st
 	}
 	for _, caseID := range ids {
 		caseSavepoint(ctx, exec, caseTransitionSubagentStatus, &caseID, id, at, func() error {
-			a, err := caseSubagentStatusAttempt(ctx, q, sub, caseID)
+			a, err := caseSubagentStatusAttempt(ctx, q, &sub, caseID)
 			if err != nil {
 				return err
 			}
@@ -48,7 +48,7 @@ func recordCaseSubagentStatus(ctx context.Context, exec globalSQLExecutor, id st
 func caseSubagentStatusAttempt(
 	ctx context.Context,
 	q *sqlcgen.Queries,
-	sub sqlcgen.SessionSubagent,
+	sub *sqlcgen.SessionSubagent,
 	caseID string,
 ) (sqlcgen.CaseAttempt, error) {
 	a, err := q.GetCaseAttempt(ctx, caseDelegatedPrefix+sub.ID+"_"+caseID)

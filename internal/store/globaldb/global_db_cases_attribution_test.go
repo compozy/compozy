@@ -79,7 +79,7 @@ func TestCaseLedgerBatchAttribution(t *testing.T) {
 					ParentSessionID: parent, ParentTurnID: "turn", Origin: store.SubagentOriginDelegated,
 					IdempotencyKey: fmt.Sprintf("child-%d", i), RequestFingerprint: "fingerprint", Title: title,
 					CreatedAt: at.Add(time.Second), UpdatedAt: at.Add(time.Second)}
-				if _, _, err := db.SessionRepo.ReserveSubagent(t.Context(), &row); err != nil {
+				if _, _, err := db.ReserveSubagent(t.Context(), &row); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -103,12 +103,12 @@ func TestCaseLedgerBatchAttribution(t *testing.T) {
 				ParentTurnID: "turn", Origin: store.SubagentOriginDelegated, IdempotencyKey: "explicit",
 				RequestFingerprint: "fingerprint", Title: "Investigate", SignalKeys: []string{"ISSUE-0", "unknown"},
 				CreatedAt: at.Add(time.Minute), UpdatedAt: at.Add(time.Minute)}
-			out, created, err := db.SessionRepo.ReserveSubagent(t.Context(), &row)
+			out, created, err := db.ReserveSubagent(t.Context(), &row)
 			if err != nil || !created || len(out.Warnings) != 1 {
 				t.Fatalf("explicit delegation=%+v created=%t err=%v", out, created, err)
 			}
 			row.SignalKeys = []string{"ISSUE-5"}
-			if _, created, err := db.SessionRepo.ReserveSubagent(t.Context(), &row); err != nil || created {
+			if _, created, err := db.ReserveSubagent(t.Context(), &row); err != nil || created {
 				t.Fatalf("replay created=%t err=%v", created, err)
 			}
 			var key, evidence string
