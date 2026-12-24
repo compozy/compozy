@@ -544,7 +544,8 @@ func newSignInPage(t *testing.T, address string, open OpenRequest) *signInPage {
 	f.r.SessionID = p.agent.ID
 	m.cfg.Login.Attention, m.cfg.Login.Waker = f, f
 	m.cfg.Runtime.Remote = func(ctx context.Context) bool { return ctx.Value(remoteCall{}) != nil }
-	m.cfg.Runtime.Logins.Store = p.logins
+	m.cfg.Runtime.Logins = LoginImportConfig{Store: p.logins, Cipher: &testLoginKey{state: LoginKeyReady}}
+	m.cfg.Runtime.state.logins = m.cfg.Runtime.Logins
 	m.cfg.Runtime.LoginImport = func(context.Context, Actor) (*LoginImportSummary, error) { return p.summary, nil }
 	m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return p.driver(), nil }
 	if open.BrowserProfile != "" && open.BrowserProfile != profileDefault {
@@ -697,6 +698,23 @@ func (p *signInPage) cancel(t *testing.T) {
 	t.Helper()
 	_, err := p.m.ResolveLogin(t.Context(), p.window, p.tab, p.request.ID, LoginResolution{Outcome: "canceled"})
 	requireOK(t, err)
+}
+
+// finish is **Done signing in** on the page.
+func (p *signInPage) finish(t *testing.T) {
+	t.Helper()
+	_, err := p.m.ResolveLogin(t.Context(), p.window, p.tab, p.request.ID, LoginResolution{Outcome: loginCompleted})
+	requireOK(t, err)
+}
+
+// importWithoutReload is an import for the request whose page does not load again.
+func (p *signInPage) importWithoutReload(t *testing.T) {
+	t.Helper()
+	p.duringReload(func() { p.failRequest(t) })
+	defer p.duringReload(nil)
+	if err := p.m.CompleteLoginImport(t.Context(), p.window, p.tab, p.request.ID); err == nil {
+		t.Fatal("The request completed on a page that did not load again.")
+	}
 }
 
 func TestSignInWithLoginImport(t *testing.T) {
@@ -942,6 +960,78 @@ func TestSignInWithLoginImport(t *testing.T) {
 			requireOK(t, p.m.CompleteLoginImport(ctx, p.window, p.tab, p.request.ID))
 			if got := p.read(ctx, t, p.window); got.Status != loginCompleted || p.reloadCount() != 2 {
 				t.Fatalf("request = %+v, reloads = %d", got, p.reloadCount())
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name   string
+		before func(*testing.T, *signInPage)
+		// want is the status of the site after Done signing in. Only an imported site keeps its record.
+		want LoginSiteStatus
+		by   LoginCompletedBy
+	}{
+		{
+			name:   "Should keep the import of the request after Done signing in on a page that did not reload",
+			before: func(t *testing.T, p *signInPage) { p.importWithoutReload(t) },
+			want:   browserdata.LoginSiteImported, by: LoginCompletedByImport,
+		},
+		{
+			name: "Should keep the import of the request after a sign-in on a different site",
+			before: func(t *testing.T, p *signInPage) {
+				p.show(t, "https://example.org/login")
+				err := p.m.CompleteLoginImport(t.Context(), p.window, p.tab, p.request.ID)
+				requireCode(t, err, ErrorCodeInvalidRequest)
+			},
+			want: browserdata.LoginSiteImported, by: LoginCompletedByOperator,
+		},
+		{
+			name:   "Should take an imported site out of the import after a sign-in with no import",
+			before: func(*testing.T, *signInPage) {},
+			want:   browserdata.LoginSiteExcluded, by: LoginCompletedByOperator,
+		},
+		{
+			name: "Should take the site out of the import after a sign-in on a later request",
+			before: func(t *testing.T, p *signInPage) {
+				p.importWithoutReload(t)
+				p.finish(t)
+				var err error
+				p.request, err = p.m.RequestLogin(t.Context(), p.agent, p.tab, LoginRequest{Reason: "Sign in again"})
+				requireOK(t, err)
+			},
+			want: browserdata.LoginSiteExcluded, by: LoginCompletedByOperator,
+		},
+		{
+			name: "Should keep the sign-in of the operator after the removal of the import",
+			before: func(t *testing.T, p *signInPage) {
+				p.importWithoutReload(t)
+				p.putLogin(t, p.profile, browserdata.LoginRuntimeHeadless, browserdata.LoginSiteRemoving, false)
+			},
+			want: browserdata.LoginSiteExcluded, by: LoginCompletedByOperator,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			p := newSignInPage(t, signInAddress, OpenRequest{})
+			p.putLogin(t, p.profile, browserdata.LoginRuntimeHeadless, browserdata.LoginSiteImported, true)
+			tc.before(t, p)
+			for range 2 {
+				p.finish(t)
+			}
+			if got := p.read(ctx, t, p.window); got.Status != loginCompleted || got.CompletedBy != tc.by {
+				t.Fatalf("request = %+v, want an answer by %q", got, tc.by)
+			}
+			result, err := p.m.waitLogin(ctx, p.agent, p.request)
+			requireOK(t, err)
+			if result.Status != loginCompleted {
+				t.Fatalf("agent result = %+v", result)
+			}
+			rows, err := p.logins.Logins(ctx, p.agent.ProfileID, p.profile)
+			requireOK(t, err)
+			recorded := tc.want == browserdata.LoginSiteImported
+			if got := loginSiteStatus(&rows, RuntimeHeadless, "example.com"); got != tc.want ||
+				(len(rows.Records) == 1) != recorded {
+				t.Fatalf("status = %q, records = %d, want %q", got, len(rows.Records), tc.want)
 			}
 		})
 	}

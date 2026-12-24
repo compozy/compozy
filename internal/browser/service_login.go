@@ -37,6 +37,8 @@ type pendingLogin struct {
 	site string
 	// signedIn has the site of the page at each Done signing in. A failed attempt keeps it for the repeat.
 	signedIn []string
+	// imported says that an import of this request put the login of the site in the browser of the page.
+	imported bool
 }
 
 func (m *Manager) initLogin() {

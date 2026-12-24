@@ -29,11 +29,12 @@ type LoginRepository interface {
 }
 
 // LoginLifecycle applies idempotent tab and attention changes keyed by request ID.
-// KeepSignIn takes the sites of a manual sign-in out of the login import.
+// KeepSignIn takes the sites of a manual sign-in out of the login import. It returns true and changes no site if
+// only an import of the request answered it.
 // FinishLogin releases control, clears attention and checkpoints completed logins.
 type LoginLifecycle interface {
 	PinLogin(ctx context.Context, r LoginReceipt) error
-	KeepSignIn(ctx context.Context, r LoginReceipt) error
+	KeepSignIn(ctx context.Context, r LoginReceipt) (byImport bool, err error)
 	FinishLogin(ctx context.Context, r LoginReceipt) error
 }
 
@@ -189,8 +190,12 @@ func (h *LoginHandoff) resolve(
 	}
 	if r.Status == loginPending && loginCompletedBy(status, resolver) == LoginCompletedByOperator {
 		// A completed request never runs this step again, so a failure must keep the request open.
-		if err := h.Tabs.KeepSignIn(ctx, r); err != nil {
+		byImport, err := h.Tabs.KeepSignIn(ctx, r)
+		if err != nil {
 			return LoginRequestRecord{}, err
+		}
+		if byImport {
+			resolver = loginImportResolver
 		}
 	}
 	return h.finish(ctx, r, status, resolver)
