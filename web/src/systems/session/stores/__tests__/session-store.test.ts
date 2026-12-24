@@ -18,7 +18,7 @@ vi.mock("@/lib/user-feedback", () => ({ notifyUser: mockNotifyUser }));
 // never affect another session; Goal feedback remains coherent; and a first prompt typed before its
 // session existed is delivered at most once and never persisted or destroyed by a refusal.
 // Typing reaches storage once per pause, and a hide or a discard writes at once, so a normal exit
-// loses no text and a sent draft never returns; another window's write never replaces newer text.
+// loses no text and a sent draft never returns; two windows never overwrite each other's drafts.
 // Boundary IN: Session-local drafts, first-prompt handoff (store transitions + `sendFirstPrompt`),
 // and Goal feedback transitions.
 // Boundary OUT: React subscriptions and prompt transport, owned by their consumer suites.
@@ -91,13 +91,15 @@ describe("session store", () => {
       sessionStore.trigger.composerDraftChanged({ sessionId, text });
     const storedDrafts = () =>
       JSON.parse(window.localStorage.getItem(SESSION_DRAFTS_STORAGE_KEY) ?? '{"drafts":{}}').drafts;
-    const writeFromAnotherWindow = (drafts: Record<string, string>) => {
+    // Storage holds the other window's value before this window receives the event.
+    const storeFromAnotherWindow = (drafts: Record<string, string>) => {
+      const oldValue = window.localStorage.getItem(SESSION_DRAFTS_STORAGE_KEY);
       const newValue = JSON.stringify({ drafts, version: 1 });
       window.localStorage.setItem(SESSION_DRAFTS_STORAGE_KEY, newValue);
-      window.dispatchEvent(
-        new StorageEvent("storage", { key: SESSION_DRAFTS_STORAGE_KEY, newValue })
-      );
+      return new StorageEvent("storage", { key: SESSION_DRAFTS_STORAGE_KEY, newValue, oldValue });
     };
+    const writeFromAnotherWindow = (drafts: Record<string, string>) =>
+      window.dispatchEvent(storeFromAnotherWindow(drafts));
 
     beforeEach(() => {
       vi.useFakeTimers();
@@ -118,6 +120,19 @@ describe("session store", () => {
 
       vi.advanceTimersByTime(300);
       expect(storedDrafts()).toEqual({ "session-a": "fix it" });
+    });
+
+    it("Should write within two seconds while typing never pauses", () => {
+      for (let step = 1; step <= 10; step += 1) {
+        type("session-a", `text ${step}`);
+        vi.advanceTimersByTime(200);
+      }
+      expect(storedDrafts()).toEqual({ "session-a": "text 10" });
+
+      // The next burst gets its own limit.
+      type("session-a", "text 11");
+      vi.advanceTimersByTime(200);
+      expect(storedDrafts()).toEqual({ "session-a": "text 10" });
     });
 
     it.each([
@@ -159,6 +174,29 @@ describe("session store", () => {
       expect(sessionStore.getSnapshot().context.drafts).toEqual({
         "session-b": "from the other window",
       });
+    });
+
+    it("Should write only its own changes over a value whose storage event has not arrived", () => {
+      type("session-a", "sent message");
+      type("session-b", "old text");
+      vi.advanceTimersByTime(300);
+      type("session-c", "typed here");
+      storeFromAnotherWindow({ "session-a": "sent message", "session-b": "typed there" });
+
+      sessionStore.trigger.composerDraftDiscarded({ sessionId: "session-a" });
+      expect(storedDrafts()).toEqual({ "session-b": "typed there", "session-c": "typed here" });
+    });
+
+    it("Should drop waiting text of a draft another window sent and keep a draft new only here", () => {
+      type("session-a", "message");
+      vi.advanceTimersByTime(300);
+      type("session-a", "message, edited");
+      type("session-b", "new only here");
+      writeFromAnotherWindow({});
+
+      expect(sessionStore.getSnapshot().context.drafts).toEqual({ "session-b": "new only here" });
+      vi.advanceTimersByTime(300);
+      expect(storedDrafts()).toEqual({ "session-b": "new only here" });
     });
   });
 

@@ -977,9 +977,10 @@ describe("SessionsBoard swimlanes", () => {
       page: { has_more: false, limit: 50 },
     }));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const onOpen = vi.fn();
+    const firstOpen = vi.fn();
+    const latestOpen = vi.fn();
     // New handlers, provenance and writable sets on each render, as the board's owners build them.
-    const ui = () => (
+    const ui = (onOpen: (sessionId: string) => void) => (
       <QueryClientProvider client={client}>
         <SessionsBoard
           actions={lifecycleActions()}
@@ -994,7 +995,7 @@ describe("SessionsBoard swimlanes", () => {
         />
       </QueryClientProvider>
     );
-    const { rerender } = render(ui());
+    const { rerender } = render(ui(firstOpen));
     await screen.findByTestId("session-board-card-a");
     await waitFor(() => expect(client.isFetching({ queryKey: sessionKeys.lists() })).toBe(0));
 
@@ -1003,7 +1004,7 @@ describe("SessionsBoard swimlanes", () => {
       const reads = vi.mocked(fetchSessionCatalogPage).mock.calls.length;
       await act(() => client.refetchQueries({ queryKey: sessionKeys.lists() }));
       expect(vi.mocked(fetchSessionCatalogPage).mock.calls.length).toBeGreaterThan(reads);
-      rerender(ui());
+      rerender(ui(latestOpen));
       const rendered = vi.mocked(useSessionRowRuntimeLabel).mock.calls.map(([row]) => row.id);
       return [...new Set(rendered)];
     };
@@ -1014,7 +1015,8 @@ describe("SessionsBoard swimlanes", () => {
     expect(screen.getByTestId("session-board-card-b")).toHaveTextContent("Renamed b");
 
     fireEvent.click(screen.getByTestId("session-board-card-a"));
-    expect(onOpen).toHaveBeenCalledWith("a");
+    expect(latestOpen).toHaveBeenCalledExactlyOnceWith("a");
+    expect(firstOpen).not.toHaveBeenCalled();
   });
 
   // #1029: a project lane header is a project surface: right-click and Shift+F10 open the
