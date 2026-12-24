@@ -82,8 +82,7 @@ describe("validateWebviewAttach", () => {
   });
 
   it("leaves a page with a saved position empty for its restore", () => {
-    const position = { entries: [{ url: site, title: "Home" }], index: 0 };
-    const saved = { ...grant, position };
+    const saved = { ...grant, restores: true };
     const params = { src: attachURL(saved), partition: saved.partition };
     const entries = new Map([[saved.attach_nonce, { grant: saved, expires: 100 }]]);
     expect(validateWebviewAttach(entries, 7, params, {}, "/pick.cjs", 1)).toEqual(saved);

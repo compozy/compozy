@@ -123,7 +123,6 @@ export class CdpRelay {
       this.#opens.get(tab) !== generation ||
       (generation !== undefined && reply.driver_gen !== generation) ||
       !reply.attach_nonce ||
-      (reply.position !== undefined && !validPagePosition(reply.position)) ||
       this.#purges.has(reply.partition) ||
       this.#guests.has(tab)
     ) {
@@ -328,8 +327,6 @@ export class CdpRelay {
           window.webContents.send("browser:crash", { tab_id, ...decision });
       });
       emit("attached", { partition, attach_nonce, product_wc_id });
-      // The daemon checks the address of the first request, and it needs the attached page for it.
-      if (grant.position) driver.restore(grant.position);
       return true;
     } catch {
       return false;
@@ -394,6 +391,11 @@ export class CdpRelay {
     switch (frame.type) {
       case "cdp_call":
         void guest.driver.call(frame);
+        break;
+      case "restore_page":
+        // The page is still empty, so without a history it has nothing to show.
+        if (validPagePosition(frame.position)) guest.driver.restore(frame.position);
+        else guest.driver.close("crashed");
         break;
       case "input_lease_req":
         if (frame.request_id) void guest.lease?.request(frame.request_id, frame.timeout_ms ?? 0);
