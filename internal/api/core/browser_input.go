@@ -13,6 +13,7 @@ import (
 )
 
 const (
+	browserInputMouse = "mouse"
 	browserInputPause = "pause"
 	browserInputWheel = "wheel"
 	browserInputTake  = "take_control"
@@ -93,7 +94,7 @@ func (q *browserInputQueue) receive(s *browser.Stream, w *wire.FrameWindow, data
 	item := queuedBrowserInput{
 		data: data, received: now, ctx: q.work,
 		control: kind == "dialog" || kind == browserInputTake, take: kind == browserInputTake,
-		operatorInput: kind == "mouse" || kind == "key" || kind == "text",
+		operatorInput: operatorBrowserInput(kind),
 	}
 	if kind == "navigate" {
 		item.ctx, err = s.PrepareNavigation(item.ctx, data)
@@ -101,7 +102,7 @@ func (q *browserInputQueue) receive(s *browser.Stream, w *wire.FrameWindow, data
 			return err
 		}
 	}
-	if kind == "mouse" || kind == browserInputWheel || kind == "passive_action" {
+	if kind == browserInputMouse || kind == browserInputWheel || kind == "passive_action" {
 		p := &item.pointer
 		if err := json.Unmarshal(data, p); err != nil {
 			return err
@@ -110,11 +111,15 @@ func (q *browserInputQueue) receive(s *browser.Stream, w *wire.FrameWindow, data
 		if action == "" {
 			action = p.Event
 		}
-		item.move = kind == "mouse" && !p.Left && p.Button != "right" && action == "mouseMoved"
+		item.move = kind == browserInputMouse && !p.Left && p.Button != "right" && action == "mouseMoved"
 		item.wheel = !p.Left && (kind == browserInputWheel || kind == "passive_action" && action == browserInputWheel)
 	}
 	q.push(item)
 	return nil
+}
+
+func operatorBrowserInput(kind string) bool {
+	return kind == browserInputMouse || kind == "key" || kind == "text"
 }
 
 func (q *browserInputQueue) push(item queuedBrowserInput) {
