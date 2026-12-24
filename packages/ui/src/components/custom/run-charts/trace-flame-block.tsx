@@ -5,13 +5,13 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { cn } from "../../../lib/utils";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "../../hover-card";
 import { Pill } from "../pill";
+import { formatChartLength } from "./shared/format";
 import { axisPercent } from "./trace-axis-model";
 import { FLAME_LANE_PX, ownTime, type FlameBlock, type FlameDomain } from "./trace-flame-model";
 import { TraceMark } from "./trace-icons";
 import { hasLength, spanEnd, type TraceNode } from "./trace-model";
 import { hasOpenEdge, paintVars, tracePaint } from "./trace-paint";
 import {
-  lengthText,
   nodeKindText,
   nodeLengthText,
   nodeName,
@@ -63,7 +63,7 @@ function BlockCard({ node, now, locale }: { node: TraceNode; now: number; locale
         {own >= 1_000 ? (
           <div className="flex justify-between gap-3">
             <dt className="text-muted-foreground">{m.ui_trace_charts_own_time({}, { locale })}</dt>
-            <dd className="m-0 font-medium text-fg">{lengthText(own, locale)}</dd>
+            <dd className="m-0 font-medium text-fg">{formatChartLength(own, locale)}</dd>
           </div>
         ) : null}
       </dl>
@@ -111,7 +111,7 @@ export function TraceFlameBlock({
           "transition-[left,width,opacity,border-color] duration-slow ease-out hover:border-[var(--trace-mark)] focus-visible:shadow-focus-inset",
           pixels < NAME_MIN_PX && "px-0",
           hasOpenEdge(node) && "border border-dashed",
-          running && "progress-glint",
+          running && "progress-glint after:opacity-45",
           zoomed && "border-[var(--trace-mark)]",
           outside && "pointer-events-none opacity-0"
         )}

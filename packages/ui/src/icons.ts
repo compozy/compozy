@@ -84,6 +84,7 @@ export {
   CircleDotIcon,
   CircleHelp,
   CircleHelpIcon,
+  CircleMinus,
   CircleOff,
   CirclePlay,
   CircleSlash,

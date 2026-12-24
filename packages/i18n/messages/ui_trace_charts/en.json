@@ -57,6 +57,5 @@
     "ui_trace_charts_table_corner": "From ↓ to →",
     "ui_trace_charts_table_sent": "Sent",
     "ui_trace_charts_talks_with": "Talks with {names}",
-    "ui_trace_charts_to_readers": "to {names}",
-    "ui_trace_charts_under_a_second": "under 1s"
+    "ui_trace_charts_to_readers": "to {names}"
 }

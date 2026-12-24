@@ -1,4 +1,6 @@
 /** One member keeps the same group color and the same face in every view and chart. */
+import { runChartGroupColor, type RunChartColor } from "@compozy/ui";
+
 import type { TeamGroup, TeamMember, TeamRun } from "./types";
 
 type TeamIdentity = Pick<TeamRun, "groups" | "members">;
@@ -20,6 +22,21 @@ export function groupColor(run: Pick<TeamRun, "groups">, groupId: string | undef
 export function memberColor(run: TeamIdentity, name: string): string {
   const member = memberOf(run, name);
   return groupColor(run, member?.role === "lead" ? LEAD_GROUP_ID : member?.groupId);
+}
+
+/** The same colors as color names of the run charts. */
+export function groupChartColor(
+  run: Pick<TeamRun, "groups">,
+  groupId: string | undefined
+): RunChartColor {
+  if (groupId === LEAD_GROUP_ID) return "brand";
+  const index = run.groups.findIndex(group => group.id === groupId);
+  return index < 0 ? "quiet" : runChartGroupColor(index);
+}
+
+export function memberChartColor(run: TeamIdentity, name: string): RunChartColor {
+  const member = memberOf(run, name);
+  return groupChartColor(run, member?.role === "lead" ? LEAD_GROUP_ID : member?.groupId);
 }
 
 export function memberOf(run: Pick<TeamRun, "members">, name: string): TeamMember | undefined {

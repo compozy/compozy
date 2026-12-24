@@ -1,0 +1,229 @@
+// Invariant: the loaded trace keeps the newest state of each call and shows only calls that the
+// current computer, profile and session admit.
+// Exercise the real query and merge. Only the trace request is replaced at the I/O boundary.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { ProfilePinContext } from "@/systems/profiles/lib/profile-pin-context";
+import { SessionApiError } from "@/systems/session/adapters/session-api-errors";
+import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+import type { SessionPayload } from "@/systems/session/types";
+
+import { fetchSessionTrace, type SessionTracePage } from "../adapters/session-trace-api";
+import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
+import { useSessionTrace } from "../hooks/use-session-trace";
+import {
+  mergeOlderTracePage,
+  mergeTraceChanges,
+  sessionTraceFromPage,
+  type SessionTrace,
+  type SessionTraceCall,
+  type SessionTraceTurn,
+} from "../lib/session-trace";
+import { createPanelActionStore } from "../stores/panel-action-store";
+
+vi.mock("../adapters/session-trace-api", () => ({ fetchSessionTrace: vi.fn() }));
+
+const read = vi.mocked(fetchSessionTrace);
+const member: SessionPayload = {
+  ...primarySessionFixture,
+  id: "sess-ledger",
+  workspace_id: "ws-pix",
+  profile_name: "default",
+  state: "active",
+};
+
+function call(
+  id: string,
+  sequence: number,
+  fields: Partial<SessionTraceCall> = {}
+): SessionTraceCall {
+  return {
+    id,
+    sequence,
+    changed_sequence: sequence,
+    tool: "Bash",
+    kind: "run",
+    status: "running",
+    started_at: "2026-12-23T14:02:10Z",
+    ...fields,
+  };
+}
+
+function turn(id: string, sequence: number, calls: SessionTraceCall[]): SessionTraceTurn {
+  return {
+    turn_id: id,
+    sequence,
+    changed_sequence: sequence,
+    started_at: "2026-12-23T14:02:00Z",
+    calls,
+  };
+}
+
+function page(turns: SessionTraceTurn[], fields: Partial<SessionTracePage> = {}): SessionTracePage {
+  return { session_id: member.id, turns, has_more: false, next_after: "after-1", ...fields };
+}
+
+function callIds(trace: SessionTrace | undefined) {
+  return trace?.turns.flatMap(item => item.calls.map(entry => entry.id));
+}
+
+function renderTrace(initial = member) {
+  const client = new QueryClient();
+  const host: PanelBlockHost = {
+    extensionName: "swarm",
+    workspaceId: "ws-pix",
+    headerCondensed: false,
+    actions: createPanelActionStore(),
+    renderBlocks: () => null,
+    runAction: async () => true,
+  };
+  let computer = "local";
+  let profile = "default";
+  function wrapper({ children }: { children: ReactNode }) {
+    return (
+      <QueryClientProvider client={client}>
+        <ComputerScopeContext value={computer}>
+          <ProfilePinContext value={profile}>
+            <PanelBlockHostContext value={host}>{children}</PanelBlockHostContext>
+          </ProfilePinContext>
+        </ComputerScopeContext>
+      </QueryClientProvider>
+    );
+  }
+  const view = renderHook((session: SessionPayload) => useSessionTrace(session), {
+    initialProps: initial,
+    wrapper,
+  });
+  return {
+    result: view.result,
+    select: (session: SessionPayload, nextComputer = "local", nextProfile = "default") => {
+      computer = nextComputer;
+      profile = nextProfile;
+      view.rerender(session);
+    },
+  };
+}
+
+beforeEach(() => {
+  read.mockReset();
+});
+
+describe("session trace merge", () => {
+  const newest = sessionTraceFromPage(
+    page([turn("turn-2", 20, [call("late", 21)])], { next_before: "before-1" })
+  );
+
+  it("Should update a call of an earlier page with a later result [UT-055]", () => {
+    const older = mergeOlderTracePage(
+      newest,
+      page([turn("turn-1", 10, [call("early", 11)])], { next_after: undefined }),
+      "before-1"
+    );
+    const merged = mergeTraceChanges(
+      older,
+      page([turn("turn-1", 10, [call("early", 11, { changed_sequence: 30, status: "failed" })])], {
+        next_after: "after-2",
+      }),
+      "after-1"
+    );
+    expect(callIds(merged)).toEqual(["early", "late"]);
+    expect(merged.turns[0]?.calls[0]).toMatchObject({ changed_sequence: 30, status: "failed" });
+    expect(merged).toMatchObject({ nextBefore: undefined, nextAfter: "after-2" });
+  });
+
+  it("Should keep the newer state when an older page arrives after the changes [UT-055]", () => {
+    const changed = mergeTraceChanges(
+      newest,
+      page([turn("turn-1", 10, [call("early", 11, { changed_sequence: 30, status: "done" })])], {
+        next_after: "after-2",
+      }),
+      "after-1"
+    );
+    const merged = mergeOlderTracePage(
+      changed,
+      page([turn("turn-1", 10, [call("first", 10), call("early", 11)])], {
+        next_after: undefined,
+        next_before: "before-2",
+      }),
+      "before-1"
+    );
+    expect(callIds(merged)).toEqual(["first", "early", "late"]);
+    expect(merged.turns[0]?.calls[1]).toMatchObject({ changed_sequence: 30, status: "done" });
+    expect(merged).toMatchObject({ nextBefore: "before-2", nextAfter: "after-2" });
+  });
+
+  it("Should drop all pages after a reset [UT-055]", () => {
+    const reset = page([turn("turn-9", 90, [call("only", 91)])], {
+      next_after: "after-9",
+      reset: true,
+    });
+    for (const merged of [
+      mergeTraceChanges(newest, reset, "after-1"),
+      mergeOlderTracePage(newest, reset, "before-1"),
+    ]) {
+      expect(callIds(merged)).toEqual(["only"]);
+      expect(merged).toMatchObject({ nextBefore: undefined, nextAfter: "after-9" });
+    }
+  });
+});
+
+describe("session trace cache", () => {
+  it("Should keep one entry for each computer that has the same workspace and session [UT-056]", async () => {
+    read.mockImplementation(async (_workspace, _session, _query, _signal, computer) =>
+      page([turn("turn-1", 1, [call(`on ${computer}`, 2)])])
+    );
+    const { result, select } = renderTrace();
+    await waitFor(() => expect(callIds(result.current.trace)).toEqual(["on local"]));
+    const local = result.current.key;
+
+    select({ ...member, computerId: "studio" }, "studio");
+    expect(result.current.trace).toBeUndefined();
+    await waitFor(() => expect(callIds(result.current.trace)).toEqual(["on studio"]));
+    expect(result.current.key).not.toBe(local);
+    expect(read.mock.calls.map(([workspace, session]) => [workspace, session])).toEqual([
+      ["ws-pix", "sess-ledger"],
+      ["ws-pix", "sess-ledger"],
+    ]);
+  });
+
+  it("Should show no old call after a profile change [UT-056]", async () => {
+    read.mockResolvedValueOnce(page([turn("turn-1", 1, [call("of default", 2)])]));
+    let answer = (_page: SessionTracePage) => {};
+    read.mockReturnValueOnce(
+      new Promise(resolve => {
+        answer = resolve;
+      })
+    );
+    const { result, select } = renderTrace();
+    await waitFor(() => expect(callIds(result.current.trace)).toEqual(["of default"]));
+
+    select({ ...member, profile_name: "ops", profile_id: "prof-ops" }, "local", "ops");
+    expect(result.current).toMatchObject({ trace: undefined, loading: true });
+    await act(async () => answer(page([turn("turn-1", 1, [call("of ops", 2)])])));
+    await waitFor(() => expect(callIds(result.current.trace)).toEqual(["of ops"]));
+  });
+
+  it("Should not read a session that the scope does not admit [UT-056]", async () => {
+    read.mockResolvedValue(page([turn("turn-1", 1, [call("private", 2)])]));
+    const { result, select } = renderTrace({ ...member, workspace_id: "ws-other" });
+    expect(result.current).toMatchObject({ trace: undefined, unavailable: true, loading: false });
+    select(member, "local", "ops");
+    expect(result.current).toMatchObject({ trace: undefined, unavailable: true, loading: false });
+    act(() => {
+      result.current.refresh();
+      result.current.loadOlder();
+    });
+    expect(read).not.toHaveBeenCalled();
+
+    select(member);
+    await waitFor(() => expect(callIds(result.current.trace)).toEqual(["private"]));
+    read.mockRejectedValueOnce(new SessionApiError("gone", 404));
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.unavailable).toBe(true));
+    expect(result.current.trace).toBeUndefined();
+  });
+});

@@ -435,8 +435,8 @@ func completeFinish(ctx context.Context, db *swarmStore, id string) (finishResul
 	result := finishResult{State: stateFinished, Retired: []string{}, KeptWorktrees: []keptWorktree{}}
 	err := db.write(ctx, func(tx *sql.Tx) error {
 		var summary string
-		if err := tx.QueryRowContext(ctx, "SELECT final_summary FROM swarms WHERE id = ?", id).
-			Scan(&summary); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT final_summary, COALESCE(outcome, '') FROM swarms WHERE id = ?", id).
+			Scan(&summary, &result.Outcome); err != nil {
 			return err
 		}
 		if err := finishRoster(ctx, tx, id, &result); err != nil {

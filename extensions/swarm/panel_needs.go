@@ -86,7 +86,7 @@ func questionRow(r *statusResult, q feedQuestion) contracts.PanelRow {
 // needsRecovery is true when the member cannot continue without the operator. A stop by a person
 // or by the lead is a decision, and a member without open work does not hold the swarm.
 func needsRecovery(m *memberSummary) bool {
-	if m.Assignment != nil && m.Assignment.State == stateFinished {
+	if m.Assignment != nil && m.Assignment.State != taskOpen {
 		return false
 	}
 	if m.Activity == activityFailed {
@@ -168,7 +168,7 @@ func closePanelAction(r *statusResult, suffix, label string) contracts.PanelActi
 	action := swarmAction(r, "finish", r.locale.text(label))
 	action.ID += "-" + suffix
 	action.Tone = panelToneDestructive
-	action.Input["derive_outcome"] = panelJSON(true)
+	action.Input[fieldDeriveOutcome] = panelJSON(true)
 	action.Confirm = &contracts.PanelConfirmation{
 		Title: r.locale.text("swarm_finish_title"), Body: r.locale.text("swarm_finish_body"), ActionLabel: action.Label,
 	}

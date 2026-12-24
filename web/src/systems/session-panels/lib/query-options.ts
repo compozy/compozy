@@ -65,24 +65,36 @@ export function sortedPanels(panels: readonly PanelDescriptor[]): PanelDescripto
   );
 }
 
+/** The place that asks for a member session: its workspace, computer and profile. */
+export interface MemberReadScope {
+  workspaceId?: string;
+  computer: ComputerId;
+  profile: ProfileScopeParams;
+}
+
 /** Only a verified workspace can use this route. A blank workspace would read across profiles. */
-export function memberActivityOptions(
+export function memberReadAdmitted(
   session: SessionPayload,
-  scope: {
-    workspaceId?: string;
-    computer: ComputerId;
-    profile: ProfileScopeParams;
-  },
-  locale: Locale
-) {
-  const { computer, profile, workspaceId } = scope;
+  { computer, profile, workspaceId }: MemberReadScope
+): boolean {
   const workspace = session.workspace_id?.trim() ?? "";
-  const admitted =
+  return (
     Boolean(workspace && workspace === workspaceId && session.id.trim()) &&
     normalizeComputerId(session.computerId) === computer &&
     (isRemoteComputerId(computer) ||
-      profile.all_profiles ||
-      profile.profile === session.profile_name);
+      Boolean(profile.all_profiles) ||
+      profile.profile === session.profile_name)
+  );
+}
+
+export function memberActivityOptions(
+  session: SessionPayload,
+  scope: MemberReadScope,
+  locale: Locale
+) {
+  const { computer, profile } = scope;
+  const workspace = session.workspace_id?.trim() ?? "";
+  const admitted = memberReadAdmitted(session, scope);
   const live = isLiveSessionState(session.state);
   const queryKey = [
     ...sessionKeys.forComputer(computer).detail(workspace, session.id),

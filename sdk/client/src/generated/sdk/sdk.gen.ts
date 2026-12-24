@@ -799,6 +799,9 @@ import type {
   GetGlobalSessionStatusData,
   GetGlobalSessionStatusErrors,
   GetGlobalSessionStatusResponses,
+  GetGlobalSessionTraceData,
+  GetGlobalSessionTraceErrors,
+  GetGlobalSessionTraceResponses,
   GetGlobalSessionTranscriptData,
   GetGlobalSessionTranscriptErrors,
   GetGlobalSessionTranscriptOutlineData,
@@ -977,6 +980,9 @@ import type {
   GetSessionStatusData,
   GetSessionStatusErrors,
   GetSessionStatusResponses,
+  GetSessionTraceData,
+  GetSessionTraceErrors,
+  GetSessionTraceResponses,
   GetSessionTranscriptData,
   GetSessionTranscriptErrors,
   GetSessionTranscriptOutlineData,
@@ -13362,6 +13368,29 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Read the turns and tool calls of a session without their input and output for a Global session
+   */
+  public getGlobalSessionTrace<ThrowOnError extends boolean = true>(
+    options: Options<GetGlobalSessionTraceData, ThrowOnError>
+  ): RequestResult<
+    GetGlobalSessionTraceResponses,
+    GetGlobalSessionTraceErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetGlobalSessionTraceResponses,
+      GetGlobalSessionTraceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/{session_id}/trace",
+      ...options,
+    });
+  }
+
+  /**
    * Get a bounded materialized transcript page for a Global session
    */
   public getGlobalSessionTranscript<ThrowOnError extends boolean = true>(
@@ -15506,6 +15535,24 @@ export class sessions extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * Read the turns and tool calls of a session without their input and output
+   */
+  public getSessionTrace<ThrowOnError extends boolean = true>(
+    options: Options<GetSessionTraceData, ThrowOnError>
+  ): RequestResult<GetSessionTraceResponses, GetSessionTraceErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetSessionTraceResponses,
+      GetSessionTraceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/trace",
+      ...options,
     });
   }
 

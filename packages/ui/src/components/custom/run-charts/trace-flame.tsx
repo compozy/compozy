@@ -11,10 +11,10 @@ import type { ComponentProps, ReactNode } from "react";
 import { cn } from "../../../lib/utils";
 import { Button } from "../../button";
 import { useTraceFlame } from "./hooks/use-trace-flame";
+import { formatChartLength } from "./shared/format";
 import { axisPercent } from "./trace-axis-model";
 import { TraceFlameBlock } from "./trace-flame-block";
 import { flameHeight } from "./trace-flame-model";
-import { lengthText } from "./trace-texts";
 import type { TraceTurn } from "./trace-types";
 
 export interface TraceFlameProps extends Omit<ComponentProps<"section">, "children" | "color"> {
@@ -60,7 +60,7 @@ export function TraceFlame({ turn, color, mark, now, className, ...props }: Trac
               style={{ left: `${(tick / flame.domain.range) * 100}%` }}
             >
               <span className="absolute top-0 left-1.5 text-micro leading-4 whitespace-nowrap text-muted-foreground tabular-nums">
-                {tick === 0 ? "0" : lengthText(tick, locale)}
+                {tick === 0 ? "0" : formatChartLength(tick, locale)}
               </span>
             </span>
           ))}
@@ -88,7 +88,9 @@ export function TraceFlame({ turn, color, mark, now, className, ...props }: Trac
             aria-hidden="true"
             className="pointer-events-none absolute top-5 bottom-0 w-px bg-fg-strong/45 transition-[left] duration-slow ease-out"
             style={{ left: `${at}%` }}
-          />
+          >
+            <span className="absolute top-0 -left-0.5 size-1.25 rounded-pill bg-brand" />
+          </span>
         ) : null}
       </div>
       {zoomed ? (

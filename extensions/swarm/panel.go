@@ -159,6 +159,7 @@ func (refresh *panelRefresh) render(
 		return contracts.Panel{}, page, err
 	}
 	tree := panel.New(panelHeader(&r, attention.count, history), panel.Tabs(tabs...))
+	tree.Presentation = contracts.PanelPresentationTeam
 	if selection.ref > 0 && slices.ContainsFunc(page.items, func(item contracts.PanelItem) bool {
 		return item.Number != nil && *item.Number == selection.ref
 	}) {
@@ -183,10 +184,6 @@ func swarmPanelTabs(
 	roster *panelRoster, selection swarmPanelSelection,
 ) ([]contracts.PanelTab, error) {
 	r := &roster.statusResult
-	overview := panel.Tab(overviewTab, r.locale.text("swarm_overview"), panelOverview(r, attention)...)
-	if attention.count > 0 {
-		overview.Badge = &attention.count
-	}
 	activity, err := panelActivityTab(ctx, db, r, selection)
 	if err != nil {
 		return nil, err
@@ -194,6 +191,14 @@ func swarmPanelTabs(
 	progress, err := panelProgressTab(ctx, db, r.SwarmID, selection.progressWindow, r.locale)
 	if err != nil {
 		return nil, err
+	}
+	var images int64
+	if window := progress.Blocks[0].Window; window != nil {
+		images = window.Total
+	}
+	overview := panel.Tab(overviewTab, r.locale.text("swarm_overview"), roster.overview(attention, images)...)
+	if attention.count > 0 {
+		overview.Badge = &attention.count
 	}
 	return []contracts.PanelTab{overview, panelMessages(r, page), roster.tab(), activity, progress}, nil
 }

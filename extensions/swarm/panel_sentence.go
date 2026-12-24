@@ -31,7 +31,7 @@ func stateSentence(r *statusResult, pending int) string {
 			continue
 		}
 		members = true
-		open = open || m.Assignment != nil && m.Assignment.State != stateFinished
+		open = open || m.Assignment != nil && m.Assignment.State == taskOpen
 	}
 	switch {
 	case open && !working:

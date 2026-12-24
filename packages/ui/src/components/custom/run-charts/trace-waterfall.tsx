@@ -14,9 +14,10 @@ import { cn } from "../../../lib/utils";
 import { Pill } from "../pill";
 import { PillGroup } from "../pill-group";
 import { useTraceWaterfall } from "./hooks/use-trace-waterfall";
-import { axisPercent, type TraceAxis } from "./trace-axis-model";
-import type { TraceCounts, TraceRoot } from "./trace-model";
-import { clockText, TRACE_STATE_TEXT, TRACE_STATE_TONE } from "./trace-texts";
+import { formatChartTick } from "./shared/format";
+import { axisPercent, clockLabels, type TraceAxis } from "./trace-axis-model";
+import { rowsState, type TraceCounts, type TraceRoot } from "./trace-model";
+import { TRACE_STATE_TEXT, TRACE_STATE_TONE } from "./trace-texts";
 import type { TraceFilter, TraceRow, TraceTarget, TraceTurnState } from "./trace-types";
 import { TraceWaterfallDetails } from "./trace-waterfall-details";
 import { TraceWaterfallLine } from "./trace-waterfall-line";
@@ -109,15 +110,18 @@ function WaterfallGrid({
   now,
   live,
   locale,
+  width,
   layerRef,
 }: {
   axis: TraceAxis;
   now: number;
   live: boolean;
   locale: Locale;
+  width: number;
   layerRef: (element: HTMLDivElement | null) => void;
 }) {
   const at = axisPercent(axis, now);
+  const labels = clockLabels(axis, live ? now : null, width);
   return (
     <div
       aria-hidden="true"
@@ -130,9 +134,11 @@ function WaterfallGrid({
           key={tick}
           style={{ left: `${axisPercent(axis, tick)}%` }}
         >
-          <span className="absolute top-1.75 left-1.5 text-meta leading-4 whitespace-nowrap text-muted-foreground tabular-nums">
-            {clockText(tick, locale, axis.seconds)}
-          </span>
+          {labels.ticks.has(tick) ? (
+            <span className="absolute top-1.75 left-1.5 text-meta leading-4 whitespace-nowrap text-muted-foreground tabular-nums">
+              {formatChartTick(tick, axis.step, locale)}
+            </span>
+          ) : null}
         </span>
       ))}
       {live ? (
@@ -142,6 +148,11 @@ function WaterfallGrid({
           style={{ left: `${at}%` }}
         >
           <span className="absolute top-7 -left-0.5 size-1.25 rounded-pill bg-brand ring-3 ring-card" />
+          {labels.now ? (
+            <span className="absolute top-1.75 left-1 text-meta leading-4 whitespace-nowrap text-fg tabular-nums">
+              {formatChartTick(now, axis.step, locale)}
+            </span>
+          ) : null}
         </span>
       ) : null}
     </div>
@@ -172,7 +183,7 @@ export function TraceWaterfall({
     defaultFilter,
     onFilterChange,
   });
-  const state = root?.state ?? (rows.some(row => row.state === "running") ? "running" : "done");
+  const state = root?.state ?? rowsState(rows);
   const live = state === "running";
   return (
     <section
@@ -206,6 +217,7 @@ export function TraceWaterfall({
               live={live}
               locale={locale}
               now={now}
+              width={trace.trackWidth}
             />
             <div
               aria-hidden="true"

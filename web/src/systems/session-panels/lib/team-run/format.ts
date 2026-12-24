@@ -59,3 +59,10 @@ export function formatTeamTokens(tokens: number, locale: Locale): string {
   }
   return format.format(tokens);
 }
+
+/** `1 member` or `3 members`. */
+export function memberCount(count: number, locale: Locale): string {
+  return count === 1
+    ? m.swarm_overview_one_member({}, { locale })
+    : m.swarm_overview_members({ count: count.toLocaleString(locale) }, { locale });
+}

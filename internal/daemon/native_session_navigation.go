@@ -77,5 +77,6 @@ func (n *daemonNativeTools) sessionNavigationToolBindings(
 	return map[toolspkg.ToolID]nativeToolBinding{
 		toolspkg.ToolIDSessionSearch:  {call: n.sessionSearch, availability: availability},
 		toolspkg.ToolIDSessionOutline: {call: n.sessionOutline, availability: availability},
+		toolspkg.ToolIDSessionTrace:   {call: n.sessionTrace, availability: availability},
 	}
 }

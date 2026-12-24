@@ -12,11 +12,11 @@ import type { ComponentProps, CSSProperties } from "react";
 import { cn } from "../../../lib/utils";
 import { Button } from "../../button";
 import { useTalkLadder } from "./hooks/use-talk-ladder";
+import { formatChartClock } from "./shared/format";
 import type { LadderColumns } from "./talk-ladder-model";
 import { TalkLadderRow } from "./talk-ladder-row";
 import { messageCountText } from "./talk-texts";
 import type { RenderTalkMark, TalkMessage, TalkParticipant } from "./talk-types";
-import { clockText } from "./trace-texts";
 
 export interface TalkLadderProps extends Omit<ComponentProps<"section">, "children" | "onSelect"> {
   /** Order of the columns. Participants without a message have no column. */
@@ -161,7 +161,7 @@ export function TalkLadder({
           {rows.map((message, index) => (
             <li key={message.seq}>
               <TalkLadderRow
-                clock={clockText(message.at, locale)}
+                clock={formatChartClock(message.at, locale)}
                 columns={columns}
                 locale={locale}
                 message={message}

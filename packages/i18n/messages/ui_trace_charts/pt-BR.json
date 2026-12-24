@@ -57,6 +57,5 @@
     "ui_trace_charts_table_corner": "De ↓ para →",
     "ui_trace_charts_table_sent": "Enviadas",
     "ui_trace_charts_talks_with": "Fala com {names}",
-    "ui_trace_charts_to_readers": "para {names}",
-    "ui_trace_charts_under_a_second": "menos de 1s"
+    "ui_trace_charts_to_readers": "para {names}"
 }

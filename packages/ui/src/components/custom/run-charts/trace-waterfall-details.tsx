@@ -6,10 +6,10 @@ import { TriangleAlert } from "../../../icons";
 import { Popover } from "../../popover";
 import { Pill } from "../pill";
 import { PopoverPanel, PopoverPanelContent } from "../popover-panel";
+import { formatChartTick } from "./shared/format";
 import { TraceMark } from "./trace-icons";
 import { countCalls, type TraceNode } from "./trace-model";
 import {
-  clockText,
   nodeKindText,
   nodeLengthText,
   nodeName,
@@ -17,6 +17,8 @@ import {
   TRACE_STATE_TONE,
 } from "./trace-texts";
 import type { TraceTarget } from "./trace-types";
+
+const SECOND_MS = 1_000;
 
 export interface TraceWaterfallDetailsProps {
   details: { node: TraceNode; anchor: HTMLElement } | null;
@@ -59,7 +61,7 @@ function DetailsBody({
         />
         <Fact
           label={m.ui_trace_charts_started({}, { locale })}
-          value={clockText(node.start, locale, true)}
+          value={formatChartTick(node.start, SECOND_MS, locale)}
         />
         {calls > 0 ? (
           <Fact label={m.ui_trace_charts_stat_calls({}, { locale })} value={calls} />

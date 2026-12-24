@@ -16,6 +16,9 @@ const INDENT_PX = 14;
 /** Width of one character of the length text, and of the "Longest" chip with its gap. */
 const CHAR_PX = 6.4;
 const CHIP_PX = 58;
+/** Same color as the bar, but solid, so the child marks stay behind the length. */
+const TAG_ON_MARKS =
+  "[background:linear-gradient(var(--trace-fill),var(--trace-fill)),var(--color-card)]";
 /** A folded line draws at most this number of child marks. */
 const MAX_MARKS = 240;
 
@@ -67,7 +70,12 @@ function LineName({
   const { node, depth, open, hidden } = line;
   const parent = node.children.length > 0;
   return (
-    <span className="flex h-7.5 min-w-0 items-center @max-[560px]/trace:h-7">
+    <span
+      className={cn(
+        "flex h-7.5 min-w-0 items-center @max-[560px]/trace:h-7",
+        node.kind === "note" && "col-span-full"
+      )}
+    >
       <span
         aria-hidden="true"
         className="shrink-0 self-stretch bg-[repeating-linear-gradient(90deg,transparent_0_7.75px,var(--color-line)_7.75px_8.25px,transparent_8.25px_14px)]"
@@ -99,12 +107,13 @@ function LineName({
           <TraceMark node={node} />
         </span>
       )}
-      <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden whitespace-nowrap">
+      {/* A detail without room for a few letters wraps to the second row, which the fixed height hides. */}
+      <span className="flex h-[1lh] min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5 overflow-hidden text-small-body whitespace-nowrap">
         <span
           className={cn(
-            "max-w-full shrink-0 truncate text-small-body text-fg",
+            "max-w-full shrink-0 truncate text-fg",
             parent && "font-medium text-fg-strong",
-            node.kind === "note" && "text-muted-foreground"
+            node.kind === "note" && "bg-card pr-2 text-muted-foreground"
           )}
           dir="auto"
         >
@@ -112,7 +121,7 @@ function LineName({
         </span>
         {node.detail ? (
           <span
-            className="min-w-0 truncate text-meta text-muted-foreground @max-[360px]/trace:hidden"
+            className="min-w-0 flex-1 basis-10 truncate text-meta leading-small-body text-muted-foreground @max-[360px]/trace:hidden"
             dir="auto"
           >
             {node.detail}
@@ -175,7 +184,7 @@ function LineBar({
           selected && "border-[var(--trace-mark)]",
           hasOpenEdge(node) && "border border-dashed",
           folded && "opacity-75",
-          running && "progress-glint"
+          running && "progress-glint after:opacity-45"
         )}
         data-trace-bar=""
         style={percentBox(axis, node.start, end, 3)}
@@ -202,7 +211,8 @@ function LineBar({
             "absolute top-1/2 flex h-4.5 -translate-y-1/2 items-center gap-1.5 rounded-xxs px-1 text-meta whitespace-nowrap text-fg-2 tabular-nums transition-[left,right] duration-slow ease-out @max-[560px]/trace:hidden",
             TAG_INK[side],
             node.state === "failed" && "text-destructive",
-            selected && "bg-transparent"
+            folded && side === "inside" && TAG_ON_MARKS,
+            selected && side !== "inside" && "bg-transparent"
           )}
           style={
             side === "after"
@@ -257,6 +267,7 @@ export function TraceWaterfallLine({
         selected && "bg-surface-2"
       )}
       data-kind={node.kind}
+      data-row-id={node.target.rowId}
       data-state={node.state}
       data-trace-line=""
       onClick={event => onSelect(line, event.currentTarget)}

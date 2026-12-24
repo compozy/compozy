@@ -89,17 +89,28 @@ func (r *panelRoster) tab() contracts.PanelTab {
 
 func rosterBlocks(groups []contracts.PanelRowGroup) []contracts.PanelBlock {
 	var blocks []contracts.PanelBlock
+	for i, window := range rowWindows(groups) {
+		blocks = append(blocks, rosterList(window, i))
+	}
+	return blocks
+}
+
+// rowWindows splits the groups because one list block holds at most panelFeedLimit rows.
+func rowWindows(groups []contracts.PanelRowGroup) (windows [][]contracts.PanelRowGroup) {
 	var packed []contracts.PanelRowGroup
 	count := 0
 	for _, group := range groups {
+		part := group
+		part.Count, part.Rows = 0, []contracts.PanelRow{}
+		packed = append(packed, part)
 		for _, row := range group.Rows {
 			size := 1 + len(row.Children)
 			if count+size > panelFeedLimit {
-				blocks = append(blocks, rosterList(packed, len(blocks)))
-				packed, count = nil, 0
-			}
-			if len(packed) == 0 || packed[len(packed)-1].Title != group.Title {
-				packed = append(packed, contracts.PanelRowGroup{Title: group.Title, Collapsed: group.Collapsed})
+				if len(packed[len(packed)-1].Rows) == 0 {
+					packed = packed[:len(packed)-1]
+				}
+				windows = append(windows, packed)
+				packed, count = []contracts.PanelRowGroup{part}, 0
 			}
 			window := &packed[len(packed)-1]
 			window.Count += size
@@ -108,9 +119,9 @@ func rosterBlocks(groups []contracts.PanelRowGroup) []contracts.PanelBlock {
 		}
 	}
 	if len(packed) != 0 {
-		blocks = append(blocks, rosterList(packed, len(blocks)))
+		windows = append(windows, packed)
 	}
-	return blocks
+	return windows
 }
 
 func rosterList(groups []contracts.PanelRowGroup, index int) contracts.PanelBlock {
@@ -118,7 +129,7 @@ func rosterList(groups []contracts.PanelRowGroup, index int) contracts.PanelBloc
 	if index > 0 {
 		id = fmt.Sprintf("%s-%d", id, index)
 	}
-	return panel.List(contracts.PanelBlock{ID: id, Groups: groups, Roster: true})
+	return panel.List(contracts.PanelBlock{ID: id, Role: roleTeam, Groups: groups, Roster: true})
 }
 
 func (r *panelRoster) nestedHelpers() (map[string][]memberSummary, map[string]bool) {
@@ -176,16 +187,7 @@ func rateLimitedMember(m memberSummary) bool {
 }
 
 func (r *panelRoster) row(m memberSummary, helpers []memberSummary) contracts.PanelRow {
-	row := contracts.PanelRow{
-		ID: m.Name, Title: m.Name, SessionID: m.SessionID, SecondaryState: r.secondaryState(m),
-	}
-	if m.Assignment != nil {
-		row.Subtitle = m.Assignment.Title
-	}
-	if m.lastMessage != "" {
-		row.Subtitle = strings.Join(slices.DeleteFunc([]string{row.Subtitle, messageLine(m.lastMessage)},
-			func(s string) bool { return s == "" }), " · ")
-	}
+	row := r.teamRow(m)
 	row.Detail = r.detail(m, helpers)
 	session := r.catalog[m.SessionID]
 	if r.State != stateFinished && m.State == stateLive && !r.retired(m) && !session.Archived {

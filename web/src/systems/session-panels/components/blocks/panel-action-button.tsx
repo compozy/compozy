@@ -38,7 +38,7 @@ export function PanelActionButton({
   size?: "xs" | "sm";
   className?: string;
 }) {
-  const { runAction } = usePanelBlockHost();
+  const { runAction, actionsDisabled } = usePanelBlockHost();
   const status = usePanelActionStatus(action.id);
   const running = status?.status === "running";
   const denied = status?.status === "denied";
@@ -52,7 +52,7 @@ export function PanelActionButton({
         )}
         data-action-id={action.id}
         data-testid={`panel-action-${action.id}`}
-        disabled={running || denied}
+        disabled={running || denied || actionsDisabled}
         onClick={() => void runAction(action, { fields: fields?.() })}
         size={size}
         type="button"

@@ -9,7 +9,7 @@ import (
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 )
 
-var headerOutcomes = []string{"delivered", "partly", "cancelled"}
+var headerOutcomes = []string{"delivered", "partly", "cancelled"} //nolint:misspell // Wire value of the panel contract.
 
 func validatePresentation(presentation extensionprotocol.PanelPresentation) error {
 	allowed := extensionprotocol.PanelPresentationValues()

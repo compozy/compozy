@@ -77,10 +77,6 @@ func unknownPart() error {
 	return invalid(fieldPart, "use a part value from an earlier read of this panel")
 }
 
-func wrongPartCursor() error {
-	return invalid(fieldCursor, "use the next value of the answer before")
-}
-
 // panelPartSelection is a part that a reader opened.
 type panelPartSelection struct {
 	ref    string
