@@ -30,6 +30,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should keep the groups of the plan and nest the helpers of one group", testPanelRosterGroups)
 	t.Run("Should send one tab in each frame of a full team [IT-009]", testPanelLiveFrames)
 	t.Run("Should open a member from each tab and keep it after an error [IT-021]", testPanelMemberPart)
+	t.Run("Should answer a repeated part request when nothing changed [IT-021]", testPanelPartRetry)
 	t.Run("Should combine feed filters and persist the operator read cursor", testPanelMessageFilters)
 	t.Run("Should discard delayed feed actions after the lead starts another Swarm", testPanelFeedScope)
 	t.Run("Should select earlier swarms as read-only history [UT-067]", testPanelHistory)
@@ -941,6 +942,54 @@ func testPanelMemberPart(t *testing.T) {
 	if row := read.Tree.Detail.Blocks[0].Groups[0].Rows[0]; read.Tree.Header.ID != id || row.ID != "m7" ||
 		row.Status != memberClosed {
 		t.Fatalf("member of the earlier Swarm %q = %+v", read.Tree.Header.ID, row)
+	}
+}
+
+func testPanelPartRetry(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	id := startTestSwarm(t, p, c).SwarmID
+	if _, err := finish(t.Context(), c, finishInput{Summary: "Billing migrated."}); err != nil {
+		t.Fatal(err)
+	}
+	view := openActivityView(t, p, c)
+	frames := func(updates *panelTestUpdates) int {
+		if updates.reset.Header != nil {
+			return updates.patchCalls + 1
+		}
+		return updates.patchCalls
+	}
+	seq := int64(0)
+	for _, tc := range []struct {
+		name, ref string
+		failed    bool
+	}{
+		{name: "text", ref: panelPartRef(partKindText, id, partSourceSummary)},
+		{name: "text that does not exist", ref: panelPartRef(partKindText, id, partSourceMessage, "999"), failed: true},
+		{name: "text of another Swarm", ref: panelPartRef(partKindText, "sw_other", partSourceSummary), failed: true},
+	} {
+		for _, attempt := range []string{"first", "repeated"} {
+			seq++
+			updates := &panelTestUpdates{}
+			err := p.panelPartEvent(t.Context(), sdk.PanelPartRequest{
+				ViewEvent: contracts.ViewEvent{ViewSession: "view", Seq: seq}, Ref: tc.ref, Updates: updates,
+			})
+			part := view.tree.Part
+			if err != nil || frames(updates) != 1 || part == nil || part.Ref != tc.ref ||
+				(part.Error != nil) != tc.failed {
+				t.Fatalf("%s request for a %s gave %d frames and %+v, %v", attempt, tc.name, frames(updates), part, err)
+			}
+			if attempt == "repeated" && (updates.reset.Part == nil || updates.reset.Part.Ref != tc.ref) {
+				t.Fatalf("the repeated request for a %s has no complete tree: %+v", tc.name, updates.reset.Part)
+			}
+		}
+	}
+	sendPanelPart(t, p, view, panelPartRef(partKindText, id, partSourceSummary), false)
+	updates := &panelTestUpdates{}
+	view.updates = updates
+	p.refreshPanelViews(t.Context(), c.workspace, nil)
+	if frames(updates) != 0 {
+		t.Fatalf("a background refresh without a change sent %d frames", frames(updates))
 	}
 }
 
