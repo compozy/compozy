@@ -50,6 +50,7 @@ If the engine needs installation or host setup, report the status and operator a
 ## Inspect and act
 
 1. Use `compozy__browser_navigate` for a URL, history change or reload. Check `http_status` and `load_error`. Input can start at document commit. A replacement ends the previous readiness wait with the current URL.
+   Use Back and Forward for saved history after a wake. Saved entries use GET. Page scripts see only live history on streamed pages.
 2. Call `compozy__browser_snapshot` for the accessibility tree, visible text and generation. Check `omitted` for missing content.
    With `omitted: ["tree"]`, wrappers and text go before controls. A very long page can still lose controls at the end.
 3. Select the target by role and name. Pass its current `ref` to `compozy__browser_act` with the intended action.
@@ -105,7 +106,12 @@ For a later wake, use `compozy__monitor_create`. Replace the sample ID with the 
 }
 ```
 
-Use `console_error` for console failures. Use `url_match` or `text_match` with a Go regular expression in `pattern`.
+Use `console_error` for console failures, uncaught exceptions, unhandled promise rejections and browser errors.
+The `browser.console_error` hook receives the same events. A failed resource remains a network entry.
+Read `source`, `url`, `line`, `column` and `stack` in `compozy__browser_logs` when available.
+For `browser_stale_ref` with `cause: "target_covered"`, inspect `cover.role`, `cover.name` and `cover.ref` before another action.
+A failed evaluation gives the exception text and position. For `press`, correct a deprecated key name when the result includes `warning`.
+The next release rejects unlisted names. Use `url_match` or `text_match` with a Go regular expression in `pattern`.
 A monitor protects its tab from idle cleanup. Leave the tab open while the watch is active.
 On `browser_closed` or `browser_unavailable`, inspect the current tab list before you act.
 Check `close_reason` on a `browser_closed` wake or a `tab_closed` sign-in result.

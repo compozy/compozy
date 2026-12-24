@@ -127,6 +127,15 @@ func browserTabRoutes() []browserRoute {
 			AppAccessAllowed, nil, contract.BrowserCloseResult{},
 		},
 		{
+			httpMethodPost,
+			browserTabPath + "/certificate-trust",
+			"browserTrustCertificate",
+			"Trust the current browser certificate",
+			AppAccessDenied,
+			contract.BrowserTrustCertificateRequest{},
+			contract.BrowserTrustedCertificate{},
+		},
+		{
 			httpMethodPost, browserTabPath + "/navigate", "browserNavigate", "Browser navigate",
 			AppAccessAllowed, contract.BrowserNavigateRequest{}, contract.BrowserNavigateResult{},
 		},

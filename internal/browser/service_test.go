@@ -351,6 +351,49 @@ func testPopupAlert(t *testing.T, interrupt string) {
 
 func TestBrowserService(t *testing.T) {
 	t.Parallel()
+	t.Run("Should redact an exception and notify the monitor and hook once", func(t *testing.T) {
+		t.Parallel()
+		values := new(RedactedValues)
+		values.Register("private")
+		hooks := 0
+		m := new(Manager)
+		m.cfg.Observe = func(_ context.Context, _ NavigationRequest, _ bool, kind string) error {
+			if kind == monitor.UntilConsoleError {
+				hooks++
+			}
+			return nil
+		}
+		tab := &liveTab{
+			manager: m,
+			logs:    NewLogBuffers("tab", values),
+			values:  values,
+			control: NewSessionControl(fenceDriver{}),
+		}
+		events, stop, err := tab.subscribeBrowser(t.Context(), monitor.Spec{Until: monitor.UntilConsoleError})
+		requireOK(t, err)
+		defer stop()
+		frame := `{"functionName":"private","url":"https://example.org/private","lineNumber":2,"columnNumber":4}`
+		raw := `{"exceptionDetails":{"exception":{"description":"Error: private"},"stackTrace":{"callFrames":[` + strings.Repeat(
+			frame+",",
+			29,
+		) + frame + `]}}}`
+		for range 2 {
+			requireOK(
+				t,
+				tab.handle(t.Context(), &m.cfg, CDPEvent{Method: "Runtime.exceptionThrown", Params: []byte(raw)}),
+			)
+		}
+		result, err := tab.logs.Read(LogsRequest{})
+		requireOK(t, err)
+		if len(events) != 1 || hooks != 1 || len(result.Entries) != 1 {
+			t.Fatal(len(events), hooks, result.NextAfterSeq)
+		}
+		e := result.Entries[0]
+		if e.Source != "exception" || e.Line != 3 || e.Column != 5 || strings.Count(e.Stack, "at ") != 10 ||
+			strings.Contains(e.Text+e.Stack+e.URL, "private") {
+			t.Fatal(e)
+		}
+	})
 
 	t.Run("Should close the victim during its final cookie export without a second export", func(t *testing.T) {
 		t.Parallel()
@@ -1954,7 +1997,7 @@ func TestBrowserService(t *testing.T) {
 				return nil
 			}}
 			tab := &liveTab{driver: page}
-			x, y, err := tab.point(t.Context(), node, 1)
+			x, y, err := tab.point(t.Context(), Actor{}, node, 1)
 			if reads != len(tc.positions) || frames != reads-1 {
 				t.Fatalf("Got %d box reads and %d frame waits", reads, frames)
 			}
@@ -4218,6 +4261,37 @@ func (p *sleepDriver) Close(ctx context.Context) error {
 
 func TestNavigationQueue(t *testing.T) {
 	t.Parallel()
+	t.Run("Should ignore replaceState while a new document waits for its server", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachOperate, &servicePage{})
+		tab := s.tab
+		tab.media.mainFrameID = "root"
+		a := s.viewer.actor
+		ctx, err := tab.reserveNavigation(t.Context(), a, false)
+		requireOK(t, err)
+		defer tab.completeAttempt(ctx)
+		_, err = tab.beginNavigation(ctx)
+		requireOK(t, err)
+		n := attemptFor(ctx)
+		requireOK(
+			t,
+			tab.updatePageEvent(
+				CDPEvent{Method: cdpPageNavigatedWithinDocument},
+				pageEvent{FrameID: "root", URL: "https://a.test/replaced"},
+			),
+		)
+		select {
+		case <-n.done:
+			t.Fatal("A same-document change released the queue.")
+		default:
+		}
+		var commit pageEvent
+		commit.Frame.ID, commit.Frame.URL, commit.Frame.LoaderID = "root", "https://b.test", "B"
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+		if !n.committed || n.loader != "B" {
+			t.Fatalf("Commit = %+v", n)
+		}
+	})
 	for _, req := range []NavigateRequest{{URL: "https://first.test"}, {Reload: true}, {Direction: "back"}, {Direction: directionForward}} {
 		t.Run("Should release a pending "+req.Direction+req.URL+" navigation on replacement", func(t *testing.T) {
 			t.Parallel()
@@ -4226,24 +4300,32 @@ func TestNavigationQueue(t *testing.T) {
 			m, _, a, _ := loginService(t)
 			started, stopped := make(chan struct{}), make(chan struct{})
 			m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
-				return mockPage{PageDriver: &servicePage{}, call: func(ctx context.Context, _ string, _ uint64, method string, params, out any) error {
-					switch method {
-					case getHistory:
-						return json.Unmarshal([]byte(`{"currentIndex":1,"entries":[{"url":"https://back.test"},{},{"url":"https://forward.test"}]}`), out)
-					case "Page.navigate":
-						if params.(map[string]string)[fieldURL] == "https://second.test" {
-							return json.Unmarshal([]byte(`{"isDownload":true}`), out)
+				return mockPage{
+					PageDriver: &servicePage{},
+					call: func(ctx context.Context, _ string, _ uint64, method string, params, out any) error {
+						switch method {
+						case getHistory:
+							return json.Unmarshal(
+								[]byte(
+									`{"currentIndex":1,"entries":[{"url":"https://back.test"},{},{"url":"https://forward.test"}]}`,
+								),
+								out,
+							)
+						case "Page.navigate":
+							if params.(map[string]string)[fieldURL] == "https://second.test" {
+								return json.Unmarshal([]byte(`{"isDownload":true}`), out)
+							}
+							fallthrough
+						case "Page.reload", "Page.navigateToHistoryEntry":
+							close(started)
+							<-ctx.Done()
+							return ctx.Err()
+						case "Page.stopLoading":
+							close(stopped)
 						}
-						fallthrough
-					case "Page.reload", "Page.navigateToHistoryEntry":
-						close(started)
-						<-ctx.Done()
-						return ctx.Err()
-					case "Page.stopLoading":
-						close(stopped)
-					}
-					return nil
-				}}, nil
+						return nil
+					},
+				}, nil
 			}
 			v, err := m.Open(ctx, a, OpenRequest{})
 			requireOK(t, err)
@@ -4270,71 +4352,80 @@ func TestNavigationQueue(t *testing.T) {
 		})
 	}
 	for _, replace := range []bool{false, true} {
-		t.Run(fmt.Sprintf("Should release the queue at commit before readiness with replacement %t", replace), func(t *testing.T) {
-			t.Parallel()
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-			defer cancel()
-			m, _, a, _ := loginService(t)
-			waiting, loaded := make(chan struct{}), make(chan struct{})
-			var tab *liveTab
-			m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
-				return mockPage{PageDriver: &servicePage{}, call: func(ctx context.Context, _ string, _ uint64, method string, params, out any) error {
-					switch method {
-					case "Page.navigate":
-						var p pageEvent
-						if params.(map[string]string)[fieldURL] == "https://second.test" {
-							return json.Unmarshal([]byte(`{"isDownload":true}`), out)
-						}
-						p.Frame.ID, p.Frame.URL, p.Frame.LoaderID = "main", "https://first.test", "loader"
-						if err := tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, p); err != nil {
-							return err
-						}
-						return json.Unmarshal([]byte(`{"loaderId":"loader"}`), out)
-					case cdpEvaluate:
-						if params.(map[string]any)[fieldExpression] == "document.readyState" {
-							close(waiting)
-							select {
-							case <-loaded:
-							case <-ctx.Done():
-								return ctx.Err()
+		t.Run(
+			fmt.Sprintf("Should release the queue at commit before readiness with replacement %t", replace),
+			func(t *testing.T) {
+				t.Parallel()
+				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+				defer cancel()
+				m, _, a, _ := loginService(t)
+				waiting, loaded := make(chan struct{}), make(chan struct{})
+				var tab *liveTab
+				m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+					return mockPage{
+						PageDriver: &servicePage{},
+						call: func(ctx context.Context, _ string, _ uint64, method string, params, out any) error {
+							switch method {
+							case "Page.navigate":
+								var p pageEvent
+								if params.(map[string]string)[fieldURL] == "https://second.test" {
+									return json.Unmarshal([]byte(`{"isDownload":true}`), out)
+								}
+								p.Frame.ID, p.Frame.URL, p.Frame.LoaderID = "main", "https://first.test", "loader"
+								if err := tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, p); err != nil {
+									return err
+								}
+								return json.Unmarshal([]byte(`{"loaderId":"loader"}`), out)
+							case cdpEvaluate:
+								if params.(map[string]any)[fieldExpression] == "document.readyState" {
+									close(waiting)
+									select {
+									case <-loaded:
+									case <-ctx.Done():
+										return ctx.Err()
+									}
+									return json.Unmarshal([]byte(`{"result":{"value":"complete"}}`), out)
+								}
+								if out != nil {
+									return json.Unmarshal(
+										[]byte(`{"result":{"value":{"url":"https://first.test"}}}`),
+										out,
+									)
+								}
 							}
-							return json.Unmarshal([]byte(`{"result":{"value":"complete"}}`), out)
-						}
-						if out != nil {
-							return json.Unmarshal([]byte(`{"result":{"value":{"url":"https://first.test"}}}`), out)
-						}
-					}
-					return nil
-				}}, nil
-			}
-			view, err := m.Open(ctx, a, OpenRequest{})
-			requireOK(t, err)
-			tab, err = m.lookup(ctx, a, view.TabID)
-			requireOK(t, err)
-			done := make(chan error, 1)
-			go func() {
-				_, err := m.Navigate(ctx, a, tab.id, NavigateRequest{URL: "https://first.test", Readiness: "load"})
-				done <- err
-			}()
-			select {
-			case <-waiting:
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-			requireOK(t, tab.mutatePage(ctx, a, func(context.Context, uint64) error { return nil }))
-			select {
-			case err := <-done:
-				t.Fatalf("Premature readiness: %v", err)
-			default:
-			}
-			if replace {
-				_, err = m.Navigate(ctx, a, tab.id, NavigateRequest{URL: "https://second.test"})
+							return nil
+						},
+					}, nil
+				}
+				view, err := m.Open(ctx, a, OpenRequest{})
 				requireOK(t, err)
-			} else {
-				close(loaded)
-			}
-			requireOK(t, <-done)
-		})
+				tab, err = m.lookup(ctx, a, view.TabID)
+				requireOK(t, err)
+				done := make(chan error, 1)
+				go func() {
+					_, err := m.Navigate(ctx, a, tab.id, NavigateRequest{URL: "https://first.test", Readiness: "load"})
+					done <- err
+				}()
+				select {
+				case <-waiting:
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				requireOK(t, tab.mutatePage(ctx, a, func(context.Context, uint64) error { return nil }))
+				select {
+				case err := <-done:
+					t.Fatalf("Premature readiness: %v", err)
+				default:
+				}
+				if replace {
+					_, err = m.Navigate(ctx, a, tab.id, NavigateRequest{URL: "https://second.test"})
+					requireOK(t, err)
+				} else {
+					close(loaded)
+				}
+				requireOK(t, <-done)
+			},
+		)
 	}
 	t.Run("Should cancel a socket navigation before queued input reaches the worker", func(t *testing.T) {
 		t.Parallel()
@@ -4351,5 +4442,62 @@ func TestNavigationQueue(t *testing.T) {
 			t.Fatal("The socket reader did not supersede its pending command.")
 		}
 		requireOK(t, s.Handle(first, raw))
+	})
+}
+
+func TestSavedPagePosition(t *testing.T) {
+	t.Parallel()
+	t.Run("Should remove the farthest entries and keep the current one", func(t *testing.T) {
+		t.Parallel()
+		var p PagePosition
+		for i := range 60 {
+			p.Entries = append(p.Entries, HistoryEntry{URL: fmt.Sprintf("https://example.test/%d", i)})
+		}
+		for _, tc := range []struct{ index, want int }{{59, 49}, {3, 3}, {30, 24}} {
+			p.Index = tc.index
+			got := p.bounded()
+			if len(got.Entries) != 50 || got.Index != tc.want || !got.current(p.Entries[p.Index].URL) {
+				t.Fatalf("Saved history = %+v", got)
+			}
+		}
+		for i := range p.Entries {
+			p.Entries[i].Title = strings.Repeat("x", 8192)
+		}
+		got := p.bounded()
+		if !got.current(p.Entries[p.Index].URL) || len(got.encode()) > 64<<10 || len(got.Entries) != 7 {
+			t.Fatalf("Saved bytes = %d", len(got.encode()))
+		}
+	})
+	t.Run("Should restore both sides of a page and truncate the forward branch on a new address", func(t *testing.T) {
+		t.Parallel()
+		tab := &liveTab{}
+		tab.info.URL = "https://b.test"
+		tab.nav.history.restore(
+			&PagePosition{
+				Entries: []HistoryEntry{{URL: "https://a.test"}, {URL: tab.info.URL}, {URL: "https://c.test"}},
+				Index:   1,
+			},
+		)
+		var h pageHistory
+		requireOK(t, json.Unmarshal([]byte(`{"entries":[{"id":2,"url":"https://b.test"}]}`), &h))
+		tab.applyHistoryLocked(&h)
+		if !tab.info.CanGoBack || !tab.info.CanGoForward {
+			t.Fatal("Missing saved range.")
+		}
+		tab.info.URL = "https://d.test"
+		requireOK(
+			t,
+			json.Unmarshal(
+				[]byte(
+					`{"currentIndex":1,"entries":[{"id":2,"url":"https://b.test"},{"id":4,"url":"https://d.test"}]}`,
+				),
+				&h,
+			),
+		)
+		tab.applyHistoryLocked(&h)
+		p := tab.savedPosition()
+		if p == nil || len(p.Entries) != 3 || !p.current(tab.info.URL) || tab.info.CanGoForward {
+			t.Fatalf("New branch = %+v", p)
+		}
 	})
 }

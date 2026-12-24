@@ -56,6 +56,15 @@ export class GuestGestures {
     this.#agentActed = true;
   }
 
+  /**
+   * Whether the operator pressed in the page a moment ago and the agent did nothing after it. The
+   * answer does not use the gesture, because the page asks for a permission more than once.
+   */
+  get operatorActed(): boolean {
+    if (!this.#operator || Date.now() - this.#operator.at >= lifetime) return false;
+    return !this.#agent || this.#agent.at < this.#operator.at;
+  }
+
   /** The operator asked for the next download in the app's own menu. */
   approveDownload(): void {
     this.#approvedAt = Date.now();

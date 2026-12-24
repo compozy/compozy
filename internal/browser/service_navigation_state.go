@@ -51,11 +51,12 @@ func (m *Manager) persistPage(ctx context.Context, t *liveTab, reason tabSave, e
 
 	t.mu.Lock()
 	version := t.pageVersionLocked()
-	if expected != nil && *expected != version {
+	if t.nav.history.crossing || expected != nil && *expected != version {
 		t.mu.Unlock()
 		return nil
 	}
 	info, failed := t.restoreStateLocked()
+	position := t.positionLocked()
 	unchanged := t.nav.titleSynced && info.URL == t.nav.savedURL && info.Title == t.nav.savedTitle
 	if reason == saveTitle {
 		if t.nav.pendingVisit {
@@ -67,7 +68,7 @@ func (m *Manager) persistPage(ctx context.Context, t *liveTab, reason tabSave, e
 	}
 	t.mu.Unlock()
 
-	if err := m.writeTab(ctx, t, &info, failed, reason); err != nil {
+	if err := m.writeTab(ctx, t, &info, failed, reason, position); err != nil {
 		return err
 	}
 	if reason != saveNewTab {

@@ -310,7 +310,6 @@
     "browser_devtools_is_open_agents_are_paused": "DevTools is open. Agents are paused.",
     "browser_clearing_browser_data": "Clearing browser data…",
     "browser_moving_this_tab": "Moving this tab…",
-    "browser_loading_the_page": "Loading the page",
     "browser_another_person_is_driving": "Another person is driving.",
     "browser_size_only": "Size only",
     "browser_downloads": "Downloads",
@@ -608,5 +607,12 @@
     "browser_tab_closed_agent_continued": "The tab closed. {agent} continued without this page.",
     "browser_request_interrupted_ask_again": "The request stopped before you signed in.",
     "browser_could_not_reopen_the_tab": "Could not reopen the tab.",
-    "browser_could_not_update_the_tab": "Could not update the tab."
+    "browser_could_not_update_the_tab": "Could not update the tab.",
+    "browser_control_is_yours": "You have control",
+    "browser_control_is_moving": "Transferring control",
+    "browser_view_only": "You can view this page only",
+    "browser_another_person_drives": "Another person is driving",
+    "browser_count_waiting": "{count} waiting",
+    "browser_still_loading_host": "Still loading {host}",
+    "browser_still_loading_this_page": "Still loading this page"
 }

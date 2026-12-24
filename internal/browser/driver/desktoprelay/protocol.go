@@ -15,10 +15,14 @@ const MaxFrameBytes = 64 << 20
 
 // Envelope types used in more than one relay path.
 const (
-	CapabilityInputLease     = "input_lease"
-	CapabilityPageDialogs    = "page_dialogs"
-	CapabilityHTTPAuth       = "http_auth"
-	CapabilityHookWorkspaces = "hook_workspaces"
+	CapabilityInputLease       = "input_lease"
+	CapabilityPageDialogs      = "page_dialogs"
+	CapabilityCertificateTrust = "certificate_trust"
+	CertificateError           = "certificate_error"
+	CertificateTrustRequest    = "certificate_trust_req"
+	CertificateTrustResponse   = "certificate_trust_res"
+	CapabilityHTTPAuth         = "http_auth"
+	CapabilityHookWorkspaces   = "hook_workspaces"
 
 	InputLeaseRequest  = "input_lease_req"
 	InputLeaseResponse = "input_lease_res"
@@ -49,6 +53,14 @@ type Activity struct {
 }
 
 type Envelope struct {
+	ChallengeID string                `json:"challenge_id,omitempty"`
+	Origin      string                `json:"origin,omitempty"`
+	ErrorCode   string                `json:"error_code,omitempty"`
+	Fingerprint string                `json:"fingerprint,omitempty"`
+	Subject     string                `json:"subject,omitempty"`
+	Issuer      string                `json:"issuer,omitempty"`
+	ExpiresAt   string                `json:"expires_at,omitempty"`
+	Position    *browser.PagePosition `json:"position,omitempty"`
 	*Activity
 	LeaseTimeoutMS  int64                           `json:"timeout_ms,omitempty"`
 	HookWorkspaces  []string                        `json:"hook_workspaces,omitzero"`

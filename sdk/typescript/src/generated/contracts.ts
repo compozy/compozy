@@ -1235,6 +1235,7 @@ export type ActionOutcome = string;
 export type ErrorCode = string;
 
 export interface BrowserActResult {
+  warning?: string;
   leave?: string;
   popup_tab_id?: string;
   outcome?: ActionOutcome;
@@ -1508,6 +1509,10 @@ export interface BrowserLogsParams {
 }
 
 export interface LogEntry {
+  source?: string;
+  line?: number;
+  column?: number;
+  stack?: string;
   seq: number;
   timestamp: ISODateTime;
   kind: string;

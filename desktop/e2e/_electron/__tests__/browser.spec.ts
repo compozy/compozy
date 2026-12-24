@@ -1,4 +1,5 @@
-import { createServer } from "node:http";
+import { once } from "node:events";
+import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -12,8 +13,15 @@ import {
   prepareBrowserAgents,
   typeAtFocus,
 } from "../browser-agents";
-import { choosePageMenuItem, clickPage } from "../browser-guest";
-import { expect, test } from "../fixtures";
+import { choosePageMenuItem, clickPage, showDesktopPage } from "../browser-guest";
+import {
+  foreground,
+  openSessionPage,
+  openWorkspacePages,
+  reviewer,
+  shopper,
+} from "../browser-pages";
+import { expect, test, type DesktopInstance } from "../fixtures";
 import { completeOnboarding, ensureProjectWorkspaceID } from "../helpers";
 import {
   browserPageOnScreen,
@@ -228,8 +236,6 @@ for (const scale of [1, 2])
 
 // The pages of an agent run in the daemon's Chromium, and never in a guest of the app.
 test.describe("Agent work beside the operator", () => {
-  const shopper = "browser-shopper";
-  const reviewer = "browser-reviewer";
   const blue = "#2563eb";
   const green = "#16a34a";
   /** This page asks for the keyboard all the time. Its button starts work that needs frames and timers. */
@@ -297,7 +303,7 @@ test.describe("Agent work beside the operator", () => {
     launchDesktop,
   }) => {
     const desktop = await launchDesktop({
-      environment: { COMPOZY_DESKTOP_E2E_FOREGROUND: "1" },
+      environment: foreground,
       prepare: ({ home }) => prepareBrowserAgents(home, shopper, reviewer),
     });
     const { browser, composer, conversation, product, runtime, subagent, workspaceId } =
@@ -392,5 +398,325 @@ test.describe("Agent work beside the operator", () => {
     await conversation.getByRole("button", { name: /^Browser, 2 tabs/ }).click();
     await browserStripTab(browser, receipt).getByRole("tab").click();
     await browserPageOnScreen(browser, green, { agentControl: true });
+  });
+});
+
+test.describe("A page that the app hosts", () => {
+  let site: BrowserTestSite;
+  let agents: BrowserAgent[] = [];
+
+  test.describe.configure({ timeout: 240_000 });
+  test.beforeEach(async () => {
+    agents = [];
+    site = await startBrowserTestSite();
+  });
+  test.afterEach(async () => {
+    await Promise.all(agents.map(agent => agent.close()));
+    await site.close();
+  });
+
+  /** Runs a script in the page and returns its result. */
+  const inPage = <T>(desktop: DesktopInstance, contentsId: number, script: string): Promise<T> =>
+    desktop.app.evaluate(
+      ({ webContents }, page) =>
+        webContents.fromId(page.contentsId)?.executeJavaScript(page.script),
+      { contentsId, script }
+    );
+
+  // E2E-010 and the desktop part of UT-041
+  test("has a white canvas, its own zoom and the identity of a browser", async ({
+    launchDesktop,
+  }) => {
+    const desktop = await launchDesktop({ environment: foreground });
+    const { browser, product, pages } = await openWorkspacePages(
+      desktop,
+      site,
+      "/first",
+      "/second"
+    );
+    const [firstTab = "", secondTab = ""] = pages;
+    const first = await showDesktopPage(product, browser, firstTab, "/first");
+    expect(await desktop.app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors)).toBe(
+      true
+    );
+    await expect
+      .poll(() =>
+        desktop.app.evaluate(async ({ webContents }, id) => {
+          const bitmap = (await webContents.fromId(id)?.capturePage())?.toBitmap();
+          if (!bitmap?.length) return [];
+          const middle = Math.floor(bitmap.length / 8) * 4;
+          return Array.from(bitmap.subarray(middle, middle + 4));
+        }, first)
+      )
+      .toEqual([255, 255, 255, 255]);
+
+    const second = await showDesktopPage(product, browser, secondTab, "/second");
+    const zooms = () =>
+      desktop.app.evaluate(
+        ({ webContents }, ids) =>
+          ids.map(id => Number(webContents.fromId(id)?.getZoomFactor().toFixed(2))),
+        [first, second]
+      );
+    const density = () => inPage<number>(desktop, second, "devicePixelRatio");
+    const native = await density();
+    await browser.getByRole("button", { name: "More", exact: true }).click();
+    for (const level of ["110%", "125%", "150%"]) {
+      await product.getByRole("button", { name: "Zoom in", exact: true }).click();
+      await expect(product.getByRole("button", { name: "Reset zoom", exact: true })).toHaveText(
+        level
+      );
+    }
+    await product.keyboard.press("Escape");
+    await expect.poll(zooms).toEqual([1, 1.5]);
+    await expect.poll(density).toBeCloseTo(native * 1.5, 2);
+
+    await desktop.app.evaluate(
+      async ({ webContents }, ids) => {
+        for (const id of ids) {
+          const page = webContents.fromId(id);
+          if (!page) throw new Error("The page has no contents.");
+          const loaded = new Promise<void>(resolve =>
+            page.once("did-finish-load", () => resolve())
+          );
+          page.reload();
+          await loaded;
+        }
+      },
+      [first, second]
+    );
+    await expect.poll(zooms).toEqual([1, 1.5]);
+
+    const window = await desktop.app.browserWindow(product);
+    await desktop.app.evaluate(({ Menu }) => {
+      const view = Menu.getApplicationMenu()?.items.find(item => item.label === "View");
+      const zoomIn = view?.submenu?.items.find(item => item.label === "Zoom In");
+      if (!zoomIn) throw new Error("The Zoom In menu item is missing.");
+      zoomIn.click();
+    });
+    await expect
+      .poll(() =>
+        window.evaluate((target: Electron.BrowserWindow) => target.webContents.getZoomLevel())
+      )
+      .toBe(1);
+    await expect.poll(zooms).toEqual([1, 1.5]);
+    await expect.poll(density).toBeCloseTo(native * 1.5, 2);
+
+    const server = createServer((_request, response) => response.end());
+    try {
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      const { port } = server.address() as AddressInfo;
+      const received = once(server, "request") as Promise<[IncomingMessage]>;
+      const identity = await inPage<{
+        agent: string;
+        brands: { brand: string; version: string }[];
+      }>(
+        desktop,
+        second,
+        `fetch("http://127.0.0.1:${port}/", { mode: "no-cors" }).then(() => ({
+          agent: navigator.userAgent,
+          brands: navigator.userAgentData.brands.map(({ brand, version }) => ({ brand, version })),
+        }))`
+      );
+      const [{ headers }] = await received;
+      const major = /Chrome\/(\d+)\./u.exec(identity.agent)?.[1];
+      expect(headers["user-agent"]).toBe(identity.agent);
+      expect(identity.brands).toContainEqual({ brand: "Chromium", version: major });
+      expect(headers["sec-ch-ua"]).toContain(`"Chromium";v="${major}"`);
+      expect(JSON.stringify([identity, headers["sec-ch-ua"]])).not.toMatch(/electron|compozy/iu);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  // E2E-011
+  test("copies text after a click and leaves select mode on Escape", async ({ launchDesktop }) => {
+    site.serve(
+      "/invoice",
+      `<button onclick="navigator.clipboard.writeText('Total 42 EUR')">Copy</button>
+        <script>addEventListener("keydown", event => { document.title = event.key; });</script>`
+    );
+    const desktop = await launchDesktop({ environment: foreground });
+    const { browser, product, pages } = await openWorkspacePages(desktop, site, "/invoice");
+    const [tab = ""] = pages;
+    const page = await showDesktopPage(product, browser, tab, "/invoice");
+    await desktop.app.evaluate(({ clipboard }) => clipboard.clear());
+    // A message box would hold the text until the operator answers it.
+    await clickPage(desktop, page, "button");
+    await expect
+      .poll(() => desktop.app.evaluate(({ clipboard }) => clipboard.readText()))
+      .toBe("Total 42 EUR");
+
+    const annotate = browser.getByRole("button", { name: "Annotate", exact: true });
+    const selecting = () =>
+      inPage<boolean>(desktop, page, `document.querySelector(":popover-open") !== null`);
+    await annotate.click();
+    await expect(annotate).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(selecting).toBe(true);
+    await product
+      .locator(`[data-browser-guest="${tab}"] webview`)
+      .evaluate(node => (node as Electron.WebviewTag).focus());
+    await expect
+      .poll(() =>
+        desktop.app.evaluate(({ webContents }, id) => webContents.fromId(id)?.isFocused(), page)
+      )
+      .toBe(true);
+    await desktop.app.evaluate(({ webContents }, id) => {
+      for (const type of ["keyDown", "keyUp"] as const)
+        webContents.fromId(id)?.sendInputEvent({ type, keyCode: "Escape" });
+    }, page);
+    await expect(annotate).toHaveAttribute("aria-pressed", "false");
+    expect(await selecting()).toBe(false);
+    // The page did not get the key.
+    expect(await inPage(desktop, page, "document.title")).toBe("invoice");
+  });
+
+  // Q-3. An agent can type in a page of the app only while the page has the keyboard, because
+  // Chromium sends the keys of the debugger to the frame that has the focus in the window. This
+  // test uses no lease of the app. It proves that Chromium permits one.
+  test("gives the keyboard to a page for the agent and returns it with each key of the operator", async ({
+    launchDesktop,
+  }, testInfo) => {
+    site.serve("/form", `<input>`);
+    const { composer, desktop, page, product, subagent, tabId } = await openSessionPage(
+      launchDesktop,
+      { site, agents },
+      "/form"
+    );
+    const available = { tab_id: tabId, control_available: true, timeout_ms: 45_000 };
+    toolOutput(await subagent.call("wait", available));
+    // The shell makes the page inert for the operator while the agent uses it.
+    toolOutput(await subagent.call("act", { tab_id: tabId, action: "click", selector: "input" }));
+    await expect(product.locator(`[data-browser-guest="${tabId}"]`)).toHaveAttribute("inert", "");
+    await focusProduct(desktop, product);
+    await composer.click();
+    await expect(composer).toBeFocused();
+
+    const result = await desktop.app.evaluate(
+      async ({ webContents }, { contentsId, tab }) => {
+        const guest = webContents.fromId(contentsId);
+        const shell = guest?.hostWebContents;
+        if (!guest || !shell) throw new Error("The page has no contents.");
+        const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+        // A page has a focused frame only when the keys of its window go to it. `isFocused()` is
+        // also true while a field of the shell has the keyboard.
+        const pageHasKeys = () => guest.focusedFrame !== null;
+        const keysGoTo = async (target: "page" | "shell") => {
+          const start = performance.now();
+          while (pageHasKeys() !== (target === "page")) {
+            if (performance.now() - start > 5000)
+              throw new Error(`The keyboard did not go to the ${target}.`);
+            await pause(1);
+          }
+          return performance.now() - start;
+        };
+        const give = async () => {
+          await shell.executeJavaScript(`{
+            window.operatorField = document.activeElement;
+            document.querySelector('[data-browser-guest="${tab}"] webview').focus();
+          }`);
+          return keysGoTo("page");
+        };
+        const giveBack = async () => {
+          await shell.executeJavaScript("window.operatorField.focus()");
+          return keysGoTo("shell");
+        };
+        const command = (method: string, params: object) =>
+          guest.debugger.sendCommand(method, params);
+        const insert = (text: string) => command("Input.insertText", { text });
+        const field = (): Promise<string> =>
+          guest.executeJavaScript("document.querySelector('input').value");
+        // The keyboard gives one key as two events, and Chromium finds the target for each.
+        const press = (key: string) => {
+          for (const type of ["keyDown", "char", "keyUp"] as const)
+            (pageHasKeys() ? guest : shell).sendInputEvent({ type, keyCode: key });
+        };
+        let typed = "";
+        const type = async (count: number) => {
+          for (let index = 0; index < count; index++) {
+            const key = String.fromCharCode(97 + (typed.length % 26));
+            typed += key;
+            press(key);
+            await pause(15);
+          }
+        };
+        const times: number[] = [];
+        const fields: string[] = [];
+
+        // The app returns the keyboard while the last command of the agent is on its way.
+        for (let round = 0; round < 10; round++) {
+          times.push(await give());
+          await command("Input.dispatchKeyEvent", { type: "rawKeyDown", commands: ["selectAll"] });
+          await command("Input.dispatchKeyEvent", { type: "keyUp" });
+          const last = insert(`${round}`);
+          times.push((await Promise.all([giveBack(), last]))[0]);
+          await type(3);
+          fields.push(await field());
+        }
+
+        // The operator starts to type while the agent types.
+        const late: string[] = [];
+        for (let round = 0; round < 10; round++) {
+          await give();
+          const held: string[] = [];
+          let returned: Promise<unknown> | undefined;
+          let open = false;
+          const stop = (event: Electron.Event, input: Electron.Input) => {
+            if (open) return;
+            event.preventDefault();
+            if (input.type !== "keyDown") return;
+            held.push(input.key);
+            returned ??= giveBack().then(ms => {
+              times.push(ms);
+              open = true;
+              for (const key of held)
+                for (const type of ["keyDown", "char", "keyUp"] as const)
+                  shell.sendInputEvent({ type, keyCode: key });
+            });
+          };
+          // The shell can get the next key before its field has the focus again.
+          const watch = (event: Electron.Event, input: Electron.Input) => {
+            if (returned) stop(event, input);
+          };
+          guest.prependListener("before-input-event", stop);
+          shell.prependListener("before-input-event", watch);
+          try {
+            const operator = pause(20 + round * 3).then(() => type(12));
+            while (!returned) {
+              await insert("1");
+              if (returned) break;
+              await command("Input.dispatchKeyEvent", { type: "keyDown", key: "2", text: "2" });
+              await command("Input.dispatchKeyEvent", { type: "keyUp", key: "2" });
+            }
+            await returned;
+            const before = await field();
+            await operator;
+            if ((await field()) !== before) late.push(`${before} ${await field()}`);
+          } finally {
+            guest.removeListener("before-input-event", stop);
+            shell.removeListener("before-input-event", watch);
+          }
+        }
+        const page = await field();
+        const inert = await shell.executeJavaScript(
+          `document.querySelector('[data-browser-guest="${tab}"]').inert`
+        );
+        return { fields, inert, late, page, slowest: Math.max(...times), typed };
+      },
+      { contentsId: page, tab: tabId }
+    );
+    const received = await composer.textContent();
+    await testInfo.attach("keyboard-return.json", {
+      body: JSON.stringify({ ...result, received }, null, 2),
+      contentType: "application/json",
+    });
+    expect(result.inert).toBe(true);
+    // The agent text of each round is complete, and no key of the operator is in the page.
+    expect(result.fields).toEqual(Array.from({ length: 10 }, (_, round) => `${round}`));
+    expect(result.page).toMatch(/^9[12]+$/u);
+    expect(result.late).toEqual([]);
+    expect(received).toBe(result.typed);
+    expect(result.slowest).toBeLessThan(250);
   });
 });

@@ -137,9 +137,7 @@ export class GuestDriver {
       if (!this.#closed) this.#activity?.input(this.#epoch, true);
     });
     guest.on("did-navigate", () => {
-      if (this.#closed || this.#zoom === undefined) return;
-      guest.setZoomFactor(this.#zoom);
-      this.#reportSize();
+      if (this.#zoom !== undefined) this.#reportSize();
     });
     guest.on("did-start-navigation", event => {
       if (event.isMainFrame && !event.isSameDocument) this.#navigating = event.url;
@@ -252,6 +250,10 @@ export class GuestDriver {
     this.#size = "";
     if (this.#lastMetrics) await this.#metrics(this.#lastMetrics);
     else this.#reportSize();
+  }
+
+  keepZoom() {
+    if (!this.#closed && this.#zoom !== undefined) this.#guest.setZoomFactor(this.#zoom);
   }
 
   async #metrics(params: Record<string, unknown>) {

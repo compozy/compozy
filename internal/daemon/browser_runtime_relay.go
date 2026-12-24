@@ -421,7 +421,11 @@ func (s *browserRelaySession) attach(
 		ProductWCID: s.cfg.ProductWCID,
 		DriverGen:   b.generation,
 	}
-	if err := s.relay.Register(binding); err != nil {
+	var position *browser.PagePosition
+	if slices.Contains(s.cfg.Capabilities, "page_position") {
+		position = b.tab.Position
+	}
+	if err := s.relay.RegisterPosition(binding, position); err != nil {
 		return nil, err
 	}
 	defer func() {
