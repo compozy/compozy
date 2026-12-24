@@ -47,14 +47,17 @@ If you later clear a site and import again, its login stays in CompozyOS. The sy
 
 Each CompozyOS profile has its own import. Projects and User share the imported logins, as with other sign-ins.
 
-| Browser profile | Imported logins                                                                                  |
-| --------------- | ------------------------------------------------------------------------------------------------ |
-| **Default**     | Receives each import and each sync.                                                              |
-| **Agents**      | Receives each import and each sync.                                                              |
-| A named profile | Receives one login from [its own sign-in request](#answer-a-sign-in-request). The sync skips it. |
-| **Incognito**   | Never receives a login.                                                                          |
+| Browser profile | Imported logins                                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **Default**     | Receives each import and each sync.                                                                                 |
+| **Agents**      | Receives each import and each sync.                                                                                 |
+| A named profile | Receives logins only from [its own sign-in requests](#answer-a-sign-in-request). The sync updates only these sites. |
+| **Incognito**   | Never receives a login.                                                                                             |
 
 A browser profile that is not in use receives the logins before its next page loads.
+
+In a named profile, the sync updates a login only if it came from the Chrome profile of your current import.
+A login from a different Chrome profile stays as a copy.
 
 ## Keep the logins in sync
 
@@ -63,6 +66,8 @@ With **Keep in sync** on, CompozyOS checks Chrome every 30 seconds and copies th
 - The sync goes from Chrome to CompozyOS. CompozyOS never changes Chrome.
 - After an import of all sites, the sync also adds new sites. After **Choose sites**, it adds none.
 - The sync removes no login. If you sign out in Chrome, the site can stay signed in to CompozyOS.
+- If you sign out of a site in CompozyOS, that browser profile stays signed out, also after a restart.
+  The sync brings the login back only after it changes in Chrome.
 - If you sign in by hand for an agent and select **Done signing in**, that browser profile keeps this account.
 - If you clear or delete a browser profile with imported logins, the sync turns off. Import again to restore them.
 
@@ -120,6 +125,10 @@ Each browser profile that received these logins loses them, and the sync ends. C
 A browser profile that is not in use loses them before its next page loads.
 A site can keep other data outside its cookies. To remove it, use **Clear cookies and cache**.
 
+If a browser refuses the removal, **Settings → Browser** names its browser profile. New pages of that profile do not open until the removal is complete.
+Select **Try again**, or use `compozy browser logins remove --outstanding --yes`. Both finish only the open removals and keep a later import.
+If that profile has no open page, the next page that opens tries the removal again.
+
 macOS remembers your **Always Allow** after the removal. To end this access, open **Keychain Access** and find **Chrome Safe Storage**.
 In **Access Control**, remove `compozy` from the list. Do not delete the item, because Chrome needs it.
 
@@ -163,23 +172,33 @@ The older app cannot read the encrypted cookies and can damage its cookie store.
 | An extension, an app token or a remote client | None.                                                                              |
 
 `GET /api/browser/logins` returns the status. `state` is `none`, `importing`, `imported`, `active` or `paused`.
+For you, the status also names browsers in three lists:
 
-| Error                                  | Action                                                                  |
-| -------------------------------------- | ----------------------------------------------------------------------- |
-| `browser_cookie_import_disabled`       | Turn on the import in **Settings → Browser**.                           |
-| `browser_operator_only`                | Ask the operator. Agents, extensions and apps cannot manage the logins. |
-| `browser_login_import_local_only`      | Use the Mac that runs CompozyOS.                                        |
-| `browser_unsupported_platform`         | Use a Mac with Google Chrome.                                           |
-| `browser_login_import_unprotected`     | Install or update the desktop app and open it.                          |
-| `browser_login_import_custom_browser`  | Clear `browser.executable_path`.                                        |
-| `browser_login_import_needs_app`       | Use **Browser** or **Settings** in a CompozyOS window.                  |
-| `browser_login_import_prompt_required` | Read the notice about the macOS prompt. Then select the action again.   |
-| `browser_login_import_missing`         | Import your logins first.                                               |
-| `browser_login_import_busy`            | Wait until the other import ends.                                       |
-| `browser_import_keychain_denied`       | Try again and select **Always Allow** in the macOS prompt.              |
-| `browser_import_empty`                 | Choose a different Chrome profile or a different site.                  |
-| `browser_import_format_unknown`        | Update CompozyOS.                                                       |
-| `browser_import_file_access`           | Check the permissions of the Chrome folder.                             |
+- `waiting_destinations`: they receive an import before their next page.
+- `removing_destinations`: they still have a removed login.
+- `failed_destinations`: they refused the last removal. Each one is also in `removing_destinations`.
+
+`DELETE /api/browser/logins` removes the imported logins. With `?outstanding=true`, it finishes only the open removals.
+If there is no open removal, it returns `200` with empty lists.
+
+| Error                                  | Action                                                                      |
+| -------------------------------------- | --------------------------------------------------------------------------- |
+| `browser_cookie_import_disabled`       | Turn on the import in **Settings → Browser**.                               |
+| `browser_operator_only`                | Ask the operator. Agents, extensions and apps cannot manage the logins.     |
+| `browser_login_removal_pending`        | Select **Try again** in **Settings → Browser**. An agent asks the operator. |
+| `permission_denied`                    | Use the identity of a running session. The call names an unknown agent.     |
+| `browser_login_import_local_only`      | Use the Mac that runs CompozyOS.                                            |
+| `browser_unsupported_platform`         | Use a Mac with Google Chrome.                                               |
+| `browser_login_import_unprotected`     | Install or update the desktop app and open it.                              |
+| `browser_login_import_custom_browser`  | Clear `browser.executable_path`.                                            |
+| `browser_login_import_needs_app`       | Use **Browser** or **Settings** in a CompozyOS window.                      |
+| `browser_login_import_prompt_required` | Read the notice about the macOS prompt. Then select the action again.       |
+| `browser_login_import_missing`         | Import your logins first.                                                   |
+| `browser_login_import_busy`            | Wait until the other import ends.                                           |
+| `browser_import_keychain_denied`       | Try again and select **Always Allow** in the macOS prompt.                  |
+| `browser_import_empty`                 | Choose a different Chrome profile or a different site.                      |
+| `browser_import_format_unknown`        | Update CompozyOS.                                                           |
+| `browser_import_file_access`           | Check the permissions of the Chrome folder.                                 |
 
 ### Replace the earlier cookie import
 

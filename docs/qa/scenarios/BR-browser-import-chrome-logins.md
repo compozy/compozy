@@ -47,9 +47,11 @@ Browser login import · US-001 to US-003 · US-005 to US-007 · E2E-001 to E2E-0
 1. Select **Choose sites**. Verify that every site is selected. Search for one site.
 2. Clear every site. Verify that the import action is not available.
 3. Select all sites except one, then import. Verify that the cleared site asks for a sign-in in both destinations.
-4. Sign in to a chosen site with a different account and import it again. Verify that the Chrome account replaces it.
-5. Add a new site to the synthetic Chrome folder. Verify that the sync does not add it.
-6. Repeat with at least 2,000 sites. Verify that the list scrolls and the search responds without a delay.
+4. Stay in **Settings** and select **Choose sites** again. Verify that the list loads again and that the import waits for it.
+   Verify that the site of step 3 is still cleared.
+5. Sign in to a chosen site with a different account and import it again. Verify that the Chrome account replaces it.
+6. Add a new site to the synthetic Chrome folder. Verify that the sync does not add it.
+7. Repeat with at least 2,000 sites. Verify that the list scrolls and the search responds without a delay.
 
 ## Keep in sync
 
@@ -60,7 +62,12 @@ Browser login import · US-001 to US-003 · US-005 to US-007 · E2E-001 to E2E-0
 4. Stop CompozyOS, change a login and start CompozyOS. Verify the change without an action.
 5. Clear **Keep in sync** in Settings, then change a login. Verify that nothing changes in CompozyOS.
    Run `compozy browser logins status`. Compare the state with Settings.
-6. Select **Clear cookies and cache** for **Agents**. Verify that **Keep in sync** turns off and that no login returns there.
+6. Turn the sync on. Sign out of an imported site in **Agents**. Wait for two checks, then restart the daemon.
+   Verify that the site stays signed out. Change its login in the folder. Verify that the login returns.
+7. Import one site into a named profile from its sign-in request. Change this site and a different site in the folder.
+   Verify that the named profile receives only the change of its own site.
+8. Import from a different Chrome profile. Change the same site in each Chrome profile. Verify that the named profile keeps its login.
+9. Select **Clear cookies and cache** for **Agents**. Verify that **Keep in sync** turns off and that no login returns there.
 
 ## Review each paused state
 
@@ -81,6 +88,12 @@ Browser login import · US-001 to US-003 · US-005 to US-007 · E2E-001 to E2E-0
 5. Repeat with the desktop app closed. Verify that Settings and the CLI name the waiting destination.
    Open the app. Verify that the login is gone before the first page loads.
 6. Remove, then import from a different Chrome profile while **Agents** is closed. Expect only the new account.
+7. With a test browser that refuses to delete cookies, remove the logins while a page of **Agents** is open.
+   Verify that Settings names **Agents** with **Try again**. Open a new page there. Expect `browser_login_removal_pending`.
+   As an agent, expect the same code and a message that names the operator.
+8. Import a different site. Verify that Settings shows the waiting import and the open removal on separate lines.
+   Let the browser delete cookies again, then select **Try again**. Verify that the removal ends and that the later import stays.
+9. Repeat step 8 with `compozy browser logins remove --outstanding --yes`. Run it again and expect a success with no browser named.
 
 ## Check who can use the import
 
