@@ -117,6 +117,11 @@ func TestRelay(t *testing.T) {
 			t.Fatal("The app completed a canceled close")
 		default:
 		}
+		// The last viewer drops control before the manager releases the shell stage.
+		err := d.FenceTakeover(t.Context(), 2)
+		if !errors.Is(err, &browser.Error{Code: browser.ErrorCodeControlLost}) || len(s.frames) != 0 {
+			t.Fatalf("Drain after the guest closed = %v, frames = %d", err, len(s.frames))
+		}
 		must(t, d.Close(t.Context()))
 		must(t, d.Close(t.Context()))
 		if !d.PageClosed() || len(s.frames) != 1 {
@@ -984,6 +989,21 @@ func TestRelay(t *testing.T) {
 			}
 			must(t, send(t, r, &Envelope{Type: "fence_drained", TabID: "tab", DriverGen: 1, Epoch: 3}))
 			must(t, d.FenceTakeover(t.Context(), 3))
+
+			// A guest can close before a pending drain replies.
+			r.callbacks.Capabilities = []string{CapabilityPageDialogs}
+			must(t, d.RequestPageClose(t.Context(), make(chan struct{})))
+			<-s.frames
+			start = time.Now()
+			go func() { fenced <- d.FenceWriter(t.Context(), 4, browser.ActorHuman) }()
+			if frame := <-s.frames; frame.Type != "fence_drain" || frame.Epoch != 4 {
+				t.Fatal(frame)
+			}
+			must(t, send(t, r, &Envelope{Type: "detached", TabID: "tab", DriverGen: 1, Reason: "closed"}))
+			if err := <-fenced; !errors.Is(err, &browser.Error{Code: browser.ErrorCodeControlLost}) ||
+				time.Since(start) != 0 {
+				t.Fatalf("Drain during close = %v after %s", err, time.Since(start))
+			}
 		})
 	})
 	t.Run("Should preserve cookie partitions and replace the target jar before import", func(t *testing.T) {
