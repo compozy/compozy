@@ -4,7 +4,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { ProfilePinContext } from "@/systems/profiles/lib/profile-pin-context";
@@ -15,6 +15,7 @@ import type { SessionPayload } from "@/systems/session/types";
 import { fetchSessionTrace, type SessionTracePage } from "../adapters/session-trace-api";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { useSessionTrace } from "../hooks/use-session-trace";
+import { SESSION_TRACE_REFRESH_MS, SESSION_TRACE_RETRY_MS } from "../lib/session-trace-options";
 import {
   mergeOlderTracePage,
   mergeTraceChanges,
@@ -111,6 +112,10 @@ function renderTrace(initial = member) {
 
 beforeEach(() => {
   read.mockReset();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("session trace merge", () => {
@@ -244,6 +249,42 @@ describe("session trace cache", () => {
     act(() => result.current.refresh());
     await waitFor(() => expect(result.current.unavailable).toBe(true));
     expect(result.current.trace).toBeUndefined();
+  });
+
+  it("Should read again after a temporary failure but not after a refusal [UT-056]", async () => {
+    vi.useFakeTimers();
+    // The query tells its observers in a timer of its own, a moment after each answer.
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms + 50));
+    const active = (second: number) => ({
+      ...member,
+      updated_at: `2026-12-23T15:00:0${second}Z`,
+    });
+    read
+      .mockRejectedValueOnce(new TypeError("Network error"))
+      .mockResolvedValueOnce(page([turn("turn-1", 1, [call("first", 2)])]))
+      .mockRejectedValueOnce(new SessionApiError("Unavailable", 503))
+      .mockResolvedValueOnce(page([turn("turn-1", 1, [call("second", 3)])]))
+      .mockRejectedValueOnce(new SessionApiError("Forbidden", 403));
+    const { result, select } = renderTrace(active(1));
+    await pass(0);
+    expect(result.current).toMatchObject({ trace: undefined, error: true, loading: false });
+    await pass(SESSION_TRACE_RETRY_MS);
+    expect(result.current.error).toBe(false);
+    expect(callIds(result.current.trace)).toEqual(["first"]);
+
+    select(active(2));
+    await pass(SESSION_TRACE_REFRESH_MS);
+    expect(result.current.error).toBe(true);
+    expect(callIds(result.current.trace)).toEqual(["first"]);
+    await pass(SESSION_TRACE_RETRY_MS);
+    expect(result.current.error).toBe(false);
+    expect(callIds(result.current.trace)).toEqual(["first", "second"]);
+
+    select(active(3));
+    await pass(SESSION_TRACE_REFRESH_MS);
+    expect(result.current.unavailable).toBe(true);
+    await pass(3 * SESSION_TRACE_RETRY_MS);
+    expect(read).toHaveBeenCalledTimes(5);
   });
 
   it("Should abort the read of a member that is not open anymore [UT-056]", async () => {

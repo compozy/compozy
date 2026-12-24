@@ -1,6 +1,8 @@
 import { queryOptions, skipToken, type QueryClient, type QueryKey } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
+// Import leaves to avoid the session window's dependency on the panel host.
+import { SessionApiError } from "@/systems/session/adapters/session-api-errors";
 import { sessionKeys } from "@/systems/session/lib/query-keys";
 import type { SessionPayload } from "@/systems/session/types";
 import { fetchSessionTrace, type SessionTracePage } from "../adapters/session-trace-api";
@@ -17,6 +19,8 @@ import { withSessionTraceGate } from "./session-trace-gate";
 export const SESSION_TRACE_PAGE_SIZE = 200;
 /** The shortest time between two reads of the changes of one session. */
 export const SESSION_TRACE_REFRESH_MS = 2_000;
+/** The time from a failed read to the next one. */
+export const SESSION_TRACE_RETRY_MS = 10_000;
 
 /** Time range of the calls, as RFC 3339 text. */
 export interface SessionTraceRange {
@@ -28,6 +32,11 @@ export interface SessionTraceRange {
 export interface CachedSessionTrace {
   trace: SessionTrace;
   activity: string;
+}
+
+/** The caller cannot read the session, or it does not exist. Another read gives the same answer. */
+export function sessionTraceRefused(error: unknown): boolean {
+  return error instanceof SessionApiError && [401, 403, 404, 410].includes(error.status);
 }
 
 /** Changes when the session did something that the trace can show. */
@@ -73,10 +82,10 @@ export function sessionTraceOptions(
     retry: false,
     placeholderData: undefined,
     refetchIntervalInBackground: false,
-    refetchInterval: ({ state }) =>
-      state.data && !state.error && state.data.activity !== activity
-        ? SESSION_TRACE_REFRESH_MS
-        : false,
+    refetchInterval: ({ state }) => {
+      if (state.error) return sessionTraceRefused(state.error) ? false : SESSION_TRACE_RETRY_MS;
+      return state.data && state.data.activity !== activity ? SESSION_TRACE_REFRESH_MS : false;
+    },
     refetchOnWindowFocus: false,
   });
 }

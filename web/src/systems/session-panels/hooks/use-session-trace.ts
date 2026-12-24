@@ -3,14 +3,13 @@ import { useEffect, useRef } from "react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useProfileReadScopeParams } from "@/systems/profiles";
-// Import leaves to avoid the session window's dependency on the panel host.
-import { SessionApiError } from "@/systems/session/adapters/session-api-errors";
 import type { SessionPayload } from "@/systems/session/types";
 import { memberReadAdmitted } from "../lib/query-options";
 import type { SessionTrace } from "../lib/session-trace";
 import {
   loadOlderSessionTrace,
   sessionTraceOptions,
+  sessionTraceRefused,
   type SessionTraceRange,
 } from "../lib/session-trace-options";
 import { usePanelBlockHost } from "./use-panel-block-host";
@@ -20,7 +19,7 @@ export interface SessionTraceView {
   key: string;
   /** The loaded turns and calls. It is absent before the first answer and after access ends. */
   trace: SessionTrace | undefined;
-  /** True while the first page loads. */
+  /** True while the first page loads for the first time. */
   loading: boolean;
   /** The caller cannot read this session, or it does not exist. */
   unavailable: boolean;
@@ -39,10 +38,6 @@ interface OlderPage {
   key: string;
   request: number;
   signal: AbortSignal;
-}
-
-function unavailable(error: unknown) {
-  return error instanceof SessionApiError && [401, 403, 404, 410].includes(error.status);
 }
 
 /**
@@ -75,15 +70,18 @@ export function useSessionTrace(
   // A page that loads for another session or range says nothing about this one.
   const current = older.variables?.key === key;
   const admitted = memberReadAdmitted(session, scope);
-  const gone = !admitted || unavailable(query.error) || (current && unavailable(older.error));
+  const gone =
+    !admitted || sessionTraceRefused(query.error) || (current && sessionTraceRefused(older.error));
   const trace = gone ? undefined : query.data?.trace;
   const loadingOlder = current && older.isPending;
+  // Without a trace, the failure stays until a read gives one. Each new attempt would hide it.
+  const failed = query.isError || (query.data === undefined && query.errorUpdateCount > 0);
   return {
     key,
     trace,
-    loading: !gone && query.isLoading,
+    loading: !gone && !failed && query.isLoading,
     unavailable: gone,
-    error: query.isError,
+    error: failed,
     hasOlder: Boolean(trace?.nextBefore),
     loadingOlder,
     failedRequest: current && older.isError ? older.variables.request : undefined,
