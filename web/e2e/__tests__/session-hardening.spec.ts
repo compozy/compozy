@@ -3388,7 +3388,7 @@ test.describe("session search", () => {
     await palette.getByPlaceholder("Search apps, sessions, messages, and actions…").fill(phrase);
     const result = palette
       .getByTestId("os-palette-section-messages")
-      .getByTestId(`os-palette-session-${session.id}`);
+      .getByTestId(`os-palette-message-${session.id}`);
     await expect(result).toContainText("Archived planning");
     await expect(result).toContainText(message);
     await expect(result).toHaveAttribute("aria-selected", "true");
