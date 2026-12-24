@@ -10,14 +10,23 @@ import (
 
 const idleLoginTimeout = 5 * time.Second
 
-// releaseLease ends the use of the jar by a page that has stopped.
-func (t *liveTab) releaseLease(ctx context.Context) {
+// releaseLease ends the use of the jar by a page that has stopped. A driver that did not close keeps its
+// reservation until the end of its process. A lost release blocks the browser profile, so only the end of the
+// daemon stops the wait for the lease.
+func (t *liveTab) releaseLease(ctx context.Context, process <-chan struct{}) {
 	l := t.lease
-	l.mu.Lock()
+	if !l.mu.LockUntil(t.manager.ending.Done()) {
+		return
+	}
 	defer l.mu.Unlock()
+	if process != nil {
+		l.markClosingLocked(t.pageKey(), process)
+		return
+	}
 	if _, ok := l.tabs[t.pageKey()]; ok && len(l.tabs) == 1 {
 		l.idleLocked()
-		t.manager.endIdleLogins(ctx, l)
+		// The driver can use all the time of the close.
+		t.manager.endIdleLogins(context.WithoutCancel(ctx), l)
 	}
 	l.releaseLocked(t.pageKey())
 }
@@ -51,8 +60,9 @@ func (m *Manager) endIdleLogins(ctx context.Context, l *ProfileLease) {
 		l.idle = nil
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), idleLoginTimeout)
+	ctx, cancel := context.WithTimeout(ctx, idleLoginTimeout)
 	defer cancel()
+	defer context.AfterFunc(m.ending, cancel)()
 	if err := m.cfg.Runtime.state.holdInMemory(ctx, l, jar, j); err != nil {
 		slog.WarnContext(ctx, "Cannot move the imported logins of an idle browser out of its file.", "error", err)
 		return
@@ -102,9 +112,27 @@ func (m *Manager) sweepIdleLogins(ctx context.Context) error {
 	}
 	defer s.gate.RUnlock()
 	for _, l := range s.leases.all() {
-		l.mu.Lock()
+		if !l.mu.LockUntil(ctx.Done()) {
+			return ctx.Err()
+		}
 		m.endIdleLogins(ctx, l)
 		l.mu.Unlock()
 	}
 	return nil
+}
+
+// openLogins counts the headless jars whose file can still have a renewed login. A jar that a step holds counts.
+func (p *ProfileLeases) openLogins() int {
+	open := 0
+	for _, l := range p.all() {
+		if !l.mu.TryLock() {
+			open++
+			continue
+		}
+		if j := l.logins; l.idle != nil || len(l.tabs) > 0 && j.headless() && len(j.held) > 0 {
+			open++
+		}
+		l.mu.Unlock()
+	}
+	return open
 }
