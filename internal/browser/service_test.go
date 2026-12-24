@@ -5075,7 +5075,7 @@ func TestBrowserCertificateEvents(t *testing.T) {
 		tab.info.NavigationID, tab.info.Life, tab.info.Loading = 1, 1, true
 		tab.info.Runtime = RuntimeHeadless
 		tab.nav.documentRequest = "first"
-		tab.requests["first"] = pendingRequest{LogEntry: LogEntry{URL: address}}
+		tab.requests["first"] = pendingRequest{URL: address}
 		var action any
 		tab.driver = mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
 			if method == "Security.handleCertificateError" {
