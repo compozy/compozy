@@ -1,12 +1,18 @@
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, writeFileSync } from "node:fs";
 import { appendFile, chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { BootstrapEvent } from "../bootstrap-event";
 import { BootstrapRunner } from "../bootstrap-runner";
+
+// Real processes still run. The spy only records when the runner starts them.
+vi.mock("node:child_process", async importOriginal => {
+  const original = await importOriginal<typeof import("node:child_process")>();
+  return { ...original, spawn: vi.fn(original.spawn) };
+});
 
 // Invariant: every bootstrap event the runtime emits is persisted to desktop-bootstrap.jsonl with
 // its diagnostic fields. Owner: desktop bootstrap runner. Canonical suite: bootstrap-runner.test.ts.
@@ -150,13 +156,11 @@ describe("BootstrapRunner", () => {
       try {
         await expect(lab.runner.run(async () => undefined)).resolves.toMatchObject({ pid: 42 });
         await expect(lab.runner.run(async () => undefined)).resolves.toMatchObject({ pid: 42 });
-        expect(lab.verified()).toBe(2);
-        expect(await lab.spawned()).toBe(2);
+        expect(lab.steps()).toEqual(["verified", "spawned", "verified", "spawned"]);
 
         await appendFile(lab.bundle, "# tampered\n");
         await expect(lab.runner.run(async () => undefined)).rejects.toThrow(/integrity check/u);
-        expect(lab.verified()).toBe(2);
-        expect(await lab.spawned()).toBe(2);
+        expect(lab.steps()).toEqual(["verified", "spawned", "verified", "spawned"]);
       } finally {
         await lab.dispose();
       }
@@ -172,8 +176,7 @@ describe("BootstrapRunner", () => {
         const attempt = lab.runner.run(async () => undefined, abort.signal);
         abort.abort();
         await expect(attempt).rejects.toMatchObject({ name: "AbortError" });
-        expect(lab.verified()).toBe(0);
-        expect(await lab.spawned()).toBe(0);
+        expect(lab.steps()).toEqual([]);
       } finally {
         await lab.dispose();
       }
@@ -181,13 +184,11 @@ describe("BootstrapRunner", () => {
   );
 });
 
-/** Installs a stand-in runtime that records each spawn and starts only after `onVerified` ran. */
+/** Installs a stand-in runtime and records the order of its checks and its spawns. */
 async function verifiedBundleLab() {
   const directory = await mkdtemp(join(tmpdir(), "compozy-desktop-bootstrap-runner-"));
   const bundle = join(directory, "compozy");
   const manifest = join(directory, "runtime-manifest.json");
-  const verifiedMarker = join(directory, "verified");
-  const spawns = join(directory, "spawns");
   const ready = {
     type: "bootstrap",
     phase: "ready",
@@ -196,14 +197,7 @@ async function verifiedBundleLab() {
     resolution: "start",
     daemon: { origin: "http://127.0.0.1:2123", version: "1.0.0", pid: 42, owned: true },
   };
-  const script = [
-    "#!/bin/sh",
-    `echo spawned >> '${spawns}'`,
-    `[ -f '${verifiedMarker}' ] || exit 1`,
-    `rm '${verifiedMarker}'`,
-    `printf '%s\\n' '${JSON.stringify(ready)}'`,
-    "",
-  ].join("\n");
+  const script = ["#!/bin/sh", `printf '%s\\n' '${JSON.stringify(ready)}'`, ""].join("\n");
   await writeFile(bundle, script);
   await chmod(bundle, 0o700);
   await writeFile(
@@ -214,7 +208,7 @@ async function verifiedBundleLab() {
       sha256: createHash("sha256").update(script).digest("hex"),
     })
   );
-  let verified = 0;
+  const onVerified = vi.fn();
   const runner = new BootstrapRunner({
     bundlePath: bundle,
     manifestPath: manifest,
@@ -223,17 +217,22 @@ async function verifiedBundleLab() {
     appVersion: "1.0.0",
     channel: "development",
     bootId: "boot-runner",
-    onVerified: () => {
-      verified += 1;
-      writeFileSync(verifiedMarker, "");
-    },
+    onVerified,
   });
   return {
     bundle,
     runner,
-    verified: () => verified,
-    spawned: async () =>
-      existsSync(spawns) ? (await readFile(spawns, "utf8")).trim().split("\n").length : 0,
+    steps: () => {
+      const { calls, invocationCallOrder } = vi.mocked(spawn).mock;
+      return [
+        ...onVerified.mock.invocationCallOrder.map(order => ({ order, step: "verified" })),
+        ...invocationCallOrder
+          .filter((_, call) => calls[call]?.[0] === bundle)
+          .map(order => ({ order, step: "spawned" })),
+      ]
+        .sort((left, right) => left.order - right.order)
+        .map(({ step }) => step);
+    },
     dispose: async () => await rm(directory, { recursive: true }),
   };
 }
