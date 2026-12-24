@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/compozy/compozy/internal/extensionprotocol"
+	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/sessionpanel"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"

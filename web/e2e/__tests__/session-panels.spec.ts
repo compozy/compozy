@@ -1104,6 +1104,82 @@ test.describe("swarm panel journey", () => {
     await browserArtifacts.captureScreenshot("swarm-panel-old-result", page);
   });
 
+  // The program sends the turns and the messages. The session trace sends the tool calls of a turn.
+  test("swarm-ui E2E-005: Activity replays the run and leads from a turn to its calls, its errors, its messages and its tokens", async ({
+    page,
+    browserArtifacts,
+    runtime,
+  }) => {
+    test.setTimeout(300_000);
+    const { workspace, leadId, lead } = await openSwarmLead(page, runtime, "e2e-swarm-activity");
+    const report = "The invoice export writes one file for each month.";
+    await promptSession(runtime, workspace.id, leadId, "Trace the invoice export");
+    await expect
+      .poll(() => readPanelTab(runtime, workspace.id, leadId, "messages"), { timeout: 60_000 })
+      .toContain(report);
+
+    const slot = await ensureSwarmPanel(lead);
+    await panelTab(slot, "Activity").click();
+    const activity = slot.getByTestId("team-activity");
+    const show = (view: string) => activity.getByRole("button", { name: view, exact: true });
+    // A turn that ended has its length in its name, and an open one has "so far".
+    const turn = activity.getByRole("button", { name: /^invoice, Working(?!.*so far$)/ });
+    await expect(turn).toBeVisible({ timeout: 60_000 });
+
+    await test.step("play moves the clock from the start of the run", async () => {
+      const clock = activity.getByRole("slider");
+      const moment = async () => Number(await clock.getAttribute("aria-valuenow"));
+      await activity.getByRole("button", { name: "Play the run from the start" }).click();
+      await activity.getByRole("button", { name: "Pause the replay" }).waitFor();
+      const start = await moment();
+      await expect.poll(moment, { timeout: 30_000 }).toBeGreaterThan(start);
+      await activity.getByRole("button", { name: "Back to now" }).click();
+      await expect(activity.getByTestId("team-activity-time")).toHaveText("Now");
+    });
+
+    await test.step("a selected turn shows its calls and its messages", async () => {
+      await turn.click();
+      const detail = activity.getByTestId("team-turn");
+      await expect(detail.getByRole("button", { name: /export\.go.*Done/ })).toBeVisible({
+        timeout: 60_000,
+      });
+      await expect(detail.getByRole("button", { name: /go test.*Failed/ })).toBeVisible();
+      await expect(detail).toContainText("1 failed");
+      await expect(detail).toContainText(report);
+      await browserArtifacts.captureScreenshot("swarm-panel-activity-turn", page);
+      await detail.getByRole("button", { name: "Close the turn" }).click();
+      await expect(detail).toHaveCount(0);
+    });
+
+    await test.step("Trace with Errors keeps only the failed call", async () => {
+      await show("Trace").click();
+      await activity.getByRole("button", { name: "Errors 1" }).click();
+      const lines = activity.getByRole("treeitem");
+      await expect(lines.filter({ hasText: "go test" })).toHaveCount(1);
+      await expect(lines.filter({ hasText: "export.go" })).toHaveCount(0);
+      await browserArtifacts.captureScreenshot("swarm-panel-activity-errors", page);
+    });
+
+    await test.step("a pair on the Map shows its messages", async () => {
+      await show("Map").click();
+      await activity
+        .getByTestId("team-pairs")
+        .getByRole("button", { name: /invoice and lead/ })
+        .click();
+      await expect(activity.getByTestId("team-pair-messages")).toContainText(report);
+      await browserArtifacts.captureScreenshot("swarm-panel-activity-pair", page);
+    });
+
+    await test.step("Tokens has the report of the member", async () => {
+      await show("Tokens").click();
+      const ranking = activity.getByTestId("team-token-ranking");
+      await expect(ranking.getByRole("button", { name: /invoice/ })).toContainText("1.5K", {
+        timeout: 60_000,
+      });
+      await browserArtifacts.captureScreenshot("swarm-panel-activity-tokens", page);
+    });
+  });
+
   // Only the Web can bring the lead back, and the program accepts "Resume" only after that.
   test("swarm-ui E2E-010: the operator brings an archived lead back from Overview and resumes the swarm", async ({
     page,

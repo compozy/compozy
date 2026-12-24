@@ -13,12 +13,8 @@ import {
   type HeldEntries,
 } from "../lib/team-run/activity-entries";
 import type { LaneTrace, LaneTraces } from "../lib/team-run/activity-trace";
-import type {
-  TeamActivity,
-  TeamActivityPage,
-  TeamActivityView,
-  TeamFocus,
-} from "../lib/team-run/types";
+import type { TeamActivityPage } from "../lib/team-run/activity-types";
+import type { TeamActivity, TeamActivityView, TeamFocus } from "../lib/team-run/types";
 
 export const REPLAY_SPEEDS = [1, 2, 4] as const;
 export type ReplaySpeed = (typeof REPLAY_SPEEDS)[number];
