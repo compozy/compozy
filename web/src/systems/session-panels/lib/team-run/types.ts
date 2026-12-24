@@ -267,6 +267,8 @@ export interface TeamOverview {
   images: readonly TeamImage[];
   /** Tokens of each member, on a finished run. */
   tokens?: readonly TeamTokenRow[];
+  /** The program sent only the first rows, so their sum is not the total. */
+  tokensCut?: boolean;
   /** Sessions whose own questions and approvals the operator answers here. */
   askSessions: readonly string[];
 }
@@ -301,6 +303,8 @@ export interface TeamActivity {
   pairsPart?: string;
   pairsNext?: string;
   tokens: readonly TeamTokenRow[];
+  /** The program sent only the first rows, so their sum is not the total. */
+  tokensCut?: boolean;
 }
 
 export interface TeamRoster {

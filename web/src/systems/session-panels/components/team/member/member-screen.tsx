@@ -20,6 +20,7 @@ import { MemberLink } from "../parts/member-link";
 import { MemberMark } from "../parts/member-mark";
 import { SectionHead } from "../parts/section-head";
 import { SideColumn } from "../parts/side-column";
+import { teamTabTitle } from "../team-tabs";
 import { MemberHead } from "./member-head";
 import { MemberSide } from "./member-side";
 
@@ -137,6 +138,7 @@ export function MemberScreen({
   }, []);
   const reachable = canReach(run, member);
   const images = detail?.images ?? [];
+  const origin = run.tabs.find(tab => tab.id === from);
   return (
     <div
       className="flex flex-[1_0_auto] flex-col @min-[56rem]/team-panel:grid @min-[56rem]/team-panel:grid-cols-[minmax(0,1fr)_minmax(20rem,34%)]"
@@ -159,7 +161,7 @@ export function MemberScreen({
         <MemberHead
           backRef={back}
           defaultActionsOpen={defaultActionsOpen}
-          backTo={run.tabs.find(tab => tab.id === from)?.title ?? from}
+          backTo={origin ? teamTabTitle(origin, locale) : from}
           member={member}
           nav={nav}
           onBack={onBack}

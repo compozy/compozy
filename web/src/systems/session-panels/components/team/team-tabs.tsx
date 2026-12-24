@@ -1,5 +1,5 @@
 import * as m from "@compozy/i18n/messages/swarm_overview";
-import type { Locale } from "@compozy/i18n";
+import { locales, type Locale } from "@compozy/i18n";
 import type { LaneTabsItem } from "@compozy/ui";
 import {
   Activity,
@@ -18,6 +18,24 @@ const TAB_ICON: Record<TeamTabId, LucideIcon> = {
   messages: MessagesSquare,
   members: Users,
 };
+
+const TAB_NAME: Record<TeamTabId, typeof m.swarm_overview_tab_overview> = {
+  overview: m.swarm_overview_tab_overview,
+  activity: m.swarm_overview_tab_activity,
+  messages: m.swarm_overview_tab_messages,
+  members: m.swarm_overview_tab_members,
+};
+
+/**
+ * The program names its tabs in the language that the panel opened with. A name of Swarm follows the
+ * active language, and a name that another program chose stays.
+ */
+export function teamTabTitle({ id, title }: Pick<TeamTabInfo, "id" | "title">, locale: Locale) {
+  const nameIn = TAB_NAME[id];
+  return locales.some(known => nameIn({}, { locale: known }) === title)
+    ? nameIn({}, { locale })
+    : title;
+}
 
 /** The tab row of the frame. The icons show when the panel has room for them. */
 export const TEAM_FRAME_CLASS = [
@@ -43,7 +61,7 @@ export function teamTabItem(tab: TeamTabInfo, locale: Locale): LaneTabsItem<stri
     label: (
       <span className="inline-flex items-center gap-1.5">
         <Icon aria-hidden="true" className="hidden size-3.5 @min-[27rem]/team-frame:block" />
-        {tab.title}
+        {teamTabTitle(tab, locale)}
         {tab.unread && count === undefined ? (
           <span
             className="size-1.5 rounded-pill bg-brand"

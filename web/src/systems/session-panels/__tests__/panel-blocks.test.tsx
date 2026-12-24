@@ -1341,6 +1341,36 @@ describe("panel presentation hints [UT-044]", () => {
     }
   });
 
+  it("Should name the tabs of Swarm in the active language and keep the name of another program", async () => {
+    const previous = getLocalePreference();
+    const tree = teamTree();
+    tree.tabs?.push({ id: "checks", title: "Release checks", blocks: [] });
+    const names = () => screen.getAllByRole("tab").map(tab => tab.textContent);
+    try {
+      act(() => {
+        setLocalePreference("en");
+      });
+      const host = renderHost(tree, "overview");
+      await screen.findByTestId("team-overview");
+      expect(names()).toEqual(["Overview", "Activity", "Conversation", "Team", "Release checks"]);
+
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(names()).toEqual(["Visão geral", "Atividade", "Conversa", "Equipe", "Release checks"]);
+      host.unmount();
+
+      const members = tree.tabs?.find(tab => tab.id === "members");
+      if (members) members.title = "Release crew";
+      renderHost(tree, "overview");
+      expect(await screen.findByRole("tab", { name: "Release crew" })).toBeVisible();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should close with a rotated proof before reopening under the same desktop partition", async () => {
     const close = vi.mocked(closePanelViewSession);
     close.mockClear();
@@ -1930,6 +1960,30 @@ describe("team presentation in the host", () => {
     expect(await screen.findByText("Two people work")).toBeVisible();
     expect(screen.getByTestId("team-header")).toBeVisible();
     expect(screen.queryByTestId("team-overview")).toBeNull();
+    host.showTab("overview");
+    expect(await screen.findByTestId("team-overview")).toBeVisible();
+  });
+
+  it("Should keep a tab without a team view and draw it with the block renderer", async () => {
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    const tree = teamTree();
+    tree.tabs?.push({
+      id: "checks",
+      title: "Checks",
+      badge: 2,
+      blocks: [{ type: "text", text: "Two checks failed" }],
+    });
+    const host = renderHost(tree, "overview");
+
+    fireEvent.click(await screen.findByRole("tab", { name: /^Checks/ }));
+    host.showTab("checks");
+    expect(await screen.findByText("Two checks failed")).toBeVisible();
+    expect(screen.getByTestId("team-header")).toBeVisible();
+    expect(send.mock.calls.map(([, , { handler, args }]) => [handler, args])).toEqual([
+      ["tab.select", ["checks"]],
+    ]);
+
     host.showTab("overview");
     expect(await screen.findByTestId("team-overview")).toBeVisible();
   });
