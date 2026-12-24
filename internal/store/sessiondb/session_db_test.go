@@ -1859,7 +1859,7 @@ func TestSessionDBContentBlobs(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewContentConversion() error = %v", err)
 		}
-		if err := os.WriteFile(conversion.compactCopyPath(), []byte("unfinished copy"), 0o600); err != nil {
+		if err := os.WriteFile(compactCopyPath(db.path), []byte("unfinished copy"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		free, err := store.FreeDiskBytes(filepath.Dir(db.path))
@@ -1874,7 +1874,7 @@ func TestSessionDBContentBlobs(t *testing.T) {
 		if _, err := conversion.Step(testutil.Context(t)); !errors.Is(err, ErrConversionSpace) {
 			t.Fatalf("Step() error = %v, want %v", err, ErrConversionSpace)
 		}
-		if _, err := os.Stat(conversion.compactCopyPath()); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(compactCopyPath(db.path)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("Stat(abandoned copy) error = %v, want %v", err, os.ErrNotExist)
 		}
 		if err := os.Truncate(db.path, size); err != nil {
@@ -1882,6 +1882,38 @@ func TestSessionDBContentBlobs(t *testing.T) {
 		}
 		convert(t, db)
 		assertEvents(t, reopen(t, db), events)
+	})
+
+	t.Run("Should not finish on another database that takes the path", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestSessionDB(t, "sess-convert-replaced")
+		events := oldEvents(t, db)
+		closeDB(t, db)
+		conversion, err := NewContentConversion(db.owner, db.path)
+		if err != nil {
+			t.Fatalf("NewContentConversion() error = %v", err)
+		}
+		// A clear moves the database away and publishes an empty one. A failed clear restores the first.
+		if err := os.Rename(db.path, db.path+".clear-backup"); err != nil {
+			t.Fatal(err)
+		}
+		closeDB(t, reopen(t, db))
+		if done, err := conversion.Step(ctx); done || !errors.Is(err, ErrSessionDBInUse) {
+			t.Fatalf("Step() = %t, %v; want %v", done, err, ErrSessionDBInUse)
+		}
+		if err := removeCompactCopy(db.path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(db.path+".clear-backup", db.path); err != nil {
+			t.Fatal(err)
+		}
+		convert(t, db)
+		converted := reopen(t, db)
+		if inline := count(t, converted, longInline); inline != 0 {
+			t.Fatalf("rows with inline output = %d, want 0", inline)
+		}
+		assertEvents(t, converted, events)
 	})
 
 	// Invariant: between the conversion of rows and the compaction, an open for write leaves the free

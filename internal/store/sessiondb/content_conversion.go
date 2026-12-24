@@ -56,6 +56,7 @@ type ContentConversion struct {
 
 	owner   store.SessionDBOwner
 	path    string
+	file    os.FileInfo
 	checked bool
 	table   int
 	after   contentRowKey
@@ -73,7 +74,7 @@ func NewContentConversion(owner store.SessionDBOwner, path string) (*ContentConv
 	if err != nil {
 		return nil, fmt.Errorf("store: inspect session database %q before conversion: %w", path, err)
 	}
-	return &ContentConversion{owner: normalized, path: path, before: info.Size()}, nil
+	return &ContentConversion{owner: normalized, path: path, file: info, before: info.Size()}, nil
 }
 
 // Sizes returns the file size before the conversion and now, and the bytes written to the WAL and
@@ -108,10 +109,10 @@ func (c *ContentConversion) Step(ctx context.Context) (done bool, err error) {
 		}
 	}()
 	// A stopped process can leave a copy, and that copy can hold the space that this Step needs.
-	if err := removeCompactCopy(c.compactCopyPath()); err != nil {
+	if err := lease.RemoveCompactCopy(); err != nil {
 		return false, err
 	}
-	if err := c.requireSpace(); err != nil {
+	if err := c.requireFile(); err != nil {
 		return false, err
 	}
 	if c.Began != nil {
@@ -131,10 +132,16 @@ func (c *ContentConversion) Step(ctx context.Context) (done bool, err error) {
 	return c.convert(held, lease)
 }
 
-func (c *ContentConversion) requireSpace() error {
+// requireFile checks that the path still has the database of this conversion, and that the disk can
+// hold a second copy of it.
+func (c *ContentConversion) requireFile() error {
 	info, err := os.Stat(c.path)
 	if err != nil {
 		return fmt.Errorf("store: inspect session database %q before conversion: %w", c.path, err)
+	}
+	if !os.SameFile(c.file, info) {
+		// A clear replaced the database. The progress and the result belong to the previous file.
+		return ErrSessionDBInUse
 	}
 	free, err := store.FreeDiskBytes(filepath.Dir(c.path))
 	if err != nil {

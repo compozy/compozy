@@ -198,7 +198,7 @@ func discardSessionDBManifestBackups(
 			return err
 		}
 	}
-	return nil
+	return lease.RemoveCompactCopy()
 }
 
 func verifySessionDBManifestBackups(
