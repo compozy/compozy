@@ -134,6 +134,7 @@ Each tab can also have a `text` block with the role `notice`. Without the requir
 - The `header` block gives the title, `state.code`, `outcome`, `proof`, `links`, `started_at` and `ended_at`.
   `header.blocks` can have a `usage` block (`complete`, and the token limit in `total`) and a `delivery` block
   (`spans`, `hint`) for lost or refused notifications.
+- The read of a Swarm part has a short header: title, state, start and end. Read a tab for the result and its links.
 - A tab with `deferred: true` has no blocks until the operator selects it. The host shows a loading state.
 - `tab.select` sends the tab ID. To open one message of a tab, the host sends `[tab, {ref, swarm_id?}]` in the
   same event, where `ref` is the message number as text. Answer with the page of that message and `focus`.

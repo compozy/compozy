@@ -61,6 +61,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should navigate history beyond the panel wire cap [UT-055]", testPanelHistoryWindows)
 	t.Run("Should keep selected and overview details within the overall byte budget", testPanelBudget)
 	t.Run("Should keep the open items of a result that fills the frame", testPanelLargeResult)
+	t.Run("Should keep the team view and the read of a member with many images", testPanelMemberImages)
 	t.Run("Should keep the latest tab after late and failed selections [UT-029]", testPanelTabSequence)
 	t.Run("Should order roster focus and clear independently per view", testPanelMemberSequence)
 	t.Run("Should isolate member focus when following or selecting Swarm history", testPanelMemberHistory)
@@ -397,6 +398,19 @@ func messageNumbers(items []contracts.PanelItem) []int64 {
 	return numbers
 }
 
+// requireDaemonRead checks the complete answer of the daemon, which has the tree and its text.
+func requireDaemonRead(t *testing.T, result contracts.PanelSourceResult) {
+	t.Helper()
+	tree, err := json.Marshal(result.Tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	size, err := sessionpanel.MeasureReadResponse("ext.swarm.swarm", tree, result.More)
+	if err != nil || size > cmdpalette.MaxViewWireBytes {
+		t.Fatalf("the daemon answer has %d bytes, limit %d: %v", size, cmdpalette.MaxViewWireBytes, err)
+	}
+}
+
 // readPartChunks follows the cursors of a part from the first chunk to the last one.
 func readPartChunks(t *testing.T, c call, ref string) []contracts.PanelPart {
 	t.Helper()
@@ -408,6 +422,7 @@ func readPartChunks(t *testing.T, c call, ref string) []contracts.PanelPart {
 		if err != nil {
 			t.Fatalf("read part %q at %q: %v", ref, cursor, err)
 		}
+		requireDaemonRead(t, result)
 		part := *result.Tree.Part
 		wire, err := json.Marshal(part)
 		if err != nil || len(wire) > panelPartBudget {
@@ -576,6 +591,58 @@ func testPanelLargeResult(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func testPanelMemberImages(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	id := startTestSwarm(t, p, c).SwarmID
+	applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text)
+		VALUES (?, 10, 'lead', 'lead', 'note', 'Six screens')`, id)
+	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < 48)
+		INSERT INTO captures (id, swarm_id, seq, author_name, series, caption, content_type, bytes, width, height,
+			asset_id, thumb_asset_id, created_at)
+		SELECT printf('capture-%d', i), ?, 10, 'lead', printf('%s%02d', ?, i % 24), ?, 'image/png', 10, 100, 100,
+			printf('full-%d.png', i), printf('thumb-%d.png', i),
+			strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-09', '+'||i||' seconds') FROM n`,
+		id, strings.Repeat("<", 60), strings.Repeat("<", 280))
+	const page = "https://example.org/?"
+	_, err := finish(t.Context(), c, finishInput{Summary: "Billing migrated.", Links: slices.Repeat(
+		[]resultLink{{Label: "Report", URL: page + strings.Repeat("&", maxLinkURL-len(page))}}, maxResultLinks)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := panelPartRef(partKindMember, id, roleLead)
+	view := openActivityView(t, p, c)
+	sendPanelPart(t, p, view, ref, false)
+	tree := view.tree
+	if fits, err := panelFitsBudget(tree, panelLiveTreeBudget); !fits || err != nil {
+		t.Fatalf("the tree is over %d bytes: %v", panelLiveTreeBudget, err)
+	}
+	if tree.Presentation != contracts.PanelPresentationTeam || len(tree.Tabs) != 4 || tree.Header.Title == swarmTitle {
+		t.Fatalf("the open member removed the team view: %q with %d tabs, header %+v",
+			tree.Presentation, len(tree.Tabs), tree.Header)
+	}
+	assertOpenTab(t, tree, "")
+	read, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{SessionID: "sess-lead", Part: ref})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireDaemonRead(t, read)
+	for _, detail := range []*contracts.PanelPart{tree.Detail, read.Tree.Detail} {
+		if fits, err := panelFitsBudget(detail, panelDetailBudget); !fits || err != nil {
+			t.Fatalf("the member view is over %d bytes: %v", panelDetailBudget, err)
+		}
+		images := detail.Blocks[len(detail.Blocks)-1]
+		if images.Role != roleImages || len(images.Series) == 0 {
+			t.Fatalf("the member view has no images: %+v", images)
+		}
+		newest := images.Series[len(images.Series)-1]
+		if len(newest.Items) != 2 || newest.Items[0].Asset != "thumb-24.png" ||
+			newest.Items[1].Asset != "thumb-48.png" {
+			t.Fatalf("the newest series does not have its first and its last image: %+v", newest)
+		}
 	}
 }
 

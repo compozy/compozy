@@ -24,8 +24,9 @@ const (
 const (
 	fieldPart = "part"
 	// Both limits are for encoded JSON. A live frame has the header, one tab or detail, and one part.
+	// A read sends a part two times, as fields and as text. A live tree also has its header and its tabs.
 	panelPartBudget   = 64 * 1024
-	panelDetailBudget = panelLiveTreeBudget
+	panelDetailBudget = 96 * 1024
 )
 
 // panelPartFunc answers one kind of part. It returns the content and Next.
@@ -190,8 +191,7 @@ func readPanelPart(ctx context.Context, c call, in panelReadInput) (contracts.Pa
 	if err != nil {
 		return contracts.PanelSourceResult{}, err
 	}
-	r := &source.status
-	tree := panel.New(panelHeader(r, operatorAttention(r).count, nil))
+	tree := panel.New(panelPartHeader(&source.status))
 	setPanelPart(&tree, open, &part)
 	return contracts.PanelSourceResult{Tree: &tree, More: part.Next != ""}, nil
 }

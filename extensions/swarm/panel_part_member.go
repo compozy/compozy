@@ -76,8 +76,12 @@ func memberPart(ctx context.Context, c call, req *panelPartRequest) (contracts.P
 		brief.ID, brief.Role, brief.Title = memberBlockPrefix+roleBrief, roleBrief, r.locale.text("swarm_instructions")
 		blocks = append(blocks, brief)
 	}
-	history, err := memberHistory(ctx, c.db, r, m.Name)
-	return contracts.PanelPart{Blocks: append(blocks, history...)}, err
+	blocks, err = withMemberMessages(ctx, c.db, r, m.Name, blocks)
+	if err != nil {
+		return contracts.PanelPart{}, err
+	}
+	blocks, err = withMemberImages(ctx, c.db, r, m.Name, blocks, req.budget-partEnvelope)
+	return contracts.PanelPart{Blocks: blocks}, err
 }
 
 func (r *panelRoster) memberRow(m memberSummary) contracts.PanelBlock {
@@ -125,10 +129,10 @@ func memberText(
 	return panel.Text(block), err
 }
 
-// memberHistory has the last messages and images that the member sent.
-func memberHistory(
-	ctx context.Context, db *swarmStore, r *statusResult, name string,
-) (blocks []contracts.PanelBlock, err error) {
+// withMemberMessages adds the last messages that the member sent.
+func withMemberMessages(
+	ctx context.Context, db *swarmStore, r *statusResult, name string, blocks []contracts.PanelBlock,
+) ([]contracts.PanelBlock, error) {
 	page, err := readPanelMessages(ctx, db, r.SwarmID, panelMessageQuery{
 		locale:    r.locale,
 		filters:   []string{memberFilterPrefix + name},
@@ -146,18 +150,32 @@ func memberHistory(
 		feed.Role, feed.Title = roleMessages, r.locale.text("swarm_last_messages")
 		blocks = append(blocks, feed)
 	}
+	return blocks, nil
+}
+
+// withMemberImages adds the newest images of the member that fit in the budget with the other blocks.
+// Each series keeps its first image.
+func withMemberImages(
+	ctx context.Context, db *swarmStore, r *statusResult, name string, blocks []contracts.PanelBlock, budget int,
+) ([]contracts.PanelBlock, error) {
 	var total int64
-	err = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM captures WHERE swarm_id = ? AND author_name = ?",
+	err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM captures WHERE swarm_id = ? AND author_name = ?",
 		r.SwarmID, name).Scan(&total)
 	if err != nil || total == 0 {
 		return blocks, err
 	}
-	window := historyWindow(total, contracts.PanelRange{}, progressWindowSize)
-	series, err := panelCaptureSeries(ctx, db, r.SwarmID, name, window, true)
-	if err != nil {
-		return nil, err
+	for size := int64(progressWindowSize); size > 0; size /= 2 {
+		window := historyWindow(total, contracts.PanelRange{}, size)
+		series, err := panelCaptureSeries(ctx, db, r.SwarmID, name, window, true)
+		if err != nil {
+			return nil, err
+		}
+		withImages := append(slices.Clip(blocks), panel.MediaStrip(contracts.PanelBlock{
+			ID: memberBlockPrefix + roleImages, Role: roleImages, Title: r.locale.text("swarm_images"), Series: series,
+		}))
+		if fits, err := panelFitsBudget(withImages, budget); fits || err != nil {
+			return withImages, err
+		}
 	}
-	return append(blocks, panel.MediaStrip(contracts.PanelBlock{
-		ID: memberBlockPrefix + roleImages, Role: roleImages, Title: r.locale.text("swarm_images"), Series: series,
-	})), nil
+	return blocks, nil
 }
