@@ -116,6 +116,24 @@ export async function desktopPageOnScreen(
   return guest.evaluate(node => (node as Electron.WebviewTag).getWebContentsId());
 }
 
+/**
+ * Checks that the operator can see an element that covers a native page. The page is on the
+ * document, so an element inside the window is always below it, also when Playwright can click it.
+ */
+export async function expectAbovePage(product: Page, tabId: string, element: Locator) {
+  await expect(element).toBeVisible();
+  const order = () =>
+    element.evaluate((node, id) => {
+      const layer = node.closest(`[data-browser-layer="${id}"]`);
+      const stage = document.querySelector(`[data-browser-guest="${id}"]`);
+      if (!layer || !stage) return "no layer";
+      if (layer.parentElement !== stage.parentElement) return "other parents";
+      const level = (part: Element) => Number.parseInt(getComputedStyle(part).zIndex, 10) || 0;
+      return level(layer) > level(stage) ? "above" : "below";
+    }, tabId);
+  await expect.poll(order).toBe("above");
+}
+
 /** The id of the page that a Browser window shows. */
 export async function shownPageId(browser: Locator): Promise<string> {
   const shown = browser

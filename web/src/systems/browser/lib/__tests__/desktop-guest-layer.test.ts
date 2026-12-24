@@ -21,17 +21,23 @@ function makeBridge() {
   return { bridge, notice };
 }
 
-function leaseVisible(bridge: BrowserDesktopBridge, id: string, element: HTMLElement) {
+function leaseVisible(
+  bridge: BrowserDesktopBridge,
+  id: string,
+  element: HTMLElement,
+  covered = false
+) {
   Object.defineProperties(element, {
-    clientWidth: { value: 800 },
-    clientHeight: { value: 600 },
-    checkVisibility: { value: () => true },
+    clientWidth: { value: 800, configurable: true },
+    clientHeight: { value: 600, configurable: true },
+    checkVisibility: { value: () => true, configurable: true },
   });
   return leaseDesktopGuest(bridge, id, {
     element,
     ready: true,
     preview: undefined,
     zoom: 1,
+    covered,
     failure: vi.fn(),
   });
 }
@@ -95,6 +101,28 @@ it("removes focus and blocks native input during the agent turn without replacin
   turn({ tab_id: "checkout", active: false });
   expect(stage.inert).toBe(false);
   expect(stage.style.pointerEvents).toBe("auto");
+  expect(stage.firstElementChild).toBe(guest);
+});
+
+it("hides the page below an opaque card and shows the same guest again", async () => {
+  const { bridge, notice } = makeBridge();
+  const element = document.createElement("div");
+  document.body.append(element);
+  let release = leaseVisible(bridge, "expired", element);
+  onTestFinished(() => {
+    release();
+    notice("release")({ tab_id: "expired" });
+    element.remove();
+  });
+  await Promise.resolve();
+  const { stage, guest } = focusGuest("expired");
+  expect(stage.style.visibility).toBe("visible");
+  release();
+  release = leaseVisible(bridge, "expired", element, true);
+  expect(stage.style.visibility).toBe("hidden");
+  release();
+  release = leaseVisible(bridge, "expired", element);
+  expect(stage.style.visibility).toBe("visible");
   expect(stage.firstElementChild).toBe(guest);
 });
 

@@ -1,7 +1,12 @@
 import { LocaleProvider } from "@compozy/i18n/react";
 import { useContext, useEffect, type ContextType, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { toast, TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
+import {
+  OverlayContainerContext,
+  toast,
+  TopbarSlotProvider,
+  useTopbarSlotValue,
+} from "@compozy/ui";
 import * as api from "@/lib/api-client";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
@@ -18,6 +23,7 @@ import { promptFixtures, viewportFixtures } from "../../mocks/browser-window-fix
 import { browserTabFixture, browserTabPageFixture } from "../../mocks/browser-wire-fixtures";
 import { createDeferred } from "@/test/event-recorder";
 import { BrowserTabDrawer } from "../browser-tab-drawer";
+import { AbovePage, DesktopWindowLayer } from "../desktop-layers";
 import userEvent from "@testing-library/user-event";
 import type { BrowserWindowAppProps, BrowserTab } from "../../types";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
@@ -1584,6 +1590,63 @@ it("attaches a page again when it wakes in the window that kept its place", asyn
   notice("release");
   unmount();
   expect(stage()).toBeNull();
+});
+
+it("puts the modals and the notices of a native page in layers on the place of their window", async () => {
+  const pane = document.createElement("div");
+  pane.getBoundingClientRect = () => new DOMRect(400, 90, 600, 500);
+  const surface = document.createElement("section");
+  const container = document.createElement("div");
+  surface.append(container, pane);
+  document.body.append(surface);
+  const page = (nativeTabId?: string) => (
+    <QueryClientProvider client={new QueryClient()}>
+      <OverlayContainerContext value={pane}>
+        <DesktopWindowLayer nativeTabId={nativeTabId}>
+          <AbovePage>
+            <BrowserInfobar text="You can leave now." />
+          </AbovePage>
+          <BrowserPagePrompts
+            scope={app}
+            tab={{ ...tab, pending_dialog: promptFixtures.dialog }}
+            onRefresh={vi.fn()}
+          />
+        </DesktopWindowLayer>
+      </OverlayContainerContext>
+    </QueryClientProvider>
+  );
+  const layerOf = (element: HTMLElement) =>
+    element.closest<HTMLElement>(`[data-browser-layer="${tab.tab_id}"]`);
+  const { rerender, unmount } = render(page(tab.tab_id), { container });
+  try {
+    const modals = layerOf(await screen.findByRole("dialog"))!;
+    const notices = layerOf(screen.getByText("You can leave now."))!;
+    expect(modals.parentElement).toBe(document.body);
+    expect(notices.parentElement).toBe(document.body);
+    expect(modals).toHaveStyle({
+      visibility: "visible",
+      left: "400px",
+      top: "90px",
+      width: "600px",
+      height: "500px",
+    });
+    surface.inert = true;
+    await waitFor(() => expect(modals.inert && notices.inert).toBe(true));
+    surface.inert = false;
+    // Another tab of the desktop is on the screen.
+    surface.hidden = true;
+    await waitFor(() => expect(modals).toHaveStyle({ visibility: "hidden" }));
+    await waitFor(() => expect(notices).toHaveStyle({ visibility: "hidden" }));
+    surface.hidden = false;
+    // The same page moves to a stream, which stays inside the window.
+    rerender(page());
+    await waitFor(() => expect(pane).toContainElement(screen.getByRole("dialog")));
+    expect(container).toContainElement(screen.getByText("You can leave now."));
+    expect(modals).not.toBeInTheDocument();
+  } finally {
+    unmount();
+    surface.remove();
+  }
 });
 
 it("waits for the desktop app to connect, and gives the operator their own text", async () => {
