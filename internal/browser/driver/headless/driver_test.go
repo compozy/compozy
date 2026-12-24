@@ -229,6 +229,56 @@ func TestCookies(t *testing.T) {
 }
 
 func TestDriverEvents(t *testing.T) {
+	t.Run("Should send the binary version and only the Chromium brand before a popup resumes", func(t *testing.T) {
+		t.Parallel()
+		version := browserVersion{
+			Product:   "HeadlessChrome/149.1.2.3",
+			UserAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) CompozyOS/1 HeadlessChrome/149.0.0.0 Electron/32 Safari/537.36",
+		}
+		d, calls := scriptedPage(t, []step{{overrideUserAgent, "{}"}, {resumeDebugger, "{}"}})
+		identity, err := version.identity()
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.identity = identity
+		if !d.route(
+			cdp.Event{
+				SessionID: "root",
+				Method:    targetAttachedEvent,
+				Params:    json.RawMessage(`{"sessionId":"child","targetInfo":{"targetId":"next","type":"page"}}`),
+			},
+		) {
+			t.Fatal("The popup did not attach.")
+		}
+		if err := d.Call(t.Context(), "child", 0, resumeDebugger, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		got := <-calls
+		if len(got) != 2 || got[0].Session != "child" || got[1].Session != "child" {
+			t.Fatal(got)
+		}
+		raw, err := json.Marshal(got[0].Params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, token := range []string{"Compozy", "Electron", "HeadlessChrome", "Google Chrome", "149.0.0.0"} {
+			if strings.Contains(string(raw), token) {
+				t.Fatal(token)
+			}
+		}
+		hints := got[0].Params["userAgentMetadata"].(map[string]any)
+		if hints["fullVersion"] != "149.1.2.3" || hints["platform"] == "" ||
+			!strings.Contains(got[0].Params["userAgent"].(string), " Chrome/149.1.2.3 ") {
+			t.Fatal(hints)
+		}
+		for field, want := range map[string]string{"brands": "149", "fullVersionList": "149.1.2.3"} {
+			entries := hints[field].([]any)
+			brand := entries[0].(map[string]any)
+			if len(entries) != 1 || brand["brand"] != "Chromium" || brand["version"] != want {
+				t.Fatal(entries)
+			}
+		}
+	})
 	t.Run("Should isolate a stalled picture reader from three active readers", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -585,14 +635,30 @@ func testPageObserverBacklog(t *testing.T) {
 	send(fmt.Sprintf(`{"id":%d,"result":{"targetId":"root"}}`, create.ID))
 	// Once the reply identifies the root, its setup and the orphan close can race.
 	var held [4]command
-	for _, method := range []string{"Target.setAutoAttach", "Page.enable", "Runtime.runIfWaitingForDebugger"} {
+	for _, method := range []string{"Browser.getVersion", "Target.setAutoAttach", "Page.enable", overrideUserAgent, "Runtime.runIfWaitingForDebugger"} {
 		cmd := next()
 		if cmd.Method == "Target.closeTarget" && held[0].ID == 0 {
 			held[0] = cmd
 			cmd = next()
 		}
+		if method == "Browser.getVersion" {
+			if cmd.Method != method || cmd.Session != "" {
+				t.Fatal(cmd.Method, cmd.Session)
+			}
+			send(
+				fmt.Sprintf(
+					`{"id":%d,"result":{"product":"HeadlessChrome/150.2.3.4","userAgent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/150.0.0.0 Safari/537.36"}}`,
+					cmd.ID,
+				),
+			)
+			continue
+		}
 		if cmd.Method != method || cmd.Session != "root" {
 			t.Fatalf("Got %s/%s, want root/%s", cmd.Session, cmd.Method, method)
+		}
+		if method == overrideUserAgent &&
+			cmd.Params["userAgent"] != "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.2.3.4 Safari/537.36" {
+			t.Fatal(cmd.Params)
 		}
 		send(fmt.Sprintf(`{"id":%d,"sessionId":"root","result":{}}`, cmd.ID))
 	}

@@ -4660,3 +4660,75 @@ func TestLocalPageRecovery(t *testing.T) {
 		})
 	}
 }
+
+func TestBrowserCertificateEvents(t *testing.T) {
+	t.Parallel()
+	t.Run("Should process later events during a stalled TLS handshake", func(t *testing.T) {
+		t.Parallel()
+		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		requireOK(t, err)
+		defer listener.Close()
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		p := &servicePage{}
+		tab := &liveTab{driver: p, profile: headless.Profile{Ephemeral: true}}
+		tab.info.Runtime = RuntimeHeadless
+		tab.media.mainFrameID = "main"
+		raw := fmt.Sprintf(
+			`{"eventId":1,"errorType":"net::ERR_CERT_AUTHORITY_INVALID","requestURL":"https://%s/image"}`,
+			listener.Addr(),
+		)
+		requireOK(
+			t,
+			tab.handle(ctx, &ServiceConfig{}, CDPEvent{Method: "Security.certificateError", Params: []byte(raw)}),
+		)
+		requireOK(t, listener.(*net.TCPListener).SetDeadline(time.Now().Add(time.Second)))
+		conn, err := listener.Accept()
+		requireOK(t, err)
+		defer conn.Close()
+		requireOK(
+			t,
+			tab.handle(ctx, &ServiceConfig{}, CDPEvent{Method: frameLoading, Params: []byte(`{"frameId":"main"}`)}),
+		)
+		if !tab.snapshot().Loading || len(p.recordedMethods()) != 0 {
+			t.Fatal("the TLS read delayed a page event")
+		}
+		cancel()
+		tab.workers.Wait()
+	})
+	t.Run("Should omit the raw retry address from a desktop certificate failure", func(t *testing.T) {
+		t.Parallel()
+		tab := &liveTab{values: &RedactedValues{}}
+		tab.info.Runtime = RuntimeDesktop
+		tab.info.Loading = true
+		tab.desktopCertificate(
+			DesktopCertificate{
+				URL:       "https://example.org/?token=fixture",
+				Origin:    "https://example.org",
+				ErrorCode: "net::ERR_CERT_AUTHORITY_INVALID",
+				RequestID: "id",
+				Details:   CertificateDetails{Fingerprint: "test"},
+			},
+		)
+		if strings.Contains(tab.nav.retryURL, "fixture") || tab.nav.certificates.challenge == nil ||
+			!tab.nav.certificates.challenge.currentLocked(tab, tab.info.LoadError.Certificate.ChallengeID) {
+			t.Fatal("unsafe or missing challenge")
+		}
+	})
+	t.Run("Should identify a refused main document without replacing it for a subframe", func(t *testing.T) {
+		t.Parallel()
+		tab := &liveTab{values: &RedactedValues{}, driver: &servicePage{}, control: NewSessionControl(fenceDriver{})}
+		tab.media.mainFrameID = "main"
+		cfg := &ServiceConfig{
+			PreNavigate: func(context.Context, NavigationRequest, bool) error { return navigationBlocked() },
+		}
+		for _, frame := range []string{"main", "child"} {
+			e := pageEvent{ResourceType: resourceDocument, FrameID: frame}
+			e.Request.URL = "https://example.org/" + frame
+			requireOK(t, tab.continueRequest(t.Context(), cfg, "", e))
+		}
+		if f := tab.snapshot().LoadError; f == nil || f.Code != loadBlocked || f.URL != "https://example.org/main" {
+			t.Fatal(f)
+		}
+	})
+}

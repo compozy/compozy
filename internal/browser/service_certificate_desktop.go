@@ -25,9 +25,10 @@ func (t *liveTab) desktopCertificate(e DesktopCertificate) {
 		networkCode(e.ErrorCode) != e.ErrorCode {
 		return
 	}
+	safe := t.values.Scrub(e.URL)
 	t.mu.Lock()
 	if t.info.VaultTainted || t.info.Runtime != RuntimeDesktop ||
-		(!t.info.Loading && t.info.URL != e.URL && t.nav.retryURL != e.URL) {
+		(!t.info.Loading && t.info.URL != safe && t.nav.retryURL != safe) {
 		t.mu.Unlock()
 		return
 	}
@@ -42,7 +43,7 @@ func (t *liveTab) desktopCertificate(e DesktopCertificate) {
 		url:        e.URL,
 	}
 	t.info.Loading = false
-	t.nav.retryURL = e.URL
+	t.nav.retryURL = safe
 	t.info.LoadError = &TabLoadError{URL: journalLocation(e.URL, t.values), Code: e.ErrorCode}
 	t.mu.Unlock()
 	t.notifyNavigation()
