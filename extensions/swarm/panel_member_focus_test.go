@@ -76,7 +76,8 @@ func testPanelMemberHistory(t *testing.T) {
 	t.Parallel()
 	p, c, _ := newTestSwarm(t)
 	previous := startTestSwarm(t, p, c)
-	view := openActivityView(t, p, c)
+	openActivityView(t, p, c)
+	view := selectPanelTab(t, p, "view", membersTab)
 	updates := &panelTestUpdates{}
 	requirePanelEvent(t, p, memberFocusEvent(1, membersList, roleLead, updates))
 	current := nextPanelSwarm(t, p, c)
@@ -125,7 +126,8 @@ func testPanelMemberRollover(t *testing.T) {
 			p, c, _ := newTestSwarm(t)
 			previous := startTestSwarm(t, p, c).SwarmID
 			postLeadReports(t, c)
-			view := openActivityView(t, p, c)
+			openActivityView(t, p, c)
+			view := selectPanelTab(t, p, "view", messagesTab)
 			updates := &panelTestUpdates{}
 			view.updates = updates
 			focus := func(seq int64, id, member string) {
@@ -143,7 +145,7 @@ func testPanelMemberRollover(t *testing.T) {
 				}},
 			})
 			assertFocusedPanelMessages(t, view.tree, 2)
-			assertLeadReports(t, view.tree, 2)
+			assertLeadReports(t, panelTabTree(t, view, membersTab), 2)
 			current := nextPanelSwarm(t, p, c)
 
 			search := sdk.PanelEvent{
@@ -174,7 +176,7 @@ func testPanelMemberRollover(t *testing.T) {
 				t.Fatal("the previous Swarm's search or filters survived publication")
 			}
 			focus(12, previous, roleLead)
-			assertLeadReports(t, view.tree, 1)
+			assertLeadReports(t, panelTabTree(t, view, membersTab), 1)
 			assertFocusedPanelMessages(t, view.tree, 1, 2, 3)
 			requirePanelEvent(t, p, sdk.PanelEvent{
 				ViewSession: "view", Seq: 5, Name: panelEventFilter, Updates: updates,
@@ -186,10 +188,10 @@ func testPanelMemberRollover(t *testing.T) {
 			assertFocusedPanelMessages(t, view.tree, 3)
 			focus(7, current, roleLead)
 			focus(13, previous, "")
-			assertLeadReports(t, view.tree, 2)
+			assertLeadReports(t, panelTabTree(t, view, membersTab), 2)
 			requirePanelEvent(t, p, sdk.PanelEvent{ViewSession: "view", Seq: 9, Name: "resync", Updates: updates})
 			focus(8, current, "")
-			assertLeadReports(t, view.tree, 1)
+			assertLeadReports(t, panelTabTree(t, view, membersTab), 1)
 			assertFocusedPanelMessages(t, view.tree, 3)
 		})
 	}
@@ -200,7 +202,8 @@ func testPanelMemberRecovery(t *testing.T) {
 	p, c, host := newTestSwarm(t)
 	startTestSwarm(t, p, c)
 	postLeadReports(t, c)
-	view := openActivityView(t, p, c)
+	openActivityView(t, p, c)
+	view := selectPanelTab(t, p, "view", membersTab)
 	updates := &panelTestUpdates{}
 	view.updates = updates
 	host.onList = func(contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {

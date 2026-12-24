@@ -17,26 +17,30 @@ const (
 	progressCaptures = "progress-captures"
 )
 
+// panelProgressTab serves only the public read of the old tab.
+//
+// Deprecated: v0.10.0 removes this tab. Overview and each member view have the images.
 func panelProgressTab(
 	ctx context.Context, db *swarmStore, id string, requested contracts.PanelRange, locale panelLanguage,
 ) (contracts.PanelTab, error) {
+	block, err := panelCaptures(ctx, db, id, requested, locale)
+	block.Title, block.Text = locale.text("swarm_captures_empty"), locale.text("swarm_captures_hint")
+	return panel.Tab(progressTab, locale.text("swarm_progress"), block), err
+}
+
+// panelCaptures shows the images of all members. It has no window when no image exists.
+func panelCaptures(
+	ctx context.Context, db *swarmStore, id string, requested contracts.PanelRange, locale panelLanguage,
+) (contracts.PanelBlock, error) {
 	var total int64
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM captures WHERE swarm_id = ?", id).Scan(&total); err != nil {
-		return contracts.PanelTab{}, err
+		return contracts.PanelBlock{}, err
 	}
 	window := historyWindow(total, requested, progressWindowSize)
 	series, err := panelCaptureSeries(ctx, db, id, "", window)
-	if err != nil {
-		return contracts.PanelTab{}, err
-	}
-	block := panel.MediaStrip(contracts.PanelBlock{
-		ID:     progressCaptures,
-		Window: window,
-		Series: series,
-		Title:  locale.text("swarm_captures_empty"),
-		Text:   locale.text("swarm_captures_hint"),
-	})
-	return panel.Tab(progressTab, locale.text("swarm_progress"), block), nil
+	return panel.MediaStrip(contracts.PanelBlock{
+		ID: progressCaptures, Role: roleImages, Title: locale.text("swarm_images"), Window: window, Series: series,
+	}), err
 }
 
 // panelCaptureSeries reads the captures of one author, or of all authors when author is empty.

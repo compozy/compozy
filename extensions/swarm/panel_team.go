@@ -36,10 +36,15 @@ const (
 // panelTextLimit is the longest text of a list. A reader gets the rest as a part.
 const panelTextLimit = 8 << 10
 
-func (r *panelRoster) overview(attention swarmAttention, images int64) []contracts.PanelBlock {
+func (r *panelRoster) overview(attention swarmAttention, captures contracts.PanelBlock) []contracts.PanelBlock {
 	blocks := panelOverview(&r.statusResult, attention)
 	if r.State == stateFinished {
 		blocks = append(blocks, r.resultBlocks()...)
+	}
+	var images int64
+	if captures.Window != nil {
+		images = captures.Window.Total
+		blocks = append(blocks, captures)
 	}
 	blocks = append(blocks, taskProgress(&r.statusResult))
 	blocks = append(blocks, r.overviewTeam()...)
@@ -87,8 +92,28 @@ func taskProgress(r *statusResult) contracts.PanelBlock {
 	return panel.Progress(block)
 }
 
-// overviewTeam lists the lead, the groups in the order of the plan, and the members without a group.
 func (r *panelRoster) overviewTeam() []contracts.PanelBlock {
+	groups := r.planGroups(func(m memberSummary) (contracts.PanelRow, bool) {
+		row := r.teamRow(m)
+		if m.Assignment != nil && m.Assignment.State != taskOpen {
+			row.SecondaryState = r.taskWord(m.Assignment.State)
+		}
+		return row, true
+	})
+	var blocks []contracts.PanelBlock
+	for i, window := range rowWindows(groups) {
+		id := "overview-team"
+		if i > 0 {
+			id += "-" + strconv.Itoa(i)
+		}
+		blocks = append(blocks, panel.List(contracts.PanelBlock{ID: id, Role: roleTeam, Groups: window}))
+	}
+	return blocks
+}
+
+// planGroups lists the lead, the groups in the order of the plan, and the members without a group.
+// A member without a row of its own is in the row of another member.
+func (r *panelRoster) planGroups(row func(memberSummary) (contracts.PanelRow, bool)) []contracts.PanelRowGroup {
 	groups := []contracts.PanelRowGroup{teamGroup(roleLead, r.locale.text("swarm_lead"))}
 	for _, g := range r.Groups {
 		groups = append(groups, plannedGroup(g))
@@ -106,26 +131,16 @@ func (r *panelRoster) overviewTeam() []contracts.PanelBlock {
 		case index == 0:
 			index = last
 		}
-		row := r.teamRow(m)
-		if m.Assignment != nil && m.Assignment.State != taskOpen {
-			row.SecondaryState = r.taskWord(m.Assignment.State)
+		if entry, own := row(m); own {
+			groups[index].Rows = append(groups[index].Rows, entry)
+			groups[index].Count += 1 + len(entry.Children)
 		}
-		groups[index].Rows = append(groups[index].Rows, row)
 	}
-	fold := r.Assignments.Total >= assignmentFoldThreshold
 	groups = slices.DeleteFunc(groups, func(g contracts.PanelRowGroup) bool { return len(g.Rows) == 0 && g.ID == "" })
 	for i := range groups {
-		groups[i].Count, groups[i].Collapsed = len(groups[i].Rows), fold && i > 0
+		groups[i].Collapsed = i > 0 && r.Assignments.Total >= assignmentFoldThreshold
 	}
-	var blocks []contracts.PanelBlock
-	for i, window := range rowWindows(groups) {
-		id := "overview-team"
-		if i > 0 {
-			id += "-" + strconv.Itoa(i)
-		}
-		blocks = append(blocks, panel.List(contracts.PanelBlock{ID: id, Role: roleTeam, Groups: window}))
-	}
-	return blocks
+	return groups
 }
 
 func teamGroup(id, title string) contracts.PanelRowGroup {
