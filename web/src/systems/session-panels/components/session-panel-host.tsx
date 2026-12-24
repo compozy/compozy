@@ -1,7 +1,4 @@
-import * as m from "@compozy/i18n/messages/panels";
-import { useLocale } from "@compozy/i18n/react";
-import { cn, ConfirmDialog } from "@compozy/ui";
-import { useSelector } from "@xstate/store-react";
+import { cn } from "@compozy/ui";
 import { use, type ReactNode } from "react";
 
 import { isRemoteComputerId } from "@/lib/computer-scope";
@@ -9,9 +6,7 @@ import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
 import type { PanelScope } from "../adapters/session-panels-api";
 import type { PanelAttachmentSource } from "../hooks/use-panel-connection";
-import type { UsePanelActionsResult } from "../hooks/use-panel-actions";
 import { usePanelHostView, type PanelHostView } from "../hooks/use-panel-host-view";
-import { panelSignalTone } from "../lib/panel-format";
 import { hasRosterList } from "../lib/panel-member-roster";
 import { hasPanelVisualizations } from "../lib/panel-tree";
 import type { PanelPhase } from "../lib/panel-session";
@@ -30,6 +25,7 @@ import { PanelBlockList, PanelBlockView } from "./blocks/panel-block-view";
 import { PanelBlockBoundary } from "./blocks/panel-block-states";
 import { MemberInspectorHost } from "./overview/member-inspector-host";
 import { WorkViewsContext } from "./overview/work-views";
+import { PanelActionConfirm } from "./panel-action-confirm";
 import { SessionPanelFrame, type SessionPanelFrameProps } from "./session-panel-frame";
 import { SessionPanelLinksContext } from "./session-panel-links";
 import {
@@ -70,29 +66,6 @@ const CRASHED_TABS_CLASS =
 
 function frameTabs(tabs: readonly PanelTab[]) {
   return tabs.map(tab => ({ value: tab.id, label: tab.title, count: tab.badge ?? undefined }));
-}
-
-/** The host-drawn confirmation for an action that asks before it runs. */
-function PanelActionConfirm({ actions }: { actions: UsePanelActionsResult }) {
-  const locale = useLocale();
-
-  const confirming = useSelector(actions.store, snapshot => snapshot.context.confirming);
-  const confirm = confirming?.action.confirm;
-  if (!confirming || !confirm) return null;
-  return (
-    <ConfirmDialog
-      cancelLabel={m.panels_cancel({}, { locale })}
-      confirmLabel={confirm.action_label}
-      description={confirm.body}
-      onConfirm={actions.confirm}
-      onOpenChange={open => {
-        if (!open) actions.cancelConfirm();
-      }}
-      open
-      title={confirm.title}
-      tone={panelSignalTone(confirming.action.tone) === "danger" ? "destructive" : "neutral"}
-    />
-  );
 }
 
 function renderPanelBlocks(blocks: readonly PanelBlock[] | undefined) {
