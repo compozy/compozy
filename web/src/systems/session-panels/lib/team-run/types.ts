@@ -150,6 +150,8 @@ export interface TeamLeftItem {
   id: string;
   title: string;
   detail?: string;
+  /** The reference of the complete detail, when the tree cut it. */
+  part?: string;
   handled: boolean;
   /** Changes the handled mark. Absent when it cannot run. */
   action?: PanelAction;

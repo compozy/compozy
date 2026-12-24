@@ -15,6 +15,8 @@ const (
 	// Read responses also include rendered text and daemon-resolved session facts.
 	panelReadTreeBudget = 112 * 1024
 	panelSizeNoticeID   = "swarm-size-limit"
+	// summaryExcerpt is the text of the final summary in a tree without space for more.
+	summaryExcerpt = 512
 )
 
 func limitSwarmPanel(tree contracts.Panel, limit int, selected string, locale panelLanguage) (contracts.Panel, error) {
@@ -41,15 +43,12 @@ func limitSwarmPanel(tree contracts.Panel, limit int, selected string, locale pa
 		if index < 0 || tree.Tabs[index].Deferred {
 			continue
 		}
-		if tab == membersTab {
-			tree.Tabs[index].Blocks = withoutRowDetails(tree.Tabs[index].Blocks)
-			fits, err = panelFitsBudget(tree, limit)
-			if fits || err != nil {
-				return tree, err
-			}
-		}
 		tabNotice := notice
 		tabNotice.ID += "-" + tab
+		tree, fits, err = shortenTab(tree, index, limit, &tabNotice)
+		if fits || err != nil {
+			return tree, err
+		}
 		tree.Tabs[index].Blocks = []contracts.PanelBlock{tabNotice}
 		if tree.Focus != nil && tree.Focus.Tab == tab {
 			tree.Focus = nil
@@ -60,6 +59,62 @@ func limitSwarmPanel(tree contracts.Panel, limit int, selected string, locale pa
 		}
 	}
 	return limitPanelHeader(tree, limit, &notice)
+}
+
+// shortenTab removes the content that a reader can get in another place, before the notice replaces the tab.
+func shortenTab(
+	tree contracts.Panel, index, limit int, notice *contracts.PanelBlock,
+) (short contracts.Panel, fits bool, err error) {
+	switch tree.Tabs[index].ID {
+	case membersTab:
+		tree.Tabs[index].Blocks = withoutRowDetails(tree.Tabs[index].Blocks)
+		fits, err = panelFitsBudget(tree, limit)
+		return tree, fits, err
+	case overviewTab:
+		return shortenOverview(tree, index, limit, notice)
+	default:
+		return tree, false, nil
+	}
+}
+
+// shortenOverview keeps the needs, the open items with their actions, and the tasks. Other tabs, the parts and
+// the status tool have the content that it removes. The links go last, because a link cannot be cut.
+func shortenOverview(
+	tree contracts.Panel, index, limit int, notice *contracts.PanelBlock,
+) (short contracts.Panel, fits bool, err error) {
+	blocks := append(slices.Clone(tree.Tabs[index].Blocks), *notice)
+	for _, role := range []string{
+		roleTokens, roleImages, roleRun, roleTimeSplit, roleWaits, roleKept, roleTeam,
+	} {
+		blocks = slices.DeleteFunc(blocks, func(block contracts.PanelBlock) bool { return block.Role == role })
+		tree.Tabs[index].Blocks = blocks
+		fits, err = panelFitsBudget(tree, limit)
+		if fits || err != nil {
+			return tree, fits, err
+		}
+	}
+	if tree.Header == nil {
+		return tree, false, nil
+	}
+	for i := range blocks {
+		if text := encodedPrefix(
+			blocks[i].Text,
+			summaryExcerpt,
+		); blocks[i].Role == roleSummary &&
+			text != blocks[i].Text {
+			blocks[i].Text, blocks[i].Truncated = text, true
+			blocks[i].Part = panelPartRef(partKindText, tree.Header.ID, partSourceSummary)
+		}
+	}
+	header := *tree.Header
+	tree.Header = &header
+	for {
+		fits, err = panelFitsBudget(tree, limit)
+		if fits || err != nil || len(header.Links) == 0 {
+			return tree, fits, err
+		}
+		header.Links = header.Links[:len(header.Links)-1]
+	}
 }
 
 // limitPanelHeader reduces a tree whose tabs have no more content to remove.

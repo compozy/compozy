@@ -7,7 +7,20 @@ import { useLeftItems, type LeftItemView } from "../../../hooks/use-left-items";
 import { usePanelBlockHost } from "../../../hooks/use-panel-block-host";
 import type { TeamLeftItem } from "../../../lib/team-run/types";
 import { PanelActionNote } from "../../blocks/panel-action-button";
+import { CutText } from "../parts/cut-text";
 import { SectionHead } from "../parts/section-head";
+
+function LeftDetail({ detail, part }: { detail: string; part?: string }) {
+  if (part) {
+    return (
+      <CutText
+        className="text-meta wrap-anywhere text-muted-foreground"
+        text={{ text: detail, truncated: true, part }}
+      />
+    );
+  }
+  return <span className="text-meta wrap-anywhere text-muted-foreground">{detail}</span>;
+}
 
 function LeftRow({ item, onToggle }: { item: LeftItemView; onToggle: () => void }) {
   const locale = useLocale();
@@ -32,9 +45,7 @@ function LeftRow({ item, onToggle }: { item: LeftItemView; onToggle: () => void 
         >
           {item.title}
         </span>
-        {item.detail && !item.handled ? (
-          <span className="text-meta wrap-anywhere text-muted-foreground">{item.detail}</span>
-        ) : null}
+        {item.detail && !item.handled ? <LeftDetail detail={item.detail} part={item.part} /> : null}
         {item.action ? <PanelActionNote actionId={item.action.id} /> : null}
       </div>
     </li>

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -60,6 +61,19 @@ type runResult struct {
 	Links    []resultLink `json:"links,omitempty"`
 	Proof    string       `json:"proof,omitempty"`
 	Left     []leftItem   `json:"left,omitempty"`
+}
+
+// leftDetail returns the detail of an item, or nothing for an ID that the result does not have.
+func (r *runResult) leftDetail(id string) string {
+	if r == nil {
+		return ""
+	}
+	for i := range r.Left {
+		if strconv.Itoa(r.Left[i].ID) == id {
+			return r.Left[i].Detail
+		}
+	}
+	return ""
 }
 
 type finishInput struct {
