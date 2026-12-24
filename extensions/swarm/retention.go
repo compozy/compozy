@@ -101,6 +101,8 @@ func removeFinishedSwarm(ctx context.Context, db *swarmStore, id string, now tim
 		db.panelUsage.mu.Lock()
 		delete(db.panelUsage.bySwarm, id)
 		db.panelUsage.mu.Unlock()
+		db.lastTurnReads.Delete(turnCycle{swarm: id})
+		db.lastTurnReads.Delete(turnCycle{swarm: id, final: true})
 	}
 	return err
 }

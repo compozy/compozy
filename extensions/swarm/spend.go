@@ -126,11 +126,11 @@ func readSwarmUsage(ctx context.Context, c call, id string) (usageCheck, error) 
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, usageHostTimeout)
 	defer cancel()
-	pages, err := unreportedTurns(ctx, c.db, id)
+	turns, err := unreportedTurns(ctx, c.db, id)
 	if err != nil {
 		return usageCheck{started: started}, err
 	}
-	summary, err := requestUsage(ctx, c, id, nil, pages[0])
+	summary, err := requestUsage(ctx, c, id, nil, turns)
 	if err != nil {
 		return usageCheck{started: started}, err
 	}

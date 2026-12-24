@@ -501,3 +501,65 @@ func testOldTurnTokens(t *testing.T) {
 		}
 	}
 }
+
+// The host answers one page of old turns in each check, and then the time limit ends the check.
+func testOldTurnReads(t *testing.T) {
+	t.Parallel()
+	_, c, id, host := reconciliationFixture(t)
+	applySQL(t, c.db, `UPDATE swarms SET created_at = '2026-12-09T20:00:00.000Z', state = 'finished',
+		finished_at = '2026-12-09T21:00:00.000Z' WHERE id = ?`, id)
+	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (0) UNION ALL SELECT i+1 FROM n WHERE i < 600)
+		INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at, end_reason)
+		SELECT ?, 'lead', printf('turn-%03d', i), '2026-12-09T20:00:00Z',
+			strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-09 20:01:00', '+'||i||' seconds'), 'done' FROM n`, id)
+	var answered []string
+	pages := 0
+	c.host = &deadlineHost{testHost: host, hold: func(asked []string) bool {
+		if asked[0] == "turn-600" {
+			pages = 0
+			return false
+		}
+		if pages++; pages > 1 {
+			return true
+		}
+		answered = append(answered, asked[0])
+		return false
+	}}
+	host.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsUsageSummary {
+			return false, nil
+		}
+		result := out.(*contracts.SessionsUsageSummaryResult)
+		result.Complete = true
+		result.Sessions = []contracts.SessionUsageRow{
+			{SessionID: "sess-lead", Usage: contracts.SessionUsage{TotalTokens: new(int64(15))}},
+		}
+		if slices.Contains(askedTurns(in.(contracts.SessionsUsageSummaryParams)), "turn-000") {
+			result.Turns = []contracts.SessionTurnUsage{{SessionID: "sess-lead", TurnID: "turn-000", TotalTokens: 15}}
+		}
+		return true, nil
+	}
+	c.db.options.olderTurnsTimeout = 500 * time.Millisecond
+	at := time.Unix(500, 0)
+	check := func(finalized int) {
+		t.Helper()
+		if err := backfillFinishedUsage(t.Context(), c, at); err != nil {
+			t.Fatal(err)
+		}
+		at = at.Add(usageRetryCap)
+		if got := number(t, c.db, "SELECT usage_finalized FROM swarms WHERE id = ?", id); got != finalized {
+			t.Fatalf("usage_finalized = %d after the pages %v, want %d", got, answered, finalized)
+		}
+	}
+	check(0)
+	check(0)
+	check(1)
+	if number(t, c.db, "SELECT COALESCE(SUM(total_tokens), 0) FROM turn_spans WHERE swarm_id = ?", id) != 15 {
+		t.Fatal("the oldest turn has no tokens")
+	}
+	applySQL(t, c.db, "UPDATE swarms SET usage_finalized = 0 WHERE id = ?", id)
+	check(0)
+	if want := []string{"turn-400", "turn-200", "turn-000", "turn-400"}; !slices.Equal(answered, want) {
+		t.Fatalf("first turns of the answered pages = %v, want %v", answered, want)
+	}
+}

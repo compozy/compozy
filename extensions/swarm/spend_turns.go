@@ -1,11 +1,13 @@
 package swarm
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -14,11 +16,28 @@ import (
 // usageTurnLimit is the largest number of turn IDs that the host accepts in one call.
 const usageTurnLimit = 200
 
-// unreportedTurns lists the ended turns without a token report, from the newest one, in pages that the host accepts.
-// The first page always exists. A turn counts only when it ended inside the membership, with the same limits as
-// finishedUsageWindows.
-func unreportedTurns(ctx context.Context, q feedQuery, id string) (pages [][]contracts.SessionUsageTurns, err error) {
-	rows, err := q.QueryContext(ctx, `SELECT m.session_id, t.turn_id
+// unreportedTurn is one ended turn without a token report.
+type unreportedTurn struct {
+	ended         float64
+	turn, session string
+}
+
+// compareUnreportedTurns has the order of the query of unreportedTurns.
+func compareUnreportedTurns(a, b unreportedTurn) int {
+	return cmp.Or(cmp.Compare(b.ended, a.ended), cmp.Compare(a.turn, b.turn), cmp.Compare(a.session, b.session))
+}
+
+// turnCycle names one pass through the older turns of a swarm. A pass that can end the checks of the usage is
+// separate, because it must ask for each turn after the usage of the sessions is complete.
+type turnCycle struct {
+	swarm string
+	final bool
+}
+
+// unreportedTurns lists the ended turns without a token report, from the newest one. A turn counts only when it
+// ended inside the membership, with the same limits as finishedUsageWindows.
+func unreportedTurns(ctx context.Context, q feedQuery, id string) (turns []unreportedTurn, err error) {
+	rows, err := q.QueryContext(ctx, `SELECT unixepoch(t.ended_at, 'subsec') AS ended, t.turn_id, m.session_id
 		FROM turn_spans t JOIN members m ON m.swarm_id = t.swarm_id AND m.name = t.member_name
 		JOIN swarms s ON s.id = t.swarm_id
 		LEFT JOIN messages f ON f.swarm_id = m.swarm_id AND f.seq = m.brief_seq
@@ -27,46 +46,46 @@ func unreportedTurns(ctx context.Context, q feedQuery, id string) (pages [][]con
 				unixepoch(CASE m.kind WHEN 'lead' THEN s.created_at ELSE f.time END, 'subsec')
 			AND (m.retired_at IS NULL OR unixepoch(t.ended_at, 'subsec') < unixepoch(m.retired_at, 'subsec'))
 			AND (s.finished_at IS NULL OR unixepoch(t.ended_at, 'subsec') < unixepoch(s.finished_at, 'subsec'))
-		ORDER BY unixepoch(t.ended_at, 'subsec') DESC, t.turn_id`, id)
+		ORDER BY ended DESC, t.turn_id, m.session_id`, id)
 	if err != nil {
 		return nil, fmt.Errorf("swarm %s: find turns without a token report: %w", id, err)
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	pages = make([][]contracts.SessionUsageTurns, 1)
-	places := make(map[string]int)
-	count := 0
 	for rows.Next() {
-		var session, turn string
-		if err := rows.Scan(&session, &turn); err != nil {
+		var turn unreportedTurn
+		if err := rows.Scan(&turn.ended, &turn.turn, &turn.session); err != nil {
 			return nil, fmt.Errorf("swarm %s: decode turn without a token report: %w", id, err)
 		}
-		if count == usageTurnLimit {
-			pages, count = append(pages, nil), 0
-			clear(places)
-		}
-		count++
-		page := &pages[len(pages)-1]
-		place, found := places[session]
-		if !found {
-			place = len(*page)
-			places[session] = place
-			*page = append(*page, contracts.SessionUsageTurns{SessionID: session})
-		}
-		(*page)[place].TurnIDs = append((*page)[place].TurnIDs, turn)
+		turns = append(turns, turn)
 	}
-	return pages, rows.Err()
+	return turns, rows.Err()
 }
 
-// requestUsage reads the usage of the sessions, and stores the reports of one page of turns.
+// turnsBySession gives the turns the shape of the host request.
+func turnsBySession(turns []unreportedTurn) (sessions []contracts.SessionUsageTurns) {
+	places := make(map[string]int)
+	for _, turn := range turns {
+		place, found := places[turn.session]
+		if !found {
+			place = len(sessions)
+			places[turn.session] = place
+			sessions = append(sessions, contracts.SessionUsageTurns{SessionID: turn.session})
+		}
+		sessions[place].TurnIDs = append(sessions[place].TurnIDs, turn.turn)
+	}
+	return sessions
+}
+
+// requestUsage reads the usage of the sessions, and stores the reports of the newest turns that fit in one call.
 func requestUsage(
-	ctx context.Context, c call, id string, windows []contracts.SessionUsageWindow, turns []contracts.SessionUsageTurns,
+	ctx context.Context, c call, id string, windows []contracts.SessionUsageWindow, turns []unreportedTurn,
 ) (contracts.SessionsUsageSummaryResult, error) {
 	var summary contracts.SessionsUsageSummaryResult
 	err := c.host.Request(ctx, sdk.HostAPIMethodSessionsUsageSummary, contracts.SessionsUsageSummaryParams{
 		WorkspaceID: c.workspace,
 		Annotation:  contracts.SessionAnnotationFilter{Namespace: Name, Key: id},
 		Windows:     windows,
-		Turns:       turns,
+		Turns:       turnsBySession(turns[:min(len(turns), usageTurnLimit)]),
 	}, &summary)
 	if err != nil {
 		return contracts.SessionsUsageSummaryResult{}, err
@@ -74,29 +93,40 @@ func requestUsage(
 	return summary, storeTurnUsage(ctx, c.db, id, summary.Turns)
 }
 
-// requestOlderTurns asks for the pages after the first one. Each check asks for all the pages, so the newest
-// turns without an answer do not hide the report of an older turn. The pages have their own time limit.
+// requestOlderTurns asks for the turns after the newest ones, in pages that the host accepts. The pages have their
+// own time limit. A check that reaches the limit saves its place, and the next check continues there. After the
+// oldest turn, the next check starts again at the newest one.
 func requestOlderTurns(
-	ctx context.Context, c call, id string, windows []contracts.SessionUsageWindow,
-	pages [][]contracts.SessionUsageTurns,
+	ctx context.Context, c call, cycle turnCycle, windows []contracts.SessionUsageWindow, turns []unreportedTurn,
 ) error {
 	ctx, cancel := context.WithTimeout(ctx, c.db.limits().olderTurnsTimeout)
 	defer cancel()
-	for _, turns := range pages[1:] {
-		if _, err := requestUsage(ctx, c, id, windows, turns); err != nil {
-			return fmt.Errorf("swarm %s: read the tokens of older turns: %w", id, err)
+	older := turns[min(len(turns), usageTurnLimit):]
+	saved, _ := c.db.lastTurnReads.Load(cycle)
+	if last, found := saved.(unreportedTurn); found {
+		place, exact := slices.BinarySearchFunc(older, last, compareUnreportedTurns)
+		if exact {
+			place++
 		}
+		older = older[place:]
 	}
+	for page := range slices.Chunk(older, usageTurnLimit) {
+		if _, err := requestUsage(ctx, c, cycle.swarm, windows, page); err != nil {
+			return fmt.Errorf("swarm %s: read the tokens of older turns: %w", cycle.swarm, err)
+		}
+		c.db.lastTurnReads.Store(cycle, page[len(page)-1])
+	}
+	c.db.lastTurnReads.Delete(cycle)
 	return nil
 }
 
 // readOlderTurns reads the reports that readSwarmUsage did not ask for.
 func readOlderTurns(ctx context.Context, c call, id string) error {
-	pages, err := unreportedTurns(ctx, c.db, id)
+	turns, err := unreportedTurns(ctx, c.db, id)
 	if err != nil {
 		return err
 	}
-	return requestOlderTurns(ctx, c, id, nil, pages)
+	return requestOlderTurns(ctx, c, turnCycle{swarm: id}, nil, turns)
 }
 
 // readOlderSwarmTurns runs after the lifecycle decisions. A slow host can then delay only the tokens of old turns.
