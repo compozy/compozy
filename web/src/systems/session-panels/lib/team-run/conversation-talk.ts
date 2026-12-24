@@ -5,7 +5,8 @@ import * as m from "@compozy/i18n/messages/swarm_conversation";
 import { activityPeople, OPERATOR_NAMES, type ActivityPerson } from "./activity-people";
 import { threadsOf } from "./activity-talk";
 import { formatTeamList } from "./format";
-import type { TeamFeedEntry, TeamMark, TeamMessage, TeamRun } from "./types";
+import type { TeamFeedEntry, TeamMessage } from "./conversation-types";
+import type { TeamMark, TeamRun } from "./types";
 
 export interface ConversationTalk {
   people: readonly ActivityPerson[];

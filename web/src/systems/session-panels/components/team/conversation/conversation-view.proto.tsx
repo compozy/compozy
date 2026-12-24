@@ -1,6 +1,7 @@
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
 
-import type { TeamReceipt, TeamRun } from "../../../lib/team-run/types";
+import type { TeamReceipt } from "../../../lib/team-run/conversation-types";
+import type { TeamRun } from "../../../lib/team-run/types";
 import {
   FEED_QUESTION,
   UNREAD_FROM,

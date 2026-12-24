@@ -11,7 +11,7 @@ import {
   type ConversationTalk,
 } from "../../../lib/team-run/conversation-talk";
 import { formatTeamClock } from "../../../lib/team-run/format";
-import type { TeamMessage } from "../../../lib/team-run/types";
+import type { TeamMessage } from "../../../lib/team-run/conversation-types";
 import { MarkLadder } from "../activity/messages-view";
 import { LongText } from "../parts/long-text";
 import { MemberMark } from "../parts/member-mark";

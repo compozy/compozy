@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import type { TeamMessage } from "../lib/team-run/types";
+import type { TeamMessage } from "../lib/team-run/conversation-types";
 
 const NO_NOTES: readonly TeamMessage[] = [];
 

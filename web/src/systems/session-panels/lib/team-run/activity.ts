@@ -9,11 +9,11 @@ import type {
   PanelTab,
 } from "../../types";
 import type { TeamActivityPage } from "./activity-types";
+import type { TeamMessageKind } from "./conversation-types";
 import type {
   TeamActivity,
   TeamLane,
   TeamMark,
-  TeamMessageKind,
   TeamPair,
   TeamSpan,
   TeamSpanKind,

@@ -17,7 +17,8 @@ import { teamTabItem } from "../components/team/team-tabs";
 import { PanelBlockHostContext } from "../contexts/panel-block-context";
 import { TeamPartsContext } from "../contexts/team-parts-context";
 import { toTeamRun } from "../lib/team-run/to-team-run";
-import type { TeamMessage, TeamMessageKind, TeamRun } from "../lib/team-run/types";
+import type { TeamMessage, TeamMessageKind } from "../lib/team-run/conversation-types";
+import type { TeamRun } from "../lib/team-run/types";
 import {
   conversationOf,
   DEFAULT_QUERY,

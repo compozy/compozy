@@ -1,5 +1,6 @@
 import { useTeamConversation } from "../../../hooks/use-team-conversation";
-import type { TeamConversation, TeamTabProps } from "../../../lib/team-run/types";
+import type { TeamConversation } from "../../../lib/team-run/conversation-types";
+import type { TeamTabProps } from "../../../lib/team-run/types";
 import { ConversationView } from "./conversation-view";
 
 function OpenConversation({

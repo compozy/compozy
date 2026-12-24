@@ -7,8 +7,8 @@ import type {
   TeamConversation,
   TeamMessage,
   TeamMessageKind,
-  TeamRun,
-} from "../../lib/team-run/types";
+} from "../../lib/team-run/conversation-types";
+import type { TeamRun } from "../../lib/team-run/types";
 import type { PartEntry } from "../../lib/team-run/parts";
 import { partKey } from "../../lib/team-run/parts";
 import type { PanelBlock, PanelItem } from "../../types";

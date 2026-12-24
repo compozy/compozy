@@ -1,5 +1,6 @@
 /** The conversation of the browser run. The bodies have the length and the format of agent reports. */
-import type { TeamImage, TeamMessage, TeamRun } from "../../lib/team-run/types";
+import type { TeamMessage } from "../../lib/team-run/conversation-types";
+import type { TeamImage, TeamRun } from "../../lib/team-run/types";
 import { teamImages } from "./images";
 import { MINUTE } from "./members";
 
