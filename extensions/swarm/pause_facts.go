@@ -58,13 +58,34 @@ func currentPause(f pauseFacts) pauseState {
 	return pauseState{pauseReady, text, []recoveryAction{recoverResume}}
 }
 
-func (r *statusResult) pauseFacts(catalog map[string]contracts.AnnotatedSessionSummary) pauseFacts {
+// leadPresence is the state of the lead session in the host catalog.
+type leadPresence struct {
+	archived  bool
+	available bool
+}
+
+func (r *statusResult) applyLeadPresence(catalog map[string]contracts.AnnotatedSessionSummary) {
+	if catalog == nil {
+		return
+	}
 	lead := catalog[r.LeadSessionID]
-	return pauseFacts{
+	r.lead = &leadPresence{archived: lead.Archived, available: isSwarmLead(r.SwarmID, lead.Annotation)}
+}
+
+// currentPause reads the limit and the use when a caller asks, because the use arrives after the catalog.
+// Without a catalog, the stored cause is the only fact about the lead.
+func (r *statusResult) currentPause() pauseState {
+	lead := r.lead
+	if lead == nil {
+		lead = &leadPresence{
+			archived: r.PauseCause == leadArchivedCause, available: r.PauseCause != leadUnavailableCause,
+		}
+	}
+	return currentPause(pauseFacts{
 		storedCause:   r.PauseCause,
 		closing:       r.finalSummary != "",
-		leadArchived:  lead.Archived,
-		leadAvailable: isSwarmLead(r.SwarmID, lead.Annotation),
+		leadArchived:  lead.archived,
+		leadAvailable: lead.available,
 		limitReached:  r.Limits.SpendTokens != nil && r.Usage.TotalTokens >= *r.Limits.SpendTokens,
-	}
+	})
 }

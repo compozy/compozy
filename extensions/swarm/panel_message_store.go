@@ -1,6 +1,7 @@
 package swarm
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	jsonv1 "encoding/json"
@@ -26,14 +27,21 @@ type panelMessageQuery struct {
 	node        string
 	edge        panelMention
 	throughMS   *int64
+	// flat shows each message, for example around a citation. notesOnly has the messages of a fold row.
+	flat, notesOnly bool
+	budget          int
 }
 
 type panelMessagePage struct {
 	window     contracts.PanelWindow
 	items      []contracts.PanelItem
 	unreadFrom *int64
-	unread     int
-	more       bool
+	// unread counts the new messages to the operator. unreadOther is true for any other new message.
+	unread      int
+	unreadOther bool
+	more        bool
+	// cut is true when a limit ended the read before the end of the range.
+	cut bool
 }
 
 const panelMessageWhere = `m.swarm_id = ?1
@@ -135,14 +143,35 @@ func readPanelMessages(
 	if err != nil {
 		return p, err
 	}
-	p.items, err = readPanelMessageItems(ctx, tx, scope, q)
-	if len(p.items) > 0 {
-		p.window.First = *p.items[0].Number
-		p.window.Last = *p.items[len(p.items)-1].Number
-		p.window.HasEarlier = p.window.First > info.first
-		p.more = p.window.Last < info.last
+	if err := p.readItems(ctx, tx, id, scope, &q, info); err != nil || len(p.items) == 0 {
+		return p, err
 	}
-	return p, err
+	p.window.First, p.window.Last = itemFirst(&p.items[0]), itemLast(&p.items[len(p.items)-1])
+	p.window.HasEarlier = p.window.First > info.first
+	p.more = p.window.Last < info.last
+	return p, nil
+}
+
+func (p *panelMessagePage) readItems(
+	ctx context.Context, tx *sql.Tx, id string, scope []any, q *panelMessageQuery, bounds panelMessageBounds,
+) error {
+	q.limit, q.budget = cmp.Or(q.limit, panelFeedLimit), cmp.Or(q.budget, panelFeedBytes)
+	items, cut, err := readPanelMessageItems(ctx, tx, id, scope, q)
+	if err != nil {
+		return err
+	}
+	if err := addReceipts(ctx, tx, id, items); err != nil {
+		return err
+	}
+	if q.folded() {
+		if items, err = foldNotes(ctx, tx, scope, q, bounds, items, cut); err != nil {
+			return err
+		}
+		labelFolds(items, id, q)
+	}
+	p.items, err = limitMessageItems(items, q.limit, q.budget, q.first == 0)
+	p.cut = cut || len(p.items) < len(items)
+	return err
 }
 
 type panelMessageBounds struct{ first, last int64 }
@@ -163,8 +192,12 @@ func readPanelMessageCounts(
 	if err != nil {
 		return bounds, err
 	}
-	err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages m JOIN swarms s ON m.swarm_id = s.id
-		WHERE m.swarm_id = ? AND `+unread, id).Scan(&p.unread)
+	var unreadTotal int
+	err = tx.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(*) FILTER (
+			WHERE 'operator' IN (SELECT value FROM json_each(m.mentions_json)))
+		FROM messages m JOIN swarms s ON m.swarm_id = s.id WHERE m.swarm_id = ? AND `+unread, id).
+		Scan(&unreadTotal, &p.unread)
+	p.unreadOther = unreadTotal > p.unread
 	return bounds, err
 }
 
@@ -250,87 +283,86 @@ func countShortMessageSearch(
 	}
 }
 
-func readPanelMessageItems(
-	ctx context.Context, tx *sql.Tx, scope []any, q panelMessageQuery,
-) (items []contracts.PanelItem, err error) {
-	const selectMessage = `SELECT m.seq, m.time, m.author_name, m.kind, m.text, m.cites_json,
-		(SELECT json_group_array(json_object('asset', asset_id, 'caption', caption) ORDER BY rowid)
+// messageMediaSQL lists the images of message m.
+const messageMediaSQL = `(SELECT json_group_array(json_object('asset', asset_id, 'caption', caption) ORDER BY rowid)
 		FROM (SELECT rowid, asset_id, substr(COALESCE(NULLIF(caption, ''), series), 1, 280) AS caption
-			FROM captures WHERE swarm_id = m.swarm_id AND seq = m.seq ORDER BY rowid LIMIT 12))
-		FROM messages m WHERE ` + panelMessageWhere
-	const bounds = " AND m.seq >= ?12 AND (?13 = 0 OR m.seq <= ?13)"
-	const newest = " ORDER BY m.seq DESC LIMIT ?14"
-	const oldest = " ORDER BY m.seq ASC LIMIT ?14"
-	var query string
+			FROM captures WHERE swarm_id = m.swarm_id AND seq = m.seq ORDER BY rowid LIMIT 12))`
+
+// readPanelMessageItems returns the items in feed order. It is cut when more messages can match.
+func readPanelMessageItems(
+	ctx context.Context, tx *sql.Tx, id string, scope []any, q *panelMessageQuery,
+) (items []contracts.PanelItem, cut bool, err error) {
+	query := `SELECT m.seq, m.time, m.author_name, m.author_kind, m.kind, COALESCE(m.headline, ''), m.text,
+		m.mentions_json, m.cites_json, COALESCE(m.reply_to, 0), COALESCE(m.via, ''),
+		` + messageMediaSQL + `
+		FROM messages m WHERE ` + panelMessagePredicate(q.search)
 	switch {
-	case q.search == "" && q.first > 0:
-		query = selectMessage + bounds + oldest
-	case q.search == "":
-		query = selectMessage + bounds + newest
-	case usesTrigramSearch(q.search) && q.first > 0:
-		query = selectMessage + panelMessageTrigram + bounds + oldest
-	case usesTrigramSearch(q.search):
-		query = selectMessage + panelMessageTrigram + bounds + newest
-	case q.first > 0:
-		query = selectMessage + panelMessageSubstring + bounds + oldest
-	default:
-		query = selectMessage + panelMessageSubstring + bounds + newest
+	case q.notesOnly:
+		query += " AND NOT " + highlightSQL
+	case q.folded():
+		query += " AND " + highlightSQL
 	}
-	limit := q.limit
-	if limit == 0 {
-		limit = panelFeedLimit
+	query += " AND m.seq >= ?12 AND (?13 = 0 OR m.seq <= ?13) ORDER BY m.seq"
+	if q.first == 0 {
+		query += " DESC"
 	}
-	rows, err := tx.QueryContext(ctx, query, append(scope, q.first, q.last, limit)...)
+	rows, err := tx.QueryContext(ctx, query+" LIMIT ?14", append(scope, q.first, q.last, q.limit)...)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	items, err = collectPanelMessageItems(rows, q.locale)
+	items, cut, err = collectPanelMessageItems(rows, id, q)
 	if q.first == 0 {
 		slices.Reverse(items)
 	}
-	return items, err
+	return items, cut || len(items) == q.limit, err
 }
 
-func collectPanelMessageItems(rows *sql.Rows, locale panelLanguage) (items []contracts.PanelItem, err error) {
-	size := 2
+func collectPanelMessageItems(
+	rows *sql.Rows, id string, q *panelMessageQuery,
+) (items []contracts.PanelItem, cut bool, err error) {
+	size := len("[]")
 	for rows.Next() {
 		var message feedMessage
-		var cites, media string
+		var mentions, cites, media string
 		if err := rows.Scan(
-			&message.Seq, &message.Time, &message.Author.Name, &message.Kind, &message.Text, &cites, &media,
+			&message.Seq, &message.Time, &message.Author.Name, &message.Author.Kind, &message.Kind,
+			&message.Headline, &message.Text, &mentions, &cites, &message.ReplyTo, &message.Via, &media,
 		); err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		if err := jsonv2.Unmarshal([]byte(cites), &message.Cites); err != nil {
-			return nil, err
+		if err := errors.Join(
+			jsonv2.Unmarshal([]byte(mentions), &message.Mentions),
+			jsonv2.Unmarshal([]byte(cites), &message.Cites),
+		); err != nil {
+			return nil, false, err
 		}
-		if message.Kind == system && message.Author.Name == system && message.Text == agyPlanFeed {
-			message.Text = locale.text("swarm_antigravity_setup_check")
+		message.Text = visibleMessageText(&message, q.locale)
+		item, err := panelMessageItem(&message, id, q.locale)
+		if err != nil {
+			return nil, false, err
 		}
-		item := panelMessageItem(message)
 		if err := jsonv2.Unmarshal([]byte(media), &item.Media); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		raw, err := jsonv1.Marshal(item)
 		if err != nil {
-			return nil, err
-		}
-		if size+len(raw)+1 > panelFeedBytes {
-			if len(items) > 0 {
-				break
-			}
-			item.Media, item.Spans = nil, nil
-			item.Text = feedExcerpt(message.Text, 8*1024) + "…"
-			raw, err = jsonv1.Marshal(item)
-			if err != nil {
-				return nil, err
-			}
+			return nil, false, err
 		}
 		size += len(raw) + 1
+		if size > q.budget && len(items) > 0 {
+			return items, true, nil
+		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	return items, false, rows.Err()
+}
+
+func visibleMessageText(message *feedMessage, locale panelLanguage) string {
+	if message.Kind == system && message.Author.Name == system && message.Text == agyPlanFeed {
+		return locale.text("swarm_antigravity_setup_check")
+	}
+	return message.Text
 }
 
 func markPanelRead(ctx context.Context, db *swarmStore, id string, through int64, newest bool) error {

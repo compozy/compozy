@@ -63,6 +63,7 @@ func newSessionCommand(deps commandDeps) *cobra.Command {
 		newSessionCleanupCommand(deps),
 		newSessionSearchCommand(deps),
 		newSessionOutlineCommand(deps),
+		newSessionTraceCommand(deps),
 		newSessionRuntimeCommand(deps),
 		newSessionWorktreeCommand(deps),
 		newSessionGoalCommand(deps),

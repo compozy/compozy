@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -4555,6 +4556,79 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			}
 		}
 		assertTranscriptEntriesEqual(t, page.Entries, want)
+	})
+}
+
+// The test is serial because it compares the bytes that two reads allocate.
+func TestSessionDBTraceSkipsToolBodies(t *testing.T) {
+	const calls = 200
+	read := func(t *testing.T, bodyBytes int) (transcript.TracePage, uint64) {
+		t.Helper()
+		db := openTestSessionDB(t, fmt.Sprintf("sess-trace-%d", bodyBytes))
+		body := strings.Repeat("private ", bodyBytes/8)
+		at := time.Date(2026, 12, 23, 14, 0, 0, 0, time.UTC)
+		for start := 0; start < calls; start += 20 {
+			batch := make([]SessionEvent, 0, 40)
+			for index := start; index < start+20; index++ {
+				id := fmt.Sprintf("call-%03d", index)
+				batch = append(batch, SessionEvent{
+					TurnID: "turn", Type: acp.EventTypeToolCall, AgentName: "coder", Timestamp: at,
+					Content: fmt.Sprintf(`{"schema":%q,"type":"tool_call","turn_id":"turn","tool_call_id":%q,`+
+						`"tool_name":"Read","canonical_tool_id":"Read","tool_category":"read","tool_identity_strength":3,`+
+						`"tool_target":"docs/%s.md"}`, transcript.CanonicalSchema, id, id),
+				}, SessionEvent{
+					TurnID: "turn", Type: acp.EventTypeToolResult, AgentName: "coder", Timestamp: at.Add(time.Second),
+					Content: fmt.Sprintf(`{"schema":%q,"type":"tool_result","turn_id":"turn","tool_call_id":%q,`+
+						`"tool_result":{"content":%q}}`, transcript.CanonicalSchema, id, body),
+				})
+			}
+			if _, err := db.RecordPersistedBatch(t.Context(), batch); err != nil {
+				t.Fatal(err)
+			}
+		}
+		request := transcript.TraceRequest{Query: transcript.TraceQuery{SessionID: "sess-trace", Limit: calls}}
+		page, err := db.SessionTrace(t.Context(), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const reads = 5
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		for range reads {
+			if _, err := db.SessionTrace(t.Context(), request); err != nil {
+				t.Fatal(err)
+			}
+		}
+		runtime.ReadMemStats(&after)
+		return page, (after.TotalAlloc - before.TotalAlloc) / reads
+	}
+
+	t.Run("Should read the labels of large results and allocate no body [IT-011]", func(t *testing.T) {
+		_, small := read(t, 1_000)
+		page, large := read(t, 100_000)
+		if len(page.Turns) != 1 || len(page.Turns[0].Calls) != calls {
+			t.Fatalf("trace = %d turns, want one turn with %d calls", len(page.Turns), calls)
+		}
+		for index, call := range page.Turns[0].Calls {
+			id := fmt.Sprintf("call-%03d", index)
+			if call.ID != id || call.Tool != "Read" || call.Kind != "read" || call.Target != "docs/"+id+".md" ||
+				call.Status != transcript.TraceStatusDone || call.Error != "" || call.EndedAt == nil ||
+				call.EndedAt.Sub(call.StartedAt) != time.Second {
+				t.Fatalf("call %d = %+v", index, call)
+			}
+		}
+		raw, err := json.Marshal(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(raw, []byte("private")) {
+			t.Fatal("the trace has a tool body")
+		}
+		if diff := max(small, large) - min(small, large); diff*10 >= small {
+			t.Fatalf("allocated bytes = %d with 1 KB bodies and %d with 100 KB bodies, want less than 10%% apart",
+				small, large)
+		}
 	})
 }
 

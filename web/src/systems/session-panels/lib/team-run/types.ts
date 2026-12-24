@@ -156,7 +156,10 @@ export interface TeamLeftItem {
 export interface TeamImage {
   id: string;
   title: string;
+  /** The bounded preview. */
   asset: string;
+  /** The image at full size, for the viewer. */
+  original?: string;
   before?: string;
   member?: string;
   at?: number;
@@ -218,8 +221,13 @@ export interface TeamMark {
   /** The message number. */
   number: number;
   headline: string;
+  /** The message that this one answers. */
+  replyTo?: number;
+  /** Opaque reference of the complete text, for `useTeamPart("text", part)`. */
+  part?: string;
 }
 
+/** `from` is the time of the oldest entry, or the start of the run when nothing is older. */
 export interface TeamTimeline {
   from: number;
   to: number;
@@ -262,15 +270,20 @@ export interface TeamOverview {
   timeSplit?: TeamTimeSplit;
   waits: readonly TeamWait[];
   images: readonly TeamImage[];
+  /** Tokens of each member, on a finished run. */
+  tokens?: readonly TeamTokenRow[];
   /** Sessions whose own questions and approvals the operator answers here. */
   askSessions: readonly string[];
 }
 
-/** One pair of members, with both directions added. */
+/** The messages between two members. `a` sorts before `b`. */
 export interface TeamPair {
   a: string;
   b: string;
-  count: number;
+  /** Messages from `a` to `b`. */
+  ab: number;
+  /** Messages from `b` to `a`. */
+  ba: number;
 }
 
 /** Tokens of one member. */
@@ -360,16 +373,6 @@ export interface TeamRoster {
   waits: readonly TeamWait[];
 }
 
-/** The content of a member part. The row of the member is in `member`. */
-export interface TeamMemberDetail {
-  member: TeamMember;
-  needs: readonly TeamAttention[];
-  brief?: TeamText;
-  result?: TeamText;
-  messages: readonly TeamMessage[];
-  images: readonly TeamImage[];
-}
-
 /**
  * - `ready`: the tab has its content from the current revision.
  * - `stale`: the tab has its last content while the new one loads. Its actions are disabled.
@@ -388,6 +391,22 @@ export interface TeamTabInfo {
   unread: boolean;
 }
 
+/** An earlier swarm of the same lead. */
+export interface TeamEarlierRun {
+  id: string;
+  title: string;
+}
+
+/** The actions of the whole swarm. Each one is absent when it cannot work now. */
+export interface TeamControls {
+  pause?: PanelAction;
+  resume?: PanelAction;
+  /** It needs no text. The view asks for the confirmation. */
+  finish?: PanelAction;
+  /** Actions that this Web does not know, such as one that stops the sessions. */
+  other: readonly PanelAction[];
+}
+
 export interface TeamRun {
   id: string;
   title: string;
@@ -404,6 +423,11 @@ export interface TeamRun {
   members: readonly TeamMember[];
   attention: readonly TeamAttention[];
   usage?: TeamUsage;
+  /** The number of members that can live at the same time. */
+  memberLimit?: number;
+  controls?: TeamControls;
+  /** Absent when this is the only swarm of the lead. */
+  earlier?: readonly TeamEarlierRun[];
   /** Present on a finished run only. */
   result?: TeamResult;
   tabs: readonly TeamTabInfo[];
@@ -442,6 +466,8 @@ export interface TeamNav {
   openMember: (name: string) => void;
   /** Absent for a session that this panel cannot open. */
   openSession?: (sessionId: string) => void;
+  /** Opens the form of the limits. Absent when the limits cannot change now. */
+  openLimits?: () => void;
 }
 
 /** The props that the frame gives to each tab. */
@@ -464,29 +490,9 @@ export interface TeamMemberProps extends Omit<TeamTabProps, "focus"> {
 
 /** One page of older entries. */
 export interface TeamActivityPage {
+  /** Time of the oldest entry of the page, or the start of the run when nothing is older. */
+  from?: number;
   spans: readonly TeamSpan[];
   marks: readonly TeamMark[];
   lanes: readonly TeamLane[];
-}
-
-export interface TeamPartContent {
-  text: string;
-  member: TeamMemberDetail;
-  activity: TeamActivityPage;
-  pairs: readonly TeamPair[];
-  notes: readonly TeamMessage[];
-}
-
-export type TeamPartKind = keyof TeamPartContent;
-
-export interface TeamPartState<K extends TeamPartKind> {
-  /** `ready` is complete for a text. A page list is `ready` when no request runs. */
-  status: "idle" | "loading" | "ready" | "failed";
-  /** All pages so far, joined. A text has its content only when each chunk arrived. */
-  content?: TeamPartContent[K];
-  /** Another page exists. */
-  more: boolean;
-  loadMore: () => void;
-  /** Asks again for the request that failed. */
-  retry: () => void;
 }
