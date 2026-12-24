@@ -489,6 +489,38 @@ func TestSessionTraceChanges(t *testing.T) {
 		}
 	})
 
+	t.Run("Should return a turn change once and only with a call in the range [IT-022]", func(t *testing.T) {
+		t.Parallel()
+		f := newTraceFixture(t)
+		at := func(row traceRow, offset time.Duration) traceRow {
+			row.at = offset
+			return row
+		}
+		since := traceStart.Add(time.Minute)
+		f.record(t,
+			traceUserRow("before"), traceCallRow("before", "early"), traceResultRow("before", "early", "ok"),
+			traceUserRow("across"), at(traceCallRow("across", "inside"), 2*time.Minute),
+			at(traceResultRow("across", "inside", "ok"), 2*time.Minute),
+		)
+		page := f.read(t, transcript.TraceQuery{Limit: 10, Since: since})
+		if calls := traceCalls(page); len(page.Turns) != 1 || len(calls) != 1 || calls[0].ID != "inside" {
+			t.Fatalf("page = %+v, want only the call in the range", page)
+		}
+
+		f.record(t, at(traceDoneRow("before", acp.PromptStopReasonEndTurn), 3*time.Minute),
+			at(traceDoneRow("across", acp.PromptStopReasonEndTurn), 3*time.Minute))
+		ended := f.read(t, transcript.TraceQuery{Limit: 10, Since: since, After: page.NextAfter})
+		if len(ended.Turns) != 1 || ended.Turns[0].TurnID != "across" || ended.Turns[0].EndedAt == nil {
+			t.Fatalf("turn ends = %+v, want only the turn with a call in the range", ended)
+		}
+
+		f.record(t, at(traceUserRow("next"), 4*time.Minute))
+		next := f.read(t, transcript.TraceQuery{Limit: 10, Since: since, After: ended.NextAfter})
+		if len(next.Turns) != 1 || next.Turns[0].TurnID != "next" {
+			t.Fatalf("answer after the turn ends = %+v, want only the new turn", next)
+		}
+	})
+
 	t.Run("Should start again after a rewind [IT-022]", func(t *testing.T) {
 		t.Parallel()
 		f := newTraceFixture(t)

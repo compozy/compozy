@@ -12,19 +12,23 @@ func pairsPart(ctx context.Context, c call, req *panelPartRequest) (contracts.Pa
 		return contracts.PanelPart{}, unknownPart()
 	}
 	r := &req.status
-	var cursor pairsCursor
-	var err error
-	if req.cursor == "" {
-		cursor.through, err = lastMessage(ctx, c.db, r.SwarmID)
-	} else {
-		cursor, err = parsePairsCursor(req.cursor)
-	}
+	last, err := lastMessage(ctx, c.db, r.SwarmID)
 	if err != nil {
 		return contracts.PanelPart{}, err
+	}
+	cursor := pairsCursor{through: last}
+	if req.cursor != "" {
+		if cursor, err = parsePairsCursor(req.cursor); err != nil {
+			return contracts.PanelPart{}, err
+		}
 	}
 	block, err := pairsBlock(ctx, c.db, r, cursor, req.budget-partEnvelope)
 	if err != nil {
 		return contracts.PanelPart{}, err
+	}
+	// A page gives a next cursor only when that cursor has a pair.
+	if cursor.through > last || cursor.offset > 0 && len(block.Edges) == 0 {
+		return contracts.PanelPart{}, wrongPartCursor()
 	}
 	return contracts.PanelPart{Blocks: []contracts.PanelBlock{block}, Next: block.Next}, nil
 }

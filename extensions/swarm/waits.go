@@ -67,17 +67,16 @@ func traceWaits(members []memberSummary, messages []waitMessage) []waitEdge {
 			})
 		}
 	}
+	// Only the member that waits ends its wait when it leaves. A target that left can never answer.
 	for _, index := range open {
 		edge := &edges[index]
-		for _, member := range []*memberSummary{roster[edge.Member], roster[edge.Target]} {
-			if !memberLeft(member.State) {
-				continue
-			}
-			if left := member.retiredAt; left != nil &&
-				(!edge.ended || panelTime(*left).Before(panelTime(edge.Until))) {
-				edge.Until = *left
-			}
-			edge.ended = true
+		member := roster[edge.Member]
+		if !memberLeft(member.State) {
+			continue
+		}
+		edge.ended = true
+		if member.retiredAt != nil {
+			edge.Until = *member.retiredAt
 		}
 	}
 	return edges

@@ -32,6 +32,11 @@ type stopCause struct {
 	Until *time.Time `json:"until,omitempty"`
 }
 
+// stoppedByCaller is true when a person or the lead stopped the member, which is a decision and not an error.
+func (c *stopCause) stoppedByCaller() bool {
+	return c != nil && (c.Code == causeStoppedByYou || c.Code == causeStoppedByLead)
+}
+
 type stopFacts struct {
 	activity        string
 	operatorStopped bool
