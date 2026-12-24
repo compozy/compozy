@@ -49,7 +49,8 @@ CREATE TABLE browser_tabs (
 	shelved_at INTEGER,
 	close_reason TEXT NOT NULL DEFAULT '',
 	revision INTEGER NOT NULL DEFAULT 1,
-	life INTEGER NOT NULL DEFAULT 1
+	life INTEGER NOT NULL DEFAULT 1,
+	position_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(position_json))
 );
 
 CREATE INDEX idx_browser_tabs_home

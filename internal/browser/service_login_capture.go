@@ -63,6 +63,9 @@ func (l captureLimits) jpegQuality() int {
 func (s *Stream) SetCaptureLimits(width, quality, fps int) {
 	s.viewer.mu.Lock()
 	defer s.viewer.mu.Unlock()
+	if !s.remote && s.tab.manager != nil && fps == DefaultStreamFPS {
+		fps = 60
+	}
 	s.ceiling = captureLimits{width, quality, fps}
 	s.limits = s.ceiling
 	s.window.ResetCapture(quality)
@@ -96,11 +99,24 @@ func (s *Stream) applyFrameCap(msg streamInput) {
 	}
 }
 
+// The caller holds viewer.mu. Remote limits remain fixed for this attachment.
+func (s *Stream) fpsLocked() int {
+	fps := s.limits.fps
+	if !s.remote && s.tab != nil && s.tab.manager != nil {
+		live := s.tab.manager.liveConfig().StreamMaxFPS
+		if live == 0 {
+			live = DefaultStreamFPS
+		}
+		fps = min(fps, live)
+	}
+	return max(1, fps)
+}
+
 func (s *Stream) captureDelay(now time.Time) time.Duration {
 	if s.lastCapture.IsZero() {
 		return 0
 	}
-	interval := time.Second / time.Duration(max(1, s.limits.fps))
+	interval := time.Second / time.Duration(s.fpsLocked())
 	return max(0, interval-now.Sub(s.lastCapture))
 }
 
@@ -115,7 +131,7 @@ func (s *Stream) CaptureDelay(ctx context.Context) (time.Duration, bool, error) 
 	info := s.tab.snapshot()
 	native := info.Runtime == RuntimeDesktop
 	active := !s.window.Paused()
-	tainted := s.tab.vault.Tainted(s.tab.id)
+	tainted := s.tab.vault.Tainted(s.tab.id) || info.VaultTainted
 	if err := s.setCasting(ctx, active && !native && !tainted); err != nil {
 		return 0, false, err
 	}
@@ -124,12 +140,30 @@ func (s *Stream) CaptureDelay(ctx context.Context) (time.Duration, bool, error) 
 	if !native && info.Loading {
 		return 0, false, nil
 	}
-	if !s.window.CanCapture(time.Now()) || (!native || tainted) && !s.window.NeedsFrame() && s.latest.Load() == nil {
+	now := time.Now()
+	if !s.window.CanCapture(now) {
 		return 0, false, nil
 	}
 	s.viewer.mu.Lock()
 	defer s.viewer.mu.Unlock()
-	return s.captureDelay(time.Now()), true, nil
+	delay := s.captureDelay(now)
+	if s.latest.Load() != nil || native && !tainted {
+		return delay, true, nil
+	}
+	if s.window.NeedsFrame() {
+		if tainted {
+			return delay, true, nil
+		}
+		if s.recovery.IsZero() {
+			s.recovery = now.Add(250 * time.Millisecond)
+		}
+		return max(delay, s.recovery.Sub(now)), true, nil
+	}
+	if s.needsStill && !tainted {
+		at, ok := s.window.IdleDeadline()
+		return max(delay, at.Sub(now)), ok, nil
+	}
+	return 0, false, nil
 }
 
 func (s *Stream) Next(ctx context.Context, now time.Time) ([]wire.Message, error) {
@@ -177,14 +211,14 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		return nil
 	}
 	gen := t.control.Refs().annotationSequence()
-	latest := s.latest.Swap(nil)
+	latest := s.takePicture(now)
 	s.viewer.mu.Lock()
 	limits := s.limits
 	s.viewer.mu.Unlock()
 	quality := limits.jpegQuality()
 	meta := wire.FrameMeta{Type: "frame_meta", Revision: revision, Generation: gen, Scale: info.Scale}
 	tainted := v.Tainted(t.id) || info.VaultTainted
-	width, height := display.captureSize(&info, limits.width, tainted, &meta)
+	width, height := s.frameSize(display, &info, limits.width, tainted, &meta)
 	var err error
 	if tainted {
 		masked, err = s.maskedJPEG(width, height, quality)
@@ -194,10 +228,21 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 	} else {
 		if s.canUseCast(latest, meta) {
 			now = latest.received
-			raw, err = t.castJPEG(ctx, &info, latest.data, width, height, quality)
+			if s.lastCast == latest.data && !s.window.NeedsFrame() {
+				return nil
+			}
+			s.lastCast = latest.data
+			raw, err = s.castJPEG(&info, latest, width, height, quality)
 		} else {
+			if !t.hub.still.begin() {
+				return nil
+			}
 			s.metrics.stills.Add(1)
 			raw, err = t.captureStream(ctx, &info, width, height, quality)
+			if !t.hub.still.finish() {
+				return nil
+			}
+			s.needsStill = false
 		}
 		if err != nil || raw == nil {
 			return err
@@ -220,19 +265,28 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		if s.limits != limits {
 			return nil
 		}
-		// Only changed, unmasked captures can enter motion mode.
-		motion := len(raw) > 0 && (display.DPR == 0 || width > meta.MotionWidth)
+		s.recovery = time.Time{}
+		motion := len(raw) > 0
 		s.metrics.offered(now, info.pageViewport().Width)
 		return s.window.OfferFrame(data, motion, time.Now(), meta, version)
 	})
 }
 
-func (d displayRequest) captureSize(info *TabSnapshot, capWidth int, masked bool, meta *wire.FrameMeta) (int, int) {
+func (s *Stream) frameSize(
+	d displayRequest,
+	info *TabSnapshot,
+	capWidth int,
+	masked bool,
+	meta *wire.FrameMeta,
+) (int, int) {
 	if !masked && d.DPR == 0 && capWidth == 0 && info.Scale <= 1 {
 		// Legacy clients request the original capture.
 		return 0, 0
 	}
 	vp := info.pageViewport()
+	if source, ok := s.tab.driver.(interface{ RenderDensity() int }); ok {
+		d.DPR = min(d.DPR, float64(source.RenderDensity()))
+	}
 	if d.DPR > 0 {
 		motion := d
 		motion.DPR = 1
@@ -261,42 +315,49 @@ func (s *Stream) maskedJPEG(width, height, quality int) ([]byte, error) {
 }
 
 func (s *Stream) canUseCast(latest *castFrame, meta wire.FrameMeta) bool {
-	return latest != nil && !s.window.NeedsFrame() && latest.revision == meta.Revision &&
+	return latest != nil && latest.revision == meta.Revision &&
 		latest.generation == meta.Generation && latest.scale == meta.Scale
 }
 
-func (t *liveTab) castJPEG(
-	ctx context.Context,
-	info *TabSnapshot,
-	encoded string,
-	width, height, quality int,
-) ([]byte, error) {
-	data, err := base64.StdEncoding.DecodeString(encoded)
+func (s *Stream) takePicture(now time.Time) *castFrame {
+	s.pictureMu.Lock()
+	latest := s.latest.Swap(nil)
+	if latest != nil {
+		s.window.TakePicture(now)
+	}
+	s.pictureMu.Unlock()
+	if latest != nil {
+		s.tab.hub.cast.wake()
+	}
+	return latest
+}
+
+func (s *Stream) castJPEG(info *TabSnapshot, frame *castFrame, width, height, quality int) ([]byte, error) {
+	data, err := base64.StdEncoding.DecodeString(frame.data)
 	if err != nil {
 		return nil, err
 	}
-	// Chromium can constrain the screencast to the compositor surface. Read
-	// the page at the requested density instead of enlarging those pixels.
-	if width > 0 {
-		cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
-		if err != nil {
-			return nil, err
-		}
-		if cfg.Width < width || cfg.Height < height {
-			return t.captureStream(ctx, info, width, height, quality)
-		}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
 	}
-	return wire.FitJPEG(data, width, height, quality, quality < 92)
+	s.needsStill = info.Zoom > 1
+	if width > 0 && (cfg.Width < width || cfg.Height < height) {
+		if driver, ok := s.tab.driver.(interface{ DensityUnavailable(float64) bool }); ok && info.Zoom == 1 {
+			s.needsStill = driver.DensityUnavailable(float64(cfg.Width) / float64(info.pageViewport().Width))
+		}
+		width, height = min(width, cfg.Width), min(height, cfg.Height)
+	}
+	return wire.FitJPEG(data, width, height, quality, quality < frame.quality)
 }
 
 func (t *liveTab) captureStream(ctx context.Context, info *TabSnapshot, width, height, quality int) ([]byte, error) {
 	params := map[string]any{"format": "jpeg", "quality": quality}
-	target := float64(width) / float64(info.pageViewport().Width)
 	var navigation *uint64
 	if info.Runtime != RuntimeDesktop {
 		navigation = &info.NavigationID
 	}
-	encoded, _, err := t.captureScreenshot(ctx, params, target, navigation)
+	encoded, _, err := t.captureScreenshot(ctx, params, 0, navigation)
 	if err != nil || encoded == "" {
 		return nil, err
 	}

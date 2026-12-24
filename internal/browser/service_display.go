@@ -135,6 +135,9 @@ func (t *liveTab) applyTheme(ctx context.Context, epoch uint64, scheme string) e
 }
 
 func (t *liveTab) displayScale(v Viewport, zoom float64) float64 {
+	if d, ok := t.driver.(interface{ RenderDensity() int }); ok {
+		return pageScale(v, zoom, float64(d.RenderDensity()))
+	}
 	var densities []float64
 	for _, viewer := range t.hub.Viewers() {
 		if viewer.mode == AttachOperate {
@@ -194,7 +197,7 @@ func (t *liveTab) publishDisplay(ctx context.Context, box, page Viewport, zoom, 
 		return err
 	}
 	if advance {
-		state.revision++
+		state.advance()
 	}
 	state.deferred.metrics, state.deferred.touch = false, false
 	state.box, state.current = box, page
@@ -293,6 +296,7 @@ func (s *Stream) handleDisplay(ctx context.Context, raw []byte) error {
 	if err := json.Unmarshal(raw, &next); err != nil || !next.valid() {
 		return s.sendViewerError(ErrorCodeInvalidRequest, "The browser display settings are invalid.")
 	}
+	s.window.SetWideWindow(slices.Contains(next.Features, "wide_window"))
 	s.window.SetPageInfo(slices.Contains(next.Features, "page_info"))
 	if s.remote {
 		next.DPR = min(next.DPR, 2)

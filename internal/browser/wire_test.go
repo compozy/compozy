@@ -1053,6 +1053,7 @@ func TestStreamInput(t *testing.T) {
 			}
 			popup.send(frame)
 			close(frameACK)
+			time.Sleep(time.Second / 8)
 			synctest.Wait()
 			if frames != 2 || s.latest.Load() != nil || s.castFailed.Load() {
 				t.Error("The subscriber must acknowledge and discard frames during Fill.")
@@ -1854,9 +1855,8 @@ func testStreamFrameCap(t *testing.T) {
 		if !ok || method != "Page.captureScreenshot" || args["quality"] != 45 {
 			t.Errorf("capture = %s %+v", method, params)
 		}
-		clip, ok := args["clip"].(map[string]any)
-		if !ok || clip["scale"] != 0.5 || clip["x"] != float64(20*shots) || clip["y"] != float64(120*shots) {
-			t.Errorf("capture clip = %+v", clip)
+		if _, ok := args["clip"]; ok {
+			t.Error("Stream still changed the page scale.")
 		}
 		return json.Unmarshal(frame, result)
 	}}
@@ -1869,8 +1869,8 @@ func testStreamFrameCap(t *testing.T) {
 		_, err := s.Next(ctx, now.Add(offset))
 		requireOK(t, err)
 	}
-	if shots != 2 || reads != shots {
-		t.Fatalf("captures = %d, origins = %d, want 2 each", shots, reads)
+	if shots != 2 || reads != 0 {
+		t.Fatalf("captures = %d, origins = %d, want two captures without origin reads", shots, reads)
 	}
 	for _, msg := range []string{
 		`{"type":"frame_cap","max_width":4096,"max_quality":99,"max_fps":120}`,

@@ -126,14 +126,7 @@ func (t *liveTab) navigate(
 		if err != nil {
 			return result, driverError(err)
 		}
-		err = t.driver.Call(
-			ctx,
-			"",
-			epoch,
-			"Page.navigateToHistoryEntry",
-			map[string]int{"entryId": entryID},
-			nil,
-		)
+		err = t.navigateHistory(ctx, epoch, entryID)
 	case r.URL != "" && !r.Reload && r.Direction == "":
 		if err := guard.CheckURL(ctx, r.URL, true); err != nil {
 			return result, err
@@ -267,6 +260,7 @@ func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
 }
 
 type tabNavigation struct {
+	history         tabHistory
 	loader          string
 	attempt         *navigationAttempt
 	stopping        chan struct{}
@@ -482,7 +476,9 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 		}
 	case cdpPageNavigatedWithinDocument:
 		if p.FrameID != "" && p.FrameID == t.media.mainFrameID {
-			t.settleLocked("", false)
+			if n := t.nav.attempt; n != nil && n.loader == "" && n.historyURL != "" && n.historyURL == p.URL {
+				t.settleLocked("", false)
+			}
 			t.info.URL = t.values.Scrub(p.URL)
 			t.nav.trackVisit(true)
 			t.info.LoadError = nil

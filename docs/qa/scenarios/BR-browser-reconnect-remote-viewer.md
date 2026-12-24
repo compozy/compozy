@@ -25,8 +25,8 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 5. Interrupt the connection while holding a modifier. Reconnect with fresh tickets and verify normal typing.
 6. Disconnect the network. Restore it during retry. Confirm that the viewer requests one new ticket immediately.
 7. Repeat after sleep and after a focus change. Check that the last image stays visible during reconnection.
-8. Check that the first frame is sharp. Scroll, stop and confirm one sharp frame within 200 ms with available credit.
-9. Delay the acknowledgment past 200 ms. Confirm that the viewer receives the sharp frame when credit returns.
+8. Check that text stays sharp during scrolling at 100% zoom with available credit.
+9. Withhold credit for 150 ms during motion. Check that only this viewer loses quality. Restore credit and stop. Check for a sharp picture after 200 ms.
 10. Revoke the remote session. Confirm immediate disconnection and no further input.
 11. Repeat with an older host or restricted device. Verify missing scope returns `remote_scope_denied`.
 12. Attach a 1× viewer and a 2× viewer. Check each canvas against its CSS size times its display density.
@@ -57,6 +57,14 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 35. Check that the same connection receives the new page. Click a field there and confirm the tab stays open.
 36. Release control. Navigate again without an explicit control request. Check that the page accepts input at the current dimensions.
 37. Repeat steps 34 to 36 at 1× and 2×. Confirm that each change in panel size updates Fill once.
+
+38. Set `browser.stream_max_fps` to 60 during an animation. Check the local limit without a reconnect.
+39. Keep the remote viewer open without acknowledgments. Check that local pictures continue.
+40. Hide both viewers. Show one again and check that the animation resumes.
+41. Connect an older viewer. Delay acknowledgments and check that the connection stays open.
+
+42. Resize a page while you hover and scroll. Check that the pointer follows the same relative position.
+43. Click before the new picture arrives. Check that the page ignores the click.
 
 ## Profile and All Projects coverage
 

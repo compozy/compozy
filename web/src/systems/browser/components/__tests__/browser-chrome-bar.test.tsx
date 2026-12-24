@@ -1,3 +1,4 @@
+import { BrowserControlChip } from "../browser-control-chip";
 import { BrowserControlLayer } from "../browser-control-layer";
 import { BrowserControlStrip } from "../browser-control-strip";
 import { BrowserDownloads } from "../browser-downloads";
@@ -8,7 +9,9 @@ import type { ReactNode } from "react";
 import { describe, it, expect, vi } from "vitest";
 import {
   addressFixtures,
+  chipFixtures,
   downloadFixtures,
+  stripFixtures,
   windowChrome,
 } from "../../mocks/browser-window-fixtures";
 import {
@@ -89,6 +92,41 @@ describe("Browser chrome", () => {
     expect(input).toHaveValue("ftp://files.example");
     expect(navigate).not.toHaveBeenCalled();
   });
+  it("completes a visited host with selected text, until the operator deletes it (UT-028)", async () => {
+    const user = userEvent.setup();
+    const navigate = vi.fn();
+    render(<BrowserChromeBar {...windowChrome} places={addressFixtures} navigate={navigate} />);
+    const input = screen.getByRole<HTMLInputElement>("combobox", { name: "Address" });
+    const first = () => screen.getAllByRole("option")[0];
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, "web");
+    expect(input).toHaveValue("webaim.org");
+    expect([input.selectionStart, input.selectionEnd]).toEqual([3, 10]);
+    expect(first()).toHaveAccessibleName("webaim.org Open");
+    await user.keyboard("{Backspace}");
+    expect(input).toHaveValue("web");
+    expect(first()).toHaveAccessibleName("web Search DuckDuckGo");
+    expect(first()).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("a{Enter}");
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("https://webaim.org/");
+  });
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "ends an IME composition with Enter and does nothing more for %o (UT-028)",
+    async composition => {
+      const navigate = vi.fn();
+      render(<BrowserChromeBar {...windowChrome} places={addressFixtures} navigate={navigate} />);
+      const input = screen.getByRole("combobox", { name: "Address" });
+      await userEvent.click(input);
+      fireEvent.change(input, { target: { value: "かな" } });
+      await screen.findByRole("option", { name: /^かな/ });
+      fireEvent.keyDown(input, { key: "Enter", ...composition });
+      expect(navigate).not.toHaveBeenCalled();
+      expect(input).toHaveValue("かな");
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(navigate).toHaveBeenCalledOnce();
+    }
+  );
   it("opens each blocked pop-up from the mark in the address field", async () => {
     const open = vi.fn();
     const popups = [
@@ -113,23 +151,80 @@ describe("Browser chrome", () => {
   });
 });
 
-it("keeps the idle strip silent and separates status from actions", async () => {
-  const take = vi.fn();
-  const { rerender } = render(<BrowserControlStrip state="idle" agent="Atlas" />);
-  expect(screen.queryByRole("status")).toBeNull();
-  rerender(<BrowserControlStrip state="agent" agent="Atlas" onAction={take} />);
-  const button = screen.getByRole("button", { name: "Take control" });
-  expect(screen.getByRole("status")).not.toContainElement(button);
-  await userEvent.click(button);
-  expect(take).toHaveBeenCalledOnce();
-});
-it("names waiting agents only while the operator has control", () => {
-  const { rerender } = render(<BrowserControlStrip state="you" agent="Atlas" />);
-  expect(screen.getByRole("status")).toHaveTextContent(/^You have control\.$/);
-  rerender(<BrowserControlStrip state="you" agent="Atlas" waiting={["Atlas"]} />);
-  expect(screen.getByRole("status")).toHaveTextContent("Atlas is waiting.");
-  rerender(<BrowserControlStrip state="you" agent="Atlas" waiting={["Atlas", "Checkout"]} />);
-  expect(screen.getByRole("status")).toHaveTextContent("2 agents are waiting.");
+describe("Page control in the toolbar (UT-026)", () => {
+  it.each([
+    [
+      "agent",
+      "Checkout reviewer",
+      "Checkout reviewer uses this page. You can scroll, find, zoom and copy.",
+      "Take control",
+    ],
+    [
+      "waiting",
+      "You have control",
+      "You have control. Checkout reviewer is waiting.",
+      "Return to agent",
+    ],
+    ["you", "You have control", "You have control.", "Return to agent"],
+    ["transfer", "Transferring control", "Transferring control…", undefined],
+    ["viewer", "You can view this page only", "You can view this page only.", undefined],
+    [
+      "other-person",
+      "Another person is driving",
+      "You can view this page only. Another person is driving.",
+      undefined,
+    ],
+  ] as const)(
+    "shows %s with its text and its one action",
+    async (name, label, sentence, action) => {
+      const onAction = vi.fn();
+      const chip = {
+        ...chipFixtures[name === "agent" ? "passive" : name],
+        ...(action && { onAction }),
+      };
+      render(<BrowserChromeBar {...windowChrome} control={chip} />);
+      expect(screen.getByText(label)).toBeInTheDocument();
+      const status = screen.getByRole("status");
+      expect(status.textContent).toBe(sentence);
+      expect(screen.getByRole("img", { name: sentence })).toHaveAttribute("tabindex", "0");
+      const actions = screen.queryAllByRole("button", { name: /Take control|Return to agent/ });
+      expect(actions.map(button => button.textContent)).toEqual(action ? [action] : []);
+      if (!actions[0]) return;
+      expect(status).not.toContainElement(actions[0]);
+      await userEvent.click(actions[0]);
+      expect(onAction).toHaveBeenCalledOnce();
+    }
+  );
+  it("has no chip on a page that no agent used, and keeps one region for the next change", () => {
+    const { rerender } = render(<BrowserControlChip />);
+    const status = screen.getByRole("status");
+    expect(status).toBeEmptyDOMElement();
+    expect(screen.queryByRole("img")).toBeNull();
+    rerender(<BrowserControlChip chip={chipFixtures.agent} />);
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status).toHaveTextContent("Checkout reviewer uses this page.");
+  });
+  it("counts the agents that wait", () => {
+    render(<BrowserControlChip chip={{ ...chipFixtures.you, waiting: ["Atlas", "Checkout"] }} />);
+    expect(screen.getByText("2 waiting")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("2 agents are waiting.");
+  });
+  it("keeps the strip above the page for a sign-in and for DevTools", async () => {
+    const actions = { onAction: vi.fn(), onCancel: vi.fn() };
+    const { rerender } = render(
+      <BrowserControlStrip {...stripFixtures.login} agent="Atlas" {...actions} />
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Atlas needs you to sign in to shop.example"
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Done signing in" }));
+    await userEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(actions.onAction).toHaveBeenCalledOnce();
+    expect(actions.onCancel).toHaveBeenCalledOnce();
+    rerender(<BrowserControlStrip {...stripFixtures.devtools} agent="Atlas" {...actions} />);
+    await userEvent.click(screen.getByRole("button", { name: "Close DevTools" }));
+    expect(actions.onAction).toHaveBeenCalledTimes(2);
+  });
 });
 it("stops page input under an agent and offers control at the pointer", async () => {
   const take = vi.fn();

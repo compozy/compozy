@@ -17,7 +17,8 @@ type protocol struct {
 	Server, Client, Read []string
 	Limits               struct {
 		MaxBuffered int     `json:"max_buffered_bytes"`
-		Fast        int     `json:"max_in_flight"`
+		Wide        int     `json:"max_in_flight_wide"`
+		Standard    int     `json:"max_in_flight"`
 		StillMS     int     `json:"still_delay_ms"`
 		Scale       float64 `json:"motion_scale"`
 	}

@@ -1,0 +1,186 @@
+package browser
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
+)
+
+type HistoryEntry struct {
+	URL   string `json:"url"`
+	Title string `json:"title"`
+}
+
+// PagePosition excludes Chromium state, form data and request bodies.
+type PagePosition struct {
+	Entries []HistoryEntry `json:"entries"`
+	Index   int            `json:"index"`
+	ScrollX float64        `json:"scroll_x"`
+	ScrollY float64        `json:"scroll_y"`
+}
+
+func (p PagePosition) current(url string) bool {
+	return p.Index >= 0 && p.Index < len(p.Entries) && p.Entries[p.Index].URL == url
+}
+
+func (p PagePosition) bounded() PagePosition {
+	if p.Index < 0 || p.Index >= len(p.Entries) {
+		return PagePosition{}
+	}
+	for len(p.Entries) > 0 {
+		if len(p.Entries) <= 50 {
+			raw, err := json.Marshal(p)
+			if err == nil && len(raw) <= 64<<10 {
+				return p
+			}
+		}
+		if p.Index >= len(p.Entries)-1-p.Index {
+			p.Index--
+			p.Entries = p.Entries[1:]
+		} else {
+			p.Entries = p.Entries[:len(p.Entries)-1]
+		}
+	}
+	return PagePosition{}
+}
+
+func decodePosition(raw, url string) *PagePosition {
+	var p PagePosition
+	if len(raw) > 64<<10 || json.Unmarshal([]byte(raw), &p) != nil || !p.current(url) {
+		return nil
+	}
+	p = p.bounded()
+	if len(p.Entries) == 0 {
+		return nil
+	}
+	return &p
+}
+
+func (p *PagePosition) encode() string {
+	if p == nil {
+		return "{}"
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return "{}"
+	}
+	return string(raw)
+}
+
+type tabHistory struct {
+	before, after []HistoryEntry
+	live          PagePosition
+	restoring     *PagePosition
+	lastID        int
+	crossing      bool
+}
+
+func (h *tabHistory) restore(p *PagePosition) {
+	*h = tabHistory{}
+	if p == nil {
+		return
+	}
+	h.before = slices.Clone(p.Entries[:p.Index])
+	h.after = slices.Clone(p.Entries[p.Index+1:])
+	h.live = PagePosition{Entries: []HistoryEntry{p.Entries[p.Index]}, ScrollX: p.ScrollX, ScrollY: p.ScrollY}
+	h.restoring = p
+}
+
+func (h *tabHistory) full() PagePosition {
+	p := h.live
+	p.Entries = slices.Concat(h.before, p.Entries, h.after)
+	p.Index += len(h.before)
+	return p
+}
+
+func (t *liveTab) positionLocked() *PagePosition {
+	if t.profile.Ephemeral {
+		return nil
+	}
+	p := t.nav.history.full()
+	if !p.current(t.info.URL) {
+		return nil
+	}
+	for i, e := range p.Entries {
+		p.Entries[i] = HistoryEntry{URL: t.values.Scrub(e.URL), Title: t.values.Scrub(e.Title)}
+	}
+	p.Entries[p.Index].Title = t.values.Scrub(t.info.Title)
+	p = p.bounded()
+	if len(p.Entries) == 0 {
+		return nil
+	}
+	return &p
+}
+
+func (t *liveTab) savedPosition() *PagePosition {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.positionLocked()
+}
+
+func (m *Manager) flushHistory(ctx context.Context, t *liveTab) error {
+	t.mu.Lock()
+	pending := t.nav.pendingVisit
+	version := t.pageVersionLocked()
+	t.mu.Unlock()
+	if pending {
+		work, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		t.refreshHistory(work, version.navigation)
+		return m.persist(ctx, t, saveDisplay)
+	}
+	if err := t.nav.save.LockContext(ctx); err != nil {
+		return err
+	}
+	t.nav.save.Unlock()
+	return nil
+}
+
+func (t *liveTab) saveScroll(ctx context.Context) {
+	if t.profile.Ephemeral || t.driver == nil {
+		return
+	}
+	t.mu.Lock()
+	version := t.pageVersionLocked()
+	t.mu.Unlock()
+	work, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	t.refreshHistory(work, version.navigation)
+	var offset struct {
+		X, Y float64
+		URL  string
+	}
+	if t.read(work, "({x:scrollX,y:scrollY,url:location.href})", &offset) != nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.pageVersionLocked() == version && t.values.Scrub(offset.URL) == t.info.URL {
+		t.nav.history.live.ScrollX, t.nav.history.live.ScrollY = offset.X, offset.Y
+	}
+}
+
+func (t *liveTab) restoreScroll(ctx context.Context, p *PagePosition) {
+	if p == nil || !p.current(t.snapshotForRestore().URL) {
+		return
+	}
+	url, err := json.Marshal(p.Entries[p.Index].URL)
+	if err != nil {
+		return
+	}
+	expr := fmt.Sprintf(
+		"location.href===%s && (scrollTo({left:%g,top:%g,behavior:'instant'}),true)",
+		url,
+		p.ScrollX,
+		p.ScrollY,
+	)
+	var applied bool
+	_ = t.read(ctx, expr, &applied)
+}
+
+func (t *liveTab) hasNativePosition() bool {
+	guest, ok := t.driver.(interface{ Supports(string) bool })
+	return ok && guest.Supports("page_position")
+}

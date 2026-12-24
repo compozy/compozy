@@ -321,6 +321,31 @@ describe("BrowserDeviceToolbar", () => {
     expect(close).toHaveBeenCalledTimes(2);
   });
   it.each([
+    // The daemon rounds the page, so its picture has up to two pixels more or less than the pane.
+    { picture: { width: 1441, height: 861 }, canvas: [1441, 861], smoothing: "low" },
+    { picture: { width: 720, height: 430 }, canvas: [1440, 861], smoothing: "high" },
+  ])(
+    "paints $picture on a canvas of $canvas with $smoothing smoothing (UT-015)",
+    async ({ picture, canvas: size, smoothing }) => {
+      const { container } = render(<canvas />);
+      const canvas = container.querySelector("canvas")!;
+      const context = { drawImage: vi.fn(), imageSmoothingQuality: "low" };
+      Object.defineProperty(canvas, "getContext", { value: () => context });
+      const bitmap = { ...picture, close: vi.fn() };
+      vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue(bitmap));
+      await renderFrame(
+        canvas,
+        new ArrayBuffer(1),
+        new AbortController().signal,
+        { mode: "fill", width: 1441, height: 861 },
+        { cssWidth: 1440.4, cssHeight: 860.6, deviceWidth: 1440, deviceHeight: 861, dpr: 1 }
+      );
+      expect([canvas.width, canvas.height]).toEqual(size);
+      expect(context.drawImage).toHaveBeenCalledExactlyOnceWith(bitmap, 0, 0, ...size);
+      expect(context.imageSmoothingQuality).toBe(smoothing);
+    }
+  );
+  it.each([
     {
       source: "the frame before the tab query refreshes",
       page: { ...viewport, zoom: 2 },

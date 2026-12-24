@@ -42,9 +42,10 @@ type pageKey struct {
 func (b TabBinding) key() pageKey { return pageKey{b.TabID, b.DriverGen} }
 
 type authorization struct {
-	binding TabBinding
-	nonce   string
-	expires time.Time
+	position *browser.PagePosition
+	binding  TabBinding
+	nonce    string
+	expires  time.Time
 }
 
 type Purge struct {
@@ -211,13 +212,16 @@ func (r *Relay) closeTransport() error {
 // Register accepts only a daemon-owned binding. The desktop cannot choose
 // another partition, product window or driver generation.
 func (r *Relay) Register(b TabBinding) error {
+	return r.RegisterPosition(b, nil)
+}
+func (r *Relay) RegisterPosition(b TabBinding, position *browser.PagePosition) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed || b.TabID == "" || b.Partition == "" || b.ProductWCID <= 0 || b.DriverGen <= r.lastGen[b.TabID] ||
 		r.drivers[b.key()] != nil {
 		return denied()
 	}
-	r.bindings[b.key()] = authorization{binding: b}
+	r.bindings[b.key()] = authorization{binding: b, position: position}
 	r.lastGen[b.TabID] = b.DriverGen
 	return nil
 }
@@ -284,6 +288,7 @@ func (r *Relay) authorize(e Envelope) (Envelope, error) {
 	return Envelope{
 		WorkspaceID: workspace,
 		Type:        "authorize_tab_res",
+		Position:    a.position,
 		RequestID:   e.RequestID,
 		TabID:       b.TabID,
 		Partition:   b.Partition,

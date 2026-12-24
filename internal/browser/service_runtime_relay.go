@@ -147,6 +147,7 @@ func (m *Manager) desktopCapturedDocument(t *liveTab) func(string) bool {
 
 func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 	return DesktopTab{
+		Position:    t.savedPosition(),
 		Incarnation: t.incarnation,
 		Activity:    t.desktopActivity,
 		ProfileID:   p.ProfileID,

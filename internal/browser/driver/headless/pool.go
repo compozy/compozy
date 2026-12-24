@@ -39,7 +39,7 @@ type Pool struct {
 	mu            sync.Mutex
 	processes     map[Profile]*process
 	starting      map[Profile]chan struct{}
-	launch        func(context.Context, string, string, bool) (*process, error)
+	launch        func(context.Context, string, string, bool, int) (*process, error)
 	closed        bool
 	ownsInstaller bool
 }
@@ -196,7 +196,7 @@ func (p *Pool) acquire(ctx context.Context, key Profile, path string, cfg Launch
 		p.starting[key] = done
 		p.mu.Unlock()
 
-		proc, err := p.start(ctx, key, path, cfg.DisableSandbox)
+		proc, err := p.start(ctx, key, path, cfg.DisableSandbox, cfg.RenderDensity)
 		p.mu.Lock()
 		delete(p.starting, key)
 		if err == nil && !p.closed {
@@ -215,7 +215,13 @@ func (p *Pool) acquire(ctx context.Context, key Profile, path string, cfg Launch
 	}
 }
 
-func (p *Pool) start(ctx context.Context, key Profile, path string, disableSandbox bool) (*process, error) {
+func (p *Pool) start(
+	ctx context.Context,
+	key Profile,
+	path string,
+	disableSandbox bool,
+	density int,
+) (*process, error) {
 	dir := p.ProfileDir(key)
 	if key.Ephemeral {
 		temp, err := os.MkdirTemp("", "compozy-chromium-")
@@ -224,7 +230,7 @@ func (p *Pool) start(ctx context.Context, key Profile, path string, disableSandb
 		}
 		dir = temp
 	}
-	proc, err := p.launch(ctx, path, dir, disableSandbox)
+	proc, err := p.launch(ctx, path, dir, disableSandbox, density)
 	if err != nil {
 		if key.Ephemeral {
 			err = errors.Join(err, os.RemoveAll(dir))

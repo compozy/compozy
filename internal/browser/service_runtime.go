@@ -45,6 +45,7 @@ type DesktopConnection struct {
 }
 
 type DesktopTab struct {
+	Position                              *PagePosition
 	Activity                              func(context.Context, DesktopActivity) error
 	Incarnation                           uint64
 	Writer                                func() ActorKind

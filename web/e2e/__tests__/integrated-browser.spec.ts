@@ -18,7 +18,7 @@ import {
 } from "../fixtures/browser-agent";
 import {
   installStreamTrace,
-  lastPaintedStep,
+  lastPaintedPicture,
   setStreamConditions,
   streamTracePage,
   traceReferenceScroll,
@@ -26,11 +26,18 @@ import {
   watchStream,
   type StreamTraceReport,
 } from "../fixtures/browser-stream-trace";
-import { appWindow, sessionWindow } from "../fixtures/os-navigation";
-import { createNamedSessionForAgent } from "../fixtures/os-shell-helpers";
+import { appWindow, sessionWindow, windowID } from "../fixtures/os-navigation";
+import {
+  boxCenter,
+  createNamedSessionForAgent,
+  movePointer,
+  startPointerDrag,
+} from "../fixtures/os-shell-helpers";
 import {
   nodeWindowIds,
+  openFixtureWindows,
   showTab,
+  splitWindowBeside,
   tabForWindow,
   windowManagerSnapshot,
 } from "../fixtures/os-shell-wm";
@@ -932,6 +939,126 @@ test.describe("Browser of a session", () => {
       await appPage.keyboard.press("ControlOrMeta+Shift+T");
       await expect(tab(search)).toHaveAttribute("aria-selected", "true");
     });
+
+    // Browser quality: the toolbar around a page that the operator uses.
+    test.describe("control, load and address", () => {
+      // E2E-004
+      test("keeps a page with an endless request usable, and Stop ends the load", async ({
+        appPage,
+        runtime,
+      }) => {
+        const endless = createDeferred<string>();
+        site.serve("/home", browserRowPage(blue));
+        site.serve(
+          "/slow",
+          browserRowPage(
+            green,
+            `<button onclick="document.title = 'Clicked'">Click</button>`,
+            `<img src="/endless" alt="">`
+          )
+        );
+        site.serve("/endless", endless.promise);
+        const workspaceId = await openProject(appPage, runtime);
+        const tabId = await openOperatorPage(runtime, workspaceId, "/home");
+        const browser = await showWorkspacePage(appPage, runtime, tabId);
+        await browserPageOnScreen(browser, blue);
+        const address = browser.getByRole("combobox", { name: "Address" });
+        await address.fill(site.url("/slow"));
+        await address.press("Enter");
+
+        await clickBrowserRow(await browserPageOnScreen(browser, green), 0);
+        await expect(browserStripTab(browser, tabId)).toContainText("Clicked");
+        const stalled = browser
+          .getByRole("status")
+          .filter({ hasText: `Still loading ${new URL(site.url("/")).host}` });
+        await expect(stalled).toBeVisible({ timeout: 20_000 });
+        await expect(browser.getByText("This page could not load")).toHaveCount(0);
+        await browser.getByRole("button", { name: "Stop", exact: true }).last().click();
+        await expect(stalled).toHaveCount(0);
+        await expect(browser.getByRole("button", { name: "Reload", exact: true })).toBeEnabled();
+        await browserPageOnScreen(browser, green);
+        endless.resolve("");
+      });
+
+      // E2E-005
+      test("keeps the bounds of the page when control changes", async ({ appPage, runtime }) => {
+        site.serve("/checkout", browserRowPage(blue));
+        const { browser, conversation, subagent, tabId } = await openReviewedSession(
+          appPage,
+          runtime,
+          "/checkout"
+        );
+        await conversation.getByRole("button", { name: /^Browser, 1 tab/ }).click();
+        const area = (await browserPageOnScreen(browser, blue)).locator("..");
+        const free = await area.boundingBox();
+        expect(free).not.toBeNull();
+        const take = browser.getByRole("button", { name: "Take control", exact: true });
+        const giveBack = browser.getByRole("button", { name: "Return to agent", exact: true });
+
+        toolOutput(await subagent.call("control", { tab_id: tabId, action: "take" }));
+        await expect(take).toBeVisible();
+        expect(await area.boundingBox()).toEqual(free);
+        await take.click();
+        await expect(giveBack).toBeVisible();
+        expect(await area.boundingBox()).toEqual(free);
+        await giveBack.click();
+        await expect(giveBack).toHaveCount(0);
+        expect(await area.boundingBox()).toEqual(free);
+        toolOutput(await subagent.call("control", { tab_id: tabId, action: "take" }));
+        await expect(take).toBeVisible();
+        toolOutput(await subagent.call("control", { tab_id: tabId, action: "release" }));
+        await expect(take).toHaveCount(0);
+        expect(await area.boundingBox()).toEqual(free);
+      });
+
+      // E2E-006
+      test("searches for the typed text and leaves a matching tab where it is", async ({
+        appPage,
+        runtime,
+      }) => {
+        const { config } = await runtime.requestJSON<{
+          config: Record<string, unknown> & { browser: Record<string, unknown> };
+        }>("/api/settings/general");
+        await runtime.requestJSON("/api/settings/general", {
+          method: "PATCH",
+          body: JSON.stringify({
+            config: {
+              ...config,
+              browser: {
+                ...config.browser,
+                search_engine: "custom",
+                custom_search_url: site.url("/find?q=%s"),
+              },
+            },
+          }),
+        });
+        site.serve("/home", browserRowPage(blue));
+        site.serve("/find?q=react", browserRowPage(green));
+        site.serve("/docs", `<script>document.title = "React docs"</script>`);
+        const workspaceId = await openProject(appPage, runtime);
+        const tabId = await openOperatorPage(runtime, workspaceId, "/home");
+        const docs = await openOperatorPage(runtime, workspaceId, "/docs");
+        const browser = await showWorkspacePage(appPage, runtime, tabId);
+        await browserPageOnScreen(browser, blue);
+        await expect(browserStripTab(browser, docs)).toContainText("React docs");
+
+        const address = browser.getByRole("combobox", { name: "Address" });
+        await address.click();
+        await address.press("ControlOrMeta+a");
+        await address.pressSequentially("react");
+        const options = appPage.getByRole("option");
+        await expect(options.first()).toHaveAccessibleName(/^react Search/);
+        await expect(options.nth(1)).toHaveAccessibleName(/^React docs .*Switch to tab$/);
+        await address.press("Enter");
+        await browserPageOnScreen(browser, green);
+        await expect(address).toHaveValue(site.url("/find?q=react"));
+        await expect(browserStripTab(browser, tabId).getByRole("tab")).toHaveAttribute(
+          "aria-selected",
+          "true"
+        );
+        await expect(browserStripTab(browser, docs)).toContainText("React docs");
+      });
+    });
   });
 });
 
@@ -1097,15 +1224,173 @@ test.describe("Streamed browser scale and motion", () => {
   });
   test.afterEach(() => site.close());
 
+  async function projectBrowsers(appPage: Page, runtime: BrowserRuntime) {
+    await ensureProjectWorkspace(appPage, runtime);
+    if (!runtime.paths) throw new Error("A streamed page requires a launch-mode runtime.");
+    const { id: workspaceId } = await runtime.resolveWorkspace(runtime.paths.workspaceDir);
+    const browsers = `/api/workspaces/${encodeURIComponent(workspaceId)}/browsers`;
+    /** Opens the page of the site in the Browser window. The result is its tab. */
+    const show = async (pathname: string) => {
+      const { tab_id } = await runtime.requestJSON<{ tab_id: string }>(browsers, {
+        method: "POST",
+        body: JSON.stringify({ url: site.url(pathname) }),
+      });
+      await appPage.goto(runtime.url(`/browser/${tab_id}`), { waitUntil: "domcontentloaded" });
+      await completeOnboardingIfPrompted(appPage);
+      return tab_id;
+    };
+    return { workspaceId, browsers, show };
+  }
+
+  // E2E-001 of Browser Quality (US-001). The canvas can scale a small picture, so this reads the
+  // pictures and not the canvas.
+  test.describe("page of an agent", () => {
+    const agentName = "browser-shopper";
+    test.use({ runtimeOptions: browserAgentRuntimeOptions(agentName) });
+
+    test("has the density of the display before and during a scroll", async ({
+      appPage,
+      runtime,
+    }) => {
+      const { workspaceId } = await projectBrowsers(appPage, runtime);
+      await installStreamTrace(appPage);
+      site.serve("/report", streamTracePage(green));
+      const agent = await startBrowserAgent(appPage, runtime, workspaceId, agentName);
+      try {
+        await agent.open(site.url("/report"));
+        await agent.window.getByRole("button", { name: /^Browser, 1 tab/ }).click();
+        const browser = sessionBrowser(appPage, workspaceId, agent.sessionId);
+        const page = await browserPageOnScreen(browser, green);
+        const pane = await page.evaluate(element => {
+          const { width, height } = element.getBoundingClientRect();
+          return { width: width * devicePixelRatio, height: height * devicePixelRatio };
+        });
+        const picture = await lastPaintedPicture(appPage);
+        expect(Math.abs((picture?.width ?? 0) - pane.width)).toBeLessThanOrEqual(2);
+        expect(Math.abs((picture?.height ?? 0) - pane.height)).toBeLessThanOrEqual(2);
+
+        const { painted, pictureWidth } = await traceReferenceScroll(appPage);
+        expect(painted).toBeGreaterThan(0);
+        expect(pictureWidth).toEqual({ min: picture?.width, max: picture?.width });
+      } finally {
+        await agent.close();
+      }
+    });
+  });
+
+  // E2E-002 of Browser Quality (US-003.EC-4).
+  test("keeps the last picture while the stream connects again", async ({ appPage, runtime }) => {
+    const { show } = await projectBrowsers(appPage, runtime);
+    const blue = "#1d4ed8";
+    const paint = `document.body.style.background='${blue}'`;
+    site.serve("/lost", browserRowPage(green, `<button onclick="${paint}">Blue</button>`));
+    let dropStream: (() => Promise<void>) | undefined;
+    await appPage.routeWebSocket(/\/browsers\/[^/]+\/stream\?/, stream => {
+      const daemon = stream.connectToServer();
+      dropStream = async () => {
+        await daemon.close();
+        await stream.close();
+      };
+    });
+    await show("/lost");
+    const browser = appWindow(appPage, "browser");
+    await browserPageOnScreen(browser, green);
+
+    const link = createDeferred<void>();
+    await appPage.route(/\/browsers\/[^/]+\/attach-ticket(?:\?.*)?$/, async route => {
+      await link.promise;
+      await route.continue();
+    });
+    if (!dropStream) throw new Error("The Browser has no stream.");
+    await dropStream();
+    await expect(browser.getByText("Reconnecting…")).toBeVisible();
+    // The picture stays and takes no input, as under the control of an agent.
+    await browserPageOnScreen(browser, green, { agentControl: true });
+
+    link.resolve();
+    const page = await browserPageOnScreen(browser, green);
+    await expect(browser.getByText("Reconnecting…")).toHaveCount(0);
+    await clickBrowserRow(page, 0);
+    await browserPageOnScreen(browser, blue);
+  });
+
+  // E2E-003 of Browser Quality (US-004).
+  test("keeps a picture on the canvas while a split changes its size", async ({
+    appPage,
+    runtime,
+  }) => {
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const { workspaceId, show } = await projectBrowsers(appPage, runtime);
+    site.serve("/split", browserRowPage(green));
+    await show("/split");
+    const browser = appWindow(appPage, "browser");
+    await browserPageOnScreen(browser, green);
+    const browserId = await windowID(browser);
+    const [agentsId] = await openFixtureWindows(runtime, workspaceId, ["agents"]);
+    if (!agentsId) throw new Error("The split needs a second window.");
+    await splitWindowBeside(runtime, workspaceId, agentsId, browserId, "right");
+    await showTab(appPage, runtime, workspaceId, browserId);
+    const page = await browserPageOnScreen(browser, green);
+    const pictureSize = () =>
+      page.evaluate(element => {
+        if (!(element instanceof HTMLCanvasElement)) throw new Error("The page has no canvas.");
+        return {
+          width: element.width / devicePixelRatio,
+          height: element.height / devicePixelRatio,
+        };
+      });
+    const before = await pictureSize();
+
+    const seam = appPage.locator('[data-slot="os-split-seam"][role="separator"]:visible');
+    const from = await boxCenter(seam);
+    await startPointerDrag(appPage, from);
+    const drag = page.evaluate(async element => {
+      let held = true;
+      const release = () => {
+        held = false;
+      };
+      window.addEventListener("pointerup", release, { capture: true, once: true });
+      let frames = 0;
+      let blank = 0;
+      while (held) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        if (!(element instanceof HTMLCanvasElement)) throw new Error("The page has no canvas.");
+        const context = element.getContext("2d");
+        const pixel = context?.getImageData(element.width / 2, element.height - 4, 1, 1).data;
+        frames++;
+        // The page is green, and an empty canvas is black.
+        if (!pixel || (pixel[1] ?? 0) < 64) blank++;
+      }
+      return { frames, blank };
+    });
+    // The pane gets smaller, then larger than at the start.
+    await movePointer(appPage, { x: from.x - 200, y: from.y });
+    await movePointer(appPage, { x: from.x + 150, y: from.y });
+    await appPage.mouse.up();
+    const { frames, blank } = await drag;
+    expect(frames).toBeGreaterThan(0);
+    expect(blank).toBe(0);
+
+    await browserPageOnScreen(browser, green);
+    await expect
+      .poll(async () => {
+        const [picture, box] = await Promise.all([pictureSize(), page.boundingBox()]);
+        return (
+          !!box &&
+          picture.width > before.width + 100 &&
+          Math.abs(picture.width - box.width) <= 2 &&
+          Math.abs(picture.height - box.height) <= 2
+        );
+      })
+      .toBe(true);
+  });
+
   // E2E-014 of Browser Quality. The numbers are a report, because CI runners share their CPU.
   test("paints a reference scroll to its last state on each link", async ({
     appPage,
     runtime,
   }, testInfo) => {
-    await ensureProjectWorkspace(appPage, runtime);
-    if (!runtime.paths) throw new Error("The stream trace requires a launch-mode runtime.");
-    const { id: workspaceId } = await runtime.resolveWorkspace(runtime.paths.workspaceDir);
-    const browsers = `/api/workspaces/${encodeURIComponent(workspaceId)}/browsers`;
+    const { browsers, show } = await projectBrowsers(appPage, runtime);
     await installStreamTrace(appPage);
     const runs = [
       { name: "local", conditions: {} },
@@ -1118,13 +1403,8 @@ test.describe("Streamed browser scale and motion", () => {
       await test.step(name, async () => {
         const pathname = `/${name}`;
         site.serve(pathname, streamTracePage(green));
-        const { tab_id } = await runtime.requestJSON<{ tab_id: string }>(browsers, {
-          method: "POST",
-          body: JSON.stringify({ url: site.url(pathname) }),
-        });
         await setStreamConditions(appPage, conditions);
-        await appPage.goto(runtime.url(`/browser/${tab_id}`), { waitUntil: "domcontentloaded" });
-        await completeOnboardingIfPrompted(appPage);
+        const tab_id = await show(pathname);
         await browserPageOnScreen(appWindow(appPage, "browser"), green);
         if (watched) {
           const stream = `${browsers}/${encodeURIComponent(tab_id)}`;
@@ -1147,7 +1427,9 @@ test.describe("Streamed browser scale and motion", () => {
             .map(url => Number(new URL(url, site.url("/")).searchParams.get("step")))
             .at(-1) ?? 0;
         await expect.poll(pageStep).toBeGreaterThan(0);
-        await expect.poll(async () => (await lastPaintedStep(appPage)) === pageStep()).toBe(true);
+        await expect
+          .poll(async () => (await lastPaintedPicture(appPage))?.step === pageStep())
+          .toBe(true);
         if (watched) expect(await watchedPictures(appPage)).toBeGreaterThan(0);
       });
     }

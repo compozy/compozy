@@ -7,7 +7,7 @@ export type BrowserPoint = { x: number; y: number };
 /** Actions that the daemon does for one page menu. */
 export type BrowserContextAction = "paste" | "select_all" | "copy_image" | "save_image" | "inspect";
 /** What this client can do. The daemon then changes the stream for it. */
-export type BrowserClientFeature = "wide_window";
+export type BrowserClientFeature = (typeof BROWSER_WIRE.display.features)[number];
 export type BrowserWireInput =
   | { type: "ack" | "pause" | "resume" | "probe" | "take_control" | "release_control" }
   | {
@@ -27,6 +27,8 @@ export type BrowserWireInput =
       buttons: number;
       clickCount: number;
       modifiers: number;
+      /** The pointer left the page, so its hover ends. Only for a daemon with `pointer_left`. */
+      left?: true;
     } & BrowserPoint)
   | ({ type: "wheel"; deltaX: number; deltaY: number; modifiers: number } & BrowserPoint)
   | {
@@ -39,6 +41,13 @@ export type BrowserWireInput =
       modifiers: number;
       /** Asks for a `key_report`. It names this press only, and not its command. */
       shortcut_id?: string;
+      /** The next four are only for a daemon that offers `key_details`. */
+      repeat?: boolean;
+      /** The `location` of the DOM event. */
+      location?: number;
+      keypad?: boolean;
+      /** The system of the operator. The daemon maps its editing shortcuts to the host. */
+      platform?: "mac" | "windows" | "linux";
     }
   | { type: "text"; text: string }
   | { type: "on_screen"; client_id: string; on_screen: boolean; focused: boolean }
@@ -85,7 +94,10 @@ export type BrowserWireEvent =
       zoom?: number;
     }
   | ({ type: "frame_meta" } & FrameMeta)
+  /** The main document is new. An older daemon also sends this in place of `page_info`. */
   | { type: "navigation" }
+  /** The title, the address, the history or the load state changed. The document is the same. */
+  | { type: "page_info" }
   | { type: "annotation_ended"; annotation_session_id: string; document_seq: number }
   | { type: "cursor"; css: string }
   | { type: "pointer"; x?: number; y?: number; active?: boolean; owner?: string; action?: string }
@@ -133,6 +145,21 @@ export type BrowserWireEvent =
   | { type: "key_report"; shortcut_id: string; used: boolean }
   | { type: "find_result"; count: number; active_index: number; truncated: boolean }
   | { type: "login_request" | "host_setup" | "error"; message?: string; code?: string };
+
+/** Removes what the daemon did not offer. Returns nothing when the message then has no meaning. */
+export function offeredInput(
+  input: BrowserWireInput,
+  offered: ReadonlySet<string>
+): BrowserWireInput | undefined {
+  if (input.type === "mouse" && input.left && !offered.has("pointer_left")) return;
+  if (input.type !== "key" || offered.has("key_details")) return input;
+  const older = { ...input };
+  delete older.repeat;
+  delete older.location;
+  delete older.keypad;
+  delete older.platform;
+  return older;
+}
 
 /** Returns nothing for a message that this client does not know. */
 export function parseBrowserEvent(data: string): BrowserWireEvent | undefined {

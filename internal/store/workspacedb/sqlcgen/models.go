@@ -117,6 +117,7 @@ type BrowserTab struct {
 	CloseReason           string         `json:"close_reason"`
 	Revision              int64          `json:"revision"`
 	Life                  int64          `json:"life"`
+	PositionJson          string         `json:"position_json"`
 }
 
 type BrowserTabGroup struct {

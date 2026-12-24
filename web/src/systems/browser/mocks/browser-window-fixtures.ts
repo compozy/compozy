@@ -1,4 +1,5 @@
 import type { BrowserChromeBarProps } from "../components/browser-chrome-bar";
+import type { BrowserChipProps } from "../hooks/use-browser-control-state";
 import type { BrowserDownloadRow } from "../lib/browser-download";
 import type { AddressSources } from "../lib/browser-address-suggestions";
 import { goneTabText, tabLimitText } from "../lib/browser-page-status";
@@ -87,16 +88,19 @@ export const downloadStates: Record<string, readonly BrowserDownloadRow[]> = {
   ],
 };
 export const stripFixtures = {
-  idle: { state: "idle" },
-  agent: { state: "agent", detail: "Loading the page" },
-  you: { state: "you" },
-  waiting: { state: "you", waiting: ["Atlas"] },
-  passive: { state: "agent", passive: true },
   login: { state: "login", host: "shop.example", detail: "Confirm your email." },
   devtools: { state: "devtools" },
-  viewer: { state: "viewer" },
-  transfer: { state: "transfer" },
 } as const;
+const reviewer = "Checkout reviewer";
+export const chipFixtures = {
+  agent: { state: "agent", agent: reviewer, onAction: noop },
+  passive: { state: "agent", agent: reviewer, passive: true, onAction: noop },
+  you: { state: "you", agent: reviewer, onAction: noop },
+  waiting: { state: "you", agent: reviewer, waiting: [reviewer], onAction: noop },
+  transfer: { state: "transfer", agent: reviewer },
+  viewer: { state: "viewer", agent: reviewer },
+  "other-person": { state: "viewer", agent: reviewer, otherPerson: true },
+} satisfies Record<string, BrowserChipProps>;
 export const noticeFixtures = {
   popup: {
     text: "This page wants to open a new tab at shop.example",
@@ -109,6 +113,8 @@ export const noticeFixtures = {
   },
   reconnecting: { text: "Reconnecting…" },
   error: { text: "Could not refresh this tab.", label: "Retry" },
+  command: { text: "The page did not answer in time." },
+  leave: { text: "You can leave now. Repeat your last action on the page." },
 };
 export const closeFailures = ["Order confirmed · Northstar", "Checkout · Northstar"];
 export const viewportFixtures = {

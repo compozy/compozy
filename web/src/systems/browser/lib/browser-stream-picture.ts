@@ -14,11 +14,15 @@ type ViewportEvent = Extract<BrowserWireEvent, { type: "viewport" }>;
 export class BrowserStreamPicture {
   /** The daemon accepts keys that name the size before a change. */
   resizeKeys = false;
+  /** The daemon maps a move or a scroll from the size before a change to the new size. */
+  resizeMotion = false;
   private paint = new AbortController();
   private painted = false;
   /** The operator saw this document, so its keys do not wait for a picture of the new size. */
   private keysReady = false;
   private meta?: FrameMeta;
+  /** Describes the picture on the canvas. A point on the canvas belongs to its size. */
+  private drawnMeta?: FrameMeta;
   private page?: BrowserFrameViewport;
   private revision = 0;
   private scale?: number;
@@ -33,8 +37,14 @@ export class BrowserStreamPicture {
   get viewport() {
     return this.page;
   }
-  get stamp() {
-    return this.meta && { revision: this.meta.revision, generation: this.meta.generation };
+
+  /** Names the page size that the input was made for. */
+  stamp({ type }: BrowserWireInput) {
+    const meta = type === "mouse" || type === "wheel" ? this.drawnMeta : this.meta;
+    if (!meta) return;
+    // The point of a passive scroll follows the tab, which has the newest size before its picture.
+    const revision = type === "passive_action" ? this.revision || meta.revision : meta.revision;
+    return { revision, generation: meta.generation };
   }
 
   invalidate({ resized = false } = {}) {
@@ -49,7 +59,9 @@ export class BrowserStreamPicture {
   reset() {
     this.invalidate();
     this.resizeKeys = false;
+    this.resizeMotion = false;
     this.meta = undefined;
+    this.drawnMeta = undefined;
     this.page = undefined;
     this.revision = 0;
     this.scale = undefined;
@@ -58,6 +70,7 @@ export class BrowserStreamPicture {
   drawn() {
     this.painted = true;
     this.keysReady = true;
+    this.drawnMeta = this.meta;
   }
 
   failed() {
@@ -103,6 +116,14 @@ export class BrowserStreamPicture {
   }
 
   accepts(input: BrowserWireInput) {
-    return this.painted || (this.keysReady && (input.type === "text" || input.type === "key"));
+    if (this.painted) return true;
+    if (!this.keysReady) return false;
+    if (input.type === "text" || input.type === "key") return true;
+    // A press waits for the picture of the new size, because its target can move.
+    const motion =
+      input.type === "mouse"
+        ? input.action === "mouseMoved" && !input.buttons
+        : input.type === "wheel" || input.type === "passive_action";
+    return motion && this.resizeMotion;
   }
 }

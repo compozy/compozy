@@ -28,7 +28,14 @@ func (m *Manager) storage(ctx context.Context, a Actor) (*workspacedb.DB, string
 	return db, filepath.Dir(db.Path()), nil
 }
 
-func (m *Manager) writeTab(ctx context.Context, t *liveTab, info *TabSnapshot, failed bool, reason tabSave) error {
+func (m *Manager) writeTab(
+	ctx context.Context,
+	t *liveTab,
+	info *TabSnapshot,
+	failed bool,
+	reason tabSave,
+	position *PagePosition,
+) error {
 	create := reason == saveNewTab
 	q, _, err := m.storage(ctx, t.owner)
 	if err != nil {
@@ -48,6 +55,7 @@ func (m *Manager) writeTab(ctx context.Context, t *liveTab, info *TabSnapshot, f
 		OwnerLoopRunID:        t.owner.LoopRunID,
 		TaintedSecretRefsJSON: "[]",
 		LastURL:               info.URL,
+		PositionJSON:          position.encode(),
 		LastURLFailed:         failed,
 		RequestedRuntime:      string(t.requestedRuntime),
 		Title:                 info.Title,
@@ -416,6 +424,7 @@ func dormantFromRow(a Actor, r workspacedb.BrowserTab) (dormantTab, error) {
 		profile:   a.ProfileID,
 		workspace: a.WorkspaceID,
 		request: OpenRequest{
+			position:       decodePosition(r.PositionJSON, r.LastURL),
 			Runtime:        RuntimeKind(r.RequestedRuntime),
 			origin:         originOf(r),
 			BrowserProfile: r.BrowserProfile, URL: r.LastURL, Viewport: v,

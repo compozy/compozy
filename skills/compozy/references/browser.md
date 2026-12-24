@@ -50,6 +50,7 @@ If the engine needs installation or host setup, report the status and operator a
 ## Inspect and act
 
 1. Use `compozy__browser_navigate` for a URL, history change or reload. Check `http_status` and `load_error`. Input can start at document commit. A replacement ends the previous readiness wait with the current URL.
+   Use Back and Forward for saved history after a wake. Saved entries use GET. Page scripts see only live history on streamed pages.
 2. Call `compozy__browser_snapshot` for the accessibility tree, visible text and generation. Check `omitted` for missing content.
    With `omitted: ["tree"]`, wrappers and text go before controls. A very long page can still lose controls at the end.
 3. Select the target by role and name. Pass its current `ref` to `compozy__browser_act` with the intended action.
@@ -147,6 +148,12 @@ Read `stream` with `compozy__browser_get`, `browser/get` or `compozy browser get
 Only a streamed tab with visible viewers returns this field. Lists omit it.
 `viewers` counts visible viewers. Other fields describe the viewer with the highest send rate.
 `fps` measures sends over five seconds. `input_p95_ms` ends at the Chromium response. Neither measures client paint.
+
+User setting `browser.stream_max_fps` accepts 1–60 (default 30). It applies immediately to local viewers.
+Remote viewers use `browser.remote.max_fps` (default 30). An explicit limit of 15 stays at 15.
+
+User setting `browser.render_density` accepts 1 or 2 (default). It applies at the next Chromium process start.
+At 100% zoom, the stream uses up to 16,777,216 pixels. Check `stream.backlogged` for a viewer that lacks credit.
 
 ## Native input and dialogs
 

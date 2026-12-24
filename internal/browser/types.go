@@ -97,6 +97,7 @@ type OpenRequest struct {
 	SessionID   *string `json:"session_id,omitempty"`
 	OpenerTabID *string `json:"opener_tab_id,omitempty"`
 	// Only restoration supplies previous display settings.
+	position       *PagePosition
 	fromPage       uint64
 	placement      tabPlacement
 	origin         TabOrigin
@@ -158,9 +159,10 @@ type TabViewer struct {
 	CanClose bool `json:"can_close"`
 }
 type TabLoadError struct {
-	Code     string `json:"code"`
-	URL      string `json:"url"`
-	RetryURL string `json:"retry_url,omitempty"`
+	Certificate *CertificateDetails `json:"certificate,omitempty"`
+	Code        string              `json:"code"`
+	URL         string              `json:"url"`
+	RetryURL    string              `json:"retry_url,omitempty"`
 }
 type StreamStats struct {
 	Viewers       int     `json:"viewers"`
@@ -179,6 +181,7 @@ type StreamStats struct {
 }
 
 type TabSnapshot struct {
+	WaitingForServer    *ServerWait   `json:"waiting_for_server,omitempty"`
 	Stream              *StreamStats  `json:"stream,omitempty"`
 	AttachCause         string        `json:"attach_cause,omitempty"`
 	HomeSessionID       string        `json:"home_session_id"`

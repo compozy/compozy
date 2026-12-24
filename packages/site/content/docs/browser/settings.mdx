@@ -160,7 +160,7 @@ A slow remote connection does not reduce the quality of a local viewer's stream.
 | Key           | Default | Behavior                                    |
 | ------------- | ------- | ------------------------------------------- |
 | `enabled`     | `true`  | Allow remote browser streaming.             |
-| `max_fps`     | `15`    | Limit the stream to 1–30 frames per second. |
+| `max_fps`     | `30`    | Limit the stream to 1–30 frames per second. |
 | `max_quality` | `60`    | Limit JPEG quality to 10–90.                |
 | `max_width`   | `1440`  | Limit frame width to 320–2560 pixels.       |
 
@@ -181,3 +181,13 @@ Native tabs, tabs without viewers and list results omit this field.
 - `capture_p95_ms`, `send_p95_ms` and `input_p95_ms` give the 95th percentile of the last 200 samples.
   Capture ends at the frame window. Send ends at the socket write. Input ends at the Chromium response.
 - `backlogged` indicates reduced quality. These measurements exclude client paint time.
+
+Set `browser.stream_max_fps` to an integer from 1 to 60. The default is 30.
+Local viewers use the new limit immediately. Remote viewers use `browser.remote.max_fps`.
+An explicit remote limit of 15 stays at 15. The previous effective default was 12.
+Only the user configuration accepts these stream settings.
+
+Set `browser.render_density` in the user configuration to `1` or `2` (default).
+The next Chromium process for each browser profile uses this value. Density 1 uses less memory and CPU.
+At 100% zoom, pictures respect the display density, width limit and 16,777,216-pixel budget.
+Only a viewer that waits 150 ms for credit receives smaller pictures. Full quality returns after 200 ms of inactivity.
