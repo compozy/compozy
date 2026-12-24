@@ -60,6 +60,18 @@ export function formatTeamTokens(tokens: number, locale: Locale): string {
   return format.format(tokens);
 }
 
+const lists = new Map<Locale, Intl.ListFormat>();
+
+/** `a, b and c` in the language of the operator. */
+export function formatTeamList(names: readonly string[], locale: Locale): string {
+  let format = lists.get(locale);
+  if (!format) {
+    format = new Intl.ListFormat(locale, { type: "conjunction" });
+    lists.set(locale, format);
+  }
+  return format.format(names);
+}
+
 /** `1 member` or `3 members`. */
 export function memberCount(count: number, locale: Locale): string {
   return count === 1

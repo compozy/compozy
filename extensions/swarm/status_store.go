@@ -149,10 +149,8 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 			&member.Unread, &mentions, &member.Wake); err != nil {
 			return err
 		}
-		if err := json.Unmarshal([]byte(mentions), &member.UnreadMentions); err != nil {
-			return err
-		}
-		if err := json.Unmarshal([]byte(runtime), &member.Runtime); err != nil {
+		if err := errors.Join(json.Unmarshal([]byte(mentions), &member.UnreadMentions),
+			json.Unmarshal([]byte(runtime), &member.Runtime)); err != nil {
 			return err
 		}
 		if len(requested) != 0 && member.Runtime != nil && member.State == stateLive {

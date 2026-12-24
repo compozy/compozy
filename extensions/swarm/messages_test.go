@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -49,6 +50,7 @@ func TestPost(t *testing.T) {
 	t.Run("Should refill a participant's post budget after two seconds", testPostRate)
 	t.Run("Should cap newly reserved wakes for members and exempt the operator", testWakeLimit)
 	t.Run("Should post as the selected member and keep the operator as its reporter [IT-006]", testPostAsMember)
+	t.Run("Should store the panel as the source of a composer message, also after a retry [IT-006]", testPanelPost)
 }
 
 func testConcurrentAppend(t *testing.T) {
@@ -556,6 +558,60 @@ func testPostAsMember(t *testing.T) {
 	}
 	if got := page.Messages[1]; got.Seq != plain.Seq || got.Author.Kind != roleOperator || got.Via != "" {
 		t.Fatalf("CLI post = %+v", got)
+	}
+}
+
+func testPanelPost(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	question := requirePost(t, memberCall(c, "api"), postInput{
+		Text: "@operator Which port?", Kind: kindQuestion, RequestID: "ask",
+	})
+	operator := operatorCall(c, "sess-lead")
+	source, err := panelRead(t.Context(), operator, panelReadInput{SessionID: "sess-lead"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(composer contracts.PanelBlock, invocation, text string) feedMessage {
+		t.Helper()
+		if composer.Submit == nil || composer.Submit.Field != fieldText {
+			t.Fatalf("composer = %+v", composer)
+		}
+		arguments := maps.Clone(composer.Submit.Action.Input)
+		arguments[fieldText] = panelJSON(composer.Text + text)
+		wire, err := json.Marshal(arguments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var in postInput
+		if err := json.Unmarshal(wire, &in); err != nil {
+			t.Fatal(err)
+		}
+		caller := operator
+		caller.invocation = invocation
+		first, retry := requirePost(t, caller, in), requirePost(t, caller, in)
+		if first.Seq != retry.Seq {
+			t.Fatalf("a retry added message %d after %d", retry.Seq, first.Seq)
+		}
+		page, err := read(t.Context(), c, readInput{Seq: &first.Seq})
+		if err != nil || len(page.Messages) != 1 || page.Messages[0].Via != viaPanel {
+			t.Fatalf("message from a composer = %+v, %v", page, err)
+		}
+		return page.Messages[0]
+	}
+	needs := findSwarmPanelBlock(source.Tree.Tabs, needsList)
+	if needs == nil || len(needs.Groups[0].Rows) != 1 || needs.Groups[0].Rows[0].Code != needQuestion {
+		t.Fatalf("open question = %+v", needs)
+	}
+	answer := send(needs.Groups[0].Rows[0].Detail[0], "answer", "Port 4000")
+	if answer.ReplyTo != question.Seq || answer.Text != "@api Port 4000" {
+		t.Fatalf("answer = %+v", answer)
+	}
+	messages := slices.IndexFunc(source.Tree.Tabs, func(tab contracts.PanelTab) bool { return tab.ID == messagesTab })
+	send(source.Tree.Tabs[messages].Blocks[1], "composer", "Continue")
+	status, err := readStatus(t.Context(), c.db, id)
+	if err != nil || len(status.questions) != 0 {
+		t.Fatalf("questions after the answer = %+v, %v", status.questions, err)
 	}
 }
 

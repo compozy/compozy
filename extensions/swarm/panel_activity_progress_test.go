@@ -359,13 +359,22 @@ func testPanelReplayRetirement(t *testing.T) {
 func assertFocusedPanelMessages(t *testing.T, tree contracts.Panel, want ...int64) {
 	t.Helper()
 	feed := messagesBlock(tree)
-	if feed == nil || feed.Window == nil || len(feed.Items) != len(want) {
+	if feed == nil || feed.Window == nil {
 		t.Fatalf("messages feed = %+v, want %v", feed, want)
 	}
-	for i, seq := range want {
-		if item := feed.Items[i]; item.Number == nil || *item.Number != seq {
-			t.Fatalf("messages feed = %+v, want %v", feed.Items, want)
+	// A fold row covers consecutive messages, so the view still has each of them.
+	var covered []int64
+	for i := range feed.Items {
+		item := &feed.Items[i]
+		if item.Kind == itemFold && item.Last-item.First+1 != int64(item.Count) {
+			t.Fatalf("fold row %+v does not cover consecutive messages", item)
 		}
+		for seq := itemFirst(item); seq <= itemLast(item); seq++ {
+			covered = append(covered, seq)
+		}
+	}
+	if !slices.Equal(covered, want) {
+		t.Fatalf("messages feed covers %v, want %v", covered, want)
 	}
 }
 
@@ -427,6 +436,33 @@ func TestRunSummary(t *testing.T) {
 		}
 		if !maps.Equal(shown, limits) {
 			t.Fatalf("limits of the lanes = %v, want %v", shown, limits)
+		}
+	})
+	t.Run("Should show the run only after the first turn [UT-009]", func(t *testing.T) {
+		t.Parallel()
+		c, id, _ := messageFixture(t, "api")
+		shown := func() bool {
+			t.Helper()
+			r, err := readStatus(t.Context(), c.db, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.run, err = loadRunFacts(t.Context(), c.db, &r, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			_, run := runBlock(&r, runTimeline)
+			if _, split := timeSplitBlock(&r); split && !run {
+				t.Fatal("the time split has no run")
+			}
+			return run
+		}
+		if shown() {
+			t.Fatal("a swarm without a turn has a run block")
+		}
+		applySQL(t, c.db, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at)
+			VALUES (?, 'api', 'first', '2026-12-09T20:00:00Z', '2026-12-09T20:05:00Z')`, id)
+		if !shown() {
+			t.Fatal("a swarm with a turn has no run block")
 		}
 	})
 	t.Run("Should divide the time of overlapping turns and a wait [UT-009]", func(t *testing.T) {

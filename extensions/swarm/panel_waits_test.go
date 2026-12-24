@@ -1,15 +1,11 @@
 package swarm
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
-	"github.com/compozy/compozy/sdk/go/panel"
 )
 
 func testPanelWaits(t *testing.T) {
@@ -33,112 +29,44 @@ func testPanelWaits(t *testing.T) {
 			('other',12,'member','api','blocked','@lead elsewhere',?2,'["lead"]'),
 			('other',16,'member','api','blocked','@lead later',?2,'["lead"]')`, id, at)
 
-	rows := panelWaitRows(t, c, id)
-	if len(rows) != 3 || rows[0].ID != "waiting-api" || rows[0].SessionID != "sess-api" {
-		t.Fatalf("wait rows = %+v", rows)
+	edge := func(from, to, ref string) contracts.PanelEdge {
+		return contracts.PanelEdge{From: from, To: to, Weight: 1, Since: at, Ref: ref}
 	}
-	evidence := rows[0].Detail
-	if len(evidence) != 4 || evidence[0].ID != "wait-targets-api" ||
-		!slices.Equal(waitNames(&evidence[0]), []string{"qa"}) ||
-		evidence[1].ID != "wait-report-api" || len(evidence[1].Spans) != 2 ||
-		evidence[1].Spans[0].Type != panelSpanTab || evidence[1].Spans[0].ID != messagesTab ||
-		evidence[1].Spans[0].Ref != "12" || strings.TrimSpace(evidence[1].Spans[1].Text) != "@checks verify @qa" ||
-		evidence[2].ID != "wait-time-api" || evidence[2].Text != at {
-		t.Fatalf("report evidence = %+v", evidence)
+	outside := edge("docs", "api", "14")
+	status := requireWaitEdges(t, c, id, edge("api", "qa", "12"), edge("qa", "api", "13"), outside)
+	if got := stateSentence(status, 0); got != "api and qa wait for each other." {
+		t.Fatalf("sentence of a mutual wait = %q", got)
 	}
-	for _, row := range rows[:2] {
-		if len(row.Detail) != 4 || row.Detail[3].ID != "wait-cycle-"+row.Title ||
-			!slices.Equal(waitNames(&row.Detail[3]), []string{"api", "qa"}) {
-			t.Fatalf("missing mutual reports for %s: %+v", row.Title, row.Detail)
-		}
-	}
-	if len(rows[2].Detail) != 3 || !slices.Equal(waitNames(&rows[2].Detail[0]), []string{"api"}) {
-		t.Fatalf("outside reporter joined the cycle: %+v", rows[2])
-	}
-	assertWaitLifecycle(t, c, id)
-}
-
-func waitNames(block *contracts.PanelBlock) []string {
-	var names []string
-	for _, span := range block.Spans {
-		if span.Type == panelSpanMention {
-			names = append(names, span.Name)
-		}
-	}
-	return names
-}
-
-func panelWaitRows(t *testing.T, c call, id string) []contracts.PanelRow {
-	t.Helper()
-	status, err := readStatus(t.Context(), c.db, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	blocks := panelOverview(&status, operatorAttention(&status))
-	for i := range blocks {
-		block := &blocks[i]
-		if block.ID == waitingChainID && len(block.Groups) == 1 {
-			return block.Groups[0].Rows
-		}
-	}
-	return nil
-}
-
-func assertWaitLifecycle(t *testing.T, c call, id string) {
-	t.Helper()
 	applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, author_kind, author_name, kind, text)
 		VALUES (?1,16,'member','api','done','Fixed')`, id)
 	applySQL(t, c.db, `UPDATE members SET done_summary_seq = 16, assignment_state = 'open'
 		WHERE swarm_id = ? AND name = 'api'`, id)
 	applySQL(t, c.db, "UPDATE swarms SET state = 'paused' WHERE id = ?", id)
-	if rows := panelWaitRows(t, c, id); len(rows) != 2 || rows[0].Title != "qa" || len(rows[0].Detail) != 3 {
-		t.Fatalf("reopened assignment revived an old cycle: %+v", rows)
+	status = requireWaitEdges(t, c, id, edge("qa", "api", "13"), outside)
+	if cycles := waitCycles(status.Members); len(cycles) != 0 {
+		t.Fatalf("reopened assignment revived an old cycle: %v", cycles)
 	}
 	applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, author_kind, author_name, kind, text)
 		VALUES (?,17,'member','qa','note','Continued without the receipt')`, id)
-	if rows := panelWaitRows(t, c, id); len(rows) != 1 || rows[0].Title != "docs" {
-		t.Fatalf("ended wait remained: %+v", rows)
-	}
+	requireWaitEdges(t, c, id, outside)
+	applySQL(t, c.db, "UPDATE swarms SET state = 'finished' WHERE id = ?", id)
+	requireWaitEdges(t, c, id)
+	applySQL(t, c.db, "UPDATE swarms SET state = 'paused' WHERE id = ?", id)
 	applySQL(t, c.db, "UPDATE members SET state = 'retired' WHERE swarm_id = ? AND name = 'api'", id)
-	if rows := panelWaitRows(t, c, id); len(rows) != 0 {
-		t.Fatalf("retired target remained: %+v", rows)
-	}
+	requireWaitEdges(t, c, id)
 }
 
-func testPanelWaitBudget(t *testing.T) {
-	t.Parallel()
-	r := statusResult{State: stateOpen, Members: []memberSummary{
-		{Name: "qa", State: stateLive, BlockedOn: []string{"api"}, blockedSeq: 18,
-			blockedAt: "2026-12-11T13:30:00Z", blockedText: "@api " + strings.Repeat("日", 100)},
-	}}
-	tree := panel.New(panel.Tabs(panel.Tab(overviewTab, "Overview", panelOverview(&r, swarmAttention{})...),
-		panel.Tab(progressTab, "Progress", panel.Text(contracts.PanelBlock{Text: "Capture"}))))
-	raw, err := json.Marshal(tree)
+func requireWaitEdges(t *testing.T, c call, id string, want ...contracts.PanelEdge) *statusResult {
+	t.Helper()
+	status, err := readStatus(t.Context(), c.db, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reduced, err := limitSwarmPanel(tree, len(raw)-1, overviewTab, "en")
-	if err != nil {
-		t.Fatal(err)
+	block, shown := waitsBlock(&status, waitsMap)
+	if shown != (len(want) > 0) || !slices.Equal(block.Edges, want) {
+		t.Fatalf("wait edges = %+v, want %+v", block.Edges, want)
 	}
-	wait := findSwarmPanelBlock(reduced.Tabs, waitingChainID)
-	if wait == nil || len(wait.Groups) != 1 || len(wait.Groups[0].Rows) != 1 ||
-		len(wait.Groups[0].Rows[0].Detail) != 0 || wait.Groups[0].Rows[0].Subtitle != "waits on api" ||
-		panelTabWasReduced(reduced, progressTab) {
-		t.Fatalf("reduced tree = %+v", reduced)
-	}
-	original := findSwarmPanelBlock(tree.Tabs, waitingChainID)
-	if original == nil || len(original.Groups[0].Rows[0].Detail) != 3 {
-		t.Fatal("budget reduction changed the original evidence")
-	}
-	excerpt := original.Groups[0].Rows[0].Detail[1].Spans[1].Text
-	if !utf8.ValidString(excerpt) || len(strings.TrimSpace(excerpt)) > 160 {
-		t.Fatalf("invalid or unbounded excerpt: %q", excerpt)
-	}
-	r.State = stateFinished
-	if rows := waitingChain(&r); len(rows) != 0 {
-		t.Fatalf("finished swarm still reports current waits: %+v", rows)
-	}
+	return &status
 }
 
 func TestFeedWaits(t *testing.T) {

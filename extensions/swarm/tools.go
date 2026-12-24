@@ -287,6 +287,24 @@ func registerLifecycleTools(ext *sdk.Extension, p *provider) error {
 		register(ext, p, "stop",
 			"Pause the swarm, hold wakes, and stop all running member turns.",
 			control, false, stop),
+		registerResultTools(ext, p),
+		register(ext, p, "limits",
+			"Read or change live-member, token-spend, or helper limits for this open or paused swarm.",
+			json.RawMessage(schemaObjectStart+`"properties":{`+operatorSwarmID+`,`+
+				`"live_members":{"type":"integer"`+schemaBounds(1, maxLiveMembers)+`,"description":"New maximum live and adding members `+
+				`for this swarm, from 1 to 64 and at least the current occupied count."},`+
+				`"spend_tokens":{"type":["integer","null"],"minimum":1,"description":"New token cap for this `+
+				`swarm as a positive integer, or null to clear the cap. Swarm pauses when known usage `+
+				`reaches this cap."},`+
+				`"helpers":{"type":"boolean","description":"Set true to let live members in this swarm `+
+				`add helpers, or false to disable helpers."}}}`),
+			false, changeLimits),
+	)
+}
+
+// registerResultTools declares how a swarm ends and what the operator does with the end.
+func registerResultTools(ext *sdk.Extension, p *provider) error {
+	return errors.Join(
 		register(ext, p, "finish",
 			"Close the swarm, retire remaining members, record the result, and leave the feed read-only. "+
 				"Give outcome, result, links, proof and left, so the operator sees what the swarm delivered.",
@@ -318,16 +336,5 @@ func registerLifecycleTools(ext *sdk.Extension, p *provider) error {
 				`"handled":{"type":"boolean","description":"Set true to mark the item as handled, or false to open it `+
 				`again."}}}`),
 			false, markHandled),
-		register(ext, p, "limits",
-			"Read or change live-member, token-spend, or helper limits for this open or paused swarm.",
-			json.RawMessage(schemaObjectStart+`"properties":{`+operatorSwarmID+`,`+
-				`"live_members":{"type":"integer"`+schemaBounds(1, maxLiveMembers)+`,"description":"New maximum live and adding members `+
-				`for this swarm, from 1 to 64 and at least the current occupied count."},`+
-				`"spend_tokens":{"type":["integer","null"],"minimum":1,"description":"New token cap for this `+
-				`swarm as a positive integer, or null to clear the cap. Swarm pauses when known usage `+
-				`reaches this cap."},`+
-				`"helpers":{"type":"boolean","description":"Set true to let live members in this swarm `+
-				`add helpers, or false to disable helpers."}}}`),
-			false, changeLimits),
 	)
 }
