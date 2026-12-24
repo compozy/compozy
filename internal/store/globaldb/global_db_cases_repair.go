@@ -180,7 +180,12 @@ func (r *caseRepair) closeFact(ctx context.Context, fact *sqlcgen.CaseFact, notA
 	); err != nil {
 		return err
 	}
-	return r.q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: fact.CaseID, UpdatedAt: at})
+	updated := at
+	if notApplicable {
+		// Nothing was written, so the case keeps the time of its last update.
+		updated = ""
+	}
+	return r.q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: fact.CaseID, UpdatedAt: updated})
 }
 
 func (r *caseRepair) subagentStatus(ctx context.Context, fact *sqlcgen.CaseFact, sourceID string) (bool, error) {

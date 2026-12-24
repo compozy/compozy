@@ -6,12 +6,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// caseStreamAccessInterval bounds how long an idle stream trusts its last access decision. Each decision
-// about another workspace leaves an audit record, so an idle stream does not ask every second.
+// caseStreamAccessInterval bounds how long a stream with nothing to send trusts its last access decision.
+// Each decision about another workspace leaves an audit record, so the stream asks again only before it
+// sends a frame, or after this time. A new grant can miss the changes of that time: the next one arrives.
 const caseStreamAccessInterval = 30 * time.Second
 
 func (h *BaseHandlers) StreamCases(c *gin.Context) {
-	if _, ok := h.caseAccess(c); !ok {
+	access, ok := h.caseAccess(c)
+	if !ok {
 		return
 	}
 	service := h.caseService()
@@ -39,21 +41,23 @@ func (h *BaseHandlers) StreamCases(c *gin.Context) {
 		case <-h.StreamDoneChannel():
 			return
 		case <-ticker.C:
-			head, err := service.ChangeHead(c.Request.Context())
+			changes, next, err := service.Changes(c.Request.Context(), access, position)
 			if err != nil {
 				h.logSSEWriteFailure(caseChangedEvent, err)
 				return
 			}
-			if head == position && time.Since(checked) < caseStreamAccessInterval {
+			if len(changes) == 0 && time.Since(checked) < caseStreamAccessInterval {
+				position = next
 				continue
 			}
 			checked = time.Now()
 			// The stream is open, so a lost access only ends it: an error body would corrupt the frames.
-			access, denied := h.resolveCaseAccess(c)
+			fresh, denied := h.resolveCaseAccess(c)
 			if denied != nil {
 				return
 			}
-			changes, next, err := service.Changes(c.Request.Context(), access, position)
+			access = fresh
+			changes, next, err = service.Changes(c.Request.Context(), access, position)
 			if err != nil {
 				h.logSSEWriteFailure(caseChangedEvent, err)
 				return

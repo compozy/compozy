@@ -60,12 +60,13 @@ func TestCaseHistoryRoutes(t *testing.T) {
 		if line, err := reader.ReadString('\n'); err != nil || !strings.Contains(line, "ready") {
 			t.Fatalf("first line=%q err=%v", line, err)
 		}
-		// A change makes the stream ask for access again at the next tick.
+		// A change that the session could read makes the stream ask for access again before the frame.
 		db, ok := fixture.Handlers.SessionCatalog.(*globaldb.GlobalDB)
 		if !ok {
 			t.Fatalf("SessionCatalog = %T", fixture.Handlers.SessionCatalog)
 		}
-		if _, err := db.DB().ExecContext(ctx, "UPDATE cases SET revision = revision + 1"); err != nil {
+		if _, err := db.DB().
+			ExecContext(ctx, "UPDATE cases SET workspace_id = 'workspace', revision = revision + 1"); err != nil {
 			t.Fatal(err)
 		}
 		rest, err := io.ReadAll(reader)
