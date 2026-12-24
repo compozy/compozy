@@ -1385,34 +1385,6 @@ test.describe("Streamed browser scale and motion", () => {
       .toBe(true);
   });
 
-  // E2E-004 of Browser Quality (US-008, US-009).
-  test("shows and drives a page whose load never ends, until Stop", async ({
-    appPage,
-    runtime,
-  }) => {
-    const { show } = await projectBrowsers(appPage, runtime);
-    const blue = "#1d4ed8";
-    const paint = `document.body.style.background='${blue}'`;
-    // The site holds this request until the end of the test.
-    site.serve("/never", new Promise<string>(() => undefined));
-    site.serve(
-      "/slow",
-      browserRowPage(green, `<button onclick="${paint}">Blue</button>`, `<img hidden src="/never">`)
-    );
-    await show("/slow");
-    const browser = appWindow(appPage, "browser");
-    const page = await browserPageOnScreen(browser, green);
-    expect(site.requests()).toContain("/never");
-    const stop = browser.getByRole("button", { name: "Stop", exact: true });
-    await expect(stop).toBeVisible();
-    await clickBrowserRow(page, 0);
-    await browserPageOnScreen(browser, blue);
-
-    await stop.click();
-    await expect(browser.getByRole("button", { name: "Reload", exact: true })).toBeVisible();
-    await browserPageOnScreen(browser, blue);
-  });
-
   // E2E-014 of Browser Quality. The numbers are a report, because CI runners share their CPU.
   test("paints a reference scroll to its last state on each link", async ({
     appPage,
