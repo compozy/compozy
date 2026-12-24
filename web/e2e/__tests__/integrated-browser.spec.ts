@@ -1469,9 +1469,10 @@ test.describe("Streamed browser scale and motion", () => {
   }, testInfo) => {
     const { browsers, show } = await projectBrowsers(appPage, runtime);
     await installStreamTrace(appPage);
+    const slowLink = "link-120ms-20mbit";
     const runs = [
       { name: "local", conditions: {} },
-      { name: "link-120ms-20mbit", conditions: { latencyMs: 60, megabitsPerSecond: 20 } },
+      { name: slowLink, conditions: { latencyMs: 60, megabitsPerSecond: 20 } },
       { name: "slow-decode", conditions: { decodeMs: 60 } },
       { name: "two-viewers", conditions: {}, watched: true },
     ];
@@ -1496,7 +1497,7 @@ test.describe("Streamed browser scale and motion", () => {
         reports[name] = report;
         expect(report.painted).toBeGreaterThan(0);
         // Only a late link can reduce the density. The check is soft, so the report stays complete.
-        if (name === "local") {
+        if (name !== slowLink) {
           const { width } = await devicePixels(page);
           expect.soft(Math.abs(report.pictureWidth.min - width)).toBeLessThanOrEqual(2);
           expect.soft(Math.abs(report.pictureWidth.max - width)).toBeLessThanOrEqual(2);
