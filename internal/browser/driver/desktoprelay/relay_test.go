@@ -984,6 +984,9 @@ func TestRelay(t *testing.T) {
 				time.Since(start) != browser.DrainTimeout {
 				t.Fatal("dirty driver admitted")
 			}
+			if e := <-s.frames; e.Type != "fence_drain" || e.Epoch != 3 {
+				t.Fatal(e)
+			}
 			if d.Call(t.Context(), "", 3, "Runtime.evaluate", nil, nil) == nil {
 				t.Fatal("late drain admitted a mutation")
 			}
