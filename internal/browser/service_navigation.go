@@ -285,6 +285,7 @@ func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
 type tabNavigation struct {
 	openWait        context.CancelCauseFunc
 	paint           *paintFence
+	paintOrder      uint64
 	blankDocument   uint64
 	certificates    tabCertificates
 	wait            *serverRetry

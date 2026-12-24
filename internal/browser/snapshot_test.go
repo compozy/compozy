@@ -116,7 +116,7 @@ func TestFormatSnapshot(t *testing.T) {
 			}
 		}
 	})
-	t.Run("Should request CSS pixels only for agent images on a dense display", func(t *testing.T) {
+	t.Run("Should preserve agent and saved image sizes on a dense headless display", func(t *testing.T) {
 		t.Parallel()
 		img := image.NewRGBA(image.Rect(0, 0, 640, 480))
 		corners := []image.Point{{0, 0}, {639, 479}}
@@ -144,10 +144,16 @@ func TestFormatSnapshot(t *testing.T) {
 		}}
 		stream := testInputStream(t, AttachRead, page)
 		stream.tab.info.Scale = 2
+		stream.tab.info.Runtime = RuntimeHeadless
 		stream.tab.info.Viewport = Viewport{Mode: viewportFill, Width: 640, Height: 480}
 		stream.tab.vault.set(stream.tab.id, vaultTab{refs: []string{"vault:browser/test"}})
 		data, err := stream.tab.capture(t.Context(), 1)
 		requireOK(t, err)
+		saved, err := stream.tab.capture(t.Context(), 0)
+		requireOK(t, err)
+		if !bytes.Equal(saved, data) {
+			t.Fatal("A saved PNG at default zoom changed the masked image.")
+		}
 		masked, err := png.Decode(bytes.NewReader(data))
 		requireOK(t, err)
 		for _, p := range corners {

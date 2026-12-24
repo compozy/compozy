@@ -1133,6 +1133,7 @@ func TestBrowserInteractions(t *testing.T) {
 			t,
 			stream.Handle(ctx, []byte(`{"type":"on_screen","client_id":"copy","on_screen":true,"focused":true}`)),
 		)
+		nextStreamPicture(t, ctx, stream, false)
 		var point struct{ X, Y float64 }
 		requireOK(t, stream.tab.read(ctx, `(() => {
 		 const r = document.querySelector("button").getBoundingClientRect();

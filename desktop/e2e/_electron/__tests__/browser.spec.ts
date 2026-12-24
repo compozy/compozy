@@ -1139,16 +1139,14 @@ test.describe("A page that the app hosts", () => {
       const desktop = await launchDesktop({ environment: foreground });
       const { browser, pages, product } = await openWorkspacePages(desktop, server, "/orders");
       const [tab = ""] = pages;
-      const dialog = product.getByRole("dialog", {
-        name: `Sign in to ${new URL(server.url("/")).host}`,
-      });
-      const username = dialog.getByRole("textbox", { name: "Username" });
-      const password = dialog.getByLabel("Password", { exact: true });
-      const signIn = async (secret: string) => {
+      const prompt = { name: `Sign in to ${new URL(server.url("/")).host}` };
+      const dialog = product.getByRole("dialog", prompt);
+      const signIn = async (secret: string, shown = dialog) => {
+        const username = shown.getByRole("textbox", { name: "Username" });
         await expect(username).toHaveValue("");
         await username.fill("ada");
-        await password.fill(secret);
-        await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
+        await shown.getByLabel("Password", { exact: true }).fill(secret);
+        await shown.getByRole("button", { name: "Sign in", exact: true }).click();
       };
 
       await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -1164,6 +1162,21 @@ test.describe("A page that the app hosts", () => {
       await expect.poll(text).toBe("Order 817");
       await expect(dialog).toHaveCount(0);
       expect(answers.filter(Boolean)).toEqual(["ada:wrong horse", "ada:correct horse"]);
+
+      // The app forgets the credentials, so the saved page asks for them before it has a document.
+      await desktop.closeShell();
+      await desktop.cli(["daemon", "stop"]);
+      const restarted = await launchDesktop({ home: desktop.home, environment: foreground });
+      const shell = await restarted.product();
+      const runtime = desktopRuntime(restarted, shell);
+      await waitForDesktopPages(runtime);
+      await shell.goto(runtime.url(`/browser/${tab}`), { waitUntil: "domcontentloaded" });
+      await focusProduct(restarted, shell);
+      await signIn("correct horse", shell.getByRole("dialog", prompt));
+      const restored = await showDesktopPage(shell, appWindow(shell, "browser"), tab, "/orders");
+      expect(await inPage<string>(restarted, restored, "document.body.textContent")).toBe(
+        "Order 817"
+      );
     } finally {
       await server.close();
     }

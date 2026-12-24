@@ -41,9 +41,18 @@ func (c *Client) subscribe(ctx context.Context, filter eventFilter, size int) (<
 	return ch, nil
 }
 
+// EventOrder reports the last event received across both subscription types.
+func (c *Client) EventOrder() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.eventOrder
+}
+
 // A picture never consumes a slot reserved for ordered target and guard events.
 // The read loop is the sole sender. Cancellation closes channels under the same lock.
 func (c *Client) publishLocked(e Event) error {
+	c.eventOrder++
+	e.Order = c.eventOrder
 	for ch, filter := range c.subscribers {
 		if filter.latest {
 			if filter.session != e.SessionID || filter.method != e.Method {
