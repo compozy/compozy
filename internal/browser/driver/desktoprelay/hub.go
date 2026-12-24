@@ -101,6 +101,7 @@ type Relay struct {
 	bindings                map[pageKey]authorization
 	drivers                 map[pageKey]*Driver
 	lastGen                 map[string]uint64
+	chromeReads             map[string]chan<- *ChromeFiles
 }
 
 func reject(code browser.ErrorCode) *browser.Error {

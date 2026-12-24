@@ -5,6 +5,7 @@ import { AGENTS_BROWSER_PROFILE, browserProfileName } from "./browser-profile-na
 
 const PROMPT_REQUIRED = "browser_login_import_prompt_required";
 const KEYCHAIN_DENIED = "browser_import_keychain_denied";
+const FILE_ACCESS = "browser_import_file_access";
 const EMPTY_SOURCE = "browser_import_empty";
 const BUSY = "browser_login_import_busy";
 
@@ -45,9 +46,12 @@ export function promptWasDenied(failure: BrowserLoginImportFailure | undefined) 
   return failure?.code === KEYCHAIN_DENIED;
 }
 
+export function folderIsBlocked(failure: BrowserLoginImportFailure | undefined) {
+  return failure?.code === FILE_ACCESS;
+}
+
 const FINAL_FAILURES = new Set([
   "browser_cookie_import_disabled",
-  "browser_import_file_access",
   "browser_import_format_unknown",
   "browser_login_import_custom_browser",
   "browser_login_import_local_only",
@@ -76,7 +80,7 @@ export function loginImportFailureText(
         : m.browser_login_import_empty({}, { locale });
     case BUSY:
       return m.browser_login_import_busy({}, { locale });
-    case "browser_import_file_access":
+    case FILE_ACCESS:
       return m.browser_login_import_file_access({}, { locale });
     case "browser_import_format_unknown":
       return m.browser_login_import_format_unknown({}, { locale });

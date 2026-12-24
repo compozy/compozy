@@ -104,6 +104,7 @@ function renderPage({
   removed = [],
   retried = [],
   siteReads = [],
+  promptRequired = false,
 }: {
   named?: number;
   agents?: boolean;
@@ -120,6 +121,8 @@ function renderPage({
   retried?: BrowserLoginRemoval[];
   /** Each read of the site list waits for the next of these. */
   siteReads?: Promise<void>[];
+  /** A change of the import needs the announced macOS prompt. */
+  promptRequired?: boolean;
 } = {}) {
   let profiles = [
     { ...profile("default"), name: "Default" },
@@ -203,6 +206,8 @@ function renderPage({
       status = imported ?? status;
     }
     if (path.startsWith(loginsPath)) {
+      if (method === "PATCH" && promptRequired && !body.prompt_announced)
+        return Response.json({ code: "browser_login_import_prompt_required" }, { status: 409 });
       if (method === "DELETE") {
         const retries = url.searchParams.get("outstanding") === "true";
         const answer = (retries ? retried : removed).shift() ?? removal;
@@ -503,7 +508,7 @@ describe("BrowserSettingsPage", () => {
     ["protection_missing", /cannot protect the imported logins/, null],
     ["source_missing", /The Chrome profile Northstar does not exist/, "Try again"],
     ["format_unknown", /needs an update to read this version of Chrome/, "Try again"],
-    ["file_access", /cannot read Chrome on this Mac/, "Try again"],
+    ["file_access", /macOS does not let CompozyOS read Chrome/, "Try again"],
   ] as const)(
     "Should show why the sync is paused for %s, with only its own action",
     async (paused_reason, reason, action) => {
@@ -518,6 +523,12 @@ describe("BrowserSettingsPage", () => {
       expect(screen.getByText(reason)).toBeInTheDocument();
       for (const name of ["Allow sync", "Import from Chrome", "Try again"])
         if (name !== action) expect(screen.queryByRole("button", { name })).toBeNull();
+      const settings = screen.queryByRole("button", { name: "Open System Settings" });
+      expect(settings?.getAttribute("href")).toBe(
+        paused_reason === "file_access"
+          ? "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"
+          : undefined
+      );
       // The operator reads the notice before each click that can open the macOS prompt.
       const asks = action === "Allow sync" || action === "Import from Chrome";
       expect(screen.queryAllByText(/^macOS will ask once/)).toHaveLength(asks ? 1 : 0);
@@ -539,6 +550,17 @@ describe("BrowserSettingsPage", () => {
       await waitFor(() => expect(writes).toMatchObject([expected]));
     }
   );
+
+  it("Should keep the link to the macOS settings when a retry needs the macOS prompt", async () => {
+    const { user } = renderPage({
+      logins: importedLoginStatusFixture({ state: "paused", paused_reason: "file_access" }),
+      promptRequired: true,
+    });
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: "Allow sync" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open System Settings" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
 
   it.each([[false], [undefined]])(
     "Should let the operator choose the sites again after a lost key when all_sites is %s",

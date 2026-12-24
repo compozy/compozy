@@ -1,4 +1,7 @@
 import type { EventEmitter } from "node:events";
+import { chmod, mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { rootCertificates } from "node:tls";
 import { session, dialog } from "electron";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -92,6 +95,118 @@ it.each([true, false])("retries a refused checkpoint once, then reports %s", asy
     f.receive({ type: "cookie_checkpoint_res", request_id: request.request_id, ok: answer });
   }
   await expect(save).resolves.toBe(ok);
+});
+
+describe.skipIf(process.platform === "win32")("Chrome files", () => {
+  async function chromeHome() {
+    const home = await mkdtemp(join(tmpdir(), "compozy-chrome-"));
+    vi.stubEnv("HOME", home);
+    const root = join(home, "Library", "Application Support", "Google", "Chrome");
+    await mkdir(join(root, "Default"), { recursive: true });
+    await writeFile(join(root, "Local State"), "{}");
+    onTestFinished(async () => {
+      vi.unstubAllEnvs();
+      await chmod(root, 0o700);
+      await rm(home, { recursive: true, force: true });
+    });
+    return root;
+  }
+
+  async function ask(f: ReturnType<typeof fixture>, chrome_files: Record<string, unknown>) {
+    f.receive({ type: "chrome_files_req", request_id: "read", chrome_files });
+    const answer = await f.next();
+    expect(answer).toMatchObject({ type: "chrome_files_res", request_id: "read" });
+    return answer.chrome_files;
+  }
+
+  it("gives the daemon the profile list and one consistent copy of the store", async () => {
+    const root = await chromeHome();
+    const f = fixture(["chrome_files"]);
+    expect(await ask(f, { operation: "profiles" })).toEqual({
+      folders: ["Default"],
+      files: { "Local State": Buffer.from("{}").toString("base64") },
+    });
+    const copy = { operation: "copy", profile: "Default" };
+    expect(await ask(f, copy)).toEqual({ failure: "empty" });
+    await writeFile(join(root, "Default", "Cookies"), "old");
+    await writeFile(join(root, "Default", "Cookies-wal"), Buffer.from([0, 255]));
+    const files = {
+      Cookies: Buffer.from("old").toString("base64"),
+      "Cookies-wal": Buffer.from([0, 255]).toString("base64"),
+    };
+    const version = expect.stringMatching(/^3:\d+;-;2:\d+;$/u);
+    expect(await ask(f, copy)).toEqual({ version, files });
+    expect(await ask(f, { ...copy, operation: "version" })).toEqual({ version });
+
+    // Chrome moves the store and leaves the marker.
+    await mkdir(join(root, "Default", "Network"));
+    await writeFile(join(root, "Default", "Network", "Cookies"), "moved");
+    await writeFile(join(root, "Default", "Network", "NetworkDataMigrated"), "");
+    expect(await ask(f, copy)).toMatchObject({
+      files: { Cookies: Buffer.from("moved").toString("base64") },
+    });
+  });
+
+  it.each([
+    [{ operation: "copy", profile: "Profile 9" }, "missing"],
+    [{ operation: "copy", profile: "../Chrome/Default" }, "missing"],
+    [{ operation: "copy" }, "missing"],
+    [{ operation: "delete", profile: "Default" }, "failed"],
+  ])("refuses %j", async (request, failure) => {
+    await chromeHome();
+    expect(await ask(fixture(["chrome_files"]), request)).toEqual({ failure });
+  });
+
+  it("follows no link out of the Chrome folder", async () => {
+    const root = await chromeHome();
+    const outside = join(dirname(root), "Outside");
+    await mkdir(outside);
+    await writeFile(join(outside, "Cookies"), "private");
+    await symlink(outside, join(root, "Linked"));
+    await symlink(join(root, "Default"), join(root, "Inside"));
+    await symlink(join(outside, "Cookies"), join(root, "Default", "Cookies"));
+    const f = fixture(["chrome_files"]);
+    for (const profile of ["Linked", "Default"])
+      for (const operation of ["copy", "version"])
+        expect(await ask(f, { operation, profile })).toEqual({ failure: "missing" });
+    const { folders } = (await ask(f, { operation: "profiles" })) as { folders: string[] };
+    expect(folders.toSorted()).toEqual(["Default", "Inside"]);
+    await rename(join(root, "Local State"), join(outside, "Local State"));
+    await symlink(join(outside, "Local State"), join(root, "Local State"));
+    expect(await ask(f, { operation: "profiles" })).toEqual({ failure: "missing" });
+  });
+
+  it("sends large copies one at a time and keeps the relay open", async () => {
+    const root = await chromeHome();
+    await writeFile(join(root, "Default", "Cookies"), Buffer.alloc(26 * 1024 * 1024));
+    const f = fixture(["chrome_files"]);
+    const sent: (() => void)[] = [];
+    const write = f.stream._write.bind(f.stream);
+    vi.spyOn(f.stream, "_write").mockImplementation((data, encoding, done) =>
+      write(data, encoding, () => sent.push(done))
+    );
+    const chrome_files = { operation: "copy", profile: "Default" };
+    f.receive({ type: "chrome_files_req", request_id: "first", chrome_files });
+    f.receive({ type: "chrome_files_req", request_id: "second", chrome_files });
+    expect((await f.next()).request_id).toBe("first");
+    const second = f.next();
+    // The reader of the second copy finishes while the first answer still fills the stream.
+    await vi.waitFor(() => expect(f.stream.listenerCount("drain")).toBe(1), { timeout: 10_000 });
+    expect(f.stream.destroyed).toBe(false);
+    sent.shift()?.();
+    expect((await second).request_id).toBe("second");
+    expect(f.stream.destroyed).toBe(false);
+    sent.shift()?.();
+  });
+
+  it.skipIf(process.getuid?.() === 0)("reports a folder that the system denies", async () => {
+    await chmod(await chromeHome(), 0o000);
+    const f = fixture(["chrome_files"]);
+    expect(await ask(f, { operation: "profiles" })).toEqual({ failure: "denied" });
+    expect(await ask(f, { operation: "version", profile: "Default" })).toEqual({
+      failure: "denied",
+    });
+  });
 });
 
 it.each([

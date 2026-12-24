@@ -114,6 +114,7 @@ type Envelope struct {
 	PurgeID         string                          `json:"purge_id,omitempty"`
 	Purges          []Purge                         `json:"purges,omitempty"`
 	Binding         *browser.FocusedReceiverBinding `json:"binding,omitempty"`
+	ChromeFiles     *ChromeFiles                    `json:"chrome_files,omitempty"`
 }
 
 func (r *Relay) send(ctx context.Context, e *Envelope) error {
@@ -205,6 +206,8 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 		return nil
 	case "purge_ack":
 		return r.ack(ctx, &e)
+	case ChromeFilesResponse:
+		return r.receiveChromeFiles(&e)
 	case CertificateError, CertificateTrustResponse, InputLeaseResponse,
 		InputLeaseLost,
 		HTTPAuthRequest, HTTPAuthEnd,

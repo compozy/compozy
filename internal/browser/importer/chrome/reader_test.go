@@ -2,12 +2,15 @@ package chrome
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,6 +29,7 @@ var (
 type fixture struct {
 	*Reader
 	folder   chrometest.Folder
+	local    *localFolder
 	keychain *macsectest.Backend
 }
 
@@ -42,7 +46,9 @@ func newFixture(t *testing.T) *fixture {
 		FingerprintKey: func() ([]byte, error) { return bytes.Repeat([]byte{7}, 32), nil },
 	})
 	reader.now = func() time.Time { return testNow }
-	return &fixture{Reader: reader, folder: folder, keychain: backend}
+	local := &localFolder{userDataDir: string(folder), copyFile: copyStoreFile}
+	reader.folder = local
+	return &fixture{Reader: reader, folder: folder, local: local, keychain: backend}
 }
 
 // requireNoCopies checks that the private folder has no file of the store.
@@ -296,7 +302,7 @@ func TestReaderCopy(t *testing.T) {
 		f := newFixture(t)
 		f.folder.WriteCookies(t, testProfile, chrometest.Cookie{Host: "alpha.example", Name: "a", Value: "old"})
 		changed := false
-		f.copyFile = func(target, source string) error {
+		f.local.copyFile = func(target, source string) error {
 			if err := copyStoreFile(target, source); err != nil {
 				return err
 			}
@@ -403,7 +409,7 @@ func TestReaderProfiles(t *testing.T) {
 		if _, err := f.Sites(t.Context(), "Profile 9"); !errors.Is(err, ErrSourceMissing) {
 			t.Errorf("Sites() error = %v, want %v", err, ErrSourceMissing)
 		}
-		f.userDataDir = filepath.Join(string(f.folder), "absent")
+		f.local.userDataDir = filepath.Join(string(f.folder), "absent")
 		if _, err := f.Profiles(t.Context()); !errors.Is(err, ErrSourceMissing) {
 			t.Errorf("Profiles() error = %v, want %v", err, ErrSourceMissing)
 		}
@@ -459,7 +465,7 @@ func TestReaderErrors(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
 		f.folder.WriteCookies(t, testProfile, chrometest.Cookie{Host: "alpha.example", Name: "a", Value: "one"})
-		f.copyFile = func(_, source string) error {
+		f.local.copyFile = func(_, source string) error {
 			return fileError("open a store file", &fs.PathError{Op: "open", Path: source, Err: fs.ErrPermission})
 		}
 		_, err := f.Cookies(t.Context(), testProfile, nil, true)
@@ -506,6 +512,104 @@ func TestReaderErrors(t *testing.T) {
 	}
 }
 
+// refusedFolder fails each read with one error.
+type refusedFolder struct{ err error }
+
+func (r refusedFolder) LocalState(context.Context) ([]byte, []string, error) {
+	return nil, nil, r.err
+}
+
+func (r refusedFolder) StoreVersion(context.Context, string) (string, error) { return "", r.err }
+
+func (r refusedFolder) CopyStore(context.Context, string, string) (string, error) { return "", r.err }
+
+func TestReaderSharedFolder(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should read through the app if the system denies the folder to the daemon", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.folder.WriteCookies(t, testProfile, chrometest.Cookie{Host: "alpha.example", Name: "a", Value: "one"})
+		f.folder.WriteProfiles(t, testProfile, map[string]string{testProfile: "Work"})
+		f.Reader.folder = sharedFolder{own: refusedFolder{ErrFileAccess}, app: f.local}
+		if profiles, err := f.Profiles(t.Context()); err != nil || len(profiles) != 1 {
+			t.Errorf("Profiles() = %d profiles, error %v, want 1 profile", len(profiles), err)
+		}
+		if _, changed, err := f.Changed(t.Context(), testProfile, State{}); err != nil || len(changed) != 1 {
+			t.Errorf("Changed() = %d sites, error %v, want 1 site", len(changed), err)
+		}
+		if got, err := f.Cookies(t.Context(), testProfile, nil, true); err != nil || len(got) != 1 {
+			t.Errorf("Cookies() = %d sites, error %v, want 1 site", len(got), err)
+		}
+		f.requireNoCopies(t)
+	})
+
+	t.Run("Should read only the copy of the app after a denial during the first copy", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.folder.WriteCookies(t, testProfile, chrometest.Cookie{Host: "alpha.example", Name: "a", Value: "one"})
+		own := &localFolder{userDataDir: string(f.folder), copyFile: func(target, source string) error {
+			if err := os.WriteFile(target, []byte("partial"), 0o600); err != nil {
+				return err
+			}
+			if strings.HasSuffix(source, "-wal") {
+				return fileError("copy a store file", fs.ErrPermission)
+			}
+			return nil
+		}}
+		f.Reader.folder = sharedFolder{own: own, app: f.local}
+		if got, err := f.Cookies(t.Context(), testProfile, nil, true); err != nil || len(got) != 1 {
+			t.Errorf("Cookies() = %d sites, error %v, want 1 site", len(got), err)
+		}
+		f.requireNoCopies(t)
+	})
+
+	t.Run("Should ask the app if the system denies only the list of the profile folders", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" || os.Getuid() == 0 {
+			t.Skip("the file mode does not limit this user")
+		}
+		f := newFixture(t)
+		f.folder.WriteProfiles(t, testProfile, map[string]string{testProfile: "Work"})
+		if err := os.Chmod(string(f.folder), 0o300); err != nil {
+			t.Fatalf("deny the list: %v", err)
+		}
+		t.Cleanup(func() {
+			if err := os.Chmod(string(f.folder), 0o700); err != nil {
+				t.Errorf("allow the list: %v", err)
+			}
+		})
+		f.Reader.folder = sharedFolder{own: f.local, app: refusedFolder{ErrAppRequired}}
+		if _, err := f.Profiles(t.Context()); !errors.Is(err, ErrAppRequired) {
+			t.Errorf("Profiles() error = %v, want %v", err, ErrAppRequired)
+		}
+	})
+
+	for _, tc := range []struct {
+		name     string
+		own, app error
+		want     error
+	}{
+		{"Should report the denial of the app", ErrFileAccess, ErrFileAccess, ErrFileAccess},
+		{"Should report that the app is not open", ErrFileAccess, ErrAppRequired, ErrAppRequired},
+		{"Should not ask the app for a missing folder", ErrSourceMissing, ErrAppRequired, ErrSourceMissing},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.Reader.folder = sharedFolder{own: refusedFolder{tc.own}, app: refusedFolder{tc.app}}
+			_, profilesErr := f.Profiles(t.Context())
+			_, _, changedErr := f.Changed(t.Context(), testProfile, State{})
+			_, cookiesErr := f.Cookies(t.Context(), testProfile, nil, true)
+			for _, err := range []error{profilesErr, changedErr, cookiesErr} {
+				if !errors.Is(err, tc.want) {
+					t.Errorf("error = %v, want %v", err, tc.want)
+				}
+			}
+		})
+	}
+}
+
 func TestReaderChanged(t *testing.T) {
 	t.Parallel()
 
@@ -517,7 +621,7 @@ func TestReaderChanged(t *testing.T) {
 		beta := chrometest.Cookie{Host: "beta.example", Name: "b", Value: "two", Expires: testExpiry}
 		f.folder.WriteCookies(t, testProfile, alpha, beta)
 		copies := 0
-		f.copyFile = func(target, source string) error {
+		f.local.copyFile = func(target, source string) error {
 			copies++
 			return copyStoreFile(target, source)
 		}

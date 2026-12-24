@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -27,9 +25,9 @@ func (r *Reader) Profiles(ctx context.Context) ([]Profile, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	data, err := readLimited(filepath.Join(r.userDataDir, "Local State"), maxLocalState)
+	data, folders, err := r.folder.LocalState(ctx)
 	if err != nil {
-		return nil, fileError("read the profile list", err)
+		return nil, err
 	}
 	// Source: chrome/common/pref_names.h and chrome/browser/profiles/profile_attributes_storage.cc.
 	var state struct {
@@ -47,10 +45,7 @@ func (r *Reader) Profiles(ctx context.Context) ([]Profile, error) {
 	lastUsed := cmp.Or(state.Profile.LastUsed, "Default")
 	profiles := make([]Profile, 0, len(state.Profile.InfoCache))
 	for id, info := range state.Profile.InfoCache {
-		if !validProfile(id) {
-			continue
-		}
-		if folder, err := os.Stat(filepath.Join(r.userDataDir, id)); err != nil || !folder.IsDir() {
+		if !validProfile(id) || !slices.Contains(folders, id) {
 			continue
 		}
 		profiles = append(profiles, Profile{ID: id, Name: cmp.Or(info.Name, id), LastUsed: id == lastUsed})

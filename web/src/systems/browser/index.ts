@@ -121,6 +121,7 @@ export {
 } from "./lib/browser-sign-in";
 export {
   BrowserLoginImportConsent,
+  BrowserLoginFolderSettings,
   BrowserLoginImportFailureAlert,
   BrowserLoginImportProgress,
   BrowserLoginMacosNotice,

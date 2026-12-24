@@ -18,6 +18,7 @@ import { AlertCircle, AlertTriangle, KeyRound, Trash2 } from "@compozy/ui/icons"
 import { useState } from "react";
 import {
   AGENTS_BROWSER_PROFILE,
+  BrowserLoginFolderSettings,
   BrowserLoginImportActions,
   BrowserLoginImportConsent,
   BrowserLoginImportFailureAlert,
@@ -183,6 +184,8 @@ function SyncState({
   const asksForAccess =
     status.paused_reason === "key_access" ||
     login.changeFailure?.code === "browser_login_import_prompt_required";
+  const folderBlocked = status.paused_reason === "file_access";
+  const checksAgain = !asksForAccess && canCheckAgain(status);
   if (blocked && status.paused_reason !== "protection_missing")
     return <p className="text-form-label text-muted-foreground">{blocked}</p>;
   return (
@@ -195,16 +198,19 @@ function SyncState({
             <AlertTriangle aria-hidden />
             <AlertTitle>{m.web_routes_chrome_logins_sync_paused({}, { locale })}</AlertTitle>
             <AlertDescription>{pausedText(status, blocked, locale)}</AlertDescription>
-            {!asksForAccess && canCheckAgain(status) && (
+            {(folderBlocked || checksAgain) && (
               <AlertActions>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={login.changing}
-                  onClick={() => login.setSync(true)}
-                >
-                  {m.web_routes_try_again({}, { locale })}
-                </Button>
+                {folderBlocked && <BrowserLoginFolderSettings />}
+                {checksAgain && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={login.changing}
+                    onClick={() => login.setSync(true)}
+                  >
+                    {m.web_routes_try_again({}, { locale })}
+                  </Button>
+                )}
               </AlertActions>
             )}
           </Alert>

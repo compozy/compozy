@@ -3730,6 +3730,7 @@ func TestServiceRuntime(t *testing.T) {
 			{"page_position", []string{"page_position"}}, {"certificate_trust", []string{"certificate_trust"}},
 			{"input_lease,page_dialogs,http_auth,hook_workspaces", []string{"input_lease", "page_dialogs", "http_auth", "hook_workspaces"}},
 			{"input_activity, dependent_window, input_activity, unknown", []string{"input_activity", "dependent_window"}},
+			{"chrome_files", []string{"chrome_files"}},
 			{"audio_state,cookie-encryption", []string{"audio_state", "cookie-encryption"}},
 		} {
 			req := ctx
@@ -3753,6 +3754,7 @@ func TestServiceRuntime(t *testing.T) {
 				"page_position",
 				"certificate_trust",
 				"cookie_checkpoint",
+				"chrome_files",
 			}
 			if tc.header == "" {
 				want = nil

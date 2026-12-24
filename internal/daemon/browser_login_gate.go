@@ -10,6 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/browserdata"
+	"github.com/compozy/compozy/internal/browser/importer/chrome"
 	"github.com/compozy/compozy/internal/macsec"
 	"github.com/compozy/compozy/internal/store/globaldb"
 )
@@ -155,6 +156,8 @@ type browserLogins struct {
 	store *globaldb.BrowserLogins
 	key   *browserLoginRecordKey
 	gate  *browserLoginGate
+	// folder reads the Chrome folder through the desktop app.
+	folder chrome.Folder
 }
 
 func newBrowserLogins(
@@ -171,6 +174,14 @@ func newBrowserLogins(
 		key:   newBrowserLoginRecordKey(system, db, store, logger),
 		gate:  newBrowserLoginGate(ctx, system, app, executable, db, logger),
 	}
+}
+
+// appFolder returns nil if the daemon has no database for the logins.
+func (l *browserLogins) appFolder() chrome.Folder {
+	if l == nil {
+		return nil
+	}
+	return l.folder
 }
 
 // config connects the browser to the rows, the key and the condition of each jar.

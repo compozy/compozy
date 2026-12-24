@@ -218,6 +218,7 @@ it.skipIf(process.platform === "win32").each([
         "page_position",
         "certificate_trust",
         "cookie_checkpoint",
+        "chrome_files",
         ...facts,
       ]);
       expect(connection.capabilities).toEqual(["input_activity", "page_open"]);

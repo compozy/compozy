@@ -78,6 +78,8 @@ Browser login import · US-001 to US-003 · US-005 to US-007 · E2E-001 to E2E-0
 3. Delete the synthetic key of the imported logins. Verify the text about the reset keychain and the new import action.
 4. Remove the Chrome profile from the folder. Verify the reason. Verify that the imported logins stay.
 5. Use an unknown cookie format. Verify the update message and that nothing changes.
+6. Make the daemon and the app unable to read the folder. Verify the text about macOS, **Open System Settings** and **Try again**.
+   Repeat for an import, for **Choose sites** and for a paused sync.
 
 ## Remove the imported logins
 
@@ -123,3 +125,16 @@ The operator walks this section with a signed build.
 4. Select **Try again**, then **Allow**. Verify the import, the paused sync and **Allow sync** in Settings.
 5. Select **Allow sync**, then **Always Allow**. Verify that the sync continues.
 6. Restart the daemon. Verify that the sync continues with no prompt.
+
+## Check the macOS folder access
+
+The operator walks this section with a signed build on macOS 27 or later, with a disposable profile in the real Chrome folder.
+Do not set `COMPOZY_BROWSER_CHROME_USER_DATA_DIR`, because macOS protects only the real folder.
+
+1. Turn off Full Disk Access for `compozy` and for the terminal that starts it.
+2. Turn off **Google Chrome** for **CompozyOS** in **System Settings → Privacy & Security → Files & Folders**.
+   Select **Import from Chrome**. Verify the text about macOS and that nothing was imported.
+3. Select **Open System Settings**. Verify that **Files & Folders** opens. Turn on **Google Chrome** for **CompozyOS**.
+4. Select **Try again**. Verify the import. Change a login in Chrome and verify that the sync copies it.
+5. Quit the app. Verify that the sync stays active and changes nothing. Open the app. Verify that the sync continues.
+6. From an agent session, list the Chrome folder. Expect a denial.

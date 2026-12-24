@@ -1,5 +1,9 @@
 import { MACOS_ACCESSIBILITY_SETTINGS_URL } from "../shortcuts/accessibility";
 
+/** The operator allows the Chrome folder to the app here. The web app has the same link. */
+const MACOS_FILES_SETTINGS_URL =
+  "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders";
+
 export type NavigationDecision = "allow" | "external" | "deny";
 
 /** Parses navigation input without throwing on malformed URLs. */
@@ -17,12 +21,13 @@ export function safeExternalURL(raw: string): string | null {
   return target && isExternalURL(target) ? target.toString() : null;
 }
 
-/** Limits external opens to web URLs and the exact accessibility settings link. */
+/** Limits external opens to web URLs and the exact links to two macOS settings pages. */
 function isExternalURL(target: URL): boolean {
   return (
     target.protocol === "http:" ||
     target.protocol === "https:" ||
-    target.toString() === MACOS_ACCESSIBILITY_SETTINGS_URL
+    target.toString() === MACOS_ACCESSIBILITY_SETTINGS_URL ||
+    target.toString() === MACOS_FILES_SETTINGS_URL
   );
 }
 

@@ -28,6 +28,7 @@ const desktopCapabilities = [
   "page_position",
   "certificate_trust",
   "cookie_checkpoint",
+  "chrome_files",
 ] as const;
 export type DesktopCapability = (typeof desktopCapabilities)[number];
 /** A fact about this build, not a message. The daemon stores imported logins here only with it. */

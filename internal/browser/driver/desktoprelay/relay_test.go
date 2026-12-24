@@ -689,6 +689,61 @@ func TestRelay(t *testing.T) {
 			),
 		)
 	})
+	t.Run("Should read the Chrome files only through an app that declares them", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			h := &Hub{}
+			_, err := h.ChromeFiles(t.Context(), ChromeFilesProfiles, "")
+			if !errors.Is(err, ErrChromeFilesUnavailable) {
+				t.Fatalf("error without an app = %v", err)
+			}
+			r, s := connect(t, h)
+			_, err = h.ChromeFiles(t.Context(), ChromeFilesProfiles, "")
+			if !errors.Is(err, ErrChromeFilesUnavailable) {
+				t.Fatalf("error with an old app = %v", err)
+			}
+			r.callbacks.Capabilities = []string{CapabilityChromeFiles}
+			type result struct {
+				files *ChromeFiles
+				err   error
+			}
+			results := make(chan result, 1)
+			ask := func() Envelope {
+				go func() {
+					files, err := h.ChromeFiles(t.Context(), ChromeFilesCopy, "Default")
+					results <- result{files, err}
+				}()
+				return <-s.frames
+			}
+			first := ask()
+			if first.Type != ChromeFilesRequest || first.ChromeFiles == nil ||
+				first.ChromeFiles.Operation != ChromeFilesCopy || first.ChromeFiles.Profile != "Default" {
+				t.Fatalf("request = %+v", first)
+			}
+			answer := Envelope{Type: ChromeFilesResponse, RequestID: first.RequestID, ChromeFiles: &ChromeFiles{
+				Version: "7", Files: map[string][]byte{"Cookies": {0, 255}},
+			}}
+			must(t, send(t, r, &answer))
+			got := <-results
+			must(t, got.err)
+			if !reflect.DeepEqual(got.files, answer.ChromeFiles) {
+				t.Fatalf("answer = %+v, want %+v", got.files, answer.ChromeFiles)
+			}
+
+			late := ask()
+			if got = <-results; !errors.Is(got.err, context.DeadlineExceeded) {
+				t.Fatalf("error of a silent app = %v", got.err)
+			}
+			answer.RequestID = late.RequestID
+			must(t, send(t, r, &answer))
+
+			ask()
+			must(t, r.Close())
+			if got = <-results; !errors.Is(got.err, ErrChromeFilesUnavailable) {
+				t.Fatalf("error of a lost app = %v", got.err)
+			}
+		})
+	})
 	t.Run("Should signal the end of a closed relay once", func(t *testing.T) {
 		t.Parallel()
 		r, s := connect(t, &Hub{})
