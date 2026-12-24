@@ -127,7 +127,9 @@ func TestAssembleGraph(t *testing.T) {
 		check := graphAttempt("check", "check", "Watcher", "s-watcher", "", 2)
 		check.SignalKeys, check.SignalEvidence = []string{"DEMO-1"}, "derived"
 		s := graphSnapshot(unnamed, check)
-		s.Origin.Signals = append(s.Origin.Signals, Signal{Key: "DEMO-2", FirstSeenAt: "2026-01-01T01:00:00Z"})
+		s.Summary.Origin.Signals = append(
+			s.Summary.Origin.Signals, Signal{Key: "DEMO-2", FirstSeenAt: "2026-01-01T01:00:00Z"},
+		)
 		got := Assemble(&s)
 		origin := graphNodeNamed(t, got.Graph, "origin")
 		edge := graphEdgeBetween(t, got.Graph, origin, graphNodeNamed(t, got.Graph, "Triage"))

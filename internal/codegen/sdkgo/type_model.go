@@ -10,7 +10,6 @@ import (
 
 	"github.com/dave/jennifer/jen"
 
-	"github.com/compozy/compozy/internal/cases"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 )
 
@@ -28,7 +27,8 @@ type typeGenerator struct {
 	allNamed     bool
 }
 
-var casePackagePath = reflect.TypeFor[cases.Case]().PkgPath()
+// casePackagePath is a literal because this package must not import runtime domains.
+const casePackagePath = "github.com/compozy/compozy/internal/cases"
 
 var dedicatedGeneratedTypes = map[string]struct{}{
 	"HookEvent":     {},

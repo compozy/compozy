@@ -8,9 +8,9 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
-  useLocation,
   useNavigate,
   useParams,
+  useSearch,
 } from "@tanstack/react-router";
 import { act, type ReactNode } from "react";
 
@@ -28,9 +28,10 @@ function Toolbar() {
   return slot?.toolbar ? <div data-testid="window-toolbar">{slot.toolbar}</div> : null;
 }
 
-// The app registers its own route tree, so these routes read their address from the location.
-function useAddressSearch() {
-  return useLocation({ select: location => location.search as Record<string, unknown> });
+// The app registers its own route tree, so these routes read their address without its types.
+function useAddressSearch(): Record<string, unknown> {
+  const search: object = useSearch({ strict: false, structuralSharing: false });
+  return Object.fromEntries(Object.entries(search));
 }
 
 function ListRoute() {
