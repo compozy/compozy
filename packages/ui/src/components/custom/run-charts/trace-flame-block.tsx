@@ -111,7 +111,7 @@ export function TraceFlameBlock({
           "transition-[left,width,opacity,border-color] duration-slow ease-out hover:border-[var(--trace-mark)] focus-visible:shadow-focus-inset",
           pixels < NAME_MIN_PX && "px-0",
           hasOpenEdge(node) && "border border-dashed",
-          running && "progress-glint",
+          running && "progress-glint after:opacity-45",
           zoomed && "border-[var(--trace-mark)]",
           outside && "pointer-events-none opacity-0"
         )}

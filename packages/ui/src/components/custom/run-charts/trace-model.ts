@@ -209,6 +209,13 @@ export interface TraceRoot {
   mark?: ReactNode;
 }
 
+/** State of all rows together: running wins, and one shared state stays that state. */
+export function rowsState(rows: readonly TraceRow[]): TraceTurnState {
+  if (rows.some(row => row.state === "running")) return "running";
+  const first = rows[0]?.state ?? "done";
+  return rows.every(row => row.state === first) ? first : "done";
+}
+
 export interface TraceTreeInput {
   rows: readonly TraceRow[];
   root?: TraceRoot;

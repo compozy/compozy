@@ -8,8 +8,10 @@ const RANGES = [
 ].map(seconds => seconds * SECOND);
 const MIN_RANGE_MS = 5 * SECOND;
 /** Free part after the last bar, so its length has a place. */
-const HEADROOM = 1.14;
+const HEADROOM = 1.16;
 const TICK_WIDTH = 80;
+/** Room of one clock time next to its line. */
+const CLOCK_PX = 38;
 /** Width before the first measurement. */
 const FALLBACK_WIDTH = 600;
 
@@ -37,6 +39,20 @@ export function traceAxis(start: number, latest: number, width: number): TraceAx
 /** Position on the axis in percent. */
 export function axisPercent(axis: Pick<TraceAxis, "start" | "range">, at: number): number {
   return ((at - axis.start) / axis.range) * 100;
+}
+
+/** The clock time at `now` has priority: a tick that would cover it keeps its line but not its text. */
+export function clockLabels(
+  axis: TraceAxis,
+  now: number | null,
+  width: number
+): { ticks: ReadonlySet<number>; now: boolean } {
+  if (now === null || width === 0) return { ticks: new Set(axis.ticks), now: false };
+  const pxOf = (at: number) => (axisPercent(axis, at) / 100) * width;
+  return {
+    ticks: new Set(axis.ticks.filter(tick => Math.abs(pxOf(tick) - pxOf(now)) >= CLOCK_PX)),
+    now: width - pxOf(now) >= CLOCK_PX - 2,
+  };
 }
 
 export type TraceTagSide = "after" | "inside" | "before";
