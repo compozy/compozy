@@ -1813,3 +1813,72 @@ func requireResolvedHomes(t *testing.T, m *Manager, s SessionScope) {
 		t.Fatal(unresolved)
 	}
 }
+
+func TestPagePositionChromium(t *testing.T) {
+	t.Parallel()
+	t.Run("Should restore scroll and navigate both saved ranges without a form submission", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+		defer cancel()
+		var posts atomic.Int32
+		var short atomic.Bool
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				posts.Add(1)
+			}
+			if !short.Load() {
+				fmt.Fprint(w, "<style>body{height:3000px}</style>")
+			}
+			fmt.Fprint(w, `<form method="post" action="/three"><button>Submit</button></form>`)
+		}))
+		defer site.Close()
+		v, err := m.Open(ctx, a, OpenRequest{URL: site.URL + "/one"})
+		requireOK(t, err)
+		_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{URL: site.URL + "/two"})
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, v.TabID, ActRequest{Action: actionClick, Selector: "button"})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, a, v.TabID)
+		requireOK(t, err)
+		requireOK(t, tab.until(ctx, func() (bool, error) { got := tab.snapshot(); return got.URL == site.URL+"/three" && !got.Loading, nil }))
+		var y int
+		requireOK(t, tab.read(ctx, "(scrollTo(0,800),scrollY)", &y))
+		_, err = m.SetControl(ctx, a, v.TabID, ControlRelease)
+		requireOK(t, err)
+		requireOK(t, m.Sleep(ctx, a, v.TabID))
+		requireSleepingPage(t, m, a, v.TabID)
+		_, err = m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		tab, err = m.lookup(ctx, a, v.TabID)
+		requireOK(t, err)
+		requireOK(t, tab.read(ctx, "scrollY", &y))
+		if y < 795 || y > 805 || posts.Load() != 1 {
+			t.Fatalf("Scroll=%d, submissions=%d", y, posts.Load())
+		}
+		for i, path := range []string{"/two", "/one", "/two", "/three"} {
+			direction := "back"
+			if i >= 2 {
+				direction = directionForward
+			}
+			got, err := m.Navigate(ctx, a, v.TabID, NavigateRequest{Direction: direction})
+			requireOK(t, err)
+			if got.URL != site.URL+path || posts.Load() != 1 {
+				t.Fatalf("History step %d = %+v", i, got)
+			}
+		}
+		requireOK(t, tab.read(ctx, "(scrollTo(0,800),scrollY)", &y))
+		_, err = m.SetControl(ctx, a, v.TabID, ControlRelease)
+		requireOK(t, err)
+		requireOK(t, m.Sleep(ctx, a, v.TabID))
+		short.Store(true)
+		_, err = m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		tab, err = m.lookup(ctx, a, v.TabID)
+		requireOK(t, err)
+		requireOK(t, tab.read(ctx, "scrollY", &y))
+		if y != 0 {
+			t.Fatalf("Short page scroll = %d", y)
+		}
+	})
+}

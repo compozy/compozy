@@ -73,6 +73,11 @@ An HTTP 204 response or a download keeps the current page.
 Stream clients can send `page_info` in `display.features` after the server offers `client_features`.
 In v0.8.18, older clients receive `navigation` for page changes. This fallback ends in v0.8.19.
 
+Persistent tabs keep up to 50 history entries and 64 KiB around the current entry.
+A tab saves its scroll position before sleep or a clean shutdown. After a crash, the page can start at the top.
+Back and Forward open saved addresses with GET. On streamed pages, scripts can access only the live part of the history.
+Incognito tabs close at the idle limit.
+
 ## Choose the account for an agent
 
 Omit `browser_profile` and `runtime` in `compozy__browser_open` for the usual account.

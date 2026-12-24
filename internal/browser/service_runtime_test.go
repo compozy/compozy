@@ -3145,6 +3145,7 @@ func TestServiceRuntime(t *testing.T) {
 		}{
 			{"", nil},
 			{"future_only", nil},
+			{"page_position", []string{"page_position"}},
 			{"input_lease,page_dialogs,http_auth,hook_workspaces", []string{"input_lease", "page_dialogs", "http_auth", "hook_workspaces"}},
 			{"input_activity, dependent_window, input_activity, unknown", []string{"input_activity", "dependent_window"}},
 		} {
@@ -3156,7 +3157,7 @@ func TestServiceRuntime(t *testing.T) {
 			requireOK(t, err)
 			result := value.(RelayTicketResult)
 			want := []string{"input_activity", dependentWindow, "page_open", "gesture", "audio_state",
-				"input_lease", "page_dialogs", "http_auth", "hook_workspaces"}
+				"input_lease", "page_dialogs", "http_auth", "hook_workspaces", "page_position"}
 			if tc.header == "" {
 				want = nil
 			}
@@ -3518,4 +3519,38 @@ func clearBrowserHold(t *liveTab) {
 	t.watches.mu.Lock()
 	t.watches.listeners = nil
 	t.watches.mu.Unlock()
+}
+
+func TestPositionRecovery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep the selected history entry after a crash or reopen", func(t *testing.T) {
+		t.Parallel()
+		m, _, op, _ := loginService(t)
+		ctx := t.Context()
+		db, _, err := m.storage(ctx, op)
+		requireOK(t, err)
+		v, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, op, v.TabID)
+		requireOK(t, err)
+		tab.mu.Lock()
+		tab.info.URL = "https://example.test/first"
+		tab.nav.history.restore(&PagePosition{Entries: []HistoryEntry{{URL: "https://example.test/"}, {URL: tab.info.URL}, {URL: "https://example.test/second"}}, Index: 1})
+		tab.mu.Unlock()
+		requireOK(t, m.persist(ctx, tab, saveNavigation))
+		for _, closed := range []bool{false, true} {
+			if closed {
+				requireOK(t, m.Close(ctx, op, tab.id))
+			}
+			row, err := db.GetBrowserTab(ctx, op.ProfileID, tab.id)
+			requireOK(t, err)
+			d, err := dormantFromRow(op, row)
+			requireOK(t, err)
+			restored := m.newLiveTab(op, row.ID, d.request)
+			p := restored.savedPosition()
+			if row.Closed != closed || p == nil || p.Index != 1 || len(p.Entries) != 3 || !p.current(row.LastURL) {
+				t.Fatalf("Recovered position = %+v", p)
+			}
+		}
+	})
 }

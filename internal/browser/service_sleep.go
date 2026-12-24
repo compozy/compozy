@@ -198,6 +198,7 @@ func (m *Manager) prepareSleep(ctx context.Context, t *liveTab) (func(), error) 
 	if err != nil {
 		return nil, err
 	}
+	t.saveScroll(ctx)
 	return release, m.persist(ctx, t, saveDisplay)
 }
 
@@ -208,7 +209,8 @@ func (t *liveTab) sleepingTab() dormantTab {
 		loopRunID: t.owner.LoopRunID, title: t.values.Scrub(view.Title), tainted: view.VaultTainted,
 		publicURL: dormantPublicURL(view.URL, failed),
 		request: OpenRequest{
-			origin: *view.Origin, placement: placementOf(t.anchor, &view), fromPage: t.incarnation,
+			position: t.savedPosition(),
+			origin:   *view.Origin, placement: placementOf(t.anchor, &view), fromPage: t.incarnation,
 			BrowserProfile: view.BrowserProfile, URL: view.URL, Runtime: t.requestedRuntime,
 			Ephemeral: t.profile.Ephemeral,
 			Viewport:  view.Viewport, zoom: view.Zoom, colorScheme: view.ColorScheme,

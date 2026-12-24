@@ -97,6 +97,7 @@ type OpenRequest struct {
 	SessionID   *string `json:"session_id,omitempty"`
 	OpenerTabID *string `json:"opener_tab_id,omitempty"`
 	// Only restoration supplies previous display settings.
+	position       *PagePosition
 	fromPage       uint64
 	placement      tabPlacement
 	origin         TabOrigin

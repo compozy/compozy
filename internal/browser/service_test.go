@@ -4261,6 +4261,31 @@ func (p *sleepDriver) Close(ctx context.Context) error {
 
 func TestNavigationQueue(t *testing.T) {
 	t.Parallel()
+	t.Run("Should ignore replaceState while a new document waits for its server", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachOperate, &servicePage{})
+		tab := s.tab
+		tab.media.mainFrameID = "root"
+		a := s.viewer.actor
+		ctx, err := tab.reserveNavigation(t.Context(), a, false)
+		requireOK(t, err)
+		defer tab.completeAttempt(ctx)
+		_, err = tab.beginNavigation(ctx)
+		requireOK(t, err)
+		n := attemptFor(ctx)
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageNavigatedWithinDocument}, pageEvent{FrameID: "root", URL: "https://a.test/replaced"}))
+		select {
+		case <-n.done:
+			t.Fatal("A same-document change released the queue.")
+		default:
+		}
+		var commit pageEvent
+		commit.Frame.ID, commit.Frame.URL, commit.Frame.LoaderID = "root", "https://b.test", "B"
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+		if !n.committed || n.loader != "B" {
+			t.Fatalf("Commit = %+v", n)
+		}
+	})
 	for _, req := range []NavigateRequest{{URL: "https://first.test"}, {Reload: true}, {Direction: "back"}, {Direction: directionForward}} {
 		t.Run("Should release a pending "+req.Direction+req.URL+" navigation on replacement", func(t *testing.T) {
 			t.Parallel()
@@ -4411,5 +4436,49 @@ func TestNavigationQueue(t *testing.T) {
 			t.Fatal("The socket reader did not supersede its pending command.")
 		}
 		requireOK(t, s.Handle(first, raw))
+	})
+}
+
+func TestSavedPagePosition(t *testing.T) {
+	t.Parallel()
+	t.Run("Should remove the farthest entries and keep the current one", func(t *testing.T) {
+		t.Parallel()
+		var p PagePosition
+		for i := range 60 {
+			p.Entries = append(p.Entries, HistoryEntry{URL: fmt.Sprintf("https://example.test/%d", i)})
+		}
+		for _, tc := range []struct{ index, want int }{{59, 49}, {3, 3}, {30, 24}} {
+			p.Index = tc.index
+			got := p.bounded()
+			if len(got.Entries) != 50 || got.Index != tc.want || !got.current(p.Entries[p.Index].URL) {
+				t.Fatalf("Saved history = %+v", got)
+			}
+		}
+		for i := range p.Entries {
+			p.Entries[i].Title = strings.Repeat("x", 8192)
+		}
+		got := p.bounded()
+		if !got.current(p.Entries[p.Index].URL) || len(got.encode()) > 64<<10 || len(got.Entries) != 7 {
+			t.Fatalf("Saved bytes = %d", len(got.encode()))
+		}
+	})
+	t.Run("Should restore both sides of a page and truncate the forward branch on a new address", func(t *testing.T) {
+		t.Parallel()
+		tab := &liveTab{}
+		tab.info.URL = "https://b.test"
+		tab.nav.history.restore(&PagePosition{Entries: []HistoryEntry{{URL: "https://a.test"}, {URL: tab.info.URL}, {URL: "https://c.test"}}, Index: 1})
+		var h pageHistory
+		requireOK(t, json.Unmarshal([]byte(`{"entries":[{"id":2,"url":"https://b.test"}]}`), &h))
+		tab.applyHistoryLocked(&h)
+		if !tab.info.CanGoBack || !tab.info.CanGoForward {
+			t.Fatal("Missing saved range.")
+		}
+		tab.info.URL = "https://d.test"
+		requireOK(t, json.Unmarshal([]byte(`{"currentIndex":1,"entries":[{"id":2,"url":"https://b.test"},{"id":4,"url":"https://d.test"}]}`), &h))
+		tab.applyHistoryLocked(&h)
+		p := tab.savedPosition()
+		if p == nil || len(p.Entries) != 3 || !p.current(tab.info.URL) || tab.info.CanGoForward {
+			t.Fatalf("New branch = %+v", p)
+		}
 	})
 }
