@@ -166,7 +166,10 @@ function EndedActions({ onDismiss }: Pick<BrowserNeedsYouCardProps, "onDismiss">
   );
 }
 
-/** After an import the request ends on its own, so the card offers no second one. */
+/**
+ * The card offers no second import after its own. The request stays open if the page did not load
+ * again, and the operator then continues in the tab.
+ */
 function offersImport(login: BrowserLoginImport) {
   return login.phase !== "done" && canRetryImport(login.failure);
 }
