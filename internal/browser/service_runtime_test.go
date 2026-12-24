@@ -617,6 +617,27 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal(result.MigratedTabs)
 		}
 	})
+	t.Run("Should retire a driver when a saved close precedes the last history write", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		view, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, a, view.TabID)
+		requireOK(t, err)
+		live.mu.Lock()
+		live.nav.pendingVisit = true
+		live.mu.Unlock()
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		_, err = db.CloseBrowserTabLife(ctx, a.ProfileID, view.TabID, view.Life, string(CloseByUser))
+		requireOK(t, err)
+		requireOK(t, m.Close(ctx, a, view.TabID))
+		m.cleanup.Wait()
+		if !live.driver.(*runtimeTestPage).isClosed() {
+			t.Fatal("The already closed tab kept its driver.")
+		}
+	})
 	t.Run("Should retain the tab after a failed visit write and omit display changes from history", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
