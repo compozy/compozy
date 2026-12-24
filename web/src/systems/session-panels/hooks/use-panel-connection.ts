@@ -72,10 +72,27 @@ export interface UsePanelConnectionResult {
   reload: () => void;
 }
 
+/** Sends of one event. A frame that arrives first makes the revision of the event old. */
+const EVENT_ATTEMPTS = 3;
+const EVENT_RETRY_MS = 150;
+
+/** The daemon refused the event before the program got it, so the same event can go again. */
+function refusedBeforeAdmission(error: unknown): boolean {
+  return error instanceof SessionPanelApiError && (error.status === 400 || error.status === 409);
+}
+
+/** A later event with the same handler and target replaces an earlier one. */
+function eventTarget(handler: string, args: readonly unknown[]): string {
+  const target = args[0] as { block?: unknown; ref?: unknown } | null | undefined;
+  return `${handler}:${String(target?.block ?? target?.ref ?? "")}`;
+}
+
 interface PanelEventTarget {
   store: PanelSessionStore;
   sessionRef: RefObject<ViewSessionIdentity | null>;
   seqRef: RefObject<number>;
+  /** The last event of each handler and target. */
+  latestRef: RefObject<Map<string, symbol>>;
   recoverEvent: (error: unknown, identity: ViewSessionIdentity, proof: string) => void;
   attachmentToken: string;
   computerId?: ComputerId;
@@ -83,39 +100,51 @@ interface PanelEventTarget {
 
 /**
  * Posts one program or control event under the drawn revision. A program handler that the latest
- * frame did not declare is dropped. A failed `resync` moves the store to its backoff wait.
+ * frame did not declare is dropped. A failed `resync` moves the store to its backoff wait. An event
+ * that lost against a new frame goes again: without its answer, a deferred tab stays empty.
  */
-function postPanelEvent(
-  { store, sessionRef, seqRef, attachmentToken, computerId, recoverEvent }: PanelEventTarget,
+async function postPanelEvent(
+  target: PanelEventTarget,
   handler: string,
   args: readonly unknown[]
 ): Promise<boolean> {
+  const { store, sessionRef, seqRef, latestRef, attachmentToken, computerId, recoverEvent } =
+    target;
   const identity = sessionRef.current;
-  const current = store.getSnapshot().context;
-  if (!identity || !current.snapshot) return Promise.resolve(false);
-  if (!CONTROL_HANDLERS.has(handler) && !current.handlers.includes(handler))
-    return Promise.resolve(false);
-  seqRef.current += 1;
-  const event = {
-    handler,
-    args: [...args],
-    revision: current.snapshot.revision,
-    seq: seqRef.current,
-  };
-  return sendPanelViewEvent(
-    identity.viewSession,
-    attachmentToken,
-    event,
-    undefined,
-    computerId
-  ).then(
-    () => true,
-    error => {
+  const control = CONTROL_HANDLERS.has(handler);
+  const key = eventTarget(handler, args);
+  const mark = Symbol(key);
+  latestRef.current.set(key, mark);
+  for (let attempt = 1; ; attempt += 1) {
+    const current = store.getSnapshot().context;
+    if (!identity || sessionRef.current !== identity || !current.snapshot) return false;
+    if (!control && !current.handlers.includes(handler)) return false;
+    seqRef.current += 1;
+    const event = {
+      handler,
+      args: [...args],
+      revision: current.snapshot.revision,
+      seq: seqRef.current,
+    };
+    const error = await sendPanelViewEvent(
+      identity.viewSession,
+      attachmentToken,
+      event,
+      undefined,
+      computerId
+    ).then(
+      () => null,
+      (reason: unknown) => reason ?? new Error("The panel did not accept the event.")
+    );
+    if (error === null) return true;
+    if (control || attempt === EVENT_ATTEMPTS || !refusedBeforeAdmission(error)) {
       recoverEvent(error, identity, attachmentToken);
       if (handler === "resync") store.trigger.resyncFailed();
       return false;
     }
-  );
+    await new Promise(resolve => window.setTimeout(resolve, EVENT_RETRY_MS * attempt));
+    if (latestRef.current.get(key) !== mark) return false;
+  }
 }
 
 /**
@@ -137,6 +166,7 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
   const [session, setSession] = useState<ViewSessionIdentity | null>(null);
   const sessionRef = useRef<ViewSessionIdentity | null>(null);
   const seqRef = useRef(0);
+  const latestRef = useRef(new Map<string, symbol>());
   const sequencedView = useRef<string | null>(null);
   const recoveryRequested = useRef(false);
   const eventRecoveryToken = useRef("");
@@ -311,7 +341,7 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
   const onEventRefusal = useEffectEvent(recoverEvent);
   const trySendEvent = (handler: string, args: readonly unknown[] = []) =>
     postPanelEvent(
-      { store, sessionRef, seqRef, attachmentToken, computerId, recoverEvent },
+      { store, sessionRef, seqRef, latestRef, attachmentToken, computerId, recoverEvent },
       handler,
       args
     );
@@ -328,6 +358,7 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
         store,
         sessionRef,
         seqRef,
+        latestRef,
         attachmentToken,
         computerId,
         recoverEvent: (error, identity, proof) => onEventRefusal(error, identity, proof),

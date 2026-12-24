@@ -946,6 +946,28 @@ func testPanelFeedScope(t *testing.T) {
 	if got := number(t, c.db, cursor, previous); got != 0 {
 		t.Fatalf("current reads changed the previous Swarm cursor to %d", got)
 	}
+
+	openMessage := func(id string) {
+		t.Helper()
+		selectPanelTab(t, p, "view", overviewTab)
+		if view.tree.Focus != nil {
+			t.Fatalf("Overview keeps the message %+v", view.tree.Focus)
+		}
+		requirePanelEvent(t, p, sdk.PanelEvent{
+			ViewSession: "view", Seq: view.tabSeq + 1, Name: panelEventTabSelect, Updates: &panelTestUpdates{},
+			Args: []any{messagesTab, map[string]any{"swarm_id": id, "ref": "2"}},
+		})
+		assertOpenTab(t, view.tree, messagesTab)
+	}
+	openMessage(previous)
+	if view.tree.Focus != nil {
+		t.Fatalf("a message of the previous Swarm opened: %+v", view.tree.Focus)
+	}
+	openMessage(current)
+	if focus := view.tree.Focus; focus == nil || focus.Tab != messagesTab || focus.Ref != 2 {
+		t.Fatalf("message jump from Overview = %+v", focus)
+	}
+	assertFocusedPanelMessages(t, view.tree, 2, 3)
 }
 
 func testPanelMessageFilters(t *testing.T) {

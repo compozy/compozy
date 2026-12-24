@@ -133,11 +133,14 @@ export function usePanelHostView({
     };
   }, [canSelectTab, firstTab, tabToSync, viewSession]);
 
-  const selectTab = (tab: string) => {
+  // The program opens the tab and the page of the item in one event. The daemon runs two events at
+  // the same time, so a `range` after `tab.select` has no safe order.
+  const selectTab = (tab: string, item?: number) => {
     if (viewSession) requestedTab.current = { viewSession, tab };
     setCitation(undefined);
     onSelectTab(tab);
-    connection.sendEvent(PANEL_TAB_SELECT_HANDLER, [tab]);
+    const target = item === undefined ? undefined : { ref: String(item), swarm_id: swarmId };
+    connection.sendEvent(PANEL_TAB_SELECT_HANDLER, target ? [tab, target] : [tab]);
   };
 
   // A citation link opens the tab and asks the program for the page that holds the item.
@@ -146,7 +149,9 @@ export function usePanelHostView({
     if (!tab) return undefined;
     const block = feedBlockOf(tab);
     const number = Number(ref);
-    if (!block || !Number.isSafeInteger(number) || number <= 0) return () => selectTab(id);
+    if (!Number.isSafeInteger(number) || number <= 0) return () => selectTab(id);
+    // A deferred tab has no feed yet. The program knows which page has the item.
+    if (!block) return () => (tab.deferred ? selectTab(id, number) : selectTab(id));
     return () => {
       if (viewSession) requestedTab.current = { viewSession, tab: id };
       setCitation({ swarmId, target: { block, number } });

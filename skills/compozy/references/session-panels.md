@@ -132,6 +132,8 @@ view only when it has all its required blocks. Without one of them, that tab use
 
 - The `header` block gives the title, `state.code`, `outcome`, `proof`, `links`, `started_at` and `ended_at`.
 - A tab with `deferred: true` has no blocks until the operator selects it. The host shows a loading state.
+- `tab.select` sends the tab ID. To open one message of a tab, the host sends `[tab, {ref, swarm_id?}]` in the
+  same event, where `ref` is the message number as text. Answer with the page of that message and `focus`.
 - `warnings` at the tree root are lines that the text rendering prints first.
 - To answer parts in a live panel, set `Parts` in the Go `PanelHandlers` or `parts` in the TypeScript handlers.
   The host puts the answer in the `part` of the tree. An error stays in the part and does not close the panel.
