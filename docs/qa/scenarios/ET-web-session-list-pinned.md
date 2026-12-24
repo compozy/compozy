@@ -164,6 +164,8 @@ control's name carries the count and the signal ("Always-on agents, 3, 1 needs y
 announces "Always-on agents" in the toolbar's polite live region and lists only the agents' main
 sessions (`kind=always_on`, `exclude_instance_main=false`), flat with no groups, Needs-you tab or
 Pinned count, each with its location line like a pin, in the list's order (no reorder verbs).
+A main nested under another main (`session reparent`) is still its own row and counts once; no
+row folds another.
 The search filters it like other shelves. The shelf is independent of the always-on placement
 (Inline, Avatar strip, Drawer). With no agents it reads "No always-on agents in {profile} yet." and
 offers Add always-on agent where the list adds agents (one computer). A remote computer whose

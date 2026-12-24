@@ -391,3 +391,38 @@ View options → Always-on agents and pick Avatar strip:
 
 Web suites: `always-on-row.test.tsx`, `always-on-signals.test.tsx`, `session-list.test.tsx`
 ("Always-on strip (#2471)"). CI owns verification; not walked under the dispatch restriction.
+
+## Always-on placement: read notices and thread ownership (#2471)
+
+Use Drawer and then Avatar strip, with the fixture above plus a second profile that holds one
+always-on agent. Fail the agent reads at the browser network layer (for example a Playwright route
+that answers `GET /api/agent-instances?…&profile=<name>` with 503):
+
+1. Fail every profile's read under All projects: each shown project group replaces its toggle (or
+   strip) with "Couldn’t load always-on agents" and Retry. A group that holds only agents (User, an
+   agent-only project) hides while its agents are unknown. Scope the list to the agent-only project:
+   the notice and Retry sit at the top of the list. Let the read pass and click Retry: one reread,
+   and every group and toggle returns.
+2. Under All profiles, fail one profile's read only: the agents the other profiles returned keep
+   their toggles (or avatars), and each group shows the notice with Retry beside them. Hold that
+   read (delay it) and click Retry twice: the loaded agents stay, and the notice stays until the
+   read answers, then clears.
+3. Group by Profile with that profile's read failing: the profile group that holds only its agents
+   hides, and one list-level notice with Retry reports it; no shown group repeats it.
+4. Switch to another profile while that Retry is pending: the new profile's list shows no notice,
+   also after the held read fails.
+5. Nest one always-on main under another main in the same project
+   (`compozy session reparent <inner main> --parent <outer main>`): the Always-on shelf still lists
+   both mains as separate flat rows, and its count includes both. Open a child of the inner main:
+   the closed drawer toggle shows the selected plate; under Avatar strip the inner agent's avatar,
+   not the outer one's, carries `aria-current="page"`.
+6. Start a child of an always-on main in another project (`compozy spawn --workspace <other>
+   --inherit-permissions` from the main; this needs the main at `approve-all` and the other project
+   added to the main's project with `compozy workspace edit <project> --add-dir`): the child is an
+   ordinary row of the other project under Inline, Drawer and Strip, no toggle or avatar is plated
+   while it is open, `instance_threads=exclude` lists it, and its detail
+   `instance_thread_main_session_id` is `""`.
+
+Web suites: `session-list.test.tsx` ("Always-on drawer (#2471)", read-notice cases),
+`use-agent-instances.test.tsx`; Go: `session_catalog_test.go` (cross-project thread). Walked in QA
+r3 of #2471.
