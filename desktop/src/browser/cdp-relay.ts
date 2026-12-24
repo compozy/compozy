@@ -409,6 +409,9 @@ export class CdpRelay {
         if (validPagePosition(frame.position)) guest.driver.restore(frame.position);
         else guest.driver.close("crashed");
         break;
+      case "close_devtools":
+        void guest.driver.closeDevTools();
+        break;
       case "close_page":
         void guest.driver.closePage();
         break;

@@ -903,6 +903,28 @@ describe("the owner of page prompts", () => {
     }
   );
 
+  it.each([true, false])(
+    "closes DevTools for the daemon and keeps the page, if CDP is back: %s",
+    async back => {
+      const f = await prompts();
+      f.guest.emit("devtools-opened");
+      expect(await f.next()).toMatchObject({ type: "devtools", open: true });
+      f.guest.closeDevTools.mockImplementation(() => void f.guest.emit("devtools-closed"));
+      f.guest.debugger.sendCommand.mockClear();
+      f.guest.debugger.sendCommand.mockImplementation(async () => {
+        if (!back) throw new Error("The debugger is not available.");
+        return {};
+      });
+      f.receive({ ...identity, type: "close_devtools" });
+      expect(await f.next()).toEqual({ ...identity, type: "devtools", open: !back });
+      // The question before the close comes later, with `close_page`.
+      const methods = f.guest.debugger.sendCommand.mock.calls.map(([method]) => method);
+      expect(methods).not.toContain("Page.navigate");
+      expect(f.guest.close).not.toHaveBeenCalled();
+      expect(f.frames).toEqual([]);
+    }
+  );
+
   it("keeps the tab usable after Stay in a close, and asks again", async () => {
     const f = await closing();
     expect(f.leaves()).toBe(false);
