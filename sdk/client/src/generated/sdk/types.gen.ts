@@ -7959,6 +7959,7 @@ export type PanelDescriptor = {
 export type PanelEdge = {
   critical?: boolean;
   from: string;
+  part?: string;
   ref?: string;
   since?: string;
   to: string;

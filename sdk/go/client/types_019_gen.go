@@ -187,6 +187,7 @@ type PanelEdge struct {
 	Critical bool    `json:"critical,omitzero"`
 	Since    string  `json:"since,omitempty"`
 	Ref      string  `json:"ref,omitempty"`
+	Part     string  `json:"part,omitempty"`
 }
 
 // PanelField is a daemon API value.

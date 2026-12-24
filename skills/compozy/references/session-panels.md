@@ -15,7 +15,7 @@ compozy session panel read sess-… ext.example.activity --tab overview -o json
 compozy session panel read sess-… ext.example.activity --part '<part>' --cursor '<next>'
 ```
 
-A row, item, block or cut text can have a `part` value. Pass it as `part` to read
+A row, item, block, graph edge or cut text can have a `part` value. Pass it as `part` to read
 that member, the rest of the text or an older page. The text rendering prints the
 next command after `More:`. Do not combine `part` with `tab`, `after` or `limit`.
 Use `cursor` only with `part`. A panel without parts returns `invalid_input`:

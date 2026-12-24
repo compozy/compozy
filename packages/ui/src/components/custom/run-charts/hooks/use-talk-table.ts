@@ -21,7 +21,10 @@ function cellKey(from: string, to: string): string {
   return `${from}|${to}`;
 }
 
-/** Counts, selection and arrow keys of the talk table. The keys skip empty cells. */
+/**
+ * Counts, selection and arrow keys of the talk table. The keys skip empty cells. Without a cell on the
+ * same line, a key goes to the next or the previous cell in reading order, so it can reach each cell.
+ */
 export function useTalkTable({
   nodes,
   messages,
@@ -38,11 +41,22 @@ export function useTalkTable({
   const talking = new Set(all.flatMap(pair => [pair.a, pair.b]));
   const people = nodes.filter(node => talking.has(node.id));
   const countOf = (from: string, to: string) => sent.get(cellKey(from, to)) ?? 0;
-  const firstCell = people
-    .flatMap(from => people.map(to => cellKey(from.id, to.id)))
-    .find(key => sent.has(key));
+  const filled = people.flatMap(from =>
+    people.flatMap(to => (countOf(from.id, to.id) > 0 ? [cellKey(from.id, to.id)] : []))
+  );
   const selectedKey = selected ? cellKey(selected.from, selected.to) : null;
 
+  const cellOnLine = (from: string, to: string, [down, right]: readonly [number, number]) => {
+    let row = people.findIndex(node => node.id === from) + down;
+    let column = people.findIndex(node => node.id === to) + right;
+    while (people[row] && people[column]) {
+      const key = cellKey(people[row]!.id, people[column]!.id);
+      if (sent.has(key)) return key;
+      row += down;
+      column += right;
+    }
+    return undefined;
+  };
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>, from: string, to: string) => {
     if (event.key === "Escape" && selectedKey) {
       event.preventDefault();
@@ -52,18 +66,11 @@ export function useTalkTable({
     const step = STEP[event.key];
     if (!step) return;
     event.preventDefault();
-    let row = people.findIndex(node => node.id === from) + step[0];
-    let column = people.findIndex(node => node.id === to) + step[1];
-    while (people[row] && people[column]) {
-      const key = cellKey(people[row]!.id, people[column]!.id);
-      if (sent.has(key)) {
-        setActiveKey(key);
-        cells.current.get(key)?.focus();
-        return;
-      }
-      row += step[0];
-      column += step[1];
-    }
+    const next =
+      cellOnLine(from, to, step) ?? filled[filled.indexOf(cellKey(from, to)) + step[0] + step[1]];
+    if (next === undefined) return;
+    setActiveKey(next);
+    cells.current.get(next)?.focus();
   };
   const registerCell = (from: string, to: string) => (element: HTMLElement | null) => {
     const key = cellKey(from, to);
@@ -76,7 +83,7 @@ export function useTalkTable({
     onSelect?.(key === selectedKey ? null : { from, to });
   };
 
-  const tabStop = activeKey && sent.has(activeKey) ? activeKey : (selectedKey ?? firstCell);
+  const tabStop = activeKey && sent.has(activeKey) ? activeKey : (selectedKey ?? filled[0]);
   return {
     people,
     most: Math.max(1, ...sent.values()),

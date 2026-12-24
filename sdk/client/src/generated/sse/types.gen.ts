@@ -842,6 +842,7 @@ export type PanelConfirmation = {
 export type PanelEdge = {
   critical?: boolean;
   from: string;
+  part?: string;
   ref?: string;
   since?: string;
   to: string;

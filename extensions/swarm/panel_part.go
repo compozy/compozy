@@ -17,6 +17,7 @@ const (
 	partKindText     = "text"
 	partKindActivity = "activity"
 	partKindPairs    = "pairs"
+	partKindTalk     = "talk"
 	partKindNotes    = "notes"
 )
 
@@ -42,6 +43,8 @@ func panelPartKind(kind string) panelPartFunc {
 		return activityPart
 	case partKindPairs:
 		return pairsPart
+	case partKindTalk:
+		return talkPart
 	case partKindNotes:
 		return notesPart
 	default:
