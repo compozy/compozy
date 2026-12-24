@@ -1,6 +1,6 @@
 # BUG-20261224-browser-native-card-reload: A reload of the CompozyOS window removes the error card of a desktop page
 
-- **Status:** open
+- **Status:** fixed, not retested, issue #2549
 - **Impact (user-side):** Functional
 - **Severity:** Medium · **Priority:** P2
 - **Persona Affected:** Vera
@@ -30,9 +30,9 @@ A page of **This computer** shows an error card, for example **A rule blocked th
 
 ## Fix
 
-- **Root cause:** Probable: the reload destroys the guest. The new guest loads the last committed page, and that load clears the error. A guest restores only the committed document. v0.8.16 also creates a new guest after a reload. The walk did not test that version.
-- **Fix commit:** none
-- **Regression test:** none
+- **Root cause:** The recovery request kept the last document and its history. It lost the error and the private retry address. The replacement guest then loaded the document.
+- **Fix commit:** `fix: preserve browser load errors across desktop guest replacement`
+- **Regression test:** `TestDesktopFailureRecovery` checks the error, address privacy and history. `operator-browser.spec.ts` covers a denied link and an unknown host across reloads.
 
 ## Verification
 

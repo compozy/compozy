@@ -53,6 +53,24 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
     Check that the page keeps its text without a reload. Verify one release and no later agent input.
     Verify that the operator gets the full idle period after recovery. Repeat with 250 ms and with no delay.
 
+## Follow the agent pointer
+
+1. Open a streamed page. Have the agent hover, click, drag and scroll at specific points.
+2. Check the session title and position at each point, including the end of the drag.
+3. Capture an agent screenshot. Verify that only the viewer shows the pointer and title.
+4. Take control and click. Verify that the agent pointer disappears and stays hidden.
+5. Repeat with reduced motion and on **This computer**. Close the tab and check that the pointer disappears.
+
+## Find text on a streamed page
+
+1. Open a scrollable streamed page with `apple banana apple`. Select **More**, then **Find on page**.
+2. Enter `apple`. Check that the first match has a visible highlight at **1/2**.
+3. Press Enter. Verify that only the second match has a highlight at **2/2**.
+4. Scroll, zoom and resize the pane. Verify that the highlight stays on the same word after each change.
+5. Change the query to `banana`. Verify that the previous highlight disappears immediately.
+6. Close Find. Check that the highlight disappears. Repeat the search and navigate to another document.
+7. Check that the new document has no highlight. Repeat on **This computer** to verify the native highlight.
+
 ## Read the control state in the toolbar
 
 1. Let an agent take control. Move the pointer over its name in the toolbar.

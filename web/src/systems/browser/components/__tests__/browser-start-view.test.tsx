@@ -7,7 +7,7 @@ import { browserKeys } from "../../lib/query-keys";
 import { browserTabViewStore } from "../../stores/browser-tab-view-store";
 import type { BrowserProfile, BrowserTab, BrowserWindowAppProps } from "../../types";
 import { BrowserStartView } from "../browser-start-view";
-import { act, fireEvent, waitFor, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -258,6 +258,35 @@ afterEach(() => {
   browserTabViewStore.trigger.scopeEvicted();
 });
 describe("Browser start controller", () => {
+  it("explains a disconnected local desktop and removes the notice after recovery", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+    const outage = /no connection to the daemon socket/;
+    try {
+      const { client, props, status } = start();
+      // The app needs a moment to connect after the page loads.
+      await act(() => vi.advanceTimersByTimeAsync(4000));
+      expect(screen.queryByText(outage)).not.toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(2000));
+      expect(screen.getByText(outage)).toBeVisible();
+      await act(async () => {
+        client.setQueryData(browserKeys.engine(props), { ...status, desktop_bridge: true });
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.queryByText(outage)).not.toBeInTheDocument();
+      // The daemon reports the next loss only in a later status.
+      await act(() => vi.advanceTimersByTimeAsync(11_000));
+      await act(() => vi.advanceTimersByTimeAsync(6000));
+      expect(screen.getByText(outage)).toBeVisible();
+    } finally {
+      // jsdom runs animation frames from one interval. A fake one that stays active stops the
+      // menus of the later cases, so the page leaves and the interval ends first.
+      cleanup();
+      vi.advanceTimersByTime(100);
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
   it.each<[string, Partial<BrowserTab>]>([
     ["an agent uses", { use: { acting: [{ session_id: "one", label: "Build storefront" }] } }],
     ["a monitor watches", { monitor_pinned: true }],

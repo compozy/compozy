@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// HeartbeatFrontmatterPayload is a daemon API value.
+type HeartbeatFrontmatterPayload struct {
+	Actions     []ActionDecl                           `json:"actions"`
+	CheckIns    CheckInsPolicy                         `json:"check_ins"`
+	Version     int                                    `json:"version"`
+	Enabled     bool                                   `json:"enabled"`
+	Summary     string                                 `json:"summary,omitempty"`
+	Preferences HeartbeatFrontmatterPreferencesPayload `json:"preferences"`
+	Context     HeartbeatContextProjectionPayload      `json:"context"`
+}
+
 // HeartbeatFrontmatterPreferencesPayload is a daemon API value.
 type HeartbeatFrontmatterPreferencesPayload struct {
 	ActiveDays   []Weekday                    `json:"active_days,omitempty"`
@@ -424,18 +435,4 @@ type IngressBindRequest struct {
 type IngressBindingResponse struct {
 	Binding IngressPayload `json:"binding"`
 	Changed bool           `json:"changed"`
-}
-
-// IngressPayload is a daemon API value.
-type IngressPayload struct {
-	SubjectKind                 string     `json:"subject_kind"`
-	SubjectID                   string     `json:"subject_id"`
-	ScopeKind                   string     `json:"scope_kind"`
-	WorkspaceID                 string     `json:"workspace_id,omitempty"`
-	URL                         string     `json:"url,omitempty"`
-	Reachability                string     `json:"reachability"`
-	EndpointGeneration          uint64     `json:"endpoint_generation"`
-	ConfirmedEndpointGeneration uint64     `json:"confirmed_endpoint_generation,omitempty"`
-	ConfirmedAt                 *time.Time `json:"confirmed_at,omitempty"`
-	EnablePath                  string     `json:"enable_path,omitempty"`
 }

@@ -1418,6 +1418,103 @@ func TestBrowserInteractions(t *testing.T) {
 		_, err = m.Get(ctx, a, child)
 		requireCloseReason(t, err, CloseByAgent)
 	})
+	t.Run("Should track the streamed match after scroll without exposing Find to the page", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _ := chromiumService(t)
+		ctx := t.Context()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if _, err := io.WriteString(
+				w,
+				`<body style="height:3000px"><p style="margin-top:80px">apple banana apple</p>
+<div id="box" style="height:60px;overflow:auto"><p style="margin:20px 0 400px">cherry</p></div></body>`,
+			); err != nil {
+				t.Error(err)
+			}
+		}))
+		defer site.Close()
+		view, err := m.Open(ctx, agent, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		human := Actor{
+			Kind:        ActorHuman,
+			ID:          "operator",
+			IsOperator:  true,
+			ProfileID:   agent.ProfileID,
+			WorkspaceID: agent.WorkspaceID,
+		}
+		tab, err := m.lookup(ctx, human, view.TabID)
+		requireOK(t, err)
+		window := wire.NewFrameWindow(nil)
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			human,
+			AttachBinding{human.ProfileID, human.WorkspaceID, view.TabID, AttachOperate},
+		)
+		requireOK(t, err)
+		viewer, err := tab.hub.Attach(ticket.Token, AttachOperate, window)
+		requireOK(t, err)
+		const bodyHTML = "document.body.innerHTML"
+		var before, after string
+		requireOK(t, tab.read(ctx, bodyHTML, &before))
+		first, err := m.Find(ctx, human, view.TabID, FindRequest{Query: "apple"})
+		requireOK(t, err)
+		next, err := m.Find(ctx, human, view.TabID, FindRequest{Query: "apple"})
+		requireOK(t, err)
+		mark := next.Highlight
+		if first.Highlight == nil || mark == nil || mark.ID == first.Highlight.ID || mark.X <= first.Highlight.X ||
+			mark.Width <= 0 ||
+			mark.Height <= 0 {
+			t.Fatalf("Unexpected match positions: %+v, %+v", first.Highlight, mark)
+		}
+		var isolated bool
+		requireOK(t, tab.read(ctx, `(scrollBy(0, 30), !("findCursor" in globalThis))`, &isolated))
+		wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		moved := func(id string, match func(*FindHighlight) bool) {
+			t.Helper()
+			requireOK(t, tab.until(wait, func() (bool, error) {
+				frames, err := window.Flush(time.Now())
+				if err != nil {
+					return false, err
+				}
+				for _, frame := range frames {
+					var event struct {
+						Type string
+						FindResult
+					}
+					if err := json.Unmarshal(frame.Data, &event); err != nil {
+						return false, err
+					}
+					pos := event.Highlight
+					if event.Type == findResultEvent && pos != nil && pos.ID == id && match(pos) {
+						return true, nil
+					}
+				}
+				return false, nil
+			}))
+		}
+		moved(mark.ID, func(pos *FindHighlight) bool { return pos.Y == mark.Y-30 })
+		nested, err := m.Find(ctx, human, view.TabID, FindRequest{Query: "cherry"})
+		requireOK(t, err)
+		inner := nested.Highlight
+		if inner == nil || inner.Height <= 0 {
+			t.Fatalf("Unexpected nested match: %+v", inner)
+		}
+		// The scroll container hides the top of the match first, and then all of it.
+		var scrolled bool
+		requireOK(t, tab.read(ctx, `(document.getElementById("box").scrollTo(0, 30), true)`, &scrolled))
+		moved(inner.ID, func(pos *FindHighlight) bool {
+			return pos.Y > inner.Y-30 && pos.Height > 0 && pos.Height < inner.Height
+		})
+		requireOK(t, tab.read(ctx, `(document.getElementById("box").scrollTo(0, 200), true)`, &scrolled))
+		moved(inner.ID, func(pos *FindHighlight) bool { return pos.Height == 0 })
+		closed, err := m.Find(ctx, human, view.TabID, FindRequest{Direction: opClose})
+		requireOK(t, err)
+		requireOK(t, tab.read(ctx, bodyHTML, &after))
+		if !isolated || before != after || closed.Highlight != nil {
+			t.Fatal("Find exposed the cursor, changed the DOM or retained the match.")
+		}
+		requireOK(t, viewer.Disconnect(ctx))
+	})
 	t.Run("Should cycle through page matches without taking control", func(t *testing.T) {
 		t.Parallel()
 		m, agent, _ := chromiumService(t)
@@ -2040,6 +2137,94 @@ func requireResolvedHomes(t *testing.T, m *Manager, s SessionScope) {
 
 func TestPagePositionChromium(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep the first streamed page at index zero before and after sleep", func(t *testing.T) {
+		t.Parallel()
+		m, a, db := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+		defer cancel()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if _, err := io.WriteString(w, "<title>First</title>"); err != nil {
+				t.Error(err)
+			}
+		}))
+		defer site.Close()
+		address := site.URL + "/first"
+		opened, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless, URL: address})
+		requireOK(t, err)
+		check := func(view *TabSnapshot) {
+			t.Helper()
+			row, err := db.GetBrowserTab(ctx, a.ProfileID, view.TabID)
+			requireOK(t, err)
+			position := decodePosition(row.PositionJSON, address)
+			if view.CanGoBack || view.URL != address || position == nil || len(position.Entries) != 1 {
+				t.Fatalf("First page = %+v, saved position = %s", view, row.PositionJSON)
+			}
+			_, err = m.Navigate(ctx, a, view.TabID, NavigateRequest{Direction: "back"})
+			requireCode(t, err, ErrorCodeInvalidRequest)
+		}
+		check(&opened)
+		_, err = m.SetControl(ctx, a, opened.TabID, ControlRelease)
+		requireOK(t, err)
+		requireOK(t, m.Sleep(ctx, a, opened.TabID))
+		requireSleepingPage(t, m, a, opened.TabID)
+		restored, err := m.Get(ctx, a, opened.TabID)
+		requireOK(t, err)
+		check(&restored)
+	})
+	t.Run("Should reload a streamed form result with GET and preserve the next GET position", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+		defer cancel()
+		var posts, gets atomic.Int32
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			if r.URL.Path == "/saved" {
+				switch r.Method {
+				case http.MethodPost:
+					posts.Add(1)
+				case http.MethodGet:
+					if r.ContentLength == 0 {
+						gets.Add(1)
+					}
+				}
+			}
+			if _, err := fmt.Fprint(w, `<!doctype html><style>body{height:3000px}</style>
+				<form method="post" action="/saved"><input name="note" value="milk"><button>Save</button></form>`); err != nil {
+				t.Error(err)
+			}
+		}))
+		defer site.Close()
+		v, err := m.Open(ctx, a, OpenRequest{URL: site.URL + "/form", Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, a, v.TabID)
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, v.TabID, ActRequest{Action: actionClick, Selector: "button"})
+		requireOK(t, err)
+		requireOK(t, tab.until(ctx, func() (bool, error) {
+			got := tab.snapshot()
+			return got.URL == site.URL+"/saved" && !got.Loading, nil
+		}))
+		reload := func(count int32) {
+			t.Helper()
+			got, err := m.Navigate(ctx, a, v.TabID, NavigateRequest{Reload: true})
+			requireOK(t, err)
+			if got.LoadError != "" || got.URL != site.URL+"/saved" || posts.Load() != 1 || gets.Load() != count {
+				t.Fatalf("Reload = %+v, POST = %d, GET = %d", got, posts.Load(), gets.Load())
+			}
+		}
+		reload(1)
+		before := tab.savedPosition()
+		var y int
+		requireOK(t, tab.read(ctx, "(scrollTo(0,800),scrollY)", &y))
+		reload(2)
+		requireOK(t, tab.read(ctx, "scrollY", &y))
+		after := tab.savedPosition()
+		if before == nil || after == nil || before.Index != after.Index ||
+			len(before.Entries) != len(after.Entries) || y != 800 {
+			t.Fatalf("GET reload changed the position: before=%+v after=%+v scroll=%d", before, after, y)
+		}
+	})
 	t.Run("Should restore scroll and navigate both saved ranges without a form submission", func(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)

@@ -141,11 +141,11 @@ func queueCaseMessage(
 	t.Helper()
 	req := promptAdmissionRequest(workspace, sessionID, name, at)
 	req.Origin = json.RawMessage(`{"kind":"operator"}`)
-	_, entry, _, _, err := db.EnqueueAdmittedSessionInput(t.Context(), req, store.SessionInputQueueInsert{
+	_, entry, _, created, err := db.EnqueueAdmittedSessionInput(t.Context(), req, store.SessionInputQueueInsert{
 		ID: name + "-entry", SessionID: sessionID, Text: name, QueueCap: 10, Now: at,
 	})
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || !created {
+		t.Fatalf("queue the message: created=%t, error=%v", created, err)
 	}
 	return entry
 }

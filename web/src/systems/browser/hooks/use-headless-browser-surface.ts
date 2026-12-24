@@ -15,6 +15,7 @@ import { toast } from "@compozy/ui";
 import { useBrowserPageEvents } from "./use-browser-page-events";
 import { useBrowserTabStream } from "./use-browser-tab-stream";
 import { useDisplayScale, type BrowserDisplay } from "./use-display-scale";
+import { usePageMarks } from "./use-page-marks";
 import { browserCanvasSize, browserCursor, installBrowserInput } from "../lib/browser-input";
 import { BrowserPageFirstKeys, BrowserShellContext } from "../lib/browser-shell-keys";
 import { browserKeys } from "../lib/query-keys";
@@ -23,9 +24,8 @@ import {
   PAGE_RESIZED,
   type BrowserFrameViewport,
   type BrowserWireEvent,
-  type BrowserPoint,
 } from "../lib/browser-wire-client";
-import type { BrowserScope, BrowserTab } from "../types";
+import type { BrowserHighlight, BrowserScope, BrowserTab } from "../types";
 export interface BrowserSurfaceProps {
   scope: BrowserScope;
   tab: BrowserTab;
@@ -33,6 +33,8 @@ export interface BrowserSurfaceProps {
   interactive: boolean;
   visible?: boolean;
   resolvedTheme?: "light" | "dark";
+  highlight?: BrowserHighlight;
+  onNavigation?: () => void;
   agentName: string;
   onPopup: (url: string) => void;
 }
@@ -137,6 +139,8 @@ export function useHeadlessBrowserSurface({
   visible = true,
   resolvedTheme,
   onPopup,
+  onNavigation,
+  highlight,
 }: BrowserSurfaceProps) {
   const locale = useLocale();
 
@@ -164,7 +168,7 @@ export function useHeadlessBrowserSurface({
   const client = useQueryClient();
   const tabId = tab.tab_id;
   const queryKey = browserKeys.tab(scope, tabId);
-  const [cursor, setCursor] = useState<BrowserPoint>();
+  const marks = usePageMarks(tab, highlight);
   const [menu, setMenu] = useState<Extract<BrowserWireEvent, { type: "select_menu" }>>();
   const refresh = () => void client.invalidateQueries({ queryKey });
   const redacted = tab.vault_tainted;
@@ -198,7 +202,7 @@ export function useHeadlessBrowserSurface({
         }
         if (event.features) pageFirst.setFeatures(event.features);
         if (owner?.startsWith("agent:")) pageFirst.clear();
-        else setCursor(undefined);
+        else marks.hidePointer();
         break;
       }
       case "viewport":
@@ -218,14 +222,15 @@ export function useHeadlessBrowserSurface({
         setPageCursor(browserCursor(event.css));
         break;
       case "pointer":
-        if (event.active === false) setCursor(undefined);
-        else if (typeof event.x === "number" && typeof event.y === "number")
-          setCursor({ x: event.x, y: event.y });
+      case "find_result":
+        marks.onEvent(event);
         break;
       case "key_report":
         pageFirst.report(event.shortcut_id, event.used);
         break;
       case "navigation":
+        marks.clear();
+        onNavigation?.();
         pageFirst.clear();
         setMenu(undefined);
         refresh();
@@ -254,6 +259,12 @@ export function useHeadlessBrowserSurface({
         break;
     }
   }
+  // The page can open another document while the stream is away. No event reports it later.
+  const resume = () => {
+    marks.clear();
+    onNavigation?.();
+    refresh();
+  };
   const stream = useBrowserTabStream({
     scope,
     tabId,
@@ -262,7 +273,7 @@ export function useHeadlessBrowserSurface({
     readOnly,
     onEvent,
     onTabMissing: refresh,
-    onReconnect: refresh,
+    onReconnect: resume,
     display: display && { ...display, theme: resolvedTheme },
     paused,
     visible,
@@ -321,12 +332,13 @@ export function useHeadlessBrowserSurface({
     };
   }, [canType, width, height, mode, send, paintSignal, pageFirst]);
   return {
+    mark: pictureEnded ? undefined : marks.highlight,
     stream,
     setSurface,
     keyboard,
     pageCursor,
     canvas,
-    cursor,
+    cursor: stream.attached ? marks.pointer : undefined,
     menu,
     setMenu,
     pdf,

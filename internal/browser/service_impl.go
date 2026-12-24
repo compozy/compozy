@@ -85,8 +85,10 @@ type liveTab struct {
 	createdAfter            int64
 	iconVersion             uint64
 	iconRequests            chan iconRequest
+	pointers                chan PointerEvent
 	findMu                  sync.Mutex
 	findOverlay             bool
+	findViewer              findViewer // Protected by mu.
 	nav                     tabNavigation
 	pageContext             int
 	popupResult             chan string // Protected by mu. The event worker completes each request.

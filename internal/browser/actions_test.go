@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
@@ -199,6 +200,125 @@ func TestEvaluate(t *testing.T) {
 		requireCode(t, err, ErrorCodeTimeout)
 		if strings.Join(methods, ",") != "Runtime.evaluate,Runtime.terminateExecution" {
 			t.Fatal(methods)
+		}
+	})
+}
+
+type pointerTestPage struct {
+	servicePage
+	events chan PointerEvent
+}
+
+func (p *pointerTestPage) NotifyPointer(ctx context.Context, event PointerEvent) error {
+	select {
+	case p.events <- event:
+		return context.DeadlineExceeded
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestBrowserPointer(t *testing.T) {
+	t.Parallel()
+	t.Run("Should dispatch input while pointer delivery blocks or fails", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _, _ := loginService(t)
+		page := &pointerTestPage{events: make(chan PointerEvent)}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		view, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		x, y := 0.0, 32.5
+		for _, req := range []ActRequest{
+			{Action: actionHover, X: &x, Y: &y},
+			{Action: actionClick, X: &x, Y: &y},
+			{Action: actionDoubleClick, X: &x, Y: &y},
+			{Action: actionScroll, DeltaY: &y, X: &x, Y: &y},
+		} {
+			result, err := m.Act(ctx, agent, view.TabID, req)
+			requireOK(t, err)
+			want := PointerEvent{X: x, Y: y, Action: req.Action, Owner: agent.OwnerKey(), Epoch: result.Epoch}
+			select {
+			case got := <-page.events:
+				got.document = 0
+				if got != want || !result.OK {
+					t.Fatalf("Pointer = %+v, want %+v, action = %+v", got, want, result)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+	})
+	t.Run("Should drop a queued position when the page opens another document", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _, _ := loginService(t)
+		page := &pointerTestPage{events: make(chan PointerEvent)}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		view, err := m.Open(ctx, agent, OpenRequest{})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, agent, view.TabID)
+		requireOK(t, err)
+		hover := func(x float64) {
+			_, err := m.Act(ctx, agent, view.TabID, ActRequest{Action: actionHover, X: &x, Y: &x})
+			requireOK(t, err)
+		}
+		// The first delivery can block before the navigation. The second position waits in the queue.
+		hover(1)
+		hover(2)
+		tab.mu.Lock()
+		tab.nav.document++
+		tab.mu.Unlock()
+		hover(3)
+		for x := 0.0; x != 3; {
+			select {
+			case event := <-page.events:
+				if x = event.X; x == 2 {
+					t.Fatal("The viewer received a position from the previous document.")
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+	})
+	t.Run("Should show both endpoints of a drag in the viewer", func(t *testing.T) {
+		t.Parallel()
+		agent := Actor{Kind: ActorAgent, ID: "review"}
+		control := NewSessionControl(&servicePage{})
+		t.Cleanup(control.Close)
+		refs := control.Refs()
+		requireOK(t, refs.Publish(refs.Begin(agent), map[int]NodeRef{1: {BackendNodeID: 1}, 2: {BackendNodeID: 2}}))
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, out any) error {
+			switch method {
+			case "DOM.getBoxModel":
+				x := float64(params.(map[string]int64)[fieldBackendNodeID]) * 10
+				out.(*struct{ Model nodeQuads }).Model.Content = []float64{x, 0, x + 4, 0, x + 4, 8, x, 8}
+			case "DOM.getNodeForLocation":
+				out.(*NodeRef).BackendNodeID = int64(params.(map[string]int)["x"] / 10)
+			}
+			return nil
+		}}
+		tab := &liveTab{control: control, driver: page, pointers: make(chan PointerEvent, 3)}
+		requireOK(t, tab.act(t.Context(), agent, 1, ActRequest{Action: actionDrag, SourceRef: "1:1", TargetRef: "1:2"}))
+		if len(tab.pointers) != 2 {
+			t.Fatalf("Got %d positions", len(tab.pointers))
+		}
+		for _, x := range []float64{12, 22} {
+			if got := <-tab.pointers; got.Action != actionDrag || got.X != x || got.Y != 4 {
+				t.Fatalf("Drag position = %+v", got)
+			}
+		}
+	})
+	t.Run("Should omit operator input and a scroll without a position", func(t *testing.T) {
+		t.Parallel()
+		tab := &liveTab{pointers: make(chan PointerEvent, 1), driver: &servicePage{}}
+		x, y := 1.0, 2.0
+		requireOK(t, tab.act(t.Context(), Actor{Kind: ActorHuman}, 1, ActRequest{Action: actionHover, X: &x, Y: &y}))
+		requireOK(t, tab.act(t.Context(), Actor{Kind: ActorAgent}, 1, ActRequest{Action: actionScroll, DeltaY: &y}))
+		if len(tab.pointers) != 0 {
+			t.Fatal("Unexpected pointer")
 		}
 	})
 }

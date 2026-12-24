@@ -181,6 +181,7 @@
     "browser_resize_width": "Redimensionar largura",
     "browser_response": "Resposta",
     "browser_responsive": "Responsivo",
+    "browser_desktop_socket_unavailable": "Este computador está indisponível. O app para desktop está sem conexão com o socket do daemon. Confira o caminho e as permissões do socket.",
     "browser_retry": "Tentar novamente",
     "browser_retry_installation": "Tentar instalar novamente",
     "browser_retry_screenshot": "Tentar capturar a tela novamente",

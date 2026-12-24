@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -56,6 +56,74 @@ const activeTab = (browser: Locator) => browser.getByRole("tab", { selected: tru
 const addressOf = (browser: Locator) => browser.getByRole("combobox", { name: "Address" });
 const clipboardText = (desktop: DesktopInstance) =>
   desktop.app.evaluate(async ({ clipboard }) => (await clipboard.readText()).trim());
+
+test("keeps denied links and unknown hosts across a product reload", async ({ launchDesktop }) => {
+  const missing = "http://missing.invalid/order?item=42";
+  site.serve("/first", browserRowPage(blue, '<a href="/second">Next</a>'));
+  site.serve("/second", browserRowPage(green, '<a id="blocked" href="/denied">Denied</a>'));
+  const desktop = await launchDesktop({
+    environment: foreground,
+    argv: ["--host-resolver-rules=MAP missing.invalid ~NOTFOUND"],
+    prepare: async ({ home }) => {
+      const script = join(home, "guard.sh");
+      await writeFile(
+        script,
+        `if grep -q '/denied' ; then echo '{"deny":true}'; else echo '{}'; fi`
+      );
+      await appendFile(
+        join(home, "config.toml"),
+        `
+[[hooks.declarations]]
+name = "deny-page"
+event = "browser.pre_navigate"
+mode = "sync"
+required = true
+[hooks.declarations.executor]
+command = "/bin/sh"
+args = [${JSON.stringify(script)}]
+`
+      );
+    },
+  });
+  const { browser, product, pages, runtime, workspaceId } = await openWorkspacePages(
+    desktop,
+    site,
+    "/first"
+  );
+  const [id = ""] = pages;
+  const address = addressOf(browser);
+  const show = async (url: string) => {
+    await address.fill(url);
+    await address.press("Enter");
+  };
+  const checkReload = async (url: string, title: string, code: string) => {
+    const card = browser.getByRole("heading", { name: title });
+    await expect(card).toBeVisible();
+    await expect(address).toHaveValue(url);
+    await product.reload({ waitUntil: "domcontentloaded" });
+    await expect(card).toBeVisible();
+    await expect(address).toHaveValue(url);
+    const tab = await runtime.requestJSON(`/api/workspaces/${workspaceId}/browsers/${id}`);
+    expect(tab).toMatchObject({ runtime: "desktop", load_error: { code, retry_url: url } });
+  };
+  await showDesktopPage(product, browser, id, "/first");
+  await show(site.url("/second"));
+  const page = await desktopPageOnScreen(product, id, "/second");
+  await clickPage(desktop, page, "#blocked");
+  await checkReload(site.url("/denied"), "A rule blocked this page", "net::ERR_BLOCKED_BY_CLIENT");
+  expect(site.requests()).not.toContain("/denied");
+  await browser.getByRole("button", { name: "Go back", exact: true }).click();
+  await desktopPageOnScreen(product, id, "/second");
+  await show(missing);
+  await checkReload(missing, "We could not find this site", "net::ERR_NAME_NOT_RESOLVED");
+  const request = product.waitForRequest(
+    req =>
+      req.method() === "POST" && new URL(req.url()).pathname.endsWith(`/browsers/${id}/navigate`)
+  );
+  await browser.getByRole("button", { name: "Retry", exact: true }).click();
+  expect((await request).postDataJSON()).toMatchObject({ url: missing });
+  await expect(browser.getByRole("heading", { name: "We could not find this site" })).toBeVisible();
+});
 
 // E2E-007
 test("returns an app page to the waiting agent after the operator stops", async ({

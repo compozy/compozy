@@ -291,7 +291,7 @@ func loopNodesOutputBundle(response contract.LoopNodeInventoryResponse) outputBu
 		response,
 		response.Items,
 		"Loop nodes",
-		[]string{cliStateHeader, "RUN", cliLoopHeader, "GEN", loopNodeHeader, "ITEM", "STATE AT"},
+		[]string{cliStateHeader, "RUN", cliLoopHeader, "GEN", loopNodeHeader, cliItemHeader, "STATE AT"},
 		"loop_nodes",
 		[]string{
 			stateKey,

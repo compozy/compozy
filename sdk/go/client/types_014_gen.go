@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+// IngressPayload is a daemon API value.
+type IngressPayload struct {
+	SubjectKind                 string     `json:"subject_kind"`
+	SubjectID                   string     `json:"subject_id"`
+	ScopeKind                   string     `json:"scope_kind"`
+	WorkspaceID                 string     `json:"workspace_id,omitempty"`
+	URL                         string     `json:"url,omitempty"`
+	Reachability                string     `json:"reachability"`
+	EndpointGeneration          uint64     `json:"endpoint_generation"`
+	ConfirmedEndpointGeneration uint64     `json:"confirmed_endpoint_generation,omitempty"`
+	ConfirmedAt                 *time.Time `json:"confirmed_at,omitempty"`
+	EnablePath                  string     `json:"enable_path,omitempty"`
+}
+
 // Input is a daemon API value.
 type Input struct {
 	Type        InputType `json:"type"`
@@ -431,9 +445,4 @@ type LoginRequest struct {
 	Reason             string `json:"reason"`
 	ExpectedURLPattern string `json:"expected_url_pattern"`
 	TimeoutSeconds     int    `json:"timeout_seconds"`
-}
-
-// LoginResolution is a daemon API value.
-type LoginResolution struct {
-	Outcome string `json:"outcome"`
 }

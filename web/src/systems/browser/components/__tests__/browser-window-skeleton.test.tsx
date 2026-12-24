@@ -2061,6 +2061,96 @@ async function showFreePage(features = ["display", "resize_keys"], Page = Querie
     socket.sent.flatMap(({ type, action }) => (type === "mouse" || type === "key" ? [action] : []));
   return { free, client, get, canvas, socket, sockets, receive, control, input };
 }
+it("paints the active match on the stream and removes it when Find or the document changes", async () => {
+  shownPage.native = true;
+  const first = { id: "first", x: 10, y: 90, width: 55, height: 18 };
+  const second = { ...first, id: "second", x: 135 };
+  const result = { count: 2, active_index: 2, truncated: false, highlight: second };
+  vi.spyOn(browserApi, "find")
+    .mockResolvedValueOnce({ ...result, active_index: 1, highlight: first })
+    .mockResolvedValue(result);
+  vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
+  const { canvas, free, receive, socket, sockets } = await showFreePage(undefined, () => (
+    <BrowserWindowApp {...app} focused visible />
+  ));
+  const mark = () => canvas.parentElement?.querySelector<SVGRectElement>("svg rect");
+  const open = async () => {
+    fireEvent.keyDown(canvas, { key: "f", metaKey: true });
+    const search = await screen.findByLabelText("Find on page");
+    fireEvent.change(search, { target: { value: "apple" } });
+    await waitFor(() => expect(mark()).toBeVisible());
+    return search;
+  };
+  const search = await open();
+  expect(mark()).toHaveAttribute("x", "10");
+  expect(mark()).toHaveAttribute("width", "55");
+  expect(mark()).toHaveAttribute("height", "18");
+  expect(mark()).toHaveAttribute("fill-opacity", "0.45");
+  fireEvent.keyDown(search, { key: "Enter" });
+  await waitFor(() => expect(mark()).toHaveAttribute("x", "135"));
+  await receive({ type: "find_result", ...result, highlight: { ...second, y: 40 } });
+  expect(mark()).toHaveAttribute("y", "40");
+  await receive({
+    type: "viewport",
+    viewport: { mode: "fill", width: 400, height: 300 },
+    zoom: 2,
+    revision: 2,
+  });
+  act(() => socket.onmessage?.({ data: new ArrayBuffer(8) }));
+  await waitFor(() => expect(mark()?.ownerSVGElement).toHaveAttribute("viewBox", "0 0 400 300"));
+  expect(mark()).toHaveAttribute("y", "40");
+  fireEvent.change(search, { target: { value: "banana" } });
+  expect(mark()).toBeNull();
+  await waitFor(() => expect(mark()).toBeVisible());
+  fireEvent.keyDown(search, { key: "Escape" });
+  expect(mark()).toBeNull();
+  const latest = await open();
+  await receive({ type: "navigation" });
+  act(() => socket.onmessage?.({ data: new ArrayBuffer(8) }));
+  await waitFor(() => expect(canvas).toHaveAttribute("tabindex", "0"));
+  expect(mark()).toBeNull();
+  expect(latest).toHaveValue("apple");
+  expect(screen.queryByText("2/2")).toBeNull();
+  fireEvent.keyDown(latest, { key: "Enter" });
+  await waitFor(() => expect(mark()).toBeVisible());
+  // The page can open another document while the stream is away.
+  act(() => socket.onclose?.({ reason: "" }));
+  await waitFor(() => expect(sockets).toHaveLength(2));
+  act(() => {
+    sockets[1]?.onopen?.();
+    sockets[1]?.onmessage?.({
+      data: JSON.stringify({
+        type: "control",
+        ...free.control,
+        driving: false,
+        features: ["display", "resize_keys"],
+      }),
+    });
+    sockets[1]?.onmessage?.({ data: new ArrayBuffer(8) });
+  });
+  await waitFor(() => expect(canvas).toHaveAttribute("tabindex", "0"));
+  expect(mark()).toBeNull();
+  expect(latest).toHaveValue("apple");
+});
+
+it("shows the agent pointer only for the current control epoch", async () => {
+  const { receive, control } = await showFreePage();
+  const owner = "agent:review";
+  const pointer = { type: "pointer", x: 0, y: 35, owner, epoch: 2 };
+  await control({ owner, epoch: 2 });
+  await receive(pointer);
+  expect(screen.getByText("Review")).toBeVisible();
+  await control({ owner: "human:operator", epoch: 3 });
+  expect(screen.queryByText("Review")).toBeNull();
+  await control({ owner, epoch: 4 });
+  await receive(pointer);
+  expect(screen.queryByText("Review")).toBeNull();
+  await receive({ ...pointer, epoch: 4 });
+  expect(screen.getByText("Review")).toBeVisible();
+  await receive({ type: "navigation" });
+  expect(screen.queryByText("Review")).toBeNull();
+});
+
 function pressPage(canvas: HTMLElement) {
   fireEvent.pointerDown(canvas, { button: 0, buttons: 1, pointerType: "mouse", pointerId: 1 });
   fireEvent.mouseDown(canvas, { button: 0, buttons: 1, detail: 1 });

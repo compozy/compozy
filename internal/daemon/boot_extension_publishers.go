@@ -71,7 +71,13 @@ func (d *Daemon) bootServers(ctx context.Context, state *bootState, cleanup *boo
 	})
 
 	cfg := state.currentConfig()
+	// A client reads this path from its own working directory.
+	socket, err := compozyconfig.ResolvePath(cfg.Daemon.Socket)
+	if err != nil {
+		return fmt.Errorf("daemon: resolve daemon socket path: %w", err)
+	}
 	info := Info{
+		Socket:         socket,
 		HTTPHost:       cfg.HTTP.Host,
 		PID:            d.pid(),
 		Port:           resolveDaemonPort(cfg.HTTP.Port, httpServer),

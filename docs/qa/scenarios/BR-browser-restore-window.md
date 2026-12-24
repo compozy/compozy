@@ -7,7 +7,7 @@ journey: J-integrated-browser
 expected: The same workspace page returns with its viewport, zoom and appearance while sibling tabs remain independent.
 entry_points: Browser dock item; session header
 qa_status: untested
-bug_ids: BUG-20261219-browser-global-restart;BUG-20261219-browser-display
+bug_ids: BUG-20261219-browser-global-restart;BUG-20261219-browser-display;BUG-20261224-browser-back-first-page;BUG-20261224-browser-cookie-window
 fix_status: fixed
 retest_status: pending
 fix_commits: d2261b1a0;328e9537e;07214a251;bd2e0e282;fe5e7edb4
@@ -82,6 +82,15 @@ Browser UX · S5 · US-005 · US-026 · E2E-011
 
 2026-12-19 · Local scope. All projects and project windows survived restart. The sibling retained its defaults. The same tab recovered after a connection refusal and a blocked scheme. No linked session split.
 
+## Check the first page of a streamed tab
+
+1. Open a fixture address in a new streamed tab from Start. Verify that **Back** is unavailable.
+2. Repeat with the HTTP API, `compozy browser open` and `compozy__browser_open`. Use a new tab each time.
+3. Open a popup with a destination URL. Verify that **Back** is unavailable on its first page.
+4. Visit a second page in the original tab. Select **Back**. Verify that the first address returns and **Back** becomes unavailable.
+5. Restart the daemon. Verify that **Forward** opens the second page and **Back** returns only to the first address.
+6. Open `about:blank` explicitly in a new streamed tab. Visit the fixture. Verify that **Back** returns to `about:blank`.
+
 ## Restore a page position
 
 1. Visit three addresses. Verify that **Back** is unavailable at the first address.
@@ -112,3 +121,11 @@ Browser UX · S5 · US-005 · US-026 · E2E-011
 
 1. Open a persistent tab in a temporary workspace. Remove that workspace while the page is open.
 2. Confirm that the driver closes. Open a page in another workspace with the same profile. Verify that its login remains available.
+
+## Quit immediately after sign-in
+
+1. On **This computer**, use a test site that reports whether the request has the latest session cookie.
+2. Sign in again. Quit the app within one second. Stop the daemon.
+3. Restart both. Verify that the first request has the latest cookie. Do not record cookie values.
+4. Repeat with the daemon first. Repeat with a close of the last tab.
+5. Repeat with an unresponsive guest. Verify that the app quits after a bounded wait.

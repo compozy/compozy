@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"strings"
 	"text/tabwriter"
 )
@@ -15,7 +16,7 @@ func humanColumns(headers []string, rows [][]string) string {
 	}
 	for _, row := range append([][]string{labels}, rows...) {
 		// A strings.Builder never fails.
-		_, _ = table.Write([]byte(strings.Join(row, "\t") + "\n"))
+		fmt.Fprintln(table, strings.Join(row, "\t"))
 	}
 	_ = table.Flush()
 	return b.String()

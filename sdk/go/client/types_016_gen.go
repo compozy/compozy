@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// LoopGateVerdictOutcome is a daemon API value.
+type LoopGateVerdictOutcome string
+
 // LoopGateVerdictPayload is a daemon API value.
 type LoopGateVerdictPayload struct {
 	GateID         string                           `json:"gate_id"`

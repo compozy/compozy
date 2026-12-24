@@ -36,6 +36,7 @@ interface Envelope extends Command, NavigationPolicy, SignInAnswer, CertificateD
   attach_nonce: string;
   partition: string;
   position?: PagePosition;
+  ok?: boolean;
   allow?: boolean;
   active?: boolean;
   human?: boolean;
@@ -69,7 +70,6 @@ export class CdpRelay {
   readonly #guard: NavigationGuard;
   readonly #requests = new RelayRequests<Envelope>(frame => this.#send(frame));
   readonly #leases: InputLeases | undefined;
-  /** The workspace of each tab, for its navigation hooks. */
   readonly #workspaces = new Map<string, string>();
   readonly #grants = new Map<string, AttachGrant>();
   readonly #guests = new Map<string, Guest>();
@@ -114,6 +114,13 @@ export class CdpRelay {
     const line = JSON.stringify(frame) + "\n";
     if (Buffer.byteLength(line) + this.#stream.writableLength > maxFrame) return this.close(true);
     this.#stream.write(line);
+  }
+
+  async checkpoint(): Promise<void> {
+    if (!this.#guests.size || !this.#capabilities.has("cookie_checkpoint")) return;
+    for (let attempt = 0; attempt < 2; attempt++)
+      if ((await this.#requests.sendShared("cookie_checkpoint_req", 5000)).ok) return;
+    throw new Error("Browser checkpoint failed.");
   }
 
   async authorize(tab: string, product: number): Promise<AttachGrant> {
@@ -380,6 +387,7 @@ export class CdpRelay {
         return;
       case "nav_guard_res":
       case "http_auth_res":
+      case "cookie_checkpoint_res":
       case "authorize_tab_res":
         this.#requests.answer(frame.request_id, frame);
         return;

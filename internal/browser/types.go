@@ -17,9 +17,13 @@ type FocusedReceiverBinding struct {
 }
 
 type PointerEvent struct {
-	X, Y          float64
-	Action, Owner string
-	Epoch         uint64
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Action string  `json:"action"`
+	Owner  string  `json:"owner"`
+	Epoch  uint64  `json:"epoch"`
+
+	document uint64
 }
 
 type Cookie = driver.Cookie
@@ -97,6 +101,7 @@ type OpenRequest struct {
 	OpenerTabID *string `json:"opener_tab_id,omitempty"`
 	// Only restoration supplies previous display settings.
 	position       *PagePosition
+	desktopFailure *TabLoadError
 	fromPage       uint64
 	placement      tabPlacement
 	origin         TabOrigin

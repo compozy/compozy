@@ -123,12 +123,37 @@ export function keepPageZoom(product: WebContents): void {
   relays.get(product)?.keepPageZoom();
 }
 
+export async function checkpointBrowser(product: WebContents): Promise<void> {
+  await relays.get(product)?.checkpoint();
+}
+
 export function installWebviewGate(
   window: BrowserWindow,
   origin: string,
-  productPreload: string
+  productPreload: string,
+  closeRequested: () => boolean = () => false
 ): void {
   const product = window.webContents;
+  // A close from the title bar can destroy all guests before the app receives window-all-closed.
+  let saving = false;
+  let resuming = false;
+  window.on("close", event => {
+    if (resuming || closeRequested() || !relays.has(product)) return;
+    event.preventDefault();
+    if (saving) return;
+    saving = true;
+    const resume = () => {
+      saving = false;
+      if (window.isDestroyed() || closeRequested()) return;
+      resuming = true;
+      try {
+        window.close();
+      } finally {
+        resuming = false;
+      }
+    };
+    void checkpointBrowser(product).then(resume, resume);
+  });
   const preload = join(dirname(productPreload), "pick-preload.cjs");
   const pending = new Map<string, PendingAttach>();
   let attaching: { grant: AttachGrant; relay: CdpRelay } | undefined;

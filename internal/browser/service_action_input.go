@@ -1,6 +1,51 @@
 package browser
 
-import "context"
+import (
+	"context"
+	"log/slog"
+)
+
+// Input must never wait for a viewer. Keep the latest position when the relay falls behind.
+func (t *liveTab) queuePointer(a Actor, epoch uint64, action string, point cursorPoint) {
+	if a.Kind != ActorAgent || t.pointers == nil {
+		return
+	}
+	event := PointerEvent{X: point.x, Y: point.y, Action: action, Owner: a.OwnerKey(), Epoch: epoch}
+	event.document, _ = t.streamStamp()
+	select {
+	case t.pointers <- event:
+		return
+	default:
+	}
+	select {
+	case <-t.pointers:
+	default:
+	}
+	select {
+	case t.pointers <- event:
+	default:
+	}
+}
+
+func (t *liveTab) sendPointers(life context.Context) {
+	for {
+		select {
+		case <-life.Done():
+			return
+		case event := <-t.pointers:
+			state := t.control.Observe()
+			// A position from the previous document can point at any element of the new one.
+			document, _ := t.streamStamp()
+			if state.Draining || state.Epoch != event.Epoch || state.Owner != event.Owner ||
+				document != event.document {
+				continue
+			}
+			if err := t.driver.NotifyPointer(life, event); err != nil && life.Err() == nil {
+				slog.DebugContext(life, "Cannot send the browser pointer.", fieldTabID, t.id)
+			}
+		}
+	}
+}
 
 type inputLeaser interface {
 	WithInputLease(context.Context, uint64, func(context.Context) error) error

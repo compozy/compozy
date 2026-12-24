@@ -391,6 +391,64 @@ func (p *closingGuest) answer(t *testing.T, a Actor, answer *DialogResponse) (Ac
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
 	testBlockedOpeningRedirect(t)
+	for _, tc := range []struct{ name, action string }{
+		{"Should save the new desktop cookie at the deadline without another sweep", "deadline"},
+		{"Should save the new desktop cookie before the app quits", "app"},
+		{"Should save the new desktop cookie before the last tab closes", "tab"},
+		{"Should save the new desktop cookie before the daemon stops", "daemon"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m, a, desktop, _ := runtimeService(t)
+			ctx := t.Context()
+			tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+			requireOK(t, err)
+			page := desktop.pages[0]
+			page.cookies = []Cookie{{Name: "old", Session: true}}
+			requireOK(t, m.CheckpointTab(ctx, a, tab.TabID))
+			key := ProcessKey{ProfileID: a.ProfileID, BrowserProfile: profileDefault}
+			state := m.cfg.Runtime.state
+			page.cookies = []Cookie{{Name: "latest", Session: true}}
+			now := time.Now()
+			if tc.action == "deadline" {
+				// Leave a short interval on the real timer. The export must not depend on a second event.
+				state.mu.Lock()
+				state.saved[key] = now.Add(-9900 * time.Millisecond)
+				state.mu.Unlock()
+			}
+			exported := make(chan struct{}, 1)
+			page.onExport = func(context.Context) {
+				select {
+				case exported <- struct{}{}:
+				default:
+				}
+			}
+			requireOK(t, m.checkpointRuntime(ctx, now))
+			switch tc.action {
+			case "deadline":
+				select {
+				case <-exported:
+					m.cleanup.Wait()
+				case <-time.After(5 * time.Second):
+					t.Fatal("The deferred checkpoint did not run.")
+				}
+			case "app":
+				requireOK(t, m.checkpointDesktop(ctx, a.ProfileID))
+			case "tab":
+				requireOK(t, m.Close(ctx, a, tab.TabID))
+				m.cleanup.Wait()
+			case "daemon":
+				requireOK(t, m.Shutdown(ctx))
+			}
+			row, err := state.store.checkpoint(ctx, key)
+			requireOK(t, err)
+			cookies, err := state.cookies.Open(key, 1, row.CookieSyncBlob)
+			requireOK(t, err)
+			if len(cookies) != 1 || cookies[0].Name != "latest" {
+				t.Fatal("The checkpoint lost the latest sign-in.")
+			}
+		})
+	}
 	t.Run("Should save cookies after DevTools closes and before the page asks to leave", func(t *testing.T) {
 		t.Parallel()
 		m, a, desktop, _ := runtimeService(t)
@@ -430,6 +488,92 @@ func TestServiceRuntime(t *testing.T) {
 		requireOK(t, err)
 		if view.Control.DevTools || view.PendingDialog != nil || view.Life != tab.Life {
 			t.Fatal("Stay must keep the same page with DevTools closed")
+		}
+	})
+	t.Run("Should take the debugger back before the app checkpoint exports cookies", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		requireOK(t, page.tab.notifyDesktop(ctx, "devtools", true, 0, ""))
+		exports := 0
+		page.onExport = func(context.Context) {
+			exports++
+			if page.tab.control.Observe().DevTools {
+				t.Error("DevTools still has the debugger")
+			}
+		}
+		requireOK(t, m.checkpointDesktop(ctx, a.ProfileID))
+		page.onExport = nil
+		if exports == 0 || page.devToolsRequests != 1 {
+			t.Fatalf("Got %d exports and %d DevTools requests", exports, page.devToolsRequests)
+		}
+	})
+	t.Run("Should run the deferred checkpoint through another tab when DevTools has the debugger", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		var tabs []*liveTab
+		for range 2 {
+			view, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+			requireOK(t, err)
+			tab, err := m.lookup(ctx, a, view.TabID)
+			requireOK(t, err)
+			tabs = append(tabs, tab)
+		}
+		requireOK(t, tabs[0].notifyDesktop(ctx, "devtools", true, 0, ""))
+		desktop.pages[0].exportErr = errors.New("DevTools owns the debugger")
+		exported := make(chan struct{}, 1)
+		desktop.pages[1].onExport = func(context.Context) {
+			select {
+			case exported <- struct{}{}:
+			default:
+			}
+		}
+		state := m.cfg.Runtime.state
+		state.mu.Lock()
+		clear(state.saved)
+		state.mu.Unlock()
+		m.mu.Lock()
+		clear(state.delayed)
+		m.mu.Unlock()
+		m.delayCheckpoint(tabs[0].lease, time.Now())
+		select {
+		case <-exported:
+			m.cleanup.Wait()
+		case <-time.After(5 * time.Second):
+			t.Fatal("The deferred checkpoint did not use the other tab.")
+		}
+		desktop.pages[0].exportErr, desktop.pages[1].onExport = nil, nil
+	})
+	t.Run("Should save the shared cookies through another tab when one tab cannot export them", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		for range 2 {
+			_, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+			requireOK(t, err)
+		}
+		for i, page := range desktop.pages {
+			other := desktop.pages[1-i]
+			page.exportErr = errors.New("the guest crashed")
+			other.exportErr = nil
+			requireOK(t, m.checkpointDesktop(ctx, a.ProfileID))
+		}
+		for _, page := range desktop.pages {
+			page.exportErr = errors.New("the guest crashed")
+		}
+		err := m.checkpointDesktop(ctx, a.ProfileID)
+		for _, page := range desktop.pages {
+			page.exportErr = nil
+		}
+		if err == nil || !strings.Contains(err.Error(), "cannot save the desktop browser checkpoint") {
+			t.Fatalf("The checkpoint without an export returned %v", err)
 		}
 	})
 	t.Run("Should release a native page while DevTools owns the debugger", func(t *testing.T) {
@@ -3582,6 +3726,7 @@ func TestServiceRuntime(t *testing.T) {
 		}{
 			{"", nil},
 			{"future_only", nil},
+			{"cookie_checkpoint", []string{"cookie_checkpoint"}},
 			{"page_position", []string{"page_position"}}, {"certificate_trust", []string{"certificate_trust"}},
 			{"input_lease,page_dialogs,http_auth,hook_workspaces", []string{"input_lease", "page_dialogs", "http_auth", "hook_workspaces"}},
 			{"input_activity, dependent_window, input_activity, unknown", []string{"input_activity", "dependent_window"}},
@@ -3607,6 +3752,7 @@ func TestServiceRuntime(t *testing.T) {
 				"hook_workspaces",
 				"page_position",
 				"certificate_trust",
+				"cookie_checkpoint",
 			}
 			if tc.header == "" {
 				want = nil

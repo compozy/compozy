@@ -165,13 +165,13 @@ func (t *liveTab) resolve(ctx context.Context, a Actor, ref, selector string) (N
 	return NodeRef{BackendNodeID: desc.Node.BackendNodeID}, nil
 }
 
-func (t *liveTab) point(ctx context.Context, a Actor, node NodeRef, epoch uint64) (float64, float64, error) {
+func (t *liveTab) point(ctx context.Context, a Actor, node NodeRef, epoch uint64) (cursorPoint, cursorPoint, error) {
 	params := map[string]int64{fieldBackendNodeID: node.BackendNodeID}
 	call := func(method string, p, out any) error {
 		return t.driver.Call(ctx, node.CDPSessionID, epoch, method, p, out)
 	}
 	if err := call("DOM.scrollIntoViewIfNeeded", params, nil); err != nil {
-		return 0, 0, err
+		return cursorPoint{}, cursorPoint{}, err
 	}
 	var prev []float64
 	for frame := range 10 {
@@ -184,31 +184,29 @@ func (t *liveTab) point(ctx context.Context, a Actor, node NodeRef, epoch uint64
 				},
 				nil,
 			); err != nil {
-				return 0, 0, err
+				return cursorPoint{}, cursorPoint{}, err
 			}
 		}
 		if err := ctx.Err(); err != nil {
-			return 0, 0, err
+			return cursorPoint{}, cursorPoint{}, err
 		}
 		box, err := t.nodeBox(ctx, node.CDPSessionID, epoch, node.BackendNodeID)
 		if err != nil {
-			return 0, 0, err
+			return cursorPoint{}, cursorPoint{}, err
 		}
 		quad := box.Content
 		if len(quad) != 8 {
-			return 0, 0, staleRef()
+			return cursorPoint{}, cursorPoint{}, staleRef()
 		}
 		if !slices.Equal(prev, quad) {
 			prev = quad
 			continue
 		}
-		x, y := (quad[0]+quad[4])/2, (quad[1]+quad[5])/2
-		if err := t.checkHit(ctx, a, node, epoch, cursorPoint{x, y}); err != nil {
-			return 0, 0, err
-		}
-		return x, y, nil
+		local := cursorPoint{(quad[0] + quad[4]) / 2, (quad[1] + quad[5]) / 2}
+		offset, err := t.checkHit(ctx, a, node, epoch, local)
+		return local, cursorPoint{local.x + offset.x, local.y + offset.y}, err
 	}
-	return 0, 0, staleRef()
+	return cursorPoint{}, cursorPoint{}, staleRef()
 }
 
 func validSize(v Viewport) bool {
@@ -322,10 +320,11 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 	}
 
 	if r.X != nil {
-		target.x, target.y = *r.X, *r.Y
+		target.local = cursorPoint{*r.X, *r.Y}
+		target.viewer = target.local
 	}
 	if n.BackendNodeID > 0 {
-		target.x, target.y, err = t.point(ctx, a, n, epoch)
+		target.local, target.viewer, err = t.point(ctx, a, n, epoch)
 		if err != nil {
 			return err
 		}
@@ -334,10 +333,10 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 }
 
 type actionTarget struct {
-	node      NodeRef
-	x, y      float64
-	modifiers int
-	call      func(string, any) error
+	node          NodeRef
+	local, viewer cursorPoint
+	modifiers     int
+	call          func(string, any) error
 }
 
 func (t *liveTab) actOnTarget(ctx context.Context, a Actor, epoch uint64, r ActRequest, target actionTarget) error {
@@ -356,12 +355,15 @@ func (t *liveTab) actOnTarget(ctx context.Context, a Actor, epoch uint64, r ActR
 		t.control.operatorAction(a, epoch, target.modifiers)
 		return pressKey(r, target.modifiers, call)
 	case actionScroll:
+		if r.X != nil || n.BackendNodeID != 0 {
+			t.queuePointer(a, epoch, r.Action, target.viewer)
+		}
 		return call(
 			cdpDispatchMouseEvent,
 			map[string]any{
 				fieldType: "mouseWheel",
-				"x":       target.x,
-				"y":       target.y,
+				"x":       target.local.x,
+				"y":       target.local.y,
 				"deltaX":  number(r.DeltaX),
 				"deltaY":  number(r.DeltaY),
 			},
@@ -391,17 +393,20 @@ func (t *liveTab) actOnTarget(ctx context.Context, a Actor, epoch uint64, r ActR
 }
 
 func (t *liveTab) pointerAction(ctx context.Context, a Actor, epoch uint64, r ActRequest, input actionTarget) error {
-	x, y, call := input.x, input.y, input.call
+	local, viewer, call := input.local, input.viewer, input.call
 	if a.Kind == ActorHuman && r.Action == actionClick {
 		input.modifiers = t.clickModifiers(input.modifiers)
 	}
 	mouse := func(kind, button string, count int) error {
+		if kind == cdpMouseMoved || kind == cdpMousePressed && count == 1 {
+			t.queuePointer(a, epoch, r.Action, viewer)
+		}
 		return call(
 			cdpDispatchMouseEvent,
 			map[string]any{
 				fieldType:      kind,
-				"x":            x,
-				"y":            y,
+				"x":            local.x,
+				"y":            local.y,
 				"button":       button,
 				"clickCount":   count,
 				fieldModifiers: input.modifiers,
@@ -415,13 +420,13 @@ func (t *liveTab) pointerAction(ctx context.Context, a Actor, epoch uint64, r Ac
 	if r.Action == actionDoubleClick {
 		count = 2
 	}
-	var dx, dy float64
+	var end, endViewer cursorPoint
 	if r.Action == actionDrag {
 		target, err := t.resolve(ctx, a, r.TargetRef, "")
 		if err != nil || target.CDPSessionID != input.node.CDPSessionID {
 			return staleRef()
 		}
-		dx, dy, err = t.point(ctx, a, target, epoch)
+		end, endViewer, err = t.point(ctx, a, target, epoch)
 		if err != nil {
 			return err
 		}
@@ -432,7 +437,7 @@ func (t *liveTab) pointerAction(ctx context.Context, a Actor, epoch uint64, r Ac
 			return err
 		}
 		if r.Action == actionDrag {
-			x, y = dx, dy
+			local, viewer = end, endViewer
 			if err := mouse(cdpMouseMoved, mouseButtonLeft, 0); err != nil {
 				if errors.Is(err, errInputOpenedDialog) {
 					return err

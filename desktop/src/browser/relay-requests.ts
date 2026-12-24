@@ -9,6 +9,7 @@ interface Pending<Reply> {
 export class RelayRequests<Reply> {
   readonly #send: (frame: Record<string, unknown>) => void;
   readonly #pending = new Map<string, Pending<Reply>>();
+  readonly #shared = new Map<string, Promise<Reply>>();
   #closed = false;
 
   constructor(send: (frame: Record<string, unknown>) => void) {
@@ -46,6 +47,15 @@ export class RelayRequests<Reply> {
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
     });
+  }
+
+  /** The daemon accepts one request of this type at a time. Callers that overlap share its answer. */
+  sendShared(type: string, ms: number): Promise<Reply> {
+    const active = this.#shared.get(type);
+    if (active) return active;
+    const reply = this.send({ type }, ms).finally(() => this.#shared.delete(type));
+    this.#shared.set(type, reply);
+    return reply;
   }
 
   answer(request_id: string | undefined, reply: Reply): void {

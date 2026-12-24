@@ -40,7 +40,8 @@ type servicePage struct {
 	closed  bool
 }
 
-func (p *servicePage) DriverGeneration() uint64 { return 1 }
+func (*servicePage) NotifyPointer(context.Context, PointerEvent) error { return nil }
+func (p *servicePage) DriverGeneration() uint64                        { return 1 }
 func (p *servicePage) Call(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -2196,7 +2197,7 @@ func TestBrowserService(t *testing.T) {
 				return nil
 			}}
 			tab := &liveTab{driver: page}
-			x, y, err := tab.point(t.Context(), Actor{}, node, 1)
+			local, viewer, err := tab.point(t.Context(), Actor{}, node, 1)
 			if reads != len(tc.positions) || frames != reads-1 {
 				t.Fatalf("Got %d box reads and %d frame waits", reads, frames)
 			}
@@ -2205,8 +2206,8 @@ func TestBrowserService(t *testing.T) {
 				return
 			}
 			requireOK(t, err)
-			if x != 25 || y != 4 || hits != 1 {
-				t.Fatalf("Got (%v, %v) and %d hit checks", x, y, hits)
+			if local.x != 25 || local.y != 4 || viewer != local || hits != 1 {
+				t.Fatalf("Got local %v, viewer %v and %d hit checks", local, viewer, hits)
 			}
 		})
 	}
@@ -4582,6 +4583,87 @@ func commitDuringPageRetry(t *testing.T, tab *liveTab, url string, command func(
 
 func TestNavigationQueue(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name                         string
+		redirect, cached, popup, get bool
+	}{
+		{name: "Should load a POST result with GET while another GET waits", get: true},
+		{name: "Should load a cached POST result with GET", cached: true, get: true},
+		{name: "Should load a popup with GET when the first request preceded attachment", popup: true, get: true},
+		{name: "Should reload the GET after a redirect despite a pending POST", redirect: true},
+		{name: "Should reload a cached GET after a redirect", redirect: true, cached: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const address = "https://example.org/result?code=123"
+			tab := NewService(&ServiceConfig{}).newLiveTab(Actor{}, "page", OpenRequest{Runtime: RuntimeHeadless})
+			tab.media.mainFrameID = "root"
+			request := func(frame, loader, method string) {
+				t.Helper()
+				event := pageEvent{FrameID: frame, LoaderID: loader, RequestID: loader, Type: resourceDocument}
+				event.Request.Method = method
+				requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpNetworkRequestWillBeSent}, event))
+			}
+			commit := func(frame, parent, loader, kind string) {
+				t.Helper()
+				event := pageEvent{Type: kind}
+				event.Frame.ID, event.Frame.ParentID = frame, parent
+				event.Frame.LoaderID, event.Frame.URL = loader, address
+				requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, event))
+			}
+			if tc.popup {
+				tab.info.OpenerTabID = "opener"
+			} else {
+				request("root", "result", "POST")
+			}
+			if tc.redirect {
+				request("root", "result", "GET")
+			}
+			commit("root", "", "result", "")
+			if tc.cached {
+				request("root", "next", "GET")
+				commit("root", "", "next", "")
+				commit("root", "", "result", cacheRestore)
+			}
+			other := "GET"
+			if tc.redirect {
+				other = "POST"
+			}
+			request("child", "nested", other)
+			commit("child", "root", "nested", "")
+			request("root", "pending", other)
+			var command string
+			tab.driver = mockPage{
+				call: func(_ context.Context, _ string, _ uint64, method string, params, out any) error {
+					if method == cdpGetFrameTree {
+						frame := `{"loaderId":"result","url":"` + address + `","urlFragment":"#sale"}`
+						return json.Unmarshal([]byte(`{"frameTree":{"frame":`+frame+`}}`), out)
+					}
+					command = method
+					args, _ := params.(map[string]string)
+					if tc.get {
+						if method != "Page.navigate" || args[fieldURL] != address+"#sale" {
+							t.Fatalf("Expected a new GET, received %s %v", method, params)
+						}
+					} else if method != "Page.reload" || args["loaderId"] != "result" {
+						t.Fatalf("Expected a reload of the committed GET, received %s %v", method, params)
+					}
+					commit("root", "", "fresh", "")
+					return nil
+				},
+			}
+			tab.control = NewSessionControl(fenceDriver{})
+			defer tab.control.Close()
+			work, err := tab.reserveNavigation(t.Context(), Actor{Kind: ActorHuman, ID: "viewer"}, false)
+			requireOK(t, err)
+			defer tab.completeAttempt(work)
+			_, err = tab.navigate(work, 1, NavigateRequest{Reload: true, Readiness: readinessNone}, NavGuard{})
+			requireOK(t, err)
+			if command == "" {
+				t.Fatal("Reload did not reach the driver.")
+			}
+		})
+	}
 	t.Run("Should repeat Stop when the page commits after a refusal", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -4933,6 +5015,73 @@ func TestSavedPagePosition(t *testing.T) {
 			t.Fatalf("Saved bytes = %d", len(got.encode()))
 		}
 	})
+	for _, tc := range []struct {
+		name                       string
+		popup, explicit, earlyBack bool
+	}{
+		{name: "Should omit the startup blank from live and saved history"},
+		{name: "Should refuse Back before the first metadata refresh", earlyBack: true},
+		{name: "Should preserve an explicit blank tab", explicit: true},
+		{name: "Should omit the temporary blank of a popup", popup: true},
+		{name: "Should preserve an explicit blank popup", popup: true, explicit: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const address = "https://example.org/first"
+			start := address
+			if tc.explicit {
+				start = blankURL
+			}
+			history := `{"entries":[{"id":1,"url":"about:blank"}]}`
+			page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+				if method != getHistory {
+					t.Fatalf("Unexpected command %s", method)
+				}
+				return json.Unmarshal([]byte(history), out)
+			}}
+			tab := NewService(
+				&ServiceConfig{},
+			).newLiveTab(Actor{}, "tab", OpenRequest{Runtime: RuntimeHeadless, URL: start})
+			tab.driver = page
+			if tc.popup {
+				tab.info.URL = blankURL
+				tab.driver = &popupPage{PageDriver: page, window: windowOpen{address: start}}
+			}
+			tab.initHistory()
+			if tc.popup && !tc.explicit {
+				tab.refreshHistory(t.Context(), 0)
+				if p := tab.savedPosition(); p != nil {
+					t.Fatalf("Saved a popup placeholder: %+v", p)
+				}
+			}
+			tab.info.URL = address
+			history = `{"currentIndex":1,"entries":[{"id":1,"url":"about:blank"},{"id":2,"url":"` + address + `"}]}`
+			if !tc.earlyBack {
+				tab.refreshHistory(t.Context(), 0)
+			}
+			target, err := tab.historyEntry(t.Context(), 0, "back", NavGuard{})
+			position := tab.savedPosition()
+			if tc.explicit {
+				requireOK(t, err)
+				if target.id != 1 || target.url != blankURL || !tab.snapshot().CanGoBack ||
+					position == nil || position.Index != 1 || position.Entries[0].URL != blankURL {
+					t.Fatalf("Lost an intentional blank: target=%+v position=%+v", target, position)
+				}
+				return
+			}
+			requireCode(t, err, ErrorCodeInvalidRequest)
+			if tab.snapshot().CanGoBack || position == nil || !position.current(address) || len(position.Entries) != 1 {
+				t.Fatalf("First page = %+v, position = %+v", tab.snapshot(), position)
+			}
+			history = `{"currentIndex":1,"entries":[{"id":3,"url":"about:blank"},{"id":4,"url":"` + address + `"}]}`
+			tab.refreshHistory(t.Context(), 0)
+			target, err = tab.historyEntry(t.Context(), 0, "back", NavGuard{})
+			requireOK(t, err)
+			if target.id != 3 || target.url != blankURL {
+				t.Fatalf("Lost a later blank entry: %+v", target)
+			}
+		})
+	}
 	t.Run("Should skip only the initial blank entry of a restored target", func(t *testing.T) {
 		t.Parallel()
 		const history = `{"currentIndex":1,"entries":[{"id":1,"url":"about:blank"},{"id":2,"url":"https://b.test"}]}`

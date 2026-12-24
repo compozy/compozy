@@ -7,6 +7,8 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/browserdata"
@@ -247,4 +249,109 @@ func (m *Manager) holdLastCheckpoint(ctx context.Context, t *liveTab) (func(), e
 		return nil, err
 	}
 	return release, nil
+}
+
+// The sweep clock can precede the last export by a few milliseconds. Keep one
+// deadline per lease even when a later sweep visits another tab of the same jar.
+func (m *Manager) delayCheckpoint(l *ProfileLease, due time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	timers := m.cfg.Runtime.state.delayed
+	if m.closed || timers[l] != nil {
+		return
+	}
+	timers[l] = time.AfterFunc(time.Until(due), func() {
+		m.mu.Lock()
+		delete(timers, l)
+		defer m.mu.Unlock()
+		if m.closed {
+			return
+		}
+		var tabs []*liveTab
+		for _, t := range m.tabs {
+			if t.ready && t.lease == l && m.removing[t.owner.WorkspaceID] == "" {
+				tabs = append(tabs, t)
+			}
+		}
+		if len(tabs) == 0 {
+			return
+		}
+		m.cleanup.Go(func() {
+			ctx, cancel := context.WithTimeout(m.ending, 5*time.Second)
+			defer cancel()
+			if err := m.checkpointLease(ctx, tabs, time.Now()); err != nil {
+				slog.WarnContext(ctx, "Cannot save the browser checkpoint.", fieldTabID, tabs[0].id)
+			}
+		})
+	})
+}
+
+// Only the profile of this relay can request a final desktop checkpoint.
+func (m *Manager) checkpointDesktop(ctx context.Context, profile string) error {
+	m.mu.Lock()
+	pages := make(map[*ProfileLease][]*liveTab)
+	for _, t := range m.tabs {
+		if t.ready && t.lease != nil && t.owner.ProfileID == profile &&
+			t.driver.Runtime() == RuntimeDesktop && m.removing[t.owner.WorkspaceID] == "" {
+			pages[t.lease] = append(pages[t.lease], t)
+		}
+	}
+	m.mu.Unlock()
+	var workers sync.WaitGroup
+	var failed atomic.Bool
+	for _, tabs := range pages {
+		workers.Go(func() {
+			if err := m.checkpointLease(ctx, tabs, time.Time{}); err != nil {
+				slog.WarnContext(ctx, "Cannot save the desktop browser checkpoint.", "error", err)
+				failed.Store(true)
+			}
+		})
+	}
+	workers.Wait()
+	if failed.Load() {
+		return errors.New("cannot save the desktop browser checkpoint")
+	}
+	return ctx.Err()
+}
+
+// All tabs of a lease share one jar, so one save is sufficient. A tab can close or crash after the list was made.
+// A zero time is the last save before the app closes. Only that save can take the debugger back from DevTools.
+func (m *Manager) checkpointLease(ctx context.Context, tabs []*liveTab, now time.Time) error {
+	slices.SortStableFunc(tabs, func(a, b *liveTab) int { return a.debuggerRank() - b.debuggerRank() })
+	var failed error
+	for _, t := range tabs {
+		if now.IsZero() {
+			if err := t.returnDebugger(ctx); err != nil {
+				failed = err
+				continue
+			}
+		}
+		saved, err := m.trySaveRuntime(ctx, t, now)
+		if saved {
+			return nil
+		}
+		if err != nil {
+			failed = err
+		}
+	}
+	return failed
+}
+
+// A page with open DevTools is the last choice, because its save must close them.
+func (t *liveTab) debuggerRank() int {
+	if t.control.Observe().DevTools {
+		return 1
+	}
+	return 0
+}
+
+// The driver cannot export cookies while DevTools has the debugger. The driver knows that before the control state.
+func (t *liveTab) returnDebugger(ctx context.Context) error {
+	guest, ok := t.driver.(closeGuest)
+	if !ok || !guest.Supports(pageDialogsCapability) {
+		return nil
+	}
+	wait, cancel := context.WithTimeout(ctx, pageCloseTimeout)
+	defer cancel()
+	return guest.CloseDevTools(wait)
 }

@@ -617,7 +617,7 @@ func (p *signInPage) reload(ctx context.Context) error {
 	live, onReload := p.live, p.onReload
 	var commit pageEvent
 	commit.Frame.ID, commit.Frame.URL = signInFrame, p.address
-	commit.Frame.LoaderID = fmt.Sprintf("reload-%d", p.reloads)
+	commit.Frame.LoaderID = p.loader()
 	p.mu.Unlock()
 	if onReload != nil {
 		onReload()
@@ -631,13 +631,18 @@ func (p *signInPage) reload(ctx context.Context) error {
 	return live.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit)
 }
 
+// The caller holds the lock of the page.
+func (p *signInPage) loader() string { return fmt.Sprintf("reload-%d", p.reloads) }
+
 // failRequest ends the document request of the current reload with a network error.
 func (p *signInPage) failRequest(t *testing.T) {
 	t.Helper()
-	request := pageEvent{RequestID: "document", FrameID: signInFrame, Type: resourceDocument, LoaderID: "failed"}
+	request := pageEvent{RequestID: "document", FrameID: signInFrame, Type: resourceDocument}
 	p.mu.Lock()
 	live := p.live
 	request.Request.URL = p.address
+	// The error page keeps the loader of the request that failed.
+	request.LoaderID = p.loader()
 	p.mu.Unlock()
 	requireOK(t, live.updatePageEvent(CDPEvent{Method: cdpNetworkRequestWillBeSent}, request))
 	request.ErrorText = "net::ERR_NAME_NOT_RESOLVED"

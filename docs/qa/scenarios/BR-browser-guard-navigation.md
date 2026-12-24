@@ -7,9 +7,9 @@ journey: J-integrated-browser
 expected: A required navigation guard blocks the destination before transmission and observers receive sanitized events.
 entry_points: Browser window; browser.pre_navigate hook
 qa_status: untested
-bug_ids: BUG-20261219-browser-popup;BUG-20261219-browser-hooks
+bug_ids: BUG-20261219-browser-popup;BUG-20261219-browser-hooks;BUG-20261224-browser-reload-post;BUG-20261224-browser-native-card-reload
 fix_status: fixed
-retest_status: pass
+retest_status: pending
 fix_commits: 33ce93bfa
 evidence: evidence/2026-12-19-integrated-browser/browser-observers-before.json;evidence/2026-12-19-integrated-browser/browser-observers-after.json;evidence/2026-12-19-integrated-browser/guard-timeouts.json
 last_report: reports/2026-12-19-integrated-browser.md
@@ -25,7 +25,7 @@ Integrated Browser · S10 · US-017 · IT-017
 5. Trigger navigation, a console error, control takeover and a login request on the permitted fixture.
 6. Inspect the four observation events for correct ownership and absence of Vault values.
    - After a denied link and a denied address, confirm that the tab shows "A rule blocked this page" without **Retry**.
-   - Reload the CompozyOS window. Confirm that the same card returns.
+   - Reload the CompozyOS window. Confirm that the same card and address return on both runtimes.
    - Open two permitted pages in sequence. Select a denied link on the second page.
    - Select **Back** once. Confirm that the second page returns and the error disappears.
 7. After each denial, navigate the original tab to a permitted page. Check for HTTP 200.
@@ -88,6 +88,13 @@ Integrated Browser · S10 · US-017 · IT-017
     After `idle_tab_timeout`, list the tabs. Verify that the same ID has state `dormant`.
     Check that the journal has no `close` entry for this tab.
 
+51. Submit a POST form in a streamed tab. Select **Reload** on the result page.
+    Check the server log for one POST followed by one GET without a body.
+    Repeat from a fresh submission with the keyboard shortcut, `compozy browser navigate <tab_id> --reload` and `compozy__browser_navigate` with `reload: true`.
+    Repeat after **Back** restores the form result from the browser cache.
+52. Submit a form that redirects to a GET page. Scroll the page and select **Reload**.
+    Check that the scroll position and both history directions stay unchanged.
+
 On both runtimes, compare the document User-Agent and client hints with `navigator.userAgent` and `navigator.userAgentData`.
 Verify the Chromium version and platform. Exclude Electron, the app name and HeadlessChrome.
 
@@ -99,3 +106,12 @@ On a native page, count guard requests for one document with 500 resources on an
 4. Change the policy. Release the hooks. Confirm that all old decisions fail.
 
 2026-12-19 · Local scope. Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay.
+
+## Check the desktop error after a window reload
+
+1. On **This computer**, repeat step 6 with two permitted pages and a denied link.
+2. Reload CompozyOS. Check the same card and failed address. Verify zero requests to the denied destination.
+3. Verify that `compozy__browser_get` returns `load_error` without private query values.
+4. Use **Go back** to return to the second page.
+5. Enter an unknown host. Reload CompozyOS and verify the same error card, address and tool result.
+6. Select **Retry**. Verify that the browser requests the failed address with its original query.

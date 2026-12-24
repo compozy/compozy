@@ -17022,6 +17022,37 @@
         ],
         "type": "object"
       },
+      "FindHighlight": {
+        "properties": {
+          "height": {
+            "format": "double",
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "width": {
+            "format": "double",
+            "type": "number"
+          },
+          "x": {
+            "format": "double",
+            "type": "number"
+          },
+          "y": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "height",
+          "id",
+          "width",
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
       "FindRequest": {
         "properties": {
           "direction": {
@@ -17040,6 +17071,19 @@
           },
           "count": {
             "type": "integer"
+          },
+          "highlight": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FindHighlight"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "truncated": {
             "type": "boolean"

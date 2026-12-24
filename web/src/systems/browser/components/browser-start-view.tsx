@@ -14,10 +14,12 @@ import {
 import { Globe, History, Settings } from "@compozy/ui/icons";
 import { useBrowserLoginImport } from "../hooks/use-browser-login-import";
 import { useStartController } from "../hooks/use-browser-start-controller";
+import { useDesktopOutage } from "../hooks/use-desktop-outage";
 import { browserLocation, browserPageTitle } from "../lib/browser-address";
 import { browserProfileName } from "../lib/browser-profile-name";
 import { BrowserApiError, LOGIN_REMOVAL_PENDING } from "../adapters/browser-http";
 import { browserGroupName, browserPageTab } from "../lib/browser-tab-groups";
+import { desktopDisconnected } from "../lib/query-options";
 import { browserKeys } from "../lib/query-keys";
 import type {
   BrowserLoginRequest,
@@ -166,9 +168,11 @@ function startErrors({ tabs, engine, status, send }: Controller, locale: Locale 
       "browser_unsupported_platform",
       LOGIN_REMOVAL_PENDING,
     ].includes(code ?? "")
-      ? code === "browser_navigation_blocked"
-        ? m.browser_this_address_is_blocked_enter_another_address({}, { locale })
-        : m.browser_could_not_open_this_page_check_the_address({}, { locale })
+      ? error instanceof BrowserApiError && error.desktopCause === "not_connected"
+        ? m.browser_desktop_socket_unavailable({}, { locale })
+        : code === "browser_navigation_blocked"
+          ? m.browser_this_address_is_blocked_enter_another_address({}, { locale })
+          : m.browser_could_not_open_this_page_check_the_address({}, { locale })
       : undefined;
   return {
     openError,
@@ -231,6 +235,9 @@ export function BrowserStartView(
     queued,
   } = controller;
   const { links, visits } = startLinks(controller, props, locale);
+  const outage = useDesktopOutage(
+    desktopDisconnected(props, controller.engine.data?.desktop_bridge)
+  );
   return (
     <BrowserStartPage
       tabs={tabs.tabs.map(tab =>
@@ -264,6 +271,7 @@ export function BrowserStartView(
       noProject={!props.workspaceId}
       onChoose={props.onChooseProject}
       {...startErrors(controller, locale)}
+      desktopDisconnected={outage}
       profileAction={props.readOnly && <ProfileAction />}
       loginImport={
         !props.readOnly && (

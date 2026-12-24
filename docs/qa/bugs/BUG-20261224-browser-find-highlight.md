@@ -1,6 +1,6 @@
 # BUG-20261224-browser-find-highlight: Find shows no highlight on a streamed page
 
-- **Status:** open, issue #2544
+- **Status:** fixed, not retested, issue #2544
 - **Impact (user-side):** Friction
 - **Severity:** Medium · **Priority:** P2
 - **Persona Affected:** Marina
@@ -32,9 +32,9 @@
 
 ## Fix
 
-- **Root cause:** Probable: `highlightMatch` in `internal/browser/service_find.go` draws with the DevTools overlay (`Overlay.highlightQuad`). The frames of a streamed page do not contain that overlay. v0.8.16 uses the same call.
-- **Fix commit:** none
-- **Regression test:** none
+- **Root cause:** Find drew only a DevTools overlay. Chromium omits that overlay from streamed pictures.
+- **Fix commit:** `fix: mark the active Find match in the streamed browser viewer`
+- **Regression test:** `TestBrowserInteractions` covers scroll and isolation. The streamed match case in `browser-window-skeleton.test.tsx` checks the visible SVG mark.
 
 ## Verification
 

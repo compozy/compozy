@@ -1,6 +1,6 @@
 # BUG-20261224-browser-cookie-window: A sign-in is lost when the app closes within ten seconds
 
-- **Status:** open, issue #2546
+- **Status:** fixed, not retested, issue #2546
 - **Impact (user-side):** Data-Loss
 - **Severity:** Medium · **Priority:** P2
 - **Persona Affected:** Bruno
@@ -30,9 +30,9 @@ A site sets a session cookie on a page of **This computer**. The operator quits 
 
 ## Fix
 
-- **Root cause:** From the code: `saveRuntime` in `internal/browser/service_runtime.go` saves the cookies of a profile at most one time in ten seconds. Nothing exports them when the app quits first. v0.8.16 has the same limit.
-- **Fix commit:** none
-- **Regression test:** none
+- **Root cause:** The sweep skipped early saves without a timer. The app closed the guest before the daemon could export the latest cookies.
+- **Fix commit:** `fix: save browser cookies before the desktop guest closes`
+- **Regression test:** `TestServiceRuntime` covers the timer, app quit, daemon stop and last tab. `TestRelay` covers the deadline. `cdp-relay.test.ts` covers confirmation.
 
 ## Verification
 

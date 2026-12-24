@@ -90,6 +90,28 @@ func attach(t *testing.T, r *Relay, s *testSocket) *Driver {
 
 func TestRelay(t *testing.T) {
 	t.Parallel()
+	t.Run("Should bound a desktop checkpoint and keep the relay reader available", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r, s := connect(t, &Hub{})
+			r.callbacks.Checkpoint = func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+			req := Envelope{Type: "cookie_checkpoint_req", RequestID: "quit"}
+			if err := send(t, r, &req); !errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
+				t.Fatalf("An old connection requested a checkpoint: %v", err)
+			}
+			r.callbacks.Capabilities = []string{"cookie_checkpoint"}
+			must(t, send(t, r, &req))
+			synctest.Wait()
+			if len(s.frames) != 0 {
+				t.Fatal("The relay answered before the deadline.")
+			}
+			reply := <-s.frames
+			if reply.Type != "cookie_checkpoint_res" || reply.RequestID != req.RequestID || reply.OK == nil ||
+				*reply.OK {
+				t.Fatal("The app did not receive a checkpoint failure.")
+			}
+		})
+	})
 	t.Run("Should wait for the guest debugger before the cookie export", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -984,6 +1006,20 @@ func TestRelay(t *testing.T) {
 		must(t, <-done)
 		if out != "ok" {
 			t.Fatal(out)
+		}
+	})
+	t.Run("Should send pointer coordinates to the desktop viewer", func(t *testing.T) {
+		t.Parallel()
+		r, s := connect(t, &Hub{})
+		d := attach(t, r, s)
+		must(t, d.NotifyPointer(t.Context(), browser.PointerEvent{X: 0, Y: 32, Owner: "agent:review", Epoch: 3}))
+		frame := <-s.frames
+		var point map[string]any
+		must(t, json.Unmarshal(frame.Params, &point))
+		if frame.Type != "pointer" || frame.TabID != "tab" || point["x"] != float64(0) || point["y"] != float64(32) ||
+			point["epoch"] != float64(3) ||
+			point["owner"] != "agent:review" {
+			t.Fatalf("Unexpected desktop pointer: %+v", frame)
 		}
 	})
 	t.Run("Should ignore a stale desktop press without fencing the active agent", func(t *testing.T) {

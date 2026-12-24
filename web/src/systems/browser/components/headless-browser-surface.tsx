@@ -24,6 +24,7 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
     canvas,
     keyboard,
     setSurface,
+    mark,
     pageCursor,
     cursor,
     menu,
@@ -43,13 +44,34 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
       className="relative flex size-full items-center justify-center overflow-hidden bg-sunken"
     >
       {!redacted && (
-        <canvas
-          ref={canvas}
-          aria-label={m.browser_browser_page({}, { locale })}
-          tabIndex={canInput ? 0 : -1}
-          style={{ cursor: pageCursor }}
-          className="block max-w-none shrink-0 touch-none outline-none focus-visible:shadow-focus-inset"
-        />
+        <div className="relative shrink-0">
+          <canvas
+            ref={canvas}
+            aria-label={m.browser_browser_page({}, { locale })}
+            tabIndex={canInput ? 0 : -1}
+            style={{ cursor: pageCursor }}
+            className="block max-w-none touch-none outline-none focus-visible:shadow-focus-inset"
+          />
+          {mark && (
+            <svg
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 size-full overflow-hidden"
+              preserveAspectRatio="none"
+              viewBox={`0 0 ${viewport.width} ${viewport.height}`}
+            >
+              <rect
+                x={mark.x}
+                y={mark.y}
+                width={mark.width}
+                height={mark.height}
+                fill="var(--color-warning)"
+                fillOpacity={0.45}
+                stroke="var(--color-warning)"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+          )}
+        </div>
       )}
       {!redacted && (
         <Textarea

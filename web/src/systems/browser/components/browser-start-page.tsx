@@ -43,6 +43,7 @@ export interface StartProps {
   noProject?: boolean;
   opening?: boolean;
   listError?: boolean;
+  desktopDisconnected?: boolean;
   error?: string;
   openError?: string;
   onEdit?: () => void;
@@ -249,6 +250,12 @@ function EngineNotice(props: StartProps) {
             {m.browser_opens_when_the_browser_is_ready({}, { locale })}
           </AlertDescription>
         )}
+      </Alert>
+    );
+  if (props.desktopDisconnected)
+    return (
+      <Alert variant="info" role="status">
+        <AlertDescription>{m.browser_desktop_socket_unavailable({}, { locale })}</AlertDescription>
       </Alert>
     );
   return null;

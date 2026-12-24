@@ -7,7 +7,7 @@ import { toast } from "@compozy/ui";
 import { browserApi } from "../adapters/browser-api";
 import type { BrowserScope } from "../types";
 
-export function useBrowserFindBar(scope: BrowserScope, tabId: string) {
+export function useBrowserFindBar(scope: BrowserScope, tabId: string, documentKey: number) {
   const locale = useLocale();
 
   const [text, setText] = useState("");
@@ -16,7 +16,8 @@ export function useBrowserFindBar(scope: BrowserScope, tabId: string) {
   const { workspaceId, computerId, profile } = scope;
   const searching = Boolean(text.trim());
   // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation -- Find only moves a page highlight. It does not change a tab snapshot or journal row.
-  const { mutate, reset, data, isPending, error } = useMutation({
+  const { mutate, reset, data, isPending, error, context } = useMutation({
+    onMutate: () => documentKey,
     mutationFn: ({ query, direction }: { query: string; direction: "forward" | "backward" }) => {
       request.current?.abort();
       request.current = new AbortController();
@@ -49,14 +50,18 @@ export function useBrowserFindBar(scope: BrowserScope, tabId: string) {
     window.clearTimeout(debounce.current);
     mutate({ query: text, direction: delta < 0 ? "backward" : "forward" });
   };
+  // The query stays when the page opens another document. The old match does not.
+  const current = context === documentKey;
+  const found = current ? data : undefined;
   const result =
-    data &&
-    (data.count === 0 && !data.truncated
+    found &&
+    (found.count === 0 && !found.truncated
       ? m.browser_no_match({}, { locale })
-      : data.active_index + "/" + data.count + (data.truncated ? "+" : ""));
+      : found.active_index + "/" + found.count + (found.truncated ? "+" : ""));
   return {
     text,
-    result: error ? m.browser_find_unavailable({}, { locale }) : result,
+    highlight: found?.highlight,
+    result: current && error ? m.browser_find_unavailable({}, { locale }) : result,
     busy: isPending,
     onChange(value: string) {
       reset();

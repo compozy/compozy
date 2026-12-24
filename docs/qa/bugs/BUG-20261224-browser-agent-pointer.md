@@ -1,6 +1,6 @@
 # BUG-20261224-browser-agent-pointer: Browser never shows the pointer of the agent
 
-- **Status:** open, issue #2543
+- **Status:** fixed, not retested, issue #2543
 - **Impact (user-side):** Friction
 - **Severity:** Medium · **Priority:** P2
 - **Persona Affected:** Marina
@@ -31,9 +31,9 @@ The operator cannot see where an agent acts. The design has a pointer with the s
 
 ## Fix
 
-- **Root cause:** From the code: no production code calls `NotifyPointer`. Only the interface, the two drivers and the popup wrapper contain it. v0.8.16 is the same.
-- **Fix commit:** none
-- **Regression test:** none
+- **Root cause:** Agent actions never called `NotifyPointer`. The desktop relay also sent uppercase coordinate keys to a viewer that reads lowercase keys.
+- **Fix commit:** `fix: show the agent pointer on streamed and desktop browser pages`
+- **Regression test:** `TestBrowserPointer`, `TestRelay` and the control epoch case in `browser-window-skeleton.test.tsx`.
 
 ## Verification
 

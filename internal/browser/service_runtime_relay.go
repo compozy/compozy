@@ -98,6 +98,7 @@ func (m *Manager) ServeDesktopRelay(ctx context.Context, a Actor, ticket string,
 	}
 	replace, ok := ctx.Value(relayReplacement{}).(bool)
 	return cfg.Desktop.Serve(ctx, DesktopConnection{
+		Checkpoint:   func(ctx context.Context) error { return m.checkpointDesktop(ctx, t.profile) },
 		Guard:        m.cfg.Guard,
 		Capabilities: t.capabilities,
 		OperatorID:   a.ID, Restore: func(ctx context.Context) { m.restoreDesktop(ctx, a) },
@@ -308,9 +309,15 @@ func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
 	t.mu.Lock()
 	info, failed := t.restoreStateLocked()
 	position := t.positionLocked()
+	var failure *TabLoadError
+	if f := info.LoadError; f != nil && !info.VaultTainted && info.Control.LoginReqID == "" && f.Certificate == nil {
+		// Keep the private retry address in memory. The new guest cannot reuse a certificate challenge.
+		failure = &TabLoadError{Code: f.Code, URL: f.URL, RetryURL: t.values.Scrub(t.nav.retryURL)}
+	}
 	t.mu.Unlock()
 	req := OpenRequest{fromPage: t.incarnation,
 		position:       position,
+		desktopFailure: failure,
 		placement:      placementOf(t.anchor, &info),
 		BrowserProfile: info.BrowserProfile,
 		URL:            info.URL,

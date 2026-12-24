@@ -7,7 +7,7 @@ journey: J-integrated-browser
 expected: Both tabs retain their IDs and the operator sees the storage warning before continuing.
 entry_points: Electron Browser window; compozy browser runtime
 qa_status: untested
-bug_ids: BUG-20261219-browser-desktop-attach;BUG-20261219-browser-inspector
+bug_ids: BUG-20261219-browser-desktop-attach;BUG-20261219-browser-inspector; BUG-20261224-browser-custom-socket
 fix_status: fixed
 retest_status: pending
 fix_commits: f47e46421;04030535a
@@ -92,3 +92,11 @@ Browser UX · S3 · S4 · US-001 · US-002 · US-009 · UT-011 · UT-018 · UT-0
 ## Previous evidence
 
 2026-12-19 · Local scope. DevTools paused automation. A new snapshot succeeded after the inspector closed. Two desktop guests kept their IDs and login after an explicit profile switch. The response warned about localStorage and IndexedDB.
+
+## Use a custom daemon socket
+
+1. Set `[daemon] socket` to an accessible custom path in the test home. Start the daemon and desktop app.
+2. Verify that `daemon.json` contains the absolute path and `compozy browser status -o json` reports `desktop_bridge: true`.
+3. Open a page on **This computer**. Repeat with the default socket.
+4. In the isolated lab, make the socket inaccessible before the app connects. Open Browser.
+5. Verify that Browser reports the socket connection problem. Restore access and verify that the notice disappears.

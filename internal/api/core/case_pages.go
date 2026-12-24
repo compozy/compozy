@@ -14,7 +14,7 @@ func (h *BaseHandlers) casePageLimit(c *gin.Context) (int, bool) {
 	}
 	limit, err := strconv.Atoi(c.Query("limit"))
 	if err != nil || limit < 1 || limit > 100 {
-		h.caseError(c, &cases.FilterError{Field: "limit"})
+		h.caseError(c, &cases.FilterError{Field: limitKey})
 		return 0, false
 	}
 	return limit, true

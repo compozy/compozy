@@ -65,6 +65,35 @@ async function attached(
   return f;
 }
 
+it("keeps the guest available until the daemon confirms the checkpoint", async () => {
+  const f = await attached(["cookie_checkpoint"]);
+  // The close button and Quit can overlap. The daemon refuses a second request during a save.
+  const saves = [f.relay.checkpoint(), f.relay.checkpoint()];
+  const request = await f.next();
+  expect(request.type).toBe("cookie_checkpoint_req");
+  expect(f.guest.close).not.toHaveBeenCalled();
+  f.receive({ type: "cookie_checkpoint_res", request_id: request.request_id, ok: true });
+  await Promise.all(saves);
+  void f.relay.checkpoint().catch(() => undefined);
+  const later = await f.next();
+  expect(later.type).toBe("cookie_checkpoint_req");
+  expect(later.request_id).not.toBe(request.request_id);
+});
+
+it.each([true, false])("retries a refused checkpoint once, then reports %s", async ok => {
+  const f = await attached(["cookie_checkpoint"]);
+  const save = f.relay.checkpoint().then(
+    () => true,
+    () => false
+  );
+  for (const answer of [false, ok]) {
+    const request = await f.next();
+    expect(request.type).toBe("cookie_checkpoint_req");
+    f.receive({ type: "cookie_checkpoint_res", request_id: request.request_id, ok: answer });
+  }
+  await expect(save).resolves.toBe(ok);
+});
+
 it.each([
   { type: "nav_guard_res" },
   { tab_id: "other" },

@@ -72,6 +72,7 @@ type Policy struct {
 // Notify enqueues human input and visibility notifications. It must not wait
 // for a driver reply on the relay's reader. Ack persists a successful purge.
 type Callbacks struct {
+	Checkpoint   func(context.Context) error
 	Capabilities []string
 	Workspace    func(string, uint64) string
 	Preflight    func(context.Context, *Envelope) error
@@ -81,6 +82,7 @@ type Callbacks struct {
 }
 
 type Relay struct {
+	checkpointing           bool
 	guards                  *guardQueue
 	mu                      sync.Mutex
 	hub                     *Hub

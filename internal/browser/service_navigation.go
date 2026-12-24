@@ -70,9 +70,9 @@ func (t *liveTab) navigationTarget(
 	target := historyTarget{url: r.URL}
 	if r.Reload {
 		target = t.stoppedPosition()
-	}
-	if target.url == "" {
-		return target, nil
+		if target.url == "" {
+			return t.reloadTarget(ctx, epoch, guard)
+		}
 	}
 	return target, guard.CheckURL(ctx, target.url, true)
 }
@@ -105,10 +105,16 @@ func (t *liveTab) navigate(
 		return result, driverError(err)
 	}
 	switch {
+	case target.reloadGET:
+		err = t.navigateURL(ctx, epoch, target.url)
 	case r.Reload && target.url != "":
 		err = t.retryWake(ctx, epoch, revision, target)
 	case r.Reload:
-		err = t.callPage(ctx, "", epoch, "Page.reload", nil, nil)
+		var params any
+		if target.loader != "" {
+			params = map[string]string{"loaderId": target.loader}
+		}
+		err = t.callPage(ctx, "", epoch, "Page.reload", params, nil)
 	case r.Direction != "":
 		err = t.navigateHistory(ctx, epoch, target)
 	default:
@@ -288,6 +294,7 @@ type tabNavigation struct {
 	waited          uint64
 	retrySince      time.Time
 	history         tabHistory
+	reload          tabReload
 	loader          string
 	attempt         *navigationAttempt
 	stopping        chan struct{}
@@ -349,6 +356,7 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 		t.endServerWaitLocked("connected")
 	}
 	t.nextNavigationLocked()
+	t.leaveRecoveredFailureLocked()
 	t.nav.stoppedWake = false
 	if t.nav.openWait != nil {
 		t.nav.openingID = t.info.NavigationID
@@ -397,9 +405,13 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 	if e.SessionID != "" {
 		return
 	}
+	if t.acceptRecoveryBlankLocked(e.Method, p) {
+		return
+	}
 	switch e.Method {
 	case cdpPageFrameNavigated:
 		if p.Frame.ParentID == "" {
+			t.commitReloadLocked(p)
 			t.media.mainFrameID = p.Frame.ID
 			t.media.capturedLoaderID = ""
 			t.pageContext = 0

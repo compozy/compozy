@@ -1,8 +1,9 @@
-import type { RefObject } from "react";
+import { useState, type RefObject } from "react";
 import { useDocumentVisible } from "@/hooks/use-document-visible";
 import { useBrowserLeaveNotice } from "../hooks/use-browser-page-prompt";
 import type { BrowserWindowOptions, BrowserWindowState } from "../hooks/use-browser-window";
-import type { BrowserTab } from "../types";
+import { agentLabel } from "../lib/browser-agent-use";
+import type { BrowserHighlight, BrowserTab } from "../types";
 import { BrowserAgentLayer } from "./browser-agent-layer";
 import { BrowserAnnotationOverlay } from "./browser-annotation-overlay";
 import { BrowserAnnotationPanel } from "./browser-annotation-panel";
@@ -25,12 +26,16 @@ interface PageAreaProps {
 }
 
 interface PageSurfaceProps extends PageAreaProps {
+  highlight?: BrowserHighlight;
+  onNavigation: () => void;
   onRepeatAction: (tab: BrowserTab) => void;
 }
 
 /** The page of a tab and all that covers it. */
 export function BrowserPageArea({ app, tab, view, page, onTake }: PageAreaProps) {
   const { editor } = view;
+  const [highlight, setHighlight] = useState<BrowserHighlight>();
+  const [documentKey, setDocumentKey] = useState(0);
   const documentVisible = useDocumentVisible();
   const leave = useBrowserLeaveNotice(tab);
   const notice =
@@ -54,6 +59,8 @@ export function BrowserPageArea({ app, tab, view, page, onTake }: PageAreaProps)
           onClose={() => view.setDevice(false)}
         >
           <BrowserPageSurface
+            highlight={highlight}
+            onNavigation={() => setDocumentKey(key => key + 1)}
             app={app}
             tab={tab}
             view={view}
@@ -64,7 +71,14 @@ export function BrowserPageArea({ app, tab, view, page, onTake }: PageAreaProps)
         </BrowserDeviceToolbar>
         {view.find && (!view.locked || view.passive.active) && !tab.vault_tainted && (
           <AbovePage className="z-2">
-            <BrowserFindBar scope={app} tabId={tab.tab_id} onClose={() => view.setFind(false)} />
+            <BrowserFindBar
+              key={tab.tab_id}
+              documentKey={documentKey}
+              onHighlight={setHighlight}
+              scope={app}
+              tabId={tab.tab_id}
+              onClose={() => view.setFind(false)}
+            />
           </AbovePage>
         )}
       </div>
@@ -91,7 +105,16 @@ function pageInput(app: BrowserWindowOptions, view: BrowserWindowState, native: 
   return { visible, inert, interactive: !inert && (view.interactive || picking) };
 }
 
-function BrowserPageSurface({ app, tab, view, page, onTake, onRepeatAction }: PageSurfaceProps) {
+function BrowserPageSurface({
+  app,
+  tab,
+  view,
+  page,
+  onTake,
+  onRepeatAction,
+  highlight,
+  onNavigation,
+}: PageSurfaceProps) {
   const { editor } = view;
   const native = view.desktop && view.chrome.canUseDesktop;
   const { visible, inert, interactive } = pageInput(app, view, native);
@@ -99,6 +122,8 @@ function BrowserPageSurface({ app, tab, view, page, onTake, onRepeatAction }: Pa
     <>
       <div ref={page} className="relative size-full" inert={inert}>
         <ElectronBrowserHost
+          highlight={highlight}
+          onNavigation={onNavigation}
           scope={app}
           tab={tab}
           readOnly={Boolean(app.readOnly)}
@@ -107,7 +132,7 @@ function BrowserPageSurface({ app, tab, view, page, onTake, onRepeatAction }: Pa
           interactive={interactive}
           resolvedTheme={app.resolvedTheme}
           onFirstPress={view.onFirstPress}
-          agentName={view.agentName}
+          agentName={agentLabel(tab, tab.control.owner.slice("agent:".length)) || view.agentName}
           onPopup={view.openPopup}
           onDevTools={view.refresh}
           annotationSessionId={

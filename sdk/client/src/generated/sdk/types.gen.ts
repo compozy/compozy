@@ -4436,6 +4436,14 @@ export type FileSearchTotals = {
   matches: number;
 };
 
+export type FindHighlight = {
+  height: number;
+  id: string;
+  width: number;
+  x: number;
+  y: number;
+};
+
 export type FindRequest = {
   direction?: string;
   query?: string;
@@ -4444,6 +4452,7 @@ export type FindRequest = {
 export type FindResult = {
   active_index: number;
   count: number;
+  highlight?: FindHighlight | null;
   truncated: boolean;
 };
 

@@ -21,6 +21,7 @@ import {
 import type { ElectronBrowserHostProps } from "../components/electron-browser-host";
 import type { BrowserContextMenuEvent } from "../lib/browser-context-menu";
 import { browserEventError, COPY_TOO_LARGE } from "../lib/browser-stream-error";
+import { agentPointer, currentPointer, type AgentPointer } from "../lib/browser-input";
 import type { BrowserPoint } from "../lib/browser-wire-client";
 
 export function useDesktopPickCancellation(
@@ -88,6 +89,7 @@ export function useDesktopPage({
   onDevTools,
   onPopup,
 }: ElectronBrowserHostProps & { bridge: BrowserDesktopBridge }) {
+  const [cursor, setCursor] = useState<AgentPointer>();
   const guest = useDesktopGuest(bridge, { tab, covered });
   const locked = !acceptsDesktopInput(tab, interactive, annotationSessionId);
   const id = tab.tab_id;
@@ -112,8 +114,11 @@ export function useDesktopPage({
     onTabMissing: refresh,
     onEvent(event) {
       switch (event.type) {
-        case "control":
         case "navigation":
+          setCursor(undefined);
+          refresh();
+          break;
+        case "control":
         case "dialog":
         case "file_chooser":
           refresh();
@@ -134,8 +139,6 @@ export function useDesktopPage({
       }
     },
   });
-  const [cursor, setCursor] = useState<BrowserPoint>();
-  const [turn, setTurn] = useState(false);
   const popup = useEffectEvent(onPopup);
   const pick = useEffectEvent((point: BrowserPoint, sid: unknown) => {
     if (annotationSessionId && annotationSessionId === sid) onPick?.(point);
@@ -158,16 +161,12 @@ export function useDesktopPage({
       listen("context_menu", data => menu(data)),
       listen("devtools", data => tools(Boolean(data.open))),
       listen("turn", data => {
-        setTurn(Boolean(data.active));
         if (!data.active) setCursor(undefined);
       }),
       listen("pick", data =>
         pick({ x: Number(data.x), y: Number(data.y) }, data.annotation_session_id)
       ),
-      listen("pointer", data => {
-        const p = data.params as Partial<BrowserPoint> | undefined;
-        if (typeof p?.x === "number" && typeof p.y === "number") setCursor({ x: p.x, y: p.y });
-      }),
+      listen("pointer", data => setCursor(agentPointer(data.params))),
     ];
     return () => {
       for (const off of unsubscribe) off();
@@ -184,5 +183,9 @@ export function useDesktopPage({
       void bridge.pick(id, null).catch(() => undefined);
     };
   }, [bridge, id, annotationSessionId]);
-  return { ...guest, locked, cursor: turn ? cursor : undefined };
+  return {
+    ...guest,
+    locked,
+    cursor: attachable && !guest.failure ? currentPointer(cursor, tab) : undefined,
+  };
 }

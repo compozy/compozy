@@ -297,8 +297,7 @@ func applyCaseSessionStatus(
 	turn string,
 ) {
 	activity := caseActivity(session.ActivityJson)
-	active := !a.Superseded && !a.NotStarted && session.State == globalDBSessionStateActive && a.EndedAt == "" &&
-		(row.WholeSession != 0 || (a.TurnID != "" && turn == a.TurnID))
+	active := caseAttemptActive(row, a, session, turn)
 	if !active && a.EndedAt == "" && a.Status == goalJudgeStatusRunning && row.Kind != caseKindDelegated {
 		a.Status = goalContextStateUnknown
 	}
@@ -319,6 +318,16 @@ func applyCaseSessionStatus(
 		a.Status = "waiting"
 		a.WaitingOn = "operator"
 	}
+}
+
+func caseAttemptActive(
+	row *sqlcgen.CaseAttempt,
+	a *cases.AttemptRecord,
+	session *sqlcgen.Session,
+	turn string,
+) bool {
+	return !a.Superseded && !a.NotStarted && session.State == globalDBSessionStateActive && a.EndedAt == "" &&
+		(row.WholeSession != 0 || (a.TurnID != "" && turn == a.TurnID))
 }
 
 func markCaseAttemptDeleted(a *cases.AttemptRecord) {

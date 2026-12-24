@@ -15,6 +15,8 @@ type historyTarget struct {
 	url       string
 	saved     *PagePosition
 	dismissed bool
+	loader    string
+	reloadGET bool
 }
 
 // Back can dismiss a blocked link even when the source is the first entry.
@@ -36,6 +38,10 @@ func (t *liveTab) historyEntry(
 	guard NavGuard,
 ) (historyTarget, error) {
 	t.mu.Lock()
+	if p := t.recoveredHistoryLocked(direction); p != nil {
+		t.mu.Unlock()
+		return historyTarget{saved: p}, guard.CheckURL(ctx, p.Entries[p.Index].URL, true)
+	}
 	failure := t.info.LoadError
 	blocked := direction == "back" && failure != nil && failure.Code == loadBlocked
 	t.mu.Unlock()
@@ -54,7 +60,7 @@ func (t *liveTab) historyEntry(
 		return historyTarget{dismissed: true}, nil
 	}
 	t.mu.Lock()
-	t.skipRestoreBlankLocked(&h)
+	t.skipInitialBlankLocked(&h)
 	t.mu.Unlock()
 	delta := -1
 	if direction == directionForward {
@@ -199,33 +205,57 @@ func (t *liveTab) refreshHistory(ctx context.Context, id uint64) {
 	}
 }
 
-// Chromium can keep the new target's initial about:blank before a restored
-// GET. Exclude only that entry, including from later reads of the live range.
-func (t *liveTab) skipRestoreBlankLocked(h *pageHistory) {
-	if h.CurrentIndex <= 0 || h.CurrentIndex >= len(h.Entries) || h.Entries[0].URL != blankURL {
+// A dependent popup starts on about:blank even when the opener requested a URL.
+func (t *liveTab) initHistory() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	address := t.info.URL
+	if popup, ok := t.driver.(*popupPage); ok {
+		address = popup.window.address
+	}
+	t.nav.history.pendingBlank = t.info.Runtime == RuntimeHeadless && address != "" && address != blankURL
+}
+
+// Remember the entry ID so a later visit to about:blank remains in the history.
+func (t *liveTab) skipInitialBlankLocked(h *pageHistory) {
+	if h.CurrentIndex < 0 || h.CurrentIndex >= len(h.Entries) {
 		return
 	}
 	history := &t.nav.history
-	id := h.Entries[0].ID
-	if history.restoring != nil && !t.hasNativePosition() {
-		history.initialBlank = &id
+	first := h.Entries[0]
+	if first.URL != blankURL {
+		history.pendingBlank = false
+		return
 	}
-	if history.initialBlank != nil && *history.initialBlank == id {
-		h.Entries = h.Entries[1:]
-		h.CurrentIndex--
+	if history.initialBlank == nil {
+		restore := history.restoring != nil && !history.restoring.current(blankURL) && !t.hasNativePosition()
+		if !history.pendingBlank && !restore {
+			return
+		}
+		if h.CurrentIndex > 0 {
+			history.initialBlank = &first.ID
+			history.pendingBlank = false
+		}
+	} else if *history.initialBlank != first.ID {
+		return
 	}
+	h.Entries = h.Entries[1:]
+	h.CurrentIndex--
 }
 
 func (t *liveTab) applyHistoryLocked(h *pageHistory) {
 	history := &t.nav.history
-	if history.crossing || h.CurrentIndex < 0 || h.CurrentIndex >= len(h.Entries) {
+	if history.crossing {
+		return
+	}
+	t.skipInitialBlankLocked(h)
+	if h.CurrentIndex < 0 || h.CurrentIndex >= len(h.Entries) {
 		return
 	}
 	current := h.Entries[h.CurrentIndex]
 	if current.URL != "" && t.values.Scrub(current.URL) != t.info.URL {
 		return
 	}
-	t.skipRestoreBlankLocked(h)
 	if history.restoring != nil && t.hasNativePosition() {
 		history.before, history.after = nil, nil
 	}

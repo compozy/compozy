@@ -41,6 +41,12 @@ function appConnects({ computerId }: BrowserScope, error: unknown) {
 }
 
 const active = (scope: BrowserScope) => Boolean(scope.workspaceId.trim());
+const onDesktop = (scope: BrowserProfileScope) =>
+  !isRemoteComputerId(scope.computerId) && Boolean(browserDesktopBridge());
+export function desktopDisconnected(scope: BrowserProfileScope, connected?: boolean) {
+  return connected === false && onDesktop(scope);
+}
+
 export const browserQueries = {
   pdf: (scope: BrowserScope, tab: string, doc: string) =>
     queryOptions({
@@ -94,7 +100,14 @@ export const browserQueries = {
     queryOptions({
       queryKey: keys.engine(scope),
       queryFn: ({ signal }) => api.status(scope, signal),
-      refetchInterval: query => (query.state.data?.engine.state === "installing" ? 1200 : false),
+      refetchInterval: query => {
+        const status = query.state.data;
+        if (status?.engine.state === "installing") return 1200;
+        // An older daemon does not report the connection.
+        if (status?.desktop_bridge === undefined || !onDesktop(scope)) return false;
+        // No event reports a lost connection, so a healthy one also needs a regular read.
+        return status.desktop_bridge ? 10_000 : 2000;
+      },
     }),
   counts: (scope: BrowserScope) =>
     queryOptions({

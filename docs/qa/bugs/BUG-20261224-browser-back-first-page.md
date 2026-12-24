@@ -1,6 +1,6 @@
 # BUG-20261224-browser-back-first-page: Back is available on the first page of a streamed tab and opens an empty page
 
-- **Status:** open, issue #2547
+- **Status:** fixed, not retested, issue #2547
 - **Impact (user-side):** Friction
 - **Severity:** Medium · **Priority:** P2
 - **Persona Affected:** Bruno
@@ -30,9 +30,9 @@ A new streamed tab has **Back** available on its first page. **Back** opens an e
 
 ## Fix
 
-- **Root cause:** From the code: `skipRestoreBlankLocked` in `internal/browser/service_history.go` removes the initial blank entry only during a restore. A new tab keeps that entry, so `CurrentIndex > 0`. v0.8.16 uses the same `CurrentIndex > 0` rule.
-- **Fix commit:** none
-- **Regression test:** none
+- **Root cause:** Browser removed the initial Chromium blank page only during restore. New streamed tabs counted that page as a Back destination.
+- **Fix commit:** `fix: omit the initial blank page from streamed tab history`
+- **Regression test:** `TestSavedPagePosition` covers new tabs, popups, restored tabs and intentional blank pages. `TestPagePositionChromium` checks Back and the database before and after sleep.
 
 ## Verification
 

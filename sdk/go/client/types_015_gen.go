@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// LoginResolution is a daemon API value.
+type LoginResolution struct {
+	Outcome string `json:"outcome"`
+}
+
 // LoginResult is a daemon API value.
 type LoginResult struct {
 	CloseReason        CloseReason             `json:"close_reason,omitempty"`
@@ -443,6 +448,3 @@ type LoopGateVerdictEventPayload struct {
 	Score          *float64                        `json:"score,omitzero"`
 	BestGeneration *int64                          `json:"best_generation,omitzero"`
 }
-
-// LoopGateVerdictOutcome is a daemon API value.
-type LoopGateVerdictOutcome string

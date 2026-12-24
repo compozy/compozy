@@ -181,6 +181,7 @@
     "browser_resize_width": "Resize width",
     "browser_response": "Response",
     "browser_responsive": "Responsive",
+    "browser_desktop_socket_unavailable": "This computer is unavailable. The desktop app has no connection to the daemon socket. Check the socket path and permissions.",
     "browser_retry": "Retry",
     "browser_retry_installation": "Retry installation",
     "browser_retry_screenshot": "Retry screenshot",

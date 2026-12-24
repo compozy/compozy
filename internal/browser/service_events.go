@@ -45,6 +45,7 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	t.cancel = cancel
 	t.watchDone = life.Done()
+	t.initHistory()
 	t.initMedia(life, cfg)
 	source, err := t.driver.SubscribeEvents(life)
 	if err != nil {
@@ -54,6 +55,8 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 	t.workers.Go(func() { t.queueEvents(life, source, events) })
 	t.nav.refresh = make(chan struct{}, 1)
 	t.iconRequests = make(chan iconRequest, 1)
+	t.pointers = make(chan PointerEvent, 8)
+	t.workers.Go(func() { t.sendPointers(life) })
 	t.workers.Go(func() { t.watchIcons(life) })
 	t.workers.Go(func() { t.watchMetadata(life) })
 	t.workers.Go(func() {
@@ -331,6 +334,7 @@ func (t *liveTab) startRequestLocked(sid, key string, p pageEvent) {
 	if p.Type == resourceDocument && p.FrameID != "" {
 		entry.documentFrame = p.FrameID
 		if sid == "" && p.FrameID == t.media.mainFrameID {
+			t.requestReloadLocked(p.LoaderID, p.Request.Method)
 			t.nav.loader = p.LoaderID
 			if n := t.nav.attempt; n != nil && n.revision == t.info.NavigationID && !n.committed {
 				n.loader = p.LoaderID
