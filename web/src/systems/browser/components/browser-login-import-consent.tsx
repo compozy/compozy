@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/browser";
 import { useLocale } from "@compozy/i18n/react";
 import {
   Alert,
-  AlertDescription,
+  AlertTitle,
   Checkbox,
   cn,
   Field,
@@ -15,6 +15,7 @@ import {
   SelectValue,
   Spinner,
 } from "@compozy/ui";
+import { AlertTriangle, Info } from "@compozy/ui/icons";
 import { useId } from "react";
 import type { BrowserLoginImport } from "../hooks/use-browser-login-import";
 import {
@@ -106,7 +107,8 @@ export function BrowserLoginMacosNotice() {
   const locale = useLocale();
   return (
     <Alert variant="info" role="note">
-      <AlertDescription>{m.browser_login_import_macos_notice({}, { locale })}</AlertDescription>
+      <Info aria-hidden />
+      <AlertTitle>{m.browser_login_import_macos_notice({}, { locale })}</AlertTitle>
     </Alert>
   );
 }
@@ -144,10 +146,17 @@ export function BrowserLoginSourceSelect({
 export function BrowserLoginImportProgress({ phase }: { phase: BrowserLoginImportPhase }) {
   const locale = useLocale();
   if (phase !== "prompt" && phase !== "importing") return null;
+  const asks = phase === "prompt";
   return (
-    <p role="status" className="flex items-center gap-2 text-small-body text-muted-foreground">
+    <p
+      role="status"
+      className={cn(
+        "flex items-center gap-2 text-small-body",
+        asks ? "font-medium text-fg" : "text-muted-foreground"
+      )}
+    >
       <Spinner aria-hidden className="size-3.5" />
-      {phase === "prompt"
+      {asks
         ? m.browser_login_import_allow_in_prompt({}, { locale })
         : m.browser_login_import_importing({}, { locale })}
     </p>
@@ -166,7 +175,8 @@ export function BrowserLoginImportFailureAlert({
   if (!failure) return null;
   return (
     <Alert variant="warning">
-      <AlertDescription>{loginImportFailureText(failure, locale, host)}</AlertDescription>
+      <AlertTriangle aria-hidden />
+      <AlertTitle>{loginImportFailureText(failure, locale, host)}</AlertTitle>
     </Alert>
   );
 }
