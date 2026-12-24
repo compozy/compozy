@@ -26,31 +26,29 @@ func (r *loopGoalContextRuntime) Usage(
 	if r == nil || r.sessions == nil {
 		return goalpkg.ContextUsage{}, errors.New("daemon: Goal context event reader is unavailable")
 	}
-	events, err := r.sessions.Events(ctx, binding.SessionID, store.EventQuery{
-		Types: []string{acp.EventTypeUsage, acp.EventTypeDone, acp.EventTypeCompaction},
-	})
+	var latest goalpkg.ContextUsage
+	err := session.VisitRecentEvents(ctx, r.sessions, binding.SessionID,
+		[]string{acp.EventTypeUsage, acp.EventTypeDone, acp.EventTypeCompaction},
+		func(event store.SessionEvent) (bool, error) {
+			if event.Type == acp.EventTypeCompaction {
+				snapshot, err := transcript.UnmarshalAgentEvent(event.Content)
+				if err != nil {
+					return false, err
+				}
+				if snapshot.Compaction != nil && snapshot.Compaction.Terminal {
+					return true, nil
+				}
+			}
+			usage, found, err := goalContextUsageFromEvent(event)
+			if found {
+				latest = usage
+			}
+			return found, err
+		})
 	if err != nil {
 		return goalpkg.ContextUsage{}, err
 	}
-	for _, event := range slices.Backward(events) {
-		if event.Type == acp.EventTypeCompaction {
-			snapshot, err := transcript.UnmarshalAgentEvent(event.Content)
-			if err != nil {
-				return goalpkg.ContextUsage{}, err
-			}
-			if snapshot.Compaction != nil && snapshot.Compaction.Terminal {
-				break
-			}
-		}
-		usage, found, decodeErr := goalContextUsageFromEvent(event)
-		if decodeErr != nil {
-			return goalpkg.ContextUsage{}, decodeErr
-		}
-		if found {
-			return usage, nil
-		}
-	}
-	return goalpkg.ContextUsage{}, nil
+	return latest, nil
 }
 
 // UsageAtSequence accepts a pinned observation only while it remains newer than the compaction boundary.
