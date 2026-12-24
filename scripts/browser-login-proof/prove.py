@@ -12,17 +12,19 @@ import shutil
 import sqlite3
 import sys
 import time
+import traceback
 
 from lab import (
-    APP, BUILDS, CHROME_APP, CHROME_DIR, ROOT, Home, PromptLog, ProofError, Site,
-    ask, chrome_login, click, confirmed, install, run, say, stop_programs, wait_for,
+    APP, BUILDS, CHROME_APP, CHROME_DIR, ROOT, Home, KitError, PromptLog, ProofError, ProofFailed, Site,
+    act, ask, chrome_login, click, confirmed, install, run, say, stop_programs, wait_for,
 )
 
 REPOSITORY = "compozy/compozy"
 TEAM = "B652LX5VLB"
 RECORD_KEY_SERVICE = "CompozyOS browser logins"
-AGENTS = "compozy_agents"
 SYNC_WAIT = 90  # The sync checks Chrome every 30 seconds.
+RESULTS = ROOT / "results.md"
+GRANT = ROOT / "chrome-key-access"  # This file exists while macOS can give the Chrome key without a prompt.
 LSREGISTER = (
     "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 )
@@ -30,9 +32,9 @@ LSREGISTER = (
 
 def prepare(options):
     if ROOT.exists() or CHROME_DIR.exists():
-        raise ProofError("an earlier proof exists. Run cleanup first")
+        raise KitError("an earlier proof exists. Run cleanup first")
     if not CHROME_APP.is_dir():
-        raise ProofError("Google Chrome is not in /Applications")
+        raise KitError("Google Chrome is not in /Applications")
     ROOT.mkdir(mode=0o700)
     current = f"CompozyOS-{options.current}-mac-arm64.zip"
     downloads = {
@@ -52,11 +54,37 @@ def prepare(options):
         identity = run("/usr/bin/codesign", "-d", "-r-", "--verbose=2", app / "Contents/Resources/runtime/compozy")
         text = identity.stdout + identity.stderr
         if f"TeamIdentifier={TEAM}" not in text or "Identifier=compozy\n" not in text:
-            raise ProofError(f"the daemon of build {build} does not have the CompozyOS signature")
+            raise KitError(f"the daemon of build {build} does not have the CompozyOS signature")
         (target / "version").write_text(versions[build])
         say(f"Build {build}: {versions[build]}, signature and notarization are valid.")
     run("/usr/bin/ditto", "-x", "-k", BUILDS / "a" / "web-dist.zip", ROOT / "web")
     say("Ready. Next: prove.py run")
+
+
+def discard():
+    """Deletes what the last run made: programs, homes, key entry and the Chrome folder. The downloads stay."""
+    stop_programs(f"{CHROME_APP}/Contents/MacOS/Google Chrome --user-data-dir={CHROME_DIR}")
+    for name in ("update", "clean"):
+        if (ROOT / name).is_dir():
+            home = Home(name)
+            home.quit()
+            delete_record_key(home.path / "compozy.db")
+    if APP.exists():
+        run(LSREGISTER, "-u", APP, check=False)
+    for folder in (ROOT / "update", ROOT / "clean", ROOT / "app", ROOT / "copy", CHROME_DIR):
+        if folder.exists():
+            shutil.rmtree(folder)
+
+
+def delete_record_key(database):
+    if not database.exists():
+        return
+    with sqlite3.connect(database) as connection:
+        query = "SELECT value FROM app_metadata WHERE key = 'browser.login.record_key_id'"
+        for (account,) in connection.execute(query).fetchall():
+            command = ("/usr/bin/security", "delete-generic-password", "-s", RECORD_KEY_SERVICE, "-a", account)
+            if run(*command, check=False).returncode not in (0, 44):  # 44 means that the item is not there.
+                raise KitError("the key of the proof is still in the login keychain")
 
 
 class Proof:
@@ -64,81 +92,100 @@ class Proof:
         self.site = Site()
         self.prompts = PromptLog()
         self.version = {build: (BUILDS / build / "version").read_text() for build in ("current", "a", "b")}
+        self.earlier = RESULTS.read_text() + "\n" if RESULTS.exists() else ""
+        self.started = time.strftime("%Y-%m-%d %H:%M")
         self.rows = []
         self.home = Home("update")
         self.serial = 0
+        self.own = {}
 
     def value(self):
-        """A new synthetic login value."""
+        """A new synthetic login value, so a login of an earlier step can never pass a later check."""
         self.serial += 1
         return f"v{self.serial}-{secrets.token_hex(8)}"
 
     def launch(self, home, build):
         home.launch(self.version[build], None if build == "current" else ROOT / "web" / "dist")
 
-    def step(self, name, expected, action):
+    def step(self, number, name, expected, action):
         """Runs one step. The step passes if its checks pass and both prompt counts are as expected."""
-        say(f"=== {name}")
-        start, failure = time.monotonic(), ""
+        say(f"=== Step {number}. {name}")
+        start, problem, kit = time.monotonic(), "", False
         try:
             action(start)
-        except (ProofError, OSError, KeyError, ValueError, sqlite3.Error) as error:
-            failure = f"{type(error).__name__}: {error}"
-        self.prompts.require_alive()
+            self.prompts.require_alive()
+        except ProofFailed as error:
+            problem = str(error)
+        except KitError as error:
+            problem, kit = str(error), True
+        except Exception as error:  # An error that nobody expected comes from the kit. It is never a result.
+            traceback.print_exc()
+            problem, kit = f"{type(error).__name__}: {error}", True
         logged = len(self.prompts.ours(start)) if self.prompts.works else None
         privacy = len(self.prompts.since(start, "privacy"))
         names = "compozy, CompozyOS or Chromium"
         seen = int(ask(f"How many Keychain dialogs that name {names} did you see in this step?", str.isdigit))
-        if not failure and (seen != expected or logged not in (None, expected)):
-            failure = "the number of prompts is wrong"
         other = confirmed(f"Did macOS show a different dialog that names {names}, for example for files?")
-        if not failure and other:
-            failure = "macOS asked for more than the key"
+        # A dialog too many is a result, also if it stopped the kit.
+        counts, finding = [seen] if logged is None else [seen, logged], ""
+        if other:
+            finding = "macOS asked for more than the key"
+        elif max(counts) > expected:
+            finding = "macOS showed too many prompts"
+        elif not problem and min(counts) < expected:
+            finding = "macOS showed too few prompts"
+        if finding:
+            problem, kit = f"{finding}. {problem}".removesuffix(". "), False
+        kind = "KIT ERROR" if kit else "PROOF FAILED"
         logged = "not available" if logged is None else logged
-        result = f"FAIL: {failure}" if failure else "PASS"
-        self.rows.append((name, expected, logged, seen, "yes" if other else "no", privacy, result))
+        result = f"{kind}: {problem}" if problem else "PASS"
+        self.rows.append((f"{number}. {name}", expected, logged, seen, "yes" if other else "no", privacy, result))
         self.write()
-        print(self.rows[-1][-1], flush=True)
-        if failure:
-            raise ProofError(f"stop at the first failure: {name}")
+        if problem:
+            failure = (KitError if kit else ProofFailed)(problem)
+            failure.step = number
+            raise failure
+        print("PASS", flush=True)
 
     def write(self):
         lines = [
+            f"Run of {self.started}. "
             f"Builds: current {self.version['current']}, A {self.version['a']}, B {self.version['b']}. "
             f"macOS {run('/usr/bin/sw_vers', '-productVersion').stdout.strip()}.", "",
             "| Step | Expected prompts | In the system log | Seen | Other dialog | Privacy, all programs | Result |",
             "| --- | --- | --- | --- | --- | --- | --- |",
         ]
         lines += ["| " + " | ".join(str(cell).replace("|", "/") for cell in row) + " |" for row in self.rows]
-        (ROOT / "results.md").write_text("\n".join(lines) + "\n")
+        RESULTS.write_text(self.earlier + "\n".join(lines) + "\n")
 
     # Checks
 
     def expect(self, condition, message):
         if not condition:
-            raise ProofError(message)
+            raise ProofFailed(message)
 
     def expect_state(self, state, reason=""):
         status = self.home.logins()
         found = (status.get("state"), status.get("paused_reason") or "")
         self.expect(found == (state, reason), f"the state is {found}, expected {(state, reason)}")
 
-    def has_login(self, value, cookie="proof_keep", profile="default", runtime="desktop"):
-        cookies, tab = self.home.visit(
-            self.site, self.site.url(Site.CHROME, "show", tag="check"), "check", profile, runtime
-        )
-        self.home.close(tab)
-        return cookies.get(cookie) == value
+    def expect_site_list(self, home):
+        sites = home.call("GET", "/api/browser/logins/sites?source_profile=Default")["sites"]
+        self.expect(Site.CHROME in [entry["site"] for entry in sites], "the site list misses the synthetic site")
 
-    def wait_for_dialog(self, start):
-        if self.prompts.works:
-            wait_for("the dialog opens", lambda: self.prompts.ours(start), 600)
-        else:
-            input("Press Enter when the macOS dialog is open. ")
+    def has_login(self, value):
+        """The page only shows its cookies, so the check cannot make the login that it looks for."""
+        return self.home.page(self.site, Site.CHROME).get("proof_keep") == value
 
     def expect_sync(self, value):
         """A changed login of Chrome arrives without a click."""
-        wait_for("the changed login arrives", lambda: self.has_login(value), SYNC_WAIT)
+        wait_for("the changed login arrives", lambda: self.has_login(value), SYNC_WAIT, ProofFailed)
+
+    def change_chrome_login(self):
+        """Signs in again in Chrome. Returns the value that CompozyOS still has."""
+        old, self.chrome = self.chrome, self.value()
+        chrome_login(self.site, self.chrome)
+        return old
 
     # Steps
 
@@ -149,6 +196,7 @@ class Proof:
             self.launch(home, "a")
             home.supported()
             self.expect(home.logins()["state"] == "none", "a clean home has an import")
+            self.expect_site_list(home)
         finally:
             home.quit()
 
@@ -157,84 +205,98 @@ class Proof:
         self.launch(self.home, "current")
         self.home.call("POST", "/api/onboarding/complete")
         self.home.call("POST", "/api/browser-profiles", {"id": "dormant", "name": "Dormant"})
-        self.own = {"default": self.value(), "dormant": self.value()}
-        for profile, value in self.own.items():
-            url = self.site.url(Site.OWN, "login", value=value, tag=profile)
-            _, tab = self.home.visit(self.site, url, profile, profile)
-            if profile == "dormant":
-                self.home.close(tab)
+        for profile in ("dormant", "default"):
+            self.own[profile] = self.value()
+            self.home.page(self.site, Site.OWN, "login", profile, value=self.own[profile])
+            # The next start loads the last page of the tab again. This page only shows cookies, so it cannot
+            # sign in again and hide a lost login.
+            if self.home.page(self.site, Site.OWN, profile=profile).get("proof_keep") != self.own[profile]:
+                raise KitError(f"the current release has no synthetic login ({profile})")
+        self.home.close_tab("dormant")
         time.sleep(35)  # Chromium writes its cookies every 30 seconds.
         self.home.quit()
 
     def update(self, _):
-        self.chrome = self.value()
-        chrome_login(self.site, self.chrome)
         install("a")
         self.launch(self.home, "a")
-        say("CompozyOS downloads its Chromium for background pages.")
-        self.home.call("POST", "/api/browser/engine/install", {}, timeout=420)
-        for profile, value in self.own.items():
-            url = self.site.url(Site.OWN, "show", tag="own")
-            cookies, _ = self.home.visit(self.site, url, "own", profile)
-            self.expect(cookies.get("proof_keep") == value, f"the update lost a login ({profile})")
+        say("CompozyOS installs its Chromium for background pages.")
+        self.home.install_chromium()
+        for profile in ("default", "dormant"):
+            cookies = self.home.page(self.site, Site.OWN, profile=profile)
+            self.expect(cookies.get("proof_keep") == self.own[profile], f"the update lost a login ({profile})")
+        self.home.close_tab("dormant")
         self.home.supported()
         self.expect_state("none")
-        sites = self.home.call("GET", "/api/browser/logins/sites?source_profile=Default")["sites"]
-        self.expect(Site.CHROME in [entry["site"] for entry in sites], "the site list misses the synthetic site")
+        self.expect_site_list(self.home)
 
     def relaunch(self, _):
         self.home.quit()
         self.launch(self.home, "a")
         self.expect_state("none")
+        self.expect_site_list(self.home)
 
     def allow_once(self, start):
-        click(
+        act(
             "1. In CompozyOS, open Settings, Browser. In the row Chrome logins, select Import from Chrome.\n"
             "   Keep the selection Keep in sync.\n"
             "2. In the macOS dialog, type your password and select ALLOW. Do NOT select Always Allow.\n"
             "3. Remember the program name that the dialog shows."
         )
-        wait_for("the import ends", lambda: self.home.logins()["state"] in ("active", "paused", "imported"), 900)
-        if self.prompts.works and not self.prompts.ours(start):
-            raise ProofError("no prompt. An older grant exists. Remove it, as the runbook says, and start again")
+        ended = ("active", "paused", "imported")
+        wait_for("the import ends", lambda: self.home.logins()["state"] in ended, 120, ProofFailed)
+        if self.home.logins()["state"] == "active":
+            GRANT.touch()
+            if not confirmed("Did macOS show a dialog, and did you select Allow and not Always Allow?"):
+                raise KitError("macOS already gives the Chrome key without a prompt, so the proof must start again")
+        self.expect_state("paused", "key_access")
         self.program = ask("Which program name did the dialog show?", bool)
+        cookies = self.home.page(self.site, Site.CHROME)
+        self.expect(cookies.get("proof_keep") == self.chrome, "the imported login does not work in Default")
+        self.expect(cookies.get("proof_session") == self.chrome, "the session cookie did not arrive")
+        old = self.change_chrome_login()
+        # A paused sync does not read the key. This switch makes one silent read, and the state proves it.
+        self.home.sync(False)
+        self.expect_state("imported")
+        say("CompozyOS now reads the Chrome key without access. No dialog may open. Wait 40 seconds.")
+        self.home.sync(True)
+        time.sleep(40)
         self.expect_state("paused", "key_access")
-        self.expect(self.has_login(self.chrome), "the imported login does not work in Default")
-        self.expect(self.has_login(self.chrome, "proof_session"), "the session cookie did not arrive")
-        chrome_login(self.site, self.value())
-        say("The sync now runs without a grant for 90 seconds. No dialog may open.")
-        time.sleep(SYNC_WAIT)
-        self.expect_state("paused", "key_access")
+        self.expect(self.has_login(old), "the login changed without access to the Chrome key")
 
     def open_prompt(self, start):
-        self.chrome = self.value()
-        chrome_login(self.site, self.chrome)
+        self.change_chrome_login()
         click(
             "1. In CompozyOS, open Settings, Browser. In the row Chrome logins, select Allow sync.\n"
             "2. LEAVE the macOS dialog open. This script tells you when to answer."
         )
-        self.wait_for_dialog(start)
-        say("The dialog is open. A status, a background page and the sync must not open a second one. Wait 40 seconds.")
+        if self.prompts.works:
+            wait_for("the dialog opens", lambda: self.prompts.ours(start), 600, show=True)
+        else:
+            input("Press Enter when the macOS dialog is open. ")
+        say("The dialog is open. A status, a site list and a background page must not open a second one. Wait.")
         self.home.logins()
-        _, tab = self.home.visit(self.site, self.site.url(Site.CHROME, "show", tag="wait"), "wait", AGENTS, "headless")
+        self.expect_site_list(self.home)
+        _, tab = self.home.background_page(self.site, Site.CHROME)
         self.home.close(tab)
         time.sleep(40)
         self.expect(not self.prompts.works or len(self.prompts.ours(start)) == 1, "a second dialog opened")
-        click("Now type your password and select ALWAYS ALLOW.")
-        wait_for("the sync is active", lambda: self.home.logins()["state"] == "active", 600)
+        GRANT.touch()
+        act("Now type your password in the macOS dialog, and select ALWAYS ALLOW.")
+        wait_for("the sync is active", lambda: self.home.logins()["state"] == "active", 120, ProofFailed)
         self.expect_sync(self.chrome)
 
     def always_allow(self, _):
-        self.chrome = self.value()
-        chrome_login(self.site, self.chrome)
+        self.change_chrome_login()
         self.expect_sync(self.chrome)
         self.expect_state("active")
 
     def locked_keychain(self, _):
         keychain = run("/usr/bin/security", "login-keychain").stdout.strip().strip('"')
-        old, self.chrome = self.chrome, self.value()
         self.home.sync(False)
-        chrome_login(self.site, self.chrome)
+        self.expect_state("imported")
+        old = self.change_chrome_login()
+        self.expect(self.has_login(old), "the login changed while the sync was off")
+        synced = self.home.logins()["last_synced_at"]
         input("The script locks your login keychain for one minute. Other programs can ask for it. Press Enter. ")
         locked = time.monotonic()
         # The proof changes only the lock. It reads no item of the operator.
@@ -242,93 +304,108 @@ class Proof:
         try:
             self.home.sync(True)
             time.sleep(60)
-            own = self.prompts.ours(locked)
+            # These facts come from the time of the lock. After the unlock, the sync copies the login at once.
+            prompts, status = self.prompts.ours(locked), self.home.logins()
+            kept = self.has_login(old)
         finally:
             click("Type your password here in Terminal to unlock the login keychain.")
             while os.spawnl(os.P_WAIT, "/usr/bin/security", "security", "unlock-keychain", keychain) != 0:
                 print("Try again.", flush=True)
-        self.expect(not own, "a silent read opened a dialog with a locked keychain")
-        self.expect(not self.has_login(self.chrome), "the login changed with a locked keychain")
-        self.expect(self.has_login(old), "the locked keychain removed a login")
+        self.expect(not prompts, "a silent read opened a dialog with a locked keychain")
+        self.expect(status["last_synced_at"] == synced, "a sync succeeded with a locked keychain")
+        self.expect(status.get("paused_reason") != "key_access", "a locked keychain removed the access to the key")
+        self.expect(kept, "the login changed with a locked keychain")
         self.expect_sync(self.chrome)
+        self.expect_state("active")
 
     def second_version(self, _):
         self.home.quit()
         install("b")
         self.launch(self.home, "b")
-        self.expect_state("active")
-        self.expect(not self.home.logins().get("needs_macos_prompt"), "the new version needs a new prompt")
-        self.chrome = self.value()
-        chrome_login(self.site, self.chrome)
+        # Version A stored the state, so only a login that arrives now proves the access of version B.
+        self.change_chrome_login()
         self.expect_sync(self.chrome)
+        self.expect_state("active")
+        self.expect(not self.home.logins()["needs_macos_prompt"], "the new version needs a new prompt")
 
     def headless_files(self, _):
-        url = self.site.url(Site.CHROME, "show", tag="open")
-        cookies, tab = self.home.visit(self.site, url, "open", AGENTS, "headless")
+        cookies, tab = self.home.background_page(self.site, Site.CHROME)
         self.expect(cookies.get("proof_keep") == self.chrome, "Agents does not have the login")
-        self.expect("proof_session" in cookies, "Agents does not have the session cookie")
+        self.expect(cookies.get("proof_session") == self.chrome, "Agents does not have the session cookie")
         time.sleep(35)
         for name in ("proof_keep", "proof_session"):
             self.expect(self.home.headless_rows(name) == 0, f"{name} is in a headless file while the page is open")
         renewed = self.value()
-        _, second = self.home.visit(
-            self.site, self.site.url(Site.CHROME, "renew", value=renewed, tag="renew"), "renew", AGENTS, "headless"
-        )
-        # Without this row the last check would prove nothing.
+        _, second = self.home.background_page(self.site, Site.CHROME, "renew", value=renewed)
+        # Without this row, the last check proves nothing.
         wait_for("Chromium writes the renewed cookie", lambda: self.home.headless_rows("proof_keep") == 1, 60)
         self.home.close(tab)
         self.home.close(second)
-        wait_for("the renewed cookie leaves the live rows", lambda: self.home.headless_rows("proof_keep") == 0, 90)
-        self.expect(self.has_login(renewed, profile=AGENTS, runtime="headless"), "the renewed login is lost")
+        wait_for(
+            "the renewed cookie leaves the live rows",
+            lambda: self.home.headless_rows("proof_keep") == 0, 90, ProofFailed,
+        )
+        cookies, tab = self.home.background_page(self.site, Site.CHROME)
+        self.home.close(tab)
+        self.expect(cookies.get("proof_keep") == renewed, "the renewed login is lost")
 
     def run(self):
-        self.prompts.control()
-        if not self.prompts.works:
-            say("The system log does not show prompts on this macOS version. Your own count decides each step.")
         try:
-            self.step("1. Clean launch and first status", 0, self.clean_launch)
-            self.step("2. Current release with two synthetic logins", 0, self.current_release)
-            self.step("3. Update from the current release, old logins, status and site list", 0, self.update)
-            self.step("4. Relaunch", 0, self.relaunch)
-            self.step("5. Import with Allow, then silent reads without a grant", 1, self.allow_once)
-            self.step("6. Allow sync, silent reads during the open prompt, Always Allow", 1, self.open_prompt)
-            self.step("7. Sync with the grant", 0, self.always_allow)
-            self.step("8. Locked keychain", 0, self.locked_keychain)
-            self.step("9. Update to the second signed version", 0, self.second_version)
-            self.step("10. Headless files", 0, self.headless_files)
-            say(f"All steps passed. The dialog named the program: {self.program}")
+            self.prompts.control()
+            if not self.prompts.works:
+                say("The system log does not show prompts on this macOS version. Your own count decides each step.")
+            # CompozyOS supports the import only if the Chrome folder exists, so Chrome signs in before step 1.
+            self.chrome = self.value()
+            chrome_login(self.site, self.chrome)
+            steps = (
+                ("Clean launch, first status and site list", 0, self.clean_launch),
+                ("Current release with two synthetic logins", 0, self.current_release),
+                ("Update from the current release, old logins, status and site list", 0, self.update),
+                ("Relaunch", 0, self.relaunch),
+                ("Import with Allow, then a silent read without access", 1, self.allow_once),
+                ("Allow sync, other work during the open prompt, Always Allow", 1, self.open_prompt),
+                ("Sync with the access", 0, self.always_allow),
+                ("Locked keychain", 0, self.locked_keychain),
+                ("Update to the second signed version", 0, self.second_version),
+                ("Headless files", 0, self.headless_files),
+            )
+            for number, (name, expected, action) in enumerate(steps, 1):
+                self.step(number, name, expected, action)
+            say(f"PROOF PASSED. The dialog named the program: {self.program}")
+            say("Next: the section After the proof in the runbook.")
         finally:
-            say(f"Results: {ROOT / 'results.md'}")
-            say("Next: prove.py cleanup, then the manual steps of the runbook.")
+            self.prompts.stop()
+            if self.rows:
+                say(f"Results: {RESULTS}")
+
+
+def prove():
+    if not os.environ.get("COMPOZY_ACCOUNT_TOKEN"):
+        raise KitError("set COMPOZY_ACCOUNT_TOKEN. The runbook has the command")
+    if not all((BUILDS / build / "version").exists() for build in ("current", "a", "b")) or not (ROOT / "web").is_dir():
+        raise KitError("the downloads are not complete. Run cleanup, then prepare")
+    discard()
+    if GRANT.exists():
+        click(
+            "The last run gave compozy access to the Chrome key, so macOS shows no prompt now.\n"
+            "Remove the access. The runbook has the steps below After the proof."
+        )
+        if not confirmed("Did you remove the access?"):
+            raise KitError("the proof needs a Chrome key without access for compozy")
+        GRANT.unlink()
+    Proof().run()
 
 
 def cleanup():
-    """Deletes only what the proof made. The grant in the Keychain needs a manual step."""
-    stop_programs(f"{CHROME_APP}/Contents/MacOS/Google Chrome --user-data-dir={CHROME_DIR}")
-    for name in ("update", "clean"):
-        if not (ROOT / name).is_dir():
-            continue
-        home = Home(name)
-        home.quit()
-        database = home.path / "compozy.db"
-        if database.exists():
-            with sqlite3.connect(database) as connection:
-                query = "SELECT value FROM app_metadata WHERE key = 'browser.login.record_key_id'"
-                for (account,) in connection.execute(query).fetchall():
-                    command = ("/usr/bin/security", "delete-generic-password", "-s", RECORD_KEY_SERVICE, "-a", account)
-                    if run(*command, check=False).returncode not in (0, 44):  # 44 means that the item is not there.
-                        raise ProofError("the key of the proof is still in the login keychain")
-    if APP.exists():
-        run(LSREGISTER, "-u", APP, check=False)
-    results = ROOT / "results.md"
-    if results.exists():
+    """Deletes only what the proof made. The access to the Chrome key needs a manual step."""
+    discard()
+    if RESULTS.exists():
         kept = pathlib.Path.home() / "Desktop" / "compozy-login-proof-results.md"
-        shutil.copy(results, kept)
+        shutil.copy(RESULTS, kept)
         say(f"The results are in {kept}")
-    for folder in (ROOT, CHROME_DIR):
-        if folder.exists():
-            shutil.rmtree(folder)
-    click("Remove the Keychain grant and revoke the account token. The runbook has both steps.")
+    if ROOT.exists():
+        shutil.rmtree(ROOT)
+    click("Remove the access to the Chrome key and revoke the account token. The runbook has both steps.")
 
 
 def main():
@@ -344,20 +421,22 @@ def main():
     options = parser.parse_args()
     try:
         if sys.platform != "darwin" or os.uname().machine != "arm64":
-            raise ProofError("the proof needs a Mac with Apple silicon")
+            raise KitError("the proof needs a Mac with Apple silicon")
         if options.command == "prepare":
             prepare(options)
         elif options.command == "cleanup":
             cleanup()
         else:
-            if not os.environ.get("COMPOZY_ACCOUNT_TOKEN"):
-                raise ProofError("set COMPOZY_ACCOUNT_TOKEN. The runbook has the command")
-            if not BUILDS.exists():
-                raise ProofError("run prepare first")
-            Proof().run()
+            prove()
     except ProofError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 1
+        place = f" in step {error.step}" if error.step else ""
+        if isinstance(error, ProofFailed):
+            print(f"\n❌ PROOF FAILED{place}: {error}\nStop here. Send the results to the lead.", file=sys.stderr)
+            return 1
+        print(f"\n🔧 KIT ERROR{place}: {error}\nThis is not a result of the proof.", file=sys.stderr)
+        if options.command == "run":
+            print("Send this text to the lead. Then you can use run again, without a new download.", file=sys.stderr)
+        return 2
     return 0
 
 
