@@ -850,9 +850,7 @@ func testPanelStopCause(t *testing.T) {
 	setReconcileCatalog(t, host, lead, api)
 	operator := c
 	operator.caller, operator.subject, operator.invocation = sdk.ToolCaller{Kind: callerHuman}, "sess-lead", "stop"
-	if _, err := stopMember(t.Context(), operator, memberInput{Name: "api"}); err != nil {
-		t.Fatal(err)
-	}
+	var member contracts.PanelRow
 	cause := func(activity string) string {
 		t.Helper()
 		row := snapshot(id, "sess-api", roleMember, "api", activity)
@@ -864,16 +862,29 @@ func testPanelStopCause(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.applySessionActivity(map[string]contracts.AnnotatedSessionSummary{"sess-api": row})
+		roster := panelRoster{statusResult: r}
+		member = roster.teamRow(r.Members[1])
 		if r.Members[1].Cause == nil {
 			return ""
 		}
 		return r.Members[1].Cause.Code
 	}
-	if got := cause(activityStopped); got != causeStoppedByYou {
-		t.Fatalf("cause after a panel stop = %q", got)
-	}
-	if got := cause(activityWorking); got != "" {
-		t.Fatalf("cause of a member that works = %q", got)
+	for _, stop := range []struct {
+		caller call
+		code   string
+	}{{operator, causeStoppedByYou}, {c, causeStoppedByLead}} {
+		if _, err := stopMember(t.Context(), stop.caller, memberInput{Name: "api"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := cause(activityStopped); got != stop.code {
+			t.Fatalf("cause after a stop = %q, want %q", got, stop.code)
+		}
+		if member.Status != memberFailed || member.Cause == nil || member.Cause.Code != stop.code {
+			t.Fatalf("team row after a stop = %+v, want the cause %q", member, stop.code)
+		}
+		if got := cause(activityWorking); got != "" || member.Status != memberWorking || member.Cause != nil {
+			t.Fatalf("cause of a member that works = %q, row %+v", got, member)
+		}
 	}
 	if got := cause(activityStopped); got != causeUnknown {
 		t.Fatalf("cause of a later stop = %q", got)
