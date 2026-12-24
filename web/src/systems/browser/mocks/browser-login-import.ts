@@ -88,7 +88,15 @@ export function loginImportFixture(
     dismiss: noop,
     setSync: noop,
     allowSync: noop,
-    removal: { pending: false, failure: undefined, failed: [], run: noop, clear: noop },
+    removal: {
+      pending: false,
+      failure: undefined,
+      failed: [],
+      open: [],
+      run: noop,
+      clear: noop,
+      retry: { pending: false, failure: undefined, unreached: [], run: noop },
+    },
     ...overrides,
   };
 }

@@ -69,6 +69,7 @@ export {
   type BrowserNavigateRequest,
   type BrowserLoginDestination,
   type BrowserLoginImportStatus,
+  type BrowserLoginRemoval,
   type BrowserAnnotation,
   type BrowserAnnotationSession,
   type BrowserSelection,

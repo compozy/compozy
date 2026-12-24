@@ -115,7 +115,7 @@ export const LoginsPausedFormatUnknown: Story = paused("format_unknown");
 
 export const LoginsPausedFileAccess: Story = paused("file_access");
 
-/** Information, not an error: these browsers get the change before their next page. */
+/** Information, not an error: these browsers get the logins before their next page. */
 export const LoginsWaiting: Story = {
   parameters: settings(
     importedLoginStatusFixture({
@@ -127,11 +127,26 @@ export const LoginsWaiting: Story = {
   ),
 };
 
+const agentsJar = { browser_profile: "compozy_agents", runtime: "headless" } as const;
+
+/** One browser refused the removal. The other one deletes the logins before its next page. */
 export const LoginsNotRemoved: Story = {
   parameters: settings(
     loginStatusFixture({
       offer: false,
-      failed_destinations: [{ browser_profile: "compozy_agents", runtime: "headless" }],
+      removing_destinations: [{ browser_profile: "default", runtime: "desktop" }, agentsJar],
+      failed_destinations: [agentsJar],
+    })
+  ),
+};
+
+/** A later import waits for the same browser. **Try again** does not change this import. */
+export const LoginsNotRemovedAfterImport: Story = {
+  parameters: settings(
+    importedLoginStatusFixture({
+      waiting_destinations: [agentsJar],
+      removing_destinations: [agentsJar],
+      failed_destinations: [agentsJar],
     })
   ),
 };

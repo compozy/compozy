@@ -22,6 +22,7 @@ import {
 } from "../lib/browser-login-queries";
 import { browserKeys } from "../lib/query-keys";
 import type {
+  BrowserLoginDestination,
   BrowserLoginImportChange,
   BrowserLoginImportRequest,
   BrowserLoginImportStatus,
@@ -228,24 +229,48 @@ function useLoginRun(scope: BrowserProfileScope, proof: ReadProof) {
   };
 }
 
+function holds(list: readonly BrowserLoginDestination[], jar: BrowserLoginDestination) {
+  return list.some(
+    item => item.browser_profile === jar.browser_profile && item.runtime === jar.runtime
+  );
+}
+
 function useLoginRemoval(
   scope: BrowserProfileScope,
   status: BrowserLoginImportStatus | undefined,
   proof: ReadProof
 ) {
   const client = useQueryClient();
+  const onSettled = () =>
+    client.invalidateQueries({ queryKey: browserKeys.loginImport(scope), exact: true });
   const remove = useMutation({
     mutationFn: () => browserLoginsApi.remove(scope, proof()),
-    onSettled: () =>
-      client.invalidateQueries({ queryKey: browserKeys.loginImport(scope), exact: true }),
+    onSettled,
   });
+  const retry = useMutation({
+    mutationFn: () => browserLoginsApi.finishRemoval(scope, proof()),
+    onSettled,
+  });
+  const failed = status?.failed_destinations ?? [];
   return {
     pending: remove.isPending,
     failure: loginImportFailure(remove.error),
-    failed: status?.failed_destinations ?? remove.data?.failed_destinations ?? [],
+    /** The browser refused the removal here. */
+    failed,
+    /** The removal happens here before the next page loads. */
+    open: (status?.removing_destinations ?? []).filter(jar => !holds(failed, jar)),
     run: (onRemoved?: (result: BrowserLoginRemoval) => void) =>
       remove.mutate(undefined, { onSuccess: onRemoved }),
     clear: () => remove.reset(),
+    /** It changes only the open removals, so a later import and its sync stay. */
+    retry: {
+      pending: retry.isPending,
+      failure: loginImportFailure(retry.error),
+      /** Without an open page the last retry could not reach the browser. */
+      unreached: failed.filter(jar => holds(retry.data?.waiting_destinations ?? [], jar)),
+      run: (onAnswer: (result: BrowserLoginRemoval) => void) =>
+        retry.mutate(undefined, { onSuccess: onAnswer }),
+    },
   };
 }
 
