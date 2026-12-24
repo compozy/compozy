@@ -74,7 +74,7 @@ export function OverviewWorking({
         />
       </div>
       <div className="flex min-w-0 flex-col gap-3">
-        <ViewTiles hideWaits={blocked} nav={nav} run={run} />
+        {started ? <ViewTiles hideWaits={blocked} nav={nav} run={run} /> : null}
         <Fold
           defaultOpen={!started}
           hint={started ? memberLimitHint(run, locale) : undefined}

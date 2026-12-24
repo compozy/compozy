@@ -41,7 +41,7 @@ function askEntry(
 }
 
 function programEntry(run: TeamRun, item: TeamAttention, nav: TeamNav): NeedEntry {
-  const { code, sessionId } = item;
+  const { code, sessionId, actions } = item;
   return {
     id: item.id,
     kind: attentionKind(item),
@@ -53,7 +53,11 @@ function programEntry(run: TeamRun, item: TeamAttention, nav: TeamNav): NeedEntr
         item={item}
         leadRecovery={
           code === "lead_archived" && sessionId ? (
-            <LeadRecovery sessionId={sessionId} swarmId={run.id} />
+            <LeadRecovery
+              secondary={actions.some(action => action.tone === "primary")}
+              sessionId={sessionId}
+              swarmId={run.id}
+            />
           ) : undefined
         }
         nav={nav}

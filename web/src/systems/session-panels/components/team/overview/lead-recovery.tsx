@@ -13,13 +13,15 @@ import { isArchivedLead } from "../../../lib/team-run/lead-recovery";
 export interface LeadRecoveryProps {
   sessionId: string;
   swarmId: string;
+  /** The program offers a stronger action beside this one. */
+  secondary?: boolean;
 }
 
 /**
  * Brings the archived lead back with the unarchive operation of the Web. The program cannot do it,
  * so the button shows only for a session that is the archived lead of this swarm.
  */
-export function LeadRecovery({ sessionId, swarmId }: LeadRecoveryProps) {
+export function LeadRecovery({ sessionId, swarmId, secondary = false }: LeadRecoveryProps) {
   const locale = useLocale();
   const computerId = useCurrentComputerId();
   const { workspaceId, actionsDisabled } = usePanelBlockHost();
@@ -35,7 +37,7 @@ export function LeadRecovery({ sessionId, swarmId }: LeadRecoveryProps) {
         onClick={() => unarchive.mutate({ id, workspace_id, profile_name, computerId })}
         size="sm"
         type="button"
-        variant="primary"
+        variant={secondary ? "secondary" : "primary"}
       >
         {unarchive.isPending ? <Spinner className="size-3" /> : null}
         {m.swarm_overview_bring_lead_back({}, { locale })}
