@@ -82,6 +82,8 @@ Incognito tabs close at the idle limit.
 
 Omit `browser_profile` and `runtime` in `compozy__browser_open` for the usual account.
 Agent opens run headless, even with `reveal: true`.
+The HTTP User-Agent and `navigator.userAgent` report the running Chromium version.
+Client hints identify Chromium and the host platform. Browser leaves `navigator.webdriver` unchanged.
 The same rule applies to new opens by extensions, apps and the system.
 
 - With the local desktop app connected or running `default`, the first such persistent open creates **Agents** (`compozy_agents`).
@@ -388,7 +390,8 @@ App tokens cannot read the aggregate list, the catalog stream or sign-in request
 ## Local servers and certificates
 
 A refused loopback connection starts a ten-minute wait. The tab checks the port each second and retries when the server accepts connections.
-Read `waiting_for_server.address` and `since` with `compozy browser get <tab-id>`.
+The `Waiting` line in `compozy browser get <tab-id>` shows the address and local start time.
+Use `-o json` to read `waiting_for_server.address` and `waiting_for_server.since`.
 Select **Stop** to cancel the wait. A new navigation, sleep or closure also ends it.
 
 For a certificate failure, compare `load_error.certificate.fingerprint` with the SHA-256 fingerprint from the server owner.
