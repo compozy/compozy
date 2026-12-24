@@ -134,10 +134,11 @@ export interface GuestPolicy {
   download: (item: DownloadItem) => boolean;
   prompt: (message: string) => Promise<boolean>;
   /**
-   * Shows the certificate in CompozyOS. Without it, an app message box asks the operator, because an
-   * older daemon and a dependent window have no card. Remove the case of the daemon in v0.10.0.
+   * Shows the certificate in CompozyOS, or returns true when the operator already accepted it for
+   * this load. Without it, an app message box asks the operator, because an older daemon and a
+   * dependent window have no card. Remove the case of the daemon in v0.10.0.
    */
-  untrusted?: ((certificate: UntrustedCertificate) => void) | undefined;
+  untrusted?: ((certificate: UntrustedCertificate) => boolean) | undefined;
 }
 
 /**
@@ -365,7 +366,7 @@ export class BrowserSession {
         if (this.#grants.permits(key)) return reply(true);
         if (!main) return reply(false);
         if (policy.untrusted) {
-          policy.untrusted({
+          const accepted = policy.untrusted({
             failure: {
               url,
               origin,
@@ -381,7 +382,7 @@ export class BrowserSession {
               return true;
             },
           });
-          return reply(false);
+          return reply(accepted);
         }
         if (!policy.window.isVisible()) return reply(false);
         void this.#grants

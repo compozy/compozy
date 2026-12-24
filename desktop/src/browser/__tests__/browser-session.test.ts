@@ -362,7 +362,7 @@ describe("Electron partition handlers", () => {
     const { certificate, guest, guestPolicy, window } = attachedSession(
       new PartitionGrants(root, partition)
     );
-    const untrusted = vi.fn<(certificate: UntrustedCertificate) => void>();
+    const untrusted = vi.fn<(certificate: UntrustedCertificate) => boolean>(() => false);
     Object.assign(guestPolicy, { untrusted });
     const pem = rootCertificates[0]!;
     // The operator can open the card later, so a hidden window does not matter.

@@ -1015,10 +1015,12 @@ describe("trust of a certificate", () => {
 
   async function refused(capabilities: DesktopCapability[] = ["certificate_trust"]) {
     const f = await attached(capabilities);
-    const visit = () => {
+    const leave = () =>
       f.guest.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+    const visit = (served = 0) => {
+      leave();
       return new Promise<boolean>(resolve => {
-        const certificate = certificateOf(rootCertificates[0]!);
+        const certificate = certificateOf(rootCertificates[served]!);
         const event = { preventDefault: vi.fn() };
         f.guest.emit("certificate-error", event, site + "/", code, certificate, resolve, true);
       });
@@ -1037,7 +1039,7 @@ describe("trust of a certificate", () => {
       });
       return f.next();
     }
-    return { ...f, visit, decide };
+    return { ...f, leave, visit, decide };
   }
   const answer = (ok: boolean) => ({
     ...identity,
@@ -1083,6 +1085,29 @@ describe("trust of a certificate", () => {
     const current = await f.next();
     expect(await f.decide(earlier)).toEqual(answer(false));
     expect(await f.decide(current)).toEqual(answer(true));
+  });
+
+  it("saves nothing when the server replaced the certificate before the decision", async () => {
+    const f = await refused();
+    expect(await f.visit()).toBe(false);
+    const shown = await f.next();
+    expect(await f.decide(shown)).toEqual(answer(true));
+    expect(await f.visit(1)).toBe(false);
+    const replaced = await f.next();
+    expect(replaced).toMatchObject({ type: "certificate_error" });
+    expect(replaced.fingerprint).not.toBe(shown.fingerprint);
+    // The first certificate returns, and the operator did not accept it for this load.
+    expect(await f.visit()).toBe(false);
+    expect(await f.next()).toMatchObject({ fingerprint: shown.fingerprint });
+  });
+
+  it("uses a decision for the next navigation only", async () => {
+    const f = await refused();
+    expect(await f.visit()).toBe(false);
+    expect(await f.decide(await f.next())).toEqual(answer(true));
+    f.leave();
+    expect(await f.visit()).toBe(false);
+    expect(await f.next()).toMatchObject({ type: "certificate_error" });
   });
 
   it("asks in a message box with an older daemon", async () => {
