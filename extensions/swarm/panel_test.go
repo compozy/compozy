@@ -183,7 +183,10 @@ func testPanelHighlights(t *testing.T) {
 	applySQL(t, c.db, `WITH RECURSIVE history(n) AS (VALUES(2) UNION ALL SELECT n+1 FROM history WHERE n < ?2)
 		INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text, mentions_json)
 		SELECT ?1, n, 'lead', 'lead', IIF(n <= 100 AND n % 10 = 0, 'decision', 'note'), 'Message ' || n,
-			IIF(n IN (20, 30), '["operator"]', '[]') FROM history`, id, total)
+			CASE WHEN n IN (20, 30) THEN '["operator"]' WHEN n BETWEEN 40 AND 42 THEN '["docs"]' ELSE '[]' END
+		FROM history`, id, total)
+	applySQL(t, c.db, `INSERT INTO members (swarm_id, name, kind, state, session_id)
+		VALUES (?, 'docs', 'member', 'live', 'sess-docs')`, id)
 	view := openActivityView(t, p, c)
 	tab := view.tree.Tabs[slices.IndexFunc(view.tree.Tabs, func(tab contracts.PanelTab) bool {
 		return tab.ID == messagesTab
@@ -238,6 +241,64 @@ func testPanelHighlights(t *testing.T) {
 			t.Fatalf("read mark after %q with search %q = %d, want %d", tc.filter, tc.query, got, tc.want)
 		}
 	}
+	assertReceivedMessages(t, c, id)
+}
+
+// assertReceivedMessages reads the messages of docs and the operator, who sent none.
+func assertReceivedMessages(t *testing.T, c call, id string) {
+	t.Helper()
+	docs, all := memberFilterPrefix+"docs", filterAll
+	for _, tc := range []struct {
+		name          string
+		query         panelMessageQuery
+		want          []int64
+		total         int64
+		earlier, more bool
+	}{
+		{"docs", panelMessageQuery{filters: []string{docs, all}}, []int64{40, 41, 42}, 3, false, false},
+		{"operator", panelMessageQuery{filters: []string{memberFilterPrefix + roleOperator, all}},
+			[]int64{20, 30}, 2, false, false},
+		{"newest page", panelMessageQuery{filters: []string{docs, all}, limit: 1}, []int64{42}, 3, true, false},
+		{"middle page", panelMessageQuery{filters: []string{docs, all}, first: 41, limit: 1}, []int64{41}, 3, true, true},
+		{"search", panelMessageQuery{filters: []string{docs, all}, search: "Message 41"}, []int64{41}, 1, false, false},
+		{"short search", panelMessageQuery{filters: []string{docs, all}, search: "42"}, []int64{42}, 1, false, false},
+		{"member view", panelMessageQuery{filters: []string{docs}, flat: true, authored: true}, nil, 0, false, false},
+	} {
+		page, err := readPanelMessages(t.Context(), c.db, id, tc.query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := messageNumbers(page.items); !slices.Equal(got, tc.want) || page.window.Total != tc.total ||
+			page.window.HasEarlier != tc.earlier || page.more != tc.more {
+			t.Errorf(
+				"%s = %v of %d, earlier %t, more %t",
+				tc.name,
+				got,
+				page.window.Total,
+				page.window.HasEarlier,
+				page.more,
+			)
+		}
+	}
+	page, err := readPanelMessages(t.Context(), c.db, id, panelMessageQuery{filters: []string{docs, filterHighlights}})
+	if err != nil || len(page.items) != 2 || page.items[0].Number == nil || *page.items[0].Number != 40 ||
+		page.items[1].Kind != itemFold || page.items[1].Count != 2 {
+		t.Fatalf("highlights of docs = %+v, %v", page.items, err)
+	}
+	chunks := readPartChunks(t, c, page.items[1].Part)
+	if got := messageNumbers(chunks[0].Blocks[0].Items); len(chunks) != 1 || !slices.Equal(got, []int64{41, 42}) {
+		t.Fatalf("the fold row of docs opened %v", got)
+	}
+}
+
+func messageNumbers(items []contracts.PanelItem) []int64 {
+	var numbers []int64
+	for i := range items {
+		if items[i].Number != nil {
+			numbers = append(numbers, *items[i].Number)
+		}
+	}
+	return numbers
 }
 
 // readPartChunks follows the cursors of a part from the first chunk to the last one.

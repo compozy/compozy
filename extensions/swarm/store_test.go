@@ -630,7 +630,7 @@ func testLeadFactsExpiry(t *testing.T) {
 	t.Parallel()
 	p, c, id, host := reconciliationFixture(t)
 	addLiveReconcileMember(t, c, id)
-	requirePost(t, c, postInput{Text: "@api Move the invoices.", RequestID: "receipt"})
+	requirePost(t, operatorCall(c, "sess-lead"), postInput{Text: "@api Move the invoices.", RequestID: "receipt"})
 	finishDelivered(t, c, id)
 	p.refreshPanels(t.Context(), c.workspace, host)
 	requireLeadOutcome(t, host, "sess-lead", id, outcomeDelivered, 2)

@@ -1,60 +1,36 @@
 import { defineFlow } from "@protohq/cli/flow";
 
 /**
- * Answer a member that needs the operator directly in Overview, handle send failure and retry,
- * verify the calm queue and waiting chain, inspect the member in Members, and follow up in
- * Messages (US-010, US-020, US-021, US-022).
+ * Answer a member that needs the operator in Overview, check the calm run and two members that
+ * wait for each other, open the member in Team, and follow up in Conversation (US-010, US-020,
+ * US-021, US-022).
  */
 export const flow = defineFlow({
   title: "Answer a member",
   spec: "swarm",
   description:
-    "An operator opens a pending question in Overview, sends or retries the answer, checks who waits on whom, inspects the member in Members, and follows up in Messages.",
+    "An operator answers a question in Overview, tells one of two blocked members to go first, opens the member that asks in Team, and follows up in Conversation.",
   start: ["working", "needs-you-many", "waiting-chain"],
   nodes: {
-    working: { proto: "swarm-05-overview", state: "working" },
-    "needs-you-one": { proto: "swarm-05-overview", state: "needs-you-one" },
-    "needs-you-many": { proto: "swarm-05-overview", state: "needs-you-many" },
-    "answer-sending": { proto: "swarm-05-overview", state: "answer-sending" },
-    "answer-failed": { proto: "swarm-05-overview", state: "answer-failed" },
-    calm: { proto: "swarm-05-overview", state: "calm" },
-    "waiting-chain": { proto: "swarm-05-overview", state: "waiting-chain" },
-    "members-default": { proto: "swarm-08-members", state: "default" },
-    "member-detail": { proto: "swarm-08-members", state: "detail" },
+    working: { proto: "overview-working", state: "working" },
+    "needs-you-many": { proto: "overview-working", state: "needs-many" },
+    calm: { proto: "overview-working", state: "calm" },
+    "waiting-chain": { proto: "overview-working", state: "deadlock" },
+    team: { proto: "team-tab", state: "working" },
+    "member-question": { proto: "member-view", state: "member-question" },
     "messages-mentions": { proto: "swarm-07-messages", state: "filter-mentions" },
     "messages-compose": { proto: "swarm-07-messages", state: "compose-mention" },
     "messages-live": { proto: "swarm-07-messages", state: "live", end: true },
   },
   edges: [
-    [
-      "working",
-      "needs-you-one",
-      { on: "How should nightly partner webhooks behave during the 90-second cutover?" },
-    ],
-    [
-      "needs-you-one",
-      "answer-sending",
-      { on: "Queue webhooks in the outbox and flush after cutover" },
-    ],
-    [
-      "needs-you-one",
-      "answer-failed",
-      { on: "Queue webhooks in the outbox and flush after cutover" },
-    ],
-    ["needs-you-one", "members-default", { on: "Members" }],
-    ["answer-failed", "answer-sending", { on: "Retry" }],
-    ["answer-sending", "calm", { on: "Overview" }],
-    [
-      "needs-you-many",
-      "answer-sending",
-      { on: "Queue webhooks in the outbox and flush after cutover" },
-    ],
-    ["needs-you-many", "messages-mentions", { on: "Messages" }],
-    ["calm", "members-default", { on: "Members" }],
-    ["waiting-chain", "members-default", { on: "api" }],
-    ["members-default", "member-detail", { on: "rollout" }],
-    ["member-detail", "messages-compose", { on: "Message" }],
-    ["member-detail", "messages-live", { on: "Open in Messages" }],
+    ["working", "calm", { on: "Yes, share one profile" }],
+    ["working", "team", { on: "Team" }],
+    ["needs-you-many", "messages-mentions", { on: "Conversation" }],
+    ["calm", "team", { on: "Team" }],
+    ["waiting-chain", "calm", { on: "Let s1-stream go first" }],
+    ["team", "member-question", { on: "s2-native" }],
+    ["member-question", "messages-compose", { on: "Message" }],
+    ["member-question", "messages-live", { on: "See in Conversation" }],
     ["messages-compose", "messages-live", { on: "Send message" }],
     ["messages-mentions", "messages-live", { on: "All messages" }],
   ],
