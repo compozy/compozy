@@ -185,7 +185,8 @@ func (t *liveTab) inspectCertificate(ctx context.Context, raw, code string) bool
 func (t *liveTab) attachCertificateLocked() {
 	c := t.nav.certificates.challenge
 	failure := t.info.LoadError
-	if c == nil || failure == nil || failure.Certificate == &c.details || c.life != t.info.Life || c.navigation != t.info.NavigationID ||
+	if c == nil || failure == nil || failure.Certificate == &c.details || c.life != t.info.Life ||
+		c.navigation != t.info.NavigationID ||
 		t.nav.retryURL != c.url ||
 		t.info.VaultTainted {
 		return
@@ -206,7 +207,8 @@ func changedCertificate() error {
 func (c *certificateChallenge) currentLocked(t *liveTab, id string) bool {
 	return c != nil && t.nav.certificates.challenge == c && c.life == t.info.Life && c.navigation == t.info.NavigationID &&
 		c.url == t.nav.retryURL && c.details.ChallengeID == id && id != "" && c.details.Trustable &&
-		t.info.LoadError != nil && t.info.LoadError.Certificate == &c.details && t.info.LoadError.Code == c.key.ErrorCode &&
+		t.info.LoadError != nil && t.info.LoadError.Certificate == &c.details &&
+		t.info.LoadError.Code == c.key.ErrorCode &&
 		!t.info.VaultTainted &&
 		c.key == t.certificateKey(c.key.Origin, c.details.Fingerprint, c.key.ErrorCode)
 }
@@ -270,12 +272,10 @@ func (m *Manager) trustCertificate(ctx context.Context, a Actor, id string, raw 
 		"fingerprint",
 		result.Fingerprint,
 	)
-	t.control.mu.Lock()
-	retryActor := a
-	if t.control.state.Owner != Unclaimed {
-		retryActor = t.control.owner
+	retryActor := t.navigationActor()
+	if retryActor.Kind == ActorHuman {
+		retryActor = a
 	}
-	t.control.mu.Unlock()
 	work := context.WithValue(ctx, certificateRetry{}, c)
 	_, err = m.Navigate(work, retryActor, id, NavigateRequest{URL: c.url, Readiness: readinessNone})
 	if err != nil {

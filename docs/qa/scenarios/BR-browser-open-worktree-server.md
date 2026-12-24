@@ -37,3 +37,14 @@ Integrated Browser · S8 · US-004 · E2E-003
 17. Start two servers in the same session. Verify its name on both rows. Switch projects and verify isolation.
 
 2026-12-19 · Local scope. The operator opened the loopback fixture. TestListWorkspaceDevServers ran. No paired worktree terminals or terminal opener.
+
+## Server recovery and certificate trust
+
+1. Open a closed loopback port. Confirm the address and start time in `waiting_for_server`.
+2. Select **Stop** and start the server. Confirm that the tab stays on the failure.
+3. Repeat without **Stop**. Confirm one successful load. Switch control during the wait.
+4. Open a self-signed HTTPS fixture. Compare the displayed SHA-256 fingerprint with the server certificate.
+5. Change the port. Submit the previous challenge via the CLI. Expect a conflict and no retry.
+6. Trust the current challenge as the operator. Verify a successful retry in both runtimes.
+7. Replace the certificate. Verify a new challenge. Repeat after profile clear and after closing an Incognito tab.
+8. Verify that an agent and an App cannot grant trust. Check the operator route on a linked computer.

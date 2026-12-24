@@ -52,7 +52,6 @@ type serverRetry struct {
 	probe    func(context.Context) bool
 	since    time.Time
 	cancel   context.CancelFunc
-	actor    Actor
 }
 
 type retryKey struct{}
@@ -99,14 +98,6 @@ func (t *liveTab) updateServerWaitLocked() {
 		return
 	}
 	ctx, cancel := context.WithDeadline(t.media.life, deadline)
-	actor := t.owner
-	if t.control != nil {
-		t.control.mu.Lock()
-		if t.control.state.Owner != Unclaimed {
-			actor = t.control.owner
-		}
-		t.control.mu.Unlock()
-	}
 	w := &serverRetry{
 		tab:      t,
 		life:     t.info.Life,
@@ -115,7 +106,6 @@ func (t *liveTab) updateServerWaitLocked() {
 		probe:    point.available,
 		since:    since,
 		cancel:   cancel,
-		actor:    actor,
 	}
 	t.nav.wait = w
 	t.info.WaitingForServer = &ServerWait{Address: net.JoinHostPort(point.host, point.port), Since: since}
@@ -163,17 +153,25 @@ func (w *serverRetry) run(ctx context.Context) {
 			if !ready {
 				continue
 			}
-			outcome = "unavailable"
+			actor := t.navigationActor()
+
 			work := context.WithValue(t.media.life, retryKey{}, w)
 			if _, err := m.Navigate(
 				work,
-				w.actor,
+				actor,
 				t.id,
 				NavigateRequest{URL: w.target, Readiness: readinessNone},
 			); err == nil {
 				outcome = "connected"
+				return
 			}
-			return
+			// A control change, annotation, or DevTools can temporarily refuse admission.
+			t.mu.Lock()
+			current = w.currentLocked(t)
+			t.mu.Unlock()
+			if !current {
+				return
+			}
 		}
 	}
 }
@@ -187,4 +185,14 @@ func (p localEndpoint) available(ctx context.Context) bool {
 		}
 	}
 	return false
+}
+
+func (t *liveTab) navigationActor() Actor {
+	c := t.control
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state.Owner != Unclaimed {
+		return c.owner
+	}
+	return t.owner
 }
