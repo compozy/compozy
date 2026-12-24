@@ -2,7 +2,7 @@ import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/swarm_team";
 import { Button } from "@compozy/ui";
 import { Info, MessageSquare, ScrollText } from "@compozy/ui/icons";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import type { SessionPayload } from "@/systems/session/types";
 
@@ -19,10 +19,12 @@ export interface MemberSideProps {
   detail: TeamMemberDetail | undefined;
   session: SessionPayload | undefined;
   nav: TeamNav;
+  /** Changes the model. Absent when the model cannot change now. */
+  modelForm?: ReactNode;
 }
 
 /** The last messages of the member. Each one opens in the conversation. */
-function Said({ member, detail, nav }: Omit<MemberSideProps, "session">) {
+function Said({ member, detail, nav }: Omit<MemberSideProps, "session" | "modelForm">) {
   const locale = useLocale();
   const said = lastSaid(detail, member.name);
   if (said.length === 0) return null;
@@ -77,10 +79,15 @@ function Instructions({ brief }: { brief: TeamText }) {
   );
 }
 
-function Details({ member, session }: Pick<MemberSideProps, "member" | "session">) {
+function Details({
+  member,
+  session,
+  modelForm,
+}: Pick<MemberSideProps, "member" | "session" | "modelForm">) {
   const locale = useLocale();
   const facts = [
-    { label: m.swarm_team_model({}, { locale }), value: member.model },
+    // The form has the model.
+    { label: m.swarm_team_model({}, { locale }), value: modelForm ? undefined : member.model },
     { label: m.swarm_team_branch({}, { locale }), value: session?.branch?.trim() },
     { label: m.swarm_team_folder({}, { locale }), value: session?.working_dir },
     {
@@ -105,18 +112,19 @@ function Details({ member, session }: Pick<MemberSideProps, "member" | "session"
           ) : null
         )}
       </dl>
+      {modelForm ? <div className="px-4 pb-4">{modelForm}</div> : null}
     </Fold>
   );
 }
 
 /** What the member said, what the lead asked for, and the technical facts. */
-export function MemberSide({ member, detail, session, nav }: MemberSideProps) {
+export function MemberSide({ member, detail, session, nav, modelForm }: MemberSideProps) {
   return (
     <>
       <Said detail={detail} member={member} nav={nav} />
       <div className="flex flex-col gap-2">
         {detail?.brief ? <Instructions brief={detail.brief} /> : null}
-        <Details member={member} session={session} />
+        <Details member={member} modelForm={modelForm} session={session} />
       </div>
     </>
   );

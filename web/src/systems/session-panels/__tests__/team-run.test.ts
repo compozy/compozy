@@ -372,6 +372,28 @@ function openSummary() {
 }
 
 describe("parts of the panel [UT-063]", () => {
+  it("Should read the model form from the row of a member, and nothing without it", () => {
+    const form: PanelBlock = { type: "form", id: "set_runtime-api", title: "Change model" };
+    const member = (detail: PanelBlock[]) =>
+      partContent("member", {
+        status: "ready",
+        pages: [
+          {
+            ref: "member:sw_1:api",
+            blocks: [
+              {
+                ...teamList(teamGroupOf("build", [{ id: "api", title: "api", detail }])),
+                role: "member",
+              },
+            ],
+          },
+        ],
+      });
+
+    expect(member([{ type: "composer", id: "message-api" }, form])?.modelForm).toEqual(form);
+    expect(member([{ type: "composer", id: "message-api" }])?.modelForm).toBeUndefined();
+  });
+
   it("Should ignore an answer with another reference or another cursor", () => {
     const summary = openSummary();
     expect(summary.request()).toMatchObject({ ref: SUMMARY, cursor: "" });
