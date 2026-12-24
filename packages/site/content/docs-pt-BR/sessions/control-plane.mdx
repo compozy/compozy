@@ -140,7 +140,7 @@ Para ver um resultado, envie à prévia o `match.session_id` como `session_id` e
 
 Os agentes usam `compozy__session_search_all`. A ferramenta busca no projeto da sessão que a chama, e `workspace` seleciona outro. Ela omite essa sessão e as filhas dela, exceto quando `include_self` é verdadeiro. O padrão é de 10 linhas em cada grupo.
 
-Enquanto `index.state` não é `ready`, algumas mensagens podem faltar nos resultados. Os resultados por título não dependem do índice.
+Enquanto `index.state` não é `ready`, algumas mensagens podem faltar nos resultados. Os resultados por título não dependem do índice. As contagens de `index` são das sessões em que a requisição pode buscar. A rota do índice traz as contagens de todas as sessões do computador.
 
 ## Encontre uma mensagem no histórico preservado
 

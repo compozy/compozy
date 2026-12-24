@@ -2058,6 +2058,7 @@ Read these fields before you report that a text does not exist:
 - `query.filters`: a filter with a status other than `applied` makes every group empty. Correct the value.
 - `truncated`: names the groups with more results. Add a word or a filter.
 - `index.state`: when it is not `ready`, some messages can be missing. Title results do not depend on the index.
+  The counts of `index` are for the sessions that this search can read, not for the complete computer.
 
 Search has these limits:
 

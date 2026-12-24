@@ -72,6 +72,13 @@ func TestSearchStaysInsideTheScope(t *testing.T) {
 		if len(answer.Page.Sessions) != 1 || answer.Page.Sessions[0].ID != "sess-mine" {
 			t.Fatalf("catalog rows = %+v, want only sess-mine", answer.Page.Sessions)
 		}
+		all, err := h.index.Status(t.Context())
+		if err != nil || all.TotalSessions != 4 || all.IndexedSessions != 4 {
+			t.Fatalf("Status() = %+v, %v, want every session of the computer", all, err)
+		}
+		if result.Index.TotalSessions != 1 || result.Index.IndexedSessions != 1 {
+			t.Fatalf("index of the answer = %+v, want only the session of the scope", result.Index)
+		}
 	})
 
 	t.Run("Should keep the profile when the caller asks for every project", func(t *testing.T) {

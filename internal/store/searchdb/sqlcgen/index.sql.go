@@ -28,6 +28,31 @@ func (q *Queries) CountIndexedSessions(ctx context.Context, format int64) (Count
 	return i, err
 }
 
+const countIndexedSessionsByID = `-- name: CountIndexedSessionsByID :one
+SELECT
+	CAST(COALESCE(SUM(state <> 'failed' AND checked_at > 0 AND format = ?1), 0) AS INTEGER) AS searchable,
+	CAST(COALESCE(SUM(state = 'failed'), 0) AS INTEGER) AS failed
+FROM indexed_sessions
+WHERE session_id IN (SELECT value FROM json_each(?2))
+`
+
+type CountIndexedSessionsByIDParams struct {
+	Format     int64
+	SessionIds any
+}
+
+type CountIndexedSessionsByIDRow struct {
+	Searchable int64
+	Failed     int64
+}
+
+func (q *Queries) CountIndexedSessionsByID(ctx context.Context, arg CountIndexedSessionsByIDParams) (CountIndexedSessionsByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, countIndexedSessionsByID, arg.Format, arg.SessionIds)
+	var i CountIndexedSessionsByIDRow
+	err := row.Scan(&i.Searchable, &i.Failed)
+	return i, err
+}
+
 const deleteEntryToolTargetUses = `-- name: DeleteEntryToolTargetUses :exec
 DELETE FROM tool_target_uses
 WHERE session_id = ?1 AND sequence = ?2

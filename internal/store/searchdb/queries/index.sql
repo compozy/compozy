@@ -39,6 +39,13 @@ SELECT
 	CAST(COALESCE(SUM(state = 'failed'), 0) AS INTEGER) AS failed
 FROM indexed_sessions;
 
+-- name: CountIndexedSessionsByID :one
+SELECT
+	CAST(COALESCE(SUM(state <> 'failed' AND checked_at > 0 AND format = sqlc.arg(format)), 0) AS INTEGER) AS searchable,
+	CAST(COALESCE(SUM(state = 'failed'), 0) AS INTEGER) AS failed
+FROM indexed_sessions
+WHERE session_id IN (SELECT value FROM json_each(sqlc.arg(session_ids)));
+
 -- name: DeleteIndexedSession :exec
 DELETE FROM indexed_sessions WHERE session_id = sqlc.arg(session_id);
 

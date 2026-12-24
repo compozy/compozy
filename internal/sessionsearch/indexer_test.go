@@ -172,6 +172,27 @@ func TestIndexerBuild(t *testing.T) {
 			status.TotalSessions != 2 || status.LastErrorCode != failureDamaged || status.SizeBytes == 0 {
 			t.Fatalf("Status() = %#v, %v, want one failed session", status, err)
 		}
+		// The failure concerns only a caller that can read the failed session.
+		for _, tc := range []struct {
+			scope   fixedScope
+			exclude string
+			want    Status
+		}{
+			{scope: topLevel("sess-bad", "sess-good"), want: Status{
+				State: StateDegraded, IndexedSessions: 1, TotalSessions: 2, FailedSessions: 1, LastErrorCode: failureDamaged,
+			}},
+			{scope: topLevel("sess-good"), want: Status{State: StateReady, IndexedSessions: 1, TotalSessions: 1}},
+			{scope: topLevel("sess-bad", "sess-good"), exclude: "sess-bad", want: Status{
+				State: StateReady, IndexedSessions: 1, TotalSessions: 1,
+			}},
+		} {
+			result, err := x.Search(t.Context(), Request{
+				Text: "read", Limit: DefaultLimit, Scope: tc.scope, ExcludeSessionID: tc.exclude,
+			})
+			if err != nil || result.Index != tc.want {
+				t.Fatalf("index of the answer without %q = %+v, %v, want %+v", tc.exclude, result.Index, err, tc.want)
+			}
+		}
 		library.fail("sess-bad", nil)
 		x.MarkPending(t.Context(), "sess-bad")
 		testutil.Eventually(t, "second read of the failed session", waitBudget, func() bool {

@@ -191,7 +191,8 @@ type Result struct {
 	SessionsTruncated bool
 	MessagesTruncated bool
 	TargetsTruncated  bool
-	Index             Status
+	// Index counts only the sessions of the scope.
+	Index Status
 }
 
 // parseText checks the size before the content, so that a long text costs nothing.

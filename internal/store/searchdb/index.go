@@ -260,6 +260,21 @@ func (s *Store) Counts(ctx context.Context, format int64) (Counts, error) {
 	return Counts{Searchable: row.Searchable, Failed: row.Failed}, nil
 }
 
+// CountsOf reads the totals of some sessions, as Counts does for all of them.
+func (s *Store) CountsOf(ctx context.Context, format int64, sessionIDs []string) (Counts, error) {
+	encoded, err := jsonList(sessionIDs)
+	if err != nil {
+		return Counts{}, err
+	}
+	row, err := sqlcgen.New(s.readDB).CountIndexedSessionsByID(ctx, sqlcgen.CountIndexedSessionsByIDParams{
+		Format: format, SessionIds: encoded,
+	})
+	if err != nil {
+		return Counts{}, fmt.Errorf("store: count indexed sessions of a scope: %w", err)
+	}
+	return Counts{Searchable: row.Searchable, Failed: row.Failed}, nil
+}
+
 // Messages returns the indexed messages of one session in transcript order.
 func (s *Store) Messages(ctx context.Context, sessionID string) ([]Message, error) {
 	rows, err := sqlcgen.New(s.readDB).ListSessionMessages(ctx, sessionID)

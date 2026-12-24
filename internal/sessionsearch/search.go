@@ -36,13 +36,14 @@ func (x *Indexer) Search(ctx context.Context, request Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	status, err := x.Status(ctx)
-	if err != nil {
-		return Result{}, err
-	}
 	population, err := request.Scope.SearchableSessions(ctx, catalogWords(query.Terms))
 	if err != nil {
 		return Result{}, fmt.Errorf("sessionsearch: read searchable sessions: %w", err)
+	}
+	permitted := withoutSession(population.Sessions, request.ExcludeSessionID)
+	status, err := x.scopeStatus(ctx, permitted)
+	if err != nil {
+		return Result{}, err
 	}
 	result := Result{Terms: query.Terms, Index: status}
 	var filters filterSet
@@ -50,7 +51,7 @@ func (x *Indexer) Search(ctx context.Context, request Request) (Result, error) {
 	if !allApplied(result.Filters) {
 		return result, nil
 	}
-	refs := filters.narrow(withoutSession(population.Sessions, request.ExcludeSessionID))
+	refs := filters.narrow(permitted)
 	size := searchSize{permitted: len(refs)}
 	if len(query.Terms) == 0 {
 		err = x.searchTargets(ctx, refs, &filters, request.Limit, &result, &size)
