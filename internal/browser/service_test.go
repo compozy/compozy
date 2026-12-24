@@ -4794,31 +4794,33 @@ func TestSavedPagePosition(t *testing.T) {
 					pending = entry{}
 				}
 			}
-			tab.driver = mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, out any) error {
-				switch method {
-				case getHistory:
-					// The browser still reports the previous entry on the first read after frameNavigated.
-					raw, err := json.Marshal(map[string]any{"currentIndex": len(live) - 1, "entries": live})
-					requireOK(t, err)
-					commit()
-					return json.Unmarshal(raw, out)
-				case "Page.navigate":
-					pending = entry{live[len(live)-1].ID + 1, params.(map[string]string)[fieldURL]}
-					var frame pageEvent
-					frame.Frame.ID, frame.Frame.URL = "main", pending.URL
-					frame.Frame.LoaderID = fmt.Sprint(pending.ID)
-					requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, frame))
-					return json.Unmarshal([]byte(fmt.Sprintf(`{"loaderId":%q}`, frame.Frame.LoaderID)), out)
-				case "Page.resetNavigationHistory":
-					// A reset keeps the last committed entry, even if a new one is pending.
-					live = live[len(live)-1:]
-					commit()
-					return nil
-				default:
-					t.Fatalf("Unexpected history command %s with live entries %+v", method, live)
-					return nil
-				}
-			}}
+			tab.driver = mockPage{
+				call: func(_ context.Context, _ string, _ uint64, method string, params, out any) error {
+					switch method {
+					case getHistory:
+						// The browser still reports the previous entry on the first read after frameNavigated.
+						raw, err := json.Marshal(map[string]any{"currentIndex": len(live) - 1, "entries": live})
+						requireOK(t, err)
+						commit()
+						return json.Unmarshal(raw, out)
+					case "Page.navigate":
+						pending = entry{live[len(live)-1].ID + 1, params.(map[string]string)[fieldURL]}
+						var frame pageEvent
+						frame.Frame.ID, frame.Frame.URL = "main", pending.URL
+						frame.Frame.LoaderID = fmt.Sprint(pending.ID)
+						requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, frame))
+						return json.Unmarshal([]byte(fmt.Sprintf(`{"loaderId":%q}`, frame.Frame.LoaderID)), out)
+					case "Page.resetNavigationHistory":
+						// A reset keeps the last committed entry, even if a new one is pending.
+						live = live[len(live)-1:]
+						commit()
+						return nil
+					default:
+						t.Fatalf("Unexpected history command %s with live entries %+v", method, live)
+						return nil
+					}
+				},
+			}
 			for i, want := range []string{two, one, two, three} {
 				direction := "back"
 				if i >= 2 {
