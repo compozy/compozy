@@ -484,10 +484,14 @@ def chrome_login(site, value):
     wait_for("Chrome signs in to the synthetic site", lambda: tag in site.visits, 90)
     time.sleep(3)
     stop_programs(CHROME)
-    # A visit does not prove that Chrome saved the new cookies.
-    profile = CHROME_DIR / "Default"
-    moved = profile / "Network"
-    store = moved if (moved / "NetworkDataMigrated").exists() else profile
-    saved = cookie_names(store / "Cookies", started)
-    if saved != ["proof_keep", "proof_session"]:
-        raise KitError(f"Chrome did not save the two new synthetic cookies, only {saved}")
+
+    def saved():
+        moved = CHROME_DIR / "Default" / "Network"
+        store = moved if (moved / "NetworkDataMigrated").exists() else moved.parent
+        try:
+            return cookie_names(store / "Cookies", started) == ["proof_keep", "proof_session"]
+        except (KitError, sqlite3.Error):  # The file can be absent or incomplete at this moment.
+            return False
+
+    # A visit does not prove that Chrome saved the cookies. A helper of Chrome can write after the main program stops.
+    wait_for("Chrome saves the two new synthetic cookies", saved, 15)

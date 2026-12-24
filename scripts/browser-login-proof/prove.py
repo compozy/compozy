@@ -5,7 +5,6 @@ Usage: prove.py prepare | run | cleanup. The S1 runbook of the browser login imp
 """
 
 import argparse
-import json
 import os
 import pathlib
 import secrets
@@ -15,13 +14,12 @@ import sys
 import time
 import traceback
 
+from builds import prepare
 from lab import (
-    APP, AWAY, BUILDS, CHROME, CHROME_APP, CHROME_DIR, ROOT, Home, KitError, PromptLog, ProofError, ProofFailed, Site,
+    APP, AWAY, BUILDS, CHROME, CHROME_DIR, ROOT, Home, KitError, PromptLog, ProofError, ProofFailed, Site,
     act, ask, chrome_login, claim, click, confirmed, install, owner, require_owned, run, say, stop_programs, wait_for,
 )
 
-REPOSITORY = "compozy/compozy"
-TEAM = "B652LX5VLB"
 RECORD_KEY_SERVICE = "CompozyOS browser logins"
 SYNC_WAIT = 90  # The sync checks Chrome every 30 seconds.
 RESULTS = ROOT / "results.md"
@@ -30,57 +28,9 @@ REMOVE_ACCESS = """This proof gave compozy access to the Chrome key. Remove comp
 if it is there. The runbook has the steps in After the proof."""
 UNKNOWN_ACCESS = """The script does not know if this proof gave compozy access to the Chrome key. Remove that access
 only if compozy asked for Chrome Safe Storage in this proof and you selected Always Allow. See After the proof."""
-LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-
-
-def source_of_builds(options):
-    """Step 9 proves something only with two builds of one commit that have different versions."""
-    runs = (options.run_a, options.run_b)
-    if runs[0] == runs[1] or len({options.current, options.version_a, options.version_b}) != 3:
-        raise KitError("the two run IDs and the three versions must be different")
-    view = ("gh", "run", "view", "--repo", REPOSITORY, "--json", "headSha,conclusion")
-    facts = [json.loads(run(*view, number).stdout) for number in runs]
-    if any(fact["conclusion"] != "success" for fact in facts):
-        raise KitError("the two runs must be complete and green")
-    if facts[0]["headSha"] != facts[1]["headSha"]:
-        raise KitError("the two runs have different commits")
-    return f"Commit of A and B: {facts[0]['headSha']}, from the runs {runs[0]} and {runs[1]}."
-
-
-def prepare(options):
-    require_owned()
-    if ROOT.exists() or CHROME_DIR.exists():
-        raise KitError("an earlier proof exists. Run cleanup first")
-    if not CHROME_APP.is_dir():
-        raise KitError("Google Chrome is not in /Applications")
-    source = source_of_builds(options)
-    mark = secrets.token_hex(16)
-    for folder in (ROOT, CHROME_DIR):
-        claim(folder, mark)
-    current = f"CompozyOS-{options.current}-mac-arm64.zip"
-    downloads = {
-        "current": ("release", "download", f"v{options.current}", "--pattern", current),
-        "a": ("run", "download", options.run_a, "--name", f"macos-signing-check-{options.version_a}"),
-        "b": ("run", "download", options.run_b, "--name", f"macos-signing-check-{options.version_b}"),
-    }
-    versions = {"current": options.current, "a": options.version_a, "b": options.version_b}
-    for build, command in downloads.items():
-        target = BUILDS / build
-        target.mkdir(parents=True)
-        run("gh", *command, "--repo", REPOSITORY, "--dir", target)
-        run("/usr/bin/ditto", "-x", "-k", target / f"CompozyOS-{versions[build]}-mac-arm64.zip", target)
-        app = next(target.glob("*.app"))
-        run("/usr/bin/codesign", "--verify", "--deep", "--strict", app)
-        run("/usr/sbin/spctl", "--assess", "--type", "execute", app)
-        identity = run("/usr/bin/codesign", "-d", "-r-", "--verbose=2", app / "Contents/Resources/runtime/compozy")
-        text = identity.stdout + identity.stderr
-        if f"TeamIdentifier={TEAM}" not in text or "Identifier=compozy\n" not in text:
-            raise KitError(f"the daemon of build {build} does not have the CompozyOS signature")
-        (target / "version").write_text(versions[build])
-        say(f"Build {build}: {versions[build]}, signature and notarization are valid.")
-    (BUILDS / "source").write_text(source)
-    run("/usr/bin/ditto", "-x", "-k", BUILDS / "a" / "web-dist.zip", ROOT / "web")
-    say("Ready. Next: prove.py run")
+LSREGISTER = (
+    "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+)
 
 
 def discard():
@@ -139,8 +89,10 @@ class Proof:
         try:
             action(start)
             self.prompts.require_alive()
-        except ProofError as error:
-            problem, kit = str(error), isinstance(error, KitError)
+        except ProofFailed as error:
+            problem = str(error)
+        except KitError as error:
+            problem, kit = str(error), True
         except Exception as error:  # An error that nobody expected comes from the kit. It is never a result.
             traceback.print_exc()
             problem, kit = f"{type(error).__name__}: {error}", True
@@ -211,6 +163,7 @@ class Proof:
         return self.home.page(self.site, Site.CHROME).get("proof_keep") == value
 
     def expect_sync(self, value):
+        """A changed login of Chrome arrives without a click."""
         wait_for("the changed login arrives", lambda: self.has_login(value), SYNC_WAIT, ProofFailed)
 
     def change_chrome_login(self):
@@ -244,7 +197,8 @@ class Proof:
         for profile in ("dormant", "default"):
             self.own[profile] = self.value()
             self.home.page(self.site, Site.OWN, "login", profile, value=self.own[profile])
-            # The next start loads this page again. It only shows cookies, so it cannot hide a lost login.
+            # The next start loads the last page of the tab again. This page only shows cookies, so it cannot
+            # sign in again and hide a lost login.
             if self.home.page(self.site, Site.OWN, profile=profile).get("proof_keep") != self.own[profile]:
                 raise KitError(f"the current release has no synthetic login ({profile})")
         self.home.close_tab("dormant")
@@ -401,7 +355,10 @@ class Proof:
         wait_for("Chromium writes the renewed cookie", lambda: self.home.headless_rows("proof_keep") == 1, 60)
         self.home.close(tab)
         self.home.close(second)
-        wait_for("the renewed cookie leaves", lambda: self.home.headless_rows("proof_keep") == 0, 90, ProofFailed)
+        wait_for(
+            "the renewed cookie leaves the live rows",
+            lambda: self.home.headless_rows("proof_keep") == 0, 90, ProofFailed,
+        )
         self.expect(self.home.headless_rows("proof_session") == 0, "proof_session is in a headless file at the end")
         cookies, tab = self.home.background_page(self.site, Site.CHROME)
         self.home.close(tab)
@@ -482,7 +439,12 @@ def main():
     try:
         if sys.platform != "darwin" or os.uname().machine != "arm64":
             raise KitError("the proof needs a Mac with Apple silicon")
-        {"prepare": lambda: prepare(options), "run": prove, "cleanup": cleanup}[options.command]()
+        if options.command == "prepare":
+            prepare(options)
+        elif options.command == "cleanup":
+            cleanup()
+        else:
+            prove()
     except ProofError as error:
         place = f" in step {error.step}" if error.step else ""
         if isinstance(error, ProofFailed):
