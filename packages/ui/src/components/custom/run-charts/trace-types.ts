@@ -36,6 +36,8 @@ export interface TraceTurn {
   state: TraceTurnState;
   start: number;
   end: number | null;
+  /** The turn still holds at the shown moment, for example a stop. A running turn needs no flag. */
+  holds?: boolean;
   calls: readonly TraceCall[];
   /** Defaults to `ready`. */
   details?: TraceTurnDetails;

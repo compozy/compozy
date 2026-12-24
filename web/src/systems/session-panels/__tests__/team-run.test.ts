@@ -169,7 +169,7 @@ describe("team run selector", () => {
     expect(run.usage).toEqual({ tokens: 0, limit: 2_000, partial: true });
     expect(run.delivery).toEqual({
       text: "1 notification had a problem",
-      detail: "0 not delivered · 1 not confirmed. The messages stay in Conversation.",
+      detail: "1 not confirmed. The messages stay in Conversation.",
     });
   });
 

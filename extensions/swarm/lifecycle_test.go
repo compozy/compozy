@@ -648,11 +648,11 @@ func testChangeLimits(t *testing.T) {
 	}
 	for _, value := range []int{0, 65} {
 		_, err := changeLimits(ctx, c, limitsInput{LiveMembers: &value})
-		wantCode(t, err, "invalid_input")
+		wantLimitError(t, err, "live_members", "Live members: use a whole number from 1 to 64.")
 	}
 	for _, value := range []int{0, -1} {
 		_, err := changeLimits(ctx, c, limitsInput{SpendTokens: fmt.Appendf(nil, "%d", value)})
-		wantCode(t, err, "invalid_input")
+		wantLimitError(t, err, "spend_tokens", "Spend limit: use a whole number of 1 or more, or clear the limit.")
 	}
 	positive, err := changeLimits(ctx, c, limitsInput{SpendTokens: []byte("100")})
 	if err != nil || positive.Limits.SpendTokens == nil || *positive.Limits.SpendTokens != 100 {
@@ -670,7 +670,7 @@ func testChangeLimits(t *testing.T) {
 		}
 	}
 	_, err = changeLimits(ctx, c, limitsInput{LiveMembers: new(1)})
-	wantCode(t, err, "invalid_input")
+	wantLimitError(t, err, "live_members", "Live members: use at least 2 for the current roster and pending adds.")
 	operator := c
 	operator.caller = sdk.ToolCaller{Kind: "human"}
 	if _, err := configure(ctx, operator, settingsInput{Set: &settingsUpdate{LiveMembers: new(3)}}); err != nil {
@@ -683,6 +683,23 @@ func testChangeLimits(t *testing.T) {
 	next, err := p.start(ctx, memberCall(c, "another"), startInput{Objective: "Next", RequestID: "next"})
 	if err != nil || next.Limits.LiveMembers != 3 {
 		t.Fatalf("next swarm limits = %#v, %v", next, err)
+	}
+}
+
+// wantLimitError checks the sentence that a person reads and the field ID that an agent reads.
+func wantLimitError(t *testing.T, err error, field, message string) {
+	t.Helper()
+	wantCode(t, err, "invalid_input")
+	rpc, ok := errors.AsType[*sdk.RPCError](err)
+	var payload struct {
+		Message string `json:"message"`
+		Details struct {
+			Field string `json:"field"`
+		} `json:"details"`
+	}
+	if !ok || json.Unmarshal(rpc.Data, &payload) != nil || rpc.Message != message ||
+		payload.Message != message || payload.Details.Field != field {
+		t.Fatalf("limit error = %v, want %q for %q", err, message, field)
 	}
 }
 

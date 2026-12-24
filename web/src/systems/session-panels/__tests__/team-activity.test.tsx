@@ -1,6 +1,7 @@
 // Suite: Activity tab of the team panel (US-007, US-009, UT-042, UT-058)
 // Invariant: one clock and one set of loaded entries drive every view, so two views never count
-// different messages, and a hidden tab plays nothing.
+// different messages, and a hidden tab plays nothing. One step of the clock costs the same for each
+// number of members.
 // The real tab, stores and mappers run. The panel connection is replaced at the parts store.
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MotionConfig } from "motion/react";
@@ -9,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ActivityTab } from "../components/team/activity/activity-tab";
 import { TeamPartsContext } from "../contexts/team-parts-context";
 import { formatTeamClock } from "../lib/team-run/format";
-import type { TeamActivity, TeamMark, TeamSpan } from "../lib/team-run/types";
+import type { TeamActivity, TeamMark, TeamRun, TeamSpan } from "../lib/team-run/types";
 import { FIXTURE_NAV } from "../mocks/team-run/host";
 import { MINUTE } from "../mocks/team-run/members";
 import { WORKING_RUN } from "../mocks/team-run/runs";
@@ -105,7 +106,16 @@ function page(cursor: number, size: number, talk: ReadonlyMap<number, string>): 
   };
 }
 
-function renderTab(activity: TeamActivity, minutes: number, reducedMotion = false) {
+interface TabOptions {
+  reducedMotion?: boolean;
+  members?: TeamRun["members"];
+}
+
+function renderTab(
+  activity: TeamActivity,
+  minutes: number,
+  { reducedMotion = false, members = WORKING_RUN.members }: TabOptions = {}
+) {
   const parts = teamPartsLogic.createStore(undefined);
   parts.trigger.connected({ view: "view-1" });
   const tab = (next: TeamActivity, now: number) => (
@@ -115,7 +125,7 @@ function renderTab(activity: TeamActivity, minutes: number, reducedMotion = fals
           focus={{ tab: "activity", view: "map", key: 1 }}
           nav={FIXTURE_NAV}
           now={timeOf(now)}
-          run={{ ...WORKING_RUN, activity: next }}
+          run={{ ...WORKING_RUN, members, activity: next }}
         />
       </TeamPartsContext>
     </MotionConfig>
@@ -126,6 +136,7 @@ function renderTab(activity: TeamActivity, minutes: number, reducedMotion = fals
     wanted: () => parts.getSnapshot().context.active.part?.cursor,
     answer: (part: PanelPart) => act(() => parts.trigger.treeArrived({ part })),
     update: (next: TeamActivity, now: number) => view.rerender(tab(next, now)),
+    close: view.unmount,
   };
 }
 
@@ -312,7 +323,7 @@ describe("replay clock [UT-042]", () => {
   });
 
   it("Should move in steps of one second with reduced motion", () => {
-    renderTab(complete, LENGTH, true);
+    renderTab(complete, LENGTH, { reducedMotion: true });
     play();
 
     wait(999);
@@ -324,4 +335,64 @@ describe("replay clock [UT-042]", () => {
     wait(1);
     expect(time()).toBe(formatTeamClock(timeOf(20), "en"));
   });
+
+  /** Elements that change when the clock moves and no turn starts or ends. */
+  function changedByOneStep(view: string, chart: string, members: number): number {
+    // One step is 15 seconds of this run, so the texts keep their minute.
+    const length = 12;
+    const ids = Array.from({ length: members }, (_, index) => `member-${index}`);
+    const tab = renderTab(
+      {
+        timeline: {
+          from: START,
+          to: timeOf(length),
+          lanes: ids.map(id => ({ id, title: id, left: false })),
+          spans: ids.map(id => ({
+            id: `turn:${id}`,
+            member: id,
+            from: START,
+            to: null,
+            kind: "work",
+            label: `Work of ${id}`,
+          })),
+          marks: [],
+        },
+        part: PART,
+        pairs: [],
+        tokens: [],
+      },
+      length,
+      { reducedMotion: true, members: [] }
+    );
+    show(view);
+    play();
+    wait(24_000);
+    const lanes = within(screen.getByRole("region", { name: chart })).getAllByText(/^member-\d+$/);
+    expect(lanes).toHaveLength(members);
+    const observer = new MutationObserver(() => {});
+    observer.observe(screen.getByTestId("team-activity"), {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    wait(1_000);
+    const changed = new Set(observer.takeRecords().map(record => record.target));
+    observer.disconnect();
+    tab.close();
+    return changed.size;
+  }
+
+  it.each([
+    ["Timeline", "Who did what, and when"],
+    ["Trace", "Every turn and tool call"],
+  ])(
+    "Should change the same number of elements in %s for each number of members",
+    (view, chart) => {
+      const few = changedByOneStep(view, chart, 2);
+
+      expect(few).toBeGreaterThan(0);
+      expect(changedByOneStep(view, chart, 12)).toBe(few);
+    }
+  );
 });

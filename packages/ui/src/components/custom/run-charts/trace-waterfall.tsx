@@ -7,7 +7,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/ui_trace_charts";
 import { useLocale } from "@compozy/i18n/react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, CSSProperties, ReactNode } from "react";
 
 import { Sparkles } from "../../../icons";
 import { cn } from "../../../lib/utils";
@@ -16,7 +16,8 @@ import { PillGroup } from "../pill-group";
 import { useTraceWaterfall } from "./hooks/use-trace-waterfall";
 import { formatChartTick } from "./shared/format";
 import { axisPercent, clockLabels, type TraceAxis } from "./trace-axis-model";
-import { rowsState, type TraceCounts, type TraceRoot } from "./trace-model";
+import { lineTag } from "./trace-line-tag";
+import { reachesNow, rowsState, type TraceCounts, type TraceRoot } from "./trace-model";
 import { TRACE_STATE_TEXT, TRACE_STATE_TONE } from "./trace-texts";
 import type { TraceFilter, TraceRow, TraceTarget, TraceTurnState } from "./trace-types";
 import { TraceWaterfallDetails } from "./trace-waterfall-details";
@@ -143,7 +144,7 @@ function WaterfallGrid({
       ))}
       {live ? (
         <span
-          className="absolute inset-y-0 w-px bg-fg-strong/45 transition-[left] duration-slow ease-out @max-[560px]/trace:bottom-auto @max-[560px]/trace:h-7.5"
+          className="absolute inset-y-0 w-px bg-fg-strong/45 @max-[560px]/trace:bottom-auto @max-[560px]/trace:h-7.5"
           data-trace-now=""
           style={{ left: `${at}%` }}
         >
@@ -210,7 +211,10 @@ export function TraceWaterfall({
         <div className="min-w-0 rounded-lg bg-card shadow-card">
           <WaterfallHead locale={locale} state={state} subject={root?.label} title={title} />
           <WaterfallStats counts={trace.counts} locale={locale} />
-          <div className="relative pb-4">
+          <div
+            className="relative pb-4"
+            style={{ "--trace-now": `${axisPercent(trace.axis, now)}%` } as CSSProperties}
+          >
             <WaterfallGrid
               axis={trace.axis}
               layerRef={trackRef}
@@ -227,24 +231,29 @@ export function TraceWaterfall({
                 {m.ui_trace_charts_axis({}, { locale })}
               </span>
             </div>
-            <div aria-label={title} className="relative pt-1" role="tree">
-              {trace.lines.map(line => (
-                <TraceWaterfallLine
-                  axis={trace.axis}
-                  key={line.node.id}
-                  line={line}
-                  locale={locale}
-                  longest={line.node.id === trace.longest}
-                  now={now}
-                  onKeyDown={trace.handleKeyDown}
-                  onSelect={trace.toggleDetails}
-                  onToggle={trace.toggleLine}
-                  registerLine={trace.registerLine(line.node.id)}
-                  selected={line.node.id === trace.details?.node.id}
-                  tabStop={line.node.id === trace.tabStop}
-                  trackWidth={trace.trackWidth}
-                />
-              ))}
+            <div {...trace.treeProps} aria-label={title} className="relative pt-1" role="tree">
+              {trace.lines.map(line => {
+                const { node } = line;
+                const longest = node.id === trace.longest;
+                const width = trace.trackWidth;
+                // Only the words of an open line can change with the clock.
+                const at = reachesNow(node) ? now : node.start;
+                return (
+                  <TraceWaterfallLine
+                    {...lineTag(node, { axis: trace.axis, width, now: at, locale, longest })}
+                    axis={trace.axis}
+                    key={node.id}
+                    line={line}
+                    locale={locale}
+                    longest={longest}
+                    onSelect={trace.toggleDetails}
+                    onToggle={trace.toggleLine}
+                    registerLine={trace.registerLine}
+                    selected={node.id === trace.details?.node.id}
+                    tabStop={node.id === trace.tabStop}
+                  />
+                );
+              })}
             </div>
           </div>
           <TraceWaterfallDetails

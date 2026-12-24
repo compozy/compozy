@@ -16,7 +16,7 @@
     "ui_run_charts_timeline_plot": "{title}. Use the arrow keys to move between turns and messages.",
     "ui_run_charts_timeline_empty": "Nothing happened yet.",
     "ui_run_charts_span_name": "{lane}, {what}, from {start} for {length}",
-    "ui_run_charts_span_name_open": "{lane}, {what}, from {start}, {length} so far",
+    "ui_run_charts_span_name_open": "{lane}, {what}, since {start}",
     "ui_run_charts_span_time": "{start} to {end} · {length}",
     "ui_run_charts_span_time_open": "From {start} · {length} so far",
     "ui_run_charts_edge_name": "Message from {source} to {target}, {time}",

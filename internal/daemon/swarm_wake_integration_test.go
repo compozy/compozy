@@ -299,6 +299,11 @@ func swarmWakeTurns(fifo string) []acpmock.TurnFixture {
 			Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Operator input delivered."}},
 		},
 		{
+			Name: "spend", Match: acpmock.TurnMatch{UserText: spendPrompt},
+			Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "Totals checked."}},
+			Usage: &acpmock.TurnUsage{InputTokens: 300, OutputTokens: 100, TotalTokens: new(400)},
+		},
+		{
 			Name: "wake", Match: acpmock.TurnMatch{RawUserTextContains: "Read them with ext__swarm__read."},
 			Steps: []acpmock.Step{
 				native("read", "feed", "{}"),
