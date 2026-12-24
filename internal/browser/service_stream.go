@@ -380,10 +380,7 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 		}
 		defer s.metrics.inputSince(msg.received)
 		err := s.dispatchStreamInput(ctx, epoch, kind, method, p, &msg)
-		if errors.Is(err, errInputOpenedDialog) {
-			return nil
-		}
-		return err
+		return s.finishStreamInput(ctx, epoch, err)
 	}
 	switch kind {
 	case inputSelectMenu:

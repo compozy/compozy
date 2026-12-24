@@ -32,6 +32,7 @@ type SessionControl struct {
 	owner       Actor
 	queue       []*mutation
 	pressed     map[streamPress]struct{}
+	releaseDue  bool
 	idle        *time.Timer
 	idleVersion uint64
 	closed      bool
@@ -354,6 +355,7 @@ func (c *SessionControl) transferFrom(ctx context.Context, to Actor, viewer *Vie
 }
 
 func (c *SessionControl) finishTransferLocked(viewer *Viewer) {
+	c.releaseDue = false
 	c.invalid = false
 	c.state.Draining = false
 	if c.owner.Kind == ActorHuman {

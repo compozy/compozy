@@ -77,10 +77,11 @@ func (t *liveTab) refreshCommittedPage(ctx context.Context) metadataRetry {
 		}
 		return metadataRetry{}
 	}
-	version, applied := t.applyMetadata(version, state.URL, state.Title)
+	scroll, applied := t.applyMetadata(&version, state.URL, state.Title)
 	if !applied {
 		return metadataRetry{}
 	}
+	t.restoreScroll(ctx, scroll, true)
 	m.mu.Lock()
 	current := m.tabs[t.id] == t && t.ready && !m.closed
 	m.mu.Unlock()
@@ -92,20 +93,25 @@ func (t *liveTab) refreshCommittedPage(ctx context.Context) metadataRetry {
 	return metadataRetry{}
 }
 
-// applyMetadata stores a read only if it still describes the committed page.
-func (t *liveTab) applyMetadata(version pageVersion, rawURL, title string) (pageVersion, bool) {
+// applyMetadata stores a read only if it still describes the committed page. After the load, it also
+// returns the scroll position that waits for this page.
+func (t *liveTab) applyMetadata(version *pageVersion, rawURL, title string) (*PagePosition, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	url := t.values.Scrub(rawURL)
 	firstPopup := t.info.OpenerTabID != "" && t.info.URL == blankURL && !strings.HasPrefix(url, chromeErrorPrefix)
-	if version != t.pageVersionLocked() || t.info.LoadError != nil || (url != t.info.URL && !firstPopup) {
-		return version, false
+	if *version != t.pageVersionLocked() || t.info.LoadError != nil || (url != t.info.URL && !firstPopup) {
+		return nil, false
 	}
 	if firstPopup && url != blankURL && !t.nav.pendingVisit {
 		t.nav.trackVisit(true)
-		version = t.pageVersionLocked()
+		*version = t.pageVersionLocked()
 	}
 	t.info.Title = t.values.Scrub(title)
 	t.info.URL = url
-	return version, true
+	var scroll *PagePosition
+	if !t.info.Loading && t.nav.committedID == version.navigation {
+		scroll, t.nav.pendingScroll = t.nav.pendingScroll, nil
+	}
+	return scroll, true
 }

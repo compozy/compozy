@@ -167,17 +167,42 @@ func (t *liveTab) saveScroll(ctx context.Context) {
 	}
 }
 
-func (t *liveTab) restoreScroll(ctx context.Context, p *PagePosition) {
-	if p == nil || !p.current(t.snapshotForRestore().URL) {
+func (t *liveTab) deferOpeningScroll(p *PagePosition) {
+	if p == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.nav.openingID != t.info.NavigationID || t.info.LoadError != nil {
+		return
+	}
+	// The history refresh can consume history.restoring before the last resource loads.
+	t.nav.pendingScroll = p
+	if !t.info.Loading {
+		t.queueMetadata()
+	}
+}
+
+func (t *liveTab) restoreScroll(ctx context.Context, p *PagePosition, deferred bool) {
+	if p == nil {
+		return
+	}
+	t.mu.Lock()
+	matches := t.nav.openingID == t.info.NavigationID && t.info.LoadError == nil && p.current(t.info.URL)
+	t.mu.Unlock()
+	if !matches {
 		return
 	}
 	url, err := json.Marshal(p.Entries[p.Index].URL)
 	if err != nil {
 		return
 	}
+	// Check the offsets and scroll in one task. The operator can move a visible page before load.
 	expr := fmt.Sprintf(
-		"location.href===%s && (scrollTo({left:%g,top:%g,behavior:'instant'}),true)",
+		"location.href===%s && (%t || (scrollX===0 && scrollY===0)) && "+
+			"(scrollTo({left:%g,top:%g,behavior:'instant'}),true)",
 		url,
+		!deferred,
 		p.ScrollX,
 		p.ScrollY,
 	)
@@ -207,6 +232,48 @@ func openingWaitEnded(ctx context.Context, err error) bool {
 	}
 	return errors.Is(context.Cause(ctx), errOpeningSignIn) || errors.Is(context.Cause(ctx), cdp.ErrOpenPublished) ||
 		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, &Error{Code: ErrorCodeTimeout})
+}
+
+// The desktop guest needs a blank document if Stop interrupts its first GET.
+// A streamed target already has one. Neither document is the saved page.
+func (t *liveTab) markStoppingWake(id uint64, stopping bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if id == t.info.NavigationID && t.awaitingFirstCommitLocked() && t.info.URL != blankURL &&
+		(t.restore != nil || t.nav.history.restoring != nil) {
+		t.nav.stoppedWake = stopping
+	}
+}
+
+func (t *liveTab) stoppedPosition() historyTarget {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.nav.stoppedWake {
+		return historyTarget{}
+	}
+	return historyTarget{url: t.info.URL, saved: t.positionLocked()}
+}
+
+func (t *liveTab) retryWake(ctx context.Context, epoch, revision uint64, target historyTarget) error {
+	t.mu.Lock()
+	if revision != t.info.NavigationID {
+		t.mu.Unlock()
+		return errReplacedNavigation
+	}
+	t.nav.openingID = revision
+	t.nav.stoppedWake = true
+	t.mu.Unlock()
+	if target.saved == nil {
+		return t.navigateURL(ctx, epoch, target.url)
+	}
+	// Replace the guest's fallback entry and keep both saved history ranges.
+	if err := t.navigateHistory(ctx, epoch, target); err != nil {
+		return err
+	}
+	if target.saved.current(target.url) {
+		t.deferOpeningScroll(target.saved)
+	}
+	return nil
 }
 
 type openingWait struct {
@@ -240,13 +307,24 @@ func (t *liveTab) openDocument(ctx context.Context, r OpenRequest) error {
 		if guest, ok := t.driver.(interface {
 			RestorePage(context.Context, *PagePosition) error
 		}); ok {
-			if _, err := t.beginNavigation(ctx); err != nil {
+			id, err := t.beginNavigation(ctx)
+			if err != nil {
 				return err
 			}
+			t.mu.Lock()
+			t.nav.openingID = id
+			t.mu.Unlock()
 			// The guest restores scroll. Publish now so Stop can interrupt the saved GET.
 			return guest.RestorePage(ctx, r.position)
 		}
 	}
+	if t.restore != nil && t.owner.Kind == ActorHuman && t.owner.IsOperator {
+		r.Readiness = readinessNone
+	}
+	return t.openAddress(ctx, r)
+}
+
+func (t *liveTab) openAddress(ctx context.Context, r OpenRequest) error {
 	if r.URL != blankURL {
 		deadline, finish := context.WithTimeoutCause(ctx, defaultNavigationMS*time.Millisecond, cdp.ErrOpenPublished)
 		defer finish()
@@ -266,11 +344,16 @@ func (t *liveTab) openDocument(ctx context.Context, r OpenRequest) error {
 		}
 		if err != nil {
 			if started && openingWaitEnded(work, err) {
+				t.deferOpeningScroll(r.position)
 				return nil
 			}
 			return err
 		}
+		if r.Readiness == readinessNone {
+			t.deferOpeningScroll(r.position)
+			return nil
+		}
 	}
-	t.restoreScroll(ctx, r.position)
+	t.restoreScroll(ctx, r.position, false)
 	return nil
 }

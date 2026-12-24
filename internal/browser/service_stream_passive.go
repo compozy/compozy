@@ -267,11 +267,32 @@ var selectedText = fmt.Sprintf(`(limit => {
 
 const MaxWaitingInputs = 256
 
+// ErrInputOverflow cancels socket input before the worker calls CancelInputs.
+var ErrInputOverflow = errors.New("browser input queue overflow")
+
 type orderedInputKey struct{}
 
 // HandleOrdered keeps a wheel in the socket worker until the passive queue dispatches it.
 func (s *Stream) HandleOrdered(ctx context.Context, data []byte, received time.Time) error {
 	return s.Handle(context.WithValue(ctx, orderedInputKey{}, received), data)
+}
+
+// CDP can still hold the canceled input. Mark it before the mutation
+// leaves the queue and the socket worker starts the release fence.
+func (s *Stream) finishStreamInput(ctx context.Context, epoch uint64, err error) error {
+	if errors.Is(err, errInputOpenedDialog) {
+		return nil
+	}
+	if err == nil || !errors.Is(context.Cause(ctx), ErrInputOverflow) {
+		return err
+	}
+	c := s.tab.control
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state.Epoch == epoch && c.owns(s.viewer.actor) {
+		c.releaseDue = true
+	}
+	return err
 }
 
 func (s *Stream) CancelInputs(ctx context.Context) error {

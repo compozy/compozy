@@ -195,12 +195,11 @@ func (s *Stream) Next(ctx context.Context, now time.Time) ([]wire.Message, error
 		s.viewer.mu.Unlock()
 		return s.window.Flush(now)
 	}
-	s.captureSlot = slot
 	s.viewer.mu.Unlock()
 	// A dialog can open after the timer fires or while Chromium holds a
 	// screenshot. Release the socket writer without dropping the driver reply.
 	err := s.tab.withPageCommand(ctx, func(work context.Context) error {
-		return s.loginFrame(work, now)
+		return s.loginFrame(work, now, slot)
 	})
 	if detail, ok := errors.AsType[*Error](err); ok && detail.HeldBy == actionDialog {
 		return s.window.Flush(now)
@@ -217,17 +216,21 @@ func (s *Stream) Next(ctx context.Context, now time.Time) ([]wire.Message, error
 // A restart or a page change can replace the cast between Next and
 // takePicture. Never transfer its ACK interval to a screenshot.
 func (s *Stream) frameLimits(
-	now time.Time, frame *castFrame, info *TabSnapshot, blank, tainted bool,
+	now, slot time.Time, frame *castFrame, info *TabSnapshot, blank, tainted bool,
 ) (captureLimits, bool) {
 	s.viewer.mu.Lock()
 	defer s.viewer.mu.Unlock()
-	if s.captureSlot.After(now) && (frame == nil || tainted || blank || info.Runtime == RuntimeDesktop) {
-		return captureLimits{}, false
+	if frame == nil || tainted || blank || info.Runtime == RuntimeDesktop {
+		if slot.After(now) {
+			return captureLimits{}, false
+		}
+		// Limit screenshot attempts even when the page has not changed.
+		s.captureSlot = now
 	}
 	return s.limits, true
 }
 
-func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
+func (s *Stream) loginFrame(ctx context.Context, now, slot time.Time) error {
 	version := s.window.CaptureVersion()
 	t := s.tab
 	v := t.vault
@@ -249,7 +252,7 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 	latest := s.takePicture(now)
 	tainted := v.Tainted(t.id) || info.VaultTainted
 	blank = blank && !s.window.HasGeneration(gen)
-	limits, ok := s.frameLimits(now, latest, &info, blank, tainted)
+	limits, ok := s.frameLimits(now, slot, latest, &info, blank, tainted)
 	if !ok {
 		return nil
 	}
@@ -264,7 +267,7 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 			return err
 		}
 	} else {
-		if latest != nil && !latest.matches(meta) {
+		if latest.stale(meta) {
 			// A stale picture does not advance the recovery deadline.
 			return nil
 		}
@@ -296,10 +299,14 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		if s.limits != limits {
 			return nil
 		}
-		s.recovery = time.Time{}
 		motion := len(raw) > 0 && motionWidth == 0
-		s.metrics.offered(now, info.pageViewport().Width)
-		return s.window.OfferFrame(data, motion, time.Now(), meta, version)
+		accepted, err := s.window.OfferFrame(data, motion, time.Now(), meta, version)
+		if accepted {
+			s.captureSlot = slot
+			s.recovery = time.Time{}
+			s.metrics.offered(now, info.pageViewport().Width)
+		}
+		return err
 	})
 }
 
@@ -380,8 +387,8 @@ func (s *Stream) maskedJPEG(width, height, quality int) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func (f *castFrame) matches(meta wire.FrameMeta) bool {
-	return f.revision == meta.Revision && f.generation == meta.Generation && f.scale == meta.Scale
+func (f *castFrame) stale(meta wire.FrameMeta) bool {
+	return f != nil && (f.revision != meta.Revision || f.generation != meta.Generation || f.scale != meta.Scale)
 }
 
 func (s *Stream) takePicture(now time.Time) *castFrame {

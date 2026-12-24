@@ -39,8 +39,10 @@ export function restorePrompt(
       const restoreFrame = ({ target }: Event) => {
         try {
           const frame = (target as HTMLIFrameElement).contentWindow;
-          // A frame with its own preload script, or a page with its own function, keeps it.
-          if (frame && `${frame.prompt}`.includes("[native code]")) frame.prompt = page.prompt;
+          // A frame with its own preload script, or a page with its own function, keeps it. The text
+          // of a bound function also has the native mark, but it never has a name.
+          if (frame && `${frame.prompt}`.startsWith("function prompt() { [native code]"))
+            frame.prompt = page.prompt;
         } catch {
           // Chromium refuses the window of another origin. That frame has its own preload script.
         }

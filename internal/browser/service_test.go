@@ -4910,6 +4910,8 @@ func TestNavigationQueue(t *testing.T) {
 
 func TestSavedPagePosition(t *testing.T) {
 	t.Parallel()
+	testLateOpeningScroll(t)
+	testStoppedWake(t)
 	t.Run("Should remove the farthest entries and keep the current one", func(t *testing.T) {
 		t.Parallel()
 		var p PagePosition
@@ -5262,6 +5264,7 @@ func (certificateRetryPage) TrustCertificate(_ context.Context, id string, key T
 
 func TestBrowserCertificateEvents(t *testing.T) {
 	t.Parallel()
+	t.Run("Should report the certificate failure of the requested document", testCertificateNavigation)
 	for _, tc := range []struct{ name, fingerprint, code string }{
 		{"a replacement certificate", "second", loadAborted},
 		{"a failed grant write", "first", loadAborted},
@@ -5370,7 +5373,7 @@ func TestBrowserCertificateEvents(t *testing.T) {
 		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpNetworkLoadingFailed}, request))
 		failure := tab.info.LoadError
 		if tab.info.Loading || failure == nil || failure.Code != code || failure.URL != address ||
-			failure.Certificate == nil || failure.Certificate.Trustable {
+			failure.Certificate != nil {
 			t.Fatalf("Denied certificate = %+v", failure)
 		}
 	})

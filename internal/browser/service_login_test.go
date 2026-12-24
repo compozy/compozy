@@ -460,7 +460,7 @@ func TestBrowserServiceTaint(t *testing.T) {
 		window := wire.NewFrameWindow(nil)
 		stream := Stream{tab: source, viewer: &Viewer{mode: AttachRead, actor: op, window: window}, window: window}
 		now := time.Now()
-		requireOK(t, stream.loginFrame(ctx, now))
+		requireOK(t, stream.loginFrame(ctx, now, now))
 		messages, err := window.Next(now)
 		requireOK(t, err)
 		if len(messages) != 0 {

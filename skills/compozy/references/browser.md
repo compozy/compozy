@@ -28,7 +28,9 @@ By default, `compozy__browser_open` waits for `load`. Set `readiness: "none"` to
 Use `domcontentloaded` for the parsed document or `network_idle` for a loaded page with no pending requests.
 Older remote computers reject `readiness`. Omit the field for those computers.
 After a 30-second wait, Browser returns the open tab. If `loading` is true, keep the same `tab_id`.
-Use `compozy__browser_get` to check `loading` and `load_error`. The operator can select **Stop**.
+Before the first snapshot, call `compozy__browser_get` with that `tab_id`. Verify the target URL and check `loading` and `load_error`.
+If `loading` is true, wait for the target page and check the same tab again. The operator can select **Stop**.
+Use the snapshot as evidence only after the intended page loads without an error.
 
 By default, your page opens in the background. Use `reveal: true` only when the operator must see the page.
 Reveal never takes keyboard focus. The workspace Browser receives only a signal.
@@ -178,7 +180,7 @@ At 100% zoom, the stream uses up to 16,777,216 pixels. Check `stream.backlogged`
 
 A refused loopback connection sets `waiting_for_server`. The tab checks the port each second for up to ten minutes.
 The `Waiting` line of `compozy browser get <tab-id>` shows the address and local start time. Use `-o json` for automation.
-Use Stop with the current navigation ID to cancel. Do not issue repeated reloads.
+Do not issue repeated reloads. Only the operator can select **Stop**. To end the wait yourself, navigate to another URL or close your tab.
 For a certificate failure, show the operator the origin, error and SHA-256 fingerprint from `load_error.certificate`.
 Only the operator can use `compozy browser trust-certificate <tab-id> --challenge <challenge-id>`.
 The HTTP and UDS operation is `POST /api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust` with `challenge_id`.

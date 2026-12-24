@@ -48,6 +48,7 @@ type DesktopTab struct {
 	Writer                                func() ActorKind
 	ViewerSize                            func(context.Context, int, int) error
 	LoadFailed                            func(string, int)
+	OpeningBlocked                        func(string)
 	CapturedDocument                      func(string) bool
 	ProfileID, WorkspaceID, ID, Partition string
 	Guard                                 func(context.Context, string, string, bool) error

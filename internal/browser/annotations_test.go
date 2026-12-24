@@ -1,18 +1,24 @@
 package browser
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"net"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 	"unicode/utf8"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
 type testStyles struct{ current InlineStyle }
@@ -115,6 +121,78 @@ func TestAnnotations(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should block annotation between socket overflow and the release of a canceled press", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			local, peer := net.Pipe()
+			client := cdp.New(local)
+			t.Cleanup(func() { requireOK(t, errors.Join(client.Close(), peer.Close())) })
+			requireOK(t, peer.SetDeadline(time.Now().Add(time.Second)))
+			reader := bufio.NewReader(peer)
+			mouse := func(action string) uint64 {
+				t.Helper()
+				data, err := reader.ReadBytes(0)
+				requireOK(t, err)
+				var cmd struct {
+					ID     uint64
+					Method string
+					Params struct{ Type string }
+				}
+				requireOK(t, json.Unmarshal(data[:len(data)-1], &cmd))
+				if cmd.Method != cdpDispatchMouseEvent || cmd.Params.Type != action {
+					t.Fatalf("Received %s %s, want %s", cmd.Method, cmd.Params.Type, action)
+				}
+				return cmd.ID
+			}
+			ack := func(id uint64) {
+				t.Helper()
+				_, err := fmt.Fprintf(peer, `{"id":%d,"result":{}}`+"\x00", id)
+				requireOK(t, err)
+			}
+			stream := testInputStream(t, AttachOperate, mockPage{call: client.Call})
+			actor, control := stream.viewer.actor, stream.tab.control
+			control.driver = client
+			defer control.Close()
+			requireOK(t, control.Take(ctx, actor))
+			work, overflow := context.WithCancelCause(ctx)
+			defer overflow(nil)
+			input := make(chan error, 1)
+			go func() {
+				data := []byte(`{"type":"mouse","action":"mousePressed","button":"left","buttons":1}`)
+				input <- stream.HandleOrdered(work, data, time.Now())
+			}()
+			down := mouse(cdpMousePressed)
+			engine := NewAnnotationEngine(control, &testStyles{})
+			start := make(chan error, 1)
+			go func() {
+				_, err := startTestAnnotation(ctx, ctx, engine, actor, 1)
+				start <- err
+			}()
+			synctest.Wait()
+			overflow(ErrInputOverflow)
+			if err := <-input; !errors.Is(err, context.Canceled) {
+				t.Fatalf("Canceled press = %v", err)
+			}
+			synctest.Wait()
+			if len(start) != 0 || control.Observe().Annotating {
+				t.Fatal("Annotation started before the socket worker requested cleanup.")
+			}
+			released := make(chan error, 1)
+			go func() { released <- stream.CancelInputs(ctx) }()
+			ack(down)
+			up := mouse(cdpMouseReleased)
+			if control.Observe().Annotating {
+				t.Fatal("Annotation started before Chromium confirmed the release.")
+			}
+			ack(up)
+			requireOK(t, <-released)
+			requireCode(t, <-start, ErrorCodeControlLost)
+			requireOK(t, control.Take(ctx, actor))
+			_, err := startTestAnnotation(ctx, ctx, engine, actor, 1)
+			requireOK(t, err)
+		})
+	})
 	t.Run("Should check a detached target once after a burst of node removals", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

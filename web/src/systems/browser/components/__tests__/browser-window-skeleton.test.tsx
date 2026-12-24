@@ -1831,7 +1831,7 @@ it("puts the line of a split above the native page beside it, and moves it with 
     <QueryClientProvider client={client}>
       <div data-testid="leading" />
       <WindowSeamLayer windowIds={["agents", "browser"]} axis="horizontal" gap={0}>
-        <div role="separator" onPointerDown={pressed} />
+        {line => <div ref={line} role="separator" tabIndex={0} onPointerDown={pressed} />}
       </WindowSeamLayer>
       <div data-window-id="browser">{native && <NativePage />}</div>
     </QueryClientProvider>
@@ -1839,7 +1839,10 @@ it("puts the line of a split above the native page beside it, and moves it with 
   const { container, rerender, unmount } = render(split(false));
   try {
     expect(container).toContainElement(screen.getByRole("separator"));
+    // The arrow keys move the line, so the line keeps the keyboard when a native page comes or goes.
+    screen.getByRole("separator").focus();
     rerender(split(true));
+    expect(screen.getByRole("separator")).toHaveFocus();
     const layer = screen.getByRole("separator").parentElement!;
     expect(layer.parentElement).toBe(document.body);
     fireEvent.pointerDown(screen.getByRole("separator"));
@@ -1852,7 +1855,11 @@ it("puts the line of a split above the native page beside it, and moves it with 
     expect(layer).toHaveStyle({ left: "460px", top: "90px", width: "0px", height: "500px" });
     rerender(split(false));
     expect(container).toContainElement(screen.getByRole("separator"));
+    expect(screen.getByRole("separator")).toHaveFocus();
     expect(layer).not.toBeInTheDocument();
+    screen.getByRole("separator").blur();
+    rerender(split(true));
+    expect(screen.getByRole("separator")).not.toHaveFocus();
   } finally {
     unmount();
     on.mock.calls.find(([name]) => name === "release")?.[1]({ tab_id: tab.tab_id });
@@ -2274,6 +2281,25 @@ it.each([
     expect(get).toHaveBeenCalledTimes(2);
   }
 );
+it("reads the tab again when an annotation restarts during the read of its end", async () => {
+  const { free, client, get, control } = await showFreePage();
+  const operator = { owner: "human:operator", epoch: 2 };
+  const read = (annotating: boolean): BrowserTab => ({
+    ...free,
+    control: { ...free.control, ...operator, annotating },
+    viewer: { can_close: true, can_drive: !annotating, driving: true },
+  });
+  const key = browserKeys.tab(app, tab.tab_id);
+  await control({ ...operator, driving: true, annotating: true });
+  const older = createDeferred<BrowserTab>();
+  get.mockReturnValueOnce(older.promise).mockResolvedValue(read(true));
+  await control({ ...operator, driving: true, annotating: false });
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+  await control({ ...operator, driving: true, annotating: true });
+  await act(async () => older.resolve(read(false)));
+  await waitFor(() => expect(client.getQueryData(key)).toEqual(read(true)));
+  expect(get).toHaveBeenCalledTimes(2);
+});
 describe("The annotation of a streamed page", () => {
   const operator = { owner: "human:operator", epoch: 2 };
   async function annotate() {
