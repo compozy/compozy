@@ -697,14 +697,14 @@ describe("the owner of page prompts", () => {
     const f = await attached(capabilities, ({ guest }) => guest.on("-run-dialog", box));
     const report = (method: string, params: object) =>
       f.guest.debugger.emit("message", {}, method, params);
-    const call = (request_id: string, method: string, params: object = {}) =>
+    const call = (request_id: string, method: string, params: object = {}, expected_epoch = 1) =>
       f.receive({
         ...identity,
         type: "cdp_call",
         request_id,
         method,
         params,
-        expected_epoch: 1,
+        expected_epoch,
       });
     return {
       ...f,
@@ -887,6 +887,28 @@ describe("the owner of page prompts", () => {
     expect(f.leaves()).toBe(true);
     f.click();
     expect(f.leaves()).toBe(false);
+  });
+
+  it.each([
+    { next: "the same agent", epoch: 1, left: true },
+    { next: "another agent", epoch: 2, left: false },
+  ])("after Leave of an agent, $next leaves without a question: $left", async ({ epoch, left }) => {
+    const f = await prompts();
+    f.receive({ ...identity, type: "turn", active: true });
+    expect(f.leaves()).toBe(false);
+    expect(await f.next()).toEqual(question);
+    f.answer(true);
+    expect(await f.next()).toMatchObject({ method: closed });
+    expect(await f.next()).toEqual(reply("answer", { leave: "repeat_action" }));
+    if (epoch > 1) {
+      f.receive({ ...identity, type: "fence_drain", epoch, active: true });
+      expect(await f.next()).toMatchObject({ type: "fence_drained", epoch });
+    }
+    const press = { type: "mousePressed", button: "left", x: 1, y: 1 };
+    f.call("press", "Input.dispatchMouseEvent", press, epoch);
+    expect(await f.next()).toEqual(reply("press", {}));
+    expect(f.leaves()).toBe(left);
+    expect(f.frames).toEqual(left ? [] : [question]);
   });
 
   it.each(["30 seconds", "a new document"])("ends the permission after %s", async end => {

@@ -105,6 +105,7 @@ export class GuestDriver {
       this.#dialogs = new PageDialogs(guest, {
         gestures,
         actor: () => (this.#agentActive ? "agent" : "operator"),
+        control: () => (this.#agentActive ? this.#epoch : 0),
         report: (method, params) => {
           this.#leaving = false;
           if (!this.#closed) emit("cdp_event", { method, params });
