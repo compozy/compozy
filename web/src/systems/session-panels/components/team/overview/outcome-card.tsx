@@ -1,4 +1,3 @@
-import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/swarm_overview";
 import { buttonVariants, cn } from "@compozy/ui";
@@ -13,6 +12,7 @@ import {
 import { formatTeamDuration } from "../../../lib/team-run/format";
 import { resultHref } from "../../../lib/team-run/links";
 import { runLength } from "../../../lib/team-run/run-facts";
+import { outcomeWord } from "../../../lib/team-run/state-sentence";
 import type { TeamOutcome, TeamResult, TeamRun } from "../../../lib/team-run/types";
 
 interface OutcomeLook {
@@ -31,19 +31,6 @@ function outcomeLook(outcome: TeamOutcome | undefined): OutcomeLook {
       return { icon: CircleSlash, ink: "text-muted-foreground" };
     case undefined:
       return { icon: CircleCheck, ink: "text-fg-strong" };
-  }
-}
-
-function outcomeWord(outcome: TeamOutcome | undefined, locale: Locale): string {
-  switch (outcome) {
-    case "delivered":
-      return m.swarm_overview_outcome_delivered({}, { locale });
-    case "partly":
-      return m.swarm_overview_outcome_partly({}, { locale });
-    case "cancelled":
-      return m.swarm_overview_outcome_cancelled({}, { locale });
-    case undefined:
-      return m.swarm_overview_outcome_none({}, { locale });
   }
 }
 

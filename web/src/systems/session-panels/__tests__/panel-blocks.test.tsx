@@ -2135,6 +2135,43 @@ describe("team presentation in the host", () => {
     await waitFor(() => expect(invokeSessionPanelAction).toHaveBeenCalledTimes(1));
   });
 
+  it("Should announce a new item for the operator and the end of the run one time each", async () => {
+    const treeOf = (badge: number | undefined, finished = false) => {
+      const tree = teamTree({
+        header: finished
+          ? {
+              state: { code: "finished", word: "Delivered", tone: "success" },
+              outcome: "delivered",
+            }
+          : undefined,
+      });
+      return {
+        ...tree,
+        tabs: tree.tabs?.map(tab => (tab.id === "overview" ? { ...tab, badge } : tab)),
+      };
+    };
+    const stream = frameSource();
+    renderHost(treeOf(1), "members", undefined, 0, FIXTURE_PANEL, ["tab.select"], stream.open);
+
+    // The state at the start is not news.
+    const news = await screen.findByTestId("team-news");
+    expect(news).toHaveRole("status");
+    expect(news).toBeEmptyDOMElement();
+
+    stream.send(fullFrame("r2", treeOf(2)));
+    expect(news).toHaveTextContent("2 items need you.");
+    const said = news.firstChild;
+    stream.send(fullFrame("r3", treeOf(2)));
+    expect(news.firstChild).toBe(said);
+
+    stream.send(fullFrame("r4", treeOf(undefined)));
+    expect(news).toBeEmptyDOMElement();
+    stream.send(fullFrame("r5", treeOf(1)));
+    expect(news).toHaveTextContent("1 item needs you.");
+    stream.send(fullFrame("r6", treeOf(undefined, true)));
+    expect(news).toHaveTextContent("Nightly build: Delivered");
+  });
+
   it("Should show only the text of the diagnostic tree of a damaged store [UT-024]", async () => {
     renderHost(
       {
