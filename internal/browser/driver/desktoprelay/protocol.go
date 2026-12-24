@@ -17,6 +17,8 @@ const MaxFrameBytes = 64 << 20
 const (
 	CapabilityInputLease       = "input_lease"
 	CapabilityPageDialogs      = "page_dialogs"
+	CapabilityPagePosition     = "page_position"
+	RestorePageRequest         = "restore_page"
 	CapabilityCertificateTrust = "certificate_trust"
 	CertificateError           = "certificate_error"
 	CertificateTrustRequest    = "certificate_trust_req"
