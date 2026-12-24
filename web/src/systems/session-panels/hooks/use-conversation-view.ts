@@ -11,7 +11,12 @@ import {
   messagesOf,
   type ConversationTalk,
 } from "../lib/team-run/conversation-talk";
-import type { TeamConversation, TeamFeedEntry, TeamMessage, TeamRun } from "../lib/team-run/types";
+import type {
+  TeamConversation,
+  TeamFeedEntry,
+  TeamMessage,
+} from "../lib/team-run/conversation-types";
+import type { TeamRun } from "../lib/team-run/types";
 import type { ConversationState } from "../stores/team-conversation-store";
 
 /** The work of the team over time. Each tab has it in its own section. */

@@ -16,8 +16,10 @@ import { toTeamRun } from "../lib/team-run/to-team-run";
 import type { TeamRun, TeamTabId } from "../lib/team-run/types";
 import {
   sentRun,
+  SIZE_NOTICE,
   teamGroupOf,
   teamList,
+  teamNotice,
   teamTasks,
   teamTree,
   teamWaits,
@@ -65,6 +67,26 @@ describe("team run selector", () => {
       expect(tabStatus(run)).toEqual({ ...ALL_READY, [id]: "standard" });
     }
   );
+
+  it.each(TAB_IDS)(
+    "Should keep %s when the program left only the notice of the size limit [UT-062]",
+    id => {
+      const run = runOf(teamTree({ blocks: { [id]: [teamNotice(id)] } }));
+
+      expect(tabStatus(run)).toEqual({ ...ALL_READY, [id]: "cut" });
+      expect(
+        run.tabs.filter(tab => tab.notice).map(({ id: tab, notice }) => [tab, notice])
+      ).toEqual([[id, SIZE_NOTICE]]);
+    }
+  );
+
+  it("Should tell that a shorter Overview has a notice, and not that the lead plans [UT-062]", () => {
+    const run = runOf(teamTree({ blocks: { overview: [teamTasks(3), teamNotice("overview")] } }));
+
+    expect(run.tabs[0]).toMatchObject({ id: "overview", status: "ready", notice: SIZE_NOTICE });
+    expect(run).toMatchObject({ state: "open", tasks: { total: 3 }, members: [] });
+    expect(stateSentence(run, { count: 0 }, "en").text).toBe("");
+  });
 
   it("Should not check the blocks of a deferred tab [UT-062]", () => {
     const tree = teamTree({ deferred: ["activity", "members"] });
@@ -187,6 +209,7 @@ describe("team run selector", () => {
       header: { state: { code: "finished", word: "Finished", tone: "success" } },
       blocks: {
         overview: [
+          teamTasks(0),
           {
             type: "list",
             id: "result-left",

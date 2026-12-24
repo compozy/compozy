@@ -11,7 +11,7 @@ import {
   type ConversationTalk,
 } from "../../../lib/team-run/conversation-talk";
 import { formatTeamClock } from "../../../lib/team-run/format";
-import type { TeamMessage } from "../../../lib/team-run/types";
+import type { TeamMessage } from "../../../lib/team-run/conversation-types";
 import { MarkLadder } from "../activity/messages-view";
 import { LongText } from "../parts/long-text";
 import { MemberMark } from "../parts/member-mark";
@@ -97,7 +97,7 @@ function LoadingMessage() {
   const locale = useLocale();
   return (
     <p className="m-0 flex items-center gap-2 text-meta text-muted-foreground" role="status">
-      <Spinner className="size-3.5" />
+      <Spinner aria-hidden="true" className="size-3.5" />
       {m.swarm_conversation_message_loading({}, { locale })}
     </p>
   );

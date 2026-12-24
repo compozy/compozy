@@ -1,9 +1,9 @@
 /** The Activity section of a fixture run: its messages, its pairs and its token reports. */
 import { LEAD_GROUP_ID } from "../../lib/team-run/identity";
+import type { TeamMessage } from "../../lib/team-run/conversation-types";
 import type {
   TeamActivity,
   TeamMark,
-  TeamMessage,
   TeamPair,
   TeamRun,
   TeamSpan,

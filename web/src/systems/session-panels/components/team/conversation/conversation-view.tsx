@@ -14,13 +14,8 @@ import {
   type ConversationFilter,
 } from "../../../lib/team-run/conversation";
 import { authorText } from "../../../lib/team-run/conversation-talk";
-import type {
-  TeamConversation,
-  TeamFocus,
-  TeamMessage,
-  TeamNav,
-  TeamRun,
-} from "../../../lib/team-run/types";
+import type { TeamConversation, TeamMessage } from "../../../lib/team-run/conversation-types";
+import type { TeamFocus, TeamNav, TeamRun } from "../../../lib/team-run/types";
 import type { TeamConversationStore } from "../../../stores/team-conversation-store";
 import { ConversationComposer } from "./conversation-composer";
 import { ConversationList } from "./conversation-list";

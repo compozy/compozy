@@ -12,7 +12,7 @@ function TextStatus({ part }: { part: TeamPartState<"text"> }) {
   if (part.status === "loading") {
     return (
       <p className="m-0 flex items-center gap-2 text-meta text-muted-foreground" role="status">
-        <Spinner className="size-3.5" />
+        <Spinner aria-hidden="true" className="size-3.5" />
         {m.swarm_overview_loading_text({}, { locale })}
       </p>
     );

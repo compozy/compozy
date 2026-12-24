@@ -1,7 +1,7 @@
 import { useSelector, useStore } from "@xstate/store-react";
 import { useEffect, useEffectEvent, useRef } from "react";
 
-import type { TeamConversation } from "../lib/team-run/types";
+import type { TeamConversation } from "../lib/team-run/conversation-types";
 import {
   teamConversationLogic,
   type TeamConversationStore,

@@ -7,7 +7,7 @@ import {
   type ConversationFilter,
   type ConversationRow,
 } from "../lib/team-run/conversation";
-import type { TeamConversation } from "../lib/team-run/types";
+import type { TeamConversation } from "../lib/team-run/conversation-types";
 import type { ConversationState, TeamConversationStore } from "../stores/team-conversation-store";
 import { useElementShown } from "./use-element-shown";
 

@@ -9,7 +9,7 @@ import { useTeamPart } from "../../../hooks/use-team-part";
 import { authorText, type ConversationTalk } from "../../../lib/team-run/conversation-talk";
 import { formatTeamList } from "../../../lib/team-run/format";
 import type { TeamPartState } from "../../../lib/team-run/part-types";
-import type { TeamMessage, TeamNotes } from "../../../lib/team-run/types";
+import type { TeamMessage, TeamNotes } from "../../../lib/team-run/conversation-types";
 import { MessageBubble, type ConversationMoves } from "./message-bubble";
 
 /** Authors in the name of an open row. More names say nothing in one line. */
@@ -48,7 +48,7 @@ function NotesStatus({ part }: { part: TeamPartState<"notes"> }) {
         className="m-0 flex items-center gap-2 pl-10 text-meta text-muted-foreground"
         role="status"
       >
-        <Spinner className="size-3.5" />
+        <Spinner aria-hidden="true" className="size-3.5" />
         {m.swarm_conversation_notes_loading({}, { locale })}
       </p>
     );

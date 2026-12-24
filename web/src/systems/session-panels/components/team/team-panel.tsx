@@ -12,6 +12,7 @@ import { ActivityTab } from "./activity/activity-tab";
 import { ConversationTab } from "./conversation/conversation-tab";
 import { MemberView } from "./member/member-view";
 import { OverviewTab } from "./overview/overview-tab";
+import { TabNotice } from "./parts/tab-notice";
 import { TeamTab } from "./team/team-tab";
 
 const TAB_VIEW: Record<TeamTabId, ComponentType<TeamTabProps>> = {
@@ -37,6 +38,22 @@ function TabSkeleton({ title }: { title: string }) {
   );
 }
 
+/** The notice of the program stays with the content of its tab. Without that content, it is alone. */
+function TabContent({ tab, ...props }: TeamTabProps & { tab: TeamTabId }) {
+  const host = usePanelBlockHost();
+  const View = TAB_VIEW[tab];
+  const info = props.run.tabs.find(entry => entry.id === tab);
+  if (info?.status === "loading") return <TabSkeleton title={info.title} />;
+  return (
+    <PanelBlockHostContext
+      value={{ ...host, actionsDisabled: host.actionsDisabled || info?.status === "stale" }}
+    >
+      {info?.notice ? <TabNotice text={info.notice} /> : null}
+      {info?.status === "cut" ? null : <View {...props} />}
+    </PanelBlockHostContext>
+  );
+}
+
 export interface TeamPanelProps extends Pick<
   UseTeamNavResult,
   "nav" | "member" | "focus" | "closeMember"
@@ -52,9 +69,6 @@ export interface TeamPanelProps extends Pick<
  * filters and its selection are still there after Back.
  */
 export function TeamPanel({ run, tab, now, nav, member, focus, closeMember }: TeamPanelProps) {
-  const host = usePanelBlockHost();
-  const View = TAB_VIEW[tab];
-  const info = run.tabs.find(entry => entry.id === tab);
   const open = member === null ? undefined : memberOf(run, member);
   // The chat scrolls between its filters and its text field. The other views scroll in the frame.
   const fill = tab === "messages" && !open;
@@ -78,15 +92,13 @@ export function TeamPanel({ run, tab, now, nav, member, focus, closeMember }: Te
         />
       ) : null}
       <Activity mode={open ? "hidden" : "visible"}>
-        {info?.status === "loading" ? (
-          <TabSkeleton title={info.title} />
-        ) : (
-          <PanelBlockHostContext
-            value={{ ...host, actionsDisabled: host.actionsDisabled || info?.status === "stale" }}
-          >
-            <View focus={focus?.tab === tab ? focus : undefined} nav={nav} now={now} run={run} />
-          </PanelBlockHostContext>
-        )}
+        <TabContent
+          focus={focus?.tab === tab ? focus : undefined}
+          nav={nav}
+          now={now}
+          run={run}
+          tab={tab}
+        />
       </Activity>
     </div>
   );
