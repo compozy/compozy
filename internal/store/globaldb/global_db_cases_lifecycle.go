@@ -126,7 +126,7 @@ func recordCaseSessionActivity(
 		return
 	}
 	for _, a := range rows {
-		if a.WholeSession == 0 && a.EndedAt != "" {
+		if a.WholeSession == 0 && a.EndedAt != "" && a.LastStatus != goalContextStateUnknown {
 			continue
 		}
 		started := now

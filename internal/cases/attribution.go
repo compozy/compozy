@@ -5,6 +5,9 @@ import (
 	"strings"
 )
 
+// RuleSignalKeys marks signals that the delegating agent named itself.
+const RuleSignalKeys = "signal_keys"
+
 type AttributionInput struct {
 	SignalKeys     []string
 	PickKeys       []string
@@ -32,7 +35,7 @@ func Attribute(in AttributionInput) Attribution {
 		}
 	}
 	if len(result.Keys) > 0 {
-		result.Evidence, result.Rule = evidenceRecorded, "signal_keys"
+		result.Evidence, result.Rule = evidenceRecorded, RuleSignalKeys
 		return result
 	}
 	if len(pick) == 1 {

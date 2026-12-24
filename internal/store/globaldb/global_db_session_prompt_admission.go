@@ -256,9 +256,6 @@ func claimSessionPromptAdmission(
 	}
 	admission, err := sessionPromptAdmissionFromGenerated(&created)
 	if err == nil {
-		recordCaseMessage(ctx, exec, &created)
-	}
-	if err == nil {
 		err = registerAdmissionReplyWatch(ctx, exec, admission)
 	}
 	return admission, true, err
@@ -379,6 +376,10 @@ func completeSessionPromptAdmission(
 	)
 	if err != nil {
 		return store.SessionPromptAdmission{}, err
+	}
+	if expectedState == store.SessionPromptAdmissionReserved {
+		// The message is in the queue now. A direct one was recorded when its dispatch was committed.
+		recordCaseMessage(ctx, exec, &row)
 	}
 	return sessionPromptAdmissionFromGenerated(&row)
 }

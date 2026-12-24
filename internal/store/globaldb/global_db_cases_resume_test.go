@@ -37,6 +37,11 @@ func TestCaseResumedSettlement(t *testing.T) {
 		if _, created, err := db.ClaimSessionPromptAdmission(t.Context(), req); err != nil || !created {
 			t.Fatalf("created=%v err=%v", created, err)
 		}
+		if err := db.CommitSessionPromptDispatch(
+			t.Context(), workspace, req.SessionID, req.IdempotencyKey, req.Now,
+		); err != nil {
+			t.Fatal(err)
+		}
 		if _, changed, err := db.FinalizeSubagent(
 			t.Context(),
 			store.SubagentFinalize{

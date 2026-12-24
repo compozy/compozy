@@ -51,7 +51,7 @@ func recordCaseDelegation(
 	}
 	keys, byCaller, err := d.callerSignals(ctx, callers)
 	if err != nil {
-		warnCaseDelegation(ctx, err)
+		d.recordUnread(ctx, exec, callers, err)
 		return nil
 	}
 	d.attribution = cases.Attribute(
@@ -63,9 +63,9 @@ func recordCaseDelegation(
 			IdempotencyKey: row.IdempotencyKey,
 		},
 	)
-	if len(d.attribution.UnknownKeys) == len(admission.SignalKeys) {
-		admission.SignalKeys = nil
-	} else {
+	// Only named signals are kept. An inference repeats itself in the repair.
+	admission.SignalKeys = nil
+	if d.attribution.Rule == cases.RuleSignalKeys {
 		admission.SignalKeys = d.attribution.Keys
 	}
 	writeCtx := withCaseMissingAdmission(ctx, admission)
@@ -95,6 +95,29 @@ func recordCaseDelegation(
 		})
 	}
 	return warnings
+}
+
+// recordUnread leaves a missing write in each case of the caller, so that a repair repeats the delegation with
+// the signals that it named.
+func (d *caseDelegation) recordUnread(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	callers []sqlcgen.CaseAttempt,
+	cause error,
+) {
+	now, err := time.Parse(time.RFC3339Nano, d.row.CreatedAt)
+	if err != nil {
+		warnCaseDelegation(ctx, errors.Join(cause, err))
+		return
+	}
+	writeCtx := withCaseMissingAdmission(ctx, d.admission)
+	for index := range callers {
+		caseID := callers[index].CaseID
+		if d.admission.OnlyCase != "" && caseID != d.admission.OnlyCase {
+			continue
+		}
+		caseSavepoint(writeCtx, exec, caseTransitionDelegation, &caseID, d.row.ID, now, func() error { return cause })
+	}
 }
 
 func warnCaseDelegation(ctx context.Context, err error) {

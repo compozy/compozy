@@ -194,6 +194,10 @@ func (l *caseAttemptLoader) applySubagent(row *sqlcgen.CaseAttempt, a *cases.Att
 
 func (l *caseAttemptLoader) applyQueue(row *sqlcgen.CaseAttempt, a *cases.AttemptRecord) {
 	queued, ok := l.queue[row.AdmissionID]
+	if !ok && row.Kind == caseKindPrompted && a.Status == goalCheckpointPhaseQueued {
+		// No queue holds this message, so its send was committed. The session tells whether its turn still runs.
+		a.Status = goalJudgeStatusRunning
+	}
 	if !ok || (row.Kind != caseKindPick && row.Kind != caseKindPrompted) {
 		return
 	}

@@ -28,6 +28,11 @@ func TestCaseMessageRepair(t *testing.T) {
 		if _, created, err := db.ClaimSessionPromptAdmission(t.Context(), req); err != nil || !created {
 			t.Fatalf("created=%v err=%v", created, err)
 		}
+		if err := db.CommitSessionPromptDispatch(
+			t.Context(), workspace, req.SessionID, req.IdempotencyKey, req.Now,
+		); err != nil {
+			t.Fatal(err)
+		}
 		path := db.Path()
 		if err := db.Close(t.Context()); err != nil {
 			t.Fatal(err)
@@ -106,6 +111,15 @@ WHEN NEW.last_status='unknown' BEGIN SELECT RAISE(FAIL,'undelivered fixture'); E
 				message.Error == nil || message.Error.Detail != "driver refused" {
 				t.Fatalf("undelivered message=%+v error=%+v", message, message.Error)
 			}
+			activity := &store.SessionLivenessMeta{Activity: &store.SessionActivityMeta{TurnID: req.TurnID}}
+			if err := db.RecordCaseActivity(t.Context(), "recipient", activity, failedAt.Add(time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			var running bool
+			if err := db.DB().QueryRowContext(t.Context(), `SELECT last_status='running' AND ended_at='' AND error=''
+FROM case_attempts WHERE admission_id=?`, req.ID).Scan(&running); err != nil || !running {
+				t.Fatalf("the message whose turn runs is not running again: err=%v", err)
+			}
 			doneAt := failedAt.Add(time.Minute)
 			if err := db.RecordCaseTurnEnd(
 				t.Context(), "recipient", req.TurnID, "completed", "", doneAt,
@@ -117,8 +131,38 @@ WHEN NEW.last_status='unknown' BEGIN SELECT RAISE(FAIL,'undelivered fixture'); E
 				message.Error != nil {
 				t.Fatalf("late result=%+v error=%+v", message, message.Error)
 			}
+			if err := db.RecordCaseActivity(t.Context(), "recipient", activity, doneAt.Add(time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			if message = loadPromptedAttempt(t, db, caseID); message.Status != "completed" {
+				t.Fatalf("late activity reopened a finished message: %+v", message)
+			}
 		})
 	}
+	t.Run("Should not leave a sent message in the queue when its session stops without a result", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, at := subagentFixture(t)
+		caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, true)
+		registerSubagentSession(t, db, workspace, "recipient", "", "", at)
+		req := promptAdmissionRequest(workspace, "recipient", "crashed", at.Add(time.Minute))
+		req.Origin = json.RawMessage(`{"kind":"session","session_id":"parent","sender_turn_id":"picked-turn","hop":1}`)
+		if _, created, err := db.ClaimSessionPromptAdmission(t.Context(), req); err != nil || !created {
+			t.Fatalf("created=%v err=%v", created, err)
+		}
+		if err := db.CommitSessionPromptDispatch(
+			t.Context(), workspace, req.SessionID, req.IdempotencyKey, req.Now,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.UpdateSessionState(t.Context(), store.SessionStateUpdate{
+			ID: "recipient", State: globalDBSessionStateStopped, UpdatedAt: at.Add(time.Hour),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if message := loadPromptedAttempt(t, db, caseID); message.Status != "unknown" {
+			t.Fatalf("message of a stopped session=%+v", message)
+		}
+	})
 	t.Run("Should end a queued message whose dispatch failed", func(t *testing.T) {
 		t.Parallel()
 		db, workspace, parent, at := subagentFixture(t)
@@ -199,9 +243,9 @@ func loadPromptedAttempt(t *testing.T, db *GlobalDB, caseID string) cases.Attemp
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, attempt := range snapshot.Attempts {
-		if attempt.Kind == "prompted" {
-			return attempt
+	for index := range snapshot.Attempts {
+		if snapshot.Attempts[index].Kind == "prompted" {
+			return snapshot.Attempts[index]
 		}
 	}
 	t.Fatalf("no prompted attempt in %+v", snapshot.Attempts)

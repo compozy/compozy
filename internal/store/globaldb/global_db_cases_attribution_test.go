@@ -146,6 +146,12 @@ WHEN NEW.kind='delegated' BEGIN SELECT RAISE(FAIL,'delegation fixture'); END`); 
 			if got := subagentCaseKeys(t, db, "failed"); !slices.Equal(got, []string{"ISSUE-0"}) {
 				t.Fatalf("repair linked %v, want the named signal only", got)
 			}
+			var kept string
+			if err := db.db.QueryRowContext(t.Context(), `SELECT json_extract(detail,'$.signal_keys') FROM case_facts
+WHERE kind='write_missing' AND json_extract(detail,'$.source_id')='failed'`).Scan(&kept); err != nil ||
+				kept != `["ISSUE-0"]` {
+				t.Fatalf("kept signals=%q err=%v", kept, err)
+			}
 			var written string
 			err = db.db.QueryRowContext(t.Context(), `SELECT group_concat(DISTINCT s.case_id) FROM case_attempts a
 JOIN case_signals s ON s.case_id=a.case_id WHERE a.subagent_id='failed'`).Scan(&written)
@@ -157,6 +163,57 @@ JOIN case_signals s ON s.case_id=a.case_id WHERE a.subagent_id='failed'`).Scan(&
 				Scan(&want)
 			if err != nil || written != want {
 				t.Fatalf("repair wrote cases %q, want %q (err=%v)", written, want, err)
+			}
+		})
+	}
+}
+
+func TestCaseDelegationMissingRecord(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name         string
+		keys         []string
+		unread, kept bool
+	}{
+		{name: "Should not keep an inferred signal as a named one", keys: []string{"other", "", "other"}},
+		{name: "Should keep the named signal when the signals of the caller cannot be read",
+			keys: []string{"LIFECYCLE-1"}, unread: true, kept: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			db, workspace, parent, at := subagentFixture(t)
+			caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, true)
+			broken, restored := `CREATE TRIGGER fail_missing BEFORE INSERT ON case_attempts
+BEGIN SELECT RAISE(FAIL,'delegation fixture'); END`, "DROP TRIGGER fail_missing"
+			if test.unread {
+				broken, restored = "ALTER TABLE case_attempt_signals RENAME TO hidden_attempt_signals",
+					"ALTER TABLE hidden_attempt_signals RENAME TO case_attempt_signals"
+			}
+			if _, err := db.db.ExecContext(t.Context(), broken); err != nil {
+				t.Fatal(err)
+			}
+			if _, created, err := db.ReserveSubagent(t.Context(), &store.SessionSubagent{
+				ID: "missing", WorkspaceID: workspace, ParentSessionID: parent, Depth: 1,
+				WakePolicy: store.SubagentWakePolicyAlways, ParentTurnID: "turn", Origin: store.SubagentOriginDelegated,
+				IdempotencyKey: "missing", RequestFingerprint: "fingerprint", Title: "Investigate",
+				SignalKeys: test.keys, CreatedAt: at.Add(time.Minute), UpdatedAt: at.Add(time.Minute),
+			}); err != nil || !created {
+				t.Fatalf("created=%t err=%v", created, err)
+			}
+			if _, err := db.db.ExecContext(t.Context(), restored); err != nil {
+				t.Fatal(err)
+			}
+			var kept bool
+			if err := db.db.QueryRowContext(t.Context(), `SELECT json_extract(detail,'$.signal_keys') IS NOT NULL
+FROM case_facts WHERE case_id=? AND kind='write_missing'`, caseID).Scan(&kept); err != nil || kept != test.kept {
+				t.Fatalf("kept=%t err=%v, want %t", kept, err, test.kept)
+			}
+			maintainCaseLedger(t, db)
+			var rule string
+			if err := db.db.QueryRowContext(t.Context(), `SELECT l.rule FROM case_attempt_signals l
+JOIN case_attempts a ON a.id=l.attempt_id WHERE a.subagent_id='missing'`).Scan(&rule); err != nil ||
+				(rule == cases.RuleSignalKeys) != test.kept {
+				t.Fatalf("repaired rule=%q err=%v", rule, err)
 			}
 		})
 	}

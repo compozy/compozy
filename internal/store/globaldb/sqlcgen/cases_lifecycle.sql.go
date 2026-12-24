@@ -13,7 +13,7 @@ import (
 const caseActivityPending = `-- name: CaseActivityPending :one
 SELECT EXISTS (
  SELECT 1 FROM case_attempts a WHERE a.session_id = ?1 AND a.session_id <> ''
- AND (a.whole_session = 1 OR a.ended_at = '')
+ AND (a.whole_session = 1 OR a.ended_at = '' OR a.last_status = 'unknown')
  AND (
  (a.whole_session = 1 AND NOT EXISTS (SELECT 1 FROM case_attempts newer WHERE newer.case_id = a.case_id AND newer.session_id = a.session_id AND (newer.started_at > a.started_at OR (newer.started_at = a.started_at AND newer.id > a.id))))
  OR EXISTS (SELECT 1 FROM case_attempt_turns t WHERE t.attempt_id = a.id AND t.turn_id = ?2)
@@ -21,7 +21,7 @@ SELECT EXISTS (
  OR EXISTS (SELECT 1 FROM session_prompt_admissions p WHERE p.id = a.admission_id AND p.turn_id = ?2 AND p.turn_id <> '')
  )
  AND (
- NOT EXISTS (SELECT 1 FROM case_attempt_turns seen WHERE seen.session_id = a.session_id AND seen.turn_id = ?2 AND seen.attempt_id = a.id)
+ NOT EXISTS (SELECT 1 FROM case_attempt_turns seen WHERE seen.session_id = a.session_id AND seen.turn_id = ?2 AND seen.attempt_id = a.id AND seen.outcome <> 'unknown')
  OR CASE WHEN (SELECT f.kind FROM case_facts f WHERE f.attempt_id = a.id AND f.kind IN ('stall_detected','stall_cleared') ORDER BY f.at DESC, f.rowid DESC LIMIT 1) = 'stall_detected' THEN 1 ELSE 0 END <> CAST(?3 AS INTEGER)
  )
 )
@@ -645,6 +645,23 @@ func (q *Queries) ListCaseWakeAttempts(ctx context.Context, wakeMessageID sql.Nu
 		return nil, err
 	}
 	return items, nil
+}
+
+const reopenCaseAttemptTurn = `-- name: ReopenCaseAttemptTurn :execrows
+UPDATE case_attempt_turns SET ended_at = '', outcome = '' WHERE attempt_id = ? AND turn_id = ? AND outcome = 'unknown'
+`
+
+type ReopenCaseAttemptTurnParams struct {
+	AttemptID string `json:"attempt_id"`
+	TurnID    string `json:"turn_id"`
+}
+
+func (q *Queries) ReopenCaseAttemptTurn(ctx context.Context, arg ReopenCaseAttemptTurnParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, reopenCaseAttemptTurn, arg.AttemptID, arg.TurnID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setCaseAttemptCaller = `-- name: SetCaseAttemptCaller :exec

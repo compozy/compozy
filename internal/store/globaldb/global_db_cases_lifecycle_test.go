@@ -33,8 +33,8 @@ func TestCaseLedgerLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(before.Attempts) != 2 {
-			t.Fatalf("attempts=%+v", before.Attempts)
+		if len(before.Attempts) != 1 {
+			t.Fatalf("a message that is only reserved became an attempt: %+v", before.Attempts)
 		}
 		if _, created, err := db.ClaimSessionPromptAdmission(t.Context(), req); err != nil || created {
 			t.Fatalf("replay: created=%v err=%v", created, err)
@@ -45,6 +45,18 @@ func TestCaseLedgerLifecycle(t *testing.T) {
 		}
 		if after.Revision != before.Revision {
 			t.Fatal("admission replay dirtied the case")
+		}
+		if err := db.CommitSessionPromptDispatch(
+			t.Context(), workspace, req.SessionID, req.IdempotencyKey, req.Now,
+		); err != nil {
+			t.Fatal(err)
+		}
+		sent, err := db.Cases().Load(t.Context(), caseID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(sent.Attempts) != 2 {
+			t.Fatalf("attempts=%+v", sent.Attempts)
 		}
 		if err := db.RecordCaseTurnEnd(
 			t.Context(),
@@ -214,6 +226,11 @@ func TestCaseLedgerLifecycle(t *testing.T) {
 		req.HumanIngress = true
 		if _, created, err := db.ClaimSessionPromptAdmission(t.Context(), req); err != nil || !created {
 			t.Fatalf("claim: created=%v err=%v", created, err)
+		}
+		if err := db.CommitSessionPromptDispatch(
+			t.Context(), workspace, req.SessionID, req.IdempotencyKey, req.Now,
+		); err != nil {
+			t.Fatal(err)
 		}
 		snapshot, err := db.Cases().Load(t.Context(), caseID)
 		if err != nil {

@@ -24,6 +24,11 @@ func TestCaseMissingWrites(t *testing.T) {
 		if _, _, err := db.ClaimSessionPromptAdmission(t.Context(), req); err != nil {
 			t.Fatal(err)
 		}
+		if err := db.CommitSessionPromptDispatch(
+			t.Context(), workspace, req.SessionID, req.IdempotencyKey, req.Now,
+		); err != nil {
+			t.Fatal(err)
+		}
 	}
 	exec := func(t *testing.T, db *GlobalDB, query string) {
 		t.Helper()

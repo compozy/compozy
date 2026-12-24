@@ -36,7 +36,11 @@ type caseMessagePrior struct {
 	subagentID string
 }
 
+// recordCaseMessage ignores a reserved message. Its send can still fail with nothing left to end the attempt.
 func recordCaseMessage(ctx context.Context, exec globalSQLExecutor, row *sqlcgen.SessionPromptAdmission) {
+	if row.State == store.SessionPromptAdmissionReserved {
+		return
+	}
 	origin, ok := caseMessageSender(ctx, row)
 	if !ok {
 		return
@@ -385,11 +389,19 @@ func recordCaseTurnStart(
 			ctx,
 			sqlcgen.CaseAttemptTurnExistsParams{SessionID: a.SessionID, TurnID: turnID, AttemptID: a.ID},
 		)
-		if err != nil || exists {
+		if err != nil {
 			return err
 		}
 		at := store.FormatTimestamp(now)
-		if err := q.InsertCaseAttemptTurn(
+		if exists {
+			// The turn runs, so the unconfirmed delivery of its message did happen.
+			reopened, err := q.ReopenCaseAttemptTurn(
+				ctx, sqlcgen.ReopenCaseAttemptTurnParams{AttemptID: a.ID, TurnID: turnID},
+			)
+			if err != nil || reopened == 0 {
+				return err
+			}
+		} else if err := q.InsertCaseAttemptTurn(
 			ctx,
 			sqlcgen.InsertCaseAttemptTurnParams{
 				SessionID: a.SessionID,
