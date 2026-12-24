@@ -28,6 +28,7 @@ import { RelayRequests } from "./relay-requests";
 import { browserOpenRequest } from "./renderer-bridge";
 import type { DesktopCapability } from "./uds-transport";
 import type { AttachGrant } from "./webview-gate";
+import { windowMoves } from "./window-moves";
 
 interface Envelope extends Command, NavigationPolicy, SignInAnswer, CertificateDecision {
   product_wc_id: number;
@@ -295,6 +296,7 @@ export class CdpRelay {
         lease: lease && (() => lease.lease),
         ownsDialogs: this.#capabilities.has("page_dialogs"),
       });
+      windowMoves(window).watch(contents, driver);
       this.#leases?.add({
         contents,
         releaseInput: () => driver.interruptInput(),

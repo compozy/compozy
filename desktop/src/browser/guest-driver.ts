@@ -14,6 +14,7 @@ import type { ModifierKey } from "./modifier-keys";
 import { PageDialogs, rootNavigations } from "./page-dialogs";
 import { PageReload } from "./page-reload";
 import { type PagePosition, PageRestore } from "./page-restore";
+import type { PageSize } from "./window-moves";
 import type { WebContents } from "electron";
 
 export interface Command {
@@ -248,6 +249,14 @@ export class GuestDriver {
 
   keepZoom() {
     this.#display.keepZoom();
+  }
+
+  holdSize(size: PageSize) {
+    this.#display.hold(size);
+  }
+
+  freeSize() {
+    this.#display.free();
   }
 
   #documentChanged(loader: string) {

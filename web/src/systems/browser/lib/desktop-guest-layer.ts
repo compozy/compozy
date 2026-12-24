@@ -50,6 +50,7 @@ class DesktopGuest {
   #agentActive = false;
   #fill: boolean | undefined;
   #zoom: number | undefined;
+  #place: string | undefined;
   #failure: DesktopGuestFailure | undefined;
   #retry: ReturnType<typeof setTimeout> | undefined;
   #unwatch: (() => void) | undefined;
@@ -153,6 +154,7 @@ class DesktopGuest {
     this.#ready = false;
     this.#agentActive = false;
     this.#fill = undefined;
+    this.#place = undefined;
     this.#stage.replaceChildren();
     this.fail(undefined);
     void this.#bridge
@@ -229,6 +231,14 @@ class DesktopGuest {
       });
     }
     const { rect, width, height } = guestLayout(active);
+    const place = `${width}x${height}`;
+    if (this.#ready && active.ready && fill && this.#place !== place) {
+      this.#place = place;
+      const attempt = this.#attempt;
+      void this.#bridge.setPlace?.(this.#id, width, height).catch(() => {
+        if (attempt === this.#attempt) this.#place = undefined;
+      });
+    }
     const scaleX = rect.width / width;
     const scaleY = rect.height / height;
     let top = 0,

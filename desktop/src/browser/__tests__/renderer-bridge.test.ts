@@ -134,6 +134,9 @@ describe("product browser IPC", () => {
     await bridge.setDisplay("tab_1", true, 1.25);
     expect(invoke).toHaveBeenCalledExactlyOnceWith("browser:display", "tab_1", true, 1.25);
     await expect(bridge.setDisplay("tab_1", true, Number.NaN)).rejects.toThrow();
+    await bridge.setPlace("tab_1", 590, 555);
+    expect(invoke).toHaveBeenLastCalledWith("browser:place", "tab_1", 590, 555);
+    await expect(bridge.setPlace("tab_1", 590.5, 555)).rejects.toThrow();
     const listener = vi.fn();
     bridge.on("shortcut", listener);
     const receive = on.mock.calls.find(([channel]) => channel === "browser:shortcut")?.[1] as (
