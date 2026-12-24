@@ -22,7 +22,7 @@ import {
   cn,
 } from "@compozy/ui";
 
-import { workspaceWorkingLabel } from "@/systems/workspace";
+import { workspaceWorkingLabel } from "@/systems/workspace/labels";
 
 import { useToggleAnnouncement } from "../../hooks/use-toggle-announcement";
 import type { AlwaysOnScopeSignal } from "../../lib/always-on-scope";
