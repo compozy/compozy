@@ -27,7 +27,8 @@
   - `navigation` in place of `page_info` for a client without that feature: deprecated in v0.8.18, removed in v0.8.19. The daemon logs
     `browser.stream.legacy_client` one time for each connection. A client then still gets pictures and sends input.
   - A `press` key name outside the shared table: dispatched with `warning` in the release of this change, rejected in the next one.
-  - An older desktop app or daemon lacks the relay capabilities below and keeps its present behavior. This has no removal release.
+  - An older desktop app or daemon lacks the relay capabilities below and keeps its present behavior. The certificate message
+    box of the app for an older daemon goes away in v0.10.0. The other cases have no removal release.
 - **Native tools.** No ID or input is removed. `compozy__browser_get`, `_logs`, `_act`, `_evaluate` and `_navigate` return more data. The
   `dialog` input of `_act` refuses unknown fields, so it cannot carry credentials. No tool trusts a certificate.
 - **Extensibility and hooks.** `browser.pre_navigate` keeps its payload and order. The `browser.console_error` hook and the `console_error`
@@ -36,26 +37,27 @@
   marketplace and MCP sidecars do not change.
 - **Isolation.** Saved positions stay in the workspace database of the tab. A certificate exception belongs to one CompozyOS profile, one
   browser profile, one origin, one fingerprint and one error code. Profile deletion and **Clear** delete it. An Incognito exception stays in
-  memory. A streamed page can trust only a loopback origin. Incognito tabs save no position.
+  memory. A streamed page can trust only a loopback origin, and its exceptions are in the global database. A page on **This computer** can trust
+  each HTTPS origin, and its exceptions stay in the partition file of the browser profile. That exception also covers the resources of the
+  same origin with the same certificate and error, as in Chrome. Before, only the main document used it. Incognito tabs save no position.
 - **Page identity.** On both runtimes, the user agent has no `HeadlessChrome`, CompozyOS or Electron name. A streamed page reports the version of
   the Chromium binary that runs, also in its client hints. `navigator.webdriver` does not change.
 - **Desktop.** Each guest has a white canvas and its own zoom. Copy, full screen and pointer lock need page focus and a recent press
-  of the operator, without a prompt. Escape in the page ends select mode. The app and the
-  daemon negotiate new relay capabilities:
+  of the operator, without a prompt. Escape in the page ends select mode. The app and the daemon negotiate new relay capabilities:
   - `input_lease`: an agent action waits for a two-second pause while the operator types in the app. It stops when the operator types again.
   - `page_dialogs` and `http_auth`: page dialogs and HTTP sign-in use the Browser prompt, not an Electron message box. After **Leave**, a
     navigation that the page started needs the action again (`repeat_action`). While DevTools is open, Electron still shows its own box.
   - `hook_workspaces`: the app asks the daemon for each resource only if a hook applies to the workspace of the tab. A protected port always
     needs a daemon decision. The relay runs at most 32 guard checks, and 8 for one tab.
   - `page_position`: the app restores the saved history of a page, and the daemon restores its scroll position.
-  - `certificate_trust`: the daemon side only.
+  - `certificate_trust`: the certificate card of the page replaces the Electron message box. A dependent window, such as a sign-in pop-up, has
+    no card and keeps the box.
 - **Logs.** `browser.stream.closed`, `browser.stream.legacy_client`, `browser.density.unavailable`, `browser.server_wait.ended` and
   `browser.certificate.trusted`. None has a credential or a page address with a path.
 - **CI.** `go-integration.yml` gets a stream report on Linux, macOS and Windows. The web E2E lane keeps the browser stream trace.
 - **Web and docs.** The `browser` catalog has all new text in both locales, and three `desktop_dialog` messages are deleted. Both site locales
   update `browser/index`, `browser/automation` and `browser/settings`, and add `cli/browser/trust-certificate`. The official skill updates
   `browser.md` and `native-tools.md`. Release note: `.release-notes/browser-quality.md`.
-- **Open slices.** Update this entry when it lands: the desktop side of `certificate_trust` (S12).
 - **QA.** `BR-browser-reconnect-remote-viewer`, `BR-browser-take-control`, `BR-browser-keyboard-shortcuts`, `BR-browser-wake-on-error`,
   `BR-browser-guard-navigation`, `BR-browser-use-page-files`, `BR-browser-restore-window`, `BR-browser-open-worktree-server`,
   `BR-browser-review-style-preview`, `BR-browser-switch-runtime`, `BR-browser-send-annotation` and `BR-browser-move-between-displays` have new
