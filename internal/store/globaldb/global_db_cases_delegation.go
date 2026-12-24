@@ -18,6 +18,8 @@ import (
 type caseAdmission struct {
 	PriorSubagentID string
 	SignalKeys      []string
+	// OnlyCase limits a repair to the case whose write failed. The other cases had their own write.
+	OnlyCase string
 }
 
 // caseDelegation is one delegation being written into every case of its caller.
@@ -68,6 +70,9 @@ func recordCaseDelegation(
 	}
 	for index := range callers {
 		caller := &callers[index]
+		if admission.OnlyCase != "" && caller.CaseID != admission.OnlyCase {
+			continue
+		}
 		selected := d.selected(byCaller[caller.ID])
 		if len(selected) == 0 {
 			continue

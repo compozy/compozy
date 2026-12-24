@@ -1,8 +1,10 @@
 package cases
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -262,6 +264,34 @@ func TestAssembleGraph(t *testing.T) {
 			t.Fatalf("node = %#v, want 2 waiting of 59", node)
 		}
 		assertGraphCloses(t, &got, &s)
+	})
+	t.Run("Should keep the operator's words from a reader without the origin", func(t *testing.T) {
+		t.Parallel()
+		s := graphSnapshot(graphAttempt("pick", "pick", "Triage", "s-triage", "", 1))
+		s.Origin.WorkspaceID = "workspace-private"
+		s.Outcomes = []OutcomeRecord{{
+			ID: "stated", Kind: "resolved", StatedBy: "operator", At: "2026-01-02T00:00:00Z",
+			Evidence: "recorded", Strength: 3, Note: "private note",
+		}}
+		got, err := AssembleForAccess(&s, AccessFilter{
+			ProfileID: "profile-demo", WorkspaceIDs: []string{"workspace-demo"},
+		})
+		if err != nil {
+			t.Fatalf("unexpected error = %v, want nil", err)
+		}
+		if got.State != "resolved" {
+			t.Fatalf("state = %q, want resolved", got.State)
+		}
+		encoded, err := json.Marshal(got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(encoded), "private note") {
+			t.Fatalf("the reader got the note of the operator: %s", encoded)
+		}
+		if s.Outcomes[0].Note != "private note" {
+			t.Fatal("the redaction changed the source snapshot")
+		}
 	})
 	t.Run("Should merge inaccessible work into one node that names nobody", func(t *testing.T) {
 		t.Parallel()

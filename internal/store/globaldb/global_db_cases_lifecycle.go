@@ -14,7 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-// CaseTurnOpen reports, on the read pool, whether a turn belongs to an attempt without a recorded end.
+// CaseTurnOpen reports, on the read pool, whether a turn belongs to an attempt without a confirmed end.
 func (g *SessionRepo) CaseTurnOpen(ctx context.Context, sessionID, turnID string) (bool, error) {
 	open, err := g.readQueries.CaseTurnOpen(ctx, sqlcgen.CaseTurnOpenParams{SessionID: sessionID, TurnID: turnID})
 	if err != nil {
@@ -53,7 +53,8 @@ func (g *SessionRepo) RecordCaseTurnEnd(
 				if a.Kind == caseKindDelegated || a.LastStatus == caseStatusStalled {
 					return nil
 				}
-				if a.EndedAt != "" {
+				// A message with an unconfirmed delivery can still run. Its turn then gives the result.
+				if a.EndedAt != "" && a.LastStatus != goalContextStateUnknown {
 					return nil
 				}
 				changed, err := q.SetCaseAttemptStatus(

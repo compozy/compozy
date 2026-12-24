@@ -3,6 +3,7 @@ package globaldb
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -123,6 +124,73 @@ JOIN case_attempts a ON a.id=l.attempt_id WHERE a.subagent_id='explicit'`).Scan(
 			if err != nil || extra != 1 {
 				t.Fatalf("replay expanded attribution: %d, %v", extra, err)
 			}
+			maintainCaseLedger(t, db)
+			if got := subagentCaseKeys(t, db, "explicit"); !slices.Equal(got, []string{"ISSUE-0"}) {
+				t.Fatalf("backfill expanded an explicit delegation: %v", got)
+			}
+
+			if _, err := db.db.ExecContext(t.Context(), `CREATE TRIGGER fail_explicit BEFORE INSERT ON case_attempts
+WHEN NEW.kind='delegated' BEGIN SELECT RAISE(FAIL,'delegation fixture'); END`); err != nil {
+				t.Fatal(err)
+			}
+			failed := row
+			failed.ID, failed.IdempotencyKey, failed.SignalKeys = "failed", "failed", []string{"ISSUE-0"}
+			if _, created, err := db.ReserveSubagent(t.Context(), &failed); err != nil || !created {
+				t.Fatalf("failed delegation created=%t err=%v", created, err)
+			}
+			if _, err := db.db.ExecContext(t.Context(), "DROP TRIGGER fail_explicit"); err != nil {
+				t.Fatal(err)
+			}
+			maintainCaseLedger(t, db)
+			var written string
+			err = db.db.QueryRowContext(t.Context(), `SELECT group_concat(DISTINCT s.case_id) FROM case_attempts a
+JOIN case_signals s ON s.case_id=a.case_id WHERE a.subagent_id='failed'`).Scan(&written)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want string
+			err = db.db.QueryRowContext(t.Context(), "SELECT case_id FROM case_signals WHERE signal_key='ISSUE-0'").
+				Scan(&want)
+			if err != nil || written != want {
+				t.Fatalf("repair wrote cases %q, want %q (err=%v)", written, want, err)
+			}
 		})
 	}
+}
+
+// maintainCaseLedger runs enough passes for every backfill phase to see the ledger twice.
+func maintainCaseLedger(t *testing.T, db *GlobalDB) {
+	t.Helper()
+	for range 8 {
+		if err := db.Cases().Maintain(t.Context(), 100); err != nil {
+			t.Fatalf("Maintain() error = %v, want nil", err)
+		}
+	}
+}
+
+func subagentCaseKeys(t *testing.T, db *GlobalDB, subagentID string) []string {
+	t.Helper()
+	rows, err := db.db.QueryContext(t.Context(), `SELECT s.signal_key FROM case_attempts a
+JOIN case_attempt_signals l ON l.attempt_id=a.id JOIN case_signals s ON s.id=l.signal_id
+WHERE a.subagent_id=? ORDER BY s.signal_key`, subagentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := rows.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	keys := []string{}
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			t.Fatal(err)
+		}
+		keys = append(keys, key)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return keys
 }

@@ -18,7 +18,7 @@ UPDATE case_attempts SET last_status = sqlc.arg(last_status), ended_at = sqlc.ar
 AND (last_status <> sqlc.arg(last_status) OR ended_at <> sqlc.arg(ended_at) OR error <> sqlc.arg(error));
 
 -- name: EndCaseAttemptTurn :exec
-UPDATE case_attempt_turns SET ended_at = ?, outcome = ? WHERE attempt_id = ? AND turn_id = ? AND ended_at = '';
+UPDATE case_attempt_turns SET ended_at = ?, outcome = ? WHERE attempt_id = ? AND turn_id = ? AND (ended_at = '' OR outcome = 'unknown');
 
 -- name: ListCaseTurnAttempts :many
 SELECT a.* FROM case_attempts a JOIN case_attempt_turns t ON t.attempt_id = a.id WHERE t.session_id = ? AND t.turn_id = ?;
@@ -27,7 +27,7 @@ SELECT a.* FROM case_attempts a JOIN case_attempt_turns t ON t.attempt_id = a.id
 SELECT EXISTS (SELECT 1 FROM case_attempt_turns WHERE session_id = ? AND turn_id = ? AND attempt_id = ?);
 
 -- name: CaseTurnOpen :one
-SELECT EXISTS (SELECT 1 FROM case_attempt_turns WHERE session_id = ? AND turn_id = ? AND ended_at = '');
+SELECT EXISTS (SELECT 1 FROM case_attempt_turns WHERE session_id = ? AND turn_id = ? AND (ended_at = '' OR outcome = 'unknown'));
 
 -- name: GetCaseOpenTurn :one
 SELECT CAST(COALESCE((

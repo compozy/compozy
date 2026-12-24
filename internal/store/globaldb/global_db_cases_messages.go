@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
@@ -122,8 +123,8 @@ func (m *caseMessage) callers(ctx context.Context, q *sqlcgen.Queries) ([]sqlcge
 
 func (m *caseMessage) write(ctx context.Context, q *sqlcgen.Queries, callerID, caseID string) error {
 	id := "prompted_" + m.row.ID + "_" + caseID
-	if _, err := q.GetCaseAttempt(ctx, id); err == nil {
-		return nil
+	if existing, err := q.GetCaseAttempt(ctx, id); err == nil {
+		return endUndeliveredCaseMessage(ctx, q, m.row, &existing)
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -140,7 +141,68 @@ func (m *caseMessage) write(ctx context.Context, q *sqlcgen.Queries, callerID, c
 	if err := copyCaseMessageSignals(ctx, q, caseID, callerID, id); err != nil {
 		return err
 	}
-	return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: m.row.CreatedAt})
+	if err := q.MarkCaseDirty(
+		ctx, sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: m.row.CreatedAt},
+	); err != nil {
+		return err
+	}
+	inserted, err := q.GetCaseAttempt(ctx, id)
+	if err != nil {
+		return err
+	}
+	return endUndeliveredCaseMessage(ctx, q, m.row, &inserted)
+}
+
+// recordCaseMessageUndelivered ends the attempts of a message whose dispatch failed after its admission.
+func recordCaseMessageUndelivered(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	admissionID string,
+	now time.Time,
+) {
+	q := sqlcgen.New(exec)
+	row, err := q.GetCaseAdmission(ctx, admissionID)
+	if err != nil {
+		warnCaseRead(ctx, "case message admission failed", "error", err)
+		return
+	}
+	attempts, err := q.ListCaseAdmissionAttempts(ctx, admissionID)
+	if err != nil {
+		warnCaseRead(ctx, "case admission lookup failed", "error", err)
+		return
+	}
+	for index := range attempts {
+		a := &attempts[index]
+		caseSavepoint(ctx, exec, loopRunEventPayloadKeyMessage, &a.CaseID, row.ID, now, func() error {
+			return endUndeliveredCaseMessage(ctx, q, &row, a)
+		})
+	}
+}
+
+// endUndeliveredCaseMessage does nothing for a message that was delivered or that already has a result. The
+// daemon cannot prove that nothing ran, so the result stays unknown until the turn itself reports one.
+func endUndeliveredCaseMessage(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	row *sqlcgen.SessionPromptAdmission,
+	a *sqlcgen.CaseAttempt,
+) error {
+	if row.State != store.SessionPromptAdmissionIndeterminate || a.Kind != caseKindPrompted ||
+		a.EndedAt != "" || a.LastStatus != goalCheckpointPhaseQueued {
+		return nil
+	}
+	if err := q.EndCaseAttemptTurn(ctx, sqlcgen.EndCaseAttemptTurnParams{
+		AttemptID: a.ID, TurnID: row.TurnID, EndedAt: row.UpdatedAt, Outcome: goalContextStateUnknown,
+	}); err != nil {
+		return err
+	}
+	if _, err := q.SetCaseAttemptStatus(ctx, sqlcgen.SetCaseAttemptStatusParams{
+		ID: a.ID, LastStatus: goalContextStateUnknown, EndedAt: row.UpdatedAt,
+		Error: diagnostics.RedactAndBound(row.IndeterminateReason, 2000),
+	}); err != nil {
+		return err
+	}
+	return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: a.CaseID, UpdatedAt: row.UpdatedAt})
 }
 
 // prior reads the receiving session's earlier work and closes a stalled attempt it replaces.

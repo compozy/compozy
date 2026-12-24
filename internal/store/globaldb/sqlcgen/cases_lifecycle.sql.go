@@ -58,7 +58,7 @@ func (q *Queries) CaseAttemptTurnExists(ctx context.Context, arg CaseAttemptTurn
 }
 
 const caseTurnOpen = `-- name: CaseTurnOpen :one
-SELECT EXISTS (SELECT 1 FROM case_attempt_turns WHERE session_id = ? AND turn_id = ? AND ended_at = '')
+SELECT EXISTS (SELECT 1 FROM case_attempt_turns WHERE session_id = ? AND turn_id = ? AND (ended_at = '' OR outcome = 'unknown'))
 `
 
 type CaseTurnOpenParams struct {
@@ -74,7 +74,7 @@ func (q *Queries) CaseTurnOpen(ctx context.Context, arg CaseTurnOpenParams) (boo
 }
 
 const endCaseAttemptTurn = `-- name: EndCaseAttemptTurn :exec
-UPDATE case_attempt_turns SET ended_at = ?, outcome = ? WHERE attempt_id = ? AND turn_id = ? AND ended_at = ''
+UPDATE case_attempt_turns SET ended_at = ?, outcome = ? WHERE attempt_id = ? AND turn_id = ? AND (ended_at = '' OR outcome = 'unknown')
 `
 
 type EndCaseAttemptTurnParams struct {

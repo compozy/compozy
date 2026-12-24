@@ -40,6 +40,24 @@ func (q *Queries) CaseAttemptSignalCount(ctx context.Context, arg CaseAttemptSig
 	return count, err
 }
 
+const caseDelegationSettled = `-- name: CaseDelegationSettled :one
+SELECT EXISTS (
+ SELECT 1 FROM case_attempts a JOIN case_attempt_signals l ON l.attempt_id = a.id
+ WHERE a.subagent_id = ?1 AND l.rule = 'signal_keys'
+ UNION ALL
+ SELECT 1 FROM case_facts f WHERE f.kind = 'write_missing'
+ AND json_extract(f.detail, '$.transition') = 'delegation'
+ AND json_extract(f.detail, '$.source_id') = ?1
+)
+`
+
+func (q *Queries) CaseDelegationSettled(ctx context.Context, subagentID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, caseDelegationSettled, subagentID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const caseFactCount = `-- name: CaseFactCount :one
 SELECT COUNT(*) FROM case_facts WHERE id = ?
 `

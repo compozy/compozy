@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/compozy/compozy/internal/cases"
+	"github.com/compozy/compozy/internal/store"
 )
 
 // Invariant: a message admission survives a failed ledger write and restart;
@@ -55,6 +58,67 @@ func TestCaseMessageRepair(t *testing.T) {
 			t.Fatal("repair replay changed revision")
 		}
 	})
+	for _, writeFails := range []bool{false, true} {
+		name := "Should end a message whose dispatch failed until its turn reports a result"
+		if writeFails {
+			name = "Should end an undelivered message when its failed ledger write is repaired"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			db, workspace, parent, at := subagentFixture(t)
+			caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, true)
+			registerSubagentSession(t, db, workspace, "recipient", "", "", at)
+			req := promptAdmissionRequest(workspace, "recipient", "refused", at.Add(time.Minute))
+			req.Origin = json.RawMessage(
+				`{"kind":"session","session_id":"parent","sender_turn_id":"picked-turn","hop":1}`,
+			)
+			if _, created, err := db.ClaimSessionPromptAdmission(t.Context(), req); err != nil || !created {
+				t.Fatalf("created=%v err=%v", created, err)
+			}
+			if writeFails {
+				if _, err := db.DB().
+					ExecContext(t.Context(), `CREATE TRIGGER fail_undelivered BEFORE UPDATE ON case_attempts
+WHEN NEW.last_status='unknown' BEGIN SELECT RAISE(FAIL,'undelivered fixture'); END`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			failedAt := at.Add(2 * time.Minute)
+			if err := db.CommitSessionPromptDispatch(
+				t.Context(), workspace, "recipient", req.IdempotencyKey, failedAt,
+			); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.MarkSessionPromptAdmissionIndeterminate(
+				t.Context(), workspace, "recipient", req.IdempotencyKey, "driver refused", failedAt,
+			); err != nil {
+				t.Fatal(err)
+			}
+			if writeFails {
+				if _, err := db.DB().ExecContext(t.Context(), "DROP TRIGGER fail_undelivered"); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Cases().Maintain(t.Context(), 100); err != nil {
+					t.Fatal(err)
+				}
+			}
+			message := loadPromptedAttempt(t, db, caseID)
+			if message.Status != "unknown" || message.EndedAt != store.FormatTimestamp(failedAt) ||
+				message.Error == nil || message.Error.Detail != "driver refused" {
+				t.Fatalf("undelivered message=%+v error=%+v", message, message.Error)
+			}
+			doneAt := failedAt.Add(time.Minute)
+			if err := db.RecordCaseTurnEnd(
+				t.Context(), "recipient", req.TurnID, "completed", "", doneAt,
+			); err != nil {
+				t.Fatal(err)
+			}
+			message = loadPromptedAttempt(t, db, caseID)
+			if message.Status != "completed" || message.EndedAt != store.FormatTimestamp(doneAt) ||
+				message.Error != nil {
+				t.Fatalf("late result=%+v error=%+v", message, message.Error)
+			}
+		})
+	}
 	for _, repairFails := range []bool{false, true} {
 		name := "Should repair delegation before deleting its parent"
 		if repairFails {
@@ -99,4 +163,19 @@ func TestCaseMessageRepair(t *testing.T) {
 			}
 		})
 	}
+}
+
+func loadPromptedAttempt(t *testing.T, db *GlobalDB, caseID string) cases.AttemptRecord {
+	t.Helper()
+	snapshot, err := db.Cases().Load(t.Context(), caseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, attempt := range snapshot.Attempts {
+		if attempt.Kind == "prompted" {
+			return attempt
+		}
+	}
+	t.Fatalf("no prompted attempt in %+v", snapshot.Attempts)
+	return cases.AttemptRecord{}
 }

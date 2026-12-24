@@ -71,6 +71,16 @@ UPDATE case_attempts SET session_id = ?, whole_session = 1 WHERE subagent_id = ?
 -- name: ListCasesBySubagent :many
 SELECT DISTINCT case_id FROM case_attempts WHERE subagent_id = ?;
 
+-- name: CaseDelegationSettled :one
+SELECT EXISTS (
+ SELECT 1 FROM case_attempts a JOIN case_attempt_signals l ON l.attempt_id = a.id
+ WHERE a.subagent_id = sqlc.arg(subagent_id) AND l.rule = 'signal_keys'
+ UNION ALL
+ SELECT 1 FROM case_facts f WHERE f.kind = 'write_missing'
+ AND json_extract(f.detail, '$.transition') = 'delegation'
+ AND json_extract(f.detail, '$.source_id') = sqlc.arg(subagent_id)
+);
+
 -- name: GetCaseReport :one
 SELECT * FROM agent_instance_reports WHERE id = ?;
 

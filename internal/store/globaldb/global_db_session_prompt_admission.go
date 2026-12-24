@@ -175,6 +175,7 @@ func (g *SessionRepo) MarkSessionPromptAdmissionIndeterminate(
 			if err != nil {
 				return err
 			}
+			recordCaseMessageUndelivered(ctx, exec, admission.ID, now)
 			return sqlcgen.New(exec).FailPromptReports(ctx, admission.ID)
 		},
 	)

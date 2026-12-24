@@ -103,6 +103,11 @@ func markQueuedPromptAdmissionIndeterminate(
 	if affected != 1 {
 		return queuedPromptAdmissionCASFailure(ctx, exec, entry)
 	}
+	now, err := time.Parse(time.RFC3339Nano, nowRaw)
+	if err != nil {
+		return fmt.Errorf("store: parse queued prompt admission time: %w", err)
+	}
+	recordCaseMessageUndelivered(ctx, exec, entry.PromptAdmissionID, now)
 	return sqlcgen.New(exec).FailPromptReports(ctx, entry.PromptAdmissionID)
 }
 

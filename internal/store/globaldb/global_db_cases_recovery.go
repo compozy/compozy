@@ -177,7 +177,17 @@ func (b *caseBackfill) subagents(ctx context.Context) error {
 	}
 	for index := range rows {
 		row := &rows[index]
-		recordCaseDelegation(ctx, b.tx, row, caseAdmission{})
+		if !b.position.Complete || row.CreatedAt >= store.FormatTimestamp(b.now().Add(-48*time.Hour)) {
+			// A delegation that named its signals, or whose write failed, already has its cases. The names are
+			// not stored, so an inference here would add the cases that the caller left out.
+			settled, err := b.q.CaseDelegationSettled(ctx, row.ID)
+			if err != nil {
+				return err
+			}
+			if !settled {
+				recordCaseDelegation(ctx, b.tx, row, caseAdmission{})
+			}
+		}
 		if row.ChildSessionID.Valid {
 			recordCaseChild(ctx, b.tx, row.ID, row.ChildSessionID.String, b.now())
 		}

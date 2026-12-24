@@ -220,6 +220,10 @@ func (l *caseAttemptLoader) applyTurns(row *sqlcgen.CaseAttempt, a *cases.Attemp
 			continue
 		}
 		a.TurnID = turn.TurnID
+		if _, queued := l.queue[row.AdmissionID]; queued && turn.Outcome == goalContextStateUnknown && a.EndedAt != "" {
+			// The queue entry knows why this message was not delivered.
+			continue
+		}
 		if turn.Outcome != "" && row.Kind != caseKindDelegated &&
 			(!a.Superseded || row.LastStatus != caseStatusStalled) {
 			a.Status = turn.Outcome

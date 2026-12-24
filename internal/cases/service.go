@@ -180,6 +180,14 @@ func AssembleForAccess(source *Snapshot, access AccessFilter) (Case, error) {
 	snapshot.Outcomes = slices.DeleteFunc(slices.Clone(snapshot.Outcomes), func(o OutcomeRecord) bool {
 		return denied[o.AttemptID] || !originAllowed && o.SignalID != ""
 	})
+	if !originAllowed {
+		// The state of the case still needs the kind of a case statement. Its text belongs to the origin.
+		for i := range snapshot.Outcomes {
+			if o := &snapshot.Outcomes[i]; o.AttemptID == "" {
+				o.Note, o.Label, o.URL = "", "", ""
+			}
+		}
+	}
 	snapshot.Gaps = slices.DeleteFunc(slices.Clone(snapshot.Gaps), func(g Gap) bool {
 		return slices.ContainsFunc(g.Between, func(id string) bool { return denied[id] })
 	})

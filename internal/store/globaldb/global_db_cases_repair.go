@@ -263,7 +263,7 @@ func (r *caseRepair) delegation(
 	if err != nil {
 		return false, err
 	}
-	recordCaseDelegation(ctx, r.exec, &row, caseAdmission{})
+	recordCaseDelegation(ctx, r.exec, &row, caseAdmission{OnlyCase: fact.CaseID})
 	if row.ChildSessionID.Valid {
 		recordCaseChild(ctx, r.exec, row.ID, row.ChildSessionID.String, r.now)
 	}
