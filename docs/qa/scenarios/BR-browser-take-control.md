@@ -114,6 +114,9 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
     Verify that the page receives one release of the button and that no button stays pressed.
 21. Take control and stop. When the time ends, have the agent press the button on the visible page.
     Verify that the page registers exactly one press and that the agent keeps control.
+22. On a native page, have the agent press a button whose `mousedown` handler blocks the page for five seconds.
+    Give the action a time limit of two seconds. Move the pointer after the action ends.
+    Verify that the page receives one release, that nothing is dragged and that the shell has the keyboard.
 
 ## Check the previous desktop app with the new daemon
 

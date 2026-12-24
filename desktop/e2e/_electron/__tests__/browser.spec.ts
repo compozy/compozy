@@ -915,9 +915,10 @@ test.describe("A page that the app hosts", () => {
       const { browser, pages, product, runtime, workspaceId } = await openWorkspacePages(
         desktop,
         server,
-        "/start"
+        "/start",
+        "/other"
       );
-      const [tab = ""] = pages;
+      const [tab = "", ...others] = pages;
       const page = await showDesktopPage(product, browser, tab, "/start");
       const address = browser.getByRole("combobox", { name: "Address", exact: true });
       const visit = async (pathname: string) => {
@@ -996,6 +997,28 @@ test.describe("A page that the app hosts", () => {
       expect(saved()).toEqual(["POST /saved note=Buy+milk"]);
       await expect(dialog).toHaveCount(0);
 
+      // The operator closes the tab. The page is ready, so it can ask.
+      const [asks = ""] = others;
+      const asking = await showDesktopPage(product, browser, asks, "/other");
+      await visit("/notes");
+      await desktopPageOnScreen(product, asks, "/notes");
+      await clickPage(desktop, asking, "input");
+      await inPage<string>(desktop, asking, "document.title = 'kept'");
+      const closing = browserStripTab(browser, asks);
+      const close = async () => {
+        await closing.hover();
+        await closing.getByRole("button", { name: "Close tab" }).click();
+      };
+      await close();
+      await answer(leaving, "Stay");
+      await desktopPageOnScreen(product, asks, "/notes");
+      expect(await inPage<string>(desktop, asking, "document.title")).toBe("kept");
+      await close();
+      await answer(leaving, "Leave");
+      await expect(product.locator(`[data-browser-guest="${asks}"]`)).toHaveCount(0);
+      await expect(closing).toHaveCount(0);
+
+      await showDesktopPage(product, browser, tab, "/saved");
       await visit("/notes");
       await desktopPageOnScreen(product, tab, "/notes");
       await clickPage(desktop, page, "#alert");

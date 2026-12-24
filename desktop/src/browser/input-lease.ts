@@ -199,7 +199,8 @@ export class InputLeases {
     const release = async () => {
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
-      loan.active = false;
+      // An action that ended early did not send the release of its last press.
+      this.#stop(loan);
       await this.#giveBack(loan);
       finish();
     };
@@ -219,11 +220,16 @@ export class InputLeases {
     };
   }
 
-  #interrupt(loan: Loan, reason: LeaseEnd): void {
+  /** The page still has the keyboard now, so it gets the release of its keys. */
+  #stop(loan: Loan): void {
     if (!loan.active) return;
     loan.active = false;
-    // The page still has the keyboard now, so it gets the release of its keys.
     loan.page.releaseInput();
+  }
+
+  #interrupt(loan: Loan, reason: LeaseEnd): void {
+    if (!loan.active) return;
+    this.#stop(loan);
     void this.#giveBack(loan);
     loan.lost?.(reason);
   }

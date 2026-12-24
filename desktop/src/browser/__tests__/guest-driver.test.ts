@@ -146,6 +146,7 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
     ["Page.getFrameTree"],
     ["Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 }],
     ["Runtime.enable", {}],
+    ["Log.enable", {}],
     ["Runtime.addBinding", binding],
     [method, script],
     ["Page.setInterceptFileChooserDialog", { enabled: true }],
@@ -154,6 +155,43 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
   sendCommand.mockClear();
   await driver.call(command);
   expect(sendCommand).toHaveBeenCalledExactlyOnceWith(command.method, command.params, undefined);
+});
+
+it("reports browser errors and keeps the page settings after DevTools closes", async () => {
+  const sendCommand = vi.fn().mockResolvedValue({});
+  const { contents, emit, driver } = makeGuest(sendCommand);
+  await driver.setDisplay(false, 1);
+  const settings: [string, object][] = [
+    ["Emulation.setTouchEmulationEnabled", { enabled: true }],
+    ["Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] }],
+    ["DOM.enable", {}],
+    ["Overlay.enable", {}],
+    [
+      "Emulation.setDeviceMetricsOverride",
+      { width: 390, height: 844, mobile: true, deviceScaleFactor: 0 },
+    ],
+  ];
+  for (const [method, params] of settings)
+    await driver.call({ ...command, method, params: { ...params } });
+  contents.emit("devtools-opened");
+  sendCommand.mockClear();
+  const entry = { source: "security", level: "error", text: "Blocked a frame." };
+  sendCommand.mockImplementation(async name => {
+    if (name === "Log.enable") contents.debugger.emit("message", {}, "Log.entryAdded", { entry });
+    return {};
+  });
+  emit.mockClear();
+  const resumed = Promise.withResolvers<void>();
+  emit.mockImplementation((type, data) => {
+    if (type === "devtools" && !data.open) resumed.resolve();
+  });
+  contents.emit("devtools-closed");
+  await resumed.promise;
+  expect(emit.mock.calls).toEqual([
+    ["cdp_event", { method: "Log.entryAdded", params: { entry }, cdp_session_id: undefined }],
+    ["devtools", { open: false }],
+  ]);
+  expect(sendCommand.mock.calls.slice(-settings.length)).toEqual(settings);
 });
 
 it("keeps automation paused when the page observer cannot resume after DevTools", async () => {
@@ -1246,6 +1284,65 @@ describe("the keyboard during an agent action", () => {
     expect(keyboard()).toBe(product.id);
     await driver.call({ ...mouse, params: { type: "mousePressed", button: "left" } });
     expect(send).not.toHaveBeenCalled();
+  });
+
+  describe("an action that ends during a press", () => {
+    const press = { type: "mousePressed", button: "left" };
+    const release = { type: "mouseReleased", button: "left", buttons: 0 };
+
+    it("releases the press one time before the keyboard goes back", async () => {
+      const { driver, keyboard, page, product, send } = await openedPage();
+      send.mockReturnValueOnce(new Promise(() => {}));
+      void driver.call({ ...mouse, params: press });
+      const holders: number[] = [];
+      send.mockImplementation(async () => {
+        holders.push(keyboard());
+        return {};
+      });
+      page.end("action");
+      expect(send).toHaveBeenLastCalledWith(mouse.method, release);
+      expect(holders).toEqual([2]);
+      expect(keyboard()).toBe(product.id);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it("sends nothing more when the action sent its release", async () => {
+      const { driver, page, send } = await openedPage();
+      await driver.call({ ...mouse, params: press });
+      await driver.call({ ...mouse, params: release });
+      page.end("action");
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it("releases the press after the page dialog closes", async () => {
+      const { contents, driver, page, send } = await openedPage();
+      send.mockReturnValueOnce(new Promise(() => {}));
+      void driver.call({ ...mouse, params: press });
+      const dialog = (method: string) =>
+        contents.debugger.emit("message", {}, method, { type: "alert" });
+      dialog("Page.javascriptDialogOpening");
+      page.end("action");
+      expect(send).toHaveBeenCalledOnce();
+      dialog("Page.javascriptDialogClosed");
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send).toHaveBeenLastCalledWith(mouse.method, release);
+    });
+
+    it("completes the release before the next writer starts", async () => {
+      const { driver, emit, page, send } = await openedPage();
+      await driver.call({ ...mouse, params: press });
+      const released = Promise.withResolvers<object>();
+      send.mockReturnValueOnce(released.promise);
+      page.cancel();
+      const drained = driver.drain(2, { human: true });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(emit).not.toHaveBeenCalledWith("fence_drained", expect.anything());
+      released.resolve({});
+      await drained;
+      expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 2 });
+      expect(send).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("ends the wait at once when the call is cancelled", async () => {

@@ -96,10 +96,13 @@ export class GuestFence {
   }
 
   #end(key: string, input: HeldInput) {
-    this.#send(input.method, input.release).catch(() => {
+    const release = this.#send(input.method, input.release).catch(() => {
       // The next fence tries again if the debugger detached.
       if (!this.#held.has(key)) this.#held.set(key, input);
     });
+    // The next writer waits for the release too.
+    this.add(release);
+    void release.then(() => this.delete(release));
   }
 
   /** Ends each held press without a wait for the page, because the writer has no more time. */

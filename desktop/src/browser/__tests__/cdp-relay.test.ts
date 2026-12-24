@@ -697,14 +697,14 @@ describe("the owner of page prompts", () => {
     const f = await attached(capabilities, ({ guest }) => guest.on("-run-dialog", box));
     const report = (method: string, params: object) =>
       f.guest.debugger.emit("message", {}, method, params);
-    const call = (request_id: string, method: string, params: object = {}) =>
+    const call = (request_id: string, method: string, params: object = {}, expected_epoch = 1) =>
       f.receive({
         ...identity,
         type: "cdp_call",
         request_id,
         method,
         params,
-        expected_epoch: 1,
+        expected_epoch,
       });
     return {
       ...f,
@@ -793,6 +793,79 @@ describe("the owner of page prompts", () => {
     expect(f.guest.debugger.sendCommand).not.toHaveBeenCalled();
   });
 
+  /** The operator closes the tab. */
+  async function closing() {
+    const f = await prompts();
+    f.guest.debugger.sendCommand.mockClear();
+    f.receive({ ...identity, type: "close_page" });
+    const empty = ["Page.navigate", { url: "about:blank" }];
+    expect(f.guest.debugger.sendCommand.mock.calls).toEqual([empty]);
+    return {
+      ...f,
+      empty,
+      /** Chromium shows the empty page. */
+      commit() {
+        f.report("Page.frameStartedLoading", { frameId: "main" });
+        f.report("Page.frameNavigated", {
+          frame: { id: "main", loaderId: "empty", url: "about:blank" },
+        });
+      },
+    };
+  }
+  const detached = { ...identity, type: "detached", reason: "closed" };
+
+  it("closes a page that does not ask, and hides the empty page from the daemon", async () => {
+    const f = await closing();
+    f.report("Page.frameNavigated", {
+      frame: { id: "ad", parentId: "main", loaderId: "ad", url: "about:blank" },
+    });
+    f.commit();
+    expect(await f.next()).toMatchObject({ params: { frame: { id: "ad" } } });
+    expect(await f.next()).toEqual(detached);
+    expect(f.frames).toEqual([]);
+    expect(f.guest.close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the tab usable after Stay in a close, and asks again", async () => {
+    const f = await closing();
+    expect(f.leaves()).toBe(false);
+    expect(await f.next()).toEqual(question);
+    f.answer(false);
+    expect(await f.next()).toEqual(event(closed, { result: false, userInput: "" }));
+    expect(await f.next()).toEqual(reply("answer", {}));
+    expect(f.guest.debugger.sendCommand.mock.calls).toEqual([f.empty]);
+    // The page can still open an empty page itself.
+    f.commit();
+    expect(await f.next()).toMatchObject({ method: "Page.frameStartedLoading" });
+    expect(await f.next()).toMatchObject({ method: "Page.frameNavigated" });
+    expect(f.guest.close).not.toHaveBeenCalled();
+    f.receive({ ...identity, type: "close_page" });
+    expect(f.leaves()).toBe(false);
+    expect(await f.next()).toEqual(question);
+  });
+
+  it("closes the tab one time after Leave", async () => {
+    const f = await closing();
+    expect(f.leaves()).toBe(false);
+    expect(await f.next()).toEqual(question);
+    f.answer(true);
+    expect(await f.next()).toEqual(event(closed, { result: true, userInput: "" }));
+    expect(await f.next()).toEqual(reply("answer", { leave: "continued" }));
+    expect(f.guest.debugger.sendCommand.mock.calls).toEqual([f.empty, f.empty]);
+    expect(f.leaves()).toBe(true);
+    f.commit();
+    expect(await f.next()).toEqual(detached);
+    expect(f.frames).toEqual([]);
+  });
+
+  it("closes a page without a question while DevTools owns its debugger", async () => {
+    const f = await prompts();
+    f.guest.emit("devtools-opened");
+    expect(await f.next()).toMatchObject({ type: "devtools", open: true });
+    f.receive({ ...identity, type: "close_page" });
+    expect(await f.next()).toEqual(detached);
+  });
+
   async function permittedPage() {
     const f = await prompts();
     f.operatorTurn();
@@ -814,6 +887,28 @@ describe("the owner of page prompts", () => {
     expect(f.leaves()).toBe(true);
     f.click();
     expect(f.leaves()).toBe(false);
+  });
+
+  it.each([
+    { next: "the same agent", epoch: 1, left: true },
+    { next: "another agent", epoch: 2, left: false },
+  ])("after Leave of an agent, $next leaves without a question: $left", async ({ epoch, left }) => {
+    const f = await prompts();
+    f.receive({ ...identity, type: "turn", active: true });
+    expect(f.leaves()).toBe(false);
+    expect(await f.next()).toEqual(question);
+    f.answer(true);
+    expect(await f.next()).toMatchObject({ method: closed });
+    expect(await f.next()).toEqual(reply("answer", { leave: "repeat_action" }));
+    if (epoch > 1) {
+      f.receive({ ...identity, type: "fence_drain", epoch, active: true });
+      expect(await f.next()).toMatchObject({ type: "fence_drained", epoch });
+    }
+    const press = { type: "mousePressed", button: "left", x: 1, y: 1 };
+    f.call("press", "Input.dispatchMouseEvent", press, epoch);
+    expect(await f.next()).toEqual(reply("press", {}));
+    expect(f.leaves()).toBe(left);
+    expect(f.frames).toEqual(left ? [] : [question]);
   });
 
   it.each(["30 seconds", "a new document"])("ends the permission after %s", async end => {
@@ -1035,6 +1130,19 @@ describe("a page with a saved position", () => {
     f.guest.emit("did-navigate");
     expect(await f.next()).toEqual(reply("DOM.getDocument"));
     expect(f.guest.loadURL).not.toHaveBeenCalled();
+  });
+
+  it("restores the scroll position of the saved entry once", async () => {
+    const f = await restored();
+    const { executeJavaScript } = f.guest.mainFrame;
+    f.guest.emit("did-navigate");
+    expect(executeJavaScript).not.toHaveBeenCalled();
+    f.guest.emit("dom-ready");
+    f.guest.emit("dom-ready");
+    // A redirect to a sign-in page keeps the top of that page.
+    expect(executeJavaScript).toHaveBeenCalledExactlyOnceWith(
+      `location.href === "${site}/order" && scrollTo({"left":0,"top":800,"behavior":"instant"})`
+    );
   });
 
   it("stops the load of a server that does not answer", async () => {
