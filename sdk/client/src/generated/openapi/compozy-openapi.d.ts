@@ -10843,6 +10843,8 @@ export interface components {
       epoch: number;
       error_code?: string;
       human_action_required?: boolean;
+      /** @enum {string} */
+      leave?: "continued" | "repeat_action";
       ok: boolean;
       /** @enum {string} */
       outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
@@ -66028,7 +66030,7 @@ export interface operations {
           "application/json": components["schemas"]["BrowserError"];
         };
       };
-      /** @description Conflict. A stale prompt returns browser_stale_ref. */
+      /** @description Conflict. A stale prompt returns browser_stale_ref. Operator input can cause browser_operator_typing. */
       409: {
         headers: {
           [name: string]: unknown;

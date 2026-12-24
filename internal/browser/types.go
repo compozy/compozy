@@ -250,6 +250,8 @@ type SaveScreenshotResult struct {
 	ScreenshotPath string `json:"screenshot_path"`
 }
 type DialogResponse struct {
+	Username    string `json:"username,omitempty" sdk:"-"`
+	Password    string `json:"password,omitempty" sdk:"-"`
 	DialogID    string `json:"dialog_id,omitempty"`
 	DocumentGen uint64 `json:"document_gen,omitempty"`
 	Accept      bool   `json:"accept"`
@@ -279,6 +281,7 @@ type ActRequest struct {
 	TimeoutMS   int             `json:"timeout_ms,omitempty"`
 }
 type ActResult struct {
+	Leave               string        `json:"leave,omitempty"`
 	PopupTabID          string        `json:"popup_tab_id,omitempty"`
 	Outcome             ActionOutcome `json:"outcome,omitempty"`
 	ErrorCode           ErrorCode     `json:"error_code,omitempty"`
