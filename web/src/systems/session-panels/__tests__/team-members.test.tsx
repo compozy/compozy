@@ -203,6 +203,23 @@ describe("Team by group [UT-053]", () => {
     ).toEqual(plan.map(group => group.title));
   });
 
+  it("Should show the words of the program for a state that this Web does not know", () => {
+    const unknown = new Map([
+      ["s1-stream", "In review"],
+      ["s2-native", undefined],
+    ]);
+    const members = WORKING_RUN.members.map(member =>
+      unknown.has(member.name)
+        ? { ...member, state: "unknown" as const, stateText: unknown.get(member.name) }
+        : member
+    );
+    const { groups } = renderTeam({ ...WORKING_RUN, members });
+    const card = (name: string) => within(groups.getByRole("article", { name }));
+
+    expect(card("s1-stream").getByText("In review")).toBeVisible();
+    expect(card("s2-native").getByText("State not known")).toBeVisible();
+  });
+
   it("Should put a helper under the member that added it, and not in a card of its own", () => {
     const { groups } = renderTeam(HELPERS_RUN);
     const phone = within(groups.getByRole("region", { name: "Phone" }));

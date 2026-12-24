@@ -49,6 +49,12 @@ export const WORK_STATE_LOOK: Record<WorkState, WorkStateLook> = {
     ink: "text-subtle",
     badge: "bg-surface-2 text-fg-2",
   },
+  unknown: {
+    avatar: "idle",
+    segment: "bg-surface-2 ring-1 ring-line-strong ring-inset",
+    ink: "text-subtle",
+    badge: "bg-surface-2 text-fg-2",
+  },
   finished: {
     avatar: "idle",
     segment: "bg-success",
@@ -75,6 +81,7 @@ export const WORK_STATE_ORDER: readonly WorkState[] = [
   "failed",
   "working",
   "waiting",
+  "unknown",
   "idle",
   "ready",
   "finished",
@@ -90,11 +97,12 @@ const STATE_WORD: Record<WorkState, (locale: Locale) => string> = {
   ready: locale => m.swarm_overview_state_ready({}, { locale }),
   finished: locale => m.swarm_overview_state_finished({}, { locale }),
   closed: locale => m.swarm_overview_state_closed({}, { locale }),
+  unknown: locale => m.swarm_overview_state_unknown({}, { locale }),
 };
 
-/** The state word after a member name. */
-export function workStateWord(state: WorkState, locale: Locale): string {
-  return STATE_WORD[state](locale);
+/** The state word after a member name. `text` has the words of the program for an unknown state. */
+export function workStateWord(state: WorkState, locale: Locale, text?: string): string {
+  return (state === "unknown" && text) || STATE_WORD[state](locale);
 }
 
 const STATE_LEGEND: Record<WorkState, (locale: Locale) => string> = {
@@ -106,6 +114,7 @@ const STATE_LEGEND: Record<WorkState, (locale: Locale) => string> = {
   ready: locale => m.swarm_overview_legend_ready({}, { locale }),
   finished: locale => m.swarm_overview_legend_finished({}, { locale }),
   closed: locale => m.swarm_overview_legend_closed({}, { locale }),
+  unknown: locale => m.swarm_overview_legend_unknown({}, { locale }),
 };
 
 /** The words after a count, such as "3 working". */
@@ -131,6 +140,7 @@ export function countWorkStates(members: readonly TeamMember[]): Record<WorkStat
     ready: 0,
     finished: 0,
     closed: 0,
+    unknown: 0,
   };
   for (const member of members) {
     if (member.role === "member") counts[member.state] += 1;

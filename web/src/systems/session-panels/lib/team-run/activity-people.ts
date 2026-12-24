@@ -26,6 +26,8 @@ export interface ActivityPerson {
   task?: string;
   /** Absent for a member that left. */
   state?: WorkState;
+  /** The words of the program for an unknown state. */
+  stateText?: string;
   waitingFor?: string;
   headline?: string;
   sessionId?: string;
@@ -51,6 +53,7 @@ function personOf(
     model: member?.model,
     task: member?.task,
     state: member?.state,
+    stateText: member?.stateText,
     waitingFor: member?.waitingFor,
     headline: member?.headline,
     sessionId: member?.sessionId ?? lane?.sessionId,

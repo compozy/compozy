@@ -18,7 +18,8 @@ export type TeamReceiptState =
   | "read"
   | "not_notified"
   | "not_confirmed"
-  | "not_delivered";
+  | "not_delivered"
+  | "unknown";
 
 export interface TeamReceipt {
   member: string;

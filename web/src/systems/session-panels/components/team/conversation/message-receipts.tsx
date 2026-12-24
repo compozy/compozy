@@ -45,6 +45,7 @@ const LOOK: Record<TeamReceiptState, ReceiptLook> = {
     failed: true,
     text: m.swarm_conversation_receipt_not_delivered,
   },
+  unknown: { icon: CircleHelp, text: m.swarm_conversation_receipt_unknown },
 };
 
 /** The failed states come first, because they need the operator. */
@@ -52,6 +53,7 @@ const ORDER: readonly TeamReceiptState[] = [
   "not_delivered",
   "not_notified",
   "not_confirmed",
+  "unknown",
   "waiting_for_resume",
   "waiting",
   "read",

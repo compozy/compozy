@@ -47,8 +47,8 @@ function Branch({ mark, last, children }: { mark: ReactNode; last: boolean; chil
 function LeadBranch({ run, lead, nav, now }: TeamGroupsProps & { lead: TeamMember | undefined }) {
   const locale = useLocale();
   const timeline = run.team?.run;
-  const working = lead?.state === "working";
-  const line = (working && lead.headline) || m.swarm_team_lead_idle({}, { locale });
+  const busy = lead?.state === "working" || lead?.state === "unknown";
+  const line = (busy && lead.headline) || m.swarm_team_lead_idle({}, { locale });
   return (
     <div className="relative flex min-h-8 min-w-0 items-center gap-3">
       <div className="flex min-w-0 flex-1 flex-col">
@@ -70,7 +70,9 @@ function LeadBranch({ run, lead, nav, now }: TeamGroupsProps & { lead: TeamMembe
           spans={chartSpans(spansOf(timeline, lead.name))}
         />
       ) : null}
-      {lead ? <StateBadge live={run.state === "open"} state={lead.state} /> : null}
+      {lead ? (
+        <StateBadge live={run.state === "open"} state={lead.state} text={lead.stateText} />
+      ) : null}
     </div>
   );
 }

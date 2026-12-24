@@ -21,7 +21,7 @@ export function TaskResults({ run, nav }: { run: TeamRun; nav: TeamNav }) {
           >
             <StateMark
               className="mt-0.5"
-              label={workStateWord(member.state, locale)}
+              label={workStateWord(member.state, locale, member.stateText)}
               state={member.state}
             />
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">

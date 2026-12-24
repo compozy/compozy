@@ -144,6 +144,57 @@ describe("team run selector", () => {
     ]);
   });
 
+  it("Should keep a status and a receipt that this Web does not know apart from the known ones", () => {
+    const rows = [
+      { id: "api", title: "api", status: "in_review", secondary_state: "In review" },
+      { id: "web", title: "web", status: "in_review" },
+      { id: "docs", title: "docs", secondary_state: "Later" },
+    ];
+    const run = runOf(
+      teamTree({
+        blocks: {
+          overview: [teamTasks(3), teamList(teamGroupOf("build", rows, "Build"))],
+          messages: [
+            {
+              type: "feed",
+              role: "feed",
+              items: [
+                {
+                  number: 7,
+                  author: "operator",
+                  text: "Start",
+                  receipts: [
+                    { name: "api", state: "read" },
+                    {
+                      name: "web",
+                      state: "snoozed",
+                      cause: { code: "later", detail: "Later today" },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      })
+    );
+
+    expect(run.members.map(({ name, state, stateText }) => ({ name, state, stateText }))).toEqual([
+      { name: "api", state: "unknown", stateText: "In review" },
+      { name: "web", state: "unknown", stateText: undefined },
+      { name: "docs", state: "idle", stateText: undefined },
+    ]);
+    expect(stateSentence(run, NO_NEEDS, "en").text).toBe("Nothing needs your input right now.");
+    expect(run.conversation?.entries).toMatchObject([
+      {
+        receipts: [
+          { member: "api", state: "read" },
+          { member: "web", state: "unknown", cause: "Later today" },
+        ],
+      },
+    ]);
+  });
+
   it("Should keep the work of a member that works now without an end [UT-062]", () => {
     const timeline: PanelBlock = {
       type: "timeline",

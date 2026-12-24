@@ -70,7 +70,7 @@ export function TeamTimelineRow({
         spans={chartSpans(spans)}
       />
       <StateMark
-        label={workStateWord(state, locale)}
+        label={workStateWord(state, locale, member.stateText)}
         live={run.state === "open" && moment === null}
         state={state}
       />

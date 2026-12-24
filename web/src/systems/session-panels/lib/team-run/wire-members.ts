@@ -27,12 +27,14 @@ export interface WireTeam {
 
 function memberOfRow(row: PanelRow, groupId: string | undefined, context: WireContext): TeamMember {
   const lead = groupId === LEAD_GROUP_ID || row.id === LEAD_GROUP_ID;
+  const state = workStateOf(row.status);
   return {
     name: row.id,
     role: lead ? "lead" : "member",
     groupId: lead ? undefined : groupId || undefined,
     parent: row.parent || undefined,
-    state: workStateOf(row.status),
+    state,
+    stateText: state === "unknown" ? row.secondary_state || undefined : undefined,
     task: row.subtitle ?? "",
     headline: row.headline || undefined,
     since: timeOf(row.since),

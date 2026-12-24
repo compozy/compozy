@@ -68,7 +68,7 @@ const RECEIPT_STATES: ReadonlySet<string> = new Set<TeamReceiptState>([
 function receiptsOf(item: PanelItem): readonly TeamReceipt[] {
   return (item.receipts ?? []).map(({ name, state, cause }) => ({
     member: name,
-    state: RECEIPT_STATES.has(state) ? (state as TeamReceiptState) : "waiting",
+    state: RECEIPT_STATES.has(state) ? (state as TeamReceiptState) : "unknown",
     cause: cause?.detail || cause?.code,
   }));
 }
