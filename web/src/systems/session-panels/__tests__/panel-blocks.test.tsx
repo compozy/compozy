@@ -1265,6 +1265,40 @@ describe("panel tab selection", () => {
 });
 
 describe("standard panel", () => {
+  it("Should keep the text of each composer in its own tab when they share an action ID", async () => {
+    const thread = (id: string): PanelBlock => ({
+      type: "composer",
+      id: `composer-${id}`,
+      submit: {
+        field: "text",
+        action: {
+          id: "reply",
+          label: "Reply",
+          tool: "ext__release_checks__reply",
+          input: { thread: id },
+          fields: ["text"],
+        },
+      },
+    });
+    const host = renderHost(
+      {
+        protocol_version: 1,
+        tabs: [
+          { id: "a", title: "Thread A", blocks: [thread("a")] },
+          { id: "b", title: "Thread B", blocks: [thread("b")] },
+        ],
+      },
+      "a"
+    );
+    fireEvent.change(await screen.findByRole("textbox"), { target: { value: "Only for A" } });
+
+    host.showTab("b");
+    expect(screen.getByRole("textbox")).toHaveValue("");
+
+    host.showTab("a");
+    expect(screen.getByRole("textbox")).toHaveValue("Only for A");
+  });
+
   it.each([
     FIXTURE_PANEL,
     { ...FIXTURE_PANEL, id: "ext.swarm.swarm", extension: "swarm", title: "Swarm" },

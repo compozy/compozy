@@ -30,6 +30,16 @@ export function teamDraftKey(swarmId: string, to: string | undefined): string {
   return JSON.stringify([swarmId, to ?? null]);
 }
 
+/** Where a standard composer is. A composer below the tabs has no tab, so each tab shows its text. */
+export function draftPlace(headerId: string | undefined, tabId?: string): string {
+  return JSON.stringify([headerId ?? null, tabId ?? null]);
+}
+
+/** The key of a standard composer. Two composers can use one action ID, for example `reply`. */
+export function composerDraftKey(place: string, blockId?: string, actionId?: string): string {
+  return JSON.stringify([place, blockId ?? null, actionId ?? null]);
+}
+
 /** The unsent texts of one open panel. They live as long as the panel, and no other place has them. */
 export const panelDraftsLogic = createStoreLogic({
   context: (): PanelDraftsState => ({ drafts: {}, recipients: {}, edits: 0 }),
