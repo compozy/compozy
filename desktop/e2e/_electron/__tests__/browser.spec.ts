@@ -14,7 +14,13 @@ import {
   typeAtFocus,
 } from "../browser-agents";
 import { choosePageMenuItem, clickPage, showDesktopPage } from "../browser-guest";
-import { foreground, openWorkspacePages, reviewer, shopper } from "../browser-pages";
+import {
+  foreground,
+  openSessionPage,
+  openWorkspacePages,
+  reviewer,
+  shopper,
+} from "../browser-pages";
 import { expect, test, type DesktopInstance } from "../fixtures";
 import { completeOnboarding, ensureProjectWorkspaceID } from "../helpers";
 import {
@@ -397,12 +403,17 @@ test.describe("Agent work beside the operator", () => {
 
 test.describe("A page that the app hosts", () => {
   let site: BrowserTestSite;
+  let agents: BrowserAgent[] = [];
 
   test.describe.configure({ timeout: 240_000 });
   test.beforeEach(async () => {
+    agents = [];
     site = await startBrowserTestSite();
   });
-  test.afterEach(() => site.close());
+  test.afterEach(async () => {
+    await Promise.all(agents.map(agent => agent.close()));
+    await site.close();
+  });
 
   /** Runs a script in the page and returns its result. */
   const inPage = <T>(desktop: DesktopInstance, contentsId: number, script: string): Promise<T> =>
@@ -559,5 +570,153 @@ test.describe("A page that the app hosts", () => {
     expect(await selecting()).toBe(false);
     // The page did not get the key.
     expect(await inPage(desktop, page, "document.title")).toBe("invoice");
+  });
+
+  // Q-3. An agent can type in a page of the app only while the page has the keyboard, because
+  // Chromium sends the keys of the debugger to the frame that has the focus in the window. This
+  // test uses no lease of the app. It proves that Chromium permits one.
+  test("gives the keyboard to a page for the agent and returns it with each key of the operator", async ({
+    launchDesktop,
+  }, testInfo) => {
+    site.serve("/form", `<input>`);
+    const { composer, desktop, page, product, subagent, tabId } = await openSessionPage(
+      launchDesktop,
+      { site, agents },
+      "/form"
+    );
+    const available = { tab_id: tabId, control_available: true, timeout_ms: 45_000 };
+    toolOutput(await subagent.call("wait", available));
+    // The shell makes the page inert for the operator while the agent uses it.
+    toolOutput(await subagent.call("act", { tab_id: tabId, action: "click", selector: "input" }));
+    await expect(product.locator(`[data-browser-guest="${tabId}"]`)).toHaveAttribute("inert", "");
+    await focusProduct(desktop, product);
+    await composer.click();
+    await expect(composer).toBeFocused();
+
+    const result = await desktop.app.evaluate(
+      async ({ webContents }, { contentsId, tab }) => {
+        const guest = webContents.fromId(contentsId);
+        const shell = guest?.hostWebContents;
+        if (!guest || !shell) throw new Error("The page has no contents.");
+        const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+        // A page has a focused frame only when the keys of its window go to it. `isFocused()` is
+        // also true while a field of the shell has the keyboard.
+        const pageHasKeys = () => guest.focusedFrame !== null;
+        const keysGoTo = async (target: "page" | "shell") => {
+          const start = performance.now();
+          while (pageHasKeys() !== (target === "page")) {
+            if (performance.now() - start > 5000)
+              throw new Error(`The keyboard did not go to the ${target}.`);
+            await pause(1);
+          }
+          return performance.now() - start;
+        };
+        const give = async () => {
+          await shell.executeJavaScript(`{
+            window.operatorField = document.activeElement;
+            document.querySelector('[data-browser-guest="${tab}"] webview').focus();
+          }`);
+          return keysGoTo("page");
+        };
+        const giveBack = async () => {
+          await shell.executeJavaScript("window.operatorField.focus()");
+          return keysGoTo("shell");
+        };
+        const command = (method: string, params: object) =>
+          guest.debugger.sendCommand(method, params);
+        const insert = (text: string) => command("Input.insertText", { text });
+        const field = (): Promise<string> =>
+          guest.executeJavaScript("document.querySelector('input').value");
+        // The keyboard gives one key as two events, and Chromium finds the target for each.
+        const press = (key: string) => {
+          for (const type of ["keyDown", "char", "keyUp"] as const)
+            (pageHasKeys() ? guest : shell).sendInputEvent({ type, keyCode: key });
+        };
+        let typed = "";
+        const type = async (count: number) => {
+          for (let index = 0; index < count; index++) {
+            const key = String.fromCharCode(97 + (typed.length % 26));
+            typed += key;
+            press(key);
+            await pause(15);
+          }
+        };
+        const times: number[] = [];
+        const fields: string[] = [];
+
+        // The app returns the keyboard while the last command of the agent is on its way.
+        for (let round = 0; round < 10; round++) {
+          times.push(await give());
+          await command("Input.dispatchKeyEvent", { type: "rawKeyDown", commands: ["selectAll"] });
+          await command("Input.dispatchKeyEvent", { type: "keyUp" });
+          const last = insert(`${round}`);
+          times.push((await Promise.all([giveBack(), last]))[0]);
+          await type(3);
+          fields.push(await field());
+        }
+
+        // The operator starts to type while the agent types.
+        const late: string[] = [];
+        for (let round = 0; round < 10; round++) {
+          await give();
+          const held: string[] = [];
+          let returned: Promise<unknown> | undefined;
+          let open = false;
+          const stop = (event: Electron.Event, input: Electron.Input) => {
+            if (open) return;
+            event.preventDefault();
+            if (input.type !== "keyDown") return;
+            held.push(input.key);
+            returned ??= giveBack().then(ms => {
+              times.push(ms);
+              open = true;
+              for (const key of held)
+                for (const type of ["keyDown", "char", "keyUp"] as const)
+                  shell.sendInputEvent({ type, keyCode: key });
+            });
+          };
+          // The shell can get the next key before its field has the focus again.
+          const watch = (event: Electron.Event, input: Electron.Input) => {
+            if (returned) stop(event, input);
+          };
+          guest.prependListener("before-input-event", stop);
+          shell.prependListener("before-input-event", watch);
+          try {
+            const operator = pause(20 + round * 3).then(() => type(12));
+            while (!returned) {
+              await insert("1");
+              if (returned) break;
+              await command("Input.dispatchKeyEvent", { type: "keyDown", key: "2", text: "2" });
+              await command("Input.dispatchKeyEvent", { type: "keyUp", key: "2" });
+            }
+            await returned;
+            const before = await field();
+            await operator;
+            if ((await field()) !== before) late.push(`${before} ${await field()}`);
+          } finally {
+            guest.removeListener("before-input-event", stop);
+            shell.removeListener("before-input-event", watch);
+          }
+        }
+        const page = await field();
+        const inert = await shell.executeJavaScript(
+          `document.querySelector('[data-browser-guest="${tab}"]').inert`
+        );
+        return { fields, inert, late, page, slowest: Math.max(...times), typed };
+      },
+      { contentsId: page, tab: tabId }
+    );
+    const received = await composer.textContent();
+    await testInfo.attach("keyboard-return.json", {
+      body: JSON.stringify({ ...result, received }, null, 2),
+      contentType: "application/json",
+    });
+    expect(result.inert).toBe(true);
+    // The agent text of each round is complete, and no key of the operator is in the page.
+    expect(result.fields).toEqual(Array.from({ length: 10 }, (_, round) => `${round}`));
+    expect(result.page).toMatch(/^9[12]+$/u);
+    expect(result.late).toEqual([]);
+    expect(received).toBe(result.typed);
+    expect(result.slowest).toBeLessThan(250);
   });
 });
