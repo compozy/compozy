@@ -604,34 +604,53 @@ describe("BrowserSettingsPage", () => {
     }
   );
 
-  it("Should finish only the open removals with Try again, so a later import stays", async () => {
-    const success = vi.spyOn(toast, "success");
-    const { user, writes } = renderPage({
-      logins: importedLoginStatusFixture({
-        waiting_destinations: [agentsJar],
-        removing_destinations: [desktopJar, agentsJar],
-        failed_destinations: [agentsJar],
-      }),
-      retried: [{ ...removal, waiting_destinations: [desktopJar, agentsJar] }, removal],
-    });
-    expect(await screen.findByText(/^Agents: the imported logins arrive/)).toBeInTheDocument();
-    const open = /^Default \(this computer\): the browser deletes the removed logins/;
-    expect(screen.getByText(open)).toBeInTheDocument();
-    expect(screen.getByText("Could not remove the imported logins from Agents.")).toBeVisible();
+  it.each([
+    [
+      "that a browser refused",
+      [desktopJar, agentsJar],
+      [agentsJar],
+      [
+        /^Default \(this computer\): the browser deletes the removed logins/,
+        /^Could not remove the imported logins from Agents\.$/,
+      ],
+    ],
+    [
+      "that no browser refused since the start",
+      [agentsJar],
+      [],
+      [/^Agents: the browser deletes the removed logins/],
+    ],
+  ] as const)(
+    "Should finish only an open removal %s with Try again, so a later import stays",
+    async (_name, removing, failed, notes) => {
+      const success = vi.spyOn(toast, "success");
+      const { user, writes } = renderPage({
+        logins: importedLoginStatusFixture({
+          waiting_destinations: [agentsJar],
+          removing_destinations: [...removing],
+          failed_destinations: [...failed],
+        }),
+        retried: [{ ...removal, waiting_destinations: [...removing] }, removal],
+      });
+      expect(await screen.findByText(/^Agents: the imported logins arrive/)).toBeInTheDocument();
+      for (const note of notes) expect(screen.getByText(note)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText(/^Agents: no page was open/)).toBeInTheDocument();
-    expect(success).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText(/^Agents: no page was open/)).toBeInTheDocument();
+      expect(success).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(success).toHaveBeenCalledExactlyOnceWith("Imported logins removed"));
-    expect(screen.queryByText(/Could not remove/)).toBeNull();
-    expect(screen.queryByText(open)).toBeNull();
-    expect(screen.getByRole("switch", { name: "Keep in sync" })).toBeChecked();
-    expect(writes.map(({ method, path }) => [method, path])).toEqual([
-      ["DELETE", loginsPath],
-      ["DELETE", loginsPath],
-    ]);
-    for (const { params } of writes) expect(params.get("outstanding")).toBe("true");
-  });
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() =>
+        expect(success).toHaveBeenCalledExactlyOnceWith("Imported logins removed")
+      );
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      for (const note of notes) expect(screen.queryByText(note)).toBeNull();
+      expect(screen.getByRole("switch", { name: "Keep in sync" })).toBeChecked();
+      expect(writes.map(({ method, path }) => [method, path])).toEqual([
+        ["DELETE", loginsPath],
+        ["DELETE", loginsPath],
+      ]);
+      for (const { params } of writes) expect(params.get("outstanding")).toBe("true");
+    }
+  );
 });

@@ -125,8 +125,9 @@ Cada perfil do navegador que recebeu esses logins os perde, e a sincronização 
 Um perfil do navegador que não está em uso os perde antes de carregar a próxima página.
 Um site pode guardar outros dados fora dos cookies. Para removê-los, use **Limpar cookies e cache**.
 
-Se um navegador recusar a remoção, **Configurações → Navegador** mostra o perfil do navegador. Novas páginas desse perfil não abrem até a remoção terminar.
-Selecione **Tentar de novo** ou use `compozy browser logins remove --outstanding --yes`. As duas opções terminam somente as remoções abertas e mantêm uma importação posterior.
+Se um navegador recusar a remoção, novas páginas desse perfil do navegador não abrem até a remoção terminar.
+Enquanto uma remoção estiver aberta, **Configurações → Navegador** mostra o perfil do navegador e **Tentar de novo**.
+Selecione essa ação ou use `compozy browser logins remove --outstanding --yes`. As duas opções terminam somente as remoções abertas e mantêm uma importação posterior.
 Se esse perfil não tiver uma página aberta, a próxima página que abrir tenta remover de novo.
 
 O macOS mantém seu **Sempre Permitir** depois da remoção. Para encerrar esse acesso, abra o **Acesso às Chaves** e encontre **Chrome Safe Storage**.

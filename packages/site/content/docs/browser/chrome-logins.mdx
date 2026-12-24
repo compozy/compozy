@@ -125,8 +125,9 @@ Each browser profile that received these logins loses them, and the sync ends. C
 A browser profile that is not in use loses them before its next page loads.
 A site can keep other data outside its cookies. To remove it, use **Clear cookies and cache**.
 
-If a browser refuses the removal, **Settings → Browser** names its browser profile. New pages of that profile do not open until the removal is complete.
-Select **Try again**, or use `compozy browser logins remove --outstanding --yes`. Both finish only the open removals and keep a later import.
+If a browser refuses the removal, new pages of its browser profile do not open until the removal is complete.
+While a removal is open, **Settings → Browser** names the browser profile and shows **Try again**.
+Select it, or use `compozy browser logins remove --outstanding --yes`. Both finish only the open removals and keep a later import.
 If that profile has no open page, the next page that opens tries the removal again.
 
 macOS remembers your **Always Allow** after the removal. To end this access, open **Keychain Access** and find **Chrome Safe Storage**.

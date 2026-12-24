@@ -129,6 +129,17 @@ export const LoginsWaiting: Story = {
 
 const agentsJar = { browser_profile: "compozy_agents", runtime: "headless" } as const;
 
+/** No browser refused the removal since the start of the daemon. The operator can still retry it. */
+export const LoginsRemoving: Story = {
+  parameters: settings(
+    loginStatusFixture({
+      offer: false,
+      removing_destinations: [agentsJar],
+      failed_destinations: [],
+    })
+  ),
+};
+
 /** One browser refused the removal. The other one deletes the logins before its next page. */
 export const LoginsNotRemoved: Story = {
   parameters: settings(

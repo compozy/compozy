@@ -91,6 +91,7 @@ Browser login import · US-001 to US-003 · US-005 to US-007 · E2E-001 to E2E-0
 7. With a test browser that refuses to delete cookies, remove the logins while a page of **Agents** is open.
    Verify that Settings names **Agents** with **Try again**. Open a new page there. Expect `browser_login_removal_pending`.
    As an agent, expect the same code and a message that names the operator.
+   Restart the daemon. Verify that Settings still names **Agents** with **Try again**.
 8. Import a different site. Verify that Settings shows the waiting import and the open removal on separate lines.
    Let the browser delete cookies again, then select **Try again**. Verify that the removal ends and that the later import stays.
 9. Repeat step 8 with `compozy browser logins remove --outstanding --yes`. Run it again and expect a success with no browser named.

@@ -251,6 +251,7 @@ function useLoginRemoval(
     mutationFn: () => browserLoginsApi.finishRemoval(scope, proof()),
     onSettled,
   });
+  const removing = status?.removing_destinations ?? [];
   const failed = status?.failed_destinations ?? [];
   return {
     pending: remove.isPending,
@@ -258,7 +259,7 @@ function useLoginRemoval(
     /** The browser refused the removal here. */
     failed,
     /** The removal happens here before the next page loads. */
-    open: (status?.removing_destinations ?? []).filter(jar => !holds(failed, jar)),
+    open: removing.filter(jar => !holds(failed, jar)),
     run: (onRemoved?: (result: BrowserLoginRemoval) => void) =>
       remove.mutate(undefined, { onSuccess: onRemoved }),
     clear: () => remove.reset(),
@@ -266,8 +267,10 @@ function useLoginRemoval(
     retry: {
       pending: retry.isPending,
       failure: loginImportFailure(retry.error),
-      /** Without an open page the last retry could not reach the browser. */
-      unreached: failed.filter(jar => holds(retry.data?.waiting_destinations ?? [], jar)),
+      /** Without an open page the last retry could not reach the browser. A refusal comes first. */
+      unreached: (failed.length ? failed : removing).filter(jar =>
+        holds(retry.data?.waiting_destinations ?? [], jar)
+      ),
       run: (onAnswer: (result: BrowserLoginRemoval) => void) =>
         retry.mutate(undefined, { onSuccess: onAnswer }),
     },

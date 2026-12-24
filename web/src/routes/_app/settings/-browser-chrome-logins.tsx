@@ -363,51 +363,64 @@ function DestinationNotes({
           )}
         </p>
       )}
-      {open.length > 0 && (
-        <p className="text-form-label text-muted-foreground">
-          {m.web_routes_chrome_logins_removing(
-            { destinations: destinationNames(open, locale) },
-            { locale }
-          )}
-        </p>
-      )}
-      {failed.length > 0 && <RefusedRemoval removal={login.removal} />}
+      <OpenRemoval removal={login.removal} />
     </div>
   );
 }
 
-function RefusedRemoval({ removal }: { removal: BrowserLoginImport["removal"] }) {
+/** Each open removal offers a retry, also after a restart. A refusal changes only the text. */
+function OpenRemoval({ removal }: { removal: BrowserLoginImport["removal"] }) {
   const locale = useLocale();
-  const { failed, retry } = removal;
-  return (
-    <Alert variant="destructive">
-      <AlertCircle aria-hidden />
-      <AlertTitle>
-        {m.web_routes_chrome_logins_not_removed(
-          { destinations: destinationNames(failed, locale) },
+  const { failed, open, retry } = removal;
+  if (!open.length && !failed.length) return null;
+  const refused = failed.length > 0;
+  const unreached =
+    retry.unreached.length > 0
+      ? m.web_routes_chrome_logins_not_reached(
+          { destinations: destinationNames(retry.unreached, locale) },
           { locale }
-        )}
-      </AlertTitle>
-      {retry.failure ? (
-        <AlertDescription>{loginImportFailureText(retry.failure, locale)}</AlertDescription>
-      ) : retry.unreached.length > 0 ? (
-        <AlertDescription>
-          {m.web_routes_chrome_logins_not_reached(
-            { destinations: destinationNames(retry.unreached, locale) },
-            { locale }
-          )}
-        </AlertDescription>
-      ) : null}
-      <AlertActions>
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={removal.pending || retry.pending}
-          onClick={() => retry.run(result => reportRemoved(result, locale))}
-        >
-          {m.web_routes_try_again({}, { locale })}
-        </Button>
-      </AlertActions>
-    </Alert>
+        )
+      : undefined;
+  const answer = retry.failure ? loginImportFailureText(retry.failure, locale) : unreached;
+  const tryAgain = (
+    <Button
+      size="sm"
+      variant="secondary"
+      disabled={removal.pending || retry.pending}
+      onClick={() => retry.run(result => reportRemoved(result, locale))}
+    >
+      {m.web_routes_try_again({}, { locale })}
+    </Button>
+  );
+  return (
+    <>
+      {open.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <p className="text-form-label text-muted-foreground">
+            {(!refused && unreached) ||
+              m.web_routes_chrome_logins_removing(
+                { destinations: destinationNames(open, locale) },
+                { locale }
+              )}
+          </p>
+          {!refused && tryAgain}
+        </div>
+      )}
+      {refused ? (
+        <Alert variant="destructive">
+          <AlertCircle aria-hidden />
+          <AlertTitle>
+            {m.web_routes_chrome_logins_not_removed(
+              { destinations: destinationNames(failed, locale) },
+              { locale }
+            )}
+          </AlertTitle>
+          {answer && <AlertDescription>{answer}</AlertDescription>}
+          <AlertActions>{tryAgain}</AlertActions>
+        </Alert>
+      ) : (
+        <BrowserLoginImportFailureAlert failure={retry.failure} />
+      )}
+    </>
   );
 }
