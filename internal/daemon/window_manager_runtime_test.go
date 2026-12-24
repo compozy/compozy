@@ -24,6 +24,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/deadentity"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil"
@@ -1567,6 +1568,62 @@ func TestWindowManagerBootTerminals(t *testing.T) {
 			windowmanager.ErrUnavailable,
 		) {
 			t.Fatalf("workspace unregistration error=%v, want unavailable", err)
+		}
+	})
+
+	t.Run("Should close deleted session windows after a partition with a missing root", func(t *testing.T) {
+		t.Parallel()
+		f := newDaemonWindowManagerFixture(t)
+		ctx := t.Context()
+		secondRoot := filepath.Join(t.TempDir(), "second")
+		if err := os.MkdirAll(secondRoot, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		second, err := f.resolver.Register(ctx, workspacepkg.RegisterOptions{RootDir: secondRoot, Name: "second"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The sweep visits partitions in identifier order, so the first one loses its root.
+		offline, healthy := f.workspace, second
+		if healthy.ID < offline.ID {
+			offline, healthy = healthy, offline
+		}
+		sessionID := "session-deleted"
+		for _, id := range []string{offline.ID, healthy.ID} {
+			partition := windowmanager.WorkspaceID(id)
+			snapshot, err := f.manager.Snapshot(ctx, partition)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.manager.Execute(ctx, windowmanager.CommandRequest{
+				WorkspaceID: partition, ExpectedRevision: snapshot.Revision,
+				Payload: windowmanager.OpenWindowCommand{Window: windowmanager.WindowSpec{
+					ID: "deleted-window", App: "session", InstanceKey: &sessionID,
+					Route: windowmanager.RouteIntent{
+						Pathname: "/session/" + sessionID, Search: windowmanager.RouteSearch{},
+					},
+					DesktopID: snapshot.Desktops[0].ID,
+				}},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		renameBootTestWorkspace(t, offline.RootDir)
+
+		reconciler := &windowManagerSessionReconciler{registry: f.registry}
+		reconciler.SetReady()
+		err = reconciler.ReconcileDeletedSession(ctx, testWindowManagerProfileID, "", sessionID)
+		if !errors.Is(err, session.ErrWindowPartitionsUnavailable) || !workspacepkg.IsRootUnavailable(err) {
+			t.Fatalf("ReconcileDeletedSession() error = %v, want an unavailable partition with a missing root", err)
+		}
+		snapshot, err := f.manager.Snapshot(ctx, windowmanager.WorkspaceID(healthy.ID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, window := range snapshot.Windows {
+			if window.InstanceKey != nil && *window.InstanceKey == sessionID {
+				t.Fatal("deleted session window survived behind a partition with a missing root")
+			}
 		}
 	})
 

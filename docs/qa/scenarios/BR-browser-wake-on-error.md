@@ -28,6 +28,8 @@ Integrated Browser · S10 · US-016 · IT-016 · UT-035
 8. Select the warning filter with a limit of 100. Check that the page contains exactly 100 warnings.
 9. Emit another warning. Resume from `next_after_seq`. Check that only the new warning appears.
 10. Emit one console error. Confirm that the watch wakes its owner once.
-11. Restart the daemon with a watch pending. Confirm the resumed owner receives `browser_unavailable`.
+11. Set a new `console_error` watch. Throw one uncaught timer exception. Confirm one wake and one redacted stack.
+12. Reject a promise. Confirm `source: "rejection"`. Load a missing image. Confirm only one network entry for that request.
+13. Restart the daemon with a watch pending. Confirm the resumed owner receives `browser_unavailable`.
 
 2026-12-19 · Local scope. TestBrowserMonitors ran. The fixture generated a console error. No managed session received a live wake.

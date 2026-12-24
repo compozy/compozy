@@ -57,16 +57,18 @@ func (c *SessionControl) bindPage(t *liveTab) {
 	}
 }
 
-func (c *SessionControl) documentChanged(loader string) {
+func (c *SessionControl) documentChanged(loader string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.page.menu = nil
 	c.cancelShortcutLocked()
-	if loader == "" || loader != c.page.document {
-		c.page.document = loader
-		c.page.typed = false
-		c.page.gestures = documentGestures{}
+	if loader != "" && loader == c.page.document {
+		return false
 	}
+	c.page.document = loader
+	c.page.typed = false
+	c.page.gestures = documentGestures{}
+	return true
 }
 
 // A child frame can navigate without changing the main document or control epoch.

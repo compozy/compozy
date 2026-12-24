@@ -2,19 +2,22 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Surface } from "@compozy/ui";
 import { fn } from "storybook/test";
 
-import { stripFixtures } from "../../mocks/browser-window-fixtures";
+import { chipFixtures, stripFixtures } from "../../mocks/browser-window-fixtures";
+import { BrowserControlChip } from "../browser-control-chip";
 import { BrowserControlLayer } from "../browser-control-layer";
 import { BrowserControlStrip } from "../browser-control-strip";
+import type { BrowserChipProps } from "../../hooks/use-browser-control-state";
 
 const meta: Meta<typeof BrowserControlStrip> = {
   title: "systems/browser/components/BrowserControlStrip",
   component: BrowserControlStrip,
-  args: { state: "idle", agent: "Checkout reviewer", onAction: fn(), onCancel: fn() },
+  args: { ...stripFixtures.login, agent: "Checkout reviewer", onAction: fn(), onCancel: fn() },
   parameters: {
     layout: "fullscreen",
     docs: {
       description: {
-        component: "Who has control of the page, and the one action that moves it.",
+        component:
+          "What needs a decision above the page, and who has control of the page in the toolbar.",
       },
     },
   },
@@ -23,16 +26,28 @@ const meta: Meta<typeof BrowserControlStrip> = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const AgentHasControl: Story = { args: stripFixtures.passive };
+const chip = (props: BrowserChipProps): Story => ({
+  render: () => (
+    <div className="@container/browser-bar flex h-10 w-full items-center px-3">
+      <BrowserControlChip chip={{ ...props, onAction: props.onAction && fn() }} />
+    </div>
+  ),
+});
 
-export const YouHaveControl: Story = { args: stripFixtures.you };
+export const AgentHasControl = chip(chipFixtures.passive);
+
+export const YouHaveControl = chip(chipFixtures.you);
 
 /** The agent waits for the page until the operator returns the control. */
-export const AgentWaits: Story = { args: stripFixtures.waiting };
+export const AgentWaits = chip(chipFixtures.waiting);
 
-export const SignIn: Story = { args: stripFixtures.login };
+export const ReadOnly = chip(chipFixtures.viewer);
 
-export const ReadOnly: Story = { args: stripFixtures.viewer };
+export const AnotherPersonHasControl = chip(chipFixtures["other-person"]);
+
+export const SignIn: Story = {};
+
+export const DevToolsOpen: Story = { args: stripFixtures.devtools };
 
 /** A press on a page that an agent controls offers Take control at the pointer. */
 export const TakeControlAtThePointer: Story = {

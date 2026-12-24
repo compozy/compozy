@@ -4,18 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError } from "../adapters/browser-http";
-import { browserLocation } from "../lib/browser-address";
 import type { BrowserWireInput } from "../lib/browser-wire-client";
 import { browserKeys } from "../lib/query-keys";
 import type { BrowserScope, BrowserTab } from "../types";
-import { useBrowserTabs } from "./use-browser-tabs";
 
 export interface BrowserPagePromptOptions {
   tab: BrowserTab;
   scope: BrowserScope;
   send?: (input: BrowserWireInput) => boolean;
   onFirstPress?: () => Promise<boolean>;
-  onOpenTab?: (tabId: string) => void;
+  /** The page permits one exit, and the operator must repeat the action that started it. */
+  onRepeatAction?: (tab: BrowserTab) => void;
   onRefresh: () => void;
 }
 
@@ -26,8 +25,6 @@ const failureMessages = {
   controlChanged: m.browser_control_changed,
   uploadFailed: m.browser_the_page_did_not_accept_the_files_try,
   disconnected: m.browser_the_page_disconnected_try_again,
-  openFailed: m.browser_could_not_open_a_streamed_tab_try_again,
-  installing: m.browser_the_streamed_browser_is_installing_try_again_when,
   multipleFiles: m.browser_choose_one_file,
   filesRefused: m.browser_the_page_did_not_accept_the_files,
 };
@@ -84,16 +81,16 @@ export function useBrowserPagePrompt({
   tab,
   send,
   onFirstPress,
-  onOpenTab,
+  onRepeatAction,
   onRefresh,
 }: BrowserPagePromptOptions) {
   const locale = useLocale();
 
   const client = useQueryClient();
-  const { open } = useBrowserTabs(scope, false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<PromptFailure>();
   const submitted = useRef(false);
+  const repeats = useRef(false);
   const waitForTimeout = useDialogTimeout();
   const dialog = tab.pending_dialog;
   const identity = dialog && dialogIdentity(dialog);
@@ -101,7 +98,6 @@ export function useBrowserPagePrompt({
   const chooser = tab.pending_file_choosers?.[0];
   const auth = Boolean(dialog && ["basic", "digest", "http_auth"].includes(dialog.type));
   const sendDialog = auth ? send : undefined;
-  const challenge = auth && dialog ? browserLocation(dialog.message).href : "";
   const queryKey = browserKeys.tab(scope, tab.tab_id);
 
   async function submit(work: () => Promise<PromptFailure | undefined>) {
@@ -126,8 +122,9 @@ export function useBrowserPagePrompt({
         { queryKey, exact: true },
         { throwOnError: true, cancelRefetch: !sendDialog }
       );
-      const next = client.getQueryData<BrowserTab>(queryKey)?.pending_dialog;
-      if (dialog && sameDialog(dialog, next)) setFailure("refused");
+      const next = client.getQueryData<BrowserTab>(queryKey);
+      if (dialog && sameDialog(dialog, next?.pending_dialog)) setFailure("refused");
+      else if (next && repeats.current) onRepeatAction?.(next);
     } catch (cause) {
       if (cause instanceof BrowserApiError && cause.status === 409) {
         onRefresh();
@@ -145,39 +142,26 @@ export function useBrowserPagePrompt({
     if (!dialog || !identity) return "stale";
     const value = (name: string) => String(form?.get(name) ?? "");
     const fields = { ...identity, accept: Boolean(form), prompt_text: value("prompt") };
-    if (sendDialog) {
+    const credentials =
+      auth && form ? { username: value("username"), password: value("password") } : undefined;
+    if (auth) {
       const current = client.getQueryData<BrowserTab>(queryKey);
       if (current && !sameDialog(dialog, current.pending_dialog)) return "stale";
+    }
+    if (sendDialog) {
       const sent = sendDialog({
         type: "dialog",
         ...fields,
-        username: value("username"),
-        password: value("password"),
+        username: "",
+        password: "",
+        ...credentials,
       });
       return sent ? undefined : "disconnected";
     }
-    const result = await browserApi.answerDialog(scope, tab.tab_id, fields);
+    // A native page has no stream, so its credentials go with the answer.
+    const result = await browserApi.answerDialog(scope, tab.tab_id, { ...fields, ...credentials });
+    repeats.current = result.leave === "repeat_action";
     return result.ok ? undefined : "refused";
-  }
-
-  async function openStreamed(): Promise<PromptFailure | undefined> {
-    if (!onOpenTab || !challenge) return "stale";
-    // The current profile holds a desktop lease. Leave its tabs and storage in place.
-    const result = await open
-      .mutateAsync({
-        url: challenge,
-        browser_profile: "incognito",
-        ephemeral: true,
-        reuse_existing: false,
-        reveal: true,
-        runtime: "headless",
-        viewport: tab.viewport,
-      })
-      .catch(() => undefined);
-    if (!result) return "openFailed";
-    if (!("tab_id" in result)) return "installing";
-    onOpenTab(result.tab_id);
-    return respond();
   }
 
   async function upload(files: File[]): Promise<PromptFailure | undefined> {
@@ -199,7 +183,33 @@ export function useBrowserPagePrompt({
     busy: busy || visibleFailure === "stale",
     error: visibleFailure ? failureMessages[visibleFailure]({}, { locale }) : undefined,
     answer: (form?: FormData) => void submit(() => respond(form)),
-    onOpenStreamed: onOpenTab && challenge && !send ? () => void submit(openStreamed) : undefined,
     upload: (files: File[]) => void submit(() => upload(files)),
+  };
+}
+
+/** How long a page permits the exit that the operator accepted. */
+const LEAVE_PERMISSION_MS = 30_000;
+
+const visitOf = (tab: BrowserTab) => JSON.stringify([tab.tab_id, tab.navigation_id]);
+
+/** Tells the operator to repeat an action. It ends with the navigation or with the permission. */
+export function useBrowserLeaveNotice(tab: BrowserTab) {
+  const locale = useLocale();
+
+  const [permission, setPermission] = useState<{ visit: string }>();
+  useEffect(() => {
+    if (!permission) return;
+    const timer = window.setTimeout(() => setPermission(undefined), LEAVE_PERMISSION_MS);
+    return () => window.clearTimeout(timer);
+  }, [permission]);
+  return {
+    onRepeatAction: (current: BrowserTab) => setPermission({ visit: visitOf(current) }),
+    notice:
+      permission?.visit === visitOf(tab)
+        ? {
+            text: m.browser_you_can_leave_now_repeat_your_last_action({}, { locale }),
+            dismiss: () => setPermission(undefined),
+          }
+        : undefined,
   };
 }

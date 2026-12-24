@@ -2,11 +2,13 @@ package browser
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/jpeg"
 	"io"
 	"net"
 	"os"
@@ -86,7 +88,359 @@ func requireBlockedPopups(t *testing.T, window *wire.FrameWindow, opener string,
 	}
 }
 
+func testLateViewerCast(t *testing.T, shared, missing bool) {
+	t.Helper()
+	ctx := t.Context()
+	full := testStreamJPEG(t)
+	small, err := wire.FitJPEG(full, 4, 4, jpeg.DefaultQuality, false)
+	requireOK(t, err)
+	var starts []headless.ScreencastOptions
+	page := mockPage{
+		PageDriver: &servicePage{},
+		call: func(_ context.Context, _ string, _ uint64, method string, params, out any) error {
+			switch method {
+			case "Page.startScreencast":
+				p := params.(map[string]any)
+				starts = append(starts, headless.ScreencastOptions{
+					MaxWidth: p["maxWidth"].(int), MaxHeight: p["maxHeight"].(int), Quality: p["quality"].(int),
+				})
+			case "Page.captureScreenshot":
+				return json.Unmarshal([]byte(`{"data":"`+base64.StdEncoding.EncodeToString(full)+`"}`), out)
+			}
+			return nil
+		},
+	}
+	s := testInputStream(t, AttachOperate, page)
+	tab := s.tab
+	tab.nav.document = 1
+	tab.info.Runtime, tab.info.Zoom, tab.info.Scale = RuntimeHeadless, 1, 2
+	tab.info.Viewport = Viewport{Mode: viewportFill, Width: 4, Height: 4}
+	viewers := []*Stream{s}
+	if shared {
+		fast := testInputStream(t, AttachRead, page)
+		fast.tab = tab
+		viewers = append(viewers, fast)
+	}
+	defer func() {
+		for _, v := range viewers {
+			requireOK(t, v.setCasting(ctx, false))
+		}
+	}()
+	for _, v := range viewers {
+		v.viewer.display = displayRequest{CSSWidth: 4, CSSHeight: 4, DPR: 2}
+		v.SetCaptureLimits(0, DefaultStreamQuality, 5)
+		requireOK(t, v.setCasting(ctx, true))
+	}
+	read := func(v *Stream, messages []wire.Message, want []byte) {
+		t.Helper()
+		var got []byte
+		for _, msg := range messages {
+			if msg.Binary {
+				v.window.Ack(time.Now())
+				if len(msg.Data) > 0 {
+					got = msg.Data
+				}
+			} else if bytes.Contains(msg.Data, []byte(`"viewport"`)) {
+				t.Fatal("A cast resize changed the page viewport.")
+			}
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("Unexpected JPEG, got %d bytes, want %d.", len(got), len(want))
+		}
+	}
+	deliver := func(data, want []byte) {
+		t.Helper()
+		event := CDPEvent{
+			Params: fmt.Appendf(
+				nil,
+				`{"sessionId":%d,"data":"%s"}`,
+				len(starts),
+				base64.StdEncoding.EncodeToString(data),
+			),
+		}
+		done := make(chan error, 1)
+		go func() { done <- tab.deliverCast(ctx, event) }()
+		synctest.Wait()
+		for _, v := range viewers {
+			messages, err := v.Next(ctx, time.Now())
+			requireOK(t, err)
+			if v == s {
+				read(v, messages, want)
+			} else {
+				read(v, messages, full)
+			}
+		}
+		requireOK(t, <-done)
+	}
+	for range 6 {
+		requireOK(t, s.window.Probe())
+	}
+	probes, err := s.window.Flush(time.Now())
+	requireOK(t, err)
+	s.window.Picture(time.Now())
+	time.Sleep(160 * time.Millisecond)
+	read(s, probes, nil)
+	for range 2 {
+		requireOK(t, s.setCasting(ctx, true))
+	}
+	sharp := headless.ScreencastOptions{MaxWidth: 8, MaxHeight: 8, Quality: DefaultStreamQuality}
+	reduced := headless.ScreencastOptions{MaxWidth: 4, MaxHeight: 4, Quality: jpeg.DefaultQuality}
+	if got := tab.hub.cast.subscribers[s]; got != reduced {
+		t.Fatalf("The late viewer requested %+v, want %+v", got, reduced)
+	}
+	expected := []headless.ScreencastOptions{sharp}
+	idle := time.Now().Add(200 * time.Millisecond)
+	if shared {
+		deliver(full, small)
+	} else {
+		expected = append(expected, reduced)
+		// A restart repeats the current picture without a new page change.
+		time.Sleep(40 * time.Millisecond)
+		deliver(small, small)
+	}
+	if !slices.Equal(starts, expected) || !s.window.Backlogged(time.Now()) {
+		t.Fatalf("The cast lost the viewer delay or changed target twice. Starts = %+v", starts)
+	}
+	at, ok := s.window.StillAt()
+	if !ok || !at.Equal(idle) {
+		t.Fatalf("Wrong idle deadline after the cast change. Delay = %s, armed = %t", time.Until(at), ok)
+	}
+	if missing {
+		// Capture can see PendingDialog before the opening notice discards the queued frames.
+		tab.hub.viewers[s.viewer] = struct{}{}
+		tab.mu.Lock()
+		tab.info.PendingDialog = &Dialog{Type: "alert"}
+		tab.mu.Unlock()
+		if _, active, err := s.CaptureDelay(ctx); err != nil || active {
+			t.Fatalf("The open dialog scheduled a capture. Active = %t, err = %v", active, err)
+		}
+	}
+	time.Sleep(time.Until(at))
+	messages, err := s.window.Next(time.Now())
+	requireOK(t, err)
+	if missing {
+		if _, armed := s.window.StillAt(); armed {
+			t.Fatal("An expired deadline kept the writer active during the dialog.")
+		}
+		// Consume any wake from the last picture before testing the close notice.
+		select {
+		case <-s.window.WriterReady():
+		default:
+		}
+		tab.finishDialogAnswer(tab.info.PendingDialog)
+		synctest.Wait()
+		select {
+		case <-s.window.WriterReady():
+		default:
+			t.Fatal("The dialog close did not wake the writer on the static page.")
+		}
+	}
+	delay, active, err := s.CaptureDelay(ctx)
+	requireOK(t, err)
+	if shared {
+		read(s, messages, full)
+	} else {
+		read(s, messages, nil)
+		expected = append(expected, sharp)
+		if !active || delay != 250*time.Millisecond {
+			t.Fatalf("Full-size recovery = %s, active = %t", delay, active)
+		}
+		if missing {
+			time.Sleep(delay)
+			messages, err = s.Next(ctx, time.Now())
+			requireOK(t, err)
+			read(s, messages, full)
+		} else {
+			time.Sleep(50 * time.Millisecond)
+			deliver(full, full)
+		}
+	}
+	for range 2 {
+		time.Sleep(time.Second)
+		if _, active, err := s.CaptureDelay(ctx); err != nil || active {
+			t.Fatalf("The static page scheduled another capture. Active = %t, err = %v", active, err)
+		}
+		if _, armed := s.window.StillAt(); armed {
+			t.Fatal("A restart picture armed another still.")
+		}
+	}
+	if !slices.Equal(starts, expected) || tab.nav.document != 1 || tab.info.Scale != 2 {
+		t.Fatalf("Unexpected cast history or page metrics. Starts = %+v", starts)
+	}
+}
+
+type densityPage struct{ servicePage }
+
+func (*densityPage) RenderDensity() int { return 2 }
+
 func TestBrowserMediaEvents(t *testing.T) {
+	t.Run("Should restore one sharp cast after a late viewer stops scrolling", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) { testLateViewerCast(t, false, false) })
+	})
+	t.Run(
+		"Should consume the idle deadline during a dialog and recover a sharp picture after close",
+		func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) { testLateViewerCast(t, false, true) })
+		},
+	)
+	t.Run("Should reduce only in Go while a second viewer needs the full cast", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) { testLateViewerCast(t, true, false) })
+	})
+	t.Run("Should pace acknowledgments by the fastest ready viewer and follow live limits", func(t *testing.T) {
+		t.Parallel()
+		page := &mediaPage{}
+		fast := testInputStream(t, AttachOperate, page)
+		slow := testInputStream(t, AttachRead, page)
+		slow.tab = fast.tab
+		fps := 30
+		fast.tab.manager = &Manager{
+			cfg: ServiceConfig{LiveConfig: func() LiveConfig { return LiveConfig{StreamMaxFPS: fps} }},
+		}
+		fast.SetCaptureLimits(0, DefaultStreamQuality, DefaultStreamFPS)
+		c := &fast.tab.hub.cast
+		c.subscribers = map[*Stream]headless.ScreencastOptions{fast: {}, slow: {}}
+		start := time.Now()
+		c.lastAck = start
+		count := 0
+		for i := 1; i <= 60; i++ {
+			now := start.Add(time.Duration(i) * time.Second / 60)
+			c.pending = &castFrame{received: now}
+			c.publish(c.pending)
+			if _, ok := c.ackDelay(now); ok {
+				t.Fatal("Acknowledged before either viewer took the picture.")
+			}
+			if fast.takePicture(now) != c.pending {
+				t.Fatal("Lost a picture for the ready viewer.")
+			}
+			delay, ok := c.ackDelay(now)
+			if !ok {
+				t.Fatal("A slow viewer stalled the cast.")
+			}
+			if delay == 0 {
+				if now.Sub(c.lastAck) < time.Second/30 {
+					t.Fatal("Acknowledged too soon.")
+				}
+				c.lastAck = now
+				count++
+			}
+		}
+		if count != 30 || len(page.recordedMethods()) != 0 {
+			t.Fatalf("Acknowledgments = %d, calls = %v", count, page.recordedMethods())
+		}
+		fps = 60
+		if delay, ok := c.ackDelay(c.lastAck); !ok || delay != time.Second/60 {
+			t.Fatalf("New delay = %s", delay)
+		}
+	})
+	t.Run("Should stop and restart the cast with the last visible viewer", func(t *testing.T) {
+		t.Parallel()
+		page := &mediaPage{}
+		s := testInputStream(t, AttachOperate, page)
+		ctx := t.Context()
+		defer func() { requireOK(t, s.setCasting(ctx, false)) }()
+		for _, paused := range []bool{false, true, false} {
+			s.window.Pause(paused)
+			_, _, err := s.CaptureDelay(ctx)
+			requireOK(t, err)
+		}
+		if got := page.recordedMethods(); !slices.Equal(
+			got,
+			[]string{"Page.startScreencast", "Page.stopScreencast", "Page.startScreencast"},
+		) {
+			t.Fatalf("Cast calls = %v", got)
+		}
+	})
+	t.Run("Should reduce only the viewer without credit at each rate", func(t *testing.T) {
+		t.Parallel()
+		for _, fps := range []int{5, 30} {
+			fast, slow := wire.NewFrameWindow(nil), wire.NewFrameWindow(nil)
+			slow.ResetCapture(60)
+			now := time.Now()
+			data := testStreamJPEG(t)
+			for i := range 6 {
+				requireOK(t, slow.Offer(append(bytes.Clone(data), byte(i)), false, now))
+				_, err := slow.Next(now)
+				requireOK(t, err)
+			}
+			slow.DiscardFrames()
+			for _, w := range []*wire.FrameWindow{fast, slow} {
+				w.Picture(now)
+				at := now.Add(max(160*time.Millisecond, time.Second/time.Duration(fps)))
+				w.TakePicture(at)
+				w.CastAck(at, false)
+				for range 6 {
+					w.Ack(at)
+				}
+				requireOK(t, w.Offer(data, true, at))
+				out, err := w.Next(at)
+				requireOK(t, err)
+				cfg, err := jpeg.DecodeConfig(bytes.NewReader(out[len(out)-1].Data))
+				requireOK(t, err)
+				if w == slow && cfg.Width != 4 || w == fast && cfg.Width != 8 {
+					t.Fatalf("Unexpected width %d at %d fps", cfg.Width, fps)
+				}
+			}
+		}
+	})
+	t.Run("Should use launch density before and after the first viewer", func(t *testing.T) {
+		t.Parallel()
+		p := &densityPage{}
+		s := testInputStream(t, AttachOperate, p)
+		s.tab.info.Viewport = Viewport{Mode: viewportFill, Width: 1440, Height: 860}
+		s.SetCaptureLimits(0, DefaultStreamQuality, 30)
+		if s.tab.displayScale(s.tab.info.Viewport, 1) != 2 {
+			t.Fatal("The page started at the wrong density.")
+		}
+		s.viewer.display = displayRequest{CSSWidth: 1440, CSSHeight: 860, DPR: 2}
+		s.tab.hub.viewers[s.viewer] = struct{}{}
+		if s.tab.displayScale(s.tab.info.Viewport, 1) != 2 || s.castOptions().MaxWidth != 2880 ||
+			len(p.recordedMethods()) != 0 {
+			t.Fatal("The viewer changed page metrics.")
+		}
+	})
+	t.Run("Should share the highest quality without a restart on a quality decrease", func(t *testing.T) {
+		t.Parallel()
+		for _, first := range []int{60, 85} {
+			a, b := &Stream{}, &Stream{}
+			c := tabCast{subscribers: map[*Stream]headless.ScreencastOptions{a: {MaxWidth: 1440, Quality: first}}}
+			c.options = c.target()
+			c.cancel = func() {}
+			c.subscribers[b] = headless.ScreencastOptions{MaxWidth: 1440, Quality: 145 - first}
+			if c.target().Quality != 85 || c.needsStart(c.target()) != (first == 60) {
+				t.Fatal("Wrong cast quality.")
+			}
+			c.options = c.target()
+			delete(c.subscribers, b)
+			if c.needsStart(c.target()) {
+				t.Fatal("Lower quality restarted the cast.")
+			}
+		}
+	})
+	t.Run("Should report the last five seconds of sent pictures", func(t *testing.T) {
+		t.Parallel()
+		v := &Viewer{}
+		s := &Stream{viewer: v, window: wire.NewFrameWindow(nil)}
+		v.stream = s
+		h := &StreamHub{viewers: map[*Viewer]struct{}{v: {}}}
+		now := time.Now()
+		data := testStreamJPEG(t)
+		s.metrics.cssWidth = 4
+		for i := range 150 {
+			s.RecordSent(data, now.Add(-time.Duration(i)*time.Second/30))
+		}
+		s.metrics.dropped.Add(3)
+		got := h.stats(now)
+		if got == nil || got.FPS != 30 || got.FramesDropped != 3 || got.Density != 2 || got.Viewers != 1 {
+			t.Fatalf("stats = %+v", got)
+		}
+		s.window.Pause(true)
+		if h.stats(now) != nil {
+			t.Fatal("A paused viewer contributed metrics.")
+		}
+	})
 	t.Parallel()
 	t.Run("Should bind a context action to one visible viewer and the current page", func(t *testing.T) {
 		t.Parallel()
@@ -1285,4 +1639,357 @@ func TestBrowserMediaEvents(t *testing.T) {
 			}
 		},
 	)
+}
+
+type orderedTestPage struct{ mockPage }
+
+func (orderedTestPage) EventOrder() uint64 { return 8 }
+
+func TestStreamDocumentPaint(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep the source frame usable until the commit", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachOperate, &servicePage{})
+		s.tab.info.Runtime = RuntimeHeadless
+		s.tab.nav.document = 3
+		_, err := s.tab.beginNavigation(t.Context())
+		requireOK(t, err)
+		if generation, ready := s.tab.streamStamp(); !ready || generation != 3 {
+			t.Fatalf("The request froze the source document: %d, %t", generation, ready)
+		}
+		_, revision := s.tab.media.viewport.Current()
+		for _, kind := range []string{inputMouse, inputWheel, fieldKey, fieldText} {
+			requireOK(t, s.validateFrame(kind, &streamInput{Revision: &revision, Generation: 3}))
+		}
+	})
+	t.Run("Should recover a static picture after first paint during a pending load", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			frame := testStreamJPEG(t)
+			encoded := []byte(`{"data":"` + base64.StdEncoding.EncodeToString(frame) + `"}`)
+			shots := 0
+			s := testInputStream(t, AttachOperate, mockPage{
+				PageDriver: &servicePage{},
+				call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+					if method == "Page.captureScreenshot" {
+						shots++
+						return json.Unmarshal(encoded, out)
+					}
+					return nil
+				},
+			})
+			tab := s.tab
+			tab.hub.viewers[s.viewer] = struct{}{}
+			s.window.SetPageInfo(true)
+			tab.info.Runtime = RuntimeHeadless
+			tab.info.NavigationID = 1
+			tab.nav.document, tab.nav.committedID, tab.nav.published.document = 1, 1, 1
+			defer func() { requireOK(t, s.setCasting(ctx, false)) }()
+			_, err := tab.beginNavigation(ctx)
+			requireOK(t, err)
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameLoading}, pageEvent{FrameID: "root"}))
+			if _, active, err := s.CaptureDelay(ctx); err != nil || active {
+				t.Fatalf("Still scheduled before commit: active=%t err=%v", active, err)
+			}
+			_, err = s.Next(ctx, time.Now())
+			requireOK(t, err)
+			if shots != 0 {
+				t.Fatal("A pending timer captured the source document.")
+			}
+			var commit pageEvent
+			commit.Frame.ID, commit.Frame.LoaderID, commit.Frame.URL = "root", "next", "https://example.org/"
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+			requireOK(t, tab.deliverCast(ctx, CDPEvent{Method: headless.ScreencastFrameEvent,
+				Params: []byte(`{"sessionId":2,"data":"before","metadata":{"deviceWidth":1280,"deviceHeight":800}}`)}))
+			if _, active, err := s.CaptureDelay(ctx); err != nil || active || s.latest.Load() != nil {
+				t.Fatalf("Picture before paint: active=%t err=%v", active, err)
+			}
+			requireOK(
+				t,
+				tab.lifecycleEvent(
+					CDPEvent{Params: []byte(`{"frameId":"root","loaderId":"next","name":"firstPaint"}`)},
+				),
+			)
+			delay, active, err := s.CaptureDelay(ctx)
+			requireOK(t, err)
+			if !active || delay != 250*time.Millisecond {
+				t.Fatalf("Recovery delay = %v, active = %t", delay, active)
+			}
+			time.Sleep(delay)
+			messages, err := s.Next(ctx, time.Now())
+			requireOK(t, err)
+			if shots != 1 || !tab.snapshot().Loading || len(messages) == 0 || !messages[len(messages)-1].Binary {
+				t.Fatalf("Missing recovery picture during load: shots=%d messages=%d", shots, len(messages))
+			}
+			s.window.Ack(time.Now())
+			if _, active, err := s.CaptureDelay(ctx); err != nil || active {
+				t.Fatalf("Repeated recovery: active=%t err=%v", active, err)
+			}
+		})
+	})
+	t.Run("Should use the blank document screenshot only once across a zoom change", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			data := base64.StdEncoding.EncodeToString(testStreamJPEG(t))
+			s := testInputStream(t, AttachOperate, mockPage{
+				PageDriver: &servicePage{},
+				call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+					if method == "Page.captureScreenshot" {
+						return json.Unmarshal([]byte(`{"data":"`+data+`"}`), out)
+					}
+					return nil
+				},
+			})
+			s.SetCaptureLimits(0, DefaultStreamQuality, DefaultStreamFPS)
+			defer func() { requireOK(t, s.setCasting(ctx, false)) }()
+			s.tab.nav.document, s.tab.nav.blankDocument = 1, 1
+			s.tab.info.Runtime, s.tab.info.Scale, s.tab.info.Zoom = RuntimeHeadless, 1, 1
+			s.tab.info.Viewport = Viewport{Mode: viewportFill, Width: 8, Height: 8}
+			s.viewer.display = displayRequest{DPR: 1, CSSWidth: 12, CSSHeight: 12}
+			picture := func(scale float64) bool {
+				t.Helper()
+				time.Sleep(time.Second)
+				s.window.Picture(time.Now())
+				s.latest.Store(&castFrame{received: time.Now(), data: data, generation: 1, scale: scale})
+				messages, err := s.Next(ctx, time.Now())
+				requireOK(t, err)
+				s.window.CastAck(time.Now(), false)
+				if len(messages) == 0 || !messages[len(messages)-1].Binary {
+					return false
+				}
+				for _, message := range messages {
+					if message.Binary {
+						s.window.Ack(time.Now())
+					}
+				}
+				return true
+			}
+			if !picture(1) || s.metrics.stills.Load() != 1 {
+				t.Fatal("The blank document did not start with one screenshot.")
+			}
+			s.tab.info.Zoom, s.tab.info.Scale = 1.5, 1.5
+			s.window.DiscardFrames()
+			if picture(1) || s.metrics.stills.Load() != 1 {
+				t.Fatal("An obsolete picture triggered a screenshot.")
+			}
+			if !picture(1.5) || s.metrics.stills.Load() != 1 {
+				t.Fatal("The first zoomed picture did not use the cast.")
+			}
+			delay, active, err := s.CaptureDelay(ctx)
+			requireOK(t, err)
+			if !active || delay != 200*time.Millisecond {
+				t.Fatalf("Idle delay = %s, active = %t", delay, active)
+			}
+			time.Sleep(delay)
+			messages, err := s.Next(ctx, time.Now())
+			requireOK(t, err)
+			if len(messages) == 0 || !messages[len(messages)-1].Binary || s.metrics.stills.Load() != 2 {
+				t.Fatal("The zoomed page did not receive one final screenshot.")
+			}
+			if _, active, err := s.CaptureDelay(ctx); err != nil || active {
+				t.Fatalf("Repeated zoom screenshot, active = %t, err = %v", active, err)
+			}
+		})
+	})
+	t.Run("Should finish Back within a document without a stop event", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachOperate, &servicePage{})
+		tab := s.tab
+		tab.media.mainFrameID = "main"
+		tab.info.URL = "https://example.org/#entry"
+		tab.nav.document = 1
+		ctx, err := tab.reserveNavigation(t.Context(), s.viewer.actor, false)
+		requireOK(t, err)
+		defer tab.completeAttempt(ctx)
+		_, err = tab.beginNavigation(ctx)
+		requireOK(t, err)
+		n := attemptFor(ctx)
+		n.historyURL = "https://example.org/"
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageNavigatedWithinDocument},
+			pageEvent{FrameID: "main", URL: n.historyURL}))
+		if !n.committed || tab.info.Loading || tab.nav.awaitingStart || tab.nav.document != 1 {
+			t.Fatal("Back did not finish within the same document.")
+		}
+	})
+	for _, failure := range []string{cdpCreateWorld, cdpEvaluate} {
+		t.Run("Should retry the cached document proof after a failed "+failure, func(t *testing.T) {
+			t.Parallel()
+			attempts := 0
+			s := testInputStream(t, AttachOperate, orderedTestPage{mockPage{
+				call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+					if method == cdpCreateWorld {
+						attempts++
+					}
+					if attempts == 1 && method == failure {
+						return errors.New("the context is unavailable")
+					}
+					switch method {
+					case cdpCreateWorld:
+						return json.Unmarshal([]byte(`{"executionContextId":4}`), out)
+					case cdpEvaluate:
+						return json.Unmarshal([]byte(`{"result":{"value":true}}`), out)
+					}
+					return invalidAction()
+				},
+			}})
+			tab := s.tab
+			tab.info.Runtime = RuntimeHeadless
+			tab.info.Loading = true
+			tab.info.NavigationID = 2
+			var commit pageEvent
+			commit.Type = cacheRestore
+			commit.Frame.ID, commit.Frame.LoaderID, commit.Frame.URL = "root", "A", "https://example.org/"
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+			tab.workers.Wait()
+			if _, ready := tab.streamStamp(); ready || attempts != 1 || tab.snapshot().Loading {
+				t.Fatalf("The failed proof changed the fence: attempts=%d ready=%t", attempts, ready)
+			}
+			if failure == cdpCreateWorld {
+				requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameStopped}, pageEvent{FrameID: "root"}))
+			} else {
+				_, err := tab.stopNavigation(
+					t.Context(),
+					s.viewer.actor,
+					NavigateRequest{Direction: "stop", NavigationID: 2},
+				)
+				requireOK(t, err)
+			}
+			tab.workers.Wait()
+			if gen, ready := tab.streamStamp(); !ready || gen != 1 || attempts != 2 {
+				t.Fatalf("The second proof failed: attempts=%d generation=%d ready=%t", attempts, gen, ready)
+			}
+			_, early := tab.castStamp(8)
+			_, later := tab.castStamp(9)
+			if early || !later {
+				t.Fatal("The animation frame proof did not exclude earlier pictures.")
+			}
+		})
+	}
+	for _, masked := range []bool{false, true} {
+		for _, oldFirst := range []bool{false, true} {
+			t.Run(
+				fmt.Sprintf("Should fence equal-size frames with mask=%t and old first=%t", masked, oldFirst),
+				func(t *testing.T) {
+					t.Parallel()
+					synctest.Test(t, func(t *testing.T) {
+						ctx := t.Context()
+						calls := &servicePage{}
+						s := testInputStream(t, AttachOperate, calls)
+						tab := s.tab
+						tab.hub.viewers[s.viewer] = struct{}{}
+						s.window.SetPageInfo(true)
+						tab.info.Runtime = RuntimeHeadless
+						tab.info.Loading = true
+						tab.info.VaultTainted = masked
+						if masked {
+							tab.vault.set(tab.id, vaultTab{refs: []string{"fixture"}})
+						}
+						requireOK(t, s.setCasting(ctx, true))
+						defer func() { requireOK(t, s.setCasting(ctx, false)) }()
+						c := &tab.hub.cast
+						c.session = 4
+						var commit pageEvent
+						commit.Frame.ID = "root"
+						commit.Frame.LoaderID = "next"
+						commit.Frame.URL = "https://example.org/"
+						requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+						if c.minimum != 5 {
+							t.Fatalf("minimum session = %d", c.minimum)
+						}
+						frame := func(session int) CDPEvent {
+							return CDPEvent{
+								Order:  12,
+								Method: headless.ScreencastFrameEvent,
+								Params: fmt.Appendf(
+									nil,
+									`{"data":"raw","sessionId":%d,"metadata":{"deviceWidth":1280,"deviceHeight":800}}`,
+									session,
+								),
+							}
+						}
+						calls.resetMethods()
+						order := []int{5, 4}
+						if oldFirst {
+							slices.Reverse(order)
+						}
+						for _, session := range order {
+							requireOK(t, tab.deliverCast(ctx, frame(session)))
+						}
+						if got := calls.recordedMethods(); !slices.Equal(got, []string{"Page.screencastFrameAck"}) ||
+							s.latest.Load() != nil {
+							t.Fatalf("prepaint calls = %v", got)
+						}
+						requireOK(
+							t,
+							tab.lifecycleEvent(
+								CDPEvent{Params: []byte(`{"frameId":"root","loaderId":"prior","name":"firstPaint"}`)},
+							),
+						)
+						time.Sleep(2 * time.Second)
+						messages, err := s.Next(ctx, time.Now())
+						requireOK(t, err)
+						if len(messages) != 1 || string(messages[0].Data) != `{"type":"navigation"}` ||
+							s.metrics.stills.Load() != 0 {
+							t.Fatalf("before paint: %+v", messages)
+						}
+						rev := uint64(0)
+						requireCode(
+							t,
+							s.validateFrame(inputMouse, &streamInput{Revision: &rev}),
+							ErrorCodePermissionDenied,
+						)
+						queued := frame(5)
+						queued.Order = 9
+						requireOK(t, tab.lifecycleEvent(CDPEvent{
+							Order:  10,
+							Params: []byte(`{"frameId":"root","loaderId":"next","name":"firstPaint"}`),
+						}))
+						calls.resetMethods()
+						delayed := make(chan error, 1)
+						go func() { delayed <- tab.deliverCast(ctx, queued) }()
+						synctest.Wait()
+						if s.takePicture(time.Now()) != nil {
+							t.Fatal("A queued picture crossed the paint boundary.")
+						}
+						requireOK(t, <-delayed)
+						if got := calls.recordedMethods(); !slices.Equal(got, []string{"Page.screencastFrameAck"}) {
+							t.Fatalf("Calls for the queued picture = %v", got)
+						}
+						if gen, ready := tab.streamStamp(); gen != 1 || !ready || !tab.snapshot().Loading {
+							t.Fatalf("generation=%d ready=%t", gen, ready)
+						}
+						before := s.window.CaptureVersion()
+						for i := range 3 {
+							var child pageEvent
+							child.Frame.ID = fmt.Sprint(i)
+							child.Frame.ParentID = "root"
+							requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, child))
+							tab.control.Refs().Invalidate()
+						}
+						requireOK(
+							t,
+							tab.updatePageEvent(
+								CDPEvent{Method: cdpPageNavigatedWithinDocument},
+								pageEvent{FrameID: "root", URL: "https://example.org/#push"},
+							),
+						)
+						if before != s.window.CaptureVersion() {
+							t.Fatal("an iframe or pushState reset the picture")
+						}
+						requireOK(t, s.validateFrame(inputMouse, &streamInput{Revision: &rev, Generation: 1}))
+						done := make(chan error, 1)
+						go func() { done <- tab.deliverCast(ctx, frame(5)) }()
+						synctest.Wait()
+						latest := s.takePicture(time.Now())
+						if masked && latest != nil || !masked && (latest == nil || latest.generation != 1) {
+							t.Fatalf("picture after paint: %+v", latest)
+						}
+						requireOK(t, <-done)
+					})
+				},
+			)
+		}
+	}
 }

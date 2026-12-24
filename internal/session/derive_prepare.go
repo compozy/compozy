@@ -34,7 +34,7 @@ func (m *Manager) prepareDerive(
 	}
 	meta := &snapshot.meta
 	agentName := firstTrimmedNonEmpty(spec.agentName, meta.AgentName)
-	agentDef, workspace, err := m.resolveDeriveTargetAgent(ctx, deriveResolutionMeta(spec, meta), agentName)
+	agentDef, workspace, err := m.resolveSnapshotTargetAgent(ctx, spec, snapshot, agentName)
 	if err != nil {
 		return preparedDerive{}, err
 	}
@@ -56,7 +56,7 @@ func (m *Manager) prepareDerive(
 		}
 		pendingRoute, routeSelection = fork.pending, fork.route
 	}
-	imported, err := m.preparedImportedContext(ctx, snapshot, spec, &workspace)
+	imported, err := m.preparedImportedContext(ctx, snapshot, spec)
 	if err != nil {
 		return preparedDerive{}, err
 	}
@@ -104,6 +104,20 @@ func (m *Manager) prepareDerive(
 	return preparedDerive{createOpts: opts, receipt: receipt}, nil
 }
 
+// resolveSnapshotTargetAgent resolves the child's agent in the workspace that bounded the snapshot.
+func (m *Manager) resolveSnapshotTargetAgent(
+	ctx context.Context, spec deriveSpec, snapshot *deriveSnapshot, agentName string,
+) (compozyconfig.AgentDef, workspacepkg.ResolvedWorkspace, error) {
+	if snapshot.workspace == nil {
+		return m.resolveDeriveTargetAgent(ctx, deriveResolutionMeta(spec, &snapshot.meta), agentName)
+	}
+	if snapshot.workspaceErr != nil {
+		return compozyconfig.AgentDef{}, workspacepkg.ResolvedWorkspace{}, snapshot.workspaceErr
+	}
+	agentDef, err := m.deriveTargetAgent(snapshot.workspace, agentName)
+	return agentDef, *snapshot.workspace, err
+}
+
 func applyDerivedSideLineage(opts *CreateOpts, meta *store.SessionMeta, spec deriveSpec) {
 	if spec.kind == store.LineageKindSide {
 		applySideCreate(opts, meta, spec.name)
@@ -120,12 +134,12 @@ func applyDerivedSideLineage(opts *CreateOpts, meta *store.SessionMeta, spec der
 }
 
 func (m *Manager) preparedImportedContext(
-	ctx context.Context, snapshot *deriveSnapshot, spec deriveSpec, workspace *workspacepkg.ResolvedWorkspace,
+	ctx context.Context, snapshot *deriveSnapshot, spec deriveSpec,
 ) (*store.SessionImportedContext, error) {
 	if snapshot.imported != nil {
 		return snapshot.imported, nil
 	}
-	return m.buildImportedContext(ctx, snapshot, spec, m.deriveBudget(workspace))
+	return m.buildImportedContext(ctx, snapshot, spec, snapshot.budget)
 }
 
 func deriveHistory(

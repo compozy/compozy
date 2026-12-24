@@ -121,7 +121,13 @@ func TestBrowserCatalogStream(t *testing.T) {
 		check(false, 0)
 		emit("Fetch.authRequired", `{"requestId":"auth"}`)
 		check(true, 1)
-		requireOK(t, tab.answerDialog(ctx, a, 0, DialogAnswer{}))
+		pending := tab.snapshot().PendingDialog
+		requireCode(t, tab.answerDialog(ctx, a, 0, DialogAnswer{}), ErrorCodeStaleRef)
+		check(true, 0)
+		requireOK(
+			t,
+			tab.answerDialog(ctx, a, 0, DialogAnswer{DialogID: pending.DialogID, DocumentGen: pending.DocumentGen}),
+		)
 		check(false, 1)
 		choose()
 		check(true, 1)

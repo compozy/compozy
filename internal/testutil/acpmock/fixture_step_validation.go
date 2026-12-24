@@ -90,6 +90,10 @@ func validateCommandStep(path string, step Step) error {
 	if strings.TrimSpace(step.Command) == "" {
 		return fmt.Errorf("acpmock: %s.command is required", path)
 	}
+	if step.LeaveRunning && (step.ExpectExitCode != nil || step.EmitOutput ||
+		strings.TrimSpace(step.ExpectOutputContains) != "") {
+		return fmt.Errorf("acpmock: %s.leave_running does not wait for an exit code or output", path)
+	}
 	if err := validateToolKind(path+".tool_kind", step.ToolKind); err != nil {
 		return err
 	}

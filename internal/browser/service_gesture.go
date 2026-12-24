@@ -25,7 +25,7 @@ func (t *liveTab) clickModifiers(modifiers int) int {
 	if t.info.Runtime != RuntimeHeadless {
 		return modifiers
 	}
-	if runtime.GOOS == "darwin" {
+	if runtime.GOOS == hostDarwin {
 		return meta
 	}
 	return ctrl

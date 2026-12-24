@@ -87,7 +87,7 @@ func (t *liveTab) fillSecret(ctx context.Context, a Actor, epoch uint64, r ActRe
 	if err != nil {
 		return err
 	}
-	if _, _, err = t.point(ctx, n, epoch); err != nil {
+	if _, _, err = t.point(ctx, a, n, epoch); err != nil {
 		return err
 	}
 	f, err := t.loginDocument(ctx, n.CDPSessionID, n.FrameID)
@@ -133,7 +133,7 @@ func (r loginReceiver) FocusAndInspect(ctx context.Context, target VaultTarget) 
 	for _, event := range []string{cdpRawKeyDown, cdpKeyUp} {
 		params := map[string]any{fieldType: event}
 		if event == cdpRawKeyDown {
-			params["commands"] = []string{"selectAll"}
+			params["commands"] = []string{editSelectAll}
 		}
 		if err := r.Call(ctx, target.SessionID, target.Epoch, cdpDispatchKeyEvent, params, nil); err != nil {
 			return FocusedReceiverBinding{}, err

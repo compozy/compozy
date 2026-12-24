@@ -92,6 +92,19 @@ describe("reduceTranscriptStream", () => {
     expect(gone).toMatchObject({ connection: "closed", availability: { kind: "gone" } });
   });
 
+  it("Should return the same state for an action that changes nothing", () => {
+    const live = reduceTranscriptStream(INITIAL_TRANSCRIPT_STREAM_STATE, { type: "event" });
+    const arrived = entriesSessionMoveEvents([movedEntry("target")]);
+    expect(reduceTranscriptStream(live, { type: "event" })).toBe(live);
+    expect(reduceTranscriptStream(live, { type: "event", moveEvents: arrived })).toBe(live);
+
+    const dropped = reduceTranscriptStream(live, { type: "error" });
+    expect(reduceTranscriptStream(dropped, { type: "error" })).toBe(dropped);
+    expect(reduceTranscriptStream(dropped, { type: "open" })).toBe(dropped);
+    expect(reduceTranscriptStream(dropped, { type: "refused", status: 503 })).toBe(dropped);
+    expect(reduceTranscriptStream(dropped, { type: "event" })).toEqual(live);
+  });
+
   it("Should ignore unrelated and unreadable event parts", () => {
     expect(parseSessionMoveEvent({ type: "clarify", raw: {} })).toBeNull();
     expect(parseSessionMoveEvent({ type: "session.moved", raw: "bad" })).toBeNull();

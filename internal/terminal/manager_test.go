@@ -634,7 +634,13 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 		for _, shape := range []string{"exec", "open", "pipe"} {
 			t.Run("Should bind identity for "+shape, func(t *testing.T) {
 				t.Parallel()
-				manager, starter, _ := newTestManager(t, DefaultSettings())
+				var detached atomic.Bool
+				manager, starter, _ := newTestManager(t, DefaultSettings(), withProcessRegister(
+					func(_ context.Context, config toolruntime.RegisterConfig) (processCheckpoint, error) {
+						detached.Store(config.Detached)
+						return &fakeCheckpoint{}, nil
+					},
+				))
 				actor := Actor{
 					Kind: ActorKindAgent, ID: "field-writer", ProfileID: "profile-a",
 					SessionID: "session-a", RunID: "run-a", Generation: 1,
@@ -678,6 +684,10 @@ func TestManagerAdmissionAndScope(t *testing.T) {
 				}
 				if _, present := proc.spec.Env["compozy_agent"]; present {
 					t.Error("case-insensitive identity override reached the process")
+				}
+				// The opener of a pipe releases it on exit, so the pipe must not count as detached.
+				if got, want := detached.Load(), shape != "pipe"; got != want {
+					t.Errorf("registered detached = %t, want %t", got, want)
 				}
 				if shape != "open" && proc.spec.Env["KEEP"] != "value" {
 					t.Error("caller environment was not preserved")

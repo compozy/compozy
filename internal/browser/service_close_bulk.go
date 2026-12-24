@@ -18,7 +18,7 @@ func (m *Manager) BulkClose(ctx context.Context, a Actor, r BulkCloseRequest) (B
 		return out, err
 	}
 	for _, tab := range selected {
-		result, err := m.closeLife(ctx, a, tab.TabID, tab.Life, r.SessionID)
+		result, err := m.closeLife(ctx, a, tab.TabID, tab.Life, r.SessionID, false)
 		switch {
 		case err != nil && !errors.Is(err, errCloseUnrecorded):
 			failed := CloseFailure{

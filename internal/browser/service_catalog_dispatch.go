@@ -81,6 +81,5 @@ func (m *Manager) executeCloseSelection(ctx context.Context, a Actor, id string,
 		}
 		return m.CloseLife(ctx, a, id, *r.Life)
 	}
-	err := m.Close(ctx, a, id)
-	return CloseResult{TabID: id, Closed: err == nil}, err
+	return m.CloseLife(ctx, a, id, 0)
 }

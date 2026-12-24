@@ -14,6 +14,10 @@ import (
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
+// errWindowPartitionsUnavailable reports a complete sweep in which only
+// unavailable partitions failed.
+var errWindowPartitionsUnavailable = errors.New("daemon: desktop partitions are unavailable")
+
 func (r *windowManagerRegistry) partitionWorkspaceIDs(ctx context.Context) ([]clientstate.WorkspaceID, error) {
 	if enumerator, ok := r.engine.(interface {
 		PartitionIDs(context.Context) ([]clientstate.WorkspaceID, error)
@@ -56,7 +60,8 @@ func (r *windowManagerRegistry) reconcilePartitions(
 		if errors.Is(err, windowmanager.ErrWorkspaceNotFound) {
 			continue
 		}
-		if skipUnavailable && (errors.Is(err, windowmanager.ErrUnavailable) || workspacepkg.IsRootUnavailable(err)) {
+		partitionUnavailable := errors.Is(err, windowmanager.ErrUnavailable) || workspacepkg.IsRootUnavailable(err)
+		if skipUnavailable && partitionUnavailable {
 			r.logger.WarnContext(ctx, "window_manager.partition_reconciliation_skipped",
 				"workspace_id", partition.workspaceID, "profile_id", partition.profileID, "error", err)
 			continue
@@ -64,13 +69,16 @@ func (r *windowManagerRegistry) reconcilePartitions(
 		if err != nil {
 			wrapped := fmt.Errorf("daemon: reconcile profile %q partition %q: %w",
 				partition.profileID, partition.workspaceID, err)
-			if !errors.Is(err, windowmanager.ErrUnavailable) {
+			if !partitionUnavailable {
 				return errors.Join(errors.Join(unavailable...), wrapped)
 			}
 			unavailable = append(unavailable, wrapped)
 		}
 	}
-	return errors.Join(unavailable...)
+	if len(unavailable) > 0 {
+		return fmt.Errorf("%w: %w", errWindowPartitionsUnavailable, errors.Join(unavailable...))
+	}
+	return nil
 }
 
 func (r *windowManagerRegistry) ReconcileUnregisteredWorkspace(ctx context.Context, workspaceID string) error {

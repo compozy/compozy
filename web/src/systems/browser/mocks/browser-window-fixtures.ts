@@ -1,4 +1,5 @@
 import type { BrowserChromeBarProps } from "../components/browser-chrome-bar";
+import type { BrowserChipProps } from "../hooks/use-browser-control-state";
 import type { BrowserDownloadRow } from "../lib/browser-download";
 import type { AddressSources } from "../lib/browser-address-suggestions";
 import { goneTabText, tabLimitText } from "../lib/browser-page-status";
@@ -87,16 +88,19 @@ export const downloadStates: Record<string, readonly BrowserDownloadRow[]> = {
   ],
 };
 export const stripFixtures = {
-  idle: { state: "idle" },
-  agent: { state: "agent", detail: "Loading the page" },
-  you: { state: "you" },
-  waiting: { state: "you", waiting: ["Atlas"] },
-  passive: { state: "agent", passive: true },
   login: { state: "login", host: "shop.example", detail: "Confirm your email." },
   devtools: { state: "devtools" },
-  viewer: { state: "viewer" },
-  transfer: { state: "transfer" },
 } as const;
+const reviewer = "Checkout reviewer";
+export const chipFixtures = {
+  agent: { state: "agent", agent: reviewer, onAction: noop },
+  passive: { state: "agent", agent: reviewer, passive: true, onAction: noop },
+  you: { state: "you", agent: reviewer, onAction: noop },
+  waiting: { state: "you", agent: reviewer, waiting: [reviewer], onAction: noop },
+  transfer: { state: "transfer", agent: reviewer },
+  viewer: { state: "viewer", agent: reviewer },
+  "other-person": { state: "viewer", agent: reviewer, otherPerson: true },
+} satisfies Record<string, BrowserChipProps>;
 export const noticeFixtures = {
   popup: {
     text: "This page wants to open a new tab at shop.example",
@@ -109,8 +113,19 @@ export const noticeFixtures = {
   },
   reconnecting: { text: "Reconnecting…" },
   error: { text: "Could not refresh this tab.", label: "Retry" },
+  command: { text: "The page did not answer in time." },
+  leave: { text: "You can leave now. Repeat your last action on the page." },
 };
 export const closeFailures = ["Order confirmed · Northstar", "Checkout · Northstar"];
+const localCertificate = {
+  subject: "localhost",
+  issuer: "localhost",
+  expires_at: "2027-12-01T00:00:00Z",
+  fingerprint:
+    "9F:86:D0:81:88:4C:7D:65:9A:2F:EA:A0:C5:5A:D0:15:A3:BF:4F:1B:2B:0B:82:2C:D1:5D:6C:15:B0:F0:0A:08",
+  trustable: true,
+  challenge_id: "crt_local",
+};
 export const viewportFixtures = {
   dormant: { state: "dormant", onRetry: noop, onBrowser: noop },
   closed: {
@@ -120,6 +135,54 @@ export const viewportFixtures = {
     onBrowser: noop,
   },
   failed: { state: "failed", loadCode: "net::ERR_CONNECTION_REFUSED", onRetry: noop },
+  "not-found": { state: "failed", loadCode: "net::ERR_NAME_NOT_RESOLVED", onRetry: noop },
+  offline: { state: "failed", loadCode: "net::ERR_INTERNET_DISCONNECTED", onRetry: noop },
+  timeout: { state: "failed", loadCode: "net::ERR_TIMED_OUT", onRetry: noop },
+  blocked: { state: "failed", loadCode: "net::ERR_BLOCKED_BY_CLIENT", onBack: noop },
+  other: { state: "failed", loadCode: "load_failed", onRetry: noop },
+  waiting: { state: "waiting", address: "localhost:3000", onStop: noop },
+  "waiting-viewer": { state: "waiting", address: "localhost:3000" },
+  certificate: {
+    state: "failed",
+    loadCode: "net::ERR_CERT_AUTHORITY_INVALID",
+    onBack: noop,
+    certificate: { certificate: localCertificate, onTrust: noop },
+  },
+  "certificate-pending": {
+    state: "failed",
+    loadCode: "net::ERR_CERT_AUTHORITY_INVALID",
+    onBack: noop,
+    certificate: { certificate: localCertificate, onTrust: noop, pending: true },
+  },
+  "certificate-changed": {
+    state: "failed",
+    loadCode: "net::ERR_CERT_AUTHORITY_INVALID",
+    onBack: noop,
+    certificate: {
+      certificate: localCertificate,
+      onTrust: noop,
+      error: "The page changed. Review its certificate again.",
+    },
+  },
+  "certificate-remote": {
+    state: "failed",
+    loadCode: "net::ERR_CERT_COMMON_NAME_INVALID",
+    onBack: noop,
+    certificate: {
+      certificate: {
+        ...localCertificate,
+        subject: "staging.northstar.example",
+        issuer: "Northstar Internal CA",
+        trustable: false,
+      },
+      onThisComputer: noop,
+    },
+  },
+  "certificate-viewer": {
+    state: "failed",
+    loadCode: "net::ERR_CERT_AUTHORITY_INVALID",
+    certificate: { certificate: localCertificate },
+  },
   unavailable: {
     state: "unavailable",
     description: "The computer is offline.",

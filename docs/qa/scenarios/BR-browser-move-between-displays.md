@@ -34,5 +34,14 @@ Use a computer with a 2× display and a 1× display. Use a different browser pro
 14. Check that the entire 1,024 × 1,366 page fits. Click each corner. Repeat with a large custom size.
 15. Select iPhone 12 Pro, then Fill. Keep the device toolbar open. Confirm that the page leaves mobile emulation.
 16. Close the toolbar. Check the guest width, scroll position and unsaved text again.
+17. Open two native tabs of the same site. Set one to 150% zoom. Verify that the other tab stays at 100%.
+    Follow a link in each tab, then change the zoom of the app window. Verify that each tab keeps its own zoom.
+18. On the 2× display, scroll the streamed page. Verify that its text stays sharp during the movement.
+    Run `compozy browser get "$TAB_ID" -o json`. Check for `stream.density` 2 at 100% zoom.
+    - Save a screenshot. Check that its dimensions match the page at 2×. Verify that an agent snapshot uses CSS pixels.
+    - Set a fractional split width in Fill. Check sharp text while scrolling at 90%, 100%, 110% and 125% zoom.
+    - At 150% zoom, scroll continuously. Check that `stream.screenshots` increases once after the last motion picture.
+19. Set `browser.render_density` to 1. Verify that the open page does not change. Restart the test daemon and open the page again.
+    Check for `stream.density` 1 and correct clicks near all four corners. Restore the original value.
 
 Record the display layout, scale factors, window bounds, guest measurements and a screen capture for each move.

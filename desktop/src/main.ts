@@ -19,7 +19,6 @@ import {
 import { BootstrapRunner } from "./bootstrap/bootstrap-runner";
 import { createDesktopCommandLineTool } from "./cli/electron-command-line-tool";
 import type { DesktopBuildChannel } from "./release/build-channel";
-import { verifyRuntimeBundle } from "./bootstrap/bundle-integrity";
 import { waitForE2EProductReady } from "./bootstrap/e2e-product-ready";
 import type { RuntimeHealthMonitor } from "./bootstrap/runtime-health-monitor";
 import { monitorProductRuntime } from "./bootstrap/runtime-reconnect";
@@ -311,6 +310,8 @@ async function start(): Promise<void> {
     appVersion: app.getVersion(),
     channel: __COMPOZY_RELEASE_CHANNEL__,
     bootId,
+    // The update consumer also runs the bundled binary, so it starts only after the check.
+    onVerified: () => startUpdateConsumer(statePublisher),
   });
   /** Serializes bootstrap attempts and prevents new work after shutdown begins. */
   async function runBootstrap(): Promise<void> {
@@ -327,9 +328,6 @@ async function start(): Promise<void> {
   /** Verifies the bundle, observes runtime boot, and publishes a window only while the shell is active. */
   async function runBootstrapAttempt(): Promise<void> {
     try {
-      await verifyRuntimeBundle(resources.bundle, resources.manifest);
-      if (bootstrapAbort.signal.aborted) return;
-      startUpdateConsumer(statePublisher);
       const runtime = await runner.run(async event => {
         if (bootstrapAbort.signal.aborted) return;
         await statePublisher.publish(

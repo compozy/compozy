@@ -546,6 +546,18 @@ func TestPerfIndexMigrationsUpgradeFromPriorHeads(t *testing.T) {
 				t.Fatalf("retired/bloated index %q still exists after telemetrydb upgrade", droppedIndex)
 			}
 		}
+		var keys string
+		if err := db.QueryRowContext(
+			ctx,
+			`SELECT group_concat(name || CASE "desc" WHEN 1 THEN ' DESC' ELSE ' ASC' END, ', ' ORDER BY seqno)
+			 FROM pragma_index_xinfo('idx_summaries_profile_timestamp') WHERE key = 1`,
+		).Scan(&keys); err != nil {
+			t.Fatalf("inspect profile index keys: %v", err)
+		}
+		// Rows arrive in ascending time, so an ascending key appends to full pages.
+		if want := "profile_id ASC, timestamp ASC"; keys != want {
+			t.Fatalf("profile index keys = %q, want %q", keys, want)
+		}
 		assertSQLiteIntegrity(t, "telemetry perf index upgrade", db)
 	})
 }

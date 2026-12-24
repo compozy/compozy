@@ -2745,6 +2745,230 @@ func TestDeriveReplayReadBudget(t *testing.T) {
 	})
 }
 
+// Invariant: a bounded payload read gives the same replay bytes as a read of every payload.
+// Owner: session replay window; canonical suite: this file, with the fork read budget.
+func TestReplayWindowMatchesFullRead(t *testing.T) {
+	t.Parallel()
+	const turns = 240
+	shared := strings.Repeat("the same tool output\n", 16)
+	for _, tc := range []struct {
+		name, command string
+		rewound       bool
+		output        func(turn int) string
+		maxRichRows   int64
+	}{
+		{name: "Should count copies of a tool output before the window", output: func(int) string { return shared }},
+		{
+			name: "Should quote slash commands for a native agy route", command: "agy acp",
+			output: func(turn int) string { return fmt.Sprintf("/output %d\n", turn%7) + shared },
+		},
+		{
+			name: "Should count copies in a rewind baseline", rewound: true,
+			output: func(turn int) string { return fmt.Sprintf("output %d\n", turn%9) + shared },
+		},
+		{
+			name:   "Should leave older payloads unread when no duplicate is carried",
+			output: func(turn int) string { return fmt.Sprintf("unique %d\n", turn) + shared }, maxRichRows: 300,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// The note of an open turn carries the current time.
+			now := time.Now().UTC()
+			h := newDeriveHarness(
+				t,
+				func(*globaldb.GlobalDB) Option { return WithNow(func() time.Time { return now }) },
+			)
+			workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			workspace.Config.Session.Derive = compozyconfig.SessionDeriveConfig{
+				MaxReplayBytes:  8192,
+				MaxMessageBytes: 1024,
+			}
+			h.resolver.upsert(&workspace)
+			source := h.newDeriveSource(t)
+			db, ok := source.recorderHandle().(*sessiondb.SessionDB)
+			if !ok {
+				t.Fatal("expected a real session DB")
+			}
+			recordReplayWindowHistory(t, db, turns, tc.output)
+			events, err := db.Query(t.Context(), store.EventQuery{Archive: store.EventArchiveUnarchived})
+			if err != nil {
+				t.Fatal(err)
+			}
+			observed := &replayWindowRecorder{deriveReplayReadCounter: &deriveReplayReadCounter{SessionDB: db}}
+			var full []transcript.Message
+			if tc.rewound {
+				covered := events[len(events)/3].Sequence
+				full, err = assembleConversationRewindPrefix(t.Context(), db, covered)
+				if err != nil {
+					t.Fatal(err)
+				}
+				encoded, err := json.Marshal(full)
+				if err != nil {
+					t.Fatal(err)
+				}
+				observed.rewind = &store.ConversationRewindState{
+					MessagesJSON: string(encoded), CoveredThroughSequence: covered,
+				}
+				events = eventsAfter(events, covered)
+			}
+			source.setRecorder(observed)
+			own, err := transcript.Assemble(events)
+			if err != nil {
+				t.Fatal(err)
+			}
+			full = transcript.Prune(append(full, own...), transcript.PruneOptions{Dedup: true})
+
+			options := rebuildReplayContext{
+				workspace: &workspace, historyAvailable: true, reason: "test", command: tc.command,
+			}
+			want, wantCount, err := h.manager.renderBoundedResumeReplay(source, full, nil, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, count, err := h.manager.buildResumeReplay(t.Context(), source, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != want || count != wantCount {
+				t.Fatalf("resume replay (%d messages) = %s\nwant (%d messages) %s", count, got, wantCount, want)
+			}
+			carriesDuplicate := strings.Contains(got, "Duplicate tool output")
+			if carriesDuplicate == (tc.maxRichRows > 0) || !strings.Contains(got, "earlier messages omitted") {
+				t.Fatalf("fixture does not cover a bounded replay with its duplicates: %s", got)
+			}
+			if rows := observed.richRows.Load(); tc.maxRichRows > 0 && rows > tc.maxRichRows {
+				t.Fatalf("resume read %d payload rows of %d events, want at most %d", rows, len(events), tc.maxRichRows)
+			}
+
+			spec := deriveSpec{kind: store.LineageKindSide, workspaceID: h.workspaceID, sourceID: source.ID}
+			observed.richRows.Store(0)
+			snapshot, release, err := h.manager.readDeriveSnapshot(t.Context(), spec, &deriveTiming{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			release()
+			if rows := observed.richRows.Load(); rows == 0 || (tc.maxRichRows > 0 && rows > tc.maxRichRows) {
+				t.Fatalf("side read %d payload rows of %d events, want at most %d", rows, len(events), tc.maxRichRows)
+			}
+			if snapshot.bodyStart == 0 || !snapshot.sourceTurnInProgress {
+				t.Fatalf("side snapshot start=%d open=%t, want a window with an open turn",
+					snapshot.bodyStart, snapshot.sourceTurnInProgress)
+			}
+			reference := snapshot
+			reference.messages, reference.bodyStart = full, 0
+			side, err := h.manager.buildImportedContext(t.Context(), &snapshot, spec, snapshot.budget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantSide, err := h.manager.buildImportedContext(t.Context(), &reference, spec, snapshot.budget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(side.MessagesJSON, "compozy_turn_in_progress") || !reflect.DeepEqual(side, wantSide) {
+				t.Fatalf("side context = %+v\nwant %+v", side, wantSide)
+			}
+		})
+	}
+}
+
+// recordReplayWindowHistory records turns with streamed text, a tool whose output is replaced, a tool
+// that ends many turns later, archived events, and one open turn at the end. The final outputs use the
+// canonical, the legacy, and the loose event form in turn.
+func recordReplayWindowHistory(t *testing.T, db *sessiondb.SessionDB, turns int, output func(int) string) {
+	t.Helper()
+	sequence := 0
+	event := func(turn int, kind string, fields map[string]any) store.SessionEvent {
+		sequence++
+		fields["schema"], fields["type"] = transcript.CanonicalSchema, kind
+		content, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store.SessionEvent{
+			ID: fmt.Sprintf("window-%d", sequence), TurnID: fmt.Sprintf("window-turn-%d", turn),
+			Type: kind, AgentName: "coder", Content: string(content),
+		}
+	}
+	result := func(turn int, id, body string) store.SessionEvent {
+		return event(turn, acp.EventTypeToolResult, map[string]any{
+			"tool_call_id": id, "tool_name": "read", "tool_result": map[string]any{"content": body},
+		})
+	}
+	finalResult := func(turn int, id, body string) store.SessionEvent {
+		stored := result(turn, id, body)
+		var fields map[string]any
+		switch turn % 3 {
+		case 0:
+			return stored
+		case 1:
+			fields = map[string]any{
+				"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed", "title": "read",
+				"content": []any{map[string]any{
+					"type": "content", "content": map[string]any{"type": "text", "text": body},
+				}},
+			}
+		default:
+			fields = map[string]any{"toolCallId": id, "title": "read", "raw_output": map[string]any{"content": body}}
+		}
+		content, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored.Content = string(content)
+		return stored
+	}
+	for turn := range turns {
+		call, slow := fmt.Sprintf("call-%d", turn), fmt.Sprintf("slow-%d", turn)
+		batch := []store.SessionEvent{
+			event(turn, acp.EventTypeUserMessage, map[string]any{"text": fmt.Sprintf("/ask %d", turn)}),
+			event(turn, acp.EventTypeThought, map[string]any{"text": "thinking"}),
+			event(turn, acp.EventTypeAgentMessage, map[string]any{"text": fmt.Sprintf("reply %d", turn)}),
+			event(turn, acp.EventTypeAgentMessage, map[string]any{"text": "\n"}),
+			event(turn, acp.EventTypeAgentMessage, map[string]any{"text": "/end"}),
+			event(turn, acp.EventTypeToolCall, map[string]any{
+				"tool_call_id": call,
+				"tool_name":    "read",
+				"tool_input":   map[string]any{"path": strings.Repeat("p", 600)},
+			}),
+			event(turn, acp.EventTypeToolCall, map[string]any{"tool_call_id": slow, "tool_name": "wait"}),
+			result(turn, call, fmt.Sprintf("partial %d", turn)),
+			finalResult(turn, call, output(turn)),
+		}
+		if turn >= 100 {
+			batch = append(batch, result(turn, fmt.Sprintf("slow-%d", turn-100), output(turn-100)))
+		}
+		if turn%11 == 0 {
+			archived := event(turn, acp.EventTypeAgentMessage, map[string]any{"text": "archived"})
+			archived.Archived = true
+			batch = append(batch, archived)
+		}
+		if turn < turns-1 {
+			batch = append(batch, event(turn, acp.EventTypeDone, map[string]any{}))
+		}
+		if _, err := db.RecordPersistedBatch(t.Context(), batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+type replayWindowRecorder struct {
+	*deriveReplayReadCounter
+	rewind *store.ConversationRewindState
+}
+
+func (r *replayWindowRecorder) ConversationRewindState(
+	ctx context.Context,
+) (store.ConversationRewindState, bool, error) {
+	if r.rewind != nil {
+		return *r.rewind, true, nil
+	}
+	return r.deriveReplayReadCounter.ConversationRewindState(ctx)
+}
+
 type deriveReplayReadCounter struct {
 	*sessiondb.SessionDB
 	richRows    atomic.Int64
@@ -4468,6 +4692,28 @@ func TestOpenSideContext(t *testing.T) {
 			!strings.Contains(context.MessagesJSON, "partial source result before crash") ||
 			strings.Contains(context.MessagesJSON, "compozy_turn_in_progress") {
 			t.Fatalf("stopped snapshot = %+v context=%+v", opened, context)
+		}
+	})
+	t.Run("Should refuse a side when the workspace that bounds its snapshot did not resolve", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		unavailable := errors.New("workspace is unavailable")
+		setResolveErr := func(err error) {
+			h.resolver.mu.Lock()
+			defer h.resolver.mu.Unlock()
+			h.resolver.resolveErr = err
+		}
+		spec := deriveSpec{kind: store.LineageKindSide, workspaceID: h.workspaceID, sourceID: source.ID}
+		setResolveErr(unavailable)
+		snapshot, release, err := h.manager.readDeriveSnapshot(t.Context(), spec, &deriveTiming{})
+		setResolveErr(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		if _, err := h.manager.prepareDerive(t.Context(), spec, &snapshot); !errors.Is(err, unavailable) {
+			t.Fatalf("prepareDerive() error = %v, want the resolution error of the snapshot", err)
 		}
 	})
 	for _, native := range []bool{false, true} {

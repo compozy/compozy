@@ -3,7 +3,7 @@ INSERT INTO browser_tabs (
   id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id,
   autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom,
   color_scheme, opener_tab_id, created_at, updated_at, background, last_url_failed, requested_runtime,
-  anchor_session_id, home_session_id, position, pinned, muted, favicon_url, shelved_at
+  anchor_session_id, home_session_id, position, pinned, muted, favicon_url, shelved_at, position_json
 ) VALUES (
   sqlc.arg(id), sqlc.arg(profile_id), sqlc.arg(browser_profile), sqlc.arg(creator_kind), sqlc.arg(creator_id),
   sqlc.arg(owner_session_id), sqlc.arg(owner_loop_run_id), sqlc.arg(autonomous), sqlc.arg(vault_tainted),
@@ -11,7 +11,7 @@ INSERT INTO browser_tabs (
   sqlc.arg(zoom), sqlc.arg(color_scheme), sqlc.narg(opener_tab_id), sqlc.arg(created_at), sqlc.arg(updated_at),
   sqlc.narg(background), sqlc.narg(last_url_failed), sqlc.narg(requested_runtime),
   sqlc.arg(anchor_session_id), sqlc.narg(home_session_id), sqlc.arg(position), sqlc.arg(pinned),
-  sqlc.arg(muted), sqlc.arg(favicon_url), sqlc.narg(shelved_at)
+  sqlc.arg(muted), sqlc.arg(favicon_url), sqlc.narg(shelved_at), sqlc.arg(position_json)
 );
 
 -- name: GetBrowserTab :one
@@ -25,7 +25,7 @@ ORDER BY updated_at DESC, id DESC;
 -- name: UpdateBrowserTab :execrows
 UPDATE browser_tabs
 SET revision = revision + 1, favicon_url = sqlc.arg(favicon_url), last_url = sqlc.arg(last_url), last_url_failed = sqlc.narg(last_url_failed),
-    title = sqlc.arg(title), viewport_json = sqlc.arg(viewport_json),
+    title = sqlc.arg(title), position_json = sqlc.arg(position_json), viewport_json = sqlc.arg(viewport_json),
     zoom = sqlc.arg(zoom), color_scheme = sqlc.arg(color_scheme), updated_at = sqlc.arg(updated_at)
 WHERE profile_id = sqlc.arg(profile_id) AND id = sqlc.arg(id)
   AND revision = sqlc.arg(revision) AND closed_at IS NULL;

@@ -72,8 +72,9 @@ func (c readOnlyOpenConfig) normalize() readOnlyOpenConfig {
 // ReadOnlySessionDB opens an existing per-session events database for queries
 // without creating, migrating, checkpointing, or otherwise mutating it.
 type ReadOnlySessionDB struct {
-	db    *sql.DB
-	owner store.SessionDBOwner
+	db              *sql.DB
+	owner           store.SessionDBOwner
+	outlinePreviews outlinePreviewCache
 }
 
 var _ store.EventReadCloser = (*ReadOnlySessionDB)(nil)

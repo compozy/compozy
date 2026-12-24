@@ -24,7 +24,9 @@ describe("ThinkingBlock", () => {
   it("Should show live reasoning as its latest paragraph and open the body only on toggle", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<ThinkingBlock thinking="" thinkingComplete={false} />);
-    expect(screen.getByTestId("thinking-trigger")).toHaveTextContent("Thinking…");
+    // The moving copy of the label is no second text for find, copy or assistive tech.
+    expect(screen.getByTestId("thinking-trigger").textContent).toBe("Thinking…");
+    expect(screen.getByTestId("thinking-trigger")).toHaveAccessibleName("Thinking…");
     expect(
       screen.getByTestId("thinking-trigger").querySelector(".session-shimmer")
     ).toBeInTheDocument();

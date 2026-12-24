@@ -59,9 +59,6 @@
     "desktop_dialog_path_required": "o comando precisa conter {path}",
     "desktop_dialog_executable": "o executável não pode conter um parâmetro",
     "desktop_dialog_invalid_reason": "Motivo: {reason}.",
-    "desktop_dialog_allow_copy": "Permitir que {site} copie texto?",
-    "desktop_dialog_allow_fullscreen": "Permitir que {site} entre em tela cheia?",
-    "desktop_dialog_allow_pointer_lock": "Permitir que {site} bloqueie o ponteiro?",
     "desktop_dialog_allow_media": "Permitir que {site} use sua câmera e seu microfone?",
     "desktop_dialog_allow_location": "Permitir que {site} acesse sua localização?",
     "desktop_dialog_allow_read_clipboard": "Permitir que {site} leia a área de transferência?"

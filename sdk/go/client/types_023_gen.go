@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// ResolveSessionComponentResponse is a daemon API value.
+type ResolveSessionComponentResponse struct {
+	Record SessionComponentRecord `json:"record"`
+}
+
 // ResolveToolApprovalRequest is a daemon API value.
 type ResolveToolApprovalRequest struct {
 	Decision ApprovalOutcome `json:"decision"`

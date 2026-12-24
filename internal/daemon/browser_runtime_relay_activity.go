@@ -35,7 +35,7 @@ func activityCapability(kind string) string {
 func (s *browserRelaySession) applyActivity(
 	ctx context.Context,
 	b *browserRelayBinding,
-	e desktoprelay.Envelope,
+	e *desktoprelay.Envelope,
 ) error {
 	if b.tab.Activity == nil || e.Activity == nil {
 		return nil
@@ -43,8 +43,9 @@ func (s *browserRelaySession) applyActivity(
 	event := browser.DesktopActivity{Type: e.Type, Epoch: e.Epoch, Document: e.Document, ClientID: s.cfg.ClientID}
 	event.GestureID, event.Cause, event.URL, event.Foreground = e.GestureID, e.Cause, e.URL, e.Foreground
 	if e.Type == relayPageOpen {
+		gesture := e.GestureID
 		event.StartOpen = func(open func(context.Context) error) bool {
-			return s.startPageOpen(ctx, b, e.GestureID, open)
+			return s.startPageOpen(ctx, b, gesture, open)
 		}
 	}
 	if e.Typed != nil {
@@ -124,6 +125,16 @@ func (p *browserDesktopPage) DesktopClient() string { return p.session.cfg.Clien
 
 func (p *browserDesktopPage) Supports(capability string) bool {
 	return slices.Contains(p.session.cfg.Capabilities, capability)
+}
+
+func (p *browserDesktopPage) WithInputLease(ctx context.Context, epoch uint64, run func(context.Context) error) error {
+	if !p.Supports(desktoprelay.CapabilityInputLease) {
+		return run(ctx)
+	}
+	if _, err := p.binding.syncWriter(ctx, p.Driver); err != nil {
+		return err
+	}
+	return p.Driver.WithInputLease(ctx, epoch, run)
 }
 
 func (p *browserDesktopPage) SetMuted(ctx context.Context, muted bool) error {
