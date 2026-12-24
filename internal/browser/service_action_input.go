@@ -24,19 +24,24 @@ func (t *liveTab) actWithLease(ctx context.Context, a Actor, epoch uint64, r Act
 	return t.act(ctx, a, epoch, r)
 }
 
+const (
+	dialogBeforeUnload = "beforeunload"
+	leaveContinued     = "continued"
+)
+
 type dialogResult struct {
 	Leave string `json:"leave,omitempty"`
 }
 
 func (t *liveTab) leaveResult(dialog *Dialog, answer DialogAnswer, leave string) string {
-	if dialog.Type != "beforeunload" || !answer.Accept {
+	if dialog.Type != dialogBeforeUnload || !answer.Accept {
 		return ""
 	}
 	if t.snapshot().Runtime == RuntimeHeadless {
-		return "continued"
+		return leaveContinued
 	}
-	if guest, ok := t.driver.(interface{ Supports(string) bool }); ok && guest.Supports("page_dialogs") &&
-		(leave == "continued" || leave == "repeat_action") {
+	if guest, ok := t.driver.(interface{ Supports(string) bool }); ok && guest.Supports(pageDialogsCapability) &&
+		(leave == leaveContinued || leave == "repeat_action") {
 		return leave
 	}
 	return ""

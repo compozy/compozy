@@ -272,8 +272,93 @@ func runtimeVisitPage(t *testing.T) (*Manager, Actor, *liveTab) {
 	return m, actor, live
 }
 
+type closingDesktop struct {
+	*runtimeTestDesktop
+	page *closingGuest
+}
+
+func (d *closingDesktop) Open(context.Context, DesktopTab) (PageDriver, error) {
+	return d.page, nil
+}
+
+type closingGuest struct {
+	*runtimeTestPage
+	tab      *liveTab
+	closed   chan<- struct{}
+	requests int
+}
+
+func (p *closingGuest) Supports(name string) bool { return name == pageDialogsCapability }
+func (p *closingGuest) PageClosed() bool          { return p.closed != nil }
+func (p *closingGuest) CancelPageClose()          { p.closed = nil }
+func (p *closingGuest) RequestPageClose(ctx context.Context, closed chan<- struct{}) error {
+	p.requests++
+	p.closed = closed
+	_, err := p.tab.mediaEvent(ctx, CDPEvent{Method: "Page.javascriptDialogOpening",
+		Params: []byte(`{"type":"beforeunload"}`)})
+	return err
+}
+
+func (p *closingGuest) Call(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
+	if method != "Page.handleJavaScriptDialog" {
+		return p.runtimeTestPage.Call(ctx, sid, epoch, method, params, out)
+	}
+	_, err := p.tab.mediaEvent(ctx, CDPEvent{Method: "Page.javascriptDialogClosed", Params: []byte(`{}`)})
+	args, ok := params.(map[string]any)
+	reply, valid := out.(*dialogResult)
+	if !ok || !valid {
+		return errors.New("missing dialog parameters or result")
+	}
+	if args["accept"] == true {
+		reply.Leave = "continued"
+		close(p.closed)
+	}
+	return err
+}
+
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the native tab on Stay and close it once on Leave", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		for _, accept := range []bool{false, true} {
+			result, err := m.CloseLife(ctx, a, tab.TabID, tab.Life)
+			requireOK(t, err)
+			if result.Closed || result.Tab == nil || result.Tab.Life != tab.Life ||
+				result.Tab.PendingDialog == nil || result.Tab.PendingDialog.Type != "beforeunload" {
+				t.Fatal(result)
+			}
+			dialog := result.Tab.PendingDialog
+			answer := &DialogResponse{DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen, Accept: accept}
+			reply, err := m.Act(ctx, a, tab.TabID, ActRequest{Action: actionDialog, Dialog: answer})
+			requireOK(t, err)
+			if accept {
+				if !reply.OK || reply.Leave != "continued" {
+					t.Fatal(reply)
+				}
+				continue
+			}
+			view, err := m.Get(ctx, a, tab.TabID)
+			requireOK(t, err)
+			if view.PendingDialog != nil || view.Life != tab.Life || reply.Leave != "" || page.closed != nil {
+				t.Fatal(view)
+			}
+		}
+		m.mu.Lock()
+		reason := m.closeReasonLocked(a, tab.TabID)
+		active := m.tabs[tab.TabID] != nil
+		m.mu.Unlock()
+		if reason != CloseByUser || active || page.requests != 2 {
+			t.Fatal(reason, active, page.requests)
+		}
+	})
 
 	t.Run("Should cancel the finish timer on resume and sleep only after the next finish", func(t *testing.T) {
 		t.Parallel()

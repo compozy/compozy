@@ -210,7 +210,7 @@ func HandleDialog(actor Actor, dialog Dialog, answer DialogAnswer) error {
 		if actor.Kind != ActorHuman || !actor.IsOperator {
 			return failure(ErrorCodeOperatorOnly, "Only the operator can submit HTTP credentials.")
 		}
-	case "alert", "confirm", "prompt", "beforeunload":
+	case "alert", "confirm", "prompt", dialogBeforeUnload:
 		if answer.Username != "" || answer.Password != "" {
 			return invalidAction()
 		}

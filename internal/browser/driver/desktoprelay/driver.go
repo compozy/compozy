@@ -29,6 +29,8 @@ type drain struct {
 // All mutable fields belong to relay.mu. The transport runs outside this lock.
 type Driver struct {
 	lease                            *inputLease
+	pageClose                        chan<- struct{}
+	pageClosed                       bool
 	auth                             string
 	relay                            *Relay
 	binding                          TabBinding
@@ -165,7 +167,7 @@ func (d *Driver) SetMuted(ctx context.Context, muted bool) error {
 func (d *Driver) send(ctx context.Context, frame *Envelope) error {
 	e := *frame
 	d.relay.mu.Lock()
-	detached := d.detached
+	detached := d.detached || d.pageClosed
 	d.relay.mu.Unlock()
 	if detached && e.Type != envelopeRelease {
 		return lost()
@@ -209,7 +211,7 @@ func (d *Driver) call(ctx context.Context, frame *Envelope, params, result any) 
 	}
 	r := d.relay
 	r.mu.Lock()
-	if d.detached || mutation && (e.ExpectedEpoch < d.epoch || d.fence != nil) {
+	if d.detached || d.pageClosed || mutation && (e.ExpectedEpoch < d.epoch || d.fence != nil) {
 		r.mu.Unlock()
 		return lost()
 	}
@@ -430,8 +432,12 @@ func (d *Driver) Close(ctx context.Context) error {
 		d.relay.mu.Unlock()
 		return nil
 	}
+	closed := d.pageClosed
 	d.invalidateLocked()
 	d.relay.mu.Unlock()
+	if closed {
+		return nil
+	}
 	return d.send(ctx, &Envelope{Type: envelopeRelease})
 }
 
