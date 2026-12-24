@@ -22,6 +22,7 @@ import {
   choosePageMenuItem,
   clickPage,
   desktopPageOnScreen,
+  dragInShell,
   expectAbovePage,
   showDesktopPage,
 } from "../browser-guest";
@@ -583,9 +584,7 @@ test.describe("A page that the app hosts", () => {
         await product.mouse.move(from.x, from.y);
         expect(await seam.evaluate(node => node.matches(":hover"))).toBe(true);
       }).toPass({ timeout: 10_000 });
-      await product.mouse.down();
-      await product.mouse.move(from.x + distance, from.y, { steps: 12 });
-      await product.mouse.up();
+      await dragInShell(desktop, product, from, distance);
       await expect
         .poll(async () => Math.abs((await box(seam)).x - line.x - distance))
         .toBeLessThanOrEqual(2);

@@ -205,6 +205,41 @@ export async function clickPage(
 }
 
 /**
+ * Drags a control of the shell sideways, also across a page. While a control holds the pointer,
+ * Chromium sends each event of a real mouse to the shell. `page.mouse` finds a new target for each
+ * event and ignores the capture, so its events go to the page below the pointer. The caller first
+ * makes sure that the shell has the mouse at the start point.
+ */
+export async function dragInShell(
+  desktop: DesktopInstance,
+  product: Page,
+  from: { x: number; y: number },
+  distance: number
+): Promise<void> {
+  const window = await desktop.app.browserWindow(product);
+  await window.evaluate(
+    ({ webContents }: Electron.BrowserWindow, { from, distance }) => {
+      const steps = 12;
+      const end = { x: from.x + distance, y: from.y, button: "left" as const };
+      const modifiers: Electron.InputEvent["modifiers"] = ["leftbuttondown"];
+      webContents.sendInputEvent({
+        type: "mouseDown",
+        ...from,
+        button: "left",
+        modifiers,
+        clickCount: 1,
+      });
+      for (let step = 1; step <= steps; step++) {
+        const x = from.x + (distance * step) / steps;
+        webContents.sendInputEvent({ type: "mouseMove", ...end, x, modifiers });
+      }
+      webContents.sendInputEvent({ type: "mouseUp", ...end, clickCount: 1 });
+    },
+    { from, distance }
+  );
+}
+
+/**
  * Clicks an item of the page menu. The menu covers the page, and Chromium sends the mouse to the
  * page until the frame with the menu is on the screen. The item shows when the shell has the mouse.
  */
