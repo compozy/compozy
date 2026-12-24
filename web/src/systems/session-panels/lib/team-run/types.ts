@@ -4,7 +4,7 @@
  * the epoch, and each length is a number of milliseconds.
  */
 import type { PanelAction } from "../../types";
-import type { TeamConversation } from "./conversation-types";
+import type { TeamConversation, TeamMessageKind } from "./conversation-types";
 import type { TeamDelivery, TeamTiles, TeamUsage } from "./overview-types";
 import type { TeamTabInfo } from "./tab-types";
 
