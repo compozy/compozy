@@ -104,7 +104,7 @@ func (s *HostedService) streamProjection(
 ) (HostedProjectionResponse, error) {
 	fence := s.projectionFence()
 	now := s.now()
-	if cached, ok := s.projectionCache.loadUnversioned(record.bindID, fence, now, s.StreamRefreshInterval()); ok {
+	if cached, ok := s.projectionCache.loadUnversioned(record, fence, now, s.StreamRefreshInterval()); ok {
 		return cached, nil
 	}
 	if kept, ok := s.deferredProjection(record, fence, now); ok {
@@ -322,9 +322,7 @@ func (s *HostedService) storeObservedProjection(
 		return false, true
 	}
 	if previous := s.projectionCache.unversionedEntry(record.bindID); !previous.builtAt.After(snapshot.builtAt) {
-		stored := *snapshot
-		stored.run = record.runIdentity()
-		s.projectionCache.storeUnversioned(record.bindID, stored)
+		s.projectionCache.storeUnversioned(record, *snapshot)
 	}
 	return true, true
 }
@@ -348,9 +346,7 @@ func (s *HostedService) boundedUnversionedProjection(
 		}
 	}
 	fence := s.projectionFence()
-	if cached, ok := s.projectionCache.loadUnversioned(
-		record.bindID, fence, s.now(), s.StreamRefreshInterval(),
-	); ok {
+	if cached, ok := s.projectionCache.loadUnversioned(record, fence, s.now(), s.StreamRefreshInterval()); ok {
 		return cached, nil
 	}
 	var response HostedProjectionResponse
@@ -375,7 +371,7 @@ func (s *HostedService) boundedUnversionedProjection(
 	}
 	s.mu.Lock()
 	if s.ownsBindRecord(record) {
-		s.projectionCache.storeUnversioned(record.bindID, hostedUnversionedProjection{
+		s.projectionCache.storeUnversioned(record, hostedUnversionedProjection{
 			fence: fence, builtAt: builtAt, response: response,
 		})
 	}
@@ -416,17 +412,17 @@ func (s *HostedService) releaseProjectionCaches(bindIDs []string) {
 	s.bindReleases.notify(nil)
 }
 
-// loadUnversioned returns the shared snapshot built for the same bind and fence inside the
-// refresh window. Run identity is not a key: session tool availability does not depend on it.
+// loadUnversioned returns the shared snapshot built for the same bind, fence and run inside the
+// refresh window. A run start reads the inputs again, because its wake replaces the next poll.
 func (c *hostedProjectionCache) loadUnversioned(
-	bindID string,
+	record *hostedBindRecord,
 	fence hostedProjectionFence,
 	now time.Time,
 	refresh time.Duration,
 ) (HostedProjectionResponse, bool) {
-	entry := c.unversionedEntry(bindID)
-	if entry.builtAt.IsZero() || entry.fence != fence || now.Sub(entry.builtAt) >= refresh ||
-		now.Before(entry.builtAt) {
+	entry := c.unversionedEntry(record.bindID)
+	if entry.builtAt.IsZero() || entry.fence != fence || entry.run != record.runIdentity() ||
+		now.Sub(entry.builtAt) >= refresh || now.Before(entry.builtAt) {
 		return HostedProjectionResponse{}, false
 	}
 	return entry.response, true
@@ -438,8 +434,10 @@ func (c *hostedProjectionCache) unversionedEntry(bindID string) hostedUnversione
 	return c.unversioned[bindID]
 }
 
-func (c *hostedProjectionCache) storeUnversioned(bindID string, entry hostedUnversionedProjection) {
+// storeUnversioned keeps entry for the run that record served when its read began.
+func (c *hostedProjectionCache) storeUnversioned(record *hostedBindRecord, entry hostedUnversionedProjection) {
+	entry.run = record.runIdentity()
 	c.mu.Lock()
-	c.unversioned[bindID] = entry
+	c.unversioned[record.bindID] = entry
 	c.mu.Unlock()
 }

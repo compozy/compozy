@@ -1835,6 +1835,14 @@ func TestHostedServiceProjectionGenerationCache(t *testing.T) {
 		read("affected", 1, true)
 		now = now.Add(service.StreamRefreshInterval())
 		read("affected", 0, false)
+
+		// Invariant: a run start reads the inputs again, also inside the refresh window of the last read.
+		available = false
+		read("affected", 0, false)
+		if err := service.BindRun(t.Context(), "affected", "run-next", 1); err != nil {
+			t.Fatal(err)
+		}
+		read("affected", 0, true)
 	})
 	// Invariant: a declined observation keeps the verified catalog and retries at growing intervals, and a new
 	// epoch or run ends the wait. Owner: hosted projection cache; canonical suite: hosted projection generations.
