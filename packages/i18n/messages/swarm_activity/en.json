@@ -60,6 +60,7 @@
     "swarm_activity_turn_does_nothing": "It does nothing until you try again.",
     "swarm_activity_turn_waits_for": "It does nothing until {member} answers.",
     "swarm_activity_turn_waits": "It waited for another member.",
+    "swarm_activity_turn_too_old": "The selected turn is older than the part of the run that Activity can show.",
     "swarm_activity_turn_no_calls": "This turn has no tool call.",
     "swarm_activity_turn_messages": "Messages in this turn",
     "swarm_activity_turn_calls_one": "1 tool call",

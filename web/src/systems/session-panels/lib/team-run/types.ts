@@ -373,6 +373,8 @@ export type TeamFocus =
       at?: number;
       /** A turn to select, by its span ID. */
       turn?: string;
+      /** Start of that turn. The tab loads its older entries back to it. */
+      turnFrom?: number;
     }
   | {
       tab: "messages";
@@ -383,10 +385,13 @@ export type TeamFocus =
       to?: string;
     };
 
+/** What Activity must show. */
+export type ActivityTarget = Omit<Extract<TeamFocus, { tab: "activity" }>, "tab" | "key">;
+
 /** All moves between the tabs, a member and a session. Views never change the tab by another way. */
 export interface TeamNav {
   openTab: (tab: TeamTabId) => void;
-  openActivity: (target?: { view?: TeamActivityView; at?: number; turn?: string }) => void;
+  openActivity: (target?: ActivityTarget) => void;
   openMessage: (number: number) => void;
   /** Opens the conversation with the name of a member or a group in the text field. */
   writeTo: (name: string) => void;

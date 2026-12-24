@@ -11,7 +11,13 @@ import { ActivityTab } from "../components/team/activity/activity-tab";
 import { ActivityView } from "../components/team/activity/activity-view";
 import { TeamPartsContext } from "../contexts/team-parts-context";
 import { formatTeamClock } from "../lib/team-run/format";
-import type { TeamActivity, TeamMark, TeamRun, TeamSpan } from "../lib/team-run/types";
+import type {
+  ActivityTarget,
+  TeamActivity,
+  TeamMark,
+  TeamRun,
+  TeamSpan,
+} from "../lib/team-run/types";
 import { activityScene, NO_MORE_PAIRS, type ActivitySetup } from "../mocks/team-run/activity-scene";
 import { FIXTURE_NAV } from "../mocks/team-run/host";
 import { MINUTE } from "../mocks/team-run/members";
@@ -111,12 +117,13 @@ function page(cursor: number, size: number, talk: ReadonlyMap<number, string>): 
 interface TabOptions {
   reducedMotion?: boolean;
   members?: TeamRun["members"];
+  focus?: ActivityTarget;
 }
 
 function renderTab(
   activity: TeamActivity,
   minutes: number,
-  { reducedMotion = false, members = WORKING_RUN.members }: TabOptions = {}
+  { reducedMotion = false, members = WORKING_RUN.members, focus = { view: "map" } }: TabOptions = {}
 ) {
   const parts = teamPartsLogic.createStore(undefined);
   parts.trigger.connected({ view: "view-1" });
@@ -124,7 +131,7 @@ function renderTab(
     <MotionConfig reducedMotion={reducedMotion ? "always" : "never"}>
       <TeamPartsContext value={parts}>
         <ActivityTab
-          focus={{ tab: "activity", view: "map", key: 1 }}
+          focus={{ ...focus, tab: "activity", key: 1 }}
           nav={FIXTURE_NAV}
           now={timeOf(now)}
           run={{ ...WORKING_RUN, members, activity: next }}
@@ -254,6 +261,38 @@ describe("one clock over the loaded entries [UT-058]", () => {
     expect(tab.wanted()).toBeUndefined();
     expect(screen.queryByTestId("team-activity-from")).not.toBeInTheDocument();
     expectTalk(2, 1);
+  });
+});
+
+describe("a turn that another surface asks for [UT-058]", () => {
+  const talk = new Map<number, string>();
+  const turnAt = (minute: number): TabOptions => ({
+    focus: { view: "timeline", turn: `turn:${minute}`, turnFrom: timeOf(minute) },
+  });
+
+  it("Should load the older pages until the turn is here, and select it", () => {
+    const tab = renderTab(frame(600, 1_100, talk), 1_100, turnAt(200));
+    expect(screen.queryByTestId("team-turn")).not.toBeInTheDocument();
+    expect(tab.wanted()).toBe("600");
+
+    tab.answer(page(600, 250, talk));
+    expect(tab.wanted()).toBe("350");
+    tab.answer(page(350, 250, talk));
+
+    expect(
+      within(screen.getByTestId("team-turn")).getByRole("heading", { name: "turn:200" })
+    ).toBeVisible();
+    expect(tab.wanted()).toBeUndefined();
+  });
+
+  it("Should tell that the turn is too old when no older page can come", () => {
+    const tab = renderTab({ ...frame(200, 260, talk), part: undefined }, 260, turnAt(100));
+
+    expect(tab.wanted()).toBeUndefined();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The selected turn is older than the part of the run that Activity can show."
+    );
+    expect(screen.queryByTestId("team-turn")).not.toBeInTheDocument();
   });
 });
 

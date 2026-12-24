@@ -33,6 +33,18 @@ export function shownEntries(held: HeldEntries): ShownEntries {
   };
 }
 
+export interface AskedTurn {
+  turn: string | null;
+  /** Start of the turn, when another surface asked for it. */
+  turnFrom: number | null;
+}
+
+/** The turn is older than the entries that the charts show. */
+export function isOlderTurn(held: HeldEntries, { turn, turnFrom }: AskedTurn): boolean {
+  if (turn === null || turnFrom === null || turnFrom >= shownFrom(held)) return false;
+  return !shownEntries(held).spans.some(span => span.id === turn);
+}
+
 /** Each time at which an entry starts or ends, in order. */
 export function entryMoments({ spans, marks }: ShownEntries): readonly number[] {
   const moments = new Set(marks.map(mark => mark.at));
