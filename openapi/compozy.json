@@ -27595,6 +27595,9 @@
             "nullable": true,
             "type": "string"
           },
+          "readiness": {
+            "type": "string"
+          },
           "reuse_existing": {
             "type": "boolean"
           },

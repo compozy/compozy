@@ -209,7 +209,7 @@ var browserCommands = []browserCommandSpec{
 			"If no window can show a desktop tab, it returns with state dormant. Select it to load the page.",
 		http.MethodPost,
 		browserTabsPath,
-		"browser_profile ephemeral runtime viewport reveal reuse_existing session",
+		"browser_profile ephemeral runtime viewport reveal reuse_existing session readiness",
 	},
 	{
 		cliListVerb,
@@ -398,6 +398,10 @@ func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Comma
 		cmd.Flags().StringVar(&out, "out", "", "New file for the artifact")
 	}
 	addBrowserFlags(cmd, spec.fields)
+	if spec.op == openCommandKey {
+		cmd.Flags().Lookup("readiness").Usage = "Use load (default), domcontentloaded, network_idle or none. " +
+			"Older remote computers reject this flag."
+	}
 	if spec.op == browserTrustOp {
 		mustMarkFlagRequired(cmd, "challenge")
 	}

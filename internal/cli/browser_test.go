@@ -288,6 +288,9 @@ func TestBrowserCommands(t *testing.T) {
 		for _, tc := range []struct {
 			op, args, flags, method, path, body, query string
 		}{
+			{"open", "https://example.com", "", "POST", "browsers", `{"url":"https://example.com"}`, ""},
+			{"open", "https://example.com", "--readiness none", "POST", "browsers",
+				`{"readiness":"none","url":"https://example.com"}`, ""},
 			{"list", "", "--mine --session= --group agent:child --creator-session-id child --state asleep --closed", "GET",
 				"browsers", "null", "closed=true&creator_session_id=child&group=agent%3Achild&mine=true&session_id=&state=asleep"},
 			{browserTrustOp, "a", "--challenge crt_1", "POST", "browsers/a/certificate-trust", `{"challenge_id":"crt_1"}`, ""},
