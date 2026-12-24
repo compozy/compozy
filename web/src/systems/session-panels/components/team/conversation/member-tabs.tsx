@@ -10,6 +10,11 @@ import { MemberMark } from "../parts/member-mark";
 
 const EVERYONE = "";
 
+/** The selected tab can be outside the row, for example after a filter that another control set. */
+function showTab(tab: HTMLButtonElement | null) {
+  tab?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 interface MemberTabProps {
   name: string;
   active: boolean;
@@ -31,6 +36,7 @@ function MemberTab({ name, active, stop, onFocus, onClick, children }: MemberTab
       data-member={name}
       onClick={onClick}
       onFocus={onFocus}
+      ref={active ? showTab : undefined}
       tabIndex={stop ? 0 : -1}
       type="button"
     >
