@@ -70,8 +70,7 @@ export function useBrowserNavigation(scope: BrowserScope, tab: BrowserTab) {
       ? () => nav.mutate({ direction })
       : undefined;
   const loading = nav.isPending || Boolean(tab.loading);
-  // Each navigation that starts here has its own time, so the load starts again.
-  const loadStage = useBrowserLoadStage(loading, nav.submittedAt);
+  const loadStage = useBrowserLoadStage(loading, nav.submittedAt, tab.navigation_id);
   // A failed link can leave the previous page active. Only the local operator gets the full URL.
   const retryUrl = tab.load_error?.retry_url && browserLocation(tab.load_error.retry_url).href;
   return {

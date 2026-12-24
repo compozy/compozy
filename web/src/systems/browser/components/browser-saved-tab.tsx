@@ -122,7 +122,7 @@ function SleepingTab({
     if (before === 0 || error) onWake();
   }, [attention, error, pending, onWake]);
   useTopbarSlot({ toolbar: <InactivePageBar tab={tab} /> });
-  const stage = useBrowserLoadStage(!error && (shown || pending), 0);
+  const stage = useBrowserLoadStage(!error && (shown || pending));
 
   if (error) return <WakeFailure app={app} error={error} pending={pending} onRetry={onWake} />;
   if (!shown && !pending)

@@ -1233,6 +1233,42 @@ it("delays the bar of a load, and offers Stop after ten seconds without a second
   }
 });
 
+it("gives each load its own time, and keeps the time of a load that started here (UT-023)", async () => {
+  fakeTimeouts();
+  try {
+    vi.spyOn(browserApi, "navigate").mockReturnValue(new Promise(() => {}));
+    const { client } = displayTab({ ...tab, navigation_id: 1 });
+    const advance = (time: number) => act(() => vi.advanceTimersByTimeAsync(time));
+    const report = async (navigation_id: number) => {
+      vi.mocked(browserApi.get).mockResolvedValue({ ...tab, loading: true, navigation_id });
+      await act(() => client.invalidateQueries({ queryKey: browserKeys.tab(app, tab.tab_id) }));
+      await advance(0);
+    };
+    const stalled = () =>
+      screen.queryAllByRole("status").filter(item => /Still loading/.test(item.textContent ?? ""));
+    await advance(10);
+    fireEvent.keyDown(screen.getByLabelText("Page"), { key: "r", metaKey: true });
+    await advance(6_000);
+    await report(2);
+    expect(screen.getByRole("progressbar", { name: "Loading page" })).toBeInTheDocument();
+    await advance(4_100);
+    expect(stalled()).toHaveLength(1);
+
+    // An agent replaces the load, and no snapshot between the two says that the page is idle.
+    await report(3);
+    expect(stalled()).toEqual([]);
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    await advance(300);
+    expect(screen.getByRole("progressbar", { name: "Loading page" })).toBeInTheDocument();
+    await advance(9_500);
+    expect(stalled()).toEqual([]);
+    await advance(300);
+    expect(stalled()).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("shows a command timeout above the page and keeps the page usable (UT-024)", async () => {
   const message = "The page did not answer in time.";
   vi.spyOn(browserApi, "navigate").mockRejectedValue(

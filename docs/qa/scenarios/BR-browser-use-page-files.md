@@ -69,6 +69,8 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
     - Enter the correct password. Verify that the page loads in the same tab.
       Search the daemon logs and the tab events for the username and the password. Expect no result.
     - Request the page again without the saved credentials and select **Cancel**. Verify the 401 content of the site.
+    - Let the form expire after five minutes. Reload and sign in. Verify that the expired answer cannot affect the new form.
+    - Navigate away during sign-in. Return to the site and verify that a new form opens.
     - Close the tab with the form open. Verify that the tab closes.
     - Edit a form on a page with a `beforeunload` handler. Submit it and select **Leave**.
       Verify that the server receives nothing and that the notice asks you to repeat the action.
