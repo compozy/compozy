@@ -7,7 +7,7 @@ import { Command, CommandEmpty, CommandInput, CommandList } from "@compozy/ui";
 import { FileText, Globe } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
-import { SessionSearchNote } from "@/systems/session/components/session-search";
+import { fileSearchText, SessionSearchNote } from "@/systems/session/components/session-search";
 
 import {
   PALETTE_SEARCH_ALL_PROJECTS_VALUE,
@@ -115,7 +115,7 @@ function LastActions({ model, spaced }: { model: OsPaletteRootModel; spaced: boo
     <div className={spaced ? "mt-3" : undefined}>
       {searchedFile === null ? null : (
         <OsPaletteActionRow
-          end={<span className="font-mono text-mono-id">{`file:${searchedFile}`}</span>}
+          end={<span className="font-mono text-mono-id">{fileSearchText(searchedFile)}</span>}
           icon={<FileText className="size-4" />}
           onSelect={() => model.showSessionsThatUsed(searchedFile)}
           value={PALETTE_SESSIONS_THAT_USED_VALUE}

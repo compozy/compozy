@@ -5457,7 +5457,7 @@
     "cli: --limit must be from 1 to 50 with --all": "cli: com --all, use de 1 a 50 em --limit",
     "cli: --%s requires --all": "cli: --%s exige --all",
     "session.archived": "arquivada",
-    " (more results omitted; increase --limit)": " (aumente --limit para exibir os demais resultados)",
+    " (more results omitted; add a word or a filter, or increase --limit up to 50)": " (há mais resultados; inclua uma palavra ou um filtro, ou aumente --limit até 50)",
     "Match": "Correspondência",
     "Automation": "Automação",
     "The filter %s:%s matches nothing with that name.": "O filtro %s:%s não corresponde a nenhum nome.",

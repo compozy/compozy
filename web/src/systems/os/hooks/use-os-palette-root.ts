@@ -1,7 +1,7 @@
 import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useState } from "react";
 
-import { fileOfSearchText, useSessionPromptFallback } from "@/systems/session";
+import { fileOfSearchText, fileSearchText, useSessionPromptFallback } from "@/systems/session";
 import { clearChooseSessionTerminalQuote } from "@/systems/terminal/parts";
 import { useActiveWorkspace } from "@/systems/workspace";
 
@@ -284,7 +284,7 @@ export function useOsPaletteRoot({
     searchedFile: searchedFileOf(entities, destination, query),
     showSessionsThatUsed: file =>
       showPaletteResultsInSessions({
-        query: `file:${file}`,
+        query: fileSearchText(file),
         searchAllProjects: searchesAllProjects,
       }),
     canSearchAllProjects: entities.sessionSearch?.canWiden === true,

@@ -162,7 +162,7 @@ export function OsPaletteWideView({
   selected,
   backLabel,
   backHint,
-  enterHint = definition.enterHint,
+  enterHint,
   nextHint,
   fieldEnd,
   filters,
@@ -217,7 +217,7 @@ export function OsPaletteWideView({
         <OsPaletteFooter
           backHint={backHint}
           className={paletteFrameFooterClass}
-          enterHint={enterHint}
+          enterHint={enterHint ?? definition.enterHint}
           hasFilters={hasFilters}
           nextHint={nextHint}
         />

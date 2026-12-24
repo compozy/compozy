@@ -128,7 +128,7 @@ func sessionSearchAllTitle(result *contract.SessionSearchResponse, rows []sessio
 		profileCountLabel(OutputHuman, len(rows), "session", configShellSessionsKey) + ", " +
 		profileCountLabel(OutputHuman, messages, cliOutputMessageKey, sessionMessagesKey) + ")"
 	if result.Truncated.Sessions || result.Truncated.Messages || result.Truncated.Targets {
-		title += humanLabel(" (more results omitted; increase --limit)")
+		title += humanLabel(" (more results omitted; add a word or a filter, or increase --limit up to 50)")
 	}
 	return title
 }

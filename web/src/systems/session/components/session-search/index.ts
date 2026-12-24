@@ -35,6 +35,7 @@ export {
   addSearchChips,
   canSearchSessions,
   fileOfSearchText,
+  fileSearchText,
   openSearchFilter,
   searchFilterAuthors,
   searchedWords,

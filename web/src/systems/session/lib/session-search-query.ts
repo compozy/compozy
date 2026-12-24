@@ -205,6 +205,11 @@ export function fileOfSearchText(text: string): string | null {
   return /^[^\s:"]*[./][^\s:"]+$/.test(word) ? word : null;
 }
 
+/** The search for the sessions that used a file. */
+export function fileSearchText(file: string): string {
+  return filterWord("file", file) ?? "";
+}
+
 /** The authors that the applied `from:` filters keep. `null`: everybody. */
 export function searchFilterAuthors(
   filters: readonly SessionSearchQueryFilter[]

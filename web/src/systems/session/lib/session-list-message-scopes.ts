@@ -102,7 +102,10 @@ export function remoteMessageScopes(
       { all_profiles: true }
     );
     if (read.emptyRemoteMatch) continue;
-    const filters = withLabelFilters(read.filters, source.key, view);
+    const filters = withLabelFilters(read.filters, source.key, {
+      labelView: view.labelView,
+      labelSources: view.labelSources,
+    });
     if (filters.length > 0) scopes.set(source.key, filters);
   }
   return scopes;

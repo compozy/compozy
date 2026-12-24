@@ -101,6 +101,25 @@ function messageStatus(
   return !waiting && (search.settled || search.failed) ? "none" : "searching";
 }
 
+/** What the list asks the search: its settled text, on this computer or on the other ones. */
+function listSearch(view: SessionListViewModel, multi: Computers | null) {
+  const text = view.messageScopes ? (view.groupFilters.q?.trim() ?? "") : "";
+  const scoped = multi?.scopedRemoteSource ?? null;
+  return {
+    text,
+    scoped,
+    local: scoped === null ? (view.messageScopes ?? []) : [],
+    remote:
+      text === ""
+        ? NO_COMPUTERS
+        : remoteMessageScopes(listedComputers(multi), multi?.dataScope ?? null, view),
+  };
+}
+
+function filterProblems({ query }: SessionSearchResults, locale: Locale): string[] {
+  return query.filters.flatMap(filter => sessionSearchFilterProblem(filter, locale) ?? []);
+}
+
 /**
  * Searches the messages of the sessions that the list shows: the same computers, the same shelf and
  * the same filters, in any worktree. `text` is the text in the field, before it settles.
@@ -112,13 +131,7 @@ export function useSessionListMessages(
 ): SessionListMessages {
   const locale = useLocale();
   const agentLabelOf = useSessionAgentLabelOf();
-  const settledText = view.messageScopes ? (view.groupFilters.q?.trim() ?? "") : "";
-  const scoped = multi?.scopedRemoteSource ?? null;
-  const local = scoped === null ? (view.messageScopes ?? []) : [];
-  const remote =
-    settledText === ""
-      ? NO_COMPUTERS
-      : remoteMessageScopes(listedComputers(multi), multi?.dataScope ?? null, view);
+  const { text: settledText, scoped, local, remote } = listSearch(view, multi);
   const search = useSessionSearch({
     text: settledText,
     local,
@@ -146,9 +159,6 @@ export function useSessionListMessages(
     settledCount: !waiting && search.settled ? search.sessions.length + messages.length : null,
     index: search.failed ? NO_ANSWER : search.index,
     olderComputers: search.olderComputers,
-    filterProblems: search.query.filters.flatMap(filter => {
-      const problem = sessionSearchFilterProblem(filter, locale);
-      return problem === null ? [] : [problem];
-    }),
+    filterProblems: filterProblems(search, locale),
   };
 }
