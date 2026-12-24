@@ -698,7 +698,12 @@ describe("the owner of page prompts", () => {
     const f = await attached(capabilities, ({ guest }) => guest.on("-run-dialog", box));
     const report = (method: string, params: object) =>
       f.guest.debugger.emit("message", {}, method, params);
-    const call = (request_id: string, method: string, params: object = {}, expected_epoch = 1) =>
+    const call = (
+      request_id: string,
+      method: string,
+      params: object | null = {},
+      expected_epoch = 1
+    ) =>
       f.receive({
         ...identity,
         type: "cdp_call",
@@ -781,10 +786,11 @@ describe("the owner of page prompts", () => {
   });
 
   // Chromium reloads the CompozyOS window for `Page.reload` of a webview.
+  // The daemon sends null parameters for a command without parameters.
   it("reloads only the page, and one more time after Leave", async () => {
     const f = await prompts();
     f.guest.debugger.sendCommand.mockClear();
-    f.call("operation", "Page.reload");
+    f.call("operation", "Page.reload", null);
     expect(await f.next()).toEqual(reply("operation", {}));
     expect(f.guest.reload).toHaveBeenCalledOnce();
     expect(f.leaves()).toBe(false);
@@ -815,7 +821,7 @@ describe("the owner of page prompts", () => {
     f.report("Page.frameNavigated", { frame: { id: "main", loaderId: "saved", url: site } });
     await f.next();
     f.guest.debugger.sendCommand.mockClear();
-    f.call("operation", "Page.reload");
+    f.call("operation", "Page.reload", null);
     expect(await f.next()).toEqual(reply("operation", {}));
     const address = [["Page.navigate", { url: site + "/home" }]];
     expect(f.guest.debugger.sendCommand.mock.calls).toEqual(again === "address" ? address : []);
@@ -824,7 +830,7 @@ describe("the owner of page prompts", () => {
 
   it("keeps the page after Stay and does not repeat the operation", async () => {
     const f = await prompts();
-    f.call("operation", "Page.reload");
+    f.call("operation", "Page.reload", null);
     await f.next();
     f.leaves();
     await f.next();

@@ -34,8 +34,11 @@ export class PageReload {
     this.#document = loader;
   }
 
-  /** Starts the reload. The events of the page tell when it ends, as for `Page.reload`. */
-  start(params: { ignoreCache?: unknown } = {}): void {
+  /**
+   * Starts the reload. The events of the page tell when it ends, as for `Page.reload`. The daemon
+   * sends null for a command without parameters.
+   */
+  start(params: { ignoreCache?: unknown } | null | undefined): void {
     const guest = this.#guest;
     if (this.#posts.has(this.#document)) {
       // Chromium asks before it sends a form again. Electron has no such dialog, so `reload` does
@@ -43,7 +46,7 @@ export class PageReload {
       void guest.debugger
         .sendCommand("Page.navigate", { url: guest.getURL() })
         .catch(() => undefined);
-    } else if (params.ignoreCache === true) guest.reloadIgnoringCache();
+    } else if (params?.ignoreCache === true) guest.reloadIgnoringCache();
     else guest.reload();
   }
 }
