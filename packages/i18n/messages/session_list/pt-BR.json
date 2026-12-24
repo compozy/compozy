@@ -413,7 +413,6 @@
     "session_list_search_invalid_filter": "{filter}: não aceita “{value}”",
     "session_list_search_one_result": "1 resultado",
     "session_list_search_results": "{count} resultados",
-    "session_list_copy_ids_failed": "Não foi possível copiar os IDs",
     "session_list_always_on_agents": "agentes sempre ativos",
     "session_list_always_on_shelf": "Agentes sempre ativos",
     "session_list_showing_always_on_agents": "Exibindo agentes sempre ativos"
