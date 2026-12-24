@@ -512,6 +512,11 @@ func TestLoadFixtureAndParseFixtureValidationErrors(t *testing.T) {
 			want: "cwd must be absolute",
 		},
 		{
+			name: "Should reject an exit code on a command that stays open",
+			raw:  `{"version":2,"agents":[{"name":"alpha","provider":"claude","turns":[{"match":{"turn_source":"user","user_text":"hi"},"steps":[{"kind":"command_exec","command":"sleep","leave_running":true,"expect_exit_code":0}]}]}]}`,
+			want: "leave_running does not wait",
+		},
+		{
 			name: "Should reject driver control without payload",
 			raw:  `{"version":2,"agents":[{"name":"alpha","provider":"claude","turns":[{"match":{"turn_source":"user","user_text":"hi"},"steps":[{"kind":"driver_control"}]}]}]}`,
 			want: "driver_control is required",
