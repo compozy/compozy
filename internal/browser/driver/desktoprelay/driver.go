@@ -115,7 +115,7 @@ func (d *Driver) FenceWriter(ctx context.Context, epoch uint64, writer browser.A
 	agent := writer == browser.ActorAgent
 	r := d.relay
 	r.mu.Lock()
-	if d.detached || epoch < d.epoch || d.fence != nil && epoch != d.epoch {
+	if d.detached || d.pageClosed || epoch < d.epoch || d.fence != nil && epoch != d.epoch {
 		r.mu.Unlock()
 		return lost()
 	}
@@ -132,9 +132,8 @@ func (d *Driver) FenceWriter(ctx context.Context, epoch uint64, writer browser.A
 	if start {
 		frame := Envelope{Type: "fence_drain", Epoch: epoch, Active: &agent, Human: writer == browser.ActorHuman}
 		if err := d.send(ctx, &frame); err != nil {
-			r.mu.Lock()
-			d.invalidateLocked()
-			r.mu.Unlock()
+			// A transport failure disconnects the relay. A concurrent page close
+			// still needs the binding until Close sends release to the shell.
 			return errors.Join(lost(), err)
 		}
 	}
