@@ -205,14 +205,17 @@ func (t *liveTab) notifyDesktop(ctx context.Context, kind string, open bool, epo
 	case "fence_drained":
 		c := t.control
 		c.mu.Lock()
-		if !c.invalid || c.state.Epoch != epoch {
+		if !c.state.Draining || c.state.Epoch != epoch {
 			c.mu.Unlock()
 			return nil
 		}
-		c.invalid = false
-		c.state.Draining = false
-		c.signalLocked()
-		c.startIdle()
+		// The relay can confirm the drain before the transfer records its timeout.
+		if !c.invalid {
+			c.ackEpoch = epoch
+			c.mu.Unlock()
+			return nil
+		}
+		c.finishTransferLocked(nil)
 		c.mu.Unlock()
 	case "devtools":
 		t.control.Refs().Invalidate()

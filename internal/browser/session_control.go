@@ -37,6 +37,7 @@ type SessionControl struct {
 	closed      bool
 	changed     chan struct{}
 	invalid     bool
+	ackEpoch    uint64
 	generation  uint64
 	onTransfer  func(context.Context, uint64)
 }
@@ -333,23 +334,31 @@ func (c *SessionControl) transferFrom(ctx context.Context, to Actor, viewer *Vie
 		return controlLost()
 	}
 	if err != nil {
-		c.invalid = true
-		c.mu.Unlock()
-		return &Error{Code: ErrorCodeControlLost, Message: "The browser driver failed to release control.", Err: err}
+		err = &Error{Code: ErrorCodeControlLost, Message: "The browser driver failed to release control.", Err: err}
+		if c.ackEpoch != epoch {
+			c.invalid = true
+			c.mu.Unlock()
+			return err
+		}
 	}
-	c.state.Draining = false
-	if to.Kind == ActorHuman {
-		c.humanInputLocked(viewer)
-	} else {
-		c.startIdle()
-	}
-	c.signalLocked()
+	c.finishTransferLocked(viewer)
 	notify := c.onTransfer
 	c.mu.Unlock()
 	if notify != nil {
 		notify(ctx, epoch)
 	}
-	return nil
+	return err
+}
+
+func (c *SessionControl) finishTransferLocked(viewer *Viewer) {
+	c.invalid = false
+	c.state.Draining = false
+	if c.owner.Kind == ActorHuman {
+		c.humanInputLocked(viewer)
+	} else {
+		c.startIdle()
+	}
+	c.signalLocked()
 }
 
 // awaitAdmission waits for admitted input to finish. Automatic transfers can
