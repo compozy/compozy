@@ -343,6 +343,8 @@ type PanelMark struct {
 	To       []string `json:"to,omitempty"`
 	Kind     string   `json:"kind,omitempty"`
 	Headline string   `json:"headline,omitempty"`
+	ReplyTo  int64    `json:"reply_to,omitzero"`
+	Part     string   `json:"part,omitempty"`
 }
 
 // PanelMedia is a daemon API value.
@@ -441,9 +443,3 @@ type PanelPresentation string
 const (
 	PanelPresentationTeam PanelPresentation = "team"
 )
-
-// PanelRange is a daemon API value.
-type PanelRange struct {
-	From int64 `json:"from"`
-	To   int64 `json:"to"`
-}

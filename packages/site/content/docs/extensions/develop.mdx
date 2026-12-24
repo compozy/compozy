@@ -659,6 +659,11 @@ reported zero still counts as known. A local cancellation or a Goal command
 response without usage evidence never gets a receipt, so it does not count as a turn.
 Omitting `windows` keeps the lifetime summary.
 
+To read the tokens of single turns, include `turns: [{ session_id, turn_ids }]` with at most
+200 turn IDs in one call. You can combine it with `windows`. The result then has
+`turns: [{ session_id, turn_id, total_tokens }]`. A turn without a token report is absent,
+and a reported zero is a report. A session outside the annotation group gets no row.
+
 Use `SessionUsageSummary` in Go or `host.sessions.usageSummary` in TypeScript.
 
 ### Manage an extension-owned worktree

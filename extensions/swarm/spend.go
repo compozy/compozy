@@ -124,11 +124,19 @@ func readSwarmUsage(ctx context.Context, c call, id string) (usageCheck, error) 
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, usageHostTimeout)
 	defer cancel()
+	turns, err := unreportedTurns(ctx, c.db, id)
+	if err != nil {
+		return usageCheck{started: started}, err
+	}
 	var summary contracts.SessionsUsageSummaryResult
-	err := c.host.Request(ctx, sdk.HostAPIMethodSessionsUsageSummary, contracts.SessionsUsageSummaryParams{
+	err = c.host.Request(ctx, sdk.HostAPIMethodSessionsUsageSummary, contracts.SessionsUsageSummaryParams{
 		WorkspaceID: c.workspace, Annotation: contracts.SessionAnnotationFilter{Namespace: Name, Key: id},
+		Turns: turns,
 	}, &summary)
 	if err != nil {
+		return usageCheck{started: started}, err
+	}
+	if err := storeTurnUsage(ctx, c.db, id, summary.Turns); err != nil {
 		return usageCheck{started: started}, err
 	}
 	baselines, err := readUsageBaselines(ctx, c.db, id)

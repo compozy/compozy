@@ -399,6 +399,8 @@ Declare `sessions/usage/summary` com `session.read`. Passe `workspace_id` e `ann
 
 Para consultar o histórico de uso, inclua `windows: [{ session_id, from, to }]`. As datas e horas seguem a RFC 3339. O host usa o horário de cada evento persistido `Done` para selecionar turnos no intervalo de `from`, inclusive, até `to`, exclusive. Ele busca os recibos pelo ID do turno no workspace e no perfil em uso. A resposta limitada informa tokens e turnos. Ela indica `complete: false` se faltar o recibo de um turno concluído, se o recibo omitir as contagens de tokens ou se o histórico de eventos da sessão estiver indisponível. Um zero explícito ainda conta como valor conhecido. Um cancelamento local ou uma resposta a um comando de Goal sem dados de uso nunca recebe recibo e não conta como turno. Omita `windows` para manter o resumo de todo o período.
 
+Para ler os tokens de turnos específicos, inclua `turns: [{ session_id, turn_ids }]` com até 200 IDs de turno por chamada. Você pode combinar esse campo com `windows`. O resultado então traz `turns: [{ session_id, turn_id, total_tokens }]`. Um turno sem relatório de tokens fica ausente, e um zero informado conta como relatório. Uma sessão fora do grupo de anotações não recebe linha.
+
 Use `SessionUsageSummary` em Go ou `host.sessions.usageSummary` em TypeScript.
 
 ### Gerencie um worktree da extensão

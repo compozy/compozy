@@ -1,4 +1,8 @@
 {
     "title": "Usage",
-    "pages": ["index", "list", "refresh"]
+    "pages": [
+        "index",
+        "list",
+        "refresh"
+    ]
 }

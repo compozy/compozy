@@ -1,4 +1,8 @@
 {
     "title": "Toolsets",
-    "pages": ["index", "info", "list"]
+    "pages": [
+        "index",
+        "info",
+        "list"
+    ]
 }

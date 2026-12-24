@@ -1,4 +1,7 @@
 {
     "title": "Attachments",
-    "pages": ["index", "upload"]
+    "pages": [
+        "index",
+        "upload"
+    ]
 }

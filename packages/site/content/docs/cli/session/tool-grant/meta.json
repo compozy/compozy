@@ -1,4 +1,8 @@
 {
     "title": "Tool Grant",
-    "pages": ["index", "list", "revoke"]
+    "pages": [
+        "index",
+        "list",
+        "revoke"
+    ]
 }

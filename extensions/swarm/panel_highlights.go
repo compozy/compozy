@@ -21,7 +21,7 @@ const (
 
 // narrowed is true when a filter or a search can hide a message to the operator.
 func (q *panelMessageQuery) narrowed() bool {
-	return q.search != "" || q.node != "" || q.edge != (panelMention{}) || q.throughMS != nil ||
+	return q.search != "" || q.node != "" || q.edge != (panelMention{}) ||
 		slices.ContainsFunc(q.filters, func(filter string) bool {
 			return filter != filterHighlights && filter != filterAll
 		})
@@ -58,7 +58,7 @@ func foldNotes(
 		}
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT m.seq FROM messages m WHERE "+panelMessageWhere+
-		" AND NOT "+highlightSQL+" AND m.seq >= ?12 AND m.seq <= ?13 ORDER BY m.seq", append(scope, first, last)...)
+		" AND NOT "+highlightSQL+" AND m.seq >= ?11 AND m.seq <= ?12 ORDER BY m.seq", append(scope, first, last)...)
 	if err != nil {
 		return nil, fmt.Errorf("read notes between highlights: %w", err)
 	}

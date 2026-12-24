@@ -350,8 +350,9 @@ func testMessageStoreUpgrade(t *testing.T) {
 		}
 	})
 	if number(t, upgraded, `SELECT COUNT(*) FROM turn_spans WHERE swarm_id = 'old'
-		AND member_name = 'lead' AND turn_id = 'before' AND end_reason = 'error' AND rate_limit IS NULL`) != 1 {
-		t.Fatal("upgrade changed a prior turn or inferred a rate limit")
+		AND member_name = 'lead' AND turn_id = 'before' AND end_reason = 'error' AND rate_limit IS NULL
+		AND provider IS NULL AND model IS NULL AND total_tokens IS NULL`) != 1 {
+		t.Fatal("upgrade changed a prior turn or inferred its rate limit, model or tokens")
 	}
 	if number(t, upgraded, `SELECT COUNT(*) FROM provider_notice_batches WHERE swarm_id = 'old'
 		AND queue_entry_id IS NULL AND ((first_id = 1 AND message = 'Admitted' AND sent = 1)

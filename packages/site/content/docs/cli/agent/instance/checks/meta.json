@@ -1,4 +1,8 @@
 {
     "title": "Checks",
-    "pages": ["index", "off", "on"]
+    "pages": [
+        "index",
+        "off",
+        "on"
+    ]
 }

@@ -189,6 +189,8 @@ namespace and the exact group key. Each matching session in the acting profile
 returns `{ session_id, usage }` with the existing `sessions/usage` shape, including
 archived sessions. Check `complete` before treating the sum as final. It is false
 when any session has no reported total tokens.
+Add `turns: [{ session_id, turn_ids }]`, with at most 200 turn IDs, to get
+`{ session_id, turn_id, total_tokens }` for each turn that has a token report.
 
 Use `worktrees/get` with `session.read` to inspect a working copy your extension created.
 Use `worktrees/remove` with `session.write` for guarded removal, and pass
