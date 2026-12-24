@@ -169,30 +169,31 @@ type CaseStep struct {
 
 // CaseSummary is a daemon API value.
 type CaseSummary struct {
-	ID            string             `json:"id"`
-	CaseKey       string             `json:"case_key"`
-	KeyEvidence   string             `json:"key_evidence"`
-	Title         string             `json:"title"`
-	State         string             `json:"state"`
-	NeedsOperator bool               `json:"needs_operator"`
-	Origin        CaseOrigin         `json:"origin"`
-	WorkspaceIDs  []string           `json:"workspace_ids"`
-	OpenedAt      string             `json:"opened_at"`
-	UpdatedAt     string             `json:"updated_at"`
-	ClosedAt      string             `json:"closed_at,omitempty"`
-	CurrentStepID string             `json:"current_step_id,omitempty"`
-	LastAgent     *CaseAgentRef      `json:"last_agent,omitempty"`
-	Worked        bool               `json:"worked"`
-	PathKind      string             `json:"path_kind"`
-	MainPath      []string           `json:"main_path"`
-	Outcome       *CaseOutcome       `json:"outcome,omitempty"`
-	OtherOutcomes []CaseOutcome      `json:"other_outcomes,omitempty"`
-	Periods       []CasePeriod       `json:"periods,omitempty"`
-	SeenAgain     *CaseSeenAgain     `json:"seen_again,omitempty"`
-	Batch         *CaseBatch         `json:"batch,omitempty"`
-	Counts        CaseCounts         `json:"counts"`
-	SignalsTotal  int                `json:"signals_total,omitempty"`
-	MatchedSignal *CaseMatchedSignal `json:"matched_signal,omitempty"`
+	ID               string             `json:"id"`
+	CaseKey          string             `json:"case_key"`
+	KeyEvidence      string             `json:"key_evidence"`
+	Title            string             `json:"title"`
+	State            string             `json:"state"`
+	NeedsOperator    bool               `json:"needs_operator"`
+	Origin           CaseOrigin         `json:"origin"`
+	WorkspaceIDs     []string           `json:"workspace_ids"`
+	OpenedAt         string             `json:"opened_at"`
+	UpdatedAt        string             `json:"updated_at"`
+	ClosedAt         string             `json:"closed_at,omitempty"`
+	CurrentStepID    string             `json:"current_step_id,omitempty"`
+	LastAgent        *CaseAgentRef      `json:"last_agent,omitempty"`
+	Worked           bool               `json:"worked"`
+	PathKind         string             `json:"path_kind"`
+	MainPath         []string           `json:"main_path"`
+	Outcome          *CaseOutcome       `json:"outcome,omitempty"`
+	OtherOutcomes    []CaseOutcome      `json:"other_outcomes,omitempty"`
+	Periods          []CasePeriod       `json:"periods,omitempty"`
+	SeenAgain        *CaseSeenAgain     `json:"seen_again,omitempty"`
+	Batch            *CaseBatch         `json:"batch,omitempty"`
+	Counts           CaseCounts         `json:"counts"`
+	SignalsTotal     int                `json:"signals_total,omitempty"`
+	MatchedSignal    *CaseMatchedSignal `json:"matched_signal,omitempty"`
+	SessionAttemptID string             `json:"session_attempt_id,omitempty"`
 }
 
 // CaseWaitingFor is a daemon API value.

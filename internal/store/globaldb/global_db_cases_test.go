@@ -1233,3 +1233,28 @@ func TestCaseLedgerSearchSignals(t *testing.T) {
 		}
 	})
 }
+
+func TestCaseCatalogSessionAttempt(t *testing.T) {
+	t.Parallel()
+	t.Run("Should name the latest attempt of the session that the reader may see", func(t *testing.T) {
+		t.Parallel()
+		attempt := func(id, session, startedAt string, accessible bool) cases.Attempt {
+			return cases.Attempt{
+				ID:        id,
+				StartedAt: startedAt,
+				Session:   &cases.SessionRef{Accessible: accessible, SessionID: session},
+			}
+		}
+		steps := []cases.Step{
+			{Attempts: []cases.Attempt{attempt("late", "s-demo", "2026-01-01T03:00:00Z", true)}},
+			{Attempts: []cases.Attempt{
+				attempt("early", "s-demo", "2026-01-01T01:00:00Z", true),
+				attempt("other", "s-other", "2026-01-01T04:00:00Z", true),
+				attempt("hidden", "s-demo", "2026-01-01T05:00:00Z", false),
+			}},
+		}
+		if got := latestSessionAttempt(steps, "s-demo"); got != "late" {
+			t.Fatalf("latestSessionAttempt() = %q, want late", got)
+		}
+	})
+}

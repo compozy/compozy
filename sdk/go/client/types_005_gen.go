@@ -249,36 +249,37 @@ type CancelWorktreeExitActionRequest struct {
 
 // Case is a daemon API value.
 type Case struct {
-	ID            string             `json:"id"`
-	CaseKey       string             `json:"case_key"`
-	KeyEvidence   string             `json:"key_evidence"`
-	Title         string             `json:"title"`
-	State         string             `json:"state"`
-	NeedsOperator bool               `json:"needs_operator"`
-	Origin        CaseOrigin         `json:"origin"`
-	WorkspaceIDs  []string           `json:"workspace_ids"`
-	OpenedAt      string             `json:"opened_at"`
-	UpdatedAt     string             `json:"updated_at"`
-	ClosedAt      string             `json:"closed_at,omitempty"`
-	CurrentStepID string             `json:"current_step_id,omitempty"`
-	LastAgent     *CaseAgentRef      `json:"last_agent,omitempty"`
-	Worked        bool               `json:"worked"`
-	PathKind      string             `json:"path_kind"`
-	MainPath      []string           `json:"main_path"`
-	Outcome       *CaseOutcome       `json:"outcome,omitempty"`
-	OtherOutcomes []CaseOutcome      `json:"other_outcomes,omitempty"`
-	Periods       []CasePeriod       `json:"periods,omitempty"`
-	SeenAgain     *CaseSeenAgain     `json:"seen_again,omitempty"`
-	Batch         *CaseBatch         `json:"batch,omitempty"`
-	Counts        CaseCounts         `json:"counts"`
-	SignalsTotal  int                `json:"signals_total,omitempty"`
-	MatchedSignal *CaseMatchedSignal `json:"matched_signal,omitempty"`
-	Steps         []CaseStep         `json:"steps"`
-	Graph         CaseGraph          `json:"graph"`
-	Links         []CaseLink         `json:"links"`
-	Gaps          []CaseGap          `json:"gaps"`
-	Events        []CaseEvent        `json:"events"`
-	Idle          []CaseIdleStretch  `json:"idle,omitempty"`
+	ID               string             `json:"id"`
+	CaseKey          string             `json:"case_key"`
+	KeyEvidence      string             `json:"key_evidence"`
+	Title            string             `json:"title"`
+	State            string             `json:"state"`
+	NeedsOperator    bool               `json:"needs_operator"`
+	Origin           CaseOrigin         `json:"origin"`
+	WorkspaceIDs     []string           `json:"workspace_ids"`
+	OpenedAt         string             `json:"opened_at"`
+	UpdatedAt        string             `json:"updated_at"`
+	ClosedAt         string             `json:"closed_at,omitempty"`
+	CurrentStepID    string             `json:"current_step_id,omitempty"`
+	LastAgent        *CaseAgentRef      `json:"last_agent,omitempty"`
+	Worked           bool               `json:"worked"`
+	PathKind         string             `json:"path_kind"`
+	MainPath         []string           `json:"main_path"`
+	Outcome          *CaseOutcome       `json:"outcome,omitempty"`
+	OtherOutcomes    []CaseOutcome      `json:"other_outcomes,omitempty"`
+	Periods          []CasePeriod       `json:"periods,omitempty"`
+	SeenAgain        *CaseSeenAgain     `json:"seen_again,omitempty"`
+	Batch            *CaseBatch         `json:"batch,omitempty"`
+	Counts           CaseCounts         `json:"counts"`
+	SignalsTotal     int                `json:"signals_total,omitempty"`
+	MatchedSignal    *CaseMatchedSignal `json:"matched_signal,omitempty"`
+	SessionAttemptID string             `json:"session_attempt_id,omitempty"`
+	Steps            []CaseStep         `json:"steps"`
+	Graph            CaseGraph          `json:"graph"`
+	Links            []CaseLink         `json:"links"`
+	Gaps             []CaseGap          `json:"gaps"`
+	Events           []CaseEvent        `json:"events"`
+	Idle             []CaseIdleStretch  `json:"idle,omitempty"`
 }
 
 // CaseAgentRef is a daemon API value.

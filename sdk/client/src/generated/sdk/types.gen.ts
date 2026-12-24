@@ -1803,6 +1803,7 @@ export type Case = {
   path_kind: string;
   periods?: Array<CasePeriod>;
   seen_again?: CaseSeenAgain | null;
+  session_attempt_id?: string;
   signals_total?: number;
   state: string;
   steps: Array<CaseStep>;
@@ -2122,6 +2123,7 @@ export type CaseSummary = {
   path_kind: string;
   periods?: Array<CasePeriod>;
   seen_again?: CaseSeenAgain | null;
+  session_attempt_id?: string;
   signals_total?: number;
   state: string;
   title: string;

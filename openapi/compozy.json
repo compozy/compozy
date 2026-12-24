@@ -6669,6 +6669,9 @@
               }
             ]
           },
+          "session_attempt_id": {
+            "type": "string"
+          },
           "signals_total": {
             "type": "integer"
           },
@@ -7927,6 +7930,9 @@
                 "nullable": true
               }
             ]
+          },
+          "session_attempt_id": {
+            "type": "string"
           },
           "signals_total": {
             "type": "integer"

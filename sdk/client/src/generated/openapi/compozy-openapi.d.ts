@@ -12507,6 +12507,7 @@ export interface components {
       path_kind: string;
       periods?: components["schemas"]["CasePeriod"][];
       seen_again?: components["schemas"]["CaseSeenAgain"] | null;
+      session_attempt_id?: string;
       signals_total?: number;
       state: string;
       steps: components["schemas"]["CaseStep"][];
@@ -12799,6 +12800,7 @@ export interface components {
       path_kind: string;
       periods?: components["schemas"]["CasePeriod"][];
       seen_again?: components["schemas"]["CaseSeenAgain"] | null;
+      session_attempt_id?: string;
       signals_total?: number;
       state: string;
       title: string;
