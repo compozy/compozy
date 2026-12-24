@@ -56,8 +56,101 @@ func loginService(t *testing.T) (*Manager, Actor, Actor, *loginFixture) {
 	return m, a, op, f
 }
 
+type leavePage struct {
+	*servicePage
+	enabled bool
+	leave   string
+}
+
+func (p leavePage) Supports(name string) bool { return p.enabled && name == "page_dialogs" }
+func (p leavePage) Call(ctx context.Context, sid string, epoch uint64, method string, params, result any) error {
+	if method == "Page.handleJavaScriptDialog" && result != nil {
+		result.(*dialogResult).Leave = p.leave
+	}
+	return p.servicePage.Call(ctx, sid, epoch, method, params, result)
+}
+
 func TestBrowserServiceLogin(t *testing.T) {
 	t.Parallel()
+	t.Run("Should report a native leave decision only with page dialogs", func(t *testing.T) {
+		t.Parallel()
+		for _, want := range []string{"", "repeat_action", "continued"} {
+			for _, actor := range []Actor{{Kind: ActorHuman, ID: "op", IsOperator: true}, {Kind: ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1}} {
+				driver := leavePage{servicePage: new(servicePage), enabled: want != "", leave: want}
+				tab := &liveTab{driver: driver, control: NewSessionControl(driver), values: new(RedactedValues)}
+				tab.info.Runtime = RuntimeDesktop
+				tab.hub = NewStreamHub("profile", "workspace", "tab", nil, tab.control)
+				tab.info.PendingDialog = &Dialog{Type: "beforeunload", DialogID: "dialog", DocumentGen: 1}
+				result, err := tab.actDialog(
+					t.Context(),
+					actor,
+					&DialogResponse{DialogID: "dialog", DocumentGen: 1, Accept: true},
+				)
+				tab.control.Close()
+				requireOK(t, err)
+				if result.Leave != want || !result.OK {
+					t.Fatal(result)
+				}
+			}
+		}
+	})
+
+	t.Run("Should answer one sign-in while navigation owns the mutation queue", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, op, _ := loginService(t)
+		tab, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, op, tab.TabID)
+		requireOK(t, err)
+		_, err = live.mediaEvent(
+			ctx,
+			CDPEvent{
+				Method: "Fetch.authRequired",
+				Params: json.RawMessage(`{"requestId":"challenge","request":{"url":"https://example.org"}}`),
+			},
+		)
+		requireOK(t, err)
+		dialog := live.snapshot().PendingDialog
+		if dialog == nil || dialog.Type != "http_auth" {
+			t.Fatal("No HTTP dialog.")
+		}
+		answer := DialogResponse{
+			DialogID:    dialog.DialogID,
+			DocumentGen: dialog.DocumentGen,
+			Accept:      true,
+			Username:    "test-login",
+			Password:    "test-password",
+		}
+		body, err := json.Marshal(ActRequest{Action: actionDialog, Dialog: &answer, TimeoutMS: 1000})
+		requireOK(t, err)
+		_, err = m.Execute(ctx, a, opAct, tab.TabID, body)
+		requireCode(t, err, ErrorCodeOperatorOnly)
+		busy, release := make(chan struct{}), make(chan struct{})
+		done := make(chan error, 1)
+		go func() {
+			done <- live.control.Mutate(ctx, op, func(work context.Context, _ uint64) error {
+				close(busy)
+				select {
+				case <-release:
+					return nil
+				case <-work.Done():
+					return work.Err()
+				}
+			})
+		}()
+		<-busy
+		_, err = m.Execute(ctx, op, opAct, tab.TabID, body)
+		close(release)
+		requireOK(t, <-done)
+		requireOK(t, err)
+		_, err = m.Execute(ctx, op, opAct, tab.TabID, body)
+		requireCode(t, err, ErrorCodeStaleRef)
+		if live.snapshot().PendingDialog != nil ||
+			strings.Contains(live.values.Scrub("test-login test-password"), "test-") {
+			t.Fatal("The challenge or its credentials remained visible.")
+		}
+	})
 	t.Run("Should keep one scoped receipt and release human control on resolution", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

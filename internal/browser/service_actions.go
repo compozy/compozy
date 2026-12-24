@@ -251,17 +251,18 @@ func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (ou
 	ctx, stop := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer stop()
 	mutate := t.mutatePage
-	if r.Action == actionDialog || display {
+	if r.Action == actionDialog {
+		return t.actDialog(ctx, a, r.Dialog)
+	}
+	if display {
 		mutate = t.control.Mutate
 	}
 	err = mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
-		if r.Action != actionDialog {
-			if err := t.waitDisplayReplay(ctx); err != nil {
-				return err
-			}
+		if err := t.waitDisplayReplay(ctx); err != nil {
+			return err
 		}
 		before := t.pendingPopup()
-		actionErr := t.act(ctx, a, epoch, r)
+		actionErr := t.actWithLease(ctx, a, epoch, r)
 		paused := errors.Is(actionErr, errInputOpenedDialog)
 		if actionErr != nil && !paused {
 			return driverError(actionErr)
@@ -288,7 +289,7 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 	if r.SecretRef != "" {
 		return t.fillSecret(ctx, a, epoch, r)
 	}
-	if r.Action == actionUpload || r.Action == actionDialog {
+	if r.Action == actionUpload {
 		return t.actMedia(ctx, a, epoch, r)
 	}
 	if r.Action == actionResize {
