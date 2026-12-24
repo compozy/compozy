@@ -43,6 +43,10 @@ export function useTeamNav({
       store.trigger.tabRequested();
       selectTab(tab);
     },
+    openNeed: need => {
+      store.trigger.needRequested({ need });
+      selectTab("overview");
+    },
     openActivity: (target = {}) => {
       store.trigger.activityRequested(target);
       selectTab("activity");

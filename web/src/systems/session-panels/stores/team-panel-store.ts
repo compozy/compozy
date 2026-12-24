@@ -31,6 +31,12 @@ export const teamPanelLogic = createStoreLogic({
         : { ...context, member: null, limits: false, focus: null },
     limitsRequested: context => ({ ...context, member: null, limits: true }),
     limitsClosed: context => (context.limits ? { ...context, limits: false } : undefined),
+    needRequested: (context, { need }: { need: string }) => ({
+      member: null,
+      limits: false,
+      requests: context.requests + 1,
+      focus: { tab: "overview" as const, key: context.requests + 1, need },
+    }),
     activityRequested: (context, target: ActivityTarget) => ({
       member: null,
       limits: false,
