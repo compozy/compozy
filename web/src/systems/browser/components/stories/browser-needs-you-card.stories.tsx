@@ -83,6 +83,11 @@ export const Busy: Story = {
   args: { login: loginImportFixture(LOGIN_REQUEST_STATES.busy) },
 };
 
+/** The import ended, but the request still waits because its page did not load. */
+export const ImportedPageNotLoaded: Story = {
+  args: { login: loginImportFixture(LOGIN_REQUEST_STATES["not-loaded"]), pageNotLoaded: true },
+};
+
 export const CompletedByImport: Story = {
   args: { request: { ...request, outcome: "completed", completedBy: "import" } },
 };
