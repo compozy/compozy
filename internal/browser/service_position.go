@@ -76,6 +76,7 @@ type tabHistory struct {
 	live          PagePosition
 	restoring     *PagePosition
 	lastID        int
+	initialBlank  *int
 	crossing      bool
 }
 

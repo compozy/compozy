@@ -87,7 +87,7 @@ Browser UX · S5 · US-005 · US-026 · E2E-011
 1. Visit three addresses. Submit a form on the second page. Record the request count.
 2. Scroll 800 pixels. Let the tab sleep. Open it again.
 3. Check the scroll position within five pixels. Confirm that the form request count did not change.
-4. Select **Back** twice, then **Forward** twice. Check each address.
+4. Select **Back** twice, then **Forward** twice. Check each address. Verify that no extra blank page appears.
 5. Select **Back** once. Restart the daemon. Verify that both directions still work.
 6. Visit another address. Confirm that **Forward** is unavailable.
 7. Repeat with an Incognito tab. Verify that it closes at the idle limit and stays closed after restart.

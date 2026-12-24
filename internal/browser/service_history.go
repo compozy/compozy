@@ -41,6 +41,9 @@ func (t *liveTab) historyEntry(
 		t.notifyNavigation()
 		return historyTarget{dismissed: true}, nil
 	}
+	t.mu.Lock()
+	t.skipRestoreBlankLocked(&h)
+	t.mu.Unlock()
 	delta := -1
 	if direction == directionForward {
 		delta = 1
@@ -152,6 +155,23 @@ func (t *liveTab) refreshHistory(ctx context.Context, id uint64) {
 	}
 }
 
+// Chromium can keep the new target's initial about:blank before a restored
+// GET. Exclude only that entry, including from later reads of the live range.
+func (t *liveTab) skipRestoreBlankLocked(h *pageHistory) {
+	if h.CurrentIndex <= 0 || h.CurrentIndex >= len(h.Entries) || h.Entries[0].URL != blankURL {
+		return
+	}
+	history := &t.nav.history
+	id := h.Entries[0].ID
+	if history.restoring != nil && !t.hasNativePosition() {
+		history.initialBlank = &id
+	}
+	if history.initialBlank != nil && *history.initialBlank == id {
+		h.Entries = h.Entries[1:]
+		h.CurrentIndex--
+	}
+}
+
 func (t *liveTab) applyHistoryLocked(h *pageHistory) {
 	history := &t.nav.history
 	if history.crossing || h.CurrentIndex < 0 || h.CurrentIndex >= len(h.Entries) {
@@ -161,6 +181,7 @@ func (t *liveTab) applyHistoryLocked(h *pageHistory) {
 	if current.URL != "" && t.values.Scrub(current.URL) != t.info.URL {
 		return
 	}
+	t.skipRestoreBlankLocked(h)
 	if history.restoring != nil && t.hasNativePosition() {
 		history.before, history.after = nil, nil
 	}
