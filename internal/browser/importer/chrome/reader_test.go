@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -513,7 +515,7 @@ func TestReaderErrors(t *testing.T) {
 // refusedFolder fails each read with one error.
 type refusedFolder struct{ err error }
 
-func (r refusedFolder) LocalState(context.Context) ([]byte, func(string) bool, error) {
+func (r refusedFolder) LocalState(context.Context) ([]byte, []string, error) {
 	return nil, nil, r.err
 }
 
@@ -540,6 +542,47 @@ func TestReaderSharedFolder(t *testing.T) {
 			t.Errorf("Cookies() = %d sites, error %v, want 1 site", len(got), err)
 		}
 		f.requireNoCopies(t)
+	})
+
+	t.Run("Should read only the copy of the app after a denial during the first copy", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.folder.WriteCookies(t, testProfile, chrometest.Cookie{Host: "alpha.example", Name: "a", Value: "one"})
+		own := &localFolder{userDataDir: string(f.folder), copyFile: func(target, source string) error {
+			if err := os.WriteFile(target, []byte("partial"), 0o600); err != nil {
+				return err
+			}
+			if strings.HasSuffix(source, "-wal") {
+				return fileError("copy a store file", fs.ErrPermission)
+			}
+			return nil
+		}}
+		f.Reader.folder = sharedFolder{own: own, app: f.local}
+		if got, err := f.Cookies(t.Context(), testProfile, nil, true); err != nil || len(got) != 1 {
+			t.Errorf("Cookies() = %d sites, error %v, want 1 site", len(got), err)
+		}
+		f.requireNoCopies(t)
+	})
+
+	t.Run("Should ask the app if the system denies only the list of the profile folders", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" || os.Getuid() == 0 {
+			t.Skip("the file mode does not limit this user")
+		}
+		f := newFixture(t)
+		f.folder.WriteProfiles(t, testProfile, map[string]string{testProfile: "Work"})
+		if err := os.Chmod(string(f.folder), 0o300); err != nil {
+			t.Fatalf("deny the list: %v", err)
+		}
+		t.Cleanup(func() {
+			if err := os.Chmod(string(f.folder), 0o700); err != nil {
+				t.Errorf("allow the list: %v", err)
+			}
+		})
+		f.Reader.folder = sharedFolder{own: f.local, app: refusedFolder{ErrAppRequired}}
+		if _, err := f.Profiles(t.Context()); !errors.Is(err, ErrAppRequired) {
+			t.Errorf("Profiles() error = %v, want %v", err, ErrAppRequired)
+		}
 	})
 
 	for _, tc := range []struct {

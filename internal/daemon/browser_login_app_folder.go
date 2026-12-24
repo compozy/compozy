@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
 	"github.com/compozy/compozy/internal/browser/importer/chrome"
@@ -45,14 +44,12 @@ func (f browserLoginAppFolder) read(ctx context.Context, operation, profile stri
 	return nil, fmt.Errorf("%w: the desktop app reported it", err)
 }
 
-func (f browserLoginAppFolder) LocalState(ctx context.Context) ([]byte, func(string) bool, error) {
+func (f browserLoginAppFolder) LocalState(ctx context.Context) ([]byte, []string, error) {
 	answer, err := f.read(ctx, desktoprelay.ChromeFilesProfiles, "")
 	if err != nil {
 		return nil, nil, err
 	}
-	return answer.Files[chrome.LocalStateFile], func(profile string) bool {
-		return slices.Contains(answer.Folders, profile)
-	}, nil
+	return answer.Files[chrome.LocalStateFile], answer.Folders, nil
 }
 
 func (f browserLoginAppFolder) StoreVersion(ctx context.Context, profile string) (string, error) {

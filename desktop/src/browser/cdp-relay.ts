@@ -20,7 +20,7 @@ import { PageLease } from "./page-lease";
 import { connectEmptyPage, dropAttachEntry, validPagePosition } from "./page-restore";
 import { ownSignIn, signInLimit } from "./page-sign-in";
 import { partitionSession, purgePartition } from "./partitions";
-import type { Envelope } from "./relay-envelope";
+import { drained, type Envelope } from "./relay-envelope";
 import { RelayRequests } from "./relay-requests";
 import { browserOpenRequest } from "./renderer-bridge";
 import type { DesktopCapability } from "./uds-transport";
@@ -56,6 +56,7 @@ export class CdpRelay {
   readonly #guests = new Map<string, Guest>();
   readonly #purges = new Map<string, string>();
   readonly #crashes = new Map<string, ReturnType<typeof webviewCrashRecovery>>();
+  #chromeAnswers = Promise.resolve();
   #closed = false;
   #line = "";
 
@@ -373,7 +374,7 @@ export class CdpRelay {
         this.#requests.answer(frame.request_id, frame);
         return;
       case "chrome_files_req":
-        if (this.#capabilities.has("chrome_files")) void this.#readChrome(frame);
+        if (this.#capabilities.has("chrome_files")) this.#answerChrome(frame);
         return;
       case "pending_partition_purges":
         for (const row of frame.purges ?? []) void this.#purge(row.purge_id, row.partition);
@@ -452,9 +453,13 @@ export class CdpRelay {
     }
   }
 
-  async #readChrome({ request_id, chrome_files }: Envelope): Promise<void> {
-    const answer = await readChromeFiles(chrome_files);
-    this.#send({ type: "chrome_files_res", request_id, chrome_files: answer });
+  /** Two answers together can exceed the frame limit, so each one waits until the stream is free. */
+  #answerChrome({ request_id, chrome_files }: Envelope): void {
+    this.#chromeAnswers = this.#chromeAnswers.then(async () => {
+      const answer = await readChromeFiles(chrome_files);
+      while (this.#stream.writableNeedDrain) await drained(this.#stream);
+      this.#send({ type: "chrome_files_res", request_id, chrome_files: answer });
+    });
   }
 
   async #purge(purge_id: string, partition: string): Promise<void> {

@@ -21,8 +21,8 @@ var ErrStoreChanged = errors.New("chrome: the cookie store changed during each c
 
 // Folder gives the files of one Chrome folder. Its errors wrap the codes of this package and name no profile.
 type Folder interface {
-	// LocalState returns the file with the profile list, and says which profile folders exist.
-	LocalState(ctx context.Context) (data []byte, exists func(profile string) bool, err error)
+	// LocalState returns the file with the profile list and the names of the folders that exist.
+	LocalState(ctx context.Context) (data []byte, folders []string, err error)
 	// StoreVersion changes with the size or the modification time of a store file.
 	StoreVersion(ctx context.Context, profile string) (string, error)
 	// CopyStore makes one copy of the store files in dir and returns the version of the copy.
@@ -38,12 +38,12 @@ type sharedFolder struct{ own, app Folder }
 
 func (s sharedFolder) denied(err error) bool { return s.app != nil && errors.Is(err, ErrFileAccess) }
 
-func (s sharedFolder) LocalState(ctx context.Context) ([]byte, func(string) bool, error) {
-	data, exists, err := s.own.LocalState(ctx)
+func (s sharedFolder) LocalState(ctx context.Context) ([]byte, []string, error) {
+	data, folders, err := s.own.LocalState(ctx)
 	if s.denied(err) {
 		return s.app.LocalState(ctx)
 	}
-	return data, exists, err
+	return data, folders, err
 }
 
 func (s sharedFolder) StoreVersion(ctx context.Context, profile string) (string, error) {
@@ -56,10 +56,16 @@ func (s sharedFolder) StoreVersion(ctx context.Context, profile string) (string,
 
 func (s sharedFolder) CopyStore(ctx context.Context, profile, dir string) (string, error) {
 	version, err := s.own.CopyStore(ctx, profile, dir)
-	if s.denied(err) {
-		return s.app.CopyStore(ctx, profile, dir)
+	if !s.denied(err) {
+		return version, err
 	}
-	return version, err
+	// The denial can come after the first file. A journal of that attempt does not belong to the copy of the app.
+	for _, name := range StoreFiles() {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", fmt.Errorf("chrome: delete a partial copy: %w", err)
+		}
+	}
+	return s.app.CopyStore(ctx, profile, dir)
 }
 
 // localFolder reads the folder in this process.
@@ -68,15 +74,29 @@ type localFolder struct {
 	copyFile    func(target, source string) error
 }
 
-func (l *localFolder) LocalState(context.Context) ([]byte, func(string) bool, error) {
+func (l *localFolder) LocalState(context.Context) ([]byte, []string, error) {
 	data, err := readLimited(filepath.Join(l.userDataDir, LocalStateFile), maxLocalState)
 	if err != nil {
 		return nil, nil, fileError("read the profile list", err)
 	}
-	return data, func(profile string) bool {
-		folder, err := os.Stat(filepath.Join(l.userDataDir, profile))
-		return err == nil && folder.IsDir()
-	}, nil
+	entries, err := os.ReadDir(l.userDataDir)
+	if err != nil {
+		return nil, nil, fileError("list the profile folders", err)
+	}
+	var folders []string
+	for _, entry := range entries {
+		// A linked folder counts too. If this process cannot follow the link, the copy reports the cause.
+		if entry.Type()&fs.ModeSymlink != 0 {
+			info, err := os.Stat(filepath.Join(l.userDataDir, entry.Name()))
+			if errors.Is(err, fs.ErrNotExist) || err == nil && !info.IsDir() {
+				continue
+			}
+		} else if !entry.IsDir() {
+			continue
+		}
+		folders = append(folders, entry.Name())
+	}
+	return data, folders, nil
 }
 
 func (l *localFolder) StoreVersion(_ context.Context, profile string) (string, error) {

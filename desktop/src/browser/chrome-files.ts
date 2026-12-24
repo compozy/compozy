@@ -1,6 +1,7 @@
-import { type FileHandle, open, readdir, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { type FileHandle, open, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 const localState = "Local State";
 const store = "Cookies";
@@ -50,10 +51,18 @@ async function optional<Value>(read: Promise<Value>): Promise<Value | undefined>
   }
 }
 
+/** Follows the links of a path. The app has its own rights, so a link must not lead out of the Chrome folder. */
+async function inside(root: string, path: string): Promise<string> {
+  const target = await realpath(path);
+  if (!target.startsWith(root + sep)) throw new ReadFailure("missing");
+  return target;
+}
+
+/** The path has no links. The open fails if a link replaces the file after the check. */
 async function readBounded(path: string, limit: number): Promise<Buffer> {
   let file: FileHandle | undefined;
   try {
-    file = await open(path, "r");
+    file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     const { size } = await file.stat();
     if (size > limit) throw new ReadFailure("failed");
     // Chrome can write now, so the limit counts the bytes of this read and not a later size.
@@ -77,17 +86,20 @@ function plainFolderName(name: string | undefined): name is string {
 /** Chrome moves the store to `Network` and leaves a marker file there. */
 async function storeFolder(root: string, profile: string | undefined): Promise<string> {
   if (!plainFolderName(profile)) throw new ReadFailure("missing");
-  const folder = join(root, profile);
+  const folder = await inside(root, join(root, profile));
   if (!(await stat(folder)).isDirectory()) throw new ReadFailure("missing");
   const moved = join(folder, "Network");
-  return (await optional(stat(join(moved, "NetworkDataMigrated")))) ? moved : folder;
+  const marker = await optional(stat(join(moved, "NetworkDataMigrated")));
+  return marker ? inside(root, moved) : folder;
 }
 
 /** Has the same form as the version that the daemon makes when it reads the folder itself. */
-async function storeVersion(folder: string): Promise<string> {
+async function storeVersion(root: string, folder: string): Promise<string> {
   let version = "";
   for (const name of storeFiles) {
-    const file = await optional(stat(join(folder, name), { bigint: true }));
+    const file = await optional(
+      inside(root, join(folder, name)).then(path => stat(path, { bigint: true }))
+    );
     if (!file && name === store) throw new ReadFailure("empty");
     if (file && !file.isFile()) throw new ReadFailure("unknown_format");
     version += file ? `${file.size}:${file.mtimeNs};` : "-;";
@@ -96,7 +108,7 @@ async function storeVersion(folder: string): Promise<string> {
 }
 
 async function profiles(root: string): Promise<ChromeFilesAnswer> {
-  const data = await readBounded(join(root, localState), maxBytes);
+  const data = await readBounded(await inside(root, join(root, localState)), maxBytes);
   const entries = await readdir(root, { withFileTypes: true });
   return {
     folders: entries.filter(entry => entry.isDirectory()).map(entry => entry.name),
@@ -104,17 +116,20 @@ async function profiles(root: string): Promise<ChromeFilesAnswer> {
   };
 }
 
-async function copyStore(folder: string): Promise<ChromeFilesAnswer> {
-  const version = await storeVersion(folder);
+async function copyStore(root: string, folder: string): Promise<ChromeFilesAnswer> {
+  const version = await storeVersion(root, folder);
   const files: Record<string, string> = {};
   let left = maxBytes;
   for (const name of storeFiles) {
-    const data = await optional(readBounded(join(folder, name), left));
+    const limit = left;
+    const data = await optional(
+      inside(root, join(folder, name)).then(path => readBounded(path, limit))
+    );
     if (!data) continue;
     left -= data.length;
     files[name] = data.toString("base64");
   }
-  if ((await storeVersion(folder)) !== version) throw new ReadFailure("changed");
+  if ((await storeVersion(root, folder)) !== version) throw new ReadFailure("changed");
   return { version, files };
 }
 
@@ -126,15 +141,17 @@ export async function readChromeFiles({
   operation,
   profile,
 }: ChromeFilesRequest = {}): Promise<ChromeFilesAnswer> {
-  const root = join(homedir(), "Library", "Application Support", "Google", "Chrome");
   try {
+    const root = await realpath(
+      join(homedir(), "Library", "Application Support", "Google", "Chrome")
+    );
     switch (operation) {
       case "profiles":
         return await profiles(root);
       case "version":
-        return { version: await storeVersion(await storeFolder(root, profile)) };
+        return { version: await storeVersion(root, await storeFolder(root, profile)) };
       case "copy":
-        return await copyStore(await storeFolder(root, profile));
+        return await copyStore(root, await storeFolder(root, profile));
       default:
         return { failure: "failed" };
     }

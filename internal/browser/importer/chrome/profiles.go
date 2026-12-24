@@ -25,7 +25,7 @@ func (r *Reader) Profiles(ctx context.Context) ([]Profile, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	data, exists, err := r.folder.LocalState(ctx)
+	data, folders, err := r.folder.LocalState(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +45,7 @@ func (r *Reader) Profiles(ctx context.Context) ([]Profile, error) {
 	lastUsed := cmp.Or(state.Profile.LastUsed, "Default")
 	profiles := make([]Profile, 0, len(state.Profile.InfoCache))
 	for id, info := range state.Profile.InfoCache {
-		if !validProfile(id) || !exists(id) {
+		if !validProfile(id) || !slices.Contains(folders, id) {
 			continue
 		}
 		profiles = append(profiles, Profile{ID: id, Name: cmp.Or(info.Name, id), LastUsed: id == lastUsed})

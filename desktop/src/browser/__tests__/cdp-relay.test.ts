@@ -1,5 +1,5 @@
 import type { EventEmitter } from "node:events";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rootCertificates } from "node:tls";
@@ -155,6 +155,45 @@ describe.skipIf(process.platform === "win32")("Chrome files", () => {
   ])("refuses %j", async (request, failure) => {
     await chromeHome();
     expect(await ask(fixture(["chrome_files"]), request)).toEqual({ failure });
+  });
+
+  it("follows no link out of the Chrome folder", async () => {
+    const root = await chromeHome();
+    const outside = join(root, "..", "Outside");
+    await mkdir(outside);
+    await writeFile(join(outside, "Cookies"), "private");
+    await symlink(outside, join(root, "Linked"));
+    await symlink(join(outside, "Cookies"), join(root, "Default", "Cookies"));
+    const f = fixture(["chrome_files"]);
+    for (const profile of ["Linked", "Default"])
+      for (const operation of ["copy", "version"])
+        expect(await ask(f, { operation, profile })).toEqual({ failure: "missing" });
+    await rename(join(root, "Local State"), join(outside, "Local State"));
+    await symlink(join(outside, "Local State"), join(root, "Local State"));
+    expect(await ask(f, { operation: "profiles" })).toEqual({ failure: "missing" });
+  });
+
+  it("sends large copies one at a time and keeps the relay open", async () => {
+    const root = await chromeHome();
+    await writeFile(join(root, "Default", "Cookies"), Buffer.alloc(26 * 1024 * 1024));
+    const f = fixture(["chrome_files"]);
+    const sent: (() => void)[] = [];
+    const write = f.stream._write.bind(f.stream);
+    vi.spyOn(f.stream, "_write").mockImplementation((data, encoding, done) =>
+      write(data, encoding, () => sent.push(done))
+    );
+    const chrome_files = { operation: "copy", profile: "Default" };
+    f.receive({ type: "chrome_files_req", request_id: "first", chrome_files });
+    f.receive({ type: "chrome_files_req", request_id: "second", chrome_files });
+    expect((await f.next()).request_id).toBe("first");
+    const second = f.next();
+    // The reader of the second copy finishes while the first answer still fills the stream.
+    await vi.waitFor(() => expect(f.stream.listenerCount("drain")).toBe(1), { timeout: 10_000 });
+    expect(f.stream.destroyed).toBe(false);
+    sent.shift()?.();
+    expect((await second).request_id).toBe("second");
+    expect(f.stream.destroyed).toBe(false);
+    sent.shift()?.();
   });
 
   it.skipIf(process.getuid?.() === 0)("reports a folder that the system denies", async () => {
