@@ -154,7 +154,26 @@ function LineName({
   );
 }
 
-function LineBar({
+/** The calls of a folded line, as thin marks on its bar. */
+function FoldedMarks({ line, axis, now }: Pick<TraceWaterfallLineProps, "line" | "axis" | "now">) {
+  return (
+    <>
+      {line.node.children.slice(0, MAX_MARKS).map(child => (
+        <span
+          className="absolute top-1/2 h-1.25 -translate-y-1/2 rounded-[1.5px] opacity-90 transition-[left,width] duration-slow ease-out"
+          key={child.id}
+          style={{
+            ...percentBox(axis, child.start, spanEnd(child, now), 2),
+            background: tracePaint(child).mark,
+          }}
+        />
+      ))}
+    </>
+  );
+}
+
+/** The length of the line, beside its bar or on it. */
+function LineLength({
   line,
   axis,
   trackWidth,
@@ -163,17 +182,44 @@ function LineBar({
   length,
   longest,
   selected,
-}: Omit<
-  TraceWaterfallLineProps,
-  "tabStop" | "registerLine" | "onToggle" | "onSelect" | "onKeyDown"
-> & { length: string | null }) {
+}: Omit<LineBarProps, "length"> & { length: string }) {
   const { node, open } = line;
   const folded = node.children.length > 0 && !open;
   const end = spanEnd(node, now);
-  const need = (length?.length ?? 0) * CHAR_PX + (longest ? CHIP_PX : 0) + 12;
+  const need = length.length * CHAR_PX + (longest ? CHIP_PX : 0) + 12;
   const side = tagSide(axis, node.start, end, trackWidth, need);
   const from = axisPercent(axis, node.start);
   const to = axisPercent(axis, end);
+  return (
+    <span
+      className={cn(
+        "absolute top-1/2 flex h-4.5 -translate-y-1/2 items-center gap-1.5 rounded-xxs px-1 text-meta whitespace-nowrap text-fg-2 tabular-nums transition-[left,right] duration-slow ease-out @max-[560px]/trace:hidden",
+        TAG_INK[side],
+        node.state === "failed" && "text-destructive",
+        folded && side === "inside" && TAG_ON_MARKS,
+        selected && side !== "inside" && "bg-transparent"
+      )}
+      style={
+        side === "after"
+          ? { left: `calc(max(${to}%, ${from}% + 3px) + 2px)` }
+          : { right: `calc(${100 - (side === "inside" ? to : from)}% + 2px)` }
+      }
+    >
+      {length}
+      {longest ? <LongestChip locale={locale} /> : null}
+    </span>
+  );
+}
+
+type LineBarProps = Pick<
+  TraceWaterfallLineProps,
+  "line" | "axis" | "trackWidth" | "now" | "locale" | "longest" | "selected"
+> & { length: string | null };
+
+function LineBar({ length, ...bar }: LineBarProps) {
+  const { line, axis, now, selected } = bar;
+  const { node, open } = line;
+  const folded = node.children.length > 0 && !open;
   const running = node.state === "running";
   return (
     <span className="relative block h-7.5 min-w-0 @max-[560px]/trace:h-3">
@@ -187,43 +233,14 @@ function LineBar({
           running && "progress-glint after:opacity-45"
         )}
         data-trace-bar=""
-        style={percentBox(axis, node.start, end, 3)}
+        style={percentBox(axis, node.start, spanEnd(node, now), 3)}
       >
         {running ? (
           <span className="absolute inset-y-0 right-0 w-7 max-w-full bg-linear-to-r from-transparent to-[var(--trace-edge)]" />
         ) : null}
       </span>
-      {folded
-        ? node.children.slice(0, MAX_MARKS).map(child => (
-            <span
-              className="absolute top-1/2 h-1.25 -translate-y-1/2 rounded-[1.5px] opacity-90 transition-[left,width] duration-slow ease-out"
-              key={child.id}
-              style={{
-                ...percentBox(axis, child.start, spanEnd(child, now), 2),
-                background: tracePaint(child).mark,
-              }}
-            />
-          ))
-        : null}
-      {length ? (
-        <span
-          className={cn(
-            "absolute top-1/2 flex h-4.5 -translate-y-1/2 items-center gap-1.5 rounded-xxs px-1 text-meta whitespace-nowrap text-fg-2 tabular-nums transition-[left,right] duration-slow ease-out @max-[560px]/trace:hidden",
-            TAG_INK[side],
-            node.state === "failed" && "text-destructive",
-            folded && side === "inside" && TAG_ON_MARKS,
-            selected && side !== "inside" && "bg-transparent"
-          )}
-          style={
-            side === "after"
-              ? { left: `calc(max(${to}%, ${from}% + 3px) + 2px)` }
-              : { right: `calc(${100 - (side === "inside" ? to : from)}% + 2px)` }
-          }
-        >
-          {length}
-          {longest ? <LongestChip locale={locale} /> : null}
-        </span>
-      ) : null}
+      {folded ? <FoldedMarks axis={axis} line={line} now={now} /> : null}
+      {length ? <LineLength {...bar} length={length} /> : null}
     </span>
   );
 }

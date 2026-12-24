@@ -114,8 +114,10 @@ export function TalkLadder({
   ...props
 }: TalkLadderProps) {
   const locale = useLocale();
-  const ladder = useTalkLadder({ participants, messages });
-  const { columns, rows, roving } = ladder;
+  const { measureRef, columns, rows, only, toggleOnly, showAll, roving } = useTalkLadder({
+    participants,
+    messages,
+  });
   const people = new Map(participants.map(item => [item.id, item]));
   const grid = columns ? `2.75rem ${columns.width}px minmax(0,1fr)` : "2.75rem minmax(0,1fr)";
   if (messages.length === 0) {
@@ -130,7 +132,7 @@ export function TalkLadder({
       aria-label={m.ui_trace_charts_ladder_title({}, { locale })}
       className={cn("min-w-0", className)}
       data-slot="talk-ladder"
-      ref={ladder.measureRef}
+      ref={measureRef}
       style={{ ...style, "--ladder": grid } as CSSProperties}
       {...props}
     >
@@ -139,9 +141,9 @@ export function TalkLadder({
           columns={columns}
           count={rows.length}
           locale={locale}
-          onShowAll={ladder.showAll}
-          onToggle={ladder.toggleOnly}
-          only={ladder.only}
+          onShowAll={showAll}
+          onToggle={toggleOnly}
+          only={only}
           renderMark={renderMark}
         />
       ) : null}
