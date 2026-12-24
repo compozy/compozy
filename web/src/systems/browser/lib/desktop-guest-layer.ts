@@ -2,6 +2,7 @@ import { isRenderedElement, SCROLL_RESTORE_EVENT } from "@/lib/scroll-owner";
 import { subscribeToBrowser, type BrowserDesktopBridge } from "./browser-desktop";
 import { browserFrameRect } from "./browser-input";
 import { subscribeDesktopDownloads } from "./desktop-downloads";
+import { lendKeyboard, lendsKeyboardTo, returnKeyboard } from "./desktop-keyboard";
 
 export type DesktopGuestFailure = "reconnecting" | "unresponsive" | "attach";
 
@@ -114,6 +115,13 @@ class DesktopGuest {
         this.#retryAt = data.exhausted ? Infinity : Date.now() + Number(data.delay);
       }),
     ];
+    if (bridge.lendsKeyboard)
+      this.#subscriptions.push(
+        subscribeToBrowser(bridge, id, "keyboard", data => {
+          if (data.page === true) lendKeyboard(this.#stage);
+          else returnKeyboard(this.#stage);
+        })
+      );
   }
 
   fail(failure: DesktopGuestFailure | undefined) {
@@ -203,7 +211,7 @@ class DesktopGuest {
       active.element.inert ||
       !!active.element.closest("[inert]");
     const lostInput = this.#ready && !stage.inert;
-    const ownsFocus = stage.contains(document.activeElement);
+    const ownsFocus = stage.contains(document.activeElement) && !lendsKeyboardTo(stage);
     stage.inert = locked;
     if (locked && (lostInput || ownsFocus)) {
       // React focuses the element that lost the focus during its commit again. Electron confirms
@@ -301,6 +309,7 @@ class DesktopGuest {
   }
 
   dispose() {
+    returnKeyboard(this.#stage);
     ++this.#attempt;
     clearTimeout(this.#retry);
     cancelAnimationFrame(this.#frame);

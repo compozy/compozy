@@ -48,8 +48,12 @@ function fixture(capabilities: DesktopCapability[] = []) {
   return { ...electron, ...peer, relay, authorize };
 }
 
-async function attached(capabilities?: DesktopCapability[]) {
+async function attached(
+  capabilities?: DesktopCapability[],
+  prepare?: (f: ReturnType<typeof fixture>) => void
+) {
   const f = fixture(capabilities);
+  prepare?.(f);
   f.receive(open);
   const approved = await f.authorize();
   expect(f.relay.attach(f.browserWindow, f.contents, approved)).toBe(true);
@@ -667,4 +671,252 @@ it("reports operator input only to a daemon that declared input_activity", async
   older.guest.emit("before-mouse-event", { preventDefault: vi.fn() }, { type: "mouseMove" });
   older.receive({ ...identity, type: "prepare_unload", request_id: "unload" });
   expect(older.frames).toEqual([]);
+});
+
+// UT-037 and UT-040.
+describe("the owner of page prompts", () => {
+  const opening = "Page.javascriptDialogOpening";
+  const closed = "Page.javascriptDialogClosed";
+  const event = (method: string, params: object) => ({
+    ...identity,
+    type: "cdp_event",
+    method,
+    params,
+  });
+  const reply = (request_id: string, result: object) => ({
+    ...identity,
+    type: "cdp_reply",
+    request_id,
+    result,
+  });
+
+  async function prompts(capabilities: DesktopCapability[] = ["page_dialogs"]) {
+    const box = vi.fn();
+    const f = await attached(capabilities, ({ guest }) => guest.on("-run-dialog", box));
+    const report = (method: string, params: object) =>
+      f.guest.debugger.emit("message", {}, method, params);
+    const call = (request_id: string, method: string, params: object = {}) =>
+      f.receive({
+        ...identity,
+        type: "cdp_call",
+        request_id,
+        method,
+        params,
+        expected_epoch: 1,
+      });
+    return {
+      ...f,
+      box,
+      report,
+      call,
+      answer: (accept: boolean) => call("answer", "Page.handleJavaScriptDialog", { accept }),
+      /** The page tries to unload. Chromium takes the answer at once. */
+      leaves() {
+        const attempt = { preventDefault: vi.fn() };
+        report(opening, { type: "beforeunload", message: "" });
+        f.guest.emit("will-prevent-unload", attempt);
+        const left = attempt.preventDefault.mock.calls.length > 0;
+        report(closed, { result: left, userInput: "" });
+        return left;
+      },
+      operatorTurn: () => f.receive({ ...identity, type: "turn", active: false, human: true }),
+      click: () =>
+        f.guest.emit("before-mouse-event", { preventDefault: vi.fn() }, { type: "mouseDown" }),
+    };
+  }
+  const question = event(opening, { type: "beforeunload", message: "" });
+
+  it("shows one prompt for a dialog and cancels it once with the relay", async () => {
+    const f = await prompts();
+    const decide = vi.fn();
+    f.report(opening, { type: "confirm", message: "Delete?" });
+    f.guest.emit("-run-dialog", { dialogType: "confirm" }, decide);
+    expect(await f.next()).toEqual(event(opening, { type: "confirm", message: "Delete?" }));
+    expect(f.box).not.toHaveBeenCalled();
+    f.answer(true);
+    expect(await f.next()).toEqual(reply("answer", {}));
+    expect(f.guest.debugger.sendCommand).toHaveBeenLastCalledWith(
+      "Page.handleJavaScriptDialog",
+      { accept: true },
+      undefined
+    );
+    f.report(closed, { result: true, userInput: "" });
+    f.report(opening, { type: "alert", message: "Saved" });
+    f.guest.emit("-run-dialog", { dialogType: "alert" }, decide);
+    f.relay.close();
+    f.relay.close();
+    expect(decide).toHaveBeenCalledExactlyOnceWith(false, "");
+  });
+
+  it("leaves the message boxes to Electron with an older daemon", async () => {
+    const f = await prompts([]);
+    f.report(opening, { type: "alert", message: "Saved" });
+    f.guest.emit("-run-dialog", { dialogType: "alert" }, vi.fn());
+    expect(f.box).toHaveBeenCalledOnce();
+    expect(await f.next()).toEqual(event(opening, { type: "alert", message: "Saved" }));
+    expect(f.leaves()).toBe(false);
+    expect(await f.next()).toEqual(question);
+  });
+
+  it.each([
+    ["Page.navigate", { url: site + "/next" }],
+    ["Page.navigateToHistoryEntry", { entryId: 2 }],
+    ["Page.reload", {}],
+  ])("repeats %s one time after Leave", async (method, params) => {
+    const f = await prompts();
+    f.call("operation", method, params);
+    expect(await f.next()).toEqual(reply("operation", {}));
+    expect(f.leaves()).toBe(false);
+    expect(await f.next()).toEqual(question);
+    f.guest.debugger.sendCommand.mockClear();
+    f.answer(true);
+    expect(await f.next()).toEqual(event(closed, { result: true, userInput: "" }));
+    expect(await f.next()).toEqual(reply("answer", { leave: "continued" }));
+    expect(f.guest.debugger.sendCommand).toHaveBeenCalledExactlyOnceWith(method, params, undefined);
+    expect(f.leaves()).toBe(true);
+    expect(f.frames).toEqual([]);
+    expect(f.leaves()).toBe(false);
+  });
+
+  it("keeps the page after Stay and does not repeat the operation", async () => {
+    const f = await prompts();
+    f.call("operation", "Page.reload");
+    await f.next();
+    f.leaves();
+    await f.next();
+    f.guest.debugger.sendCommand.mockClear();
+    f.answer(false);
+    expect(await f.next()).toEqual(event(closed, { result: false, userInput: "" }));
+    expect(await f.next()).toEqual(reply("answer", {}));
+    expect(f.guest.debugger.sendCommand).not.toHaveBeenCalled();
+  });
+
+  async function permittedPage() {
+    const f = await prompts();
+    f.operatorTurn();
+    expect(f.leaves()).toBe(false);
+    expect(await f.next()).toEqual(question);
+    f.answer(true);
+    expect(await f.next()).toMatchObject({ method: closed });
+    expect(await f.next()).toEqual(reply("answer", { leave: "repeat_action" }));
+    return f;
+  }
+
+  it("permits the next navigation of the page after a gesture of the same actor", async () => {
+    const f = await permittedPage();
+    // A timer of the page has no gesture.
+    expect(f.leaves()).toBe(false);
+    expect(await f.next()).toEqual(question);
+    f.answer(false);
+    f.click();
+    expect(f.leaves()).toBe(true);
+    f.click();
+    expect(f.leaves()).toBe(false);
+  });
+
+  it.each(["30 seconds", "a new document"])("ends the permission after %s", async end => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const f = await permittedPage();
+    if (end === "30 seconds") vi.setSystemTime(Date.now() + 30_000);
+    else f.report("Page.frameNavigated", { frame: { id: "main", loaderId: "next" } });
+    f.click();
+    expect(f.leaves()).toBe(false);
+  });
+
+  const challenge = { url: site + "/private" };
+  const server = { isProxy: false, host: "a.invalid", port: 443, realm: "Orders" };
+
+  it("asks the daemon for a sign-in and gives its answer to the page", async () => {
+    const f = await prompts(["http_auth"]);
+    const signIn = async (answer: object) => {
+      const decide = vi.fn();
+      const login = { preventDefault: vi.fn() };
+      f.guest.emit("login", login, challenge, server, decide);
+      expect(login.preventDefault).toHaveBeenCalledOnce();
+      const request = await f.next();
+      expect(request).toEqual({
+        ...identity,
+        type: "http_auth_req",
+        request_id: expect.any(String),
+        url: challenge.url,
+        realm: "Orders",
+        proxy: false,
+      });
+      f.receive({ ...identity, type: "http_auth_res", request_id: request.request_id, ...answer });
+      await vi.waitFor(() => expect(decide).toHaveBeenCalledOnce());
+      return decide.mock.calls[0];
+    };
+    expect(await signIn({ accept: true, username: "ana", password: "secret" })).toEqual([
+      "ana",
+      "secret",
+    ]);
+    expect(await signIn({ accept: false })).toEqual([]);
+    expect(await signIn({ accept: true, username: "ana", driver_gen: 9 })).toEqual([]);
+  });
+
+  it.each(["release", "lost relay"])("cancels a sign-in once after a %s", async end => {
+    const f = await prompts(["http_auth"]);
+    const decide = vi.fn();
+    f.guest.emit("login", { preventDefault: vi.fn() }, challenge, server, decide);
+    const { request_id } = await f.next();
+    const late = { ...identity, type: "http_auth_res", request_id, accept: true, username: "ana" };
+    if (end === "release") f.receive({ ...identity, type: "release" });
+    else f.relay.close();
+    await vi.waitFor(() => expect(decide).toHaveBeenCalledExactlyOnceWith());
+    f.receive(late);
+    expect(decide).toHaveBeenCalledOnce();
+  });
+});
+
+// UT-061, the relay part.
+it("ends the wait for the keyboard at once when the control changes", async () => {
+  const f = await attached(["input_lease"]);
+  f.product.emit("before-input-event", { preventDefault: vi.fn() }, { type: "keyDown", key: "a" });
+  f.receive({ ...identity, type: "input_lease_req", request_id: "action", timeout_ms: 10_000 });
+  f.receive({ ...identity, type: "fence_drain", epoch: 2, human: true });
+  const answers = [await f.next(), await f.next()];
+  expect(answers).toContainEqual({
+    ...identity,
+    type: "input_lease_res",
+    request_id: "action",
+    ok: false,
+    reason: "cancelled",
+  });
+  expect(answers).toContainEqual({ ...identity, type: "fence_drained", epoch: 2 });
+});
+
+// UT-062.
+it("sends no new message to a daemon without the new names", async () => {
+  const f = await attached();
+  const login = { preventDefault: vi.fn() };
+  f.guest.emit("login", login, { url: site }, { realm: "Orders" }, vi.fn());
+  expect(login.preventDefault).not.toHaveBeenCalled();
+  f.receive({ ...identity, type: "input_lease_req", request_id: "action", timeout_ms: 1 });
+  expect(f.frames).toEqual([]);
+  f.receive(policy);
+  for (const resourceType of ["mainFrame", "image", "image"]) {
+    const cancelled = f.intercept({ url: site, webContentsId: f.guest.id, resourceType });
+    const sent = await f.next();
+    expect(sent).toMatchObject({ type: "nav_guard_req" });
+    f.receive({ ...sent, type: "nav_guard_res", allow: true });
+    expect(await cancelled).toBe(false);
+  }
+  expect(f.stream.destroyed).toBe(false);
+});
+
+// UT-042, the relay part.
+it("asks for each resource until the daemon names the workspace of the tab", async () => {
+  const f = await attached(["hook_workspaces"]);
+  f.receive({ ...policy, hook_workspaces: [] });
+  const load = (resourceType: string) =>
+    f.intercept({ url: site, webContentsId: f.guest.id, resourceType });
+  for (const resourceType of ["mainFrame", "image"]) {
+    const cancelled = load(resourceType);
+    f.receive({ ...(await f.next()), type: "nav_guard_res", allow: true });
+    expect(await cancelled).toBe(false);
+  }
+  f.receive({ ...open, workspace_id: "shop" });
+  expect(await load("image")).toBe(false);
+  expect(f.frames).toEqual([]);
 });

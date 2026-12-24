@@ -5,7 +5,12 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import type { BrowserWindow, DownloadItem, Session, WebContents } from "electron";
 
-import { parseURL, type NavigationGuard, type NavigationPolicy } from "./navigation";
+import {
+  parseURL,
+  type NavigationGuard,
+  type NavigationPolicy,
+  type RequestingPage,
+} from "./navigation";
 
 export function partitionHash(partition: string): string | null {
   if (/^incognito-[A-Za-z0-9_-]{16,80}$/u.test(partition)) return null;
@@ -96,6 +101,8 @@ export function tlsKey(url: string, fingerprint: string, error: string): string 
 export interface GuestPolicy {
   window: BrowserWindow;
   guard: NavigationGuard;
+  /** The workspace of the tab, after the daemon named it. */
+  workspace: () => string | undefined;
   check: (
     url: string,
     resource: string,
@@ -138,6 +145,7 @@ export function browserUserAgent(raw: string): string {
 // Install exactly one set of request and permission handlers per Electron session.
 export class BrowserSession {
   readonly #guests = new Map<number, GuestPolicy>();
+  readonly #pages = new Map<number, RequestingPage>();
   readonly #closeGuest = new Map<number, () => Promise<void>>();
   readonly #session: Session;
   readonly #grants: PartitionGrants;
@@ -215,8 +223,11 @@ export class BrowserSession {
       }
       const top = details.resourceType === "mainFrame";
       void guest.guard
-        .allows(details.url, top, policy =>
-          guest.check(details.url, details.resourceType, top, policy)
+        .allows(
+          details.url,
+          top,
+          policy => guest.check(details.url, details.resourceType, top, policy),
+          this.#pages.get(id)
         )
         .then(
           ok => reply({ cancel: !ok || this.#purging || this.#guests.get(id) !== guest }),
@@ -230,6 +241,7 @@ export class BrowserSession {
       throw new Error("Browser partition unavailable.");
     const id = wc.id;
     this.#guests.set(id, policy);
+    this.#pages.set(id, { workspace: policy.workspace, permitted: false });
     this.#closeGuest.set(id, () => {
       if (wc.isDestroyed()) return Promise.resolve();
       return new Promise<void>((resolve, reject) => {
@@ -247,6 +259,7 @@ export class BrowserSession {
     });
     wc.once("destroyed", () => {
       this.#guests.delete(id);
+      this.#pages.delete(id);
       this.#closeGuest.delete(id);
     });
     wc.on("will-navigate", event => {

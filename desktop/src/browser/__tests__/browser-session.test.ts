@@ -83,6 +83,7 @@ function attachedSession() {
   const gestures = new GuestGestures(() => {});
   const guestPolicy = {
     guard,
+    workspace: vi.fn<() => string | undefined>(() => "shop"),
     window: electron.browserWindow,
     check: vi.fn(async () => true),
     prompt: vi.fn(async () => true),
@@ -356,4 +357,76 @@ it("keeps the opener for guarded popups and routes downloads to the bound guest"
   partition.emit("will-download", event, item, contents);
   partition.emit("will-download", event, item, null);
   expect(event.preventDefault).toHaveBeenCalledTimes(2);
+});
+
+// UT-042, the desktop part.
+describe("requests without a navigation hook", () => {
+  const hooks = { ...policy, policy_version: 2, hook_workspaces: ["other"] };
+
+  function page(update: object = hooks) {
+    const session = attachedSession();
+    const { guest, guestPolicy, intercept } = session;
+    guestPolicy.guard.update({ ...policy, ...update });
+    const request = async (url: string, resourceType = "image") =>
+      !(await intercept({ url, resourceType, webContentsId: guest.id }));
+    return { ...session, request };
+  }
+
+  it("asks the daemon for the document and for none of its resources", async () => {
+    const { guestPolicy, request } = page();
+    // The document that is on the screen before the first check has no permission.
+    expect(await request(a + "/early.png")).toBe(true);
+    expect(guestPolicy.check).toHaveBeenCalledOnce();
+    expect(await request(a, "mainFrame")).toBe(true);
+    guestPolicy.check.mockClear();
+    for (let index = 0; index < 500; index++) expect(await request(`${b}/${index}.png`)).toBe(true);
+    // A public page can use a private address on another port.
+    expect(await request("http://192.168.1.20:8080/", "xhr")).toBe(true);
+    expect(guestPolicy.check).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "a hook in the workspace of the tab", update: { hook_workspaces: ["shop"] } },
+    { name: "an older daemon", update: { hook_workspaces: undefined } },
+    { name: "an unknown workspace", update: {}, workspace: undefined },
+  ])("asks for each resource with $name", async ({ update, ...options }) => {
+    const { guestPolicy, request } = page({ ...hooks, ...update });
+    if ("workspace" in options) guestPolicy.workspace.mockReturnValue(undefined);
+    expect(await request(a, "mainFrame")).toBe(true);
+    expect(await request(a + "/one.png")).toBe(true);
+    expect(await request(a + "/two.png")).toBe(true);
+    expect(guestPolicy.check).toHaveBeenCalledTimes(3);
+  });
+
+  it("asks for each resource of a document that only a late hook let through", async () => {
+    const { guestPolicy, request } = page({ ...hooks, has_required_pre_navigate_hook: false });
+    guestPolicy.check.mockRejectedValueOnce(new Error("late"));
+    expect(await request(a, "mainFrame")).toBe(true);
+    expect(await request(a + "/one.png")).toBe(true);
+    expect(guestPolicy.check).toHaveBeenCalledTimes(2);
+  });
+
+  it("denies a resource after an older rule version", async () => {
+    const { guestPolicy, request } = page();
+    expect(await request(a, "mainFrame")).toBe(true);
+    guestPolicy.guard.update(policy);
+    expect(await request(a + "/one.png")).toBe(false);
+  });
+
+  it.each([
+    "http://rebind.invalid:4190/",
+    "http://192.168.1.20:4190/",
+    "ws://rebind.invalid:4190/",
+    "blob:http://rebind.invalid:4190/id",
+  ])("leaves %s to the daemon, and a late answer denies it", async url => {
+    const { guestPolicy, request } = page({ ...hooks, has_required_pre_navigate_hook: false });
+    expect(await request(a, "mainFrame")).toBe(true);
+    guestPolicy.check.mockClear();
+    expect(await request(url)).toBe(true);
+    guestPolicy.check.mockResolvedValueOnce(false);
+    expect(await request(url)).toBe(false);
+    guestPolicy.check.mockRejectedValueOnce(new Error("late"));
+    expect(await request(url)).toBe(false);
+    expect(guestPolicy.check).toHaveBeenCalledTimes(3);
+  });
 });

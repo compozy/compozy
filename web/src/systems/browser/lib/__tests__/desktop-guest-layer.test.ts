@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { createElement, useEffect, useLayoutEffect, useRef } from "react";
-import { expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { acceptsDesktopInput, type BrowserDesktopBridge } from "../browser-desktop";
 import { leaseDesktopGuest } from "../desktop-guest-layer";
 import { browserTabFixture } from "../../mocks/browser-wire-fixtures";
@@ -14,6 +14,7 @@ function makeBridge() {
     setDisplay: vi.fn().mockResolvedValue(undefined),
     showDownload: vi.fn(),
     toggleDevTools: vi.fn(),
+    lendsKeyboard: true,
     on,
   };
   const notice = (name: string) => on.mock.calls.find(([event]) => event === name)![1];
@@ -126,4 +127,77 @@ it("does not focus the page again when its window shows a field instead", async 
   expect(stage.inert).toBe(true);
   expect(bridge.releaseFocus).toHaveBeenCalledWith("orders");
   expect(screen.getByRole("textbox", { name: "Address" })).toHaveFocus();
+});
+
+describe("the keyboard during an agent action", () => {
+  async function lentPage() {
+    const { bridge, notice } = makeBridge();
+    const place = document.createElement("div");
+    const composer = document.createElement("textarea");
+    const address = document.createElement("input");
+    document.body.append(place, composer, address);
+    const release = leaseVisible(bridge, "invoice", place);
+    onTestFinished(() => {
+      release();
+      notice("release")({ tab_id: "invoice" });
+      for (const element of [place, composer, address]) element.remove();
+    });
+    await Promise.resolve();
+    const { stage, guest } = focusGuest("invoice");
+    notice("turn")({ tab_id: "invoice", active: true });
+    vi.mocked(bridge.releaseFocus!).mockClear();
+    const keyboard = (page: boolean) => notice("keyboard")({ tab_id: "invoice", page });
+    return { address, bridge, composer, guest, keyboard, stage };
+  }
+
+  it("goes to the page and back to the field with its selection", async () => {
+    const { bridge, composer, guest, keyboard, stage } = await lentPage();
+    composer.value = "Check the total";
+    composer.focus();
+    composer.setSelectionRange(6, 9);
+    keyboard(true);
+    expect(guest).toHaveFocus();
+    // A change of the layout does not take the keyboard from the action.
+    window.dispatchEvent(new Event("resize"));
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    expect(guest).toHaveFocus();
+    expect(bridge.releaseFocus).not.toHaveBeenCalled();
+    expect(stage.inert).toBe(true);
+
+    keyboard(false);
+    expect(composer).toHaveFocus();
+    expect([composer.selectionStart, composer.selectionEnd]).toEqual([6, 9]);
+  });
+
+  it("leaves the keyboard in a field that the operator selected later", async () => {
+    const { address, composer, keyboard } = await lentPage();
+    composer.focus();
+    keyboard(true);
+    address.focus();
+    keyboard(false);
+    expect(address).toHaveFocus();
+  });
+
+  it("leaves the page when no field had the keyboard or the field is gone", async () => {
+    const { composer, guest, keyboard } = await lentPage();
+    keyboard(true);
+    expect(guest).toHaveFocus();
+    keyboard(false);
+    expect(guest).not.toHaveFocus();
+    expect(document.body).not.toHaveAttribute("tabindex");
+    composer.focus();
+    keyboard(true);
+    composer.remove();
+    keyboard(false);
+    expect(guest).not.toHaveFocus();
+  });
+
+  it("goes back to the field after the page is gone", async () => {
+    const { composer, guest, keyboard } = await lentPage();
+    composer.focus();
+    keyboard(true);
+    guest.remove();
+    keyboard(false);
+    expect(composer).toHaveFocus();
+  });
 });
