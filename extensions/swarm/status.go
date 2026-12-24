@@ -64,6 +64,7 @@ type statusResult struct {
 	finishedAt    string
 	finalSummary  string
 	memberUsage   map[string]contracts.SessionUsage
+	usageUnknown  bool // The last usage read failed, so Usage has the stored total.
 	stalledSince  string
 	lastMessageAt string
 	spendSince    string

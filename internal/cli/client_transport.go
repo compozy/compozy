@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -173,6 +174,18 @@ func withClientAgentCredentials(ctx context.Context, credentials agentidentity.C
 	return context.WithValue(ctx, clientAgentCredentialsContextKey{}, credentials)
 }
 
+type clientAgentShellContextKey struct{}
+
+// withClientAgentShell marks the requests of a tool command that runs in the shell of a managed session.
+func withClientAgentShell(ctx context.Context, deps commandDeps) context.Context {
+	credentials := agentCredentialsFromEnv(deps)
+	caller := cmp.Or(credentials.SessionID, credentials.AgentName)
+	if caller == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, clientAgentShellContextKey{}, caller)
+}
+
 func clientAgentCredentials(ctx context.Context) agentidentity.Credentials {
 	if ctx == nil {
 		return agentidentity.Credentials{}
@@ -294,6 +307,9 @@ func (c *daemonClient) doRequestWithReaderAndClient(
 		req.Header.Set("Last-Event-ID", strings.TrimSpace(options.LastEventID))
 	}
 	setAgentIdentityHeaders(req, options.Credentials)
+	if caller, ok := ctx.Value(clientAgentShellContextKey{}).(string); ok {
+		req.Header.Set(agentidentity.HeaderShellSession, caller)
+	}
 
 	response, err := options.Client.Do(req)
 	if err != nil {

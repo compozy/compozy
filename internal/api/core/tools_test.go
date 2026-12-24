@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -1377,6 +1378,7 @@ func TestInvokeToolWithOperatorVisibility(t *testing.T) {
 	const operatorTool = toolspkg.ToolID("compozy__operator_diag")
 	for _, tc := range []struct {
 		name    string
+		tool    toolspkg.ToolID
 		headers map[string]string
 		app     bool
 		status  int
@@ -1391,15 +1393,31 @@ func TestInvokeToolWithOperatorVisibility(t *testing.T) {
 			},
 		},
 		{name: "Should deny the tool to an app token", app: true, status: http.StatusForbidden},
+		{
+			name:    "Should deny the tool to the shell of an agent",
+			status:  http.StatusForbidden,
+			headers: map[string]string{agentidentity.HeaderShellSession: "sess-1"},
+		},
+		{
+			// The ended session proves that the header binds no identity: agent credentials fail here.
+			name:    "Should keep another tool open to the shell of an ended session",
+			tool:    toolspkg.ToolIDSkillView,
+			status:  http.StatusOK,
+			headers: map[string]string{agentidentity.HeaderShellSession: "sess-ended"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			toolID := cmp.Or(tc.tool, operatorTool)
 			registry := newAPITestToolRegistry(t, false)
 			homePaths, cfg := testutil.NewHomeConfig(t)
 			handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
 				TransportName: "api-core-test",
 				Sessions: &testutil.StubSessionManager{
-					StatusFn: func(context.Context, string) (*session.Info, error) {
+					StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+						if id != "sess-1" {
+							return nil, session.ErrSessionNotFound
+						}
 						return &session.Info{
 							ID: "sess-1", AgentName: "coder", ProfileID: store.DefaultProfileID,
 							WorkspaceID: "ws-workspace", State: session.StateActive,
@@ -1428,7 +1446,7 @@ func TestInvokeToolWithOperatorVisibility(t *testing.T) {
 				t,
 				engine,
 				http.MethodPost,
-				"/tools/"+operatorTool.String()+"/invoke",
+				"/tools/"+toolID.String()+"/invoke",
 				[]byte(`{"input":{}}`),
 				tc.headers,
 			)
@@ -1436,8 +1454,8 @@ func TestInvokeToolWithOperatorVisibility(t *testing.T) {
 				t.Fatalf("invoke status = %d, want %d; body=%s", response.Code, tc.status, response.Body)
 			}
 			if tc.status == http.StatusOK {
-				if registry.callCount(operatorTool) != 1 {
-					t.Fatal("the call of a person did not reach the tool")
+				if registry.callCount(toolID) != 1 {
+					t.Fatal("the call did not reach the tool")
 				}
 				return
 			}
@@ -1445,7 +1463,7 @@ func TestInvokeToolWithOperatorVisibility(t *testing.T) {
 			decodeToolJSON(t, response.Body.Bytes(), &payload)
 			if payload.Error.Code != toolspkg.ErrorCodeDenied ||
 				!containsReason(payload.Error.ReasonCodes, toolspkg.ReasonVisibilityDenied) ||
-				registry.callCount(operatorTool) != 0 {
+				registry.callCount(toolID) != 0 {
 				t.Fatalf("invoke denial = %#v", payload)
 			}
 		})

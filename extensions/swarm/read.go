@@ -174,8 +174,15 @@ func readFeed(ctx context.Context, q feedQuery, a actor, in readInput, update bo
 	if a.hasRoster() && in.After == nil && !in.filtered() && len(page.Messages) == 0 {
 		page.Next = emptyReadHint
 	}
-	if update && state != stateFinished && a.memberState == stateLive {
-		err = applyRead(ctx, q, a, in, &page)
+	if !update {
+		return page, nil
+	}
+	// The answer is the evidence of a read, also after the member or the swarm ended.
+	if err := markReceiptsRead(ctx, q, a, page.Messages); err != nil {
+		return page, err
+	}
+	if state != stateFinished && a.memberState == stateLive {
+		err = advanceRead(ctx, q, a, in, &page)
 	}
 	return page, err
 }
@@ -363,10 +370,8 @@ func scanFeedMessage(rows *sql.Rows) (feedMessage, error) {
 	)
 }
 
-func applyRead(ctx context.Context, q feedQuery, a actor, in readInput, page *readResult) error {
-	if err := markReceiptsRead(ctx, q, a, page.Messages); err != nil {
-		return err
-	}
+// advanceRead moves the cursor past the messages of the page, and uses the wake that covers them.
+func advanceRead(ctx context.Context, q feedQuery, a actor, in readInput, page *readResult) error {
 	advance := !in.filtered()
 	if in.Advance != nil {
 		advance = *in.Advance

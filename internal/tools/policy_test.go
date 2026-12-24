@@ -1082,6 +1082,14 @@ func TestOperatorVisibilityPolicy(t *testing.T) {
 			name: "prefer the scope kind to the request origin", scope: operator("cmd_palette"),
 			origin: workspaceaccess.ActorHuman,
 		},
+		{
+			name:  "deny a person kind from the shell of an agent",
+			scope: Scope{Operator: true, AgentShell: true, ActorKind: "human"},
+		},
+		{
+			name: "deny a human request from the shell of an agent", scope: Scope{Operator: true, AgentShell: true},
+			origin: workspaceaccess.ActorHuman,
+		},
 		{name: "deny a person on an internal tool", scope: operator("human"), internal: true},
 	} {
 		t.Run("Should "+tc.name, func(t *testing.T) {
