@@ -25,6 +25,7 @@ const (
 	fieldText           = "text"
 	fieldCommand        = "command"
 	fieldArgs           = "args"
+	commandBun          = "bun"
 	fieldEmitOutput     = "emit_output"
 	fieldExpectExitCode = "expect_exit_code"
 	fieldTurnSource     = "turn_source"

@@ -23,6 +23,7 @@ const (
 	stateOpen          = "open"
 	statePaused        = "paused"
 	stateFinished      = "finished"
+	stateReadOnly      = "read_only"
 	stateLive          = "live"
 	stateAdding        = "adding"
 	stateRetiring      = "retiring"

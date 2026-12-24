@@ -83,7 +83,7 @@ func taskProgress(r *statusResult) contracts.PanelBlock {
 	)
 	block.Segments = []contracts.PanelSegment{
 		{
-			ID: string(taskFinished), Value: float64(counts.Finished), Tone: "success",
+			ID: string(taskFinished), Value: float64(counts.Finished), Tone: panelToneSuccess,
 			Label: r.locale.text("swarm_finished"),
 		},
 		{
@@ -353,7 +353,7 @@ func keptReasonText(reason string) string {
 		return "swarm_kept_dirty"
 	case worktreeUnpushed:
 		return "swarm_kept_unpushed"
-	case "worktree_session_active", "worktree_session_bound":
+	case worktreeActive, worktreeBound:
 		return "swarm_kept_in_use"
 	default:
 		return "swarm_kept_unchecked"

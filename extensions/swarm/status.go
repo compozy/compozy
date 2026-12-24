@@ -11,6 +11,7 @@ import (
 const (
 	activityWorking    = "working"
 	activityStandingBy = "standing_by"
+	activityIdle       = "idle"
 	activityFailed     = "failed"
 	activityStopped    = "stopped"
 )
@@ -204,7 +205,7 @@ func (r *statusResult) compact() {
 }
 
 func readOnlySwarmStatus(id string) statusResult {
-	summary := swarmSummary{SwarmID: id, Title: swarmTitle, State: "read_only", ReadOnly: true}
+	summary := swarmSummary{SwarmID: id, Title: swarmTitle, State: stateReadOnly, ReadOnly: true}
 	return statusResult{swarmSummary: summary, Objective: new("")}
 }
 
@@ -244,7 +245,7 @@ func activity(row contracts.AnnotatedSessionSummary) string {
 	if row.Pending.Questions+row.Pending.Approvals > 0 {
 		return "needs_operator"
 	}
-	if row.Activity == "idle" {
+	if row.Activity == activityIdle {
 		return activityStandingBy
 	}
 	return row.Activity
