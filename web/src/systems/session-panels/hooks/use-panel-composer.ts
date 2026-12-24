@@ -7,6 +7,7 @@ import { mentionSuggestions, withMention } from "../lib/panel-mentions";
 import type { PanelActionResponse, PanelBlock } from "../types";
 import { usePanelActionStatus } from "./use-panel-action-status";
 import { usePanelBlockHost } from "./use-panel-block-host";
+import { usePanelDraft, type PanelDraftSlot } from "./use-panel-draft";
 
 function notWokenNote(
   entry: { name?: unknown; reason?: unknown } | null,
@@ -38,38 +39,38 @@ function submissionNotes({ structured }: PanelActionResponse["result"], locale: 
 
 /**
  * The `composer` block state: the draft, the mention suggestions and the send. Enter sends;
- * Shift+Enter adds a line. The text stays until the action succeeds. `start` is the first draft, for
- * example a mention. It does not return after the send.
+ * Shift+Enter adds a line. The text stays until the action succeeds, and a text that changed during
+ * the send stays after it. A block that is older than the current revision sends nothing.
  */
-export function usePanelComposer(block: PanelBlock, start?: string) {
+export function usePanelComposer(block: PanelBlock, slot: PanelDraftSlot) {
   const locale = useLocale();
 
-  const { runAction } = usePanelBlockHost();
+  const { runAction, actionsDisabled } = usePanelBlockHost();
   const submit = block.submit;
   const status = usePanelActionStatus(submit?.action.id ?? "");
-  const initial = block.text ?? "";
-  const [draft, setDraft] = useState(start ?? initial);
+  const { text: draft, setText: setDraft, submit: takeDraft } = usePanelDraft(slot);
   const [notes, setNotes] = useState<string[]>([]);
   const mentions = block.mentions ?? [];
   const { typed, suggestions } = mentionSuggestions(draft, mentions);
   const text = draft.trim();
   const sending = status?.status === "running";
-  const canSend = text !== "" && text !== initial.trim();
+  const canSend = text !== "" && text !== slot.start.trim() && !actionsDisabled;
   const disabled = !submit?.field || status?.status === "denied";
 
   /** True when the action accepted the text. */
   const send = async (): Promise<boolean> => {
     if (!submit?.field || !canSend || sending || disabled) return false;
     setNotes([]);
+    const accepted = takeDraft();
     const ran = await runAction(submit.action, {
       fields: { [submit.field]: text },
       onResult: result => setNotes(submissionNotes(result, locale)),
     });
-    if (ran) setDraft(initial);
+    if (ran) accepted();
     return ran;
   };
 
-  const insertMention = (name: string) => setDraft(previous => withMention(previous, name));
+  const insertMention = (name: string) => setDraft(withMention(draft, name));
 
   return {
     draft,
