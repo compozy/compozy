@@ -7,6 +7,28 @@ import (
 	"unicode/utf8"
 )
 
+const (
+	keyNameEnter      = "Enter"
+	keyNameTab        = "Tab"
+	keyNameEscape     = "Escape"
+	keyNameBackspace  = "Backspace"
+	keyNameDelete     = "Delete"
+	keyNameArrowLeft  = "ArrowLeft"
+	keyNameArrowUp    = "ArrowUp"
+	keyNameArrowRight = "ArrowRight"
+	keyNameArrowDown  = "ArrowDown"
+	keyNameHome       = "Home"
+	keyNameEnd        = "End"
+	keyNamePageUp     = "PageUp"
+	keyNamePageDown   = "PageDown"
+	keyNameInsert     = "Insert"
+	keyNameShift      = "Shift"
+	keyNameControl    = "Control"
+	keyNameAlt        = "Alt"
+	keyNameMeta       = "Meta"
+	editSelectAll     = "selectAll"
+)
+
 type browserKey struct {
 	key, code string
 	virtual   int
@@ -14,29 +36,25 @@ type browserKey struct {
 
 var namedKeys = func() map[string]browserKey {
 	keys := map[string]browserKey{
-		"Enter":      {"Enter", "Enter", 13},
-		"Tab":        {"Tab", "Tab", 9},
-		"Escape":     {"Escape", "Escape", 27},
-		"Backspace":  {"Backspace", "Backspace", 8},
-		"Delete":     {"Delete", "Delete", 46},
-		"Space":      {" ", "Space", 32},
-		"ArrowLeft":  {"ArrowLeft", "ArrowLeft", 37},
-		"ArrowUp":    {"ArrowUp", "ArrowUp", 38},
-		"ArrowRight": {"ArrowRight", "ArrowRight", 39},
-		"ArrowDown":  {"ArrowDown", "ArrowDown", 40},
-		"Home":       {"Home", "Home", 36},
-		"End":        {"End", "End", 35},
-		"PageUp": {
-			"PageUp",
-			"PageUp",
-			33,
-		},
-		"PageDown": {"PageDown", "PageDown", 34},
-		"Insert":   {"Insert", "Insert", 45},
-		"Shift":    {"Shift", "ShiftLeft", 16},
-		"Control":  {"Control", "ControlLeft", 17},
-		"Alt":      {"Alt", "AltLeft", 18},
-		"Meta":     {"Meta", "MetaLeft", 91},
+		keyNameEnter:      {keyNameEnter, keyNameEnter, 13},
+		keyNameTab:        {keyNameTab, keyNameTab, 9},
+		keyNameEscape:     {keyNameEscape, keyNameEscape, 27},
+		keyNameBackspace:  {keyNameBackspace, keyNameBackspace, 8},
+		keyNameDelete:     {keyNameDelete, keyNameDelete, 46},
+		"Space":           {" ", "Space", 32},
+		keyNameArrowLeft:  {keyNameArrowLeft, keyNameArrowLeft, 37},
+		keyNameArrowUp:    {keyNameArrowUp, keyNameArrowUp, 38},
+		keyNameArrowRight: {keyNameArrowRight, keyNameArrowRight, 39},
+		keyNameArrowDown:  {keyNameArrowDown, keyNameArrowDown, 40},
+		keyNameHome:       {keyNameHome, keyNameHome, 36},
+		keyNameEnd:        {keyNameEnd, keyNameEnd, 35},
+		keyNamePageUp:     {keyNamePageUp, keyNamePageUp, 33},
+		keyNamePageDown:   {keyNamePageDown, keyNamePageDown, 34},
+		keyNameInsert:     {keyNameInsert, keyNameInsert, 45},
+		keyNameShift:      {keyNameShift, "ShiftLeft", 16},
+		keyNameControl:    {keyNameControl, "ControlLeft", 17},
+		keyNameAlt:        {keyNameAlt, "AltLeft", 18},
+		keyNameMeta:       {keyNameMeta, "MetaLeft", 91},
 	}
 	for i := 1; i <= 24; i++ {
 		name := "F" + strconv.Itoa(i)
@@ -73,7 +91,10 @@ func lookupKey(name string) (browserKey, bool) {
 				i = strings.Index(shifted, name)
 			}
 			if i >= 0 {
-				key.code = []string{"Semicolon", "Equal", "Comma", "Minus", "Period", "Slash", "Backquote", "BracketLeft", "Backslash", "BracketRight", "Quote"}[i]
+				key.code = []string{
+					"Semicolon", "Equal", "Comma", "Minus", "Period", "Slash",
+					"Backquote", "BracketLeft", "Backslash", "BracketRight", "Quote",
+				}[i]
 				key.virtual = []int{186, 187, 188, 189, 190, 191, 192, 219, 220, 221, 222}[i]
 			} else if n := strings.Index(")!@#$%^&*(", name); n >= 0 {
 				key.code = "Digit" + strconv.Itoa(n)
@@ -91,7 +112,8 @@ func keyWarning(name string) string {
 	}
 	return fmt.Sprintf(
 		"The key name %q is deprecated. Use one character or Enter, Tab, Escape, Backspace, Delete, Space, "+
-			"ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Insert, Shift, Control, Alt, Meta or F1 to F24.",
+			"ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Insert, "+
+			"Shift, Control, Alt, Meta or F1 to F24.",
 		capChars(name, 80),
 	)
 }
@@ -104,7 +126,7 @@ func pressKey(r ActRequest, modifiers int, call func(string, any) error) error {
 			params["code"] = key.code
 			params["windowsVirtualKeyCode"] = key.virtual
 			if kind == cdpKeyDown && modifiers&7 == 0 {
-				if key.key == "Enter" {
+				if key.key == keyNameEnter {
 					params[fieldText] = "\r"
 				} else if utf8.RuneCountInString(key.key) == 1 {
 					params[fieldText] = key.key

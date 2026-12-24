@@ -11,7 +11,11 @@ type roundTripWindow [5]struct {
 
 func (w *roundTripWindow) record(now time.Time, elapsed time.Duration) {
 	second := now.Truncate(time.Second)
-	b := &w[uint64(second.Unix())%uint64(len(w))]
+	index := second.Unix() % int64(len(w))
+	if index < 0 {
+		index += int64(len(w))
+	}
+	b := &w[index]
 	if !b.at.Equal(second) || elapsed < b.delay {
 		b.at, b.delay = second, elapsed
 	}

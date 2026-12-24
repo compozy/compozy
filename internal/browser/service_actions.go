@@ -316,7 +316,9 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 		return err
 	}}
 	for _, mod := range r.Modifiers {
-		target.modifiers |= map[string]int{"Alt": 1, "Control": 2, "Meta": 4, "Shift": 8}[mod]
+		target.modifiers |= map[string]int{
+			keyNameAlt: keyAlt, keyNameControl: keyCtrl, keyNameMeta: keyMeta, keyNameShift: keyShift,
+		}[mod]
 	}
 
 	if r.X != nil {
@@ -373,7 +375,7 @@ func (t *liveTab) actOnTarget(ctx context.Context, a Actor, epoch uint64, r ActR
 		if r.Action == actionFill {
 			if err := call(
 				cdpDispatchKeyEvent,
-				map[string]any{fieldType: cdpRawKeyDown, "commands": []string{"selectAll"}},
+				map[string]any{fieldType: cdpRawKeyDown, "commands": []string{editSelectAll}},
 			); err != nil {
 				return err
 			}

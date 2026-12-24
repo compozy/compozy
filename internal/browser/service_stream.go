@@ -272,9 +272,7 @@ func (s *Stream) validateFrame(kind string, msg *streamInput) error {
 		if revision == current || older && kind == inputMouse && msg.Action == cdpMouseReleased {
 			return nil
 		}
-		hover := kind == inputMouse && msg.Action == cdpMouseMoved && msg.Buttons == 0
-		wheel := kind == inputWheel || kind == inputPassive && msg.Action == inputWheel
-		if older && (hover || wheel) && s.tab.media.viewport.mapInput(msg) {
+		if older && msg.canMapPoint(kind) && s.tab.media.viewport.mapInput(msg) {
 			return nil
 		}
 		if older && (kind == fieldKey || kind == fieldText) {
@@ -283,6 +281,12 @@ func (s *Stream) validateFrame(kind string, msg *streamInput) error {
 	}
 	s.resetCapture()
 	return denied()
+}
+
+func (msg *streamInput) canMapPoint(kind string) bool {
+	hover := kind == inputMouse && msg.Action == cdpMouseMoved && msg.Buttons == 0
+	wheel := kind == inputWheel || kind == inputPassive && msg.Action == inputWheel
+	return hover || wheel
 }
 
 // A key from an older viewport can continue an epoch, but cannot claim a free page.
@@ -380,22 +384,10 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 	switch kind {
 	case inputSelectMenu:
 		return t.selectMenu(ctx, epoch, msg.menuSelection)
-	case inputMouse, inputWheel:
-		if kind == inputWheel {
-			return call(cdpDispatchMouseEvent, msg.mouseParams(kind))
-		}
-		if msg.Button == mouseButtonLeft && msg.Action != cdpMouseMoved {
-			msg.Modifiers = t.clickModifiers(msg.Modifiers)
-		}
-		skip, after := t.hub.still.pointerLeave(&msg)
-		if skip {
-			return nil
-		}
-		if err := call(cdpDispatchMouseEvent, msg.mouseParams(kind)); err != nil || !after {
-			return err
-		}
-		msg.outsidePage()
+	case inputWheel:
 		return call(cdpDispatchMouseEvent, msg.mouseParams(kind))
+	case inputMouse:
+		return s.dispatchMouse(&msg, call)
 	case fieldKey:
 		return call(cdpDispatchKeyEvent, msg.keyParams(runtime.GOOS))
 	case "text":
@@ -417,6 +409,21 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 	default:
 		return invalidAction()
 	}
+}
+
+func (s *Stream) dispatchMouse(msg *streamInput, call func(string, map[string]any) error) error {
+	if msg.Button == mouseButtonLeft && msg.Action != cdpMouseMoved {
+		msg.Modifiers = s.tab.clickModifiers(msg.Modifiers)
+	}
+	skip, after := s.tab.hub.still.pointerLeave(msg)
+	if skip {
+		return nil
+	}
+	if err := call(cdpDispatchMouseEvent, msg.mouseParams(inputMouse)); err != nil || !after {
+		return err
+	}
+	msg.outsidePage()
+	return call(cdpDispatchMouseEvent, msg.mouseParams(inputMouse))
 }
 
 func (msg streamInput) mouseParams(kind string) map[string]any {

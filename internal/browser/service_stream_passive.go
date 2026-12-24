@@ -63,6 +63,24 @@ func (p *passiveInput) mergeWheel(next *passiveInput) bool {
 	return true
 }
 
+func (c *SessionControl) cancelPassiveOverflowLocked(v *Viewer) bool {
+	waiting := 0
+	for _, queued := range c.queue {
+		if queued.passive != nil && queued.passive.viewer == v {
+			waiting++
+		}
+	}
+	if waiting < MaxWaitingInputs {
+		return false
+	}
+	for _, queued := range c.queue {
+		if queued.passive != nil && queued.passive.viewer == v {
+			queued.cancel()
+		}
+	}
+	return true
+}
+
 // Insert after the running action and older passive requests. Only waiting steps
 // can merge. Closing ready publishes their accumulated deltas to the consumer.
 func (c *SessionControl) passive(ctx context.Context, p *passiveInput) error {
@@ -82,18 +100,7 @@ func (c *SessionControl) passive(ctx context.Context, p *passiveInput) error {
 		c.mu.Unlock()
 		return nil
 	}
-	waiting := 0
-	for _, queued := range c.queue {
-		if queued.passive != nil && queued.passive.viewer == v {
-			waiting++
-		}
-	}
-	if waiting >= MaxWaitingInputs {
-		for _, queued := range c.queue {
-			if queued.passive != nil && queued.passive.viewer == v {
-				queued.cancel()
-			}
-		}
+	if c.cancelPassiveOverflowLocked(v) {
 		c.mu.Unlock()
 		if v.stream != nil {
 			return v.stream.CancelInputs(ctx)
@@ -157,7 +164,6 @@ func (s *Stream) passiveAction(ctx context.Context, msg *streamInput) error {
 }
 
 func (s *Stream) dispatchPassive(ctx context.Context, epoch uint64, msg *streamInput) error {
-
 	t := s.tab
 	if msg.menu != nil {
 		if msg.menu.Action == menuSaveImage {

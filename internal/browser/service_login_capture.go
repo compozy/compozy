@@ -241,7 +241,7 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 			return err
 		}
 	} else {
-		if !s.canUseCast(latest, meta) || blank && s.window.NeedsFrame() {
+		if !s.canUseCast(latest, meta, blank) {
 			latest = nil
 		}
 		if latest != nil {
@@ -342,9 +342,10 @@ func (s *Stream) maskedJPEG(width, height, quality int) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func (s *Stream) canUseCast(latest *castFrame, meta wire.FrameMeta) bool {
+func (s *Stream) canUseCast(latest *castFrame, meta wire.FrameMeta, blank bool) bool {
 	return latest != nil && latest.revision == meta.Revision &&
-		latest.generation == meta.Generation && latest.scale == meta.Scale
+		latest.generation == meta.Generation && latest.scale == meta.Scale &&
+		!(blank && s.window.NeedsFrame())
 }
 
 func (s *Stream) takePicture(now time.Time) *castFrame {
