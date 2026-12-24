@@ -195,7 +195,8 @@ func (in *panelReadInput) readMessages(ctx context.Context, db *swarmStore, id s
 		return readPanelMessages(ctx, db, id, in.selection.messageQuery(in.messages, in.locale))
 	}
 	var page panelMessagePage
-	return page, readPanelUnread(ctx, db, id, &page)
+	err := readPanelUnread(ctx, db, id, &page)
+	return page, err
 }
 
 func swarmPanelTabs(

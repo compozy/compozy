@@ -53,7 +53,7 @@ func (s *resultSwarm) turn(compozyPath string) map[string]any {
 		swarmStep("plan", "plan-"+s.key, map[string]any{fieldTitle: s.title, "groups": s.groups}),
 	}, s.team, map[string]any{
 		fieldKind: stepCommand, fieldToolCallID: "wait-" + s.key, fieldTitle: "Wait for the assignments",
-		fieldCommand: "bun", fieldArgs: args, fieldExpectExitCode: 0, fieldEmitOutput: true,
+		fieldCommand: commandBun, fieldArgs: args, fieldExpectExitCode: 0, fieldEmitOutput: true,
 	}, s.last, textStep(s.closing))
 }
 

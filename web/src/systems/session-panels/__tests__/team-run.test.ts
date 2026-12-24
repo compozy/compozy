@@ -169,7 +169,7 @@ describe("team run selector", () => {
     expect(run.usage).toEqual({ tokens: 0, limit: 2_000, partial: true });
     expect(run.delivery).toEqual({
       text: "1 notification had a problem",
-      detail: "0 not delivered · 1 not confirmed. The messages stay in Conversation.",
+      detail: "1 not confirmed. The messages stay in Conversation.",
     });
   });
 
@@ -180,6 +180,40 @@ describe("team run selector", () => {
     expect(run.overview?.tokens).toEqual([
       expect.objectContaining({ member: "api", state: "closed", tokens: 120, unassigned: true }),
     ]);
+  });
+
+  it("Should offer the complete detail of a left item only to a host that can load it", () => {
+    const tree = teamTree({
+      header: { state: { code: "finished", word: "Finished", tone: "success" } },
+      blocks: {
+        overview: [
+          {
+            type: "list",
+            id: "result-left",
+            role: "left",
+            groups: [
+              {
+                title: "Left for you",
+                count: 1,
+                rows: [
+                  {
+                    id: "left-1",
+                    title: "Approve",
+                    subtitle: "The start",
+                    part: "text:sw_1:left:1",
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    expect(runOf(tree, { handlers: ["part"] }).result?.left).toEqual([
+      expect.objectContaining({ detail: "The start", part: "text:sw_1:left:1", handled: false }),
+    ]);
+    expect(runOf(tree).result?.left[0]?.part).toBeUndefined();
   });
 
   it("Should not show a member that left as a member that stands still [UT-062]", () => {

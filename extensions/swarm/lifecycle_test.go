@@ -1107,7 +1107,7 @@ func leadUsage(tokens *int64) func(sdk.HostAPIMethod, any, any) (bool, error) {
 func pausedPanel(t *testing.T, c call) (*contracts.PanelBlock, *contracts.PanelRow) {
 	t.Helper()
 	source, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
-		PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead"},
+		SessionID: "sess-lead",
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -42,10 +42,16 @@ const (
 // panelTextLimit is the longest text of a list. A reader gets the rest as a part.
 const panelTextLimit = 8 << 10
 
-func (r *panelRoster) overview(attention swarmAttention, captures *contracts.PanelBlock) []contracts.PanelBlock {
+// leftDetailShare is the part of a tree for the details of the open items together. The longest links, titles
+// and actions of a result use most of a headless tree.
+const leftDetailShare = 14
+
+func (r *panelRoster) overview(
+	attention swarmAttention, captures *contracts.PanelBlock, byteBudget int,
+) []contracts.PanelBlock {
 	blocks := panelOverview(&r.statusResult, attention)
 	if r.State == stateFinished {
-		blocks = append(blocks, r.resultBlocks()...)
+		blocks = append(blocks, r.resultBlocks(byteBudget)...)
 	}
 	var images int64
 	if captures.Window != nil {
@@ -83,7 +89,7 @@ func taskProgress(r *statusResult) contracts.PanelBlock {
 	)
 	block.Segments = []contracts.PanelSegment{
 		{
-			ID: string(taskFinished), Value: float64(counts.Finished), Tone: "success",
+			ID: string(taskFinished), Value: float64(counts.Finished), Tone: panelToneSuccess,
 			Label: r.locale.text("swarm_finished"),
 		},
 		{
@@ -274,7 +280,7 @@ func (r *panelRoster) overviewBlocks(
 	if err != nil {
 		return nil, err
 	}
-	blocks := r.overview(attention, &captures)
+	blocks := r.overview(attention, &captures, byteBudget)
 	if r.State != stateFinished {
 		return blocks, nil
 	}
@@ -290,18 +296,18 @@ func (r *panelRoster) overviewBlocks(
 	return blocks, nil
 }
 
-func (r *statusResult) resultBlocks() []contracts.PanelBlock {
+func (r *statusResult) resultBlocks(byteBudget int) []contracts.PanelBlock {
 	var blocks []contracts.PanelBlock
 	if r.Result != nil && len(r.Result.Left) > 0 {
-		blocks = append(blocks, leftBlock(r))
+		blocks = append(blocks, leftBlock(r, byteBudget/leftDetailShare/len(r.Result.Left)))
 	}
 	if r.finalSummary != "" {
 		summary := contracts.PanelBlock{
 			ID: "result-summary", Role: roleSummary, Title: r.locale.text("swarm_full_summary"),
-			Text: feedExcerpt(r.finalSummary, panelTextLimit),
+			Text: encodedPrefix(r.finalSummary, panelTextLimit),
 		}
 		if len(summary.Text) < len(r.finalSummary) {
-			summary.Truncated, summary.Part = true, panelPartRef(partKindText, r.SwarmID, roleSummary)
+			summary.Truncated, summary.Part = true, panelPartRef(partKindText, r.SwarmID, partSourceSummary)
 		}
 		blocks = append(blocks, panel.Text(summary))
 	}
@@ -311,7 +317,8 @@ func (r *statusResult) resultBlocks() []contracts.PanelBlock {
 	return blocks
 }
 
-func leftBlock(r *statusResult) contracts.PanelBlock {
+// leftBlock cuts each detail to detailLimit bytes of encoded JSON. The part has the full detail.
+func leftBlock(r *statusResult, detailLimit int) contracts.PanelBlock {
 	rows := make([]contracts.PanelRow, 0, len(r.Result.Left))
 	for _, item := range r.Result.Left {
 		label := "swarm_mark_handled"
@@ -322,10 +329,14 @@ func leftBlock(r *statusResult) contracts.PanelBlock {
 		mark := swarmAction(r, "mark_handled", r.locale.text(label))
 		mark.ID += "-" + id
 		mark.Input[fieldItem], mark.Input["handled"] = panelJSON(item.ID), panelJSON(!item.Handled)
-		rows = append(rows, contracts.PanelRow{
-			ID: "left-" + id, Title: item.Title, Subtitle: item.Detail, Handled: item.Handled,
-			Actions: []contracts.PanelAction{mark},
-		})
+		row := contracts.PanelRow{
+			ID: "left-" + id, Title: item.Title, Subtitle: encodedPrefix(item.Detail, detailLimit),
+			Handled: item.Handled, Actions: []contracts.PanelAction{mark},
+		}
+		if len(row.Subtitle) < len(item.Detail) {
+			row.Part = panelPartRef(partKindText, r.SwarmID, partSourceLeft, id)
+		}
+		rows = append(rows, row)
 	}
 	return panel.List(contracts.PanelBlock{ID: "result-left", Role: roleLeft, Groups: []contracts.PanelRowGroup{{
 		Title: r.locale.text("swarm_left"), Count: len(rows), Rows: rows,
@@ -353,7 +364,7 @@ func keptReasonText(reason string) string {
 		return "swarm_kept_dirty"
 	case worktreeUnpushed:
 		return "swarm_kept_unpushed"
-	case "worktree_session_active", "worktree_session_bound":
+	case worktreeActive, worktreeBound:
 		return "swarm_kept_in_use"
 	default:
 		return "swarm_kept_unchecked"

@@ -180,7 +180,7 @@ func assertProgressRead(t *testing.T, c call, want []contracts.PanelMediaSeries)
 	read := func(tab string) *contracts.Panel {
 		t.Helper()
 		source, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
-			PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Tab: tab},
+			SessionID: "sess-lead", Tab: tab,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -378,6 +378,24 @@ func TestRunSummary(t *testing.T) {
 		}
 		if !maps.Equal(shown, limits) {
 			t.Fatalf("limits of the lanes = %v, want %v", shown, limits)
+		}
+	})
+	t.Run("Should keep one interval for each lane of a run at or above the limit [UT-009]", func(t *testing.T) {
+		t.Parallel()
+		const hour = int64(3_600_000)
+		for _, lanes := range []int{runIntervalLimit, runIntervalLimit + 1, maxLifetimeMembers + 1} {
+			var turns, want []runInterval
+			for i := range lanes {
+				lane, from := fmt.Sprintf("m%03d", i), int64(i)*hour
+				for turn := range int64(3) {
+					start := from + (turn+int64(i%5))*turn*hour
+					turns = append(turns, runInterval{Lane: lane, From: start, To: start + hour/2})
+				}
+				want = append(want, runInterval{Lane: lane, From: from, To: turns[len(turns)-1].To})
+			}
+			if got := summarizeRun(turns, runIntervalLimit); !slices.Equal(got, want) {
+				t.Fatalf("run of %d lanes has %d intervals: %+v", lanes, len(got), got)
+			}
 		}
 	})
 	t.Run("Should show the run only after the first turn [UT-009]", func(t *testing.T) {

@@ -296,8 +296,8 @@ reuses an available capabilities answer per remote set for ten minutes.
 `visibility` of a tool is `model` or `operator`. Use `operator` for an action that only a person can do. A tool that omits
 `visibility` has `operator`, so set `model` on each tool that an agent calls. An `operator` tool does not enter the tool list
 of a session. A person calls it from a session panel or with `compozy tool invoke`. A call from an agent, an app, an
-automation or the daemon returns `tool_denied` with the reason `visibility_denied`. Deny lists, source policy and approval
-still apply to the person.
+automation or the daemon returns `tool_denied` with the reason `visibility_denied`. The `compozy tool` commands in the
+shell of a managed session count as calls from an agent. Deny lists, source policy and approval still apply to the person.
 
 ## Contributed Commands
 

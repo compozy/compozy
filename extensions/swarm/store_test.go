@@ -449,7 +449,7 @@ func TestLeadFacts(t *testing.T) {
 func finishDelivered(t *testing.T, c call, id string) {
 	t.Helper()
 	if _, err := finish(t.Context(), operatorCall(c, ""), finishInput{
-		controlInput: controlInput{SwarmID: id}, Summary: "Billing moved.", Outcome: outcomeDelivered,
+		SwarmID: id, Summary: "Billing moved.", Outcome: outcomeDelivered,
 		Links: []resultLink{{Label: "Pull request", URL: "https://example.com/pull/1"}},
 		Left:  []leftInput{{Title: "Review the pull request"}, {Title: "Merge the pull request"}},
 	}); err != nil {
@@ -459,7 +459,7 @@ func finishDelivered(t *testing.T, c call, id string) {
 
 func markLeft(ctx context.Context, c call, id string, item int) error {
 	_, err := markHandled(ctx, operatorCall(c, ""), markHandledInput{
-		controlInput: controlInput{SwarmID: id}, Item: item, Handled: true,
+		SwarmID: id, Item: item, Handled: true,
 	})
 	return err
 }
@@ -632,8 +632,12 @@ func testLeadFactsExpiry(t *testing.T) {
 	addLiveReconcileMember(t, c, id)
 	requirePost(t, operatorCall(c, "sess-lead"), postInput{Text: "@api Move the invoices.", RequestID: "receipt"})
 	finishDelivered(t, c, id)
+	badges := capturePanelBadges(host)
 	p.refreshPanels(t.Context(), c.workspace, host)
 	requireLeadOutcome(t, host, "sess-lead", id, outcomeDelivered, 2)
+	if _, shown := badges["sess-lead"]; !shown {
+		t.Fatal("the lead has no badge before the expiry")
+	}
 	now := time.Now()
 	tables := []string{"swarms", "swarm_links", "swarm_left", "message_receipts", "lead_facts"}
 
@@ -658,11 +662,11 @@ func testLeadFactsExpiry(t *testing.T) {
 	}
 	restarted := freshProvider()
 	restarted.stores = p.stores
-	badges := capturePanelBadges(host)
 	requireReconciliation(t, restarted, c, now)
 	restarted.refreshPanels(t.Context(), c.workspace, host)
-	if annotation, exists := host.annotations["sess-lead"]; exists || len(badges) != 0 {
-		t.Fatalf("expired lead has annotation %+v and badges %+v", annotation, badges)
+	annotation, annotated := host.annotations["sess-lead"]
+	if badge, shown := badges["sess-lead"]; annotated || shown {
+		t.Fatalf("expired lead has annotation %+v and badge %+v", annotation, badge)
 	}
 	next, err := restarted.start(t.Context(), c, startInput{RequestID: "next", Objective: "Migrate invoices"})
 	if err != nil {

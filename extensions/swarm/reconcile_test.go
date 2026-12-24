@@ -1096,12 +1096,13 @@ func TestReconcileStoredWorkspacesSharesCatalogAndSkipsQuiescent(t *testing.T) {
 
 	host := &testHost{}
 	listCalls := 0
+	var sessions []contracts.AnnotatedSessionSummary
 	host.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
 		listCalls++
 		if q.Workspace != workspace || q.Archive != "include" {
 			t.Errorf("unexpected list params = %#v", q)
 		}
-		return contracts.SessionsAnnotatedListResult{Complete: true}, nil
+		return contracts.SessionsAnnotatedListResult{Sessions: sessions, Complete: true}, nil
 	}
 
 	// First tick: reconciles AND refreshes panels using ONE shared catalog call (no queued second refresh).
@@ -1137,6 +1138,34 @@ func TestReconcileStoredWorkspacesSharesCatalogAndSkipsQuiescent(t *testing.T) {
 	p.reconcileStoredWorkspaces(ctx, host)
 	if listCalls != 3 {
 		t.Fatalf("post-TTL tick ListAnnotatedSessions calls = %d, want 3", listCalls)
+	}
+
+	// Lead facts without an owner in the catalog keep the normal retry delay.
+	applySQL(
+		t,
+		db,
+		`INSERT INTO lead_facts (lead_session_id, swarm_id, outcome, open_left, revision, published_revision)
+		VALUES ('sess-lead', 'sw_done', 'finished', 0, 2, 1)`,
+	)
+	now = now.Add(quiescentReconcileTTL + time.Second)
+	for want := 4; want <= 6; want++ {
+		p.reconcileStoredWorkspaces(ctx, host)
+		if listCalls != want {
+			t.Fatalf("tick with pending lead facts: ListAnnotatedSessions calls = %d, want %d", listCalls, want)
+		}
+		now = now.Add(reconcileInterval)
+	}
+
+	// An archived lead keeps its facts until a session change, so the workspace becomes quiescent.
+	lead := snapshot("sw_done", "sess-lead", roleLead, roleLead, activityStopped)
+	lead.Archived = true
+	sessions = []contracts.AnnotatedSessionSummary{lead}
+	for range 2 {
+		p.reconcileStoredWorkspaces(ctx, host)
+		now = now.Add(reconcileInterval)
+	}
+	if listCalls != 7 {
+		t.Fatalf("ticks with an archived lead: ListAnnotatedSessions calls = %d, want 7", listCalls)
 	}
 }
 

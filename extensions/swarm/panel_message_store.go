@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	jsonv1 "encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -31,8 +30,8 @@ type panelMessageQuery struct {
 	// authored limits a member filter to the messages that the member sent.
 	authored bool
 	budget   int
-	// textLimit is for the encoded text of one message. Zero selects panelMessageBytes.
-	textLimit int
+	// itemLimit is for the encoded item of one message. Zero selects panelMessageBytes.
+	itemLimit int
 }
 
 type panelMessagePage struct {
@@ -161,12 +160,20 @@ func (p *panelMessagePage) readItems(
 	ctx context.Context, tx *sql.Tx, id string, scope []any, q *panelMessageQuery, bounds panelMessageBounds,
 ) error {
 	q.limit, q.budget = cmp.Or(q.limit, panelFeedLimit), cmp.Or(q.budget, panelFeedBytes)
+	q.itemLimit = cmp.Or(q.itemLimit, panelMessageBytes)
 	items, cut, err := readPanelMessageItems(ctx, tx, id, scope, q)
 	if err != nil {
 		return err
 	}
 	if err := addReceipts(ctx, tx, id, items); err != nil {
 		return err
+	}
+	for i := range items {
+		if len(items[i].Receipts) > 0 {
+			if _, err := fitMessageItem(&items[i], id, q.itemLimit); err != nil {
+				return err
+			}
+		}
 	}
 	if q.folded() {
 		if items, err = foldNotes(ctx, tx, scope, q, bounds, items, cut); err != nil {
@@ -349,18 +356,15 @@ func collectPanelMessageItems(
 			return nil, false, err
 		}
 		message.Text = visibleMessageText(&message, q.locale)
-		item, err := panelMessageItem(&message, id, q.locale, cmp.Or(q.textLimit, panelMessageBytes))
-		if err != nil {
-			return nil, false, err
-		}
+		item := panelMessageItem(&message, id, q.locale, q.itemLimit)
 		if err := jsonv2.Unmarshal([]byte(media), &item.Media); err != nil {
 			return nil, false, err
 		}
-		raw, err := jsonv1.Marshal(item)
+		itemSize, err := fitMessageItem(&item, id, q.itemLimit)
 		if err != nil {
 			return nil, false, err
 		}
-		size += len(raw) + 1
+		size += itemSize
 		if size > q.budget && len(items) > 0 {
 			return items, true, nil
 		}

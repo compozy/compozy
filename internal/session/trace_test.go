@@ -269,7 +269,7 @@ func TestSessionTrace(t *testing.T) {
 				status: transcript.TraceStatusStopped, end: &turnEnd,
 			},
 			{
-				name:   "Should stop with a cancelled turn",
+				name:   "Should stop with a canceled turn",
 				last:   []traceRow{traceDoneRow("turn", acp.PromptStopReasonCancelled)},
 				status: transcript.TraceStatusStopped, end: &turnEnd,
 			},

@@ -1,21 +1,19 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/ui_trace_charts";
-import type { KeyboardEvent } from "react";
+import { memo } from "react";
 
 import { ChevronDown, TriangleAlert } from "../../../icons";
 import { cn } from "../../../lib/utils";
 import { Spinner } from "../../spinner";
-import { axisPercent, tagSide, type TraceAxis, type TraceTagSide } from "./trace-axis-model";
+import { axisPercent, type TraceAxis, type TraceTagSide } from "./trace-axis-model";
+import type { TraceLineTag } from "./trace-line-tag";
 import { TraceMark } from "./trace-icons";
-import { spanEnd, type TraceLine } from "./trace-model";
+import { reachesNow, sameLine, spanEnd, type TraceLine, type TraceNode } from "./trace-model";
 import { hasOpenEdge, paintVars, tracePaint } from "./trace-paint";
-import { nodeKindText, nodeLengthText, nodeName, TRACE_STATE_TEXT } from "./trace-texts";
+import { nodeKindText, nodeName, TRACE_STATE_TEXT } from "./trace-texts";
 
 const MAX_INDENT = 8;
 const INDENT_PX = 14;
-/** Width of one character of the length text, and of the "Longest" chip with its gap. */
-const CHAR_PX = 6.4;
-const CHIP_PX = 58;
 /** Same color as the bar, but solid, so the child marks stay behind the length. */
 const TAG_ON_MARKS =
   "[background:linear-gradient(var(--trace-fill),var(--trace-fill)),var(--color-card)]";
@@ -28,26 +26,26 @@ const TAG_INK: Record<TraceTagSide, string> = {
   before: "flex-row-reverse bg-card",
 };
 
-export interface TraceWaterfallLineProps {
+export interface TraceWaterfallLineProps extends TraceLineTag {
   line: TraceLine;
   axis: TraceAxis;
-  trackWidth: number;
-  now: number;
   locale: Locale;
   longest: boolean;
   selected: boolean;
   tabStop: boolean;
-  registerLine: (element: HTMLElement | null) => void;
+  registerLine: (id: string, element: HTMLElement | null) => void;
   onToggle: (line: TraceLine) => void;
   onSelect: (line: TraceLine, element: HTMLElement) => void;
-  onKeyDown: (event: KeyboardEvent<HTMLElement>, line: TraceLine) => void;
 }
 
-function percentBox(axis: TraceAxis, from: number, to: number, min: number) {
-  return {
-    left: `${axisPercent(axis, from)}%`,
-    width: `max(${min}px, ${((to - from) / axis.range) * 100}%)`,
-  };
+/** Right edge of a bar. The waterfall sets the variable, so a frame of the clock changes one element. */
+function endPercent(axis: TraceAxis, node: TraceNode): string {
+  return reachesNow(node) ? "var(--trace-now)" : `${axisPercent(axis, spanEnd(node, node.start))}%`;
+}
+
+function barBox(axis: TraceAxis, node: TraceNode, min: number) {
+  const left = `${axisPercent(axis, node.start)}%`;
+  return { left, width: `max(${min}px, calc(${endPercent(axis, node)} - ${left}))` };
 }
 
 function LongestChip({ locale }: { locale: Locale }) {
@@ -64,9 +62,7 @@ function LineName({
   length,
   longest,
   onToggle,
-}: Pick<TraceWaterfallLineProps, "line" | "locale" | "longest" | "onToggle"> & {
-  length: string | null;
-}) {
+}: Pick<TraceWaterfallLineProps, "line" | "locale" | "length" | "longest" | "onToggle">) {
   const { node, depth, open, hidden } = line;
   const parent = node.children.length > 0;
   return (
@@ -155,15 +151,18 @@ function LineName({
 }
 
 /** The calls of a folded line, as thin marks on its bar. */
-function FoldedMarks({ line, axis, now }: Pick<TraceWaterfallLineProps, "line" | "axis" | "now">) {
+function FoldedMarks({ line, axis }: Pick<TraceWaterfallLineProps, "line" | "axis">) {
   return (
     <>
       {line.node.children.slice(0, MAX_MARKS).map(child => (
         <span
-          className="absolute top-1/2 h-1.25 -translate-y-1/2 rounded-[1.5px] opacity-90 transition-[left,width] duration-slow ease-out"
+          className={cn(
+            "absolute top-1/2 h-1.25 -translate-y-1/2 rounded-[1.5px] opacity-90",
+            !reachesNow(child) && "transition-[left,width] duration-slow ease-out"
+          )}
           key={child.id}
           style={{
-            ...percentBox(axis, child.start, spanEnd(child, now), 2),
+            ...barBox(axis, child, 2),
             background: tracePaint(child).mark,
           }}
         />
@@ -173,27 +172,16 @@ function FoldedMarks({ line, axis, now }: Pick<TraceWaterfallLineProps, "line" |
 }
 
 /** The length of the line, beside its bar or on it. */
-function LineLength({
-  line,
-  axis,
-  trackWidth,
-  now,
-  locale,
-  length,
-  longest,
-  selected,
-}: Omit<LineBarProps, "length"> & { length: string }) {
+function LineLength({ line, axis, locale, length, side, longest, selected }: LineBarProps) {
   const { node, open } = line;
   const folded = node.children.length > 0 && !open;
-  const end = spanEnd(node, now);
-  const need = length.length * CHAR_PX + (longest ? CHIP_PX : 0) + 12;
-  const side = tagSide(axis, node.start, end, trackWidth, need);
-  const from = axisPercent(axis, node.start);
-  const to = axisPercent(axis, end);
+  const from = `${axisPercent(axis, node.start)}%`;
+  const to = endPercent(axis, node);
   return (
     <span
       className={cn(
-        "absolute top-1/2 flex h-4.5 -translate-y-1/2 items-center gap-1.5 rounded-xxs px-1 text-meta whitespace-nowrap text-fg-2 tabular-nums transition-[left,right] duration-slow ease-out @max-[560px]/trace:hidden",
+        "absolute top-1/2 flex h-4.5 -translate-y-1/2 items-center gap-1.5 rounded-xxs px-1 text-meta whitespace-nowrap text-fg-2 tabular-nums @max-[560px]/trace:hidden",
+        !reachesNow(node) && "transition-[left,right] duration-slow ease-out",
         TAG_INK[side],
         node.state === "failed" && "text-destructive",
         folded && side === "inside" && TAG_ON_MARKS,
@@ -201,8 +189,8 @@ function LineLength({
       )}
       style={
         side === "after"
-          ? { left: `calc(max(${to}%, ${from}% + 3px) + 2px)` }
-          : { right: `calc(${100 - (side === "inside" ? to : from)}% + 2px)` }
+          ? { left: `calc(max(${to}, ${from} + 3px) + 2px)` }
+          : { right: `calc(100% - ${side === "inside" ? to : from} + 2px)` }
       }
     >
       {length}
@@ -213,11 +201,11 @@ function LineLength({
 
 type LineBarProps = Pick<
   TraceWaterfallLineProps,
-  "line" | "axis" | "trackWidth" | "now" | "locale" | "longest" | "selected"
-> & { length: string | null };
+  "line" | "axis" | "length" | "side" | "locale" | "longest" | "selected"
+>;
 
-function LineBar({ length, ...bar }: LineBarProps) {
-  const { line, axis, now, selected } = bar;
+function LineBar(bar: LineBarProps) {
+  const { line, axis, length, selected } = bar;
   const { node, open } = line;
   const folded = node.children.length > 0 && !open;
   const running = node.state === "running";
@@ -225,7 +213,11 @@ function LineBar({ length, ...bar }: LineBarProps) {
     <span className="relative block h-7.5 min-w-0 @max-[560px]/trace:h-3">
       <span
         className={cn(
-          "absolute top-1/2 h-3.5 -translate-y-1/2 overflow-hidden rounded-xxs border-[0.5px] border-[var(--trace-edge)] [background:var(--trace-fill)] transition-[left,width,opacity,border-color] duration-slow ease-out @max-[560px]/trace:h-2.5",
+          "absolute top-1/2 h-3.5 -translate-y-1/2 overflow-hidden rounded-xxs border-[0.5px] border-[var(--trace-edge)] [background:var(--trace-fill)] duration-slow ease-out @max-[560px]/trace:h-2.5",
+          // A bar that grows follows the clock line without a delay.
+          reachesNow(node)
+            ? "transition-[opacity,border-color]"
+            : "transition-[left,width,opacity,border-color]",
           "group-hover/line:border-[var(--trace-mark)]",
           selected && "border-[var(--trace-mark)]",
           hasOpenEdge(node) && "border border-dashed",
@@ -233,24 +225,36 @@ function LineBar({ length, ...bar }: LineBarProps) {
           running && "progress-glint after:opacity-45"
         )}
         data-trace-bar=""
-        style={percentBox(axis, node.start, spanEnd(node, now), 3)}
+        style={barBox(axis, node, 3)}
       >
         {running ? (
           <span className="absolute inset-y-0 right-0 w-7 max-w-full bg-linear-to-r from-transparent to-[var(--trace-edge)]" />
         ) : null}
       </span>
-      {folded ? <FoldedMarks axis={axis} line={line} now={now} /> : null}
-      {length ? <LineLength {...bar} length={length} /> : null}
+      {folded ? <FoldedMarks axis={axis} line={line} /> : null}
+      {length ? <LineLength {...bar} /> : null}
     </span>
   );
 }
 
-/** One line of the waterfall: its place in the tree at the left, its time at the right. */
-export function TraceWaterfallLine({
+/** A new call gives a new tree, and most of its lines draw the same as before. */
+function sameProps(
+  { line, ...before }: TraceWaterfallLineProps,
+  { line: nextLine, ...next }: TraceWaterfallLineProps
+): boolean {
+  const keys = Object.keys(next) as (keyof typeof next)[];
+  return sameLine(line, nextLine) && keys.every(key => before[key] === next[key]);
+}
+
+/**
+ * One line of the waterfall: its place in the tree at the left, its time at the right. The clock runs
+ * through the list, and the compiler does not skip the items of a list, so `memo` does it.
+ */
+export const TraceWaterfallLine = memo(function TraceWaterfallLine({
   line,
   axis,
-  trackWidth,
-  now,
+  length,
+  side,
   locale,
   longest,
   selected,
@@ -258,10 +262,8 @@ export function TraceWaterfallLine({
   registerLine,
   onToggle,
   onSelect,
-  onKeyDown,
 }: TraceWaterfallLineProps) {
   const { node, depth, open } = line;
-  const length = nodeLengthText(node, now, locale);
   const note = node.kind === "note";
   const state = TRACE_STATE_TEXT[node.state]({}, { locale });
   const label = note
@@ -286,10 +288,9 @@ export function TraceWaterfallLine({
       data-kind={node.kind}
       data-row-id={node.target.rowId}
       data-state={node.state}
-      data-trace-line=""
+      data-trace-line={node.id}
       onClick={event => onSelect(line, event.currentTarget)}
-      onKeyDown={event => onKeyDown(event, line)}
-      ref={registerLine}
+      ref={element => registerLine(node.id, element)}
       role="treeitem"
       style={paintVars(tracePaint(node))}
       tabIndex={tabStop ? 0 : -1}
@@ -303,11 +304,10 @@ export function TraceWaterfallLine({
           line={line}
           locale={locale}
           longest={longest}
-          now={now}
           selected={selected}
-          trackWidth={trackWidth}
+          side={side}
         />
       )}
     </div>
   );
-}
+}, sameProps);

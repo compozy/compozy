@@ -311,7 +311,7 @@ func registerResultTools(ext *sdk.Extension, p *provider) error {
 			json.RawMessage(schemaObjectStart+`"properties":{`+
 				operatorSwarmID+`,"summary":{"type":"string"`+schemaMaxLength(maxMessageBytes)+`,"description":"Final summary recorded in `+
 				`the feed and panel, up to 32,768 bytes. Required, unless the operator sets derive_outcome."},`+
-				`"outcome":{"type":"string","description":"End state: delivered, partly or cancelled. Omit it when `+
+				`"outcome":{"type":"string","description":"End state: delivered, partly or `+string(outcomeCancelled)+`. Omit it when `+
 				`none of them is correct."},`+
 				`"result":{"type":"string","description":"One sentence for a person without technical knowledge: what `+
 				`the swarm achieved. One line, up to 200 characters."},`+

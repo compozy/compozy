@@ -275,6 +275,7 @@ func TestPanelProjection(t *testing.T) {
 		if _, err := service.List(t.Context(), foreign); panelErrorCode(err) != "session_not_found" {
 			t.Fatalf("foreign profile List() error = %v", err)
 		}
+		enabled := items
 		items = nil
 		result, err = service.List(t.Context(), scope)
 		if err != nil || len(result.Panels) != 0 {
@@ -284,6 +285,12 @@ func TestPanelProjection(t *testing.T) {
 		result, err = service.List(t.Context(), scope)
 		if err != nil || result.Panels == nil || len(result.Panels) != 0 {
 			t.Fatalf("unannotated List() = %+v, %v", result, err)
+		}
+		items = enabled
+		info.Annotation = &store.SessionAnnotation{Namespace: "swarm", Key: "next", Kind: "lead"}
+		result, err = service.List(t.Context(), scope)
+		if err != nil || len(result.Panels) != 3 || result.Panels[0].Badge != nil {
+			t.Fatalf("a new annotation has the badge of the removed one: %+v, %v", result, err)
 		}
 	})
 

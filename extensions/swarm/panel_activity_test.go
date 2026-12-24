@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -79,7 +80,7 @@ func testPanelActivityPages(t *testing.T) {
 	}
 
 	result, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
-		PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Tab: activityTab},
+		SessionID: "sess-lead", Tab: activityTab,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -91,10 +92,81 @@ func testPanelActivityPages(t *testing.T) {
 	}
 }
 
+// The newest entries show the last turns of each member, also when newer messages fill the page.
+func testPanelActivityLimit(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	applySQL(t, c.db, "UPDATE swarms SET created_at = '2026-12-09T20:00:00Z' WHERE id = ?", id)
+	applySQL(t, c.db, "DELETE FROM messages WHERE swarm_id = ?", id)
+	applySQL(t, c.db, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at) VALUES
+		(?, 'api', 'turn-1', '2026-12-09T20:00:01Z', '2026-12-09T20:00:02Z'),
+		(?, 'api', 'turn-2', '2026-12-09T20:00:03Z', '2026-12-09T20:00:04Z')`, id, id)
+	applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i < 201)
+		INSERT INTO messages (swarm_id, seq, time, author_name, author_kind, kind, text)
+		SELECT ?, i, strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-09 20:01:00', '+'||i||' seconds'),
+			'api', 'member', 'note', 'Text' FROM n`, id)
+
+	result, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
+		SessionID: "sess-lead", Tab: activityTab,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := findSwarmPanelBlock(result.Tree.Tabs, activityEntries)
+	if live == nil || live.Next == "" || len(live.Spans) != 2 || len(live.Spans)+len(live.Marks) != activityEntryLimit {
+		t.Fatalf("newest entries = %+v, want 2 turns in %d entries and an older page", live, activityEntryLimit)
+	}
+	turns, messages := make(map[string]bool), make(map[string]int)
+	collect := func(block *contracts.PanelBlock) {
+		for i := range block.Spans {
+			turns[block.Spans[i].ID] = true
+		}
+		for i := range block.Marks {
+			messages[block.Marks[i].Ref]++
+		}
+	}
+	collect(live)
+	for next, pages := live.Next, 0; next != ""; pages++ {
+		if pages > 8 {
+			t.Fatal("the pages do not end")
+		}
+		part := readActivityPart(t, c, live.Part, next)
+		collect(&part.Blocks[0])
+		next = part.Next
+	}
+	if len(turns) != 2 || len(messages) != 201 {
+		t.Fatalf("the pages have %d turns and %d messages, want 2 and 201", len(turns), len(messages))
+	}
+	for ref, count := range messages {
+		if count != 1 {
+			t.Fatalf("message %s is in %d pages", ref, count)
+		}
+	}
+}
+
+func testPanelActivityCursors(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	requirePost(t, memberCall(c, "api"), postInput{Text: "@lead The schema is ready.", RequestID: "one"})
+	requirePost(t, memberCall(c, "api"), postInput{Text: "@lead The routes are ready.", RequestID: "two"})
+	last := strconv.Itoa(number(t, c.db, "SELECT MAX(seq) FROM messages WHERE swarm_id = ?", id))
+	for _, part := range []struct{ kind, cursor string }{
+		{partKindActivity, "-1:1:x"},
+		{partKindActivity, "1:1:000000000001"},
+		{partKindPairs, "999:1"},
+		{partKindPairs, last + ":1"},
+	} {
+		_, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
+			SessionID: "sess-lead", Part: panelPartRef(part.kind, id), Cursor: part.cursor,
+		})
+		wantCode(t, err, "invalid_input")
+	}
+}
+
 func readActivityPart(t *testing.T, c call, ref, cursor string) contracts.PanelPart {
 	t.Helper()
 	result, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
-		PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Part: ref, Cursor: cursor},
+		SessionID: "sess-lead", Part: ref, Cursor: cursor,
 	})
 	if err != nil {
 		t.Fatalf("read part %q at %q: %v", ref, cursor, err)

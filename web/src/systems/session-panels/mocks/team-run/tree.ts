@@ -144,7 +144,7 @@ export function sentRun({ finished = false }: { finished?: boolean } = {}): Pane
           id: "wake-delivery",
           role: "delivery",
           spans: [{ type: "tab", id: "messages", text: "1 notification had a problem" }],
-          hint: "0 not delivered · 1 not confirmed. The messages stay in Conversation.",
+          hint: "1 not confirmed. The messages stay in Conversation.",
         },
       ],
     },

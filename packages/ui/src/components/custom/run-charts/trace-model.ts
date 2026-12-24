@@ -34,6 +34,8 @@ export interface TraceNode {
   state: TraceCallState;
   start: number;
   end: number | null;
+  /** The span has no end yet, although it does not run. */
+  holds?: boolean;
   error?: string;
   startsClosed?: boolean;
   target: TraceTarget;
@@ -50,18 +52,24 @@ interface OpenSpan {
   state: TraceCallState | TraceTurnState;
   start: number;
   end: number | null;
+  holds?: boolean;
+}
+
+/** The span grows with the clock. */
+export function reachesNow(span: OpenSpan): boolean {
+  return span.end === null && (span.state === "running" || span.holds === true);
 }
 
 /** Last known moment of a span. A running span reaches `now`. A span without a known end has no length. */
 export function spanEnd(span: OpenSpan, now: number): number {
   if (span.end !== null) return Math.max(span.start, span.end);
-  return span.state === "running" ? Math.max(span.start, now) : span.start;
+  return reachesNow(span) ? Math.max(span.start, now) : span.start;
 }
 
 /** A length is known only for a closed span with a result, or for a span that runs. */
 export function hasLength(span: OpenSpan): boolean {
   if (span.state === "unknown" || span.state === "background") return false;
-  return span.end !== null || span.state === "running";
+  return span.end !== null || reachesNow(span);
 }
 
 function byStart<T extends { start: number }>(items: readonly T[]): T[] {
@@ -83,11 +91,28 @@ export function modelGaps(turn: TraceTurn, now: number): TraceGap[] {
   };
   for (const call of byStart(turn.calls)) {
     if (cursor !== null) add(cursor, call.start, call.start);
-    const known = call.end !== null || call.state === "running";
-    cursor = known ? Math.max(cursor ?? call.start, spanEnd(call, now)) : null;
+    if (reachesNow(call)) cursor = Number.POSITIVE_INFINITY;
+    else cursor = call.end === null ? null : Math.max(cursor ?? call.start, spanEnd(call, now));
   }
   if (cursor !== null) add(cursor, spanEnd(turn, now), turn.end);
   return gaps;
+}
+
+/**
+ * The last moment until `now` at which the tree changes. A running turn gets its open model time one
+ * gap after its last call. The caller cuts the calls, so each other change comes with new rows.
+ */
+export function settledTraceNow(rows: readonly TraceRow[], now: number): number {
+  let settled = Number.NEGATIVE_INFINITY;
+  for (const row of rows) {
+    for (const turn of row.turns) {
+      if (!reachesNow(turn) || turn.calls.length === 0) continue;
+      const last = Math.max(...turn.calls.map(call => spanEnd(call, call.start)));
+      const at = last + MIN_MODEL_GAP_MS;
+      if (at <= now) settled = Math.max(settled, at);
+    }
+  }
+  return settled;
 }
 
 function callNode(call: TraceCall, turnNodeId: string, target: TraceTarget): TraceNode {
@@ -159,6 +184,7 @@ function turnNode(turn: TraceTurn, row: TraceRow, filter: TraceFilter, now: numb
     state: turn.state,
     start: turn.start,
     end: turn.end,
+    holds: turn.holds,
     error: turn.error,
     target,
     children: turnChildren(turn, filter, now, id, target),
@@ -176,9 +202,9 @@ function spanOf(
   children: readonly TraceNode[],
   state: TraceTurnState,
   now: number
-): Pick<TraceNode, "start" | "end"> {
+): Pick<TraceNode, "start" | "end" | "holds"> {
   const start = Math.min(...children.map(child => child.start));
-  if (state === "running") return { start, end: null };
+  if (state === "running" || children.some(reachesNow)) return { start, end: null, holds: true };
   return { start, end: Math.max(...children.map(child => spanEnd(child, now))) };
 }
 
@@ -228,7 +254,6 @@ export interface TraceTreeInput {
 export function buildTraceTree({ rows, root, filter, start, now }: TraceTreeInput): TraceNode[] {
   const nodes = rows.flatMap(row => rowNode(row, filter, now) ?? []);
   if (!root || nodes.length === 0) return nodes;
-  const end = root.state === "running" ? null : Math.max(...nodes.map(node => spanEnd(node, now)));
   return [
     {
       id: "trace-root",
@@ -236,8 +261,8 @@ export function buildTraceTree({ rows, root, filter, start, now }: TraceTreeInpu
       label: root.label,
       mark: root.mark,
       state: root.state,
+      ...spanOf(nodes, root.state, now),
       start,
-      end,
       target: {},
       children: nodes,
     },
@@ -304,6 +329,39 @@ export function traceLines(
   return lines;
 }
 
+const DRAWN_KEYS = [
+  "id",
+  "kind",
+  "label",
+  "detail",
+  "mark",
+  "color",
+  "turnKind",
+  "callKind",
+  "details",
+  "state",
+  "start",
+  "end",
+  "holds",
+  "error",
+] as const satisfies readonly (keyof TraceNode)[];
+
+function sameNode(a: TraceNode, b: TraceNode): boolean {
+  return a === b || DRAWN_KEYS.every(key => a[key] === b[key]);
+}
+
+/** Both lines draw the same. A closed line also draws its children, as marks on its bar. */
+export function sameLine(a: TraceLine, b: TraceLine): boolean {
+  if (a.depth !== b.depth || a.open !== b.open || a.hidden !== b.hidden) return false;
+  if (!sameNode(a.node, b.node)) return false;
+  const before = a.node.children;
+  const after = b.node.children;
+  if (a.open || before === after) return before.length > 0 === after.length > 0;
+  return (
+    before.length === after.length && before.every((node, index) => sameNode(node, after[index]!))
+  );
+}
+
 function leavesOf(nodes: readonly TraceNode[]): TraceNode[] {
   return nodes.flatMap(node =>
     node.children.length > 0
@@ -347,10 +405,10 @@ export function countCalls(node: TraceNode): number {
   );
 }
 
-/** Last moment of the tree, for the length of the axis. */
-export function lastMoment(tree: readonly TraceNode[], now: number): number {
+/** Last known moment of the tree. An open span adds only its start. */
+export function lastMoment(tree: readonly TraceNode[]): number {
   return tree.reduce(
-    (latest, node) => Math.max(latest, spanEnd(node, now), lastMoment(node.children, now)),
+    (latest, node) => Math.max(latest, spanEnd(node, node.start), lastMoment(node.children)),
     Number.NEGATIVE_INFINITY
   );
 }

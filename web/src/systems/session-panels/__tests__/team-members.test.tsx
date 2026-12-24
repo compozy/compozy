@@ -129,7 +129,10 @@ function writableRun(run: TeamRun): TeamRun {
     id: "composer",
     role: "composer",
     mentions: run.members.map(member => member.name),
-    submit: { field: "text", action: { id: "post", label: "Send", tool: "ext__swarm__post" } },
+    submit: {
+      field: "text",
+      action: { id: "post", label: "Send", tool: "ext__swarm__post", input: {} },
+    },
   };
   const conversation = { first: 0, last: 0, total: 0, hasEarlier: false };
   return { ...run, conversation: { feedId: "feed", entries: [], composer, ...conversation } };

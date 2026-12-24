@@ -13,7 +13,10 @@ export interface ShownEntries {
 }
 
 export interface ActivityMoment extends ShownEntries {
-  /** The shown moment. The entries end here. An open turn has no end. */
+  /**
+   * The entries end here. An open turn has no end. In a replay it is the last start or end before the
+   * clock, because nothing changes between the two.
+   */
   at: number;
   /** The clock follows the newest moment. */
   live: boolean;
@@ -28,6 +31,28 @@ export function shownEntries(held: HeldEntries): ShownEntries {
     spans: held.spans.filter(span => span.from >= from || span.to === null || span.to > from),
     marks: held.marks.filter(mark => mark.at >= from),
   };
+}
+
+/** Each time at which an entry starts or ends, in order. */
+export function entryMoments({ spans, marks }: ShownEntries): readonly number[] {
+  const moments = new Set(marks.map(mark => mark.at));
+  for (const { from, to } of spans) {
+    moments.add(from);
+    if (to !== null) moments.add(to);
+  }
+  return [...moments].sort((a, b) => a - b);
+}
+
+/** The last of the ordered moments until `at`. Before the first one it is minus infinity. */
+export function lastMomentAt(moments: readonly number[], at: number): number {
+  let low = 0;
+  let high = moments.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (moments[middle]! <= at) low = middle + 1;
+    else high = middle;
+  }
+  return moments[low - 1] ?? Number.NEGATIVE_INFINITY;
 }
 
 /** A turn as it was at `at`. Its tokens and its error are known only after its end. */

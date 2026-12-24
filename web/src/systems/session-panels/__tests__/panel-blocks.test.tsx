@@ -1595,6 +1595,33 @@ describe("team result", () => {
     expect(screen.getByRole("region", { name: "What changed" })).toBeVisible();
   });
 
+  it("Should load the complete detail of a left item when the reader asks for it", () => {
+    renderResult(DELIVERED_RUN, {
+      ...resultOf(DELIVERED_RUN),
+      left: [
+        {
+          id: "left-1",
+          title: "Approve the invoice",
+          detail: "The start",
+          part: "p1",
+          handled: false,
+        },
+        { id: "left-2", title: "Send the invoice", detail: "Complete", handled: false },
+      ],
+    });
+
+    const row = within(screen.getByTestId("team-left-left-1"));
+    expect(row.getByText("The start")).toBeVisible();
+    expect(
+      within(screen.getByTestId("team-left-left-2")).queryByRole("button", { name: "Show all" })
+    ).toBeNull();
+
+    fireEvent.click(row.getByRole("button", { name: "Show all" }));
+
+    expect(row.getByRole("status")).toHaveTextContent("Loading the complete text");
+    expect(row.queryByRole("button", { name: "Show all" })).toBeNull();
+  });
+
   it.each([
     { outcome: "partly", sentence: "The start page is not ready.", word: "Partly delivered" },
     { outcome: "partly", sentence: undefined, word: "Partly delivered" },
@@ -1814,9 +1841,7 @@ describe("team presentation in the host", () => {
         name: "1 notification had a problem",
       })
     ).toBeVisible();
-    expect(screen.getByTestId("team-delivery")).toHaveTextContent(
-      "0 not delivered · 1 not confirmed"
-    );
+    expect(screen.getByTestId("team-delivery")).toHaveTextContent("1 not confirmed");
   });
 
   it("Should keep the partial use and the lost notifications after the end", async () => {

@@ -9,7 +9,7 @@ type SessionAnnotationPayload struct {
 	Kind      string `json:"kind"`
 	Name      string `json:"name"`
 	Fold      bool   `json:"fold"`
-	// Outcome is the end of the group on its lead: delivered, partly, cancelled or finished.
+	// Outcome is the end of the group on its lead. It has one of the store.SessionAnnotationOutcome values.
 	Outcome string `json:"outcome,omitempty"`
 	// Left counts the open items that the group left for the operator.
 	Left int `json:"left,omitempty"`

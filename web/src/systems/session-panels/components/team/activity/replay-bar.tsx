@@ -4,7 +4,7 @@ import * as m from "@compozy/i18n/messages/swarm_activity";
 import { Button, PillGroup, RunCurve, Spinner } from "@compozy/ui";
 import { Pause, Play } from "@compozy/ui/icons";
 
-import type { ActivityModel } from "../../../hooks/use-activity-model";
+import { useShownClock, useShownTime, type ActivityModel } from "../../../hooks/use-activity-model";
 import type { ActivityPages } from "../../../hooks/use-activity-pages";
 import { workCounts, workersAt } from "../../../lib/team-run/activity-moment";
 import { formatTeamClock, memberCount } from "../../../lib/team-run/format";
@@ -62,13 +62,13 @@ function EarlierPart({ pages }: { pages: ActivityPages }) {
 
 function PlayButton({ model, store }: Pick<ReplayBarProps, "model" | "store">) {
   const locale = useLocale();
-  const { cursor, playing, waiting } = model.clock;
+  const { held, playing, waiting } = model.clock;
   const runs = playing || waiting;
   const label = runs
     ? m.swarm_activity_pause({}, { locale })
-    : cursor === null
-      ? m.swarm_activity_play({}, { locale })
-      : m.swarm_activity_play_from_here({}, { locale });
+    : held
+      ? m.swarm_activity_play_from_here({}, { locale })
+      : m.swarm_activity_play({}, { locale });
   const Icon = runs ? Pause : Play;
   return (
     <Button
@@ -80,6 +80,53 @@ function PlayButton({ model, store }: Pick<ReplayBarProps, "model" | "store">) {
     >
       <Icon aria-hidden="true" />
     </Button>
+  );
+}
+
+type ReplayClockProps = Pick<ReplayBarProps, "model" | "store">;
+
+/** The moment in words: a clock time, or "Now" while the run goes on. */
+function clockText({ clock, over }: ActivityModel, time: string, locale: Locale): string {
+  return clock.held || over ? time : m.swarm_activity_now({}, { locale });
+}
+
+function ReplayTime({ model, store }: ReplayClockProps) {
+  const locale = useLocale();
+  const time = useShownClock(store, model);
+  return (
+    <span
+      className="text-small-body font-medium text-fg-strong tabular-nums"
+      data-testid="team-activity-time"
+    >
+      {clockText(model, time, locale)}
+    </span>
+  );
+}
+
+function ReplayCurve({
+  model,
+  store,
+  counts,
+  working,
+}: ReplayClockProps & { counts: readonly number[]; working: string }) {
+  const locale = useLocale();
+  const { clock, over, range } = model;
+  const at = useShownTime(store, model);
+  const time = clockText(model, useShownClock(store, model), locale);
+  return (
+    <RunCurve
+      compact
+      counts={counts}
+      label={m.swarm_activity_curve({}, { locale })}
+      live={!over}
+      onLive={() => store.trigger.liveRequested()}
+      onSeek={next => store.trigger.seeked({ at: next, end: range.to })}
+      position={clock.held ? at : null}
+      range={range}
+      valueText={
+        clock.held || over ? m.swarm_activity_curve_value({ time, working }, { locale }) : time
+      }
+    />
   );
 }
 
@@ -95,10 +142,8 @@ export function ReplayBar({ model, pages, store }: ReplayBarProps) {
   const { clock, moment, over, people, range, shown } = model;
   const { counts, peak } = workCounts(shown.spans, people, range, SAMPLES);
   const working = workersAt(people, moment).length.toLocaleString(locale);
-  const held = clock.cursor !== null;
+  const { held } = clock;
   const full = over && !held;
-  const time =
-    held || over ? formatTeamClock(moment.at, locale) : m.swarm_activity_now({}, { locale });
   const most = peak.toLocaleString(locale);
   const members = people.filter(person => !person.lead).length;
   return (
@@ -110,12 +155,7 @@ export function ReplayBar({ model, pages, store }: ReplayBarProps) {
       <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-2">
         <PlayButton model={model} store={store} />
         <p className="m-0 flex min-w-36 flex-1 flex-wrap items-baseline gap-x-2">
-          <span
-            className="text-small-body font-medium text-fg-strong tabular-nums"
-            data-testid="team-activity-time"
-          >
-            {time}
-          </span>
+          <ReplayTime model={model} store={store} />
           <span className="truncate text-meta text-muted-foreground tabular-nums">
             {full
               ? m.swarm_activity_members_at_most(
@@ -147,19 +187,7 @@ export function ReplayBar({ model, pages, store }: ReplayBarProps) {
           </>
         ) : null}
       </div>
-      <RunCurve
-        compact
-        counts={counts}
-        label={m.swarm_activity_curve({}, { locale })}
-        live={!over}
-        onLive={() => store.trigger.liveRequested()}
-        onSeek={at => store.trigger.seeked({ at, end: range.to })}
-        position={held ? moment.at : null}
-        range={range}
-        valueText={
-          held || over ? m.swarm_activity_curve_value({ time, working }, { locale }) : time
-        }
-      />
+      <ReplayCurve counts={counts} model={model} store={store} working={working} />
       <EarlierPart pages={pages} />
     </section>
   );
