@@ -15,7 +15,9 @@ import (
 
 const (
 	fieldRuntime     = "runtime"
+	fieldLiveMembers = "live_members"
 	fieldSpendTokens = "spend_tokens"
+	liveMembersLabel = "Live members"
 )
 
 type limitsInput struct {
@@ -83,7 +85,7 @@ func applyLimits(ctx context.Context, tx *sql.Tx, id string, in limitsInput, res
 		var spendTokens *int64
 		if err := json.Unmarshal(in.SpendTokens, &spendTokens); err != nil ||
 			(spendTokens != nil && *spendTokens <= 0) {
-			return invalid(fieldSpendTokens, "use a positive integer or null")
+			return invalidLimit("Spend limit", fieldSpendTokens, "use a whole number of 1 or more, or clear the limit")
 		}
 		result.SpendTokens = spendTokens
 	}
@@ -106,9 +108,15 @@ func sameSpendLimit(left, right *int64) bool {
 	return left == right || (left != nil && right != nil && *left == *right)
 }
 
+// invalidLimit names the limit as the form does, because the panel shows this message to a person.
+// The details keep the field ID for agents.
+func invalidLimit(label, field, reason string) error {
+	return failure("invalid_input", label+": "+reason+".", details{"field": field, fieldReason: reason})
+}
+
 func validateLiveLimit(ctx context.Context, tx *sql.Tx, id string, limit int) error {
 	if limit < 1 || limit > maxLiveMembers {
-		return invalid("live_members", "use an integer from 1 to 64")
+		return invalidLimit(liveMembersLabel, fieldLiveMembers, "use a whole number from 1 to 64")
 	}
 	var occupied int
 	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM members
@@ -117,7 +125,8 @@ func validateLiveLimit(ctx context.Context, tx *sql.Tx, id string, limit int) er
 		return err
 	}
 	if limit < occupied {
-		return invalid("live_members", fmt.Sprintf("use at least %d for the current roster and pending adds", occupied))
+		return invalidLimit(liveMembersLabel, fieldLiveMembers,
+			fmt.Sprintf("use at least %d for the current roster and pending adds", occupied))
 	}
 	return nil
 }

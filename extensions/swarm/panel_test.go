@@ -881,6 +881,24 @@ func testPanelRosterGroups(t *testing.T) {
 	}; !slices.Equal(got, want) {
 		t.Fatalf("groups = %q, want %q", got, want)
 	}
+	for _, left := range []struct {
+		work *assignment
+		want string
+	}{
+		{want: "Left the swarm"},
+		{work: &assignment{State: taskFinished}, want: "Left the swarm"},
+		{work: &assignment{State: taskClosed}, want: "Closed without a report"},
+	} {
+		row := roster.teamRow(memberSummary{Name: "gone", Kind: roleMember, State: stateRetired, Assignment: left.work})
+		if row.SecondaryState != left.want {
+			t.Fatalf(
+				"words of a member that left with work %+v = %q, want %q",
+				left.work,
+				row.SecondaryState,
+				left.want,
+			)
+		}
+	}
 }
 
 const fullTeam = 26

@@ -253,10 +253,10 @@ func finishPanelAction(r *statusResult) contracts.PanelAction {
 func limitsPanelForm(r *statusResult) contracts.PanelBlock {
 	const numberField = "number"
 	action := swarmAction(r, "limits", r.locale.text("swarm_save_limits"))
-	action.Fields = []string{"live_members", fieldSpendTokens, "helpers"}
+	action.Fields = []string{fieldLiveMembers, fieldSpendTokens, "helpers"}
 	fields := []contracts.PanelField{
 		{
-			ID:      "live_members",
+			ID:      fieldLiveMembers,
 			Label:   r.locale.text("swarm_live_members"),
 			Type:    numberField,
 			Default: panelJSON(r.Limits.LiveMembers),
