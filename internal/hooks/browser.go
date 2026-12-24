@@ -103,6 +103,7 @@ func scrubURL(raw string, keepPath bool) string {
 }
 
 type BrowserNavigationPolicy struct {
+	HasPreNavigateHook         bool  `json:"-"`
 	PolicyVersion              int64 `json:"policy_version"`
 	HasRequiredPreNavigateHook bool  `json:"has_required_pre_navigate_hook"`
 	ChainTimeoutMS             int64 `json:"chain_timeout_ms"`
@@ -123,8 +124,9 @@ func (h *Hooks) BrowserPolicy(profileID, workspaceID string) BrowserNavigationPo
 		matchBrowser,
 	)
 	policy := BrowserNavigationPolicy{
-		PolicyVersion:  h.Version(),
-		ChainTimeoutMS: browserHookTimeout(selected).Milliseconds(),
+		HasPreNavigateHook: len(selected) > 0,
+		PolicyVersion:      h.Version(),
+		ChainTimeoutMS:     browserHookTimeout(selected).Milliseconds(),
 	}
 	for _, hook := range selected {
 		policy.HasRequiredPreNavigateHook = policy.HasRequiredPreNavigateHook || hook.Required

@@ -6,9 +6,23 @@ import (
 	"log/slog"
 	"runtime"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
-const ScreencastFrameEvent = "Page.screencastFrame"
+const ScreencastFrameEvent = cdp.ScreencastFrameEvent
+
+func (d *Driver) SubscribeScreencast(ctx context.Context) (<-chan cdp.Event, error) {
+	return d.SubscribeSessionScreencast(ctx, "")
+}
+
+func (d *Driver) SubscribeSessionScreencast(ctx context.Context, id string) (<-chan cdp.Event, error) {
+	sid, err := d.session(id)
+	if err != nil {
+		return nil, err
+	}
+	return d.proc.client.SubscribeLatest(ctx, sid, ScreencastFrameEvent)
+}
 
 type ScreencastOptions struct{ MaxWidth, MaxHeight, Quality int }
 
