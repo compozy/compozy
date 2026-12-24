@@ -1,10 +1,4 @@
 {
     "title": "Scheduler",
-    "pages": [
-        "index",
-        "drain",
-        "pause",
-        "resume",
-        "status"
-    ]
+    "pages": ["index", "drain", "pause", "resume", "status"]
 }

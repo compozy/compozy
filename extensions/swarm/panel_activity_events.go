@@ -20,64 +20,17 @@ func (v *swarmPanelView) historyRange(
 		return nil
 	}
 	input := v.input
-	requested := contracts.PanelRange{From: args.First, To: args.Last}
-	switch args.Block {
-	case activityLanes:
-		input.selection.activityWindow = requested
-		input.selection.replay = nil
-		input.selection.graphWindow = contracts.PanelRange{}
-	case activityGraph:
-		input.selection.graphWindow = requested
-	case progressCaptures:
-		input.selection.progressWindow = requested
-	}
+	input.selection.progressWindow = contracts.PanelRange{From: args.First, To: args.Last}
 	return v.updateInput(ctx, input, updates)
-}
-
-func (v *swarmPanelView) replayActivity(ctx context.Context, event sdk.PanelEvent, args panelBlockEvent) error {
-	if args.Block != activityLanes || args.At == nil {
-		return nil
-	}
-	index := slices.IndexFunc(v.tree.Tabs, func(tab contracts.PanelTab) bool { return tab.ID == activityTab })
-	if index < 0 {
-		return nil
-	}
-	block := findSwarmPanelBlock(v.tree.Tabs[index:index+1], activityLanes)
-	if block == nil || block.Range == nil {
-		return nil
-	}
-	input := v.input
-	input.selection.replay = nil
-	input.selection.graphWindow = contracts.PanelRange{}
-	if !args.Live || (block.Window != nil && block.Window.Last < block.Window.Total) {
-		bounds := *block.Range
-		input.selection.replay = &panelPlayback{PanelRange: bounds, at: min(bounds.To, max(bounds.From, *args.At))}
-		if block.Window != nil {
-			input.selection.replay.window = contracts.PanelRange{From: block.Window.First, To: block.Window.Last}
-		}
-	}
-	r, err := readStatus(ctx, v.scope.db, input.selection.swarmID)
-	if err != nil {
-		return err
-	}
-	r.locale = input.locale
-	tab, err := panelActivityTab(ctx, v.scope.db, &r, input.selection)
-	if err != nil {
-		return err
-	}
-	next := v.tree
-	next.Tabs = slices.Clone(v.tree.Tabs)
-	next.Tabs[index] = tab
-	return v.publishInput(ctx, input, next, event.Updates)
 }
 
 func (v *swarmPanelView) focusSwarmPanel(ctx context.Context, event sdk.PanelEvent, args panelBlockEvent) error {
 	input := v.input
 	switch args.Block {
 	case activityGraph:
-		graph := findSwarmPanelBlock(v.tree.Tabs, activityGraph)
-		if graph == nil || !selectMentionGraph(&input.selection, graph, args) {
-			return nil
+		found, err := selectMentions(ctx, v.scope.db, &input.selection, args)
+		if err != nil || !found {
+			return err
 		}
 		input.messages = panelMessageQuery{}
 	case progressCaptures:
@@ -111,25 +64,24 @@ func (s *swarmPanelSelection) clearMessageFocus() {
 	s.node, s.edge, s.ref = "", panelMention{}, 0
 }
 
-func selectMentionGraph(s *swarmPanelSelection, block *contracts.PanelBlock, args panelBlockEvent) bool {
+// selectMentions accepts each member, and each pair that has a message, also outside the graph.
+func selectMentions(ctx context.Context, q rowQuery, s *swarmPanelSelection, args panelBlockEvent) (bool, error) {
+	var node string
+	var edge panelMention
 	switch {
 	case args.Node != "":
-		if !slices.ContainsFunc(block.Nodes, func(node contracts.PanelNode) bool { return node.ID == args.Node }) {
-			return false
-		}
-		s.node, s.edge = args.Node, panelMention{}
+		node = args.Node
 	case args.Edge != nil:
-		if !slices.ContainsFunc(block.Edges, func(edge contracts.PanelEdge) bool {
-			return edge.From == args.Edge.From && edge.To == args.Edge.To
-		}) {
-			return false
-		}
-		s.node, s.edge = "", *args.Edge
-	default:
-		s.node, s.edge = "", panelMention{}
+		edge = *args.Edge
 	}
-	s.ref = 0
-	return true
+	if node != "" || edge != (panelMention{}) {
+		found, err := hasMentions(ctx, q, s.swarmID, node, edge)
+		if err != nil || !found {
+			return false, err
+		}
+	}
+	s.node, s.edge, s.ref = node, edge, 0
+	return true, nil
 }
 
 func panelHasCaptureRef(tabs []contracts.PanelTab, seq int64) bool {

@@ -1,10 +1,4 @@
 {
     "title": "Resource",
-    "pages": [
-        "index",
-        "delete",
-        "get",
-        "list",
-        "put"
-    ]
+    "pages": ["index", "delete", "get", "list", "put"]
 }

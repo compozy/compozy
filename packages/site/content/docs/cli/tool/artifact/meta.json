@@ -1,7 +1,4 @@
 {
     "title": "Artifact",
-    "pages": [
-        "index",
-        "read"
-    ]
+    "pages": ["index", "read"]
 }

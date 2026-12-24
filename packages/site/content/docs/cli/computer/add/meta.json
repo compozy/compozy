@@ -1,8 +1,4 @@
 {
     "title": "Add",
-    "pages": [
-        "index",
-        "account",
-        "ssh"
-    ]
+    "pages": ["index", "account", "ssh"]
 }
