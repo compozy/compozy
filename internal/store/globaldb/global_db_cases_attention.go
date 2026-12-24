@@ -33,11 +33,13 @@ func recordCaseAttentionChange(ctx context.Context, exec globalSQLExecutor, sess
 		if a.WholeSession == 0 && a.EndedAt != "" {
 			continue
 		}
+		updated := store.FormatTimestamp(now)
+		if a.EndedAt != "" {
+			// The work of this attempt is over, so a later stop of its session is no work.
+			updated = ""
+		}
 		caseSavepoint(ctx, exec, "attention", &a.CaseID, sessionID, now, func() error {
-			return q.MarkCaseDirty(
-				ctx,
-				sqlcgen.MarkCaseDirtyParams{ID: a.CaseID, UpdatedAt: store.FormatTimestamp(now)},
-			)
+			return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: a.CaseID, UpdatedAt: updated})
 		})
 	}
 }

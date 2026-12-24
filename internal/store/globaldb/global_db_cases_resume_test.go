@@ -68,6 +68,7 @@ func TestCaseResumedSettlement(t *testing.T) {
 		}
 		if err := db.UpdateSessionState(t.Context(), store.SessionStateUpdate{
 			ID: "child", State: globalDBSessionStateStopped, UpdatedAt: at.Add(time.Hour),
+			AttentionTransition: true,
 		}); err != nil {
 			t.Fatal(err)
 		}

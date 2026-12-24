@@ -25,7 +25,6 @@ func recordCaseJournalClear(ctx context.Context, exec globalSQLExecutor, session
 			if err != nil || count > 0 {
 				return err
 			}
-			at := store.FormatTimestamp(now)
 			if err := q.InsertCaseFact(
 				ctx,
 				sqlcgen.InsertCaseFactParams{
@@ -33,13 +32,14 @@ func recordCaseJournalClear(ctx context.Context, exec globalSQLExecutor, session
 					CaseID:    a.CaseID,
 					AttemptID: sql.NullString{String: a.ID, Valid: true},
 					Kind:      caseFactJournalCleared,
-					At:        at,
+					At:        store.FormatTimestamp(now),
 					Detail:    "{}",
 				},
 			); err != nil {
 				return err
 			}
-			return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: a.CaseID, UpdatedAt: at})
+			// A cleared journal is no work, so the case keeps its end.
+			return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: a.CaseID, UpdatedAt: ""})
 		})
 	}
 }
