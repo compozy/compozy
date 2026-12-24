@@ -151,8 +151,10 @@ func (e *EffectivePolicyEvaluator) applyRestrictions(
 
 // calledByPerson is true only for a proven human caller. The operator scope alone is not a proof, because
 // each API request has it, also the request of an agent, an app or an automation. The request origin tells them apart.
+// A command in the shell of a managed session has a human origin, so the CLI marks it. This stops an agent that uses
+// the CLI as documented, not a process that hides its environment.
 func calledByPerson(ctx context.Context, scope Scope) bool {
-	if !scope.Operator {
+	if !scope.Operator || scope.AgentShell {
 		return false
 	}
 	kind := workspaceaccess.ActorKind(strings.TrimSpace(scope.ActorKind))
