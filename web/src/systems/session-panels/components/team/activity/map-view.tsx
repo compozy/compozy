@@ -1,7 +1,7 @@
 import { useLocale } from "@compozy/i18n/react";
 import { TalkMap, type TalkMessage, type TalkPair } from "@compozy/ui";
 
-import type { ActivityModel } from "../../../hooks/use-activity-model";
+import { useShownTime, type ActivityModel } from "../../../hooks/use-activity-model";
 import { talkNodes } from "../../../lib/team-run/activity-nodes";
 import { personById } from "../../../lib/team-run/activity-people";
 import type { TeamNav, TeamRun } from "../../../lib/team-run/types";
@@ -28,6 +28,7 @@ export interface MapViewProps {
 export function MapView({ run, model, messages, pairs, nav, store }: MapViewProps) {
   const locale = useLocale();
   const { moment, pair, people, range, shown } = model;
+  const now = useShownTime(store, model);
   return (
     <>
       <TalkMap
@@ -35,7 +36,7 @@ export function MapView({ run, model, messages, pairs, nav, store }: MapViewProp
         height={HEIGHT_PX}
         messages={messages}
         nodes={talkNodes(people, moment, shown.spans, locale)}
-        now={moment.at}
+        now={now}
         onOpenNode={id => {
           if (personById(people, id)?.canOpen) nav.openMember(id);
         }}

@@ -23,6 +23,9 @@ const EDGE_HIT_W = 10;
 /** A label needs this much room inside its step. */
 const LABEL_MIN_W = 40;
 const DOT_R = 2.5;
+/** The open steps end at the playhead. The plot sets this variable, so a frame changes one element. */
+const HEAD = "var(--timeline-head)";
+const OPEN_CLIP = `inset(-4px calc(100% - ${HEAD}) -4px -4px)`;
 
 const STATE_COLOR: Record<Exclude<RunSpanState, "work">, string> = {
   wait: "var(--color-muted-foreground)",
@@ -58,8 +61,7 @@ export function TimelineGradients({ id, layout }: { id: string; layout: Timeline
 interface TimelineSpanProps {
   item: PlacedSpan;
   scale: TimeScale;
-  /** End of the visible part: its own end, or the clock position while it is open. */
-  end: number;
+  /** Without an end at the moment. The step then reaches the playhead. */
   open: boolean;
   gradients: string;
   selected: boolean;
@@ -74,7 +76,6 @@ interface TimelineSpanProps {
 function TimelineSpan({
   item,
   scale,
-  end,
   open,
   gradients,
   selected,
@@ -86,7 +87,7 @@ function TimelineSpan({
   const locale = useLocale();
   const { span, y, base } = item;
   const color = spanColor(item);
-  const shape = spanShape(item, scale, end, open);
+  const shape = spanShape(item, scale, open ? scale.to : (item.to ?? item.from), open);
   const width = shape.x1 - shape.x0;
   const text = span.label ?? spanStateWord(span.state, locale);
   const dashed = span.state === "wait" || span.state === "attention";
@@ -98,6 +99,7 @@ function TimelineSpan({
       <svg
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 size-full overflow-visible"
+        style={{ clipPath: open ? OPEN_CLIP : undefined }}
       >
         <path d={shape.area} fill={`url(#${gradientId(gradients, color)})`} />
         <path
@@ -109,33 +111,29 @@ function TimelineSpan({
           strokeLinejoin="round"
           strokeWidth="1.5"
         />
-        {dot && open ? (
-          <>
-            {pulse ? (
-              <circle
-                className="origin-center animate-ping opacity-45 [transform-box:fill-box] motion-reduce:hidden"
-                cx={shape.x1}
-                cy={y}
-                fill={color}
-                r={3}
-              />
-            ) : null}
+      </svg>
+      {dot && open ? (
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 size-px overflow-visible"
+          style={{ top: y, transform: `translateX(${HEAD})` }}
+        >
+          {pulse ? (
             <circle
-              className="stroke-card"
-              cx={shape.x1}
-              cy={y}
+              className="origin-center animate-ping opacity-45 [transform-box:fill-box] motion-reduce:hidden"
               fill={color}
               r={3}
-              strokeWidth="1.5"
             />
-          </>
-        ) : null}
-      </svg>
+          ) : null}
+          <circle className="stroke-card" fill={color} r={3} strokeWidth="1.5" />
+        </svg>
+      ) : null}
       <button
-        aria-label={describeSpan(item, end, open, locale)}
+        aria-label={describeSpan(item, open, locale)}
         aria-pressed={selected}
         className={cn(
           "absolute z-10 cursor-pointer overflow-hidden rounded-t-xxs text-left focus-visible:shadow-focus-ring",
+          open && "@container/step",
           selected
             ? "bg-[color-mix(in_srgb,var(--span)_18%,transparent)] outline-[1.5px] -outline-offset-[1.5px] outline-solid"
             : "outline-none"
@@ -146,7 +144,7 @@ function TimelineSpan({
         style={{
           left: shape.x0,
           top: y - 3,
-          width: Math.max(4, width),
+          width: open ? `max(4px, calc(${HEAD} - ${shape.x0}px))` : Math.max(4, width),
           height: base - y + 3,
           outlineColor: selected ? color : undefined,
         }}
@@ -157,6 +155,7 @@ function TimelineSpan({
           <span
             className={cn(
               "absolute right-1.5 left-1.5 truncate",
+              open && "hidden @min-[2.5rem]/step:block",
               span.state === "wait"
                 ? "top-[3px] text-micro/3.5 text-muted-foreground"
                 : "top-1.5 text-micro/4 font-medium text-[color-mix(in_srgb,var(--span)_72%,var(--color-fg-strong))]"
@@ -253,7 +252,6 @@ export function TimelineSettled({
           <TimelineSpan
             dim={shownId !== null && shownId !== stop}
             dot={false}
-            end={item.to ?? item.from}
             gradients={gradients}
             item={item}
             key={item.span.id}
@@ -284,12 +282,12 @@ export function TimelineSettled({
 }
 
 export interface TimelineOpenProps extends TimelineLayerProps {
-  /** Undefined for a run without a clock. An open step then runs to the end of the range. */
-  position: number | undefined;
+  /** A run without a clock has no playhead. An open step then runs to the end of the range. */
+  clock: boolean;
   live: boolean;
 }
 
-/** The steps that are open at the clock position. Their ends move with the playhead. */
+/** The steps that are open at the clock position. CSS moves their ends with the playhead. */
 export function TimelineOpen({
   layout,
   scale,
@@ -298,7 +296,7 @@ export function TimelineOpen({
   selectedId,
   shownId,
   tabStopId,
-  position,
+  clock,
   live,
 }: TimelineOpenProps) {
   return (
@@ -309,8 +307,7 @@ export function TimelineOpen({
         return (
           <TimelineSpan
             dim={shownId !== null && shownId !== stop}
-            dot={position !== undefined}
-            end={position ?? scale.to}
+            dot={clock}
             gradients={gradients}
             item={item}
             key={item.span.id}

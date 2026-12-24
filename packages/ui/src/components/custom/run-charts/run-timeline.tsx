@@ -7,14 +7,12 @@
 import * as m from "@compozy/i18n/messages/ui_run_charts";
 import { useLocale } from "@compozy/i18n/react";
 import { useReducedMotionConfig } from "motion/react";
-import { useId, type ReactNode } from "react";
+import { useId, type CSSProperties, type ReactNode } from "react";
 
-import { useMeasure } from "../../../hooks/use-measure";
 import { cn } from "../../../lib/utils";
-import { useRunTimeline } from "./hooks/use-run-timeline";
+import { useRunTimeline, useTimelineFrame } from "./hooks/use-run-timeline";
 import {
   TIMELINE_ROW_H,
-  buildTimelineLayout,
   settledMoment,
   type RunTimelineEdge,
   type RunTimelineLane,
@@ -28,7 +26,7 @@ import {
   TimelinePlayhead,
 } from "./run-timeline-parts";
 import { TimelineGradients, TimelineOpen, TimelineSettled, TimelineTip } from "./run-timeline-plot";
-import { clampToRange, type RunChartRange, type TimeScale } from "./shared/time-scale";
+import { clampToRange, timeToX, type RunChartRange } from "./shared/time-scale";
 
 export type {
   RunSpanState,
@@ -66,8 +64,6 @@ export interface RunTimelineProps {
 }
 
 const NO_EDGES: readonly RunTimelineEdge[] = [];
-/** Used until the first measurement. */
-const FALLBACK_W = 480;
 
 /**
  * Lanes on one clock. Work steps up from the baseline of its lane, a wait is a low dashed step, and
@@ -93,10 +89,8 @@ export function RunTimeline({
   const locale = useLocale();
   const id = useId();
   const still = useReducedMotionConfig() === true;
-  const [measureRef, bounds] = useMeasure<HTMLDivElement>();
+  const { measureRef, layout, scale } = useTimelineFrame({ lanes, spans, edges, range });
   const { from, to } = range;
-  const layout = buildTimelineLayout(lanes, spans, edges, { from, to });
-  const scale: TimeScale = { from, to, width: bounds.width || FALLBACK_W };
   const position =
     positionInput === undefined ? undefined : clampToRange(positionInput, { from, to });
   const moment = settledMoment(layout, position);
@@ -143,7 +137,12 @@ export function RunTimeline({
             className="relative isolate select-none"
             data-slot="run-timeline-plot"
             ref={measureRef}
-            style={{ height: layout.height }}
+            style={
+              {
+                height: layout.height,
+                "--timeline-head": `${timeToX(scale, position ?? to)}px`,
+              } as CSSProperties
+            }
           >
             <TimelineGrid layout={layout} scale={scale} />
             <TimelineGradients id={id} layout={layout} />
@@ -152,7 +151,7 @@ export function RunTimeline({
               className="m-0 list-none p-0"
             >
               <TimelineSettled {...layer} />
-              <TimelineOpen {...layer} live={live && !still} position={position} />
+              <TimelineOpen {...layer} clock={position !== undefined} live={live && !still} />
             </ul>
             {position === undefined ? null : <TimelinePlayhead position={position} scale={scale} />}
             <TimelineTip

@@ -2,12 +2,14 @@ import { type KeyboardEvent, useRef, useState } from "react";
 
 import { useMeasure } from "../../../../hooks/use-measure";
 import { useInitialState } from "../../../use-initial-state";
-import { traceAxis } from "../trace-axis-model";
+import { traceAxis, traceRange } from "../trace-axis-model";
 import {
   buildTraceTree,
   closedAtFirst,
   lastMoment,
   longestLeaf,
+  reachesNow,
+  settledTraceNow,
   traceCounts,
   traceLines,
   type TraceLine,
@@ -24,6 +26,42 @@ export interface UseTraceWaterfallOptions {
   filter?: TraceFilter;
   defaultFilter: TraceFilter;
   onFilterChange?: (filter: TraceFilter) => void;
+}
+
+interface TraceLinesInput {
+  rows: readonly TraceRow[];
+  root?: TraceRoot;
+  start: number;
+  filter: TraceFilter;
+  /** Last change of the tree. It stays the same between two changes. */
+  settled: number;
+}
+
+/**
+ * The tree and its open lines. A move of the clock changes neither, and a hook of their own lets the
+ * compiler keep each result.
+ */
+function useTraceLines({ rows, root, start, filter, settled }: TraceLinesInput) {
+  const [toggled, setToggled] = useState<Readonly<Record<string, boolean>>>({});
+  const tree = buildTraceTree({ rows, root, filter, start, now: settled });
+  const closed = closedAtFirst(tree, filter);
+  return {
+    tree,
+    lines: traceLines(tree, id => toggled[id] ?? !closed.has(id)),
+    longest: longestLeaf(tree, settled),
+    counts: traceCounts(rows),
+    /** Last known start or end. */
+    known: Math.max(start, lastMoment(tree)),
+    /** A bar grows with the clock. */
+    grows: tree.some(reachesNow),
+    setToggled,
+  };
+}
+
+/** The measured axis. It takes the range and not the clock, so it stays the same between two steps. */
+function useTraceAxis(start: number, range: number) {
+  const [trackRef, track] = useMeasure<HTMLDivElement>();
+  return { trackRef, trackWidth: track.width, axis: traceAxis(start, range, track.width) };
 }
 
 interface OpenDetails {
@@ -58,16 +96,22 @@ export function useTraceWaterfall({
   onFilterChange,
 }: UseTraceWaterfallOptions) {
   const [innerFilter, setInnerFilter] = useInitialState(defaultFilter);
-  const [toggled, setToggled] = useState<Readonly<Record<string, boolean>>>({});
   const [activeId, setActiveId] = useState<string | null>(null);
   const [details, setDetails] = useState<OpenDetails | null>(null);
-  const [trackRef, track] = useMeasure<HTMLDivElement>();
   const lineElements = useRef(new Map<string, HTMLElement>());
 
   const filter = controlledFilter ?? innerFilter;
-  const tree = buildTraceTree({ rows, root, filter, start, now });
-  const closed = closedAtFirst(tree, filter);
-  const lines = traceLines(tree, id => toggled[id] ?? !closed.has(id));
+  // The tree and the axis change in steps. Only the open bars and the clock line follow each `now`.
+  const settled = settledTraceNow(rows, now);
+  const { tree, lines, longest, counts, known, grows, setToggled } = useTraceLines({
+    rows,
+    root,
+    start,
+    filter,
+    settled,
+  });
+  const latest = grows ? Math.max(known, now) : known;
+  const measured = useTraceAxis(start, traceRange(start, latest));
   const tabStop = lines.some(line => line.node.id === activeId) ? activeId : lines[0]?.node.id;
 
   const changeFilter = (next: TraceFilter) => {
@@ -94,9 +138,13 @@ export function useTraceWaterfall({
     );
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLElement>, line: TraceLine) => {
-    if (event.target !== event.currentTarget) return;
-    const index = lines.findIndex(item => item.node.id === line.node.id);
+  // One listener on the tree serves every line, so a new line does not change the others.
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const { target } = event;
+    if (!(target instanceof HTMLElement)) return;
+    const index = lines.findIndex(item => item.node.id === target.dataset.traceLine);
+    const line = lines[index];
+    if (!line) return;
     const parent = line.node.children.length > 0;
     const moves: Record<string, () => void> = {
       ArrowDown: () => focusLine(lines[index + 1]?.node.id),
@@ -112,8 +160,8 @@ export function useTraceWaterfall({
         if (line.open) setOpen(line.node.id, false);
         else focusLine(line.parentId);
       },
-      Enter: () => toggleDetails(line, event.currentTarget),
-      " ": () => toggleDetails(line, event.currentTarget),
+      Enter: () => toggleDetails(line, target),
+      " ": () => toggleDetails(line, target),
       Escape: () => setDetails(null),
     };
     const move = moves[event.key];
@@ -122,7 +170,7 @@ export function useTraceWaterfall({
     move();
   };
 
-  const registerLine = (id: string) => (element: HTMLElement | null) => {
+  const registerLine = (id: string, element: HTMLElement | null) => {
     if (element) lineElements.current.set(id, element);
     else lineElements.current.delete(id);
   };
@@ -138,12 +186,10 @@ export function useTraceWaterfall({
   return {
     filter,
     changeFilter,
-    counts: traceCounts(rows),
+    counts,
     lines,
-    longest: longestLeaf(tree, now),
-    axis: traceAxis(start, Math.max(lastMoment(tree, now), start), track.width),
-    trackRef,
-    trackWidth: track.width,
+    longest,
+    ...measured,
     tabStop,
     details: details && detailsNode ? { anchor: details.anchor, node: detailsNode } : null,
     closeDetails: () => setDetails(null),
@@ -151,7 +197,7 @@ export function useTraceWaterfall({
     toggleDetails,
     toggleLine,
     registerLine,
-    handleKeyDown,
+    treeProps: { onKeyDown: handleKeyDown },
   };
 }
 
