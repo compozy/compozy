@@ -1,3 +1,4 @@
+import type { EventEmitter } from "node:events";
 import { rootCertificates } from "node:tls";
 import { session, dialog } from "electron";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -861,6 +862,52 @@ describe("the owner of page prompts", () => {
     expect(await signIn({ accept: true, username: "ana", driver_gen: 9 })).toEqual([]);
   });
 
+  it.each([
+    ["the time limit", 5 * 60_000, () => {}],
+    ["Stop", 0, (guest: EventEmitter) => guest.emit("did-stop-loading")],
+    [
+      "another navigation",
+      0,
+      (guest: EventEmitter) =>
+        guest.emit("did-start-navigation", { url: site + "/next", isMainFrame: true }),
+    ],
+  ])("tells the daemon that a sign-in ended after %s, and asks again", async (_end, wait, act) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const f = await prompts(["http_auth"]);
+    const signIn = async () => {
+      const { decide, decided } = decision();
+      f.guest.emit("did-start-navigation", { url: challenge.url + "#total", isMainFrame: true });
+      f.guest.emit("login", { preventDefault: vi.fn() }, challenge, server, decide);
+      const { request_id } = await f.next();
+      return { decided, request_id };
+    };
+    const first = await signIn();
+    await vi.advanceTimersByTimeAsync(wait);
+    act(f.guest);
+    expect(await first.decided).toEqual([]);
+    expect(await f.next()).toEqual({
+      ...identity,
+      type: "http_auth_end",
+      request_id: first.request_id,
+    });
+    const answer = { ...identity, type: "http_auth_res", accept: true, username: "ana" };
+    const second = await signIn();
+    f.receive({ ...answer, request_id: first.request_id });
+    f.receive({ ...answer, request_id: second.request_id, username: "eva" });
+    expect(await second.decided).toEqual(["eva", ""]);
+    expect(f.frames).toEqual([]);
+  });
+
+  it("keeps the sign-in of a resource when the page stops loading", async () => {
+    const f = await prompts(["http_auth"]);
+    f.guest.emit("did-start-navigation", { url: site + "/home", isMainFrame: true });
+    f.guest.emit("login", { preventDefault: vi.fn() }, challenge, server, vi.fn());
+    expect(await f.next()).toMatchObject({ type: "http_auth_req" });
+    f.guest.emit("did-stop-loading");
+    expect(f.frames).toEqual([]);
+  });
+
   it.each(["release", "lost relay"])("cancels a sign-in once after a %s", async end => {
     const f = await prompts(["http_auth"]);
     const { decide, decided } = decision();
@@ -872,6 +919,7 @@ describe("the owner of page prompts", () => {
     expect(await decided).toEqual([]);
     f.receive(late);
     expect(decide).toHaveBeenCalledOnce();
+    expect(f.frames).not.toContainEqual(expect.objectContaining({ type: "http_auth_end" }));
   });
 });
 

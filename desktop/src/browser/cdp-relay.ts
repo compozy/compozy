@@ -294,9 +294,13 @@ export class CdpRelay {
         moveKeyboard: page => this.#tellProduct("browser:keyboard", { tab_id, page }),
       });
       if (this.#capabilities.has("http_auth"))
-        ownSignIn(contents, async request => {
+        ownSignIn(contents, async (request, unneeded) => {
           const frame = { type: "http_auth_req", ...identity, ...request };
-          const reply = await this.#requests.send(frame, signInLimit, life.signal);
+          const signal = unneeded ? AbortSignal.any([life.signal, unneeded]) : life.signal;
+          const reply = await this.#requests.send(frame, signInLimit, signal, request_id => {
+            // The end of the page also ends its sign-in in the daemon.
+            if (!life.signal.aborted) emit("http_auth_end", { request_id });
+          });
           const valid = reply.tab_id === tab_id && reply.driver_gen === driver_gen;
           return valid && reply.type === "http_auth_res" ? reply : {};
         });
