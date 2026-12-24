@@ -93,11 +93,14 @@ export function PanelActionMenu({
   label,
   iconOnly = false,
   trailing,
+  defaultOpen,
 }: {
   items: readonly PanelAction[];
   label: string;
   iconOnly?: boolean;
   trailing?: ReactNode;
+  /** For a story: the menu is open. */
+  defaultOpen?: boolean;
 }) {
   const { actions, runAction } = usePanelBlockHost();
   const byAction = useSelector(actions, snapshot => snapshot.context.byAction);
@@ -121,7 +124,7 @@ export function PanelActionMenu({
   );
   return (
     <span className="inline-flex flex-col items-start gap-1">
-      <DropdownMenu>
+      <DropdownMenu defaultOpen={defaultOpen}>
         <DropdownMenuTrigger
           render={
             <Button

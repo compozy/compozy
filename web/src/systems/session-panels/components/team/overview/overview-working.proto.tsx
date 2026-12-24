@@ -21,7 +21,9 @@ import {
 } from "../../../mocks/team-run/runs";
 import { APPROVAL_ENTRY, QUESTION_ENTRY } from "../../../mocks/team-run/ask-entries";
 import { FIXTURE_NAV } from "../../../mocks/team-run/host";
-import { TeamScene } from "../../../mocks/team-run/team-scene";
+import { LIMITS_OUT_OF_RANGE } from "../../../mocks/team-run/limits";
+import { LimitsDialog } from "../../../mocks/team-run/limits-form";
+import { TeamScene, type SceneActions } from "../../../mocks/team-run/team-scene";
 import { NeedContent } from "./need-content";
 import { OverviewWorking } from "./overview-working";
 
@@ -44,6 +46,9 @@ export const meta = definePrototype({
     { id: "starting", label: "The lead is planning and has no members yet" },
     { id: "volume", label: "26 members in six groups" },
     { id: "finish-confirm", label: "You ask to finish the swarm early" },
+    { id: "limits", label: "The form of the limits is open" },
+    { id: "limits-error", label: "The limits have a number out of range" },
+    { id: "earlier-swarms", label: "The menu of the earlier swarms is open" },
     { id: "narrow", label: "Panel at its smallest width, 360 px" },
     { id: "wide", label: "Wide panel, 1090 px: the page has two columns" },
   ],
@@ -53,6 +58,10 @@ interface Preset {
   run: TeamRun;
   asks?: readonly NeedEntry[];
   finishOpen?: boolean;
+  historyOpen?: boolean;
+  /** The form of the limits is open. */
+  limits?: { members?: number };
+  actions?: SceneActions;
   width?: number;
 }
 
@@ -72,6 +81,13 @@ const PRESETS: Record<string, Preset> = {
   starting: { run: STARTING_RUN },
   volume: { run: VOLUME_RUN, asks: [QUESTION_ENTRY] },
   "finish-confirm": { ...BASE, finishOpen: true },
+  limits: { ...BASE, limits: {} },
+  "limits-error": {
+    ...BASE,
+    limits: { members: LIMITS_OUT_OF_RANGE.members },
+    actions: { failed: LIMITS_OUT_OF_RANGE },
+  },
+  "earlier-swarms": { ...BASE, historyOpen: true },
   narrow: { ...BASE, width: 360 },
   wide: { ...BASE, width: 1090 },
 };
@@ -84,7 +100,7 @@ const LEAD_RECOVERY = (
 );
 
 export default function OverviewWorkingPrototype({ state }: PrototypeProps) {
-  const { run, asks = [], finishOpen, width } = PRESETS[state] ?? BASE;
+  const { run, asks = [], limits, width, ...open } = PRESETS[state] ?? BASE;
   const entries: readonly NeedEntry[] = [
     ...asks,
     ...run.attention.map(item => ({
@@ -108,7 +124,7 @@ export default function OverviewWorkingPrototype({ state }: PrototypeProps) {
     tabs: run.tabs.map(tab => (tab.id === "overview" ? { ...tab, badge } : tab)),
   };
   return (
-    <TeamScene finishOpen={finishOpen} key={state} run={shown} tab="overview" width={width}>
+    <TeamScene {...open} key={state} run={shown} tab="overview" width={width}>
       <OverviewWorking
         entries={entries}
         nav={FIXTURE_NAV}
@@ -116,6 +132,7 @@ export default function OverviewWorkingPrototype({ state }: PrototypeProps) {
         now={TEAM_NOW}
         run={shown}
       />
+      {limits ? <LimitsDialog {...limits} run={shown} /> : null}
     </TeamScene>
   );
 }

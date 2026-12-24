@@ -32,7 +32,15 @@ import { PanelActionNote } from "../blocks/panel-action-button";
 const TITLE_CLASS = "min-w-0 truncate text-item-title font-medium text-fg-strong";
 
 /** The title. It is a menu when the lead had other swarms. */
-function TitleMenu({ run, onSelectRun }: { run: TeamRun; onSelectRun?: (id: string) => void }) {
+function TitleMenu({
+  run,
+  onSelectRun,
+  defaultOpen,
+}: {
+  run: TeamRun;
+  onSelectRun?: (id: string) => void;
+  defaultOpen: boolean;
+}) {
   const locale = useLocale();
   const earlier = run.earlier ?? [];
   if (earlier.length === 0 || !onSelectRun) {
@@ -44,7 +52,7 @@ function TitleMenu({ run, onSelectRun }: { run: TeamRun; onSelectRun?: (id: stri
   }
   return (
     <h2 className="m-0 flex min-w-0">
-      <DropdownMenu>
+      <DropdownMenu defaultOpen={defaultOpen}>
         <DropdownMenuTrigger
           aria-description={m.swarm_overview_open_earlier({}, { locale })}
           data-panel-history-trigger=""
@@ -201,6 +209,8 @@ export interface TeamHeaderProps {
   onOpenLimits?: () => void;
   /** For a story: the question of the end is open. */
   defaultFinishOpen?: boolean;
+  /** For a story: the menu of the earlier swarms is open. */
+  defaultHistoryOpen?: boolean;
 }
 
 const NO_CONTROLS: TeamControls = { other: [] };
@@ -211,6 +221,7 @@ export function TeamHeader({
   onSelectRun,
   onOpenLimits,
   defaultFinishOpen = false,
+  defaultHistoryOpen = false,
 }: TeamHeaderProps) {
   const locale = useLocale();
   const [finishing, setFinishing] = useState(defaultFinishOpen);
@@ -222,7 +233,7 @@ export function TeamHeader({
   return (
     <header className="flex flex-col px-4" data-slot="team-header" data-testid="team-header">
       <div className="flex h-12 items-center gap-2">
-        <TitleMenu onSelectRun={onSelectRun} run={run} />
+        <TitleMenu defaultOpen={defaultHistoryOpen} onSelectRun={onSelectRun} run={run} />
         {paused && open > 0 ? (
           <span className="shrink-0 text-meta text-muted-foreground">
             {m.swarm_overview_paused({}, { locale })}
