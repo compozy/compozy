@@ -23,13 +23,13 @@ const (
 type guardQueue struct {
 	ctx             context.Context
 	cancel          context.CancelFunc
-	incoming, ready []Envelope
+	incoming, ready []*Envelope
 	checking        map[string]bool
 	running         map[string]int
 	active          int
 }
 
-func (r *Relay) enqueueGuardLocked(ctx context.Context, e Envelope) bool {
+func (r *Relay) enqueueGuardLocked(ctx context.Context, e *Envelope) bool {
 	if r.guards == nil {
 		life, cancel := context.WithCancel(ctx)
 		r.guards = &guardQueue{
@@ -43,7 +43,8 @@ func (r *Relay) enqueueGuardLocked(ctx context.Context, e Envelope) bool {
 	if len(q.incoming)+len(q.ready) >= maxWaitingGuards {
 		return false
 	}
-	q.incoming = append(q.incoming, e)
+	pending := *e
+	q.incoming = append(q.incoming, &pending)
 	r.scheduleGuardsLocked()
 	return true
 }
@@ -54,7 +55,7 @@ func (r *Relay) scheduleGuardsLocked() {
 		return
 	}
 	for len(q.checking) < preflightsPerRelay {
-		i := slices.IndexFunc(q.incoming, func(e Envelope) bool { return !q.checking[e.TabID] })
+		i := slices.IndexFunc(q.incoming, func(e *Envelope) bool { return !q.checking[e.TabID] })
 		if i < 0 {
 			break
 		}
@@ -64,7 +65,7 @@ func (r *Relay) scheduleGuardsLocked() {
 		r.workers.Go(func() { r.checkDestination(q, e) })
 	}
 	for q.active < guardsPerRelay {
-		i := slices.IndexFunc(q.ready, func(e Envelope) bool { return q.running[e.TabID] < guardsPerTab })
+		i := slices.IndexFunc(q.ready, func(e *Envelope) bool { return q.running[e.TabID] < guardsPerTab })
 		if i < 0 {
 			break
 		}
@@ -86,7 +87,7 @@ func (r *Relay) scheduleGuardsLocked() {
 	}
 }
 
-func (r *Relay) checkDestination(q *guardQueue, e Envelope) {
+func (r *Relay) checkDestination(q *guardQueue, e *Envelope) {
 	allowed := r.preflight(q.ctx, e)
 	if !allowed {
 		r.answerGuard(q.ctx, e, false)
@@ -100,14 +101,14 @@ func (r *Relay) checkDestination(q *guardQueue, e Envelope) {
 	r.scheduleGuardsLocked()
 }
 
-func (r *Relay) guardPolicy(e Envelope) (Policy, bool) {
+func (r *Relay) guardPolicy(e *Envelope) (Policy, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	_, err := r.guestLocked(e)
 	return r.policy, !r.closed && err == nil && e.PolicyVersion == r.policy.Version
 }
 
-func (r *Relay) preflight(ctx context.Context, e Envelope) bool {
+func (r *Relay) preflight(ctx context.Context, e *Envelope) bool {
 	_, current := r.guardPolicy(e)
 	if !current || r.callbacks.Guard == nil {
 		return false
@@ -120,7 +121,7 @@ func (r *Relay) preflight(ctx context.Context, e Envelope) bool {
 	return r.callbacks.Preflight(check, e) == nil && check.Err() == nil
 }
 
-func (r *Relay) runGuard(ctx context.Context, e Envelope) bool {
+func (r *Relay) runGuard(ctx context.Context, e *Envelope) bool {
 	p, current := r.guardPolicy(e)
 	if !current || ctx.Err() != nil {
 		return false
@@ -135,14 +136,14 @@ func (r *Relay) runGuard(ctx context.Context, e Envelope) bool {
 	return err == nil && hook.Err() == nil
 }
 
-func (r *Relay) answerGuard(ctx context.Context, e Envelope, allow bool) {
+func (r *Relay) answerGuard(ctx context.Context, e *Envelope, allow bool) {
 	if ctx.Err() != nil {
 		return
 	}
 	p, current := r.guardPolicy(e)
 	allow = allow && current
 	// send disconnects the relay on a transport error.
-	if err := r.send(ctx, Envelope{Type: "nav_guard_res", TabID: e.TabID, DriverGen: e.DriverGen,
+	if err := r.send(ctx, &Envelope{Type: "nav_guard_res", TabID: e.TabID, DriverGen: e.DriverGen,
 		RequestID: e.RequestID, PolicyVersion: p.Version, Allow: &allow}); err != nil {
 		slog.DebugContext(ctx, "Cannot send the navigation decision.")
 	}

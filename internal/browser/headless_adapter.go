@@ -28,7 +28,7 @@ func (p *headlessPage) SubscribeScreencast(ctx context.Context) (<-chan CDPEvent
 
 // Copy the latest slot across the driver boundary without queuing older pictures.
 func (p *headlessPage) castEvents(ctx context.Context, sid string) (<-chan CDPEvent, error) {
-	source, err := p.Driver.SubscribeSessionScreencast(ctx, sid)
+	source, err := p.SubscribeSessionScreencast(ctx, sid)
 	if err != nil {
 		return nil, err
 	}

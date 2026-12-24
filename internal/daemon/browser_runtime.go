@@ -257,7 +257,7 @@ func (p *browserDesktopPage) Call(
 
 // The socket reader must never wait for a control transfer. Its acknowledgement
 // travels on the same socket. Coalesce size and state bursts per binding.
-func (s *browserRelaySession) queueNotice(e desktoprelay.Envelope) {
+func (s *browserRelaySession) queueNotice(e *desktoprelay.Envelope) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b := s.tabs[relayPage{e.TabID, e.DriverGen}]
@@ -266,13 +266,14 @@ func (s *browserRelaySession) queueNotice(e desktoprelay.Envelope) {
 	}
 	merge := e.Type == relayViewerSize || e.Type == relayAudible ||
 		e.Type == relayDependentWindow || e.Type == "devtools"
-	for i, old := range s.queued {
+	for i := range s.queued {
+		old := &s.queued[i]
 		if merge && old.TabID == e.TabID && old.Type == e.Type && old.DriverGen == e.DriverGen {
-			s.queued[i] = e
+			s.queued[i] = *e
 			return
 		}
 	}
-	s.queued = append(s.queued, e)
+	s.queued = append(s.queued, *e)
 	select {
 	case s.notices <- struct{}{}:
 	default:
@@ -290,7 +291,8 @@ func (s *browserRelaySession) handleNotices(ctx context.Context) {
 			batch := s.queued
 			s.queued = nil
 			s.mu.Unlock()
-			for _, e := range batch {
+			for i := range batch {
+				e := &batch[i]
 				b := s.binding(e.TabID, e.DriverGen)
 				if b == nil {
 					continue
@@ -303,8 +305,9 @@ func (s *browserRelaySession) handleNotices(ctx context.Context) {
 	}
 }
 
-func (s *browserRelaySession) applyNotice(ctx context.Context, b *browserRelayBinding, e desktoprelay.Envelope) error {
-	switch e.Type {
+func (s *browserRelaySession) applyNotice(ctx context.Context, b *browserRelayBinding, e *desktoprelay.Envelope) error {
+	kind := e.Type
+	switch kind {
 	case relayInputActivity, relayDependentWindow, relayAudible, relayGesture, relayPageOpen:
 		return s.applyActivity(ctx, b, e)
 	case relayViewerSize:
@@ -343,10 +346,10 @@ func (s *browserRelaySession) applyNotice(ctx context.Context, b *browserRelayBi
 		if e.Reason != "crashed" {
 			return nil
 		}
-		e.Type = e.Reason
+		kind = e.Reason
 	}
-	err := b.tab.Notify(ctx, e.Type, e.Open != nil && *e.Open, e.Epoch, s.cfg.OperatorID)
-	if e.Type != "human_input" || err == nil {
+	err := b.tab.Notify(ctx, kind, e.Open != nil && *e.Open, e.Epoch, s.cfg.OperatorID)
+	if kind != "human_input" || err == nil {
 		return err
 	}
 	d, lookupErr := s.relay.Driver(b.tab.ID)

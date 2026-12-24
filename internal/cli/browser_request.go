@@ -104,10 +104,16 @@ func runBrowserOperation(
 	if err := client.doJSON(cmd.Context(), spec.method, path, query, params, &raw); err != nil {
 		return err
 	}
-	if spec.op == cliListVerb {
+	return browserResponseOutput(cmd, client, spec.op, path, query, raw)
+}
+
+func browserResponseOutput(
+	cmd *cobra.Command, client browserTransport, op, path string, query url.Values, raw json.RawMessage,
+) error {
+	if op == cliListVerb {
 		return browserListOutput(cmd, client, path, query, raw)
 	}
-	if spec.op == browserTrustOp {
+	if op == browserTrustOp {
 		return writeCommandOutput(cmd, outputBundle{jsonValue: raw, human: func() (string, error) {
 			var result browser.TrustedCertificate
 			if err := json.Unmarshal(raw, &result); err != nil {
@@ -133,7 +139,7 @@ func runBrowserOperation(
 			), nil
 		}})
 	}
-	return browserOperationOutput(cmd, spec.op, raw)
+	return browserOperationOutput(cmd, op, raw)
 }
 
 func resolveBrowserWorkspace(

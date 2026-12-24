@@ -35,7 +35,7 @@ func activityCapability(kind string) string {
 func (s *browserRelaySession) applyActivity(
 	ctx context.Context,
 	b *browserRelayBinding,
-	e desktoprelay.Envelope,
+	e *desktoprelay.Envelope,
 ) error {
 	if b.tab.Activity == nil || e.Activity == nil {
 		return nil
@@ -43,8 +43,9 @@ func (s *browserRelaySession) applyActivity(
 	event := browser.DesktopActivity{Type: e.Type, Epoch: e.Epoch, Document: e.Document, ClientID: s.cfg.ClientID}
 	event.GestureID, event.Cause, event.URL, event.Foreground = e.GestureID, e.Cause, e.URL, e.Foreground
 	if e.Type == relayPageOpen {
+		gesture := e.GestureID
 		event.StartOpen = func(open func(context.Context) error) bool {
-			return s.startPageOpen(ctx, b, e.GestureID, open)
+			return s.startPageOpen(ctx, b, gesture, open)
 		}
 	}
 	if e.Typed != nil {

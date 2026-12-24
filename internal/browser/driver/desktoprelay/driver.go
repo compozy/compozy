@@ -129,7 +129,7 @@ func (d *Driver) FenceWriter(ctx context.Context, epoch uint64, writer browser.A
 	}
 	if start {
 		frame := Envelope{Type: "fence_drain", Epoch: epoch, Active: &agent, Human: writer == browser.ActorHuman}
-		if err := d.send(ctx, frame); err != nil {
+		if err := d.send(ctx, &frame); err != nil {
 			r.mu.Lock()
 			d.invalidateLocked()
 			r.mu.Unlock()
@@ -147,14 +147,15 @@ func (d *Driver) FenceWriter(ctx context.Context, epoch uint64, writer browser.A
 }
 
 func (d *Driver) PrepareUnload(ctx context.Context, id string) error {
-	return d.send(ctx, Envelope{Type: "prepare_unload", RequestID: id})
+	return d.send(ctx, &Envelope{Type: "prepare_unload", RequestID: id})
 }
 
 func (d *Driver) SetMuted(ctx context.Context, muted bool) error {
-	return d.send(ctx, Envelope{Type: "set_muted", Activity: &Activity{Muted: &muted}})
+	return d.send(ctx, &Envelope{Type: "set_muted", Activity: &Activity{Muted: &muted}})
 }
 
-func (d *Driver) send(ctx context.Context, e Envelope) error {
+func (d *Driver) send(ctx context.Context, frame *Envelope) error {
+	e := *frame
 	d.relay.mu.Lock()
 	detached := d.detached
 	d.relay.mu.Unlock()
@@ -163,7 +164,7 @@ func (d *Driver) send(ctx context.Context, e Envelope) error {
 	}
 	e.TabID = d.binding.TabID
 	e.DriverGen = d.binding.DriverGen
-	return d.relay.send(ctx, e)
+	return d.relay.send(ctx, &e)
 }
 
 func (d *Driver) Call(ctx context.Context, session string, epoch uint64, method string, params, result any) error {
@@ -172,13 +173,14 @@ func (d *Driver) Call(ctx context.Context, session string, epoch uint64, method 
 	}
 	return d.call(
 		ctx,
-		Envelope{Type: "cdp_call", Method: method, SessionID: session, ExpectedEpoch: epoch},
+		&Envelope{Type: "cdp_call", Method: method, SessionID: session, ExpectedEpoch: epoch},
 		params,
 		result,
 	)
 }
 
-func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error {
+func (d *Driver) call(ctx context.Context, frame *Envelope, params, result any) error {
+	e := *frame
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -192,8 +194,7 @@ func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error
 	if e.Type != CertificateTrustRequest {
 		e.Params = raw
 	}
-	mutation := e.ExpectedEpoch > 0 || strings.HasPrefix(e.Method, "Input.") || e.Method == "Runtime.evaluate" ||
-		strings.HasPrefix(e.Method, "Page.navigate") || e.Method == "DOM.setFileInputFiles"
+	mutation := e.isMutation()
 	destination, err := e.navigationDestination()
 	if err != nil {
 		return err
@@ -219,7 +220,7 @@ func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error
 	d.requests[e.RequestID] = p
 	r.mu.Unlock()
 	defer func() { r.mu.Lock(); delete(d.requests, e.RequestID); r.mu.Unlock() }()
-	if err := d.send(ctx, e); err != nil {
+	if err := d.send(ctx, &e); err != nil {
 		return err
 	}
 	select {
@@ -239,7 +240,7 @@ func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error
 	}
 }
 
-func (resp reply) decode(method string, result any) error {
+func (resp *reply) decode(method string, result any) error {
 	if resp.err != nil {
 		return resp.err
 	}
@@ -274,7 +275,7 @@ func (d *Driver) TrustCertificate(ctx context.Context, id string, key browser.Tr
 		Fingerprint: key.Fingerprint,
 		ErrorCode:   key.ErrorCode,
 	}
-	if err := d.call(ctx, frame, nil, nil); err != nil {
+	if err := d.call(ctx, &frame, nil, nil); err != nil {
 		if errors.Is(err, &browser.Error{Code: browser.ErrorCodeControlLost}) && d.connected() {
 			return err
 		}
@@ -324,7 +325,7 @@ func (d *Driver) FillFocusedIfMatched(
 		return reject(browser.ErrorCodeSecretOriginMismatch)
 	}
 	e := Envelope{Type: "cdp_call", Method: "Input.insertText", SessionID: session, ExpectedEpoch: epoch, Binding: &b}
-	return d.call(ctx, e, map[string]string{"text": plaintext}, nil)
+	return d.call(ctx, &e, map[string]string{"text": plaintext}, nil)
 }
 
 func (d *Driver) ExportCookies(ctx context.Context) ([]browser.Cookie, error) {
@@ -398,22 +399,22 @@ func (d *Driver) NotifyPointer(ctx context.Context, event browser.PointerEvent) 
 	if err != nil {
 		return err
 	}
-	return d.send(ctx, Envelope{Type: "pointer", Params: raw})
+	return d.send(ctx, &Envelope{Type: "pointer", Params: raw})
 }
 func (d *Driver) SetAgentTurnActive(ctx context.Context, active bool) error {
 	return d.SetWriter(ctx, active, false)
 }
 func (d *Driver) RejectInput(ctx context.Context, seq uint64) error {
-	return d.send(ctx, Envelope{Type: "human_input_rejected", DesktopInputSeq: seq})
+	return d.send(ctx, &Envelope{Type: "human_input_rejected", DesktopInputSeq: seq})
 }
 func (d *Driver) ReloadTaintedGuest(ctx context.Context) error {
-	return d.send(ctx, Envelope{Type: "reload_tainted_guest"})
+	return d.send(ctx, &Envelope{Type: "reload_tainted_guest"})
 }
 func (d *Driver) SetWriter(ctx context.Context, agent, human bool) error {
 	d.relay.mu.Lock()
 	d.agentActive = agent
 	d.relay.mu.Unlock()
-	return d.send(ctx, Envelope{Type: "turn", Active: &agent, Human: human})
+	return d.send(ctx, &Envelope{Type: "turn", Active: &agent, Human: human})
 }
 func (d *Driver) Close(ctx context.Context) error {
 	d.relay.mu.Lock()
@@ -423,10 +424,15 @@ func (d *Driver) Close(ctx context.Context) error {
 	}
 	d.invalidateLocked()
 	d.relay.mu.Unlock()
-	return d.send(ctx, Envelope{Type: envelopeRelease})
+	return d.send(ctx, &Envelope{Type: envelopeRelease})
 }
 
-func (e Envelope) navigationDestination() (string, error) {
+func (e *Envelope) isMutation() bool {
+	return e.ExpectedEpoch > 0 || strings.HasPrefix(e.Method, "Input.") || e.Method == "Runtime.evaluate" ||
+		strings.HasPrefix(e.Method, "Page.navigate") || e.Method == "DOM.setFileInputFiles"
+}
+
+func (e *Envelope) navigationDestination() (string, error) {
 	if e.Method != "Page.navigate" || e.SessionID != "" {
 		return "", nil
 	}

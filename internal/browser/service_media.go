@@ -240,7 +240,7 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 		}
 	case "Fetch.authRequired":
 		auth = p.RequestID
-		dialog = &Dialog{Type: "http_auth", Message: t.values.Scrub(p.Request.URL)}
+		dialog = &Dialog{Type: dialogHTTPAuth, Message: t.values.Scrub(p.Request.URL)}
 	}
 	t.mu.Lock()
 	if t.info.PendingDialog != nil && auth != "" && t.media.answering != t.info.PendingDialog {
@@ -394,7 +394,7 @@ func (t *liveTab) finishDialogAnswer(dialog *Dialog) {
 		}
 	}
 	t.unlockAndNotifyInputWait(wasWaiting)
-	if resume || dialog.Type == "http_auth" {
+	if resume || dialog.Type == dialogHTTPAuth {
 		t.broadcastDialog(false)
 	}
 }

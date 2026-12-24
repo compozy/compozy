@@ -197,11 +197,13 @@ func (s *ViewportState) Current() (Viewport, uint64) {
 	return s.current, s.revision
 }
 
+const dialogHTTPAuth string = "http_auth"
+
 type DialogAnswer DialogResponse
 
 func HandleDialog(actor Actor, dialog Dialog, answer DialogAnswer) error {
 	switch dialog.Type {
-	case "http_auth", "basic", "digest":
+	case dialogHTTPAuth, "basic", "digest":
 		if !answer.Accept && answer.Username == "" && answer.Password == "" && answer.PromptText == "" {
 			return nil
 		}

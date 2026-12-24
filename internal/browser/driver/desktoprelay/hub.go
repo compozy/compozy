@@ -60,14 +60,15 @@ type Policy struct {
 	Hooks          []browser.NavigationHook
 }
 
+// Callbacks must treat incoming envelopes as read-only and copy them before retention.
 // Notify enqueues human input and visibility notifications. It must not wait
 // for a driver reply on the relay's reader. Ack persists a successful purge.
 type Callbacks struct {
 	Capabilities []string
 	Workspace    func(string, uint64) string
-	Preflight    func(context.Context, Envelope) error
-	Notify       func(Envelope)
-	Guard        func(context.Context, Envelope) error
+	Preflight    func(context.Context, *Envelope) error
+	Notify       func(*Envelope)
+	Guard        func(context.Context, *Envelope) error
 	Ack          func(context.Context, Purge) error
 }
 
@@ -238,10 +239,10 @@ func (r *Relay) Release(ctx context.Context, b TabBinding) error {
 		return nil
 	}
 	r.mu.Unlock()
-	return r.send(ctx, Envelope{Type: envelopeRelease, TabID: b.TabID, DriverGen: b.DriverGen})
+	return r.send(ctx, &Envelope{Type: envelopeRelease, TabID: b.TabID, DriverGen: b.DriverGen})
 }
 
-func (r *Relay) retiredLocked(e Envelope) bool {
+func (r *Relay) retiredLocked(e *Envelope) bool {
 	last := r.lastGen[e.TabID]
 	if last == 0 {
 		return false
@@ -262,7 +263,7 @@ func (r *Relay) blocked(partition string) bool {
 	return false
 }
 
-func (r *Relay) authorize(e Envelope) (Envelope, error) {
+func (r *Relay) authorize(e *Envelope) (Envelope, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.retiredLocked(e) {
@@ -298,7 +299,7 @@ func (r *Relay) authorize(e Envelope) (Envelope, error) {
 	}, nil
 }
 
-func (r *Relay) attach(e Envelope) error {
+func (r *Relay) attach(e *Envelope) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.retiredLocked(e) {
@@ -378,10 +379,10 @@ func (r *Relay) PendingPurges(ctx context.Context, rows []Purge) error {
 	if len(send) == 0 {
 		return nil
 	}
-	return r.send(ctx, Envelope{Type: "pending_partition_purges", Purges: send})
+	return r.send(ctx, &Envelope{Type: "pending_partition_purges", Purges: send})
 }
 
-func (r *Relay) ack(ctx context.Context, e Envelope) error {
+func (r *Relay) ack(ctx context.Context, e *Envelope) error {
 	// Serialize durable acknowledgments with the final pending check and transport write.
 	r.purgeMu.Lock()
 	defer r.purgeMu.Unlock()
@@ -439,7 +440,7 @@ func (r *Relay) retryLocked(ctx context.Context, p Purge) {
 		}
 		sendCtx, stop := context.WithTimeout(lifetime, r.sendTimeout)
 		defer stop()
-		err := r.send(sendCtx, Envelope{Type: "pending_partition_purges", Purges: []Purge{p}})
+		err := r.send(sendCtx, &Envelope{Type: "pending_partition_purges", Purges: []Purge{p}})
 		r.mu.Lock()
 		delete(r.retries, p.ID)
 		r.mu.Unlock()

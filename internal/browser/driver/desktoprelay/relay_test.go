@@ -41,7 +41,7 @@ func must(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
-func send(t *testing.T, r *Relay, e Envelope) error {
+func send(t *testing.T, r *Relay, e *Envelope) error {
 	t.Helper()
 	raw, err := json.Marshal(e)
 	must(t, err)
@@ -57,7 +57,7 @@ func connect(t *testing.T, h *Hub) (*Relay, *testSocket) {
 		"client",
 		false,
 		s,
-		Callbacks{Guard: func(context.Context, Envelope) error { return nil }},
+		Callbacks{Guard: func(context.Context, *Envelope) error { return nil }},
 		policy,
 		nil,
 	)
@@ -76,11 +76,11 @@ func connect(t *testing.T, h *Hub) (*Relay, *testSocket) {
 func attach(t *testing.T, r *Relay, s *testSocket) *Driver {
 	t.Helper()
 	must(t, r.Register(TabBinding{"tab", "jar", 7, 1}))
-	must(t, send(t, r, Envelope{Type: "authorize_tab_req", TabID: "tab", ProductWCID: 7}))
+	must(t, send(t, r, &Envelope{Type: "authorize_tab_req", TabID: "tab", ProductWCID: 7}))
 	a := <-s.frames
 	must(
 		t,
-		send(t, r, Envelope{Type: "attached", TabID: "tab", DriverGen: 1, GuestWCID: 8, AttachNonce: a.AttachNonce}),
+		send(t, r, &Envelope{Type: "attached", TabID: "tab", DriverGen: 1, GuestWCID: 8, AttachNonce: a.AttachNonce}),
 	)
 	d, err := r.Driver("tab")
 	must(t, err)
@@ -124,11 +124,11 @@ func TestRelay(t *testing.T) {
 				Type:      envelopeCDPReply,
 				OK:        new(true),
 			}
-			if err := send(t, r, reply); err == nil {
+			if err := send(t, r, &reply); err == nil {
 				t.Fatal("CDP reply completed a trust decision")
 			}
 			reply.Type = CertificateTrustResponse
-			must(t, send(t, r, reply))
+			must(t, send(t, r, &reply))
 			must(t, <-done)
 		}
 	})
@@ -138,11 +138,11 @@ func TestRelay(t *testing.T) {
 			r, s := connect(t, &Hub{})
 			attach(t, r, s)
 			must(t, r.Register(TabBinding{"other", "jar", 7, 1}))
-			must(t, send(t, r, Envelope{Type: "authorize_tab_req", TabID: "other", ProductWCID: 7}))
+			must(t, send(t, r, &Envelope{Type: "authorize_tab_req", TabID: "other", ProductWCID: 7}))
 			grant := <-s.frames
 			grant.Type, grant.GuestWCID = "attached", 9
-			must(t, send(t, r, grant))
-			r.callbacks.Preflight = func(ctx context.Context, e Envelope) error {
+			must(t, send(t, r, &grant))
+			r.callbacks.Preflight = func(ctx context.Context, e *Envelope) error {
 				if e.TabID == "tab" {
 					<-ctx.Done()
 				}
@@ -155,7 +155,7 @@ func TestRelay(t *testing.T) {
 					send(
 						t,
 						r,
-						Envelope{Type: "nav_guard_req", TabID: tab, DriverGen: 1, RequestID: tab, PolicyVersion: 1},
+						&Envelope{Type: "nav_guard_req", TabID: tab, DriverGen: 1, RequestID: tab, PolicyVersion: 1},
 					),
 				)
 				synctest.Wait()
@@ -174,15 +174,15 @@ func TestRelay(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			r, s := connect(t, &Hub{})
 			attach(t, r, s)
-			r.callbacks.Preflight = func(ctx context.Context, _ Envelope) error { <-ctx.Done(); return ctx.Err() }
+			r.callbacks.Preflight = func(ctx context.Context, _ *Envelope) error { <-ctx.Done(); return ctx.Err() }
 			req := Envelope{Type: "nav_guard_req", TabID: "tab", DriverGen: 1, RequestID: "active", PolicyVersion: 1}
-			must(t, send(t, r, req))
+			must(t, send(t, r, &req))
 			for i := range maxWaitingGuards {
 				req.RequestID = strconv.Itoa(i)
-				must(t, send(t, r, req))
+				must(t, send(t, r, &req))
 			}
 			req.RequestID = "excess"
-			must(t, send(t, r, req))
+			must(t, send(t, r, &req))
 			if f := <-s.frames; f.RequestID != "excess" || f.Allow == nil || *f.Allow || s.closed {
 				t.Fatal(f)
 			}
@@ -202,7 +202,7 @@ func TestRelay(t *testing.T) {
 				t,
 				r.RegisterPosition(TabBinding{TabID: tab, Partition: "jar", ProductWCID: 7, DriverGen: 1}, position),
 			)
-			must(t, send(t, r, Envelope{Type: "authorize_tab_req", TabID: tab, ProductWCID: 7}))
+			must(t, send(t, r, &Envelope{Type: "authorize_tab_req", TabID: tab, ProductWCID: 7}))
 			grant := <-s.frames
 			if (grant.Position == nil) != (position == nil) ||
 				position != nil && (grant.Position.ScrollY != 800 || len(grant.Position.Entries) != 1) {
@@ -217,7 +217,7 @@ func TestRelay(t *testing.T) {
 		driver := attach(t, r, s)
 		events, err := driver.SubscribeEvents(t.Context())
 		must(t, err)
-		err = send(t, r, Envelope{Type: envelopeCDPEvent, TabID: "tab", DriverGen: 1, Method: "Fetch.authRequired"})
+		err = send(t, r, &Envelope{Type: envelopeCDPEvent, TabID: "tab", DriverGen: 1, Method: "Fetch.authRequired"})
 		if !errors.Is(err, ErrStaleGuest) || len(events) != 0 {
 			t.Fatal("An unnegotiated sign-in reached the page.")
 		}
@@ -232,7 +232,7 @@ func TestRelay(t *testing.T) {
 			t.Fatal(frame.Type)
 		}
 		frame.Type = envelopeCDPReply
-		must(t, send(t, r, frame))
+		must(t, send(t, r, &frame))
 		must(t, <-done)
 		if len(s.frames) != 0 || s.closed {
 			t.Fatal("The old app received an extra message or lost its relay.")
@@ -273,20 +273,20 @@ func TestRelay(t *testing.T) {
 					if !granted {
 						request.Reason = "operator_typing"
 					}
-					must(t, send(t, r, request))
+					must(t, send(t, r, &request))
 					if granted {
 						first := <-s.frames
 						if first.Method != tc.first {
 							t.Fatal(first.Method)
 						}
 						first.Type = envelopeCDPReply
-						must(t, send(t, r, first))
+						must(t, send(t, r, &first))
 						synctest.Wait()
 						if tc.name == "expiry" {
 							time.Sleep(5 * time.Second)
 						} else {
 							request.Type, request.Reason = InputLeaseLost, "operator_typing"
-							must(t, send(t, r, request))
+							must(t, send(t, r, &request))
 						}
 					}
 					failure, ok := errors.AsType[*browser.Error](<-done)
@@ -334,7 +334,7 @@ func TestRelay(t *testing.T) {
 							t.Fatal(frame.Type)
 						}
 						frame.Type = envelopeFenceDrained
-						must(t, send(t, r, frame))
+						must(t, send(t, r, &frame))
 						must(t, <-drained)
 					}
 					if err := <-done; err == nil {
@@ -358,8 +358,8 @@ func TestRelay(t *testing.T) {
 			RequestID: "auth",
 			URL:       "https://example.org",
 		}
-		must(t, send(t, r, request))
-		must(t, send(t, r, request))
+		must(t, send(t, r, &request))
+		must(t, send(t, r, &request))
 		if event := <-events; event.Method != "Fetch.authRequired" || len(events) != 0 {
 			t.Fatal(event.Method)
 		}
@@ -389,7 +389,7 @@ func TestRelay(t *testing.T) {
 		for _, frame := range []Envelope{
 			{Type: InputLeaseRequest, LeaseTimeoutMS: 123, ExpectedEpoch: 4},
 			{Type: InputLeaseResponse, OK: &no, Reason: "operator_typing"},
-			{Type: InputLeaseEnd}, {Type: InputLeaseLost, Reason: "cancelled"},
+			{Type: InputLeaseEnd}, {Type: InputLeaseLost, Reason: leaseCanceled},
 			{Type: HTTPAuthRequest, URL: "https://example.org", Realm: "test", Proxy: true},
 			{Type: HTTPAuthResponse, Accept: &no},
 			{Type: HTTPAuthResponse, Accept: new(true), Username: "sample", Password: "fixture"},
@@ -413,14 +413,14 @@ func TestRelay(t *testing.T) {
 		old := attach(t, r, s)
 		next := TabBinding{TabID: "tab", Partition: "jar", ProductWCID: 7, DriverGen: 2}
 		must(t, r.Register(next))
-		must(t, send(t, r, Envelope{Type: "authorize_tab_req", TabID: "tab", ProductWCID: 7, DriverGen: 2}))
+		must(t, send(t, r, &Envelope{Type: "authorize_tab_req", TabID: "tab", ProductWCID: 7, DriverGen: 2}))
 		grant := <-s.frames
 		must(
 			t,
 			send(
 				t,
 				r,
-				Envelope{Type: "attached", TabID: "tab", DriverGen: 2, GuestWCID: 9, AttachNonce: grant.AttachNonce},
+				&Envelope{Type: "attached", TabID: "tab", DriverGen: 2, GuestWCID: 9, AttachNonce: grant.AttachNonce},
 			),
 		)
 		must(t, old.Close(t.Context()))
@@ -443,7 +443,7 @@ func TestRelay(t *testing.T) {
 		if err := send(
 			t,
 			r,
-			Envelope{
+			&Envelope{
 				Type:      "input_activity",
 				TabID:     "tab",
 				DriverGen: 1,
@@ -465,7 +465,7 @@ func TestRelay(t *testing.T) {
 			send(
 				t,
 				r,
-				Envelope{
+				&Envelope{
 					Type:      "input_activity",
 					TabID:     "tab",
 					DriverGen: 2,
@@ -496,15 +496,15 @@ func TestRelay(t *testing.T) {
 		must(t, err)
 		event := Envelope{Type: "cdp_event", TabID: "tab", DriverGen: 1, Method: "Network.dataReceived"}
 		for range 2 * cap(events) {
-			must(t, send(t, r, event))
+			must(t, send(t, r, &event))
 		}
 		event.Method = "Page.frameNavigated"
-		must(t, send(t, r, event))
+		must(t, send(t, r, &event))
 		if len(events) != cap(events)/2+1 || d.droppedTelemetry != uint64(cap(events)*3/2) {
 			t.Fatal("document change lost")
 		}
 		for range cap(events) / 2 {
-			must(t, send(t, r, event))
+			must(t, send(t, r, &event))
 		}
 		if release := <-s.frames; release.Type != "release" || s.closed {
 			t.Fatal("event overflow closed the relay")
@@ -520,7 +520,7 @@ func TestRelay(t *testing.T) {
 		e := <-s.frames
 		e.Type = "cdp_reply"
 		e.Result = json.RawMessage(`{"errorText":"net::ERR_FAILED","loaderId":"main"}`)
-		must(t, send(t, r, e))
+		must(t, send(t, r, &e))
 		if nav, ok := errors.AsType[*browser.DesktopNavigationError](
 			<-done,
 		); !ok || nav.LoaderID != "main" ||
@@ -537,10 +537,10 @@ func TestRelay(t *testing.T) {
 		go func() { done <- d.Call(t.Context(), "", 1, "Page.navigate", map[string]string{"url": url}, nil) }()
 		<-s.frames
 		failed := Envelope{Type: "load_failed", TabID: "tab", DriverGen: 1, URL: "https://old.invalid", Code: -101}
-		must(t, send(t, r, failed))
+		must(t, send(t, r, &failed))
 		failed.URL = url
 		failed.Code = -102
-		must(t, send(t, r, failed))
+		must(t, send(t, r, &failed))
 		nav, ok := errors.AsType[*browser.DesktopNavigationError](<-done)
 		if !ok || nav.Code != "net::ERR_CONNECTION_REFUSED" {
 			t.Fatalf("wrong navigation failure: %v", nav)
@@ -605,12 +605,12 @@ func TestRelay(t *testing.T) {
 			must(t, r.PendingPurges(t.Context(), []Purge{{"1", "jar", "pending"}}))
 			<-s.frames
 			ack := Envelope{Type: "purge_ack", PurgeID: "1", OK: new(false)}
-			must(t, send(t, r, ack))
+			must(t, send(t, r, &ack))
 			if retry := <-s.frames; len(retry.Purges) != 1 || retry.Purges[0].ID != "1" {
 				t.Fatal(retry)
 			}
 			ack.OK = new(true)
-			must(t, send(t, r, ack))
+			must(t, send(t, r, &ack))
 			must(t, r.Close())
 		})
 	})
@@ -622,9 +622,9 @@ func TestRelay(t *testing.T) {
 			must(t, r.PendingPurges(t.Context(), first))
 			<-s.frames
 			ack := Envelope{Type: "purge_ack", PurgeID: "1", OK: new(false)}
-			must(t, send(t, r, ack))
+			must(t, send(t, r, &ack))
 			ack.OK = new(true)
-			must(t, send(t, r, ack))
+			must(t, send(t, r, &ack))
 			must(t, r.PendingPurges(t.Context(), first))
 			time.Sleep(2 * time.Millisecond)
 			synctest.Wait()
@@ -634,7 +634,7 @@ func TestRelay(t *testing.T) {
 			must(t, r.PendingPurges(t.Context(), []Purge{{"2", "jar", "pending"}}))
 			<-s.frames
 			s.frames = make(chan Envelope)
-			must(t, send(t, r, Envelope{Type: "purge_ack", PurgeID: "2", OK: new(false)}))
+			must(t, send(t, r, &Envelope{Type: "purge_ack", PurgeID: "2", OK: new(false)}))
 			time.Sleep(2 * time.Millisecond)
 			synctest.Wait()
 			before := time.Now()
@@ -657,34 +657,34 @@ func TestRelay(t *testing.T) {
 		req := Envelope{Type: "authorize_tab_req", TabID: "a", ProductWCID: 7}
 		ok := false
 		ack := Envelope{Type: "purge_ack", PurgeID: "1", OK: &ok}
-		must(t, send(t, r, ack))
-		if send(t, r, req) == nil {
+		must(t, send(t, r, &ack))
+		if send(t, r, &req) == nil {
 			t.Fatal("unacknowledged purge")
 		}
 		ok = true
-		must(t, send(t, r, ack))
-		must(t, send(t, r, ack))
-		must(t, send(t, r, req))
+		must(t, send(t, r, &ack))
+		must(t, send(t, r, &ack))
+		must(t, send(t, r, &req))
 		a := <-s.frames
 		e := Envelope{Type: "attached", TabID: "b", GuestWCID: 9, DriverGen: 3, AttachNonce: a.AttachNonce}
-		if send(t, r, e) == nil {
+		if send(t, r, &e) == nil {
 			t.Fatal("cross-tab attachment")
 		}
 		e.TabID = "a"
 		e.ProductWCID = 8
-		if send(t, r, e) == nil {
+		if send(t, r, &e) == nil {
 			t.Fatal("wrong window")
 		}
 		e.ProductWCID = 7
-		must(t, send(t, r, e))
-		if send(t, r, e) == nil {
+		must(t, send(t, r, &e))
+		if send(t, r, &e) == nil {
 			t.Fatal("nonce replay")
 		}
-		if err := send(t, r, Envelope{Type: "detached", TabID: "a", DriverGen: 2}); !errors.Is(err, ErrStaleGuest) {
+		if err := send(t, r, &Envelope{Type: "detached", TabID: "a", DriverGen: 2}); !errors.Is(err, ErrStaleGuest) {
 			t.Fatalf("stale detach returned %v", err)
 		}
 		wrongGuest := Envelope{Type: "cdp_event", TabID: "a", DriverGen: 3, GuestWCID: 10}
-		if err := send(t, r, wrongGuest); !errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
+		if err := send(t, r, &wrongGuest); !errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
 			t.Fatalf("mismatched guest returned %v", err)
 		}
 	})
@@ -694,7 +694,7 @@ func TestRelay(t *testing.T) {
 		d := attach(t, r, s)
 		open := true
 		e := Envelope{Type: "devtools", TabID: "tab", DriverGen: 1, Open: &open}
-		must(t, send(t, r, e))
+		must(t, send(t, r, &e))
 		if err := d.Call(
 			t.Context(),
 			"",
@@ -708,12 +708,12 @@ func TestRelay(t *testing.T) {
 		) {
 			t.Fatal(err)
 		}
-		must(t, send(t, r, Envelope{Type: "nav_guard_req", TabID: "tab", DriverGen: 1, PolicyVersion: 1}))
+		must(t, send(t, r, &Envelope{Type: "nav_guard_req", TabID: "tab", DriverGen: 1, PolicyVersion: 1}))
 		if e := <-s.frames; e.Allow == nil || !*e.Allow {
 			t.Fatal(e)
 		}
 		open = false
-		must(t, send(t, r, e))
+		must(t, send(t, r, &e))
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		defer cancel()
 		events, err := d.SubscribeEvents(ctx)
@@ -735,7 +735,7 @@ func TestRelay(t *testing.T) {
 			send(
 				t,
 				r,
-				Envelope{
+				&Envelope{
 					Type:      "cdp_event",
 					TabID:     "tab",
 					DriverGen: 1,
@@ -752,7 +752,7 @@ func TestRelay(t *testing.T) {
 			send(
 				t,
 				r,
-				Envelope{
+				&Envelope{
 					Type:      "cdp_reply",
 					RequestID: call.RequestID,
 					TabID:     "tab",
@@ -773,7 +773,7 @@ func TestRelay(t *testing.T) {
 		must(t, d.SetWriter(t.Context(), true, false))
 		<-s.frames
 		press := Envelope{Type: "human_input", TabID: "tab", DriverGen: 1, Epoch: 2, DesktopInputSeq: 1}
-		if err := send(t, r, press); !errors.Is(err, ErrStaleGuest) {
+		if err := send(t, r, &press); !errors.Is(err, ErrStaleGuest) {
 			t.Fatalf("Agent input interruption = %v", err)
 		}
 		must(t, d.FenceTakeover(t.Context(), 1))
@@ -787,8 +787,8 @@ func TestRelay(t *testing.T) {
 		agent := browser.Actor{Kind: browser.ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1}
 		must(t, control.Take(t.Context(), agent))
 		var notice Envelope
-		r.callbacks.Notify = func(e Envelope) { notice = e }
-		must(t, send(t, r, press))
+		r.callbacks.Notify = func(e *Envelope) { notice = *e }
+		must(t, send(t, r, &press))
 		if notice.Type != press.Type || notice.Epoch != 2 || notice.DriverGen != 1 {
 			t.Fatalf("Input request = %+v", notice)
 		}
@@ -806,7 +806,7 @@ func TestRelay(t *testing.T) {
 				t.Fatalf("Agent command after a rejected press = %+v", call)
 			}
 			call.Type = "cdp_reply"
-			must(t, send(t, r, call))
+			must(t, send(t, r, &call))
 		}
 		must(t, <-done)
 	})
@@ -819,8 +819,11 @@ func TestRelay(t *testing.T) {
 			go func() { done <- d.Call(t.Context(), "", 1, "Page.navigate", nil, nil) }()
 			<-s.frames
 			var notice Envelope
-			r.callbacks.Notify = func(e Envelope) { notice = e }
-			must(t, send(t, r, Envelope{Type: "human_input", TabID: "tab", DriverGen: 1, Epoch: 2, DesktopInputSeq: 1}))
+			r.callbacks.Notify = func(e *Envelope) { notice = *e }
+			must(
+				t,
+				send(t, r, &Envelope{Type: "human_input", TabID: "tab", DriverGen: 1, Epoch: 2, DesktopInputSeq: 1}),
+			)
 			if notice.Type != "human_input" || notice.Epoch != 2 {
 				t.Fatalf("First press on the free page = %+v", notice)
 			}
@@ -835,7 +838,7 @@ func TestRelay(t *testing.T) {
 			if d.Call(t.Context(), "", 2, "Runtime.evaluate", nil, nil) == nil {
 				t.Fatal("unguarded input")
 			}
-			must(t, send(t, r, Envelope{Type: "fence_drained", TabID: "tab", DriverGen: 1, Epoch: 2}))
+			must(t, send(t, r, &Envelope{Type: "fence_drained", TabID: "tab", DriverGen: 1, Epoch: 2}))
 			must(t, <-fenced)
 			must(t, d.FenceTakeover(t.Context(), 2))
 			if d.Call(t.Context(), "", 1, "DOM.setFileInputFiles", nil, nil) == nil {
@@ -849,7 +852,7 @@ func TestRelay(t *testing.T) {
 			if d.Call(t.Context(), "", 3, "Runtime.evaluate", nil, nil) == nil {
 				t.Fatal("late drain admitted a mutation")
 			}
-			must(t, send(t, r, Envelope{Type: "fence_drained", TabID: "tab", DriverGen: 1, Epoch: 3}))
+			must(t, send(t, r, &Envelope{Type: "fence_drained", TabID: "tab", DriverGen: 1, Epoch: 3}))
 			must(t, d.FenceTakeover(t.Context(), 3))
 		})
 	})
@@ -873,7 +876,7 @@ func TestRelay(t *testing.T) {
 					send(
 						t,
 						r,
-						Envelope{
+						&Envelope{
 							Type:      "cdp_reply",
 							TabID:     "tab",
 							DriverGen: 1,
