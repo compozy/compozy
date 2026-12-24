@@ -23,6 +23,9 @@ export class BrowserApiError extends Error {
   }
 }
 
+/** The browser refused to remove imported logins, and no page opens before it does. */
+export const LOGIN_REMOVAL_PENDING = "browser_login_removal_pending";
+
 /** The tab of this request is not open. */
 export function isMissingTab(error: Error | null): error is BrowserApiError {
   return error instanceof BrowserApiError && error.code === "browser_tab_not_found";
@@ -103,9 +106,11 @@ async function failure(response: Response) {
     : error?.code === "browser_profile_runtime_conflict" &&
         (active === "desktop" || active === "headless")
       ? m.browser_active_profile_runtime({ runtime: active }, { locale: getLocale() })
-      : typeof error === "string"
-        ? error
-        : error?.message;
+      : error?.code === LOGIN_REMOVAL_PENDING
+        ? m.browser_login_import_removal_pending({}, { locale: getLocale() })
+        : typeof error === "string"
+          ? error
+          : error?.message;
   return new BrowserApiError(
     typeof message === "string"
       ? message

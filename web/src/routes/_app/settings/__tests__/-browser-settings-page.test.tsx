@@ -10,7 +10,7 @@ import {
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { UIProvider } from "@compozy/ui";
+import { toast, UIProvider } from "@compozy/ui";
 import type { OperationResponse } from "@/lib/api-contract";
 import { renderWithTopbar } from "@/test/render-with-topbar";
 import { settingsGeneralSectionFixture } from "@/systems/settings/mocks/fixtures";
@@ -37,6 +37,7 @@ vi.mock("@/systems/profiles/hooks/use-profile-read-scope", async importOriginal 
 }));
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -89,6 +90,7 @@ const removal: BrowserLoginRemoval = {
   waiting_destinations: [],
 };
 const agentsJar = { browser_profile: "compozy_agents", runtime: "headless" } as const;
+const desktopJar = { browser_profile: "default", runtime: "desktop" } as const;
 
 function renderPage({
   named = 1,
@@ -99,6 +101,8 @@ function renderPage({
   preview = clearPreview,
   logins = loginStatusFixture(),
   removed = removal,
+  retried = [],
+  siteReads = [],
 }: {
   named?: number;
   agents?: boolean;
@@ -108,6 +112,10 @@ function renderPage({
   preview?: typeof clearPreview;
   logins?: BrowserLoginImportStatus;
   removed?: BrowserLoginRemoval;
+  /** The answers to each retry of the open removals. */
+  retried?: BrowserLoginRemoval[];
+  /** Each read of the site list waits for the next of these. */
+  siteReads?: Promise<void>[];
 } = {}) {
   let profiles = [
     { ...profile("default"), name: "Default" },
@@ -123,6 +131,7 @@ function renderPage({
   const writes: { path: string; method: string; params: URLSearchParams; body: unknown }[] = [];
   const previewReads: string[] = [];
   let status = logins;
+  let chosenSites: string[] | null = null;
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
     const path = url.pathname;
@@ -177,11 +186,29 @@ function renderPage({
       return Response.json({ secrets: [{ ref, namespace: "browser" }] });
     if (path === loginsPath + "/source-profiles")
       return Response.json({ source_profiles: LOGIN_SOURCES.slice(0, 1) });
-    if (path === loginsPath + "/sites") return Response.json({ sites: loginSitesFixture(3) });
+    if (path === loginsPath + "/sites") {
+      await siteReads.shift();
+      const sites = loginSitesFixture(3).map(item => ({
+        ...item,
+        selected: chosenSites?.includes(item.site) ?? true,
+      }));
+      return Response.json({ sites });
+    }
+    if (path === loginsPath + "/import") chosenSites = body.sites;
     if (path.startsWith(loginsPath)) {
       if (method === "DELETE") {
-        status = loginStatusFixture({ offer: false });
-        return Response.json(removed);
+        const retries = url.searchParams.get("outstanding") === "true";
+        const answer = retries ? (retried.shift() ?? removal) : removed;
+        const open = [...answer.waiting_destinations, ...answer.failed_destinations];
+        // A retry changes no import. Without an open page a jar keeps the result of its last try.
+        status = {
+          ...(retries ? status : loginStatusFixture({ offer: false })),
+          removing_destinations: open,
+          failed_destinations: retries
+            ? status.failed_destinations?.filter(jar => open.includes(jar))
+            : answer.failed_destinations,
+        };
+        return Response.json(answer);
       }
       return Response.json({ ...status, enabled: config.browser.cookie_import_enabled });
     }
@@ -523,6 +550,37 @@ describe("BrowserSettingsPage", () => {
     }
   );
 
+  it("Should read the sites again at each opening, so a cleared site does not return", async () => {
+    let answer = () => {};
+    const held = new Promise<void>(resolve => {
+      answer = resolve;
+    });
+    const { user, writes } = renderPage({
+      logins: importedLoginStatusFixture(),
+      siteReads: [Promise.resolve(), held],
+    });
+    await user.click(await screen.findByRole("button", { name: "Choose sites" }));
+    const first = await screen.findByRole("dialog", { name: "Choose sites" });
+    expect(await within(first).findByRole("button", { name: "Import 3 sites" })).toBeEnabled();
+    fireEvent.change(within(first).getByRole("searchbox", { name: "Search sites" }), {
+      target: { value: "site-1.example" },
+    });
+    await user.click(within(first).getByRole("checkbox", { name: "Select all" }));
+    await user.click(within(first).getByRole("button", { name: "Import 2 sites" }));
+    await waitFor(() => expect(first).not.toBeInTheDocument());
+    expect(writes.at(-1)).toMatchObject({
+      path: loginsPath + "/import",
+      body: { sites: ["site-2.example", "site-3.example"] },
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Choose sites" }));
+    const second = await screen.findByRole("dialog", { name: "Choose sites" });
+    expect(await within(second).findByText("Loading sites")).toBeInTheDocument();
+    expect(within(second).queryByRole("button", { name: /^Import/ })).toBeNull();
+    answer();
+    expect(await within(second).findByRole("button", { name: "Import 2 sites" })).toBeEnabled();
+  });
+
   it.each([
     ["everywhere", [], null],
     ["with a browser that failed", [agentsJar], /Could not remove the imported logins from Agents/],
@@ -539,9 +597,60 @@ describe("BrowserSettingsPage", () => {
       await user.click(within(dialog).getByRole("button", { name: "Remove imported logins" }));
       await waitFor(() => expect(dialog).not.toBeInTheDocument());
       expect(writes).toMatchObject([{ method: "DELETE", path: loginsPath }]);
+      expect(writes[0]?.params.has("outstanding")).toBe(false);
       expect(await screen.findByRole("button", { name: "Import from Chrome" })).toBeEnabled();
       if (warning) expect(screen.getByText(warning)).toBeInTheDocument();
       else expect(screen.queryByText(/Could not remove/)).toBeNull();
+    }
+  );
+
+  it.each([
+    [
+      "that a browser refused",
+      [desktopJar, agentsJar],
+      [agentsJar],
+      [
+        /^Default \(this computer\): the browser deletes the removed logins/,
+        /^Could not remove the imported logins from Agents\.$/,
+      ],
+    ],
+    [
+      "that no browser refused since the start",
+      [agentsJar],
+      [],
+      [/^Agents: the browser deletes the removed logins/],
+    ],
+  ] as const)(
+    "Should finish only an open removal %s with Try again, so a later import stays",
+    async (_name, removing, failed, notes) => {
+      const success = vi.spyOn(toast, "success");
+      const { user, writes } = renderPage({
+        logins: importedLoginStatusFixture({
+          waiting_destinations: [agentsJar],
+          removing_destinations: [...removing],
+          failed_destinations: [...failed],
+        }),
+        retried: [{ ...removal, waiting_destinations: [...removing] }, removal],
+      });
+      expect(await screen.findByText(/^Agents: the imported logins arrive/)).toBeInTheDocument();
+      for (const note of notes) expect(screen.getByText(note)).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText(/^Agents: no page was open/)).toBeInTheDocument();
+      expect(success).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() =>
+        expect(success).toHaveBeenCalledExactlyOnceWith("Imported logins removed")
+      );
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      for (const note of notes) expect(screen.queryByText(note)).toBeNull();
+      expect(screen.getByRole("switch", { name: "Keep in sync" })).toBeChecked();
+      expect(writes.map(({ method, path }) => [method, path])).toEqual([
+        ["DELETE", loginsPath],
+        ["DELETE", loginsPath],
+      ]);
+      for (const { params } of writes) expect(params.get("outstanding")).toBe("true");
     }
   );
 });

@@ -46,6 +46,7 @@ Reuse matches the URL within the selected profile. A child page keeps its source
 For `browser_desktop_unavailable`, check `cause`.
 For `background_unsupported`, open the URL without `browser_profile` or `runtime`. If necessary, request sign-in on the new tab.
 For `not_connected` or `attach_failed`, reconnect the desktop app to continue in the same profile.
+For `browser_login_removal_pending`, stop. Ask the operator to select **Try again** in **Settings → Browser**.
 A different browser profile has separate sign-ins. Confirm a profile change with the operator.
 If the engine needs installation or host setup, report the status and operator action. Never change the sandbox to recover.
 

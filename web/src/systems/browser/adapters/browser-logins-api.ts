@@ -64,4 +64,12 @@ export const browserLoginsApi = {
   remove(scope: BrowserProfileScope, headers: BrowserWindowProof) {
     return json<BrowserLoginRemoval>(scope, root, { method: "DELETE", headers });
   },
+  /** Finishes only the removals that are still open. An import that came later stays. */
+  finishRemoval(scope: BrowserProfileScope, headers: BrowserWindowProof) {
+    return json<BrowserLoginRemoval>(scope, root, {
+      method: "DELETE",
+      params: { outstanding: true },
+      headers,
+    });
+  },
 };

@@ -22,6 +22,7 @@ import {
 } from "../lib/browser-login-queries";
 import { browserKeys } from "../lib/query-keys";
 import type {
+  BrowserLoginDestination,
   BrowserLoginImportChange,
   BrowserLoginImportRequest,
   BrowserLoginImportStatus,
@@ -162,11 +163,17 @@ function useLoginSites(
   scope: BrowserProfileScope,
   source: ReturnType<typeof useLoginSource>,
   proof: ReadProof,
-  open: boolean
+  dialog: { open: boolean; opening: number }
 ) {
+  const surface = useId();
   const query = useQuery({
-    ...browserLoginQueries.sites(scope, source.id ?? "", proof),
-    enabled: open && source.id !== undefined,
+    ...browserLoginQueries.sites(
+      scope,
+      { surface, opening: dialog.opening },
+      source.id ?? "",
+      proof
+    ),
+    enabled: dialog.open && source.id !== undefined,
   });
   return {
     items: source.empty ? [] : query.data,
@@ -222,24 +229,51 @@ function useLoginRun(scope: BrowserProfileScope, proof: ReadProof) {
   };
 }
 
+function holds(list: readonly BrowserLoginDestination[], jar: BrowserLoginDestination) {
+  return list.some(
+    item => item.browser_profile === jar.browser_profile && item.runtime === jar.runtime
+  );
+}
+
 function useLoginRemoval(
   scope: BrowserProfileScope,
   status: BrowserLoginImportStatus | undefined,
   proof: ReadProof
 ) {
   const client = useQueryClient();
+  const onSettled = () =>
+    client.invalidateQueries({ queryKey: browserKeys.loginImport(scope), exact: true });
   const remove = useMutation({
     mutationFn: () => browserLoginsApi.remove(scope, proof()),
-    onSettled: () =>
-      client.invalidateQueries({ queryKey: browserKeys.loginImport(scope), exact: true }),
+    onSettled,
   });
+  const retry = useMutation({
+    mutationFn: () => browserLoginsApi.finishRemoval(scope, proof()),
+    onSettled,
+  });
+  const removing = status?.removing_destinations ?? [];
+  const failed = status?.failed_destinations ?? [];
   return {
     pending: remove.isPending,
     failure: loginImportFailure(remove.error),
-    failed: status?.failed_destinations ?? remove.data?.failed_destinations ?? [],
+    /** The browser refused the removal here. */
+    failed,
+    /** The removal happens here before the next page loads. */
+    open: removing.filter(jar => !holds(failed, jar)),
     run: (onRemoved?: (result: BrowserLoginRemoval) => void) =>
       remove.mutate(undefined, { onSuccess: onRemoved }),
     clear: () => remove.reset(),
+    /** It changes only the open removals, so a later import and its sync stay. */
+    retry: {
+      pending: retry.isPending,
+      failure: loginImportFailure(retry.error),
+      /** Without an open page the last retry could not reach the browser. A refusal comes first. */
+      unreached: (failed.length ? failed : removing).filter(jar =>
+        holds(retry.data?.waiting_destinations ?? [], jar)
+      ),
+      run: (onAnswer: (result: BrowserLoginRemoval) => void) =>
+        retry.mutate(undefined, { onSuccess: onAnswer }),
+    },
   };
 }
 
@@ -267,13 +301,14 @@ export function useBrowserLoginImport(
 ) {
   const [target, setTarget] = useState<BrowserLoginImportTarget | null>(null);
   const [sitesOpen, setSitesOpen] = useState(false);
+  const [sitesOpening, setSitesOpening] = useState(0);
   const [keepInSync, setKeepInSync] = useState(true);
   const proof = useWindowProof();
   const { current: status, unavailable, reload } = useLoginStatus(scope, options);
   const imported = hasLoginImport(status);
   const asked = target !== null || sitesOpen;
   const source = useLoginSource(scope, status, proof, asked);
-  const sites = useLoginSites(scope, source, proof, sitesOpen);
+  const sites = useLoginSites(scope, source, proof, { open: sitesOpen, opening: sitesOpening });
   const run = useLoginRun(scope, proof);
   const removal = useLoginRemoval(scope, status, proof);
 
@@ -353,6 +388,7 @@ export function useBrowserLoginImport(
       error: sites.error,
       show() {
         reset();
+        setSitesOpening(count => count + 1);
         setSitesOpen(true);
         if (!source.found.length) void source.read();
       },

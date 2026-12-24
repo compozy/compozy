@@ -32,6 +32,7 @@ import {
   type BrowserLoginDestination,
   type BrowserLoginImport,
   type BrowserLoginImportStatus,
+  type BrowserLoginRemoval,
 } from "@/systems/browser";
 import { SettingRow } from "@/systems/settings";
 import { BrowserSettingLabel } from "./-browser-setting-label";
@@ -78,7 +79,7 @@ export function BrowserChromeLogins({ scope }: { scope: BrowserScope }) {
           </div>
         </>
       )}
-      <RemovalNotes login={login} status={status} />
+      <DestinationNotes login={login} status={status} />
       <BrowserLoginImportSites login={login} />
     </>
   );
@@ -308,15 +309,20 @@ function RemoveLogins({ login, disabled }: { login: BrowserLoginImport; disabled
           setOpen(false);
         }}
         onConfirm={() =>
-          removal.run(({ failed_destinations }) => {
+          removal.run(result => {
             setOpen(false);
-            if (!failed_destinations.length)
-              toast.success(m.web_routes_chrome_logins_removed({}, { locale }));
+            reportRemoved(result, locale);
           })
         }
       />
     </>
   );
+}
+
+/** The logins are gone only if no destination still has them. The notes below name the others. */
+function reportRemoved(result: BrowserLoginRemoval, locale: Locale) {
+  if (result.failed_destinations.length || result.waiting_destinations.length) return;
+  toast.success(m.web_routes_chrome_logins_removed({}, { locale }));
 }
 
 /** Two jars of one browser profile have one name when both are in the list. */
@@ -332,8 +338,11 @@ function destinationNames(destinations: readonly BrowserLoginDestination[], loca
   return new Intl.ListFormat(locale, { type: "conjunction" }).format(new Set(names));
 }
 
-/** A waiting destination is normal. A failed one needs the operator, also after the import ended. */
-function RemovalNotes({
+/**
+ * A destination that waits for its next page is normal, for an import and for a removal. A refused
+ * removal needs the operator, also after the import ended.
+ */
+function DestinationNotes({
   login,
   status,
 }: {
@@ -341,9 +350,9 @@ function RemovalNotes({
   status: BrowserLoginImportStatus;
 }) {
   const locale = useLocale();
-  const { removal } = login;
+  const { failed, open } = login.removal;
   const waiting = status.waiting_destinations ?? [];
-  if (!waiting.length && !removal.failed.length) return null;
+  if (!waiting.length && !open.length && !failed.length) return null;
   return (
     <div className="flex flex-col gap-2.5 px-4 pb-3">
       {waiting.length > 0 && (
@@ -354,27 +363,64 @@ function RemovalNotes({
           )}
         </p>
       )}
-      {removal.failed.length > 0 && (
+      <OpenRemoval removal={login.removal} />
+    </div>
+  );
+}
+
+/** Each open removal offers a retry, also after a restart. A refusal changes only the text. */
+function OpenRemoval({ removal }: { removal: BrowserLoginImport["removal"] }) {
+  const locale = useLocale();
+  const { failed, open, retry } = removal;
+  if (!open.length && !failed.length) return null;
+  const refused = failed.length > 0;
+  const unreached =
+    retry.unreached.length > 0
+      ? m.web_routes_chrome_logins_not_reached(
+          { destinations: destinationNames(retry.unreached, locale) },
+          { locale }
+        )
+      : undefined;
+  const answer = retry.failure ? loginImportFailureText(retry.failure, locale) : unreached;
+  const tryAgain = (
+    <Button
+      size="sm"
+      variant="secondary"
+      disabled={removal.pending || retry.pending}
+      onClick={() => retry.run(result => reportRemoved(result, locale))}
+    >
+      {m.web_routes_try_again({}, { locale })}
+    </Button>
+  );
+  return (
+    <>
+      {open.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <p className="text-form-label text-muted-foreground">
+            {(!refused && unreached) ||
+              m.web_routes_chrome_logins_removing(
+                { destinations: destinationNames(open, locale) },
+                { locale }
+              )}
+          </p>
+          {!refused && tryAgain}
+        </div>
+      )}
+      {refused ? (
         <Alert variant="destructive">
           <AlertCircle aria-hidden />
           <AlertTitle>
             {m.web_routes_chrome_logins_not_removed(
-              { destinations: destinationNames(removal.failed, locale) },
+              { destinations: destinationNames(failed, locale) },
               { locale }
             )}
           </AlertTitle>
-          <AlertActions>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={removal.pending}
-              onClick={() => removal.run()}
-            >
-              {m.web_routes_try_again({}, { locale })}
-            </Button>
-          </AlertActions>
+          {answer && <AlertDescription>{answer}</AlertDescription>}
+          <AlertActions>{tryAgain}</AlertActions>
         </Alert>
+      ) : (
+        <BrowserLoginImportFailureAlert failure={retry.failure} />
       )}
-    </div>
+    </>
   );
 }
