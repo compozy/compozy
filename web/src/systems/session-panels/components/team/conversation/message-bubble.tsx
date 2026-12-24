@@ -205,6 +205,66 @@ function SystemLine({ message, onOpen }: { message: TeamMessage; onOpen: () => v
   );
 }
 
+/** The author, the kind and the time. */
+function MessageHead({ message, asks }: { message: TeamMessage; asks: boolean }) {
+  const locale = useLocale();
+  const { from, at } = message;
+  return (
+    <header className="flex min-w-0 items-center gap-2">
+      <span className="truncate text-small-body font-medium text-fg-strong" title={from}>
+        {authorText(from, locale)}
+      </span>
+      <KindTag asks={asks} message={message} />
+      {at === undefined ? null : (
+        <time
+          className="ml-auto shrink-0 pl-3 text-meta text-subtle tabular-nums"
+          dateTime={new Date(at).toISOString()}
+        >
+          {formatTeamClock(at, locale)}
+        </time>
+      )}
+    </header>
+  );
+}
+
+interface MessageContentProps extends Pick<
+  MessageBubbleProps,
+  "message" | "talk" | "moves" | "above"
+> {
+  asks: boolean;
+}
+
+/** The readers, what the message answers, its one line, and what comes with it. */
+function MessageContent({ message, talk, moves, above, asks }: MessageContentProps) {
+  const { number, replyTo } = message;
+  const open = () => moves.open(message);
+  const quoted = replyTo === above ? undefined : replyTo;
+  const parent = quoted === undefined ? undefined : talk.messages.get(quoted);
+  // The quote already names this reader.
+  const readers = message.to.filter(name => name !== parent?.from);
+  return (
+    <>
+      <Readers names={readers} />
+      {quoted === undefined ? null : <Quote number={quoted} onJump={moves.jump} talk={talk} />}
+      <button
+        className="rounded-xs text-left text-body leading-normal wrap-anywhere text-fg outline-none hover:text-fg-strong focus-visible:shadow-focus-ring"
+        onClick={open}
+        type="button"
+      >
+        {message.headline}
+      </button>
+      <MessageThumbs images={message.images} onOpen={open} />
+      <MessageActions
+        asks={asks}
+        message={message}
+        moves={moves}
+        threadSize={talk.threadOf.get(number)?.length ?? 1}
+      />
+      {isOperator(message.from) ? <MessageReceipts receipts={message.receipts} /> : null}
+    </>
+  );
+}
+
 export interface MessageBubbleProps {
   message: TeamMessage;
   talk: ConversationTalk;
@@ -227,16 +287,12 @@ export function MessageBubble({
   marked = false,
   onMarkEnd,
 }: MessageBubbleProps) {
-  const locale = useLocale();
-  const { number, from, at, replyTo } = message;
-  const open = () => moves.open(message);
-  if (message.kind === "system") return <SystemLine message={message} onOpen={open} />;
+  const { number, from } = message;
+  if (message.kind === "system") {
+    return <SystemLine message={message} onOpen={() => moves.open(message)} />;
+  }
   const mine = isOperator(from);
   const asks = needsOperator(message, talk);
-  const quoted = replyTo !== undefined && replyTo !== above ? replyTo : undefined;
-  const parent = quoted === undefined ? undefined : talk.messages.get(quoted);
-  // The quote already names this reader.
-  const readers = message.to.filter(name => name !== parent?.from);
   return (
     <article
       aria-current={selected ? "true" : undefined}
@@ -262,37 +318,8 @@ export function MessageBubble({
             onAnimationEnd={onMarkEnd}
           />
         ) : null}
-        <header className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-small-body font-medium text-fg-strong" title={from}>
-            {authorText(from, locale)}
-          </span>
-          <KindTag asks={asks} message={message} />
-          {at === undefined ? null : (
-            <time
-              className="ml-auto shrink-0 pl-3 text-meta text-subtle tabular-nums"
-              dateTime={new Date(at).toISOString()}
-            >
-              {formatTeamClock(at, locale)}
-            </time>
-          )}
-        </header>
-        <Readers names={readers} />
-        {quoted === undefined ? null : <Quote number={quoted} onJump={moves.jump} talk={talk} />}
-        <button
-          className="rounded-xs text-left text-body leading-normal wrap-anywhere text-fg outline-none hover:text-fg-strong focus-visible:shadow-focus-ring"
-          onClick={open}
-          type="button"
-        >
-          {message.headline}
-        </button>
-        <MessageThumbs images={message.images} onOpen={open} />
-        <MessageActions
-          asks={asks}
-          message={message}
-          moves={moves}
-          threadSize={talk.threadOf.get(number)?.length ?? 1}
-        />
-        {mine ? <MessageReceipts receipts={message.receipts} /> : null}
+        <MessageHead asks={asks} message={message} />
+        <MessageContent above={above} asks={asks} message={message} moves={moves} talk={talk} />
       </div>
     </article>
   );
