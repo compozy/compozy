@@ -98,6 +98,9 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
 36. Omit the dialog ID or document generation. Verify that Browser blocks answers until **Refresh** retrieves an identified request.
 37. Replace a streamed sign-in request while its answer is in transit. Verify that the replacement receives no credentials.
 38. On **This computer**, trigger a file chooser and a prompt separately. Verify both appear without a manual refresh.
+    - Answer a `prompt()` of the page with a text, then with an empty text, then with **Cancel**.
+      Verify that the page receives the text, an empty string and `null`.
+    - Repeat the first answer for a `prompt()` in an iframe of the same origin.
 39. Hide the window. Trigger another prompt and reopen the window. Verify that the prompt appears and control stays unchanged.
 
 **Links, selection and downloads on streamed pages**

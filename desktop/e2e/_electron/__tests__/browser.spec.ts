@@ -973,6 +973,7 @@ test.describe("A page that the app hosts", () => {
       await answer(leaving, "Leave");
       await expect.poll(title).toBe("notes");
       expect(count("GET /notes")).toBe(2);
+      await desktopPageOnScreen(product, tab, "/notes");
 
       // Chromium asks only for a page that the operator used.
       await clickPage(desktop, page, "input");
@@ -1041,12 +1042,11 @@ test.describe("A page that the app hosts", () => {
       await runtime.requestJSON(pagePath, { method: "DELETE" });
       await expect(product.locator(`[data-browser-guest="${tab}"]`)).toHaveCount(0);
       await expect(dialog).toHaveCount(0);
-      expect(
-        await desktop.app.evaluate(
-          ({ webContents }, id) => webContents.fromId(id) === undefined,
-          page
+      await expect
+        .poll(() =>
+          desktop.app.evaluate(({ webContents }, id) => webContents.fromId(id) === undefined, page)
         )
-      ).toBe(true);
+        .toBe(true);
       expect(
         await desktop.app.evaluate(
           () => (globalThis as unknown as { nativeBoxes: unknown[] }).nativeBoxes
