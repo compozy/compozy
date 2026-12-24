@@ -230,7 +230,8 @@ func changedCertificate() error {
 
 func (c *certificateChallenge) currentLocked(t *liveTab, id string) bool {
 	return c != nil && t.nav.certificates.challenge == c && c.life == t.info.Life && c.navigation == t.info.NavigationID &&
-		t.values.Scrub(c.url) == t.nav.retryURL && c.details.ChallengeID == id && id != "" &&
+		t.values.Scrub(c.url) == t.nav.retryURL && c.details.ChallengeID == id &&
+		id != "" &&
 		c.details.Trustable &&
 		t.info.LoadError != nil &&
 		t.info.LoadError.Certificate == &c.details &&

@@ -22,10 +22,11 @@ type castFrame struct {
 }
 
 type tabCast struct {
-	mu      sync.Mutex
-	ready   chan struct{}
-	lastAck time.Time
-	pending *castFrame
+	session, minimum int
+	mu               sync.Mutex
+	ready            chan struct{}
+	lastAck          time.Time
+	pending          *castFrame
 
 	readers     sync.RWMutex
 	subscribers map[*Stream]headless.ScreencastOptions
@@ -114,10 +115,20 @@ func (s *Stream) setCasting(ctx context.Context, active bool) error {
 	if len(c.subscribers) > 0 && !c.needsStart(next) {
 		return nil
 	}
+	return t.restartCastLocked(ctx, next)
+}
+
+func (t *liveTab) restartCastLocked(ctx context.Context, next headless.ScreencastOptions) error {
+	c := &t.hub.cast
 	if c.cancel != nil {
 		c.cancel()
 		<-c.done
 		c.cancel = nil
+		c.minimum = max(c.minimum, c.session) + 1
+		c.pending = nil
+		for stream := range c.subscribers {
+			stream.latest.Store(nil)
+		}
 		if err := headless.StopScreencast(ctx, t.driver); err != nil {
 			t.hub.failCast(t.media.life)
 			return err
@@ -139,6 +150,7 @@ func (s *Stream) setCasting(ctx context.Context, active bool) error {
 		t.hub.failCast(t.media.life)
 		return err
 	}
+	c.minimum = max(1, c.minimum)
 	c.cancel = cancel
 	c.options = next
 	c.lastAck = time.Time{}
@@ -173,18 +185,22 @@ func (t *liveTab) deliverCast(ctx context.Context, e CDPEvent) error {
 	c := &t.hub.cast
 	received := time.Now()
 	rev, available := t.media.viewport.castRevision()
-	gen := t.control.Refs().annotationSequence()
+	gen, painted := t.streamStamp()
 	pic, err := headless.DecodeScreencastFrame(e.Params)
 	if err != nil {
 		return err
 	}
+	if pic.Session < c.minimum || pic.Session < c.session {
+		return nil
+	}
+	c.session = pic.Session
 	info := t.snapshot()
 	vp := info.pageViewport()
 	current := pic.Metadata.DeviceWidth == 0 ||
 		math.Abs(pic.Metadata.DeviceWidth-float64(vp.Width)) <= 1 &&
 			math.Abs(pic.Metadata.DeviceHeight-float64(vp.Height)) <= 1
 	c.pending = nil
-	if current && available && !info.Loading && !t.vault.Tainted(t.id) && !info.VaultTainted {
+	if current && available && painted && !t.vault.Tainted(t.id) && !info.VaultTainted {
 		c.pending = &castFrame{
 			received:   received,
 			data:       pic.Data,

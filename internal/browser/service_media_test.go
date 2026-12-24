@@ -1444,3 +1444,120 @@ func TestBrowserMediaEvents(t *testing.T) {
 		},
 	)
 }
+
+func TestStreamDocumentPaint(t *testing.T) {
+	t.Parallel()
+	for _, masked := range []bool{false, true} {
+		for _, oldFirst := range []bool{false, true} {
+			t.Run(
+				fmt.Sprintf("Should fence equal-size frames with mask=%t and old first=%t", masked, oldFirst),
+				func(t *testing.T) {
+					t.Parallel()
+					synctest.Test(t, func(t *testing.T) {
+						ctx := t.Context()
+						calls := &servicePage{}
+						s := testInputStream(t, AttachOperate, calls)
+						tab := s.tab
+						tab.hub.viewers[s.viewer] = struct{}{}
+						s.window.SetPageInfo(true)
+						tab.info.Runtime = RuntimeHeadless
+						tab.info.Loading = true
+						tab.info.VaultTainted = masked
+						if masked {
+							tab.vault.set(tab.id, vaultTab{refs: []string{"fixture"}})
+						}
+						requireOK(t, s.setCasting(ctx, true))
+						defer func() { requireOK(t, s.setCasting(ctx, false)) }()
+						c := &tab.hub.cast
+						c.session = 4
+						var commit pageEvent
+						commit.Frame.ID = "root"
+						commit.Frame.LoaderID = "next"
+						commit.Frame.URL = "https://example.org/"
+						requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+						if c.minimum != 5 {
+							t.Fatalf("minimum session = %d", c.minimum)
+						}
+						frame := func(session int) CDPEvent {
+							return CDPEvent{
+								Method: headless.ScreencastFrameEvent,
+								Params: fmt.Appendf(
+									nil,
+									`{"data":"raw","sessionId":%d,"metadata":{"deviceWidth":1280,"deviceHeight":800}}`,
+									session,
+								),
+							}
+						}
+						calls.resetMethods()
+						order := []int{5, 4}
+						if oldFirst {
+							slices.Reverse(order)
+						}
+						for _, session := range order {
+							requireOK(t, tab.deliverCast(ctx, frame(session)))
+						}
+						if got := calls.recordedMethods(); !slices.Equal(got, []string{"Page.screencastFrameAck"}) ||
+							s.latest.Load() != nil {
+							t.Fatalf("prepaint calls = %v", got)
+						}
+						requireOK(
+							t,
+							tab.lifecycleEvent(
+								CDPEvent{Params: []byte(`{"frameId":"root","loaderId":"prior","name":"firstPaint"}`)},
+							),
+						)
+						time.Sleep(2 * time.Second)
+						messages, err := s.Next(ctx, time.Now())
+						requireOK(t, err)
+						if len(messages) != 1 || string(messages[0].Data) != `{"type":"navigation"}` ||
+							s.metrics.stills.Load() != 0 {
+							t.Fatalf("before paint: %+v", messages)
+						}
+						rev := uint64(0)
+						requireCode(
+							t,
+							s.validateFrame(inputMouse, &streamInput{Revision: &rev}),
+							ErrorCodePermissionDenied,
+						)
+						requireOK(
+							t,
+							tab.lifecycleEvent(
+								CDPEvent{Params: []byte(`{"frameId":"root","loaderId":"next","name":"firstPaint"}`)},
+							),
+						)
+						if gen, ready := tab.streamStamp(); gen != 1 || !ready || !tab.snapshot().Loading {
+							t.Fatalf("generation=%d ready=%t", gen, ready)
+						}
+						before := s.window.CaptureVersion()
+						for i := range 3 {
+							var child pageEvent
+							child.Frame.ID = fmt.Sprint(i)
+							child.Frame.ParentID = "root"
+							requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, child))
+							tab.control.Refs().Invalidate()
+						}
+						requireOK(
+							t,
+							tab.updatePageEvent(
+								CDPEvent{Method: cdpPageNavigatedWithinDocument},
+								pageEvent{FrameID: "root", URL: "https://example.org/#push"},
+							),
+						)
+						if before != s.window.CaptureVersion() {
+							t.Fatal("an iframe or pushState reset the picture")
+						}
+						requireOK(t, s.validateFrame(inputMouse, &streamInput{Revision: &rev, Generation: 1}))
+						done := make(chan error, 1)
+						go func() { done <- tab.deliverCast(ctx, frame(5)) }()
+						synctest.Wait()
+						latest := s.takePicture(time.Now())
+						if masked && latest != nil || !masked && (latest == nil || latest.generation != 1) {
+							t.Fatalf("picture after paint: %+v", latest)
+						}
+						requireOK(t, <-done)
+					})
+				},
+			)
+		}
+	}
+}
