@@ -3358,6 +3358,9 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			"a wrong value in a header",
 			`UPDATE transcript_entry_parts SET content='{"type":"text","id":123}' WHERE part_index=1 AND field=0`,
 		},
+		{"a wrong value in an inline part", `UPDATE transcript_entries SET part_count=0,
+			message_json='{"id":"reply","role":"assistant","parts":[{"type":"text","id":123,"text":"end"}]}'
+			WHERE kind='assistant'`},
 		{"two headers for one part", `INSERT INTO transcript_entry_parts (entry_key,part_index,field,sequence,content)
 			SELECT entry_key,part_index,field,sequence+1,content FROM transcript_entry_parts WHERE part_index=1 AND field=0`},
 	} {

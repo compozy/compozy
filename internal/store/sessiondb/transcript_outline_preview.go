@@ -2,15 +2,12 @@ package sessiondb
 
 import (
 	"context"
-	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/store/sessiondb/sqlcgen"
-	"github.com/compozy/compozy/internal/transcript"
 )
 
 const (
@@ -92,25 +89,18 @@ func readReplyPreview(ctx context.Context, queries *sqlcgen.Queries, key string)
 	if err != nil {
 		return "", fmt.Errorf("store: read reply %q: %w", key, err)
 	}
-	if !row.MessageJson.Valid {
-		return "", fmt.Errorf("%w: missing transcript message %q", transcript.ErrProjectionCorrupt, key)
-	}
-	// An older projection stored the complete reply in this document.
-	var message struct {
-		Parts []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"parts"`
-	}
-	if err := jsonv2.Unmarshal([]byte(row.MessageJson.String), &message, json.DefaultOptionsV1()); err != nil {
-		return "", fmt.Errorf("%w: decode message %q: %v", transcript.ErrProjectionCorrupt, key, err)
+	// An older projection stored the complete reply in this document. A complete decode rejects the
+	// same damage as TranscriptPage. Part rows do not load here.
+	message, err := projectedMessage{key: key, raw: row.MessageJson}.decode(ctx, queries)
+	if err != nil {
+		return "", err
 	}
 	var preview replyPreviewText
 	if row.PartCount == 0 {
-		for _, part := range message.Parts {
-			if part.Type == uiTextPartType {
+		for index := range message.Parts {
+			if message.Parts[index].Type == uiTextPartType {
 				preview.beginPart()
-				preview.add(part.Text)
+				preview.add(message.Parts[index].Text)
 				preview.endPart()
 			}
 		}
