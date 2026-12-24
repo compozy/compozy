@@ -15,12 +15,8 @@ import {
   type BrowserLoginImportPhase,
   type BrowserLoginImportTarget,
 } from "../lib/browser-login-import";
-import {
-  browserLoginQueries,
-  loginImportFailure,
-  operationWaits,
-} from "../lib/browser-login-queries";
 import { browserKeys } from "../lib/query-keys";
+import { browserLoginQueries, loginImportFailure, operationWaits } from "../lib/query-options";
 import type {
   BrowserLoginDestination,
   BrowserLoginImportChange,
