@@ -136,7 +136,8 @@ func TestBrowserMediaEvents(t *testing.T) {
 		}
 		s.viewer.display = displayRequest{CSSWidth: 1440, CSSHeight: 860, DPR: 2}
 		s.tab.hub.viewers[s.viewer] = struct{}{}
-		if s.tab.displayScale(s.tab.info.Viewport, 1) != 2 || s.castOptions().MaxWidth != 2880 || len(p.recordedMethods()) != 0 {
+		if s.tab.displayScale(s.tab.info.Viewport, 1) != 2 || s.castOptions().MaxWidth != 2880 ||
+			len(p.recordedMethods()) != 0 {
 			t.Fatal("The viewer changed page metrics.")
 		}
 	})

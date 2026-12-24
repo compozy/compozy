@@ -34,8 +34,12 @@ export type AddressSuggestion = SuggestionText &
   (
     | { kind: "tab"; tabId: string; icon?: string; asleep?: boolean }
     | { kind: "server" | "visit"; url: string; owner?: string }
+    /** A visited host that starts with the typed text. `completion` is the rest of its name. */
+    | { kind: "host"; url: string; owner?: string; completion: string }
     | { kind: "open" | "search" }
   );
+
+type HostSuggestion = Extract<AddressSuggestion, { kind: "host" }>;
 
 const limits = { tabs: 5, links: 4 };
 
@@ -57,12 +61,42 @@ function linkSuggestions(
     }));
 }
 
-/** A typed address goes first. A search goes last, after the places that match. */
+/** The most recent visited host that starts with the text, with or without its `www.`. */
+function hostSuggestion(
+  input: string,
+  recent: readonly AddressLink[],
+  locale: Locale
+): HostSuggestion | undefined {
+  // A completion continues the exact text of the field, so a space at an end stops it.
+  const term = input.toLowerCase();
+  for (const link of recent) {
+    const { href, host } = browserLocation(link.url);
+    const name = [host, host.replace(/^www\./, "")].find(
+      value => value.length > term.length && value.startsWith(term)
+    );
+    if (name)
+      return {
+        kind: "host",
+        id: "host",
+        title: name,
+        detail: m.browser_open({}, { locale }),
+        url: new URL("/", href).href,
+        owner: link.owner,
+        completion: name.slice(term.length),
+      };
+  }
+}
+
+/**
+ * The first item is what Enter does: a typed address, a visited host that starts with the text, or
+ * the search. The places that match follow it. `complete` is false after the operator deletes text.
+ */
 export function addressSuggestions(
   input: string,
   { tabs, servers, recent }: AddressSources,
   searchUrl?: string,
-  locale: Locale = getLocale()
+  locale: Locale = getLocale(),
+  complete = true
 ): AddressSuggestion[] {
   const text = input.trim();
   if (!text) return [];
@@ -97,13 +131,24 @@ export function addressSuggestions(
     ),
   ];
   const parsed = readAddress(text, recent);
+  if (parsed.kind === "invalid") return places;
+  const search: AddressSuggestion = {
+    kind: "search",
+    id: "search",
+    title: text,
+    detail: m.browser_search_engine_name({ engine: searchEngineName(searchUrl) }, { locale }),
+  };
   if (parsed.kind === "address") {
     const title = /^https?:/i.test(text) ? text : new URL(parsed.href).protocol + "//" + text;
-    return [{ kind: "open", id: "open", title, detail: m.browser_open({}, { locale }) }, ...places];
+    const detail = m.browser_open({}, { locale });
+    return [{ kind: "open", id: "open", title, detail }, search, ...places];
   }
-  if (parsed.kind !== "search") return places;
-  const detail = m.browser_search_engine_name({ engine: searchEngineName(searchUrl) }, { locale });
-  return [...places, { kind: "search", id: "search", title: text, detail }];
+  const host = complete ? hostSuggestion(input, recent, locale) : undefined;
+  if (!host) return [search, ...places];
+  const others = places.filter(
+    item => item.kind !== "visit" || browserLocation(item.url).href !== host.url
+  );
+  return [host, search, ...others];
 }
 
 /** Reads typed text with the hosts of the recent visits as known names. */

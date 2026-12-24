@@ -1,10 +1,11 @@
-import { useLocale } from "@compozy/i18n/react";
-import * as m from "@compozy/i18n/messages/browser";
-import { Progress, useTopbarSlot } from "@compozy/ui";
+import { useTopbarSlot } from "@compozy/ui";
+import { useBrowserControlState } from "../hooks/use-browser-control-state";
+import { useBrowserLoadStage } from "../hooks/use-browser-load-stage";
 import { BrowserPageContext, useBrowserPageFocus } from "../hooks/use-browser-page-events";
 import { ProfileActionDialog } from "./browser-page-prompts";
-import { BrowserControlBanner } from "./browser-control-banner";
+import { BrowserControlStrip } from "./browser-control-strip";
 import { BrowserWindowNotice } from "./browser-infobar";
+import { BrowserLoadProgress } from "./browser-load-progress";
 import {
   useBrowserWindow,
   useBrowserShortcuts,
@@ -18,27 +19,31 @@ import { BrowserTabDrawer } from "./browser-tab-drawer";
 
 type WindowProps = { app: BrowserWindowOptions; tab: BrowserTab };
 export function BrowserTabWindow({ app, tab }: WindowProps) {
-  const locale = useLocale();
-
   const view = useBrowserWindow(app, tab);
   const addressRef = useBrowserShortcuts(app, tab, view);
   const { page, takeControl } = useBrowserPageFocus(
     view.takeControl,
     view.desktop && view.chrome.canUseDesktop ? tab.tab_id : undefined
   );
+  const onTake = () => void takeControl();
+  const { chip, strip } = useBrowserControlState(app, tab, view, onTake);
+  const stage = useBrowserLoadStage(view.chrome.loading, view.loadAttempt);
   useTopbarSlot({
-    toolbar: <BrowserPageToolbar app={app} tab={tab} view={view} addressRef={addressRef} />,
+    toolbar: (
+      <BrowserPageToolbar
+        app={app}
+        tab={tab}
+        view={view}
+        addressRef={addressRef}
+        control={chip}
+        loadStage={stage}
+      />
+    ),
   });
   return (
     <>
-      {view.chrome.loading && (
-        <Progress
-          aria-label={m.browser_loading_page({}, { locale })}
-          value={null}
-          className="relative z-10 -mb-0.5 shrink-0 [&_[data-slot=progress-track]]:h-0.5 [&_[data-slot=progress-indicator]]:w-full motion-safe:animate-pulse"
-        />
-      )}
-      <BrowserControlBanner view={view} app={app} tab={tab} onTake={() => void takeControl()} />
+      <BrowserLoadProgress stage={stage} />
+      {strip && <BrowserControlStrip {...strip} />}
       <BrowserWindowNotice
         key={tab.runtime + ":" + tab.runtime_reason}
         tab={tab}
@@ -56,13 +61,7 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
         }
       >
         <BrowserPageContext value={view.pageEvents}>
-          <BrowserPageArea
-            app={app}
-            tab={tab}
-            view={view}
-            page={page}
-            onTake={() => void takeControl()}
-          />
+          <BrowserPageArea app={app} tab={tab} view={view} page={page} onTake={onTake} />
         </BrowserPageContext>
       </BrowserTabDrawer>
       {view.confirm && <ProfileActionDialog app={app} tab={tab} view={view} />}

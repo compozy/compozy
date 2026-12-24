@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook } from "@testing-library/react";
+import { act, fireEvent, renderHook } from "@testing-library/react";
 import { createElement, type PropsWithChildren } from "react";
 import { createDeferred } from "@/test/event-recorder";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
 import { BrowserPageContext } from "../../hooks/use-browser-page-events";
@@ -11,6 +11,7 @@ import { useBrowserTabStream } from "../../hooks/use-browser-tab-stream";
 import { browserTabFixture } from "../../mocks/browser-wire-fixtures";
 import { browserTabViewStore } from "../../stores/browser-tab-view-store";
 import { CLOSE_HOLD_MS } from "../browser-closing-pages";
+import { installBrowserInput } from "../browser-input";
 import {
   BrowserWireClient,
   type BrowserWireEvent,
@@ -182,7 +183,7 @@ describe("BrowserWireClient", () => {
       (from?.messages ?? []).filter(message => (message as { type: string }).type === "display");
     const request = { type: "display", css_width: 320, css_height: 160, dpr: 2 };
     socket?.receive(JSON.stringify({ type: "control", features: ["display", "client_features"] }));
-    expect(displays(socket)).toEqual([{ ...request, features: ["wide_window"] }]);
+    expect(displays(socket)).toEqual([{ ...request, features: ["wide_window", "page_info"] }]);
 
     // The next connection can reach an older daemon.
     socket?.close();
@@ -693,6 +694,118 @@ describe("BrowserWireClient", () => {
     // Another document has other targets, so nothing goes to it before its picture.
     socket?.receive(JSON.stringify({ type: "navigation" }));
     for (const input of [move, wheel, passive]) expect(client.send(input)).toBe(false);
+  });
+  it("ends the picture and its input for a new document, not for a new title or a load (UT-025)", async () => {
+    const { socket, onEvent, onFrame } = await connect();
+    const text = { type: "text" as const, text: "a" };
+    const drag = {
+      type: "mouse" as const,
+      action: "mouseMoved" as const,
+      button: "left",
+      buttons: 1,
+      clickCount: 0,
+      modifiers: 0,
+      x: 1,
+      y: 1,
+    };
+    const picture = async (generation: number) => {
+      socket?.receive(JSON.stringify({ type: "frame_meta", revision: 1, generation }));
+      socket?.receive(new ArrayBuffer(8));
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    const features = ["display", "resize_keys", "client_features"];
+    socket?.receive(JSON.stringify({ type: "control", features }));
+    await picture(7);
+    const paint = onFrame.mock.calls[0]?.[1] as AbortSignal;
+    for (const loading of [true, false]) {
+      client.setLoading(loading);
+      socket?.receive(JSON.stringify({ type: "page_info" }));
+      expect(onEvent).toHaveBeenLastCalledWith({ type: "page_info" });
+      expect(paint.aborted).toBe(false);
+      expect(client.send(drag)).toBe(true);
+      expect(client.send(text)).toBe(true);
+    }
+    socket?.receive(JSON.stringify({ type: "navigation" }));
+    expect(paint.aborted).toBe(true);
+    expect(client.send(drag)).toBe(false);
+    expect(client.send(text)).toBe(false);
+    await picture(8);
+    expect(client.send(text)).toBe(true);
+    expect(socket?.messages.at(-1)).toEqual({ ...text, revision: 1, generation: 8 });
+  });
+  describe("input on a page that is on screen", () => {
+    async function pageInput(platform: string, ...features: string[]) {
+      vi.spyOn(window.navigator, "platform", "get").mockReturnValue(platform);
+      const { socket } = await connect();
+      socket?.receive(JSON.stringify({ type: "control", features: ["display", ...features] }));
+      socket?.receive(new ArrayBuffer(8));
+      await vi.advanceTimersByTimeAsync(0);
+      const canvas = document.createElement("canvas");
+      vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 640, 320));
+      const proxy = document.createElement("textarea");
+      const viewport = { mode: "fill", width: 640, height: 320 };
+      const dispose = installBrowserInput(canvas, viewport, input => client.send(input), proxy);
+      onTestFinished(() => dispose());
+      const sent = () =>
+        (socket?.messages ?? []).filter(message =>
+          ["key", "mouse"].includes((message as { type: string }).type)
+        );
+      return { canvas, proxy, sent };
+    }
+    const down = { key: "ArrowDown", code: "ArrowDown" };
+    const leave = { pointerType: "mouse", clientX: 100, clientY: 320 };
+
+    it.each([
+      ["MacIntel", "mac"],
+      ["Win32", "windows"],
+      ["Linux x86_64", "linux"],
+    ])("describes each key of an operator on %s (UT-019)", async (system, platform) => {
+      const { proxy, sent } = await pageInput(system, "client_features", "key_details");
+      fireEvent.keyDown(proxy, down);
+      fireEvent.keyDown(proxy, { ...down, repeat: true });
+      fireEvent.keyDown(proxy, { key: "Shift", code: "ShiftRight", location: 2 });
+      fireEvent.keyDown(proxy, { key: "5", code: "Numpad5", location: 3 });
+      // The page keeps no key after the operator leaves it.
+      fireEvent.blur(proxy);
+      const arrow = { key: "ArrowDown", location: 0, keypad: false, platform };
+      const shift = { key: "Shift", repeat: false, location: 2, keypad: false, platform };
+      const five = { key: "5", repeat: false, location: 3, keypad: true, platform };
+      expect(sent()).toMatchObject([
+        { ...arrow, action: "rawKeyDown", repeat: false },
+        { ...arrow, action: "rawKeyDown", repeat: true },
+        { ...shift, action: "rawKeyDown" },
+        { ...five, action: "keyDown", text: "5" },
+        { ...arrow, action: "keyUp", repeat: false },
+        { ...shift, action: "keyUp" },
+        { ...five, action: "keyUp" },
+      ]);
+    });
+    it("ends the hover when the pointer leaves the page, but not after a tap", async () => {
+      const { canvas, sent } = await pageInput("MacIntel", "client_features", "pointer_left");
+      fireEvent.pointerLeave(canvas, { ...leave, pointerType: "touch" });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(sent()).toEqual([]);
+      fireEvent.pointerMove(canvas, { ...leave, clientY: 300 });
+      fireEvent.pointerLeave(canvas, leave);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(sent()).toMatchObject([{ action: "mouseMoved", buttons: 0, left: true }]);
+    });
+    it("sends no new field to a daemon with client_features only (UT-052)", async () => {
+      const { canvas, proxy, sent } = await pageInput("MacIntel", "client_features");
+      fireEvent.keyDown(proxy, { ...down, repeat: true });
+      fireEvent.pointerLeave(canvas, leave);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(sent()).toEqual([
+        {
+          type: "key",
+          action: "rawKeyDown",
+          ...down,
+          text: "",
+          windowsVirtualKeyCode: 0,
+          modifiers: 0,
+        },
+      ]);
+    });
   });
   it("keeps the painted viewport interactive when a display error arrives after repaint", async () => {
     const { socket, onStatus, onEvent, onFrame } = await connect();

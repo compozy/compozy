@@ -1,7 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
-import { addressFixtures, popupFixtures, windowChrome } from "../../mocks/browser-window-fixtures";
+import {
+  addressFixtures,
+  chipFixtures,
+  popupFixtures,
+  windowChrome,
+} from "../../mocks/browser-window-fixtures";
 import { BrowserChromeBar } from "../browser-chrome-bar";
 
 const meta: Meta<typeof BrowserChromeBar> = {
@@ -61,5 +66,28 @@ export const BlockedPopups: Story = {
 
 export const Loading: Story = { args: { loading: true } };
 
+/** The load takes more than 10 seconds. The page stays on screen. */
+export const SlowLoad: Story = {
+  args: { loading: true, load: { stage: "stalled", host: "shop.example", onStop: fn() } },
+};
+
+/** The first item is the visited host. The field shows the rest of its name as selected text. */
+export const CompletesAHost: Story = {
+  play: async ({ canvasElement }) => {
+    const input = await within(canvasElement).findByRole("combobox");
+    await userEvent.click(input);
+    await userEvent.clear(input);
+    await userEvent.type(input, "weba");
+    const page = within(canvasElement.ownerDocument.body);
+    await expect(await page.findByRole("option", { name: /webaim\.org Open/ })).toBeVisible();
+  },
+};
+
+export const AgentHasControl: Story = {
+  args: { locked: true, passive: true, control: chipFixtures.passive },
+};
+
 /** A viewer reads the address and cannot change the page. */
-export const ReadOnly: Story = { args: { viewer: true, locked: true } };
+export const ReadOnly: Story = {
+  args: { viewer: true, locked: true, control: chipFixtures.viewer },
+};

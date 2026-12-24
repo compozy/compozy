@@ -363,14 +363,25 @@ func TestBrowserService(t *testing.T) {
 			}
 			return nil
 		}
-		tab := &liveTab{manager: m, logs: NewLogBuffers("tab", values), values: values, control: NewSessionControl(fenceDriver{})}
+		tab := &liveTab{
+			manager: m,
+			logs:    NewLogBuffers("tab", values),
+			values:  values,
+			control: NewSessionControl(fenceDriver{}),
+		}
 		events, stop, err := tab.subscribeBrowser(t.Context(), monitor.Spec{Until: monitor.UntilConsoleError})
 		requireOK(t, err)
 		defer stop()
 		frame := `{"functionName":"private","url":"https://example.org/private","lineNumber":2,"columnNumber":4}`
-		raw := `{"exceptionDetails":{"exception":{"description":"Error: private"},"stackTrace":{"callFrames":[` + strings.Repeat(frame+",", 29) + frame + `]}}}`
+		raw := `{"exceptionDetails":{"exception":{"description":"Error: private"},"stackTrace":{"callFrames":[` + strings.Repeat(
+			frame+",",
+			29,
+		) + frame + `]}}}`
 		for range 2 {
-			requireOK(t, tab.handle(t.Context(), &m.cfg, CDPEvent{Method: "Runtime.exceptionThrown", Params: []byte(raw)}))
+			requireOK(
+				t,
+				tab.handle(t.Context(), &m.cfg, CDPEvent{Method: "Runtime.exceptionThrown", Params: []byte(raw)}),
+			)
 		}
 		result, err := tab.logs.Read(LogsRequest{})
 		requireOK(t, err)
@@ -378,7 +389,8 @@ func TestBrowserService(t *testing.T) {
 			t.Fatal(len(events), hooks, result.NextAfterSeq)
 		}
 		e := result.Entries[0]
-		if e.Source != "exception" || e.Line != 3 || e.Column != 5 || strings.Count(e.Stack, "at ") != 10 || strings.Contains(e.Text+e.Stack+e.URL, "private") {
+		if e.Source != "exception" || e.Line != 3 || e.Column != 5 || strings.Count(e.Stack, "at ") != 10 ||
+			strings.Contains(e.Text+e.Stack+e.URL, "private") {
 			t.Fatal(e)
 		}
 	})

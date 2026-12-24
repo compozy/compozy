@@ -734,63 +734,97 @@ func TestBrowserMenuSelection(t *testing.T) {
 }
 
 func TestBrowserInteractions(t *testing.T) {
-	t.Run("Should report exceptions and blocked CORS once and keep a missing image in network logs", func(t *testing.T) {
-		t.Parallel()
-		m, a, _ := chromiumService(t)
-		remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "ok") }))
-		defer remote.Close()
-		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/" {
-				http.NotFound(w, r)
-				return
-			}
-			fmt.Fprint(w, "<title>Evidence</title>")
-		}))
-		defer site.Close()
-		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-		defer cancel()
-		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
-		requireOK(t, err)
-		events, stop, err := m.SubscribeBrowser(ctx, monitor.Spec{SessionID: a.ID, WorkspaceID: a.WorkspaceID, ProfileID: a.ProfileID, BrowserTabID: tab.TabID, Until: monitor.UntilConsoleError})
-		requireOK(t, err)
-		defer stop()
-		_, err = m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{Expression: `setTimeout(()=>{throw Error("timer")},0)`})
-		requireOK(t, err)
-		select {
-		case event := <-events:
-			if event.Condition != monitor.UntilConsoleError {
-				t.Fatal(event)
-			}
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		}
-		stop()
-		_, err = m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{Expression: fmt.Sprintf(`void (Promise.reject(Error("rejected")),fetch(%q).catch(()=>{}),new Image().src="/missing")`, remote.URL)})
-		requireOK(t, err)
-		live, err := m.lookup(ctx, a, tab.TabID)
-		requireOK(t, err)
-		requireOK(t, live.until(ctx, func() (bool, error) {
-			logs, err := m.Logs(ctx, a, tab.TabID, LogsRequest{})
-			if err != nil {
-				return false, err
-			}
-			counts := map[string]int{}
-			for _, e := range logs.Entries {
-				if e.Level == eventError {
-					counts[e.Source]++
+	t.Run(
+		"Should report exceptions and blocked CORS once and keep a missing image in network logs",
+		func(t *testing.T) {
+			t.Parallel()
+			m, a, _ := chromiumService(t)
+			remote := httptest.NewServer(
+				http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "ok") }),
+			)
+			defer remote.Close()
+			site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/" {
+					http.NotFound(w, r)
+					return
 				}
-				if e.Kind == logNetwork && e.Status == 404 && strings.HasSuffix(e.URL, "/missing") {
-					counts["missing"]++
+				fmt.Fprint(w, "<title>Evidence</title>")
+			}))
+			defer site.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+			requireOK(t, err)
+			events, stop, err := m.SubscribeBrowser(
+				ctx,
+				monitor.Spec{
+					SessionID:    a.ID,
+					WorkspaceID:  a.WorkspaceID,
+					ProfileID:    a.ProfileID,
+					BrowserTabID: tab.TabID,
+					Until:        monitor.UntilConsoleError,
+				},
+			)
+			requireOK(t, err)
+			defer stop()
+			_, err = m.Evaluate(
+				ctx,
+				a,
+				tab.TabID,
+				EvaluateRequest{Expression: `setTimeout(()=>{throw Error("timer")},0)`},
+			)
+			requireOK(t, err)
+			select {
+			case event := <-events:
+				if event.Condition != monitor.UntilConsoleError {
+					t.Fatal(event)
 				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
 			}
-			return counts["exception"] == 1 && counts["rejection"] == 1 && counts["security"] == 1 && counts["missing"] == 1 && len(counts) == 4, nil
-		}))
-	})
+			stop()
+			_, err = m.Evaluate(
+				ctx,
+				a,
+				tab.TabID,
+				EvaluateRequest{
+					Expression: fmt.Sprintf(
+						`void (Promise.reject(Error("rejected")),fetch(%q).catch(()=>{}),new Image().src="/missing")`,
+						remote.URL,
+					),
+				},
+			)
+			requireOK(t, err)
+			live, err := m.lookup(ctx, a, tab.TabID)
+			requireOK(t, err)
+			requireOK(t, live.until(ctx, func() (bool, error) {
+				logs, err := m.Logs(ctx, a, tab.TabID, LogsRequest{})
+				if err != nil {
+					return false, err
+				}
+				counts := map[string]int{}
+				for _, e := range logs.Entries {
+					if e.Level == eventError {
+						counts[e.Source]++
+					}
+					if e.Kind == logNetwork && e.Status == 404 && strings.HasSuffix(e.URL, "/missing") {
+						counts["missing"]++
+					}
+				}
+				return counts["exception"] == 1 && counts["rejection"] == 1 && counts["security"] == 1 &&
+					counts["missing"] == 1 &&
+					len(counts) == 4, nil
+			}))
+		},
+	)
 	t.Run("Should return an actionable dialog reference only for a covered target", func(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			fmt.Fprint(w, `<button id="buy">Buy</button><div role="dialog" aria-label="Preferences" style="position:fixed;inset:0;background:white" onclick="this.remove()">Settings</div>`)
+			fmt.Fprint(
+				w,
+				`<button id="buy">Buy</button><div role="dialog" aria-label="Preferences" style="position:fixed;inset:0;background:white" onclick="this.remove()">Settings</div>`,
+			)
 		}))
 		defer site.Close()
 		ctx := t.Context()
@@ -798,7 +832,9 @@ func TestBrowserInteractions(t *testing.T) {
 		requireOK(t, err)
 		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: actionClick, Selector: "#buy"})
 		e, ok := errors.AsType[*Error](err)
-		if !ok || e.Code != ErrorCodeStaleRef || e.Cause != "target_covered" || e.Cover == nil || e.Cover.Role != "dialog" || e.Cover.Name != "Preferences" {
+		if !ok || e.Code != ErrorCodeStaleRef || e.Cause != "target_covered" || e.Cover == nil ||
+			e.Cover.Role != "dialog" ||
+			e.Cover.Name != "Preferences" {
 			t.Fatal(err)
 		}
 		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: actionClick, Ref: e.Cover.Ref})

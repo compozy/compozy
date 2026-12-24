@@ -215,7 +215,13 @@ func (p *Pool) acquire(ctx context.Context, key Profile, path string, cfg Launch
 	}
 }
 
-func (p *Pool) start(ctx context.Context, key Profile, path string, disableSandbox bool, density int) (*process, error) {
+func (p *Pool) start(
+	ctx context.Context,
+	key Profile,
+	path string,
+	disableSandbox bool,
+	density int,
+) (*process, error) {
 	dir := p.ProfileDir(key)
 	if key.Ephemeral {
 		temp, err := os.MkdirTemp("", "compozy-chromium-")

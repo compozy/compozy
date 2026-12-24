@@ -18,7 +18,7 @@ import {
 } from "../fixtures/browser-agent";
 import {
   installStreamTrace,
-  lastPaintedStep,
+  lastPaintedPicture,
   setStreamConditions,
   streamTracePage,
   traceReferenceScroll,
@@ -939,6 +939,126 @@ test.describe("Browser of a session", () => {
       await appPage.keyboard.press("ControlOrMeta+Shift+T");
       await expect(tab(search)).toHaveAttribute("aria-selected", "true");
     });
+
+    // Browser quality: the toolbar around a page that the operator uses.
+    test.describe("control, load and address", () => {
+      // E2E-004
+      test("keeps a page with an endless request usable, and Stop ends the load", async ({
+        appPage,
+        runtime,
+      }) => {
+        const endless = createDeferred<string>();
+        site.serve("/home", browserRowPage(blue));
+        site.serve(
+          "/slow",
+          browserRowPage(
+            green,
+            `<button onclick="document.title = 'Clicked'">Click</button>`,
+            `<img src="/endless" alt="">`
+          )
+        );
+        site.serve("/endless", endless.promise);
+        const workspaceId = await openProject(appPage, runtime);
+        const tabId = await openOperatorPage(runtime, workspaceId, "/home");
+        const browser = await showWorkspacePage(appPage, runtime, tabId);
+        await browserPageOnScreen(browser, blue);
+        const address = browser.getByRole("combobox", { name: "Address" });
+        await address.fill(site.url("/slow"));
+        await address.press("Enter");
+
+        await clickBrowserRow(await browserPageOnScreen(browser, green), 0);
+        await expect(browserStripTab(browser, tabId)).toContainText("Clicked");
+        const stalled = browser
+          .getByRole("status")
+          .filter({ hasText: `Still loading ${new URL(site.url("/")).host}` });
+        await expect(stalled).toBeVisible({ timeout: 20_000 });
+        await expect(browser.getByText("This page could not load")).toHaveCount(0);
+        await browser.getByRole("button", { name: "Stop", exact: true }).last().click();
+        await expect(stalled).toHaveCount(0);
+        await expect(browser.getByRole("button", { name: "Reload", exact: true })).toBeEnabled();
+        await browserPageOnScreen(browser, green);
+        endless.resolve("");
+      });
+
+      // E2E-005
+      test("keeps the bounds of the page when control changes", async ({ appPage, runtime }) => {
+        site.serve("/checkout", browserRowPage(blue));
+        const { browser, conversation, subagent, tabId } = await openReviewedSession(
+          appPage,
+          runtime,
+          "/checkout"
+        );
+        await conversation.getByRole("button", { name: /^Browser, 1 tab/ }).click();
+        const area = (await browserPageOnScreen(browser, blue)).locator("..");
+        const free = await area.boundingBox();
+        expect(free).not.toBeNull();
+        const take = browser.getByRole("button", { name: "Take control", exact: true });
+        const giveBack = browser.getByRole("button", { name: "Return to agent", exact: true });
+
+        toolOutput(await subagent.call("control", { tab_id: tabId, action: "take" }));
+        await expect(take).toBeVisible();
+        expect(await area.boundingBox()).toEqual(free);
+        await take.click();
+        await expect(giveBack).toBeVisible();
+        expect(await area.boundingBox()).toEqual(free);
+        await giveBack.click();
+        await expect(giveBack).toHaveCount(0);
+        expect(await area.boundingBox()).toEqual(free);
+        toolOutput(await subagent.call("control", { tab_id: tabId, action: "take" }));
+        await expect(take).toBeVisible();
+        toolOutput(await subagent.call("control", { tab_id: tabId, action: "release" }));
+        await expect(take).toHaveCount(0);
+        expect(await area.boundingBox()).toEqual(free);
+      });
+
+      // E2E-006
+      test("searches for the typed text and leaves a matching tab where it is", async ({
+        appPage,
+        runtime,
+      }) => {
+        const { config } = await runtime.requestJSON<{
+          config: Record<string, unknown> & { browser: Record<string, unknown> };
+        }>("/api/settings/general");
+        await runtime.requestJSON("/api/settings/general", {
+          method: "PATCH",
+          body: JSON.stringify({
+            config: {
+              ...config,
+              browser: {
+                ...config.browser,
+                search_engine: "custom",
+                custom_search_url: site.url("/find?q=%s"),
+              },
+            },
+          }),
+        });
+        site.serve("/home", browserRowPage(blue));
+        site.serve("/find?q=react", browserRowPage(green));
+        site.serve("/docs", `<script>document.title = "React docs"</script>`);
+        const workspaceId = await openProject(appPage, runtime);
+        const tabId = await openOperatorPage(runtime, workspaceId, "/home");
+        const docs = await openOperatorPage(runtime, workspaceId, "/docs");
+        const browser = await showWorkspacePage(appPage, runtime, tabId);
+        await browserPageOnScreen(browser, blue);
+        await expect(browserStripTab(browser, docs)).toContainText("React docs");
+
+        const address = browser.getByRole("combobox", { name: "Address" });
+        await address.click();
+        await address.press("ControlOrMeta+a");
+        await address.pressSequentially("react");
+        const options = appPage.getByRole("option");
+        await expect(options.first()).toHaveAccessibleName(/^react Search/);
+        await expect(options.nth(1)).toHaveAccessibleName(/^React docs .*Switch to tab$/);
+        await address.press("Enter");
+        await browserPageOnScreen(browser, green);
+        await expect(address).toHaveValue(site.url("/find?q=react"));
+        await expect(browserStripTab(browser, tabId).getByRole("tab")).toHaveAttribute(
+          "aria-selected",
+          "true"
+        );
+        await expect(browserStripTab(browser, docs)).toContainText("React docs");
+      });
+    });
   });
 });
 
@@ -1122,6 +1242,42 @@ test.describe("Streamed browser scale and motion", () => {
     return { workspaceId, browsers, show };
   }
 
+  // E2E-001 of Browser Quality (US-001). The canvas can scale a small picture, so this reads the
+  // pictures and not the canvas.
+  test.describe("page of an agent", () => {
+    const agentName = "browser-shopper";
+    test.use({ runtimeOptions: browserAgentRuntimeOptions(agentName) });
+
+    test("has the density of the display before and during a scroll", async ({
+      appPage,
+      runtime,
+    }) => {
+      const { workspaceId } = await projectBrowsers(appPage, runtime);
+      await installStreamTrace(appPage);
+      site.serve("/report", streamTracePage(green));
+      const agent = await startBrowserAgent(appPage, runtime, workspaceId, agentName);
+      try {
+        await agent.open(site.url("/report"));
+        await agent.window.getByRole("button", { name: /^Browser, 1 tab/ }).click();
+        const browser = sessionBrowser(appPage, workspaceId, agent.sessionId);
+        const page = await browserPageOnScreen(browser, green);
+        const pane = await page.evaluate(element => {
+          const { width, height } = element.getBoundingClientRect();
+          return { width: width * devicePixelRatio, height: height * devicePixelRatio };
+        });
+        const picture = await lastPaintedPicture(appPage);
+        expect(Math.abs((picture?.width ?? 0) - pane.width)).toBeLessThanOrEqual(2);
+        expect(Math.abs((picture?.height ?? 0) - pane.height)).toBeLessThanOrEqual(2);
+
+        const { painted, pictureWidth } = await traceReferenceScroll(appPage);
+        expect(painted).toBeGreaterThan(0);
+        expect(pictureWidth).toEqual({ min: picture?.width, max: picture?.width });
+      } finally {
+        await agent.close();
+      }
+    });
+  });
+
   // E2E-002 of Browser Quality (US-003.EC-4).
   test("keeps the last picture while the stream connects again", async ({ appPage, runtime }) => {
     const { show } = await projectBrowsers(appPage, runtime);
@@ -1190,7 +1346,10 @@ test.describe("Streamed browser scale and motion", () => {
     await startPointerDrag(appPage, from);
     const drag = page.evaluate(async element => {
       let held = true;
-      window.addEventListener("pointerup", () => (held = false), { capture: true, once: true });
+      const release = () => {
+        held = false;
+      };
+      window.addEventListener("pointerup", release, { capture: true, once: true });
       let frames = 0;
       let blank = 0;
       while (held) {
@@ -1268,7 +1427,9 @@ test.describe("Streamed browser scale and motion", () => {
             .map(url => Number(new URL(url, site.url("/")).searchParams.get("step")))
             .at(-1) ?? 0;
         await expect.poll(pageStep).toBeGreaterThan(0);
-        await expect.poll(async () => (await lastPaintedStep(appPage)) === pageStep()).toBe(true);
+        await expect
+          .poll(async () => (await lastPaintedPicture(appPage))?.step === pageStep())
+          .toBe(true);
         if (watched) expect(await watchedPictures(appPage)).toBeGreaterThan(0);
       });
     }

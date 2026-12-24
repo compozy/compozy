@@ -256,7 +256,13 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 	})
 }
 
-func (s *Stream) frameSize(d displayRequest, info *TabSnapshot, capWidth int, masked bool, meta *wire.FrameMeta) (int, int) {
+func (s *Stream) frameSize(
+	d displayRequest,
+	info *TabSnapshot,
+	capWidth int,
+	masked bool,
+	meta *wire.FrameMeta,
+) (int, int) {
 	if !masked && d.DPR == 0 && capWidth == 0 && info.Scale <= 1 {
 		// Legacy clients request the original capture.
 		return 0, 0

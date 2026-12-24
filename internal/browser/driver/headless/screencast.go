@@ -61,7 +61,15 @@ func (d *Driver) DensityUnavailable(measured float64) bool {
 		return false
 	}
 	d.proc.densityWarning.Do(func() {
-		slog.Warn("browser.density.unavailable", "requested", d.RenderDensity(), "measured", measured, "platform", runtime.GOOS)
+		slog.Warn(
+			"browser.density.unavailable",
+			"requested",
+			d.RenderDensity(),
+			"measured",
+			measured,
+			"platform",
+			runtime.GOOS,
+		)
 	})
 	return true
 }

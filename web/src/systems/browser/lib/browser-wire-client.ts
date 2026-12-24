@@ -12,6 +12,7 @@ import { browserEventError, browserStreamError, COPY_TOO_LARGE } from "./browser
 import { BrowserStreamPicture } from "./browser-stream-picture";
 import { listenForWake, type StreamWakeSources } from "./browser-stream-wake";
 import {
+  offeredInput,
   parseBrowserEvent,
   type BrowserClientFeature,
   type BrowserFrameViewport,
@@ -60,9 +61,10 @@ export interface BrowserWireOptions {
 
 /**
  * `wide_window` needs an acknowledgment on arrival and a client that skips old pictures. The frame
- * queue and the message handler below do both.
+ * queue and the message handler below do both. With `page_info`, `navigation` names a new document
+ * only, so a new title does not end the picture and its input.
  */
-const clientFeatures: BrowserClientFeature[] = ["wide_window"];
+const clientFeatures: BrowserClientFeature[] = ["wide_window", "page_info"];
 
 export class BrowserWireClient {
   private socket?: WebSocket;
@@ -83,7 +85,8 @@ export class BrowserWireClient {
   /** Ends the wait for the next connection. */
   private resume?: () => void;
   private supportsOnScreen = false;
-  private supportsClientFeatures = false;
+  /** The features of the daemon on the present connection. */
+  private readonly offered = new Set<string>();
   private readonly picture = new BrowserStreamPicture();
   private watchdog?: ReturnType<typeof setTimeout>;
 
@@ -147,7 +150,7 @@ export class BrowserWireClient {
         css_width: display.cssWidth,
         css_height: display.cssHeight,
         theme: display.theme,
-        ...(this.supportsClientFeatures && { features: clientFeatures }),
+        ...(this.offered.has("client_features") && { features: clientFeatures }),
       });
     }
   }
@@ -182,7 +185,7 @@ export class BrowserWireClient {
     this.picture.reset();
     this.supportsDisplay = false;
     this.supportsOnScreen = false;
-    this.supportsClientFeatures = false;
+    this.offered.clear();
     this.awaitingControl = false;
     this.buttonHeld = false;
     this.displayWaits = false;
@@ -214,7 +217,9 @@ export class BrowserWireClient {
       // A reader gets no frames. The daemon checks its wheel against the page of this moment.
       (input.type === "passive_action" && input.action === "wheel" && !this.options.readOnly);
     if (pageInput && (this.paused || !this.picture.accepts(input))) return false;
-    socket.send(JSON.stringify(pageInput ? { ...input, ...this.picture.stamp(input) } : input));
+    const message = offeredInput(input, this.offered);
+    if (!message) return false;
+    socket.send(JSON.stringify(pageInput ? { ...message, ...this.picture.stamp(input) } : message));
     // Only a press on the page has a release that is sure to follow.
     if (input.type === "mouse" && input.action === "mousePressed") this.buttonHeld = true;
     return true;
@@ -231,7 +236,7 @@ export class BrowserWireClient {
     this.releaseButton();
     if (paused || !this.awaitingControl) this.send({ type: paused ? "pause" : "resume" });
   }
-  /** The daemon sends no picture while the page loads. The end of the load starts the wait for it. */
+  /** A page can load for a long time before its first picture. The end of the load starts the wait. */
   setLoading(loading: boolean) {
     if (loading === this.loading) return;
     this.loading = loading;
@@ -371,11 +376,9 @@ export class BrowserWireClient {
         const event = parseBrowserEvent(data);
         if (!event) return;
         if (event.type === "control") {
+          for (const feature of event.features ?? []) this.offered.add(feature);
           if (event.features?.includes("resize_keys")) this.picture.resizeKeys = true;
-          if (event.features?.includes("client_features")) {
-            this.supportsClientFeatures = true;
-            this.picture.resizeMotion = true;
-          }
+          if (event.features?.includes("client_features")) this.picture.resizeMotion = true;
           if (event.features?.includes("display") && !this.supportsDisplay) {
             this.supportsDisplay = true;
             if (this.dialogOpen) this.displayWaits = true;

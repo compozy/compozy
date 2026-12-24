@@ -56,7 +56,11 @@ func (s *Stream) castOptions() headless.ScreencastOptions {
 		vp := info.pageViewport()
 		width, height = vp.Width, vp.Height
 	}
-	return headless.ScreencastOptions{MaxWidth: width, MaxHeight: height, Quality: min(DefaultStreamQuality, limits.jpegQuality())}
+	return headless.ScreencastOptions{
+		MaxWidth:  width,
+		MaxHeight: height,
+		Quality:   min(DefaultStreamQuality, limits.jpegQuality()),
+	}
 }
 
 func (c *tabCast) target() headless.ScreencastOptions {
@@ -71,7 +75,8 @@ func (c *tabCast) target() headless.ScreencastOptions {
 func (c *tabCast) needsStart(next headless.ScreencastOptions) bool {
 	prev := c.options
 	return c.cancel == nil || next.Quality > prev.Quality || next.MaxWidth > prev.MaxWidth || next.MaxHeight > prev.MaxHeight ||
-		next.MaxWidth*100 < prev.MaxWidth*85 || next.MaxHeight*100 < prev.MaxHeight*85
+		next.MaxWidth*100 < prev.MaxWidth*85 ||
+		next.MaxHeight*100 < prev.MaxHeight*85
 }
 
 func (s *Stream) setCasting(ctx context.Context, active bool) error {

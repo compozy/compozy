@@ -1,5 +1,5 @@
 import { useLocale } from "@compozy/i18n/react";
-import { useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import {
   addressProblemMessage,
   browserLocation,
@@ -26,6 +26,12 @@ export interface BrowserAddressOptions {
   onEscape?: () => void;
 }
 
+/** Only a character that the operator adds at the end can bring the rest of a host. */
+function addsAtEnd({ nativeEvent, target }: ChangeEvent<HTMLInputElement>) {
+  const { inputType, isComposing } = nativeEvent as InputEvent;
+  return inputType === "insertText" && !isComposing && target.selectionEnd === target.value.length;
+}
+
 /** The suggestions, the keyboard and the error of one address field. */
 export function useBrowserAddress(options: BrowserAddressOptions, editable: boolean) {
   const { value, onValueChange, sources, searchUrl, onNavigate, onOpenTab, blurOnDone, onEscape } =
@@ -34,6 +40,7 @@ export function useBrowserAddress(options: BrowserAddressOptions, editable: bool
   const frame = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState(false);
   const [typing, setTyping] = useState(false);
+  const [completing, setCompleting] = useState(false);
   const [problem, setProblem] = useState<{ text: string; reason: AddressProblem }>();
   const [selected, setSelected] = useState("");
   // Command can keep the old option id after the first result changes. Read the mounted nodes.
@@ -41,14 +48,23 @@ export function useBrowserAddress(options: BrowserAddressOptions, editable: bool
   const [listId, setListId] = useState<string>();
 
   const items: AddressSuggestion[] =
-    typing && editable ? addressSuggestions(value, sources, searchUrl, locale) : [];
-  const active = items.find(item => item.id === selected)?.id ?? items[0]?.id;
+    typing && editable ? addressSuggestions(value, sources, searchUrl, locale, completing) : [];
+  const activeItem = items.find(item => item.id === selected) ?? items[0];
+  const active = activeItem?.id;
+  const completion = activeItem?.kind === "host" ? activeItem.completion : "";
+  // The rest of the host is in the field as selected text, so the next key replaces it.
+  useLayoutEffect(() => {
+    if (!completion) return;
+    const input = frame.current?.querySelector("input");
+    input?.setSelectionRange(value.length, value.length + completion.length);
+  }, [value, completion]);
   const reason = problem?.text === value ? problem.reason : undefined;
   const failed = Boolean(reason) && focused;
   const listed = items.length > 0;
 
-  function edit(next: string) {
+  function edit(next: string, complete: boolean) {
     onValueChange(next);
+    setCompleting(complete);
     setSelected("");
     setProblem(undefined);
     setTyping(true);
@@ -82,13 +98,15 @@ export function useBrowserAddress(options: BrowserAddressOptions, editable: bool
       setTyping(false);
       onOpenTab(item.tabId);
       finish();
-    } else if (item.kind === "server" || item.kind === "visit") {
-      open(browserLocation(item.url).href || null, item.owner);
-    } else submit();
+    } else if (item.kind === "search") {
+      open(searchAddress(item.title, searchUrl));
+    } else if (item.kind === "open") submit();
+    else open(browserLocation(item.url).href || null, item.owner);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing) return;
+    // Safari ends the composition before it sends its Enter, which keeps the code 229.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape") {
       if (listed || failed || onEscape) event.stopPropagation();
       setTyping(false);
@@ -123,10 +141,12 @@ export function useBrowserAddress(options: BrowserAddressOptions, editable: bool
       if (node) setListId(node.id);
     },
     input: {
+      value: value + completion,
       "aria-expanded": listed,
       "aria-controls": listed ? listId : undefined,
       "aria-activedescendant": listed ? activeId : undefined,
-      onChange: (event: ChangeEvent<HTMLInputElement>) => edit(event.target.value),
+      onChange: (event: ChangeEvent<HTMLInputElement>) =>
+        edit(event.target.value, addsAtEnd(event)),
       onKeyDown: handleKeyDown,
     },
     invalid: Boolean(reason),
