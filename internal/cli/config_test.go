@@ -34,18 +34,19 @@ func TestConfigCommandsMutateValidateAndInspectTempHome(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, tc := range []struct {
-			key, value string
-			wantErr    bool
+			key, value, wantErr string
 		}{
-			{"browser.stream_max_fps", "60", false},
-			{"browser.render_density", "1", false},
-			{"browser.stream_max_fps", "61", true},
-			{"browser.render_density", "3", true},
-			{"browser.remote.max_fps", "12", true},
+			{"browser.stream_max_fps", "60", ""},
+			{"browser.render_density", "1", ""},
+			{"browser.stream_max_fps", "61", "must be between 1 and 60"},
+			{"browser.render_density", "3", "must be 1 or 2"},
+			{"browser.remote.max_fps", "12", "is not supported by config set"},
 		} {
 			_, _, err := executeRootCommand(t, deps, "config", "set", "--scope", "user", tc.key, tc.value, "-o", "json")
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("config set %s %s error = %v, wantErr = %v", tc.key, tc.value, err, tc.wantErr)
+			if tc.wantErr != "" {
+				assertErrorContains(t, err, tc.wantErr)
+			} else if err != nil {
+				t.Fatalf("config set %s %s error = %v", tc.key, tc.value, err)
 			}
 		}
 		cfg, err := compozyconfig.LoadGlobalConfig(home)
