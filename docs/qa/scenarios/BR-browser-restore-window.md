@@ -92,3 +92,11 @@ Browser UX · S5 · US-005 · US-026 · E2E-011
 6. Visit another address. Confirm that **Forward** is unavailable.
 7. Repeat with an Incognito tab. Verify that it closes at the idle limit and stays closed after restart.
 8. Repeat steps 1 to 6 in the desktop app with a page on **This computer**. Restart the app and the daemon in step 5.
+
+## Restore a native session
+
+1. Start the app with an empty cookie jar and a saved session cookie. Wake a protected tab.
+2. Confirm that the first request includes the session cookie.
+3. Open a new page that requires HTTP authentication. Answer the prompt while the page loads.
+4. Restart the app. Wake that page with an empty authentication cache. Cancel the prompt and check the 401 response.
+5. Wake a saved page whose server never replies. Select **Stop**. Verify that loading ends.

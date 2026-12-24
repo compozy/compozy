@@ -46,7 +46,7 @@ type DesktopConnection struct {
 
 type DesktopTab struct {
 	CertificateError                      func(DesktopCertificate)
-	Position                              *PagePosition
+	Restores                              bool
 	Activity                              func(context.Context, DesktopActivity) error
 	Incarnation                           uint64
 	Writer                                func() ActorKind
