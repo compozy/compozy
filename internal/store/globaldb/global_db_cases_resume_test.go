@@ -66,6 +66,11 @@ func TestCaseResumedSettlement(t *testing.T) {
 		); err != nil || !changed {
 			t.Fatalf("changed=%v err=%v", changed, err)
 		}
+		if err := db.UpdateSessionState(t.Context(), store.SessionStateUpdate{
+			ID: "child", State: globalDBSessionStateStopped, UpdatedAt: at.Add(time.Hour),
+		}); err != nil {
+			t.Fatal(err)
+		}
 		snapshot, err = db.Cases().Load(t.Context(), caseID)
 		if err != nil {
 			t.Fatal(err)

@@ -9,6 +9,7 @@ import {
   type LaneChartMark,
   type LaneChartSpan,
 } from "../lane-chart";
+import { spacedLaneAxisTicks } from "../lane-chart-axis";
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 9, 12, minute)).toISOString();
 
@@ -244,6 +245,19 @@ describe("LaneChart", () => {
       screen.getByRole("button", { name: /^Dispatched: Lead to Gamma at / })
     ).not.toHaveAttribute("data-arc-count");
     expect(container.querySelectorAll('[data-slot="lane-chart-arcs"] path')).toHaveLength(2);
+  });
+
+  it("Should space long ticks by their place when a fold took one of them", () => {
+    const ticks = [0, 0.5, 0.75, 1].map(frac => ({
+      id: `t${frac}`,
+      at: frac,
+      label: "24 Dec, 16:19",
+      point: { frac, breaks: 0 },
+    }));
+
+    expect([...spacedLaneAxisTicks(ticks, 0.35)].sort()).toEqual(["t0", "t0.5", "t1"]);
+    expect([...spacedLaneAxisTicks(ticks, 0.18)].sort()).toEqual(["t0", "t0.5", "t0.75", "t1"]);
+    expect(spacedLaneAxisTicks([], 0.35).size).toBe(0);
   });
 
   it("Should show milestones as marks with their short code", () => {

@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -71,7 +72,9 @@ func settleCaseSubagent(
 	if changed == 0 {
 		return nil
 	}
-	return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: store.FormatTimestamp(at)})
+	// A repair writes the end later than the run settled, so the settlement gives the time.
+	updated := cmp.Or(sub.SettledAt.String, store.FormatTimestamp(at))
+	return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: updated})
 }
 
 func caseSubagentStatusAttempt(

@@ -111,6 +111,14 @@ func TestCaseMissingWrites(t *testing.T) {
 		if repaired := count(t, db, caseID, caseFactWriteRepaired); repaired != 1 {
 			t.Fatalf("repaired=%d, want the healthy message", repaired)
 		}
+		var updated string
+		if err := db.DB().QueryRowContext(t.Context(), `SELECT updated_at FROM cases WHERE id=?`, caseID).
+			Scan(&updated); err != nil {
+			t.Fatal(err)
+		}
+		if want := store.FormatTimestamp(at.Add(2 * time.Minute)); updated != want {
+			t.Fatalf("updated=%s, want the time of the message %s and not of its repair", updated, want)
+		}
 	})
 
 	t.Run("Should close what has nothing to write and skip a gone source", func(t *testing.T) {

@@ -167,25 +167,20 @@ func (r *caseRepair) closeFact(ctx context.Context, fact *sqlcgen.CaseFact, notA
 	if err != nil {
 		return err
 	}
-	at := store.FormatTimestamp(r.now)
 	if err := r.q.InsertCaseFact(
 		ctx,
 		sqlcgen.InsertCaseFactParams{
 			ID:     caseRepairedPrefix + fact.ID,
 			CaseID: fact.CaseID,
 			Kind:   caseFactWriteRepaired,
-			At:     at,
+			At:     store.FormatTimestamp(r.now),
 			Detail: string(detail),
 		},
 	); err != nil {
 		return err
 	}
-	updated := at
-	if notApplicable {
-		// Nothing was written, so the case keeps the time of its last update.
-		updated = ""
-	}
-	return r.q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: fact.CaseID, UpdatedAt: updated})
+	// The close is no work, so the case keeps the time of its last update. A replay that writes moves it.
+	return r.q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: fact.CaseID, UpdatedAt: ""})
 }
 
 func (r *caseRepair) subagentStatus(ctx context.Context, fact *sqlcgen.CaseFact, sourceID string) (bool, error) {

@@ -10,6 +10,7 @@ import { Button } from "../button";
 import { Slider } from "../slider";
 import {
   buildLaneAxisTicks,
+  spacedLaneAxisTicks,
   computeLaneAxisBreaks,
   laneAxisCssAt,
   placeLaneFolds,
@@ -108,8 +109,10 @@ const NO_ARCS: readonly LaneChartArc[] = [];
 const NO_MILESTONES: readonly LaneChartMilestone[] = [];
 const NO_LANES: ReadonlySet<string> = new Set();
 
-/** A tick with a date is long: a chart under 44rem has room for the first, the middle and the last one. */
+/** A tick with a date is long, so it needs this share of the axis, and more in a chart under 44rem. */
 const LONG_TICK_CHARS = 8;
+const LONG_TICK_GAP = 0.18;
+const LONG_TICK_NARROW_GAP = 0.35;
 
 function AxisRow({
   caption,
@@ -123,6 +126,8 @@ function AxisRow({
   stacks: boolean;
 }) {
   const long = ticks.some(tick => tick.label.length > LONG_TICK_CHARS);
+  const wide = long ? spacedLaneAxisTicks(ticks, LONG_TICK_GAP) : null;
+  const narrow = long ? spacedLaneAxisTicks(ticks, LONG_TICK_NARROW_GAP) : null;
   return (
     <div
       className={cn(
@@ -148,10 +153,8 @@ function AxisRow({
                 : index === ticks.length - 1
                   ? "-translate-x-full"
                   : "-translate-x-1/2",
-              long &&
-                index % 2 === 1 &&
-                index < ticks.length - 1 &&
-                "@max-[44rem]/lane-chart:hidden"
+              wide && !wide.has(tick.id) && "hidden",
+              narrow && !narrow.has(tick.id) && "@max-[44rem]/lane-chart:hidden"
             )}
             key={tick.id}
             style={{ left: laneAxisCssAt(tick.point, breakCount) }}

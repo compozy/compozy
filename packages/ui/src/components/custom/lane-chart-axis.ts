@@ -161,6 +161,24 @@ export function buildLaneAxisTicks(
   return ticks;
 }
 
+/** The ticks at least `gap` of the axis apart, always with the first and the last one. */
+export function spacedLaneAxisTicks(
+  ticks: readonly LaneAxisTick[],
+  gap: number
+): ReadonlySet<string> {
+  const first = ticks[0];
+  const last = ticks.at(-1);
+  if (!first || !last) return new Set();
+  const kept = new Set([first.id, last.id]);
+  let previous = first.point.frac;
+  for (const tick of ticks) {
+    if (tick.point.frac - previous < gap || last.point.frac - tick.point.frac < gap) continue;
+    kept.add(tick.id);
+    previous = tick.point.frac;
+  }
+  return kept;
+}
+
 /** A collapsed gap as idle time (`12m idle`, `1h 5m idle`). */
 export function formatLaneIdle(ms: number, locale = getLocale()): string {
   const mins = Math.max(1, Math.round(ms / 60_000));

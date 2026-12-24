@@ -237,7 +237,12 @@ func (l *caseAttemptLoader) applySession(row *sqlcgen.CaseAttempt, a *cases.Atte
 		return
 	}
 	if row.WholeSession != 0 || a.EndedAt == "" {
-		l.snapshot.Summary.UpdatedAt = max(l.snapshot.Summary.UpdatedAt, session.UpdatedAt)
+		updated := session.UpdatedAt
+		if a.EndedAt != "" {
+			// A session that is stopped, renamed or archived after its work ended did no more work.
+			updated = min(updated, a.EndedAt)
+		}
+		l.snapshot.Summary.UpdatedAt = max(l.snapshot.Summary.UpdatedAt, updated)
 	}
 	applyCaseSessionStatus(row, a, session, l.current[session.ID])
 	a.ProfileID, a.WorkspaceID = session.ProfileID, session.WorkspaceID
