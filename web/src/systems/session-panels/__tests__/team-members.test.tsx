@@ -26,7 +26,7 @@ import type { TeamRun, TeamTabId } from "../lib/team-run/types";
 import { CLOSED_RUN } from "../mocks/team-run/closed-run";
 import { HELPERS_RUN } from "../mocks/team-run/helpers-run";
 import { fixtureHost } from "../mocks/team-run/host";
-import { memberActions, memberSession } from "../mocks/team-run/member-details";
+import { memberActions, memberSession, removeMember } from "../mocks/team-run/member-details";
 import { TEAM_NOW } from "../mocks/team-run/members";
 import { STOPPED_RUN, WORKING_RUN } from "../mocks/team-run/runs";
 import { teamGroupOf, teamList } from "../mocks/team-run/tree";
@@ -314,6 +314,23 @@ describe("member view [UT-054]", () => {
     const field = within(screen.getByTestId("team-composer")).getByRole("textbox");
     expect(field).toHaveValue("@s1-stream ");
     expect(field).toHaveFocus();
+  });
+
+  it("Should tell once that an action of the member failed", async () => {
+    const run: TeamRun = {
+      ...WORKING_RUN,
+      members: WORKING_RUN.members.map(member => ({ ...member, actions: memberActions(member) })),
+    };
+    const { actions } = fixtureHost();
+    actions.trigger.failed({
+      actionId: removeMember("s1-stream").id,
+      failure: { kind: "failed", message: "The action failed." },
+    });
+    const { user, groups } = renderTeam(run, { actions });
+    await user.click(groups.getByRole("button", { name: "s1-stream" }));
+    const view = within(screen.getByTestId("team-member"));
+    expect(view.getAllByRole("alert")).toHaveLength(1);
+    expect(view.getByRole("alert")).toHaveTextContent("The action failed.");
   });
 
   it("Should offer no live action for a member that left", async () => {
