@@ -1074,7 +1074,7 @@ func TestHostedMCPProjectionConvergence(t *testing.T) {
 
 func reportMCPProjectionLoadOutcomes(t *testing.T, metric otlptest.Metric, want int) {
 	t.Helper()
-	totals, declines := map[string]int{}, map[string]int{}
+	totals, declines, transient := map[string]int{}, map[string]int{}, 0
 	for _, point := range metric.Points {
 		loop, _ := point.Attributes[string(telemetry.AttrMCPProjectionLoop)].(string)
 		outcome, _ := point.Attributes[string(telemetry.AttrOutcome)].(string)
@@ -1084,12 +1084,20 @@ func reportMCPProjectionLoadOutcomes(t *testing.T, metric otlptest.Metric, want 
 		if strings.HasPrefix(outcome, "declined_") {
 			declines[loop] += count
 		}
+		if loop == telemetry.MCPProjectionHostedStream && (outcome == telemetry.OutcomeProjectionDeclinedBudget ||
+			outcome == telemetry.OutcomeProjectionDeclinedBusy) {
+			transient += count
+		}
 	}
 	for _, loop := range []string{telemetry.MCPProjectionHostedStream, telemetry.MCPProjectionSessionSummary} {
-		// A hosted stream delays its next observation after a decline, so it can record fewer decisions.
-		deferred := loop == telemetry.MCPProjectionHostedStream && declines[loop] > 0
-		if totals[loop] > want || (totals[loop] < want && !deferred) {
-			t.Errorf("%s observations = %d with %d declined, want %d", loop, totals[loop], declines[loop], want)
+		// Repeated load failures delay the next observation of a hosted stream. In six waves the backoff
+		// of one bind skips at most one wave for each load failure: failures in waves 1, 2 and 4 skip 3, 5 and 6.
+		allowed := 0
+		if loop == telemetry.MCPProjectionHostedStream {
+			allowed = transient
+		}
+		if missing := want - totals[loop]; missing < 0 || missing > allowed {
+			t.Errorf("%s observations = %d, want %d with at most %d skipped", loop, totals[loop], want, allowed)
 		}
 		t.Logf("MCP projection load declines: %s %d/%d", loop, declines[loop], totals[loop])
 	}

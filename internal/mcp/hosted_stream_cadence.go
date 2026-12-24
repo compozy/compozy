@@ -91,9 +91,19 @@ func (s *HostedService) observeProjection(
 
 // hostedObservationDeferral delays the next observation of a bind after transient failures.
 type hostedObservationDeferral struct {
-	runID    string
 	failures int
 	retryAt  time.Time
+}
+
+// hostedRunIdentity names the run that a kept snapshot served. The snapshot replaces no build of
+// another run or generation.
+type hostedRunIdentity struct {
+	id         string
+	generation int64
+}
+
+func (r *hostedBindRecord) runIdentity() hostedRunIdentity {
+	return hostedRunIdentity{id: r.runID, generation: r.generation}
 }
 
 // transientObservationFailure reports a load failure, which says nothing about the inputs.
@@ -108,7 +118,7 @@ func (s *HostedService) deferredProjection(
 	record *hostedBindRecord, fence hostedProjectionFence, now time.Time,
 ) (HostedProjectionResponse, bool) {
 	entry := s.projectionCache.unversionedEntry(record.bindID)
-	if entry.deferral.failures == 0 || entry.deferral.runID != record.runID || entry.fence != fence ||
+	if entry.deferral.failures == 0 || entry.run != record.runIdentity() || entry.fence != fence ||
 		!now.Before(entry.deferral.retryAt) || !s.withinVerifiedLimit(&entry, now) {
 		return HostedProjectionResponse{}, false
 	}
@@ -116,12 +126,13 @@ func (s *HostedService) deferredProjection(
 }
 
 // deferVerifiedProjection keeps the last verified snapshot after a transient failure. It reports
-// false when that snapshot is too old or its fence moved, so the caller must build.
+// false when that snapshot is too old, or its fence or run changed, so the caller must build.
 func (s *HostedService) deferVerifiedProjection(
 	record *hostedBindRecord, fence hostedProjectionFence, now time.Time,
 ) (HostedProjectionResponse, bool) {
 	entry := s.projectionCache.unversionedEntry(record.bindID)
-	if entry.observation == nil || entry.fence != fence || !s.withinVerifiedLimit(&entry, now) {
+	if entry.observation == nil || entry.fence != fence || entry.run != record.runIdentity() ||
+		!s.withinVerifiedLimit(&entry, now) {
 		return HostedProjectionResponse{}, false
 	}
 	return entry.response, s.deferProjection(record, &entry)
@@ -131,12 +142,12 @@ func (s *HostedService) deferVerifiedProjection(
 func (s *HostedService) deferProjection(record *hostedBindRecord, snapshot *hostedUnversionedProjection) bool {
 	failures := 1
 	previous := s.projectionCache.unversionedEntry(record.bindID)
-	if previous.fence == snapshot.fence && previous.deferral.runID == record.runID {
+	if previous.fence == snapshot.fence && previous.run == record.runIdentity() {
 		failures += previous.deferral.failures
 	}
 	next := *snapshot
 	next.deferral = hostedObservationDeferral{
-		runID: record.runID, failures: failures, retryAt: s.now().Add(s.observationBackoff(failures)),
+		failures: failures, retryAt: s.now().Add(s.observationBackoff(failures)),
 	}
 	current, _ := s.storeObservedProjection(record, &next)
 	return current

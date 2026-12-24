@@ -15,6 +15,7 @@ type hostedUnversionedProjection struct {
 	builtAt     time.Time
 	response    HostedProjectionResponse
 	observation *tools.ProjectionObservation
+	run         hostedRunIdentity
 	deferral    hostedObservationDeferral
 }
 
@@ -321,7 +322,9 @@ func (s *HostedService) storeObservedProjection(
 		return false, true
 	}
 	if previous := s.projectionCache.unversionedEntry(record.bindID); !previous.builtAt.After(snapshot.builtAt) {
-		s.projectionCache.storeUnversioned(record.bindID, *snapshot)
+		stored := *snapshot
+		stored.run = record.runIdentity()
+		s.projectionCache.storeUnversioned(record.bindID, stored)
 	}
 	return true, true
 }

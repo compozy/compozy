@@ -1862,7 +1862,7 @@ func TestHostedServiceProjectionGenerationCache(t *testing.T) {
 		}
 		read("verified build", interval, 2, true)
 
-		fixture.declined.Store(true)
+		fixture.failure = context.DeadlineExceeded
 		for tick := 1; tick <= 15; tick++ {
 			var want int32
 			if slices.Contains([]int{1, 2, 4, 8}, tick) {
@@ -1881,9 +1881,76 @@ func TestHostedServiceProjectionGenerationCache(t *testing.T) {
 		}
 		read("new run", 0, 1, true)
 
-		fixture.declined.Store(false)
+		fixture.failure = nil
 		read("recovered", interval, 2, true)
 		read("unchanged after recovery", interval, 1, false)
+	})
+
+	// Invariant: the verified catalog replaces a build only for a load failure of the same registry, run and
+	// generation. Owner: hosted projection cache; canonical suite: hosted projection generations.
+	t.Run("Should build at once when the verified catalog does not cover the failed observation", func(t *testing.T) {
+		t.Parallel()
+		const sessionID = "sess-observation-build"
+		bindRun := func(runID string, generation int64) func(*testing.T, *hostedObservationFixture) {
+			return func(t *testing.T, fixture *hostedObservationFixture) {
+				t.Helper()
+				if err := fixture.service.BindRun(t.Context(), sessionID, runID, generation); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		for _, tc := range []struct {
+			name    string
+			failure error
+			change  func(*testing.T, *hostedObservationFixture)
+			build   bool
+		}{
+			{name: "Should keep it for a load failure", failure: context.DeadlineExceeded},
+			{name: "Should build for another failure", failure: errors.New("unreadable policy"), build: true},
+			{
+				name: "Should build for a new registry", failure: context.DeadlineExceeded, build: true,
+				change: func(t *testing.T, fixture *hostedObservationFixture) {
+					t.Helper()
+					fixture.registry = fixture.newRegistry(t)
+				},
+			},
+			{
+				name: "Should build for a new run", failure: context.DeadlineExceeded, build: true,
+				change: bindRun("run-2", 1),
+			},
+			{
+				name: "Should build for a new generation", failure: context.DeadlineExceeded, build: true,
+				change: bindRun("run-1", 2),
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				fixture := newHostedObservationFixture(t)
+				bind := hostedTestBind(t, fixture.service, sessionID, fixture.peer)
+				bindRun("run-1", 1)(t, fixture)
+				read := func() {
+					t.Helper()
+					fixture.now = fixture.now.Add(fixture.service.StreamRefreshInterval())
+					fixture.resolves.Store(0)
+					response, err := fixture.service.StreamSnapshot(t.Context(), bind.BindID, fixture.peer)
+					if err != nil || len(response.Tools) != 1 {
+						t.Fatalf("tools = %v, error = %v", hostedToolIDs(response.Tools), err)
+					}
+				}
+				read()
+				if fixture.resolves.Load() == 0 {
+					t.Fatal("the first read did not build the catalog")
+				}
+				if tc.change != nil {
+					tc.change(t, fixture)
+				}
+				fixture.failure = tc.failure
+				read()
+				if built := fixture.resolves.Load() != 0; built != tc.build {
+					t.Fatalf("built = %t, want %t", built, tc.build)
+				}
+			})
+		}
 	})
 
 	// Invariant: streams that wake together cannot take every read connection for their observations.
@@ -4281,11 +4348,12 @@ func (r hostedObservationPolicyResolver) ProjectionPolicyIdentity(_ context.Cont
 // hostedObservationFixture serves one native tool and controls the policy observation of each stream.
 type hostedObservationFixture struct {
 	service      *HostedService
+	registry     *tools.RuntimeRegistry
 	epoch        *ProjectionEpoch
 	peer         PeerInfo
 	now          time.Time
 	block        func()
-	declined     atomic.Bool
+	failure      error
 	observations atomic.Int32
 	resolves     atomic.Int32
 }
@@ -4296,6 +4364,16 @@ func newHostedObservationFixture(t *testing.T) *hostedObservationFixture {
 	fixture := &hostedObservationFixture{
 		epoch: NewProjectionEpoch(), peer: hostedTestPeer(executable), now: time.Now(),
 	}
+	fixture.registry = fixture.newRegistry(t)
+	fixture.service = newHostedTestServiceWithProjectionGeneration(t, executable, fixture.registry, nil)
+	fixture.service.registry = func() tools.Registry { return fixture.registry }
+	fixture.service.now = func() time.Time { return fixture.now }
+	fixture.service.projectionEpoch = fixture.epoch.Current
+	return fixture
+}
+
+func (f *hostedObservationFixture) newRegistry(t *testing.T) *tools.RuntimeRegistry {
+	t.Helper()
 	provider, err := tools.NewNativeProvider(
 		tools.BuiltinSource(), hostedRuntimeNativeTool("compozy__observed_tool", tools.RiskRead, true),
 	)
@@ -4304,16 +4382,16 @@ func newHostedObservationFixture(t *testing.T) *hostedObservationFixture {
 	}
 	resolver := hostedObservationPolicyResolver{
 		resolve: func(context.Context, tools.Scope) (tools.PolicyInputs, error) {
-			fixture.resolves.Add(1)
+			f.resolves.Add(1)
 			return tools.DefaultPolicyInputs(), nil
 		},
 		observe: func() error {
-			fixture.observations.Add(1)
-			if fixture.block != nil {
-				fixture.block()
+			f.observations.Add(1)
+			if f.block != nil {
+				f.block()
 			}
-			if fixture.declined.Load() {
-				return fmt.Errorf("read policy: %w", context.DeadlineExceeded)
+			if f.failure != nil {
+				return fmt.Errorf("read policy: %w", f.failure)
 			}
 			return nil
 		},
@@ -4324,10 +4402,7 @@ func newHostedObservationFixture(t *testing.T) *hostedObservationFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture.service = newHostedTestServiceWithProjectionGeneration(t, executable, registry, nil)
-	fixture.service.now = func() time.Time { return fixture.now }
-	fixture.service.projectionEpoch = fixture.epoch.Current
-	return fixture
+	return registry
 }
 
 type hostedPolicyResolver func(context.Context, tools.Scope) (tools.PolicyInputs, error)
