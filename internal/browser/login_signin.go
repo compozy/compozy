@@ -30,7 +30,9 @@ func (m *Manager) KeepSignIn(ctx context.Context, r LoginReceipt) error {
 		return err
 	}
 	defer s.gate.RUnlock()
-	l.mu.Lock()
+	if !l.mu.LockUntil(ctx.Done()) {
+		return ctx.Err()
+	}
 	defer l.mu.Unlock()
 	if _, ok := l.tabs[t.pageKey()]; !ok {
 		return missingTab()

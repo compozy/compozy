@@ -223,7 +223,10 @@ func (m *Manager) holdLastCheckpoint(ctx context.Context, t *liveTab) (func(), e
 	if err != nil {
 		return nil, err
 	}
-	l.mu.Lock()
+	if !l.mu.LockUntil(ctx.Done()) {
+		release()
+		return nil, ctx.Err()
+	}
 	// A driver that is still stopping cannot export the latest cookies.
 	if len(l.tabs)-len(l.closing) == 1 {
 		err = s.saveCookies(ctx, t)

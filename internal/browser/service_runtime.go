@@ -343,18 +343,18 @@ func (m *Manager) dispatchPurges(ctx context.Context) error {
 	return cfg.Desktop.Purge(ctx, rows)
 }
 
-func (m *Manager) closeRuntime() error {
+func (m *Manager) closeRuntime(ctx context.Context) error {
 	gate := &m.cfg.Runtime.state.gate
-	// Wait for active runtime operations, then release the gate before closing the relay.
-	if err := gate.Lock(context.Background()); err != nil {
-		return err
+	// Wait for active runtime operations, then release the gate before closing the relay. The relay also closes
+	// after the deadline, and that stops an operation that still uses it.
+	err := gate.Lock(ctx)
+	if err == nil {
+		gate.Unlock()
 	}
-	desktop := m.cfg.Runtime.Desktop
-	gate.Unlock()
-	if desktop == nil {
-		return nil
+	if desktop := m.cfg.Runtime.Desktop; desktop != nil {
+		err = errors.Join(err, desktop.Close())
 	}
-	return desktop.Close()
+	return err
 }
 
 func (m *Manager) CheckpointTab(ctx context.Context, a Actor, id string) error {
@@ -398,7 +398,9 @@ func (m *Manager) saveRuntime(ctx context.Context, t *liveTab, now time.Time) er
 		return err
 	}
 	defer s.gate.RUnlock()
-	l.mu.Lock()
+	if !l.mu.LockUntil(ctx.Done()) {
+		return ctx.Err()
+	}
 	defer l.mu.Unlock()
 	if _, ok := l.tabs[t.pageKey()]; !ok {
 		return nil

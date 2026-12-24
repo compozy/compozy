@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/browserdata"
@@ -2017,6 +2018,18 @@ func TestImportedLoginBrowser(t *testing.T) {
 			},
 		},
 		{
+			name: "Should take a renewed cookie out of the file for a canceled stop of the daemon", left: -1, accept: 0,
+			end: func(l *loginLab, tab string) {
+				l.close(tab)
+				l.requireRenewedInFile()
+				l.jar(profileDefault, jarHeadless).refuse(-1)
+				ctx, cancel := context.WithCancel(l.ctx)
+				cancel()
+				requireOK(l.t, l.m.Shutdown(ctx))
+				l.start()
+			},
+		},
+		{
 			name: "Should take a renewed cookie out of the file only after the record has it", left: 0, accept: -1,
 			end: func(l *loginLab, tab string) {
 				l.close(tab)
@@ -2149,5 +2162,130 @@ func (l *loginLab) requireRenewedInFile() {
 	c := l.jar(profileDefault, jarHeadless).cookie(alphaSite, "sid")
 	if c.Value != chromeTwo || c.Expires != renewedExpiry {
 		l.t.Error("A failure changed the renewed login in the browser.")
+	}
+}
+
+// slowJar is a headless jar that refuses the last step of its logins after slowJarTime.
+type slowJar struct{ testJarClient }
+
+const slowJarTime = 1500 * time.Millisecond
+
+func (slowJar) ExportCookies(ctx context.Context) ([]Cookie, error) {
+	select {
+	case <-time.After(slowJarTime):
+		return nil, os.ErrDeadlineExceeded
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestImportedLoginShutdown(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		// left is the time until the deadline of the caller. Zero is a canceled caller with no deadline.
+		left, want time.Duration
+		// hold starts another step that does not end before the shutdown.
+		hold func(*testing.T, *Manager, *ProfileLease) (release func())
+	}{
+		{
+			name: "Should give two slow jars the deadline of the caller", left: 3 * time.Second,
+			want: 2 * time.Second,
+		},
+		{
+			name: "Should give two slow jars a short time after the deadline of the caller", left: -time.Second,
+			want: 500 * time.Millisecond,
+		},
+		{
+			name: "Should not wait after the deadline for a step that holds a jar", left: 3 * time.Second,
+			want: 2 * time.Second,
+			hold: func(_ *testing.T, _ *Manager, l *ProfileLease) func() {
+				l.mu.Lock()
+				return l.mu.Unlock
+			},
+		},
+		{
+			name: "Should not wait after the fixed limit for a step that holds a jar", want: 30 * time.Second,
+			hold: func(_ *testing.T, _ *Manager, l *ProfileLease) func() {
+				l.mu.Lock()
+				return l.mu.Unlock
+			},
+		},
+		{
+			name: "Should not wait after the deadline for a runtime operation", left: 3 * time.Second,
+			want: 2 * time.Second,
+			hold: func(t *testing.T, m *Manager, _ *ProfileLease) func() {
+				t.Helper()
+				gate := m.cfg.Runtime.state.gate
+				requireOK(t, gate.RLock(t.Context()))
+				return gate.RUnlock
+			},
+		},
+		{
+			name: "Should not wait after the deadline for the close of a page", left: 3 * time.Second,
+			want: 2 * time.Second,
+			hold: func(_ *testing.T, m *Manager, _ *ProfileLease) func() {
+				closed := make(chan struct{})
+				m.cleanup.Go(func() { <-closed })
+				return func() { close(closed) }
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				jar := slowJar{testJarClient{jar: &testJar{runtime: jarHeadless}, process: make(chan struct{})}}
+				m := NewService(&ServiceConfig{
+					OpenIdleJar: func(headless.Profile) (IdleJar, bool) { return jar, true },
+				})
+				lease := func(profile string) *ProfileLease {
+					l, err := m.cfg.Runtime.state.leases.For(ProcessKey{"p", profile}, 1)
+					requireOK(t, err)
+					l.logins = newLoginJar(RuntimeHeadless, jar)
+					l.logins.held[alphaSite] = heldLogin{}
+					return l
+				}
+				// The first jar has an open page. The last page of the second jar closed before.
+				open, closed := lease(profileDefault), lease(profileAgents)
+				closed.idle = closed.logins
+				op := Actor{Kind: ActorHuman, ID: "operator", IsOperator: true, ProfileID: "p", WorkspaceID: "ws"}
+				tab := m.newLiveTab(op, "tab", OpenRequest{Runtime: RuntimeHeadless, BrowserProfile: profileDefault})
+				page := &servicePage{}
+				tab.driver, tab.control, tab.lease = page, NewSessionControl(page), open
+				tab.media.life, tab.cancel = context.WithCancel(t.Context())
+				tab.watchDone = tab.media.life.Done()
+				tab.ready, tab.opening = true, false
+				m.tabs[tab.id] = tab
+				_, err := open.Acquire(tab.pageKey(), RuntimeHeadless, false)
+				requireOK(t, err)
+				release := func() {}
+				if tc.hold != nil {
+					release = tc.hold(t, m, open)
+				}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				if tc.left == 0 {
+					cancel()
+				} else {
+					ctx, cancel = context.WithTimeout(ctx, tc.left)
+					defer cancel()
+				}
+				start := time.Now()
+				err = m.Shutdown(ctx)
+				if elapsed := time.Since(start); elapsed != tc.want {
+					t.Errorf("Shutdown time = %v, want %v", elapsed, tc.want)
+				}
+				if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("Shutdown error = %v, want only the deadline", err)
+				}
+				if got := m.cfg.Runtime.state.leases.openLogins(); got != 2 {
+					t.Errorf("open jars = %d, want 2", got)
+				}
+				if !page.isClosed() {
+					t.Error("The shutdown did not close the driver of the page.")
+				}
+				release()
+			})
+		})
 	}
 }
