@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/cdp"
@@ -76,6 +77,8 @@ func (p *PagePosition) encode() string {
 }
 
 type tabHistory struct {
+	// A replacement guest has no document behind the restored error card.
+	recovered     *TabLoadError
 	before, after []HistoryEntry
 	live          PagePosition
 	restoring     *PagePosition
@@ -262,6 +265,9 @@ func (t *liveTab) markStoppingWake(id uint64, stopping bool) {
 func (t *liveTab) stoppedPosition() historyTarget {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.info.LoadError != nil && t.info.LoadError == t.nav.history.recovered {
+		return historyTarget{url: t.nav.retryURL}
+	}
 	if !t.nav.stoppedWake {
 		return historyTarget{}
 	}
@@ -315,8 +321,84 @@ func (t *liveTab) releaseGuardedOpen(frame string) {
 	}
 }
 
+// Leave the guest at its attachment document. Only an explicit navigation
+// can issue a request for the failed address or the previous document.
+func (t *liveTab) restoreDesktopFailure(r OpenRequest) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	failure := r.desktopFailure
+	t.info.LoadError = &TabLoadError{Code: failure.Code, URL: failure.URL}
+	t.info.URL = r.URL
+	t.info.Loading = false
+	t.nav.retryURL = failure.RetryURL
+	t.nav.history.restore(r.position)
+	t.nav.history.restoring = nil
+	t.nav.history.recovered = t.info.LoadError
+	t.info.CanGoBack = (r.URL != blankURL && r.URL != failure.RetryURL) || r.position != nil && r.position.Index > 0
+	t.info.CanGoForward = r.position != nil && r.position.Index+1 < len(r.position.Entries)
+}
+
+// The guest has no live history yet. A new navigation must retain the
+// previous document as a Back entry until Chromium has a page of its own.
+func (t *liveTab) leaveRecoveredFailureLocked() {
+	h := &t.nav.history
+	if h.recovered == nil {
+		return
+	}
+	if t.info.LoadError == h.recovered && t.info.URL != t.nav.retryURL && t.info.URL != blankURL {
+		h.before = append(h.before, HistoryEntry{URL: t.info.URL, Title: t.info.Title})
+		h.live = PagePosition{}
+		h.after = nil
+	}
+	h.recovered = nil
+}
+
+func (t *liveTab) acceptRecoveryBlankLocked(method string, p pageEvent) bool {
+	if t.info.LoadError == nil || t.info.LoadError != t.nav.history.recovered {
+		return false
+	}
+	raw := p.URL
+	if method == cdpPageFrameNavigated {
+		if p.Frame.ParentID != "" {
+			return false
+		}
+		raw = p.Frame.URL
+	}
+	if raw != blankURL && !strings.HasPrefix(raw, blankURL+"#tab=") {
+		return false
+	}
+	if method == cdpPageFrameNavigated {
+		t.media.mainFrameID = p.Frame.ID
+		t.commitStreamLocked(p)
+	}
+	return true
+}
+
+func (t *liveTab) recoveredHistoryLocked(direction string) *PagePosition {
+	if t.info.LoadError == nil || t.info.LoadError != t.nav.history.recovered {
+		return nil
+	}
+	p := t.nav.history.full()
+	if !p.current(t.info.URL) {
+		p = PagePosition{Entries: []HistoryEntry{{URL: t.info.URL, Title: t.info.Title}}}
+	}
+	if direction == directionForward {
+		p.Index++
+	} else if t.info.URL == t.nav.retryURL || t.info.URL == blankURL {
+		p.Index--
+	}
+	if p.Index < 0 || p.Index >= len(p.Entries) {
+		return nil
+	}
+	return &p
+}
+
 // Chromium keeps the first request when only the caller's wait ends.
 func (t *liveTab) openDocument(ctx context.Context, r OpenRequest) error {
+	if r.desktopFailure != nil {
+		t.restoreDesktopFailure(r)
+		return nil
+	}
 	if r.position != nil && t.hasNativePosition() {
 		if guest, ok := t.driver.(interface {
 			RestorePage(context.Context, *PagePosition) error

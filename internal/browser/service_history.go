@@ -38,6 +38,10 @@ func (t *liveTab) historyEntry(
 	guard NavGuard,
 ) (historyTarget, error) {
 	t.mu.Lock()
+	if p := t.recoveredHistoryLocked(direction); p != nil {
+		t.mu.Unlock()
+		return historyTarget{saved: p}, guard.CheckURL(ctx, p.Entries[p.Index].URL, true)
+	}
 	failure := t.info.LoadError
 	blocked := direction == "back" && failure != nil && failure.Code == loadBlocked
 	t.mu.Unlock()

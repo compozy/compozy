@@ -356,6 +356,7 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 		t.endServerWaitLocked("connected")
 	}
 	t.nextNavigationLocked()
+	t.leaveRecoveredFailureLocked()
 	t.nav.stoppedWake = false
 	if t.nav.openWait != nil {
 		t.nav.openingID = t.info.NavigationID
@@ -402,6 +403,9 @@ func (t *liveTab) finishNavigation(id uint64, complete bool) {
 
 func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 	if e.SessionID != "" {
+		return
+	}
+	if t.acceptRecoveryBlankLocked(e.Method, p) {
 		return
 	}
 	switch e.Method {

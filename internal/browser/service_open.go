@@ -457,7 +457,9 @@ func (m *Manager) newLiveTab(a Actor, id string, r OpenRequest) *liveTab {
 			PendingFileChoosers: []FileChooser{},
 		},
 	}
-	t.nav.history.restore(r.position)
+	if r.desktopFailure == nil {
+		t.nav.history.restore(r.position)
+	}
 	p.apply(&t.info)
 	return t
 }

@@ -97,6 +97,7 @@ type OpenRequest struct {
 	OpenerTabID *string `json:"opener_tab_id,omitempty"`
 	// Only restoration supplies previous display settings.
 	position       *PagePosition
+	desktopFailure *TabLoadError
 	fromPage       uint64
 	placement      tabPlacement
 	origin         TabOrigin
