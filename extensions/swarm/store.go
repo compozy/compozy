@@ -54,6 +54,8 @@ type swarmStore struct {
 	panelUsage   panelUsageCache
 	usageRetries usageRetries
 	panelSearch  panelSearchCache
+	// lastTurnReads maps a turnCycle to the last unreportedTurn that it asked for.
+	lastTurnReads sync.Map
 }
 
 // lockLifecycle fences host prompt admission against lifecycle transitions. Keep it
