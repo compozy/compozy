@@ -93,12 +93,15 @@ export function PanelActionMenu({
   label,
   iconOnly = false,
   trailing,
+  notes = true,
   defaultOpen,
 }: {
   items: readonly PanelAction[];
   label: string;
   iconOnly?: boolean;
   trailing?: ReactNode;
+  /** False when the caller draws the note of each action, for example below a row of buttons. */
+  notes?: boolean;
   /** For a story: the menu is open. */
   defaultOpen?: boolean;
 }) {
@@ -153,9 +156,7 @@ export function PanelActionMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {items.map(entry => (
-        <PanelActionNote actionId={entry.id} key={entry.id} />
-      ))}
+      {notes ? items.map(entry => <PanelActionNote actionId={entry.id} key={entry.id} />) : null}
     </span>
   );
 }

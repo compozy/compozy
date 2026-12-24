@@ -2,7 +2,6 @@ import { useLocale } from "@compozy/i18n/react";
 import { cn } from "@compozy/ui";
 import { useState, type ReactNode } from "react";
 
-import { PanelBlockList } from "../../components/blocks/panel-block-view";
 import { PanelActionConfirm } from "../../components/panel-action-confirm";
 import { PanelBlockHostContext, type PanelBlockHost } from "../../contexts/panel-block-context";
 import type { TeamRun, TeamTabId } from "../../lib/team-run/types";
@@ -11,6 +10,7 @@ import { SessionPanelFrame } from "../../components/session-panel-frame";
 import { TeamHeader } from "../../components/team/team-header";
 import { TEAM_FRAME_CLASS, teamTabItem } from "../../components/team/team-tabs";
 import { fixtureHost } from "./host";
+import { SceneBlocks } from "./scene-blocks";
 
 const ignore = () => undefined;
 
@@ -23,7 +23,7 @@ export interface SceneActions {
 
 /** A host with the block renderers of the panel. An action with a confirmation opens it first. */
 function sceneHost({ confirming, failed }: SceneActions = {}): PanelBlockHost {
-  const host = fixtureHost({ renderBlocks: blocks => <PanelBlockList blocks={blocks} /> });
+  const host = fixtureHost({ renderBlocks: blocks => <SceneBlocks blocks={blocks} /> });
   const { trigger } = host.actions;
   const confirm = (action: PanelAction) => trigger.confirmRequested({ action, revision: "" });
   if (confirming) confirm(confirming);
