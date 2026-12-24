@@ -59,6 +59,24 @@ function sameDialog(dialog: PageDialog, next: PageDialog | null | undefined) {
   );
 }
 
+/** Names the request that a page waits for. Another request gives another key and a new prompt. */
+export function browserPromptKey(tab: BrowserTab) {
+  const dialog = tab.pending_dialog;
+  const chooser = tab.pending_file_choosers?.[0];
+  if (!dialog && !chooser) return;
+  const request = dialog
+    ? [
+        "dialog",
+        dialog.dialog_id,
+        dialog.document_gen,
+        dialog.type,
+        dialog.message,
+        dialog.default_prompt,
+      ]
+    : ["chooser", chooser?.chooser_id, chooser?.document_gen];
+  return JSON.stringify([tab.tab_id, tab.url, ...request]);
+}
+
 function useDialogTimeout() {
   const cancel = useRef<() => void>(undefined);
   // A dialog event refreshes the tab and unmounts the keyed prompt when it changes.
@@ -178,8 +196,15 @@ export function useBrowserPagePrompt({
     return result.ok ? undefined : "filesRefused";
   }
 
+  function isReplaced() {
+    const current = client.getQueryData<BrowserTab>(queryKey);
+    const next = current && browserPromptKey(current);
+    return next !== undefined && next !== browserPromptKey(tab);
+  }
+
   return {
     auth,
+    isReplaced,
     busy: busy || visibleFailure === "stale",
     error: visibleFailure ? failureMessages[visibleFailure]({}, { locale }) : undefined,
     answer: (form?: FormData) => void submit(() => respond(form)),

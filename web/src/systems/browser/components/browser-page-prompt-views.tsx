@@ -17,6 +17,7 @@ import {
   SelectTrigger,
   useMeasure,
 } from "@compozy/ui";
+import { useRef } from "react";
 import type { BrowserTab } from "../types";
 import { browserLocation } from "../lib/browser-address";
 import { browserFrameRect } from "../lib/browser-input";
@@ -28,7 +29,20 @@ interface PromptView {
   host: string;
   busy: boolean;
   error?: string;
+  /** Another prompt of the page takes the place of this one. */
+  isReplaced: () => boolean;
   onRefresh: () => void;
+}
+
+/**
+ * The next prompt opens in the same commit that removes this one, and the return of the focus runs
+ * after it. The focus then leaves the form that the operator must complete.
+ */
+function returnsFocus(popup: HTMLElement | null, isReplaced: () => boolean) {
+  if (isReplaced()) return false;
+  if (!popup) return true;
+  const { activeElement, body } = popup.ownerDocument;
+  return !activeElement || activeElement === body || popup.contains(activeElement);
 }
 
 function PromptError({ error, onRefresh }: Pick<PromptView, "error" | "onRefresh">) {
@@ -78,6 +92,7 @@ export function BrowserPageDialog({
   auth,
   busy,
   error,
+  isReplaced,
   onRefresh,
   answer,
 }: PromptView & {
@@ -87,6 +102,7 @@ export function BrowserPageDialog({
 }) {
   const locale = useLocale();
 
+  const popup = useRef<HTMLDivElement>(null);
   const leaving = dialog.type === "beforeunload";
   const alertOnly = dialog.type === "alert";
   const { title, description } = promptCopy(dialog, host, auth, locale);
@@ -97,7 +113,11 @@ export function BrowserPageDialog({
         if (!open && !busy) answer(alertOnly ? new FormData() : undefined);
       }}
     >
-      <DialogContent showCloseButton={false}>
+      <DialogContent
+        ref={popup}
+        finalFocus={() => returnsFocus(popup.current, isReplaced)}
+        showCloseButton={false}
+      >
         <DialogHeader>
           <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
           <DialogDescription className="max-h-48 overflow-auto wrap-anywhere whitespace-pre-wrap">
@@ -164,6 +184,7 @@ export function BrowserFileChooser({
   chooser,
   busy,
   error,
+  isReplaced,
   onRefresh,
   upload,
 }: PromptView & {
@@ -172,6 +193,7 @@ export function BrowserFileChooser({
 }) {
   const locale = useLocale();
 
+  const popup = useRef<HTMLDivElement>(null);
   const label = chooser.multiple
     ? m.browser_choose_files({}, { locale })
     : m.browser_choose_a_file({}, { locale });
@@ -182,7 +204,7 @@ export function BrowserFileChooser({
         if (!open && !busy) upload([]);
       }}
     >
-      <DialogContent>
+      <DialogContent ref={popup} finalFocus={() => returnsFocus(popup.current, isReplaced)}>
         <DialogHeader>
           <DialogTitle className="wrap-anywhere">
             {host

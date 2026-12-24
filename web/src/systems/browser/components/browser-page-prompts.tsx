@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/browser";
 import { useProfileActionScope } from "../hooks/use-browser-window-actions";
 import type { BrowserWindowOptions, BrowserWindowState } from "../hooks/use-browser-window";
 import {
+  browserPromptKey,
   useBrowserPagePrompt,
   type BrowserPagePromptOptions,
 } from "../hooks/use-browser-page-prompt";
@@ -25,21 +26,8 @@ export function BrowserPagePrompts(props: PagePromptsProps) {
   const locale = useLocale();
 
   const { tab, menu, send, onDismissMenu } = props;
-  const dialog = tab.pending_dialog;
-  const chooser = tab.pending_file_choosers?.[0];
-  if (dialog || chooser) {
-    const key = dialog
-      ? [
-          "dialog",
-          dialog.dialog_id,
-          dialog.document_gen,
-          dialog.type,
-          dialog.message,
-          dialog.default_prompt,
-        ]
-      : ["chooser", chooser?.chooser_id, chooser?.document_gen];
-    return <PendingPrompt key={JSON.stringify([tab.tab_id, tab.url, ...key])} {...props} />;
-  }
+  const key = browserPromptKey(tab);
+  if (key) return <PendingPrompt key={key} {...props} />;
   if (!menu?.options.length || !send || !onDismissMenu) return null;
   return (
     <BrowserPageOptions
@@ -63,10 +51,10 @@ export function BrowserPagePrompts(props: PagePromptsProps) {
 
 function PendingPrompt(props: PagePromptsProps) {
   const { tab, onRefresh } = props;
-  const { auth, busy, error, answer, upload } = useBrowserPagePrompt(props);
+  const { auth, busy, error, isReplaced, answer, upload } = useBrowserPagePrompt(props);
   const dialog = tab.pending_dialog;
   const chooser = tab.pending_file_choosers?.[0];
-  const view = { host: browserLocation(tab.url).host, busy, error, onRefresh };
+  const view = { host: browserLocation(tab.url).host, busy, error, isReplaced, onRefresh };
   if (dialog) {
     return <BrowserPageDialog {...view} dialog={dialog} auth={auth} answer={answer} />;
   }
