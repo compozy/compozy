@@ -3,6 +3,8 @@ package browser
 import (
 	"context"
 	"log/slog"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
@@ -122,9 +124,14 @@ func (m *Manager) sweepIdleLogins(ctx context.Context) error {
 }
 
 // openLogins counts the headless jars whose file can still have a renewed login. A jar that a step holds counts.
-func (p *ProfileLeases) openLogins() int {
-	open := 0
-	for _, l := range p.all() {
+// It never waits, so it does not know the count while another step holds the list of the leases.
+func (p *ProfileLeases) openLogins() (open int, known bool) {
+	if !p.mu.TryLock() {
+		return 0, false
+	}
+	leases := slices.Collect(maps.Values(p.profiles))
+	p.mu.Unlock()
+	for _, l := range leases {
 		if !l.mu.TryLock() {
 			open++
 			continue
@@ -134,5 +141,5 @@ func (p *ProfileLeases) openLogins() int {
 		}
 		l.mu.Unlock()
 	}
-	return open
+	return open, true
 }
