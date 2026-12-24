@@ -5,6 +5,7 @@
  */
 import type { PanelAction, PanelBlock } from "../../types";
 import type { TeamDelivery, TeamTiles, TeamUsage } from "./overview-types";
+import type { TeamTabInfo } from "./tab-types";
 
 /** The wire IDs of the root tabs. The titles are Overview, Activity, Conversation and Team. */
 export type TeamTabId = "overview" | "activity" | "messages" | "members";
@@ -372,24 +373,6 @@ export interface TeamConversation {
 export interface TeamRoster {
   run?: TeamTimeline;
   waits: readonly TeamWait[];
-}
-
-/**
- * - `ready`: the tab has its content from the current revision.
- * - `stale`: the tab has its last content while the new one loads. Its actions are disabled.
- * - `loading`: the tab has no content yet.
- * - `standard`: a required block is absent, so the standard block renderer draws the tab.
- */
-export type TeamTabStatus = "ready" | "stale" | "loading" | "standard";
-
-export interface TeamTabInfo {
-  id: TeamTabId;
-  title: string;
-  status: TeamTabStatus;
-  /** Counts only what the operator must handle. */
-  badge?: number;
-  /** New messages between members: a dot, never a number. */
-  unread: boolean;
 }
 
 /** An earlier swarm of the same lead. */

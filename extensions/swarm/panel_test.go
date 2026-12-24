@@ -593,7 +593,8 @@ func leftRowsAndSummary(tree contracts.Panel) (rows []contracts.PanelRow, summar
 
 func panelTabWasReduced(tree contracts.Panel, tab string) bool {
 	return slices.ContainsFunc(tree.Tabs, func(item contracts.PanelTab) bool {
-		return item.ID == tab && len(item.Blocks) == 1 && item.Blocks[0].ID == panelSizeNoticeID+"-"+tab
+		return item.ID == tab && len(item.Blocks) == 1 && item.Blocks[0].Role == roleNotice &&
+			item.Blocks[0].ID == panelSizeNoticeID+"-"+tab
 	})
 }
 
