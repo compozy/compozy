@@ -15,6 +15,7 @@ import (
 )
 
 const (
+	DesktopAuthEnded   = "Desktop.authEnded"
 	cdpFrameDetached   = "Page.frameDetached"
 	cdpDocumentUpdated = "DOM.documentUpdated"
 	cdpChildRemoved    = "DOM.childNodeRemoved"
@@ -215,6 +216,8 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 		cdpTargetDetachedFromTarget,
 		"Page.frameAttached", cdpChildRemoved, cdpDocumentUpdated:
 		return t.invalidateMedia(ctx, e)
+	case DesktopAuthEnded:
+		return true, t.endDesktopAuth(e)
 	case "Page.fileChooserOpened", "Page.javascriptDialogOpening", "Page.javascriptDialogClosed", "Fetch.authRequired":
 	default:
 		return false, nil
@@ -229,6 +232,10 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 		t.openChooser(ctx, e.SessionID, p)
 		return true, nil
 	}
+	return true, t.dialogEvent(ctx, e, &p)
+}
+
+func (t *liveTab) dialogEvent(ctx context.Context, e CDPEvent, p *pageEvent) error {
 	var dialog *Dialog
 	auth := ""
 	switch e.Method {
@@ -245,7 +252,7 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	t.mu.Lock()
 	if t.info.PendingDialog != nil && auth != "" && t.media.answering != t.info.PendingDialog {
 		t.mu.Unlock()
-		return true, t.driver.Call(
+		err := t.driver.Call(
 			ctx,
 			e.SessionID,
 			0,
@@ -256,6 +263,11 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 			},
 			nil,
 		)
+		if errors.Is(err, staleRef()) {
+			// The app already canceled this challenge.
+			return nil
+		}
+		return err
 	}
 	if dialog != nil {
 		dialog.DialogID = "dlg_" + rand.Text()
@@ -276,7 +288,22 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	}
 	t.unlockAndNotifyInputWait(wasWaiting)
 	t.broadcastDialog(dialog != nil && auth == "")
-	return true, nil
+	return nil
+}
+
+func (t *liveTab) endDesktopAuth(e CDPEvent) error {
+	var p pageEvent
+	if err := json.Unmarshal(e.Params, &p); err != nil {
+		return err
+	}
+	t.mu.Lock()
+	dialog := t.info.PendingDialog
+	match := dialog != nil && p.RequestID != "" && t.media.authRequest == p.RequestID
+	t.mu.Unlock()
+	if match {
+		t.finishDialogAnswer(dialog)
+	}
+	return nil
 }
 
 func (t *liveTab) sendDialogLocked(viewer *Viewer) error {
@@ -353,6 +380,14 @@ func (t *liveTab) submitDialog(
 		t.finishDialogAnswer(dialog)
 		return nil
 	}
+	if err := t.answerAuth(ctx, sid, epoch, auth, answer); err != nil {
+		return err
+	}
+	t.finishDialogAnswer(dialog)
+	return nil
+}
+
+func (t *liveTab) answerAuth(ctx context.Context, sid string, epoch uint64, auth string, answer DialogAnswer) error {
 	response := map[string]string{fieldResponse: "CancelAuth"}
 	if answer.Accept {
 		response = map[string]string{
@@ -371,9 +406,11 @@ func (t *liveTab) submitDialog(
 		map[string]any{fieldRequestID: auth, "authChallengeResponse": response},
 		nil,
 	); err != nil {
+		if errors.Is(err, staleRef()) {
+			return staleRef()
+		}
 		return failure(ErrorCodeInvalidRequest, "The browser could not answer the sign-in request.")
 	}
-	t.finishDialogAnswer(dialog)
 	return nil
 }
 

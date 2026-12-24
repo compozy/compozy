@@ -32,6 +32,7 @@ const (
 	InputLeaseLost     = "input_lease_lost"
 	HTTPAuthRequest    = "http_auth_req"
 	HTTPAuthResponse   = "http_auth_res"
+	HTTPAuthEnd        = "http_auth_end"
 
 	envelopeRelease      = "release"
 	envelopeCDPEvent     = "cdp_event"
@@ -197,7 +198,7 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 		return r.ack(ctx, &e)
 	case CertificateError, CertificateTrustResponse, InputLeaseResponse,
 		InputLeaseLost,
-		HTTPAuthRequest,
+		HTTPAuthRequest, HTTPAuthEnd,
 		"nav_guard_req",
 		envelopeHumanInput,
 		"detached",
@@ -252,12 +253,8 @@ func (r *Relay) handleGuest(ctx context.Context, frame *Envelope) error {
 		return d.leaseReplyLocked(&e)
 	case HTTPAuthRequest:
 		return d.receiveAuthLocked(ctx, &e)
-	case envelopeCDPEvent:
-		// A native challenge needs the app callback bound by http_auth_req.
-		if e.Method == "Fetch.authRequired" {
-			r.mu.Unlock()
-			return ErrStaleGuest
-		}
+	case envelopeCDPEvent, HTTPAuthEnd:
+		return d.receiveEventLocked(ctx, &e)
 	case "nav_guard_req":
 		queued := r.enqueueGuardLocked(ctx, &e)
 		r.mu.Unlock()
@@ -274,16 +271,11 @@ func (r *Relay) handleGuest(ctx context.Context, frame *Envelope) error {
 		return err
 	}
 	err = d.handleLocked(&e)
-	overflow := e.Type == envelopeCDPEvent && d.detached
 	r.mu.Unlock()
-	if overflow {
-		// A required event was lost. Retire this guest alone and keep the transport.
-		return r.send(ctx, &Envelope{Type: envelopeRelease, TabID: e.TabID, DriverGen: e.DriverGen})
-	}
 	if err != nil {
 		return err
 	}
-	if r.callbacks.Notify != nil && e.Type != envelopeCDPReply && e.Type != envelopeCDPEvent &&
+	if r.callbacks.Notify != nil && e.Type != envelopeCDPReply &&
 		e.Type != CertificateTrustResponse {
 		r.callbacks.Notify(&e)
 	}
@@ -332,8 +324,6 @@ func (d *Driver) handleLocked(e *Envelope) error {
 		}
 		delete(d.requests, e.RequestID)
 		pending.done <- reply{frame: *e}
-	case envelopeCDPEvent:
-		return d.publishEventLocked(e)
 	case "devtools":
 		if e.Open == nil {
 			return denied()

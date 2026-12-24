@@ -72,6 +72,34 @@ func (p leavePage) Call(ctx context.Context, sid string, epoch uint64, method st
 
 func TestBrowserServiceLogin(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retire only the matching expired native sign-in", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, op, _ := loginService(t)
+		tab, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, op, tab.TabID)
+		requireOK(t, err)
+		event := func(method, raw string) {
+			t.Helper()
+			_, err := live.mediaEvent(ctx, CDPEvent{Method: method, Params: json.RawMessage(raw)})
+			requireOK(t, err)
+		}
+		event("Fetch.authRequired", `{"requestId":"old"}`)
+		old := live.snapshot().PendingDialog
+		event(DesktopAuthEnded, `{"requestId":"old"}`)
+		if old == nil || live.snapshot().PendingDialog != nil {
+			t.Fatal("The expired sign-in remained open")
+		}
+		event("Fetch.authRequired", `{"requestId":"next"}`)
+		event(DesktopAuthEnded, `{"requestId":"old"}`)
+		_, err = live.actDialog(ctx, op, &DialogResponse{DialogID: old.DialogID, DocumentGen: old.DocumentGen})
+		requireCode(t, err, ErrorCodeStaleRef)
+		if next := live.snapshot().PendingDialog; next == nil || next.DialogID == old.DialogID {
+			t.Fatal("The late expiry removed the new sign-in")
+		}
+	})
+
 	t.Run("Should report a native leave decision only with page dialogs", func(t *testing.T) {
 		t.Parallel()
 		for _, want := range []string{"", "repeat_action", "continued"} {
