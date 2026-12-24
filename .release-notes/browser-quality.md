@@ -7,8 +7,8 @@ Streamed Browser pages are now sharp on high-density displays, also while you sc
 stays in place during a resize, and only a viewer on a slow link gets a lower quality for a time.
 A slow viewer no longer slows the other viewers of the same page.
 
-**Remote viewers now get up to 30 pictures each second.** With the default settings, the limit was
-12. The stream then uses more network traffic. To return to the previous limit, run
+**Remote viewers now get up to 30 pictures each second.** The previous default limit was 12, so the
+stream can use more network traffic. To return to that limit, run
 `compozy config set browser.remote.max_fps 12`.
 
 You can use a page as soon as it appears. Browser no longer covers it until every image loads:
@@ -30,13 +30,23 @@ A page that does not load now shows the cause:
 - **Local certificate.** A streamed page on `localhost` with a self-signed certificate shows its
   fingerprint and **Trust and open**. Browser asks again when the certificate changes or after you
   clear the browser profile. Agents cannot trust a certificate.
+- **Blocked page.** When a Browser rule or a hook blocks a link, **Go back** returns to the page that
+  had the link.
 
-A streamed tab now keeps up to 50 history entries and its scroll position when it sleeps or when the
-daemon restarts. **Back** and **Forward** open saved addresses again. They never send a form again.
+A tab now keeps up to 50 history entries and its scroll position when it sleeps or when CompozyOS
+restarts. Incognito tabs do not. **Back** and **Forward** open saved addresses again. They never send
+a form again.
 
 In the desktop app, two tabs of the same site keep their own zoom. A page without a background is
 white. A site can copy text, enter full screen or lock the pointer immediately after your click or
 key press, without a prompt. An agent cannot cause these actions.
+
+Questions from a page and HTTP sign-in on **This computer** now open in Browser, above the page. You
+can sign in without a streamed tab, so **Open streamed** is gone. If you select **Leave** after a
+link or a form, Browser can ask you to repeat your last action. It never sends a form again for you.
+
+While you type in the desktop app, an agent action on a page of **This computer** waits for a pause of
+two seconds. Your keys stay in the app.
 
 Agents get more precise answers. An uncaught exception or a rejected promise now appears in the
 console log with its position. A covered target names the element that covers it.
@@ -51,6 +61,9 @@ console log with its position. A covered target names the element that covers it
 - **Pixel ratio.** Streamed pages now report `devicePixelRatio` 2 and can load larger images.
 - **User agent.** Pages in Browser now see a Chromium user agent without `HeadlessChrome`, CompozyOS or
   Electron. Update a page or server rule that finds Browser by one of these names.
+- **Agent actions while you type.** An action on a page of **This computer** can now fail with
+  `browser_operator_typing`. If `retryable` is true, try again after the pause. If not, inspect the
+  page first.
 - **Console watches.** A `console_error` watch and the `browser.console_error` hook now also start for
   uncaught exceptions, rejected promises and browser errors. A watch can end earlier than before.
 - **Key names.** A `press` action with a key name that is not in the documentation still works in

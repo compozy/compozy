@@ -104,6 +104,10 @@ export function electronFixture() {
     sendInputEvent: vi.fn(),
     setZoomFactor: vi.fn(),
     setAudioMuted: vi.fn(),
+    loadURL: vi.fn(async (_url: string) => {}),
+    navigationHistory: {
+      restore: vi.fn((_options: Electron.RestoreOptions) => Promise.withResolvers<void>().promise),
+    },
     send: vi.fn(),
     setWindowOpenHandler:
       vi.fn<(handler: (request: WindowRequest) => { action: string }) => void>(),

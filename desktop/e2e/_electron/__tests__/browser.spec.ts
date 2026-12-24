@@ -8,10 +8,12 @@ import type { Page } from "@playwright/test";
 
 import {
   coverProduct,
+  desktopRuntime,
   focusProduct,
   openAgentConversation,
   prepareBrowserAgents,
   typeAtFocus,
+  waitForDesktopPages,
 } from "../browser-agents";
 import {
   choosePageMenuItem,
@@ -1006,6 +1008,46 @@ test.describe("A page that the app hosts", () => {
     } finally {
       await server.close();
     }
+  });
+
+  // The desktop part of UT-063
+  test("keeps the history of a page after the app and the daemon restart", async ({
+    launchDesktop,
+  }) => {
+    const desktop = await launchDesktop({ environment: foreground });
+    const opened = await openWorkspacePages(desktop, site, "/first");
+    const [tab = ""] = opened.pages;
+    await showDesktopPage(opened.product, opened.browser, tab, "/first");
+    const address = opened.browser.getByRole("combobox", { name: "Address", exact: true });
+    for (const pathname of ["/second", "/third"]) {
+      await address.fill(site.url(pathname));
+      await address.press("Enter");
+      await desktopPageOnScreen(opened.product, tab, pathname);
+    }
+    await opened.browser.getByRole("button", { name: "Back", exact: true }).click();
+    await desktopPageOnScreen(opened.product, tab, "/second");
+    await expect(
+      opened.browser.getByRole("button", { name: "Forward", exact: true })
+    ).toBeEnabled();
+    await desktop.closeShell();
+    await desktop.cli(["daemon", "stop"]);
+
+    const restarted = await launchDesktop({ home: desktop.home, environment: foreground });
+    const product = await restarted.product();
+    const runtime = desktopRuntime(restarted, product);
+    await waitForDesktopPages(runtime);
+    await product.goto(runtime.url(`/browser/${tab}`), { waitUntil: "domcontentloaded" });
+    await focusProduct(restarted, product);
+    const browser = appWindow(product, "browser");
+    const page = await showDesktopPage(product, browser, tab, "/second");
+    expect(
+      await restarted.app.evaluate(({ webContents }, id) => {
+        const history = webContents.fromId(id)?.navigationHistory;
+        return [history?.getActiveIndex(), history?.getAllEntries().map(({ url }) => url)];
+      }, page)
+    ).toEqual([1, ["/first", "/second", "/third"].map(pathname => site.url(pathname))]);
+    await browser.getByRole("button", { name: "Forward", exact: true }).click();
+    await desktopPageOnScreen(product, tab, "/third");
   });
 
   // E2E-012

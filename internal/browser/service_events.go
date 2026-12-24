@@ -123,25 +123,18 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 	}
 	if sid == "" {
 		if t.snapshot().Runtime == RuntimeHeadless {
-			if err := t.driver.Call(
-				ctx,
-				sid,
-				0,
-				"Page.setLifecycleEventsEnabled",
-				map[string]bool{"enabled": true},
-				nil,
-			); err != nil {
-				return err
-			}
-			if err := t.driver.Call(
-				ctx,
-				sid,
-				0,
-				"Security.setOverrideCertificateErrors",
-				map[string]bool{"override": true},
-				nil,
-			); err != nil {
-				return err
+			// Chromium refuses the certificate override until its Security domain is enabled.
+			for _, setup := range []struct {
+				method string
+				params any
+			}{
+				{"Page.setLifecycleEventsEnabled", map[string]bool{"enabled": true}},
+				{"Security.enable", nil},
+				{"Security.setOverrideCertificateErrors", map[string]bool{"override": true}},
+			} {
+				if err := t.driver.Call(ctx, sid, 0, setup.method, setup.params, nil); err != nil {
+					return err
+				}
 			}
 		}
 		if err := t.installPageEvents(ctx); err != nil {

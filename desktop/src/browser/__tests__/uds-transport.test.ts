@@ -139,6 +139,7 @@ it.skipIf(process.platform === "win32")(
         "page_dialogs",
         "http_auth",
         "hook_workspaces",
+        "page_position",
       ]);
       expect(connection.capabilities).toEqual(["input_activity", "page_open"]);
     } finally {
