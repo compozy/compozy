@@ -74,26 +74,29 @@ function frame(from: number, to: number, talk: ReadonlyMap<number, string>): Tea
   };
 }
 
-/** The answer of the program for the entries before `cursor`. */
-function page(cursor: number, size: number, talk: ReadonlyMap<number, string>): PanelPart {
-  const from = Math.max(0, cursor - size);
-  const { spans, marks } = entriesBetween(from, cursor, talk);
+/** One answer of the program. Without `next`, nothing is older. */
+function answer(
+  cursor: string,
+  from: number,
+  next: string | undefined,
+  entries: Entries
+): PanelPart {
   return {
     ref: PART,
-    cursor: String(cursor),
-    next: from === 0 ? undefined : String(from),
+    cursor,
+    next,
     blocks: [
       {
         type: "timeline",
-        range: { from: timeOf(from), to: timeOf(cursor) },
-        spans: spans.map(({ id, member, from: start, to, label }) => ({
+        range: { from: timeOf(from), to: timeOf(from + 1) },
+        spans: entries.spans.map(({ id, member, from: start, to, label }) => ({
           id,
           lane: member,
           from: start,
           to: to ?? undefined,
           label,
         })),
-        marks: marks.map(({ member, to, at, kind, number, headline }) => ({
+        marks: entries.marks.map(({ member, to, at, kind, number, headline }) => ({
           lane: member,
           to: [...to],
           at,
@@ -104,6 +107,13 @@ function page(cursor: number, size: number, talk: ReadonlyMap<number, string>): 
       },
     ],
   };
+}
+
+/** The answer of the program for the entries before `cursor`. */
+function page(cursor: number, size: number, talk: ReadonlyMap<number, string>): PanelPart {
+  const from = Math.max(0, cursor - size);
+  const next = from === 0 ? undefined : String(from);
+  return answer(String(cursor), from, next, entriesBetween(from, cursor, talk));
 }
 
 interface TabOptions {
@@ -234,6 +244,43 @@ describe("one clock over the loaded entries [UT-058]", () => {
     expect(tab.wanted()).toBe("150");
     tab.answer(page(150, 150, between));
 
+    expect(tab.wanted()).toBeUndefined();
+    expect(screen.queryByTestId("team-activity-from")).not.toBeInTheDocument();
+    expectTalk(2, 1);
+  });
+
+  it("Should load a message that a cut between two entries with the same time hides", () => {
+    // Three messages have the time of minute 99. The first frame ends at one of them, and the next
+    // frame starts at the last one. The last turn of the lead comes again in each frame.
+    const first = frame(0, 100, new Map([[99, FIRST]]));
+    const later = frame(100, 300, new Map());
+    const [known] = first.timeline.marks;
+    const sameTime = (number: number, member: string): TeamMark => ({
+      ...known!,
+      id: `message:${number}`,
+      member,
+      to: [member === FIRST ? SECOND : FIRST],
+      number,
+      headline: `Talk ${number}`,
+    });
+    const tab = renderTab(first, 100);
+
+    tab.update(
+      {
+        ...later,
+        timeline: {
+          ...later.timeline,
+          from: timeOf(99),
+          spans: [...first.timeline.spans.slice(-1), ...later.timeline.spans],
+          marks: [sameTime(1_001, FIRST)],
+        },
+        next: "tie",
+      },
+      300
+    );
+    expect(tab.wanted()).toBe("tie");
+
+    tab.answer(answer("tie", 99, "99", { spans: [], marks: [known!, sameTime(1_000, SECOND)] }));
     expect(tab.wanted()).toBeUndefined();
     expect(screen.queryByTestId("team-activity-from")).not.toBeInTheDocument();
     expectTalk(2, 1);

@@ -14,7 +14,7 @@ export const ENTRY_LIMIT = 5_000;
 interface EntryGap {
   /** Start of the newest entries. */
   from: number;
-  /** The older held entries end here. */
+  /** Time of the newest of the older held entries. */
   until: number;
   cursor: string;
 }
@@ -27,8 +27,6 @@ export interface HeldEntries {
   lanes: readonly TeamLane[];
   /** Start of the oldest held page. */
   from: number;
-  /** End of the last frame. */
-  to: number;
   /** Cursor of the page before `from`. Absent when `from` is the start of the run. */
   older?: string;
   gap?: EntryGap;
@@ -81,25 +79,44 @@ function merge(held: Entries, incoming: Entries): Entries {
 
 const NONE: Entries = { spans: [], marks: [], lanes: [] };
 
+/** Time of the newest held entry. A wait is no entry of its own, because it comes with a message. */
+function newestAt({ spans, marks }: Entries): number {
+  let turn = spans.length - 1;
+  while (turn >= 0 && spans[turn]!.kind !== "work") turn -= 1;
+  const none = Number.NEGATIVE_INFINITY;
+  return Math.max(spans[turn]?.from ?? none, marks.at(-1)?.at ?? none);
+}
+
+/**
+ * The entries from `from` reach the held ones that end at `end`. The program can cut a page between two
+ * entries with the same time. Then only a message that both have proves that nothing is missing. A turn
+ * does not, because a frame also brings the last turns of each lane.
+ */
+function reaches(held: Entries, incoming: Entries, from: number, end: number): boolean {
+  if (from !== end) return from < end;
+  const known = new Set(held.marks.flatMap(mark => (mark.at === end ? [mark.id] : [])));
+  return incoming.marks.some(mark => known.has(mark.id));
+}
+
 export function holdActivity({ timeline, next }: TeamActivity): HeldEntries {
-  return { ...merge(NONE, timeline), from: timeline.from, to: timeline.to, older: next };
+  return { ...merge(NONE, timeline), from: timeline.from, older: next };
 }
 
 /** Adds the newest frame. Its start tells if it reaches the entries that the tab has. */
 export function holdFrame(held: HeldEntries, activity: TeamActivity): HeldEntries {
   const { timeline, next } = activity;
+  const { from } = timeline;
   const entries = merge(held, timeline);
-  const to = Math.max(held.to, timeline.to);
-  // Without an older page, the frame has the full run.
-  if (next === undefined) return { ...entries, from: timeline.from, to };
-  if (held.gap || timeline.from > held.to) {
-    const until = held.gap?.until ?? held.to;
-    const reached = held.gap !== undefined && timeline.from <= held.to;
-    const gap = reached ? held.gap : { from: timeline.from, until, cursor: next };
-    return { ...entries, from: held.from, to, older: held.older, gap };
+  const end = newestAt(held);
+  // Without an older page, the frame has the full run. The first entries have nothing to reach.
+  if (next === undefined || end === Number.NEGATIVE_INFINITY) {
+    return { ...entries, from, older: next };
   }
-  if (timeline.from < held.from) return { ...entries, from: timeline.from, to, older: next };
-  return { ...entries, from: held.from, to, older: held.older };
+  if (!reaches(held, timeline, from, end)) {
+    return { ...held, ...entries, gap: { from, until: held.gap?.until ?? end, cursor: next } };
+  }
+  if (!held.gap && from < held.from) return { ...entries, from, older: next };
+  return { ...held, ...entries };
 }
 
 /** Adds the answer to `cursor`. An answer that the tab no longer waits for is ignored. */
@@ -113,13 +130,9 @@ export function holdPage(
   if (cursor !== (gap ? gap.cursor : held.older)) return held;
   const entries = merge(held, page);
   const from = Math.min(page.from ?? oldestOf(page), gap ? gap.from : held.from);
-  if (!gap) return { ...held, ...entries, from, older: next };
-  if (next === undefined) return { ...held, ...entries, from, older: undefined, gap: undefined };
-  return {
-    ...held,
-    ...entries,
-    gap: from <= gap.until ? undefined : { ...gap, from, cursor: next },
-  };
+  if (!gap || next === undefined) return { ...entries, from, older: next };
+  const closed = reaches(held, page, from, gap.until);
+  return { ...held, ...entries, gap: closed ? undefined : { ...gap, from, cursor: next } };
 }
 
 function oldestOf({ spans, marks }: TeamActivityPage): number {
