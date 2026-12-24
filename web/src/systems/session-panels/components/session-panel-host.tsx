@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import { cn, ConfirmDialog } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
-import { use } from "react";
+import { use, type ReactNode } from "react";
 
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
@@ -10,7 +10,7 @@ import type { StreamEventSource } from "@/lib/ticketed-event-source";
 import type { PanelScope } from "../adapters/session-panels-api";
 import type { PanelAttachmentSource } from "../hooks/use-panel-connection";
 import type { UsePanelActionsResult } from "../hooks/use-panel-actions";
-import { usePanelHostView } from "../hooks/use-panel-host-view";
+import { usePanelHostView, type PanelHostView } from "../hooks/use-panel-host-view";
 import { panelSignalTone } from "../lib/panel-format";
 import { hasRosterList } from "../lib/panel-member-roster";
 import { hasPanelVisualizations } from "../lib/panel-tree";
@@ -30,7 +30,7 @@ import { PanelBlockList, PanelBlockView } from "./blocks/panel-block-view";
 import { PanelBlockBoundary } from "./blocks/panel-block-states";
 import { MemberInspectorHost } from "./overview/member-inspector-host";
 import { WorkViewsContext } from "./overview/work-views";
-import { SessionPanelFrame } from "./session-panel-frame";
+import { SessionPanelFrame, type SessionPanelFrameProps } from "./session-panel-frame";
 import { SessionPanelLinksContext } from "./session-panel-links";
 import {
   PanelBlockedState,
@@ -181,107 +181,161 @@ export function PanelHostBody({
   );
 }
 
+type HostFrame = Pick<
+  SessionPanelFrameProps,
+  "title" | "icon" | "onClose" | "titleAccessory" | "className"
+>;
+
+/** The phases that have no tree to draw: the first open, and a panel that cannot open. */
+function PanelWithoutTree({
+  descriptor,
+  frame,
+  view,
+}: {
+  descriptor: PanelDescriptor;
+  frame: HostFrame;
+  view: PanelHostView;
+}) {
+  const { retry, state } = view.connection;
+  return (
+    <SessionPanelFrame {...frame}>
+      {state.phase === "opening" ? (
+        <PanelOpeningSkeleton title={descriptor.title} />
+      ) : (
+        <PanelBlockedState
+          extensionName={descriptor.extension}
+          failure={state.failure}
+          hostSupports={[...SUPPORTED_PANEL_BLOCKS, ...PANEL_HOST_CAPABILITIES]}
+          missing={state.missing}
+          onRetry={retry}
+          phase={blockedPhase(state.phase)}
+          title={descriptor.title}
+        />
+      )}
+    </SessionPanelFrame>
+  );
+}
+
+/** What the two presentations of an open tree share. */
+interface OpenPanelProps {
+  tree: PanelTree;
+  view: PanelHostView;
+  frame: HostFrame;
+  /** The program stopped. The last tree stays, and it is not active. */
+  crash?: ReactNode;
+  /** The selected tab in the standard renderer. */
+  children: ReactNode;
+}
+
+/** The standard presentation: the header block, the tabs and the blocks of the selected tab. */
+function StandardPanel({ tree, view, frame, crash, children }: OpenPanelProps) {
+  // The frame draws its header strip only when the slot has content.
+  const header =
+    crash || tree.header ? (
+      <PanelHeaderSlot
+        crash={crash}
+        header={tree.header ? <PanelBlockView block={tree.header} /> : null}
+      />
+    ) : null;
+  return (
+    <SessionPanelFrame
+      {...frame}
+      activeTab={view.currentTab?.id}
+      header={header}
+      onTabChange={view.selectTab}
+      tabs={frameTabs(view.tabs)}
+    >
+      {crash ? <PanelDimmed>{children}</PanelDimmed> : children}
+    </SessionPanelFrame>
+  );
+}
+
+/** A tree that sets the team presentation draws as a team. Each other tree draws as standard. */
+function OpenPanel(props: OpenPanelProps) {
+  const { tree, view } = props;
+  const { handlers, heldTabs } = view.connection.state;
+  const run = toTeamRun(tree, { handlers, cached: heldTabs.tabs });
+  return run ? <TeamPanelHost {...props} key={run.id} run={run} /> : <StandardPanel {...props} />;
+}
+
+/**
+ * Session activity is private to the Swarm panel. Matching another extension's tab IDs
+ * or roster hint must never grant it access to the inspector.
+ */
+function SwarmInspection({
+  scope,
+  attachment,
+  tree,
+  view,
+  children,
+}: Pick<SessionPanelHostProps, "scope" | "attachment"> &
+  Pick<OpenPanelProps, "tree" | "view" | "children">) {
+  const { state, viewSession } = view.connection;
+  // A remote panel has no client attachment: the remote daemon binds its view to this device.
+  const attached = isRemoteComputerId(scope.computerId) || Boolean(attachment.current);
+  return (
+    <MemberInspectorHost
+      scope={scope}
+      swarmId={tree.header?.id}
+      tabs={view.tabs}
+      viewSession={state.phase === "open" && attached ? viewSession : undefined}
+    >
+      {children}
+    </MemberInspectorHost>
+  );
+}
+
 /**
  * One open extension panel (US-029, US-032, US-033): the view session, the host states, the
  * block tree through the registry, and the host-drawn action confirmation.
  */
 export function SessionPanelHost({ onClose, ...props }: SessionPanelHostProps) {
   const links = use(SessionPanelLinksContext);
-  const { descriptor } = props;
+  const { descriptor, scope, attachment } = props;
   const view = usePanelHostView({
     ...props,
     blocks: SUPPORTED_PANEL_BLOCKS,
     renderBlocks: renderPanelBlocks,
     onOpenSession: links.onOpenSession,
   });
-  const { connection, tree, currentTab } = view;
-  const { state } = connection;
+  const { connection, tree } = view;
+  const { phase, snapshot } = connection.state;
   const frame = { title: descriptor.title, icon: descriptor.icon, onClose };
 
-  if (state.phase === "opening") {
-    return (
-      <SessionPanelFrame {...frame}>
-        <PanelOpeningSkeleton title={descriptor.title} />
-      </SessionPanelFrame>
-    );
-  }
-  if (!tree || BLOCKED_PHASES.has(state.phase)) {
-    return (
-      <SessionPanelFrame {...frame}>
-        <PanelBlockedState
-          extensionName={descriptor.extension}
-          failure={state.failure}
-          hostSupports={[...SUPPORTED_PANEL_BLOCKS, ...PANEL_HOST_CAPABILITIES]}
-          missing={state.missing}
-          onRetry={connection.retry}
-          phase={blockedPhase(state.phase)}
-          title={descriptor.title}
-        />
-      </SessionPanelFrame>
-    );
+  if (!tree || phase === "opening" || BLOCKED_PHASES.has(phase)) {
+    return <PanelWithoutTree descriptor={descriptor} frame={frame} view={view} />;
   }
 
-  const crashed = state.phase === "crashed";
-  const body = (
-    <PanelHostBody
-      citationKey={view.citationKey}
-      currentTab={currentTab}
-      revision={state.snapshot?.revision}
-      tree={tree}
-    />
-  );
-  const openFrame = {
-    ...frame,
-    className: crashed ? CRASHED_TABS_CLASS : undefined,
-    titleAccessory: state.phase === "reconnecting" ? <PanelReconnectingCue /> : undefined,
-  };
-  const crash = crashed ? (
-    <PanelCrashBand extensionName={descriptor.extension} onRetry={connection.retry} />
-  ) : undefined;
-  const run = toTeamRun(tree, { handlers: state.handlers, cached: state.heldTabs.tabs });
-  const content = run ? (
-    <TeamPanelHost crash={crash} frame={openFrame} key={run.id} run={run} tree={tree} view={view}>
-      {body}
-    </TeamPanelHost>
-  ) : (
-    <SessionPanelFrame
-      {...openFrame}
-      activeTab={currentTab?.id}
-      header={
-        // The frame draws its header strip only when the slot has content.
-        crashed || tree.header ? (
-          <PanelHeaderSlot
-            crash={crash}
-            header={tree.header ? <PanelBlockView block={tree.header} /> : null}
-          />
-        ) : null
+  const crashed = phase === "crashed";
+  const content = (
+    <OpenPanel
+      crash={
+        crashed ? (
+          <PanelCrashBand extensionName={descriptor.extension} onRetry={connection.retry} />
+        ) : undefined
       }
-      onTabChange={view.selectTab}
-      tabs={frameTabs(view.tabs)}
+      frame={{
+        ...frame,
+        className: crashed ? CRASHED_TABS_CLASS : undefined,
+        titleAccessory: phase === "reconnecting" ? <PanelReconnectingCue /> : undefined,
+      }}
+      tree={tree}
+      view={view}
     >
-      {crashed ? <PanelDimmed>{body}</PanelDimmed> : body}
-    </SessionPanelFrame>
+      <PanelHostBody
+        citationKey={view.citationKey}
+        currentTab={view.currentTab}
+        revision={snapshot?.revision}
+        tree={tree}
+      />
+    </OpenPanel>
   );
-  // Session activity is private to this panel. Matching another extension's tab IDs
-  // or roster hint must never grant it access to the inspector.
-  const scope = props.scope;
-  // A remote panel has no client attachment: the remote daemon binds its view to this device.
-  const remote = isRemoteComputerId(scope.computerId);
   return (
     <PanelBlockHostContext value={view.host}>
       {view.isSwarm ? (
-        <MemberInspectorHost
-          scope={scope}
-          swarmId={tree.header?.id}
-          viewSession={
-            state.phase === "open" && (remote || props.attachment.current)
-              ? connection.viewSession
-              : undefined
-          }
-          tabs={view.tabs}
-        >
+        <SwarmInspection attachment={attachment} scope={scope} tree={tree} view={view}>
           {content}
-        </MemberInspectorHost>
+        </SwarmInspection>
       ) : (
         content
       )}

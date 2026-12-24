@@ -897,7 +897,13 @@ test.describe("swarm panel journey", () => {
     repoRoot,
     "internal/testutil/acpmock/testdata/browser_swarm_panel_fixture.json"
   );
+  // Another fixture for the full team, because its lead adds 26 members in one turn.
+  const teamFixturePath = path.join(
+    repoRoot,
+    "internal/testutil/acpmock/testdata/browser_swarm_team_fixture.json"
+  );
   const leadAgent = "swarm-e2e-lead";
+  const teamLeadAgent = "swarm-team-lead";
   const memberAgent = "swarm-e2e-member";
   const objective = "Ship the API v2 endpoints";
   const swarmPanelId = "ext.swarm.swarm";
@@ -909,6 +915,8 @@ test.describe("swarm panel journey", () => {
         mockAgents: [
           { fixturePath: swarmFixturePath, fixtureAgent: leadAgent },
           { fixturePath: swarmFixturePath, fixtureAgent: memberAgent },
+          { fixturePath: teamFixturePath, fixtureAgent: teamLeadAgent },
+          { fixturePath: teamFixturePath, fixtureAgent: "swarm-team-member" },
         ],
       },
     },
@@ -972,9 +980,14 @@ test.describe("swarm panel journey", () => {
   }
 
   /** A lead session in its window, on a daemon whose Swarm extension is active. */
-  async function openSwarmLead(page: Page, runtime: BrowserRuntime, windowId: string) {
+  async function openSwarmLead(
+    page: Page,
+    runtime: BrowserRuntime,
+    windowId: string,
+    agent = leadAgent
+  ) {
     const workspace = await resolveWorkspace(runtime);
-    const leadId = await createLiveSession(runtime, workspace.id, leadAgent, "Swarm lead");
+    const leadId = await createLiveSession(runtime, workspace.id, agent, "Swarm lead");
     await expect
       .poll(
         async () =>
@@ -986,8 +999,37 @@ test.describe("swarm panel journey", () => {
 
     await reloadDaemonServedPage(page, runtime, "/", { readyTestId: "os-desktop" });
     await ensureProjectWorkspace(page, runtime);
-    const lead = await openSessionWindow(page, runtime, workspace.id, leadId, windowId, leadAgent);
+    const lead = await openSessionWindow(page, runtime, workspace.id, leadId, windowId, agent);
     return { workspace, leadId, lead };
+  }
+
+  /** Drags the edge of the docked panel until the panel has `width` pixels. */
+  async function resizeSwarmPanel(page: Page, lead: Locator, width: number) {
+    const slot = lead.getByTestId("session-extension-panel-slot");
+    const handle = await lead.getByLabel(`Resize ${swarmTitle} panel`).boundingBox();
+    const panel = await slot.boundingBox();
+    if (!handle || !panel) throw new Error("the Swarm panel is not docked");
+    const x = handle.x + handle.width / 2;
+    const y = handle.y + handle.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + panel.width - width, y, { steps: 12 });
+    await page.mouse.up();
+    await expect
+      .poll(async () => Math.abs(((await slot.boundingBox())?.width ?? 0) - width))
+      .toBeLessThan(4);
+  }
+
+  /** Presses `key` until the focus is on `target`. A target that has the focus needs no key. */
+  async function pressUntilFocused(page: Page, key: string, target: string) {
+    const limit = 80;
+    const focused = () =>
+      page.evaluate(selector => document.activeElement?.matches(selector) ?? false, target);
+    for (let presses = 0; presses < limit; presses += 1) {
+      if (await focused()) return;
+      await page.keyboard.press(key);
+    }
+    expect(await focused(), `${key} reaches ${target}`).toBe(true);
   }
 
   // The lead row and Overview read the same stored result, and the row keeps it after a reload.
@@ -1062,6 +1104,82 @@ test.describe("swarm panel journey", () => {
     await browserArtifacts.captureScreenshot("swarm-panel-old-result", page);
   });
 
+  // The program sends the turns and the messages. The session trace sends the tool calls of a turn.
+  test("swarm-ui E2E-005: Activity replays the run and leads from a turn to its calls, its errors, its messages and its tokens", async ({
+    page,
+    browserArtifacts,
+    runtime,
+  }) => {
+    test.setTimeout(300_000);
+    const { workspace, leadId, lead } = await openSwarmLead(page, runtime, "e2e-swarm-activity");
+    const report = "The invoice export writes one file for each month.";
+    await promptSession(runtime, workspace.id, leadId, "Trace the invoice export");
+    await expect
+      .poll(() => readPanelTab(runtime, workspace.id, leadId, "messages"), { timeout: 60_000 })
+      .toContain(report);
+
+    const slot = await ensureSwarmPanel(lead);
+    await panelTab(slot, "Activity").click();
+    const activity = slot.getByTestId("team-activity");
+    const show = (view: string) => activity.getByRole("button", { name: view, exact: true });
+    // A turn that ended has its length in its name, and an open one has "so far".
+    const turn = activity.getByRole("button", { name: /^invoice, Working(?!.*so far$)/ });
+    await expect(turn).toBeVisible({ timeout: 60_000 });
+
+    await test.step("play moves the clock from the start of the run", async () => {
+      const clock = activity.getByRole("slider");
+      const moment = async () => Number(await clock.getAttribute("aria-valuenow"));
+      await activity.getByRole("button", { name: "Play the run from the start" }).click();
+      await activity.getByRole("button", { name: "Pause the replay" }).waitFor();
+      const start = await moment();
+      await expect.poll(moment, { timeout: 30_000 }).toBeGreaterThan(start);
+      await activity.getByRole("button", { name: "Back to now" }).click();
+      await expect(activity.getByTestId("team-activity-time")).toHaveText("Now");
+    });
+
+    await test.step("a selected turn shows its calls and its messages", async () => {
+      await turn.click();
+      const detail = activity.getByTestId("team-turn");
+      await expect(detail.getByRole("button", { name: /export\.go.*Done/ })).toBeVisible({
+        timeout: 60_000,
+      });
+      await expect(detail.getByRole("button", { name: /go test.*Failed/ })).toBeVisible();
+      await expect(detail).toContainText("1 failed");
+      await expect(detail).toContainText(report);
+      await browserArtifacts.captureScreenshot("swarm-panel-activity-turn", page);
+      await detail.getByRole("button", { name: "Close the turn" }).click();
+      await expect(detail).toHaveCount(0);
+    });
+
+    await test.step("Trace with Errors keeps only the failed call", async () => {
+      await show("Trace").click();
+      await activity.getByRole("button", { name: "Errors 1" }).click();
+      const lines = activity.getByRole("treeitem");
+      await expect(lines.filter({ hasText: "go test" })).toHaveCount(1);
+      await expect(lines.filter({ hasText: "export.go" })).toHaveCount(0);
+      await browserArtifacts.captureScreenshot("swarm-panel-activity-errors", page);
+    });
+
+    await test.step("a pair on the Map shows its messages", async () => {
+      await show("Map").click();
+      await activity
+        .getByTestId("team-pairs")
+        .getByRole("button", { name: /invoice and lead/ })
+        .click();
+      await expect(activity.getByTestId("team-pair-messages")).toContainText(report);
+      await browserArtifacts.captureScreenshot("swarm-panel-activity-pair", page);
+    });
+
+    await test.step("Tokens has the report of the member", async () => {
+      await show("Tokens").click();
+      const ranking = activity.getByTestId("team-token-ranking");
+      await expect(ranking.getByRole("button", { name: /invoice/ })).toContainText("1.5K", {
+        timeout: 60_000,
+      });
+      await browserArtifacts.captureScreenshot("swarm-panel-activity-tokens", page);
+    });
+  });
+
   // Only the Web can bring the lead back, and the program accepts "Resume" only after that.
   test("swarm-ui E2E-010: the operator brings an archived lead back from Overview and resumes the swarm", async ({
     page,
@@ -1100,6 +1218,232 @@ test.describe("swarm panel journey", () => {
       await resume.click();
       await expect(pause).toBeVisible({ timeout: 60_000 });
       await expect(resume).toHaveCount(0);
+    });
+  });
+
+  // The panel must hold a full team at each width, and only a chart may have its own scroll.
+  // The member view covers its tab. The tab keeps its layout, its selection and the focus behind it.
+  test("swarm-ui E2E-007: a member opens from Team and from Activity, changes its model, and Back returns to the same place", async ({
+    page,
+    browserArtifacts,
+    runtime,
+  }) => {
+    test.setTimeout(300_000);
+    const name = "watcher";
+    // The second column shows the turn beside the chart, so the lane of the member stays free.
+    await page.setViewportSize({ width: 2000, height: 1000 });
+    const { workspace, leadId, lead } = await openSwarmLead(page, runtime, "e2e-swarm-member");
+    await promptSession(runtime, workspace.id, leadId, "Watch the release");
+    const slot = await ensureSwarmPanel(lead);
+    await resizeSwarmPanel(page, lead, 1180);
+    const member = slot.getByTestId("team-member");
+
+    /** The program accepts the action only when it finds the form behind the open tab. */
+    const saveModel = async () => {
+      await member.getByRole("button", { name: /^Details/ }).click();
+      const saved = page.waitForResponse(
+        response =>
+          response.request().method() === "POST" &&
+          response.url().includes(`/panels/${swarmPanelId}/actions`)
+      );
+      await member.getByRole("button", { name: "Save model" }).click();
+      const response = await saved;
+      expect(response.ok(), await response.text()).toBe(true);
+      await expect(member.getByRole("alert")).toHaveCount(0);
+    };
+
+    await test.step("Timeline in Team shows the lanes before Activity opens", async () => {
+      await panelTab(slot, "Team").click();
+      const team = slot.getByTestId("team-members");
+      await team.getByRole("button", { name: "Timeline", exact: true }).click({ timeout: 60_000 });
+      for (const lane of ["lead", name]) {
+        await expect(
+          team.locator(`[data-member="${lane}"] [data-slot="run-timeline-strip"]`)
+        ).toBeVisible({ timeout: 60_000 });
+      }
+      await browserArtifacts.captureScreenshot("swarm-panel-team-timeline", page);
+    });
+
+    await test.step("from Team", async () => {
+      const timeline = slot.getByTestId("team-timeline");
+      const opener = timeline.getByRole("button", { name, exact: true });
+      await opener.click();
+      await expect(member.getByRole("heading", { name })).toBeVisible();
+      await expect(timeline).toBeHidden();
+      await saveModel();
+      await browserArtifacts.captureScreenshot("swarm-panel-member-model", page);
+      await member.getByRole("button", { name: "Back to Team" }).click();
+      await expect(member).toHaveCount(0);
+      await expect(timeline).toBeVisible();
+      await expect(opener).toBeFocused();
+    });
+
+    await test.step("from Activity", async () => {
+      await panelTab(slot, "Activity").click();
+      const activity = slot.getByTestId("team-activity");
+      await activity
+        .getByRole("button", { name: new RegExp(`^${name}, Working.*so far$`) })
+        .click({ timeout: 60_000 });
+      const turn = activity.getByTestId("team-turn");
+      await expect(turn).toBeVisible();
+      const opener = activity
+        .locator('[data-slot="run-timeline"]')
+        .getByRole("button", { name, exact: true });
+      await opener.click();
+      await expect(member.getByRole("heading", { name })).toBeVisible();
+      await expect(activity).toBeHidden();
+      await saveModel();
+      await member.getByRole("button", { name: "Back to Activity" }).click();
+      await expect(member).toHaveCount(0);
+      await expect(turn).toBeVisible();
+      await expect(opener).toBeFocused();
+    });
+  });
+
+  test("swarm-ui E2E-008: a team of 26 members fits the panel at 360, 560 and 1,180 px", async ({
+    page,
+    browserArtifacts,
+    runtime,
+  }) => {
+    test.setTimeout(600_000);
+    const longestName = "s4-media-journal";
+    const tabs = [
+      { name: "Overview", content: '[data-testid="team-overview"]' },
+      { name: "Activity", content: '[data-testid="team-activity"] [data-slot="run-timeline"]' },
+      { name: "Conversation", content: '[data-testid="team-conversation"]' },
+      { name: "Team", content: '[data-testid="team-members"]' },
+    ];
+    // A docked panel of 1,180 px takes at most 75% of the window.
+    await page.setViewportSize({ width: 2000, height: 1000 });
+    const { workspace, leadId, lead } = await openSwarmLead(
+      page,
+      runtime,
+      "e2e-swarm-team",
+      teamLeadAgent
+    );
+    await promptSession(runtime, workspace.id, leadId, "Build the media library");
+    await ensureSwarmPanel(lead);
+    // Below 900 px the panel is a drawer outside the window, so the page owns the locator.
+    const slot = page.getByTestId("session-extension-panel-slot");
+
+    const expectFit = async (width: number) => {
+      for (const tab of tabs) {
+        await panelTab(slot, tab.name).click();
+        await expect(slot.locator(tab.content)).toBeVisible({ timeout: 60_000 });
+        await expect
+          .poll(
+            () =>
+              slot
+                .locator('[data-slot="session-panel-body"]')
+                .evaluate(body => body.scrollWidth - body.clientWidth),
+            { message: `${tab.name} does not scroll sideways at ${width} px` }
+          )
+          .toBeLessThanOrEqual(0);
+        await browserArtifacts.captureScreenshot(
+          `swarm-panel-26-${tab.name.toLowerCase()}-${width}`,
+          page
+        );
+      }
+      const name = slot
+        .getByTestId("team-members")
+        .getByRole("button", { name: longestName, exact: true });
+      await name.scrollIntoViewIfNeeded();
+      await expect(name).toBeVisible();
+      expect(
+        await name.evaluate(element => element.scrollWidth - element.clientWidth),
+        `${longestName} is complete at ${width} px`
+      ).toBeLessThanOrEqual(0);
+    };
+
+    await test.step("six of the 26 tasks are finished, and 20 members are in the team", async () => {
+      await expect(slot.getByTestId("team-progress")).toContainText("6 of 26 tasks finished", {
+        timeout: 180_000,
+      });
+      await panelTab(slot, "Team").click();
+      await expect(slot.getByTestId("team-members")).toContainText("20 members", {
+        timeout: 60_000,
+      });
+    });
+    for (const width of [1180, 560]) {
+      await test.step(`the docked panel at ${width} px`, async () => {
+        await resizeSwarmPanel(page, lead, width);
+        await expectFit(width);
+      });
+    }
+    await test.step("the drawer at 360 px", async () => {
+      await page.setViewportSize({ width: 360, height: 900 });
+      await expect
+        .poll(async () => (await slot.boundingBox())?.width ?? Number.POSITIVE_INFINITY)
+        .toBeLessThanOrEqual(360);
+      await expectFit(360);
+    });
+  });
+
+  // The roving focus of the chart and the tab row must reach each item without a pointer.
+  test("swarm-ui E2E-009: the keyboard reaches a turn, a message and a member, and a new language keeps the view", async ({
+    page,
+    browserArtifacts,
+    runtime,
+  }) => {
+    test.setTimeout(300_000);
+    const tabRow = '[data-slot="session-panel-tabs"] [role="tab"]';
+    // The second column shows the message beside the chart.
+    await page.setViewportSize({ width: 2000, height: 1000 });
+    const { workspace, leadId, lead } = await openSwarmLead(page, runtime, "e2e-swarm-keyboard");
+    await promptSession(runtime, workspace.id, leadId, "Document the refund webhook");
+    await expect
+      .poll(() => readPanelTab(runtime, workspace.id, leadId, "messages"), { timeout: 60_000 })
+      .toContain("The changed fields are listed.");
+    const slot = await ensureSwarmPanel(lead);
+    await resizeSwarmPanel(page, lead, 1180);
+
+    await test.step("a turn", async () => {
+      await panelTab(slot, "Overview").focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(panelTab(slot, "Activity")).toHaveAttribute("aria-selected", "true");
+      await expect(slot.locator('[data-stop^="span:"]').first()).toBeVisible({ timeout: 60_000 });
+      await pressUntilFocused(page, "Tab", '[data-stop^="span:"]');
+      await page.keyboard.press("Enter");
+      await expect(slot.getByTestId("team-turn")).toBeVisible();
+    });
+
+    await test.step("a message of the next lane", async () => {
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("End");
+      await pressUntilFocused(page, "ArrowLeft", '[data-stop^="edge:"]');
+      await page.keyboard.press("Enter");
+      await expect(slot.getByTestId("team-message")).toBeVisible();
+      await browserArtifacts.captureScreenshot("swarm-panel-keyboard-message", page);
+    });
+
+    const member = slot.getByTestId("team-member");
+    await test.step("a member", async () => {
+      await pressUntilFocused(page, "Shift+Tab", tabRow);
+      await page.keyboard.press("End");
+      await expect(panelTab(slot, "Team")).toHaveAttribute("aria-selected", "true");
+      const fold = '[data-testid="team-members"] button[aria-expanded="false"]';
+      await expect(slot.locator(fold)).toBeVisible({ timeout: 60_000 });
+      await pressUntilFocused(page, "Tab", fold);
+      await page.keyboard.press("Enter");
+      await pressUntilFocused(page, "Tab", '[data-member="fields"] button');
+      await page.keyboard.press("Enter");
+      await expect(member.getByRole("heading", { name: "fields" })).toBeVisible();
+    });
+
+    await test.step("Portuguese titles, with the same member open", async () => {
+      await page.locator('[data-slot="os-rail-language"]').click();
+      await page.getByRole("option", { name: "Português (Brasil)", exact: true }).click();
+      for (const title of ["Visão geral", "Atividade", "Conversa", "Equipe"]) {
+        await expect(slot.getByRole("tab", { name: new RegExp(`^${title}`) })).toBeVisible({
+          timeout: 30_000,
+        });
+      }
+      await expect(slot.getByRole("tab", { name: /^Equipe/ })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      );
+      await expect(member.getByRole("heading", { name: "fields" })).toBeVisible();
+      await browserArtifacts.captureScreenshot("swarm-panel-portuguese", page);
     });
   });
 

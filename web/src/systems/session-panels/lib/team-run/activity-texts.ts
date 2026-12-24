@@ -4,7 +4,8 @@ import * as m from "@compozy/i18n/messages/swarm_activity";
 
 import { OPERATOR_NAMES, personById, type ActivityPerson } from "./activity-people";
 import type { TurnTexts } from "./activity-trace";
-import type { WorkState } from "./types";
+import { formatTeamClock } from "./format";
+import type { TeamSpan, WorkState } from "./types";
 import { workStateWord } from "./work-state";
 
 /** `You` for the operator, and the member name for a member. */
@@ -53,13 +54,21 @@ export function failedCountText(count: number, locale: Locale): string {
     : m.swarm_activity_turn_failed_other({ count: count.toLocaleString(locale) }, { locale });
 }
 
+/** The words of an interval without a label. */
+function intervalName({ kind, from }: TeamSpan, locale: Locale): string {
+  if (kind === "wait") return m.swarm_activity_turn_waited({}, { locale });
+  if (kind === "needs_you") return m.swarm_activity_turn_needs_you({}, { locale });
+  if (kind === "failed") return m.swarm_activity_turn_stopped({}, { locale });
+  return m.swarm_activity_turn({ time: formatTeamClock(from, locale) }, { locale });
+}
+
 export function turnTexts(locale: Locale): TurnTexts {
   return {
     unavailable: m.swarm_activity_details_unavailable({}, { locale }),
     notLoaded: m.swarm_activity_details_not_loaded({}, { locale }),
     failed: m.swarm_activity_details_failed({}, { locale }),
     lead: m.swarm_activity_leads({}, { locale }),
-    turn: m.swarm_activity_turn({}, { locale }),
+    name: span => intervalName(span, locale),
   };
 }
 

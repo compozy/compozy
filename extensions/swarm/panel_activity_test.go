@@ -62,6 +62,12 @@ func testPanelActivityPages(t *testing.T) {
 		}
 		cursor = part.Next
 	}
+	reported := memberNode(&statusResult{State: stateOpen}, &memberSummary{
+		Name: "gone", State: stateRetired, Assignment: &assignment{State: taskFinished},
+	})
+	if reported.Status != memberFinished {
+		t.Fatalf("lane of a member that reported and left = %+v", reported)
+	}
 	if len(seen) != 620 {
 		t.Fatalf("the pages have %d entries, want 620", len(seen))
 	}

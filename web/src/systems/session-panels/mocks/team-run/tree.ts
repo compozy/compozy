@@ -94,3 +94,76 @@ export function teamTree({ header, blocks, deferred = [] }: TeamTreeInput = {}):
     tabs: [tab("overview"), tab("activity"), tab("messages"), tab("members")],
   };
 }
+
+/**
+ * The facts that `testPanelRunFacts` and `testResultViews` of the program check, in the same blocks:
+ * a token limit, a member without a token report and a notification that did not arrive.
+ */
+export function sentRun({ finished = false }: { finished?: boolean } = {}): PanelTree {
+  const used = finished ? 120 : 0;
+  const metrics = [
+    { id: "work_time", label: "Work time (ms)", value: 120_000, hint: "2m" },
+    { id: "tokens", label: "Tokens", value: used },
+  ];
+  const tokens: PanelBlock = {
+    type: "list",
+    id: "overview-tokens",
+    role: "tokens",
+    groups: [
+      {
+        title: "Tokens",
+        count: 1,
+        rows: [
+          {
+            id: "api:unassigned",
+            title: "api",
+            subtitle: "Not assigned to a turn",
+            session_id: "sess-api",
+            status: "closed",
+            code: "unassigned",
+            tokens: used,
+          },
+        ],
+      },
+    ],
+  };
+  return teamTree({
+    header: {
+      ...(finished && { state: { code: "finished", word: "Delivered", tone: "success" } }),
+      blocks: [
+        {
+          type: "progress",
+          role: "usage",
+          label: `${used} of 2000 tokens · Partial`,
+          complete: false,
+          total: 2_000,
+          segments: [{ value: used, tone: "neutral", label: "Used" }],
+        },
+        {
+          type: "text",
+          id: "wake-delivery",
+          role: "delivery",
+          spans: [{ type: "tab", id: "messages", text: "1 wake issue" }],
+          hint: "1 unconfirmed · 0 refused. Messages remain in the feed.",
+        },
+      ],
+    },
+    blocks: {
+      overview: [
+        teamTasks(1, 0, finished ? 1 : 0),
+        teamList(
+          teamGroupOf("build", [
+            { id: "api", title: "api", status: finished ? "closed" : "waiting" },
+          ])
+        ),
+        {
+          type: "metric_grid",
+          id: "overview-tiles",
+          role: "tiles",
+          metrics: finished ? metrics : [{ id: "waiting", label: "Waiting", value: 1 }, ...metrics],
+        },
+        ...(finished ? [tokens] : []),
+      ],
+    },
+  });
+}

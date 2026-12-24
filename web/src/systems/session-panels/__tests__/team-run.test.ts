@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { laneIntervals } from "../lib/team-run/activity-intervals";
 import { pendingNeeds, type NeedEntry } from "../lib/team-run/needs";
 import { partContent } from "../lib/team-run/part-content";
 import { partKey } from "../lib/team-run/parts";
@@ -14,6 +15,7 @@ import { stateSentence, type PendingNeeds } from "../lib/team-run/state-sentence
 import { toTeamRun } from "../lib/team-run/to-team-run";
 import type { TeamRun, TeamTabId } from "../lib/team-run/types";
 import {
+  sentRun,
   teamGroupOf,
   teamList,
   teamTasks,
@@ -139,7 +141,179 @@ describe("team run selector", () => {
       [300, null],
     ]);
   });
+
+  it("Should keep the threads, the text parts and the unassigned tokens of Activity [UT-062]", () => {
+    const { activity } = runOf(teamTree({ blocks: { activity: sentActivity() } }));
+
+    expect(activity?.timeline.marks).toEqual([
+      expect.objectContaining({ number: 4, member: "lead", to: ["api"], kind: "handoff" }),
+      expect.objectContaining({ number: 5, kind: "result", replyTo: 4, part: "text:sw_1:5" }),
+    ]);
+    expect(activity?.tokens).toEqual([
+      expect.objectContaining({ member: "api", model: "model-a", tokens: 900 }),
+      expect.objectContaining({ member: "api", model: undefined, tokens: 100, unassigned: true }),
+      expect.objectContaining({ member: "web", tokens: undefined }),
+    ]);
+    expect(activity?.tokens[0]?.unassigned).toBeUndefined();
+  });
+
+  it("Should read the tiles, the partial use and the lost notifications of a run [UT-062]", () => {
+    const run = runOf(sentRun());
+
+    expect(run.overview?.tiles).toEqual({
+      waiting: 1,
+      workTime: 120_000,
+      tokens: 0,
+      images: undefined,
+    });
+    expect(run.usage).toEqual({ tokens: 0, limit: 2_000, partial: true });
+    expect(run.delivery).toEqual({
+      text: "1 wake issue",
+      detail: "1 unconfirmed · 0 refused. Messages remain in the feed.",
+    });
+  });
+
+  it("Should keep the tokens of each member and the limit after the end [UT-062]", () => {
+    const run = runOf(sentRun({ finished: true }));
+
+    expect(run.usage).toEqual({ tokens: 120, limit: 2_000, partial: true });
+    expect(run.overview?.tokens).toEqual([
+      expect.objectContaining({ member: "api", state: "closed", tokens: 120, unassigned: true }),
+    ]);
+  });
+
+  it("Should not show a member that left as a member that stands still [UT-062]", () => {
+    const run = runOf(
+      teamTree({
+        deferred: ["overview", "messages", "members"],
+        blocks: {
+          activity: [
+            {
+              type: "timeline",
+              id: "activity-entries",
+              role: "entries",
+              range: { from: 1, to: 2 },
+              lanes: [
+                { id: "gone", title: "gone", status: "left" },
+                { id: "docs", title: "docs", status: "finished" },
+              ],
+            },
+          ],
+        },
+      })
+    );
+
+    expect(run.members.map(({ name, state }) => [name, state])).toEqual([
+      ["gone", "closed"],
+      ["docs", "finished"],
+    ]);
+  });
+
+  it("Should add the name of a turn, the stop and the question that the entries do not have [UT-062]", () => {
+    const members = [
+      { id: "api", title: "api", status: "needs_you", since: new Date(60_000).toISOString() },
+      { id: "web", title: "web", status: "waiting" },
+    ];
+    const run = runOf(
+      teamTree({
+        blocks: {
+          overview: [teamTasks(2), teamList(teamGroupOf("build", members))],
+          activity: sentActivity(),
+        },
+      })
+    );
+    const { spans, marks } = run.activity!.timeline;
+    const lane = (name: string) =>
+      laneIntervals(run, spans, marks).flatMap(({ member, kind, label, from, to }) =>
+        member === name ? [{ kind, label, from, to }] : []
+      );
+
+    expect(lane("api")).toEqual([
+      { kind: "work", label: "The API is ready.", from: 10_000, to: 20_000 },
+      { kind: "failed", label: undefined, from: 20_000, to: 50_000 },
+      { kind: "work", label: undefined, from: 50_000, to: null },
+      { kind: "needs_you", label: undefined, from: 60_000, to: null },
+    ]);
+    // The wait starts inside the turn that asked, so it shows after that turn.
+    expect(lane("web")).toEqual([
+      { kind: "work", label: undefined, from: 10_000, to: 30_000 },
+      { kind: "wait", label: "Waiting for api", from: 30_000, to: null },
+    ]);
+  });
 });
+
+/** The blocks of Activity as `panel_activity.go` sends them: a failed turn, a wait and no names. */
+function sentActivity(): PanelBlock[] {
+  return [
+    {
+      type: "timeline",
+      id: "activity-entries",
+      role: "entries",
+      part: "activity:sw_1",
+      range: { from: 5_000, to: 60_000 },
+      lanes: ["lead", "api", "web"].map(id => ({ id, title: id })),
+      spans: [
+        { id: "turn-1", lane: "api", from: 10_000, to: 20_000, status: "failed", tone: "failed" },
+        { id: "turn-2", lane: "web", from: 10_000, to: 30_000, status: "work", tone: "done" },
+        {
+          id: "wait:3",
+          ref: "3",
+          lane: "web",
+          from: 25_000,
+          status: "wait",
+          tone: "idle",
+          label: "Waiting for api",
+        },
+        { id: "turn-3", lane: "api", from: 50_000, status: "work", tone: "working" },
+      ],
+      marks: [
+        {
+          id: "message:4",
+          ref: "4",
+          lane: "lead",
+          at: 5_000,
+          to: ["api"],
+          kind: "brief",
+          headline: "Build the API.",
+          part: "text:sw_1:4",
+        },
+        {
+          id: "message:5",
+          ref: "5",
+          lane: "api",
+          at: 19_000,
+          to: ["lead"],
+          kind: "done",
+          headline: "The API is ready.",
+          reply_to: 4,
+          part: "text:sw_1:5",
+        },
+      ],
+    },
+    {
+      type: "list",
+      id: "activity-tokens",
+      role: "tokens",
+      groups: [
+        {
+          title: "Tokens",
+          count: 3,
+          rows: [
+            { id: "api:model-a", title: "api", status: "needs_you", model: "model-a", tokens: 900 },
+            {
+              id: "api:unassigned",
+              title: "api",
+              status: "needs_you",
+              code: "unassigned",
+              tokens: 100,
+            },
+            { id: "web:unreported", title: "web", status: "waiting", code: "unreported" },
+          ],
+        },
+      ],
+    },
+  ];
+}
 
 /** A run with one row for each member, from its status word. */
 function runWith(
@@ -251,6 +425,28 @@ function openSummary() {
 }
 
 describe("parts of the panel [UT-063]", () => {
+  it("Should read the model form from the row of a member, and nothing without it", () => {
+    const form: PanelBlock = { type: "form", id: "set_runtime-api", title: "Change model" };
+    const member = (detail: PanelBlock[]) =>
+      partContent("member", {
+        status: "ready",
+        pages: [
+          {
+            ref: "member:sw_1:api",
+            blocks: [
+              {
+                ...teamList(teamGroupOf("build", [{ id: "api", title: "api", detail }])),
+                role: "member",
+              },
+            ],
+          },
+        ],
+      });
+
+    expect(member([{ type: "composer", id: "message-api" }, form])?.modelForm).toEqual(form);
+    expect(member([{ type: "composer", id: "message-api" }])?.modelForm).toBeUndefined();
+  });
+
   it("Should ignore an answer with another reference or another cursor", () => {
     const summary = openSummary();
     expect(summary.request()).toMatchObject({ ref: SUMMARY, cursor: "" });

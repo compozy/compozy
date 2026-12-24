@@ -1,56 +1,22 @@
-import type { Locale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/ui_trace_charts";
 import { m as motionElement } from "motion/react";
+import { memo } from "react";
 
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  Clock,
-  type LucideIcon,
-  TriangleAlert,
-} from "../../../icons";
+import { Check, Clock, type LucideIcon, TriangleAlert } from "../../../icons";
 import { cn } from "../../../lib/utils";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "../../hover-card";
-import { Pill } from "../pill";
-import type { PillTone } from "../pill-types";
 import type { TalkMapState } from "./hooks/use-talk-map";
-import { TalkKindIcon } from "./talk-kinds";
+import { TalkMapCard } from "./talk-map-card";
 import type { MapSpot } from "./talk-map-layout";
-import { inOrder, pairWeight } from "./talk-model";
-import { messageCountText, namesText } from "./talk-texts";
-import type { RenderTalkMark, TalkMessage, TalkNode, TalkNodeState } from "./talk-types";
+import type { RenderTalkMark, TalkNode, TalkNodeState } from "./talk-types";
 
-const RECENT = 4;
 /** Share of the node that its face fills. */
 const FACE_SHARE = 0.68;
-
-const STATE_TONE: Record<TalkNodeState, PillTone> = {
-  working: "brand",
-  attention: "attn",
-  waiting: "neutral",
-  idle: "neutral",
-  failed: "destructive",
-  done: "success",
-};
 
 const BADGE: Partial<Record<TalkNodeState, { icon: LucideIcon; className: string }>> = {
   attention: { icon: Clock, className: "bg-attn text-canvas" },
   failed: { icon: TriangleAlert, className: "bg-destructive text-canvas" },
   done: { icon: Check, className: "bg-success-tint text-success" },
 };
-
-export interface TalkMapNodeProps {
-  node: TalkNode;
-  spot: MapSpot;
-  map: TalkMapState;
-  nodes: ReadonlyMap<string, TalkNode>;
-  messages: readonly TalkMessage[];
-  now: number;
-  locale: Locale;
-  renderMark: RenderTalkMark;
-  onOpenNode?: (id: string) => void;
-}
 
 /** A colored line that moves around a node that needs a person or has a problem. */
 function NodeOutline({ size, color, still }: { size: number; color: string; still: boolean }) {
@@ -83,167 +49,144 @@ function NodeOutline({ size, color, still }: { size: number; color: string; stil
   );
 }
 
-function NodeCard({
-  node,
-  map,
-  nodes,
-  messages,
-  now,
-  locale,
-  renderMark,
-}: Omit<TalkMapNodeProps, "spot" | "onOpenNode">) {
-  const nameOf = (id: string) => nodes.get(id)?.name ?? id;
-  const own = map.pairs.filter(pair => pair.a === node.id || pair.b === node.id);
-  const partners = own.map(pair => nameOf(pair.a === node.id ? pair.b : pair.a));
-  const recent = inOrder(
-    messages.filter(
-      message => message.at <= now && (message.from === node.id || message.to.includes(node.id))
-    )
-  )
-    .slice(-RECENT)
-    .reverse();
-  const count = own.reduce((sum, pair) => sum + pairWeight(pair), 0);
-  return (
-    <div className="flex flex-col gap-2.5">
-      <div className="flex items-center gap-2.5">
-        <span className="grid size-7 shrink-0 place-items-center">{renderMark(node.id, 24)}</span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-medium text-fg-strong">{node.name}</span>
-          {node.detail ? (
-            <span className="truncate text-meta text-muted-foreground">{node.detail}</span>
-          ) : null}
-        </span>
-        <Pill className="shrink-0" size="xs" tone={STATE_TONE[node.state]}>
-          {node.stateText}
-        </Pill>
-      </div>
-      {node.doing || partners.length > 0 ? (
-        <p className="m-0 text-meta text-fg-2">
-          {node.doing ??
-            m.ui_trace_charts_talks_with({ names: namesText(partners, locale) }, { locale })}
-        </p>
-      ) : null}
-      {recent.length > 0 ? (
-        <ul className="m-0 flex list-none flex-col gap-1 border-t border-line-soft p-0 pt-2">
-          {recent.map(message => {
-            const sent = message.from === node.id;
-            const Direction = sent ? ArrowRight : ArrowLeft;
-            const other = sent ? message.to.map(nameOf) : [nameOf(message.from)];
-            return (
-              <li className="flex min-w-0 items-center gap-1.5 text-meta" key={message.seq}>
-                <Direction aria-hidden="true" className="size-3 shrink-0 text-subtle" />
-                <TalkKindIcon className="size-3" kind={message.kind} />
-                <span className="max-w-24 shrink-0 truncate font-medium text-fg-2">
-                  {namesText(other, locale)}
-                </span>
-                <span className="min-w-0 truncate text-muted-foreground">{message.headline}</span>
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
-      <span className="text-meta text-muted-foreground tabular-nums">
-        {messageCountText(count, locale)}
-      </span>
-    </div>
-  );
-}
-
-function NodeLabel({ node, spot }: Pick<TalkMapNodeProps, "node" | "spot">) {
-  const urgent = node.state === "attention" || node.state === "failed";
+function NodeLabel({
+  name,
+  state,
+  stateText,
+  ring,
+  labelAbove,
+}: Pick<TalkNode, "name" | "state" | "stateText"> & Pick<MapSpot, "ring" | "labelAbove">) {
+  const urgent = state === "attention" || state === "failed";
   return (
     <span
       aria-hidden="true"
       className={cn(
         "pointer-events-none absolute left-1/2 flex w-max -translate-x-1/2 flex-col items-center rounded-xs bg-card px-1 text-meta leading-4 shadow-[0_0_6px_2px_var(--color-card)]",
-        spot.labelAbove ? "bottom-full mb-1.5" : "top-full mt-1.5"
+        labelAbove ? "bottom-full mb-1.5" : "top-full mt-1.5"
       )}
     >
       <span
         className={cn(
           "max-w-32 truncate @max-[520px]/map:max-w-16",
-          spot.ring === 2 ? "text-fg-2" : "font-medium text-fg-strong"
+          ring === 2 ? "text-fg-2" : "font-medium text-fg-strong"
         )}
         dir="auto"
       >
-        {node.name}
+        {name}
       </span>
       {urgent ? (
         <span
           className={cn(
             "max-w-32 truncate text-micro @max-[520px]/map:hidden",
-            node.state === "failed" ? "text-destructive" : "text-attn"
+            state === "failed" ? "text-destructive" : "text-attn"
           )}
         >
-          {node.stateText}
+          {stateText}
         </span>
       ) : null}
     </span>
   );
 }
 
-/** A participant on the map: its face, its name and its state. */
-export function TalkMapNode({
-  node,
-  spot,
-  map,
+interface TalkMapNodeProps
+  extends
+    TalkNode,
+    MapSpot,
+    Pick<TalkMapState, "point" | "unpoint" | "register" | "handleNodeKey" | "reduced"> {
+  /** Another node or link has the highlight. */
+  dim: boolean;
+  /** The node is in the tab order. */
+  stop: boolean;
+  renderMark: RenderTalkMark;
+  onOpenNode?: (id: string) => void;
+}
+
+/**
+ * A participant on the map: its face, its name and its state. The compiler keeps a list as one value,
+ * so `memo` checks each node. Every prop is a plain value or a handler that stays the same.
+ */
+const TalkMapNode = memo(function TalkMapNode({
+  id,
+  name,
+  state,
+  stateText,
+  detail,
+  doing,
+  x,
+  y,
+  ring,
+  size,
+  labelAbove,
+  dim,
+  stop,
+  reduced,
   renderMark,
   onOpenNode,
-  ...card
+  point,
+  unpoint,
+  register,
+  handleNodeKey,
 }: TalkMapNodeProps) {
-  const badge = BADGE[node.state];
+  const badge = BADGE[state];
   const Badge = badge?.icon;
-  const urgent = node.state === "attention" || node.state === "failed";
-  const dim = map.litNodes !== null && !map.litNodes.has(node.id);
+  const urgent = state === "attention" || state === "failed";
   return (
     <div
       className={cn(
         "absolute top-0 left-0 transition-[transform,opacity] duration-slow ease-out",
         dim && "opacity-30",
-        spot.ring === 0 ? "z-2" : "z-1"
+        ring === 0 ? "z-2" : "z-1"
       )}
       style={{
-        width: spot.size,
-        height: spot.size,
-        transform: `translate(${spot.x - spot.size / 2}px, ${spot.y - spot.size / 2}px)`,
+        width: size,
+        height: size,
+        transform: `translate(${x - size / 2}px, ${y - size / 2}px)`,
       }}
     >
       <div className="relative size-full animate-in duration-slow fade-in-0 zoom-in-90">
-        {node.state === "working" ? (
+        {state === "working" ? (
           <span
             aria-hidden="true"
             className={cn(
               "absolute -inset-1.5 rounded-pill bg-brand/15",
-              !map.reduced && "animate-pulse"
+              !reduced && "animate-pulse"
             )}
           />
         ) : null}
         <HoverCard>
           <HoverCardTrigger
-            aria-label={[node.name, node.stateText, node.doing].filter(Boolean).join(", ")}
+            aria-label={[name, stateText, doing].filter(Boolean).join(", ")}
             className="pointer-events-auto relative grid size-full place-items-center rounded-lg text-fg-2 outline-none focus-visible:shadow-focus-ring"
-            data-talk-node={node.id}
-            onBlur={() => map.unpoint(node.id)}
-            onClick={() => onOpenNode?.(node.id)}
-            onFocus={() => map.point({ kind: "node", id: node.id })}
-            onKeyDown={event => map.handleNodeKey(event, node.id)}
-            onPointerEnter={() => map.point({ kind: "node", id: node.id })}
-            onPointerLeave={() => map.unpoint(node.id)}
-            ref={map.register(node.id)}
+            data-talk-node={id}
+            onBlur={() => unpoint(id)}
+            onClick={() => onOpenNode?.(id)}
+            onFocus={() => point({ kind: "node", id })}
+            onKeyDown={event => handleNodeKey(event, id)}
+            onPointerEnter={() => point({ kind: "node", id })}
+            onPointerLeave={() => unpoint(id)}
+            ref={register(id)}
             render={<button type="button" />}
-            tabIndex={node.id === map.nodeStop ? 0 : -1}
+            tabIndex={stop ? 0 : -1}
           >
-            {renderMark(node.id, Math.round(spot.size * FACE_SHARE))}
+            {renderMark(id, Math.round(size * FACE_SHARE))}
           </HoverCardTrigger>
           <HoverCardContent align="center" className="w-72">
-            <NodeCard map={map} node={node} renderMark={renderMark} {...card} />
+            <TalkMapCard
+              detail={detail}
+              doing={doing}
+              id={id}
+              name={name}
+              renderMark={renderMark}
+              state={state}
+              stateText={stateText}
+            />
           </HoverCardContent>
         </HoverCard>
         {urgent ? (
           <NodeOutline
-            color={node.state === "failed" ? "var(--color-destructive)" : "var(--color-attn)"}
-            size={spot.size}
-            still={map.reduced}
+            color={state === "failed" ? "var(--color-destructive)" : "var(--color-attn)"}
+            size={size}
+            still={reduced}
           />
         ) : null}
         {badge && Badge ? (
@@ -257,8 +200,45 @@ export function TalkMapNode({
             <Badge className="size-2.5" />
           </span>
         ) : null}
-        <NodeLabel node={node} spot={spot} />
+        <NodeLabel
+          labelAbove={labelAbove}
+          name={name}
+          ring={ring}
+          state={state}
+          stateText={stateText}
+        />
       </div>
     </div>
+  );
+});
+
+export interface TalkMapNodesProps extends Pick<TalkMapNodeProps, "renderMark" | "onOpenNode"> {
+  map: TalkMapState;
+}
+
+/** All participants. A step of the clock does not change `map`, so it draws none of them again. */
+export function TalkMapNodes({ map, renderMark, onOpenNode }: TalkMapNodesProps) {
+  return (
+    <>
+      {map.nodes.map(node => {
+        const spot = map.layout.spots.get(node.id);
+        return spot ? (
+          <TalkMapNode
+            {...node}
+            {...spot}
+            dim={map.litNodes !== null && !map.litNodes.has(node.id)}
+            handleNodeKey={map.handleNodeKey}
+            key={node.id}
+            onOpenNode={onOpenNode}
+            point={map.point}
+            reduced={map.reduced}
+            register={map.register}
+            renderMark={renderMark}
+            stop={node.id === map.nodeStop}
+            unpoint={map.unpoint}
+          />
+        ) : null;
+      })}
+    </>
   );
 }

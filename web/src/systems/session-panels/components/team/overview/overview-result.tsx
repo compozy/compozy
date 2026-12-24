@@ -1,7 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/swarm_overview";
-import { TimeSplit } from "@compozy/ui";
+import { TimeSplit, type TimeSplitPart } from "@compozy/ui";
 import { FolderOpen, Info, ListChecks } from "@compozy/ui/icons";
 
 import { formatTeamHours } from "../../../lib/team-run/format";
@@ -10,6 +10,7 @@ import type { TeamNav, TeamResult, TeamRun, TeamTimeSplit } from "../../../lib/t
 import { Fold } from "../parts/fold";
 import { RunTokens } from "../parts/run-tokens";
 import { SideColumn } from "../parts/side-column";
+import { DeliveryNote } from "./delivery-note";
 import { FullSummary } from "./full-summary";
 import { KeptFolders } from "./kept-folders";
 import { LeftForYou } from "./left-for-you";
@@ -21,29 +22,30 @@ import { TaskResults } from "./task-results";
 
 function RunTimeSplit({ split }: { split: TeamTimeSplit }) {
   const locale = useLocale();
+  const parts: readonly TimeSplitPart[] = [
+    {
+      id: "work",
+      label: m.swarm_overview_split_work({}, { locale }),
+      value: split.work,
+      color: "brand",
+    },
+    {
+      id: "waiting",
+      label: m.swarm_overview_split_waiting({}, { locale }),
+      value: split.waiting,
+      color: "neutral",
+    },
+    {
+      id: "idle",
+      label: m.swarm_overview_split_idle({}, { locale }),
+      value: split.idle,
+      color: "quiet",
+    },
+  ];
   return (
     <TimeSplit
       formatValue={ms => formatTeamHours(ms, locale)}
-      parts={[
-        {
-          id: "work",
-          label: m.swarm_overview_split_work({}, { locale }),
-          value: split.work,
-          color: "brand",
-        },
-        {
-          id: "waiting",
-          label: m.swarm_overview_split_waiting({}, { locale }),
-          value: split.waiting,
-          color: "neutral",
-        },
-        {
-          id: "idle",
-          label: m.swarm_overview_split_idle({}, { locale }),
-          value: split.idle,
-          color: "quiet",
-        },
-      ].filter(part => part.value > 0)}
+      parts={parts.filter(part => part.value > 0)}
       title={m.swarm_overview_time_split({}, { locale })}
     />
   );
@@ -105,6 +107,7 @@ export function OverviewResult({
         <OutcomeCard result={result} run={run} />
         {summaryFirst ? summary : null}
         <LeftForYou items={result.left} />
+        <DeliveryNote delivery={run.delivery} nav={nav} />
         <RunImages
           defaultImage={defaultImage}
           images={result.images}

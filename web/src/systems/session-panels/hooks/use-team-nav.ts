@@ -5,7 +5,8 @@ import type { TeamFocus, TeamNav, TeamTabId } from "../lib/team-run/types";
 import { teamPanelLogic } from "../stores/team-panel-store";
 
 export interface UseTeamNavInput {
-  selectTab: (tab: TeamTabId) => void;
+  /** `item` opens the page of one message in the same event. */
+  selectTab: (tab: TeamTabId, item?: number) => void;
   openSession?: (sessionId: string) => void;
   /** The program has a form of the limits. */
   hasLimits?: boolean;
@@ -46,7 +47,7 @@ export function useTeamNav({
     },
     openMessage: message => {
       store.trigger.messagesRequested({ message });
-      selectTab("messages");
+      selectTab("messages", message);
     },
     writeTo: to => {
       store.trigger.messagesRequested({ to });

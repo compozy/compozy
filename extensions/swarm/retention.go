@@ -87,8 +87,6 @@ func removeFinishedSwarm(ctx context.Context, db *swarmStore, id string, now tim
 			"DELETE FROM swarm_left WHERE swarm_id = ?",
 			"DELETE FROM message_receipts WHERE swarm_id = ?",
 			"DELETE FROM messages WHERE swarm_id = ?",
-			"DELETE FROM panel_activity_counts WHERE swarm_id = ?",
-			"DELETE FROM panel_activity_checkpoints WHERE swarm_id = ?",
 			"DELETE FROM members WHERE swarm_id = ?",
 			"DELETE FROM groups WHERE swarm_id = ?",
 		} {

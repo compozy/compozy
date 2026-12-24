@@ -4,6 +4,7 @@
  * the epoch, and each length is a number of milliseconds.
  */
 import type { PanelAction, PanelBlock } from "../../types";
+import type { TeamDelivery, TeamTiles, TeamUsage } from "./overview-types";
 
 /** The wire IDs of the root tabs. The titles are Overview, Activity, Conversation and Team. */
 export type TeamTabId = "overview" | "activity" | "messages" | "members";
@@ -196,6 +197,8 @@ export interface TeamSpan {
   /** `null` runs to the live edge. */
   to: number | null;
   kind: TeamSpanKind;
+  /** The turn ended with an error. The stop after it is an interval of the kind `failed`. */
+  failed?: boolean;
   label?: string;
   model?: string;
   tokens?: number;
@@ -252,20 +255,6 @@ export interface TeamWait {
   number?: number;
 }
 
-export interface TeamUsage {
-  tokens: number;
-  /** `null` means no limit. */
-  limit: number | null;
-}
-
-/** Each value is absent when the program has none. The tile then does not show. */
-export interface TeamTiles {
-  waiting?: number;
-  workTime?: number;
-  tokens?: number;
-  images?: number;
-}
-
 export interface TeamOverview {
   tiles: TeamTiles;
   run?: TeamTimeline;
@@ -295,6 +284,8 @@ export interface TeamTokenRow {
   model?: string;
   state: WorkState;
   tokens?: number;
+  /** The part of the member total that no turn reported. */
+  unassigned?: boolean;
 }
 
 export interface TeamActivity {
@@ -431,6 +422,8 @@ export interface TeamRun {
   members: readonly TeamMember[];
   attention: readonly TeamAttention[];
   usage?: TeamUsage;
+  /** Absent when each notification arrived. */
+  delivery?: TeamDelivery;
   /** The number of members that can live at the same time. */
   memberLimit?: number;
   controls?: TeamControls;
@@ -503,13 +496,4 @@ export interface TeamMemberProps extends Omit<TeamTabProps, "focus"> {
   /** The tab to return to. */
   from: TeamTabId;
   onBack: () => void;
-}
-
-/** One page of older entries. */
-export interface TeamActivityPage {
-  /** Time of the oldest entry of the page, or the start of the run when nothing is older. */
-  from?: number;
-  spans: readonly TeamSpan[];
-  marks: readonly TeamMark[];
-  lanes: readonly TeamLane[];
 }

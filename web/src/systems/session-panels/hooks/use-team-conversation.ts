@@ -1,5 +1,5 @@
 import { useSelector, useStore } from "@xstate/store-react";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import type { TeamConversation } from "../lib/team-run/types";
 import {
@@ -34,16 +34,27 @@ export function useTeamConversation({
     return () => subscription.unsubscribe();
   }, [store]);
 
-  // The program drops its filter when the tab loads again, for example after a new connection.
+  // After a new connection the program starts without the filter of this tab. The first content of
+  // the tab is not such a case, and neither is a return from the member view.
+  const connected = useRef({ once: false, lost: false });
   useEffect(() => {
-    if (ready) store.trigger.filterLost();
+    const state = connected.current;
+    if (!ready) {
+      state.lost = state.once;
+      return;
+    }
+    state.once = true;
+    if (!state.lost) return;
+    state.lost = false;
+    store.trigger.filterLost();
   }, [store, ready]);
 
+  // A request runs one time, also when the tab shows again after the member view.
+  const handled = useRef(0);
   useEffect(() => {
-    const number = focus?.message;
-    if (number === undefined) return;
-    store.trigger.jumped({ number });
-    store.trigger.messageOpened({ number });
+    if (!focus || focus.key === handled.current) return;
+    handled.current = focus.key;
+    if (focus.message !== undefined) store.trigger.messageRequested({ number: focus.message });
   }, [store, focus]);
 
   return store;

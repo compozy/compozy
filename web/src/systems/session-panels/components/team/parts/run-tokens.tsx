@@ -1,5 +1,6 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/swarm_overview";
+import { swarm_activity_tokens_unassigned as tokensUnassigned } from "@compozy/i18n/messages/swarm_activity";
 import { TokenFlow, type RunChartColor } from "@compozy/ui";
 import { CircleCheck, CircleDashed, CircleMinus } from "@compozy/ui/icons";
 
@@ -14,6 +15,9 @@ const MODEL_COLORS: readonly RunChartColor[] = ["brand", "group-8", "group-6", "
 /** The source of a member without a group. */
 const NO_GROUP_ID = "none";
 
+/** The model of the tokens that no turn reported. */
+const UNASSIGNED_ID = "unassigned";
+
 type TokenOutcome = "finished" | "open" | "closed";
 
 function sourceOf(run: TeamRun, row: TeamTokenRow): string {
@@ -21,6 +25,10 @@ function sourceOf(run: TeamRun, row: TeamTokenRow): string {
   return run.groups.some(group => group.id === row.groupId)
     ? (row.groupId ?? NO_GROUP_ID)
     : NO_GROUP_ID;
+}
+
+function modelOf(row: TeamTokenRow): string | null {
+  return row.unassigned ? UNASSIGNED_ID : (row.model ?? null);
 }
 
 function outcomeOf(run: TeamRun, row: TeamTokenRow): TokenOutcome {
@@ -52,16 +60,23 @@ export function RunTokens({ run, rows, live = false, height }: RunTokensProps) {
         label: row.member,
         source: sourceOf(run, row),
         outcome: outcomeOf(run, row),
-        uses: row.tokens === undefined ? null : [{ model: row.model ?? null, tokens: row.tokens }],
+        uses: row.tokens === undefined ? null : [{ model: modelOf(row), tokens: row.tokens }],
       }))}
       height={height}
       live={live}
-      models={[...providers].map(([model, provider], index) => ({
-        id: model,
-        label: model,
-        color: MODEL_COLORS[index % MODEL_COLORS.length] ?? "brand",
-        mark: provider ? <ProviderLogo className="size-3.5" provider={provider} /> : undefined,
-      }))}
+      models={[
+        ...[...providers].map(([model, provider], index) => ({
+          id: model,
+          label: model,
+          color: MODEL_COLORS[index % MODEL_COLORS.length] ?? "brand",
+          mark: provider ? <ProviderLogo className="size-3.5" provider={provider} /> : undefined,
+        })),
+        {
+          id: UNASSIGNED_ID,
+          label: tokensUnassigned({}, { locale }),
+          color: "neutral" as const,
+        },
+      ]}
       outcomes={[
         {
           id: "finished",

@@ -3,6 +3,7 @@ package swarm
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -22,6 +23,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Parallel()
 	t.Run("Should isolate panel languages while sharing the same Swarm", testPanelLanguages)
 	t.Run("Should show no cost and keep the stored amount [UT-018]", testPanelWithoutCost)
+	t.Run("Should send the short facts of a run and of its notifications", testPanelRunFacts)
 	t.Run("Should agree on operator attention across read, open, status and badge [UT-053]", testPanelAttention)
 	t.Run("Should bound a large feed and fold retired members [UT-054]", testPanelMessagesAndMembers)
 	t.Run("Should draw the active waits from their blocked messages [UT-010]", testPanelWaits)
@@ -946,6 +948,28 @@ func testPanelFeedScope(t *testing.T) {
 	if got := number(t, c.db, cursor, previous); got != 0 {
 		t.Fatalf("current reads changed the previous Swarm cursor to %d", got)
 	}
+
+	openMessage := func(id string) {
+		t.Helper()
+		selectPanelTab(t, p, "view", overviewTab)
+		if view.tree.Focus != nil {
+			t.Fatalf("Overview keeps the message %+v", view.tree.Focus)
+		}
+		requirePanelEvent(t, p, sdk.PanelEvent{
+			ViewSession: "view", Seq: view.tabSeq + 1, Name: panelEventTabSelect, Updates: &panelTestUpdates{},
+			Args: []any{messagesTab, map[string]any{"swarm_id": id, "ref": "2"}},
+		})
+		assertOpenTab(t, view.tree, messagesTab)
+	}
+	openMessage(previous)
+	if view.tree.Focus != nil {
+		t.Fatalf("a message of the previous Swarm opened: %+v", view.tree.Focus)
+	}
+	openMessage(current)
+	if focus := view.tree.Focus; focus == nil || focus.Tab != messagesTab || focus.Ref != 2 {
+		t.Fatalf("message jump from Overview = %+v", focus)
+	}
+	assertFocusedPanelMessages(t, view.tree, 2, 3)
 }
 
 func testPanelMessageFilters(t *testing.T) {
@@ -1101,6 +1125,69 @@ func testPanelLanguages(t *testing.T) {
 		pt.Header.Actions[0].Tool != "ext__swarm__pause" {
 		t.Fatalf("unexpected localized actions: %+v", pt.Header.Actions)
 	}
+}
+
+// The Web reads these facts from their roles and IDs, so the suite of its mapper has the same blocks.
+func testPanelRunFacts(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api", "docs")
+	setReconcileCatalog(t, host,
+		snapshot(id, "sess-lead", roleLead, roleLead, activityWorking),
+		snapshot(id, "sess-api", roleMember, "api", "idle"),
+		snapshot(id, "sess-docs", roleMember, "docs", activityWorking))
+	applySQL(t, c.db, `UPDATE swarms SET created_at = '2026-12-09T20:00:00Z', limit_spend_tokens = 2000
+		WHERE id = ?`, id)
+	applySQL(t, c.db, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at)
+		VALUES (?, 'api', 'turn-1', '2026-12-09T20:01:00Z', '2026-12-09T20:03:00Z')`, id)
+	applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, time, author_name, author_kind, kind, text, mentions_json)
+		VALUES (?, 900, '2026-12-09T20:03:00Z', 'api', 'member', 'blocked', '@docs schema', '["docs"]')`, id)
+	// The message is from a member, so no item of the operator reports its lost notification.
+	applySQL(
+		t,
+		c.db,
+		`INSERT INTO outbox (swarm_id, target_name, first_unread_seq, reason, origin, state, idempotency_key)
+		VALUES (?, 'docs', 900, 'mention', 'invocation', 'lost', 'lost-1')`,
+		id,
+	)
+
+	tree := readPanelTree(t, c, id)
+	titles := make([]string, 0, len(tree.Tabs))
+	for i := range tree.Tabs {
+		titles = append(titles, tree.Tabs[i].Title)
+	}
+	if want := []string{"Overview", "Activity", "Conversation", "Team"}; !slices.Equal(titles, want) {
+		t.Errorf("tab titles = %q, want %q", titles, want)
+	}
+	tiles := make(map[string]string)
+	for _, metric := range overviewBlock(t, tree, roleTiles).Metrics {
+		tiles[metric.ID] = string(metric.Value)
+	}
+	if want := map[string]string{"waiting": "1", "work_time": "120000", "tokens": "0"}; !maps.Equal(tiles, want) {
+		t.Errorf("tiles = %v, want %v", tiles, want)
+	}
+	usage := headerBlock(t, tree, roleUsage)
+	if usage.Type != "progress" || usage.Total != 2000 || usage.Complete == nil || *usage.Complete {
+		t.Errorf("usage without a token report = %+v", usage)
+	}
+	if delivery := headerBlock(t, tree, roleDelivery); len(delivery.Spans) != 1 ||
+		delivery.Spans[0].Text != "1 wake issue" || !strings.HasPrefix(delivery.Hint, "1 unconfirmed") {
+		t.Errorf("lost notification = %+v", delivery)
+	}
+	if slices.ContainsFunc(
+		tree.Tabs[0].Blocks,
+		func(block contracts.PanelBlock) bool { return block.Role == roleNeeds },
+	) {
+		t.Error("a lost notification of a member is an item of the operator")
+	}
+}
+
+func headerBlock(t *testing.T, tree *contracts.Panel, role string) contracts.PanelBlock {
+	t.Helper()
+	index := slices.IndexFunc(tree.Header.Blocks, func(block contracts.PanelBlock) bool { return block.Role == role })
+	if index < 0 {
+		t.Fatalf("the header has no block with role %q: %+v", role, tree.Header.Blocks)
+	}
+	return tree.Header.Blocks[index]
 }
 
 func testPanelWithoutCost(t *testing.T) {

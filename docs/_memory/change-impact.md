@@ -1,3 +1,28 @@
+## Swarm panel: result, four tabs and member view — 2026-12-23
+
+- **Behavior.** The Swarm panel has four tabs: Overview, Activity, Conversation and Team. Overview tells if the operator must act and, after the
+  end, shows the result. Activity replays the run in five views. A member opens in a view inside the panel. The row of a lead in the session
+  list shows the outcome and the open left items. `status` counts a task as finished only when the member reported it, so the number of an old
+  swarm can go down.
+- **Public surfaces.** `GET .../sessions/{session_id}/trace` on HTTP and UDS, `compozy session trace` and `compozy__session_trace` read turns and
+  tool calls. The panel read takes `part` and `cursor` (`--part`, `--cursor`). The session catalog returns `outcome` and `left` of a lead. OpenAPI and both
+  SDK clients carry them.
+- **Native tools.** `ext__swarm__finish` takes `outcome`, `result`, `links`, `proof` and `left`. `post` takes `headline`, `reply_to` and the kinds
+  `question`, `decision` and `handoff`. `done` takes `headline`, and `read` takes `highlights`. `plan` groups take `kind`. `status` returns `result`.
+  New: `ext__swarm__mark_handled`, for the operator only. An agent call returns `tool_denied`.
+- **Compatibility (SD-013).** All inputs are additive, and the old inputs keep their behavior. `tab: "progress"` of `ext__swarm__panel_read` returns its full
+  content with a warning in v0.9.0. v0.10.0 removes the value and `panel_progress.go`. An older Web client draws the same tree with the base blocks.
+- **User state (L-040).** Swarm migrations 18 to 21, global `00266` and session `00017` are additive. Swarm migration 22 drops two tables of derived activity
+  counts. Their source rows in `turn_spans` and `messages` stay, so no user data is lost. An older binary refuses the upgraded Swarm store. The Web maps a stored panel tab `progress` to `overview`.
+- **Extensibility, hooks and config.** The panel contract gets `presentation`, block `role`, `part`, `next`, `deferred` and `warnings` in Go and TypeScript. The
+  `Parts`/`parts` handler answers a part. `sessions/annotate` accepts `outcome` and `left`. Tools can declare `operator` visibility. No new hook or config key.
+- **Isolation.** The trace and each part use the profile, workspace and owner checks of the session read and of the panel. A part of a swarm that the
+  session does not own returns `swarm_not_found`. The Web keys both caches by workspace, profile and session.
+- **Web and docs.** Both locales update Swarm, Session Panels, the manifest page, the control plane page and the CLI reference. The official skill
+  updates `swarm.md`, `session-panels.md` and `extension-authoring.md`. The lead and member instructions teach the new fields.
+- **QA.** `ET-swarm` gets new steps 8–13 and 15, a result section and a schema 17 upgrade. `ET-session-panels` gets a team section. `ET-swarm-spend` and
+  `ET-web-session-sidebar-threads` change. `ET-spec-cycle-panel` is not affected: it keeps the standard blocks. No new step is walked.
+
 ## Files app: live HTML, tabs, one file menu and Add to chat — 2026-12-23
 
 - **Behavior.** Files keeps files in tabs with a history and a start view. The tree filter also finds files in folders that were never

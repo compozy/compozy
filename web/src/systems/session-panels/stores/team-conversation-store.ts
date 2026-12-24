@@ -14,6 +14,9 @@ import type { TeamMessage } from "../lib/team-run/types";
 /** Messages before a cited one, so the reader sees what it answers. */
 const CITATION_LEAD = 10;
 
+/** The page around a message has no filter. */
+const ALL_MESSAGES: ConversationFilter = { ...DEFAULT_FILTER, view: "all" };
+
 export interface ConversationState {
   filter: ConversationFilter;
   searching: boolean;
@@ -53,6 +56,8 @@ interface ConversationEvents {
   searchClosed: object;
   messageOpened: { number: number; message?: TeamMessage };
   messageClosed: object;
+  /** Another surface asked for a message. The program already sends its page, without a filter. */
+  messageRequested: { number: number };
   /** Shows a message in the list. */
   jumped: { number: number };
   /** The message of the jump is not in the list, so the program must send its page. */
@@ -130,6 +135,16 @@ export const teamConversationLogic = createStoreLogic<
     }),
     messageClosed: state =>
       state.opened === null ? undefined : { ...state, opened: null, held: null },
+    messageRequested: (state, { number }) => ({
+      ...state,
+      filter: ALL_MESSAGES,
+      searching: false,
+      unfolded: [],
+      opened: number,
+      held: null,
+      target: { number, asked: true },
+      marked: number,
+    }),
     jumped: (state, { number }) => ({
       ...state,
       target: { number, asked: false },
@@ -146,7 +161,7 @@ export const teamConversationLogic = createStoreLogic<
       // The program answers with all messages around it, without a filter.
       return {
         ...state,
-        filter: { ...DEFAULT_FILTER, view: "all" },
+        filter: ALL_MESSAGES,
         searching: false,
         unfolded: [],
         target: { ...target, asked: true },

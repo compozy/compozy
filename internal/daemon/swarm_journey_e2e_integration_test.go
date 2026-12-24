@@ -83,6 +83,152 @@ func testSwarmRestrictedLeadJourney(t *testing.T) {
 	}
 }
 
+// Invariant: an outside agent reads the result of a swarm and the turn of a member from the CLI.
+// Owner: the Swarm extension and the session trace on a real daemon. Suite: this file.
+func TestDaemonE2ESwarmResult(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should print the result of a closed swarm and the turn of its member [swarm-ui E2E-003]",
+		testSwarmResultJourney,
+	)
+}
+
+func testSwarmResultJourney(t *testing.T) {
+	t.Parallel()
+	const headline = "The stream now flushes at the end of a turn"
+	ctx := t.Context()
+	fixture := filepath.Join(t.TempDir(), "swarm-result.json")
+	writeSessionOriginFixture(t, fixture, resultSwarmFixture(headline))
+	acpmock.RequireDriver(t)
+	h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+		ConfigSeed: e2etest.ConfigSeedOptions{PermissionMode: config.PermissionModeApproveAll},
+		MockAgents: []e2etest.MockAgentSpec{
+			{FixturePath: fixture, FixtureAgent: journeyLead, AgentName: journeyLead},
+			{FixturePath: fixture, FixtureAgent: journeyMember, AgentName: journeyMember},
+		},
+	})
+	lead, err := h.CreateSession(
+		ctx, contract.CreateSessionRequest{AgentName: journeyLead, WorkspacePath: h.WorkspaceRoot},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.PromptSession(ctx, lead.ID, "/swarm "+journeyObjective); err != nil {
+		t.Fatal(err)
+	}
+	awaitSwarmState(t, h, lead.ID, "finished")
+
+	member := assertSwarmResult(t, ctx, h, lead.ID)
+	var feed struct {
+		Messages []struct{ Kind, Headline string }
+	}
+	invokeSwarmControl(t, ctx, h, lead.ID, "read", `{"kind":"done"}`, &feed)
+	if len(feed.Messages) != 1 || feed.Messages[0].Headline != headline {
+		t.Fatalf("report of the member = %+v", feed.Messages)
+	}
+	var trace contract.SessionTraceResponse
+	if err := h.CLI.RunJSON(ctx, &trace, "session", "trace", member, "-o", "json"); err != nil {
+		t.Fatal(err)
+	}
+	if len(trace.Turns) == 0 || trace.Turns[0].EndedAt == nil ||
+		!slices.ContainsFunc(trace.Turns[0].Calls, func(call transcript.TraceCall) bool {
+			return call.ID == "stream-done" && call.Status == transcript.TraceStatusDone
+		}) {
+		t.Fatalf("trace of the member = %+v", trace)
+	}
+}
+
+// assertSwarmResult reads the golden path of the result and returns the session of the member.
+func assertSwarmResult(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, lead string) string {
+	t.Helper()
+	var status struct {
+		State  string
+		Result struct {
+			Outcome, Sentence, Proof string
+			Links                    []struct{ Label, URL string }
+			Left                     []struct {
+				ID      int
+				Title   string
+				Handled bool
+			}
+		}
+		Assignments struct{ Total, Finished, Closed int }
+		Members     []struct {
+			Name      string
+			SessionID string `json:"session_id"`
+		}
+	}
+	invokeSwarmControl(t, ctx, h, lead, "status", `{"compact":true}`, &status)
+	result := status.Result
+	if status.State != "finished" || result.Outcome != "delivered" ||
+		result.Sentence != "The last lines of an answer no longer disappear." || result.Proof != "76 checks passed" {
+		t.Fatalf("result of the swarm = %+v", status)
+	}
+	if len(result.Links) != 1 || result.Links[0].Label != "Open the pull request" ||
+		result.Links[0].URL != "https://example.com/compozy/pull/2391" {
+		t.Fatalf("links of the result = %+v", result.Links)
+	}
+	if len(result.Left) != 1 || result.Left[0].ID != 1 || result.Left[0].Handled ||
+		result.Left[0].Title != "Tell users to restart the app after the update" {
+		t.Fatalf("items left for the operator = %+v", result.Left)
+	}
+	if status.Assignments.Total != 1 || status.Assignments.Finished != 1 || status.Assignments.Closed != 0 {
+		t.Fatalf("tasks of the swarm = %+v", status.Assignments)
+	}
+	for _, member := range status.Members {
+		if member.Name == "stream" && member.SessionID != "" {
+			return member.SessionID
+		}
+	}
+	t.Fatalf("the status has no session for the member: %+v", status.Members)
+	return ""
+}
+
+func resultSwarmFixture(headline string) acpmock.Fixture {
+	const brief = "Flush the stream at the end of a turn"
+	return acpmock.Fixture{
+		Version: acpmock.FixtureVersion,
+		Agents: []acpmock.AgentFixture{
+			{Name: journeyLead, Provider: acpmock.ProviderName, Turns: []acpmock.TurnFixture{
+				{Name: "start-stream", Match: acpmock.TurnMatch{RawUserTextContains: journeyObjective},
+					Steps: []acpmock.Step{
+						billingTool("start", "start", `{"objective":"`+journeyObjective+`","request_id":"stream"}`),
+						billingTool(
+							"add",
+							"add-stream",
+							`{"name":"stream","assignment":"Stream flush","brief":"`+brief+`",
+							"workspace":"shared","agent":"`+journeyMember+`","request_id":"add-stream"}`,
+						),
+						{Kind: acpmock.StepKindAssistant, Text: "The member works on the stream."},
+					}},
+				{
+					Name:  "close-stream",
+					Match: acpmock.TurnMatch{RawUserTextContains: "Read them with ext__swarm__read."},
+					Steps: []acpmock.Step{
+						billingTool("read", "read-stream", "{}"),
+						billingTool(
+							"finish",
+							"finish-stream",
+							`{"summary":"The stream now flushes at the end of a turn.",
+							"outcome":"delivered","result":"The last lines of an answer no longer disappear.",
+							"links":[{"label":"Open the pull request","url":"https://example.com/compozy/pull/2391"}],
+							"proof":"76 checks passed",
+							"left":[{"title":"Tell users to restart the app after the update"}]}`,
+						),
+					},
+				},
+			}},
+			{Name: journeyMember, Provider: acpmock.ProviderName, Turns: []acpmock.TurnFixture{
+				{Name: "flush-stream", Match: acpmock.TurnMatch{RawUserTextContains: brief},
+					Steps: []acpmock.Step{
+						billingTool("done", "stream-done", `{"summary":"The flush runs before the turn ends.",
+							"headline":"`+headline+`","request_id":"stream-done"}`),
+					}},
+			}},
+		},
+	}
+}
+
 // Invariant: only the operator can change an item that a finished swarm left.
 // Owner: daemon tool policy with the Swarm extension. Suite: this file.
 func TestDaemonSwarmLeftItems(t *testing.T) {

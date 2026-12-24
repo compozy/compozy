@@ -15,7 +15,8 @@ import { Pill } from "../pill";
 import { useTalkMap } from "./hooks/use-talk-map";
 import type { PairEnds } from "./hooks/use-talk-map-focus";
 import { TalkMapCounts, TalkMapLines, TalkMapTravel } from "./talk-map-links";
-import { TalkMapNode } from "./talk-map-node";
+import { TalkMapMomentContext } from "./talk-map-moment";
+import { TalkMapNodes } from "./talk-map-node";
 import type { TalkData } from "./talk-model";
 import { messageCountText } from "./talk-texts";
 import type { RenderTalkMark, TalkNode } from "./talk-types";
@@ -130,7 +131,6 @@ export function TalkMap({
     onSelectPair,
   });
   const title = providedTitle ?? m.ui_trace_charts_map_title({}, { locale });
-  const byId = new Map(nodes.map(node => [node.id, node]));
   if (map.total === 0) {
     return (
       <p className={cn("m-0 py-4 text-small-body text-muted-foreground", className)}>
@@ -145,35 +145,21 @@ export function TalkMap({
       data-slot="talk-map"
       {...props}
     >
-      <MapHead locale={locale} nodes={nodes} title={title} total={map.total} />
+      <MapHead locale={locale} nodes={map.nodes} title={title} total={map.total} />
       <div className="@container/map min-w-0 overflow-hidden rounded-lg bg-card shadow-card">
         <div
           className="relative w-full bg-[radial-gradient(circle_at_50%_50%,color-mix(in_srgb,var(--color-brand)_14%,transparent),transparent_36%)]"
           ref={stageRef}
           style={{ height: map.layout.height }}
         >
-          <TalkMapLines map={map} nodes={byId} />
-          <TalkMapTravel map={map} nodes={byId} />
-          {nodes.map(node => {
-            const spot = map.layout.spots.get(node.id);
-            return spot ? (
-              <TalkMapNode
-                key={node.id}
-                locale={locale}
-                map={map}
-                messages={messages}
-                node={node}
-                nodes={byId}
-                now={now}
-                onOpenNode={onOpenNode}
-                renderMark={renderMark}
-                spot={spot}
-              />
-            ) : null;
-          })}
-          <TalkMapCounts locale={locale} map={map} nodes={byId} />
+          <TalkMapLines map={map} />
+          <TalkMapTravel freshMs={freshMs} map={map} messages={messages} now={now} />
+          <TalkMapMomentContext value={{ messages, pairs: map.pairs, nodes: map.byId, now }}>
+            <TalkMapNodes map={map} onOpenNode={onOpenNode} renderMark={renderMark} />
+          </TalkMapMomentContext>
+          <TalkMapCounts map={map} />
         </div>
-        <MapLegend locale={locale} self={nodes.some(node => node.self)} />
+        <MapLegend locale={locale} self={map.nodes.some(node => node.self)} />
       </div>
     </section>
   );

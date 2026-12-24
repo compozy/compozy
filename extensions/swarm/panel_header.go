@@ -59,7 +59,7 @@ func panelHeader(r *statusResult, count int, history []contracts.PanelFilter) co
 	})}
 	if issues := r.Wakes.Lost + r.Wakes.Refused; issues > 0 {
 		header.Blocks = append(header.Blocks, panel.Text(contracts.PanelBlock{
-			ID: "wake-delivery",
+			ID: "wake-delivery", Role: roleDelivery,
 			Spans: []contracts.PanelSpan{
 				{Type: panelSpanTab, ID: "messages", Text: wakeDeliveryLabel(issues, r.locale)},
 			},
@@ -142,6 +142,7 @@ func pausedState(cause string) (code, word string) {
 	}
 }
 
+// panelUsage is not complete while a member has no token report.
 func panelUsage(r *statusResult) contracts.PanelBlock {
 	label := r.locale.tokens(r.Usage.TotalTokens)
 	if r.Limits.SpendTokens != nil {
@@ -154,12 +155,14 @@ func panelUsage(r *statusResult) contracts.PanelBlock {
 		label += r.locale.text("swarm_partial")
 	}
 	if r.Limits.SpendTokens == nil {
-		return panel.Text(contracts.PanelBlock{Text: label})
+		return panel.Text(contracts.PanelBlock{Role: roleUsage, Text: label, Complete: new(r.Usage.Complete)})
 	}
 	used := min(r.Usage.TotalTokens, *r.Limits.SpendTokens)
 	return panel.Progress(contracts.PanelBlock{
-		Label: label,
-		Total: float64(*r.Limits.SpendTokens),
+		Role:     roleUsage,
+		Label:    label,
+		Complete: new(r.Usage.Complete),
+		Total:    float64(*r.Limits.SpendTokens),
 		Segments: []contracts.PanelSegment{
 			{Value: float64(used), Tone: panelToneNeutral, Label: r.locale.text("swarm_used")},
 		},

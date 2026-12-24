@@ -1,6 +1,7 @@
 /** What the charts show at one moment. Each view counts the same entries, from the same start. */
 import type { ActivityPerson } from "./activity-people";
 import { shownFrom, type HeldEntries } from "./activity-entries";
+import { untilQuestion } from "./chart-spans";
 import type { TeamMark, TeamSpan, TeamSpanKind, WorkState } from "./types";
 
 /** The entries that every view counts, from the start that the bar shows. */
@@ -29,10 +30,10 @@ export function shownEntries(held: HeldEntries): ShownEntries {
   };
 }
 
-/** A turn as it was at `at`. Its tokens and its model are known only after its end. */
+/** A turn as it was at `at`. Its tokens and its error are known only after its end. */
 function spanAt(span: TeamSpan, at: number): TeamSpan {
   if (span.to === null || span.to <= at) return span;
-  return { ...span, to: null, tokens: undefined };
+  return { ...span, to: null, tokens: undefined, failed: undefined };
 }
 
 export function momentOf(shown: ShownEntries, at: number, live: boolean): ActivityMoment {
@@ -117,7 +118,7 @@ export function workCounts(
 ): WorkCounts {
   const leads = new Set(people.flatMap(person => (person.lead ? [person.id] : [])));
   const steps: { at: number; by: number }[] = [];
-  for (const span of spans) {
+  for (const span of untilQuestion(spans)) {
     if (span.kind !== "work" || leads.has(span.member)) continue;
     steps.push({ at: span.from, by: 1 }, { at: span.to ?? Number.POSITIVE_INFINITY, by: -1 });
   }

@@ -57,9 +57,26 @@ const ORDER: readonly TeamReceiptState[] = [
   "read",
 ];
 
-/** The reasons of the program are codes. A person reads them as words. */
-function causesOf(receipts: readonly TeamReceipt[]): readonly string[] {
-  return [...new Set(receipts.flatMap(({ cause }) => (cause ? [cause.replaceAll("_", " ")] : [])))];
+type CauseText = typeof m.swarm_conversation_cause_refused;
+
+/** The reasons of the host that a person can act on. */
+const CAUSE = new Map<string, CauseText>([
+  ["stopped", m.swarm_conversation_cause_stopped],
+  ["session_not_active", m.swarm_conversation_cause_not_active],
+  ["session_archive_requires_stopped", m.swarm_conversation_cause_not_active],
+  ["message_rate_limited", m.swarm_conversation_cause_too_many],
+  ["message_hop_limit", m.swarm_conversation_cause_too_many],
+]);
+
+/** One reason for each different text. A code of the host is never a text for a person. */
+function causesOf(receipts: readonly TeamReceipt[], locale: Locale): readonly string[] {
+  const texts = receipts.flatMap(({ cause }) => {
+    if (!cause) return [];
+    // A sentence of the program is already for a person.
+    if (cause.includes(" ")) return [cause];
+    return [(CAUSE.get(cause) ?? m.swarm_conversation_cause_refused)({}, { locale })];
+  });
+  return [...new Set(texts)];
 }
 
 function ReceiptLine({
@@ -76,7 +93,7 @@ function ReceiptLine({
     receipts.map(receipt => receipt.member),
     locale
   );
-  const causes = causesOf(receipts);
+  const causes = causesOf(receipts, locale);
   return (
     <li
       className={cn(
