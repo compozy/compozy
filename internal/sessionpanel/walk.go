@@ -15,8 +15,13 @@ func (w panelWalker) walk(tree *extensionprotocol.Panel) {
 	if tree.Header != nil && !w.block(tree.Header) {
 		return
 	}
-	if w.tabs(tree.Tabs) {
-		w.blocks(tree.Blocks)
+	if !w.tabs(tree.Tabs) || !w.blocks(tree.Blocks) {
+		return
+	}
+	for _, part := range []*extensionprotocol.PanelPart{tree.Detail, tree.Part} {
+		if part != nil && !w.blocks(part.Blocks) {
+			return
+		}
 	}
 }
 

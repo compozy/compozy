@@ -28206,6 +28206,9 @@
             },
             "type": "array"
           },
+          "detail": {
+            "$ref": "#/components/schemas/PanelPart"
+          },
           "focus": {
             "oneOf": [
               {
@@ -28222,6 +28225,15 @@
           "header": {
             "$ref": "#/components/schemas/PanelBlock"
           },
+          "part": {
+            "$ref": "#/components/schemas/PanelPart"
+          },
+          "presentation": {
+            "enum": [
+              "team"
+            ],
+            "type": "string"
+          },
           "protocol_version": {
             "type": "integer"
           },
@@ -28234,6 +28246,12 @@
           "tabs": {
             "items": {
               "$ref": "#/components/schemas/PanelTab"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
             },
             "type": "array"
           }
@@ -28545,6 +28563,9 @@
             },
             "type": "array"
           },
+          "ended_at": {
+            "type": "string"
+          },
           "entries": {
             "items": {
               "$ref": "#/components/schemas/PanelLogEntry"
@@ -28649,6 +28670,12 @@
               }
             ]
           },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/PanelLink"
+            },
+            "type": "array"
+          },
           "live": {
             "type": "boolean"
           },
@@ -28697,11 +28724,20 @@
             },
             "type": "array"
           },
+          "next": {
+            "type": "string"
+          },
           "nodes": {
             "items": {
               "$ref": "#/components/schemas/PanelNode"
             },
             "type": "array"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "part": {
+            "type": "string"
           },
           "placeholder": {
             "type": "string"
@@ -28722,6 +28758,9 @@
             "nullable": true,
             "type": "number"
           },
+          "proof": {
+            "type": "string"
+          },
           "rail": {
             "type": "boolean"
           },
@@ -28740,6 +28779,9 @@
           },
           "replay": {
             "type": "boolean"
+          },
+          "role": {
+            "type": "string"
           },
           "roster": {
             "type": "boolean"
@@ -28782,6 +28824,9 @@
               "$ref": "#/components/schemas/PanelStage"
             },
             "type": "array"
+          },
+          "started_at": {
+            "type": "string"
           },
           "state": {
             "oneOf": [
@@ -28864,6 +28909,9 @@
             "nullable": true,
             "type": "integer"
           },
+          "truncated": {
+            "type": "boolean"
+          },
           "type": {
             "type": "string"
           },
@@ -28889,6 +28937,23 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "PanelCause": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "until": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
         "type": "object"
       },
       "PanelCommit": {
@@ -29033,6 +29098,12 @@
             "type": "boolean"
           },
           "from": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "since": {
             "type": "string"
           },
           "to": {
@@ -29255,6 +29326,9 @@
           "author": {
             "type": "string"
           },
+          "count": {
+            "type": "integer"
+          },
           "detail": {
             "type": "string"
           },
@@ -29269,6 +29343,13 @@
           "excerpt": {
             "type": "string"
           },
+          "first": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "headline": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -29281,6 +29362,10 @@
           "label": {
             "type": "string"
           },
+          "last": {
+            "format": "int64",
+            "type": "integer"
+          },
           "media": {
             "items": {
               "$ref": "#/components/schemas/PanelMedia"
@@ -29292,8 +29377,21 @@
             "nullable": true,
             "type": "integer"
           },
+          "part": {
+            "type": "string"
+          },
+          "receipts": {
+            "items": {
+              "$ref": "#/components/schemas/PanelReceipt"
+            },
+            "type": "array"
+          },
           "repair_note": {
             "type": "string"
+          },
+          "reply_to": {
+            "format": "int64",
+            "type": "integer"
           },
           "since": {
             "type": "string"
@@ -29316,6 +29414,18 @@
             "type": "string"
           },
           "time": {
+            "type": "string"
+          },
+          "to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "via": {
             "type": "string"
           }
         },
@@ -29478,7 +29588,13 @@
             "format": "int64",
             "type": "integer"
           },
+          "headline": {
+            "type": "string"
+          },
           "id": {
+            "type": "string"
+          },
+          "kind": {
             "type": "string"
           },
           "label": {
@@ -29489,6 +29605,12 @@
           },
           "ref": {
             "type": "string"
+          },
+          "to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "tone": {
             "type": "string"
@@ -29555,6 +29677,9 @@
       "PanelMetric": {
         "properties": {
           "hint": {
+            "type": "string"
+          },
+          "id": {
             "type": "string"
           },
           "label": {
@@ -29720,6 +29845,73 @@
         ],
         "type": "object"
       },
+      "PanelPart": {
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/PanelBlock"
+            },
+            "type": "array"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelPartError"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/PanelMedia"
+            },
+            "type": "array"
+          },
+          "next": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "type": "object"
+      },
+      "PanelPartError": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "PanelRange": {
         "properties": {
           "from": {
@@ -29764,6 +29956,34 @@
         ],
         "type": "object"
       },
+      "PanelReceipt": {
+        "properties": {
+          "cause": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelCause"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state"
+        ],
+        "type": "object"
+      },
       "PanelRow": {
         "properties": {
           "actions": {
@@ -29772,11 +29992,27 @@
             },
             "type": "array"
           },
+          "cause": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelCause"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "children": {
             "items": {
               "$ref": "#/components/schemas/PanelRow"
             },
             "type": "array"
+          },
+          "code": {
+            "type": "string"
           },
           "detail": {
             "items": {
@@ -29784,7 +30020,25 @@
             },
             "type": "array"
           },
+          "group": {
+            "type": "string"
+          },
+          "handled": {
+            "type": "boolean"
+          },
+          "headline": {
+            "type": "string"
+          },
           "id": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string"
+          },
+          "part": {
             "type": "string"
           },
           "secondary_state": {
@@ -29806,6 +30060,12 @@
           "session_id": {
             "type": "string"
           },
+          "since": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
           "subtitle": {
             "type": "string"
           },
@@ -29817,6 +30077,17 @@
           },
           "title": {
             "type": "string"
+          },
+          "tokens": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "waiting_for": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -29832,6 +30103,12 @@
           },
           "count": {
             "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
           },
           "rows": {
             "items": {
@@ -29934,6 +30211,9 @@
           "lane": {
             "type": "string"
           },
+          "model": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -29958,6 +30238,11 @@
           },
           "to": {
             "format": "int64",
+            "type": "integer"
+          },
+          "tokens": {
+            "format": "int64",
+            "nullable": true,
             "type": "integer"
           },
           "tone": {
@@ -30007,6 +30292,9 @@
       },
       "PanelState": {
         "properties": {
+          "code": {
+            "type": "string"
+          },
           "tone": {
             "type": "string"
           },
@@ -30060,11 +30348,17 @@
             },
             "type": "array"
           },
+          "deferred": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
           "title": {
             "type": "string"
+          },
+          "unread": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -134184,6 +134478,22 @@
               "maximum": 200,
               "minimum": 1,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Read one part of the panel",
+            "in": "query",
+            "name": "part",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Continue the part from its next value",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
             }
           },
           {

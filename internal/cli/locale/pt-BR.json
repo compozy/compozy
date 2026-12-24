@@ -1388,6 +1388,8 @@
     "Read after this collection sequence": "Ler após esta sequência da coleção",
     "Maximum collection items": "Máximo de itens da coleção",
     "Select one panel tab": "Selecionar uma aba do painel",
+    "Read one part of the panel": "Ler uma parte do painel",
+    "Continue the part from its next value": "Continuar a parte a partir do valor next",
     "Include descendant sessions": "Incluir sessões descendentes",
     "Workspace ID, name, path, or @user. Defaults to the session workspace.": "ID, nome ou caminho do workspace ou @user. O padrão é o workspace da sessão.",
     "Refresh the linked pull request from its forge provider": "Atualizar a pull request vinculada a partir do serviço de hospedagem",

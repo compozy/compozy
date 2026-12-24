@@ -8,6 +8,7 @@ export type {
   PanelAnnotation,
   PanelAnnotationMatch,
   PanelBlock,
+  PanelCause,
   PanelCommit,
   PanelConfirmation,
   PanelEdge,
@@ -28,7 +29,11 @@ export type {
   PanelMetric,
   PanelMilestone,
   PanelNode,
+  PanelPart,
+  PanelPartError,
+  PanelPresentation,
   PanelRange,
+  PanelReceipt,
   PanelRow,
   PanelRowGroup,
   PanelRowSession,
@@ -71,7 +76,10 @@ export function tabs(...items: PanelTab[]): PanelBlock {
   return { type: "tabs", tabs: items };
 }
 
-type BlockOptions<Fields extends keyof PanelBlock> = Pick<PanelBlock, "id" | "fallback" | Fields>;
+type BlockOptions<Fields extends keyof PanelBlock> = Pick<
+  PanelBlock,
+  "id" | "role" | "fallback" | Fields
+>;
 
 type VisualizationOptions<
   RequiredFields extends keyof PanelBlock,
@@ -82,7 +90,20 @@ type VisualizationOptions<
 /** Visualization builders require a fallback to a legacy v1 block. */
 export const panelBlocks = {
   header: (
-    options: BlockOptions<"title" | "subtitle" | "state" | "metrics" | "actions" | "menu">
+    options: BlockOptions<
+      | "title"
+      | "subtitle"
+      | "state"
+      | "text"
+      | "metrics"
+      | "actions"
+      | "menu"
+      | "outcome"
+      | "proof"
+      | "links"
+      | "started_at"
+      | "ended_at"
+    >
   ): PanelBlock => ({ ...options, type: "header" }),
   tab,
   tabs,
@@ -112,9 +133,11 @@ export const panelBlocks = {
       BlockOptions<"items" | "unread_from" | "filters" | "search" | "rail">
   ): PanelBlock => ({ ...options, type: "feed" }),
   timeline: (
-    options: BlockOptions<"lanes" | "spans" | "marks" | "range" | "replay">
+    options: BlockOptions<"lanes" | "spans" | "marks" | "range" | "replay" | "part" | "next">
   ): PanelBlock => ({ ...options, type: "timeline" }),
-  graph: (options: BlockOptions<"nodes" | "edges" | "replay" | "table_label">): PanelBlock => ({
+  graph: (
+    options: BlockOptions<"nodes" | "edges" | "replay" | "table_label" | "part" | "next">
+  ): PanelBlock => ({
     ...options,
     type: "graph",
   }),
@@ -126,7 +149,10 @@ export const panelBlocks = {
     ...options,
     type: "compare",
   }),
-  text: (options: BlockOptions<"text" | "spans">): PanelBlock => ({ ...options, type: "text" }),
+  text: (options: BlockOptions<"text" | "spans" | "truncated" | "part">): PanelBlock => ({
+    ...options,
+    type: "text",
+  }),
   form: (options: BlockOptions<"fields" | "submit">): PanelBlock => ({ ...options, type: "form" }),
   action: (options: BlockOptions<"action">): PanelBlock => ({ ...options, type: "action" }),
   menu: (options: BlockOptions<"menu">): PanelBlock => ({ ...options, type: "menu" }),

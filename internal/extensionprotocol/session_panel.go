@@ -65,6 +65,13 @@ type Panel struct {
 	Tabs            []PanelTab   `json:"tabs,omitempty"`
 	Blocks          []PanelBlock `json:"blocks,omitempty"`
 	Focus           *PanelFocus  `json:"focus,omitempty"`
+	// Presentation selects a host layout for the whole tree. An older host ignores it.
+	Presentation PanelPresentation `json:"presentation,omitempty"`
+	// Warnings are the first lines of the headless text.
+	Warnings []string `json:"warnings,omitempty"`
+	// Detail is the part of one open member. Part is any other open part.
+	Detail *PanelPart `json:"detail,omitempty"`
+	Part   *PanelPart `json:"part,omitempty"`
 }
 
 // PanelFocus moves the host to a numbered feed entry in a root tab.
@@ -154,6 +161,17 @@ type PanelBlock struct {
 	Badge           string                     `json:"badge,omitempty"`
 	Meta            string                     `json:"meta,omitempty"`
 	Link            *PanelLink                 `json:"link,omitempty"`
+	// Role names the purpose of the block in the presentation. A host ignores a role that it does not know.
+	Role string `json:"role,omitempty"`
+	// Outcome, Proof, Links, StartedAt and EndedAt describe the run on a header block.
+	Outcome   string      `json:"outcome,omitempty"`
+	Proof     string      `json:"proof,omitempty"`
+	Links     []PanelLink `json:"links,omitempty"`
+	StartedAt string      `json:"started_at,omitempty"`
+	EndedAt   string      `json:"ended_at,omitempty"`
+	Truncated bool        `json:"truncated,omitzero"`
+	Part      string      `json:"part,omitempty"`
+	Next      string      `json:"next,omitempty"`
 }
 
 // PanelAttention is filled by the daemon on headless reads.
@@ -175,17 +193,22 @@ type PanelTab struct {
 	Title  string       `json:"title"`
 	Badge  *int         `json:"badge,omitempty"`
 	Blocks []PanelBlock `json:"blocks"`
+	// Deferred tells the host to show a loading state until the operator selects the tab.
+	Deferred bool `json:"deferred,omitzero"`
+	Unread   bool `json:"unread,omitzero"`
 }
 
 type PanelState struct {
 	Word string `json:"word"`
 	Tone string `json:"tone"`
+	Code string `json:"code,omitempty"`
 }
 
 type PanelMetric struct {
 	Label string          `json:"label"`
 	Value json.RawMessage `json:"value"`
 	Hint  string          `json:"hint,omitempty"`
+	ID    string          `json:"id,omitempty"`
 }
 
 type PanelSegment struct {
@@ -202,6 +225,8 @@ type PanelRowGroup struct {
 	Count     int        `json:"count"`
 	Collapsed bool       `json:"collapsed,omitzero"`
 	Rows      []PanelRow `json:"rows"`
+	ID        string     `json:"id,omitempty"`
+	Kind      string     `json:"kind,omitempty"`
 }
 
 type PanelRow struct {
@@ -215,6 +240,18 @@ type PanelRow struct {
 	Actions        []PanelAction    `json:"actions,omitempty"`
 	Detail         []PanelBlock     `json:"detail,omitempty"`
 	Session        *PanelRowSession `json:"session,omitempty"`
+	Status         string           `json:"status,omitempty"`
+	Group          string           `json:"group,omitempty"`
+	Since          string           `json:"since,omitempty"`
+	Headline       string           `json:"headline,omitempty"`
+	Cause          *PanelCause      `json:"cause,omitempty"`
+	WaitingFor     []string         `json:"waiting_for,omitempty"`
+	Model          string           `json:"model,omitempty"`
+	Tokens         *int64           `json:"tokens,omitempty"`
+	Parent         string           `json:"parent,omitempty"`
+	Handled        bool             `json:"handled,omitzero"`
+	Code           string           `json:"code,omitempty"`
+	Part           string           `json:"part,omitempty"`
 }
 
 // PanelRowSession is filled by the daemon on headless reads.
@@ -235,25 +272,35 @@ type PanelWindow struct {
 }
 
 type PanelItem struct {
-	Key        string        `json:"key,omitempty"`
-	Number     *int64        `json:"number,omitempty"`
-	Author     string        `json:"author,omitempty"`
-	Kind       string        `json:"kind,omitempty"`
-	Time       string        `json:"time,omitempty"`
-	Spans      []PanelSpan   `json:"spans,omitempty"`
-	Media      []PanelMedia  `json:"media,omitempty"`
-	ID         string        `json:"id,omitempty"`
-	Text       string        `json:"text,omitempty"`
-	Since      string        `json:"since,omitempty"`
-	Actions    []PanelAction `json:"actions,omitempty"`
-	Label      string        `json:"label,omitempty"`
-	Status     string        `json:"status,omitempty"`
-	StartMS    *int64        `json:"start_ms,omitempty"`
-	DurationMS *int64        `json:"duration_ms,omitempty"`
-	Duration   string        `json:"duration,omitempty"`
-	Detail     string        `json:"detail,omitempty"`
-	RepairNote string        `json:"repair_note,omitempty"`
-	Excerpt    string        `json:"excerpt,omitempty"`
+	Key        string         `json:"key,omitempty"`
+	Number     *int64         `json:"number,omitempty"`
+	Author     string         `json:"author,omitempty"`
+	Kind       string         `json:"kind,omitempty"`
+	Time       string         `json:"time,omitempty"`
+	Spans      []PanelSpan    `json:"spans,omitempty"`
+	Media      []PanelMedia   `json:"media,omitempty"`
+	ID         string         `json:"id,omitempty"`
+	Text       string         `json:"text,omitempty"`
+	Since      string         `json:"since,omitempty"`
+	Actions    []PanelAction  `json:"actions,omitempty"`
+	Label      string         `json:"label,omitempty"`
+	Status     string         `json:"status,omitempty"`
+	StartMS    *int64         `json:"start_ms,omitempty"`
+	DurationMS *int64         `json:"duration_ms,omitempty"`
+	Duration   string         `json:"duration,omitempty"`
+	Detail     string         `json:"detail,omitempty"`
+	RepairNote string         `json:"repair_note,omitempty"`
+	Excerpt    string         `json:"excerpt,omitempty"`
+	Headline   string         `json:"headline,omitempty"`
+	To         []string       `json:"to,omitempty"`
+	ReplyTo    int64          `json:"reply_to,omitzero"`
+	Receipts   []PanelReceipt `json:"receipts,omitempty"`
+	Via        string         `json:"via,omitempty"`
+	Count      int            `json:"count,omitzero"`
+	First      int64          `json:"first,omitzero"`
+	Last       int64          `json:"last,omitzero"`
+	Truncated  bool           `json:"truncated,omitzero"`
+	Part       string         `json:"part,omitempty"`
 }
 
 type PanelFilter struct {
@@ -296,6 +343,8 @@ type PanelSpan struct {
 	Owner      string   `json:"owner,omitempty"`
 	Detail     string   `json:"detail,omitempty"`
 	Rounds     *int     `json:"rounds,omitempty"`
+	Model      string   `json:"model,omitempty"`
+	Tokens     *int64   `json:"tokens,omitempty"`
 }
 
 type PanelMark struct {
@@ -305,6 +354,10 @@ type PanelMark struct {
 	ID    string `json:"id,omitempty"`
 	Label string `json:"label,omitempty"`
 	Tone  string `json:"tone,omitempty"`
+	// To lists the lanes of the readers.
+	To       []string `json:"to,omitempty"`
+	Kind     string   `json:"kind,omitempty"`
+	Headline string   `json:"headline,omitempty"`
 }
 
 type PanelRange struct {
@@ -317,6 +370,8 @@ type PanelEdge struct {
 	To       string  `json:"to"`
 	Weight   float64 `json:"weight"`
 	Critical bool    `json:"critical,omitzero"`
+	Since    string  `json:"since,omitempty"`
+	Ref      string  `json:"ref,omitempty"`
 }
 
 type PanelMediaSeries struct {
