@@ -386,7 +386,7 @@ func (t *liveTab) captureStream(ctx context.Context, info *TabSnapshot, width, h
 	if info.Runtime != RuntimeDesktop {
 		navigation = &info.NavigationID
 	}
-	encoded, _, err := t.captureScreenshot(ctx, params, 0, navigation)
+	encoded, _, err := t.captureScreenshot(ctx, params, captureSurface, navigation)
 	if err != nil || encoded == "" {
 		return nil, err
 	}

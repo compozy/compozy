@@ -38,6 +38,7 @@ Use a computer with a 2× display and a 1× display. Use a different browser pro
     Follow a link in each tab, then change the zoom of the app window. Verify that each tab keeps its own zoom.
 18. On the 2× display, scroll the streamed page. Verify that its text stays sharp during the movement.
     Run `compozy browser get "$TAB_ID" -o json`. Check for `stream.density` 2 at 100% zoom.
+    - Save a screenshot. Check that its dimensions match the page at 2×. Verify that an agent snapshot uses CSS pixels.
     - Set a fractional split width in Fill. Check sharp text while scrolling at 90%, 100%, 110% and 125% zoom.
 19. Set `browser.render_density` to 1. Verify that the open page does not change. Restart the test daemon and open the page again.
     Check for `stream.density` 1 and correct clicks near all four corners. Restore the original value.
