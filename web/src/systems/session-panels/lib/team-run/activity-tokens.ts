@@ -15,6 +15,7 @@ export function tokenRowsAt(
 ): readonly TeamTokenRow[] {
   if (moment.live) return activity.tokens;
   const known = new Map(activity.tokens.map(row => [row.member, row]));
+  const personOf = new Map(people.map(person => [person.id, person]));
   const rows = new Map<string, TeamTokenRow>();
   for (const { member, model, tokens, kind, to } of moment.spans) {
     // Only a turn uses tokens. A wait has none, so its missing report says nothing.
@@ -29,7 +30,7 @@ export function tokenRowsAt(
       if (tokens !== undefined) rows.set(key, { ...row, tokens: (row.tokens ?? 0) + tokens });
       continue;
     }
-    const person = people.find(item => item.id === member);
+    const person = personOf.get(member);
     rows.set(key, {
       member,
       groupId: person?.groupId ?? known.get(member)?.groupId,
