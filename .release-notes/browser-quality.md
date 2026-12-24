@@ -46,6 +46,7 @@ key press, without a prompt. An agent cannot cause these actions.
 Questions from a page and HTTP sign-in on **This computer** now open in Browser, above the page. You
 can sign in without a streamed tab, so **Open streamed** is gone. If you select **Leave** after a
 link or a form, Browser can ask you to repeat your last action. It never sends a form again for you.
+When you close a tab with unsaved changes, its page can now ask first. **Stay** keeps the tab.
 
 While you type in the desktop app, an agent action on a page of **This computer** waits for a pause of
 two seconds. Your keys stay in the app.

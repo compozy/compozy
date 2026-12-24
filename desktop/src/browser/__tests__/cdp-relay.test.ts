@@ -793,6 +793,79 @@ describe("the owner of page prompts", () => {
     expect(f.guest.debugger.sendCommand).not.toHaveBeenCalled();
   });
 
+  /** The operator closes the tab. */
+  async function closing() {
+    const f = await prompts();
+    f.guest.debugger.sendCommand.mockClear();
+    f.receive({ ...identity, type: "close_page" });
+    const empty = ["Page.navigate", { url: "about:blank" }];
+    expect(f.guest.debugger.sendCommand.mock.calls).toEqual([empty]);
+    return {
+      ...f,
+      empty,
+      /** Chromium shows the empty page. */
+      commit() {
+        f.report("Page.frameStartedLoading", { frameId: "main" });
+        f.report("Page.frameNavigated", {
+          frame: { id: "main", loaderId: "empty", url: "about:blank" },
+        });
+      },
+    };
+  }
+  const detached = { ...identity, type: "detached", reason: "closed" };
+
+  it("closes a page that does not ask, and hides the empty page from the daemon", async () => {
+    const f = await closing();
+    f.report("Page.frameNavigated", {
+      frame: { id: "ad", parentId: "main", loaderId: "ad", url: "about:blank" },
+    });
+    f.commit();
+    expect(await f.next()).toMatchObject({ params: { frame: { id: "ad" } } });
+    expect(await f.next()).toEqual(detached);
+    expect(f.frames).toEqual([]);
+    expect(f.guest.close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the tab usable after Stay in a close, and asks again", async () => {
+    const f = await closing();
+    expect(f.leaves()).toBe(false);
+    expect(await f.next()).toEqual(question);
+    f.answer(false);
+    expect(await f.next()).toEqual(event(closed, { result: false, userInput: "" }));
+    expect(await f.next()).toEqual(reply("answer", {}));
+    expect(f.guest.debugger.sendCommand.mock.calls).toEqual([f.empty]);
+    // The page can still open an empty page itself.
+    f.commit();
+    expect(await f.next()).toMatchObject({ method: "Page.frameStartedLoading" });
+    expect(await f.next()).toMatchObject({ method: "Page.frameNavigated" });
+    expect(f.guest.close).not.toHaveBeenCalled();
+    f.receive({ ...identity, type: "close_page" });
+    expect(f.leaves()).toBe(false);
+    expect(await f.next()).toEqual(question);
+  });
+
+  it("closes the tab one time after Leave", async () => {
+    const f = await closing();
+    expect(f.leaves()).toBe(false);
+    expect(await f.next()).toEqual(question);
+    f.answer(true);
+    expect(await f.next()).toEqual(event(closed, { result: true, userInput: "" }));
+    expect(await f.next()).toEqual(reply("answer", { leave: "continued" }));
+    expect(f.guest.debugger.sendCommand.mock.calls).toEqual([f.empty, f.empty]);
+    expect(f.leaves()).toBe(true);
+    f.commit();
+    expect(await f.next()).toEqual(detached);
+    expect(f.frames).toEqual([]);
+  });
+
+  it("closes a page without a question while DevTools owns its debugger", async () => {
+    const f = await prompts();
+    f.guest.emit("devtools-opened");
+    expect(await f.next()).toMatchObject({ type: "devtools", open: true });
+    f.receive({ ...identity, type: "close_page" });
+    expect(await f.next()).toEqual(detached);
+  });
+
   async function permittedPage() {
     const f = await prompts();
     f.operatorTurn();
