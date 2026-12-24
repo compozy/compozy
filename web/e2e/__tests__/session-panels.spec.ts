@@ -1366,7 +1366,7 @@ test.describe("swarm panel journey", () => {
       await panelTab(slot, "Activity").click();
       const activity = slot.getByTestId("team-activity");
       await activity
-        .getByRole("button", { name: new RegExp(`^${name}, Working.*so far$`) })
+        .getByRole("button", { name: new RegExp(`^${name}, Working.*, since [\\d:]+$`) })
         .click({ timeout: 60_000 });
       const turn = activity.getByTestId("team-turn");
       await expect(turn).toBeVisible();
