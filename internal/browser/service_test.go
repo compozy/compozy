@@ -4357,6 +4357,9 @@ func TestNavigationQueue(t *testing.T) {
 		tab := s.tab
 		tab.media.mainFrameID = "root"
 		tab.nav.loader = "A"
+		tab.info.NavigationID, tab.info.Loading = 1, true
+		_, err := tab.stopNavigation(t.Context(), s.viewer.actor, NavigateRequest{Direction: "stop", NavigationID: 1})
+		requireOK(t, err)
 		ctx, err := tab.reserveNavigation(t.Context(), s.viewer.actor, false)
 		requireOK(t, err)
 		defer tab.completeAttempt(ctx)
