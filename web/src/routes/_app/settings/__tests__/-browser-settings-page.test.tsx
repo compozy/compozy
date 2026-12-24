@@ -99,6 +99,7 @@ function renderPage({
   preview = clearPreview,
   logins = loginStatusFixture(),
   removed = removal,
+  siteReads = [],
 }: {
   named?: number;
   agents?: boolean;
@@ -108,6 +109,8 @@ function renderPage({
   preview?: typeof clearPreview;
   logins?: BrowserLoginImportStatus;
   removed?: BrowserLoginRemoval;
+  /** Each read of the site list waits for the next of these. */
+  siteReads?: Promise<void>[];
 } = {}) {
   let profiles = [
     { ...profile("default"), name: "Default" },
@@ -123,6 +126,7 @@ function renderPage({
   const writes: { path: string; method: string; params: URLSearchParams; body: unknown }[] = [];
   const previewReads: string[] = [];
   let status = logins;
+  let chosenSites: string[] | null = null;
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
     const path = url.pathname;
@@ -177,7 +181,15 @@ function renderPage({
       return Response.json({ secrets: [{ ref, namespace: "browser" }] });
     if (path === loginsPath + "/source-profiles")
       return Response.json({ source_profiles: LOGIN_SOURCES.slice(0, 1) });
-    if (path === loginsPath + "/sites") return Response.json({ sites: loginSitesFixture(3) });
+    if (path === loginsPath + "/sites") {
+      await siteReads.shift();
+      const sites = loginSitesFixture(3).map(item => ({
+        ...item,
+        selected: chosenSites?.includes(item.site) ?? true,
+      }));
+      return Response.json({ sites });
+    }
+    if (path === loginsPath + "/import") chosenSites = body.sites;
     if (path.startsWith(loginsPath)) {
       if (method === "DELETE") {
         status = loginStatusFixture({ offer: false });
@@ -522,6 +534,37 @@ describe("BrowserSettingsPage", () => {
       expect(writes.map(({ path }) => path)).toEqual([loginsPath + "/source-profiles"]);
     }
   );
+
+  it("Should read the sites again at each opening, so a cleared site does not return", async () => {
+    let answer = () => {};
+    const held = new Promise<void>(resolve => {
+      answer = resolve;
+    });
+    const { user, writes } = renderPage({
+      logins: importedLoginStatusFixture(),
+      siteReads: [Promise.resolve(), held],
+    });
+    await user.click(await screen.findByRole("button", { name: "Choose sites" }));
+    const first = await screen.findByRole("dialog", { name: "Choose sites" });
+    expect(await within(first).findByRole("button", { name: "Import 3 sites" })).toBeEnabled();
+    fireEvent.change(within(first).getByRole("searchbox", { name: "Search sites" }), {
+      target: { value: "site-1.example" },
+    });
+    await user.click(within(first).getByRole("checkbox", { name: "Select all" }));
+    await user.click(within(first).getByRole("button", { name: "Import 2 sites" }));
+    await waitFor(() => expect(first).not.toBeInTheDocument());
+    expect(writes.at(-1)).toMatchObject({
+      path: loginsPath + "/import",
+      body: { sites: ["site-2.example", "site-3.example"] },
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Choose sites" }));
+    const second = await screen.findByRole("dialog", { name: "Choose sites" });
+    expect(await within(second).findByText("Loading sites")).toBeInTheDocument();
+    expect(within(second).queryByRole("button", { name: /^Import/ })).toBeNull();
+    answer();
+    expect(await within(second).findByRole("button", { name: "Import 2 sites" })).toBeEnabled();
+  });
 
   it.each([
     ["everywhere", [], null],

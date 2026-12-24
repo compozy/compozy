@@ -162,11 +162,17 @@ function useLoginSites(
   scope: BrowserProfileScope,
   source: ReturnType<typeof useLoginSource>,
   proof: ReadProof,
-  open: boolean
+  dialog: { open: boolean; opening: number }
 ) {
+  const surface = useId();
   const query = useQuery({
-    ...browserLoginQueries.sites(scope, source.id ?? "", proof),
-    enabled: open && source.id !== undefined,
+    ...browserLoginQueries.sites(
+      scope,
+      { surface, opening: dialog.opening },
+      source.id ?? "",
+      proof
+    ),
+    enabled: dialog.open && source.id !== undefined,
   });
   return {
     items: source.empty ? [] : query.data,
@@ -267,13 +273,14 @@ export function useBrowserLoginImport(
 ) {
   const [target, setTarget] = useState<BrowserLoginImportTarget | null>(null);
   const [sitesOpen, setSitesOpen] = useState(false);
+  const [sitesOpening, setSitesOpening] = useState(0);
   const [keepInSync, setKeepInSync] = useState(true);
   const proof = useWindowProof();
   const { current: status, unavailable, reload } = useLoginStatus(scope, options);
   const imported = hasLoginImport(status);
   const asked = target !== null || sitesOpen;
   const source = useLoginSource(scope, status, proof, asked);
-  const sites = useLoginSites(scope, source, proof, sitesOpen);
+  const sites = useLoginSites(scope, source, proof, { open: sitesOpen, opening: sitesOpening });
   const run = useLoginRun(scope, proof);
   const removal = useLoginRemoval(scope, status, proof);
 
@@ -353,6 +360,7 @@ export function useBrowserLoginImport(
       error: sites.error,
       show() {
         reset();
+        setSitesOpening(count => count + 1);
         setSitesOpen(true);
         if (!source.found.length) void source.read();
       },

@@ -31,10 +31,18 @@ export const browserLoginQueries = {
       gcTime: 0,
       retry: false,
     }),
-  /** The names stay in memory only while the dialog shows them. */
-  sites: (scope: BrowserProfileScope, source: string, proof: () => BrowserWindowProof) =>
+  /**
+   * Each opening of the dialog reads its own list, because an import changes the stored choice. The
+   * list does not change while the operator reads it.
+   */
+  sites: (
+    scope: BrowserProfileScope,
+    dialog: { surface: string; opening: number },
+    source: string,
+    proof: () => BrowserWindowProof
+  ) =>
     queryOptions({
-      queryKey: browserKeys.loginImportSites(scope, source),
+      queryKey: browserKeys.loginImportSites(scope, dialog.surface, dialog.opening, source),
       queryFn: ({ signal }) => browserLoginsApi.sites(scope, source, proof(), signal),
       enabled: Boolean(source),
       gcTime: 0,

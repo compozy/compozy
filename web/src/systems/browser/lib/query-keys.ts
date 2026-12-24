@@ -40,8 +40,8 @@ export const browserKeys = {
   loginImport: (s: BrowserProfileScope) => [...profileRoot(s), "login-import", "status"] as const,
   loginImportSources: (s: BrowserProfileScope, surface: string) =>
     [...profileRoot(s), "login-import", "sources", surface] as const,
-  loginImportSites: (s: BrowserProfileScope, source: string) =>
-    [...profileRoot(s), "login-import", "sites", source] as const,
+  loginImportSites: (s: BrowserProfileScope, surface: string, opening: number, source: string) =>
+    [...profileRoot(s), "login-import", "sites", surface, opening, source] as const,
   loginImportOperation: (s: BrowserProfileScope, id: string) =>
     [...profileRoot(s), "login-import", "operation", id] as const,
   policies: (s: BrowserProfileScope) => [...profileRoot(s), "policies"] as const,
