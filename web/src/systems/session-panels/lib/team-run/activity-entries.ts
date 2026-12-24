@@ -2,7 +2,8 @@
  * The entries that the Activity tab holds: turns and messages in one list, newest page first. A frame
  * brings the newest entries, and a page brings older ones. Entries merge by ID.
  */
-import type { TeamActivity, TeamActivityPage, TeamLane, TeamMark, TeamSpan } from "./types";
+import type { TeamActivityPage } from "./activity-types";
+import type { TeamActivity, TeamLane, TeamMark, TeamSpan } from "./types";
 
 /** Entries that the tab asks for when it opens, and for each "Load the earlier part". */
 export const ENTRY_STEP = 500;

@@ -103,8 +103,8 @@ export interface TurnTexts {
   failed: string;
   /** Beside the name of the lead, which has no task. */
   lead: string;
-  /** Name of a turn that has no label. */
-  turn: string;
+  /** Name of an interval that has no label. */
+  name: (span: TeamSpan) => string;
 }
 
 const TURN_KIND: Record<TeamSpanKind, TraceTurnKind> = {
@@ -126,7 +126,7 @@ function callsAt(calls: readonly TraceCall[], { at, live }: ActivityMoment): rea
 }
 
 function turnState(span: TeamSpan): TraceTurnState {
-  if (span.kind === "failed") return "failed";
+  if (span.kind === "failed" || span.failed) return "failed";
   return span.to === null ? "running" : "done";
 }
 
@@ -171,7 +171,7 @@ export function traceTurn(
   return {
     id: span.id,
     kind: TURN_KIND[span.kind],
-    label: span.label || texts.turn,
+    label: span.label || texts.name(span),
     state: turnState(span),
     start: span.from,
     // A stopped member has no open work, so its bar ends at the shown moment.

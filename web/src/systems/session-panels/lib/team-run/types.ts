@@ -196,6 +196,8 @@ export interface TeamSpan {
   /** `null` runs to the live edge. */
   to: number | null;
   kind: TeamSpanKind;
+  /** The turn ended with an error. The stop after it is an interval of the kind `failed`. */
+  failed?: boolean;
   label?: string;
   model?: string;
   tokens?: number;
@@ -295,6 +297,8 @@ export interface TeamTokenRow {
   model?: string;
   state: WorkState;
   tokens?: number;
+  /** The part of the member total that no turn reported. */
+  unassigned?: boolean;
 }
 
 export interface TeamActivity {
@@ -488,13 +492,4 @@ export interface TeamMemberProps extends Omit<TeamTabProps, "focus"> {
   /** The tab to return to. */
   from: TeamTabId;
   onBack: () => void;
-}
-
-/** One page of older entries. */
-export interface TeamActivityPage {
-  /** Time of the oldest entry of the page, or the start of the run when nothing is older. */
-  from?: number;
-  spans: readonly TeamSpan[];
-  marks: readonly TeamMark[];
-  lanes: readonly TeamLane[];
 }
