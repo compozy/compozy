@@ -10,45 +10,53 @@ import (
 // KeepSignIn is rule 14 of ADR-005. The operator signed in by hand, so the import stops to change the site of
 // the request and the site of the page in this jar. A site that no jar of the browser profile received keeps its
 // current path. The request completes only after this change is stored, and a repeat has the same result.
-func (m *Manager) KeepSignIn(ctx context.Context, r LoginReceipt) error {
+//
+// An import of this request is not a manual sign-in. While the jar has that login, its site stays in the import.
+func (m *Manager) KeepSignIn(ctx context.Context, r LoginReceipt) (bool, error) {
 	s := m.cfg.Runtime.state
 	if !s.logins.enabled() {
-		return nil
+		return false, nil
 	}
 	t := m.loginTab(r.Requester, r.TabID)
 	if t == nil {
-		return missingTab()
+		return false, missingTab()
 	}
 	l := t.lease
 	if l == nil {
-		return nil
+		return false, nil
 	}
-	sites := m.signInSites(r.ID, loginSite(t.snapshot().URL))
+	sites, imported := m.signInSites(r.ID, loginSite(t.snapshot().URL))
 	ctx, cancel := context.WithTimeout(ctx, loginApplyTimeout)
 	defer cancel()
 	if err := s.gate.RLock(ctx); err != nil {
-		return err
+		return false, err
 	}
 	defer s.gate.RUnlock()
 	if !l.mu.LockUntil(ctx.Done()) {
-		return ctx.Err()
+		return false, ctx.Err()
 	}
 	defer l.mu.Unlock()
 	if _, ok := l.tabs[t.pageKey()]; !ok {
-		return missingTab()
+		return false, missingTab()
 	}
 	runtime := loginRuntime(l.runtime)
 	var edit *loginEdit
+	var byImport bool
 	if err := s.updateLease(ctx, l, func(rows browserdata.LoginRows, writes *browserdata.LoginWrites) {
-		edit = planSignIns(l.key.BrowserProfile, runtime, rows, sites)
+		signedIn := sites
+		if imported != "" && loginArrived(&rows, l.runtime, imported) {
+			signedIn = slices.DeleteFunc(slices.Clone(sites), func(site string) bool { return site == imported })
+		}
+		byImport = len(signedIn) == 0
+		edit = planSignIns(l.key.BrowserProfile, runtime, rows, signedIn)
 		*writes = edit.writes
 	}); err != nil {
-		return err
+		return false, err
 	}
 	j := l.logins
 	if j == nil || !j.prepared {
 		// The next preparation of the jar reads the rows again.
-		return nil
+		return byImport, nil
 	}
 	for site := range edit.changed {
 		delete(j.held, site)
@@ -58,24 +66,28 @@ func (m *Manager) KeepSignIn(ctx context.Context, r LoginReceipt) error {
 			j.sites[key.site] = row
 		}
 	}
-	return nil
+	return byImport, nil
 }
 
 // signInSites names the site of the request and the site of each page on which the operator selected Done signing
-// in. The page can move to a different site between a failed attempt and its repeat.
-func (m *Manager) signInSites(request, page string) []string {
+// in. The page can move to a different site between a failed attempt and its repeat. imported is the site of the
+// request after an import of this request.
+func (m *Manager) signInSites(request, page string) (sites []string, imported string) {
 	st := m.cfg.Login.state
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	pending, ok := st.pending[request]
 	if !ok {
-		return []string{page}
+		return []string{page}, ""
 	}
 	if !slices.Contains(pending.signedIn, page) {
 		pending.signedIn = append(pending.signedIn, page)
 		st.pending[request] = pending
 	}
-	return append([]string{pending.site}, pending.signedIn...)
+	if pending.imported {
+		imported = pending.site
+	}
+	return append([]string{pending.site}, pending.signedIn...), imported
 }
 
 func planSignIns(
