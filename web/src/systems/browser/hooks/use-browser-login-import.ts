@@ -260,17 +260,18 @@ function useLoginRemoval(
     failed,
     /** The removal happens here before the next page loads. */
     open: removing.filter(jar => !holds(failed, jar)),
-    run: (onRemoved?: (result: BrowserLoginRemoval) => void) =>
-      remove.mutate(undefined, { onSuccess: onRemoved }),
+    run(onRemoved?: (result: BrowserLoginRemoval) => void) {
+      // The answer of an earlier retry says nothing about the removal that starts now.
+      retry.reset();
+      remove.mutate(undefined, { onSuccess: onRemoved });
+    },
     clear: () => remove.reset(),
     /** It changes only the open removals, so a later import and its sync stay. */
     retry: {
       pending: retry.isPending,
       failure: loginImportFailure(retry.error),
-      /** Without an open page the last retry could not reach the browser. A refusal comes first. */
-      unreached: (failed.length ? failed : removing).filter(jar =>
-        holds(retry.data?.waiting_destinations ?? [], jar)
-      ),
+      /** Without an open page the last retry could not reach the browser. It limits no other list. */
+      unreached: removing.filter(jar => holds(retry.data?.waiting_destinations ?? [], jar)),
       run: (onAnswer: (result: BrowserLoginRemoval) => void) =>
         retry.mutate(undefined, { onSuccess: onAnswer }),
     },

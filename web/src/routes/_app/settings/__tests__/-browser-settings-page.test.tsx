@@ -100,7 +100,8 @@ function renderPage({
   policyOutage = false,
   preview = clearPreview,
   logins = loginStatusFixture(),
-  removed = removal,
+  imported,
+  removed = [],
   retried = [],
   siteReads = [],
 }: {
@@ -111,7 +112,10 @@ function renderPage({
   policyOutage?: boolean;
   preview?: typeof clearPreview;
   logins?: BrowserLoginImportStatus;
-  removed?: BrowserLoginRemoval;
+  /** The status after an import on this page. Without it, the status stays. */
+  imported?: BrowserLoginImportStatus;
+  /** The answers to each full removal. */
+  removed?: BrowserLoginRemoval[];
   /** The answers to each retry of the open removals. */
   retried?: BrowserLoginRemoval[];
   /** Each read of the site list waits for the next of these. */
@@ -194,11 +198,14 @@ function renderPage({
       }));
       return Response.json({ sites });
     }
-    if (path === loginsPath + "/import") chosenSites = body.sites;
+    if (path === loginsPath + "/import") {
+      chosenSites = body.sites;
+      status = imported ?? status;
+    }
     if (path.startsWith(loginsPath)) {
       if (method === "DELETE") {
         const retries = url.searchParams.get("outstanding") === "true";
-        const answer = retries ? (retried.shift() ?? removal) : removed;
+        const answer = (retries ? retried : removed).shift() ?? removal;
         const open = [...answer.waiting_destinations, ...answer.failed_destinations];
         // A retry changes no import. Without an open page a jar keeps the result of its last try.
         status = {
@@ -589,7 +596,7 @@ describe("BrowserSettingsPage", () => {
     async (_name, failed, warning) => {
       const { user, writes } = renderPage({
         logins: importedLoginStatusFixture(),
-        removed: { ...removal, failed_destinations: [...failed] },
+        removed: [{ ...removal, failed_destinations: [...failed] }],
       });
       await user.click(await screen.findByRole("button", { name: "Remove imported logins" }));
       const dialog = await screen.findByRole("dialog", { name: "Remove imported logins?" });
@@ -609,6 +616,7 @@ describe("BrowserSettingsPage", () => {
       "that a browser refused",
       [desktopJar, agentsJar],
       [agentsJar],
+      /^Default \(this computer\) and Agents: no page was open/,
       [
         /^Default \(this computer\): the browser deletes the removed logins/,
         /^Could not remove the imported logins from Agents\.$/,
@@ -618,11 +626,12 @@ describe("BrowserSettingsPage", () => {
       "that no browser refused since the start",
       [agentsJar],
       [],
+      /^Agents: no page was open/,
       [/^Agents: the browser deletes the removed logins/],
     ],
   ] as const)(
     "Should finish only an open removal %s with Try again, so a later import stays",
-    async (_name, removing, failed, notes) => {
+    async (_name, removing, failed, unreached, notes) => {
       const success = vi.spyOn(toast, "success");
       const { user, writes } = renderPage({
         logins: importedLoginStatusFixture({
@@ -636,7 +645,8 @@ describe("BrowserSettingsPage", () => {
       for (const note of notes) expect(screen.getByText(note)).toBeInTheDocument();
 
       await user.click(screen.getByRole("button", { name: "Try again" }));
-      expect(await screen.findByText(/^Agents: no page was open/)).toBeInTheDocument();
+      expect(await screen.findByText(unreached)).toBeInTheDocument();
+      for (const note of notes) expect(screen.getByText(note)).toBeInTheDocument();
       expect(success).not.toHaveBeenCalled();
 
       await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -653,4 +663,33 @@ describe("BrowserSettingsPage", () => {
       for (const { params } of writes) expect(params.get("outstanding")).toBe("true");
     }
   );
+
+  it("Should name each browser of a second removal after a retry of the first one", async () => {
+    const { user } = renderPage({
+      logins: importedLoginStatusFixture(),
+      imported: importedLoginStatusFixture({ removing_destinations: [desktopJar] }),
+      removed: [
+        { ...removal, waiting_destinations: [desktopJar] },
+        { ...removal, waiting_destinations: [desktopJar, agentsJar] },
+      ],
+      retried: [{ ...removal, waiting_destinations: [desktopJar] }],
+    });
+    async function remove() {
+      await user.click(await screen.findByRole("button", { name: "Remove imported logins" }));
+      const dialog = await screen.findByRole("dialog", { name: "Remove imported logins?" });
+      await user.click(within(dialog).getByRole("button", { name: "Remove imported logins" }));
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    }
+    await remove();
+    const first = /^Default \(this computer\): the browser deletes the removed logins/;
+    expect(await screen.findByText(first)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/no page was open/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Import from Chrome" }));
+    await remove();
+    const second = /^Default \(this computer\) and Agents: the browser deletes the removed logins/;
+    expect(await screen.findByText(second)).toBeInTheDocument();
+    expect(screen.queryByText(/no page was open/)).toBeNull();
+  });
 });
