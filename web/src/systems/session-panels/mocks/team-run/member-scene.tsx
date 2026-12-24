@@ -11,7 +11,7 @@ import { FIXTURE_NAV } from "./host";
 import { ModelForm } from "./model-form";
 import { memberDetail, memberSession } from "./member-details";
 import { TEAM_NOW } from "./members";
-import { TeamScene } from "./team-scene";
+import { TeamScene, type SceneActions } from "./team-scene";
 import { memberTrace } from "./traces";
 
 const ignore = () => undefined;
@@ -21,12 +21,21 @@ export interface MemberSceneProps {
   name: string;
   /** The part and the trace did not arrive yet. */
   loading?: boolean;
+  menuOpen?: boolean;
+  actions?: SceneActions;
   /** Width of the panel in px. */
   width?: number;
 }
 
 /** One member over the Team tab, from fixtures. */
-export function MemberScene({ run, name, loading = false, width }: MemberSceneProps) {
+export function MemberScene({
+  run,
+  name,
+  loading = false,
+  menuOpen,
+  actions,
+  width,
+}: MemberSceneProps) {
   const locale = useLocale();
   const listed = run.members.find(item => item.name === name);
   if (!listed) return null;
@@ -37,9 +46,10 @@ export function MemberScene({ run, name, loading = false, width }: MemberScenePr
   const turn = trace?.turns.at(-1);
   const shared = { run, member, nav: FIXTURE_NAV, now };
   return (
-    <TeamScene run={run} tab="members" width={width}>
+    <TeamScene actions={actions} run={run} tab="members" width={width}>
       <MemberScreen
         {...shared}
+        defaultActionsOpen={menuOpen}
         detail={detail}
         from="members"
         modelForm={

@@ -48,11 +48,19 @@ const BRANCHES: Readonly<Record<string, { branch: string; pullRequest?: number }
   "s6-home": { branch: "browser/start-page" },
 };
 
-/** What the program sends for a member: stop a turn that runs, and remove a member that is here. */
-export function memberActions(member: TeamMember): readonly PanelAction[] {
-  const { name, state, role } = member;
-  if (role === "lead" || state === "finished" || state === "closed") return [];
-  const remove = teamAction(`retire-${name}`, "Remove from the swarm", {
+/** The turn ends, and the member stays. */
+export function stopTurn(name: string): PanelAction {
+  return teamAction(`stop-${name}`, "Stop turn", {
+    confirm: {
+      title: `Stop ${name}'s turn?`,
+      body: `${name} stops what it is doing and stands by. It stays in the swarm.`,
+      action_label: "Stop turn",
+    },
+  });
+}
+
+export function removeMember(name: string): PanelAction {
+  return teamAction(`retire-${name}`, "Remove from the swarm", {
     tone: "destructive",
     confirm: {
       title: `Remove ${name}?`,
@@ -60,7 +68,13 @@ export function memberActions(member: TeamMember): readonly PanelAction[] {
       action_label: "Remove",
     },
   });
-  return state === "working" ? [teamAction(`stop-${name}`, "Stop turn"), remove] : [remove];
+}
+
+/** What the program sends for a member: stop a turn that runs, and remove a member that is here. */
+export function memberActions(member: TeamMember): readonly PanelAction[] {
+  const { name, state, role } = member;
+  if (role === "lead" || state === "finished" || state === "closed") return [];
+  return state === "working" ? [stopTurn(name), removeMember(name)] : [removeMember(name)];
 }
 
 /** The answer of the member part. */

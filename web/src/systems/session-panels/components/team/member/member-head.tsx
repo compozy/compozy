@@ -24,6 +24,8 @@ export interface MemberHeadProps {
   onBack: () => void;
   /** A message or an action can still reach the member. */
   reachable: boolean;
+  /** For a story: the menu of the actions is open. */
+  defaultActionsOpen?: boolean;
 }
 
 /** Who the member is, and only the actions that can work now. */
@@ -35,6 +37,7 @@ export function MemberHead({
   backRef,
   onBack,
   reachable,
+  defaultActionsOpen,
 }: MemberHeadProps) {
   const locale = useLocale();
   const { sessionId } = member;
@@ -98,6 +101,7 @@ export function MemberHead({
             <SessionPullRequestChip controllable={false} facts={sessionPullRequestFacts(session)} />
           ) : null}
           <PanelActionMenu
+            defaultOpen={defaultActionsOpen}
             iconOnly
             items={actions}
             label={m.swarm_team_more_actions({ member: member.name }, { locale })}
