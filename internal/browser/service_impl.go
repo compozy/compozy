@@ -279,6 +279,9 @@ func (t *liveTab) closeDriver(ctx context.Context) error {
 func (t *liveTab) stopPage(ctx context.Context) error {
 	t.pageOnce.Do(func() {
 		t.stopActivity()
+		t.mu.Lock()
+		t.endServerWaitLocked("closed")
+		t.mu.Unlock()
 		if t.cancel != nil {
 			// Serialize the final late-reply notification with worker shutdown.
 			t.media.viewport.replay.mu.Lock()

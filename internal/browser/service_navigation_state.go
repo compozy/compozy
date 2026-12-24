@@ -95,20 +95,23 @@ type navigationState struct {
 	id                     uint64
 	url, title             string
 	loading, back, forward bool
+	waiting                *ServerWait
 	failure                *TabLoadError
 }
 
 // Send only a change notice. Each viewer reads its own authorized snapshot.
 func (t *liveTab) notifyNavigation() {
 	t.mu.Lock()
+	t.updateServerWaitLocked()
 	next := navigationState{
+		waiting:  t.info.WaitingForServer,
 		document: t.nav.document, id: t.info.NavigationID, url: t.info.URL, title: t.info.Title,
 		loading: t.info.Loading, back: t.info.CanGoBack, forward: t.info.CanGoForward,
 		failure: t.info.LoadError,
 	}
 	committed := next.document != t.nav.published.document
 	changed := next != t.nav.published
-	loadChanged := next.loading != t.nav.published.loading
+	loadChanged := next.loading != t.nav.published.loading || next.waiting != t.nav.published.waiting
 	t.nav.published = next
 	t.mu.Unlock()
 	// A load can start and finish without a new title or URL. The catalog

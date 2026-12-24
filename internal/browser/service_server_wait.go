@@ -1,0 +1,189 @@
+package browser
+
+import (
+	"context"
+	"log/slog"
+	"net"
+	"net/netip"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type localEndpoint struct {
+	host, port string
+	addresses  []string
+}
+
+// Connect to literals even for *.localhost. Never resolve an untrusted name.
+func loopbackEndpoint(u *url.URL) (localEndpoint, bool) {
+	if u == nil || u.Scheme != "http" && u.Scheme != "https" || u.User != nil {
+		return localEndpoint{}, false
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	port := u.Port()
+	if port == "" {
+		port = "80"
+		if u.Scheme == "https" {
+			port = "443"
+		}
+	}
+	number, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || number == 0 {
+		return localEndpoint{}, false
+	}
+	point := localEndpoint{host: host, port: port}
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		point.addresses = []string{net.JoinHostPort("127.0.0.1", port), net.JoinHostPort("::1", port)}
+	} else if ip, err := netip.ParseAddr(host); err == nil && ip.IsLoopback() && !ip.Is4In6() && ip.Zone() == "" {
+		point.addresses = []string{net.JoinHostPort(ip.String(), port)}
+	} else {
+		return localEndpoint{}, false
+	}
+	return point, true
+}
+
+type serverRetry struct {
+	tab      *liveTab
+	life     int64
+	revision uint64
+	target   string
+	endpoint localEndpoint
+	since    time.Time
+	cancel   context.CancelFunc
+	actor    Actor
+}
+
+type retryKey struct{}
+
+func (t *liveTab) endServerWaitLocked(outcome string) {
+	if w := t.nav.wait; w != nil {
+		w.cancel()
+		t.nav.wait = nil
+		t.info.WaitingForServer = nil
+		slog.Info(
+			"browser.server_wait.ended",
+			fieldTabID,
+			t.id,
+			"outcome",
+			outcome,
+			"waited_ms",
+			time.Since(w.since).Milliseconds(),
+		)
+	}
+}
+
+func (t *liveTab) updateServerWaitLocked() {
+	if t.nav.wait != nil && (t.nav.wait.revision != t.info.NavigationID || t.info.LoadError == nil) {
+		t.endServerWaitLocked("replaced")
+	}
+	if t.nav.wait != nil || t.info.LoadError == nil || t.info.LoadError.Code != "net::ERR_CONNECTION_REFUSED" ||
+		t.nav.waited == t.info.NavigationID || t.manager == nil || t.media.life == nil || t.media.life.Err() != nil || t.info.VaultTainted {
+		return
+	}
+	target := t.nav.retryURL
+	u, err := url.Parse(target)
+	point, ok := loopbackEndpoint(u)
+	if err != nil || !ok || strings.Contains(target, redacted) {
+		return
+	}
+	since := t.nav.retrySince
+	if since.IsZero() {
+		since = time.Now()
+	}
+	t.nav.waited = t.info.NavigationID
+	deadline := since.Add(10 * time.Minute)
+	if !deadline.After(time.Now()) {
+		return
+	}
+	ctx, cancel := context.WithDeadline(t.media.life, deadline)
+	actor := t.owner
+	if t.control != nil {
+		t.control.mu.Lock()
+		if t.control.state.Owner != Unclaimed {
+			actor = t.control.owner
+		}
+		t.control.mu.Unlock()
+	}
+	w := &serverRetry{
+		tab:      t,
+		life:     t.info.Life,
+		revision: t.info.NavigationID,
+		target:   target,
+		endpoint: point,
+		since:    since,
+		cancel:   cancel,
+		actor:    actor,
+	}
+	t.nav.wait = w
+	t.info.WaitingForServer = &ServerWait{Address: net.JoinHostPort(point.host, point.port), Since: since}
+	t.workers.Go(func() { w.run(ctx) })
+}
+
+func (w *serverRetry) currentLocked(t *liveTab) bool {
+	return w.tab == t && t.nav.wait == w && w.life == t.info.Life && w.revision == t.info.NavigationID &&
+		t.nav.retryURL == w.target && t.info.LoadError != nil && time.Now().Before(w.since.Add(10*time.Minute))
+}
+
+func (w *serverRetry) run(ctx context.Context) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	t := w.tab
+	outcome := "timeout"
+	defer func() {
+		t.mu.Lock()
+		if t.nav.wait != w {
+			t.mu.Unlock()
+			return
+		}
+		t.endServerWaitLocked(outcome)
+		t.mu.Unlock()
+		t.notifyNavigation()
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if !w.endpoint.available(ctx) {
+				continue
+			}
+			t.mu.Lock()
+			current := w.currentLocked(t)
+			t.mu.Unlock()
+			if !current || ctx.Err() != nil {
+				return
+			}
+			m := t.manager
+			m.mu.Lock()
+			ready := m.tabs[t.id] == t && t.ready && !t.closing && !m.closed && m.unloads[t.pageKey()] == nil
+			m.mu.Unlock()
+			if !ready {
+				continue
+			}
+			outcome = "unavailable"
+			work := context.WithValue(t.media.life, retryKey{}, w)
+			if _, err := m.Navigate(
+				work,
+				w.actor,
+				t.id,
+				NavigateRequest{URL: w.target, Readiness: readinessNone},
+			); err == nil {
+				outcome = "connected"
+			}
+			return
+		}
+	}
+}
+
+func (p localEndpoint) available(ctx context.Context) bool {
+	d := net.Dialer{Timeout: 400 * time.Millisecond}
+	for _, address := range p.addresses {
+		c, err := d.DialContext(ctx, "tcp", address)
+		if err == nil {
+			return c.Close() == nil
+		}
+	}
+	return false
+}
