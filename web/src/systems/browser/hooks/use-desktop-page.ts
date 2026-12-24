@@ -6,9 +6,17 @@ import {
   retryDesktopGuest,
   type DesktopGuestFailure,
 } from "../lib/desktop-guest-layer";
-import { useContext, useLayoutEffect, useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { toast } from "@compozy/ui";
+import { toast, useOverlayContainer } from "@compozy/ui";
 import { useDocumentVisible } from "@/hooks/use-document-visible";
 import { browserKeys } from "../lib/query-keys";
 import { BrowserPageContext, dispatchPageEvent } from "./use-browser-page-events";
@@ -40,6 +48,9 @@ export function useDesktopPickCancellation(
   }, [bridge, tabId, sessionId]);
 }
 
+/** The pane whose modals open in a layer above the native page. */
+export const DesktopOverlaysContext = createContext<HTMLElement | null>(null);
+
 const guestFailures = {
   reconnecting: m.browser_reconnecting,
   unresponsive: m.browser_the_tab_stopped_responding,
@@ -54,6 +65,8 @@ function useDesktopGuest(bridge: BrowserDesktopBridge, tab: ElectronBrowserHostP
   const width = preview?.width;
   const height = preview?.height;
   const [failure, setFailure] = useState<DesktopGuestFailure>();
+  const pane = useContext(DesktopOverlaysContext);
+  const layer = useOverlayContainer();
   useLayoutEffect(() => {
     const element = host.current;
     if (element)
@@ -63,8 +76,9 @@ function useDesktopGuest(bridge: BrowserDesktopBridge, tab: ElectronBrowserHostP
         ready: !tab.control.draining,
         preview: width && height ? { width, height } : undefined,
         zoom: tab.zoom ?? 1,
+        overlays: pane && layer ? { layer, pane } : undefined,
       });
-  }, [bridge, id, tab.control.draining, width, height, tab.zoom]);
+  }, [bridge, id, tab.control.draining, width, height, tab.zoom, pane, layer]);
   return {
     host,
     failure: failure ? guestFailures[failure]({}, { locale }) : undefined,

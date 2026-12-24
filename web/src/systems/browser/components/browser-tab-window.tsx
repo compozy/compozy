@@ -15,14 +15,16 @@ import type { BrowserTab } from "../types";
 import { BrowserPageArea } from "./browser-page-area";
 import { BrowserPageToolbar } from "./browser-page-toolbar";
 import { BrowserTabDrawer } from "./browser-tab-drawer";
+import { DesktopOverlays } from "./desktop-overlays";
 
 type WindowProps = { app: BrowserWindowOptions; tab: BrowserTab };
 export function BrowserTabWindow({ app, tab }: WindowProps) {
   const view = useBrowserWindow(app, tab);
   const addressRef = useBrowserShortcuts(app, tab, view);
+  const native = view.desktop && view.chrome.canUseDesktop;
   const { page, takeControl } = useBrowserPageFocus(
     view.takeControl,
-    view.desktop && view.chrome.canUseDesktop ? tab.tab_id : undefined
+    native ? tab.tab_id : undefined
   );
   const onTake = () => void takeControl();
   const { chip, strip } = useBrowserControlState(app, tab, view, onTake);
@@ -39,7 +41,7 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
     ),
   });
   return (
-    <>
+    <DesktopOverlays tabId={tab.tab_id} native={native}>
       <BrowserLoadProgress stage={view.loadStage} />
       {strip && <BrowserControlStrip {...strip} />}
       <BrowserWindowNotice
@@ -63,6 +65,6 @@ export function BrowserTabWindow({ app, tab }: WindowProps) {
         </BrowserPageContext>
       </BrowserTabDrawer>
       {view.confirm && <ProfileActionDialog app={app} tab={tab} view={view} />}
-    </>
+    </DesktopOverlays>
   );
 }

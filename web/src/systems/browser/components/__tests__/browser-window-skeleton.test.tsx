@@ -1,7 +1,12 @@
 import { LocaleProvider } from "@compozy/i18n/react";
 import { useContext, useEffect, type ContextType, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { toast, TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
+import {
+  OverlayContainerContext,
+  toast,
+  TopbarSlotProvider,
+  useTopbarSlotValue,
+} from "@compozy/ui";
 import * as api from "@/lib/api-client";
 import { browserApi } from "../../adapters/browser-api";
 import { BrowserApiError } from "../../adapters/browser-http";
@@ -18,6 +23,7 @@ import { promptFixtures, viewportFixtures } from "../../mocks/browser-window-fix
 import { browserTabFixture, browserTabPageFixture } from "../../mocks/browser-wire-fixtures";
 import { createDeferred } from "@/test/event-recorder";
 import { BrowserTabDrawer } from "../browser-tab-drawer";
+import { DesktopOverlays } from "../desktop-overlays";
 import userEvent from "@testing-library/user-event";
 import type { BrowserWindowAppProps, BrowserTab } from "../../types";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
@@ -1584,6 +1590,78 @@ it("attaches a page again when it wakes in the window that kept its place", asyn
   notice("release");
   unmount();
   expect(stage()).toBeNull();
+});
+
+it("opens the modals of a native page above its stage, on the place of their window", async () => {
+  const on = vi.fn<BrowserDesktopBridge["on"]>().mockReturnValue(vi.fn());
+  const bridge: BrowserDesktopBridge = {
+    authorize: vi.fn().mockResolvedValue({ src: "about:blank#page", partition: "persist:page" }),
+    setDisplay: vi.fn(),
+    showDownload: vi.fn(),
+    toggleDevTools: vi.fn(),
+    pick: vi.fn(),
+    on,
+  };
+  const pane = document.createElement("div");
+  pane.checkVisibility = () => true;
+  pane.getBoundingClientRect = () => new DOMRect(400, 90, 600, 500);
+  const surface = document.createElement("section");
+  const container = document.createElement("div");
+  surface.append(container, pane);
+  document.body.append(surface);
+  function NativePage() {
+    const { host } = useDesktopPage({
+      scope: app,
+      tab: { ...tab, runtime: "desktop" },
+      bridge,
+      visible: false,
+      interactive: true,
+      readOnly: false,
+      agentName: "Review",
+      onPopup: vi.fn(),
+    });
+    return <div hidden ref={host} />;
+  }
+  const client = new QueryClient();
+  const page = (native: boolean) => (
+    <QueryClientProvider client={client}>
+      <OverlayContainerContext value={pane}>
+        <DesktopOverlays tabId={tab.tab_id} native={native}>
+          <NativePage />
+          <BrowserPagePrompts
+            scope={app}
+            tab={{ ...tab, pending_dialog: promptFixtures.dialog }}
+            onRefresh={vi.fn()}
+          />
+        </DesktopOverlays>
+      </OverlayContainerContext>
+    </QueryClientProvider>
+  );
+  const { rerender, unmount } = render(page(true), { container });
+  try {
+    const layer = document.querySelector<HTMLElement>(`[data-browser-overlays="${tab.tab_id}"]`)!;
+    expect(layer).toContainElement(await screen.findByRole("dialog"));
+    expect(layer.parentElement).toBe(document.body);
+    expect(layer).toHaveStyle({
+      visibility: "visible",
+      left: "400px",
+      top: "90px",
+      width: "600px",
+      height: "500px",
+    });
+    // Another tab of the desktop is on the screen.
+    surface.hidden = true;
+    await waitFor(() => expect(layer).toHaveStyle({ visibility: "hidden" }));
+    surface.hidden = false;
+    // The same page moves to a stream, which stays inside the window.
+    rerender(page(false));
+    await waitFor(() => expect(pane).toContainElement(screen.getByRole("dialog")));
+    expect(layer).not.toBeInTheDocument();
+  } finally {
+    unmount();
+    on.mock.calls.find(([name]) => name === "release")?.[1]({ tab_id: tab.tab_id });
+    surface.remove();
+  }
 });
 
 it("waits for the desktop app to connect, and gives the operator their own text", async () => {

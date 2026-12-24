@@ -17,14 +17,14 @@ import type { OsWindow } from "../lib/os-types";
 import { desktopBrowserScope } from "../lib/browser-window-scope";
 import { browserWindowsStore, shownPage } from "../stores/browser-windows-store";
 
-/** A desktop page is drawn outside its window, in its own stage. */
+/** A desktop page and its modals are drawn outside their window, in their own layers. */
 function holdsKeyboard(window: OsWindow, tabId: string | undefined) {
   const focused = document.activeElement;
   if (!focused || focused === document.body) return false;
-  return (
-    focused.closest(`[data-window-id="${CSS.escape(window.id)}"]`) !== null ||
-    (tabId !== undefined && focused.closest(`[data-browser-guest="${CSS.escape(tabId)}"]`) !== null)
-  );
+  if (focused.closest(`[data-window-id="${CSS.escape(window.id)}"]`)) return true;
+  if (tabId === undefined) return false;
+  const id = CSS.escape(tabId);
+  return focused.closest(`[data-browser-guest="${id}"], [data-browser-overlays="${id}"]`) !== null;
 }
 
 function applyReveal(client: QueryClient, shell: OsShellHandle, reveal: BrowserReveal) {

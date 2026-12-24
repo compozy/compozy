@@ -11,7 +11,31 @@ interface Slot {
   ready: boolean;
   preview: { width: number; height: number } | undefined;
   zoom: number;
+  /** The layer for the modals of the window, and the pane that gives its place. */
+  overlays?: { layer: HTMLElement; pane: HTMLElement };
   failure: (failure: DesktopGuestFailure | undefined) => void;
+}
+
+function isShown(element: HTMLElement) {
+  return (
+    isRenderedElement(element) &&
+    element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+  );
+}
+
+/** Keeps the modals on their window. They hide with it and accept no input while it is inert. */
+function placeOverlays({ overlays }: Slot) {
+  if (!overlays) return;
+  const { layer, pane } = overlays;
+  const { left, top, width, height } = pane.getBoundingClientRect();
+  layer.inert = !!pane.closest("[inert]");
+  Object.assign(layer.style, {
+    visibility: isShown(pane) ? "visible" : "hidden",
+    left: left + "px",
+    top: top + "px",
+    width: width + "px",
+    height: height + "px",
+  });
 }
 
 function guestLayout({ element, preview }: Slot) {
@@ -193,15 +217,10 @@ class DesktopGuest {
 
   /** `committing` is set when React can be in the middle of a commit. */
   present(committing = false) {
+    for (const slot of this.slots) placeOverlays(slot);
     const active = Array.from(this.slots)
       .reverse()
-      .find(
-        ({ element }) =>
-          isRenderedElement(element) &&
-          element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
-          element.clientWidth &&
-          element.clientHeight
-      );
+      .find(({ element }) => isShown(element) && element.clientWidth && element.clientHeight);
     const stage = this.#stage;
     const locked =
       !this.#ready ||

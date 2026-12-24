@@ -67,6 +67,9 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
 29. Request HTTP authentication from another host. Check that the sign-in title names the host that requested credentials.
     - Sign in as `staging` on `staging.example.org`. Reopen the tab and verify the exact address.
 30. Repeat step 29 on **This computer**. Verify that the credentials form opens above the page.
+    - Verify that you can see and click each control of the form, and that the form dims its window only.
+    - Put the window in a split and resize it with the form open. Verify that the form stays on its window.
+    - Select another tab of the desktop. Verify that the form hides with its window and returns with it.
     - Have an agent open the page. Select **Take control** with the form open. Verify that control changes at once.
     - Enter a wrong password. Verify that an empty form opens again.
     - Enter the correct password. Verify that the page loads in the same tab.
