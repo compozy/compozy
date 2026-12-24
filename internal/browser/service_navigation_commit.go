@@ -15,12 +15,13 @@ var errReplacedNavigation = errors.New("navigation superseded")
 
 // The reader reserves the command before it enters either queue.
 type navigationAttempt struct {
-	cancel    context.CancelCauseFunc
-	revision  uint64
-	loader    string
-	done      chan struct{}
-	committed bool
-	aborted   bool
+	cancel     context.CancelCauseFunc
+	revision   uint64
+	loader     string
+	historyURL string
+	done       chan struct{}
+	committed  bool
+	aborted    bool
 }
 
 func (t *liveTab) reserveNavigation(ctx context.Context, a Actor, stream bool) (context.Context, error) {

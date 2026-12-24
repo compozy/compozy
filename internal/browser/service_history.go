@@ -12,6 +12,7 @@ type pageHistory struct {
 
 type historyTarget struct {
 	id    int
+	url   string
 	saved *PagePosition
 }
 
@@ -26,7 +27,7 @@ func (t *liveTab) historyEntry(ctx context.Context, epoch uint64, direction stri
 	}
 	index := h.CurrentIndex + delta
 	if index >= 0 && index < len(h.Entries) {
-		return historyTarget{id: h.Entries[index].ID}, guard.CheckURL(ctx, h.Entries[index].URL, true)
+		return historyTarget{id: h.Entries[index].ID, url: h.Entries[index].URL}, guard.CheckURL(ctx, h.Entries[index].URL, true)
 	}
 	t.mu.Lock()
 	t.applyHistoryLocked(&h)
@@ -42,6 +43,11 @@ func (t *liveTab) historyEntry(ctx context.Context, epoch uint64, direction stri
 
 func (t *liveTab) navigateHistory(ctx context.Context, epoch uint64, target historyTarget) error {
 	if target.saved == nil {
+		t.mu.Lock()
+		if n := attemptFor(ctx); n != nil {
+			n.historyURL = target.url
+		}
+		t.mu.Unlock()
 		return t.driver.Call(ctx, "", epoch, "Page.navigateToHistoryEntry", map[string]int{"entryId": target.id}, nil)
 	}
 	t.mu.Lock()

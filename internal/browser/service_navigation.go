@@ -476,7 +476,9 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 		}
 	case cdpPageNavigatedWithinDocument:
 		if p.FrameID != "" && p.FrameID == t.media.mainFrameID {
-			t.settleLocked("", false)
+			if n := t.nav.attempt; n != nil && n.loader == "" && n.historyURL != "" && n.historyURL == p.URL {
+				t.settleLocked("", false)
+			}
 			t.info.URL = t.values.Scrub(p.URL)
 			t.nav.trackVisit(true)
 			t.info.LoadError = nil

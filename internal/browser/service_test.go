@@ -4218,6 +4218,31 @@ func (p *sleepDriver) Close(ctx context.Context) error {
 
 func TestNavigationQueue(t *testing.T) {
 	t.Parallel()
+	t.Run("Should ignore replaceState while a new document waits for its server", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachOperate, &servicePage{})
+		tab := s.tab
+		tab.media.mainFrameID = "root"
+		a := s.viewer.actor
+		ctx, err := tab.reserveNavigation(t.Context(), a, false)
+		requireOK(t, err)
+		defer tab.completeAttempt(ctx)
+		_, err = tab.beginNavigation(ctx)
+		requireOK(t, err)
+		n := attemptFor(ctx)
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageNavigatedWithinDocument}, pageEvent{FrameID: "root", URL: "https://a.test/replaced"}))
+		select {
+		case <-n.done:
+			t.Fatal("A same-document change released the queue.")
+		default:
+		}
+		var commit pageEvent
+		commit.Frame.ID, commit.Frame.URL, commit.Frame.LoaderID = "root", "https://b.test", "B"
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+		if !n.committed || n.loader != "B" {
+			t.Fatalf("Commit = %+v", n)
+		}
+	})
 	for _, req := range []NavigateRequest{{URL: "https://first.test"}, {Reload: true}, {Direction: "back"}, {Direction: directionForward}} {
 		t.Run("Should release a pending "+req.Direction+req.URL+" navigation on replacement", func(t *testing.T) {
 			t.Parallel()
