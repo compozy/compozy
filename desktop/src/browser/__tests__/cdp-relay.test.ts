@@ -1,7 +1,7 @@
 import type { EventEmitter } from "node:events";
 import { chmod, mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { rootCertificates } from "node:tls";
 import { session, dialog } from "electron";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -159,7 +159,7 @@ describe.skipIf(process.platform === "win32")("Chrome files", () => {
 
   it("follows no link out of the Chrome folder", async () => {
     const root = await chromeHome();
-    const outside = join(root, "..", "Outside");
+    const outside = join(dirname(root), "Outside");
     await mkdir(outside);
     await writeFile(join(outside, "Cookies"), "private");
     await symlink(outside, join(root, "Linked"));
