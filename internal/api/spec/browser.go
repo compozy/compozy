@@ -346,14 +346,11 @@ func browserParameters(path, operationID string) []ParameterSpec {
 			params = append(params, pathParam(id, "Browser resource identifier"))
 		}
 	}
+	params = append(params, browserLoginParameters(operationID)...)
 	limit := intQueryParam("limit", "Page size")
 	switch operationID {
 	case "browserStatus":
 		params = append(params, queryParam(specWorkspaceIDKey, "Workspace for server discovery", false))
-	case browserLoginSitesID:
-		params = append(params, queryParam("source_profile", "Chrome profile identifier", true))
-	case browserLoginRemoveID:
-		params = append(params, boolQueryParam("outstanding", "Finish only the open removals. The import stays."))
 	case browserPDFID:
 		params = append(params, queryParam("doc_id", "Current document identifier", true))
 	case "browserVaultDelete":
@@ -393,8 +390,6 @@ func browserParameters(path, operationID string) []ParameterSpec {
 			queryParam(specWorkspaceIDKey, "Workspace identifier", false),
 			boolQueryParam("all_workspaces", "Include all workspaces"),
 		)
-	case "browserLoginList":
-		params = append(params, queryParam(specSessionIDKey, "Requester home session", true))
 	case browserListID:
 		params = append(params, browserListParameters(path, limit)...)
 	case "browserLogs":
