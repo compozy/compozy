@@ -335,6 +335,8 @@ func (w *FrameWindow) Flush(now time.Time) ([]Message, error) {
 func (w *FrameWindow) next(now time.Time, frames bool) ([]Message, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	// Consume the idle deadline even when a dialog or a mask suspends cast negotiation.
+	w.link.backlogged(now)
 	if w.closed {
 		return nil, ErrBackpressure
 	}

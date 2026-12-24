@@ -201,9 +201,36 @@ func testLateViewerCast(t *testing.T, shared, missing bool) {
 	if !ok || !at.Equal(idle) {
 		t.Fatalf("Wrong idle deadline after the cast change. Delay = %s, armed = %t", time.Until(at), ok)
 	}
+	if missing {
+		// Capture can see PendingDialog before the opening notice discards the queued frames.
+		tab.hub.viewers[s.viewer] = struct{}{}
+		tab.mu.Lock()
+		tab.info.PendingDialog = &Dialog{Type: "alert"}
+		tab.mu.Unlock()
+		if _, active, err := s.CaptureDelay(ctx); err != nil || active {
+			t.Fatalf("The open dialog scheduled a capture. Active = %t, err = %v", active, err)
+		}
+	}
 	time.Sleep(time.Until(at))
 	messages, err := s.window.Next(time.Now())
 	requireOK(t, err)
+	if missing {
+		if _, armed := s.window.StillAt(); armed {
+			t.Fatal("An expired deadline kept the writer active during the dialog.")
+		}
+		// Consume any wake from the last picture before testing the close notice.
+		select {
+		case <-s.window.WriterReady():
+		default:
+		}
+		tab.finishDialogAnswer(tab.info.PendingDialog)
+		synctest.Wait()
+		select {
+		case <-s.window.WriterReady():
+		default:
+			t.Fatal("The dialog close did not wake the writer on the static page.")
+		}
+	}
 	delay, active, err := s.CaptureDelay(ctx)
 	requireOK(t, err)
 	if shared {
@@ -247,10 +274,13 @@ func TestBrowserMediaEvents(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) { testLateViewerCast(t, false, false) })
 	})
-	t.Run("Should recover the sharp picture when Chromium sends none after a restart", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) { testLateViewerCast(t, false, true) })
-	})
+	t.Run(
+		"Should consume the idle deadline during a dialog and recover a sharp picture after close",
+		func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) { testLateViewerCast(t, false, true) })
+		},
+	)
 	t.Run("Should reduce only in Go while a second viewer needs the full cast", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) { testLateViewerCast(t, true, false) })
