@@ -1,4 +1,5 @@
 /** The conversation of the browser run. The bodies have the length and the format of agent reports. */
+import { isOperator, OPERATOR } from "../../lib/team-run/activity-people";
 import type { TeamMessage } from "../../lib/team-run/conversation-types";
 import type { TeamImage, TeamRun } from "../../lib/team-run/types";
 import { teamImages } from "./images";
@@ -6,7 +7,7 @@ import { MINUTE } from "./members";
 
 interface FixtureMessage extends Pick<
   TeamMessage,
-  "number" | "from" | "to" | "kind" | "headline" | "replyTo"
+  "number" | "from" | "fromPanel" | "to" | "kind" | "headline" | "replyTo"
 > {
   /** Minute of the run. */
   minute: number;
@@ -156,7 +157,7 @@ const WORKING: readonly FixtureMessage[] = [
     number: 134,
     minute: 186,
     from: "s2-native",
-    to: ["you"],
+    to: [OPERATOR],
     kind: "question",
     headline: "Should a page stay signed in when you move it to another window?",
     body: "The page keeps its sign-in only when both windows share one browser profile. I continue as soon as you choose. The question is also on the Overview.",
@@ -176,7 +177,8 @@ const WORKING: readonly FixtureMessage[] = [
 const SENT: FixtureMessage = {
   number: 137,
   minute: 192,
-  from: "you",
+  from: OPERATOR,
+  fromPanel: true,
   to: ["s1-stream"],
   kind: "note",
   headline: "Show a thin progress line on a slow network. Do not lower the sharpness.",
@@ -210,7 +212,7 @@ const FINISHED: readonly FixtureMessage[] = [
     number: 412,
     minute: 684,
     from: "lead",
-    to: ["you"],
+    to: [OPERATOR],
     kind: "result",
     headline: "Delivered in two pull requests. Two checks are left for you.",
     body: "Both pull requests are merged. Please look at a page on a Retina screen and on two monitors, and sign in to your own accounts once before you publish.",
@@ -226,7 +228,7 @@ function toMessage(message: FixtureMessage, start: number): TeamMessage {
     at,
     body: { text: body, truncated: false },
     receipts: message.to.flatMap(member =>
-      member === "you" ? [] : [{ member, state: "read" as const }]
+      isOperator(member) ? [] : [{ member, state: "read" as const }]
     ),
     // The image is as old as its message.
     images: teamImages(start).flatMap(image =>

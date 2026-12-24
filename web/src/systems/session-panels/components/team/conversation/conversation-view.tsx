@@ -28,7 +28,7 @@ import { MessageReader } from "./message-reader";
 function noResultText({ view, member, query }: ConversationFilter, locale: Locale): string {
   if (query !== "") return m.swarm_conversation_no_match({ text: query }, { locale });
   const kind = isKindView(view) ? kindPlural(view, locale).toLocaleLowerCase(locale) : undefined;
-  const name = member === null ? undefined : authorText(member, locale);
+  const name = member === null ? undefined : authorText({ from: member }, locale);
   if (kind === undefined) {
     return m.swarm_conversation_none_of_member({ member: name ?? "" }, { locale });
   }

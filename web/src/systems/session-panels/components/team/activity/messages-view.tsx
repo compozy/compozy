@@ -2,9 +2,9 @@ import { useLocale } from "@compozy/i18n/react";
 import { TalkLadder, type TalkParticipant } from "@compozy/ui";
 
 import type { ActivityModel } from "../../../hooks/use-activity-model";
-import { talkMessages, YOU_ID } from "../../../lib/team-run/activity-talk";
+import { talkMessages } from "../../../lib/team-run/activity-talk";
 import { authorName } from "../../../lib/team-run/activity-texts";
-import type { ActivityPerson } from "../../../lib/team-run/activity-people";
+import { OPERATOR, type ActivityPerson } from "../../../lib/team-run/activity-people";
 import type { TeamMark } from "../../../lib/team-run/types";
 import { ActivityMark } from "./activity-mark";
 
@@ -23,8 +23,8 @@ export function MarkLadder({ marks, people, selected, onSelect, hideFilter }: Ma
   const participants: readonly TalkParticipant[] = [
     ...people,
     {
-      id: YOU_ID,
-      name: authorName(YOU_ID, people, locale),
+      id: OPERATOR,
+      name: authorName(OPERATOR, people, locale),
       color: "var(--color-attn)",
       self: true,
     },

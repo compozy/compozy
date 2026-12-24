@@ -4,8 +4,12 @@ import type { RunChartColor } from "@compozy/ui";
 import { groupChartColor, groupColor, LEAD_GROUP_ID } from "./identity";
 import type { TeamLane, TeamMember, TeamRun, WorkState } from "./types";
 
-/** The names of the operator as the author or the reader of a message. */
-export const OPERATOR_NAMES: readonly string[] = ["you", "operator"];
+/** The operator as the author or the reader of a message. No member can have this name. */
+export const OPERATOR = "operator";
+
+export function isOperator(name: string): boolean {
+  return name === OPERATOR;
+}
 
 export interface ActivityPerson {
   /** The member name. */

@@ -30,8 +30,10 @@ export interface TeamMessage {
   type: "message";
   number: number;
   at?: number;
-  /** `you` is the operator in the panel. `operator` is the operator on another surface. */
+  /** The name of the member, or `operator`. */
   from: string;
+  /** The operator wrote it in this panel, and not on another surface. */
+  fromPanel?: boolean;
   to: readonly string[];
   kind: TeamMessageKind;
   headline: string;

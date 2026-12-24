@@ -2,22 +2,13 @@
 import { connectsTalkPair, talkPairs, type TalkMessage, type TalkPair } from "@compozy/ui";
 
 import type { ActivityMoment } from "./activity-moment";
-import { OPERATOR_NAMES } from "./activity-people";
+import { isOperator } from "./activity-people";
 import type { TeamActivity, TeamMark, TeamPair } from "./types";
-
-/** The one ID of the operator in the charts. */
-export const YOU_ID = "you";
-
-function idOf(name: string): string {
-  return OPERATOR_NAMES.includes(name) ? YOU_ID : name;
-}
 
 /** Lines of Swarm itself are not talk. */
 export function talkMessages(marks: readonly TeamMark[]): readonly TalkMessage[] {
   return marks.flatMap(({ number, at, member, to, kind, headline }) =>
-    kind === "system"
-      ? []
-      : [{ seq: number, at, from: idOf(member), to: to.map(idOf), kind, headline }]
+    kind === "system" ? [] : [{ seq: number, at, from: member, to, kind, headline }]
   );
 }
 
@@ -37,8 +28,8 @@ export function joinPairs(
 /** The map and the pairs show the talk between the members. The operator is not a member. */
 export function memberTalk(messages: readonly TalkMessage[]): readonly TalkMessage[] {
   return messages.flatMap(message => {
-    if (message.from === YOU_ID) return [];
-    const to = message.to.filter(id => id !== YOU_ID);
+    if (isOperator(message.from)) return [];
+    const to = message.to.filter(id => !isOperator(id));
     if (to.length === 0) return [];
     return [to.length === message.to.length ? message : { ...message, to }];
   });
@@ -54,9 +45,7 @@ export function pairsOf(
   more: readonly TeamPair[]
 ): readonly TeamPair[] | undefined {
   if (!moment.live || activity.pairs.length === 0) return undefined;
-  return joinPairs(activity.pairs, more).filter(
-    ({ a, b }) => idOf(a) !== YOU_ID && idOf(b) !== YOU_ID
-  );
+  return joinPairs(activity.pairs, more).filter(({ a, b }) => !isOperator(a) && !isOperator(b));
 }
 
 /** Heaviest first. */
