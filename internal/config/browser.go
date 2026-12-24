@@ -24,6 +24,7 @@ type browserRemoteOverlay struct {
 }
 
 type BrowserConfig struct {
+	RenderDensity        int                 `toml:"render_density"`
 	Enabled              bool                `toml:"enabled"`
 	ExecutablePath       string              `toml:"executable_path"`
 	Sandbox              bool                `toml:"sandbox"`
@@ -50,6 +51,7 @@ type BrowserConfig struct {
 
 func DefaultBrowserConfig() BrowserConfig {
 	return BrowserConfig{
+		RenderDensity:        2,
 		DefaultViewport:      "fill",
 		DefaultZoom:          1,
 		DefaultAppearance:    browserSystem,
@@ -102,6 +104,8 @@ func (c *BrowserConfig) Validate() error {
 
 func (c *BrowserConfig) validateDisplay() error {
 	switch {
+	case c.RenderDensity != 1 && c.RenderDensity != 2:
+		return ValidationError{Path: "browser.render_density", Message: "must be 1 or 2"}
 	case !validBrowserViewport(c.DefaultViewport):
 		return ValidationError{
 			Path:    "browser.default_viewport",
@@ -157,6 +161,7 @@ func isBrowserScheme(scheme string) bool {
 }
 
 type browserOverlay struct {
+	RenderDensity        *int                  `toml:"render_density"`
 	Enabled              *bool                 `toml:"enabled"`
 	ExecutablePath       *string               `toml:"executable_path"`
 	Sandbox              *bool                 `toml:"sandbox"`
@@ -188,6 +193,7 @@ func (o browserOverlay) Apply(dst *BrowserConfig) {
 	applyOptional(o.DefaultRuntime, &dst.DefaultRuntime)
 	applyOptional(o.MaxTabsPerWorkspace, &dst.MaxTabsPerWorkspace)
 	applyOptional(o.MaxTabsDaemon, &dst.MaxTabsDaemon)
+	applyOptional(o.RenderDensity, &dst.RenderDensity)
 	applyOptional(o.MaxBrowserProcesses, &dst.MaxBrowserProcesses)
 	applyOptional(o.FinishedTabTimeout, &dst.FinishedTabTimeout)
 	applyOptional(o.IdleTabTimeout, &dst.IdleTabTimeout)
@@ -223,6 +229,8 @@ func browserGlobalPath(path []string) bool {
 // Inline TOML tables can hide nested keys from the document path check.
 func (o browserOverlay) globalKey() string {
 	switch {
+	case o.RenderDensity != nil:
+		return "render_density"
 	case o.VaultAllowedOrigins != nil:
 		return "vault_allowed_origins"
 	case o.CookieImportEnabled != nil:

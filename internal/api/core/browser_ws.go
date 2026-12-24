@@ -120,7 +120,7 @@ func bindBrowserViewer(
 		config.BrowserRemoteConfig{
 			Enabled:    true,
 			MaxFPS:     browser.DefaultStreamFPS,
-			MaxQuality: 92,
+			MaxQuality: browser.DefaultStreamQuality,
 		},
 		remoteLimits,
 		func(int, string) { cancel() },

@@ -28,16 +28,18 @@ var _ cdp.PipeTransport = (*pipes)(nil)
 func (p *pipes) Close() error { return errors.Join(p.WriteCloser.Close(), p.ReadCloser.Close()) }
 
 type process struct {
-	client  *cdp.Client
-	cmd     *exec.Cmd
-	done    <-chan error
-	exited  <-chan struct{}
-	temp    string
-	refs    int
-	idle    time.Time
-	cookies sync.Mutex
-	pages   pageClaims
-	workers sync.WaitGroup
+	density        int
+	densityWarning sync.Once
+	client         *cdp.Client
+	cmd            *exec.Cmd
+	done           <-chan error
+	exited         <-chan struct{}
+	temp           string
+	refs           int
+	idle           time.Time
+	cookies        sync.Mutex
+	pages          pageClaims
+	workers        sync.WaitGroup
 }
 
 func (p *process) stop() error {
@@ -109,7 +111,7 @@ func startPipe(cmd *exec.Cmd) (*process, error) {
 	return &process{client: cdp.New(parent), cmd: cmd, done: result, exited: exited}, nil
 }
 
-func (cfg Config) launch(ctx context.Context, path, dir string, disableSandbox bool) (*process, error) {
+func (cfg Config) launch(ctx context.Context, path, dir string, disableSandbox bool, density int) (*process, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -120,9 +122,10 @@ func (cfg Config) launch(ctx context.Context, path, dir string, disableSandbox b
 		"--remote-debugging-pipe", "--user-data-dir=" + dir, "--no-first-run",
 		"--disable-background-networking", "--disable-default-apps", "--no-startup-window",
 	}
-	if cfg.RenderDensity > 0 {
-		args = append(args, "--force-device-scale-factor="+strconv.Itoa(cfg.RenderDensity))
+	if density != 1 {
+		density = 2
 	}
+	args = append(args, "--force-device-scale-factor="+strconv.Itoa(density))
 	if disableSandbox {
 		args = append(args, "--no-sandbox")
 	}
@@ -139,6 +142,7 @@ func (cfg Config) launch(ctx context.Context, path, dir string, disableSandbox b
 	if err != nil {
 		return nil, err
 	}
+	proc.density = density
 	boot, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := proc.watchPages(context.WithoutCancel(ctx)); err != nil {

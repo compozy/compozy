@@ -5,9 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -18,6 +16,9 @@ type Stream struct {
 	metrics         streamMetrics
 	ceiling, limits captureLimits
 	lastCapture     time.Time
+	recovery        time.Time
+	lastCast        string
+	needsStill      bool
 	tab             *liveTab
 	viewer          *Viewer
 	window          *wire.FrameWindow
@@ -105,6 +106,7 @@ func (p *PendingStream) Start(ctx context.Context) (*Stream, error) {
 // Automatic releases have no input handler to notify the viewers. Publish
 // the owner before Fill waits for any outstanding screenshot.
 func (t *liveTab) controlTransferred(ctx context.Context, epoch uint64) {
+	t.hub.still.release()
 	if err := t.hub.BroadcastControl(); err != nil {
 		slog.WarnContext(ctx, "Cannot send the browser control change.", fieldTabID, t.id, "error", err)
 	}
@@ -330,6 +332,9 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 			}
 			t.control.mu.Unlock()
 		}
+		if err := t.hub.still.beforeInput(ctx, kind, msg); err != nil {
+			return err
+		}
 		defer s.metrics.inputSince(msg.received)
 		err := s.dispatchStreamInput(ctx, epoch, kind, method, p, &msg)
 		if errors.Is(err, errInputOpenedDialog) {
@@ -426,73 +431,4 @@ func (msg streamInput) virtualKey() int {
 	}
 	key, _ := lookupKey(msg.Key)
 	return key.virtual
-}
-
-type cursorPoint struct{ x, y float64 }
-
-// Keep only the latest position while the page is busy or the next lookup is not due.
-func (s *Stream) queueCursor(point cursorPoint) {
-	select {
-	case <-s.cursorMoves:
-	default:
-	}
-	select {
-	case s.cursorMoves <- point:
-	default:
-	}
-}
-
-// A dialog can block Runtime.evaluate. The socket reader must remain free to answer it.
-func (s *Stream) startCursor(ctx context.Context) {
-	ctx, cancel := context.WithCancel(ctx)
-	s.cursorMoves = make(chan cursorPoint, 1)
-	done := make(chan struct{})
-	s.stopCursor = func() {
-		cancel()
-		<-done
-	}
-	go func() {
-		defer close(done)
-		timer := time.NewTimer(0)
-		defer timer.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-timer.C:
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case point := <-s.cursorMoves:
-				timer.Reset(100 * time.Millisecond)
-				s.sendCursor(ctx, point)
-			}
-		}
-	}()
-}
-
-func (s *Stream) sendCursor(ctx context.Context, point cursorPoint) {
-	if ctx.Err() != nil || s.tab.vault.Tainted(s.tab.id) || s.window.Paused() {
-		return
-	}
-	var css string
-	// At an iframe boundary, elementFromPoint returns the frame element.
-	const query = `(()=>{
-  const element=document.elementFromPoint(%f,%f)
-  return element ? getComputedStyle(element).cursor : "default"
-})()`
-	expr := fmt.Sprintf(query, point.x, point.y)
-	work, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
-	defer cancel()
-	if err := s.tab.read(work, expr, &css); err != nil || len(css) > 32 || strings.ContainsAny(css, "(,") {
-		return
-	}
-	if work.Err() != nil || css == s.cursor || s.tab.vault.Tainted(s.tab.id) {
-		return
-	}
-	data, err := json.Marshal(map[string]string{fieldType: "cursor", "css": css})
-	if err == nil && s.window.Control(data) == nil {
-		s.cursor = css
-	}
 }

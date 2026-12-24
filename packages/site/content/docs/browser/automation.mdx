@@ -73,6 +73,11 @@ An HTTP 204 response or a download keeps the current page.
 Stream clients can send `page_info` in `display.features` after the server offers `client_features`.
 In v0.8.18, older clients receive `navigation` for page changes. This fallback ends in v0.8.19.
 
+Persistent tabs keep up to 50 history entries and 64 KiB around the current entry.
+A tab saves its scroll position before sleep or a clean shutdown. After a crash, the page can start at the top.
+Back and Forward open saved addresses with GET. On streamed pages, scripts can access only the live part of the history.
+Incognito tabs close at the idle limit.
+
 ## Choose the account for an agent
 
 Omit `browser_profile` and `runtime` in `compozy__browser_open` for the usual account.
@@ -169,6 +174,20 @@ Respect an operator close with reason `closed_by_user`. An ineligible tab return
 
 Use `control_available: true` as the only condition in `compozy__browser_wait`. The wait does not reserve control.
 Obtain a new snapshot after the wait or after a tab wakes. Previous references can expire.
+
+## Inspect a failed action
+
+For `browser_stale_ref` with `cause: "target_covered"`, read `cover.role`, `cover.name` and `cover.ref`.
+Use the reference to act on the cover. A removed target has no cover.
+A script error in `evaluate` includes the exception text, line and column.
+
+For `press`, supply one character or a key name.
+Use `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `Insert`, `Shift`, `Control`, `Alt`, `Meta` or `F1` through `F24`.
+Other names still reach the page with a `warning`. The next release rejects them.
+
+Uncaught exceptions, rejected promises and browser errors trigger `console_error` and `browser.console_error`.
+Console logs include the source and available script position. The stack contains at most ten frames and 2 KiB.
+The Browser combines duplicate errors in one document for one second. Failed resource requests stay in the network log.
 
 ## Handle a dialog or popup
 

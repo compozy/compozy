@@ -275,6 +275,11 @@ func (m *Manager) storeClose(ctx context.Context, a Actor, target *closeTarget, 
 	if target.private {
 		return true, nil
 	}
+	if target.ready && target.tab != nil && !target.unloading {
+		if err := m.flushHistory(ctx, target.tab); err != nil {
+			return false, err
+		}
+	}
 	db, _, err := m.storage(ctx, a)
 	if err != nil {
 		return false, err

@@ -14,6 +14,35 @@ import (
 
 func TestNativeBrowser(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the cover and both action flags in the partial result", func(t *testing.T) {
+		t.Parallel()
+		id := toolspkg.ToolIDBrowserAct
+		cover := &browser.TargetCover{Ref: "7:112", Role: "dialog", Name: "Preferences"}
+		err := core.NativeToolError(
+			id,
+			browserNativeError(
+				id,
+				"execute",
+				&browser.Error{Code: browser.ErrorCodeStaleRef, Cause: "target_covered", Cover: cover},
+			),
+		)
+		result := core.ToolErrorResponseForError(err, core.StatusForToolError(err), true).Error
+		if result.PartialResult == nil || result.Code != "browser_stale_ref" {
+			t.Fatal(result)
+		}
+		var details browser.Error
+		if err := json.Unmarshal(result.PartialResult.Structured, &details); err != nil {
+			t.Fatal(err)
+		}
+		if details.Cover == nil || *details.Cover != *cover || details.Cause != "target_covered" ||
+			details.Phase != "execute" ||
+			details.Retryable == nil ||
+			!*details.Retryable ||
+			details.EffectMayHaveCommitted == nil ||
+			*details.EffectMayHaveCommitted {
+			t.Fatal(details)
+		}
+	})
 	t.Run("Should bind browser tools to the scoped service and preserve result fields", func(t *testing.T) {
 		t.Parallel()
 		m := browser.NewService(&browser.ServiceConfig{})

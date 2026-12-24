@@ -49,6 +49,7 @@ type Activity struct {
 }
 
 type Envelope struct {
+	Position *browser.PagePosition `json:"position,omitempty"`
 	*Activity
 	LeaseTimeoutMS  int64                           `json:"timeout_ms,omitempty"`
 	HookWorkspaces  []string                        `json:"hook_workspaces,omitzero"`

@@ -65,6 +65,11 @@ Uma resposta HTTP 204 ou um download mantém a página atual.
 Clientes de stream podem enviar `page_info` em `display.features` quando o servidor oferece `client_features`.
 Na v0.8.18, clientes antigos recebem `navigation` para mudanças na página. Essa compatibilidade termina na v0.8.19.
 
+Abas persistentes guardam até 50 entradas e 64 KiB de histórico em torno da entrada atual.
+A aba salva a rolagem antes de dormir ou de um encerramento normal. Após uma falha, a página pode abrir no topo.
+Voltar e Avançar abrem endereços salvos com GET. Em páginas por stream, scripts acessam apenas o histórico ativo.
+Abas anônimas fecham ao atingir o limite de inatividade.
+
 ## Escolha a conta do agente
 
 Para usar a conta habitual, omita `browser_profile` e `runtime` em `compozy__browser_open`.
@@ -163,6 +168,20 @@ Após `closed_by_user`, respeite a decisão do operador. Uma aba indisponível p
 
 Use `control_available: true` como condição única em `compozy__browser_wait`. A espera não reserva o controle.
 Obtenha outro snapshot após a espera ou a reativação de uma aba. As referências anteriores podem ter expirado.
+
+## Investigue uma ação que falhou
+
+Para `browser_stale_ref` com `cause: "target_covered"`, leia `cover.role`, `cover.name` e `cover.ref`.
+Use a referência para interagir com o elemento que cobre o alvo. Um alvo removido não tem `cover`.
+Um erro de script em `evaluate` inclui o texto da exceção, a linha e a coluna.
+
+Para `press`, informe um caractere ou o nome da tecla.
+Use `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `Insert`, `Shift`, `Control`, `Alt`, `Meta` ou `F1` a `F24`.
+Outros nomes ainda chegam à página com `warning`. A próxima versão vai rejeitá-los.
+
+Exceções sem tratamento, promessas rejeitadas e erros do navegador disparam `console_error` e `browser.console_error`.
+O log do console inclui a origem e a posição disponível no script. A pilha contém até dez frames e 2 KiB.
+O navegador agrupa erros repetidos no mesmo documento por um segundo. Falhas de recursos ficam no log de rede.
 
 ## Lide com uma caixa de diálogo ou um pop-up
 
