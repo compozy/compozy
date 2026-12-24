@@ -7,6 +7,18 @@ import (
 	"time"
 )
 
+// HeartbeatContextProjectionPayload is a daemon API value.
+type HeartbeatContextProjectionPayload struct {
+	Sources []Ref    `json:"sources,omitempty"`
+	Include []string `json:"include,omitzero"`
+}
+
+// HeartbeatDeleteByPathRequest is a daemon API value.
+type HeartbeatDeleteByPathRequest struct {
+	WorkspaceID    string `json:"workspace_id,omitempty"`
+	ExpectedDigest string `json:"expected_digest"`
+}
+
 // HeartbeatFrontmatterPayload is a daemon API value.
 type HeartbeatFrontmatterPayload struct {
 	Actions     []ActionDecl                           `json:"actions"`

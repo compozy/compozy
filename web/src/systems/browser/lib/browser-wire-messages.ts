@@ -1,5 +1,5 @@
 import { BROWSER_WIRE, type BrowserServerMessageType } from "@/generated/browser-wire";
-import type { BrowserControl, BrowserTab, BrowserViewport } from "../types";
+import type { BrowserFindResult, BrowserControl, BrowserTab, BrowserViewport } from "../types";
 
 export type FrameMeta = { revision: number; generation: number; scale: number };
 export type BrowserFrameViewport = BrowserViewport & { zoom?: number };
@@ -151,7 +151,7 @@ export type BrowserWireEvent =
     } & BrowserPoint)
   /** Whether the page used a key event that had a `shortcut_id`. Only its sender gets this. */
   | { type: "key_report"; shortcut_id: string; used: boolean }
-  | { type: "find_result"; count: number; active_index: number; truncated: boolean }
+  | ({ type: "find_result" } & BrowserFindResult)
   | { type: "login_request" | "host_setup" | "error"; message?: string; code?: string };
 
 /** Removes what the daemon did not offer. Returns nothing when the message then has no meaning. */

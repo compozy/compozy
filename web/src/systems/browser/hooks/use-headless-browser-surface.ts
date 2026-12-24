@@ -31,7 +31,7 @@ import {
   type BrowserFrameViewport,
   type BrowserWireEvent,
 } from "../lib/browser-wire-client";
-import type { BrowserScope, BrowserTab } from "../types";
+import type { BrowserHighlight, BrowserScope, BrowserTab } from "../types";
 export interface BrowserSurfaceProps {
   scope: BrowserScope;
   tab: BrowserTab;
@@ -39,6 +39,8 @@ export interface BrowserSurfaceProps {
   interactive: boolean;
   visible?: boolean;
   resolvedTheme?: "light" | "dark";
+  highlight?: BrowserHighlight;
+  onNavigation?: () => void;
   agentName: string;
   onPopup: (url: string) => void;
 }
@@ -143,6 +145,8 @@ export function useHeadlessBrowserSurface({
   visible = true,
   resolvedTheme,
   onPopup,
+  onNavigation,
+  highlight,
 }: BrowserSurfaceProps) {
   const locale = useLocale();
 
@@ -170,6 +174,7 @@ export function useHeadlessBrowserSurface({
   const client = useQueryClient();
   const tabId = tab.tab_id;
   const queryKey = browserKeys.tab(scope, tabId);
+  const [position, setPosition] = useState<BrowserHighlight>();
   const [cursor, setCursor] = useState<AgentPointer>();
   const [menu, setMenu] = useState<Extract<BrowserWireEvent, { type: "select_menu" }>>();
   const refresh = () => void client.invalidateQueries({ queryKey });
@@ -230,7 +235,12 @@ export function useHeadlessBrowserSurface({
       case "key_report":
         pageFirst.report(event.shortcut_id, event.used);
         break;
+      case "find_result":
+        if (event.highlight) setPosition(event.highlight);
+        break;
       case "navigation":
+        setPosition(undefined);
+        onNavigation?.();
         setCursor(undefined);
         pageFirst.clear();
         setMenu(undefined);
@@ -326,7 +336,9 @@ export function useHeadlessBrowserSurface({
       dispose();
     };
   }, [canType, width, height, mode, send, paintSignal, pageFirst]);
+  const mark = position && position.id === highlight?.id ? position : highlight;
   return {
+    mark: pictureEnded ? undefined : mark,
     stream,
     setSurface,
     keyboard,

@@ -1418,6 +1418,69 @@ func TestBrowserInteractions(t *testing.T) {
 		_, err = m.Get(ctx, a, child)
 		requireCloseReason(t, err, CloseByAgent)
 	})
+	t.Run("Should track the streamed match after scroll without exposing Find to the page", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _ := chromiumService(t)
+		ctx := t.Context()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if _, err := io.WriteString(w, `<body style="height:3000px"><p style="margin-top:80px">apple banana apple</p></body>`); err != nil {
+				t.Error(err)
+			}
+		}))
+		defer site.Close()
+		view, err := m.Open(ctx, agent, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		human := Actor{Kind: ActorHuman, ID: "operator", IsOperator: true, ProfileID: agent.ProfileID, WorkspaceID: agent.WorkspaceID}
+		tab, err := m.lookup(ctx, human, view.TabID)
+		requireOK(t, err)
+		window := wire.NewFrameWindow(nil)
+		ticket, err := m.MintAttachTicket(ctx, human, AttachBinding{human.ProfileID, human.WorkspaceID, view.TabID, AttachOperate})
+		requireOK(t, err)
+		viewer, err := tab.hub.Attach(ticket.Token, AttachOperate, window)
+		requireOK(t, err)
+		const bodyHTML = "document.body.innerHTML"
+		var before, after string
+		requireOK(t, tab.read(ctx, bodyHTML, &before))
+		first, err := m.Find(ctx, human, view.TabID, FindRequest{Query: "apple"})
+		requireOK(t, err)
+		next, err := m.Find(ctx, human, view.TabID, FindRequest{Query: "apple"})
+		requireOK(t, err)
+		mark := next.Highlight
+		if first.Highlight == nil || mark == nil || mark.ID == first.Highlight.ID || mark.X <= first.Highlight.X || mark.Width <= 0 || mark.Height <= 0 {
+			t.Fatalf("Unexpected match positions: %+v, %+v", first.Highlight, mark)
+		}
+		var isolated bool
+		requireOK(t, tab.read(ctx, `(scrollBy(0, 30), !("findCursor" in globalThis))`, &isolated))
+		wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		requireOK(t, tab.until(wait, func() (bool, error) {
+			frames, err := window.Flush(time.Now())
+			if err != nil {
+				return false, err
+			}
+			for _, frame := range frames {
+				var event struct {
+					Type string
+					FindResult
+				}
+				if err := json.Unmarshal(frame.Data, &event); err != nil {
+					return false, err
+				}
+				pos := event.Highlight
+				if event.Type == findResultEvent && pos != nil && pos.ID == mark.ID && pos.Y == mark.Y-30 {
+					return true, nil
+				}
+			}
+			return false, nil
+		}))
+		closed, err := m.Find(ctx, human, view.TabID, FindRequest{Direction: opClose})
+		requireOK(t, err)
+		requireOK(t, tab.read(ctx, bodyHTML, &after))
+		if !isolated || before != after || closed.Highlight != nil {
+			t.Fatal("Find exposed the cursor, changed the DOM or retained the match.")
+		}
+		requireOK(t, viewer.Disconnect(ctx))
+	})
 	t.Run("Should cycle through page matches without taking control", func(t *testing.T) {
 		t.Parallel()
 		m, agent, _ := chromiumService(t)

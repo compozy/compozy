@@ -14812,6 +14812,17 @@ export interface components {
       files: number;
       matches: number;
     };
+    FindHighlight: {
+      /** Format: double */
+      height: number;
+      id: string;
+      /** Format: double */
+      width: number;
+      /** Format: double */
+      x: number;
+      /** Format: double */
+      y: number;
+    };
     FindRequest: {
       direction?: string;
       query?: string;
@@ -14819,6 +14830,7 @@ export interface components {
     FindResult: {
       active_index: number;
       count: number;
+      highlight?: components["schemas"]["FindHighlight"] | null;
       truncated: boolean;
     };
     FinishedSessionDayPayload: {

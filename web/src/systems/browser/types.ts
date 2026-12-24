@@ -10,6 +10,8 @@ export interface BrowserProfileScope {
 }
 export type BrowserStatus = OperationResponse<"browserStatus", 200>;
 export type BrowserInstalling = OperationResponse<"browserOpen", 202>;
+export type BrowserFindResult = OperationResponse<"browserFind", 200>;
+export type BrowserHighlight = NonNullable<BrowserFindResult["highlight"]>;
 export type BrowserTab = OperationResponse<"browserGet", 200>;
 export type BrowserTabPage = OperationResponse<"browserList", 200>;
 /** Where a list or an event stands in the catalog. `seq` compares only within one `epoch`. */

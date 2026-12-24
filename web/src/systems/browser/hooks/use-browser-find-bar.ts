@@ -56,6 +56,7 @@ export function useBrowserFindBar(scope: BrowserScope, tabId: string) {
       : data.active_index + "/" + data.count + (data.truncated ? "+" : ""));
   return {
     text,
+    highlight: data?.highlight,
     result: error ? m.browser_find_unavailable({}, { locale }) : result,
     busy: isPending,
     onChange(value: string) {

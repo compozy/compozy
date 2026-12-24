@@ -192,10 +192,7 @@ func (s *Stream) dispatchPassive(ctx context.Context, epoch uint64, msg *streamI
 		if err != nil {
 			return err
 		}
-		return s.sendPassive(struct {
-			Type string `json:"type"`
-			FindResult
-		}{"find_result", result})
+		return s.sendPassive(findMessage{findResultEvent, result})
 	case inputCopy:
 		return s.copySelection(ctx)
 	default:

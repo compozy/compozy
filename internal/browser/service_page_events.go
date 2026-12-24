@@ -112,6 +112,10 @@ func (t *liveTab) documentMessage(raw string) {
 	if view.VaultTainted || view.Control.LoginReqID != "" {
 		return
 	}
+	if msg.Type == findResultEvent {
+		t.sendFindPosition(raw)
+		return
+	}
 	if !t.handlePageMessage(msg) || t.values.Scrub(raw) != raw {
 		return
 	}

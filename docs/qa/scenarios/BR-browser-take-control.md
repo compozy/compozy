@@ -61,6 +61,16 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 4. Take control and click. Verify that the agent pointer disappears and stays hidden.
 5. Repeat with reduced motion and on **This computer**. Close the tab and check that the pointer disappears.
 
+## Find text on a streamed page
+
+1. Open a scrollable streamed page with `apple banana apple`. Select **More**, then **Find on page**.
+2. Enter `apple`. Check that the first match has a visible highlight at **1/2**.
+3. Press Enter. Verify that only the second match has a highlight at **2/2**.
+4. Scroll, zoom and resize the pane. Verify that the highlight stays on the same word after each change.
+5. Change the query to `banana`. Verify that the previous highlight disappears immediately.
+6. Close Find. Check that the highlight disappears. Repeat the search and navigate to another document.
+7. Check that the new document has no highlight. Repeat on **This computer** to verify the native highlight.
+
 ## Read the control state in the toolbar
 
 1. Let an agent take control. Move the pointer over its name in the toolbar.

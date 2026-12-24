@@ -1655,6 +1655,7 @@ export type {
   FindFilesErrors,
   FindFilesResponse,
   FindFilesResponses,
+  FindHighlight,
   FindRequest,
   FindResult,
   FindSessionFilesData,

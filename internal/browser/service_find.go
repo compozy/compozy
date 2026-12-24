@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"strings"
 	"time"
@@ -12,10 +13,24 @@ type FindRequest struct {
 	Direction string `json:"direction,omitempty"`
 }
 
+type findViewer struct {
+	id, owner string
+}
+
+// FindHighlight uses CSS pixels of the main frame. Each match has a new ID.
+type FindHighlight struct {
+	ID     string  `json:"id"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
 type FindResult struct {
-	Count       int  `json:"count"`
-	ActiveIndex int  `json:"active_index"` // One-based. Zero means no match.
-	Truncated   bool `json:"truncated"`
+	Highlight   *FindHighlight `json:"highlight,omitempty"`
+	Count       int            `json:"count"`
+	ActiveIndex int            `json:"active_index"` // One-based. Zero means no match.
+	Truncated   bool           `json:"truncated"`
 }
 
 // Find never claims control, enters the action journal or passes page text to the caller.
@@ -38,30 +53,17 @@ func (m *Manager) Find(ctx context.Context, a Actor, id string, r FindRequest) (
 	defer t.findMu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	t.mu.Lock()
-	frame := t.media.mainFrameID
-	t.mu.Unlock()
-	if frame == "" {
-		var tree struct {
-			FrameTree struct{ Frame struct{ ID string } }
-		}
-		if err := t.driver.Call(ctx, "", 0, cdpGetFrameTree, nil, &tree); err != nil {
-			return out, driverError(err)
-		}
-		frame = tree.FrameTree.Frame.ID
-	}
-	var world struct{ ExecutionContextID int }
-	params := map[string]string{fieldFrameID: frame, fieldWorldName: "compozy.find"}
-	if err := t.driver.Call(ctx, "", 0, cdpCreateWorld, params, &world); err != nil {
+	world, mark, err := t.findWorld(ctx, a, r)
+	if err != nil {
 		return out, driverError(err)
-	}
-	if world.ExecutionContextID <= 0 {
-		return out, invalidAction()
 	}
 	var reply evaluateReply
 	input := map[string]any{
-		"executionContextId": world.ExecutionContextID, fieldFunctionDeclaration: findPageText,
-		fieldArguments: []map[string]any{{fieldValue: r}}, fieldReturnByValue: true, fieldSilent: true,
+		"executionContextId":     world,
+		fieldFunctionDeclaration: findPageText,
+		fieldArguments:           []map[string]any{{fieldValue: r}, {fieldValue: mark}},
+		fieldReturnByValue:       true,
+		fieldSilent:              true,
 	}
 	if err := t.driver.Call(ctx, "", 0, cdpCallFunctionOn, input, &reply); err != nil {
 		return out, driverError(err)
@@ -73,13 +75,75 @@ func (m *Manager) Find(ctx context.Context, a Actor, id string, r FindRequest) (
 	if reply.ExceptionDetails != nil || json.Unmarshal(reply.Result.Value, &match) != nil {
 		return FindResult{}, invalidAction()
 	}
-	if t.snapshot().VaultTainted || t.loginPinned() {
+	view := t.snapshot()
+	if view.VaultTainted || t.loginPinned() {
 		return FindResult{}, denied()
+	}
+	if view.Runtime == RuntimeHeadless {
+		return match.FindResult, nil
 	}
 	if err := t.highlightMatch(ctx, match.Quad); err != nil {
 		return FindResult{}, driverError(err)
 	}
 	return match.FindResult, nil
+}
+
+// The headless page world already has a private binding for viewer events.
+func (t *liveTab) findWorld(ctx context.Context, a Actor, r FindRequest) (int, string, error) {
+	t.mu.Lock()
+	frame := t.media.mainFrameID
+	name, mark := "compozy.find", ""
+	if t.info.Runtime == RuntimeHeadless {
+		name = pageWorld
+		if r.Direction != opClose {
+			mark = rand.Text()
+		}
+		t.findViewer = findViewer{id: mark, owner: a.OwnerKey()}
+	}
+	t.mu.Unlock()
+	if frame == "" {
+		var tree struct {
+			FrameTree struct{ Frame struct{ ID string } }
+		}
+		if err := t.driver.Call(ctx, "", 0, cdpGetFrameTree, nil, &tree); err != nil {
+			return 0, "", err
+		}
+		frame = tree.FrameTree.Frame.ID
+	}
+	var world struct{ ExecutionContextID int }
+	params := map[string]string{fieldFrameID: frame, fieldWorldName: name}
+	if err := t.driver.Call(ctx, "", 0, cdpCreateWorld, params, &world); err != nil {
+		return 0, "", err
+	}
+	if world.ExecutionContextID <= 0 {
+		return 0, "", invalidAction()
+	}
+	return world.ExecutionContextID, mark, nil
+}
+
+const findResultEvent = "find_result"
+
+type findMessage struct {
+	Type string `json:"type"`
+	FindResult
+}
+
+// Only the operator who started Find can receive later positions.
+func (t *liveTab) sendFindPosition(raw string) {
+	var result FindResult
+	if json.Unmarshal([]byte(raw), &result) != nil || result.Highlight == nil || result.Highlight.ID == "" {
+		return
+	}
+	t.mu.Lock()
+	viewer := t.findViewer
+	t.mu.Unlock()
+	if viewer.id != result.Highlight.ID {
+		return
+	}
+	data, err := json.Marshal(findMessage{findResultEvent, result})
+	if err == nil {
+		t.sendPageGesture(viewer.owner, data)
+	}
 }
 
 // The DevTools overlay does not alter DOM selection, clipboard contents or page styles.
@@ -121,9 +185,10 @@ func (r FindRequest) valid() bool {
 }
 
 // The isolated world keeps the cursor for this document. Limits also apply when there are no matches.
-const findPageText = `function({query, direction}) {
+const findPageText = `function({query, direction}, id) {
   const empty = {count: 0, active_index: 0, truncated: false};
   const previous = globalThis.findCursor;
+  previous?.stop?.();
   delete globalThis.findCursor;
   if (direction === "close" || !document.body) return empty;
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -176,6 +241,33 @@ const findPageText = `function({query, direction}) {
   const range = ranges[index];
   range.startContainer.parentElement.scrollIntoView({block:"nearest", inline:"nearest", behavior:"instant"});
   globalThis.findCursor = {term, index};
+  if (id) {
+    const result = {count, active_index:index+1, truncated};
+    const bounds = () => {
+      const {x,y,width,height} = range.getBoundingClientRect();
+      return {id,x,y,width,height};
+    };
+    const listeners = new AbortController();
+    let pending = 0;
+    const update = () => {
+      if (pending) return;
+      pending = requestAnimationFrame(() => {
+        pending = 0;
+        compozyPageEvent(JSON.stringify({type:"find_result", ...result, highlight:bounds()}));
+      });
+    };
+    for (const name of ["scroll","resize"]) {
+      addEventListener(name, update, {capture:true, passive:true, signal:listeners.signal});
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(range.startContainer.parentElement);
+    globalThis.findCursor.stop = () => {
+      listeners.abort();
+      observer.disconnect();
+      cancelAnimationFrame(pending);
+    };
+    return {...result, highlight:bounds()};
+  }
   const {left:x, top:y, right:r, bottom:b} = range.getBoundingClientRect();
   return {count, active_index:index + 1, truncated, quad:[x,y,r,y,r,b,x,b]};
 }`

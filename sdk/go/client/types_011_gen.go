@@ -51,6 +51,15 @@ type FileSearchTotals struct {
 	Matches int `json:"matches"`
 }
 
+// FindHighlight is a daemon API value.
+type FindHighlight struct {
+	ID     string  `json:"id"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
 // FindRequest is a daemon API value.
 type FindRequest struct {
 	Query     string `json:"query,omitempty"`
@@ -59,9 +68,10 @@ type FindRequest struct {
 
 // FindResult is a daemon API value.
 type FindResult struct {
-	Count       int  `json:"count"`
-	ActiveIndex int  `json:"active_index"`
-	Truncated   bool `json:"truncated"`
+	Highlight   *FindHighlight `json:"highlight,omitempty"`
+	Count       int            `json:"count"`
+	ActiveIndex int            `json:"active_index"`
+	Truncated   bool           `json:"truncated"`
 }
 
 // FinishedSessionDayPayload is a daemon API value.
@@ -435,16 +445,4 @@ type HeartbeatConfigSubsetPayload struct {
 	WakeEventRetention           string `json:"wake_event_retention"`
 	SessionHealthStaleAfter      string `json:"session_health_stale_after"`
 	SessionHealthHookMinInterval string `json:"session_health_hook_min_interval"`
-}
-
-// HeartbeatContextProjectionPayload is a daemon API value.
-type HeartbeatContextProjectionPayload struct {
-	Sources []Ref    `json:"sources,omitempty"`
-	Include []string `json:"include,omitzero"`
-}
-
-// HeartbeatDeleteByPathRequest is a daemon API value.
-type HeartbeatDeleteByPathRequest struct {
-	WorkspaceID    string `json:"workspace_id,omitempty"`
-	ExpectedDigest string `json:"expected_digest"`
 }
