@@ -21,6 +21,8 @@ import {
   TimelineEvent,
 } from "@compozy/ui";
 
+import { FailedSources, ProposalCaseLinks, QuietError, QuietGroupRow } from "@/systems/cases";
+
 import type { CheckInsEditorModel } from "../../hooks/use-check-ins-editor";
 import type { TryCheck } from "../../hooks/use-agent-instance-checks";
 import { gapLabel } from "../../lib/agent-check-in-activity";
@@ -388,8 +390,20 @@ export function NextCard({ model }: { model: CheckInsEditorModel }) {
   );
 }
 
-export function RecentCard({ activity }: { activity: CheckInsEditorModel["activity"] }) {
+export function RecentCard({
+  activity,
+  quiet,
+  now,
+}: {
+  activity: CheckInsEditorModel["activity"];
+  quiet: CheckInsEditorModel["quiet"];
+  now: number;
+}) {
   const locale = useLocale();
+  // With no instance or no route there is no activity, and nothing to group.
+  const read = activity === null ? undefined : quiet.read;
+  const groups = read?.groups ?? [];
+  const nothing = activity?.recent.length === 0 && groups.length === 0;
 
   return (
     <EditorCard className="gap-4">
@@ -400,11 +414,22 @@ export function RecentCard({ activity }: { activity: CheckInsEditorModel["activi
         <p className="text-small-body text-muted-foreground">
           {m.agent_editors_heartbeats_will_show_up_here_once_they_start({}, { locale })}
         </p>
-      ) : activity.recent.length === 0 ? (
+      ) : null}
+      {activity !== null && quiet.failed ? <QuietError onRetry={quiet.retry} /> : null}
+      {read ? (
+        <FailedSources
+          failures={read.source_failures}
+          now={now}
+          scope={quiet.scope}
+          since={quiet.since}
+        />
+      ) : null}
+      {nothing ? (
         <p className="text-small-body text-muted-foreground">
           {m.agent_editors_nothing_yet_today({}, { locale })}
         </p>
-      ) : (
+      ) : null}
+      {activity && activity.recent.length > 0 ? (
         <Timeline ariaLabel={m.agent_editors_recent_heartbeats({}, { locale })}>
           {activity.recent.map(item => (
             <TimelineEvent
@@ -412,8 +437,9 @@ export function RecentCard({ activity }: { activity: CheckInsEditorModel["activi
               icon={item.failed ? TriangleAlert : item.told ? MessageCircle : undefined}
               key={item.key}
               meta={
-                item.toolCalls || item.tools ? (
+                item.toolCalls || item.tools || item.cases ? (
                   <>
+                    {item.cases ? <ProposalCaseLinks cases={item.cases} /> : null}
                     {item.tools ? <Pill size="xs">{item.tools}</Pill> : null}
                     {item.toolCalls ? <CheckInHistoryToolCalls calls={item.toolCalls} /> : null}
                   </>
@@ -425,7 +451,24 @@ export function RecentCard({ activity }: { activity: CheckInsEditorModel["activi
             />
           ))}
         </Timeline>
-      )}
+      ) : null}
+      {groups.length > 0 ? (
+        <ul className="m-0 list-none p-0">
+          {groups.map(group => (
+            <li key={group.id}>
+              <QuietGroupRow
+                agent={read?.agents.find(
+                  agent => agent.agent_instance_id === group.agent_instance_id
+                )}
+                group={group}
+                now={now}
+                scope={quiet.scope}
+                since={quiet.since}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </EditorCard>
   );
 }

@@ -528,8 +528,6 @@
     "agent_editors_briefing_sent": "Resumo enviado",
     "agent_editors_it_told_you_what_it_changed": "O agente informou o que alterou.",
     "agent_editors_told_you_something": "Avisou você",
-    "agent_editors_clock_at_to_clock_at_1": "De {clock_at} a {clock_at_1}",
-    "agent_editors_length_quiet_heartbeats": "{length} heartbeats silenciosos",
     "agent_editors_minutes_minutes": "{minutes} minutos",
     "agent_editors_hours_hours": "{hours} horas",
     "agent_editors_give_every_action_a_title_and_instructions": "Dê um título e instruções para cada ação",

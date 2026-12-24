@@ -45,6 +45,7 @@ type nativeSubagentHandoffInput struct {
 
 type nativeSubagentDelegateInput struct {
 	PriorSubagentID string                      `json:"prior_subagent_id"`
+	SignalKeys      []string                    `json:"signal_keys"`
 	Handoff         *nativeSubagentHandoffInput `json:"handoff"`
 	Isolation       string                      `json:"isolation"`
 	BaseRef         string                      `json:"base_ref"`
@@ -102,6 +103,7 @@ func (in nativeSubagentDelegateInput) request(caller session.SubagentCaller) (se
 		}
 	}
 	return session.SubagentRequest{
+		SignalKeys:      in.SignalKeys,
 		PriorSubagentID: strings.TrimSpace(in.PriorSubagentID),
 		Handoff:         handoff,
 		Isolation:       in.Isolation,
@@ -149,6 +151,12 @@ func (in nativeSubagentDelegateInput) validate() error {
 	}
 	if utf8.RuneCountInString(in.PriorSubagentID) > 64 {
 		return invalid("prior_subagent_id exceeds 64 characters.")
+	}
+	if len(in.SignalKeys) > 100 {
+		return invalid("signal_keys exceeds 100 entries.")
+	}
+	if slices.ContainsFunc(in.SignalKeys, func(key string) bool { return utf8.RuneCountInString(key) > 200 }) {
+		return invalid("signal_keys entry exceeds 200 characters.")
 	}
 	if in.Handoff != nil {
 		if utf8.RuneCountInString(in.Handoff.Objections) > 40000 {

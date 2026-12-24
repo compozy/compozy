@@ -109,6 +109,7 @@ func (e *instanceCheckEnvironment) pollHeartbeatSource(
 	p.Polled = true
 	start := time.Now()
 	req := source.Request{
+		Features: []string{"case_key", "status"},
 		Version:  1,
 		SourceID: p.Ref.ID,
 		Kind:     p.Ref.Kind,

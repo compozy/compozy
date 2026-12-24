@@ -394,6 +394,15 @@ FROM agent_instance_reports r, json_each(r.payload, '$.proposals') proposal
 LEFT JOIN agent_instance_proposal_picks p ON p.report_id = r.id AND p.proposal_index = CAST(proposal.key AS INTEGER)
 WHERE r.instance_id = sqlc.arg(instance_id) AND r.source_key = sqlc.arg(source_key) AND r.kind = 'proposal';
 
+-- name: ListCheckInCases :many
+-- The pick names the session of its attempts, so the session index bounds this read.
+SELECT a.case_id, a.id AS attempt_id, p.proposal_index, a.title AS proposal_title
+FROM agent_instance_proposal_picks p
+JOIN case_attempts a ON a.session_id = p.target_session_id AND a.kind = 'pick'
+ AND a.report_id = p.report_id AND a.proposal_index = CAST(p.proposal_index AS TEXT)
+WHERE p.report_id = sqlc.arg(report_id)
+ORDER BY p.proposal_index, a.case_id;
+
 -- name: CountScopedCheckInCalls :many
 SELECT c.access, c.decision, COUNT(*) AS count FROM agent_instance_check_tool_calls c
 JOIN agent_instances i ON i.id = c.instance_id

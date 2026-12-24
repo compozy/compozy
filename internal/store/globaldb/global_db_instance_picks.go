@@ -118,6 +118,9 @@ func insertInstancePick(
 			PickedAt:        store.FormatTimestamp(now),
 		},
 	)
+	if err == nil {
+		recordCasePick(ctx, exec, req, p, target, id, now)
+	}
 	return agentinstance.Pick{
 		InstanceID:    req.InstanceID,
 		ReportID:      req.ReportID,
@@ -137,7 +140,7 @@ func pickQueueState(status string) string {
 		return inputStatusQueued
 	case "sent":
 		return "delivered"
-	case "canceled":
+	case caseStatusCanceled:
 		return "cancelled" //nolint:misspell // projected wire enum
 	default:
 		return pickStateFailed

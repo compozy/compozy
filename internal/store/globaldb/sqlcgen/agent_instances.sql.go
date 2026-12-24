@@ -843,6 +843,51 @@ func (q *Queries) ListAgentInstances(ctx context.Context, arg ListAgentInstances
 	return items, nil
 }
 
+const listCheckInCases = `-- name: ListCheckInCases :many
+SELECT a.case_id, a.id AS attempt_id, p.proposal_index, a.title AS proposal_title
+FROM agent_instance_proposal_picks p
+JOIN case_attempts a ON a.session_id = p.target_session_id AND a.kind = 'pick'
+ AND a.report_id = p.report_id AND a.proposal_index = CAST(p.proposal_index AS TEXT)
+WHERE p.report_id = ?1
+ORDER BY p.proposal_index, a.case_id
+`
+
+type ListCheckInCasesRow struct {
+	CaseID        string `json:"case_id"`
+	AttemptID     string `json:"attempt_id"`
+	ProposalIndex int64  `json:"proposal_index"`
+	ProposalTitle string `json:"proposal_title"`
+}
+
+// The pick names the session of its attempts, so the session index bounds this read.
+func (q *Queries) ListCheckInCases(ctx context.Context, reportID string) ([]ListCheckInCasesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCheckInCases, reportID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCheckInCasesRow{}
+	for rows.Next() {
+		var i ListCheckInCasesRow
+		if err := rows.Scan(
+			&i.CaseID,
+			&i.AttemptID,
+			&i.ProposalIndex,
+			&i.ProposalTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInstanceQueuedSessions = `-- name: ListInstanceQueuedSessions :many
 WITH RECURSIVE releasable_instance(id, profile_id, budget_held) AS (
  SELECT id, profile_id,

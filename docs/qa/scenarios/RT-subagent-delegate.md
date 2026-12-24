@@ -284,3 +284,10 @@ for archive eligibility, filters, and pending delivery. The manual walk is pendi
 5. Verify `TargetUser` access policy and ownership: when an agent caller lacks a `TargetUser` grant, reads and actions return HTTP 404; when granted, an unrelated project-scoped caller may read but mutations (`cancel`, `archive`, `PATCH`, `DELETE`) against the User-scope parent's subagent return HTTP 404.
 
 Automated coverage: `TestListSessionSubagentsUserScope` and `TestUserScopeSubagentRoutesAndPolicy` in `internal/api/core/subagents_test.go`. Real-provider manual walk is pending.
+
+## Case tracking
+
+2026-12-23 impact flag: reset to untested. From a proposal with two signals, delegate with `signal_keys` naming one:
+the case links the child to that signal as recorded. Add an unknown key: the delegation still starts and returns a
+warning. Replay with other keys and confirm the link does not change. A task of a case starts with the line that names
+`compozy__case_conclude`; a task outside a case has no line.

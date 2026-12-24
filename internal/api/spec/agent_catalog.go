@@ -18,7 +18,7 @@ func agentCatalogOperations() []OperationSpec {
 					"Workspace id, name, or path; omit for Global definitions and cross-workspace session metrics",
 					false,
 				),
-				enumQueryParam("group", "Group identical scoped definitions", []string{"agent"}),
+				enumQueryParam("group", "Group identical scoped definitions", []string{authoredContextAgentKey}),
 				queryParam("name", "Exact agent name", false),
 				queryParam("q", "Case-insensitive agent name, label or category search", false),
 				queryParam("category", "Exact category path joined by slash separators", false),

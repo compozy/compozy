@@ -6,7 +6,7 @@ import (
 )
 
 var appOnlyDefinitions = []domainDefinition{
-	{id: "dashboard", title: "Home", icon: "home"},
+	{id: coreAppDashboard, title: "Home", icon: "home"},
 	{id: "session", title: "Session", icon: coreIconTerminal, keywords: []string{"agent"}},
 	{id: windowmanager.BrowserAppID, title: "Browser", icon: "globe", keywords: []string{"browser", "web", "journal"}},
 	{id: "terminal", title: "Terminal", icon: coreIconTerminal, keywords: []string{"terminal", "journal", "pty"}},

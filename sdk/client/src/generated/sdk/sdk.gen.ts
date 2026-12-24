@@ -775,6 +775,15 @@ import type {
   GetBrowserStatusData,
   GetBrowserStatusErrors,
   GetBrowserStatusResponses,
+  GetCaseAttemptsData,
+  GetCaseAttemptsErrors,
+  GetCaseAttemptsResponses,
+  GetCaseData,
+  GetCaseErrors,
+  GetCaseEventsData,
+  GetCaseEventsErrors,
+  GetCaseEventsResponses,
+  GetCaseResponses,
   GetCmdPalettePersonalizationData,
   GetCmdPalettePersonalizationErrors,
   GetCmdPalettePersonalizationResponses,
@@ -1186,6 +1195,9 @@ import type {
   ListAgentInstanceCheckInsData,
   ListAgentInstanceCheckInsErrors,
   ListAgentInstanceCheckInsResponses,
+  ListAgentInstanceQuietCheckInsData,
+  ListAgentInstanceQuietCheckInsErrors,
+  ListAgentInstanceQuietCheckInsResponses,
   ListAgentInstanceReportsData,
   ListAgentInstanceReportsErrors,
   ListAgentInstanceReportsResponses,
@@ -1243,6 +1255,9 @@ import type {
   ListBrowserPeersData,
   ListBrowserPeersErrors,
   ListBrowserPeersResponses,
+  ListCasesData,
+  ListCasesErrors,
+  ListCasesResponses,
   ListCmdPaletteClientsData,
   ListCmdPaletteClientsErrors,
   ListCmdPaletteClientsResponses,
@@ -2029,6 +2044,9 @@ import type {
   StartComputerUpdateData,
   StartComputerUpdateErrors,
   StartComputerUpdateResponses,
+  StateCaseOutcomeData,
+  StateCaseOutcomeErrors,
+  StateCaseOutcomeResponses,
   SteerSessionPromptData,
   SteerSessionPromptErrors,
   SteerSessionPromptResponses,
@@ -2218,6 +2236,9 @@ import type {
   WakeAgentHeartbeatData,
   WakeAgentHeartbeatErrors,
   WakeAgentHeartbeatResponses,
+  WithdrawCaseOutcomeData,
+  WithdrawCaseOutcomeErrors,
+  WithdrawCaseOutcomeResponses,
 } from "./types.gen.js";
 
 export type Options<
@@ -2702,6 +2723,29 @@ export class agents extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * Read quiet groups and failed sources across recorded check-ins
+   */
+  public listAgentInstanceQuietCheckIns<ThrowOnError extends boolean = true>(
+    options?: Options<ListAgentInstanceQuietCheckInsData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceQuietCheckInsResponses,
+    ListAgentInstanceQuietCheckInsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListAgentInstanceQuietCheckInsResponses,
+      ListAgentInstanceQuietCheckInsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/quiet-check-ins",
+      ...options,
     });
   }
 
@@ -8042,6 +8086,120 @@ export class workspaces extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/worktrees/{worktree_id}/files/raw/{path}",
       ...options,
+    });
+  }
+}
+
+export class cases extends HeyApiClient {
+  /**
+   * Find cases by their signals and work
+   */
+  public listCases<ThrowOnError extends boolean = true>(
+    options?: Options<ListCasesData, ThrowOnError>
+  ): RequestResult<ListCasesResponses, ListCasesErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListCasesResponses,
+      ListCasesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases",
+      ...options,
+    });
+  }
+
+  /**
+   * Read a case and its work history
+   */
+  public getCase<ThrowOnError extends boolean = true>(
+    options: Options<GetCaseData, ThrowOnError>
+  ): RequestResult<GetCaseResponses, GetCaseErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetCaseResponses,
+      GetCaseErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Read attempts of a case step
+   */
+  public getCaseAttempts<ThrowOnError extends boolean = true>(
+    options: Options<GetCaseAttemptsData, ThrowOnError>
+  ): RequestResult<GetCaseAttemptsResponses, GetCaseAttemptsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetCaseAttemptsResponses,
+      GetCaseAttemptsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases/{id}/attempts",
+      ...options,
+    });
+  }
+
+  /**
+   * Read case events in time order
+   */
+  public getCaseEvents<ThrowOnError extends boolean = true>(
+    options: Options<GetCaseEventsData, ThrowOnError>
+  ): RequestResult<GetCaseEventsResponses, GetCaseEventsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetCaseEventsResponses,
+      GetCaseEventsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases/{id}/events",
+      ...options,
+    });
+  }
+
+  /**
+   * Withdraw the result that you stated
+   */
+  public withdrawCaseOutcome<ThrowOnError extends boolean = true>(
+    options: Options<WithdrawCaseOutcomeData, ThrowOnError>
+  ): RequestResult<WithdrawCaseOutcomeResponses, WithdrawCaseOutcomeErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).delete<
+      WithdrawCaseOutcomeResponses,
+      WithdrawCaseOutcomeErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases/{id}/outcome",
+      ...options,
+    });
+  }
+
+  /**
+   * State how a case ended
+   */
+  public stateCaseOutcome<ThrowOnError extends boolean = true>(
+    options: Options<StateCaseOutcomeData, ThrowOnError>
+  ): RequestResult<StateCaseOutcomeResponses, StateCaseOutcomeErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      StateCaseOutcomeResponses,
+      StateCaseOutcomeErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/cases/{id}/outcome",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 }
@@ -18586,6 +18744,11 @@ export class Compozy extends HeyApiClient {
   private _workspaces?: workspaces;
   get workspaces(): workspaces {
     return (this._workspaces ??= new workspaces({ client: this.client }));
+  }
+
+  private _cases?: cases;
+  get cases(): cases {
+    return (this._cases ??= new cases({ client: this.client }));
   }
 
   private _cmdPalette?: cmdPalette;

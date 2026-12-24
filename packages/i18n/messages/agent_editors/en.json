@@ -528,8 +528,6 @@
     "agent_editors_briefing_sent": "Briefing sent",
     "agent_editors_it_told_you_what_it_changed": "It told you what it changed.",
     "agent_editors_told_you_something": "Told you something",
-    "agent_editors_clock_at_to_clock_at_1": "{clock_at} to {clock_at_1}",
-    "agent_editors_length_quiet_heartbeats": "{length} quiet heartbeats",
     "agent_editors_minutes_minutes": "{minutes} minutes",
     "agent_editors_hours_hours": "{hours} hours",
     "agent_editors_give_every_action_a_title_and_instructions": "Give every action a title and instructions",

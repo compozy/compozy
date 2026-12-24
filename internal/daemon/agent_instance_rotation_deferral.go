@@ -24,7 +24,7 @@ func (r *instanceMainRotator) recordRotationDeferral(
 	payload, err := json.Marshal(
 		map[string]any{
 			loopActionRuntimeReasonKey: "dependencies_pending",
-			"since":                    since.UTC().Format(time.RFC3339Nano),
+			daemonSinceKey:             since.UTC().Format(time.RFC3339Nano),
 			"blockers":                 blockers,
 			"detail":                   "Context exhausted. Resolve the listed dependencies to allow rotation.",
 		},

@@ -349,7 +349,7 @@ func scheduledRunAfterClaim(
 	activeRunID string,
 ) automation.Run {
 	run := automation.Run{
-		WorkspaceID: new(claim.WorkspaceID), Attribution: "recorded",
+		WorkspaceID: new(claim.WorkspaceID), Attribution: caseEvidenceRecorded,
 		ProfileID:   claim.ProfileID,
 		ID:          claim.RunID,
 		JobID:       claim.JobID,

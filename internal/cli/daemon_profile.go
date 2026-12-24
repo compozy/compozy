@@ -62,7 +62,7 @@ to list labels and -tagfocus session_id=<id> to select one active session.`,
 			}
 			return writeCommandOutput(cmd, outputBundle{
 				human:     func() (string, error) { return humanLabel("Profile saved to ") + file + "\n", nil },
-				jsonValue: map[string]string{"kind": args[0], "path": file},
+				jsonValue: map[string]string{cliKindKey: args[0], "path": file},
 			})
 		},
 	}

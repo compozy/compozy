@@ -51,7 +51,7 @@ func automationRunParams(
 	}
 	attribution := run.Attribution
 	if attribution == "" {
-		attribution = "unknown"
+		attribution = goalContextStateUnknown
 	}
 	return sqlcgen.InsertAutomationRunParams{
 		WorkspaceID: workspace, Attribution: attribution,

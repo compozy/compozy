@@ -135,7 +135,11 @@ func (m *Manager) persistSessionMetadataOnly(session *Session) error {
 	}
 	session.persistMu.Lock()
 	defer session.persistMu.Unlock()
-	return m.writeMeta(session)
+	if err := m.writeMeta(session); err != nil {
+		return err
+	}
+	m.recordCaseActivity(session)
+	return nil
 }
 
 func (m *Manager) persistSessionCatalogFromMeta(ctx context.Context, meta *store.SessionMeta) error {

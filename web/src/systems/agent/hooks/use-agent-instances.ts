@@ -4,6 +4,7 @@ import { useAgentWindowScope } from "./use-agent-window-scope";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { caseKeys } from "@/systems/cases";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
 import {
@@ -87,6 +88,7 @@ export function invalidateAgentInstanceReads(
   void queryClient.invalidateQueries({
     queryKey: agentKeys.forComputer(computerId).instanceCheckIns(id),
   });
+  void queryClient.invalidateQueries({ queryKey: caseKeys.quiet() });
 }
 
 export function invalidateAgentInstances(queryClient: QueryClient, computerId?: ComputerId) {

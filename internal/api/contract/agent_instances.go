@@ -172,6 +172,8 @@ type AgentInstanceCheckResponse struct {
 	Gate         string                          `json:"gate,omitempty"`
 	OccurrenceID string                          `json:"occurrence_id,omitempty"`
 	Digest       []AgentInstanceCheckDigest      `json:"digest"`
+	// Cases says, on a dry run, which case each open source item would join.
+	Cases []heartbeat.SourceCase `json:"cases,omitempty"`
 }
 type AgentInstanceCheckDigest struct {
 	Source  *AgentInstanceProposalSource `json:"source,omitempty"`
@@ -234,6 +236,10 @@ type AgentInstanceSeenResponse struct {
 }
 
 type AgentInstanceCheckInPayload struct {
+	Sources     []agentinstance.CheckInSource `json:"sources"`
+	QuietReason string                        `json:"quiet_reason"`
+	Evidence    string                        `json:"evidence"`
+	CalledModel bool                          `json:"called_model"`
 	agentinstance.ReadAudit
 	Proposals    agentinstance.CheckInProposalSummary `json:"proposals"`
 	OccurrenceID string                               `json:"occurrence_id"`

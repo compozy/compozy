@@ -2142,6 +2142,8 @@ func TestInstanceCallApproval(t *testing.T) {
 		wantCall     bool
 	}{
 		{"pause", ToolIDAgentInstancePause, `{}`, "", PermissionModeApproveReads, false, true},
+		{"case statement", ToolIDCaseConclude, `{"kind":"rejected"}`, "", PermissionModeApproveReads, false, true},
+		{"case statement at deny all", ToolIDCaseConclude, `{"kind":"rejected"}`, "", PermissionModeDenyAll, false, false},
 		{"ensure main", ToolIDAgentInstanceEnsureMain, `{}`, "", PermissionModeApproveReads, false, true},
 		{"checks off", ToolIDAgentInstanceChecks, `{"enabled":false}`, "", PermissionModeApproveReads, false, true},
 		{"checks on", ToolIDAgentInstanceChecks, `{"enabled":true}`, "", PermissionModeApproveReads, false, false},
@@ -2210,7 +2212,7 @@ func TestInstanceCallApproval(t *testing.T) {
 				`{"type":"object","properties":{"enabled":{"type":"boolean"},"dry_run":{"type":"boolean"},` +
 					`"mode":{"type":"string","enum":["run","dry_run","read_preview"]},` +
 					`"action":{"type":"string"},"name":{"type":"string"},"inputs":{"type":"object"},` +
-					`"force":{"type":"boolean"}},` +
+					`"force":{"type":"boolean"},"kind":{"type":"string"}},` +
 					`"additionalProperties":false}`,
 			)
 			provider := providerWithDescriptors(d.Source, d)

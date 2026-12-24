@@ -28,7 +28,7 @@ func (c *daemonClient) SearchExtensions(
 	query := url.Values{
 		"q":            {strings.TrimSpace(request.Query)},
 		listLimitField: {strconv.Itoa(request.Limit)},
-		"cursor":       {strings.TrimSpace(request.Cursor)},
+		cliCursorKey:   {strings.TrimSpace(request.Cursor)},
 	}
 	if len(request.Sources) > 0 {
 		query.Set("sources", strings.Join(request.Sources, ","))

@@ -30,6 +30,7 @@ import {
 } from "@/systems/session-panels/right-region";
 
 import { SessionWindowExtensionSlot } from "./session-window-extension-slot";
+import { SessionCaseSection } from "@/systems/cases";
 import { loadSessionInspector } from "./session-window-module-loader";
 import { useMeasuredWidth } from "@/hooks/use-measured-width";
 
@@ -62,7 +63,13 @@ function SessionWindowInspector({
     source.goal,
     props.usage?.workTime
   );
-  return <SessionInspector {...props} activity={activity} />;
+  return (
+    <SessionInspector
+      {...props}
+      activity={activity}
+      caseSection={props.session ? <SessionCaseSection sessionId={props.session.id} /> : null}
+    />
+  );
 }
 
 export type SessionWindowInspectorInput = Omit<

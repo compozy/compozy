@@ -62,6 +62,8 @@ export interface UseSessionTopbarSlotInput {
     open: boolean;
     shortcut?: string;
   };
+  /** The case the session worked on. Absent when there is none. */
+  caseChip?: React.ReactNode;
   /** The extension menu is absent when the session has no panels. */
   panelsControl?: React.ReactNode;
   sidebarOpen: boolean;

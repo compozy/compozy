@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,24 +24,31 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/httpapi"
 	apispec "github.com/compozy/compozy/internal/api/spec"
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
 	automationpkg "github.com/compozy/compozy/internal/automation"
+	"github.com/compozy/compozy/internal/cases"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	transcriptpkg "github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/windowmanager"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/workspaceaccess"
+	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -51,6 +59,238 @@ const (
 	transportUDSObserveAgent     = "transport-uds-observe"
 	transportUDSOverrideProvider = "qa-transport-override"
 )
+
+func TestUDSTransportCaseAccessMatchesHTTP(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should revoke origin access and return identical denied and missing responses over HTTP and UDS",
+		func(t *testing.T) {
+			t.Parallel()
+			db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "cases.db"))
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(context.Background()); err != nil {
+					t.Errorf("db.Close error = %v, want nil", err)
+				}
+			})
+			_, err = db.DB().
+				ExecContext(t.Context(), `INSERT INTO profiles(id,name,color,icon,state,created_at) VALUES ('01K00000000000000000000091','Other','#123456','circle','active','2026-01-01T00:00:00Z')`)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			_, err = db.DB().
+				ExecContext(t.Context(), `INSERT INTO cases(id,profile_id,workspace_id,origin_kind,title,opened_at,updated_at) VALUES ('other-profile-case','01K00000000000000000000091','public','synthetic','Foreign profile','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			for _, id := range []string{"private-only", "visible-attempt"} {
+				_, err := db.DB().
+					ExecContext(t.Context(), `INSERT INTO cases(id,profile_id,workspace_id,origin_kind,source_id,title,opened_at,updated_at)
+				VALUES (?,?,'private','heartbeat_source','secret-source','Secret title','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`, id, store.DefaultProfileID)
+				if err != nil {
+					t.Fatalf("unexpected error = %v, want nil", err)
+				}
+				_, err = db.DB().
+					ExecContext(t.Context(), `INSERT INTO case_signals(id,case_id,signal_key,title,url,first_seen_at,last_seen_at)
+				VALUES (?,?,'SECRET-KEY','Secret signal','https://example.invalid/secret','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`, "signal-"+id, id)
+				if err != nil {
+					t.Fatalf("unexpected error = %v, want nil", err)
+				}
+			}
+			_, err = db.DB().
+				ExecContext(t.Context(), `INSERT INTO case_attempts(id,case_id,kind,workspace_id,profile_id,last_status,started_at,ended_at)
+			VALUES ('visible-pick','visible-attempt','pick','public',?,'completed','2026-01-01T00:00:00Z','2026-01-01T00:01:00Z')`, store.DefaultProfileID)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			manager := &stubSessionManager{StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+				return &session.Info{
+					ID:          id,
+					ProfileID:   store.DefaultProfileID,
+					WorkspaceID: "public",
+					AgentName:   "coder",
+					State:       session.StateActive,
+				}, nil
+			}}
+			homePaths := newTestHomePaths(t)
+			handlers := newTestHandlers(t, manager, stubObserver{}, homePaths)
+			handlers.SessionCatalog = db
+			handlers.Workspaces = apitestutil.StubWorkspaceService{
+				ListFn: func(context.Context) ([]workspacepkg.Workspace, error) {
+					return []workspacepkg.Workspace{{ID: "public"}, {ID: "private"}}, nil
+				},
+			}
+			var allowed atomic.Bool
+			allowed.Store(true)
+			handlers.WorkspaceAccess = apitestutil.StubWorkspaceAccessPolicy{
+				AuthorizeFn: func(_ context.Context, req workspaceaccess.Request) (workspaceaccess.Decision, error) {
+					return workspaceaccess.Decision{
+						Allowed: req.Target.Kind == workspaceaccess.TargetWorkspace &&
+							req.Target.WorkspaceID == "private" &&
+							allowed.Load(),
+					}, nil
+				},
+			}
+			udsEngine := newTestRouter(t, handlers)
+			httpEngine := gin.New()
+			cfg := testConfigForTest(homePaths)
+			cfg.HTTP.Host = "127.0.0.1"
+			_, err = httpapi.New(
+				httpapi.WithEngine(httpEngine),
+				httpapi.WithHomePaths(homePaths),
+				httpapi.WithConfig(&cfg),
+				httpapi.WithHost(cfg.HTTP.Host),
+				httpapi.WithSessionManager(manager),
+				httpapi.WithSessionCatalog(db),
+				httpapi.WithObserver(stubObserver{}),
+				httpapi.WithWorkspaceResolver(handlers.Workspaces),
+				httpapi.WithWorkspaceAccessPolicy(handlers.WorkspaceAccess),
+				httpapi.WithNow(handlers.Now),
+			)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			httpServer := httptest.NewServer(httpEngine)
+			t.Cleanup(httpServer.Close)
+			socketDir, err := os.MkdirTemp("", "case-uds-")
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			t.Cleanup(func() {
+				if err := os.RemoveAll(socketDir); err != nil {
+					t.Errorf("os.RemoveAll error = %v, want nil", err)
+				}
+			})
+			socket := filepath.Join(socketDir, "api.sock")
+			listener, err := net.Listen("unix", socket)
+			if err != nil {
+				t.Fatalf("unexpected error = %v, want nil", err)
+			}
+			udsServer := &http.Server{Handler: udsEngine, ReadHeaderTimeout: time.Second}
+			serveDone := make(chan error, 1)
+			go func() { serveDone <- udsServer.Serve(listener) }()
+			t.Cleanup(
+				func() {
+					if err := udsServer.Close(); err != nil {
+						t.Errorf("udsServer.Close error = %v, want nil", err)
+					}
+					if err := <-serveDone; !errors.Is(err, http.ErrServerClosed) {
+						t.Errorf("<-serveDone = %v, want %v", err, http.ErrServerClosed)
+					}
+				},
+			)
+			transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+			}}
+			t.Cleanup(transport.CloseIdleConnections)
+			udsClient := &http.Client{Transport: transport, Timeout: 5 * time.Second}
+			get := func(client *http.Client, base, path string) (int, []byte) {
+				t.Helper()
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+path, nil)
+				if err != nil {
+					t.Fatalf("unexpected error = %v, want nil", err)
+				}
+				req.Header.Set(agentidentity.HeaderSessionID, "caller")
+				req.Header.Set(agentidentity.HeaderAgent, "coder")
+				resp, err := client.Do(req)
+				if err != nil {
+					t.Fatalf("unexpected error = %v, want nil", err)
+				}
+				body, err := io.ReadAll(resp.Body)
+				if err := errors.Join(err, resp.Body.Close()); err != nil {
+					t.Fatalf("errors.Join error = %v, want nil", err)
+				}
+				return resp.StatusCode, body
+			}
+			for _, client := range []struct {
+				client *http.Client
+				base   string
+			}{{httpServer.Client(), httpServer.URL}, {udsClient, "http://localhost"}} {
+				status, body := get(client.client, client.base, "/api/cases/private-only")
+				if actual := status; actual != http.StatusOK {
+					t.Fatalf("status = %#v, want %#v; response = %s", actual, http.StatusOK, string(body))
+				}
+				if !strings.Contains(string(body), "SECRET-KEY") {
+					t.Fatalf("string(body) = %q, want substring %q", string(body), "SECRET-KEY")
+				}
+			}
+			allowed.Store(false)
+			var parity []byte
+			for _, client := range []struct {
+				client *http.Client
+				base   string
+			}{{httpServer.Client(), httpServer.URL}, {udsClient, "http://localhost"}} {
+				status, denied := get(client.client, client.base, "/api/cases/private-only")
+				if actual := status; actual != http.StatusNotFound {
+					t.Fatalf("status = %#v, want %#v; response = %s", actual, http.StatusNotFound, string(denied))
+				}
+				missingStatus, missing := get(client.client, client.base, "/api/cases/missing")
+				if actual := missingStatus; actual != status {
+					t.Fatalf("missingStatus = %#v, want %#v", actual, status)
+				}
+				if !jsonEqual([]byte(string(denied)), []byte(string(missing))) {
+					t.Fatalf("JSON payloads differ: got %s, want %s", string(missing), string(denied))
+				}
+				foreignStatus, foreign := get(client.client, client.base, "/api/cases/other-profile-case")
+				if actual := foreignStatus; actual != missingStatus {
+					t.Fatalf("foreignStatus = %#v, want %#v", actual, missingStatus)
+				}
+				if !jsonEqual([]byte(string(missing)), []byte(string(foreign))) {
+					t.Fatalf("JSON payloads differ: got %s, want %s", string(foreign), string(missing))
+				}
+				if parity != nil {
+					if !jsonEqual([]byte(string(parity)), []byte(string(denied))) {
+						t.Fatalf("JSON payloads differ: got %s, want %s", string(denied), string(parity))
+					}
+				}
+				parity = denied
+				status, body := get(client.client, client.base, "/api/cases/visible-attempt")
+				if actual := status; actual != http.StatusOK {
+					t.Fatalf("status = %#v, want %#v; response = %s", actual, http.StatusOK, string(body))
+				}
+				var value cases.Case
+				if err := json.Unmarshal(body, &value); err != nil {
+					t.Fatalf("json.Unmarshal error = %v, want nil", err)
+				}
+				if actual := value.Origin.Accessible; actual {
+					t.Fatalf("value.Origin.Accessible = %v, want false", actual)
+				}
+				if actual := len(value.Origin.Signals); actual != 0 {
+					t.Fatalf("len(value.Origin.Signals) = %d, want zero", actual)
+				}
+				if actual := value.Batch; actual != nil {
+					t.Fatalf("value.Batch = %#v, want nil", actual)
+				}
+				for _, hidden := range []string{"SECRET-KEY", "Secret title", "Secret signal", "secret-source", "https://example.invalid/secret"} {
+					if strings.Contains(string(body), hidden) {
+						t.Fatalf("string(body) = %q, want no substring %q", string(body), hidden)
+					}
+				}
+				for _, filter := range []string{"q=SECRET-KEY", "q=Secret%20title", "q=https%3A%2F%2Fexample.invalid%2Fsecret", "source=secret-source"} {
+					status, body = get(client.client, client.base, "/api/cases?stage=all&"+filter)
+					if actual := status; actual != http.StatusOK {
+						t.Fatalf("status = %#v, want %#v; response = %s", actual, http.StatusOK, string(body))
+					}
+					var page cases.Page
+					if err := json.Unmarshal(body, &page); err != nil {
+						t.Fatalf("json.Unmarshal error = %v, want nil", err)
+					}
+					if actual := page.Total; actual != 0 {
+						t.Fatalf("page.Total = %v, want zero", actual)
+					}
+					if actual := page.NoWorkTotal; actual != 0 {
+						t.Fatalf("page.NoWorkTotal = %v, want zero", actual)
+					}
+					if actual := len(page.Cases); actual != 0 {
+						t.Fatalf("len(page.Cases) = %d, want zero", actual)
+					}
+				}
+			}
+		},
+	)
+}
 
 func TestUDSTransportSessionOwnerProjectionMatchesHTTP(t *testing.T) {
 	acpmock.RequireDriver(t)

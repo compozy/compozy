@@ -1,8 +1,8 @@
 // Suite: the agent's home
 // Invariant: an on-demand agent shows no Always-on sections (UT-074), no route behind activity
 //   reads as unknown, never as no activity, and the Model row is the runtime selector itself.
-// Boundary IN: `AgentProfileHome` from its view model. Boundary OUT: the side panels and the plan
-//   card, which read their own daemon routes.
+// Boundary IN: `AgentProfileHome` from its view model. Boundary OUT: the side panels, the plan
+//   card and the cases link, which read their own daemon routes.
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -17,6 +17,12 @@ import { activityFixture } from "../../mocks/team-fixtures";
 import { AgentProfileHome } from "../agent-profile/agent-profile-home";
 
 vi.mock("../agent-profile/agent-profile-panels", () => ({ AgentProfilePanels: () => null }));
+vi.mock("@/systems/cases", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/cases")>()),
+  AgentCasesLink: ({ agentName }: { agentName: string }) => (
+    <span data-testid="agent-cases">{agentName}</span>
+  ),
+}));
 vi.mock("@/systems/dashboard", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/dashboard")>()),
   HomePulseHeatmap: () => null,
@@ -237,6 +243,15 @@ describe("AgentProfileHome", () => {
     expect(setupTitles()).toEqual(["Instructions", "Model", "Tools", "Permissions"]);
     expect(screen.getByTestId("agent-page-new-session")).toBeVisible();
     expect(screen.getByTestId("agent-profile-kind")).toHaveTextContent("On-demand");
+  });
+
+  it.each([
+    ["the activity is still loading", { activity: undefined }],
+    ["no route answers the activity", { activity: null }],
+    ["it is the first day of the agent", { fresh: true }],
+  ])("Should keep the cases link while %s", (_name, state) => {
+    render(<AgentProfileHome page={pageFixture(state)} />);
+    expect(screen.getByTestId("agent-cases")).toHaveTextContent("triage");
   });
 
   it("Should say activity is unavailable when no route answers", () => {

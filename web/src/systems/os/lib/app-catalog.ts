@@ -90,7 +90,7 @@ export const OS_APP_DESCRIPTORS: Record<OsAppId, OsAppDescriptor> = {
     id: "dashboard",
     title: locale => m.shell_commands_dashboard({}, { locale }),
     icon: LayoutDashboard,
-    paths: ["/", "/activity"],
+    paths: ["/", "/activity", "/cases", "/quiet-heartbeats"],
     dock: { group: 1 },
   },
   session: {

@@ -103,6 +103,7 @@
     "shell_commands_session": "Session",
     "shell_commands_terminal": "Terminal",
     "shell_commands_browser": "Browser",
+    "shell_commands_cases": "Cases",
     "shell_commands_new_tab": "New tab",
     "shell_commands_agents": "Agents",
     "shell_commands_files": "Files",

@@ -1,0 +1,49 @@
+---
+title: "compozy agent instance quiet"
+description: "Ler check-ins silenciosos registrados, agrupados por agente e motivo"
+---
+
+## compozy agent instance quiet
+
+Ler check-ins silenciosos registrados, agrupados por agente e motivo
+
+```
+compozy agent instance quiet [flags]
+```
+
+### Opções
+
+```
+  -h, --help               ajuda para quiet
+      --instance string    Filtrar por instância
+      --reason string      Filtrar por motivo
+      --since string       Filtrar pelo início inclusivo do período
+      --until string       Filtrar pelo fim exclusivo do período
+      --workspace string   Filtrar por workspace
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy agent instance quiet -o json
+```

@@ -7,6 +7,44 @@ import (
 	"time"
 )
 
+type TranscriptActionKind string
+
+const (
+	TranscriptActionKindTool          TranscriptActionKind = "tool"
+	TranscriptActionKindUrl           TranscriptActionKind = "url"
+	TranscriptActionKindCopy          TranscriptActionKind = "copy"
+	TranscriptActionKindNavigate      TranscriptActionKind = "navigate"
+	TranscriptActionKindPromptSession TranscriptActionKind = "prompt_session"
+	TranscriptActionKindHandler       TranscriptActionKind = "handler"
+)
+
+type TranscriptBlock struct {
+	Block  string         `json:"block"`
+	Root   TranscriptNode `json:"root"`
+	Footer string         `json:"footer,omitempty"`
+}
+
+type TranscriptComponent struct {
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Title       string          `json:"title"`
+	Description string          `json:"description,omitempty"`
+	PropsSchema json.RawMessage `json:"props_schema"`
+	Args        []string        `json:"args,omitempty"`
+	Live        bool            `json:"live,omitzero"`
+}
+
+type TranscriptConfig struct {
+	Components []TranscriptComponent `json:"components,omitempty"`
+}
+
+type TranscriptNode struct {
+	Type     TranscriptNodeType `json:"type"`
+	ID       string             `json:"id,omitempty"`
+	Props    json.RawMessage    `json:"props"`
+	Children []TranscriptNode   `json:"children,omitempty"`
+}
+
 type TranscriptNodeType string
 
 const (
@@ -241,49 +279,4 @@ type ViewFrame struct {
 	Effects     []Effect         `json:"effects,omitempty"`
 	Handlers    []string         `json:"handlers"`
 	Block       *TranscriptBlock `json:"block,omitempty"`
-}
-
-type ViewOpenRequest struct {
-	Session      *PanelSessionContext   `json:"session,omitempty"`
-	Host         *PanelHostCapabilities `json:"host,omitempty"`
-	ViewSession  string                 `json:"view_session"`
-	View         string                 `json:"view"`
-	ProfileLens  ProfileLens            `json:"profile_lens"`
-	Workspace    WorkspaceID            `json:"workspace"`
-	Client       ClientID               `json:"client"`
-	Args         map[string]any         `json:"args,omitempty"`
-	Capabilities []string               `json:"capabilities,omitempty"`
-	Surface      ViewSurface            `json:"surface,omitempty"`
-	Component    string                 `json:"component,omitempty"`
-	Props        json.RawMessage        `json:"props,omitempty"`
-	BlockID      string                 `json:"block_id,omitempty"`
-	SessionID    string                 `json:"session_id,omitempty"`
-}
-
-type ViewPatch struct {
-	ViewID string    `json:"view_id"`
-	From   string    `json:"from"`
-	To     string    `json:"to"`
-	Ops    []PatchOp `json:"ops"`
-}
-
-type ViewPayload struct {
-	Panel    *Panel      `json:"panel,omitempty"`
-	View     string      `json:"view"`
-	Chrome   *ViewChrome `json:"chrome,omitempty"`
-	Sections []Section   `json:"sections,omitempty"`
-	Chips    []Chip      `json:"chips,omitempty"`
-	Empty    *EmptyState `json:"empty,omitempty"`
-	Detail   *DetailBody `json:"detail,omitempty"`
-	Form     *FormBody   `json:"form,omitempty"`
-	Grid     *GridBody   `json:"grid,omitempty"`
-}
-
-type ViewSurface string
-
-type Viewport struct {
-	Mode     string `json:"mode"`
-	PresetID string `json:"preset_id,omitempty"`
-	Width    int    `json:"width"`
-	Height   int    `json:"height"`
 }

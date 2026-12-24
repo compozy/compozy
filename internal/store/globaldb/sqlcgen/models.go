@@ -41,26 +41,43 @@ type AgentHeartbeatSnapshot struct {
 	CreatedAt       string `json:"created_at"`
 }
 
+type AgentHeartbeatSourceOutcome struct {
+	CheckID       string `json:"check_id"`
+	InstanceID    string `json:"instance_id"`
+	SourceID      string `json:"source_id"`
+	Polled        int64  `json:"polled"`
+	Result        string `json:"result"`
+	Items         int64  `json:"items"`
+	ItemsMissing  int64  `json:"items_missing"`
+	ErrorCode     string `json:"error_code"`
+	ErrorDetail   string `json:"error_detail"`
+	LastSuccessAt string `json:"last_success_at"`
+	CreatedAt     string `json:"created_at"`
+	ExpiresAt     string `json:"expires_at"`
+}
+
 type AgentHeartbeatWakeEvent struct {
-	ID                string         `json:"id"`
-	WorkspaceID       string         `json:"workspace_id"`
-	AgentName         string         `json:"agent_name"`
-	SessionID         sql.NullString `json:"session_id"`
-	PolicySnapshotID  sql.NullString `json:"policy_snapshot_id"`
-	Source            string         `json:"source"`
-	Result            string         `json:"result"`
-	Reason            string         `json:"reason"`
-	Detail            string         `json:"detail"`
-	DeniedCalls       int64          `json:"denied_calls"`
-	OccurrenceID      string         `json:"occurrence_id"`
-	ToolsStatus       string         `json:"tools_status"`
-	InstanceID        string         `json:"instance_id"`
-	SyntheticPromptID sql.NullString `json:"synthetic_prompt_id"`
-	CreatedAt         string         `json:"created_at"`
-	ExpiresAt         string         `json:"expires_at"`
-	ReadStatus        string         `json:"read_status"`
-	UnsatisfiedReads  string         `json:"unsatisfied_reads"`
-	ReadEvidence      string         `json:"read_evidence"`
+	SourcesAsked         sql.NullInt64  `json:"sources_asked"`
+	SourceOutcomesFailed int64          `json:"source_outcomes_failed"`
+	ID                   string         `json:"id"`
+	WorkspaceID          string         `json:"workspace_id"`
+	AgentName            string         `json:"agent_name"`
+	SessionID            sql.NullString `json:"session_id"`
+	PolicySnapshotID     sql.NullString `json:"policy_snapshot_id"`
+	Source               string         `json:"source"`
+	Result               string         `json:"result"`
+	Reason               string         `json:"reason"`
+	Detail               string         `json:"detail"`
+	DeniedCalls          int64          `json:"denied_calls"`
+	OccurrenceID         string         `json:"occurrence_id"`
+	ToolsStatus          string         `json:"tools_status"`
+	InstanceID           string         `json:"instance_id"`
+	SyntheticPromptID    sql.NullString `json:"synthetic_prompt_id"`
+	CreatedAt            string         `json:"created_at"`
+	ExpiresAt            string         `json:"expires_at"`
+	ReadStatus           string         `json:"read_status"`
+	UnsatisfiedReads     string         `json:"unsatisfied_reads"`
+	ReadEvidence         string         `json:"read_evidence"`
 }
 
 type AgentHeartbeatWakeState struct {
@@ -279,22 +296,24 @@ type AgentInstanceSourceState struct {
 }
 
 type AgentInstanceWakeState struct {
-	InstanceID          string `json:"instance_id"`
-	NextWakeAt          string `json:"next_wake_at"`
-	LastWakeAt          string `json:"last_wake_at"`
-	LastDigest          string `json:"last_digest"`
-	LastDigestAt        string `json:"last_digest_at"`
-	AutomationCursor    string `json:"automation_cursor"`
-	UnattendedTurns     int64  `json:"unattended_turns"`
-	EngagedAt           string `json:"engaged_at"`
-	EventsOmitted       int64  `json:"events_omitted"`
-	QuietStreak         int64  `json:"quiet_streak"`
-	FailureStreak       int64  `json:"failure_streak"`
-	OccurrenceID        string `json:"occurrence_id"`
-	TriageSessionID     string `json:"triage_session_id"`
-	OccurrenceStartedAt string `json:"occurrence_started_at"`
-	RotationDueSession  string `json:"rotation_due_session"`
-	OccurrenceCancelled int64  `json:"occurrence_cancelled"`
+	SourcesAsked         sql.NullInt64 `json:"sources_asked"`
+	SourceOutcomesFailed int64         `json:"source_outcomes_failed"`
+	InstanceID           string        `json:"instance_id"`
+	NextWakeAt           string        `json:"next_wake_at"`
+	LastWakeAt           string        `json:"last_wake_at"`
+	LastDigest           string        `json:"last_digest"`
+	LastDigestAt         string        `json:"last_digest_at"`
+	AutomationCursor     string        `json:"automation_cursor"`
+	UnattendedTurns      int64         `json:"unattended_turns"`
+	EngagedAt            string        `json:"engaged_at"`
+	EventsOmitted        int64         `json:"events_omitted"`
+	QuietStreak          int64         `json:"quiet_streak"`
+	FailureStreak        int64         `json:"failure_streak"`
+	OccurrenceID         string        `json:"occurrence_id"`
+	TriageSessionID      string        `json:"triage_session_id"`
+	OccurrenceStartedAt  string        `json:"occurrence_started_at"`
+	RotationDueSession   string        `json:"rotation_due_session"`
+	OccurrenceCancelled  int64         `json:"occurrence_cancelled"`
 }
 
 type AgentSkillReview struct {
@@ -950,6 +969,133 @@ type BrowserRecentUrl struct {
 	Title          string `json:"title"`
 	BrowserProfile string `json:"browser_profile"`
 	VisitedAt      int64  `json:"visited_at"`
+}
+
+type Case struct {
+	ID                 string         `json:"id"`
+	ProfileID          string         `json:"profile_id"`
+	WorkspaceID        string         `json:"workspace_id"`
+	OriginKind         string         `json:"origin_kind"`
+	OriginLabel        string         `json:"origin_label"`
+	SourceID           string         `json:"source_id"`
+	SourceRef          string         `json:"source_ref"`
+	InstanceID         string         `json:"instance_id"`
+	Title              string         `json:"title"`
+	State              string         `json:"state"`
+	Worked             int64          `json:"worked"`
+	NeedsOperator      int64          `json:"needs_operator"`
+	Sessions           int64          `json:"sessions"`
+	Attempts           int64          `json:"attempts"`
+	Failures           int64          `json:"failures"`
+	Retries            int64          `json:"retries"`
+	Again              int64          `json:"again"`
+	Stalls             int64          `json:"stalls"`
+	WaitingOperator    int64          `json:"waiting_operator"`
+	Gaps               int64          `json:"gaps"`
+	LastAgent          string         `json:"last_agent"`
+	LastAgentRole      string         `json:"last_agent_role"`
+	OutcomeKind        string         `json:"outcome_kind"`
+	OpenedAt           string         `json:"opened_at"`
+	UpdatedAt          string         `json:"updated_at"`
+	ObservedAt         string         `json:"observed_at"`
+	ClosedAt           sql.NullString `json:"closed_at"`
+	Revision           int64          `json:"revision"`
+	SummarizedRevision int64          `json:"summarized_revision"`
+	Backfilled         int64          `json:"backfilled"`
+}
+
+type CaseAttempt struct {
+	ID               string         `json:"id"`
+	CaseID           string         `json:"case_id"`
+	Kind             string         `json:"kind"`
+	CallerAttemptID  sql.NullString `json:"caller_attempt_id"`
+	CallerSessionID  string         `json:"caller_session_id"`
+	CallerTitle      string         `json:"caller_title"`
+	CallerAgentName  string         `json:"caller_agent_name"`
+	SessionID        string         `json:"session_id"`
+	WorkspaceID      string         `json:"workspace_id"`
+	ProfileID        string         `json:"profile_id"`
+	WholeSession     int64          `json:"whole_session"`
+	SubagentID       string         `json:"subagent_id"`
+	ReportID         string         `json:"report_id"`
+	ProposalIndex    string         `json:"proposal_index"`
+	AdmissionID      string         `json:"admission_id"`
+	AgentName        string         `json:"agent_name"`
+	Role             string         `json:"role"`
+	Title            string         `json:"title"`
+	PriorAttemptID   sql.NullString `json:"prior_attempt_id"`
+	Shared           int64          `json:"shared"`
+	LastStatus       string         `json:"last_status"`
+	StartedAt        string         `json:"started_at"`
+	EndedAt          string         `json:"ended_at"`
+	Error            string         `json:"error"`
+	SessionDeletedAt sql.NullString `json:"session_deleted_at"`
+}
+
+type CaseAttemptSignal struct {
+	AttemptID string `json:"attempt_id"`
+	SignalID  string `json:"signal_id"`
+	Evidence  string `json:"evidence"`
+	Rule      string `json:"rule"`
+}
+
+type CaseAttemptTurn struct {
+	SessionID string `json:"session_id"`
+	TurnID    string `json:"turn_id"`
+	AttemptID string `json:"attempt_id"`
+	Rule      string `json:"rule"`
+	StartedAt string `json:"started_at"`
+	EndedAt   string `json:"ended_at"`
+	Outcome   string `json:"outcome"`
+}
+
+type CaseChange struct {
+	Seq    int64  `json:"seq"`
+	CaseID string `json:"case_id"`
+}
+
+type CaseFact struct {
+	ID              string         `json:"id"`
+	CaseID          string         `json:"case_id"`
+	AttemptID       sql.NullString `json:"attempt_id"`
+	SignalID        sql.NullString `json:"signal_id"`
+	Kind            string         `json:"kind"`
+	At              string         `json:"at"`
+	StatedBy        string         `json:"stated_by"`
+	OutcomeKind     string         `json:"outcome_kind"`
+	Label           string         `json:"label"`
+	Url             string         `json:"url"`
+	Strength        int64          `json:"strength"`
+	Note            string         `json:"note"`
+	AuthorSessionID string         `json:"author_session_id"`
+	RequestKey      sql.NullString `json:"request_key"`
+	Detail          string         `json:"detail"`
+}
+
+type CaseKey struct {
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID string `json:"workspace_id"`
+	OriginKind  string `json:"origin_kind"`
+	SourceID    string `json:"source_id"`
+	SourceRef   string `json:"source_ref"`
+	KeyKind     string `json:"key_kind"`
+	Key         string `json:"key"`
+	CaseID      string `json:"case_id"`
+}
+
+type CaseSignal struct {
+	ID          string `json:"id"`
+	CaseID      string `json:"case_id"`
+	SignalKey   string `json:"signal_key"`
+	Title       string `json:"title"`
+	Summary     string `json:"summary"`
+	Url         string `json:"url"`
+	Attributes  string `json:"attributes"`
+	FirstSeenAt string `json:"first_seen_at"`
+	LastSeenAt  string `json:"last_seen_at"`
+	Present     int64  `json:"present"`
+	Occurrences int64  `json:"occurrences"`
+	Status      string `json:"status"`
 }
 
 type CheckoutRewindRecovery struct {

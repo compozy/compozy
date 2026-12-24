@@ -5,12 +5,25 @@ import (
 	"time"
 )
 
+// CheckInCase is a case that a picked proposal of the check-in works on.
+type CheckInCase struct {
+	ID            string `json:"id"`
+	AttemptID     string `json:"attempt_id"`
+	ProposalIndex int    `json:"proposal_index"`
+	ProposalTitle string `json:"proposal_title"`
+}
+
 type CheckInProposalSummary struct {
+	Cases        []CheckInCase         `json:"cases,omitempty"`
 	Dispositions []ProposalDisposition `json:"dispositions,omitempty"`
 	AutoAccepted int64                 `json:"auto_accepted"`
 	Waiting      int64                 `json:"waiting"`
 }
 type CheckIn struct {
+	Sources     []CheckInSource
+	QuietReason string
+	Evidence    string
+	CalledModel bool
 	ReadAudit
 	Proposals    CheckInProposalSummary
 	OccurrenceID string

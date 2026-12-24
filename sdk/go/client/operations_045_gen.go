@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 )
 
@@ -254,6 +253,30 @@ func (c *Client) StartComputerUpdate(ctx context.Context, params StartComputerUp
 	return &out, nil
 }
 
+// StateCaseOutcomeParams carries the path, query, and header parameters.
+type StateCaseOutcomeParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// StateCaseOutcome State how a case ended
+func (c *Client) StateCaseOutcome(ctx context.Context, params StateCaseOutcomeParams, body CaseOutcomeRequest) (*CaseStatedResult, error) {
+	path := "/api/cases/{id}/outcome"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out CaseStatedResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // SteerSessionPromptParams carries the path, query, and header parameters.
 type SteerSessionPromptParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -393,36 +416,27 @@ func (c *Client) StreamAccountSignIn(ctx context.Context) (*Stream[StreamAccount
 	return newStream[StreamAccountSignInFrame](ctx, c, "GET", path, nil, nil, "streamAccountSignIn")
 }
 
-// StreamCmdPaletteParams carries the path, query, and header parameters.
-type StreamCmdPaletteParams struct {
-	Workspace   string  `url:"workspace"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
+// StreamCasesParams carries the path, query, and header parameters.
+type StreamCasesParams struct {
+	Profile *string `url:"profile"`
 }
 
-// StreamCmdPalette Stream command palette catalog invalidations
-func (c *Client) StreamCmdPalette(ctx context.Context, params StreamCmdPaletteParams) (*Stream[CmdPaletteCatalogChangedEvent], error) {
-	path := "/api/cmd-palette/stream"
+// StreamCases Stream case revision changes
+func (c *Client) StreamCases(ctx context.Context, params StreamCasesParams) (*Stream[CaseChange], error) {
+	path := "/api/cases/stream"
 	query := url.Values{}
-	query.Set("workspace", params.Workspace)
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	return newStream[CmdPaletteCatalogChangedEvent](ctx, c, "GET", path, nil, nil, "streamCmdPalette")
+	return newStream[CaseChange](ctx, c, "GET", path, nil, nil, "streamCases")
 }
 
-// StreamCmdPaletteViewParams carries the path, query, and header parameters.
-type StreamCmdPaletteViewParams struct {
-	ID          string  `url:"id"`
+// StreamCmdPaletteParams carries the path, query, and header parameters.
+type StreamCmdPaletteParams struct {
 	Workspace   string  `url:"workspace"`
-	After       *string `url:"after"`
-	StreamEpoch *string `url:"stream_epoch"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
 }

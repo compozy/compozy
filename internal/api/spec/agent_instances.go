@@ -10,6 +10,7 @@ func agentInstanceOperations() []OperationSpec {
 	operations := append(agentInstanceCheckOperations(), agentInstanceCatalogOperations()...)
 	operations = append(operations, agentInstanceProposalOperations()...)
 	operations = append(operations, agentInstanceDetailOperations()...)
+	operations = append(operations, agentInstanceQuietOperation())
 	operations = append(operations, agentSkillReviewOperations()...)
 	operations = append(operations, agentSkillInstallConflictOperations()...)
 	for i := range operations {
@@ -131,7 +132,7 @@ func agentInstanceCatalogOperations() []OperationSpec {
 				queryParam("workspace", "Workspace reference", false),
 				queryParam("all_workspaces", "Include all workspaces", false),
 				queryParam("peers", "Read reachable peers without private instance details", false),
-				queryParam("agent", "Agent name", false),
+				queryParam(authoredContextAgentKey, "Agent name", false),
 				queryParam("state", "Instance state. Use archived for archived instances only.", false),
 				queryParam("cursor", "Pagination cursor", false),
 				queryParam("limit", "Page size", false),
@@ -231,6 +232,15 @@ func agentInstanceDetailOperations() []OperationSpec {
 			operation.Responses = []ResponseSpec{{Status: 200, Description: "OK", Body: body}}
 		}
 		if verb.path == "/check-ins" {
+			filters := []string{
+				"occurrence", "quiet_reason", "raw_reason", "evidence", "failed_source", "since", "until",
+			}
+			for _, name := range filters {
+				operation.Parameters = append(
+					operation.Parameters,
+					queryParam(name, "Filter recorded check-ins by "+name, false),
+				)
+			}
 			operation.Parameters = append(
 				operation.Parameters,
 				queryParam("cursor", "Pagination cursor", false),

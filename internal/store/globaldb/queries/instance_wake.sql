@@ -17,7 +17,7 @@ SELECT * FROM agent_instance_wake_state WHERE occurrence_id<>'' ORDER BY instanc
 -- name: AdmitInstanceWake :execrows
 UPDATE agent_instance_wake_state
 SET occurrence_id=sqlc.arg(occurrence_id), occurrence_started_at=sqlc.arg(now),
-triage_session_id='', occurrence_cancelled=0,
+triage_session_id='', occurrence_cancelled=0, sources_asked=sqlc.arg(sources_asked), source_outcomes_failed=sqlc.arg(source_outcomes_failed),
 next_wake_at=CASE WHEN sqlc.arg(manual_check)=1 THEN next_wake_at ELSE sqlc.arg(next_wake_at) END
 WHERE agent_instance_wake_state.instance_id=sqlc.arg(instance_id) AND occurrence_id=''
 AND NOT EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.instance_id=agent_instance_wake_state.instance_id AND p.state='running')
@@ -64,9 +64,13 @@ WHERE agent_instance_wake_state.instance_id=sqlc.arg(instance_id) AND agent_inst
 
 -- name: InsertInstanceWakeEvent :exec
 INSERT INTO agent_heartbeat_wake_events
-(id,workspace_id,agent_name,source,result,reason,detail,denied_calls,occurrence_id,instance_id,created_at,expires_at,tools_status,read_status,unsatisfied_reads,read_evidence)
+(id,workspace_id,agent_name,source,result,reason,detail,denied_calls,occurrence_id,instance_id,created_at,expires_at,tools_status,read_status,unsatisfied_reads,read_evidence,sources_asked,source_outcomes_failed)
 SELECT sqlc.arg(id),workspace_id,agent_name,sqlc.arg(source),sqlc.arg(result),sqlc.arg(reason),
-sqlc.arg(detail),sqlc.arg(denied_calls),sqlc.arg(occurrence_id),sqlc.arg(instance_id),sqlc.arg(created_at),sqlc.arg(expires_at),sqlc.arg(tools_status),sqlc.arg(read_status),sqlc.arg(unsatisfied_reads),sqlc.arg(read_evidence)
+sqlc.arg(detail),sqlc.arg(denied_calls),sqlc.arg(occurrence_id),sqlc.arg(instance_id),sqlc.arg(created_at),sqlc.arg(expires_at),sqlc.arg(tools_status),sqlc.arg(read_status),sqlc.arg(unsatisfied_reads),sqlc.arg(read_evidence),
+coalesce(sqlc.narg(sources_asked), (SELECT sources_asked FROM agent_instance_wake_state WHERE instance_id=sqlc.arg(instance_id))) AS sources_asked,
+CASE WHEN sqlc.arg(source_outcomes_failed)=1 OR (sqlc.arg(occurrence_id)<>'' AND EXISTS (
+ SELECT 1 FROM agent_instance_wake_state WHERE instance_id=sqlc.arg(instance_id) AND source_outcomes_failed=1
+)) THEN 1 ELSE 0 END AS source_outcomes_failed
 FROM agent_instances WHERE agent_instances.id=sqlc.arg(instance_id);
 
 -- name: SetInstanceChecks :execrows

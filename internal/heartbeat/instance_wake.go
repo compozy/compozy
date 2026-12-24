@@ -19,12 +19,14 @@ type InstanceWakeState struct {
 	Deferred                                                                       bool
 }
 type AdmitRequest struct {
+	SourcesAsked             int
 	Scheduled                bool
 	ExpectedDue              string
 	Sources                  []PolledSource
 	EventIDs                 []string
 	InstanceID, OccurrenceID string
 	Now, NextWakeAt          time.Time
+	ExpiresAt                time.Time
 	ManualCheck              bool
 	MaxConcurrent            int
 }
@@ -57,6 +59,7 @@ type FinishRequest struct {
 	Report                                                   *agentinstance.ReportInput
 }
 type SkipRequest struct {
+	SourcesAsked                            int
 	Deferred                                bool
 	Sources                                 []PolledSource
 	ManualCheck                             bool

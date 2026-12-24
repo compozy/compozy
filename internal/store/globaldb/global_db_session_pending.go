@@ -406,7 +406,11 @@ WHERE id = ?`, permissionDelta, clarifyDelta, store.FormatTimestamp(at), session
 	if err != nil {
 		return fmt.Errorf("store: update pending interaction projection: %w", err)
 	}
-	return requireOneAffected(result, sessionID)
+	if err := requireOneAffected(result, sessionID); err != nil {
+		return err
+	}
+	recordCaseAttentionChange(ctx, exec, sessionID, at)
+	return nil
 }
 
 func insertInteractionContinuation(

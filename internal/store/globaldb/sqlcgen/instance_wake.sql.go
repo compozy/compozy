@@ -13,31 +13,35 @@ import (
 const admitInstanceWake = `-- name: AdmitInstanceWake :execrows
 UPDATE agent_instance_wake_state
 SET occurrence_id=?1, occurrence_started_at=?2,
-triage_session_id='', occurrence_cancelled=0,
-next_wake_at=CASE WHEN ?3=1 THEN next_wake_at ELSE ?4 END
-WHERE agent_instance_wake_state.instance_id=?5 AND occurrence_id=''
+triage_session_id='', occurrence_cancelled=0, sources_asked=?3, source_outcomes_failed=?4,
+next_wake_at=CASE WHEN ?5=1 THEN next_wake_at ELSE ?6 END
+WHERE agent_instance_wake_state.instance_id=?7 AND occurrence_id=''
 AND NOT EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.instance_id=agent_instance_wake_state.instance_id AND p.state='running')
 AND (SELECT count(*) FROM agent_instance_wake_state AS inflight WHERE inflight.occurrence_id<>'')
- + (SELECT count(*) FROM agent_instance_check_previews WHERE state='running') < CAST(?6 AS INTEGER)
+ + (SELECT count(*) FROM agent_instance_check_previews WHERE state='running') < CAST(?8 AS INTEGER)
 AND EXISTS (SELECT 1 FROM agent_instances i WHERE i.id=agent_instance_wake_state.instance_id AND i.state='active'
 AND i.archived_at IS NULL AND i.checks_enabled=1)
-AND (?3=1 OR next_wake_at<=?2 OR (?7<>'' AND next_wake_at=?7))
+AND (?5=1 OR next_wake_at<=?2 OR (?9<>'' AND next_wake_at=?9))
 `
 
 type AdmitInstanceWakeParams struct {
-	OccurrenceID  string `json:"occurrence_id"`
-	Now           string `json:"now"`
-	ManualCheck   any    `json:"manual_check"`
-	NextWakeAt    string `json:"next_wake_at"`
-	InstanceID    string `json:"instance_id"`
-	MaxConcurrent int64  `json:"max_concurrent"`
-	ExpectedDue   any    `json:"expected_due"`
+	OccurrenceID         string        `json:"occurrence_id"`
+	Now                  string        `json:"now"`
+	SourcesAsked         sql.NullInt64 `json:"sources_asked"`
+	SourceOutcomesFailed int64         `json:"source_outcomes_failed"`
+	ManualCheck          any           `json:"manual_check"`
+	NextWakeAt           string        `json:"next_wake_at"`
+	InstanceID           string        `json:"instance_id"`
+	MaxConcurrent        int64         `json:"max_concurrent"`
+	ExpectedDue          any           `json:"expected_due"`
 }
 
 func (q *Queries) AdmitInstanceWake(ctx context.Context, arg AdmitInstanceWakeParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, admitInstanceWake,
 		arg.OccurrenceID,
 		arg.Now,
+		arg.SourcesAsked,
+		arg.SourceOutcomesFailed,
 		arg.ManualCheck,
 		arg.NextWakeAt,
 		arg.InstanceID,
@@ -211,13 +215,15 @@ func (q *Queries) GetInstanceWakeDiagnostic(ctx context.Context, instanceID stri
 }
 
 const getInstanceWakeState = `-- name: GetInstanceWakeState :one
-SELECT instance_id, next_wake_at, last_wake_at, last_digest, last_digest_at, automation_cursor, unattended_turns, engaged_at, events_omitted, quiet_streak, failure_streak, occurrence_id, triage_session_id, occurrence_started_at, rotation_due_session, occurrence_cancelled FROM agent_instance_wake_state WHERE instance_id = ?
+SELECT sources_asked, source_outcomes_failed, instance_id, next_wake_at, last_wake_at, last_digest, last_digest_at, automation_cursor, unattended_turns, engaged_at, events_omitted, quiet_streak, failure_streak, occurrence_id, triage_session_id, occurrence_started_at, rotation_due_session, occurrence_cancelled FROM agent_instance_wake_state WHERE instance_id = ?
 `
 
 func (q *Queries) GetInstanceWakeState(ctx context.Context, instanceID string) (AgentInstanceWakeState, error) {
 	row := q.db.QueryRowContext(ctx, getInstanceWakeState, instanceID)
 	var i AgentInstanceWakeState
 	err := row.Scan(
+		&i.SourcesAsked,
+		&i.SourceOutcomesFailed,
 		&i.InstanceID,
 		&i.NextWakeAt,
 		&i.LastWakeAt,
@@ -240,27 +246,33 @@ func (q *Queries) GetInstanceWakeState(ctx context.Context, instanceID string) (
 
 const insertInstanceWakeEvent = `-- name: InsertInstanceWakeEvent :exec
 INSERT INTO agent_heartbeat_wake_events
-(id,workspace_id,agent_name,source,result,reason,detail,denied_calls,occurrence_id,instance_id,created_at,expires_at,tools_status,read_status,unsatisfied_reads,read_evidence)
+(id,workspace_id,agent_name,source,result,reason,detail,denied_calls,occurrence_id,instance_id,created_at,expires_at,tools_status,read_status,unsatisfied_reads,read_evidence,sources_asked,source_outcomes_failed)
 SELECT ?1,workspace_id,agent_name,?2,?3,?4,
-?5,?6,?7,?8,?9,?10,?11,?12,?13,?14
+?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,
+coalesce(?15, (SELECT sources_asked FROM agent_instance_wake_state WHERE instance_id=?8)) AS sources_asked,
+CASE WHEN ?16=1 OR (?7<>'' AND EXISTS (
+ SELECT 1 FROM agent_instance_wake_state WHERE instance_id=?8 AND source_outcomes_failed=1
+)) THEN 1 ELSE 0 END AS source_outcomes_failed
 FROM agent_instances WHERE agent_instances.id=?8
 `
 
 type InsertInstanceWakeEventParams struct {
-	ID               string `json:"id"`
-	Source           string `json:"source"`
-	Result           string `json:"result"`
-	Reason           string `json:"reason"`
-	Detail           string `json:"detail"`
-	DeniedCalls      int64  `json:"denied_calls"`
-	OccurrenceID     string `json:"occurrence_id"`
-	InstanceID       string `json:"instance_id"`
-	CreatedAt        string `json:"created_at"`
-	ExpiresAt        string `json:"expires_at"`
-	ToolsStatus      string `json:"tools_status"`
-	ReadStatus       string `json:"read_status"`
-	UnsatisfiedReads string `json:"unsatisfied_reads"`
-	ReadEvidence     string `json:"read_evidence"`
+	ID                   string        `json:"id"`
+	Source               string        `json:"source"`
+	Result               string        `json:"result"`
+	Reason               string        `json:"reason"`
+	Detail               string        `json:"detail"`
+	DeniedCalls          int64         `json:"denied_calls"`
+	OccurrenceID         string        `json:"occurrence_id"`
+	InstanceID           string        `json:"instance_id"`
+	CreatedAt            string        `json:"created_at"`
+	ExpiresAt            string        `json:"expires_at"`
+	ToolsStatus          string        `json:"tools_status"`
+	ReadStatus           string        `json:"read_status"`
+	UnsatisfiedReads     string        `json:"unsatisfied_reads"`
+	ReadEvidence         string        `json:"read_evidence"`
+	SourcesAsked         sql.NullInt64 `json:"sources_asked"`
+	SourceOutcomesFailed any           `json:"source_outcomes_failed"`
 }
 
 func (q *Queries) InsertInstanceWakeEvent(ctx context.Context, arg InsertInstanceWakeEventParams) error {
@@ -279,6 +291,8 @@ func (q *Queries) InsertInstanceWakeEvent(ctx context.Context, arg InsertInstanc
 		arg.ReadStatus,
 		arg.UnsatisfiedReads,
 		arg.ReadEvidence,
+		arg.SourcesAsked,
+		arg.SourceOutcomesFailed,
 	)
 	return err
 }
@@ -332,7 +346,7 @@ func (q *Queries) ListConfigRejectedWakeIDs(ctx context.Context, arg ListConfigR
 }
 
 const listDueInstanceWakes = `-- name: ListDueInstanceWakes :many
-SELECT w.instance_id, w.next_wake_at, w.last_wake_at, w.last_digest, w.last_digest_at, w.automation_cursor, w.unattended_turns, w.engaged_at, w.events_omitted, w.quiet_streak, w.failure_streak, w.occurrence_id, w.triage_session_id, w.occurrence_started_at, w.rotation_due_session, w.occurrence_cancelled FROM agent_instance_wake_state w JOIN agent_instances i ON i.id=w.instance_id
+SELECT w.sources_asked, w.source_outcomes_failed, w.instance_id, w.next_wake_at, w.last_wake_at, w.last_digest, w.last_digest_at, w.automation_cursor, w.unattended_turns, w.engaged_at, w.events_omitted, w.quiet_streak, w.failure_streak, w.occurrence_id, w.triage_session_id, w.occurrence_started_at, w.rotation_due_session, w.occurrence_cancelled FROM agent_instance_wake_state w JOIN agent_instances i ON i.id=w.instance_id
 WHERE i.state='active' AND i.archived_at IS NULL AND i.checks_enabled=1
 AND w.occurrence_id='' AND w.next_wake_at<=?1
 AND NOT EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.instance_id=w.instance_id AND p.state='running')
@@ -354,6 +368,8 @@ func (q *Queries) ListDueInstanceWakes(ctx context.Context, arg ListDueInstanceW
 	for rows.Next() {
 		var i AgentInstanceWakeState
 		if err := rows.Scan(
+			&i.SourcesAsked,
+			&i.SourceOutcomesFailed,
 			&i.InstanceID,
 			&i.NextWakeAt,
 			&i.LastWakeAt,
@@ -385,7 +401,7 @@ func (q *Queries) ListDueInstanceWakes(ctx context.Context, arg ListDueInstanceW
 }
 
 const listInflightInstanceWakes = `-- name: ListInflightInstanceWakes :many
-SELECT instance_id, next_wake_at, last_wake_at, last_digest, last_digest_at, automation_cursor, unattended_turns, engaged_at, events_omitted, quiet_streak, failure_streak, occurrence_id, triage_session_id, occurrence_started_at, rotation_due_session, occurrence_cancelled FROM agent_instance_wake_state WHERE occurrence_id<>'' ORDER BY instance_id
+SELECT sources_asked, source_outcomes_failed, instance_id, next_wake_at, last_wake_at, last_digest, last_digest_at, automation_cursor, unattended_turns, engaged_at, events_omitted, quiet_streak, failure_streak, occurrence_id, triage_session_id, occurrence_started_at, rotation_due_session, occurrence_cancelled FROM agent_instance_wake_state WHERE occurrence_id<>'' ORDER BY instance_id
 `
 
 func (q *Queries) ListInflightInstanceWakes(ctx context.Context) ([]AgentInstanceWakeState, error) {
@@ -398,6 +414,8 @@ func (q *Queries) ListInflightInstanceWakes(ctx context.Context) ([]AgentInstanc
 	for rows.Next() {
 		var i AgentInstanceWakeState
 		if err := rows.Scan(
+			&i.SourcesAsked,
+			&i.SourceOutcomesFailed,
 			&i.InstanceID,
 			&i.NextWakeAt,
 			&i.LastWakeAt,

@@ -4,6 +4,43 @@ package contracts
 
 import "time"
 
+type InitializeRuntime struct {
+	HealthCheckIntervalMS int64 `json:"health_check_interval_ms"`
+	HealthCheckTimeoutMS  int64 `json:"health_check_timeout_ms"`
+	ShutdownTimeoutMS     int64 `json:"shutdown_timeout_ms"`
+	DefaultHookTimeoutMS  int64 `json:"default_hook_timeout_ms"`
+	DefaultViewTimeoutMS  int64 `json:"default_view_timeout_ms,omitempty"`
+}
+
+type InitializeSupports struct {
+	HealthCheck bool `json:"health_check"`
+}
+
+type InputAttachmentMetadata struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	MIME  string `json:"mime"`
+	Bytes int64  `json:"bytes"`
+	Kind  string `json:"kind"`
+}
+
+type InputMentionKind string
+
+const (
+	InputMentionKindFile    InputMentionKind = "file"
+	InputMentionKindFolder  InputMentionKind = "folder"
+	InputMentionKindSession InputMentionKind = "session"
+)
+
+type InputMentionMetadata struct {
+	Kind   InputMentionKind `json:"kind"`
+	Token  string           `json:"token"`
+	Target string           `json:"target"`
+	Label  string           `json:"label"`
+	Start  int              `json:"start"`
+	End    int              `json:"end"`
+}
+
 type InputPreSubmitPatch struct {
 	Deny          bool           `json:"deny,omitempty"`
 	DenyReason    string         `json:"deny_reason,omitempty"`
@@ -220,82 +257,4 @@ type LoopExecutionClaimedPayload struct {
 	OriginRef   string    `json:"origin_ref"`
 	ClaimedAt   time.Time `json:"claimed_at"`
 	LeaseUntil  time.Time `json:"lease_until"`
-}
-
-type LoopExecutionEnqueuedPayload struct {
-	Event          HookEvent `json:"event"`
-	Timestamp      time.Time `json:"timestamp"`
-	ProfileID      string    `json:"profile_id"`
-	WorkspaceID    string    `json:"workspace_id"`
-	ExecutionID    string    `json:"execution_id"`
-	LoopRunID      string    `json:"loop_run_id"`
-	LoopName       string    `json:"loop_name"`
-	NodeID         string    `json:"node_id"`
-	Kind           string    `json:"kind"`
-	Attempt        int64     `json:"attempt"`
-	SessionID      string    `json:"session_id,omitempty"`
-	AgentName      string    `json:"agent_name,omitempty"`
-	ActorKind      string    `json:"actor_kind"`
-	ActorID        string    `json:"actor_id"`
-	OriginKind     string    `json:"origin_kind"`
-	OriginRef      string    `json:"origin_ref"`
-	QueuedAt       time.Time `json:"queued_at"`
-	IdempotencyKey string    `json:"idempotency_key,omitempty"`
-}
-
-type LoopExecutionHealth struct {
-	Status                 string                      `json:"status"`
-	QueueDepthTotal        int                         `json:"queue_depth_total"`
-	OldestQueuedAt         time.Time                   `json:"oldest_queued_at,omitzero"`
-	OldestQueueAgeMilli    int64                       `json:"oldest_queue_age_ms"`
-	ActiveExecutions       int                         `json:"active_executions"`
-	ActiveOrphanExecutions int                         `json:"active_orphan_executions"`
-	StuckExecutions        []StuckLoopExecution        `json:"stuck_executions,omitempty"`
-	ByStatus               map[LoopExecutionStatus]int `json:"by_status,omitempty"`
-}
-
-type LoopExecutionKind string
-
-type LoopExecutionLeaseExpiredPayload struct {
-	Event              HookEvent `json:"event"`
-	Timestamp          time.Time `json:"timestamp"`
-	ProfileID          string    `json:"profile_id"`
-	WorkspaceID        string    `json:"workspace_id"`
-	ExecutionID        string    `json:"execution_id"`
-	LoopRunID          string    `json:"loop_run_id"`
-	LoopName           string    `json:"loop_name"`
-	NodeID             string    `json:"node_id"`
-	Kind               string    `json:"kind"`
-	Attempt            int64     `json:"attempt"`
-	SessionID          string    `json:"session_id,omitempty"`
-	AgentName          string    `json:"agent_name,omitempty"`
-	ActorKind          string    `json:"actor_kind"`
-	ActorID            string    `json:"actor_id"`
-	OriginKind         string    `json:"origin_kind"`
-	OriginRef          string    `json:"origin_ref"`
-	Status             string    `json:"status"`
-	PreviousStatus     string    `json:"previous_status"`
-	PreviousSessionID  string    `json:"previous_session_id,omitempty"`
-	PreviousLeaseUntil time.Time `json:"previous_lease_until"`
-	ExpiredAt          time.Time `json:"expired_at"`
-	RecoveryCount      int64     `json:"recovery_count"`
-	Reason             string    `json:"reason,omitempty"`
-}
-
-type LoopExecutionLeaseExtendedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	ProfileID   string    `json:"profile_id"`
-	WorkspaceID string    `json:"workspace_id"`
-	ExecutionID string    `json:"execution_id"`
-	LoopRunID   string    `json:"loop_run_id"`
-	LoopName    string    `json:"loop_name"`
-	NodeID      string    `json:"node_id"`
-	Kind        string    `json:"kind"`
-	Attempt     int64     `json:"attempt"`
-	SessionID   string    `json:"session_id"`
-	AgentName   string    `json:"agent_name,omitempty"`
-	Status      string    `json:"status"`
-	LeaseUntil  time.Time `json:"lease_until"`
-	TokensUsed  int64     `json:"tokens_used"`
 }

@@ -5194,6 +5194,10 @@ func TestInstanceSeen(t *testing.T) {
 }
 
 func TestInstanceCheckIns(t *testing.T) {
+	testQuietRecordingBoundary(t)
+	testQuietCheckInClassification(t)
+	testQuietQueryParity(t)
+	testQuietCheckInPagination(t)
 	t.Run("Should page real wake events in chronological order within one instance", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)
@@ -5834,6 +5838,7 @@ func TestInstanceCheckUnattendedPauseEffects(t *testing.T) {
 }
 
 func TestHeartbeatSourceTransactions(t *testing.T) {
+	testHeartbeatSourceOutcomeTransactions(t)
 	// Invariant: source reads stay available while another writer owns SQLite, and
 	// source mutations wait in named admission. Owner: global repository transactions.
 	t.Run("Should isolate source reads and admit every source mutation", func(t *testing.T) {

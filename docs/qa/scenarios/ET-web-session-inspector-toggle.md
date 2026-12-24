@@ -6,13 +6,13 @@ persona: Bruno
 journey: J-14
 expected: A fresh session defaults to the full-width thread. The composer context button is the one control that opens and closes the Context sidebar, and it reads pressed (`aria-pressed`, held plate) while the sidebar is open; an ordinary session's head has no context toggle, except a read-only superseded session, which has no composer and keeps it. An always-on main has no composer context control, so its head keeps a Close context sidebar toggle only while the sidebar is open. Open/closed preference persists per sessionId; inline rail at 1440px and drawer below; Escape or drawer dismissal updates the shared preference. No Usage, Memory, Files or Vault tabs remain.
 entry_points: web session window composer context control; SessionInspector; localStorage key compozy:session:right-region:v1 (reads compozy:session:inspector:v2 once when absent)
-qa_status: untested
+qa_status: partial
 bug_ids:
 fix_status:
-retest_status:
+retest_status: pending
 fix_commits:
 evidence: /Users/pedronauck/dev/qa-labs/compozy-session-sidebar-parent-20260806-212647-734931-lab/qa-artifacts/qa/journey-log.jsonl;docs/qa/reports/2026-09-12-session-context.md
-last_report: docs/qa/reports/2026-09-12-session-context.md
+last_report: docs/qa/reports/2026-12-24-case-tracking.md
 overlaps: RT-052; RT-024; ET-web-route-chrome-topbar
 ---
 
@@ -38,3 +38,9 @@ QA impact 2026-11-11 (#1487): the topbar PanelRight toggle left an ordinary sess
 key once when the new key is absent and never writes or removes it. Retest: an Inspector left open
 by the previous release stays open after upgrade; opening Review or an extension panel closes the
 Inspector; the old key stays unchanged. Reset to untested for the next QA cycle.
+
+2026-12-23 case tracking impact flag: the Inspector gains a Case section for a session that worked on a case.
+Retest with one case, several cases, none, and a case whose origin is not accessible. Reset to untested.
+
+2026-12-24 isolated-lab walk (synthetic provider): only the Case section with one case, and its link. See
+`docs/qa/reports/2026-12-24-case-tracking.md`.

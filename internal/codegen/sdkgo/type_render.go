@@ -2,6 +2,7 @@ package sdkgo
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"reflect"
 
@@ -107,7 +108,7 @@ func (g *typeGenerator) goUnderlyingType(value reflect.Type) (*jen.Statement, er
 }
 
 func (g *typeGenerator) goType(value reflect.Type) (*jen.Statement, error) {
-	if value == rawMessageType {
+	if value == rawMessageType || value == reflect.TypeFor[jsontext.Value]() {
 		return jen.Qual("encoding/json", "RawMessage"), nil
 	}
 	if value == timeType {

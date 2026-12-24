@@ -51,6 +51,7 @@ func (m *Manager) publishLifecycleAttentionTransitionWake(
 	if after == nil {
 		return
 	}
+	m.recordCaseTurnCompletion(ctx, after.ID, completedTurnID)
 	// Native-work settlement may write parent attention; finish it before taking the publication lock.
 	m.publishSubagentLifecycleEdge(ctx, before, after)
 	// Lock contention cannot discard a committed edge; manager shutdown cancels the wait.

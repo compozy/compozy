@@ -1,6 +1,7 @@
 package config
 
 type configOverlay struct {
+	Cases     casesOverlay `toml:"cases"`
 	UserScope struct {
 		WorkDir *string `toml:"work_dir"`
 	} `toml:"user_scope"`

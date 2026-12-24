@@ -104,6 +104,7 @@ var (
 		"agents.heartbeat.active_session_only":                     ConfigValueBool,
 		"agents.heartbeat.allow_active_hours_preferences":          ConfigValueBool,
 		toolSurfaceAgentsHeartbeatWakeEventRetentionPath:           ConfigValueDuration,
+		"cases.retention":                                          ConfigValueDuration,
 		"agents.heartbeat.quiet_backoff_cap":                       ConfigValueDuration,
 		"agents.heartbeat.max_interval":                            ConfigValueDuration,
 		"agents.heartbeat.max_concurrent_triage":                   ConfigValueInt,

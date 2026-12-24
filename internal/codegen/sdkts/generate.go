@@ -2,6 +2,7 @@ package sdkts
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"maps"
 	"reflect"
@@ -225,8 +226,10 @@ func (g *generator) structFields(t reflect.Type) ([]fieldSpec, error) {
 			tsType += " | null"
 		}
 		fields = append(fields, fieldSpec{
-			Name: jsonName, Type: tsType,
-			Optional: optionalJSON || (!nullable && field.Type.Kind() == reflect.Pointer),
+			Name: jsonName,
+			Type: tsType,
+			Optional: field.Tag.Get("typescript") != "required" &&
+				(optionalJSON || (!nullable && field.Type.Kind() == reflect.Pointer)),
 		})
 	}
 	g.fieldSpecs[t] = fields
@@ -283,7 +286,7 @@ func dereferenceType(t reflect.Type) reflect.Type {
 
 func tsPrimitiveType(t reflect.Type) (string, bool) {
 	switch {
-	case t == rawMessageType:
+	case t == rawMessageType || t == reflect.TypeFor[jsontext.Value]():
 		return jsonValueTypeName, true
 	case t == timeType:
 		return "ISODateTime", true
@@ -350,7 +353,7 @@ func (g *generator) tsTypeByKind(t reflect.Type) (string, error) {
 
 func (g *generator) primitiveAliasForType(t reflect.Type) string {
 	switch t {
-	case rawMessageType:
+	case rawMessageType, reflect.TypeFor[jsontext.Value]():
 		return "JSONValue"
 	case timeType:
 		return "ISODateTime"
@@ -371,7 +374,7 @@ func parenthesizeIfNeeded(value string) string {
 }
 
 func isPrimitiveAliasType(t reflect.Type) bool {
-	if t == rawMessageType || t == timeType || t == durationType {
+	if t == rawMessageType || t == reflect.TypeFor[jsontext.Value]() || t == timeType || t == durationType {
 		return true
 	}
 	_, ok := primitiveKindTSType(t.Kind())

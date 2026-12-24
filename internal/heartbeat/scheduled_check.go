@@ -63,7 +63,15 @@ func (s *CheckService) checkScheduled(
 	if !dryRun {
 		reason, err := s.environment.BeforeCheck(ctx, target, source)
 		if err != nil {
-			return CheckResult{}, s.rescheduleCheckFailure(ctx, state, manual, s.config.MinInterval, false, err)
+			return CheckResult{}, s.rescheduleCheckFailure(
+				ctx,
+				state,
+				manual,
+				s.config.MinInterval,
+				false,
+				err,
+				PollBatch{},
+			)
 		}
 		if reason != "" {
 			return s.skipCollectedTarget(ctx, state, target, manual, false, PollBatch{}, checkHookCancelled)

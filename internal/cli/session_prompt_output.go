@@ -45,7 +45,11 @@ func sessionPromptBundle(record SessionPromptRecord) outputBundle {
 				side.SourceTurnInProgress,
 			), nil
 		}, toon: func() (string, error) {
-			return renderToonObject("side", []string{"session_id", "seed"}, []string{side.SessionID, side.Seed}), nil
+			return renderToonObject(
+				"side",
+				[]string{automationSessionIDKey, "seed"},
+				[]string{side.SessionID, side.Seed},
+			), nil
 		}}
 	}
 	if record.Goal != nil {

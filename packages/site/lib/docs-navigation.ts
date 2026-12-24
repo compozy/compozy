@@ -39,7 +39,7 @@ export const API_SECTIONS: ApiSection[] = [
       "notifications",
     ],
   },
-  { label: "Observation", ids: ["observe", "hooks"] },
+  { label: "Observation", ids: ["observe", "cases", "hooks"] },
   {
     label: "Operations",
     ids: [

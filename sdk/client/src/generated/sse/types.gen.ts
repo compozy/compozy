@@ -164,6 +164,11 @@ export type BrowserError = {
   scope?: string;
 };
 
+export type CaseChange = {
+  case_id: string;
+  revision: number;
+};
+
 export type CatalogCursor = {
   epoch: string;
   seq: number;
@@ -443,6 +448,7 @@ export type HeartbeatSourceStatus = {
   script_path?: string;
   script_sha256?: string;
   status: string;
+  warnings?: Array<string>;
 };
 
 export type Image = {
@@ -1946,6 +1952,44 @@ export type BrowserCatalogStreamResponses = {
 
 export type BrowserCatalogStreamResponse =
   BrowserCatalogStreamResponses[keyof BrowserCatalogStreamResponses];
+
+export type StreamCasesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/cases/stream";
+};
+
+export type StreamCasesErrors = {
+  /**
+   * Case is absent or inaccessible
+   */
+  404: ErrorPayload;
+  /**
+   * Invalid case filter or cursor
+   */
+  422: ErrorPayload;
+  /**
+   * Case ledger unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type StreamCasesError = StreamCasesErrors[keyof StreamCasesErrors];
+
+export type StreamCasesResponses = {
+  /**
+   * Case identifiers and revisions without content
+   */
+  200: CaseChange;
+};
+
+export type StreamCasesResponse = StreamCasesResponses[keyof StreamCasesResponses];
 
 export type StreamCmdPaletteData = {
   body?: never;

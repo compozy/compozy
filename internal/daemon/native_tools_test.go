@@ -13497,6 +13497,8 @@ func TestNativeSubagentBindings(t *testing.T) {
 			{"title", nativeSubagentDelegateInput{Task: "work", Title: strings.Repeat("界", 513)}, "title exceeds 512 characters."},
 			{"idempotency_key", nativeSubagentDelegateInput{Task: "work", IdempotencyKey: strings.Repeat("界", 257)}, "idempotency_key exceeds 256 characters."},
 			{"prior_subagent_id", nativeSubagentDelegateInput{Task: "work", PriorSubagentID: strings.Repeat("a", 65)}, "prior_subagent_id exceeds 64 characters."},
+			{"signal_keys", nativeSubagentDelegateInput{Task: "work", SignalKeys: make([]string, 101)}, "signal_keys exceeds 100 entries."},
+			{"signal_key", nativeSubagentDelegateInput{Task: "work", SignalKeys: []string{strings.Repeat("a", 201)}}, "signal_keys entry exceeds 200 characters."},
 			{"handoff_objections", nativeSubagentDelegateInput{Task: "work", Handoff: &nativeSubagentHandoffInput{Objections: strings.Repeat("a", 40001)}}, "handoff.objections exceeds 40000 characters."},
 			{"handoff_findings", nativeSubagentDelegateInput{Task: "work", Handoff: &nativeSubagentHandoffInput{Findings: strings.Repeat("a", 40001)}}, "handoff.findings exceeds 40000 characters."},
 		} {
@@ -17442,6 +17444,7 @@ func nativeResultSchemaAcceptsPath(schema map[string]any, path []string) bool {
 }
 
 var nativeResultViewFixtureFamilies = []func(*testing.T) []nativeResultViewFixture{
+	nativeCaseViewFixtures,
 	nativeResultViewFixturesSession,
 	nativeResultViewFixturesSubagent,
 	nativeResultViewFixturesAgent,

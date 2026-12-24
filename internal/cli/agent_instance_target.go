@@ -59,7 +59,7 @@ func resolveInstanceID(cmd *cobra.Command, client agentInstancesClient, target, 
 func matchingAgentInstances(
 	cmd *cobra.Command, client agentInstancesClient, target, workspace string, archived bool,
 ) ([]contract.AgentInstancePayload, error) {
-	query := url.Values{workspaceSkillSource: {workspace}, "agent": {target}, listLimitField: {"100"}}
+	query := url.Values{workspaceSkillSource: {workspace}, agentAgentKey: {target}, listLimitField: {"100"}}
 	if archived {
 		query.Set("state", "archived")
 	}
@@ -80,7 +80,7 @@ func matchingAgentInstances(
 		if result.NextCursor == "" {
 			break
 		}
-		query.Set("cursor", result.NextCursor)
+		query.Set(cliCursorKey, result.NextCursor)
 	}
 	return matches, nil
 }

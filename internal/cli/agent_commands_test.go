@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -1903,6 +1904,27 @@ func TestAgentProposalReportLanguage(t *testing.T) {
 }
 
 func TestAgentCheckInLanguage(t *testing.T) {
+	testQuietFooter(t)
+	t.Run("Should localize quiet evidence without hiding source failures", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		result := contract.QuietCheckInsResponse{
+			Groups: []agentinstance.QuietCheckGroup{
+				{AgentName: "sample-agent", Reason: "nothing_found", Count: 1000, Evidence: "unknown"},
+			},
+			SourceFailures: []agentinstance.QuietSourceFailure{{SourceID: "alarms"}},
+			UnknownTotal:   1000}
+		got := instanceQuietText(result)
+		for _, want := range []string{"sample-agent", "Nada encontrado", "Resultados das origens não registrados", "1.000", "1 origem falhou neste período."} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("missing %q in %q", want, got)
+			}
+		}
+		t.Setenv("COMPOZY_LANG", "en")
+		got = instanceQuietText(result)
+		if !strings.Contains(got, "Nothing found") || !strings.Contains(got, "1 source failed in this period.") {
+			t.Fatalf("English output: %s", got)
+		}
+	})
 	t.Run("Should format check-in dates, counts and proposal states for the operator", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		check := contract.AgentInstanceCheckInPayload{
@@ -1943,6 +1965,7 @@ func TestAgentCheckInLanguage(t *testing.T) {
 }
 
 func TestAgentReadCommands(t *testing.T) {
+	testQuietTimeFilters(t)
 	t.Run("Should render proposal state and tool summaries in CLI text", func(t *testing.T) {
 		t.Parallel()
 		reports := instanceReportsText(
@@ -1987,6 +2010,8 @@ func TestAgentReadCommands(t *testing.T) {
 		{"Should read away reports", "GET", "/api/agent-instances/ainst-test/away", `{"last_seen_at":null,"quiet_check_ins":2,"reports":[]}`, []string{"agent", "instance", "away", "ainst-test", "--global", "-o", "json"}},
 		{"Should mark an instance seen", "POST", "/api/agent-instances/ainst-test/away", `{"last_seen_at":"2026-11-01T12:00:00Z"}`, []string{"agent", "instance", "mark-seen", "ainst-test", "--global", "-o", "json"}},
 		{"Should page check-ins", "GET", "/api/agent-instances/ainst-test/check-ins", `{"check_ins":[],"next_cursor":""}`, []string{"agent", "instance", "check-ins", "ainst-test", "--global", "--limit", "10", "-o", "json"}},
+		{"Should read quiet groups as JSON", "GET", "/api/agent-instances/quiet-check-ins", `{"groups":[],"source_failures":[],"agents":[],"history_from":"","recorded_total":0,"called_model_total":0,"unknown_total":0}`, []string{"agent", "instance", "quiet", "--since", "24h", "--until", "1h", "--reason", "nothing_found", "-o", "json"}},
+		{"Should forward check-in evidence filters", "GET", "/api/agent-instances/ainst-test/check-ins", `{"check_ins":[],"next_cursor":""}`, []string{"agent", "instance", "check-ins", "ainst-test", "--global", "--limit", "10", "--quiet-reason", "source_failed", "--evidence", "recorded", "--failed-source", "alarms", "--since", "2026-11-01T00:00:00Z", "--until", "2h", "-o", "json"}},
 		{"Should read agent activity", "GET", "/api/agents/coder/activity", `{"reports_by_day":[],"cost_by_project":[],"busy_by_hour":[]}`, []string{"agent", "activity", "coder", "--days", "7", "-o", "json"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1997,11 +2022,27 @@ func TestAgentReadCommands(t *testing.T) {
 					w.WriteHeader(404)
 					return
 				}
-				if strings.HasSuffix(tc.path, "check-ins") && r.URL.Query().Get("limit") != "10" {
+				if strings.HasSuffix(tc.path, "/check-ins") && r.URL.Query().Get("limit") != "10" {
 					t.Error("missing page limit")
+				}
+				if tc.name == "Should read quiet groups as JSON" &&
+					(r.URL.Query().Get("since") == "" || r.URL.Query().Get("reason") != "nothing_found") {
+					t.Error("missing quiet filters")
+				}
+				if tc.name == "Should forward check-in evidence filters" &&
+					(r.URL.Query().Get("quiet_reason") != "source_failed" || r.URL.Query().Get("evidence") != "recorded" || r.URL.Query().Get("failed_source") != "alarms") {
+					t.Error("missing evidence filters")
 				}
 				if strings.HasSuffix(tc.path, "activity") && r.URL.Query().Get("days") != "7" {
 					t.Error("missing time window")
+				}
+				if tc.name == "Should read quiet groups as JSON" ||
+					tc.name == "Should forward check-in evidence filters" {
+					for _, name := range []string{"since", "until"} {
+						if _, err := time.Parse(time.RFC3339Nano, r.URL.Query().Get(name)); err != nil {
+							t.Errorf("%s was not normalized: %v", name, err)
+						}
+					}
 				}
 				w.Header().Set("Content-Type", "application/json")
 				if _, err := io.WriteString(w, tc.body); err != nil {
@@ -2442,6 +2483,7 @@ func TestAgentInstanceSourceOutput(t *testing.T) {
 		{name: "Should show all source statuses", action: "show", want: "Sources\n  new-issues  forge-github/issues  ok  1 item  polled 15:00\n  deploys  script failed-deploys  failing  source_exit_nonzero: exit 1: gh: authentication required (2 in a row)\n  pending  forge-github/issues  pending_first_poll\n  disabled  script off  disabled  source_scripts_disabled: scripts are disabled\n  linear  linear/issues  unavailable  source_kind_unavailable: extension linear is not enabled in compozy\n  unapproved  script new  unapproved  source_script_unapproved: review first\n"},
 		{name: "Should preserve source status JSON", action: "show", json: true, want: `"status":"pending_first_poll"`},
 		{name: "Should preview source items and digest", action: "check", dry: true, body: `{"gate":"would_run","sources":[{"id":"new-issues","result":"ok","items":1,"duration_ms":412},{"id":"deploys","result":"ok","items":2,"duration_ms":5}],"digest":[{"key":"source:new-issues:repo#1201","summary":"#1201 Terminal"}]}`, want: "Would run: yes\nSources:\n  new-issues  forge-github/issues  ok  1 item  (412 ms)\n  deploys  script failed-deploys  ok  2 items  (5 ms)\nDigest:\n  source:new-issues:repo#1201  #1201 Terminal\n"},
+		{name: "Should show the case of each source item", action: "check", dry: true, body: `{"gate":"digest_unchanged","sources":[{"id":"deploys","result":"ok","items":2,"duration_ms":5}],"digest":[],"cases":[{"source_id":"deploys","item_key":"SHOP-482-retry-2","case_key":"SHOP-482","case_id":"case_7Qm2"},{"source_id":"deploys","item_key":"SHOP-530"}]}`, want: "Would run: no\nSources:\n  deploys  script failed-deploys  ok  2 items  (5 ms)\nDigest:\n\nSOURCE   ITEM              CASE KEY  CASE\ndeploys  SHOP-482-retry-2  SHOP-482  case_7Qm2 (existing)\ndeploys  SHOP-530          none      new\n"},
 		{name: "Should preserve check results when source references cannot be read", action: "check", dry: true, showFails: true, body: `{"gate":"digest_empty","sources":[{"id":"new-issues","result":"ok","items":0,"duration_ms":1}]}`, want: "Would run: no\nSources:\n  new-issues    ok  0 items  (1 ms)\nDigest:\n"},
 		{name: "Should explain an empty source gate", action: "check", body: `{"gate":"digest_empty","sources":[{"id":"new-issues","result":"ok","items":0,"duration_ms":1}],"digest":[]}`, want: "Would run: no\nSources:\n  new-issues  forge-github/issues  ok  0 items  (1 ms)\nDigest:\n"},
 		{name: "Should show source errors", action: "check", dry: true, body: `{"gate":"digest_empty","sources":[{"id":"deploys","result":"failing","items":0,"error":{"code":"source_timeout","detail":"timed out"}}],"digest":[]}`, want: "Would run: no\nSources:\n  deploys  script failed-deploys  failing  0 items  (0 ms)\n    source_timeout: timed out\nDigest:\n"},

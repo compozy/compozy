@@ -35,6 +35,7 @@ func (d *Daemon) bootSubagents(_ context.Context, state *bootState) error {
 			return workspace.Config.SubagentResultMaxChars(), nil
 		}),
 		session.WithSubagentSettledDispatcher(subagentSettledBridge{state: state}),
+		session.WithSubagentCaseLine(subagentCaseLine(state)),
 	)
 	if err != nil {
 		return fmt.Errorf("daemon: create subagent service: %w", err)

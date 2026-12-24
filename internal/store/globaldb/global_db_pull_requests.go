@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 	"github.com/compozy/compozy/internal/worktree"
 )
@@ -119,11 +120,13 @@ func (g *WorktreeRepo) SavePullRequest(ctx context.Context, entry worktree.PullR
 	if mergeable == "" {
 		mergeable = forgeFactUnknown
 	}
-	err = g.executeWriteQuery(
+	err = store.ExecuteWriteOperation(
 		ctx,
+		g.db,
 		"globaldb.UpsertForgePullRequest",
-		func(ctx context.Context, queries *sqlcgen.Queries) error {
-			return queries.UpsertForgePullRequest(ctx, sqlcgen.UpsertForgePullRequestParams{
+		func(ctx context.Context, tx *store.WriteTx) error {
+			queries := sqlcgen.New(tx)
+			if err := queries.UpsertForgePullRequest(ctx, sqlcgen.UpsertForgePullRequestParams{
 				WorkspaceID:       entry.Key.WorkspaceID,
 				RepoKey:           entry.Key.RepoKey,
 				Branch:            entry.Key.Branch,
@@ -150,7 +153,11 @@ func (g *WorktreeRepo) SavePullRequest(ctx context.Context, entry worktree.PullR
 				AttemptAt:         nullableTime(entry.AttemptAt),
 				FailureCount:      int64(entry.FailureCount),
 				RetryAfter:        nullableTime(entry.RetryAfter),
-			})
+			}); err != nil {
+				return err
+			}
+			recordCasePullRequest(ctx, tx, entry, g.now())
+			return nil
 		},
 	)
 	if err != nil {

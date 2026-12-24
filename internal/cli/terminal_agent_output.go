@@ -134,7 +134,7 @@ func terminalRecordingBundle(recording terminalpkg.RecordingRef, action string) 
 func terminalQuoteBundle(id string, from, to int, content string) outputBundle {
 	quote := terminalQuote(id, from, to, content)
 	return outputBundle{
-		jsonValue: map[string]any{"terminal_id": id, "from": from, "to": to, "quote": quote, "untrusted": true},
+		jsonValue: map[string]any{"terminal_id": id, cliFromKey: from, "to": to, "quote": quote, "untrusted": true},
 		human: func() (string, error) {
 			return quote, nil
 		},

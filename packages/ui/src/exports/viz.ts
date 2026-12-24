@@ -31,6 +31,8 @@ export {
   LaneChart,
   type LaneChartArc,
   type LaneChartArcKind,
+  type LaneChartArcLine,
+  type LaneChartFold,
   type LaneChartLane,
   type LaneChartLegendItem,
   type LaneChartMark,

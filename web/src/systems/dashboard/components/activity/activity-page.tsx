@@ -6,6 +6,7 @@ import { AlertCircle } from "@compozy/ui/icons";
 import { AgentAvatar, Empty, PillGroup, SearchInput, useTopbarSlot } from "@compozy/ui";
 
 import { agentAvatarAppearance, humanizeAgentSlug } from "@/systems/agent";
+import { ActivitySwitch } from "@/systems/cases";
 import { PROFILE_SPRITE_URL } from "@/systems/profiles";
 
 import { useActivityPage } from "../../hooks/use-activity-page";
@@ -56,6 +57,7 @@ export function ActivityPage({ onBack }: { onBack: () => void }) {
     onBack,
     toolbar: (
       <>
+        <ActivitySwitch view="actions" />
         <PillGroup
           items={FILTERS(locale)}
           onChange={page.setFilter}

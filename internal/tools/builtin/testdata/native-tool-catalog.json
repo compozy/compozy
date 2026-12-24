@@ -184,7 +184,7 @@
     "read_only": true,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "fca05d23b18d9de2ef26cbd106e09116aff3cceaf0c7af2ccf7054833bf8eb69",
+    "input_schema_digest": "e20a4e48449fdeafd1fe1f5bf87fcfbf7f1f5df82f67146d6f7ffc01ec4eeac9",
     "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
     "result_contract": "single",
     "single_result_reason": "caller_bounded"
@@ -390,6 +390,21 @@
     "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
     "result_contract": "single",
     "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__agent_instance_quiet_check_ins",
+    "native_name": "agent_instance_quiet_check_ins",
+    "toolsets": [
+      "compozy__authored_context"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "747b64d5bf7fc1faa42ed6a141bcd3003a71d8e6b2cda9f1600b3c584cbfb221",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+    "result_contract": "single",
+    "single_result_reason": "caller_bounded"
   },
   {
     "tool_id": "compozy__agent_instance_reports",
@@ -1176,6 +1191,69 @@
     "output_schema_digest": "216a62b9974764bdeeff4a057f7e05fa0bbc5ccfa32b2a1e70dc818143cb469d",
     "result_contract": "single",
     "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__case_conclude",
+    "native_name": "case_conclude",
+    "toolsets": [
+      "compozy__authored_context"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "2e87f420ecea352c1d8ba3774a352bbff8ae27e54c1ac67291475b982be7af75",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__case_events",
+    "native_name": "case_events",
+    "toolsets": [
+      "compozy__authored_context"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "59c96cb32d5159ac0513e1599c1072fa17640697a170d26a721064a8c620ac4e",
+    "output_schema_digest": "91b462a493045acb57200b32acdee2fc5daf88ed70c09e8580d5e41748fb472b",
+    "result_contract": "compact_full",
+    "compact_output_schema_digest": "91b462a493045acb57200b32acdee2fc5daf88ed70c09e8580d5e41748fb472b",
+    "full_output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
+  },
+  {
+    "tool_id": "compozy__case_get",
+    "native_name": "case_get",
+    "toolsets": [
+      "compozy__authored_context"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "0d76179ac0d394ac2c4a92d77866d982134ba7ee92495b302544e31499e5170b",
+    "output_schema_digest": "6c79b72f9219e94cdc937090c29ebb350865778541c576fc811f1e3d3af1e583",
+    "result_contract": "compact_full",
+    "compact_output_schema_digest": "6c79b72f9219e94cdc937090c29ebb350865778541c576fc811f1e3d3af1e583",
+    "full_output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
+  },
+  {
+    "tool_id": "compozy__case_list",
+    "native_name": "case_list",
+    "toolsets": [
+      "compozy__authored_context"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "e3ee51357720935750bb2ba5979da87f8089888a0f97469ee27037b9915073a4",
+    "output_schema_digest": "1e0f5c73e882a4597e15808e013c4f9bb71799e81a629cb604abaf3677f69074",
+    "result_contract": "compact_full",
+    "compact_output_schema_digest": "1e0f5c73e882a4597e15808e013c4f9bb71799e81a629cb604abaf3677f69074",
+    "full_output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
   },
   {
     "tool_id": "compozy__clarify",
@@ -4504,8 +4582,8 @@
     "read_only": false,
     "destructive": true,
     "open_world": true,
-    "input_schema_digest": "332ace6f276348e31259b0c62d9678b4b35a48c52c606f89f562e18611e8d044",
-    "output_schema_digest": "9aa7df0afd85831e53040032180d768b6a4b11ee88fcda01f04ac1b3d8d7eb28",
+    "input_schema_digest": "965c91175569f98df4c654eddf5d8013ae94d34e1296c99e273b3f3c2097c38e",
+    "output_schema_digest": "6e8dcffe8240e90b5da55fb9b860e5f32b4db9f1a396818c616ac2679dc475fc",
     "result_contract": "single",
     "single_result_reason": "minimal"
   },
@@ -4550,7 +4628,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "56aea006d4a44b193a1e7c8fb3224d2dcf84a8fbd20abea1e7c000b7f0ee3b98",
-    "output_schema_digest": "9aa7df0afd85831e53040032180d768b6a4b11ee88fcda01f04ac1b3d8d7eb28",
+    "output_schema_digest": "6e8dcffe8240e90b5da55fb9b860e5f32b4db9f1a396818c616ac2679dc475fc",
     "result_contract": "single",
     "single_result_reason": "content"
   },

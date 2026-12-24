@@ -1,3 +1,24 @@
+CREATE TABLE agent_heartbeat_source_outcomes (
+    check_id TEXT NOT NULL,
+    instance_id TEXT NOT NULL REFERENCES agent_instances(id) ON DELETE CASCADE,
+    source_id TEXT NOT NULL,
+    polled INTEGER NOT NULL CHECK (polled IN (0, 1)),
+    result TEXT NOT NULL,
+    items INTEGER NOT NULL DEFAULT 0 CHECK (items >= 0),
+    items_missing INTEGER NOT NULL DEFAULT 0 CHECK (items_missing >= 0),
+    error_code TEXT NOT NULL DEFAULT '',
+    error_detail TEXT NOT NULL DEFAULT '',
+    last_success_at TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    PRIMARY KEY (check_id, source_id)
+);
+
+CREATE INDEX idx_heartbeat_source_outcomes_instance_created
+    ON agent_heartbeat_source_outcomes(instance_id, created_at);
+CREATE INDEX idx_heartbeat_source_outcomes_expires
+    ON agent_heartbeat_source_outcomes(expires_at);
+
 CREATE TABLE agent_heartbeat_revisions (
 			id TEXT PRIMARY KEY,
 			workspace_id TEXT NOT NULL,
@@ -32,6 +53,8 @@ CREATE TABLE agent_heartbeat_snapshots (
 		);
 
 CREATE TABLE agent_heartbeat_wake_events (
+			sources_asked INTEGER CHECK (sources_asked >= 0),
+			source_outcomes_failed INTEGER NOT NULL DEFAULT 0 CHECK (source_outcomes_failed IN (0, 1)),
 			id TEXT PRIMARY KEY,
 			workspace_id TEXT NOT NULL,
 			agent_name TEXT NOT NULL,
