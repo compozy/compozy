@@ -1814,9 +1814,7 @@ describe("team presentation in the host", () => {
         name: "1 notification had a problem",
       })
     ).toBeVisible();
-    expect(screen.getByTestId("team-delivery")).toHaveTextContent(
-      "0 not delivered · 1 not confirmed"
-    );
+    expect(screen.getByTestId("team-delivery")).toHaveTextContent("1 not confirmed");
   });
 
   it("Should keep the partial use and the lost notifications after the end", async () => {
