@@ -2335,6 +2335,18 @@ func (slowJar) ExportCookies(ctx context.Context) ([]Cookie, error) {
 	}
 }
 
+// slowPurge is a catalog with a purge that does not end before the test closes a channel.
+type slowPurge struct {
+	ProfileCatalog
+	started, end chan struct{}
+}
+
+func (p slowPurge) FinishHeadlessPurge(ctx context.Context, profile, id string) error {
+	close(p.started)
+	<-p.end
+	return p.ProfileCatalog.FinishHeadlessPurge(ctx, profile, id)
+}
+
 func TestImportedLoginShutdown(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -2343,6 +2355,8 @@ func TestImportedLoginShutdown(t *testing.T) {
 		left, want time.Duration
 		// hold starts another step that does not end before the shutdown.
 		hold func(*testing.T, *Manager, *ProfileLease) (release func())
+		// unknown says that the step also holds the list of the leases.
+		unknown bool
 	}{
 		{
 			name: "Should give two slow jars the deadline of the caller", left: 3 * time.Second,
@@ -2355,6 +2369,14 @@ func TestImportedLoginShutdown(t *testing.T) {
 		{
 			name: "Should not wait after the deadline for a step that holds a jar", left: 3 * time.Second,
 			want: 2 * time.Second,
+			hold: func(_ *testing.T, _ *Manager, l *ProfileLease) func() {
+				l.mu.Lock()
+				return l.mu.Unlock
+			},
+		},
+		{
+			name: "Should not pass a short deadline of the caller", left: 100 * time.Millisecond,
+			want: 100 * time.Millisecond,
 			hold: func(_ *testing.T, _ *Manager, l *ProfileLease) func() {
 				l.mu.Lock()
 				return l.mu.Unlock
@@ -2375,6 +2397,20 @@ func TestImportedLoginShutdown(t *testing.T) {
 				gate := m.cfg.Runtime.state.gate
 				requireOK(t, gate.RLock(t.Context()))
 				return gate.RUnlock
+			},
+		},
+		{
+			name: "Should not wait after the deadline for the list of the leases", left: 3 * time.Second,
+			want: 2 * time.Second, unknown: true,
+			hold: func(t *testing.T, m *Manager, _ *ProfileLease) func() {
+				t.Helper()
+				s := m.cfg.Runtime.state
+				requireOK(t, s.gate.Lock(t.Context()))
+				s.leases.mu.Lock()
+				return func() {
+					s.leases.mu.Unlock()
+					s.gate.Unlock()
+				}
 			},
 		},
 		{
@@ -2434,8 +2470,9 @@ func TestImportedLoginShutdown(t *testing.T) {
 				if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 					t.Errorf("Shutdown error = %v, want only the deadline", err)
 				}
-				if got := m.cfg.Runtime.state.leases.openLogins(); got != 2 {
-					t.Errorf("open jars = %d, want 2", got)
+				got, known := m.cfg.Runtime.state.leases.openLogins()
+				if known == tc.unknown || known && got != 2 {
+					t.Errorf("open jars = %d, known = %t, want 2 jars, known = %t", got, known, !tc.unknown)
 				}
 				if !page.isClosed() {
 					t.Error("The shutdown did not close the driver of the page.")
@@ -2449,4 +2486,34 @@ func TestImportedLoginShutdown(t *testing.T) {
 			})
 		})
 	}
+	t.Run("Should not wait after the deadline for the purge of a cleared browser profile", func(t *testing.T) {
+		t.Parallel()
+		l := newLoginLab(t)
+		l.importAll(profileAgents, chromeLogin(alphaSite, chromeOne))
+		purge := slowPurge{l.m.cfg.Runtime.Catalog, make(chan struct{}), make(chan struct{})}
+		l.m.cfg.Runtime.Catalog = purge
+		cleared, stopped := make(chan error, 1), make(chan error, 1)
+		go func() { cleared <- l.m.ClearProfile(l.ctx, l.actor, profileAgents) }()
+		select {
+		case <-purge.started:
+		case err := <-cleared:
+			t.Fatal("The clear ended before its purge:", err)
+		}
+		ctx, cancel := context.WithTimeout(l.ctx, 100*time.Millisecond)
+		defer cancel()
+		go func() { stopped <- l.m.Shutdown(ctx) }()
+		select {
+		case err := <-stopped:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("Shutdown error = %v, want the deadline", err)
+			}
+			if _, known := l.m.cfg.Runtime.state.leases.openLogins(); !known {
+				t.Error("The purge holds the list of the leases.")
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("The shutdown waited for the purge.")
+		}
+		close(purge.end)
+		requireOK(t, <-cleared)
+	})
 }

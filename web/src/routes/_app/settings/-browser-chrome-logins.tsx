@@ -368,7 +368,10 @@ function DestinationNotes({
   );
 }
 
-/** Each open removal offers a retry, also after a restart. A refusal changes only the text. */
+/**
+ * Each open removal has its name here and offers a retry, also after a restart. A refusal changes only
+ * the text, and the answer of a retry has its own place.
+ */
 function OpenRemoval({ removal }: { removal: BrowserLoginImport["removal"] }) {
   const locale = useLocale();
   const { failed, open, retry } = removal;
@@ -397,11 +400,10 @@ function OpenRemoval({ removal }: { removal: BrowserLoginImport["removal"] }) {
       {open.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <p className="text-form-label text-muted-foreground">
-            {(!refused && unreached) ||
-              m.web_routes_chrome_logins_removing(
-                { destinations: destinationNames(open, locale) },
-                { locale }
-              )}
+            {m.web_routes_chrome_logins_removing(
+              { destinations: destinationNames(open, locale) },
+              { locale }
+            )}
           </p>
           {!refused && tryAgain}
         </div>
@@ -418,8 +420,10 @@ function OpenRemoval({ removal }: { removal: BrowserLoginImport["removal"] }) {
           {answer && <AlertDescription>{answer}</AlertDescription>}
           <AlertActions>{tryAgain}</AlertActions>
         </Alert>
-      ) : (
+      ) : retry.failure ? (
         <BrowserLoginImportFailureAlert failure={retry.failure} />
+      ) : (
+        unreached && <p className="text-form-label text-muted-foreground">{unreached}</p>
       )}
     </>
   );

@@ -11,7 +11,7 @@ import (
 const (
 	// poolCloseTime is the part of the deadline of a shutdown that stays for Pool.Close.
 	poolCloseTime = time.Second
-	// lateShutdownTime lets a shutdown that starts at its deadline still run the last sweep.
+	// lateShutdownTime lets a shutdown that starts after its deadline still run the last sweep.
 	lateShutdownTime = 500 * time.Millisecond
 )
 
@@ -39,7 +39,10 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 		m.closeMatching(ctx, func(*liveTab) bool { return true }, false),
 		m.sweepIdleLogins(ctx),
 	)
-	if open := m.cfg.Runtime.state.leases.openLogins(); open > 0 {
+	switch open, known := m.cfg.Runtime.state.leases.openLogins(); {
+	case !known:
+		slog.WarnContext(ctx, "The browser stopped, but it does not know if an imported login is still in a file.")
+	case open > 0:
 		slog.WarnContext(ctx, "The browser stopped before it could take each imported login out of its file.",
 			"jars", open)
 	}
@@ -49,18 +52,23 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	return errors.Join(err, m.cfg.Installer.Close())
 }
 
-// shutdownDeadline leaves time for Pool.Close. A caller with no deadline gives the time of one page close.
+// shutdownDeadline leaves time for Pool.Close. A caller with no deadline gives the time of one page close. If the
+// time of the caller is too short for the last sweep, the sweep uses the time of Pool.Close, but it never passes a
+// deadline that is still in the future.
 func (m *Manager) shutdownDeadline(ctx context.Context) time.Time {
 	now := time.Now()
 	deadline, ok := ctx.Deadline()
 	if !ok {
 		return now.Add(m.cfg.Runtime.CleanupTimeout)
 	}
-	deadline = deadline.Add(-poolCloseTime)
-	if late := now.Add(lateShutdownTime); deadline.Before(late) {
-		return late
+	late := now.Add(lateShutdownTime)
+	if early := deadline.Add(-poolCloseTime); early.After(late) {
+		return early
 	}
-	return deadline
+	if deadline.After(now) && deadline.Before(late) {
+		return deadline
+	}
+	return late
 }
 
 // waitCleanup joins each page close and each runtime switch that is still active.

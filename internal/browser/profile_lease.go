@@ -106,6 +106,14 @@ func (p *ProfileLeases) lookup(key ProcessKey) *ProfileLease {
 	return p.profiles[key]
 }
 
+// forget ends the lease of a browser profile that a clear gives a new generation. Each caller of For holds the
+// runtime gate, and the clear holds it alone, so no step can get a lease before the purge ends.
+func (p *ProfileLeases) forget(key ProcessKey) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.profiles, key)
+}
+
 func (p *ProfileLeases) usesDesktop(key ProcessKey) bool {
 	l := p.lookup(key)
 	if l == nil {
