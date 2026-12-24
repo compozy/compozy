@@ -296,4 +296,20 @@ describe("parts of the panel [UT-063]", () => {
     summary.answer({ ref: SUMMARY, cursor: "5", text: "two." });
     expect(summary.text()).toBe("One, two.");
   });
+
+  it("Should tell the program one time that no view shows a member, and never for a text", () => {
+    const { store } = openSummary();
+    const released: string[] = [];
+    store.on("released", ({ ref }) => released.push(ref));
+    const member = { kind: "member", ref: "member:sw_1:api", first: "" } as const;
+    const key = partKey(member.ref, "");
+    store.trigger.opened(member);
+    store.trigger.opened(member);
+
+    store.trigger.closed({ key });
+    store.trigger.closed({ key: partKey(SUMMARY, "") });
+    expect(released).toEqual([]);
+    store.trigger.closed({ key });
+    expect(released).toEqual([member.ref]);
+  });
 });
