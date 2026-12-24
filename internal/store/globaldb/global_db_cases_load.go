@@ -291,7 +291,7 @@ func (r *CaseRepo) Dirty(ctx context.Context, limit int) ([]string, error) {
 func (r *CaseRepo) SaveSummary(
 	ctx context.Context,
 	id string,
-	s cases.Summary,
+	s *cases.Summary,
 	basis cases.SummaryBasis,
 ) error {
 	params := sqlcgen.SaveCaseSummaryParams{

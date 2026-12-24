@@ -83,10 +83,10 @@ func TestSessionEntry(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			snapshot := graphSnapshot(append(entry(), test.later...)...)
-			snapshot.Outcomes = []OutcomeRecord{{ID: "pr", Outcome: Outcome{
-				Kind: "pull_request", Artifact: &Artifact{Ref: "#1", State: "open"}, StatedBy: "forge",
+			snapshot.Outcomes = []OutcomeRecord{{
+				ID: "pr", Kind: "pull_request", Artifact: &Artifact{Ref: "#1", State: "open"}, StatedBy: "forge",
 				AttemptID: test.produced, At: "2026-01-01T02:00:00Z", Evidence: "recorded",
-			}}}
+			}}
 			got := Assemble(&snapshot)
 			agents := []Step{}
 			for _, id := range got.MainPath {

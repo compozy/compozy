@@ -63,7 +63,7 @@ type Ledger interface {
 	Find(context.Context, Query, AccessFilter) (Page, error)
 	Load(context.Context, string) (Snapshot, error)
 	Dirty(context.Context, int) ([]string, error)
-	SaveSummary(context.Context, string, Summary, SummaryBasis) error
+	SaveSummary(context.Context, string, *Summary, SummaryBasis) error
 	Sweep(context.Context, time.Time, int) (int, error)
 }
 
@@ -239,7 +239,7 @@ func (s *Service) Refresh(ctx context.Context, limit int) error {
 		if err == nil {
 			assembled := s.assemble(ctx, &snapshot)
 			basis := SummaryBasis{Revision: snapshot.Revision, ObservedAt: snapshot.ObservedAt}
-			err = s.ledger.SaveSummary(ctx, id, assembled.Summary, basis)
+			err = s.ledger.SaveSummary(ctx, id, &assembled.Summary, basis)
 		}
 		if err != nil {
 			failures = append(failures, fmt.Errorf("case %s: %w", id, err))

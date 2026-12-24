@@ -7,8 +7,7 @@ import (
 )
 
 func (h *BaseHandlers) StreamCases(c *gin.Context) {
-	access, ok := h.caseAccess(c)
-	if !ok {
+	if _, ok := h.caseAccess(c); !ok {
 		return
 	}
 	service := h.caseService()
@@ -36,8 +35,7 @@ func (h *BaseHandlers) StreamCases(c *gin.Context) {
 			return
 		case <-ticker.C:
 			// The stream is open, so a lost access only ends it: an error body would corrupt the frames.
-			var denied func()
-			access, denied = h.resolveCaseAccess(c)
+			access, denied := h.resolveCaseAccess(c)
 			if denied != nil {
 				return
 			}

@@ -114,7 +114,7 @@ func runCaseWithdraw(cmd *cobra.Command, client caseOutcomeClient, id string) er
 				OutputHuman.label(
 					"The case reads",
 				),
-				caseStateLabel(cases.Summary{State: result.Case.State, Worked: true}),
+				caseStateLabel(&cases.Summary{State: result.Case.State, Worked: true}),
 			), nil
 		},
 	})

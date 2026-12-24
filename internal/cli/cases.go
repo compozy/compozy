@@ -87,7 +87,8 @@ func newCaseListCommand(deps commandDeps) *cobra.Command {
 			}
 			return writeCommandOutput(cmd, outputBundle{jsonValue: page, human: func() (string, error) {
 				var out strings.Builder
-				for _, c := range page.Cases {
+				for index := range page.Cases {
+					c := &page.Cases[index]
 					fmt.Fprintf(&out, "%s\t%s\t%s\n", c.ID, caseStateLabel(c), c.Title)
 				}
 				fmt.Fprintf(&out, "%s: %d\n", OutputHuman.label("Cases"), page.Total)
@@ -138,7 +139,7 @@ func newCaseShowCommand(deps commandDeps) *cobra.Command {
 			}
 			return writeCommandOutput(cmd, outputBundle{jsonValue: value, human: func() (string, error) {
 				var out strings.Builder
-				fmt.Fprintf(&out, "%s\n%s\n", value.Title, caseStateLabel(value.Summary))
+				fmt.Fprintf(&out, "%s\n%s\n", value.Title, caseStateLabel(&value.Summary))
 				fmt.Fprintf(
 					&out,
 					"%s: %d  %s: %d  %s: %d\n",
@@ -166,7 +167,7 @@ func newCaseShowCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
-func caseStateLabel(value cases.Summary) string {
+func caseStateLabel(value *cases.Summary) string {
 	switch value.State {
 	case "in_progress":
 		return OutputHuman.label("In progress")

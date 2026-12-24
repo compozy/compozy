@@ -216,7 +216,7 @@ func TestCaseLedger(t *testing.T) {
 			t.Fatalf("unexpected error = %v, want nil", err)
 		}
 		if err := db.Cases().
-			SaveSummary(t.Context(), id, cases.Summary{State: "failed"}, cases.SummaryBasis{Revision: snapshot.Revision - 1}); err != nil {
+			SaveSummary(t.Context(), id, &cases.Summary{State: "failed"}, cases.SummaryBasis{Revision: snapshot.Revision - 1}); err != nil {
 			t.Fatalf("db.Cases error = %v, want nil", err)
 		}
 		snapshot, err = db.Cases().Load(t.Context(), id)
@@ -227,7 +227,7 @@ func TestCaseLedger(t *testing.T) {
 			t.Fatalf("snapshot.Summary.State = %#v, want %#v", actual, "settled")
 		}
 		if err := db.Cases().
-			SaveSummary(t.Context(), id, cases.Summary{State: "settled", ClosedAt: store.FormatTimestamp(at)}, cases.SummaryBasis{Revision: snapshot.Revision, ObservedAt: snapshot.ObservedAt}); err != nil {
+			SaveSummary(t.Context(), id, &cases.Summary{State: "settled", ClosedAt: store.FormatTimestamp(at)}, cases.SummaryBasis{Revision: snapshot.Revision, ObservedAt: snapshot.ObservedAt}); err != nil {
 			t.Fatalf("db.Cases error = %v, want nil", err)
 		}
 		removed, err := db.Cases().Sweep(t.Context(), at.Add(time.Hour), 1000)

@@ -59,7 +59,7 @@ func graphEdgeBetween(t *testing.T, graph Graph, from, to GraphNode) GraphEdge {
 }
 
 // assertGraphCloses is property P6: the counts of each node and of the graph close.
-func assertGraphCloses(t *testing.T, c *Case, snapshot Snapshot) {
+func assertGraphCloses(t *testing.T, c *Case, snapshot *Snapshot) {
 	t.Helper()
 	total := 0
 	for _, node := range c.Graph.Nodes {
@@ -119,7 +119,7 @@ func TestAssembleGraph(t *testing.T) {
 		if !slices.Equal(origin.PathPositions, []int{1}) {
 			t.Fatalf("origin.PathPositions = %v, want [1]", origin.PathPositions)
 		}
-		assertGraphCloses(t, &got, s)
+		assertGraphCloses(t, &got, &s)
 	})
 	t.Run("Should count on a signals line only the signals that an attempt names", func(t *testing.T) {
 		t.Parallel()
@@ -162,7 +162,7 @@ func TestAssembleGraph(t *testing.T) {
 		if agents != 3 || self != 1 {
 			t.Fatalf("agents = %d, self = %d, want 3 and 1", agents, self)
 		}
-		assertGraphCloses(t, &got, s)
+		assertGraphCloses(t, &got, &s)
 	})
 	t.Run("Should keep loose ends, outside senders and results apart from the counts", func(t *testing.T) {
 		t.Parallel()
@@ -218,7 +218,7 @@ func TestAssembleGraph(t *testing.T) {
 		if outcomes != 2 {
 			t.Fatalf("outcome nodes = %d, want 2", outcomes)
 		}
-		assertGraphCloses(t, &got, s)
+		assertGraphCloses(t, &got, &s)
 	})
 	t.Run("Should mark an edge derived when one of its requests is derived", func(t *testing.T) {
 		t.Parallel()
@@ -261,7 +261,7 @@ func TestAssembleGraph(t *testing.T) {
 		if node.WaitingOperator != 2 || node.AttemptsTotal != 59 {
 			t.Fatalf("node = %#v, want 2 waiting of 59", node)
 		}
-		assertGraphCloses(t, &got, s)
+		assertGraphCloses(t, &got, &s)
 	})
 	t.Run("Should merge inaccessible work into one node that names nobody", func(t *testing.T) {
 		t.Parallel()
@@ -295,6 +295,6 @@ func TestAssembleGraph(t *testing.T) {
 				t.Fatalf("edge = %#v, want the evidence of the link that the reader loses", edge)
 			}
 		}
-		assertGraphCloses(t, &got, s)
+		assertGraphCloses(t, &got, &s)
 	})
 }
