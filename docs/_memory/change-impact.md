@@ -5,7 +5,8 @@
   The page stays visible during a load. Control and load state are in the toolbar.
 - **Public surfaces, additive.** `TabSnapshot` gets `stream` (single reads of a streamed tab with a viewer), `waiting_for_server` and
   `load_error.certificate`. `act` returns `warning` and `leave`. Log entries get `source`, `line`, `column` and `stack`. `browser_stale_ref`
-  gets `cause: "target_covered"` and `cover`. `browser_operator_typing` is a new error code. OpenAPI and the SDKs carry them.
+  gets `cause: "target_covered"` and `cover`. `browser_operator_typing` is a new error code. A main document that a rule or hook blocks reports
+  `net::ERR_BLOCKED_BY_CLIENT` in `load_error`. OpenAPI and the SDKs carry the new shapes.
 - **New operation.** `browserTrustCertificate`, `POST /api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust`, over HTTP and UDS.
   The CLI verb is `compozy browser trust-certificate <tab-id> --challenge`. Only the operator can use it. A changed page or certificate
   returns `browser_control_lost`. `act` accepts `dialog.username` and `dialog.password` over HTTP and UDS, for the operator only.
@@ -32,7 +33,9 @@
 - **Isolation.** Saved positions stay in the workspace database of the tab. A certificate exception belongs to one CompozyOS profile, one
   browser profile, one origin, one fingerprint and one error code. Profile deletion and **Clear** delete it. An Incognito exception stays in
   memory. A streamed page can trust only a loopback origin. Incognito tabs save no position.
-- **Desktop.** Each guest has a white canvas and its own zoom. Its user agent no longer names CompozyOS or Electron. Copy, full screen and
+- **Page identity.** On both runtimes, the user agent has no `HeadlessChrome`, CompozyOS or Electron name. A streamed page reports the version of
+  the Chromium binary that runs, also in its client hints. `navigator.webdriver` does not change.
+- **Desktop.** Each guest has a white canvas and its own zoom. Copy, full screen and
   pointer lock need page focus and a recent press of the operator, without a prompt. Escape in the page ends select mode. New relay
   capabilities, daemon side: `input_lease`, `page_dialogs`, `http_auth`, `hook_workspaces`, `page_position` and `certificate_trust`. The relay
   runs at most 32 guard checks, and 8 for one tab.
