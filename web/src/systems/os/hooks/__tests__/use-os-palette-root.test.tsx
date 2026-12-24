@@ -2163,8 +2163,14 @@ async function pushSessionsView(user: ReturnType<typeof userEvent.setup>) {
   return screen.getByPlaceholderText("Search titles and messages…");
 }
 
-/** A linked computer that has one project. `null`: it did not send its projects yet. */
-function linkComputer(project: { id: string; name: string; repository_key: string } | null) {
+/**
+ * A linked computer that has one project. `null`: it did not send its projects yet. With `stale`, the
+ * palette reads them again.
+ */
+function linkComputer(
+  project: { id: string; name: string; repository_key: string } | null,
+  { stale = false } = {}
+) {
   paletteQueryClient.setQueryData(computersListOptions(true).queryKey, {
     computers: [
       {
@@ -2189,9 +2195,11 @@ function linkComputer(project: { id: string; name: string; repository_key: strin
     local: LOCAL_COMPUTER,
   } as never);
   if (project === null) return;
-  paletteQueryClient.setQueryData(computerWorkspacesOptions(LINKED_COMPUTER_ID).queryKey, [
-    project,
-  ] as never);
+  paletteQueryClient.setQueryData(
+    computerWorkspacesOptions(LINKED_COMPUTER_ID).queryKey,
+    [project] as never,
+    stale ? { updatedAt: 1 } : undefined
+  );
 }
 
 describe("palette nested views", () => {
@@ -2482,17 +2490,30 @@ describe("palette nested views", () => {
   );
 
   // Invariant: a failed read of the projects is not "this computer does not have the project". The
-  // search leaves the computer out, and it says so.
+  // search leaves the computer out, and it says so. An earlier list decides only with the project.
   it.each([
-    { name: "that did not send its projects", project: null, noted: true },
+    { name: "no computer that did not send its projects", project: null, noted: true },
     {
-      name: "without the project",
+      name: "no computer without the project",
       project: { id: "workspace:studio", name: "Studio", repository_key: "acme/other" },
       noted: false,
     },
+    {
+      name: "no computer whose earlier list does not have the project",
+      project: { id: "workspace:studio", name: "Studio", repository_key: "acme/other" },
+      stale: true,
+      noted: true,
+    },
+    {
+      name: "the project of an earlier list",
+      project: { id: "workspace:studio", name: "Studio", repository_key: "acme/alpha" },
+      stale: true,
+      noted: false,
+      linked: { all_workspaces: true, workspace_ids: ["workspace:studio"], all_profiles: true },
+    },
   ])(
-    "Should leave out a linked computer $name, with a note only for a failed read",
-    async ({ project, noted }) => {
+    "Should search $name after a failed read, with a note only for a computer left out by it",
+    async ({ project, noted, stale = false, linked = null }) => {
       const user = userEvent.setup();
       const fetcher = vi
         .spyOn(globalThis, "fetch")
@@ -2509,7 +2530,7 @@ describe("palette nested views", () => {
         { id: "workspace:alpha", name: "Alpha", repository_key: "acme/alpha" },
       ];
       paletteMocks.sessions = [paletteSession({ id: "s-gateway", name: "Gateway timeout" })];
-      linkComputer(project);
+      linkComputer(project, { stale });
       renderPalette();
 
       await user.type(
@@ -2519,9 +2540,15 @@ describe("palette nested views", () => {
       await waitFor(() =>
         expect(paletteMocks.linkedSearches).toHaveBeenLastCalledWith({
           text: "gateway",
-          linked: null,
+          linked,
         })
       );
+      if (stale) {
+        const { queryKey } = computerWorkspacesOptions(LINKED_COMPUTER_ID);
+        await waitFor(() =>
+          expect(paletteQueryClient.getQueryState(queryKey)?.status).toBe("error")
+        );
+      }
       await expectNote();
 
       await user.click(await screen.findByRole("option", { name: /Show all results in Sessions/ }));
@@ -2534,7 +2561,7 @@ describe("palette nested views", () => {
       expect(screen.getByTestId("os-palette-filter-suggestion-from-me")).toHaveTextContent(
         noted ? /3\+/ : /3(?!\+)/
       );
-      expect(paletteMocks.linkedCounts).toHaveBeenLastCalledWith(null);
+      expect(paletteMocks.linkedCounts).toHaveBeenLastCalledWith(linked);
     }
   );
 

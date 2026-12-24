@@ -88,15 +88,19 @@ function searchedProjects(filters: SessionListFilters, { data }: ProjectCatalog)
   return (data ?? []).flatMap(({ id, name }) => (!only || only.has(id) ? [name] : []));
 }
 
-/** A failed read is not the answer that a computer does not have the project. */
+/**
+ * A failed read is not the answer that a computer does not have the project. The list from before
+ * the failure counts only when it has the project, and then the computer is in the search.
+ */
 function unansweredComputers(
   repositoryKey: WorkspacePayload["repository_key"],
-  computers: readonly LinkedCatalog[]
+  computers: readonly LinkedCatalog[],
+  searched: ReadonlyMap<ComputerId, SessionListFilters>
 ): SessionSearchIncompleteComputer[] {
   // No other computer can have a project without a repository.
   if (!repositoryKey?.trim()) return [];
   return computers.flatMap(({ computer, catalog }) => {
-    const failed = catalog.isError && catalog.data === undefined;
+    const failed = catalog.isError && !searched.has(computer.id);
     if (!failed || computer.status !== "connected" || isRemoteSessionScopeDenied(computer)) {
       return [];
     }
@@ -129,7 +133,8 @@ function linkedSearchScope(
     // User has no project to name.
     projects: scope.kind === "user" ? [] : names(),
     waiting: scope.kind === "project" && computers.some(({ catalog }) => catalog.isLoading),
-    unanswered: scope.kind === "project" ? unansweredComputers(repositoryKey, computers) : [],
+    unanswered:
+      scope.kind === "project" ? unansweredComputers(repositoryKey, computers, scopes) : [],
   };
 }
 
