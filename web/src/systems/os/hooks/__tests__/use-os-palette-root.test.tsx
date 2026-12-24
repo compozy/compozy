@@ -45,6 +45,7 @@ import {
   stageSessionTerminalQuote,
 } from "@/systems/session/lib/session-terminal-quote";
 import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
+import type { SessionSearchQueryFilter } from "@/systems/session/types";
 
 import type { LayoutDesktop } from "../../lib/window-manager-types";
 import type { OsAppId, OsDesktopRuntimeStore, OsWindow } from "../../lib/os-types";
@@ -159,6 +160,9 @@ const paletteMocks = vi.hoisted(() => {
     nextMatch: vi.fn(),
     previousMatch: vi.fn(),
     searches: vi.fn<(options: { text: string; local: Record<string, unknown> | null }) => void>(),
+    /** How the answer of a search read its filters. */
+    searchFilters: [] as SessionSearchQueryFilter[],
+    previewAuthors: vi.fn<(authors: readonly string[] | null) => void>(),
     sessionsLoading: false,
     sessionsWorkspaceId: vi.fn(),
     sessionsFilters: vi.fn(),
@@ -280,7 +284,8 @@ vi.mock("@/systems/session", async importOriginal => ({
   },
   useSessionSearch: ({ text, local }: { text: string; local: Record<string, unknown> | null }) => {
     paletteMocks.searches({ text, local });
-    const words = text.toLowerCase();
+    // Filters are not words of a title or a message.
+    const words = text.replace(/\b[a-z]+:\S+\s*/gi, "").toLowerCase();
     const scoped =
       local?.all_workspaces === true && paletteMocks.workspaceGroups.length > 0
         ? paletteMocks.workspaceGroups.flatMap(group => group.sessions)
@@ -308,7 +313,7 @@ vi.mock("@/systems/session", async importOriginal => ({
           score: 1,
         })),
       targets: [],
-      query: { terms: [{ text }], filters: [] },
+      query: { terms: [{ text }], filters: paletteMocks.searchFilters },
       index: null,
       olderComputers: [],
       truncated: false,
@@ -318,8 +323,15 @@ vi.mock("@/systems/session", async importOriginal => ({
       failed: false,
     };
   },
-  useSessionSearchPreview: ({ selected }: { selected: string }) =>
-    paletteMocks.previewSequence === null
+  useSessionSearchPreview: ({
+    selected,
+    authors,
+  }: {
+    selected: string;
+    authors: readonly string[] | null;
+  }) => {
+    paletteMocks.previewAuthors(authors);
+    return paletteMocks.previewSequence === null
       ? null
       : {
           value: selected,
@@ -333,7 +345,8 @@ vi.mock("@/systems/session", async importOriginal => ({
           complete: true,
           next: paletteMocks.nextMatch,
           previous: paletteMocks.previousMatch,
-        },
+        };
+  },
   useSessionSearchCounts: () => new Map(),
   useSessionListAgentOptions: () => paletteMocks.agentOptions,
   useSessions: (
@@ -846,6 +859,8 @@ function resetPaletteHarness() {
   paletteMocks.nextMatch.mockClear();
   paletteMocks.previousMatch.mockClear();
   paletteMocks.searches.mockClear();
+  paletteMocks.searchFilters = [];
+  paletteMocks.previewAuthors.mockClear();
   paletteMocks.sessionsLoading = false;
   paletteMocks.sessionsWorkspaceId.mockClear();
   paletteMocks.sessionsFilters.mockClear();
@@ -2197,6 +2212,35 @@ describe("palette nested views", () => {
       expect(suggestion(third)).toHaveAttribute("aria-selected", "true");
     }
   );
+
+  it.each([
+    { values: ["ME"], authors: ["operator"] },
+    { values: ["Agent"], authors: ["agent"] },
+    { values: ["Me", "AGENT"], authors: ["operator", "agent"] },
+  ])("Should preview the matches of from: $values in any letter case", async options => {
+    const user = userEvent.setup();
+    paletteMocks.previewSequence = 1;
+    paletteMocks.searchFilters = options.values.map(value => ({
+      key: "from",
+      value,
+      status: "applied",
+    }));
+    paletteMocks.messages = [
+      {
+        session: paletteSession({ id: "said", name: "Storage" }),
+        sequence: 1,
+        text: "Move the store to sqlite.",
+      },
+    ];
+    renderPalette();
+    const input = await pushSessionsView(user);
+
+    await user.type(input, `${options.values.map(value => `from:${value}`).join(" ")} sqlite`);
+    await screen.findByTestId("os-palette-message-view-said");
+    await waitFor(() =>
+      expect(paletteMocks.previewAuthors).toHaveBeenLastCalledWith(options.authors)
+    );
+  });
 
   it("Should step the matches from the end of the text and open the session at the match on screen", async () => {
     const user = userEvent.setup();

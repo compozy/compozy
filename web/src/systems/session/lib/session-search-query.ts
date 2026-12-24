@@ -264,7 +264,7 @@ export function searchFilterAuthors(
 ): SessionSearchMatch["author"][] | null {
   const authors = filters.flatMap(({ key, value, status }): SessionSearchMatch["author"][] => {
     if (key !== "from" || status !== "applied") return [];
-    return [value === "me" ? "operator" : "agent"];
+    return [searchFilterKey(value) === "me" ? "operator" : "agent"];
   });
   return authors.length === 0 ? null : authors;
 }
