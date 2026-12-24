@@ -5,6 +5,9 @@ package browser
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -12,8 +15,11 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -1841,7 +1847,13 @@ func TestPagePositionChromium(t *testing.T) {
 		requireOK(t, err)
 		tab, err := m.lookup(ctx, a, v.TabID)
 		requireOK(t, err)
-		requireOK(t, tab.until(ctx, func() (bool, error) { got := tab.snapshot(); return got.URL == site.URL+"/three" && !got.Loading, nil }))
+		requireOK(
+			t,
+			tab.until(
+				ctx,
+				func() (bool, error) { got := tab.snapshot(); return got.URL == site.URL+"/three" && !got.Loading, nil },
+			),
+		)
 		var y int
 		requireOK(t, tab.read(ctx, "(scrollTo(0,800),scrollY)", &y))
 		_, err = m.SetControl(ctx, a, v.TabID, ControlRelease)
@@ -1879,6 +1891,179 @@ func TestPagePositionChromium(t *testing.T) {
 		requireOK(t, tab.read(ctx, "scrollY", &y))
 		if y != 0 {
 			t.Fatalf("Short page scroll = %d", y)
+		}
+	})
+}
+
+func TestLocalServerNavigation(t *testing.T) {
+	t.Run("Should retry the refused port once and stop after the page loads", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx := t.Context()
+		fixture := httptest.NewServer(http.NotFoundHandler())
+		fixture.Close()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: fixture.URL + "/start"})
+		requireOK(t, err)
+		if tab.WaitingForServer == nil {
+			t.Fatalf("no wait: %+v", tab)
+		}
+		var loads atomic.Int32
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/start" {
+				loads.Add(1)
+			}
+			fmt.Fprint(w, "Server recovered")
+		}))
+		requireOK(t, server.Listener.Close())
+		server.Listener, err = net.Listen("tcp", tab.WaitingForServer.Address)
+		requireOK(t, err)
+		server.Start()
+		defer server.Close()
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		deadline, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		requireOK(
+			t,
+			live.until(
+				deadline,
+				func() (bool, error) { return live.snapshot().LoadError == nil && !live.snapshot().Loading, nil },
+			),
+		)
+		view, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if view.WaitingForServer != nil || view.LoadError != nil {
+			t.Fatalf("retry: %+v", view)
+		}
+		_, err = m.Navigate(ctx, a, tab.TabID, NavigateRequest{Direction: "stop", NavigationID: view.NavigationID})
+		requireOK(t, err)
+		if loads.Load() != 1 {
+			t.Fatalf("loads=%d", loads.Load())
+		}
+	})
+	t.Run("Should read a fresh leaf before saving and using an Incognito exception", func(t *testing.T) {
+		t.Parallel()
+		m, agent, _ := chromiumService(t)
+		ctx := t.Context()
+		op := Actor{
+			ID:          "operator",
+			Kind:        ActorHuman,
+			IsOperator:  true,
+			ProfileID:   agent.ProfileID,
+			WorkspaceID: agent.WorkspaceID,
+		}
+		sample := httptest.NewTLSServer(http.NotFoundHandler())
+		first := sample.TLS.Certificates[0]
+		leaf := *sample.Certificate()
+		sample.Close()
+		second := first
+		leaf.SerialNumber = big.NewInt(123456)
+		der, err := x509.CreateCertificate(rand.Reader, &leaf, &leaf, leaf.PublicKey, first.PrivateKey)
+		requireOK(t, err)
+		second.Certificate = [][]byte{der}
+		second.Leaf = nil
+		var active atomic.Pointer[tls.Certificate]
+		active.Store(&first)
+		site := httptest.NewUnstartedServer(
+			http.HandlerFunc(
+				func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "Local certificate accepted") },
+			),
+		)
+		site.TLS = &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+				return &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{*active.Load()}}, nil
+			},
+		}
+		site.StartTLS()
+		defer site.Close()
+		u, err := url.Parse(site.URL)
+		requireOK(t, err)
+		point, ok := loopbackEndpoint(u)
+		if !ok {
+			t.Fatal("missing endpoint")
+		}
+		original := point.readCertificate(ctx)
+		if !original.Trustable {
+			t.Fatal("missing leaf")
+		}
+		open := func() TabSnapshot {
+			t.Helper()
+			v, err := m.Open(ctx, op, OpenRequest{Ephemeral: true, Runtime: RuntimeHeadless, URL: site.URL + "/"})
+			requireOK(t, err)
+			if v.LoadError == nil || v.LoadError.Certificate == nil || v.LoadError.Certificate.ChallengeID == "" ||
+				v.LoadError.Certificate.Fingerprint != original.Fingerprint {
+				t.Fatalf("challenge = %+v", v.LoadError)
+			}
+			return v
+		}
+		tab := open()
+		body, err := json.Marshal(TrustCertificateRequest{ChallengeID: tab.LoadError.Certificate.ChallengeID})
+		requireOK(t, err)
+		if _, err = m.Execute(
+			ctx,
+			agent,
+			"certificate-trust",
+			tab.TabID,
+			body,
+		); !errors.Is(
+			err,
+			&Error{Code: ErrorCodeOperatorOnly},
+		) {
+			t.Fatal(err)
+		}
+		active.Store(&second)
+		if _, err = m.Execute(
+			ctx,
+			op,
+			"certificate-trust",
+			tab.TabID,
+			body,
+		); !errors.Is(
+			err,
+			&Error{Code: ErrorCodeControlLost},
+		) {
+			t.Fatalf("changed certificate = %v", err)
+		}
+		active.Store(&first)
+		_, err = m.Execute(ctx, op, "certificate-trust", tab.TabID, body)
+		requireOK(t, err)
+		ready, err := m.Wait(ctx, op, tab.TabID, WaitRequest{Text: "Local certificate accepted", TimeoutMS: 5000})
+		requireOK(t, err)
+		if !ready.Matched {
+			t.Fatal(ready)
+		}
+		live, err := m.lookup(ctx, op, tab.TabID)
+		requireOK(t, err)
+		active.Store(&second)
+		if live.inspectCertificate(ctx, site.URL+"/", tab.LoadError.Code) {
+			t.Fatal("accepted a new leaf")
+		}
+		requireOK(t, m.Close(ctx, op, tab.TabID))
+		active.Store(&first)
+		next := open()
+		if next.LoadError.Certificate.ChallengeID == tab.LoadError.Certificate.ChallengeID {
+			t.Fatal("challenge survived close")
+		}
+		v6, err := net.Listen("tcp6", net.JoinHostPort("::1", u.Port()))
+		if err != nil {
+			t.Log("IPv6 listener unavailable", err)
+			return
+		}
+		other := httptest.NewUnstartedServer(http.NotFoundHandler())
+		requireOK(t, other.Listener.Close())
+		other.Listener = v6
+		other.TLS = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{second}}
+		other.StartTLS()
+		defer other.Close()
+		u.Host = net.JoinHostPort("localhost", u.Port())
+		pair, _ := loopbackEndpoint(u)
+		if pair.readCertificate(ctx).Trustable {
+			t.Fatal("accepted different certificates across address families")
+		}
+		other.Close()
+		if got := pair.readCertificate(ctx); got.Fingerprint != original.Fingerprint {
+			t.Fatal(got)
 		}
 	})
 }

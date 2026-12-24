@@ -2,6 +2,32 @@ package wire
 
 import "time"
 
+// Each bucket holds the fastest acknowledgment in one second. A short
+// queue cannot raise the minimum, but a route change ages out old samples.
+type roundTripWindow [5]struct {
+	at    time.Time
+	delay time.Duration
+}
+
+func (w *roundTripWindow) record(now time.Time, elapsed time.Duration) {
+	second := now.Truncate(time.Second)
+	b := &w[uint64(second.Unix())%uint64(len(w))]
+	if !b.at.Equal(second) || elapsed < b.delay {
+		b.at, b.delay = second, elapsed
+	}
+}
+
+func (w *roundTripWindow) minimum(now time.Time) time.Duration {
+	var best time.Duration
+	found := false
+	for _, b := range w {
+		if !b.at.IsZero() && now.Sub(b.at) < time.Duration(len(w))*time.Second && (!found || b.delay < best) {
+			best, found = b.delay, true
+		}
+	}
+	return best
+}
+
 const lateLinkWait = 150 * time.Millisecond
 
 func stillDelay() time.Duration { return time.Duration(spec.Limits.StillMS) * time.Millisecond }
@@ -30,7 +56,7 @@ func (w *FrameWindow) Picture(now time.Time) {
 	w.link.backlogged(now)
 	w.link.pending = true
 	w.link.held = true
-	if w.link.wait.IsZero() && w.inFlight() >= w.limit(now) {
+	if w.link.wait.IsZero() && !w.credit(now) {
 		w.link.wait = now
 	}
 }

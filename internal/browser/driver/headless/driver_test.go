@@ -42,6 +42,12 @@ func pagePipe(t *testing.T) (*process, net.Conn) {
 
 func scriptedPage(t *testing.T, steps []step) (*Driver, <-chan []command) {
 	t.Helper()
+	d, calls, _ := scriptedPagePipe(t, steps)
+	return d, calls
+}
+
+func scriptedPagePipe(t *testing.T, steps []step) (*Driver, <-chan []command, net.Conn) {
+	t.Helper()
 	proc, b := pagePipe(t)
 	d := &Driver{
 		proc:      proc,
@@ -85,7 +91,7 @@ func scriptedPage(t *testing.T, steps []step) (*Driver, <-chan []command) {
 			}
 		}
 	})
-	return d, calls
+	return d, calls, b
 }
 
 func TestNavigate(t *testing.T) {
@@ -223,6 +229,59 @@ func TestCookies(t *testing.T) {
 }
 
 func TestDriverEvents(t *testing.T) {
+	t.Run("Should isolate a stalled picture reader from three active readers", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		proc, peer := pagePipe(t)
+		d := &Driver{proc: proc, root: "root", sessions: map[string]string{"root": "target"}}
+		ordered, err := proc.client.SubscribeEvents(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var subs [4]<-chan cdp.Event
+		for i := range subs {
+			frames, err := d.SubscribeScreencast(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			subs[i] = frames
+		}
+		for i := range 300 {
+			want := fmt.Sprintf(`{"n":%d}`, i)
+			if _, err := fmt.Fprintf(
+				peer,
+				`{"sessionId":"root","method":"Page.screencastFrame","params":%s}`+"\x00",
+				want,
+			); err != nil {
+				t.Fatal(err)
+			}
+			for _, frames := range subs[1:] {
+				select {
+				case got := <-frames:
+					if string(got.Params) != want {
+						t.Fatalf("Expected %s, received %s", want, got.Params)
+					}
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+			}
+		}
+		if _, err := fmt.Fprint(peer, `{"sessionId":"root","method":"Page.loadEventFired"}`+"\x00"); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case e := <-ordered:
+			if e.Method != "Page.loadEventFired" {
+				t.Fatal(e.Method)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		if len(subs[0]) != 1 || string((<-subs[0]).Params) != `{"n":299}` {
+			t.Fatal("The stopped reader lost the latest picture.")
+		}
+	})
 	t.Run("Should use the still policy when launch density is unavailable", func(t *testing.T) {
 		t.Parallel()
 		proc := &process{density: 2}
@@ -333,8 +392,8 @@ func TestDriverEvents(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
-		d, calls := scriptedPage(t, []step{{"Page.screencastFrameAck", "stall"}})
-		d.subscribers = make(map[chan cdp.Event]string)
+		d, calls, peer := scriptedPagePipe(t, []step{{"Page.screencastFrameAck", "stall"}})
+		d.subscribers = make(map[chan cdp.Event]struct{})
 		d.sessions["child"] = "iframe"
 		events, err := d.SubscribeEvents(ctx)
 		if err != nil {
@@ -358,15 +417,24 @@ func TestDriverEvents(t *testing.T) {
 				t.Fatalf("The page missed %s", event.Method)
 			}
 		}
-		frame := cdp.Event{
-			SessionID: "root", Method: ScreencastFrameEvent,
-			Params: json.RawMessage(`{"sessionId":42,"data":"image"}`),
+		send := func(sid string) {
+			t.Helper()
+			if _, err := fmt.Fprintf(
+				peer,
+				`{"sessionId":%q,"method":"Page.screencastFrame","params":{"sessionId":42,"data":"image"}}`+"\x00",
+				sid,
+			); err != nil {
+				t.Fatal(err)
+			}
 		}
-		route(frame)
-		if len(frames) != 1 {
-			t.Fatal("The first frame did not reach the viewer.")
+		send("root")
+		var params json.RawMessage
+		select {
+		case f := <-frames:
+			params = f.Params
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
 		}
-		params := (<-frames).Params
 		work, stop := context.WithCancel(ctx)
 		defer stop()
 		done := make(chan error, 1)
@@ -382,16 +450,18 @@ func TestDriverEvents(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-		for range cap(frames) + 1 {
+		for range cap(events) + 1 {
 			route(cdp.Event{SessionID: "root", Method: "Page.loadEventFired"})
 		}
-		route(cdp.Event{SessionID: "child", Method: ScreencastFrameEvent})
-		if len(frames) != 0 {
-			t.Fatal("Unrelated events entered the screencast queue.")
-		}
-		route(frame)
-		if len(frames) != 1 {
-			t.Fatal("The next frame did not reach the viewer.")
+		send("child")
+		send("root")
+		select {
+		case f := <-frames:
+			if f.SessionID != "root" {
+				t.Fatal("An unrelated picture reached the viewer.")
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
 		}
 		stop()
 		if err := <-done; !errors.Is(err, context.Canceled) {
@@ -403,7 +473,7 @@ func TestDriverEvents(t *testing.T) {
 		d := &Driver{
 			root:        "r",
 			sessions:    map[string]string{"r": "page"},
-			subscribers: make(map[chan cdp.Event]string),
+			subscribers: make(map[chan cdp.Event]struct{}),
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()

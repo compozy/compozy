@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/browser"
 )
@@ -15,6 +16,7 @@ type reply struct {
 	err   error
 }
 type request struct {
+	certificate   bool
 	navigationURL string
 	mutation      bool
 	done          chan reply
@@ -26,6 +28,8 @@ type drain struct {
 
 // All mutable fields belong to relay.mu. The transport runs outside this lock.
 type Driver struct {
+	lease                            *inputLease
+	auth                             string
 	relay                            *Relay
 	binding                          TabBinding
 	guest                            int64
@@ -63,6 +67,7 @@ func (d *Driver) DriverGeneration() uint64 {
 }
 
 func (d *Driver) abortLocked(err error, mutationsOnly bool) {
+	d.loseLeaseLocked(err)
 	for id, p := range d.requests {
 		if mutationsOnly && !p.mutation {
 			continue
@@ -162,6 +167,9 @@ func (d *Driver) send(ctx context.Context, e Envelope) error {
 }
 
 func (d *Driver) Call(ctx context.Context, session string, epoch uint64, method string, params, result any) error {
+	if method == "Fetch.continueWithAuth" {
+		return d.answerAuth(ctx, epoch, params)
+	}
 	return d.call(
 		ctx,
 		Envelope{Type: "cdp_call", Method: method, SessionID: session, ExpectedEpoch: epoch},
@@ -181,7 +189,9 @@ func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error
 	if len(raw) > MaxFrameBytes {
 		return ErrOversize
 	}
-	e.Params = raw
+	if e.Type != CertificateTrustRequest {
+		e.Params = raw
+	}
 	mutation := e.ExpectedEpoch > 0 || strings.HasPrefix(e.Method, "Input.") || e.Method == "Runtime.evaluate" ||
 		strings.HasPrefix(e.Method, "Page.navigate") || e.Method == "DOM.setFileInputFiles"
 	destination, err := e.navigationDestination()
@@ -200,7 +210,12 @@ func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error
 	}
 	d.seq++
 	e.RequestID = d.binding.TabID + "-" + strconv.FormatUint(d.generation, 10) + "-" + strconv.FormatUint(d.seq, 10)
-	p := &request{navigationURL: destination, mutation: mutation, done: make(chan reply, 1)}
+	p := &request{
+		certificate:   e.Type == CertificateTrustRequest,
+		navigationURL: destination,
+		mutation:      mutation,
+		done:          make(chan reply, 1),
+	}
 	d.requests[e.RequestID] = p
 	r.mu.Unlock()
 	defer func() { r.mu.Lock(); delete(d.requests, e.RequestID); r.mu.Unlock() }()
@@ -211,6 +226,15 @@ func (d *Driver) call(ctx context.Context, e Envelope, params, result any) error
 	case <-ctx.Done():
 		return ctx.Err()
 	case resp := <-p.done:
+		if e.Type == CertificateTrustRequest {
+			if resp.err != nil {
+				return resp.err
+			}
+			if resp.frame.OK == nil || !*resp.frame.OK {
+				return reject(browser.ErrorCodeControlLost)
+			}
+			return nil
+		}
 		return resp.decode(e.Method, result)
 	}
 }
@@ -238,6 +262,32 @@ func (resp reply) decode(method string, result any) error {
 		return nil
 	}
 	return json.Unmarshal(resp.frame.Result, result)
+}
+
+func (d *Driver) TrustCertificate(ctx context.Context, id string, key browser.TrustedCertificate) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	frame := Envelope{
+		Type:        CertificateTrustRequest,
+		ChallengeID: id,
+		Origin:      key.Origin,
+		Fingerprint: key.Fingerprint,
+		ErrorCode:   key.ErrorCode,
+	}
+	if err := d.call(ctx, frame, nil, nil); err != nil {
+		if errors.Is(err, &browser.Error{Code: browser.ErrorCodeControlLost}) && d.connected() {
+			return err
+		}
+		unavailable := browser.DesktopUnavailable("certificate_trust_interrupted")
+		unavailable.EffectMayHaveCommitted = new(true)
+		return unavailable
+	}
+	return nil
+}
+func (d *Driver) connected() bool {
+	d.relay.mu.Lock()
+	defer d.relay.mu.Unlock()
+	return !d.detached && !d.relay.closed
 }
 
 func (d *Driver) SubscribeEvents(ctx context.Context) (<-chan browser.CDPEvent, error) {

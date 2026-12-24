@@ -31,6 +31,7 @@ type DesktopNavigationError struct {
 func (*DesktopNavigationError) Error() string { return "Chromium could not load the page." }
 
 type DesktopConnection struct {
+	Guard               NavGuard
 	Capabilities        []string
 	OperatorID          string
 	Restore             func(context.Context)
@@ -44,6 +45,7 @@ type DesktopConnection struct {
 }
 
 type DesktopTab struct {
+	CertificateError                      func(DesktopCertificate)
 	Position                              *PagePosition
 	Activity                              func(context.Context, DesktopActivity) error
 	Incarnation                           uint64

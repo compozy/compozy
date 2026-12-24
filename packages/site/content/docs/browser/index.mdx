@@ -126,8 +126,24 @@ compozy browser servers
 compozy browser open http://localhost:5173 --reveal
 ```
 
-If the page fails to load, read the message above **Retry**.
-For example, if the server refused the connection, start the server and select **Retry**.
+If a local server does not run yet, Browser shows **Waiting for** and the address of the server.
+Start the server, and the page opens. Browser waits for 10 minutes. Select **Stop** to end the wait earlier.
+
+If a page fails to load, the page area shows the cause. Correct the cause and select **Retry**.
+If a rule or a hook blocks a page, select **Go back**.
+
+### Trust a local certificate
+
+A page with a self-signed certificate shows **This certificate is not trusted**, with its site, issuer, expiry and fingerprint.
+
+1. Compare the fingerprint with the certificate of your server.
+2. Select **Trust and open**.
+
+The page loads, and the next visit does not ask. Browser asks again when the certificate changes or after you clear the browser profile.
+In an Incognito tab, the trust ends with the tab.
+
+A streamed page can trust only local addresses, such as `localhost`. For another host, select **Open on this computer** if it is available.
+Only the operator can trust a certificate. An agent receives `browser_operator_only`.
 
 Use **Device toolbar** to rotate a preset or set a custom viewport. Press Cmd+F or Ctrl+F to find text.
 When Browser restores a persistent tab, it uses the last URL, viewport, zoom and color scheme.
@@ -154,8 +170,14 @@ Browser shows no prompt for these actions. It denies them when an agent caused t
 If an agent controls a tab, Browser takes control for you before it sends your response.
 If Browser reports a page change, select **Refresh**. Check the current request before you answer.
 For HTTP authentication, check the host in the sign-in title. It can differ from the site in the address field.
-On **This computer**, select **Open streamed** to open the requested address in a new streamed Incognito tab.
-This tab does not share cookies with the original tab. Select **Cancel** to dismiss the request instead.
+Enter your username and password, then select **Sign in**. If the site refuses them, the prompt opens again.
+Select **Cancel** to see the page that the site shows without a sign-in.
+
+On **This computer**, a link, form or script can start a navigation that asks **Leave this page?**. If you select **Leave**, the page can stay open.
+Browser then shows "You can leave now. Repeat your last action on the page." Repeat the action within 30 seconds.
+Browser never sends a form again for you.
+
+HTTP sign-in on **This computer** requires a current desktop app. With an older app, open the address in a streamed tab.
 
 ## Save or dismiss a download
 

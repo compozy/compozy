@@ -29,6 +29,9 @@ func (s *bootState) configureRuntime(cfg *browser.ServiceConfig) {
 			return 0, browser.NavigationHook{Required: true}
 		}
 		policy := s.hookDispatcher.BrowserPolicy(profile, workspace)
+		if !policy.HasPreNavigateHook {
+			return policy.PolicyVersion, browser.NavigationHook{}
+		}
 		// HookChainDeadline adds the one-second allowance to the combined hook duration.
 		return policy.PolicyVersion, browser.NavigationHook{
 			Name:     string(hooks.HookBrowserPreNavigate),
@@ -307,6 +310,28 @@ func (s *browserRelaySession) applyNotice(ctx context.Context, b *browserRelayBi
 	case relayViewerSize:
 		if b.tab.ViewerSize != nil {
 			return b.tab.ViewerSize(ctx, e.Width, e.Height)
+		}
+		return nil
+	case desktoprelay.CertificateError:
+		expires, err := time.Parse(time.RFC3339, e.ExpiresAt)
+		if err != nil {
+			return err
+		}
+		if b.tab.CertificateError != nil {
+			b.tab.CertificateError(
+				browser.DesktopCertificate{
+					RequestID: e.RequestID,
+					URL:       e.URL,
+					Origin:    e.Origin,
+					ErrorCode: e.ErrorCode,
+					Details: browser.CertificateDetails{
+						Subject:     e.Subject,
+						Issuer:      e.Issuer,
+						Fingerprint: e.Fingerprint,
+						ExpiresAt:   expires,
+					},
+				},
+			)
 		}
 		return nil
 	case "load_failed":

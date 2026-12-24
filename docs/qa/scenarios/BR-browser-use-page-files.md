@@ -18,6 +18,7 @@ overlaps:
 
 Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 Browser UX · S9 · US-019 · E2E-009, E2E-014, E2E-015
+Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
 
 1. Select the iPhone 14 Pro Max preset, rotate it and accept the fixture confirmation dialog.
 2. Choose a 5 MiB test file. Verify the fixture reports its expected name and size.
@@ -62,7 +63,15 @@ Browser UX · S9 · US-019 · E2E-009, E2E-014, E2E-015
 27. Repeat with **Cancel** and Escape on both runtimes. Verify one response per prompt and no visible session ID.
 28. Trigger an alert. Check for **OK** only. Trigger a navigation warning. Test **Stay** and **Leave** separately.
 29. Request HTTP authentication from another host. Check that the sign-in title names the host that requested credentials.
-30. On **This computer**, select **Open streamed**. Verify a new Incognito tab at the challenge URL with separate cookies.
+30. Repeat step 29 on **This computer**. Verify that the credentials form opens above the page.
+    - Enter a wrong password. Verify that an empty form opens again.
+    - Enter the correct password. Verify that the page loads in the same tab.
+    - Request the page again without the saved credentials and select **Cancel**. Verify the 401 content of the site.
+    - Close the tab with the form open. Verify that the tab closes.
+    - Edit a form on a page with a `beforeunload` handler. Submit it and select **Leave**.
+      Verify that the server receives nothing and that the notice asks you to repeat the action.
+      Submit it again. Verify one request with the original method and body, and no second question.
+    - Repeat with a typed address, **Back** and **Reload**. Verify that **Leave** continues each one without a notice.
 31. Refuse a streamed answer and keep the same dialog ID. Verify the error, then retry without reloading the page.
 32. Select a file. Open the same chooser again and select **Cancel**. Verify that the previous file remains selected.
 33. Verify that cancellation sends one `cancel` event and no `input` or `change` events to the page.
@@ -98,5 +107,14 @@ Check its address and confirm that the source stays selected. Close the new tab 
     - On **This computer**, right-click the selection and select **Copy**. Check the clipboard.
     - Right-click a text field and select **Paste**. Verify the text in the field.
 47. Click a download link. Verify that the tab stops showing the loading icon and the original page stays visible.
+
+On **This computer**, use an HTTP sign-in fixture and a page with unsaved changes.
+
+1. Enter incorrect credentials. Verify a new prompt. Enter valid credentials. Verify the same tab loads the page.
+2. Cancel a new prompt. Verify the 401 page. Inspect logs and events for credentials.
+3. Submit a form. Select **Leave**. Verify `repeat_action` and one submission after you repeat the gesture within 30 seconds.
+4. Reload the page. Select **Leave**. Verify `continued` and one reload.
+5. Type in the app while an agent starts a fill. Verify that a refused action sends no page input.
+6. Start typing during a fill. Verify that the app receives your first key and the guest receives no further text.
 
 2026-12-19 · Local scope. Both dialog answers worked. A 5 MiB upload succeeded. Stale and oversized uploads failed. The PDF preview and both downloads matched. No remote upload.

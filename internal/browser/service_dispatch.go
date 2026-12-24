@@ -141,6 +141,8 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 		}
 	}
 	switch op {
+	case "certificate-trust":
+		return m.trustCertificate(ctx, a, id, raw)
 	case "all-list", "all-servers", "all-journal-list", "all-journal-facets":
 		return m.aggregate(ctx, a, op, raw)
 	case opRelayTicket, opImportSources:
@@ -277,10 +279,6 @@ func (m *Manager) executeInteraction(ctx context.Context, a Actor, op, id string
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
-		if r.Dialog != nil && (r.Dialog.Password != "" || r.Dialog.Username != "") &&
-			(a.Kind != ActorHuman || !a.IsOperator) {
-			return nil, failure(ErrorCodeOperatorOnly, "Only the operator can submit HTTP credentials.")
-		}
 		return m.Act(ctx, a, id, r)
 	case opWait:
 		var r WaitRequest
@@ -326,6 +324,7 @@ func (m *Manager) executeInteraction(ctx context.Context, a Actor, op, id string
 func OperatorOperation(op string) bool {
 	switch op {
 	case opRelayTicket,
+		"certificate-trust",
 		"desktop-relay",
 		opProfileCreate,
 		opProfileClear,

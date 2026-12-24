@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/apptoken"
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/browser/wire"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
@@ -52,6 +54,32 @@ func (s *clearProfileStub) ProfileClear(
 
 func TestBrowserHandlers(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should keep the input lease flags on HTTP and UDS conflicts", func(t *testing.T) {
+		t.Parallel()
+		for _, effect := range []bool{false, true} {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			browserError(
+				c,
+				&browser.Error{
+					Code:                   browser.ErrorCodeOperatorTyping,
+					Retryable:              new(!effect),
+					EffectMayHaveCommitted: &effect,
+				},
+			)
+			var got browser.Error
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != 409 || got.Code != browser.ErrorCodeOperatorTyping || got.Retryable == nil ||
+				*got.Retryable == effect ||
+				got.EffectMayHaveCommitted == nil ||
+				*got.EffectMayHaveCommitted != effect {
+				t.Fatal(got)
+			}
+		}
+	})
 	t.Run(
 		"Should return the covered target and explicit flags through the shared HTTP and UDS handler",
 		func(t *testing.T) {
@@ -208,6 +236,53 @@ func TestBrowserHandlers(t *testing.T) {
 }
 
 func TestBrowserStream(t *testing.T) {
+	t.Run("Should merge only adjacent moves while acknowledgments bypass input", func(t *testing.T) {
+		t.Parallel()
+		q := newBrowserInputQueue(t.Context())
+		defer func() { q.stop() }()
+		w := wire.NewFrameWindow(nil)
+		now := time.Now()
+		for range 6 {
+			if err := w.Probe(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := w.Flush(now); err != nil || w.CanCapture(now) {
+			t.Fatal("Expected a full window.", err)
+		}
+		send := func(raw string) {
+			t.Helper()
+			if err := q.receive(nil, w, []byte(raw), now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i := range 200 {
+			send(string(fmt.Appendf(nil, `{"type":"mouse","action":"mouseMoved","x":%d}`, i)))
+		}
+		send(`{"type":"ack"}`)
+		if len(q.items) != 1 || !bytes.Contains(q.items[0].data, []byte("199")) || !w.CanCapture(now) {
+			t.Fatal("A move or an ACK waited behind input.")
+		}
+		for _, raw := range []string{`{"type":"mouse","action":"mousePressed"}`, `{"type":"mouse","action":"mouseMoved","buttons":1}`, `{"type":"mouse","action":"mouseMoved","buttons":2}`, `{"type":"mouse","action":"mouseReleased"}`, `{"type":"wheel","deltaY":100}`, `{"type":"wheel","deltaY":-40}`} {
+			send(raw)
+		}
+		if len(q.items) != 7 || !bytes.Contains(q.items[6].data, []byte("-40")) {
+			t.Fatal("The queue lost an input boundary.")
+		}
+		for range 250 {
+			send(`{"type":"wheel","deltaY":1}`)
+		}
+		if len(q.items) != 256 || q.items[0].move {
+			t.Fatal("The oldest move survived overflow.")
+		}
+		old := q.work
+		for range 300 {
+			send(`{"type":"wheel","deltaY":-1}`)
+		}
+		if old.Err() == nil || len(q.items) > 256 || q.items[0].data != nil {
+			t.Fatal("Overflow did not fence the worker.")
+		}
+	})
 	t.Parallel()
 	t.Run("Should keep the owner and stream after a failed handover upgrade", func(t *testing.T) {
 		t.Parallel()
@@ -316,7 +391,7 @@ func TestBrowserStream(t *testing.T) {
 			t.Fatalf("settings failure returned %+v, %v", got, err)
 		}
 	})
-	t.Run("Should wake the writer for a sharp still before the next one FPS capture", func(t *testing.T) {
+	t.Run("Should keep a moving picture sharp and stop the cast while hidden", func(t *testing.T) {
 		t.Parallel()
 		page := &probePage{
 			frame: probeJPEG(t, 8), events: make(chan browser.CDPEvent, 1), stopped: make(chan struct{}, 2),
@@ -356,13 +431,9 @@ func TestBrowserStream(t *testing.T) {
 		send(`{"type":"frame_cap","max_fps":1}`)
 		read(8)
 		page.events <- browser.CDPEvent{Method: "Page.screencastFrame", Params: probeJPEG(t, 24)}
-		read(12)
-		if err := conn.SetReadDeadline(time.Now().Add(800 * time.Millisecond)); err != nil {
-			t.Fatal(err)
-		}
 		read(24)
-		if page.shots.Load() != 2 || page.acks.Load() != 1 {
-			t.Fatal("the still needs no new capture and one screencast ACK")
+		if page.shots.Load() != 2 {
+			t.Fatal("A moving picture caused an extra screenshot.")
 		}
 		send(`{"type":"pause"}`)
 		select {

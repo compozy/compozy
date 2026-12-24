@@ -15,10 +15,14 @@ const MaxFrameBytes = 64 << 20
 
 // Envelope types used in more than one relay path.
 const (
-	CapabilityInputLease     = "input_lease"
-	CapabilityPageDialogs    = "page_dialogs"
-	CapabilityHTTPAuth       = "http_auth"
-	CapabilityHookWorkspaces = "hook_workspaces"
+	CapabilityInputLease       = "input_lease"
+	CapabilityPageDialogs      = "page_dialogs"
+	CapabilityCertificateTrust = "certificate_trust"
+	CertificateError           = "certificate_error"
+	CertificateTrustRequest    = "certificate_trust_req"
+	CertificateTrustResponse   = "certificate_trust_res"
+	CapabilityHTTPAuth         = "http_auth"
+	CapabilityHookWorkspaces   = "hook_workspaces"
 
 	InputLeaseRequest  = "input_lease_req"
 	InputLeaseResponse = "input_lease_res"
@@ -49,7 +53,14 @@ type Activity struct {
 }
 
 type Envelope struct {
-	Position *browser.PagePosition `json:"position,omitempty"`
+	ChallengeID string                `json:"challenge_id,omitempty"`
+	Origin      string                `json:"origin,omitempty"`
+	ErrorCode   string                `json:"error_code,omitempty"`
+	Fingerprint string                `json:"fingerprint,omitempty"`
+	Subject     string                `json:"subject,omitempty"`
+	Issuer      string                `json:"issuer,omitempty"`
+	ExpiresAt   string                `json:"expires_at,omitempty"`
+	Position    *browser.PagePosition `json:"position,omitempty"`
 	*Activity
 	LeaseTimeoutMS  int64                           `json:"timeout_ms,omitempty"`
 	HookWorkspaces  []string                        `json:"hook_workspaces,omitzero"`
@@ -115,6 +126,8 @@ func (r *Relay) send(ctx context.Context, e Envelope) error {
 	return nil
 }
 
+func (r *Relay) supports(name string) bool { return slices.Contains(r.callbacks.Capabilities, name) }
+
 func (r *Relay) SetPolicy(ctx context.Context, p Policy) error {
 	r.mu.Lock()
 	if p.Version <= r.policy.Version || r.closed {
@@ -122,6 +135,11 @@ func (r *Relay) SetPolicy(ctx context.Context, p Policy) error {
 		return denied()
 	}
 	p.Hooks = slices.Clone(p.Hooks)
+	if r.supports(CapabilityHookWorkspaces) {
+		p.HookWorkspaces = slices.Clone(p.HookWorkspaces)
+	} else {
+		p.HookWorkspaces = nil
+	}
 	r.policy = p
 	r.mu.Unlock()
 	required := false
@@ -131,40 +149,11 @@ func (r *Relay) SetPolicy(ctx context.Context, p Policy) error {
 	return r.send(
 		ctx,
 		Envelope{
-			Type:          "nav_guard_policy",
-			PolicyVersion: p.Version,
-			Required:      &required,
-			TimeoutMS:     browser.HookChainDeadline(p.Hooks).Milliseconds(),
-		},
-	)
-}
-
-func (r *Relay) guard(ctx context.Context, e Envelope) error {
-	r.mu.Lock()
-	p := r.policy
-	r.mu.Unlock()
-	guardCtx, cancel := context.WithTimeout(ctx, browser.HookChainDeadline(p.Hooks))
-	defer cancel()
-	allow := false
-	if e.PolicyVersion == p.Version && r.callbacks.Guard != nil {
-		err := r.callbacks.Guard(guardCtx, e)
-		allow = err == nil
-		if errors.Is(err, context.DeadlineExceeded) || err == nil && guardCtx.Err() != nil {
-			allow = !slices.ContainsFunc(p.Hooks, func(h browser.NavigationHook) bool { return h.Required })
-		}
-	}
-	r.mu.Lock()
-	allow = allow && r.policy.Version == p.Version
-	r.mu.Unlock()
-	return r.send(
-		ctx,
-		Envelope{
-			Type:          "nav_guard_res",
-			TabID:         e.TabID,
-			DriverGen:     e.DriverGen,
-			RequestID:     e.RequestID,
-			PolicyVersion: p.Version,
-			Allow:         &allow,
+			Type:           "nav_guard_policy",
+			HookWorkspaces: p.HookWorkspaces,
+			PolicyVersion:  p.Version,
+			Required:       &required,
+			TimeoutMS:      browser.HookChainDeadline(p.Hooks).Milliseconds(),
 		},
 	)
 }
@@ -204,9 +193,24 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 		return nil
 	case "purge_ack":
 		return r.ack(ctx, e)
-	case "nav_guard_req", envelopeHumanInput, "detached", envelopeCDPReply, envelopeCDPEvent, "devtools",
-		envelopeFenceDrained, "shown", "load_failed", "viewer_size",
-		"input_activity", "dependent_window", "audible", "gesture", "page_open":
+	case CertificateError, CertificateTrustResponse, InputLeaseResponse,
+		InputLeaseLost,
+		HTTPAuthRequest,
+		"nav_guard_req",
+		envelopeHumanInput,
+		"detached",
+		envelopeCDPReply,
+		envelopeCDPEvent,
+		"devtools",
+		envelopeFenceDrained,
+		"shown",
+		"load_failed",
+		"viewer_size",
+		"input_activity",
+		"dependent_window",
+		"audible",
+		"gesture",
+		"page_open":
 		return r.handleGuest(ctx, e)
 	default:
 		return reject(browser.ErrorCodeInvalidRequest)
@@ -237,9 +241,27 @@ func (r *Relay) handleGuest(ctx context.Context, e Envelope) error {
 	}
 	e.DriverGen = d.generation
 	switch e.Type {
+	case InputLeaseResponse, InputLeaseLost:
+		defer r.mu.Unlock()
+		if !r.supports(CapabilityInputLease) {
+			return denied()
+		}
+		return d.leaseReplyLocked(e)
+	case HTTPAuthRequest:
+		return d.receiveAuthLocked(ctx, e)
+	case envelopeCDPEvent:
+		// A native challenge needs the app callback bound by http_auth_req.
+		if e.Method == "Fetch.authRequired" {
+			r.mu.Unlock()
+			return ErrStaleGuest
+		}
 	case "nav_guard_req":
+		queued := r.enqueueGuardLocked(ctx, e)
 		r.mu.Unlock()
-		return r.guard(ctx, e)
+		if !queued {
+			r.answerGuard(ctx, e, false)
+		}
+		return nil
 	case envelopeHumanInput:
 		// A late physical press must not advance the agent's epoch or cancel its commands.
 		if d.agentActive {
@@ -274,7 +296,8 @@ func (r *Relay) handleGuest(ctx context.Context, e Envelope) error {
 	if err != nil {
 		return err
 	}
-	if r.callbacks.Notify != nil && e.Type != envelopeCDPReply && e.Type != envelopeCDPEvent {
+	if r.callbacks.Notify != nil && e.Type != envelopeCDPReply && e.Type != envelopeCDPEvent &&
+		e.Type != CertificateTrustResponse {
 		r.callbacks.Notify(e)
 	}
 	return nil
@@ -294,9 +317,16 @@ func (d *Driver) handleLocked(e Envelope) error {
 			return nil
 		}
 		d.invalidateLocked()
-	case envelopeCDPReply:
+	case CertificateError:
+		if e.RequestID == "" || len(e.RequestID) > 256 || len(e.URL) > 8192 || len(e.Fingerprint) != 95 ||
+			len(e.Subject) > 4096 ||
+			len(e.Issuer) > 4096 {
+			return denied()
+		}
+	case envelopeCDPReply, CertificateTrustResponse:
 		pending := d.requests[e.RequestID]
-		if pending == nil {
+		if pending == nil || pending.certificate != (e.Type == CertificateTrustResponse) ||
+			pending.certificate && e.OK == nil {
 			return denied()
 		}
 		delete(d.requests, e.RequestID)

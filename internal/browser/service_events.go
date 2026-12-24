@@ -122,6 +122,18 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 		}
 	}
 	if sid == "" {
+		if t.snapshot().Runtime == RuntimeHeadless {
+			if err := t.driver.Call(
+				ctx,
+				sid,
+				0,
+				"Security.setOverrideCertificateErrors",
+				map[string]bool{"override": true},
+				nil,
+			); err != nil {
+				return err
+			}
+		}
 		if err := t.installPageEvents(ctx); err != nil {
 			return err
 		}
@@ -131,6 +143,8 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 
 func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) error {
 	switch e.Method {
+	case "Security.certificateError":
+		return t.certificateEvent(ctx, e)
 	case "Runtime.exceptionThrown", "Log.entryAdded", "Runtime.consoleAPICalled":
 		return t.consoleEvent(e)
 	case "Page.windowOpen", "Page.frameRequestedNavigation":

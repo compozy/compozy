@@ -150,16 +150,23 @@ func (d *browserDesktop) RefreshPolicy(ctx context.Context) error {
 }
 
 // A relay has one offline policy. Use the strictest rule across its active workspaces.
-func (s *browserRelaySession) currentPolicy() (int64, []browser.NavigationHook) {
-	if s.cfg.Policy == nil {
-		return 0, s.cfg.Hooks
-	}
+func (s *browserRelaySession) currentPolicy() (int64, []browser.NavigationHook, []string) {
 	s.mu.Lock()
 	workspaces := make(map[string]struct{}, len(s.tabs))
 	for _, b := range s.tabs {
 		workspaces[b.tab.WorkspaceID] = struct{}{}
 	}
 	s.mu.Unlock()
+	var matched []string
+	if slices.Contains(s.cfg.Capabilities, desktoprelay.CapabilityHookWorkspaces) {
+		matched = make([]string, 0, len(workspaces))
+	}
+	if s.cfg.Policy == nil {
+		if matched != nil && len(s.cfg.Hooks) > 0 {
+			matched = append(matched, slices.Sorted(maps.Keys(workspaces))...)
+		}
+		return 0, s.cfg.Hooks, matched
+	}
 	if len(workspaces) == 0 {
 		workspaces[""] = struct{}{}
 	}
@@ -168,10 +175,14 @@ func (s *browserRelaySession) currentPolicy() (int64, []browser.NavigationHook) 
 	for ws := range workspaces {
 		version, hook := s.cfg.Policy(s.cfg.ProfileID, ws)
 		revision = max(revision, version)
+		if matched != nil && ws != "" && hook != (browser.NavigationHook{}) {
+			matched = append(matched, ws)
+		}
 		combined.Required = combined.Required || hook.Required
 		combined.Timeout = max(combined.Timeout, hook.Timeout)
 	}
-	return revision, []browser.NavigationHook{combined}
+	slices.Sort(matched)
+	return revision, []browser.NavigationHook{combined}, matched
 }
 
 func (s *browserRelaySession) refreshPolicy(ctx context.Context) error {
@@ -182,11 +193,11 @@ func (s *browserRelaySession) refreshPolicy(ctx context.Context) error {
 		return nil
 	default:
 	}
-	revision, hooks := s.currentPolicy()
-	if revision == s.revision && slices.Equal(hooks, s.policy.Hooks) {
+	revision, hooks, matched := s.currentPolicy()
+	if revision == s.revision && slices.Equal(hooks, s.policy.Hooks) && slices.Equal(matched, s.policy.HookWorkspaces) {
 		return nil
 	}
-	next := desktoprelay.Policy{Version: s.policy.Version + 1, Hooks: hooks}
+	next := desktoprelay.Policy{Version: s.policy.Version + 1, Hooks: hooks, HookWorkspaces: matched}
 	if err := s.relay.SetPolicy(ctx, next); err != nil {
 		return err
 	}
@@ -219,13 +230,30 @@ func (d *browserDesktop) connect(ctx context.Context, s *browserRelaySession) er
 		return err
 	}
 	cb := desktoprelay.Callbacks{
+		Capabilities: cfg.Capabilities,
+		Workspace: func(id string, gen uint64) string {
+			if b := s.binding(id, gen); b != nil {
+				return b.tab.WorkspaceID
+			}
+			return ""
+		},
+		Preflight: func(ctx context.Context, e desktoprelay.Envelope) error {
+			if err := cfg.Guard.Check(
+				ctx,
+				browser.NavigationRequest{URL: e.URL, TopLevel: e.TopLevel},
+				nil,
+			); err != nil {
+				return err
+			}
+			return s.refreshPolicy(context.WithoutCancel(ctx))
+		},
 		Notify: s.notify,
 		Guard:  s.guard,
 		Ack: func(ctx context.Context, p desktoprelay.Purge) error {
 			return cfg.Acknowledge(ctx, p.ID, true)
 		},
 	}
-	s.revision, s.policy.Hooks = s.currentPolicy()
+	s.revision, s.policy.Hooks, s.policy.HookWorkspaces = s.currentPolicy()
 	s.policy.Version = 1
 	s.relay, err = d.hub.Connect(
 		ctx,
@@ -292,14 +320,10 @@ func (d *browserDesktop) Serve(
 		if err := json.Unmarshal(line, &frame); err != nil {
 			return err
 		}
-		if frame.Type == "nav_guard_req" {
-			if err := s.refreshPolicy(ctx); err != nil {
-				return err
-			}
-		}
 		if err := s.relay.Handle(ctx, line); err != nil {
 			if errors.Is(err, desktoprelay.ErrStaleGuest) ||
-				frame.Type == "cdp_reply" && errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
+				(frame.Type == "cdp_reply" || frame.Type == desktoprelay.CertificateTrustResponse) &&
+					errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
 				continue
 			}
 			return err
@@ -333,6 +357,10 @@ func (s *browserRelaySession) notify(e desktoprelay.Envelope) {
 		}
 	case relayInputActivity, relayDependentWindow, relayAudible, relayGesture, relayPageOpen:
 		if slices.Contains(s.cfg.Capabilities, activityCapability(e.Type)) {
+			s.queueNotice(e)
+		}
+	case desktoprelay.CertificateError:
+		if slices.Contains(s.cfg.Capabilities, desktoprelay.CapabilityCertificateTrust) {
 			s.queueNotice(e)
 		}
 	case "human_input", "devtools", "detached", relayViewerSize, "load_failed", "fence_drained":

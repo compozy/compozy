@@ -89,6 +89,9 @@ func configPathIsTrustRoot(path []string) bool {
 		toolSurfaceMCPServersKey, "autonomy":
 		return true
 	case browserConfigKey:
+		if len(path) == 2 && (path[1] == "stream_max_fps" || path[1] == "render_density") {
+			return false
+		}
 		return browserGlobalPath(path)
 	case toolSurfaceHooksKey:
 		return true

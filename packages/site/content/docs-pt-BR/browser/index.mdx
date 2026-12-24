@@ -131,8 +131,24 @@ compozy browser servers
 compozy browser open http://localhost:5173 --reveal
 ```
 
-Se a página não carregar, leia a mensagem acima de **Tentar novamente**.
-Por exemplo, se o servidor recusou a conexão, inicie o servidor e selecione **Tentar novamente**.
+Se um servidor local ainda não estiver em execução, o Navegador mostra **Aguardando** e o endereço do servidor.
+Inicie o servidor, e a página abre. O Navegador aguarda por 10 minutos. Selecione **Parar** para encerrar a espera antes.
+
+Se uma página não carregar, a área da página mostra a causa. Corrija a causa e selecione **Tentar novamente**.
+Se uma regra ou um hook bloquear a página, selecione **Voltar**.
+
+### Confie em um certificado local
+
+Uma página com certificado autoassinado mostra **Este certificado não é confiável**, com o site, o emissor, a validade e a impressão digital.
+
+1. Compare a impressão digital com o certificado do seu servidor.
+2. Selecione **Confiar e abrir**.
+
+A página carrega, e a próxima visita não pergunta. O Navegador pergunta de novo quando o certificado muda ou depois que você limpa o perfil de navegador.
+Em uma aba anônima, a confiança termina com a aba.
+
+Uma página transmitida pode confiar apenas em endereços locais, como `localhost`. Para outro host, selecione **Abrir neste computador**, se estiver disponível.
+Somente o operador pode confiar em um certificado. Um agente recebe `browser_operator_only`.
 
 Use a **Barra de dispositivos** para girar uma predefinição ou definir uma área de visualização personalizada. Pressione Cmd+F ou Ctrl+F para localizar texto.
 Ao restaurar uma aba persistente, o Navegador recupera a última URL, a área de visualização, o zoom e o esquema de cores.
@@ -159,8 +175,14 @@ O Navegador não exibe uma solicitação para essas ações. Ele as nega quando 
 Se um agente controla a aba, o Navegador transfere o controle para você antes de enviar sua resposta.
 Se o Navegador informar que a página mudou, selecione **Atualizar**. Confira a solicitação atual antes de responder.
 Na autenticação HTTP, confira o host no título da janela de login. Ele pode ser diferente do site no campo de endereço.
-Em **Este computador**, selecione **Abrir com transmissão** para abrir o endereço solicitado em uma nova aba anônima transmitida.
-Essa aba não compartilha cookies com a original. Para dispensar a solicitação, selecione **Cancelar**.
+Digite seu nome de usuário e sua senha e selecione **Entrar**. Se o site recusar os dados, a janela abre de novo.
+Selecione **Cancelar** para ver a página que o site mostra sem login.
+
+Em **Este computador**, um link, formulário ou script pode iniciar uma navegação que pergunta **Sair desta página?**. Se você selecionar **Sair**, a página pode continuar aberta.
+O Navegador então mostra "Agora você pode sair. Repita sua última ação na página." Repita a ação em até 30 segundos.
+O Navegador nunca reenvia um formulário por você.
+
+O login HTTP em **Este computador** exige um app para desktop atual. Com um app mais antigo, abra o endereço em uma aba transmitida.
 
 ## Salve ou dispense um download
 

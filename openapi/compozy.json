@@ -6565,6 +6565,37 @@
         },
         "type": "object"
       },
+      "CertificateDetails": {
+        "properties": {
+          "challenge_id": {
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "trustable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expires_at",
+          "fingerprint",
+          "issuer",
+          "subject",
+          "trustable"
+        ],
+        "type": "object"
+      },
       "ChainLocation": {
         "properties": {
           "next": {
@@ -36279,6 +36310,22 @@
         ],
         "type": "object"
       },
+      "ServerWait": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "since"
+        ],
+        "type": "object"
+      },
       "SessionActivityHealthPayload": {
         "properties": {
           "current_tool": {
@@ -51323,6 +51370,19 @@
       },
       "TabLoadError": {
         "properties": {
+          "certificate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CertificateDetails"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "code": {
             "description": "Both browser runtimes report the same network codes. Other failures use load_failed.",
             "enum": [
@@ -51616,6 +51676,19 @@
           },
           "viewport": {
             "$ref": "#/components/schemas/Viewport"
+          },
+          "waiting_for_server": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ServerWait"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "workspace_id": {
             "type": "string"
@@ -55171,6 +55244,40 @@
         "required": [
           "page",
           "triggers"
+        ],
+        "type": "object"
+      },
+      "TrustCertificateRequest": {
+        "properties": {
+          "challenge_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "challenge_id"
+        ],
+        "type": "object"
+      },
+      "TrustedCertificate": {
+        "properties": {
+          "error_code": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "tab_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error_code",
+          "fingerprint",
+          "origin",
+          "tab_id"
         ],
         "type": "object"
       },
@@ -116210,6 +116317,161 @@
           "workspaces"
         ],
         "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust": {
+      "post": {
+        "operationId": "browserTrustCertificate",
+        "parameters": [
+          {
+            "description": "Browser resource identifier",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Browser resource identifier",
+            "in": "path",
+            "name": "tab_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrustCertificateRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrustedCertificate"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          }
+        },
+        "summary": "Trust the current browser certificate",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
         "x-compozy-transports": [
           "http",
           "uds"

@@ -98,6 +98,7 @@ func (m *Manager) ServeDesktopRelay(ctx context.Context, a Actor, ticket string,
 	}
 	replace, ok := ctx.Value(relayReplacement{}).(bool)
 	return cfg.Desktop.Serve(ctx, DesktopConnection{
+		Guard:        m.cfg.Guard,
 		Capabilities: t.capabilities,
 		OperatorID:   a.ID, Restore: func(ctx context.Context) { m.restoreDesktop(ctx, a) },
 		ProfileID: t.profile, ClientID: t.client, ProductWCID: t.product, Replace: ok && replace,
@@ -169,6 +170,11 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 				return nil
 			}
 			return t.nativeViewerSize(ctx, w, h)
+		},
+		CertificateError: func(e DesktopCertificate) {
+			if m.currentPage(t) {
+				t.desktopCertificate(e)
+			}
 		},
 		LoadFailed: func(raw string, code int) {
 			if m.currentPage(t) {

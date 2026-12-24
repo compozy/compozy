@@ -9,6 +9,40 @@ import (
 	"strings"
 )
 
+// DeleteAgentParams carries the path, query, and header parameters.
+type DeleteAgentParams struct {
+	Name      string  `url:"name"`
+	Workspace *string `url:"workspace"`
+	Profile   *string `url:"profile"`
+}
+
+// DeleteAgent Durably delete one effective authored agent definition
+func (c *Client) DeleteAgent(ctx context.Context, params DeleteAgentParams) (*DeleteAgentResponse, error) {
+	path := "/api/agents/{name}"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.Workspace != nil {
+		query.Set("workspace", *params.Workspace)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out DeleteAgentResponse
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteAgentHeartbeatParams carries the path, query, and header parameters.
+type DeleteAgentHeartbeatParams struct {
+	Name    string  `url:"name"`
+	Profile *string `url:"profile"`
+}
+
 // DeleteAgentHeartbeat Delete HEARTBEAT.md through managed authoring
 func (c *Client) DeleteAgentHeartbeat(ctx context.Context, params DeleteAgentHeartbeatParams, body HeartbeatDeleteByPathRequest) (*HeartbeatMutationResponse, error) {
 	path := "/api/agents/{name}/heartbeat"
@@ -408,24 +442,4 @@ func (c *Client) DeleteSettingsMCPServer(ctx context.Context, params DeleteSetti
 // DeleteSettingsProviderParams carries the path, query, and header parameters.
 type DeleteSettingsProviderParams struct {
 	Name string `url:"name"`
-}
-
-// DeleteSettingsProvider Delete one settings-backed provider overlay
-func (c *Client) DeleteSettingsProvider(ctx context.Context, params DeleteSettingsProviderParams) (*SettingsApplyResponse, error) {
-	path := "/api/settings/providers/{name}"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	var out SettingsApplyResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteSubagentParams carries the path, query, and header parameters.
-type DeleteSubagentParams struct {
-	WorkspaceID  string  `url:"workspace_id"`
-	SubagentID   string  `url:"subagent_id"`
-	Processes    *string `url:"processes"`
-	WithChildren *bool   `url:"with_children"`
-	Profile      *string `url:"profile"`
 }

@@ -149,5 +149,27 @@ Only a streamed tab with visible viewers returns this field. Lists omit it.
 `viewers` counts visible viewers. Other fields describe the viewer with the highest send rate.
 `fps` measures sends over five seconds. `input_p95_ms` ends at the Chromium response. Neither measures client paint.
 
+User setting `browser.stream_max_fps` accepts 1–60 (default 30). It applies immediately to local viewers.
+Remote viewers use `browser.remote.max_fps` (default 30). An explicit limit of 15 stays at 15.
+
 User setting `browser.render_density` accepts 1 or 2 (default). It applies at the next Chromium process start.
 At 100% zoom, the stream uses up to 16,777,216 pixels. Check `stream.backlogged` for a viewer that lacks credit.
+
+### Local server and certificate failures
+
+A refused loopback connection sets `waiting_for_server`. The tab checks the port each second for up to ten minutes.
+Use Stop with the current navigation ID to cancel. Do not issue repeated reloads.
+For a certificate failure, show the operator the origin, error and SHA-256 fingerprint from `load_error.certificate`.
+Only the operator can use `compozy browser trust-certificate <tab-id> --challenge <challenge-id>`.
+The HTTP and UDS operation is `POST /api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust` with `challenge_id`.
+A changed challenge returns 409. Read the page again. Never reuse a previous decision.
+A streamed page accepts only loopback origins. The daemon reads a separate TLS connection before each use.
+The desktop app stores native decisions. If the relay loses the answer, read the tab before another attempt.
+
+## Native input and dialogs
+
+A native action waits for a two-second pause in operator input outside the page.
+For `browser_operator_typing`, retry only if `retryable` is true. Inspect the page after any possible effect.
+Ask the operator to answer HTTP sign-in requests. Never request credentials in chat.
+After **Leave**, wait for navigation if `leave` is `continued`. For `repeat_action`, repeat the original gesture within 30 seconds.
+A protected port always requires a daemon decision. A workspace navigation hook also requires a decision for each resource.

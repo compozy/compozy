@@ -3145,7 +3145,7 @@ func TestServiceRuntime(t *testing.T) {
 		}{
 			{"", nil},
 			{"future_only", nil},
-			{"page_position", []string{"page_position"}},
+			{"page_position", []string{"page_position"}}, {"certificate_trust", []string{"certificate_trust"}},
 			{"input_lease,page_dialogs,http_auth,hook_workspaces", []string{"input_lease", "page_dialogs", "http_auth", "hook_workspaces"}},
 			{"input_activity, dependent_window, input_activity, unknown", []string{"input_activity", "dependent_window"}},
 		} {
@@ -3157,7 +3157,7 @@ func TestServiceRuntime(t *testing.T) {
 			requireOK(t, err)
 			result := value.(RelayTicketResult)
 			want := []string{"input_activity", dependentWindow, "page_open", "gesture", "audio_state",
-				"input_lease", "page_dialogs", "http_auth", "hook_workspaces", "page_position"}
+				"input_lease", "page_dialogs", "http_auth", "hook_workspaces", "page_position", "certificate_trust"}
 			if tc.header == "" {
 				want = nil
 			}
@@ -3535,7 +3535,16 @@ func TestPositionRecovery(t *testing.T) {
 		requireOK(t, err)
 		tab.mu.Lock()
 		tab.info.URL = "https://example.test/first"
-		tab.nav.history.restore(&PagePosition{Entries: []HistoryEntry{{URL: "https://example.test/"}, {URL: tab.info.URL}, {URL: "https://example.test/second"}}, Index: 1})
+		tab.nav.history.restore(
+			&PagePosition{
+				Entries: []HistoryEntry{
+					{URL: "https://example.test/"},
+					{URL: tab.info.URL},
+					{URL: "https://example.test/second"},
+				},
+				Index: 1,
+			},
+		)
 		tab.mu.Unlock()
 		requireOK(t, m.persist(ctx, tab, saveNavigation))
 		for _, closed := range []bool{false, true} {

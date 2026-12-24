@@ -58,6 +58,7 @@
     "limits": {
         "max_buffered_bytes": 8388608,
         "max_in_flight": 6,
+        "max_in_flight_wide": 16,
         "still_delay_ms": 200,
         "motion_scale": 0.5
     }

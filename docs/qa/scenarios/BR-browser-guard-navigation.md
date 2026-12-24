@@ -79,4 +79,11 @@ Integrated Browser · S10 · US-017 · IT-017
     After `idle_tab_timeout`, list the tabs. Verify that the same ID has state `dormant`.
     Check that the journal has no `close` entry for this tab.
 
+On a native page, count guard requests for one document with 500 resources on an unprotected port.
+
+1. Remove the workspace hook. Expect one document check. Add a hook in another workspace. Expect the same count.
+2. Add an optional hook in this workspace. Expect 501 checks. Repeat with a required hook.
+3. Block eight hooks. Request a protected origin and its blob URL. Verify denial before any hook returns.
+4. Change the policy. Release the hooks. Confirm that all old decisions fail.
+
 2026-12-19 · Local scope. Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay.

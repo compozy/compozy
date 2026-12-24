@@ -1,4 +1,6 @@
 {
+    "Trusted %s.": "Certificado de %s aceito.",
+    "Trusted %s for the browser profile %q.": "Certificado de %s aceito para o perfil de navegador %q.",
     ".env Diagnostics": "Diagnóstico do .env",
     ".env Path": "Caminho do .env",
     ".env Repaired": ".env reparado",

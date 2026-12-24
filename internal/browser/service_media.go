@@ -243,7 +243,7 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 		dialog = &Dialog{Type: "http_auth", Message: t.values.Scrub(p.Request.URL)}
 	}
 	t.mu.Lock()
-	if t.info.PendingDialog != nil && auth != "" {
+	if t.info.PendingDialog != nil && auth != "" && t.media.answering != t.info.PendingDialog {
 		t.mu.Unlock()
 		return true, t.driver.Call(
 			ctx,
@@ -303,7 +303,17 @@ func (t *liveTab) broadcastDialog(opening bool) {
 	}
 }
 
-func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answer DialogAnswer) (err error) {
+func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answer DialogAnswer) error {
+	return t.submitDialog(ctx, a, epoch, answer, &dialogResult{})
+}
+
+func (t *liveTab) submitDialog(
+	ctx context.Context,
+	a Actor,
+	epoch uint64,
+	answer DialogAnswer,
+	result *dialogResult,
+) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -311,10 +321,14 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 	dialog, sid, auth := t.info.PendingDialog, t.media.dialogSession, t.media.authRequest
 	releases := slices.Clone(t.media.dialogReleases)
 	identified := answer.DialogID != "" || answer.DocumentGen != 0
-	if dialog == nil || t.media.answering == dialog ||
+	if dialog == nil || t.media.answering == dialog || auth != "" && !identified ||
 		identified && (answer.DialogID != dialog.DialogID || answer.DocumentGen != dialog.DocumentGen) {
 		t.mu.Unlock()
 		return staleRef()
+	}
+	if auth != "" && (a.Kind != ActorHuman || !a.IsOperator) {
+		t.mu.Unlock()
+		return failure(ErrorCodeOperatorOnly, "Only the operator can answer an HTTP sign-in request.")
 	}
 	if err := HandleDialog(a, *dialog, answer); err != nil {
 		t.mu.Unlock()
@@ -332,9 +346,10 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 		}
 	}()
 	if auth == "" {
-		if err := t.answerPageDialog(ctx, sid, epoch, answer, releases); err != nil {
+		if err := t.answerPageDialog(ctx, sid, epoch, answer, releases, result); err != nil {
 			return err
 		}
+		result.Leave = t.leaveResult(dialog, answer, result.Leave)
 		t.finishDialogAnswer(dialog)
 		return nil
 	}
@@ -345,6 +360,7 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 			"username":    answer.Username,
 			"password":    answer.Password,
 		}
+		t.values.Register(answer.Username)
 		t.values.Register(answer.Password)
 	}
 	if err := t.driver.Call(
@@ -355,7 +371,7 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 		map[string]any{fieldRequestID: auth, "authChallengeResponse": response},
 		nil,
 	); err != nil {
-		return err
+		return failure(ErrorCodeInvalidRequest, "The browser could not answer the sign-in request.")
 	}
 	t.finishDialogAnswer(dialog)
 	return nil
@@ -378,7 +394,7 @@ func (t *liveTab) finishDialogAnswer(dialog *Dialog) {
 		}
 	}
 	t.unlockAndNotifyInputWait(wasWaiting)
-	if resume {
+	if resume || dialog.Type == "http_auth" {
 		t.broadcastDialog(false)
 	}
 }

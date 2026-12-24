@@ -190,6 +190,11 @@ func (t *liveTab) navigationResult(
 		result.URL = t.values.Scrub(r.URL)
 		t.mu.Lock()
 		if t.info.NavigationID == revision {
+			if t.nav.retryURL != "" && t.info.LoadError != nil {
+				result.URL = t.nav.retryURL
+				t.mu.Unlock()
+				return result, nil
+			}
 			if result.URL == "" {
 				result.URL = t.info.URL
 			}
@@ -260,6 +265,10 @@ func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
 }
 
 type tabNavigation struct {
+	certificates    tabCertificates
+	wait            *serverRetry
+	waited          uint64
+	retrySince      time.Time
 	history         tabHistory
 	loader          string
 	attempt         *navigationAttempt
@@ -306,6 +315,21 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 		t.mu.Unlock()
 		return 0, err
 	}
+	if challenge, ok := ctx.Value(certificateRetry{}).(*certificateChallenge); ok &&
+		!challenge.currentLocked(t, challenge.details.ChallengeID) {
+		t.mu.Unlock()
+		return 0, errReplacedNavigation
+	}
+	t.nav.certificates.challenge = nil
+	t.nav.retrySince = time.Time{}
+	if w, ok := ctx.Value(retryKey{}).(*serverRetry); ok {
+		if !w.currentLocked(t) {
+			t.mu.Unlock()
+			return 0, errReplacedNavigation
+		}
+		t.nav.retrySince = w.since
+		t.endServerWaitLocked("connected")
+	}
 	t.info.NavigationID++
 	if n := attemptFor(ctx); n != nil {
 		n.revision = t.info.NavigationID
@@ -323,6 +347,8 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 
 func (t *liveTab) startFrameLocked() {
 	if !t.nav.awaitingStart {
+		t.nav.certificates.challenge = nil
+		t.nav.retrySince = time.Time{}
 		t.info.NavigationID++
 	}
 	t.nav.awaitingStart = false
@@ -337,54 +363,6 @@ func (t *liveTab) finishNavigation(id uint64, complete bool) {
 		t.info.Loading = false
 		t.nav.awaitingStart = false
 	}
-}
-
-// Stop cannot wait in the mutation queue behind the navigation that it must interrupt.
-func (t *liveTab) stopNavigation(ctx context.Context, a Actor, r NavigateRequest) (NavigateResult, error) {
-	var result NavigateResult
-	if r.NavigationID == 0 || r.URL != "" || r.Reload || r.Readiness != "" {
-		return result, invalidAction()
-	}
-	if err := t.nav.command.LockContext(ctx); err != nil {
-		return result, err
-	}
-	defer t.nav.command.Unlock()
-	c := t.control
-	c.mu.Lock()
-	allowed := (c.owns(a) || a.Kind == ActorHuman && c.state.Owner == Unclaimed) &&
-		!c.state.Draining && !c.state.DevTools && !c.state.Annotating
-	epoch := c.state.Epoch
-	c.mu.Unlock()
-	if !allowed {
-		return result, controlLost()
-	}
-	view := t.snapshot()
-	if view.NavigationID != r.NavigationID {
-		return result, staleRef()
-	}
-	result = NavigateResult{TabID: t.id, URL: view.URL, Title: view.Title}
-	if !view.Loading {
-		return result, nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	if err := t.driver.Call(ctx, "", epoch, "Page.stopLoading", nil, nil); err != nil {
-		return result, driverError(err)
-	}
-	t.mu.Lock()
-	if t.info.NavigationID == r.NavigationID {
-		if n := t.nav.attempt; n != nil {
-			n.cancel(errReplacedNavigation)
-			t.nav.attempt = nil
-		}
-		t.info.NavigationID++
-		t.nav.documentRequest = ""
-		t.info.Loading = false
-		t.nav.awaitingStart = false
-	}
-	t.mu.Unlock()
-	t.notifyNavigation()
-	return result, nil
 }
 
 func (t *liveTab) queueMetadata() {
@@ -463,6 +441,7 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 			t.info.FaviconURL = ""
 			t.nav.trackVisit(!strings.HasPrefix(p.Frame.URL, chromeErrorPrefix))
 			if t.nav.pendingVisit {
+				t.nav.certificates.challenge = nil
 				t.info.URL = t.values.Scrub(p.Frame.URL)
 				t.info.LoadError = nil
 				t.nav.retryURL = ""
@@ -481,6 +460,7 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 			}
 			t.info.URL = t.values.Scrub(p.URL)
 			t.nav.trackVisit(true)
+			t.nav.certificates.challenge = nil
 			t.info.LoadError = nil
 			t.nav.retryURL = ""
 			t.queueMetadata()

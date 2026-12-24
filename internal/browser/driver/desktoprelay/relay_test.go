@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -88,18 +89,298 @@ func attach(t *testing.T, r *Relay, s *testSocket) *Driver {
 
 func TestRelay(t *testing.T) {
 	t.Parallel()
+	t.Run("Should require the matching certificate answer and flag a lost reply", func(t *testing.T) {
+		t.Parallel()
+		r, s := connect(t, &Hub{})
+		d := attach(t, r, s)
+		key := browser.TrustedCertificate{
+			TabID:       "tab",
+			Origin:      "https://localhost",
+			ErrorCode:   "net::ERR_CERT_AUTHORITY_INVALID",
+			Fingerprint: "fixture",
+		}
+		done := make(chan error, 1)
+		for _, lostAnswer := range []bool{false, true} {
+			go func() { done <- d.TrustCertificate(t.Context(), "app-id", key) }()
+			req := <-s.frames
+			if req.Type != CertificateTrustRequest || req.ChallengeID != "app-id" || req.Origin != key.Origin ||
+				req.Fingerprint != key.Fingerprint ||
+				req.ErrorCode != key.ErrorCode {
+				t.Fatal(req)
+			}
+			if lostAnswer {
+				must(t, r.Close())
+				e, ok := errors.AsType[*browser.Error](<-done)
+				if !ok || e.Code != browser.ErrorCodeDesktopUnavailable || e.EffectMayHaveCommitted == nil ||
+					!*e.EffectMayHaveCommitted {
+					t.Fatal(e)
+				}
+				return
+			}
+			reply := Envelope{
+				TabID:     req.TabID,
+				DriverGen: req.DriverGen,
+				RequestID: req.RequestID,
+				Type:      envelopeCDPReply,
+				OK:        new(true),
+			}
+			if err := send(t, r, reply); err == nil {
+				t.Fatal("CDP reply completed a trust decision")
+			}
+			reply.Type = CertificateTrustResponse
+			must(t, send(t, r, reply))
+			must(t, <-done)
+		}
+	})
+	t.Run("Should isolate a slow destination check and deny its late success", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r, s := connect(t, &Hub{})
+			attach(t, r, s)
+			must(t, r.Register(TabBinding{"other", "jar", 7, 1}))
+			must(t, send(t, r, Envelope{Type: "authorize_tab_req", TabID: "other", ProductWCID: 7}))
+			grant := <-s.frames
+			grant.Type, grant.GuestWCID = "attached", 9
+			must(t, send(t, r, grant))
+			r.callbacks.Preflight = func(ctx context.Context, e Envelope) error {
+				if e.TabID == "tab" {
+					<-ctx.Done()
+				}
+				return nil
+			}
+			start := time.Now()
+			for _, tab := range []string{"tab", "other"} {
+				must(
+					t,
+					send(
+						t,
+						r,
+						Envelope{Type: "nav_guard_req", TabID: tab, DriverGen: 1, RequestID: tab, PolicyVersion: 1},
+					),
+				)
+				synctest.Wait()
+			}
+			if f := <-s.frames; f.TabID != "other" || f.Allow == nil || !*f.Allow || time.Since(start) != 0 {
+				t.Fatal(f)
+			}
+			if f := <-s.frames; f.TabID != "tab" || f.Allow == nil || *f.Allow ||
+				time.Since(start) != preflightTimeout {
+				t.Fatal(f)
+			}
+		})
+	})
+	t.Run("Should deny excess guard requests without disconnecting the relay", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r, s := connect(t, &Hub{})
+			attach(t, r, s)
+			r.callbacks.Preflight = func(ctx context.Context, _ Envelope) error { <-ctx.Done(); return ctx.Err() }
+			req := Envelope{Type: "nav_guard_req", TabID: "tab", DriverGen: 1, RequestID: "active", PolicyVersion: 1}
+			must(t, send(t, r, req))
+			for i := range maxWaitingGuards {
+				req.RequestID = strconv.Itoa(i)
+				must(t, send(t, r, req))
+			}
+			req.RequestID = "excess"
+			must(t, send(t, r, req))
+			if f := <-s.frames; f.RequestID != "excess" || f.Allow == nil || *f.Allow || s.closed {
+				t.Fatal(f)
+			}
+			if _, err := r.Driver("tab"); err != nil {
+				t.Fatal(err)
+			}
+			must(t, r.Close())
+		})
+	})
 	t.Run("Should send saved entries only in a negotiated attach grant", func(t *testing.T) {
 		t.Parallel()
 		r, s := connect(t, &Hub{})
 		p := &browser.PagePosition{Entries: []browser.HistoryEntry{{URL: "https://example.test"}}, ScrollY: 800}
 		for i, position := range []*browser.PagePosition{nil, p} {
 			tab := []string{"old", "new"}[i]
-			must(t, r.RegisterPosition(TabBinding{TabID: tab, Partition: "jar", ProductWCID: 7, DriverGen: 1}, position))
+			must(
+				t,
+				r.RegisterPosition(TabBinding{TabID: tab, Partition: "jar", ProductWCID: 7, DriverGen: 1}, position),
+			)
 			must(t, send(t, r, Envelope{Type: "authorize_tab_req", TabID: tab, ProductWCID: 7}))
 			grant := <-s.frames
-			if (grant.Position == nil) != (position == nil) || position != nil && (grant.Position.ScrollY != 800 || len(grant.Position.Entries) != 1) {
+			if (grant.Position == nil) != (position == nil) ||
+				position != nil && (grant.Position.ScrollY != 800 || len(grant.Position.Entries) != 1) {
 				t.Fatal(grant)
 			}
+		}
+	})
+
+	t.Run("Should use the original CDP path without negotiated capabilities", func(t *testing.T) {
+		t.Parallel()
+		r, s := connect(t, &Hub{})
+		driver := attach(t, r, s)
+		events, err := driver.SubscribeEvents(t.Context())
+		must(t, err)
+		err = send(t, r, Envelope{Type: envelopeCDPEvent, TabID: "tab", DriverGen: 1, Method: "Fetch.authRequired"})
+		if !errors.Is(err, ErrStaleGuest) || len(events) != 0 {
+			t.Fatal("An unnegotiated sign-in reached the page.")
+		}
+		done := make(chan error, 1)
+		go func() {
+			done <- driver.WithInputLease(t.Context(), 1, func(ctx context.Context) error {
+				return driver.Call(ctx, "", 1, "Input.insertText", nil, nil)
+			})
+		}()
+		frame := <-s.frames
+		if frame.Type != "cdp_call" {
+			t.Fatal(frame.Type)
+		}
+		frame.Type = envelopeCDPReply
+		must(t, send(t, r, frame))
+		must(t, <-done)
+		if len(s.frames) != 0 || s.closed {
+			t.Fatal("The old app received an extra message or lost its relay.")
+		}
+	})
+	t.Run("Should stop input before dispatch or between commands when the lease ends", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name, first string
+			code        browser.ErrorCode
+		}{
+			{"refusal", "", browser.ErrorCodeOperatorTyping},
+			{"fill", "Runtime.evaluate", browser.ErrorCodeOperatorTyping},
+			{"press", "Input.dispatchKeyEvent", browser.ErrorCodeOperatorTyping},
+			{"expiry", "Input.dispatchKeyEvent", browser.ErrorCodeTimeout},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					r, s := connect(t, &Hub{})
+					r.callbacks.Capabilities = []string{CapabilityInputLease}
+					driver := attach(t, r, s)
+					done := make(chan error, 1)
+					go func() {
+						done <- driver.WithInputLease(t.Context(), 1, func(ctx context.Context) error {
+							if err := driver.Call(ctx, "", 1, tc.first, nil, nil); err != nil {
+								return err
+							}
+							<-ctx.Done()
+							return driver.Call(ctx, "", 1, "Input.insertText", nil, nil)
+						})
+					}()
+					request := <-s.frames
+					if request.Type != InputLeaseRequest || request.RequestID == "" || request.LeaseTimeoutMS <= 0 {
+						t.Fatal(request)
+					}
+					granted := tc.first != ""
+					request.Type, request.OK = InputLeaseResponse, &granted
+					if !granted {
+						request.Reason = "operator_typing"
+					}
+					must(t, send(t, r, request))
+					if granted {
+						first := <-s.frames
+						if first.Method != tc.first {
+							t.Fatal(first.Method)
+						}
+						first.Type = envelopeCDPReply
+						must(t, send(t, r, first))
+						synctest.Wait()
+						if tc.name == "expiry" {
+							time.Sleep(5 * time.Second)
+						} else {
+							request.Type, request.Reason = InputLeaseLost, "operator_typing"
+							must(t, send(t, r, request))
+						}
+					}
+					failure, ok := errors.AsType[*browser.Error](<-done)
+					if !ok || failure.Code != tc.code || failure.Retryable == nil || *failure.Retryable == granted ||
+						failure.EffectMayHaveCommitted == nil ||
+						*failure.EffectMayHaveCommitted != granted {
+						t.Fatal(failure)
+					}
+					if end := <-s.frames; end.Type != InputLeaseEnd || end.RequestID != request.RequestID ||
+						len(s.frames) != 0 {
+						t.Fatal(end)
+					}
+				})
+			})
+		}
+	})
+	t.Run("Should cancel a lease wait on transfer, tab close or cancellation", func(t *testing.T) {
+		t.Parallel()
+		for _, reason := range []string{"transfer", "close", "cancel"} {
+			t.Run(reason, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					r, s := connect(t, &Hub{})
+					r.callbacks.Capabilities = []string{CapabilityInputLease}
+					driver := attach(t, r, s)
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					done := make(chan error, 1)
+					go func() { done <- driver.WithInputLease(ctx, 1, func(context.Context) error { return nil }) }()
+					if request := <-s.frames; request.Type != InputLeaseRequest {
+						t.Fatal(request.Type)
+					}
+					switch reason {
+					case "cancel":
+						cancel()
+					case "close":
+						must(t, driver.Close(ctx))
+					case "transfer":
+						drained := make(chan error, 1)
+						go func() { drained <- driver.FenceTakeover(ctx, 2) }()
+						frame := <-s.frames
+						if frame.Type == InputLeaseEnd {
+							frame = <-s.frames
+						}
+						if frame.Type != "fence_drain" {
+							t.Fatal(frame.Type)
+						}
+						frame.Type = envelopeFenceDrained
+						must(t, send(t, r, frame))
+						must(t, <-drained)
+					}
+					if err := <-done; err == nil {
+						t.Fatal("The lease was granted.")
+					}
+				})
+			})
+		}
+	})
+	t.Run("Should bind one HTTP sign-in answer to its native challenge", func(t *testing.T) {
+		t.Parallel()
+		r, s := connect(t, &Hub{})
+		r.callbacks.Capabilities = []string{CapabilityHTTPAuth}
+		driver := attach(t, r, s)
+		events, err := driver.SubscribeEvents(t.Context())
+		must(t, err)
+		request := Envelope{
+			Type:      HTTPAuthRequest,
+			TabID:     "tab",
+			DriverGen: 1,
+			RequestID: "auth",
+			URL:       "https://example.org",
+		}
+		must(t, send(t, r, request))
+		must(t, send(t, r, request))
+		if event := <-events; event.Method != "Fetch.authRequired" || len(events) != 0 {
+			t.Fatal(event.Method)
+		}
+		params := map[string]any{
+			"requestId": "auth",
+			"authChallengeResponse": map[string]string{
+				"response": "ProvideCredentials",
+				"username": "test",
+				"password": "fixture",
+			},
+		}
+		must(t, driver.Call(t.Context(), "", 1, "Fetch.continueWithAuth", params, nil))
+		if reply := <-s.frames; reply.Type != HTTPAuthResponse || reply.RequestID != "auth" || reply.Accept == nil ||
+			!*reply.Accept ||
+			reply.Username != "test" ||
+			reply.Password != "fixture" {
+			t.Fatal("The answer did not match the challenge.")
+		}
+		err = driver.Call(t.Context(), "", 1, "Fetch.continueWithAuth", params, nil)
+		if !errors.Is(err, &browser.Error{Code: browser.ErrorCodeStaleRef}) || len(s.frames) != 0 {
+			t.Fatal("The relay reused the answer.")
 		}
 	})
 	t.Run("Should preserve optional relay fields and explicit negative answers", func(t *testing.T) {
