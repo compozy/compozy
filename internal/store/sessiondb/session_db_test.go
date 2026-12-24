@@ -3350,6 +3350,70 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct{ name, damage string }{
+		{"a missing part", `UPDATE transcript_entries SET part_count=part_count+1 WHERE kind='assistant'`},
+		{"text without a header", `DELETE FROM transcript_entry_parts WHERE part_index=1 AND field=0`},
+		{"an invalid header", `UPDATE transcript_entry_parts SET content='{broken' WHERE part_index=1 AND field=0`},
+	} {
+		t.Run("Should report projection corruption for a reply with "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			const sessionID = "sess-outline-corrupt-reply"
+			db := openTestSessionDB(t, sessionID)
+			// The first part fills the preview, and the damage is in the second part.
+			for _, event := range []acp.AgentEvent{
+				{Type: acp.EventTypeUserMessage, Text: "question"},
+				{Type: acp.EventTypeAgentMessage, Text: strings.Repeat("a", 400)},
+				{Type: acp.EventTypeThought, Text: "hidden reasoning"},
+				{Type: acp.EventTypeAgentMessage, Text: "end"},
+			} {
+				event.SessionID, event.TurnID = sessionID, "turn"
+				event.Timestamp = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+				if err := db.Record(ctx, canonicalStoreEvent(t, event, "coder")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result, err := db.db.ExecContext(ctx, tc.damage)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if changed, err := result.RowsAffected(); err != nil || changed != 1 {
+				t.Fatalf("damaged rows = %d, %v, want 1", changed, err)
+			}
+			if outline, err := db.TranscriptOutline(ctx); !errors.Is(err, transcript.ErrProjectionCorrupt) {
+				t.Fatalf("TranscriptOutline() = %#v, %v, want ErrProjectionCorrupt", outline, err)
+			}
+		})
+	}
+
+	t.Run("Should keep the previews of the newest replies at the cache bound", func(t *testing.T) {
+		t.Parallel()
+		key := func(reply int) string { return fmt.Sprintf("reply-%d", reply) }
+		const replies = maxCachedOutlinePreviews + 2
+		known := make(map[string]outlinePreview, replies)
+		for reply := range replies {
+			known[key(reply)] = outlinePreview{updatedSequence: 1, text: key(reply)}
+		}
+		var cache outlinePreviewCache
+		cache.current.Store(&outlinePreviewSet{generation: 1, replies: known})
+		pass := cache.begin(1)
+		for reply := range replies {
+			if text, err := pass.reply(testutil.Context(t), nil, key(reply), 1); err != nil || text != key(reply) {
+				t.Fatalf("reply(%d) = %q, %v", reply, text, err)
+			}
+		}
+		cache.publish(pass)
+		held := cache.current.Load().replies
+		if len(held) != maxCachedOutlinePreviews {
+			t.Fatalf("held previews = %d, want %d", len(held), maxCachedOutlinePreviews)
+		}
+		for reply := range replies {
+			if _, ok := held[key(reply)]; ok != (reply >= 2) {
+				t.Fatalf("held preview of reply %d = %t", reply, ok)
+			}
+		}
+	})
+
 	t.Run("Should preview replies exactly as their decoded text", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)

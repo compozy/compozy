@@ -2,10 +2,8 @@ package sessiondb
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -17,8 +15,8 @@ import (
 
 const (
 	outlinePreviewRunes = 160
-	// maxCachedOutlinePreviews bounds the retained previews of one database handle.
-	// Replies past the bound are read again on each outline.
+	// maxCachedOutlinePreviews bounds the retained previews of one database handle. The newest
+	// replies stay, because they change most. Older replies are read again on each outline.
 	maxCachedOutlinePreviews = 2048
 	// outlineTextChunkPage is the number of stored text chunks in one preview read.
 	outlineTextChunkPage = 64
@@ -49,6 +47,8 @@ type outlinePreviewCache struct {
 type outlinePreviewPass struct {
 	known map[string]outlinePreview
 	next  outlinePreviewSet
+	// order holds the keys of next from the oldest reply to the newest.
+	order []string
 }
 
 func (c *outlinePreviewCache) begin(generation int64) *outlinePreviewPass {
@@ -75,41 +75,96 @@ func (p *outlinePreviewPass) reply(
 		}
 		preview = outlinePreview{updatedSequence: updatedSequence, text: text}
 	}
-	if len(p.next.replies) < maxCachedOutlinePreviews {
-		p.next.replies[key] = preview
+	if _, held := p.next.replies[key]; !held {
+		if len(p.order) == maxCachedOutlinePreviews {
+			delete(p.next.replies, p.order[0])
+			p.order = p.order[1:]
+		}
+		p.order = append(p.order, key)
 	}
+	p.next.replies[key] = preview
 	return preview.text, nil
 }
 
 // readReplyPreview returns the same preview as the decoded reply without its tool payloads.
 func readReplyPreview(ctx context.Context, queries *sqlcgen.Queries, key string) (string, error) {
-	count, err := queries.GetTranscriptEntryPartCount(ctx, key)
+	row, err := queries.GetTranscriptEntryMessage(ctx, key)
 	if err != nil {
-		return "", fmt.Errorf("store: read reply %q part count: %w", key, err)
+		return "", fmt.Errorf("store: read reply %q: %w", key, err)
 	}
-	if count == 0 {
-		return readInlineReplyPreview(ctx, queries, key)
+	if !row.MessageJson.Valid {
+		return "", fmt.Errorf("%w: missing transcript message %q", transcript.ErrProjectionCorrupt, key)
+	}
+	// An older projection stored the complete reply in this document.
+	var message struct {
+		Parts []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"parts"`
+	}
+	if err := jsonv2.Unmarshal([]byte(row.MessageJson.String), &message, json.DefaultOptionsV1()); err != nil {
+		return "", fmt.Errorf("%w: decode message %q: %v", transcript.ErrProjectionCorrupt, key, err)
 	}
 	var parts []transcript.UIMessagePart
-	for index := int64(-1); ; {
-		index, err = queries.NextTranscriptEntryTextPart(ctx, sqlcgen.NextTranscriptEntryTextPartParams{
-			EntryKey: key, AfterPart: index, HeaderField: partHeaderField,
-		})
-		if errors.Is(err, sql.ErrNoRows) {
-			return replyPreview(parts), nil
+	if row.PartCount == 0 {
+		for _, part := range message.Parts {
+			if part.Type == uiTextPartType {
+				parts = append(parts, transcript.UIMessagePart{Type: part.Type, Text: part.Text})
+			}
 		}
-		if err != nil {
-			return "", fmt.Errorf("store: find reply %q text: %w", key, err)
-		}
+		return replyPreview(parts), nil
+	}
+	indexes, err := replyTextParts(ctx, queries, key, row.PartCount)
+	if err != nil {
+		return "", err
+	}
+	for _, index := range indexes {
 		var settled bool
 		parts, settled, err = appendReplyText(ctx, queries, key, index, parts)
 		if err != nil {
 			return "", err
 		}
 		if settled {
-			return replyPreview(parts), nil
+			break
 		}
 	}
+	return replyPreview(parts), nil
+}
+
+// replyTextParts returns the text parts of one reply. It proves that each stored part has a header,
+// so a damaged reply is an error and not a shorter preview.
+func replyTextParts(ctx context.Context, queries *sqlcgen.Queries, key string, count int64) ([]int64, error) {
+	rows, err := queries.ListTranscriptEntryPartHeaders(ctx, sqlcgen.ListTranscriptEntryPartHeadersParams{
+		EntryKey: key, HeaderField: partHeaderField,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: read reply %q part headers: %w", key, err)
+	}
+	if int64(len(rows)) != count {
+		return nil, fmt.Errorf(
+			"%w: reply %q has %d parts, expected %d", transcript.ErrProjectionCorrupt, key, len(rows), count,
+		)
+	}
+	var indexes []int64
+	for position, row := range rows {
+		if row.PartIndex != int64(position) || row.Header == "" {
+			return nil, fmt.Errorf(
+				"%w: reply %q has no header for part %d", transcript.ErrProjectionCorrupt, key, position,
+			)
+		}
+		var header struct {
+			Type string `json:"type"`
+		}
+		if err := jsonv2.Unmarshal([]byte(row.Header), &header, json.DefaultOptionsV1()); err != nil {
+			return nil, fmt.Errorf(
+				"%w: decode reply %q part %d: %v", transcript.ErrProjectionCorrupt, key, position, err,
+			)
+		}
+		if header.Type == uiTextPartType {
+			indexes = append(indexes, row.PartIndex)
+		}
+	}
+	return indexes, nil
 }
 
 // appendReplyText adds one text part and stops as soon as later text cannot change the preview.
@@ -143,30 +198,6 @@ func appendReplyText(
 
 func replyPreview(parts []transcript.UIMessagePart) string {
 	return navigationPreview(transcript.UIMessageText(transcript.UIMessage{Parts: parts}), outlinePreviewRunes)
-}
-
-// readInlineReplyPreview reads a reply that an older projection stored as one JSON document.
-func readInlineReplyPreview(ctx context.Context, queries *sqlcgen.Queries, key string) (string, error) {
-	raw, err := queries.GetTranscriptEntryMessage(ctx, key)
-	if err != nil {
-		return "", fmt.Errorf("store: read reply %q: %w", key, err)
-	}
-	var message struct {
-		Parts []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"parts"`
-	}
-	if err := jsonv2.Unmarshal([]byte(raw.String), &message, json.DefaultOptionsV1()); err != nil {
-		return "", fmt.Errorf("%w: decode message %q: %v", transcript.ErrProjectionCorrupt, key, err)
-	}
-	parts := make([]transcript.UIMessagePart, 0, len(message.Parts))
-	for _, part := range message.Parts {
-		if part.Type == uiTextPartType {
-			parts = append(parts, transcript.UIMessagePart{Type: part.Type, Text: part.Text})
-		}
-	}
-	return replyPreview(parts), nil
 }
 
 // outlinePreviewSettled reports whether later text cannot change the preview. A rune can

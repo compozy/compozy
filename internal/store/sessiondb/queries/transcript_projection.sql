@@ -194,14 +194,23 @@ ORDER BY e.start_sequence ASC
 LIMIT sqlc.arg(row_limit);
 
 -- name: GetTranscriptEntryMessage :one
-SELECT message_json FROM transcript_entries WHERE entry_key = sqlc.arg(entry_key);
+SELECT message_json, part_count FROM transcript_entries WHERE entry_key = sqlc.arg(entry_key);
 
--- name: NextTranscriptEntryTextPart :one
-SELECT part_index FROM transcript_entry_parts
-WHERE entry_key = sqlc.arg(entry_key) AND part_index > sqlc.arg(after_part) AND field = sqlc.arg(header_field)
-  AND json_extract(content, '$.type') = 'text'
-ORDER BY part_index ASC
-LIMIT 1;
+-- name: ListTranscriptEntryPartHeaders :many
+-- Each step seeks the next part, so the walk does not visit the text chunks. A part without a header has empty text.
+WITH RECURSIVE parts(part_index) AS (
+  SELECT MIN(p.part_index) FROM transcript_entry_parts AS p WHERE p.entry_key = sqlc.arg(entry_key)
+  UNION ALL
+  SELECT (SELECT MIN(n.part_index) FROM transcript_entry_parts AS n
+          WHERE n.entry_key = sqlc.arg(entry_key) AND n.part_index > parts.part_index)
+  FROM parts WHERE parts.part_index IS NOT NULL
+)
+SELECT CAST(parts.part_index AS INTEGER) AS part_index,
+       CAST(COALESCE((SELECT h.content FROM transcript_entry_parts AS h
+                      WHERE h.entry_key = sqlc.arg(entry_key) AND h.part_index = parts.part_index
+                        AND h.field = sqlc.arg(header_field)), '') AS TEXT) AS header
+FROM parts WHERE parts.part_index IS NOT NULL
+ORDER BY parts.part_index;
 
 -- name: ListTranscriptEntryTextChunks :many
 SELECT sequence, content FROM transcript_entry_parts

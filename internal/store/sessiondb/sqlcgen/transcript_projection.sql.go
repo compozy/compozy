@@ -145,14 +145,19 @@ func (q *Queries) GetTranscriptEntryIdentity(ctx context.Context, entryKey strin
 }
 
 const getTranscriptEntryMessage = `-- name: GetTranscriptEntryMessage :one
-SELECT message_json FROM transcript_entries WHERE entry_key = ?1
+SELECT message_json, part_count FROM transcript_entries WHERE entry_key = ?1
 `
 
-func (q *Queries) GetTranscriptEntryMessage(ctx context.Context, entryKey string) (sql.NullString, error) {
+type GetTranscriptEntryMessageRow struct {
+	MessageJson sql.NullString `json:"message_json"`
+	PartCount   int64          `json:"part_count"`
+}
+
+func (q *Queries) GetTranscriptEntryMessage(ctx context.Context, entryKey string) (GetTranscriptEntryMessageRow, error) {
 	row := q.db.QueryRowContext(ctx, getTranscriptEntryMessage, entryKey)
-	var message_json sql.NullString
-	err := row.Scan(&message_json)
-	return message_json, err
+	var i GetTranscriptEntryMessageRow
+	err := row.Scan(&i.MessageJson, &i.PartCount)
+	return i, err
 }
 
 const getTranscriptEntryPartCount = `-- name: GetTranscriptEntryPartCount :one
@@ -791,6 +796,56 @@ func (q *Queries) ListTranscriptEntryEventsThrough(ctx context.Context, arg List
 	return items, nil
 }
 
+const listTranscriptEntryPartHeaders = `-- name: ListTranscriptEntryPartHeaders :many
+WITH RECURSIVE parts(part_index) AS (
+  SELECT MIN(p.part_index) FROM transcript_entry_parts AS p WHERE p.entry_key = ?1
+  UNION ALL
+  SELECT (SELECT MIN(n.part_index) FROM transcript_entry_parts AS n
+          WHERE n.entry_key = ?1 AND n.part_index > parts.part_index)
+  FROM parts WHERE parts.part_index IS NOT NULL
+)
+SELECT CAST(parts.part_index AS INTEGER) AS part_index,
+       CAST(COALESCE((SELECT h.content FROM transcript_entry_parts AS h
+                      WHERE h.entry_key = ?1 AND h.part_index = parts.part_index
+                        AND h.field = ?2), '') AS TEXT) AS header
+FROM parts WHERE parts.part_index IS NOT NULL
+ORDER BY parts.part_index
+`
+
+type ListTranscriptEntryPartHeadersParams struct {
+	EntryKey    string `json:"entry_key"`
+	HeaderField int64  `json:"header_field"`
+}
+
+type ListTranscriptEntryPartHeadersRow struct {
+	PartIndex int64  `json:"part_index"`
+	Header    string `json:"header"`
+}
+
+// Each step seeks the next part, so the walk does not visit the text chunks. A part without a header has empty text.
+func (q *Queries) ListTranscriptEntryPartHeaders(ctx context.Context, arg ListTranscriptEntryPartHeadersParams) ([]ListTranscriptEntryPartHeadersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTranscriptEntryPartHeaders, arg.EntryKey, arg.HeaderField)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTranscriptEntryPartHeadersRow{}
+	for rows.Next() {
+		var i ListTranscriptEntryPartHeadersRow
+		if err := rows.Scan(&i.PartIndex, &i.Header); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTranscriptEntryParts = `-- name: ListTranscriptEntryParts :many
 SELECT part_index, field, content FROM transcript_entry_parts
 WHERE entry_key = ?1
@@ -1201,27 +1256,6 @@ func (q *Queries) ListTranscriptToolAndPermissionEntryKeysForUpgrade(ctx context
 		return nil, err
 	}
 	return items, nil
-}
-
-const nextTranscriptEntryTextPart = `-- name: NextTranscriptEntryTextPart :one
-SELECT part_index FROM transcript_entry_parts
-WHERE entry_key = ?1 AND part_index > ?2 AND field = ?3
-  AND json_extract(content, '$.type') = 'text'
-ORDER BY part_index ASC
-LIMIT 1
-`
-
-type NextTranscriptEntryTextPartParams struct {
-	EntryKey    string `json:"entry_key"`
-	AfterPart   int64  `json:"after_part"`
-	HeaderField int64  `json:"header_field"`
-}
-
-func (q *Queries) NextTranscriptEntryTextPart(ctx context.Context, arg NextTranscriptEntryTextPartParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, nextTranscriptEntryTextPart, arg.EntryKey, arg.AfterPart, arg.HeaderField)
-	var part_index int64
-	err := row.Scan(&part_index)
-	return part_index, err
 }
 
 const updateTranscriptEntryContents = `-- name: UpdateTranscriptEntryContents :execrows
