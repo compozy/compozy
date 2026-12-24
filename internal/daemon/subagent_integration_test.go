@@ -39,6 +39,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
+	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
@@ -745,6 +746,28 @@ func newSubagentDaemonWithSetup(
 						Name:  "child",
 						Match: acpmock.TurnMatch{UserText: "child work"},
 						Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "child answer"}},
+					},
+					{
+						Name:  "background-terminal",
+						Match: acpmock.TurnMatch{UserText: "background terminal"},
+						Steps: []acpmock.Step{
+							{
+								Kind: acpmock.StepKindDriverControl,
+								DriverControl: &acpmock.DriverControlStep{
+									Action: acpmock.DriverControlWriteRawJSONRPC,
+									RawJSONRPC: `{"jsonrpc":"2.0","id":"background-terminal","method":"terminal/create",` +
+										`"params":{"sessionId":"subagent-test-session-1","command":"sh","args":["-c","sleep 300"]}}`,
+								},
+							},
+							{
+								Kind: acpmock.StepKindDriverControl,
+								DriverControl: &acpmock.DriverControlStep{
+									Action:  acpmock.DriverControlDelay,
+									DelayMS: 750,
+								},
+							},
+							{Kind: acpmock.StepKindAssistant, Text: "terminal started"},
+						},
 					},
 					{
 						Name: "restart-continuation",
@@ -6323,6 +6346,86 @@ func TestMonitorIdleReleaseIntegration(t *testing.T) {
 			t.Fatalf("ACP reload = %+v, %v", resumed, err)
 		}
 	})
+	for _, tt := range []struct {
+		name     string
+		prompt   string
+		detached bool
+	}{
+		{
+			name:   "Should retain the runtime while its ACP terminal runs",
+			prompt: "background terminal",
+		},
+		{
+			name:     "Should release the runtime and keep a daemon terminal running",
+			prompt:   "child work",
+			detached: true,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// A short heartbeat ends the evidence of the turn before the evidence of the terminal.
+			d, manager, workspace := newSubagentDaemonConfigured(t, func(cfg *compozyconfig.Config) {
+				cfg.Session.Supervision.ActivityHeartbeatInterval = time.Second
+				cfg.Session.Supervision.IdleReleaseAfter = time.Second
+			})
+			target, err := manager.Create(
+				t.Context(),
+				new(session.CreateOpts{AgentName: "subagent-test", Workspace: workspace}),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.detached {
+				if _, err := d.terminals.Open(t.Context(), terminalpkg.OpenRequest{
+					WS: workspace, SessionID: target.ID,
+					Actor: terminalpkg.Actor{
+						Kind: terminalpkg.ActorKindHuman, ID: terminalpkg.OperatorActorID,
+						ProfileID: target.ProfileID, SessionID: target.ID,
+					},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			events, err := manager.Prompt(t.Context(), target.ID, tt.prompt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for event := range events {
+				if event.Type == acp.EventTypeError {
+					t.Fatalf("turn: %+v", event)
+				}
+			}
+			terminals, err := d.terminals.List(t.Context(), workspace, store.ReadScope{ProfileID: target.ProfileID})
+			if err != nil || len(terminals) != 1 {
+				t.Fatalf("terminals = %+v, %v; want one", terminals, err)
+			}
+			now := d.now().Add(2*d.config.Session.Supervision.ActivityHeartbeatInterval + time.Second)
+			for _, at := range []time.Time{now, now.Add(2 * time.Second), now.Add(4 * time.Second)} {
+				if err := manager.Supervise(t.Context(), at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			info, err := manager.Status(t.Context(), target.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantRuntime := session.RuntimeStatusReady
+			if tt.detached {
+				wantRuntime = session.RuntimeStatusUnbound
+			}
+			if info.State != session.StateActive || info.RuntimeStatus != wantRuntime {
+				t.Fatalf("session = %s/%s, want active/%s; supervision=%+v",
+					info.State, info.RuntimeStatus, wantRuntime, info.Supervision)
+			}
+			if len(info.Supervision.WorkSignals) != 1 ||
+				info.Supervision.WorkSignals[0].Kind != session.WorkSignalToolRunning {
+				t.Fatalf("work signals = %+v, want only the terminal", info.Supervision.WorkSignals)
+			}
+			live, err := d.terminals.Get(t.Context(), workspace, target.ProfileID, terminals[0].ID)
+			if err != nil || live.Exit != nil {
+				t.Fatalf("terminal = %+v, %v; want running", live, err)
+			}
+		})
+	}
 }
 
 func TestInstanceContextExhaustionIntegration(t *testing.T) {
