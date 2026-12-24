@@ -44,16 +44,14 @@ func (e *GitEngine) addUntracked(
 		for i, path := range batch {
 			f := FileChange{Path: path, Status: untrackedStatus}
 			c := results[i].content
-			if canRead && results[i].err == nil && len(known) < FileLimit {
+			read := canRead && results[i].err == nil
+			if read && len(known) < FileLimit {
 				known[path] = results[i].state
 			}
-			if canRead && results[i].err == nil && c.Kind == projectfiles.ContentKindText && !c.Truncated &&
+			if read && c.Kind == projectfiles.ContentKindText && !c.Truncated &&
 				len(c.Text) <= budget {
 				budget -= len(c.Text)
-				f.Additions = strings.Count(c.Text, "\n")
-				if c.Text != "" && !strings.HasSuffix(c.Text, "\n") {
-					f.Additions++
-				}
+				f.Additions = countLines(c.Text)
 			} else {
 				totals.Partial = true
 				f.Binary = c.Kind == projectfiles.ContentKindBinary || c.Kind == projectfiles.ContentKindImage
@@ -80,4 +78,13 @@ func (e *GitEngine) addUntracked(
 		process()
 	}
 	return known, ctx.Err()
+}
+
+// countLines counts a last line without a line end, as Git does.
+func countLines(text string) int {
+	lines := strings.Count(text, "\n")
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		lines++
+	}
+	return lines
 }
