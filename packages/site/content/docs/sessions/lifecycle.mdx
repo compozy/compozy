@@ -513,7 +513,8 @@ runtime. `idle_release_after = "0"` disables the release. In the web
 app, Settings → General → **Pause idle agents after** edits this key.
 
 Three signals do not prevent the release: a daemon-owned monitor, a held input, and a terminal that
-CompozyOS runs for the session. The terminal keeps its process and stays visible.
+CompozyOS runs for the session. The terminal keeps its process and stays visible. A terminal that
+the agent opens through ACP closes with the agent process, so it prevents the release.
 
 A released session stays `state: "active"` with `runtime.status: "unbound"`. It keeps its
 transcript and ACP session ID and shows the normal `idle` badge. The release records no supervision

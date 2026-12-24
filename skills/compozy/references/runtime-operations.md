@@ -1946,7 +1946,7 @@ authorized stop surface. Canonical events are `session.supervision_warning`,
 metadata remains timeout/inactivity.
 
 Idle runtime release: after `session.supervision.idle_release_after` (default 30m, `0` disables) a
-session with no turn in flight, no work signal other than daemon-owned monitors, terminals from `compozy__terminal_*`, or held input, no unknown source, no pending permission/clarify,
+session with no turn in flight, no work signal other than daemon-owned monitors, terminals from `compozy__terminal_*` (not terminals that the agent opens through ACP), or held input, no unknown source, no pending permission/clarify,
 and an agent that advertised ACP `session/load` has its agent process stopped silently. The session
 is not stopped: it stays `state: "active"` with `runtime.status: "unbound"`, keeps its transcript and
 ACP session id, retains its idle or monitor-waiting badge, records no supervision warning/stop event, and dispatches no

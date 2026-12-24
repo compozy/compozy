@@ -63,8 +63,7 @@ func (s sessionWorkSources) tools(ctx context.Context, id string) ([]session.Wor
 		result = append(result, session.WorkSignal{
 			Kind: session.WorkSignalToolRunning, Since: observation.Record.CreatedAt,
 			Ref: observation.Record.ID, ValidUntil: until, StaleAttention: true,
-			// The daemon owns these terminals. The provider can own or wait for every other source.
-			OutsideRuntime: observation.Record.Source == toolruntime.ProcessSourceTerminal,
+			OutsideRuntime: observation.Detached,
 		})
 	}
 	return result, nil

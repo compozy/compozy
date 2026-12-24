@@ -274,7 +274,7 @@ and the next prompt resumes it. Setting `idle_release_after = "0"` disables the 
 Repeat with a long-running command that the agent left in a CompozyOS terminal
 (`compozy__terminal_exec`, `still_running`): the agent process is released, the terminal and its
 `tool_running` signal stay visible, and the next prompt can read the same terminal. A provider-owned
-process still prevents the release.
+process, or a terminal that the agent opened through ACP, still prevents the release.
 Stop a session while its release is still stopping the agent: the stop completes only after the
 released subprocess exits. If the release cannot stop the subprocess, the next prompt fails rather
 than loading the ACP session into a second process while the old one runs. A daemon killed before a

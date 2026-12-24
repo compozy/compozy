@@ -265,21 +265,24 @@ func TestActiveChildWorkDeadline(t *testing.T) {
 	}
 }
 
-// Invariant: every live process stays visible as tool work, and only a terminal that the
-// daemon owns is outside the provider runtime.
+// Invariant: every live process stays visible as tool work, and only a process that outlives
+// the agent process is outside the provider runtime.
 func TestSessionWorkSourcesTools(t *testing.T) {
 	t.Parallel()
-	for source, outside := range map[toolruntime.ProcessSource]bool{
-		toolruntime.ProcessSourceTerminal:    true,
-		toolruntime.ProcessSourceACPTerminal: false,
-		toolruntime.ProcessSourceSubprocess:  false,
-		toolruntime.ProcessSourceHook:        false,
+	for _, tt := range []struct {
+		name     string
+		source   toolruntime.ProcessSource
+		detached bool
+	}{
+		{"Should put a detached terminal outside the runtime", toolruntime.ProcessSourceTerminal, true},
+		{"Should keep a terminal that the agent releases inside the runtime", toolruntime.ProcessSourceTerminal, false},
+		{"Should keep a subprocess inside the runtime", toolruntime.ProcessSourceSubprocess, false},
 	} {
-		t.Run("Should classify a live "+string(source)+" process", func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			registry := toolruntime.NewRegistry(toolruntime.NewMemoryStore())
 			if _, err := registry.Register(t.Context(), toolruntime.RegisterConfig{
-				ID: "tool-1", Source: source, PID: os.Getpid(), Command: "server",
+				ID: "tool-1", Source: tt.source, PID: os.Getpid(), Command: "server", Detached: tt.detached,
 				Owner: toolruntime.ProcessOwner{SessionID: "sess-1", TerminalID: "term-1"},
 			}); err != nil {
 				t.Fatal(err)
@@ -290,8 +293,9 @@ func TestSessionWorkSourcesTools(t *testing.T) {
 				t.Fatalf("tools() = %+v, %v; want one signal", signals, err)
 			}
 			got := signals[0]
-			if got.Kind != session.WorkSignalToolRunning || got.Ref != "tool-1" || got.OutsideRuntime != outside {
-				t.Fatalf("tools() signal = %+v, want tool work with OutsideRuntime %t", got, outside)
+			if got.Kind != session.WorkSignalToolRunning || got.Ref != "tool-1" ||
+				got.OutsideRuntime != tt.detached {
+				t.Fatalf("tools() signal = %+v, want tool work with OutsideRuntime %t", got, tt.detached)
 			}
 		})
 	}
