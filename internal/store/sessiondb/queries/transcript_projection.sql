@@ -89,6 +89,11 @@ SELECT part_index, field, content FROM transcript_entry_parts
 WHERE entry_key = sqlc.arg(entry_key)
 ORDER BY part_index, field, sequence;
 
+-- name: ListTranscriptEntryPartHeaders :many
+SELECT part_index, content FROM transcript_entry_parts
+WHERE entry_key = sqlc.arg(entry_key) AND field = sqlc.arg(header_field)
+ORDER BY part_index;
+
 -- name: DeleteTranscriptEntryParts :exec
 DELETE FROM transcript_entry_parts WHERE entry_key = sqlc.arg(entry_key);
 

@@ -780,6 +780,45 @@ func (q *Queries) ListTranscriptEntryEventsThrough(ctx context.Context, arg List
 	return items, nil
 }
 
+const listTranscriptEntryPartHeaders = `-- name: ListTranscriptEntryPartHeaders :many
+SELECT part_index, content FROM transcript_entry_parts
+WHERE entry_key = ?1 AND field = ?2
+ORDER BY part_index
+`
+
+type ListTranscriptEntryPartHeadersParams struct {
+	EntryKey    string `json:"entry_key"`
+	HeaderField int64  `json:"header_field"`
+}
+
+type ListTranscriptEntryPartHeadersRow struct {
+	PartIndex int64  `json:"part_index"`
+	Content   string `json:"content"`
+}
+
+func (q *Queries) ListTranscriptEntryPartHeaders(ctx context.Context, arg ListTranscriptEntryPartHeadersParams) ([]ListTranscriptEntryPartHeadersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTranscriptEntryPartHeaders, arg.EntryKey, arg.HeaderField)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTranscriptEntryPartHeadersRow{}
+	for rows.Next() {
+		var i ListTranscriptEntryPartHeadersRow
+		if err := rows.Scan(&i.PartIndex, &i.Content); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTranscriptEntryParts = `-- name: ListTranscriptEntryParts :many
 SELECT part_index, field, content FROM transcript_entry_parts
 WHERE entry_key = ?1

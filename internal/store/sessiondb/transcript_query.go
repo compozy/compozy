@@ -184,20 +184,57 @@ func queryMaterializedTranscriptPage(
 	}
 	entries := make([]transcript.Entry, 0, len(rows))
 	for _, row := range rows {
-		entry, mapErr := materializedTranscriptEntry(
-			ctx, queries,
-			projectedMessage{row.EntryKey, row.MessageJson, row.PartCount, row.Complete != 0},
-			row.StartSequence,
-			row.UpdatedSequence,
-			row.EventType,
-			row.MarkerJson,
-		)
+		entry, mapErr := transcriptEntryBefore(ctx, queries, row, query.PartHeaders)
 		if mapErr != nil {
 			return nil, mapErr
 		}
 		entries = append(entries, entry)
 	}
 	return entries, nil
+}
+
+func transcriptEntryBefore(
+	ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.ListTranscriptEntriesBeforeRow, partHeaders bool,
+) (transcript.Entry, error) {
+	stored := projectedMessage{row.EntryKey, row.MessageJson, row.PartCount, row.Complete != 0}
+	if partHeaders {
+		// Decode only the message itself. The part headers follow.
+		stored.parts = 0
+	}
+	entry, err := materializedTranscriptEntry(
+		ctx, queries, stored, row.StartSequence, row.UpdatedSequence, row.EventType, row.MarkerJson,
+	)
+	if err != nil || !partHeaders || row.PartCount == 0 {
+		return entry, err
+	}
+	entry.Message.Parts, err = projectedPartHeaders(ctx, queries, row.EntryKey, row.PartCount)
+	return entry, err
+}
+
+// projectedPartHeaders decodes the streamed parts of one entry without their payload rows.
+func projectedPartHeaders(
+	ctx context.Context, queries *sqlcgen.Queries, key string, count int64,
+) ([]transcript.UIMessagePart, error) {
+	rows, err := queries.ListTranscriptEntryPartHeaders(ctx, sqlcgen.ListTranscriptEntryPartHeadersParams{
+		EntryKey: key, HeaderField: partHeaderField,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: read transcript entry %q part headers: %w", key, err)
+	}
+	if int64(len(rows)) != count {
+		return nil, fmt.Errorf(
+			"%w: message %q has %d part headers, expected %d", transcript.ErrProjectionCorrupt, key, len(rows), count,
+		)
+	}
+	parts := make([]transcript.UIMessagePart, len(rows))
+	for i, row := range rows {
+		if err := json.Unmarshal([]byte(row.Content), &parts[i]); err != nil {
+			return nil, fmt.Errorf(
+				"%w: decode message %q part header %d: %v", transcript.ErrProjectionCorrupt, key, row.PartIndex, err,
+			)
+		}
+	}
+	return parts, nil
 }
 
 // Match strings.TrimSpace when deciding whether a text part contains conversation.
