@@ -298,7 +298,7 @@ export function MessageBubble({
     return <SystemLine message={message} onOpen={() => moves.open(message)} />;
   }
   const mine = isOperator(from);
-  const asks = needsOperator(message, talk);
+  const asks = needsOperator(message);
   return (
     <article
       aria-current={selected ? "true" : undefined}

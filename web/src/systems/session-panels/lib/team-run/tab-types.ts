@@ -5,7 +5,7 @@ import type { TeamTabId } from "./types";
  * - `ready`: the tab has its content from the current revision.
  * - `stale`: the tab has its last content while the new one loads. Its actions are disabled.
  * - `loading`: the tab has no content yet.
- * - `cut`: the program replaced the content with its notice.
+ * - `cut`: the notice of the program is the only block of the tab.
  * - `standard`: a required block is absent, so the standard block renderer draws the tab.
  */
 export type TeamTabStatus = "ready" | "stale" | "loading" | "cut" | "standard";
