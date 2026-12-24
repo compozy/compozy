@@ -106,9 +106,8 @@ func panelSwarmState(r *statusResult) *contracts.PanelState {
 			state.Tone = panelToneIdle
 		}
 	case r.State == statePaused:
-		var word string
-		state.Code, word = pausedState(r.PauseCause)
-		state.Word, state.Tone = r.locale.text(word), panelToneIdle
+		pause := r.currentPause()
+		state.Code, state.Word, state.Tone = pause.Code, r.locale.text(pause.Word), panelToneIdle
 	case r.Stalled:
 		state.Code, state.Word, state.Tone = "stalled", r.locale.text("swarm_stalled"), panelToneAttention
 	default:
@@ -122,24 +121,6 @@ func outcomeText(result *runResult) string {
 		return "swarm_finished"
 	}
 	return "swarm_outcome_" + string(result.Outcome)
-}
-
-// pausedState returns the stable code of a pause and the catalog key of its word.
-func pausedState(cause string) (code, word string) {
-	switch cause {
-	case spendLimitCause:
-		return "limit", "swarm_paused_spend"
-	case pauseOperatorStopped:
-		return statePaused, "swarm_paused_stopped"
-	case leadArchivedCause:
-		return leadArchivedCause, "swarm_paused_archived"
-	case leadUnavailableCause:
-		return leadUnavailableCause, "swarm_paused_unavailable"
-	case "finish":
-		return "closing", "swarm_finishing"
-	default:
-		return statePaused, "swarm_paused"
-	}
 }
 
 // panelUsage is not complete while a member has no token report.

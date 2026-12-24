@@ -53,6 +53,8 @@ func testPanelWaits(t *testing.T) {
 	requireWaitEdges(t, c, id)
 	applySQL(t, c.db, "UPDATE swarms SET state = 'paused' WHERE id = ?", id)
 	applySQL(t, c.db, "UPDATE members SET state = 'retired' WHERE swarm_id = ? AND name = 'api'", id)
+	requireWaitEdges(t, c, id, outside)
+	applySQL(t, c.db, "UPDATE members SET state = 'retired' WHERE swarm_id = ? AND name = 'docs'", id)
 	requireWaitEdges(t, c, id)
 }
 

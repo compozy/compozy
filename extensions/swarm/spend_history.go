@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
@@ -150,21 +149,16 @@ func readFinishedUsage(ctx context.Context, c call, id string) (usageCheck, erro
 	if len(windows) == 0 {
 		return usageCheck{started: started}, errors.New("finished swarm is missing membership timestamps")
 	}
-	turns, err := unreportedTurns(ctx, c.db, id)
+	pages, err := unreportedTurns(ctx, c.db, id)
 	if err != nil {
 		return usageCheck{started: started}, err
 	}
-	var summary contracts.SessionsUsageSummaryResult
-	err = c.host.Request(ctx, sdk.HostAPIMethodSessionsUsageSummary, contracts.SessionsUsageSummaryParams{
-		WorkspaceID: c.workspace,
-		Annotation:  contracts.SessionAnnotationFilter{Namespace: Name, Key: id},
-		Windows:     windows,
-		Turns:       turns,
-	}, &summary)
+	summary, err := requestUsage(ctx, c, id, windows, pages[0])
 	if err != nil {
 		return usageCheck{started: started}, err
 	}
-	if err := storeTurnUsage(ctx, c.db, id, summary.Turns); err != nil {
+	// A complete total ends the checks of this swarm, so an error in an older page must keep it open.
+	if err := requestOlderTurns(ctx, c, id, windows, pages); err != nil {
 		return usageCheck{started: started}, err
 	}
 	if len(summary.Sessions) == 0 {
