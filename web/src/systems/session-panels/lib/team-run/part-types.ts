@@ -1,6 +1,6 @@
 /** The contract between the parts client and the views. */
+import type { TeamActivityPage } from "./activity-types";
 import type {
-  TeamActivityPage,
   TeamAttention,
   TeamImage,
   TeamMember,

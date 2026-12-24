@@ -8,9 +8,9 @@ import type {
   PanelSpan,
   PanelTab,
 } from "../../types";
+import type { TeamActivityPage } from "./activity-types";
 import type {
   TeamActivity,
-  TeamActivityPage,
   TeamLane,
   TeamMark,
   TeamMessageKind,
@@ -44,7 +44,6 @@ const SPAN_KIND: Readonly<Record<string, TeamSpanKind>> = {
   wait: "wait",
   waiting: "wait",
   needs_you: "needs_you",
-  failed: "failed",
 };
 
 function toLane(lane: PanelNode): TeamLane {
@@ -65,6 +64,7 @@ function toSpan(span: PanelSpan): TeamSpan | null {
     from: span.from,
     to: span.to ?? null,
     kind: SPAN_KIND[span.status ?? ""] ?? "work",
+    failed: span.status === "failed" || undefined,
     label: span.label,
     model: span.model || undefined,
     tokens: span.tokens ?? undefined,
@@ -82,6 +82,8 @@ function toMark(mark: PanelMark): TeamMark | null {
     kind: toMessageKind(mark.kind),
     number,
     headline: mark.headline ?? mark.label ?? "",
+    replyTo: mark.reply_to || undefined,
+    part: mark.part || undefined,
   };
 }
 
@@ -116,6 +118,7 @@ function toTokenRow(row: PanelRow): TeamTokenRow {
     model: row.model || undefined,
     state: toWorkState(row.status),
     tokens: row.tokens ?? undefined,
+    unassigned: row.code === "unassigned" || undefined,
   };
 }
 

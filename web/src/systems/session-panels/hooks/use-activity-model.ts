@@ -1,6 +1,7 @@
 import { useSelector } from "@xstate/store-react";
 
 import { momentOf, shownEntries } from "../lib/team-run/activity-moment";
+import { laneIntervals } from "../lib/team-run/activity-intervals";
 import { activityPeople } from "../lib/team-run/activity-people";
 import type { TeamRun } from "../lib/team-run/types";
 import type { TeamActivityStore } from "../stores/team-activity-store";
@@ -10,7 +11,8 @@ export function useActivityModel(store: TeamActivityStore, run: TeamRun, now: nu
   const context = useSelector(store, snapshot => snapshot.context);
   const { clock, held } = context;
   const people = activityPeople(run, held.lanes);
-  const shown = shownEntries(held);
+  const spans = laneIntervals(run, held.spans, held.marks);
+  const shown = shownEntries({ ...held, spans });
   const live = clock.cursor === null;
   const at = clock.cursor === null ? now : Math.max(shown.from, clock.cursor);
   return {
