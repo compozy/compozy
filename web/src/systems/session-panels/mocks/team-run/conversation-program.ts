@@ -92,20 +92,24 @@ function wireItem(message: TeamMessage): PanelItem {
   };
 }
 
+function tabOf(name: string): string {
+  return `member:${isYou(name) ? "operator" : name}`;
+}
+
 function hasText({ from, headline, body }: TeamMessage, search: string): boolean {
   return `${from} ${headline} ${body.text}`.toLowerCase().includes(search.toLowerCase());
 }
 
-/** The filter of a member finds the messages that the member wrote. */
+/** The filter of a member finds the messages from and to that member. */
 function matching(messages: readonly TeamMessage[], { filters, search }: ConversationQuery) {
   const kinds = filters.filter(id => id.startsWith("kind:"));
-  const authors = filters.filter(id => id.startsWith("member:"));
+  const names = filters.filter(id => id.startsWith("member:"));
   return messages.filter(
     message =>
       (search === "" || hasText(message, search)) &&
       (kinds.length === 0 || kinds.includes(`kind:${WIRE_KIND[message.kind]}`)) &&
-      (authors.length === 0 ||
-        authors.includes(`member:${isYou(message.from) ? "operator" : message.from}`))
+      (names.length === 0 ||
+        [message.from, ...message.to].some(name => names.includes(tabOf(name))))
   );
 }
 
