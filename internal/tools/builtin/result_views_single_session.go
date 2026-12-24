@@ -40,6 +40,7 @@ var singleResultSession = map[toolspkg.ToolID]SingleResultReason{
 	toolspkg.ToolIDSessionLink:                        SingleResultMinimal,
 	toolspkg.ToolIDSessionMove:                        SingleResultMinimal,
 	toolspkg.ToolIDSessionOutline:                     SingleResultContent,
+	toolspkg.ToolIDSessionTrace:                       SingleResultCallerBounded,
 	toolspkg.ToolIDSessionPendingInteractions:         SingleResultMinimal,
 	toolspkg.ToolIDSessionProcessesList:               SingleResultContent,
 	toolspkg.ToolIDSessionProcessesTerminate:          SingleResultMinimal,

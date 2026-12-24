@@ -15,6 +15,7 @@ type sessionClientAPI interface {
 		transcript.SearchQuery,
 	) (contract.SessionTranscriptSearchResponse, error)
 	GetSessionOutline(context.Context, string) (contract.SessionTranscriptOutlineResponse, error)
+	GetSessionTrace(context.Context, string, transcript.TraceQuery) (contract.SessionTraceResponse, error)
 	ListSessions(context.Context, SessionListQuery) (SessionListPage, error)
 	CreateSession(context.Context, CreateSessionRequest) (SessionRecord, error)
 	GetSession(context.Context, string) (SessionRecord, error)
