@@ -211,6 +211,16 @@ func (v *Viewer) handle(
 	// lock. Disconnect can now cancel a blocked write without waiting for it.
 	state := c.Observe()
 	v.mu.Unlock()
+	return v.dispatchOwned(ctx, kind, state, dispatch)
+}
+
+func (v *Viewer) dispatchOwned(
+	ctx context.Context,
+	kind string,
+	state ControlState,
+	dispatch func(context.Context, uint64) error,
+) error {
+	c := v.hub.control
 	if state.Owner != v.actor.OwnerKey() || state.Draining {
 		return denied()
 	}

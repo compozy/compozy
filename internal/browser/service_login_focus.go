@@ -133,7 +133,7 @@ func (r loginReceiver) FocusAndInspect(ctx context.Context, target VaultTarget) 
 	for _, event := range []string{cdpRawKeyDown, cdpKeyUp} {
 		params := map[string]any{fieldType: event}
 		if event == cdpRawKeyDown {
-			params["commands"] = []string{"selectAll"}
+			params["commands"] = []string{editSelectAll}
 		}
 		if err := r.Call(ctx, target.SessionID, target.Epoch, cdpDispatchKeyEvent, params, nil); err != nil {
 			return FocusedReceiverBinding{}, err

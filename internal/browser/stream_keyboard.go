@@ -24,6 +24,9 @@ func (msg *streamInput) keyParams(host string) map[string]any {
 }
 
 const (
+	hostDarwin        = "darwin"
+	viewerPlatformMac = "mac"
+
 	keyAlt   = 1
 	keyCtrl  = 2
 	keyMeta  = 4
@@ -31,7 +34,7 @@ const (
 )
 
 func (msg *streamInput) editingCommand(host string) string {
-	if msg.Platform != "mac" && msg.Platform != "linux" && msg.Platform != "windows" {
+	if msg.Platform != viewerPlatformMac && msg.Platform != "linux" && msg.Platform != "windows" {
 		return ""
 	}
 	code := msg.Code
@@ -40,30 +43,14 @@ func (msg *streamInput) editingCommand(host string) string {
 		code = key.code
 	}
 	primary := keyCtrl
-	if msg.Platform == "mac" {
+	if msg.Platform == viewerPlatformMac {
 		primary = keyMeta
 	}
 	mods := msg.Modifiers &^ keyShift
 	shift := msg.Modifiers & keyShift
-	var command string
 	if mods == primary {
-		switch code {
-		case "KeyA":
-			if shift == 0 {
-				command = "selectAll"
-			}
-		case "KeyZ":
-			command = "undo"
-			if shift != 0 {
-				command = "redo"
-			}
-		case "KeyY":
-			if shift == 0 && primary == keyCtrl {
-				command = "redo"
-			}
-		}
-		if command != "" {
-			if host == "darwin" {
+		if command := primaryEditCommand(code, primary, shift); command != "" {
+			if host == hostDarwin {
 				msg.Modifiers = keyMeta | shift
 				return command
 			}
@@ -71,40 +58,64 @@ func (msg *streamInput) editingCommand(host string) string {
 			return ""
 		}
 	}
-	if msg.Platform != "mac" {
+	if msg.Platform != viewerPlatformMac {
 		return ""
 	}
+	return msg.macEditingCommand(host, code, mods, shift)
+}
+
+func primaryEditCommand(code string, primary, shift int) string {
+	switch code {
+	case "KeyA":
+		if shift == 0 {
+			return editSelectAll
+		}
+	case "KeyZ":
+		if shift != 0 {
+			return "redo"
+		}
+		return "undo"
+	case "KeyY":
+		if shift == 0 && primary == keyCtrl {
+			return "redo"
+		}
+	}
+	return ""
+}
+
+func (msg *streamInput) macEditingCommand(host, code string, mods, shift int) string {
+	var command string
 	switch mods {
 	case keyAlt:
 		switch code {
-		case "ArrowLeft":
+		case keyNameArrowLeft:
 			command = "moveWordLeft"
-		case "ArrowRight":
+		case keyNameArrowRight:
 			command = "moveWordRight"
-		case "Backspace":
+		case keyNameBackspace:
 			command = "deleteWordBackward"
-		case "Delete":
+		case keyNameDelete:
 			command = "deleteWordForward"
 		}
-		if command != "" && host != "darwin" {
+		if command != "" && host != hostDarwin {
 			msg.Modifiers = keyCtrl | shift
 			return ""
 		}
 	case keyMeta:
 		switch code {
-		case "ArrowLeft":
+		case keyNameArrowLeft:
 			command = "moveToBeginningOfLine"
-		case "ArrowRight":
+		case keyNameArrowRight:
 			command = "moveToEndOfLine"
-		case "ArrowUp":
+		case keyNameArrowUp:
 			command = "moveToBeginningOfDocument"
-		case "ArrowDown":
+		case keyNameArrowDown:
 			command = "moveToEndOfDocument"
-		case "Backspace":
+		case keyNameBackspace:
 			command = "deleteToBeginningOfLine"
 		}
 	}
-	if command != "" && shift != 0 && code != "Backspace" && code != "Delete" {
+	if command != "" && shift != 0 && code != keyNameBackspace && code != keyNameDelete {
 		command += "AndModifySelection"
 	}
 	return command

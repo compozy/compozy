@@ -272,6 +272,19 @@ func (m *Manager) closeChildren(ctx context.Context, children []*liveTab, a Acto
 	return childErr, recordErr
 }
 
+func (m *Manager) checkpointForClose(ctx context.Context, t *liveTab, reason CloseReason) (rolledBack bool, err error) {
+	if t.profile.Ephemeral || reason != "" && reason != CloseByUser {
+		return false, nil
+	}
+	if reason == "" {
+		t.saveScroll(ctx)
+	} else {
+		t.refreshHistory(ctx, t.snapshot().NavigationID)
+	}
+	err = m.persist(ctx, t, saveDisplay)
+	return err != nil && reason != "" && m.afterCheckpointFailure(t, reason) == "", err
+}
+
 // The caller owns the current tab. closeTabAsLocked releases Manager.mu.
 func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, reason CloseReason) error {
 	t.ready = false
@@ -279,19 +292,9 @@ func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, rea
 	children := m.popupChildrenLocked(t)
 	removing := reason == "" && m.removing[t.owner.WorkspaceID] != ""
 	m.mu.Unlock()
-	var checkpointErr error
-	if !t.profile.Ephemeral && (reason == "" || reason == CloseByUser) {
-		if reason == "" {
-			t.saveScroll(ctx)
-		} else {
-			t.refreshHistory(ctx, t.snapshot().NavigationID)
-		}
-		if err := m.persist(ctx, t, saveDisplay); err != nil {
-			if reason != "" && m.afterCheckpointFailure(t, reason) == "" {
-				return err
-			}
-			checkpointErr = err
-		}
+	rolledBack, checkpointErr := m.checkpointForClose(ctx, t, reason)
+	if rolledBack {
+		return checkpointErr
 	}
 	if reason != "" && !t.profile.Ephemeral {
 		started := time.Now()
