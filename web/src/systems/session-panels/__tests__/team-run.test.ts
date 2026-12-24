@@ -12,6 +12,7 @@ import { pendingNeeds, type NeedEntry } from "../lib/team-run/needs";
 import { partContent } from "../lib/team-run/part-content";
 import { partKey } from "../lib/team-run/parts";
 import { stateSentence, type PendingNeeds } from "../lib/team-run/state-sentence";
+import { stateCounts } from "../lib/team-run/team-sentence";
 import { toTeamRun } from "../lib/team-run/to-team-run";
 import type { TeamRun, TeamTabId } from "../lib/team-run/types";
 import {
@@ -549,6 +550,15 @@ describe("state sentence [UT-025]", () => {
 
     expect(stateSentence(paused, ONE_QUESTION, "en").text).toBe("The swarm used its token limit.");
     expect(stateSentence(circle, ONE_QUESTION, "en").text).toBe("api has a question for you.");
+  });
+});
+
+describe("counts of members", () => {
+  it.each([
+    ["one member", { api: "finished", web: "closed" }, "1 finalizado, 1 encerrado sem relatório"],
+    ["more members", { api: "finished", web: "finished" }, "2 finalizados"],
+  ] as const)("Should use the form of a member for %s in Portuguese", (_case, states, text) => {
+    expect(stateCounts(runWith(states).members, "pt-BR")).toBe(text);
   });
 });
 

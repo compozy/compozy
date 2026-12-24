@@ -26,7 +26,7 @@ import type {
   TeamRun,
   WorkState,
 } from "../../../lib/team-run/types";
-import { isOver, workStateWord } from "../../../lib/team-run/work-state";
+import { isOver, memberStateWord } from "../../../lib/team-run/work-state";
 import { PanelActionButton } from "../../blocks/panel-action-button";
 
 /** Steps in the bar. Each older step is in "What it did". */
@@ -154,7 +154,7 @@ export function MemberMonitor({
       icon={tool ? createElement(getToolIcon(tool)) : undefined}
       line={monitorLine(member, locale)}
       state={MONITOR_STATE[member.state]}
-      stateLabel={wait ?? workStateWord(member.state, locale, member.stateText)}
+      stateLabel={wait ?? memberStateWord(member.state, locale, member.stateText)}
       steps={calls.slice(-STEP_LIMIT).map(call => stepOf(call, now))}
       title={m.swarm_team_does_now({ member: member.name }, { locale })}
     />

@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import { clockLabels } from "../trace-axis-model";
 import { TraceFlame } from "../trace-flame";
 import { TraceWaterfall } from "../trace-waterfall";
 import type { TraceCall, TraceRow } from "../trace-types";
@@ -136,6 +137,23 @@ describe("TraceWaterfall", () => {
       expect(screen.getByText(text)).toBeVisible();
     }
   );
+});
+
+describe("clock of the trace", () => {
+  const minute = 60_000;
+  const axis = {
+    start: 0,
+    range: 100 * minute,
+    step: 45 * minute,
+    ticks: [45 * minute, 90 * minute],
+  };
+
+  it("Should give no text to a tick whose clock time does not fit before the right edge", () => {
+    // At 300 px the second tick has 30 px before the edge, and at 400 px it has 40 px.
+    expect([...clockLabels(axis, null, 300).ticks]).toEqual([45 * minute]);
+    expect([...clockLabels(axis, 0, 300).ticks]).toEqual([45 * minute]);
+    expect([...clockLabels(axis, null, 400).ticks]).toEqual(axis.ticks);
+  });
 });
 
 describe("TraceFlame", () => {

@@ -11,7 +11,7 @@ import {
 } from "@compozy/ui/icons";
 
 import type { WorkState } from "../../../lib/team-run/types";
-import { WORK_STATE_LOOK, workStateWord } from "../../../lib/team-run/work-state";
+import { WORK_STATE_LOOK, memberStateWord } from "../../../lib/team-run/work-state";
 
 /** The states whose glyph is an icon. The other two are the ring and the check of `StateGlyph`. */
 const STATE_ICON: Partial<Record<WorkState, LucideIcon>> = {
@@ -77,7 +77,7 @@ export function StateBadge({ state, text, live, className }: StateBadgeProps) {
       )}
     >
       <StateMark live={live} state={state} />
-      {workStateWord(state, locale, text)}
+      {memberStateWord(state, locale, text)}
     </span>
   );
 }

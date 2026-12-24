@@ -7,7 +7,7 @@ import { memberChartColor } from "../../../lib/team-run/identity";
 import { memberIntervals, memberMoment, workLength } from "../../../lib/team-run/team-moment";
 import { doingText } from "../../../lib/team-run/team-sentence";
 import type { TeamMember, TeamNav, TeamRun, TeamTimeline } from "../../../lib/team-run/types";
-import { isOver, workStateWord } from "../../../lib/team-run/work-state";
+import { isOver, memberStateWord } from "../../../lib/team-run/work-state";
 import { CurrentLine } from "../parts/current-line";
 import { MemberLink } from "../parts/member-link";
 import { MemberMark } from "../parts/member-mark";
@@ -70,7 +70,7 @@ export function TeamTimelineRow({
         spans={chartSpans(spans)}
       />
       <StateMark
-        label={workStateWord(state, locale, member.stateText)}
+        label={memberStateWord(state, locale, member.stateText)}
         live={run.state === "open" && moment === null}
         state={state}
       />
