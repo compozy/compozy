@@ -156,6 +156,12 @@ func (m *Manager) prepareDeriveSnapshot(
 			return deriveSnapshot{}, err
 		}
 		m.snapshotSideRuntime(&snapshot)
+		// prepareDerive resolves this workspace again and reports a failure in its usual order.
+		if workspace, err := m.resolveResumeWorkspace(ctx, deriveResolutionMeta(spec, &snapshot.meta)); err == nil {
+			snapshot.budget = m.deriveBudget(&workspace)
+		} else {
+			snapshot.budget = m.deriveBudget(nil)
+		}
 	} else {
 		workspace, err := m.resolveResumeWorkspace(ctx, deriveResolutionMeta(spec, &meta))
 		if err != nil {
@@ -231,9 +237,7 @@ func (m *Manager) readDeriveSnapshotEvents(
 		return err
 	}
 	defer func() { retErr = errors.Join(retErr, cleanup()) }()
-	query := store.EventQuery{
-		Archive: store.EventArchiveUnarchived, ReplayShape: !snapshot.includeOpen,
-	}
+	query := store.EventQuery{Archive: store.EventArchiveUnarchived, ReplayShape: true}
 	if !snapshot.includeOpen {
 		query.BeforeSequence = snapshot.maxSequence + 1
 	}
@@ -303,13 +307,14 @@ func (snapshot *deriveSnapshot) assembleReplay(
 	baseline []transcript.Message, coveredThrough int64,
 ) (err error) {
 	if snapshot.includeOpen {
-		var messages []transcript.Message
-		messages, err = transcript.Assemble(eventsAfter(events, coveredThrough))
-		snapshot.messages = transcript.Prune(append(baseline, messages...), transcript.PruneOptions{Dedup: true})
+		snapshot.messages, snapshot.bodyStart, err = readReplayWindow(ctx, recorder, replayWindow{
+			baseline: baseline, shapes: events, events: eventsAfter(events, coveredThrough),
+			cut: snapshot.maxSequence, budget: snapshot.budget, exactCopies: true,
+		})
 		return err
 	}
 	snapshot.messages, snapshot.bodyStart, err = readDeriveReplayWindow(ctx, recorder, baseline, events, coveredThrough,
-		snapshot.cut.ThroughSequence, snapshot.budget.MaxBytes)
+		snapshot.cut.ThroughSequence, snapshot.budget)
 	return err
 }
 

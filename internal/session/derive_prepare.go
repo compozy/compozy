@@ -56,7 +56,7 @@ func (m *Manager) prepareDerive(
 		}
 		pendingRoute, routeSelection = fork.pending, fork.route
 	}
-	imported, err := m.preparedImportedContext(ctx, snapshot, spec, &workspace)
+	imported, err := m.preparedImportedContext(ctx, snapshot, spec)
 	if err != nil {
 		return preparedDerive{}, err
 	}
@@ -120,12 +120,12 @@ func applyDerivedSideLineage(opts *CreateOpts, meta *store.SessionMeta, spec der
 }
 
 func (m *Manager) preparedImportedContext(
-	ctx context.Context, snapshot *deriveSnapshot, spec deriveSpec, workspace *workspacepkg.ResolvedWorkspace,
+	ctx context.Context, snapshot *deriveSnapshot, spec deriveSpec,
 ) (*store.SessionImportedContext, error) {
 	if snapshot.imported != nil {
 		return snapshot.imported, nil
 	}
-	return m.buildImportedContext(ctx, snapshot, spec, m.deriveBudget(workspace))
+	return m.buildImportedContext(ctx, snapshot, spec, snapshot.budget)
 }
 
 func deriveHistory(
