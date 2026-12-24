@@ -203,6 +203,8 @@ function readSessions(request: Request): SessionPayload[] {
   if (pathname.startsWith("/c/")) return [];
   const words = (query.get("q") ?? "").toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const workspaceId = query.get("workspace_id");
+  // The list reads its pins apart from its groups. No session here has a pin.
+  if (query.get("pinned") === "only") return [];
   return sessionListSearchPopulationFixture(query.get("archive"), query.get("later")).filter(
     session =>
       (!workspaceId || session.workspace_id === workspaceId) &&
@@ -248,6 +250,10 @@ export function sessionListSearchHandlers(
         later: 0,
       });
     }),
+    // A list of several computers reads the labels of each one.
+    compozyApiMock.get("/api/session-labels", () =>
+      HttpResponse.json({ revision: "c0", groups: [], labels: [] })
+    ),
   ];
 }
 

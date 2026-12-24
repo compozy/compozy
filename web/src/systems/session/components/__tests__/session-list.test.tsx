@@ -20,6 +20,7 @@ import { formatAbsoluteTime, toast, UIProvider } from "@compozy/ui";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
+import { WindowScopeContext } from "@/hooks/use-window-scope";
 import { expectFetchRequest, mockJsonResponse } from "@/test/fetch-test-utils";
 import { allModelsListOptions, type ProviderModelPayload } from "@/systems/model-catalog";
 import {
@@ -48,6 +49,7 @@ import {
 
 import { primarySessionFixture } from "../../testing";
 import { sessionRuntimeWithModel } from "../../mocks/fixtures";
+import { sessionLifecycleActionsFixture } from "../../mocks/session-row-fixtures";
 import type { MultiComputerPinnedRead } from "../../hooks/use-multi-computer-pinned";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionLifecycleAction } from "../../hooks/session-lifecycle-types";
@@ -76,6 +78,13 @@ import type { SessionPayload, WorkspacePlacementPayload } from "../../types";
 import { useSessionSubagentBranch } from "../../hooks/use-session-subagent-branch";
 import { useSubagentRoster } from "../../hooks/use-subagent-roster";
 import { sessionKeys } from "../../lib/query-keys";
+import { sessionLabelCatalogOptions } from "../../lib/session-labels-query-options";
+import {
+  DEFAULT_SESSION_LABEL_VIEW_STATE,
+  sessionLabelViewKey,
+} from "../../lib/session-labels-view-state";
+import { sessionListShelfStore } from "../../lib/session-list-shelf";
+import { useSessionListView } from "../../hooks/use-session-list-view";
 import { SubagentDrawerContext } from "../../contexts/subagent-drawer-context";
 import { SessionWindowPhoneContext } from "../../contexts/session-window-phone-context";
 import {
@@ -6921,7 +6930,10 @@ describe("SessionList search field", () => {
         return Response.json(searchSessionFixtures(corpus, url.searchParams.get("q") ?? ""));
       });
     });
-    afterEach(() => fetcher.mockRestore());
+    afterEach(() => {
+      fetcher.mockRestore();
+      resetProfileViews();
+    });
 
     const searching = (
       search: string,
@@ -6998,6 +7010,123 @@ describe("SessionList search field", () => {
       expect(empty).toHaveTextContent("No sessions match “kubernetes”");
       expect(within(empty).getByRole("button", { name: "Clear filters" })).toBeVisible();
     });
+
+    // Invariant: the messages never come from a session that the shelf or a filter excludes, so
+    // each request has them all, and there is no request while a label cannot be read.
+    it.each([
+      { shelf: "active", archive: "include", later: "include" },
+      { shelf: "archive", archive: "only", later: "exclude" },
+      { shelf: "later", archive: "exclude", later: "only" },
+    ] as const)(
+      "Should ask only for the filtered sessions of the $shelf shelf",
+      async ({ shelf, archive, later }) => {
+        const scopeId = `message-filters-${shelf}`;
+        const requests: URLSearchParams[] = [];
+        let labelsAnswer = false;
+        fetcher.mockImplementation(async input => {
+          const url = new URL(
+            input instanceof Request ? input.url : String(input),
+            "http://localhost"
+          );
+          if (url.pathname === "/api/sessions/search") {
+            requests.push(url.searchParams);
+            return Response.json(searchSessionFixtures(corpus, "gateway"));
+          }
+          if (url.pathname === "/api/session-labels" && labelsAnswer) {
+            return Response.json({
+              revision: "c2",
+              groups: [],
+              labels: [
+                {
+                  id: "lbl_urgent",
+                  name: "Urgent",
+                  name_key: "urgent",
+                  color: "#EF4444",
+                  group_id: null,
+                  position: 0,
+                  archived: false,
+                },
+              ],
+            });
+          }
+          if (url.pathname === "/api/sessions") {
+            return Response.json({
+              sessions: [],
+              label_catalog_revision: "c2",
+              page: { has_more: false, limit: 100, total: 0 },
+            });
+          }
+          return Response.json({ error: "unavailable" }, { status: 503 });
+        });
+        setProfileView({ kind: "profile", profile: "default" });
+        sessionListShelfStore.trigger.shelfChanged({ scopeId, shelf });
+        sessionSidebarStore.trigger.groupByChanged({ scopeId, groupBy: "none" });
+        sessionSidebarStore.trigger.filtersChanged({
+          scopeId,
+          filters: {
+            ...DEFAULT_SESSION_LIST_FILTERS,
+            agent: { match: "is", values: ["reviewer"] },
+          },
+        });
+        sessionSidebarStore.trigger.labelViewChanged({
+          scopeId,
+          viewKey: sessionLabelViewKey("all", "default"),
+          view: {
+            ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+            include: [{ computerId: "local", profileId: "default", id: "lbl_urgent" }],
+          },
+        });
+        const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        function WindowList() {
+          const windowView = useSessionListView({ scope: { kind: "all" }, search: "gateway" });
+          return (
+            <SessionSidebar
+              open
+              sessions={windowView.catalog?.sessions ?? []}
+              disconnected={false}
+              collapsedThreadIds={[]}
+              subagentThreadIds={[]}
+              view={windowView}
+              onThreadBranchChange={vi.fn()}
+              onSelectSession={vi.fn()}
+              onNewSession={vi.fn()}
+              sessionActions={sessionLifecycleActionsFixture()}
+            />
+          );
+        }
+        render(
+          <QueryClientProvider client={queryClient}>
+            <AgentIdentityProvider>
+              <WindowScopeContext value={scopeId}>
+                <WindowList />
+              </WindowScopeContext>
+            </AgentIdentityProvider>
+          </QueryClientProvider>
+        );
+
+        const labelCatalog = sessionLabelCatalogOptions("default");
+        await waitFor(() =>
+          expect(queryClient.getQueryState(labelCatalog.queryKey)?.status).toBe("error")
+        );
+        expect(requests).toEqual([]);
+
+        labelsAnswer = true;
+        await act(() => queryClient.refetchQueries({ queryKey: labelCatalog.queryKey }));
+        expect(await screen.findByRole("region", { name: "In messages" })).toBeVisible();
+        expect(requests).not.toHaveLength(0);
+        for (const request of requests) {
+          expect(Object.fromEntries(request)).toMatchObject({
+            q: "gateway",
+            profile: "default",
+            agents: "reviewer",
+            label: "lbl_urgent",
+            label_catalog_revision: "c2",
+            archive,
+            later,
+          });
+        }
+      }
+    );
   });
 });
 

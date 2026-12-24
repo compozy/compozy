@@ -99,9 +99,9 @@ function SearchGroup({
           onToggle={() => setCollapsed(value => !value)}
         />
       </div>
-      {collapsed
-        ? null
-        : rows.map(row => (
+      {collapsed ? null : (
+        <div className="flex flex-col gap-0.5 pl-2.5">
+          {rows.map(row => (
             <SearchResult
               busy={search.busy}
               key={row.key}
@@ -109,6 +109,8 @@ function SearchGroup({
               row={row}
             />
           ))}
+        </div>
+      )}
     </section>
   );
 }
