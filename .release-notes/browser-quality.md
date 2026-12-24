@@ -30,9 +30,12 @@ A page that does not load now shows the cause:
 - **Local certificate.** A streamed page on `localhost` with a self-signed certificate shows its
   fingerprint and **Trust and open**. Browser asks again when the certificate changes or after you
   clear the browser profile. Agents cannot trust a certificate.
+- **Blocked page.** When a Browser rule or a hook blocks a link, **Go back** returns to the page that
+  had the link.
 
 A tab now keeps up to 50 history entries and its scroll position when it sleeps or when CompozyOS
-restarts. Incognito tabs do not. **Back** and **Forward** open saved addresses again. They never send a form again.
+restarts. Incognito tabs do not. **Back** and **Forward** open saved addresses again. They never send
+a form again.
 
 In the desktop app, two tabs of the same site keep their own zoom. A page without a background is
 white. A site can copy text, enter full screen or lock the pointer immediately after your click or

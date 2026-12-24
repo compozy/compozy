@@ -3,7 +3,8 @@
 - **Behavior.** Chromium renders streamed pages at density 2 and sends its own pictures. A screenshot is only a fallback. Only a viewer that
   waits 150 ms for credit gets smaller pictures. Actions and input continue at the document commit, and a new address replaces a pending one.
   The page stays visible during a load. Control and load state are in the toolbar. After a commit on a streamed page, pictures and page input
-  wait for the first paint of the new document. A title or address change without a new document no longer stops them.
+  wait for the first paint of the new document. A title or address change without a new document no longer stops them. **Back** after a blocked
+  link returns to the page that had the link.
 - **Public surfaces, additive.** `TabSnapshot` gets `stream` (single reads of a streamed tab with a viewer), `waiting_for_server` and
   `load_error.certificate`. `act` returns `warning` and `leave`. Log entries get `source`, `line`, `column` and `stack`. `browser_stale_ref`
   gets `cause: "target_covered"` and `cover`. `browser_operator_typing` is a new error code. A main document that a rule or hook blocks reports
