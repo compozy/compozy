@@ -71,9 +71,16 @@ func assertSessionMoveUpgrade(t *testing.T, size int) {
 	})
 	ctx := globalMigrationTestContext(t)
 	assertGlobalMigrationIntegrity(ctx, t, upgraded.db)
+	// Later migrations add columns to sessions, so the comparison names the columns of the fixture.
+	var columns string
+	if err := upgraded.db.QueryRowContext(ctx, `SELECT group_concat('"' || name || '"', ', ')
+	    FROM pragma_table_info('move_fixture_sessions')`).Scan(&columns); err != nil {
+		t.Fatal(err)
+	}
+	before, after := "SELECT "+columns+" FROM move_fixture_sessions", "SELECT "+columns+" FROM sessions"
 	for _, query := range []string{
-		`SELECT COUNT(*) FROM (SELECT * FROM sessions EXCEPT SELECT * FROM move_fixture_sessions)`,
-		`SELECT COUNT(*) FROM (SELECT * FROM move_fixture_sessions EXCEPT SELECT * FROM sessions)`,
+		`SELECT COUNT(*) FROM (` + after + ` EXCEPT ` + before + `)`,
+		`SELECT COUNT(*) FROM (` + before + ` EXCEPT ` + after + `)`,
 		`SELECT COUNT(*) FROM (SELECT * FROM session_pending_interactions EXCEPT SELECT * FROM move_fixture_interactions)`,
 		`SELECT COUNT(*) FROM (SELECT * FROM move_fixture_interactions EXCEPT SELECT * FROM session_pending_interactions)`,
 		`SELECT COUNT(*) FROM deleted_session_budget_lineage WHERE id LIKE 'sess-move-%'`,
