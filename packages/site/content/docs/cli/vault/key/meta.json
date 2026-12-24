@@ -1,7 +1,4 @@
 {
     "title": "Key",
-    "pages": [
-        "index",
-        "migrate"
-    ]
+    "pages": ["index", "migrate"]
 }

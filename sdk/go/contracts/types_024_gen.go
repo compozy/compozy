@@ -227,6 +227,12 @@ type SessionTargetParams struct {
 	SessionID   string `json:"session_id"`
 }
 
+type SessionTurnUsage struct {
+	SessionID   string `json:"session_id"`
+	TurnID      string `json:"turn_id"`
+	TotalTokens int64  `json:"total_tokens"`
+}
+
 type SessionUsage struct {
 	InputTokens      *int64   `json:"input_tokens,omitempty"`
 	OutputTokens     *int64   `json:"output_tokens,omitempty"`
@@ -245,23 +251,13 @@ type SessionUsageRow struct {
 	Usage     SessionUsage `json:"usage"`
 }
 
+type SessionUsageTurns struct {
+	SessionID string   `json:"session_id"`
+	TurnIDs   []string `json:"turn_ids"`
+}
+
 type SessionUsageWindow struct {
 	SessionID string `json:"session_id"`
 	From      string `json:"from"`
 	To        string `json:"to"`
-}
-
-type SessionsAnnotateParams struct {
-	RequireChildEligible bool                      `json:"require_child_eligible,omitempty"`
-	InvocationID         string                    `json:"invocation_id"`
-	WorkspaceID          string                    `json:"workspace_id,omitempty"`
-	SessionID            string                    `json:"session_id,omitempty"`
-	Annotation           *SessionAnnotationPayload `json:"annotation,omitempty"`
-	Clear                bool                      `json:"clear,omitempty"`
-	ExpectKey            *string                   `json:"expect_key"`
-}
-
-type SessionsAnnotateResult struct {
-	SessionID  string                    `json:"session_id"`
-	Annotation *SessionAnnotationPayload `json:"annotation"`
 }

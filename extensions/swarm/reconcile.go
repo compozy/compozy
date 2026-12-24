@@ -291,7 +291,11 @@ func reconcileMember(
 		return errors.Join(catchUpTurnSpans(ctx, c, id, m, row.Turn), retireMissingMember(ctx, c, id, m))
 	}
 	// Preserve the current snapshot even when event history cannot be reached.
-	return errors.Join(saveMemberSnapshot(ctx, c.db, id, m.name, row), catchUpTurnSpans(ctx, c, id, m, row.Turn))
+	return errors.Join(
+		saveMemberSnapshot(ctx, c.db, id, m.name, row),
+		catchUpTurnSpans(ctx, c, id, m, row.Turn),
+		saveTurnRuntime(ctx, c.db, id, m, row),
+	)
 }
 
 func retireMissingMember(ctx context.Context, c call, id string, m memberCheck) error {

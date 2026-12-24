@@ -4271,6 +4271,8 @@ export interface PanelMark {
   to?: string[];
   kind?: string;
   headline?: string;
+  reply_to?: number;
+  part?: string;
 }
 
 export interface PanelRange {
@@ -6029,10 +6031,16 @@ export interface SessionUsageWindow {
   to: string;
 }
 
+export interface SessionUsageTurns {
+  session_id: string;
+  turn_ids: string[];
+}
+
 export interface SessionsUsageSummaryParams {
   workspace_id: string;
   annotation: SessionAnnotationFilter;
   windows?: SessionUsageWindow[];
+  turns?: SessionUsageTurns[];
 }
 
 export interface SessionUsageRow {
@@ -6040,9 +6048,16 @@ export interface SessionUsageRow {
   usage: SessionUsage;
 }
 
+export interface SessionTurnUsage {
+  session_id: string;
+  turn_id: string;
+  total_tokens: number;
+}
+
 export interface SessionsUsageSummaryResult {
   sessions: SessionUsageRow[];
   complete: boolean;
+  turns?: SessionTurnUsage[];
 }
 
 export interface SessionsVerdictParams {

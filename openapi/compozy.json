@@ -29603,8 +29603,15 @@
           "lane": {
             "type": "string"
           },
+          "part": {
+            "type": "string"
+          },
           "ref": {
             "type": "string"
+          },
+          "reply_to": {
+            "format": "int64",
+            "type": "integer"
           },
           "to": {
             "items": {

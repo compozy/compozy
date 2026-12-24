@@ -403,6 +403,14 @@ func testDoneWorktree(t *testing.T) {
 func testDoneReport(t *testing.T) {
 	t.Parallel()
 	c, id, _ := messageFixture(t, "api")
+	headline := func(report *statusResult) string {
+		t.Helper()
+		index := slices.IndexFunc(report.Members, func(m memberSummary) bool { return m.Name == "api" })
+		if index < 0 || report.Members[index].Assignment == nil {
+			t.Fatalf("the member has no assignment: %+v", report.Members)
+		}
+		return report.Members[index].Assignment.Headline
+	}
 	_, err := done(t.Context(), c, doneInput{Summary: "complete", RequestID: "lead-done"})
 	wantCode(t, err, "forbidden")
 	api := memberCall(c, "api")
@@ -415,7 +423,9 @@ func testDoneReport(t *testing.T) {
 	if err != nil || replay.Seq != first.Seq || replay.Next != first.Next {
 		t.Fatalf("done replay = %#v, %v", replay, err)
 	}
-	second, err := done(t.Context(), api, doneInput{Summary: "revised", RequestID: "second"})
+	second, err := done(t.Context(), api, doneInput{
+		Summary: "revised", RequestID: "second", Headline: "Schema ready",
+	})
 	if err != nil || first.Seq == second.Seq || second.Next == "" ||
 		number(t, c.db, "SELECT done_summary_seq FROM members WHERE name = 'api'") != second.Seq {
 		t.Fatalf("revised done = %#v, %v", second, err)
@@ -426,8 +436,15 @@ func testDoneReport(t *testing.T) {
 	}
 	requirePost(t, c, postInput{Text: "@api Next assignment", RequestID: "follow-up"})
 	report, err = readStatus(t.Context(), c.db, id)
-	if err != nil || report.Assignments.Finished != 0 {
+	if err != nil || report.Assignments.Finished != 0 || headline(&report) != "" {
 		t.Fatalf("reopened assignments = %#v, %v", report.Assignments, err)
+	}
+	// The report of a member that left counts again.
+	applySQL(t, c.db, "UPDATE members SET state = 'retired' WHERE swarm_id = ? AND name = 'api'", id)
+	report, err = readStatus(t.Context(), c.db, id)
+	if err != nil || report.Assignments.Finished != 1 ||
+		headline(&report) != "Schema ready" {
+		t.Fatalf("assignments after the member left = %#v, %v", report.Assignments, err)
 	}
 }
 

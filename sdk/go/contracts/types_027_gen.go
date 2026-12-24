@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+type TabViewer struct {
+	CanDrive bool `json:"can_drive"`
+	Driving  bool `json:"driving"`
+	CanClose bool `json:"can_close"`
+}
+
+type TargetKind string
+
 type TaskBlockedPayload struct {
 	Event          HookEvent       `json:"event"`
 	Timestamp      time.Time       `json:"timestamp"`
@@ -366,18 +374,4 @@ type ToolCallPatch struct {
 	ToolID     *string         `json:"tool_id,omitempty"`
 	ReadOnly   *bool           `json:"read_only,omitempty"`
 	ToolInput  json.RawMessage `json:"tool_input,omitempty"`
-}
-
-type ToolCallRef struct {
-	ComputerID       string `json:"computer_id,omitempty"`
-	ToolCallID       string `json:"tool_call_id,omitempty"`
-	ToolID           string `json:"tool_id,omitempty"`
-	ReadOnly         bool   `json:"read_only,omitempty"`
-	HasResultViews   bool   `json:"has_result_views,omitempty"`
-	PinnedResultView string `json:"pinned_result_view,omitempty"`
-}
-
-type ToolCaller struct {
-	Kind      string `json:"kind"`
-	SessionID string `json:"session_id,omitempty"`
 }
