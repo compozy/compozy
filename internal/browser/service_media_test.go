@@ -353,7 +353,58 @@ func testCastPacing(t *testing.T, shared bool) {
 	}
 }
 
+func testSkippedCastSlot(t *testing.T) {
+	t.Helper()
+	ctx := t.Context()
+	s := testInputStream(t, AttachOperate, &mediaPage{})
+	s.SetCaptureLimits(0, DefaultStreamQuality, 1)
+	requireOK(t, s.setCasting(ctx, true))
+	defer func() { requireOK(t, s.setCasting(ctx, false)) }()
+	c := &s.tab.hub.cast
+	first := testStreamJPEG(t)
+	c.publish(&castFrame{received: time.Now(), data: base64.StdEncoding.EncodeToString(first)})
+	takePacedFrame(t, s, true)
+	time.Sleep(5 * time.Millisecond)
+
+	// Stop Next after it plans a paced take but before it reads the picture.
+	c.publish(&castFrame{received: time.Now(), ackInterval: time.Second})
+	viewport := &s.tab.media.viewport
+	viewport.mu.Lock()
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Next(ctx, time.Now())
+		done <- err
+	}()
+	synctest.Wait()
+	c.mu.Lock()
+	err := s.tab.restartCastLocked(c.options)
+	c.mu.Unlock()
+	viewport.mu.Unlock()
+	requireOK(t, err)
+	requireOK(t, <-done)
+
+	// A stale picture must also leave the original deadline intact.
+	c.publish(&castFrame{received: time.Now(), ackInterval: time.Second, revision: 1})
+	_, err = s.Next(ctx, time.Now())
+	requireOK(t, err)
+	if s.latest.Load() != nil {
+		t.Fatal("The skipped picture occupied the next capture slot.")
+	}
+	second := base64.StdEncoding.EncodeToString(append(first, 1))
+	c.publish(&castFrame{received: time.Now(), data: second})
+	delay, active, err := s.CaptureDelay(ctx)
+	requireOK(t, err)
+	if !active || delay != 995*time.Millisecond {
+		t.Fatalf("Delay after the restart = %s, active = %t", delay, active)
+	}
+	takePacedFrame(t, s, true)
+}
+
 func TestBrowserMediaEvents(t *testing.T) {
+	t.Run("Should keep the original deadline when a restart or a stale picture skips a capture", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, testSkippedCastSlot)
+	})
 	t.Run("Should take each paced picture on arrival at 30 fps", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) { testCastPacing(t, false) })
