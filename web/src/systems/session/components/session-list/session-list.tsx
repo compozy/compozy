@@ -55,6 +55,7 @@ import { SessionListMissingMains } from "./session-list-missing-mains";
 import { SessionListSearchNotes, SessionListSearchTail } from "./session-list-messages";
 import { SessionListPriorityTabs } from "./session-list-needs-you";
 import { SessionListSearchAll, SessionListSearchField } from "./session-list-search";
+import { SessionListShownRowsProvider } from "./session-list-shown-rows-provider";
 import {
   SessionListOfflineNotice,
   SessionListScopeRemovedNotice,
@@ -176,11 +177,13 @@ export function SessionList(props: SessionListProps) {
   const needsComputers = (canRead && enabledComputers.length > 0) || windowComputerScope !== "all";
   return (
     <SessionListModelProvider>
-      {needsComputers ? (
-        <SessionListWithComputers {...props} />
-      ) : (
-        <SessionListCore {...props} multi={null} />
-      )}
+      <SessionListShownRowsProvider>
+        {needsComputers ? (
+          <SessionListWithComputers {...props} />
+        ) : (
+          <SessionListCore {...props} multi={null} />
+        )}
+      </SessionListShownRowsProvider>
     </SessionListModelProvider>
   );
 }

@@ -16,6 +16,7 @@ import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
 import { useSessionAgentLabelOf } from "./use-session-display-title";
 import type { useSessionListComputers } from "./use-session-list-computers";
 import type { SessionListViewModel } from "./session-list-view-types";
+import { useSessionListShownRowKeys } from "./use-session-list-shown-rows";
 import { useSessionSearch, type SessionSearchResults } from "./use-session-search";
 
 /**
@@ -137,6 +138,10 @@ export function useSessionListMessages(
     local,
     remote: remote.size > 0 ? computer => remote.get(computer.id) ?? null : null,
   });
+  // The groups of the list read a filter word as plain text, so then the answer alone decides.
+  const shown = useSessionListShownRowKeys(
+    search.messages.length > 0 && search.query.filters.length === 0
+  );
   // A label filter can leave no session to search, and then the titles decide alone.
   if (settledText === "" || local.length + remote.size === 0) return OFF;
 
@@ -147,7 +152,7 @@ export function useSessionListMessages(
     ...(view.aggregate ? { ownerOf: view.ownerOf } : {}),
   };
   const titles = sessionListFilteredTitleRows(search, names);
-  const messages = sessionListMessageRows(search, settledText, names);
+  const messages = sessionListMessageRows(search, settledText, names, shown);
   const waiting = text.trim() !== settledText;
   const status = messageStatus(search, titles.length + messages.length, waiting);
   return {

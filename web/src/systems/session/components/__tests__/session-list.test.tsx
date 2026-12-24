@@ -6993,6 +6993,53 @@ describe("SessionList search field", () => {
       expect(screen.queryByTestId("session-sidebar-filter-empty")).not.toBeInTheDocument();
     });
 
+    // Invariant: a match stays in the list. A limited answer hides a message row only when the list
+    // has a row of the same session on screen, whatever the titles say.
+    it.each([
+      {
+        name: "with a filter that no title can pass",
+        search: "from:me stopped",
+        listed: [],
+        truncated: { sessions: false, messages: true, targets: false },
+        rows: [/Stopped work/, /Stopped gateway/],
+      },
+      {
+        name: "with more titles than the answer has",
+        search: "stopped",
+        listed: [sessions[1]!],
+        truncated: { sessions: true, messages: false, targets: false },
+        rows: [/Stopped gateway/],
+      },
+    ])(
+      "Should keep each message row of a limited answer $name",
+      async ({ search, listed, truncated, rows }) => {
+        const said = [{ ...corpus[1]!.messages[0]!, text: "The gateway stopped at night" }];
+        const answered = searchSessionFixtures(
+          [
+            { session: sessions[1]!, messages: said },
+            {
+              session: { ...sessions[2]!, id: "unloaded", name: "Stopped gateway" },
+              messages: said,
+            },
+          ],
+          "from:me stopped"
+        );
+        const filters = search.includes(":") ? answered.query.filters : [];
+        fetcher.mockImplementation(async input =>
+          new URL((input as Request).url).pathname === "/api/sessions/search"
+            ? Response.json({ ...answered, query: { ...answered.query, filters }, truncated })
+            : Response.json({ error: "not found" }, { status: 404 })
+        );
+        renderList({ sessions: listed, view: searching(search) });
+
+        const group = await screen.findByRole("region", { name: "In messages" });
+        const results = within(group).getAllByRole("button", { name: /Stopped (work|gateway)/ });
+        expect(results).toHaveLength(rows.length);
+        for (const [index, title] of rows.entries())
+          expect(results[index]).toHaveTextContent(title);
+      }
+    );
+
     it("Should wait for the messages before it says that nothing matches", async () => {
       let send = () => {};
       answer = new Promise(resolve => {

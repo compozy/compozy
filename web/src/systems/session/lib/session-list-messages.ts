@@ -12,8 +12,6 @@ import type {
 } from "../hooks/use-session-search";
 import type { SessionListTarget, SessionPayload } from "../types";
 import type { SessionFindTarget } from "./session-deeplink-search";
-import { getSessionDisplayTitle } from "./session-display-title";
-import { caseFoldForSearch } from "./session-find-text";
 import { sessionRowKey } from "./session-row-ref";
 import type { SessionSearchAnswer } from "./session-search-options";
 import {
@@ -76,42 +74,18 @@ function rowKey({ session, computer }: FoundRow): string {
   return sessionRowKey({ sessionId: session.id, computerId: computer?.id });
 }
 
-/** The search reads a text without case or accents: "sessao" finds "Sessão". */
-function searchKey(text: string): string {
-  return caseFoldForSearch(text.normalize("NFD").replace(/\p{M}/gu, "")).folded;
-}
-
-/** Whether the list finds the session by its title, its agent or its branch, as the daemon does. */
-function isTitleMatch(
-  { session }: FoundRow,
-  terms: SessionSearchAnswer["query"]["terms"],
-  locale: Locale
-): boolean {
-  const fields = [
-    getSessionDisplayTitle(session, undefined, locale),
-    session.agent_name ?? "",
-    session.branch ?? "",
-  ].map(searchKey);
-  return (
-    terms.length > 0 &&
-    terms.every(({ text }) => fields.some(field => field.includes(searchKey(text))))
-  );
-}
-
 /**
  * The sessions where only the messages have the text. The daemon leaves out the title matches that
- * it sends, and it sends a limited number: with more of them, a session that a group of the list
- * shows can come here too, and it stays out.
+ * it sends, and it sends a limited number. The list can load more of them, so a session that has a
+ * row on screen (`shown`, by `sessionRowKey`) stays out here too.
  */
 export function sessionListMessageRows(
-  results: Pick<SessionSearchResults, "messages" | "query" | "truncated">,
+  { messages, query }: Pick<SessionSearchResults, "messages" | "query">,
   text: string,
-  names: SessionListRowNames
+  names: SessionListRowNames,
+  shown: ReadonlySet<string>
 ): SessionListSearchRow[] {
-  const { messages, query, truncated } = results;
-  const kept = truncated
-    ? messages.filter(row => !isTitleMatch(row, query.terms, names.locale))
-    : messages;
+  const kept = messages.filter(row => !shown.has(rowKey(row)));
   return kept.map((row: SessionSearchMessageRow) => {
     const destination = sessionSearchDestination(row, text, query);
     return {
