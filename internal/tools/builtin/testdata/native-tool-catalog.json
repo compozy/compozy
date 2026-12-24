@@ -4141,8 +4141,23 @@
     "read_only": true,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "ae8ddb735472a6a9d58b67a0d83e40ebe9bac6e2bf5f9bfa72fffee771f00296",
-    "output_schema_digest": "a263d7114b75e6d189dedea542363ced69e4855210a36c86308dab9b4ad9f63d",
+    "input_schema_digest": "1d755fd37ef7f7a7d29361e07ecdda7bd8ffc6b86c04a48bd1fde21295f0c366",
+    "output_schema_digest": "795211da96528b53e767db692d85273d0abb83665c67e5f0d802e890862017ad",
+    "result_contract": "single",
+    "single_result_reason": "content"
+  },
+  {
+    "tool_id": "compozy__session_search_all",
+    "native_name": "session_search_all",
+    "toolsets": [
+      "compozy__sessions"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "6cc020d8269baefbf8c7003e97e4ec10802476ff17660b34f6d38f37b0adb54a",
+    "output_schema_digest": "0013d286506e8f0405109cd8e3ab0181227c3be0f88410bc0e36500ec95a48e8",
     "result_contract": "single",
     "single_result_reason": "content"
   },

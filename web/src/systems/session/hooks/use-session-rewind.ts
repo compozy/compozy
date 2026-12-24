@@ -14,6 +14,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { rewindSession, SessionApiError, type SessionRewindResult } from "../adapters/session-api";
 import { sessionKeys } from "../lib/query-keys";
 import { invalidateSessionLiveQueries } from "../lib/session-query-invalidation";
+import { withdrawSessionSearches } from "../lib/session-search-removal";
 import { type SessionTranscriptData } from "../lib/session-transcript-query";
 import { sessionDetailOptions, sessionTranscriptOptions } from "../lib/query-options";
 
@@ -130,6 +131,7 @@ export function useSessionRewind(workspaceId: string) {
       }
     },
     onSuccess: async (result, { sessionId }) => {
+      withdrawSessionSearches(queryClient, computerId);
       queryClient.setQueryData(
         keys.detail(workspaceId, sessionId),
         withSessionComputer(result.session, computerId)

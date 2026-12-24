@@ -146,13 +146,16 @@ export function SessionListFilterChips({
   );
 }
 
-/** Nothing matches the Filter: say so, and offer the way back to every session. */
+/** Nothing matches the Filter, or the text under it: say so, and offer the way back. */
 export function SessionListFilterEmpty({
   onClear,
   testIdPrefix,
+  title,
 }: {
   onClear: () => void;
   testIdPrefix: string;
+  /** Names the text that nothing matches. Without a text, the filters are the reason. */
+  title?: string;
 }) {
   const locale = useLocale();
 
@@ -169,7 +172,7 @@ export function SessionListFilterEmpty({
       fill={false}
       icon={MessagesSquare}
       size="compact"
-      title={m.session_sidebar_no_sessions_match_these_filters({}, { locale })}
+      title={title ?? m.session_sidebar_no_sessions_match_these_filters({}, { locale })}
     />
   );
 }

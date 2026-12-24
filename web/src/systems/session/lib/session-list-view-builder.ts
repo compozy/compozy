@@ -17,8 +17,13 @@ import type { SessionListPinnedRead } from "../hooks/use-session-list-pinned-rea
 import type { useSessionSidebarState } from "../hooks/use-session-sidebar-state";
 import type { useSessionWindowOrder } from "../hooks/use-session-window-order";
 import type { useProjectFolderGroups } from "../hooks/use-workspace-layout";
-import { sessionListFiltering, type SessionListFilterState } from "./session-list-filter";
+import {
+  renderedAlwaysOnPlacement,
+  sessionListFiltering,
+  type SessionListFilterState,
+} from "./session-list-filter";
 import type { SessionListPair } from "./session-list-groups";
+import { localMessageScopes } from "./session-list-message-scopes";
 import { availableSessionListGroupBys, type SessionListGroupBy } from "./session-list-preferences";
 import {
   awaitingReads,
@@ -66,6 +71,7 @@ export function buildSessionListViewModel(
     remoteSearch: string;
     setSearch: ((search: string) => void) | undefined;
     groupFilters: SessionListFilters;
+    placementParams: Pick<SessionListFilters, "instance_threads">;
     listFilters: SessionListFilterState;
     grouping: ReturnType<typeof useSessionListGroups>;
     pinned: SessionListPinnedRead | undefined;
@@ -101,6 +107,7 @@ export function buildSessionListViewModel(
     remoteSearch,
     setSearch,
     groupFilters,
+    placementParams,
     listFilters,
     grouping,
     pinned,
@@ -117,7 +124,7 @@ export function buildSessionListViewModel(
   } = input;
   const searching = remoteSearch.trim() !== "";
   const hiddenGroupKeys = new Set(
-    hiddenProjectGroupKeys(arranged.projectFolders?.tree, sidebar.folderFolds)
+    hiddenProjectGroupKeys(arranged.projectFolders?.tree, sidebar.folderFolds, computerId)
   );
   const manualBlocked = flat && pair === null;
   const flatLayout = flat && pair !== null;
@@ -182,6 +189,19 @@ export function buildSessionListViewModel(
       ),
     filtering: sessionListFiltering(listFilters) || labels.hasLabelFilters,
     setShelf: sidebar.setShelf,
+    alwaysOn: preferences.alwaysOn,
+    setAlwaysOn: preferences.setAlwaysOn,
+    alwaysOnPlacement: renderedAlwaysOnPlacement(
+      preferences.alwaysOn,
+      placementParams,
+      flat || labels.labelState.view.groupBy !== null
+        ? awaiting.catalog?.instanceThreads
+        : grouping.instanceThreads
+    ),
+    placementParams,
+    scope,
+    lens: remote ? { all_profiles: true } : profile.params,
+    alwaysOnDrawers: { isOpen: groupFolds.isDrawerOpen, toggle: groupFolds.toggleDrawer },
     groups: arranged.groups,
     groupsLoading: awaiting.groupsLoading,
     groupsError: grouping.error,
@@ -195,6 +215,17 @@ export function buildSessionListViewModel(
     setFoldAll: sidebar.setFoldAll,
     openThreadIds: sidebar.openThreadIds,
     groupFilters,
+    // A linked computer's own view is one section of a list, and the list searches once for all.
+    messageScopes: remote
+      ? undefined
+      : localMessageScopes({
+          scope,
+          lens: profile.params,
+          shelf: sidebar.shelf,
+          filters: groupFilters,
+          labelView: labels.labelState.view,
+          labelSources: labels.labelSources,
+        }),
     aggregate,
     scopeLabel: remote ? null : profile.scopeLabel,
     focusedWorkspaceId: scope ? workspaceSelectorOrAll(scope) : null,

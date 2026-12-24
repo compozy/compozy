@@ -143,6 +143,7 @@ export function buildTogetherProfileGroups(
       computerIconKind: source.computer.iconKind,
       offline: source.read === "offline",
       qualifyKey: true,
+      residentProfileIds: source.residentProfileIds,
     });
     for (const group of perComputer) {
       groups.push({ group, sourceIndex: index });
@@ -394,7 +395,7 @@ export function buildTogetherComputerMap(
 
 /** Computes scope-aware query filters for one computer participating in a Together read. */
 export function buildTogetherComputerFilters(
-  source: ComputerSessionsSource,
+  source: Parameters<typeof resolveTogetherWorkspaceMatchState>[0],
   scope: DataScope | null,
   baseFilters: SessionListFilters,
   localLens: ProfileScopeParams

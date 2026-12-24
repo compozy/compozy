@@ -51,3 +51,25 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
    - Surface a tracked proposal (`picks_tracked=true`) alongside a pending Skill Review; verify Action Proposals and Pending Skill Reviews stay strictly separated in the Companion Panel.
    - Verify `Snooze` hides `Later today` at/after `17:00` local time, persists across report retention sweeps, wakes `Needs you` on expiry via `agent_instance.updated`, and supports `Unsnooze` and `Dismiss` with parity across Web, CLI, HTTP/UDS, and operator-only native tools.
    - Verify legacy untracked reports (`picks_tracked=false`) keep transcript pick inference without offering broken disposition buttons.
+
+## QA impact 2026-12-22 (#2471 always-on placement, S2)
+
+Inline remains the default placement, so step 1's inline rows and absent avatar strips hold for
+every window that never chose a placement. A window set to Drawer (View options → Always-on agents,
+or `shell.sessions.always_on = "drawer"`) moves each project's agents behind a header toggle and out
+of the project's rows and totals; the Drawer walk lives in `MS-web-stays-on-placement`
+("Always-on placement: Drawer"). Filters, label filters and search keep listing always-on rows
+inline in every placement, so the `Type: Always-on` check in step 1 is unchanged.
+
+## QA impact 2026-12-22 (#2471 always-on placement, S3)
+
+Step 1's "absent avatar strips" holds for Inline and Drawer only. A window set to Avatar strip shows
+the restored strip under each project header (User-scope agents in the User group's strip, no
+Global row) and at the top of headerless lists; its agents leave the project's rows and totals. The
+Strip walk lives in `MS-web-stays-on-placement` ("Always-on placement: Avatar strip").
+
+## QA impact 2026-12-22 (#2471 always-on placement, S4)
+
+The toolbar's **Always-on agents** shelf lists every always-on agent's main session in scope,
+flat with location lines, whatever the placement; the walk lives in `ET-web-session-list-pinned`
+("Always-on shelf"). Step 1's inline rows are unchanged on the Active shelf.

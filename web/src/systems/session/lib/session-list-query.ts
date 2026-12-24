@@ -60,6 +60,10 @@ export function normalizeSessionListFilters(filters: SessionListFilters = {}): S
     normalized.include_health = filters.include_health;
   }
   if (filters.exclude_instance_main) normalized.exclude_instance_main = true;
+  // Always-on placement (#2471): `exclude` and `only` are two catalogs; `include` is the default.
+  if (filters.instance_threads === "exclude" || filters.instance_threads === "only") {
+    normalized.instance_threads = filters.instance_threads;
+  }
   if (filters.exclude_finished_automation) normalized.exclude_finished_automation = true;
   if (filters.exclude_automation) normalized.exclude_automation = true;
   if (filters.state !== undefined) normalized.state = filters.state;

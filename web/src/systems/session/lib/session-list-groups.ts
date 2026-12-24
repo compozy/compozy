@@ -23,7 +23,11 @@ import type { fetchSessionFacets } from "../adapters/session-catalog-api";
 import type { SessionListFilters } from "../types";
 import { computerWorkspaceBadgeIdentity } from "./session-list-computer-filter";
 import { sessionListSortParam, type SessionListSort } from "./session-list-preferences";
-import { sessionListShelfNoun, type SessionListShelf } from "./session-list-shelf";
+import {
+  sessionListNoMatchMessage,
+  sessionListShelfNoun,
+  type SessionListShelf,
+} from "./session-list-shelf";
 import { needsYouLabel } from "./session-toolbar-copy";
 
 type SessionCatalogFacets = Awaited<ReturnType<typeof fetchSessionFacets>>;
@@ -178,7 +182,12 @@ export function projectSessionGroup(
 
 const EMPTY_GROUP_FACETS: GroupFacets = { all: 0, working: 0, needs_you: 0 };
 
-/** Adds a project group for each scope that holds an always-on agent and no listed session yet. */
+/**
+ * Marks each scope that holds an always-on agent as resident, adding a project group for one with
+ * no listed session yet. A listed group with no session rows, such as one served only for its
+ * agents' needs-you count while Strip or Drawer exclude their threads, keeps its group too (US-003
+ * EC-3).
+ */
 export function withInstanceProjectGroups(
   groups: SessionListGroupSpec[],
   workspaceIds: readonly string[],
@@ -186,19 +195,23 @@ export function withInstanceProjectGroups(
   locale: Locale
 ): SessionListGroupSpec[] {
   if (!input.ready) return groups;
+  const residents = new Map(
+    [...new Set(workspaceIds)].map(id => {
+      const group = projectSessionGroup(id, EMPTY_GROUP_FACETS, input, locale);
+      return [group.key, group] as const;
+    })
+  );
+  if (residents.size === 0) return groups;
+  const merged = groups.map(group =>
+    residents.has(group.key) && !group.hasResident ? { ...group, hasResident: true } : group
+  );
   const listed = new Set(groups.map(group => group.key));
-  const merged = [...groups];
-  for (const id of new Set(workspaceIds)) {
-    const group = {
-      ...projectSessionGroup(id, EMPTY_GROUP_FACETS, input, locale),
-      hasResident: true,
-    };
-    if (!listed.has(group.key)) {
-      if (group.scope.kind === "user") merged.unshift(group);
-      else merged.push(group);
-    }
+  for (const [key, group] of residents) {
+    if (listed.has(key)) continue;
+    if (group.scope.kind === "user") merged.unshift({ ...group, hasResident: true });
+    else merged.push({ ...group, hasResident: true });
   }
-  return merged.length === groups.length ? groups : merged;
+  return merged;
 }
 
 /**
@@ -217,10 +230,16 @@ export function profileSessionGroups(
     computerIconKind?: ComputerIconKind;
     offline?: boolean;
     qualifyKey?: boolean;
+    /**
+     * Profiles holding a non-archived always-on agent in scope: each keeps its group with no
+     * session rows, as Strip and Drawer exclude the agents' threads (US-003 EC-3, US-006 AC-2).
+     */
+    residentProfileIds?: readonly string[];
   }
 ): SessionListGroupSpec[] {
   if (!facets) return [];
   const remote = isRemoteComputerId(input.computerId);
+  const residents = new Set(input.residentProfileIds);
   const matched = input.matchedWorkspaceIds;
   if (remote && input.scope.kind === "project" && matched?.length === 0) return [];
   const scope: DataScope =
@@ -229,8 +248,10 @@ export function profileSessionGroups(
       : input.scope;
   const byId = new Map(facets.by_profile.map(row => [row.profile_id, row.facets]));
   return input.profiles.flatMap(owner => {
-    const row = byId.get(owner.id);
-    if (!row || row.all === 0) return [];
+    const listed = byId.get(owner.id);
+    const resident = residents.has(owner.id);
+    if (!resident && (!listed || listed.all === 0)) return [];
+    const row = listed ?? EMPTY_GROUP_FACETS;
     const lens: ProfileScopeParams = { profile: owner.name };
     const key =
       input.qualifyKey && input.computerId
@@ -258,6 +279,7 @@ export function profileSessionGroups(
           ? { computerIconKind: input.computerIconKind }
           : {}),
         ...(input.offline ? { offline: true } : {}),
+        ...(resident ? { hasResident: true } : {}),
       },
     ];
   });
@@ -319,13 +341,16 @@ export function sessionListGroupSignalLabel(
 
 /**
  * An empty group names itself, never the list's profile: inside the project
- * group "compozy" the empty state is "No sessions in compozy yet." (#1085).
+ * group "compozy" the empty state is "No sessions in compozy yet." (#1085). With a text the group
+ * can hold sessions, so it says that none matches.
  */
 export function sessionListGroupEmptyMessage(
   group: Pick<SessionListGroupSpec, "badge" | "owner">,
   shelf: SessionListShelf,
-  locale: Locale
+  locale: Locale,
+  search?: string
 ): string {
+  if (search?.trim()) return sessionListNoMatchMessage(shelf, search, locale);
   return m.session_list_no_value_in_detail1_yet(
     {
       value: sessionListShelfNoun(shelf, locale),

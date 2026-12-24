@@ -225,6 +225,7 @@ function openSessionCatalogStream(
   const reconcileWorkspaces: EventListener = () => {
     markLive();
     reconciler.wake();
+    sessionReads.reconnect();
     // Monitor changes missed while disconnected can fall outside the replay
     // window, so an open monitor popover re-reads on every (re)connect.
     void queryClient.invalidateQueries({ predicate: isSessionMonitorsQuery });

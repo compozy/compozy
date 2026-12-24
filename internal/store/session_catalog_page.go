@@ -125,6 +125,25 @@ type SessionCatalogPageQuery struct {
 	ExcludeSpawnRoles    []string
 }
 
+// SessionInstanceThreads selects how a catalog read treats always-on instance threads.
+type SessionInstanceThreads string
+
+const (
+	SessionInstanceThreadsInclude SessionInstanceThreads = ""
+	SessionInstanceThreadsExclude SessionInstanceThreads = "exclude"
+	SessionInstanceThreadsOnly    SessionInstanceThreads = "only"
+)
+
+// Valid reports whether the selector is a supported catalog read mode.
+func (t SessionInstanceThreads) Valid() bool {
+	switch t {
+	case SessionInstanceThreadsInclude, SessionInstanceThreadsExclude, SessionInstanceThreadsOnly:
+		return true
+	default:
+		return false
+	}
+}
+
 // Validate ensures the durable query is bounded and its anchor is usable.
 func (q SessionCatalogPageQuery) Validate() error {
 	for _, column := range q.Columns {
@@ -162,6 +181,9 @@ func (q SessionCatalogPageQuery) Validate() error {
 	}
 	if !q.LineageKind.Valid() {
 		return fmt.Errorf("store: unsupported session lineage kind filter %q", q.LineageKind)
+	}
+	if q.Facets != nil && !q.Facets.InstanceThreads.Valid() {
+		return fmt.Errorf("store: unsupported instance threads filter %q", q.Facets.InstanceThreads)
 	}
 	return q.validateCursor()
 }
@@ -227,6 +249,22 @@ type SessionCatalogPager interface {
 // SessionCatalogAncestorReader reads scoped parents by exact ID outside the page cursor.
 type SessionCatalogAncestorReader interface {
 	SessionCatalogAncestors(ctx context.Context, query SessionCatalogPageQuery, ids []string) ([]SessionInfo, error)
+}
+
+// SessionInstanceThreadMember is one always-on instance thread member and the
+// workspace and profile its thread keeps.
+type SessionInstanceThreadMember struct {
+	ID          string
+	WorkspaceID string
+	ProfileID   string
+}
+
+// SessionInstanceThreadReader names which live sessions belong to an always-on
+// instance thread, so rows overlaid on a page follow the durable InstanceThreads rule.
+type SessionInstanceThreadReader interface {
+	InstanceThreadMembers(
+		ctx context.Context, mainIDs []string, candidateIDs []string,
+	) ([]SessionInstanceThreadMember, error)
 }
 
 // SessionAutomationRunCandidate is one live hierarchy member the

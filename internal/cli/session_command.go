@@ -75,6 +75,8 @@ func newSessionCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(newSessionContinueCommand(deps))
 	cmd.AddCommand(newSessionForkCommand(deps))
 	cmd.AddCommand(newSessionSideCommand(deps))
+	// One index covers every profile of the daemon.
+	cmd.AddCommand(newSessionSearchIndexCommand(deps))
 	// The controller resolves the profile of the source session and the selected destination.
 	cmd.AddCommand(newSessionMoveToComputerCommand(deps))
 

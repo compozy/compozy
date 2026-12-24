@@ -81,7 +81,7 @@ for (const profile of ["default", "work"]) {
       expect(wrongScope.status()).toBe(404);
     }
     const catalog = await openSessionsCatalog(appPage);
-    const filter = catalog.getByRole("searchbox", { name: "Filter sessions" });
+    const filter = catalog.getByRole("searchbox", { name: "Search sessions" });
     const filterBefore = await filter.boundingBox();
     for (const id of ids) {
       await catalog

@@ -23,6 +23,7 @@
     "session_api_couldnt_remove_the_attachment": "Não foi possível remover o anexo",
     "session_api_failed_to_fetch_attention_summary": "Falha ao obter o resumo de pendências",
     "session_api_failed_to_fetch_sessions": "Falha ao obter as sessões",
+    "session_api_failed_to_search_sessions": "Falha ao pesquisar as sessões",
     "session_api_session_catalog_count_was_not_returned": "O catálogo de sessões não retornou o total",
     "session_api_failed_to_fetch_session_counts": "Falha ao obter as contagens de sessões",
     "session_api_couldnt_read_changes": "Não foi possível ler as alterações",
@@ -152,5 +153,6 @@
     "session_api_update": "atualizar",
     "session_api_close": "fechar",
     "session_api_archive": "arquivar",
-    "session_api_unarchive": "desarquivar"
+    "session_api_unarchive": "desarquivar",
+    "session_api_failed_to_preview_the_session": "Falha ao carregar a prévia da sessão"
 }

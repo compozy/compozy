@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,6 +21,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +36,7 @@ import (
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	transcriptpkg "github.com/compozy/compozy/internal/transcript"
@@ -1857,7 +1860,7 @@ func assertTransportSessionProvenanceParity(
 		{name: "UDS", request: runtimeHarness.UDSJSON},
 		{name: "HTTP", request: runtimeHarness.HTTPJSON},
 	} {
-		for _, text := range []string{"ος", "i̇"} {
+		for _, text := range []string{"ος", "i̇ ος"} {
 			var visibleMatches compozycontract.SessionCatalogResponse
 			path := rootQuery + "&skip_total=true&search_fields=title_agent&q=" + url.QueryEscape(text)
 			if err := read.request(ctx, http.MethodGet, path, nil, &visibleMatches); err != nil {
@@ -3572,7 +3575,9 @@ func TestUDSTransportSessionNavigationMatchesAllPublicSurfaces(t *testing.T) {
 				t.Fatalf("prompt %d: %v", i, err)
 			}
 		}
-		for _, suffix := range []string{"search?q=question&limit=2", "outline"} {
+		for _, suffix := range []string{
+			"search?q=question&limit=2", "search?q=question&limit=2&match=words", "outline",
+		} {
 			path := transportHarnessSessionPath(t, h, created.ID, "/transcript/"+suffix)
 			var httpValue, udsValue any
 			if err := h.HTTPJSON(ctx, http.MethodGet, path, nil, &httpValue); err != nil {
@@ -3592,6 +3597,9 @@ func TestUDSTransportSessionNavigationMatchesAllPublicSurfaces(t *testing.T) {
 				args = []string{"session", "search", created.ID, "question", "--limit", "2", "-o", "json"}
 				nativeID = "compozy__session_search"
 				input["q"], input["limit"] = "question", 2
+				if strings.HasSuffix(suffix, "match=words") {
+					args, input["match"] = append(args, "--match", "words"), "words"
+				}
 			}
 			if err := h.CLI.RunJSON(ctx, &cliValue, args...); err != nil {
 				t.Fatal(err)
@@ -3654,7 +3662,138 @@ func TestUDSTransportSessionNavigationMatchesAllPublicSurfaces(t *testing.T) {
 			t.Fatalf("full outline = %#v", outline)
 		}
 		assertTransportNavigationBoundaries(t, ctx, h, created)
+		assertTransportSearchAcrossSessions(t, ctx, h, created)
 	})
+}
+
+// assertTransportSearchAcrossSessions compares the sessions, and not the complete answers, because the
+// score of a message changes with its age.
+func assertTransportSearchAcrossSessions(
+	t *testing.T,
+	ctx context.Context,
+	h *e2etest.RuntimeHarness,
+	created compozycontract.SessionPayload,
+) {
+	t.Helper()
+	other, err := h.CreateSession(
+		ctx,
+		compozycontract.CreateSessionRequest{AgentName: "navigation-runner", WorkspacePath: h.WorkspaceRoot},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.PromptSession(ctx, other.ID, "question 000"); err != nil {
+		t.Fatal(err)
+	}
+	// A session is in one group: by its title when the title matches, or by its messages.
+	counts := func(response *compozycontract.SessionSearchResponse) map[string]int {
+		found := make(map[string]int)
+		for index := range response.Sessions {
+			if row := &response.Sessions[index]; row.Match != nil {
+				found[row.Session.ID] = row.MatchCount
+			}
+		}
+		for index := range response.Messages {
+			found[response.Messages[index].Session.ID] = response.Messages[index].MatchCount
+		}
+		return found
+	}
+	want := map[string]int{created.ID: 105, other.ID: 1}
+	path := "/api/sessions/search?q=question&workspace_id=" + url.QueryEscape(created.WorkspaceID)
+	testutil.Eventually(t, "every message in the text index", 30*time.Second, func() bool {
+		var response compozycontract.SessionSearchResponse
+		err := h.HTTPJSON(ctx, http.MethodGet, path, nil, &response)
+		return err == nil && response.Index.State == compozycontract.SessionSearchIndexReady &&
+			maps.Equal(counts(&response), want)
+	})
+	var overUDS, overCLI compozycontract.SessionSearchResponse
+	if err := h.UDSJSON(ctx, http.MethodGet, path, nil, &overUDS); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.CLI.RunJSON(
+		ctx, &overCLI, "session", "search", "--all", "question", "--workspace", created.WorkspaceID, "-o", "json",
+	); err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(counts(&overUDS), want) || !maps.Equal(counts(&overCLI), want) {
+		t.Fatalf("UDS = %v, CLI = %v, want %v", counts(&overUDS), counts(&overCLI), want)
+	}
+
+	previewPath := "/api/sessions/search/preview?q=question&from=me&session_id=" + url.QueryEscape(created.ID)
+	var first compozycontract.SessionSearchPreviewResponse
+	if err := h.HTTPJSON(ctx, http.MethodGet, previewPath, nil, &first); err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Matches) != 50 || first.MatchOffset != 0 || first.MatchCount != 105 {
+		t.Fatalf("preview = %d matches at %d of %d", len(first.Matches), first.MatchOffset, first.MatchCount)
+	}
+	previewPath += "&sequence=" + strconv.FormatInt(first.Matches[49].Sequence, 10)
+	var next, nextOverUDS compozycontract.SessionSearchPreviewResponse
+	if err := h.HTTPJSON(ctx, http.MethodGet, previewPath, nil, &next); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.UDSJSON(ctx, http.MethodGet, previewPath, nil, &nextOverUDS); err != nil {
+		t.Fatal(err)
+	}
+	if next.MatchOffset != 24 || !reflect.DeepEqual(next, nextOverUDS) {
+		t.Fatalf("next preview over HTTP = %+v, over UDS = %+v", next, nextOverUDS)
+	}
+
+	input, err := json.Marshal(map[string]any{"q": "question", "workspace": created.WorkspaceID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invoke := func(caller string) map[string]int {
+		t.Helper()
+		var invoked compozycontract.ToolInvokeResponse
+		if err := h.UDSJSON(
+			ctx, http.MethodPost, "/api/tools/compozy__session_search_all/invoke",
+			compozycontract.ToolInvokeRequest{SessionID: caller, WorkspaceID: created.WorkspaceID, Input: input},
+			&invoked,
+		); err != nil {
+			t.Fatal(err)
+		}
+		var response compozycontract.SessionSearchToolResponse
+		if err := json.Unmarshal(invoked.Result.Structured, &response); err != nil {
+			t.Fatalf("decode tool result: %v, result = %+v", err, invoked)
+		}
+		found := make(map[string]int)
+		for index := range response.Sessions {
+			if row := &response.Sessions[index]; row.Match != nil {
+				found[row.SessionID] = row.MatchCount
+			}
+		}
+		for index := range response.Messages {
+			found[response.Messages[index].SessionID] = response.Messages[index].MatchCount
+		}
+		return found
+	}
+	if got := invoke(""); !maps.Equal(got, want) {
+		t.Fatalf("tool sessions = %v, want %v", got, want)
+	}
+	if got := invoke(created.ID); !maps.Equal(got, map[string]int{other.ID: 1}) {
+		t.Fatalf("tool sessions for the caller = %v, want only the other session", got)
+	}
+
+	// The index belongs to the operator: an agent neither reads its totals nor starts a build.
+	agent := map[string]string{
+		agentidentity.HeaderSessionID: created.ID, agentidentity.HeaderAgent: created.AgentName,
+	}
+	for _, denied := range []struct{ method, path string }{
+		{http.MethodGet, "/api/sessions/search/index"},
+		{http.MethodPost, "/api/sessions/search/index/rebuild"},
+	} {
+		response := mustUnixRequest(t, h.UDSClient, denied.method, h.UDSURL(denied.path), nil, agent)
+		var refusal compozycontract.ErrorPayload
+		err := json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&refusal)
+		if closeErr := response.Body.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
+		if err != nil || response.StatusCode != http.StatusForbidden || refusal.Code != "agent_scope_denied" {
+			t.Fatalf("%s %s = %d %+v, error = %v, want agent_scope_denied",
+				denied.method, denied.path, response.StatusCode, refusal, err)
+		}
+	}
 }
 
 func writeTransportNavigationFixture(t *testing.T) string {

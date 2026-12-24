@@ -146,6 +146,8 @@ import { toast } from "@compozy/ui";
 import { notifyUser } from "@/lib/user-feedback";
 import { withSessionProcessSummary } from "../../mocks/process-fixtures";
 import { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
+import { useSessionReparent } from "../use-session-reparent";
+import { computerQueryKey } from "@/lib/computer-scope";
 import { subagentDeleteWithheld } from "../use-session-delete-subagents";
 import { sessionSameSetupRuntimeFailed, useSessionSameSetup } from "../use-session-same-setup";
 import type { SessionLifecycleActionHandlers } from "../session-lifecycle-types";
@@ -762,6 +764,75 @@ describe("session actions", () => {
     }
   );
 
+  // Invariant: message text that a rewind, a clear or a delete removes leaves the cached searches of
+  // its computer, so an immediate repeat asks the daemon. The other computers keep their answers.
+  it.each([
+    [
+      "rewind",
+      () => {
+        const { mutateAsync } = useSessionRewind(WORKSPACE_ID);
+        return (): Promise<unknown> =>
+          mutateAsync({
+            idempotencyKey: "rewind-search",
+            messageId: "message-001",
+            sessionId: createdSession.id,
+            signal: new AbortController().signal,
+          });
+      },
+    ],
+    [
+      "clear",
+      () => {
+        const { mutateAsync } = useClearSessionConversation();
+        return (): Promise<unknown> => mutateAsync(createdSession.id);
+      },
+    ],
+    [
+      "delete",
+      () => {
+        const { mutateAsync } = useDeleteSession();
+        return (): Promise<unknown> => mutateAsync(createdSession);
+      },
+    ],
+  ] as const)(
+    "Should forget the cached searches of its computer after a %s",
+    async (_name, removal) => {
+      vi.mocked(fetchSession).mockResolvedValue(createdSession);
+      vi.mocked(clearSessionConversation).mockResolvedValue(createdSession);
+      vi.mocked(deleteSession).mockResolvedValue(undefined);
+      vi.mocked(rewindSession).mockResolvedValue({
+        rewind: { draft_text: "" },
+        session: createdSession,
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      vi.spyOn(queryClient, "fetchInfiniteQuery").mockResolvedValue(transcriptCache());
+      queryClient.setQueryData(
+        sessionKeys.transcript(WORKSPACE_ID, createdSession.id),
+        transcriptCache("message-001")
+      );
+      const readsOf = (keys: ReturnType<typeof sessionKeys.forComputer>) => [
+        keys.search({ q: "existing" }),
+        keys.searchPreview({ session_id: createdSession.id, q: "existing" }),
+      ];
+      const own = readsOf(sessionKeys.forComputer());
+      const linked = readsOf(sessionKeys.forComputer("cmp_studio"));
+      for (const key of [...own, ...linked]) queryClient.setQueryData(key, { messages: [] });
+
+      const { result } = renderHook(removal, { wrapper: createWrapper(queryClient) });
+      await act(async () => {
+        await result.current();
+      });
+
+      expect(own.map(key => queryClient.getQueryData(key))).toEqual([undefined, undefined]);
+      expect(linked.map(key => queryClient.getQueryData(key))).toEqual([
+        { messages: [] },
+        { messages: [] },
+      ]);
+    }
+  );
+
   // Invariant: a definite rewind refusal releases its stale fence, so the retry reads the current
   // transcript; an unknown outcome replays the exact request.
   it.each([
@@ -1232,6 +1303,30 @@ describe("session actions", () => {
     });
     expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(catalogKey)?.isInvalidated).toBe(true);
+  });
+
+  it("Should reread the always-on owner lookups and session details after a detach", async () => {
+    vi.mocked(clearSessionParent).mockResolvedValue(createdSession);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    // An open descendant's owner walk ran through the session that is about to move (#2471).
+    const ownerKey = computerQueryKey(undefined, "always-on-thread-owner", "sess-open-child");
+    const movedKey = sessionKeys.byId(createdSession.id, "default");
+    // The open descendant's detail carries the daemon-named thread main (R14).
+    const openKey = sessionKeys.byId("sess-open-child", "default");
+    queryClient.setQueryData(ownerKey, "ainst-triage");
+    queryClient.setQueryData(movedKey, createdSession);
+    queryClient.setQueryData(openKey, { ...createdSession, id: "sess-open-child" });
+
+    const { result } = renderHook(() => useSessionReparent(), {
+      wrapper: createWrapper(queryClient),
+    });
+    act(() => result.current.detach(createdSession));
+
+    await waitFor(() => expect(queryClient.getQueryState(ownerKey)?.isInvalidated).toBe(true));
+    expect(queryClient.getQueryState(movedKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(openKey)?.isInvalidated).toBe(true);
   });
 
   it("archive and unarchive use the row owner across workspace and profile selection", async () => {

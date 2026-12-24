@@ -3,6 +3,8 @@ import { sessionContextHandlers } from "./context-handlers";
 import { sessionFolderHandlers } from "./folder-handlers";
 import { workspaceLayoutHandlers } from "./workspace-layout-handlers";
 import { sessionFileSearchHandlers } from "./file-search-handlers";
+import { sessionSearchHandler } from "./session-search-handlers";
+import { sessionSearchPreviewHandler } from "./session-search-preview-handler";
 import { HttpResponse, type HttpHandler } from "msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
 import { storyWorkspaceIds, storyWorkspaceNames } from "@/storybook/fintech-scenario";
@@ -81,6 +83,8 @@ export const handlers: HttpHandler[] = [
   ...sessionFolderHandlers(sessionById),
   ...workspaceLayoutHandlers(),
   ...sessionFileSearchHandlers,
+  sessionSearchHandler(),
+  sessionSearchPreviewHandler(),
   compozyApiMock.get("/api/workspaces/{workspace_id}/sessions/{session_id}/links", () =>
     HttpResponse.json({ items: [] })
   ),

@@ -24,6 +24,7 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 		{name: "bootRuntimeFoundation", run: func() error { return d.bootRuntimeFoundation(ctx, state, cleanup) }},
 		{name: "bootSessionAttachments", run: func() error { return d.bootSessionAttachments(ctx, state, cleanup) }},
 		{name: "bootRuntime", run: func() error { return d.bootRuntime(ctx, state, cleanup) }},
+		{name: "bootSessionSearch", run: func() error { d.bootSessionSearch(state, cleanup); return nil }},
 		{name: "bootSessionRepair", run: func() error { return d.bootSessionRepair(ctx, state) }},
 		{name: "bootGoalSessionOutboxRelay",
 			run: func() error { return d.bootGoalSessionOutboxRelay(ctx, state, cleanup) },
@@ -66,6 +67,8 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 		{name: "bootProviderAuthStartup",
 			run: func() error { return d.bootProviderAuthStartup(ctx, state, cleanup) },
 		},
+		// The worker takes the boot watermarks before rewind recovery releases them.
+		{name: "bootSessionStorage", run: func() error { d.bootSessionStorage(ctx, state, cleanup); return nil }},
 	}
 	steps = append(steps, d.servingBootSteps(ctx, state, cleanup, bootStarted)...)
 	for _, step := range steps {
@@ -95,6 +98,8 @@ func (d *Daemon) servingBootSteps(
 		// Everything below runs in the serving phase: the read model is reachable, and only now may
 		// recovery start providers, whose hosted MCP proxies need the listeners.
 		{name: "enterServingPhase", run: func() error { return d.enterServingPhase(ctx, state, bootStarted) }},
+		// The first build can take minutes, so it starts when clients can read its status.
+		{name: "startSessionSearch", run: func() error { startSessionSearch(ctx, state); return nil }},
 		{name: "prepareBootSessionWorkSources", run: func() error {
 			return d.prepareBootSessionWorkSources(ctx, state)
 		}},

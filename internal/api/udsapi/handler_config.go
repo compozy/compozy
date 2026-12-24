@@ -31,6 +31,7 @@ type handlerConfig struct {
 	sessionMonitors       core.SessionMonitorService
 	sessionProcesses      core.SessionProcessService
 	sessionComponents     core.SessionComponentService
+	sessionSearchIndex    core.SessionSearchIndexService
 	sessionCatalog        core.SessionCatalog
 	skillExposureStore    store.SkillExposureRepository
 	skillExposureEvents   store.EventSummaryStore

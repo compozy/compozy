@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// SessionArchiveStoppedThread is a daemon API value.
+type SessionArchiveStoppedThread struct {
+	RootID      string   `json:"root_id"`
+	WorkspaceID string   `json:"workspace_id"`
+	Title       string   `json:"title"`
+	SessionIDs  []string `json:"session_ids"`
+	RestoreIDs  []string `json:"restore_ids"`
+}
+
 // SessionAttachPayload is a daemon API value.
 type SessionAttachPayload struct {
 	SessionID       string    `json:"session_id"`
@@ -102,7 +111,11 @@ type SessionCatalogFacetsResponse struct {
 	Facets               SessionCatalogFacetsPayload     `json:"facets"`
 	ByWorkspace          []SessionWorkspaceFacetsPayload `json:"by_workspace"`
 	Later                int                             `json:"later,omitempty"`
+	InstanceThreads      SessionCatalogInstanceThreads   `json:"instance_threads,omitempty"`
 }
+
+// SessionCatalogInstanceThreads is a daemon API value.
+type SessionCatalogInstanceThreads string
 
 // SessionCatalogPagePayload is a daemon API value.
 type SessionCatalogPagePayload struct {
@@ -117,11 +130,12 @@ type SessionCatalogPagePayload struct {
 
 // SessionCatalogResponse is a daemon API value.
 type SessionCatalogResponse struct {
-	LabelBuckets         []SessionLabelBucket      `json:"label_buckets,omitempty"`
-	LabelCatalogRevision string                    `json:"label_catalog_revision,omitempty"`
-	Sessions             []SessionPayload          `json:"sessions"`
-	Page                 SessionCatalogPagePayload `json:"page"`
-	Ancestors            []SessionPayload          `json:"ancestors,omitempty"`
+	LabelBuckets         []SessionLabelBucket          `json:"label_buckets,omitempty"`
+	LabelCatalogRevision string                        `json:"label_catalog_revision,omitempty"`
+	Sessions             []SessionPayload              `json:"sessions"`
+	Page                 SessionCatalogPagePayload     `json:"page"`
+	Ancestors            []SessionPayload              `json:"ancestors,omitempty"`
+	InstanceThreads      SessionCatalogInstanceThreads `json:"instance_threads,omitempty"`
 }
 
 // SessionChangeBasesResponse is a daemon API value.
@@ -425,19 +439,4 @@ type SessionContextInjectedPayload struct {
 	Tokens   int64                      `json:"tokens"`
 	Stale    bool                       `json:"stale"`
 	Rows     []SessionContextRowPayload `json:"rows"`
-}
-
-// SessionContextPayload is a daemon API value.
-type SessionContextPayload struct {
-	ClearedBy      *SessionContextClearedByPayload `json:"cleared_by,omitzero"`
-	State          SessionContextState             `json:"state"`
-	Used           *int64                          `json:"used,omitzero"`
-	Size           *int64                          `json:"size,omitzero"`
-	Ratio          *float64                        `json:"ratio,omitzero"`
-	SizeSource     string                          `json:"size_source,omitempty"`
-	Stale          *bool                           `json:"stale,omitzero"`
-	Sequence       *int64                          `json:"sequence,omitzero"`
-	ReportedTurnID string                          `json:"reported_turn_id,omitempty"`
-	ReportedAt     *time.Time                      `json:"reported_at,omitempty"`
-	Injected       *SessionContextInjectedPayload  `json:"injected,omitzero"`
 }

@@ -21,6 +21,7 @@
     "session_status_checks_on_quiet": "Verificações ativas · sem novidades",
     "session_status_quiet": "Sem novidades",
     "session_status_archived": "Arquivada",
+    "session_status_later": "Mais tarde",
     "session_status_budget_paused": "Orçamento em pausa",
     "session_status_needs_you": "Requer atenção",
     "session_status_checking_2": "Verificando",

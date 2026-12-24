@@ -1154,6 +1154,7 @@ func TestBaseHandlersListSessionsPageContract(t *testing.T) {
 			{"kind_match=not", "unsupported kind_match"},
 			{"model=codex", "invalid model"},
 			{"ancestor_scope=full", "unsupported ancestor_scope"},
+			{"search_fields=body", "unsupported search_fields"},
 		} {
 			resp := performRequest(t, fixture.Engine, http.MethodGet, "/sessions?all_workspaces=true&"+tc.query, nil)
 			var payload contract.ErrorPayload

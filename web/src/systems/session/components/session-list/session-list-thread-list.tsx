@@ -1,9 +1,6 @@
 import { useLocale } from "@compozy/i18n/react";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
-import { MessagesSquare } from "@compozy/ui/icons";
-import { use } from "react";
-
-import { Empty } from "@compozy/ui";
+import { use, type ReactNode } from "react";
 
 import { SessionListExcludedRowKeysContext } from "../../contexts/session-list-excluded-row-keys-context";
 
@@ -31,6 +28,7 @@ import { sessionHasOwnPlacement } from "../../lib/session-folders";
 import { sessionListSelectedOwnerKeys } from "../../lib/session-list-label-occurrence";
 import { sessionListThreadsWithoutExcluded } from "../../lib/session-list-needs-you";
 import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
+import { SessionListEmpty } from "./session-list-search";
 import { SessionListThreadCatalog } from "./session-list-thread-catalog";
 import { SessionListThread } from "./session-list-thread";
 import type { SessionThreadFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
@@ -51,7 +49,7 @@ export interface SessionListThreadListProps {
   sessionActions: SessionLifecycleActionHandlers;
   testIdPrefix: string;
   /** Shown in place of the threads when none survive the filter; `null` shows nothing. */
-  emptyMessage: string | null;
+  emptyMessage: ReactNode;
 }
 
 /** The single-workspace breadth: provenance threads in served order, or the empty state. */
@@ -159,15 +157,7 @@ function VisibleThreads({
           />
         );
       })}
-      {emptyMessage !== null ? (
-        <Empty
-          className="px-3 py-8"
-          fill={false}
-          icon={MessagesSquare}
-          size="compact"
-          title={emptyMessage}
-        />
-      ) : null}
+      {emptyMessage !== null ? <SessionListEmpty message={emptyMessage} /> : null}
     </SessionListThreadCatalog>
   );
 }

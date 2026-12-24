@@ -649,6 +649,96 @@ describe("useSessionListView", () => {
     expect(settingsWrites()).toEqual([]);
   });
 
+  // #2471 Key Decisions: Strip and Drawer take whole instance threads out of every row and group
+  // facets read of the list; the footer totals and the Pinned read keep them. A filter or search
+  // suspends the placement, and a daemon that does not echo `instance_threads` renders Inline.
+  describe("always-on placement reads", () => {
+    const daemon = shell as typeof shell & { always_on?: string };
+    afterEach(() => {
+      delete daemon.always_on;
+    });
+
+    it("UT-021/UT-037: Should exclude instance threads from a flat list's rows under Drawer only", async () => {
+      daemon.always_on = "drawer";
+      vi.mocked(fetchSessionCatalogPage).mockImplementation(
+        async query =>
+          ({
+            sessions: [],
+            page: { has_more: false, limit: 100 },
+            ...(query?.instance_threads ? { instance_threads: query.instance_threads } : {}),
+          }) as never
+      );
+      const { result } = renderHook(() => useSessionListView(), { wrapper });
+
+      await waitFor(() => expect(result.current.alwaysOnPlacement).toBe("drawer"));
+      const rowReads = vi
+        .mocked(fetchSessionCatalogPage)
+        .mock.calls.map(([query]) => query)
+        .filter(query => query?.pinned !== "only");
+      expect(rowReads.at(-1)).toMatchObject({ instance_threads: "exclude" });
+      // Pinned rows and the footer totals keep every always-on thread.
+      for (const [query] of vi.mocked(fetchSessionCatalogPage).mock.calls) {
+        if (query?.pinned === "only") expect(query).not.toHaveProperty("instance_threads");
+      }
+      for (const [query] of vi.mocked(fetchSessionFacets).mock.calls) {
+        expect(query).not.toHaveProperty("instance_threads");
+      }
+    });
+
+    it.each(["strip", "drawer"])(
+      "UT-038: Should read and render Inline while a search suspends the %s placement",
+      async placement => {
+        daemon.always_on = placement;
+        const { result } = renderHook(() => useSessionListView({ search: "docs" }), { wrapper });
+
+        await waitFor(() => expect(fetchSessionCatalogPage).toHaveBeenCalled());
+        await waitFor(() => expect(result.current.alwaysOn).toBe(placement));
+        expect(result.current.alwaysOnPlacement).toBe("inline");
+        expect(result.current.placementParams).toEqual({});
+        for (const [query] of vi.mocked(fetchSessionCatalogPage).mock.calls) {
+          expect(query).not.toHaveProperty("instance_threads");
+        }
+        // The messages come from the population of the rows: agents, archived and Later included.
+        const [messages] = result.current.messageScopes ?? [];
+        expect(messages).toMatchObject({ q: "docs", archive: "include", later: "include" });
+        expect(messages).not.toHaveProperty("instance_threads");
+      }
+    );
+
+    it("UT-039: Should render Inline when the daemon does not echo instance_threads", async () => {
+      daemon.always_on = "drawer";
+      const { result } = renderHook(() => useSessionListView(), { wrapper });
+
+      await waitFor(() =>
+        expect(result.current.groupFilters).toMatchObject({ instance_threads: "exclude" })
+      );
+      await waitFor(() => expect(result.current.catalog?.loading).toBe(false));
+      expect(result.current.alwaysOnPlacement).toBe("inline");
+    });
+
+    it("UT-070: Should read group facets with the rows' placement params, so totals equal rows", async () => {
+      daemon.always_on = "strip";
+      shell.group_by = "project";
+      vi.mocked(fetchSessionFacets).mockImplementation(async query => ({
+        ...facetsResponse([["ws-alpha", counts(query?.instance_threads ? 1 : 3)]]),
+        ...(query?.instance_threads ? { instance_threads: query.instance_threads } : {}),
+      }));
+      const { result } = renderHook(() => useSessionListView(), { wrapper });
+      act(() => enableAllProjects());
+
+      await waitFor(() => expect(result.current.alwaysOnPlacement).toBe("strip"));
+      await waitFor(() => expect(result.current.groups[0]?.total).toBe(1));
+      expect(result.current.groupFilters).toMatchObject({ instance_threads: "exclude" });
+      // The footer totals read the whole scope, agents included.
+      expect(result.current.totals).toBeDefined();
+      expect(
+        vi
+          .mocked(fetchSessionFacets)
+          .mock.calls.some(([query]) => query?.instance_threads === undefined)
+      ).toBe(true);
+    });
+  });
+
   it("W-12: Should serve a stored manual sort as last activity outside one pair, with a note", async () => {
     shell.sort = "manual";
     act(() => enableAllProjects());
@@ -1138,6 +1228,54 @@ describe("useSessionListView", () => {
     act(() => result.current.toggleGroup(key));
     expect(result.current.collapsedGroupKeys.has(key)).toBe(false);
     resetProfileViews();
+  });
+
+  // Invariant: a text on the active list also finds archived sessions and sessions in Later, in
+  // every worktree. On a shelf it stays on that shelf, and an empty field reads the list as before.
+  it("Should search every session from the active list and one shelf from a shelf", async () => {
+    const { result } = renderHook(() => useSessionListView({ worktreeId: "wt-1" }), { wrapper });
+    await waitFor(() => expect(fetchSessionCatalogPage).toHaveBeenCalled());
+    const listed = result.current.groupFilters;
+    expect(listed).toMatchObject({ worktree: "wt-1" });
+    expect(listed.archive).toBeUndefined();
+    expect(listed.later).toBeUndefined();
+
+    act(() => result.current.setSearch?.("gateway timeout"));
+    await waitFor(() => expect(result.current.groupFilters.q).toBe("gateway timeout"));
+    expect(result.current.groupFilters).toMatchObject({ archive: "include", later: "include" });
+    expect(result.current.groupFilters.worktree).toBeUndefined();
+    const searchReads = () =>
+      vi
+        .mocked(fetchSessionCatalogPage)
+        .mock.calls.flatMap(([query]) => (query?.q === "gateway timeout" ? [query] : []));
+    await waitFor(() => expect(searchReads()).not.toHaveLength(0));
+    for (const query of searchReads()) {
+      expect(query).toMatchObject({ archive: "include", later: "include" });
+      expect(query.worktree).toBeUndefined();
+    }
+
+    act(() => result.current.setShelf("archive"));
+    await waitFor(() => expect(result.current.groupFilters.archive).toBe("only"));
+    expect(result.current.groupFilters.q).toBe("gateway timeout");
+    expect(result.current.groupFilters.later).toBeUndefined();
+
+    act(() => result.current.setShelf("later"));
+    await waitFor(() => expect(result.current.groupFilters.later).toBe("only"));
+    expect(result.current.groupFilters.q).toBe("gateway timeout");
+    expect(result.current.groupFilters.archive).toBeUndefined();
+    expect(result.current.messageScopes).toHaveLength(1);
+
+    // A shelf that lists one read alone finds titles only: it has no place for the messages.
+    for (const shelf of ["pinned", "always_on"] as const) {
+      act(() => result.current.setShelf(shelf));
+      await waitFor(() => expect(result.current.shelf).toBe(shelf));
+      expect(result.current.groupFilters.q).toBe("gateway timeout");
+      expect(result.current.messageScopes).toBeUndefined();
+    }
+
+    act(() => result.current.setShelf("active"));
+    act(() => result.current.setSearch?.(""));
+    await waitFor(() => expect(result.current.groupFilters).toEqual(listed));
   });
 
   it("Should preserve selected label group while catalog loads and restore prior manual order/folds only after confirmed invalidation (UT-006)", async () => {

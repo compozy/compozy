@@ -252,18 +252,25 @@ type Scope string
 
 // SearchMatch is a daemon API value.
 type SearchMatch struct {
-	Sequence  int64  `json:"sequence"`
-	TurnID    string `json:"turn_id"`
-	Role      string `json:"role"`
-	Snippet   string `json:"snippet"`
-	PartIndex *int   `json:"part_index,omitzero"`
-	Field     string `json:"field,omitempty"`
+	Sequence  int64           `json:"sequence"`
+	TurnID    string          `json:"turn_id"`
+	Role      string          `json:"role"`
+	Snippet   string          `json:"snippet"`
+	PartIndex *int            `json:"part_index,omitzero"`
+	Field     string          `json:"field,omitempty"`
+	Segments  []SearchSegment `json:"segments,omitempty"`
 }
 
 // SearchResult is a daemon API value.
 type SearchResult struct {
 	Matches   []SearchMatch `json:"matches"`
 	Truncated bool          `json:"truncated"`
+}
+
+// SearchSegment is a daemon API value.
+type SearchSegment struct {
+	Text string `json:"text"`
+	Hit  bool   `json:"hit,omitzero"`
 }
 
 // Section is a daemon API value.
@@ -434,13 +441,4 @@ type SessionArchiveStoppedSkip struct {
 	WorkspaceID string `json:"workspace_id"`
 	Title       string `json:"title"`
 	Reason      string `json:"reason"`
-}
-
-// SessionArchiveStoppedThread is a daemon API value.
-type SessionArchiveStoppedThread struct {
-	RootID      string   `json:"root_id"`
-	WorkspaceID string   `json:"workspace_id"`
-	Title       string   `json:"title"`
-	SessionIDs  []string `json:"session_ids"`
-	RestoreIDs  []string `json:"restore_ids"`
 }

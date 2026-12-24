@@ -5,7 +5,12 @@ import { useRef } from "react";
 
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
-import { sessionDetailOptions, SessionNotFoundError } from "@/systems/session";
+import {
+  requestSessionFind,
+  sessionDetailOptions,
+  SessionNotFoundError,
+  type SessionFindTarget,
+} from "@/systems/session";
 import { ownerDataScope, workspaceSelectorForScope } from "@/systems/workspace";
 
 import type { OsOpenTarget } from "../lib/os-types";
@@ -37,6 +42,8 @@ export interface AttentionJumpTarget {
    */
   reuseSessionWindow?: boolean;
   replaceSessionId?: string;
+  /** Opens the session at a message of a search, with Find on its words. */
+  find?: SessionFindTarget;
 }
 
 export type AttentionJump = (target: AttentionJumpTarget) => void;
@@ -74,7 +81,9 @@ export function useAttentionJump(): AttentionJump {
       });
       return;
     }
-    const land = (agentName: string) =>
+    const land = (agentName: string) => {
+      // In memory only: a window route is saved, and the text of a search is not.
+      if (target.find) requestSessionFind({ computerId, sessionId }, target.find);
       open(
         {
           app: "session",
@@ -95,6 +104,7 @@ export function useAttentionJump(): AttentionJump {
         },
         m.shell_commands_couldnt_open_this_session_try_again({}, { locale })
       );
+    };
     const agentName = target.agentName?.trim();
     if (agentName) {
       land(agentName);

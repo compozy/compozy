@@ -1,5 +1,6 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
+import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import {
   workspaceBadgeIdentity,
   type DataScope,
@@ -13,14 +14,19 @@ import {
   sessionListSubagentsParam,
   type SessionListGroupBy,
 } from "./session-list-preferences";
-import { sessionListShelfFilters, type SessionListShelf } from "./session-list-shelf";
+import {
+  sessionListSearchPopulation,
+  sessionListShelfFilters,
+  sessionListWorktree,
+  type SessionListShelf,
+} from "./session-list-shelf";
 import {
   sessionListAncestorParams,
   sessionListFacetParams,
   sessionListFiltering,
   type SessionListFilterState,
 } from "./session-list-filter";
-import type { SessionFoldSet } from "./session-sidebar-scope";
+import { folderComputerFoldKey, type SessionFoldSet } from "./session-sidebar-scope";
 import type { ProjectGroupTree } from "./workspace-folders";
 import type { SessionListFilters, SessionPayload } from "../types";
 
@@ -62,13 +68,20 @@ export function focusedScopeName(
   );
 }
 
+/**
+ * The groups a collapsed project folder hides. A remote computer's folders fold on their
+ * computer-qualified key, as the folder headers do, so a local fold never hides a remote folder.
+ */
 export function hiddenProjectGroupKeys(
   tree: ProjectGroupTree | undefined,
-  folderFolds: SessionFoldSet
+  folderFolds: SessionFoldSet,
+  computerId: ComputerId = LOCAL_COMPUTER_ID
 ): string[] {
   if (!tree) return [];
   return tree.folders.flatMap(node =>
-    folderFolds.has(node.folder.id) ? node.groups.map(group => group.key) : []
+    folderFolds.has(folderComputerFoldKey(computerId, node.folder.id))
+      ? node.groups.map(group => group.key)
+      : []
   );
 }
 
@@ -90,8 +103,9 @@ export function sessionListGroupFiltersFor(
     q: search,
     search_fields: "title_agent",
     subagents: sessionListSubagentsParam(search, shelf),
-    worktree: worktreeId,
+    worktree: sessionListWorktree(worktreeId, search),
     ...sessionListShelfFilters(shelf, filters.automation),
+    ...sessionListSearchPopulation(shelf, search),
     ...sessionListPinnedExclusion(shelf),
     ...sessionListFacetParams(filters),
   };

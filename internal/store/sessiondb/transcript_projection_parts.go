@@ -130,7 +130,11 @@ func (m projectedMessage) decode(ctx context.Context, queries *sqlcgen.Queries) 
 	if !m.raw.Valid {
 		return message, fmt.Errorf("%w: missing transcript message %q", transcript.ErrProjectionCorrupt, m.key)
 	}
-	if err := jsonv2.Unmarshal([]byte(m.raw.String), &message, json.DefaultOptionsV1()); err != nil {
+	raw, err := hydrateMessage(ctx, queries, m.key, m.raw.String)
+	if err != nil {
+		return message, fmt.Errorf("store: restore transcript entry %q: %w", m.key, err)
+	}
+	if err := jsonv2.Unmarshal([]byte(raw), &message, json.DefaultOptionsV1()); err != nil {
 		return message, fmt.Errorf("%w: decode message %q: %v", transcript.ErrProjectionCorrupt, m.key, err)
 	}
 	if m.parts == 0 {
@@ -139,6 +143,9 @@ func (m projectedMessage) decode(ctx context.Context, queries *sqlcgen.Queries) 
 	rows, err := queries.ListTranscriptEntryParts(ctx, m.key)
 	if err != nil {
 		return message, fmt.Errorf("store: read transcript entry %q parts: %w", m.key, err)
+	}
+	if err := hydrateEntryParts(ctx, queries, rows); err != nil {
+		return message, fmt.Errorf("store: restore transcript entry %q parts: %w", m.key, err)
 	}
 	message.Parts, err = assembleProjectionParts(rows, m.parts, m.complete)
 	if err != nil {

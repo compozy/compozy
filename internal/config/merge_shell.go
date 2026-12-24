@@ -14,6 +14,7 @@ type shellAppearanceOverlay struct {
 
 type shellSessionsOverlay struct {
 	Computers *ShellSessionComputers `toml:"computers"`
+	AlwaysOn  *ShellSessionAlwaysOn  `toml:"always_on"`
 	GroupBy   *ShellSessionGroupBy   `toml:"group_by"`
 	Sort      *ShellSessionSort      `toml:"sort"`
 	Scope     *ShellSessionScope     `toml:"scope"`
@@ -50,6 +51,10 @@ func (o shellOverlay) Apply(dst *ShellConfig) {
 	if o.Sessions.Computers != nil {
 		dst.Sessions.Computers = *o.Sessions.Computers
 		dst.Sessions.ComputersExplicit = true
+	}
+	if o.Sessions.AlwaysOn != nil {
+		dst.Sessions.AlwaysOn = *o.Sessions.AlwaysOn
+		dst.Sessions.AlwaysOnExplicit = true
 	}
 	if o.Sessions.Scope != nil || o.Sessions.GroupBy != nil {
 		dst.Sessions.ResolveGroupBy()

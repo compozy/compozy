@@ -279,6 +279,7 @@ describe("cmd-palette row subject resolution", () => {
   const sources = {
     commands: [command({ id: "session.new" })],
     sessions: [SESSION],
+    messages: [{ ...SESSION, sessionId: "session:said", find: { text: "retry", sequence: 4 } }],
     tabs: [TAB],
     worktrees: [worktree()],
     domainRows: [DOMAIN_ROW],
@@ -288,6 +289,7 @@ describe("cmd-palette row subject resolution", () => {
   it("Should resolve every row kind back from its list value", () => {
     expect(resolvePaletteRowSubject(sources, "session.new")?.kind).toBe("command");
     expect(resolvePaletteRowSubject(sources, "session:session:refactor")?.kind).toBe("session");
+    expect(resolvePaletteRowSubject(sources, "message:session:said")?.kind).toBe("session");
     expect(resolvePaletteRowSubject(sources, "tab:window:loops")?.kind).toBe("tab");
     expect(resolvePaletteRowSubject(sources, "worktree:worktree:acme")?.kind).toBe("worktree");
     expect(resolvePaletteRowSubject(sources, "loop:lp_1")?.kind).toBe("domain");

@@ -12,6 +12,9 @@ import (
 
 const sqliteUpgradeDiskPreflightStep = "disk_preflight"
 
+// FreeDiskBytes reports the space that this process can use on the filesystem of path.
+func FreeDiskBytes(path string) (uint64, error) { return sqliteUpgradeFreeBytes(path) }
+
 // CheckDiskSpace includes WAL and the extra backup copy when hard links are unavailable.
 func (s *SQLiteUpgradeSource) CheckDiskSpace(copyPath, backupPath string) error {
 	return s.checkDiskSpace(copyPath, backupPath, sqliteUpgradeFreeBytes, os.Link)

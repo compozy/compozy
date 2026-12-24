@@ -207,6 +207,12 @@ func (d *Daemon) shutdownRuntimeSessions(ctx context.Context, targets *shutdownT
 	if err := d.stopSessions(ctx, targets.sessions); err != nil {
 		*errs = append(*errs, err)
 	}
+	// Each stop marks its session, and the indexer reads through the pool that the manager closes.
+	if targets.sessionSearch != nil {
+		searchCtx, cancel := context.WithTimeout(ctx, shutdownSessionSearchBudget)
+		appendWrappedError(errs, "daemon: stop session search", targets.sessionSearch.Close(searchCtx))
+		cancel()
+	}
 
 	if err := d.shutdownSessionManager(ctx, targets.sessions); err != nil {
 		targets.sessionShutdownIncomplete = true

@@ -124,7 +124,7 @@ export function FilterRail({
       </div>
       <SessionListFilterChips {...filterProps} />
       {note}
-      <SessionListLookContext value={{ archive, filtering }}>
+      <SessionListLookContext value={{ archive, later: false, filtering }}>
         <TreeLookContext value={{ currentRow, folds: collapsedThreads }}>
           {filtering && threads.length === 0 ? (
             <SessionListFilterEmpty

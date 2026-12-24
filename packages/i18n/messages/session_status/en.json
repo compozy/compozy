@@ -21,6 +21,7 @@
     "session_status_checks_on_quiet": "Checks on · quiet",
     "session_status_quiet": "Quiet",
     "session_status_archived": "Archived",
+    "session_status_later": "Later",
     "session_status_budget_paused": "Budget paused",
     "session_status_needs_you": "Needs you",
     "session_status_checking_2": "Checking",

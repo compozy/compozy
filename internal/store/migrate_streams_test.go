@@ -20,6 +20,8 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	globalschema "github.com/compozy/compozy/internal/store/globaldb/schema"
+	"github.com/compozy/compozy/internal/store/searchdb"
+	searchschema "github.com/compozy/compozy/internal/store/searchdb/schema"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	sessionschema "github.com/compozy/compozy/internal/store/sessiondb/schema"
 	"github.com/compozy/compozy/internal/store/telemetrydb"
@@ -64,7 +66,7 @@ func productionMigrationStreams() []productionMigrationStream {
 
 func migrationStreamsUnderTest() []productionMigrationStream {
 	// Invariant: each persisted SQLite stream has an independent, lossless migration
-	// history. The canonical migration suites also own the new telemetry file.
+	// history. The search file is derived, so the production list for user data leaves it out.
 	return append(productionMigrationStreams(), []productionMigrationStream{
 		{
 			name:              "session",
@@ -77,6 +79,12 @@ func migrationStreamsUnderTest() []productionMigrationStream {
 			stream:            workspacedb.MigrationStream(),
 			schemaFS:          workspaceschema.Files,
 			declarativeSource: "definitions",
+		},
+		{
+			name:              "search",
+			stream:            searchdb.MigrationStream(),
+			schemaFS:          searchschema.Files,
+			declarativeSource: "schema.sql",
 		},
 	}...)
 }

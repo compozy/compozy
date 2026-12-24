@@ -420,6 +420,9 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/sessions/facets",
 		"GET /api/sessions/finished-summary",
 		"GET /api/sessions/history-cleanup",
+		"GET /api/sessions/search",
+		"GET /api/sessions/search/index",
+		"GET /api/sessions/search/preview",
 		"GET /api/sessions/catalog-stream",
 		"GET /api/session-moves",
 		"GET /api/session-moves/:move_id",
@@ -675,6 +678,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"POST /api/sessions/archive-stopped",
 		"POST /api/sessions/history-cleanup",
 		"POST /api/sessions/history-cleanup/stop",
+		"POST /api/sessions/search/index/rebuild",
 		"POST /api/sessions/:session_id/pull-request/refresh",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/approve",
 		"POST /api/workspaces/:workspace_id/sessions/:session_id/clarifications/:request_id/answer",
@@ -1376,6 +1380,8 @@ func TestSettingsAndExtensionMutationsReachHandlersOnLoopbackHost(t *testing.T) 
 				cfg := compozyconfig.DefaultShellConfig()
 				cfg.Sessions.Computers = compozyconfig.ShellSessionComputersTogether
 				cfg.Sessions.ComputersExplicit = true
+				cfg.Sessions.AlwaysOn = compozyconfig.ShellSessionAlwaysOnDrawer
+				cfg.Sessions.AlwaysOnExplicit = true
 				envelope.Shell = &settingspkg.ShellSection{Config: cfg}
 			}
 			return envelope, nil
@@ -1459,9 +1465,11 @@ func TestSettingsAndExtensionMutationsReachHandlersOnLoopbackHost(t *testing.T) 
 				var response contract.SettingsShellResponse
 				decodeJSONResponse(t, recorder, &response)
 				layout := response.Config.Sessions.Computers
+				placement := response.Config.Sessions.AlwaysOn
 				if response.Section != contract.SettingsSectionShell ||
-					layout == nil || *layout != contract.SettingsShellSessionComputersTogether {
-					t.Fatalf("shell response = %#v, want computers=together", response)
+					layout == nil || *layout != contract.SettingsShellSessionComputersTogether ||
+					placement == nil || *placement != contract.SettingsShellSessionAlwaysOnDrawer {
+					t.Fatalf("shell response = %#v, want computers=together and always_on=drawer", response)
 				}
 			},
 		},
@@ -1663,6 +1671,33 @@ func TestSessionLabelCapability(t *testing.T) {
 			t.Fatalf("response %d %+v", resp.Code, failure)
 		}
 	})
+}
+
+func TestListSessionsHandlerRejectsUnsupportedInstanceThreads(t *testing.T) {
+	t.Parallel()
+
+	for _, path := range []string{"/api/sessions", "/api/sessions/facets"} {
+		t.Run("Should reject an unsupported instance_threads on "+path+" over HTTP", func(t *testing.T) {
+			t.Parallel()
+			router := newTestRouter(t, newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t)))
+			resp := performRequest(
+				t,
+				router,
+				http.MethodGet,
+				path+"?all_workspaces=true&instance_threads=sideways",
+				nil,
+			)
+			var failure struct {
+				Code  string `json:"code"`
+				Error string `json:"error"`
+			}
+			decodeJSONResponse(t, resp, &failure)
+			if resp.Code != http.StatusBadRequest || failure.Code != "invalid_request" ||
+				failure.Error != "instance_threads: must be include, exclude or only" {
+				t.Fatalf("response %d %+v", resp.Code, failure)
+			}
+		})
+	}
 }
 
 func TestListSessionsHandlerReturnsAllSessions(t *testing.T) {

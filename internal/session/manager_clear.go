@@ -84,10 +84,14 @@ func (m *Manager) ClearConversation(ctx context.Context, id string) (_ *Session,
 	if err != nil {
 		return nil, err
 	}
+	m.removeFromSearch(ctx, target)
 	cleared, err := m.clearStoppedConversation(ctx, target, owner, &meta, &sanitized, &spec)
 	if err == nil {
+		// Another mark can start a read of the older text during the clear.
+		m.removeFromSearch(ctx, target)
 		m.forgetCheckpoints(ctx, target, refs)
 	}
+	m.markSearchPending(ctx, target)
 	return cleared, err
 }
 

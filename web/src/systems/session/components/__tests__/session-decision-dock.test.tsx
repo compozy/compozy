@@ -26,6 +26,7 @@ import {
   answerSessionClarification,
   fetchSessionClarifications,
 } from "../../adapters/session-clarification-api";
+import { sessionQuestionnaireStore } from "../../stores/session-questionnaire-store";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { SessionTranscriptThreadProvider } from "../../lib/session-transcript-thread-context";
 import type { ClarificationPending, SessionInteractionRecord } from "../../types";
@@ -84,6 +85,7 @@ interface RenderDockOptions {
   clarificationError?: Error;
   enabled?: boolean;
   expiredInteractions?: ReadonlyMap<string, SessionInteractionRecord>;
+  workspaceId?: string;
 }
 
 function renderDock({
@@ -93,6 +95,7 @@ function renderDock({
   clarificationError,
   enabled = true,
   expiredInteractions,
+  workspaceId = WORKSPACE_ID,
 }: RenderDockOptions = {}) {
   if (clarificationError) {
     vi.mocked(fetchSessionClarifications).mockRejectedValue(clarificationError);
@@ -108,7 +111,7 @@ function renderDock({
       error={null}
       retry={vi.fn()}
     >
-      <SessionDecisionDock enabled={enabled} sessionId={SESSION_ID} workspaceId={WORKSPACE_ID} />
+      <SessionDecisionDock enabled={enabled} sessionId={SESSION_ID} workspaceId={workspaceId} />
     </SessionTranscriptThreadProvider>
   );
   return render(
@@ -117,7 +120,7 @@ function renderDock({
         <SessionRuntimeRenderProvider
           expiredInteractions={expiredInteractions}
           sessionId={SESSION_ID}
-          workspaceId={WORKSPACE_ID}
+          workspaceId={workspaceId}
         >
           {dock}
         </SessionRuntimeRenderProvider>
@@ -155,6 +158,8 @@ describe("SessionDecisionDock", () => {
     // Clear call HISTORY too — module-mock vi.fn instances keep their recorded
     // calls across tests otherwise, chaining one test's calls into the next.
     vi.clearAllMocks();
+    // Settled requests live in a module store; a sent answer must not leak into the next case.
+    sessionQuestionnaireStore.trigger.reset();
     vi.mocked(approveSession).mockResolvedValue(undefined);
     vi.mocked(answerSessionClarification).mockResolvedValue(
       {} as Awaited<ReturnType<typeof answerSessionClarification>>
@@ -575,6 +580,29 @@ describe("SessionDecisionDock", () => {
     const status = await screen.findByTestId("session-decision-dock-error");
     expect(status).toHaveTextContent("Couldn’t load pending questions.");
     expect(within(status).getByRole("alert")).toBeInTheDocument();
+  });
+
+  it("Should dock and answer a User-scope session's question through the @user scope", async () => {
+    // The session window hands a User session's runtime to the dock as `@user`.
+    renderDock({ workspaceId: "@user", clarifications: [clarification()] });
+
+    expect(await screen.findByTestId("clarification-dock")).toBeInTheDocument();
+    expect(vi.mocked(fetchSessionClarifications).mock.calls[0]?.slice(0, 2)).toEqual([
+      "@user",
+      SESSION_ID,
+    ]);
+    const user = userEvent.setup();
+    const [first] = await screen.findAllByTestId("clarification-dock-choice");
+    await user.click(first!);
+    await user.click(screen.getByTestId("clarification-dock-submit"));
+
+    await waitFor(() => expect(answerSessionClarification).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(answerSessionClarification).mock.calls[0]?.slice(0, 4)).toEqual([
+      "@user",
+      SESSION_ID,
+      "clarify-1",
+      { choice_index: 0 },
+    ]);
   });
 
   it("Should prioritize a pending permission over pending clarifications", async () => {

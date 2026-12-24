@@ -85,6 +85,8 @@ func (m *Manager) applyProfileMove(ctx context.Context, plan *profileMovePlan) (
 	if result.Copy == nil {
 		result.Copy = m.readProfileMoveCopy(execCtx, plan, derived.ChildSessionID, relocation.worktreeID)
 	}
+	m.markSearchPending(execCtx, meta.ID)
+	m.markSearchPending(execCtx, result.Copy.ID)
 	m.logger.Info(
 		"session.profile_move.completed",
 		"session_id", meta.ID, "copy_session_id", result.Copy.ID,
