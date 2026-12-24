@@ -48,7 +48,7 @@ interface ConversationFollowed {
 
 type ConversationEmitted = { sent: Omit<ConversationSent, "type">; followed: object };
 
-interface ConversationEvents {
+type ConversationEvents = {
   viewPicked: { view: ConversationView };
   memberPicked: { member: string | null };
   queryChanged: { query: string };
@@ -73,7 +73,7 @@ interface ConversationEvents {
   read: { through: number };
   /** The program lost its filter, for example after a new connection. */
   filterLost: object;
-}
+};
 
 type Enqueue = EnqueueObject<ConversationState, ConversationSent | ConversationFollowed>;
 
