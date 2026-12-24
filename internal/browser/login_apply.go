@@ -380,21 +380,28 @@ func (s *runtimeState) applyTarget(ctx context.Context, t *loginTarget, c *Login
 // finishRemovals names the jars that still have a removed login. A newer import that the open jar did not take is
 // not a failure of the removal.
 func (t *loginTarget) finishRemovals(open, cleared bool, result *LoginApplyResult) {
+	j := t.lease.logins
 	left := make(map[LoginRuntime]bool)
 	for key, site := range t.edit.rows {
 		switch {
 		case site.Status != browserdata.LoginSiteRemoving:
-		case cleared && key.runtime == t.lease.logins.runtime:
+		case cleared && key.runtime == j.runtime:
 			t.edit.changed[key.site] = true
 		default:
 			left[key.runtime] = true
 		}
 	}
+	// A headless jar that lost its condition adds a removal in this same step (rule 19), so its own rows are newer.
+	if open && len(j.sitesWhere(func(site browserdata.LoginSite) bool {
+		return site.Status == browserdata.LoginSiteRemoving
+	})) > 0 {
+		left[j.runtime] = true
+	}
 	for _, runtime := range loginRuntimes(t.id()) {
 		jar := LoginJar{BrowserProfile: t.id(), Runtime: runtime}
 		switch {
 		case !left[runtime]:
-		case open && runtime == t.lease.logins.runtime:
+		case open && runtime == j.runtime:
 			result.Failed = append(result.Failed, jar)
 		default:
 			result.Waiting = append(result.Waiting, jar)
