@@ -73,8 +73,14 @@ type PromptDeliveryInfo struct {
 // PromptDeliveryPreparer runs after the provider accepts a prompt and before its first event is pumped.
 type PromptDeliveryPreparer func(context.Context, PromptDeliveryInfo) error
 
+// ErrWindowPartitionsUnavailable reports that a window reconciliation finished
+// every readable partition, and that the remaining partitions cannot recover
+// without a change outside the daemon, such as the return of a workspace root.
+var ErrWindowPartitionsUnavailable = errors.New("session: window partitions are unavailable")
+
 // WindowReconciler removes durable session windows after a session
-// deletion has committed its catalog mutation.
+// deletion has committed its catalog mutation. ReconcileDeletedSession returns
+// ErrWindowPartitionsUnavailable when only unavailable partitions remain.
 type WindowReconciler interface {
 	ReconcileDeletedSession(ctx context.Context, profileID, workspaceID, sessionID string) error
 }
