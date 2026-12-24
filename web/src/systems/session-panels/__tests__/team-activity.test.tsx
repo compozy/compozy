@@ -336,6 +336,26 @@ describe("one clock over the loaded entries [UT-058]", () => {
   });
 });
 
+describe("talk of the members [US-007]", () => {
+  it("Should show the messages of a member with the name you, and none of the operator", () => {
+    const { timeline, ...activity } = frame(
+      0,
+      10,
+      new Map([
+        [4, "you"],
+        [6, "operator"],
+      ])
+    );
+    const lanes = [...LANES, { id: "you", title: "you", left: false }];
+    renderTab({ ...activity, timeline: { ...timeline, lanes } }, 10);
+
+    expect(
+      screen.getByRole("button", { name: `${FIRST} and you, ${countText(1)}` })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /operator/i })).not.toBeInTheDocument();
+  });
+});
+
 describe("timeline of the run [US-007]", () => {
   it("Should give a lane and its messages to a participant without a loaded turn", () => {
     // Only the lead has turns. Each of the two members has a message, and one of them left.

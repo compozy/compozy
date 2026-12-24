@@ -2,7 +2,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/swarm_activity";
 
-import { OPERATOR_NAMES, personById, type ActivityPerson } from "./activity-people";
+import { isOperator, personById, type ActivityPerson } from "./activity-people";
 import type { TurnTexts } from "./activity-trace";
 import { formatTeamClock } from "./format";
 import type { TeamSpan, WorkState } from "./types";
@@ -10,7 +10,7 @@ import { workStateWord } from "./work-state";
 
 /** `You` for the operator, and the member name for a member. */
 export function authorName(id: string, people: readonly ActivityPerson[], locale: Locale): string {
-  if (OPERATOR_NAMES.includes(id)) return m.swarm_activity_you_name({}, { locale });
+  if (isOperator(id)) return m.swarm_activity_you_name({}, { locale });
   return personById(people, id)?.name ?? id;
 }
 
@@ -29,9 +29,7 @@ export function readerNames(
   }
   return format.format(
     ids.map(id =>
-      OPERATOR_NAMES.includes(id)
-        ? m.swarm_activity_you({}, { locale })
-        : (personById(people, id)?.name ?? id)
+      isOperator(id) ? m.swarm_activity_you({}, { locale }) : (personById(people, id)?.name ?? id)
     )
   );
 }

@@ -4,9 +4,9 @@ import { useLocale } from "@compozy/i18n/react";
 import { Button, cn, TalkKindIcon } from "@compozy/ui";
 import { CircleHelp, FileText, Reply, UserRound, Waypoints } from "@compozy/ui/icons";
 
+import { isOperator } from "../../../lib/team-run/activity-people";
 import {
   authorText,
-  isOperator,
   needsOperator,
   readerText,
   type ConversationTalk,
@@ -86,7 +86,7 @@ interface QuoteProps {
 function quoteLabel(parent: TeamMessage | undefined, locale: Locale): string {
   if (!parent) return m.swarm_conversation_earlier_message({}, { locale });
   return m.swarm_conversation_go_to_message(
-    { author: authorText(parent.from, locale), text: parent.headline },
+    { author: authorText(parent, locale), text: parent.headline },
     { locale }
   );
 }
@@ -107,7 +107,7 @@ function Quote({ number, talk, onJump }: QuoteProps) {
     >
       {parent ? (
         <>
-          <span className="font-medium text-fg-2">{authorText(parent.from, locale)}</span>
+          <span className="font-medium text-fg-2">{authorText(parent, locale)}</span>
           <span className="truncate text-muted-foreground">{parent.headline}</span>
         </>
       ) : (
@@ -208,11 +208,12 @@ function SystemLine({ message, onOpen }: { message: TeamMessage; onOpen: () => v
 /** The author, the kind and the time. */
 function MessageHead({ message, asks }: { message: TeamMessage; asks: boolean }) {
   const locale = useLocale();
-  const { from, at } = message;
+  const { at } = message;
+  const author = authorText(message, locale);
   return (
     <header className="flex min-w-0 items-center gap-2">
-      <span className="truncate text-small-body font-medium text-fg-strong" title={from}>
-        {authorText(from, locale)}
+      <span className="truncate text-small-body font-medium text-fg-strong" title={author}>
+        {author}
       </span>
       <KindTag asks={asks} message={message} />
       {at === undefined ? null : (

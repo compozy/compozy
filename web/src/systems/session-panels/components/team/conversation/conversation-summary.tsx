@@ -26,7 +26,10 @@ function DecisionRow({ mark, talk, onOpen }: RowProps & { mark: TeamMark }) {
       <span className="flex items-center gap-1.5 text-meta text-subtle tabular-nums">
         <ActivityMark id={member} people={talk.people} size={16} />
         {m.swarm_conversation_author_time(
-          { author: authorText(member, locale), time: formatTeamClock(at, locale) },
+          {
+            author: authorText(talk.messages.get(number) ?? { from: member }, locale),
+            time: formatTeamClock(at, locale),
+          },
           { locale }
         )}
       </span>

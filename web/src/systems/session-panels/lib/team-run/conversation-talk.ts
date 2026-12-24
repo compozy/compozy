@@ -2,7 +2,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/swarm_conversation";
 
-import { activityPeople, OPERATOR_NAMES, type ActivityPerson } from "./activity-people";
+import { activityPeople, isOperator, type ActivityPerson } from "./activity-people";
 import { threadsOf } from "./activity-talk";
 import { formatTeamList } from "./format";
 import type { TeamFeedEntry, TeamMessage } from "./conversation-types";
@@ -21,10 +21,6 @@ export interface ConversationTalk {
   threadOf: ReadonlyMap<number, readonly TeamMark[]>;
   /** Members with a question that still waits for the operator. */
   asking: ReadonlySet<string>;
-}
-
-export function isOperator(name: string): boolean {
-  return OPERATOR_NAMES.includes(name);
 }
 
 export function messagesOf(entries: readonly TeamFeedEntry[]): readonly TeamMessage[] {
@@ -61,9 +57,14 @@ export function conversationTalk(run: TeamRun, messages: readonly TeamMessage[])
 }
 
 /** `You` wrote in this panel. `Operator` is the same person on another surface. */
-export function authorText(name: string, locale: Locale): string {
-  if (name === "you") return m.swarm_conversation_you({}, { locale });
-  return name === "operator" ? m.swarm_conversation_operator({}, { locale }) : name;
+export function authorText(
+  { from, fromPanel }: Pick<TeamMessage, "from" | "fromPanel">,
+  locale: Locale
+): string {
+  if (!isOperator(from)) return from;
+  return fromPanel
+    ? m.swarm_conversation_you({}, { locale })
+    : m.swarm_conversation_operator({}, { locale });
 }
 
 /** A message to the operator always reaches the person that reads this panel. */

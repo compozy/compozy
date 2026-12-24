@@ -25,16 +25,13 @@ function countText(count: number, locale: Locale): string {
 
 function rowText(count: number, notes: readonly TeamMessage[], locale: Locale): string {
   const text = countText(count, locale);
-  const authors = [...new Set(notes.map(note => note.from))];
+  const authors = [...new Set(notes.map(note => authorText(note, locale)))];
   // The program sends the authors with the notes, so a closed row has only their number.
   if (authors.length === 0 || authors.length > AUTHORS || notes.length < count) return text;
   return m.swarm_conversation_notes_from(
     {
       notes: text,
-      names: formatTeamList(
-        authors.map(name => authorText(name, locale)),
-        locale
-      ),
+      names: formatTeamList(authors, locale),
     },
     { locale }
   );

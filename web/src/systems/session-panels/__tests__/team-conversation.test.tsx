@@ -236,6 +236,27 @@ function bubble(number: number): HTMLElement {
   return row;
 }
 
+describe("name of the author", () => {
+  it("Should keep a member with the name you apart from the operator", async () => {
+    const members = WORKING_RUN.members.map(member =>
+      member.name === "s1-stream" ? { ...member, name: "you" } : member
+    );
+    renderConversation({ ...WORKING_RUN, members }, [
+      message(1, "decision", "you", "s2-native"),
+      message(2, "decision", "operator", "you"),
+      { ...message(3, "decision", "operator", "you"), fromPanel: true },
+    ]);
+    await waitFor(() => expect(drawnRows()).toEqual(["1", "2", "3"]));
+
+    expect(within(bubble(1)).getByText("you")).toBeVisible();
+    expect(within(bubble(1)).getByRole("button", { name: "Open you" })).toBeEnabled();
+    expect(within(bubble(2)).getByText("Operator")).toBeVisible();
+    expect(within(bubble(3)).getByText("You")).toBeVisible();
+    expect(within(bubble(3)).getByText("you")).toBeVisible();
+    expect(within(bubble(3)).queryByRole("button", { name: "Open you" })).not.toBeInTheDocument();
+  });
+});
+
 describe("jump to a message", () => {
   it("Should show the message when long messages fill the page before it", async () => {
     const messages = Array.from({ length: 120 }, (_, index) => message(index + 1, "decision"));
@@ -253,9 +274,9 @@ describe("jump to a message", () => {
 describe("mark of the tab [UT-052]", () => {
   // The page has two messages for the operator. The marks come from the tree, so they do not count.
   const PAGE = [
-    message(1, "question", "s2-native", "you"),
+    message(1, "question", "s2-native", "operator"),
     message(2, "note"),
-    message(3, "result", "lead", "you"),
+    message(3, "result", "lead", "operator"),
   ];
 
   function renderTab(marks: Pick<PanelTab, "badge" | "unread">) {

@@ -22,9 +22,7 @@ export function withReceipts(
   receipts: readonly TeamReceipt[]
 ): readonly TeamMessage[] {
   return teamMessages(run, { sent: true }).map(message =>
-    message.from === "you"
-      ? { ...message, to: receipts.map(({ member }) => member), receipts }
-      : message
+    message.fromPanel ? { ...message, to: receipts.map(({ member }) => member), receipts } : message
   );
 }
 

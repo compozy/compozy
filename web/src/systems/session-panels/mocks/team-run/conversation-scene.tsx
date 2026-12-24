@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { ConversationView } from "../../components/team/conversation/conversation-view";
 import { PanelBlockHostContext, type PanelBlockHost } from "../../contexts/panel-block-context";
 import { TeamPartsContext } from "../../contexts/team-parts-context";
+import { OPERATOR } from "../../lib/team-run/activity-people";
 import type { ConversationFilter } from "../../lib/team-run/conversation";
 import type { PartEntry } from "../../lib/team-run/parts";
 import type { TeamMessage } from "../../lib/team-run/conversation-types";
@@ -68,7 +69,8 @@ function ProgramConversation({
         type: "message",
         number: (held.at(-1)?.number ?? 0) + 1,
         at: run.overview?.run?.to,
-        from: "you",
+        from: OPERATOR,
+        fromPanel: true,
         to,
         kind: "note",
         headline: text,

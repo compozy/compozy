@@ -2,6 +2,7 @@
  * The messages feed as the Swarm program sends it: the filters, the search, the folds and the pages.
  * A view and a test then read the real block shape through `wireConversation`.
  */
+import { isOperator, OPERATOR } from "../../lib/team-run/activity-people";
 import { wireConversation } from "../../lib/team-run/wire-feed";
 import type {
   TeamConversation,
@@ -58,42 +59,34 @@ export interface ConversationFixture {
   query?: ConversationQuery;
 }
 
-function isYou(name: string): boolean {
-  return name === "you" || name === "operator";
-}
-
 function isHighlight({ from, to, kind }: TeamMessage): boolean {
-  return isYou(from) || to.some(isYou) || (kind !== "note" && kind !== "system");
+  return isOperator(from) || to.some(isOperator) || (kind !== "note" && kind !== "system");
 }
 
 function wireItem(message: TeamMessage): PanelItem {
-  const { number, at, from, to, kind, headline, body, replyTo, receipts, images } = message;
+  const { number, at, from, fromPanel, to, kind, headline, body, replyTo } = message;
   return {
     id: String(number),
     number,
     time: at === undefined ? undefined : new Date(at).toISOString(),
-    author: isYou(from) ? "operator" : from,
-    via: from === "you" ? "panel" : undefined,
-    to: to.map(name => (isYou(name) ? "operator" : name)),
+    author: from,
+    via: fromPanel ? "panel" : undefined,
+    to: [...to],
     kind: WIRE_KIND[kind],
     headline,
     text: body.text,
     truncated: body.truncated,
     part: body.part,
     reply_to: replyTo,
-    receipts: isYou(from)
-      ? receipts.map(({ member, state, cause }) => ({
+    receipts: isOperator(from)
+      ? message.receipts.map(({ member, state, cause }) => ({
           name: member,
           state,
           cause: cause ? { code: cause } : null,
         }))
       : undefined,
-    media: images.map(({ asset, title }) => ({ asset, caption: title })),
+    media: message.images.map(({ asset, title }) => ({ asset, caption: title })),
   };
-}
-
-function tabOf(name: string): string {
-  return `member:${isYou(name) ? "operator" : name}`;
 }
 
 function hasText({ from, headline, body }: TeamMessage, search: string): boolean {
@@ -109,7 +102,7 @@ function matching(messages: readonly TeamMessage[], { filters, search }: Convers
       (search === "" || hasText(message, search)) &&
       (kinds.length === 0 || kinds.includes(`kind:${WIRE_KIND[message.kind]}`)) &&
       (names.length === 0 ||
-        [message.from, ...message.to].some(name => names.includes(tabOf(name))))
+        [message.from, ...message.to].some(name => names.includes(`member:${name}`)))
   );
 }
 
@@ -166,7 +159,7 @@ export function feedBlock(fixture: ConversationFixture): PanelBlock {
       "highlights",
       "all",
       ...run.members.map(({ name }) => `member:${name}`),
-      "member:operator",
+      `member:${OPERATOR}`,
       ...KIND_FILTERS,
     ].map(id => ({ id, label: id })),
     items: [...(isFolded(query) ? foldNotes(page) : page.map(wireItem))],

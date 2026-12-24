@@ -4,9 +4,9 @@ import { Button, Spinner, TalkKindIcon } from "@compozy/ui";
 import { ArrowLeft, UserRound, Waypoints, X } from "@compozy/ui/icons";
 import { useEffect, useRef } from "react";
 
+import { isOperator } from "../../../lib/team-run/activity-people";
 import {
   authorText,
-  isOperator,
   readersText,
   type ConversationTalk,
 } from "../../../lib/team-run/conversation-talk";
@@ -35,7 +35,7 @@ function ReaderHead({ message, talk }: { message: TeamMessage; talk: Conversatio
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="text-body font-medium wrap-anywhere text-fg-strong">
-          {authorText(from, locale)}
+          {authorText(message, locale)}
         </span>
         <span className="text-meta text-muted-foreground tabular-nums">
           {at === undefined
@@ -124,10 +124,7 @@ export function MessageReader({ number, message, talk, onSelect, onClose }: Mess
     <article
       aria-label={
         message
-          ? m.swarm_conversation_message_of(
-              { author: authorText(message.from, locale) },
-              { locale }
-            )
+          ? m.swarm_conversation_message_of({ author: authorText(message, locale) }, { locale })
           : m.swarm_conversation_message_loading({}, { locale })
       }
       className="flex min-w-0 flex-col gap-5 outline-none"
