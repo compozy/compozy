@@ -250,12 +250,23 @@ func (d *Driver) call(ctx context.Context, frame *Envelope, params, result any) 
 	}
 }
 
+// Keep the desktop command error if Chromium does not activate the page in time.
+type inactiveGuest struct{}
+
+func (inactiveGuest) Error() string {
+	return "desktop CDP call failed"
+}
+
+func (inactiveGuest) Unwrap() error {
+	return cdp.ErrInactivePage
+}
+
 func (resp *reply) decode(method string, result any) error {
 	if resp.err != nil {
 		return resp.err
 	}
 	if string(resp.frame.Error) == `"browser_page_inactive"` {
-		return cdp.ErrInactivePage
+		return inactiveGuest{}
 	}
 	if len(resp.frame.Error) > 0 && string(resp.frame.Error) != "null" {
 		return errors.New("desktop CDP call failed")

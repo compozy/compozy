@@ -278,7 +278,8 @@ func TestRelay(t *testing.T) {
 			frame.Type = envelopeCDPReply
 			frame.Error = json.RawMessage(strconv.Quote(code))
 			must(t, send(t, r, &frame))
-			if err := <-done; err == nil || errors.Is(err, cdp.ErrInactivePage) != (code == "browser_page_inactive") {
+			if err := <-done; err == nil || err.Error() != "desktop CDP call failed" ||
+				errors.Is(err, cdp.ErrInactivePage) != (code == "browser_page_inactive") {
 				t.Fatalf("Unexpected desktop refusal for %s: %v", code, err)
 			}
 		}

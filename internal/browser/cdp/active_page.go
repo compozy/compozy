@@ -33,9 +33,13 @@ func CallOnActivePage(ctx context.Context, call func(context.Context) error, cur
 				return changed
 			}
 		}
-		err = call(work)
-		if !errors.Is(err, ErrInactivePage) {
+		next := call(work)
+		if errors.Is(next, context.DeadlineExceeded) && work.Err() != nil && ctx.Err() == nil {
 			return err
 		}
+		if !errors.Is(next, ErrInactivePage) {
+			return next
+		}
+		err = next
 	}
 }

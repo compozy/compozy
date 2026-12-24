@@ -280,6 +280,19 @@ func TestPipe(t *testing.T) {
 			if !errors.Is(err, ErrInactivePage) || time.Since(start) > time.Second {
 				t.Fatalf("Inactive page limit: %v after %v", err, time.Since(start))
 			}
+			refusal := &CommandError{method: "Page.stopLoading", code: -32000, inactivePage: true}
+			first := true
+			err = CallOnActivePage(t.Context(), func(work context.Context) error {
+				if first {
+					first = false
+					return refusal
+				}
+				<-work.Done()
+				return work.Err()
+			}, nil)
+			if err != refusal {
+				t.Fatalf("The retry deadline replaced the command error: %v", err)
+			}
 			ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
 			defer cancel()
 			if err := CallOnActivePage(ctx, call, nil); !errors.Is(err, context.DeadlineExceeded) {
