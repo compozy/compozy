@@ -50,15 +50,18 @@ function WaitsForMember({ run, name, nav }: { run: TeamRun; name: string; nav: T
           const member = memberOf(run, from);
           return (
             <li
-              className="relative -mx-2 flex min-h-8 items-center gap-2 rounded-md px-2 text-small-body transition-colors duration-fast ease-out hover:bg-surface-2"
+              className="relative -mx-2 flex min-h-8 items-center gap-2 rounded-md px-2 py-1 text-small-body transition-colors duration-fast ease-out hover:bg-surface-2"
               key={from}
             >
               <MemberMark name={from} provider={member?.provider} size={20} />
-              <span className="flex min-w-0 shrink-0 font-medium text-fg">
-                <MemberLink member={member ?? { name: from }} onOpen={nav.openMember} />
-              </span>
-              <span className="min-w-0 truncate text-meta text-muted-foreground">
-                {member?.headline || member?.task}
+              {/* The headline goes to its own line when the name needs the full width. */}
+              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
+                <span className="flex max-w-full min-w-0 font-medium text-fg">
+                  <MemberLink member={member ?? { name: from }} onOpen={nav.openMember} />
+                </span>
+                <span className="min-w-0 flex-1 basis-32 truncate text-meta text-muted-foreground">
+                  {member?.headline || member?.task}
+                </span>
               </span>
             </li>
           );
