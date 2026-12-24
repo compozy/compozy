@@ -1315,6 +1315,13 @@ test.describe("Streamed browser scale and motion", () => {
     return { workspaceId, browsers, show };
   }
 
+  /** The size of the page on the display. */
+  const devicePixels = (page: Locator) =>
+    page.evaluate(element => {
+      const { width, height } = element.getBoundingClientRect();
+      return { width: width * devicePixelRatio, height: height * devicePixelRatio };
+    });
+
   // E2E-001 of Browser Quality (US-001). The canvas can scale a small picture, so this reads the
   // pictures and not the canvas.
   test.describe("page of an agent", () => {
@@ -1334,10 +1341,7 @@ test.describe("Streamed browser scale and motion", () => {
         await agent.window.getByRole("button", { name: /^Browser, 1 tab/ }).click();
         const browser = sessionBrowser(appPage, workspaceId, agent.sessionId);
         const page = await browserPageOnScreen(browser, green);
-        const pane = await page.evaluate(element => {
-          const { width, height } = element.getBoundingClientRect();
-          return { width: width * devicePixelRatio, height: height * devicePixelRatio };
-        });
+        const pane = await devicePixels(page);
         const picture = await lastPaintedPicture(appPage);
         expect(Math.abs((picture?.width ?? 0) - pane.width)).toBeLessThanOrEqual(2);
         expect(Math.abs((picture?.height ?? 0) - pane.height)).toBeLessThanOrEqual(2);
@@ -1458,7 +1462,7 @@ test.describe("Streamed browser scale and motion", () => {
       .toBe(true);
   });
 
-  // E2E-014 of Browser Quality. The numbers are a report, because CI runners share their CPU.
+  // E2E-014 of Browser Quality. The times are a report, because CI runners share their CPU.
   test("paints a reference scroll to its last state on each link", async ({
     appPage,
     runtime,
@@ -1478,7 +1482,7 @@ test.describe("Streamed browser scale and motion", () => {
         site.serve(pathname, streamTracePage(green));
         await setStreamConditions(appPage, conditions);
         const tab_id = await show(pathname);
-        await browserPageOnScreen(appWindow(appPage, "browser"), green);
+        const page = await browserPageOnScreen(appWindow(appPage, "browser"), green);
         if (watched) {
           const stream = `${browsers}/${encodeURIComponent(tab_id)}`;
           const { ticket } = await runtime.requestJSON<{ ticket: string }>(
@@ -1491,6 +1495,12 @@ test.describe("Streamed browser scale and motion", () => {
         const report = await traceReferenceScroll(appPage);
         reports[name] = report;
         expect(report.painted).toBeGreaterThan(0);
+        // Only a late link can reduce the density, and the local link is not late.
+        if (name === "local") {
+          const { width } = await devicePixels(page);
+          expect(Math.abs(report.pictureWidth.min - width)).toBeLessThanOrEqual(2);
+          expect(Math.abs(report.pictureWidth.max - width)).toBeLessThanOrEqual(2);
+        }
         // The page itself names its last state, and the last picture must show it.
         const pageStep = () =>
           site
