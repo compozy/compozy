@@ -210,26 +210,63 @@ export interface FlowCardProps {
   tabStop: boolean;
 }
 
-export function FlowCard({ graph, node, box, compact, slim, dim, open, tabStop }: FlowCardProps) {
+/** The bar and the share under the tokens of a tall card. */
+function FlowCardShare({ graph, node }: Pick<FlowCardProps, "graph" | "node">) {
   const locale = useLocale();
-  const tokens = formatChartCount(node.tokens, locale);
-  const isModel = node.column === 1;
-  const iconOnly = compact && !isModel;
-  const name = (
-    <span
-      className={cn(
-        "min-w-0 truncate text-fg-strong",
-        slim || compact ? "text-meta" : "text-small-body",
-        isModel && "font-medium",
-        slim && "flex-1"
-      )}
-    >
-      {node.label}
+  return (
+    <span className="mt-1 flex min-w-0 items-center gap-2">
+      <ShareBar graph={graph} node={node} />
+      <span className="shrink-0 text-micro/4 text-muted-foreground tabular-nums">
+        {messages.ui_run_charts_tokens_share(
+          { share: formatChartShare(node.tokens, graph.total, locale) },
+          { locale }
+        )}
+      </span>
     </span>
   );
-  const amount = (
-    <span className="truncate text-micro/4 text-muted-foreground tabular-nums">{tokens}</span>
+}
+
+/** Name and tokens: in one line on a slim card, one above the other on the others. */
+function FlowCardText({
+  graph,
+  node,
+  compact,
+  slim,
+}: Pick<FlowCardProps, "graph" | "node" | "compact" | "slim">) {
+  const locale = useLocale();
+  const text = (
+    <>
+      <span
+        className={cn(
+          "min-w-0 truncate text-fg-strong",
+          slim || compact ? "text-meta" : "text-small-body",
+          node.column === 1 && "font-medium",
+          slim && "flex-1"
+        )}
+      >
+        {node.label}
+      </span>
+      <span className="truncate text-micro/4 text-muted-foreground tabular-nums">
+        {formatChartCount(node.tokens, locale)}
+      </span>
+    </>
   );
+  if (slim) return text;
+  return (
+    <span className="flex min-w-0 flex-1 flex-col">
+      {text}
+      {compact ? null : <FlowCardShare graph={graph} node={node} />}
+    </span>
+  );
+}
+
+const CARD_PADDING = { icon: "px-1", model: "px-3", node: "px-2.5" } as const;
+
+export function FlowCard({ graph, node, box, compact, slim, dim, open, tabStop }: FlowCardProps) {
+  const locale = useLocale();
+  const isModel = node.column === 1;
+  const iconOnly = compact && !isModel;
+  const shape = iconOnly ? "icon" : isModel ? "model" : "node";
   return (
     <button
       aria-expanded={open}
@@ -238,7 +275,7 @@ export function FlowCard({ graph, node, box, compact, slim, dim, open, tabStop }
         "absolute flex cursor-pointer items-center rounded-md bg-surface-2 text-left shadow-card outline-none",
         "transition-[top,height,background-color] duration-slow ease-out hover:bg-elevated focus-visible:shadow-focus-ring motion-reduce:transition-none",
         open && "bg-elevated",
-        iconOnly ? "px-1" : isModel ? "px-3" : "px-2.5"
+        CARD_PADDING[shape]
       )}
       data-node={node.key}
       style={{ left: box.x, top: box.y, width: box.width, height: box.height }}
@@ -255,28 +292,11 @@ export function FlowCard({ graph, node, box, compact, slim, dim, open, tabStop }
       >
         <NodeMark node={node} />
         {iconOnly ? (
-          amount
-        ) : slim ? (
-          <>
-            {name}
-            {amount}
-          </>
-        ) : (
-          <span className="flex min-w-0 flex-1 flex-col">
-            {name}
-            {amount}
-            {compact ? null : (
-              <span className="mt-1 flex min-w-0 items-center gap-2">
-                <ShareBar graph={graph} node={node} />
-                <span className="shrink-0 text-micro/4 text-muted-foreground tabular-nums">
-                  {messages.ui_run_charts_tokens_share(
-                    { share: formatChartShare(node.tokens, graph.total, locale) },
-                    { locale }
-                  )}
-                </span>
-              </span>
-            )}
+          <span className="truncate text-micro/4 text-muted-foreground tabular-nums">
+            {formatChartCount(node.tokens, locale)}
           </span>
+        ) : (
+          <FlowCardText compact={compact} graph={graph} node={node} slim={slim} />
         )}
       </span>
     </button>
