@@ -227,6 +227,17 @@ export function PanelDimmed({ children }: { children: ReactNode }) {
   );
 }
 
+/** A crashed panel shows the crash band above its dimmed header. */
+export function PanelHeaderSlot({ header, crash }: { header: ReactNode; crash?: ReactNode }) {
+  if (!crash) return header;
+  return (
+    <>
+      {crash}
+      {header ? <PanelDimmed>{header}</PanelDimmed> : null}
+    </>
+  );
+}
+
 /** `reconnecting`: a quiet cue beside the title; no band and no error state. */
 export function PanelReconnectingCue() {
   const locale = useLocale();

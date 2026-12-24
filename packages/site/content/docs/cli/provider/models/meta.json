@@ -1,4 +1,10 @@
 {
     "title": "Models",
-    "pages": ["index", "list", "refresh", "set", "status"]
+    "pages": [
+        "index",
+        "list",
+        "refresh",
+        "set",
+        "status"
+    ]
 }

@@ -8,6 +8,8 @@ import { SessionPanelsMenu } from "../components/session-panels-menu";
 // graph table lists the same edges and counts as the canvas; media load only from the asset route.
 // The host picks the roster and the feed position rail from the block hints only, never from the
 // extension name (ADR-001 decision 5, ADR-006).
+// The team presentation (`_uiux.md` S1-S3) shows only facts that the program sent: an absent outcome,
+// sentence, link or item leaves no invented text, and an item offers only what can work now.
 // Boundary IN: registry, block view and boundary, useSessionPanelsHost and SessionPanelHost with
 // the panel adapter mocked at its I/O boundary, the graph canvas library mocked at its render
 // boundary.
@@ -36,6 +38,7 @@ import { DeskProfileContext } from "@/systems/os/contexts/desk-profile-context";
 import { OsShellContext, type OsShellHandle } from "@/systems/os/contexts/os-shell-context";
 import type { OsDesktopRuntimeStore } from "@/systems/os/lib/os-types";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+import { createDeferred } from "@/test/event-recorder";
 
 import {
   closePanelViewSession,
@@ -43,15 +46,20 @@ import {
   listSessionPanels,
   openSessionPanel,
   sendPanelViewEvent,
-  SessionPanelApiError,
 } from "../adapters/session-panels-api";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { SUPPORTED_PANEL_BLOCKS } from "../components/blocks/panel-block-registry";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { SessionPanelLinksContext } from "../components/session-panel-links";
 import { SessionPanelHost } from "../components/session-panel-host";
+import { NeedContent } from "../components/team/overview/need-content";
+import { OverviewResult } from "../components/team/overview/overview-result";
 import type { PanelAttachmentSource } from "../hooks/use-panel-connection";
 import { usePanelHostView } from "../hooks/use-panel-host-view";
+import { SessionPanelApiError } from "../lib/panel-api-error";
+import { formatTeamClock } from "../lib/team-run/format";
+import { toTeamRun } from "../lib/team-run/to-team-run";
+import type { TeamResult, TeamRun } from "../lib/team-run/types";
 import { unhealthyPanelReason, useSessionPanelsHost } from "../hooks/use-session-panels-host";
 import {
   feedItems,
@@ -60,10 +68,13 @@ import {
   fullFrame,
   messagesFeed,
 } from "../mocks/panel-fixtures";
+import { FIXTURE_NAV } from "../mocks/team-run/host";
+import { DELIVERED_RUN, NO_REPORT_RUN, PARTLY_RUN } from "../mocks/team-run/results";
+import { teamNeeds, teamTasks, teamTree } from "../mocks/team-run/tree";
 import { createPanelActionStore } from "../stores/panel-action-store";
 import { sessionRightRegion, sessionRightRegionStore } from "../stores/right-region-store";
 import type { PanelGraphEdgeData, PanelGraphNodeData } from "../lib/panel-graph-layout";
-import type { PanelBlock, PanelTree, PanelViewFrame } from "../types";
+import type { PanelAction, PanelBlock, PanelRow, PanelTree, PanelViewFrame } from "../types";
 
 vi.mock("../adapters/session-panels-api", async importOriginal => ({
   ...(await importOriginal<typeof import("../adapters/session-panels-api")>()),
@@ -994,9 +1005,10 @@ function renderHost(
   activeTab: string,
   attachment: PanelAttachmentSource = { current: { token: "attach", workspace: "global" } },
   lastEventSeq = 0,
-  descriptor = FIXTURE_PANEL
+  descriptor = FIXTURE_PANEL,
+  handlers = ["tab.select"]
 ) {
-  mockPanelOpen(fullFrame("r1", tree), lastEventSeq);
+  mockPanelOpen({ ...fullFrame("r1", tree), handlers }, lastEventSeq);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const links = { onOpenSession: vi.fn() };
   const element = (proof: PanelAttachmentSource, tab = activeTab) => (
@@ -1464,5 +1476,323 @@ describe("panel presentation hints [UT-044]", () => {
     renderHost(hintedTree(false), "log");
     expect(await screen.findByTestId("panel-feed-viewport")).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Message position rail" })).toBeNull();
+  });
+});
+
+function resultOf(run: TeamRun): TeamResult {
+  if (!run.result) throw new Error("the run has no result");
+  return run.result;
+}
+
+function renderResult(
+  run: TeamRun,
+  result: TeamResult = resultOf(run),
+  host: Partial<PanelBlockHost> = {}
+) {
+  return render(
+    <UIProvider>
+      <PanelBlockHostContext value={blockHost(host)}>
+        <OverviewResult nav={FIXTURE_NAV} result={result} run={run} />
+      </PanelBlockHostContext>
+    </UIProvider>
+  );
+}
+
+describe("team result", () => {
+  it("Should show the outcome, the proof, the left items and the images of a full result [UT-020]", () => {
+    renderResult(DELIVERED_RUN);
+
+    const card = screen.getByTestId("team-outcome");
+    expect(card).toHaveAttribute("data-outcome", "delivered");
+    expect(within(card).getByRole("heading", { name: "Delivered" })).toBeVisible();
+    expect(card).toHaveTextContent("The built-in browser now shows sharp pages, opens fast");
+    expect(within(card).getByRole("link", { name: "Open pull request #2366" })).toHaveAttribute(
+      "href",
+      "https://example.com/pull/2366"
+    );
+    expect(card).toHaveTextContent("59 checks passed");
+    expect(
+      within(screen.getByRole("region", { name: "Left for you" })).getAllByRole("checkbox")
+    ).toHaveLength(2);
+    expect(screen.getByRole("region", { name: "What changed" })).toBeVisible();
+  });
+
+  it.each([
+    { outcome: "partly", sentence: "The start page is not ready.", word: "Partly delivered" },
+    { outcome: "partly", sentence: undefined, word: "Partly delivered" },
+    { outcome: undefined, sentence: "The start page is not ready.", word: "Finished" },
+    { outcome: undefined, sentence: undefined, word: "Finished" },
+  ] as const)(
+    "Should use a fallback only for the absent field of outcome $outcome and sentence $sentence [UT-021]",
+    ({ outcome, sentence, word }) => {
+      renderResult(NO_REPORT_RUN, { ...resultOf(NO_REPORT_RUN), outcome, sentence });
+
+      const card = screen.getByTestId("team-outcome");
+      expect(within(card).getByRole("heading", { name: word })).toBeVisible();
+      expect(within(card).getByTestId("team-sentence")).toHaveTextContent(
+        sentence ?? "The lead closed the swarm without a short result."
+      );
+      expect(screen.queryByTestId("team-result-proof")).toBeNull();
+      expect(screen.queryByTestId("team-left")).toBeNull();
+      // Without an outcome, the text of the lead is the result, so it is open.
+      expect(screen.queryAllByTestId("team-summary")).toHaveLength(outcome ? 0 : 1);
+    }
+  );
+
+  it("Should show the member, the path and the reason of each kept folder [UT-022]", () => {
+    renderResult(PARTLY_RUN);
+
+    fireEvent.click(screen.getByRole("button", { name: /Unmerged work/ }));
+
+    const folders = within(screen.getByTestId("team-kept")).getAllByRole("listitem");
+    expect(folders).toHaveLength(2);
+    expect(folders[0]).toHaveTextContent("s6-home");
+    expect(folders[0]).toHaveTextContent("~/.compozy/worktrees/browser-start-page");
+    expect(folders[0]).toHaveTextContent("Holds work that is not merged");
+  });
+
+  it("Should send one action for a handled item and go back when it fails [UT-023]", async () => {
+    const answer = createDeferred<boolean>();
+    const runAction = vi.fn(() => answer.promise);
+    renderResult(DELIVERED_RUN, undefined, { runAction });
+    const [item] = resultOf(DELIVERED_RUN).left;
+    const box = screen.getByRole("checkbox", { name: `Mark as handled: ${item?.title}` });
+
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+    expect(runAction).toHaveBeenCalledTimes(1);
+    expect(runAction).toHaveBeenCalledWith(item?.action);
+
+    await act(async () => answer.resolve(false));
+    expect(box).not.toBeChecked();
+  });
+});
+
+const CLOSE_SWARM: PanelAction = {
+  id: "sw_1-finish-close",
+  label: "Close the swarm",
+  tool: "ext__swarm__finish",
+  input: { swarm_id: "sw_1", derive_outcome: true },
+};
+
+const LIMITS_FORM: PanelBlock = {
+  type: "form",
+  id: "sw_1-limits",
+  role: "limits",
+  title: "Limits",
+  fields: [{ id: "spend_tokens", label: "Token limit", type: "number", default: 1000 }],
+  submit: {
+    action: {
+      id: "sw_1-limits",
+      label: "Save limits",
+      tool: "ext__swarm__limits",
+      input: { swarm_id: "sw_1" },
+      fields: ["spend_tokens"],
+    },
+  },
+};
+
+/** One item of the program, with the mapper that the panel uses. */
+function renderNeed(row: PanelRow, host: Partial<PanelBlockHost> = {}) {
+  const run = toTeamRun(teamTree({ blocks: { overview: [teamTasks(1), teamNeeds(row)] } }));
+  const item = run?.attention[0];
+  if (!item) throw new Error("the tree has no item");
+  return render(
+    <UIProvider>
+      <PanelBlockHostContext value={blockHost(host)}>
+        <NeedContent item={item} nav={FIXTURE_NAV} />
+      </PanelBlockHostContext>
+    </UIProvider>
+  );
+}
+
+describe("team items that need the operator [UT-026]", () => {
+  it("Should raise the limit from the item and not offer Resume", async () => {
+    const tree = teamTree({
+      header: { state: { code: "limit", word: "Limit reached", tone: "idle" } },
+      blocks: {
+        overview: [
+          teamTasks(2, 1),
+          teamNeeds({
+            id: "pause-limit",
+            code: "limit",
+            title: "The swarm used its token limit.",
+            actions: [CLOSE_SWARM],
+          }),
+          LIMITS_FORM,
+        ],
+      },
+    });
+    renderHost(tree, "overview");
+
+    const needs = await screen.findByRole("region", { name: "Needs you" });
+    expect(within(needs).getByRole("button", { name: "Close the swarm" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /Resume/ })).toBeNull();
+    fireEvent.click(within(needs).getByRole("button", { name: "Raise the limit" }));
+
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Token limit");
+  });
+
+  it("Should show when a limited provider can work again", () => {
+    const until = "2026-12-09T17:00:00Z";
+    renderNeed({
+      id: "stopped-api",
+      code: "member_stopped",
+      title: "api stopped",
+      session_id: "sess-api",
+      cause: { code: "rate_limited", until, detail: "429: hourly request limit reached" },
+    });
+
+    const time = formatTeamClock(Date.parse(until), "en");
+    expect(
+      screen.getByText(`The provider limited this account. It can work again at ${time}.`)
+    ).toBeVisible();
+    // The text of the provider is a detail, not the cause.
+    expect(screen.queryByText("429: hourly request limit reached")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByText("429: hourly request limit reached")).toBeVisible();
+  });
+
+  it("Should send the answer to the author of a question", async () => {
+    const answer: PanelAction = {
+      id: "sw_1-post-answer-7",
+      label: "Send",
+      tool: "ext__swarm__post",
+      input: { swarm_id: "sw_1", via: "panel", reply_to: 7 },
+      fields: ["text"],
+    };
+    const runAction = vi.fn(async () => true);
+    renderNeed(
+      {
+        id: "7",
+        code: "question",
+        title: "Which schema?",
+        subtitle: "api",
+        detail: [
+          {
+            type: "composer",
+            id: answer.id,
+            text: "@api ",
+            submit: { action: answer, field: "text" },
+          },
+        ],
+      },
+      { runAction }
+    );
+
+    const field = screen.getByRole("textbox", { name: "Answer to: Which schema?" });
+    fireEvent.change(field, { target: { value: "Use the first one" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send the answer" }));
+
+    await waitFor(() => expect(field).toHaveValue(""));
+    expect(runAction).toHaveBeenCalledTimes(1);
+    expect(runAction).toHaveBeenCalledWith(answer, {
+      fields: { text: "@api Use the first one" },
+    });
+  });
+});
+
+describe("team presentation in the host", () => {
+  it("Should keep the block renderer for the tab IDs of a Swarm without the hint [UT-028]", async () => {
+    const { presentation: _hint, ...tree } = teamTree({
+      blocks: { overview: [{ type: "text", text: "Two tasks are open" }] },
+    });
+    renderHost(tree, "overview");
+
+    expect(await screen.findByText("Two tasks are open")).toBeVisible();
+    expect(screen.queryByTestId("team-header")).toBeNull();
+  });
+
+  it("Should use the block renderer only in the tab without its block [UT-028]", async () => {
+    const tree = teamTree({ blocks: { members: [{ type: "text", text: "Two people work" }] } });
+    const host = renderHost(tree, "members");
+
+    expect(await screen.findByText("Two people work")).toBeVisible();
+    expect(screen.getByTestId("team-header")).toBeVisible();
+    expect(screen.queryByTestId("team-overview")).toBeNull();
+    host.showTab("overview");
+    expect(await screen.findByTestId("team-overview")).toBeVisible();
+  });
+
+  it("Should show only the text of the diagnostic tree of a damaged store [UT-024]", async () => {
+    renderHost(
+      {
+        protocol_version: 1,
+        header: {
+          type: "header",
+          id: "sw_1",
+          title: "Nightly build",
+          subtitle: "Swarm is read-only.",
+          state: { code: "read_only", word: "Read only", tone: "attention" },
+        },
+        blocks: [{ type: "text", text: "The history is not complete. Repair the store." }],
+      },
+      "overview"
+    );
+
+    expect(await screen.findByText("The history is not complete. Repair the store.")).toBeVisible();
+    expect(screen.queryByTestId("team-outcome")).toBeNull();
+    expect(screen.queryByTestId("team-left")).toBeNull();
+    expect(screen.queryByText(/Left for you|Delivered|Finished|Nothing needs/)).toBeNull();
+  });
+});
+
+const SUMMARY_PART = "text:sw_1:summary";
+
+/** A finished Swarm without an outcome opens its summary, and the tree has only the first part. */
+function renderLongSummary(handlers: string[]) {
+  const send = vi.mocked(sendPanelViewEvent);
+  send.mockClear();
+  const tree = teamTree({
+    header: { state: { code: "finished", word: "Finished", tone: "success" } },
+    blocks: {
+      overview: [
+        teamTasks(1, 1),
+        {
+          type: "text",
+          id: "result-summary",
+          role: "summary",
+          text: "The first part of the report",
+          truncated: true,
+          part: SUMMARY_PART,
+        },
+      ],
+    },
+  });
+  renderHost(tree, "overview", undefined, 0, FIXTURE_PANEL, handlers);
+  return () =>
+    send.mock.calls.filter(([, , event]) => event.handler === "part").map(([, , { args }]) => args);
+}
+
+describe("team parts in the host [UT-063]", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("Should offer another try when no answer comes in 10 seconds", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const requests = renderLongSummary(["tab.select", "part"]);
+
+    expect(await screen.findByText("The first part of the report")).toBeVisible();
+    await waitFor(() => expect(requests()).toEqual([[{ ref: SUMMARY_PART }]]));
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(requests()).toHaveLength(2));
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByText("The first part of the report")).toBeVisible();
+  });
+
+  it("Should show no control when the program has no parts", async () => {
+    const requests = renderLongSummary(["tab.select"]);
+
+    expect(await screen.findByText("The first part of the report")).toBeVisible();
+    await act(async () => {});
+    expect(requests()).toEqual([]);
+    expect(within(screen.getByTestId("team-summary")).queryByRole("button")).toBeNull();
+    expect(screen.queryByText("Loading the complete text")).toBeNull();
   });
 });

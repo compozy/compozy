@@ -3,6 +3,7 @@ package swarm
 import (
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -12,7 +13,6 @@ import (
 const (
 	panelSpanMention       = "mention"
 	panelSpanTab           = "tab"
-	panelSpanSession       = "session"
 	panelToneNeutral       = "neutral"
 	panelToneDestructive   = "destructive"
 	panelToneIdle          = "idle"
@@ -78,6 +78,7 @@ func panelHeader(r *statusResult, count int, history []contracts.PanelFilter) co
 		withRunResult(&header, r)
 		return panel.Header(header)
 	}
+	header.Text = stateSentence(r, count)
 	withPanelControls(&header, r)
 	return panel.Header(header)
 }
@@ -207,14 +208,11 @@ func withPanelControls(header *contracts.PanelBlock, r *statusResult) {
 		header.Menu = []contracts.PanelAction{stop}
 		return
 	}
-	toggle := "pause"
-	label := r.locale.text("swarm_pause")
-	if r.State == statePaused {
-		toggle, label = "resume", r.locale.text("swarm_resume")
-	}
-	if r.PauseCause != spendLimitCause || r.Limits.SpendTokens == nil ||
-		r.Usage.TotalTokens < *r.Limits.SpendTokens {
-		header.Actions = []contracts.PanelAction{swarmAction(r, toggle, label)}
+	switch {
+	case r.State != statePaused:
+		header.Actions = []contracts.PanelAction{swarmAction(r, "pause", r.locale.text("swarm_pause"))}
+	case slices.Contains(r.currentPause().Actions, recoverResume):
+		header.Actions = []contracts.PanelAction{swarmAction(r, "resume", r.locale.text("swarm_resume"))}
 	}
 	header.Menu = []contracts.PanelAction{stopPanelAction(r), finishPanelAction(r)}
 }

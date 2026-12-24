@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import { cn, ConfirmDialog } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
-import { use, type ReactNode } from "react";
+import { use } from "react";
 
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
@@ -15,6 +15,7 @@ import { panelSignalTone } from "../lib/panel-format";
 import { hasRosterList } from "../lib/panel-member-roster";
 import { hasPanelVisualizations } from "../lib/panel-tree";
 import type { PanelPhase } from "../lib/panel-session";
+import { toTeamRun } from "../lib/team-run/to-team-run";
 import {
   PANEL_HOST_CAPABILITIES,
   type PanelBlock,
@@ -35,9 +36,11 @@ import {
   PanelBlockedState,
   PanelCrashBand,
   PanelDimmed,
+  PanelHeaderSlot,
   PanelOpeningSkeleton,
   PanelReconnectingCue,
 } from "./session-panel-states";
+import { TeamPanelHost } from "./team/team-panel-host";
 
 const BLOCKED_PHASES: ReadonlySet<PanelPhase> = new Set([
   "timeout",
@@ -66,27 +69,6 @@ const CRASHED_TABS_CLASS =
 
 function frameTabs(tabs: readonly PanelTab[]) {
   return tabs.map(tab => ({ value: tab.id, label: tab.title, count: tab.badge ?? undefined }));
-}
-
-/** A crashed panel shows the crash band above its dimmed header. */
-function PanelHeaderSlot({
-  header,
-  crashed,
-  extensionName,
-  onRetry,
-}: {
-  header: ReactNode;
-  crashed: boolean;
-  extensionName: string;
-  onRetry: () => void;
-}) {
-  if (!crashed) return header;
-  return (
-    <>
-      <PanelCrashBand extensionName={extensionName} onRetry={onRetry} />
-      {header ? <PanelDimmed>{header}</PanelDimmed> : null}
-    </>
-  );
 }
 
 /** The host-drawn confirmation for an action that asks before it runs. */
@@ -248,25 +230,34 @@ export function SessionPanelHost({ onClose, ...props }: SessionPanelHostProps) {
       tree={tree}
     />
   );
-  const content = (
+  const openFrame = {
+    ...frame,
+    className: crashed ? CRASHED_TABS_CLASS : undefined,
+    titleAccessory: state.phase === "reconnecting" ? <PanelReconnectingCue /> : undefined,
+  };
+  const crash = crashed ? (
+    <PanelCrashBand extensionName={descriptor.extension} onRetry={connection.retry} />
+  ) : undefined;
+  const run = toTeamRun(tree, { handlers: state.handlers, cached: state.heldTabs.tabs });
+  const content = run ? (
+    <TeamPanelHost crash={crash} frame={openFrame} key={run.id} run={run} tree={tree} view={view}>
+      {body}
+    </TeamPanelHost>
+  ) : (
     <SessionPanelFrame
-      {...frame}
+      {...openFrame}
       activeTab={currentTab?.id}
-      className={crashed ? CRASHED_TABS_CLASS : undefined}
       header={
         // The frame draws its header strip only when the slot has content.
         crashed || tree.header ? (
           <PanelHeaderSlot
-            crashed={crashed}
-            extensionName={descriptor.extension}
+            crash={crash}
             header={tree.header ? <PanelBlockView block={tree.header} /> : null}
-            onRetry={connection.retry}
           />
         ) : null
       }
       onTabChange={view.selectTab}
       tabs={frameTabs(view.tabs)}
-      titleAccessory={state.phase === "reconnecting" ? <PanelReconnectingCue /> : undefined}
     >
       {crashed ? <PanelDimmed>{body}</PanelDimmed> : body}
     </SessionPanelFrame>

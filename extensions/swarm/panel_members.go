@@ -78,6 +78,12 @@ func (r *panelRoster) tab() contracts.PanelTab {
 			Hint: r.locale.text("swarm_members_hint"),
 		}))
 	}
+	if waits, ok := waitsBlock(&r.statusResult, membersTab+"-"+waitsMap); ok {
+		blocks = append(blocks, waits)
+	}
+	if run, ok := runBlock(&r.statusResult, membersTab+"-"+runTimeline); ok {
+		blocks = append(blocks, run)
+	}
 	return panel.Tab(membersTab, r.locale.text("swarm_members"), blocks...)
 }
 
@@ -183,15 +189,20 @@ func rateLimitedMember(m memberSummary) bool {
 func (r *panelRoster) row(m memberSummary, helpers []memberSummary) contracts.PanelRow {
 	row := r.teamRow(m)
 	row.Detail = r.detail(m, helpers)
-	session := r.catalog[m.SessionID]
-	if r.State != stateFinished && m.State == stateLive && !r.retired(m) && !session.Archived {
-		row.Detail = append(row.Detail, messageComposer(&r.statusResult, m.Name, nil))
-		if m.Kind != roleLead {
-			row.Actions = r.actions(m)
-			row.Detail = append(row.Detail, r.runtimeForm(m))
-		}
-	}
+	r.addControls(&row, m)
 	return row
+}
+
+// addControls gives a row the message field and the actions of a member that can still work.
+func (r *panelRoster) addControls(row *contracts.PanelRow, m memberSummary) {
+	if r.State == stateFinished || m.State != stateLive || r.retired(m) || r.catalog[m.SessionID].Archived {
+		return
+	}
+	row.Detail = append(row.Detail, messageComposer(&r.statusResult, m.Name, nil))
+	if m.Kind != roleLead {
+		row.Actions = r.actions(m)
+		row.Detail = append(row.Detail, r.runtimeForm(m))
+	}
 }
 
 func messageLine(text string) string {
@@ -215,6 +226,15 @@ func (r *panelRoster) secondaryState(m memberSummary) string {
 }
 
 func (r *panelRoster) detail(m memberSummary, helpers []memberSummary) []contracts.PanelBlock {
+	blocks := r.facts(m)
+	if m.Name == r.selected && len(r.recent) > 0 {
+		return appendRosterMessages(blocks, r.recent, r.locale)
+	}
+	return appendMemberMessages(blocks, m, helpers, r.locale)
+}
+
+// facts has the brief link, the working copy and the tokens of a member.
+func (r *panelRoster) facts(m memberSummary) []contracts.PanelBlock {
 	var spans []contracts.PanelSpan
 	if m.briefSeq != 0 {
 		spans = append(
@@ -244,11 +264,7 @@ func (r *panelRoster) detail(m memberSummary, helpers []memberSummary) []contrac
 	if tokens := r.usage[m.SessionID].TotalTokens; tokens != nil {
 		usage = r.locale.tokens(*tokens)
 	}
-	blocks = append(blocks, panel.Text(contracts.PanelBlock{Text: usage}))
-	if m.Name == r.selected && len(r.recent) > 0 {
-		return appendRosterMessages(blocks, r.recent, r.locale)
-	}
-	return appendMemberMessages(blocks, m, helpers, r.locale)
+	return append(blocks, panel.Text(contracts.PanelBlock{Text: usage}))
 }
 
 func (r *panelRoster) branch(m memberSummary) string {

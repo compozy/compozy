@@ -26,13 +26,15 @@ func isLineBreak(r rune) bool {
 // messageHeadline is the closed line of a message: the authored headline, or the first
 // sentence of the text without Markdown marks, or the plain name of the kind.
 func messageHeadline(authored, kind, text string, locale panelLanguage) string {
-	if line := strings.TrimSpace(authored); line != "" {
-		return line
-	}
-	if line := firstSentence(text); line != "" {
+	if line := storedHeadline(authored, text); line != "" {
 		return line
 	}
 	return kindText(kind, locale)
+}
+
+// storedHeadline is the headline that needs no locale. It is empty for a text without a sentence.
+func storedHeadline(authored, text string) string {
+	return firstNonempty(strings.TrimSpace(authored), firstSentence(text))
 }
 
 func kindText(kind string, locale panelLanguage) string {

@@ -1,4 +1,7 @@
 {
     "title": "Checkpoints",
-    "pages": ["index", "recover"]
+    "pages": [
+        "index",
+        "recover"
+    ]
 }

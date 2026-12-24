@@ -1,4 +1,9 @@
 {
     "title": "Authority",
-    "pages": ["index", "approve", "revoke", "show"]
+    "pages": [
+        "index",
+        "approve",
+        "revoke",
+        "show"
+    ]
 }

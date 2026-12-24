@@ -34,6 +34,8 @@ export interface RunMonitorProps {
   /** Time in this state, in milliseconds. */
   elapsed?: number;
   steps?: readonly RunMonitorStep[];
+  /** Controls and short facts at the end of the card. */
+  footer?: ReactNode;
   className?: string;
 }
 
@@ -63,6 +65,7 @@ export function RunMonitor({
   icon,
   elapsed,
   steps = [],
+  footer,
   className,
 }: RunMonitorProps) {
   const locale = useLocale();
@@ -147,6 +150,7 @@ export function RunMonitor({
           })}
         </ol>
       ) : null}
+      {footer ? <div className="flex min-w-0 flex-wrap items-center gap-2">{footer}</div> : null}
     </section>
   );
 }

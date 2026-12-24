@@ -12,9 +12,9 @@ import {
   PANEL_FRAME_EVENT,
   panelViewStreamURL,
   sendPanelViewEvent,
-  SessionPanelApiError,
   type PanelScope,
 } from "../adapters/session-panels-api";
+import { SessionPanelApiError } from "../lib/panel-api-error";
 import {
   PANEL_RESYNC_ATTEMPTS,
   panelFailure,

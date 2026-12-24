@@ -1,4 +1,11 @@
 {
     "title": "Triggers",
-    "pages": ["index", "create", "delete", "get", "history", "update"]
+    "pages": [
+        "index",
+        "create",
+        "delete",
+        "get",
+        "history",
+        "update"
+    ]
 }

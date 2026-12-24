@@ -1,4 +1,10 @@
 {
     "title": "Label Group",
-    "pages": ["index", "create", "delete", "reorder", "update"]
+    "pages": [
+        "index",
+        "create",
+        "delete",
+        "reorder",
+        "update"
+    ]
 }

@@ -1,4 +1,8 @@
 {
     "title": "Suggestions",
-    "pages": ["index", "accept", "dismiss"]
+    "pages": [
+        "index",
+        "accept",
+        "dismiss"
+    ]
 }

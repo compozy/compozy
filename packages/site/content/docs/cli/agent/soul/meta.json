@@ -1,4 +1,12 @@
 {
     "title": "Soul",
-    "pages": ["index", "delete", "history", "inspect", "rollback", "validate", "write"]
+    "pages": [
+        "index",
+        "delete",
+        "history",
+        "inspect",
+        "rollback",
+        "validate",
+        "write"
+    ]
 }

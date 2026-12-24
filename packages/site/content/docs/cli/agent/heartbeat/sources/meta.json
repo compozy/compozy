@@ -1,4 +1,8 @@
 {
     "title": "Sources",
-    "pages": ["index", "approve", "revoke"]
+    "pages": [
+        "index",
+        "approve",
+        "revoke"
+    ]
 }

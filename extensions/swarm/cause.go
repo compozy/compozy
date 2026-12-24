@@ -110,7 +110,7 @@ func loadStopFacts(ctx context.Context, q feedQuery, id string) (facts map[strin
 func (r *statusResult) applyStopCauses() {
 	for i := range r.Members {
 		m := &r.Members[i]
-		m.Cause = nil
+		m.Cause, m.causeDetail = nil, ""
 		if m.State != stateLive || r.State == stateFinished {
 			continue
 		}
@@ -118,7 +118,7 @@ func (r *statusResult) applyStopCauses() {
 		facts.activity, facts.operatorStopped = m.Activity, m.OperatorStopped
 		facts.providerError = m.ProviderError
 		facts.rateLimit = firstNonempty(facts.rateLimit, m.RateLimit)
-		m.Cause, _ = memberStopCause(facts)
+		m.Cause, m.causeDetail = memberStopCause(facts)
 	}
 }
 

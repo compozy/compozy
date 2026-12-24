@@ -4,8 +4,8 @@
 // exists" with no Open control; a session outside the panel's workspace reads unavailable and
 // shows no session data. An `attention` block lists the pending asks of its sessions oldest
 // first, then the program items; an ask answered elsewhere leaves; a failed answer stays with
-// its cause and a live retry.
-// Boundary IN: list and attention renderers, the native clarification and permission docks.
+// its cause and a live retry. Only the archived lead of the swarm in this workspace can come back.
+// Boundary IN: lead recovery, list and attention renderers, the native clarification and permission docks.
 // Boundary OUT: session reads (`use-sessions` hooks) and the clarification adapter, mocked at
 // their I/O boundary. The registry and the transport have their own suites.
 
@@ -51,6 +51,7 @@ import { WorkProgressContext } from "../components/overview/work-views";
 import { MemberGrid } from "../components/blocks/member-grid";
 import { MemberRoster } from "../components/blocks/member-roster";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
+import { LeadRecovery } from "../components/team/overview/lead-recovery";
 import { panelReconnectDelay } from "../lib/panel-session";
 import { createPanelActionStore } from "../stores/panel-action-store";
 import type { PanelBlock, PanelRow, PanelTab } from "../types";
@@ -67,6 +68,7 @@ const io = vi.hoisted(() => ({
   transcript: vi.fn<() => Promise<NormalizedSessionTranscriptResponse>>(),
   clarifications: vi.fn(async (): Promise<ClarificationPending[]> => []),
   answer: vi.fn(async () => ({}) as never),
+  unarchive: vi.fn<() => Promise<SessionPayload>>(),
 }));
 
 function readOf(id: string): SessionRead {
@@ -95,6 +97,11 @@ vi.mock("@/systems/session/adapters/session-clarification-api", async importOrig
   >()),
   fetchSessionClarifications: io.clarifications,
   answerSessionClarification: io.answer,
+}));
+
+vi.mock("@/systems/session/adapters/session-archive-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/session/adapters/session-archive-api")>()),
+  unarchiveSession: io.unarchive,
 }));
 
 const WORKSPACE = "ws-alpha";
@@ -177,6 +184,7 @@ beforeEach(() => {
   io.clarifications.mockReset();
   io.clarifications.mockResolvedValue([]);
   io.answer.mockReset();
+  io.unarchive.mockReset();
   openSession.mockReset();
   sessionQuestionnaireStore.trigger.reset();
 });
@@ -1786,5 +1794,66 @@ describe("Swarm member inspection", () => {
     expect(screen.getByText("Member details unavailable.")).toBeInTheDocument();
     expect(io.verify).not.toHaveBeenCalled();
     expect(openSession).not.toHaveBeenCalled();
+  });
+});
+
+function archivedLead(overrides: Partial<SessionPayload> = {}): SessionPayload {
+  return session("sess-lead", {
+    archived_at: "2026-12-09T15:30:00Z",
+    annotation: { namespace: "swarm", key: "sw_1", kind: "lead", name: "lead", fold: false },
+    ...overrides,
+  });
+}
+
+function renderLeadRecovery(lead: SessionPayload) {
+  io.sessions.set("sess-lead", live(lead));
+  render(<LeadRecovery sessionId="sess-lead" swarmId="sw_1" />, { wrapper: Providers });
+}
+
+describe("team lead recovery [UT-059]", () => {
+  it("Should bring back the archived lead of this swarm with the unarchive operation", async () => {
+    const lead = archivedLead();
+    io.unarchive.mockResolvedValue({ ...lead, archived_at: null });
+    renderLeadRecovery(lead);
+
+    await userEvent.click(screen.getByRole("button", { name: "Bring the lead back" }));
+
+    await waitFor(() => expect(io.unarchive).toHaveBeenCalledTimes(1));
+    expect(io.unarchive).toHaveBeenCalledWith(
+      WORKSPACE,
+      "sess-lead",
+      lead.profile_name,
+      expect.any(AbortSignal)
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("Should show the error of a refused unarchive and let the operator try again", async () => {
+    io.unarchive.mockRejectedValue(new Error("The working copy of this session is gone."));
+    renderLeadRecovery(archivedLead());
+
+    await userEvent.click(screen.getByRole("button", { name: "Bring the lead back" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The working copy of this session is gone."
+    );
+    expect(screen.getByRole("button", { name: "Bring the lead back" })).toBeEnabled();
+  });
+
+  it.each<[string, Partial<SessionPayload>]>([
+    ["a session that is not archived", { archived_at: null }],
+    [
+      "a member of the swarm",
+      { annotation: { namespace: "swarm", key: "sw_1", kind: "member", name: "api", fold: true } },
+    ],
+    [
+      "the lead of another swarm",
+      { annotation: { namespace: "swarm", key: "sw_2", kind: "lead", name: "lead", fold: false } },
+    ],
+    ["a session of another workspace", { workspace_id: "ws-beta" }],
+  ])("Should show no button for %s", (_case, overrides) => {
+    renderLeadRecovery(archivedLead(overrides));
+
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

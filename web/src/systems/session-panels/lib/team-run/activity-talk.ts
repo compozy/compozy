@@ -34,6 +34,16 @@ export function joinPairs(
   return [...first, ...more.filter(pair => !known.has(keyOf(pair)))];
 }
 
+/** The map and the pairs show the talk between the members. The operator is not a member. */
+export function memberTalk(messages: readonly TalkMessage[]): readonly TalkMessage[] {
+  return messages.flatMap(message => {
+    if (message.from === YOU_ID) return [];
+    const to = message.to.filter(id => id !== YOU_ID);
+    if (to.length === 0) return [];
+    return [to.length === message.to.length ? message : { ...message, to }];
+  });
+}
+
 /**
  * The newest moment counts the full run, so its pairs come from the program. A held moment counts
  * only the held messages. `undefined` lets the charts count the messages.
@@ -44,7 +54,9 @@ export function pairsOf(
   more: readonly TeamPair[]
 ): readonly TeamPair[] | undefined {
   if (!moment.live || activity.pairs.length === 0) return undefined;
-  return joinPairs(activity.pairs, more);
+  return joinPairs(activity.pairs, more).filter(
+    ({ a, b }) => idOf(a) !== YOU_ID && idOf(b) !== YOU_ID
+  );
 }
 
 /** Heaviest first. */

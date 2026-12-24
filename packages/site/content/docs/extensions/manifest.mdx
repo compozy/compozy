@@ -307,8 +307,13 @@ Generated from each SDK tool registration. Fields the daemon reads:
 | `backend.kind`                                                                               | Always `extension_host` for SDK-registered tools.                                                          |
 | `input_schema`, `output_schema`                                                              | Canonical JSON Schema strings. The digest of `input_schema` must match what the running extension reports. |
 | `risk`, `read_only`, `destructive`, `open_world`, `requires_interaction`, `concurrency_safe` | Policy metadata the tool runtime enforces.                                                                 |
-| `visibility`                                                                                 | `model` for agent-callable tools.                                                                          |
+| `visibility`                                                                                 | `model` for agent-callable tools. `operator`, the default, for tools that only a person can call.           |
 | `command`                                                                                    | Optional operator-verb presentation block. See [Extension Commands](/docs/extensions/commands).            |
+
+A tool with `operator` visibility does not enter the tool list of a session. A person can call it from a
+session panel or with `compozy tool invoke`. A call from an agent, an app, an automation, or the
+daemon fails with `tool_denied` and the reason `visibility_denied`. A tool that omits `visibility` has
+`operator` visibility.
 
 Because both the schema and the handler come from one code declaration, the schema-digest drift that
 a hand-maintained manifest allowed cannot occur.

@@ -13,11 +13,18 @@ const (
 	messagesTab      = "messages"
 	messagesFeed     = "swarm-messages"
 	mentionsOperator = "mentions_me"
+	roleFeed         = "feed"
+	roleComposer     = "composer"
 	panelFeedLimit   = 200
+	// memberFilterPrefix is before the name of the author in a filter.
+	memberFilterPrefix = roleMember + ":"
 )
 
 func kindFilters(locale panelLanguage) []contracts.PanelFilter {
 	return []contracts.PanelFilter{
+		{ID: "kind:question", Label: locale.text("swarm_questions")},
+		{ID: "kind:decision", Label: locale.text("swarm_decisions")},
+		{ID: "kind:handoff", Label: locale.text("swarm_handoffs")},
 		{ID: "kind:brief", Label: locale.text("swarm_briefs")},
 		{ID: "kind:note", Label: locale.text("swarm_notes")},
 		{ID: "kind:blocked", Label: locale.text("swarm_blocked")},
@@ -32,6 +39,7 @@ func panelMessages(r *statusResult, page panelMessagePage) contracts.PanelTab {
 	feed := panel.Feed(messagesFeed, page.window, page.items...)
 	feed.Search = true
 	feed.Rail = true
+	feed.Role = roleFeed
 	feed.Text = r.locale.text("swarm_messages_empty")
 	feed.Hint = r.locale.text("swarm_messages_hint")
 	if page.more {
@@ -40,6 +48,7 @@ func panelMessages(r *statusResult, page panelMessagePage) contracts.PanelTab {
 	feed.Filters = messageFilters(r)
 	feed.UnreadFrom = page.unreadFrom
 	tab := panel.Tab(messagesTab, r.locale.text("swarm_messages"), feed)
+	tab.Unread = page.unreadOther
 	if page.unread > 0 {
 		tab.Badge = new(page.unread)
 	}
@@ -60,21 +69,25 @@ func panelMessages(r *statusResult, page panelMessagePage) contracts.PanelTab {
 
 func messageFilters(r *statusResult) []contracts.PanelFilter {
 	messageKindFilters := kindFilters(r.locale)
-	filters := make([]contracts.PanelFilter, 0, len(r.Members)+len(messageKindFilters)+1)
+	filters := make([]contracts.PanelFilter, 0, len(r.Members)+len(messageKindFilters)+3)
+	filters = append(filters,
+		contracts.PanelFilter{ID: filterHighlights, Label: r.locale.text("swarm_highlights")},
+		contracts.PanelFilter{ID: filterAll, Label: r.locale.text("swarm_all_messages")})
 	for _, member := range r.Members {
 		if member.State != stateAdding && member.State != stateAddFailed {
-			filters = append(filters, contracts.PanelFilter{ID: "member:" + member.Name, Label: member.Name})
+			filters = append(filters, contracts.PanelFilter{ID: memberFilterPrefix + member.Name, Label: member.Name})
 		}
 	}
-	filters = append(filters, contracts.PanelFilter{ID: "member:operator", Label: "operator"})
+	filters = append(filters, contracts.PanelFilter{ID: memberFilterPrefix + roleOperator, Label: roleOperator})
 	return append(filters, messageKindFilters...)
 }
 
 func messageComposer(r *statusResult, target string, mentions []string) contracts.PanelBlock {
 	action := swarmAction(r, "post", r.locale.text("swarm_send"))
 	action.Fields = []string{fieldText}
+	action.Input[fieldVia] = panelJSON(viaPanel)
 	block := contracts.PanelBlock{
-		ID: action.ID, Placeholder: r.locale.text("swarm_composer"), Mentions: mentions,
+		ID: action.ID, Role: roleComposer, Placeholder: r.locale.text("swarm_composer"), Mentions: mentions,
 		Submit: &contracts.PanelSubmit{Action: action, Field: fieldText},
 	}
 	if target != "" {
@@ -89,19 +102,46 @@ func messageComposer(r *statusResult, target string, mentions []string) contract
 	return panel.Composer(block)
 }
 
-func panelMessageItem(message feedMessage) contracts.PanelItem {
-	seq := int64(message.Seq)
+// panelMessageBytes limits the encoded text of one message in a list. The part has the full text.
+const panelMessageBytes = 8 << 10
+
+func panelMessageItem(
+	message *feedMessage, id string, locale panelLanguage, textLimit int,
+) (contracts.PanelItem, error) {
+	number := strconv.Itoa(message.Seq)
 	item := contracts.PanelItem{
-		Number: new(seq), Key: strconv.Itoa(message.Seq), Author: message.Author.Name,
-		Kind: message.Kind, Time: message.Time, Spans: messageSpans(message),
+		Number: new(int64(message.Seq)), Key: number, Author: message.Author.Name,
+		Kind: message.Kind, Time: message.Time, To: message.Mentions, Via: message.Via,
+		Headline: messageHeadline(message.Headline, message.Kind, message.Text, locale),
+		ReplyTo:  int64(message.parent()),
 	}
-	return item
+	text, next, err := textChunk(message.Text, "", textLimit)
+	if err != nil {
+		return item, err
+	}
+	if next != "" {
+		item.Truncated, item.Part = true, panelPartRef(partKindText, id, partSourceMessage, number)
+	}
+	item.Spans = messageSpans(text, message.Cites)
+	return item, nil
 }
 
-func messageSpans(message feedMessage) []contracts.PanelSpan {
+// parent is the message that this one continues: its reply target, or the first earlier message that it cites.
+func (m *feedMessage) parent() int {
+	if m.ReplyTo != 0 {
+		return m.ReplyTo
+	}
+	for _, cited := range m.Cites {
+		if cited < m.Seq {
+			return cited
+		}
+	}
+	return 0
+}
+
+func messageSpans(text string, cites []int) []contracts.PanelSpan {
 	// Bound span overhead while preserving the whole body of even a dense 32 KiB message.
 	const maxReferences = 128
-	text := message.Text
 	var spans []contracts.PanelSpan
 	start := 0
 	for _, match := range references.FindAllStringIndex(text, maxReferences) {
@@ -112,7 +152,7 @@ func messageSpans(message feedMessage) []contracts.PanelSpan {
 		span := contracts.PanelSpan{Type: panelSpanMention, Name: token[1:]}
 		if token[0] == '#' {
 			seq, err := strconv.Atoi(token[1:])
-			if err != nil || !slices.Contains(message.Cites, seq) {
+			if err != nil || !slices.Contains(cites, seq) {
 				continue
 			}
 			span = contracts.PanelSpan{Type: "cite", Ref: strconv.Itoa(seq), Text: token}

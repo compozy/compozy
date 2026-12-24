@@ -128,6 +128,8 @@ export interface TeamAttention {
   sessionId?: string;
   since?: number;
   cause?: TeamCause;
+  /** Sends the answer to a question. The text starts with `mention`, so the author gets it. */
+  answer?: { action: PanelAction; field: string; mention: string };
   /** Only actions that can work now. */
   actions: readonly PanelAction[];
 }
@@ -373,16 +375,6 @@ export interface TeamRoster {
   waits: readonly TeamWait[];
 }
 
-/** The content of a member part. The row of the member is in `member`. */
-export interface TeamMemberDetail {
-  member: TeamMember;
-  needs: readonly TeamAttention[];
-  brief?: TeamText;
-  result?: TeamText;
-  messages: readonly TeamMessage[];
-  images: readonly TeamImage[];
-}
-
 /**
  * - `ready`: the tab has its content from the current revision.
  * - `stale`: the tab has its last content while the new one loads. Its actions are disabled.
@@ -505,26 +497,4 @@ export interface TeamActivityPage {
   spans: readonly TeamSpan[];
   marks: readonly TeamMark[];
   lanes: readonly TeamLane[];
-}
-
-export interface TeamPartContent {
-  text: string;
-  member: TeamMemberDetail;
-  activity: TeamActivityPage;
-  pairs: readonly TeamPair[];
-  notes: readonly TeamMessage[];
-}
-
-export type TeamPartKind = keyof TeamPartContent;
-
-export interface TeamPartState<K extends TeamPartKind> {
-  /** `ready` is complete for a text. A page list is `ready` when no request runs. */
-  status: "idle" | "loading" | "ready" | "failed";
-  /** All pages so far, joined. A text has its content only when each chunk arrived. */
-  content?: TeamPartContent[K];
-  /** Another page exists. */
-  more: boolean;
-  loadMore: () => void;
-  /** Asks again for the request that failed. */
-  retry: () => void;
 }

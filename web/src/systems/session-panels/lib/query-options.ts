@@ -82,7 +82,7 @@ export function memberReadAdmitted(
     Boolean(workspace && workspace === workspaceId && session.id.trim()) &&
     normalizeComputerId(session.computerId) === computer &&
     (isRemoteComputerId(computer) ||
-      Boolean(profile.all_profiles) ||
+      profile.all_profiles === true ||
       profile.profile === session.profile_name)
   );
 }

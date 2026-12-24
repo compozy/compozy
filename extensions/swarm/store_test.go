@@ -25,12 +25,29 @@ func closeStore(t *testing.T, db *swarmStore) {
 	}
 }
 
+// reopenStore closes the store and opens the same file again.
+func reopenStore(t *testing.T, db *swarmStore, dir string) *swarmStore {
+	t.Helper()
+	closeStore(t, db)
+	reopened, err := openStore(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := reopened.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return reopened
+}
+
 func TestStoreMigration(t *testing.T) {
 	t.Parallel()
 	t.Run("Should serialize one workspace's open independently of other workspaces", testStoreOpenScopes)
 	t.Run("Should retain shared assets and only expire completed swarms after the grace period", testFinishedRetention)
 	t.Run("Should signal a failed integrity check and stop members without a write", testReadOnlyStore)
 	t.Run("Should preserve legacy messages and cursors during the messaging upgrade", testMessageStoreUpgrade)
+	t.Run("Should count a reported task as finished after the result upgrade [IT-005]", testResultUpgrade)
 	t.Run("Should migrate, reopen without loss and refuse an ahead schema without writing", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
@@ -619,4 +636,52 @@ func testLeadFactsExpiryRace(t *testing.T) {
 		t.Fatal("a mark during the expiry left rows of the removed swarm")
 	}
 	wantCode(t, markLeft(t.Context(), c, id, 2), "swarm_not_found")
+}
+
+func testResultUpgrade(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	db, err := openSQLite(filepath.Join(dir, databaseName), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	old := &swarmStore{DB: db}
+	files, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrator, err := goose.NewProvider(goose.DialectSQLite3, db, files, goose.WithTableName("schema_version"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.UpTo(t.Context(), 17); err != nil {
+		t.Fatal(err)
+	}
+	applySQL(t, old, `INSERT INTO swarms (id,workspace_id,lead_session_id,objective,title,state,request_id,
+		limit_live_members,helpers_enabled,stall_minutes,final_summary,finished_at)
+		VALUES ('old','workspace','sess-lead','Objective','Swarm','finished','start',8,1,5,'Ready.',
+			strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`)
+	applySQL(t, old, `INSERT INTO messages(swarm_id,seq,author_name,author_kind,kind,text)
+		VALUES ('old',1,'system','system','system','Swarm started.'), ('old',2,'api','member','done','Ready.'),
+			('old',3,'lead','lead','note','@api One more question.')`)
+	applySQL(t, old, `INSERT INTO members(swarm_id,name,kind,state,session_id,assignment_title,assignment_state,
+			done_summary_seq)
+		VALUES ('old','lead','lead','live','sess-lead','','open',NULL),
+			('old','api','member','retired','sess-api','Check invoices','open',2)`)
+
+	upgraded := reopenStore(t, old, dir)
+	report, err := readStatus(t.Context(), upgraded, "old")
+	if err != nil || report.State != stateFinished || report.finalSummary != "Ready." || report.Result != nil ||
+		report.Assignments != (assignmentCounts{Total: 1, Finished: 1}) {
+		t.Fatalf("upgraded swarm = %+v, %v", report, err)
+	}
+	if number(t, upgraded, "SELECT COUNT(*) FROM messages") != 3 ||
+		number(t, upgraded, "SELECT COUNT(*) FROM members WHERE assignment_state = 'open'") != 2 {
+		t.Fatal("the upgrade changed or removed a row")
+	}
 }
