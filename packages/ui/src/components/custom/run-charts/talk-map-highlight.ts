@@ -52,3 +52,15 @@ export function freshOnRoutes(
     })
   );
 }
+
+/** The links with a new problem. */
+export function freshProblems(
+  messages: readonly TalkMessage[],
+  routes: ReadonlyMap<string, MapRoute>,
+  now: number,
+  freshMs: number
+): readonly string[] {
+  return freshOnRoutes(messages, routes, now, freshMs).flatMap(({ message, key }) =>
+    message.kind === "problem" ? [key] : []
+  );
+}

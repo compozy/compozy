@@ -146,14 +146,7 @@ function ActivityCharts({ run, activity, nav, now, store, pages, morePairs }: Ac
           ) : null}
           {view === "trace" ? <TraceView model={model} nav={nav} run={run} store={store} /> : null}
           {view === "map" ? (
-            <MapView
-              messages={messages}
-              model={model}
-              nav={nav}
-              pairs={pairs}
-              run={run}
-              store={store}
-            />
+            <MapView model={model} nav={nav} pairs={pairs} run={run} store={store} />
           ) : null}
           {view === "messages" ? <MessagesView model={model} onReadMessage={readMessage} /> : null}
           {view === "tokens" ? <TokensView model={model} rows={tokens} run={run} /> : null}

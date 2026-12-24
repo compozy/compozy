@@ -85,6 +85,13 @@ export interface TalkData {
   now: number;
 }
 
+/** Time of the newest message at the shown moment. It moves only when a message arrives. */
+export function lastTalkAt(messages: readonly TalkMessage[], now: number): number {
+  let last = Number.NEGATIVE_INFINITY;
+  for (const { at } of messages) if (at <= now && at > last) last = at;
+  return last;
+}
+
 /** The pairs of the shown moment. The map and the table use the same ones. */
 export function pairsAt({ messages, pairs, now }: TalkData): TalkPair[] {
   if (!pairs) return talkPairs(messages, now);
