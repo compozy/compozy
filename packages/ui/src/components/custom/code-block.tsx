@@ -110,7 +110,8 @@ function codeBlockPreClassName({
   );
 }
 
-function CodeBlockLine({
+// A completed line keeps its tokens between streaming ticks, so only new lines render.
+const CodeBlockLine = React.memo(function CodeBlockLine({
   highlighted,
   line,
   lineNumber,
@@ -159,7 +160,7 @@ function CodeBlockLine({
       </span>
     </span>
   );
-}
+});
 
 /**
  * Code block per DESIGN.md §4. Canvas-deep container, `--font-mono` body on

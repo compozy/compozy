@@ -1,6 +1,12 @@
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createCodeHighlightCache } from "../../../lib/code-highlight-cache";
+import {
+  highlightCompozyCode,
+  type CodeHighlightStream,
+  type HighlightedCodeLine,
+} from "../../../lib/shiki-highlighter";
 import { CodeBlock, CopyIconButton } from "../code-block";
 
 const toastMocks = vi.hoisted(() => ({
@@ -9,6 +15,12 @@ const toastMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("sonner", () => ({ toast: toastMocks }));
+
+vi.mock("../../../lib/shiki-highlighter", async importOriginal => {
+  const actual = await importOriginal<typeof import("../../../lib/shiki-highlighter")>();
+  // Wrapped so a test can count the passes a block runs.
+  return { ...actual, highlightCompozyCode: vi.fn(actual.highlightCompozyCode) };
+});
 
 function installClipboard() {
   const writeText = vi.fn<(value: string) => Promise<void>>().mockResolvedValue(undefined);
@@ -345,6 +357,35 @@ describe("CodeBlock", () => {
     expect(root).toHaveAttribute("data-highlight-state", "highlighted");
   });
 
+  it("Should not highlight again when streaming stops or when the block mounts again", async () => {
+    const block = (streaming: boolean) => (
+      <CodeBlock
+        code={"const settled = true;\nexport { settled };"}
+        language="typescript"
+        streaming={streaming}
+        themeMode="dark"
+      />
+    );
+    const { container, rerender, unmount } = render(block(true));
+    const state = (scope: HTMLElement) =>
+      scope.querySelector('[data-slot="code-block"]')?.getAttribute("data-highlight-state");
+    await waitFor(() => expect(state(container)).toBe("highlighted"), { timeout: 5_000 });
+    const passes = vi.mocked(highlightCompozyCode).mock.calls.length;
+
+    rerender(block(false));
+    unmount();
+    const returned = render(block(false));
+    // The first frame has the colors: no plain text while a pass runs.
+    expect(state(returned.container)).toBe("highlighted");
+    expect(
+      returned.container.querySelectorAll('[data-slot="code-block-token"]').length
+    ).toBeGreaterThan(0);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(highlightCompozyCode).toHaveBeenCalledTimes(passes);
+  });
+
   it("Should export CopyIconButton as a standalone copy primitive", async () => {
     const { container } = render(<CopyIconButton value="copy me" />);
     const button = container.querySelector<HTMLButtonElement>('[data-slot="code-block-copy"]')!;
@@ -352,5 +393,111 @@ describe("CodeBlock", () => {
     await waitFor(() => {
       expect(clipboard.writeText).toHaveBeenCalledWith("copy me");
     });
+  });
+});
+
+// Invariant: a growing block gets the same tokens as a full pass at every length, and its completed
+// lines keep their identity, so a tick pays only for its new text.
+describe("incremental highlighting", () => {
+  const TYPESCRIPT = [
+    "/* a block comment",
+    "   with `ticks` and ${braces} */",
+    "const sql = `select *",
+    "  from ${tables.map(t => `'${t}'`).join()}",
+    "  -- not a comment`;",
+    "",
+    "// done",
+    "export type Row = { id: string };",
+  ].join("\n");
+  const HTML = [
+    "<!-- note",
+    "  still a note -->",
+    "<style>",
+    "  .a { color: red; /* x",
+    "  */ }",
+    "</style>",
+    "<script>",
+    "  const t = `a",
+    "  ${1 + 1}`;",
+    "</script>",
+    "<p>end</p>",
+  ].join("\r\n");
+
+  const highlight = async (
+    code: string,
+    language: string,
+    stream?: CodeHighlightStream,
+    theme: "dark" | "light" = "dark"
+  ): Promise<HighlightedCodeLine[]> => {
+    const result = await highlightCompozyCode({ code, language, stream, theme });
+    return result!.lines;
+  };
+
+  it.each([
+    { name: "template strings and block comments", language: "typescript", code: TYPESCRIPT },
+    { name: "embedded languages and CRLF line ends", language: "html", code: HTML },
+  ])("Should equal a full pass at every prefix with $name", async ({ code, language }) => {
+    const stream: CodeHighlightStream = { completed: null };
+    for (let end = 0; end <= code.length; end += 1) {
+      const prefix = code.slice(0, end);
+      expect(await highlight(prefix, language, stream), JSON.stringify(prefix)).toEqual(
+        await highlight(prefix, language)
+      );
+    }
+  });
+
+  it("Should keep completed lines and start over on an edit, a new language or a new theme", async () => {
+    const stream: CodeHighlightStream = { completed: null };
+    const first = await highlight("const a = `1\n2`;\nlet", "typescript", stream);
+    const grown = await highlight("const a = `1\n2`;\nlet b = 3;\n", "typescript", stream);
+    expect(grown[0]).toBe(first[0]);
+    expect(grown[1]).toBe(first[1]);
+
+    const edited = "const a = 1;\n2;\nlet b = 3;\n";
+    for (const [language, theme] of [
+      ["typescript", "dark"],
+      ["javascript", "dark"],
+      ["javascript", "light"],
+    ] as const) {
+      expect(await highlight(edited, language, stream, theme)).toEqual(
+        await highlight(edited, language, undefined, theme)
+      );
+    }
+  });
+
+  // Loading a language rebuilds the grammars that can embed it, which invalidates older states.
+  it("Should equal a full pass after an embedded language loads in the middle of a block", async () => {
+    const stream: CodeHighlightStream = { completed: null };
+    const opened = "# Title\n\n```python\ndef run():\n";
+    await highlight(opened, "markdown", stream);
+    await highlight("x = 1", "python");
+
+    const code = `${opened}    return \"\"\"text\n    more\"\"\"\n\`\`\`\n\n**done**`;
+    expect(await highlight(code, "markdown", stream)).toEqual(await highlight(code, "markdown"));
+  });
+
+  it("Should bound the settled results by entries and by bytes, oldest first", () => {
+    const key = (code: string) => ({ code, language: "typescript", theme: "dark" as const });
+    const lines = (content: string): HighlightedCodeLine[] => [
+      { lineNumber: 1, tokens: [{ content }] },
+    ];
+    const byEntries = createCodeHighlightCache({ maxBytes: 1_000_000, maxEntries: 2 });
+    byEntries.write(key("a"), lines("a"));
+    byEntries.write(key("b"), lines("b"));
+    byEntries.write(key("a"), lines("a"));
+    byEntries.write(key("c"), lines("c"));
+    expect(byEntries.read(key("a"))).toEqual(lines("a"));
+    expect(byEntries.read(key("b"))).toBeUndefined();
+    expect(byEntries.read(key("c"))).toEqual(lines("c"));
+
+    const byBytes = createCodeHighlightCache({ maxBytes: 10_000, maxEntries: 100 });
+    const [large, other, oversized] = ["l", "o", "x"].map(char => char.repeat(2_000));
+    byBytes.write(key(large!), lines(large!));
+    byBytes.write(key(other!), lines(other!));
+    expect(byBytes.read(key(large!))).toBeUndefined();
+    expect(byBytes.read(key(other!))).toBeDefined();
+    byBytes.write(key(oversized!.repeat(2)), lines(oversized!.repeat(2)));
+    expect(byBytes.read(key(oversized!.repeat(2)))).toBeUndefined();
+    expect(byBytes.read(key(other!))).toBeDefined();
   });
 });
