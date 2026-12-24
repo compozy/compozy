@@ -38,6 +38,13 @@ In the desktop app, two tabs of the same site keep their own zoom. A page withou
 white. A site can copy text, enter full screen or lock the pointer immediately after your click or
 key press, without a prompt. An agent cannot cause these actions.
 
+Questions from a page and HTTP sign-in on **This computer** now open in Browser, above the page. You
+can sign in without a streamed tab, so **Open streamed** is gone. If you select **Leave** after a
+link or a form, Browser can ask you to repeat your last action. It never sends a form again for you.
+
+While you type in the desktop app, an agent action on a page of **This computer** waits for a pause of
+two seconds. Your keys stay in the app.
+
 Agents get more precise answers. An uncaught exception or a rejected promise now appears in the
 console log with its position. A covered target names the element that covers it.
 
@@ -51,6 +58,9 @@ console log with its position. A covered target names the element that covers it
 - **Pixel ratio.** Streamed pages now report `devicePixelRatio` 2 and can load larger images.
 - **User agent.** Pages in Browser now see a Chromium user agent without `HeadlessChrome`, CompozyOS or
   Electron. Update a page or server rule that finds Browser by one of these names.
+- **Agent actions while you type.** An action on a page of **This computer** can now fail with
+  `browser_operator_typing`. If `retryable` is true, try again after the pause. If not, inspect the
+  page first.
 - **Console watches.** A `console_error` watch and the `browser.console_error` hook now also start for
   uncaught exceptions, rejected promises and browser errors. A watch can end earlier than before.
 - **Key names.** A `press` action with a key name that is not in the documentation still works in
