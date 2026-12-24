@@ -1,7 +1,9 @@
+import type { TextUIPart } from "ai";
 import { HttpResponse } from "msw";
 
 import { compozyApiMock } from "@/storybook/openapi-msw";
 
+import type { PartMetadata } from "../lib/message-part-metadata";
 import { searchWords } from "../lib/session-search-text";
 import type {
   SessionTranscriptOutlineResponse,
@@ -35,6 +37,13 @@ function sender(message: SearchableMessage) {
 
 function transcriptMessage(message: SearchableMessage): TranscriptMessage {
   const id = `message-${message.sequence}`;
+  const part: TextUIPart & PartMetadata = {
+    type: "text",
+    text: message.text,
+    state: "done",
+    turnId: turnId(message),
+    timestamp: message.at,
+  };
   return {
     id,
     role: message.author === "agent" ? "assistant" : "user",
@@ -44,16 +53,8 @@ function transcriptMessage(message: SearchableMessage): TranscriptMessage {
       timestamp: message.at,
       origin: sender(message),
     },
-    parts: [
-      {
-        type: "text",
-        text: message.text,
-        state: "done",
-        turnId: turnId(message),
-        timestamp: message.at,
-      },
-    ],
-  } as TranscriptMessage;
+    parts: [part],
+  };
 }
 
 function searchConversation(

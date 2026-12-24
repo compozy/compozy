@@ -306,6 +306,7 @@ const FOUND: OsPaletteEntities = {
     },
   ],
   sessionTotal: 1,
+  messages: [],
   tabs: [],
   tabTotal: 0,
   worktrees: [],

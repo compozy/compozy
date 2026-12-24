@@ -112,31 +112,19 @@ const everyProject = () => ({ all_workspaces: true });
 export function useOsPaletteSessionResults(
   options: UseOsPaletteSessionResultsOptions
 ): PaletteSessionRead {
-  const { open, dataScope, settledQuery, worktree } = options;
+  const { dataScope, settledQuery } = options;
   const locale = useLocale();
   const profile = useProfileReadScope();
   const lowWindow = useMediaQuery(LOW_WINDOW);
-  const agentLabelOf = useSessionAgentLabelOf({ enabled: open });
+  const agentLabelOf = useSessionAgentLabelOf({ enabled: options.open });
   const reach = searchReach(options, settledQuery);
-  const listing = open && options.destination && settledQuery === "";
   const scope = paletteSearchScope(dataScope, settledQuery, options.searchAllProjects);
-
   const search = useSessionSearch({
     text: reach.queried ? settledQuery : "",
     local:
       reach.local && scope !== null ? sessionCatalogScopedFilters(scope, {}, profile.params) : null,
     remote: reach.remote ? everyProject : null,
   });
-  const catalog = useSessionCatalog(
-    scope,
-    {
-      limit: LIST_PAGE,
-      ...(scope?.kind === "project" ? { worktree: worktree.worktreeId } : {}),
-    },
-    listing && worktree.resolved
-  );
-  const linked = useRemoteSessionsFanout({ enabled: listing && dataScope !== null });
-
   const projection: ProjectPaletteSessionsOptions = {
     agentLabelOf,
     dataScope: scope,
@@ -145,18 +133,38 @@ export function useOsPaletteSessionResults(
     query: settledQuery,
     workspaces: options.workspaces,
   };
-  if (reach.queried) {
-    return searchedSessions(options, search, projection, {
-      messages: lowWindow ? ROOT_MESSAGES_LOW_WINDOW : ROOT_MESSAGES,
-      searchedHere: reach.local,
-      widenable: reach.local && scope?.kind === "project",
-    });
-  }
+  const listed = useListedSessions(options, scope, projection);
+  return reach.queried
+    ? searchedSessions(options, search, projection, {
+        messages: lowWindow ? ROOT_MESSAGES_LOW_WINDOW : ROOT_MESSAGES,
+        searchedHere: reach.local,
+        widenable: reach.local && scope?.kind === "project",
+      })
+    : listed;
+}
+
+/** The sessions that a destination can open before any text. Nothing is read in the other cases. */
+function useListedSessions(
+  options: UseOsPaletteSessionResultsOptions,
+  scope: DataScope | null,
+  projection: ProjectPaletteSessionsOptions
+): PaletteSessionRead {
+  const { worktree } = options;
+  const listing = options.open && options.destination && options.settledQuery === "";
+  const catalog = useSessionCatalog(
+    scope,
+    {
+      limit: LIST_PAGE,
+      ...(scope?.kind === "project" ? { worktree: worktree.worktreeId } : {}),
+    },
+    listing && worktree.resolved
+  );
+  const linked = useRemoteSessionsFanout({ enabled: listing && options.dataScope !== null });
   const rows = listing
     ? mergeRemotePaletteSessions(
         projectPaletteSessions(catalog.sessions, projection),
         linked.remoteSessions,
-        locale
+        projection.locale
       )
     : [];
   return {

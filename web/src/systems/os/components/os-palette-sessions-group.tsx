@@ -86,7 +86,7 @@ export interface OsPaletteSessionsGroupProps {
 
 export function OsPaletteSessionsGroup({
   sessions,
-  total = sessions.length,
+  total,
   searching,
   onOpenSession,
 }: OsPaletteSessionsGroupProps) {
@@ -101,7 +101,7 @@ export function OsPaletteSessionsGroup({
       {sessions.map(session => (
         <SessionItem key={session.sessionId} onOpenSession={onOpenSession} session={session} />
       ))}
-      <OsPaletteEntityOverflow shown={sessions.length} total={total} />
+      <OsPaletteEntityOverflow shown={sessions.length} total={total ?? sessions.length} />
     </CommandGroup>
   );
 }
