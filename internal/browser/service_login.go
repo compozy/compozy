@@ -35,6 +35,8 @@ type pendingLogin struct {
 	done chan struct{}
 	// site is the site of the page when the agent made the request.
 	site string
+	// signedIn has the site of the page at each Done signing in. A failed attempt keeps it for the repeat.
+	signedIn []string
 }
 
 func (m *Manager) initLogin() {
@@ -166,8 +168,8 @@ func (m *Manager) FinishLogin(ctx context.Context, r LoginReceipt) error {
 				ProfileID:   r.Requester.ProfileID,
 				WorkspaceID: r.Requester.WorkspaceID,
 			}
-			// The checkpoint takes the login of the operator only after its site leaves the import.
-			err = errors.Join(m.keepSignIn(clean, t, r), m.CheckpointTab(clean, scope, t.id))
+			// KeepSignIn took the site out of the import, so the checkpoint can take the login of the operator.
+			err = m.CheckpointTab(clean, scope, t.id)
 		}
 		err = errors.Join(err, t.finishLogin(clean, r.ID), t.hub.BroadcastControl())
 		m.publishCatalogNow(catalogUpsert(r.Requester, t.id, t.snapshot().HomeSessionID))

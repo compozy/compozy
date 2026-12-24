@@ -2,39 +2,51 @@ package browser
 
 import (
 	"context"
+	"slices"
 
 	"github.com/compozy/compozy/internal/browser/browserdata"
 )
 
-// keepSignIn is rule 14 of ADR-005. The operator signed in by hand, so the import stops to change the site of
+// KeepSignIn is rule 14 of ADR-005. The operator signed in by hand, so the import stops to change the site of
 // the request and the site of the page in this jar. A site that no jar of the browser profile received keeps its
-// current path. An import that completed the request changes nothing here.
-func (m *Manager) keepSignIn(ctx context.Context, t *liveTab, r LoginReceipt) error {
-	s, l := m.cfg.Runtime.state, t.lease
-	if r.CompletedBy == LoginCompletedByImport || l == nil || !s.logins.enabled() {
+// current path. The request completes only after this change is stored, and a repeat has the same result.
+func (m *Manager) KeepSignIn(ctx context.Context, r LoginReceipt) error {
+	s := m.cfg.Runtime.state
+	if !s.logins.enabled() {
 		return nil
 	}
-	sites := []string{loginSite(t.snapshot().URL)}
-	st := m.cfg.Login.state
-	st.mu.Lock()
-	sites = append(sites, st.pending[r.ID].site)
-	st.mu.Unlock()
+	t := m.loginTab(r.Requester, r.TabID)
+	if t == nil {
+		return missingTab()
+	}
+	l := t.lease
+	if l == nil {
+		return nil
+	}
+	sites := m.signInSites(r.ID, loginSite(t.snapshot().URL))
+	ctx, cancel := context.WithTimeout(ctx, loginApplyTimeout)
+	defer cancel()
 	if err := s.gate.RLock(ctx); err != nil {
 		return err
 	}
 	defer s.gate.RUnlock()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	j := l.logins
-	if _, ok := l.tabs[t.pageKey()]; !ok || j == nil || !j.prepared {
-		return nil
+	if _, ok := l.tabs[t.pageKey()]; !ok {
+		return missingTab()
 	}
+	runtime := loginRuntime(l.runtime)
 	var edit *loginEdit
 	if err := s.updateLease(ctx, l, func(rows browserdata.LoginRows, writes *browserdata.LoginWrites) {
-		edit = planSignIns(l.key.BrowserProfile, j.runtime, rows, sites)
+		edit = planSignIns(l.key.BrowserProfile, runtime, rows, sites)
 		*writes = edit.writes
 	}); err != nil {
 		return err
+	}
+	j := l.logins
+	if j == nil || !j.prepared {
+		// The next preparation of the jar reads the rows again.
+		return nil
 	}
 	for site := range edit.changed {
 		delete(j.held, site)
@@ -45,6 +57,23 @@ func (m *Manager) keepSignIn(ctx context.Context, t *liveTab, r LoginReceipt) er
 		}
 	}
 	return nil
+}
+
+// signInSites names the site of the request and the site of each page on which the operator selected Done signing
+// in. The page can move to a different site between a failed attempt and its repeat.
+func (m *Manager) signInSites(request, page string) []string {
+	st := m.cfg.Login.state
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	pending, ok := st.pending[request]
+	if !ok {
+		return []string{page}
+	}
+	if !slices.Contains(pending.signedIn, page) {
+		pending.signedIn = append(pending.signedIn, page)
+		st.pending[request] = pending
+	}
+	return append([]string{pending.site}, pending.signedIn...)
 }
 
 func planSignIns(

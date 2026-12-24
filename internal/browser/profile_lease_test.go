@@ -582,20 +582,19 @@ type jarState struct {
 // loginLab runs the real Manager on real stores. Only the browsers and the record key are fakes. A test with a
 // real headless browser sets the pool.
 type loginLab struct {
-	t          *testing.T
-	ctx        context.Context
-	actor      Actor
-	base, m    *Manager
-	desktop    *runtimeTestDesktop
-	store      *testLoginStore
-	key        *testLoginKey
-	reader     *testLoginKey
-	leaked     atomic.Bool
-	mu         sync.Mutex
-	exposed    map[LoginRuntime]bool
-	jars       map[LoginJar]*testJar
-	pages      []*loginTestPage
-	signInDone int
+	t       *testing.T
+	ctx     context.Context
+	actor   Actor
+	base, m *Manager
+	desktop *runtimeTestDesktop
+	store   *testLoginStore
+	key     *testLoginKey
+	reader  *testLoginKey
+	leaked  atomic.Bool
+	mu      sync.Mutex
+	exposed map[LoginRuntime]bool
+	jars    map[LoginJar]*testJar
+	pages   []*loginTestPage
 	// pool replaces the fake headless browsers with real ones.
 	pool func() *headless.Pool
 }
@@ -820,17 +819,31 @@ func (l *loginLab) checkpointTab(tab string) {
 	requireOK(l.t, l.m.CheckpointTab(l.ctx, l.actor, tab))
 }
 
-// signIn is Done signing in on the page of the tab.
-func (l *loginLab) signIn(tab, site string, by LoginCompletedBy) {
+// requestSignIn opens a sign-in request on a site.
+func (l *loginLab) requestSignIn(tab, site string) string {
 	l.t.Helper()
 	l.show(tab, site)
-	l.signInDone++
-	receipt := LoginReceipt{
-		ID: fmt.Sprintf("request-%d", l.signInDone), TabID: tab, Status: loginCompleted, CompletedBy: by,
-		Requester: l.actor,
+	request, err := l.m.RequestLogin(l.ctx, l.actor, tab, LoginRequest{Reason: "Sign in"})
+	requireOK(l.t, err)
+	return request.ID
+}
+
+// finishSignIn is Done signing in on the page of the tab.
+func (l *loginLab) finishSignIn(tab, request string) error {
+	_, err := l.m.ResolveLogin(l.ctx, l.actor, tab, request, LoginResolution{Outcome: loginCompleted})
+	return err
+}
+
+// signIn answers a sign-in request on a site by hand or with an import.
+func (l *loginLab) signIn(tab, site string, by LoginCompletedBy) {
+	l.t.Helper()
+	request := l.requestSignIn(tab, site)
+	if by == LoginCompletedByOperator {
+		requireOK(l.t, l.finishSignIn(tab, request))
+		return
 	}
-	requireOK(l.t, l.m.PinLogin(l.ctx, receipt))
-	requireOK(l.t, l.m.FinishLogin(l.ctx, receipt))
+	_, err := l.m.cfg.Login.state.handoff.CompleteImport(l.ctx, l.actor, tab, request)
+	requireOK(l.t, err)
 }
 
 func (l *loginLab) apply(change LoginChange) LoginApplyResult {
@@ -2067,6 +2080,39 @@ func TestImportedLoginBrowser(t *testing.T) {
 		}
 		l.close(tab)
 		l.requireLoaded("desktop", l.open(profileDefault, jarDesktop), map[string]string{alphaSite: chromeOne})
+	})
+	t.Run("Should keep a sign-in request open until its sites leave the import", func(t *testing.T) { // IT-010
+		t.Parallel()
+		l := newLoginLab(t)
+		tab := l.open(profileDefault, jarHeadless)
+		l.importAll(profileDefault, chromeLogin(alphaSite, chromeOne), chromeLogin(betaSite, chromeOne))
+		request := l.requestSignIn(tab, alphaSite)
+		l.jar(profileDefault, jarHeadless).put(testLogin(alphaSite, ownOne), testLogin(betaSite, ownOne))
+		l.show(tab, betaSite)
+		l.store.left.Store(0)
+		if err := l.finishSignIn(tab, request); err == nil {
+			t.Error("The operator did not see the failure.")
+		}
+		l.store.left.Store(-1)
+		record, err := l.m.cfg.Login.state.handoff.Get(l.ctx, l.actor, tab, request)
+		requireOK(t, err)
+		view, err := l.m.Get(l.ctx, l.actor, tab)
+		requireOK(t, err)
+		if record.Status != loginPending || view.Control.LoginReqID != request ||
+			view.Control.Owner != l.actor.OwnerKey() {
+			t.Errorf("request after a failure = %q, control = %+v", record.Status, view.Control)
+		}
+		// The page moves to a third site before the operator tries again.
+		l.show(tab, gammaSite)
+		requireOK(t, l.finishSignIn(tab, request))
+		result := l.sync(profileDefault, chromeLogin(alphaSite, chromeTwo), chromeLogin(betaSite, chromeTwo))
+		if result.Sites != 0 {
+			t.Errorf("A sync changed %d sites after the sign-in.", result.Sites)
+		}
+		for _, site := range []string{alphaSite, betaSite} {
+			l.require("sync", profileDefault, jarHeadless, site, jarState{siteExcluded, ownOne})
+			l.requireRecord("sync", profileDefault, site, "")
+		}
 	})
 	t.Run("Should take the import out of the headless browser after a sign-in in the desktop app", func(t *testing.T) {
 		t.Parallel()
