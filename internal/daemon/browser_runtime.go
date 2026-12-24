@@ -198,6 +198,10 @@ func (p *browserDesktopPage) FenceTakeover(ctx context.Context, epoch uint64) er
 	defer b.writerMu.Unlock()
 	writer := b.currentWriter()
 	if err := p.FenceWriter(ctx, epoch, writer); err != nil {
+		// The last viewer can disconnect after the guest has already released all input.
+		if writer == "" && p.PageClosed() {
+			return nil
+		}
 		return err
 	}
 	p.epoch.Store(epoch)

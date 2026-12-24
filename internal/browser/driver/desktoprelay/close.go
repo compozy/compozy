@@ -33,6 +33,7 @@ func (d *Driver) detachPageLocked(reason string) {
 	if reason == "closed" && d.pageClose != nil {
 		// Keep the event subscription and the last dialog reply until the manager commits the close.
 		d.pageClosed = true
+		d.finishFenceLocked(lost())
 		close(d.pageClose)
 		d.pageClose = nil
 		return
