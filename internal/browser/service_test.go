@@ -5074,8 +5074,10 @@ func TestBrowserCertificateEvents(t *testing.T) {
 		tab := &liveTab{values: &RedactedValues{}, requests: make(map[string]pendingRequest)}
 		tab.info.NavigationID, tab.info.Life, tab.info.Loading = 1, 1, true
 		tab.info.Runtime = RuntimeHeadless
-		tab.nav.documentRequest = "first"
-		tab.requests["first"] = pendingRequest{LogEntry: LogEntry{URL: address}}
+		tab.info.URL = "https://example.test/home"
+		tab.media.mainFrameID = "root"
+		tab.logs = NewLogBuffers("test", tab.values)
+		tab.nav.attempt = &navigationAttempt{revision: tab.info.NavigationID, done: make(chan struct{})}
 		var action any
 		tab.driver = mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
 			if method == "Security.handleCertificateError" {
@@ -5083,13 +5085,27 @@ func TestBrowserCertificateEvents(t *testing.T) {
 			}
 			return nil
 		}}
-		raw := `{"eventId":1,"errorType":"ERR_CERT_AUTHORITY_INVALID","requestURL":"https://untrusted.example.test/"}`
-		requireOK(t, tab.certificateEvent(t.Context(), CDPEvent{Params: json.RawMessage(raw)}))
-		tab.workers.Wait()
-		if action != "cancel" {
-			t.Fatalf("Unknown certificate action = %v", action)
+		deny := func(id int) {
+			t.Helper()
+			action = nil
+			raw := fmt.Sprintf(`{"eventId":%d,"errorType":"ERR_CERT_AUTHORITY_INVALID","requestURL":%q}`, id, address)
+			requireOK(t, tab.certificateEvent(t.Context(), CDPEvent{Params: json.RawMessage(raw)}))
+			tab.workers.Wait()
+			if action != "cancel" {
+				t.Fatalf("Unknown certificate action = %v", action)
+			}
 		}
-		tab.finishRequestLocked("first", LogEntry{URL: address, ErrorText: loadAborted})
+		// Before the root request, the same URL can belong to a subresource of the previous page.
+		deny(1)
+		request := pageEvent{RequestID: "first", FrameID: "root", Type: resourceDocument}
+		request.Request.Method, request.Request.URL = "GET", address
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpNetworkRequestWillBeSent}, request))
+		if !tab.info.Loading || tab.info.LoadError != nil || tab.nav.certificates.challenge != nil {
+			t.Fatal("An earlier certificate event changed the main document.")
+		}
+		deny(2)
+		request.ErrorText = loadAborted
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpNetworkLoadingFailed}, request))
 		failure := tab.info.LoadError
 		if tab.info.Loading || failure == nil || failure.Code != code || failure.URL != address ||
 			failure.Certificate == nil || failure.Certificate.Trustable {
