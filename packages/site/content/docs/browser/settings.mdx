@@ -143,7 +143,7 @@ Profile overrides, workspace overrides and agent writes cannot change them.
 Changes to `executable_path` and `sandbox` apply at the next Chromium launch.
 An empty `vault_allowed_origins` list adds no restriction. Each secret still requires an explicit origin policy.
 
-**Enable cookie import** in **Profiles and sign-ins** applies to the entire computer. It is on by default.
+**Chrome login import** in **Profiles and sign-ins** applies to the entire computer. It is on by default.
 If you turn it off, the sync stops and the import actions disappear. The imported logins stay until you remove them.
 A request to import then returns `browser_cookie_import_disabled` (HTTP 403).
 If your `config.toml` already has `cookie_import_enabled = false`, an update keeps this value.

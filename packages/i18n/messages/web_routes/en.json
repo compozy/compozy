@@ -92,7 +92,7 @@
     "web_routes_system_browser": "System browser",
     "web_routes_open_terminal_links_in_browser": "Open terminal links in Browser",
     "web_routes_set_browser_in_new_terminal_sessions": "Set $BROWSER in new terminal sessions.",
-    "web_routes_enable_cookie_import": "Enable cookie import",
+    "web_routes_enable_cookie_import": "Chrome login import",
     "web_routes_search_engine": "Search engine",
     "web_routes_search_url": "Search URL",
     "web_routes_enter_an_http_or_https_url_with_s": "Enter an HTTP or HTTPS URL with %s for the query.",

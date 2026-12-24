@@ -141,7 +141,7 @@ Somente um operador pode definir estas chaves de `[browser]` no escopo do daemon
 
 As alterações em `executable_path` e `sandbox` entram em vigor na próxima inicialização do Chromium. Uma lista `vault_allowed_origins` vazia não impõe restrições adicionais. Cada segredo ainda exige uma política de origem explícita.
 
-A opção **Ativar importação de cookies** em **Perfis e logins** vale para todo o computador. Ela vem ativada por padrão.
+A opção **Importação de logins do Chrome** em **Perfis e logins** vale para todo o computador. Ela vem ativada por padrão.
 Se você a desativar, a sincronização para e as ações de importação somem. Os logins importados permanecem até você removê-los.
 Um pedido de importação passa a retornar `browser_cookie_import_disabled` (HTTP 403).
 Se o seu `config.toml` já tiver `cookie_import_enabled = false`, a atualização mantém esse valor.
