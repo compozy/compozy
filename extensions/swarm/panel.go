@@ -84,7 +84,9 @@ func panelRead(ctx context.Context, c call, input panelReadInput) (contracts.Pan
 		return readPanelPart(ctx, c, input)
 	}
 	if input.Tab == messagesTab && input.After < math.MaxInt64 {
-		input.messages = panelMessageQuery{first: input.After + 1, limit: cmp.Or(input.Limit, 50)}
+		input.messages = panelMessageQuery{
+			first: input.After + 1, limit: cmp.Or(input.Limit, 50), flat: true,
+		}
 	}
 	tree, page, err := newPanelRefresh().render(ctx, c, input, c.db.limits().panelReadBytes)
 	return contracts.PanelSourceResult{Tree: &tree, More: page.more && messagesBlock(tree) != nil}, err

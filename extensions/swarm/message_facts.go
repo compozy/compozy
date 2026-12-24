@@ -6,7 +6,8 @@ import (
 	"fmt"
 )
 
-// loadMessageFacts adds the facts that come from the feed: headlines, waits, questions and stops.
+// loadMessageFacts adds the facts that come from the feed: headlines, waits, questions, stops and
+// operator messages that did not arrive.
 func loadMessageFacts(ctx context.Context, q feedQuery, r *statusResult) error {
 	if err := loadAssignmentHeadlines(ctx, q, r); err != nil {
 		return err
@@ -17,6 +18,9 @@ func loadMessageFacts(ctx context.Context, q feedQuery, r *statusResult) error {
 	}
 	var err error
 	if r.stops, err = loadStopFacts(ctx, q, r.SwarmID); err != nil {
+		return err
+	}
+	if r.undelivered, err = loadUndelivered(ctx, q, r.SwarmID); err != nil {
 		return err
 	}
 	var first int
@@ -33,7 +37,7 @@ func loadMessageFacts(ctx context.Context, q feedQuery, r *statusResult) error {
 	r.waits = activeWaits(r.Members, messages)
 	r.questions = openQuestions(r.Members, messages)
 	applyWaits(r.Members, r.waits)
-	return nil
+	return loadQuestionHeadlines(ctx, q, r.SwarmID, r.questions)
 }
 
 func loadAssignmentHeadlines(ctx context.Context, q feedQuery, r *statusResult) (err error) {

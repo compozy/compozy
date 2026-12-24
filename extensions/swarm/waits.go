@@ -32,7 +32,6 @@ type waitEdge struct {
 	// Until is empty for an active wait, and for a member that is leaving now.
 	Until string
 	ended bool
-	text  string
 }
 
 func activeWaits(members []memberSummary, messages []waitMessage) []waitEdge {
@@ -64,7 +63,7 @@ func traceWaits(members []memberSummary, messages []waitMessage) []waitEdge {
 			}
 			open = append(open, len(edges))
 			edges = append(edges, waitEdge{
-				Seq: message.seq, Member: message.author, Target: target, Since: message.at, text: message.text,
+				Seq: message.seq, Member: message.author, Target: target, Since: message.at,
 			})
 		}
 	}
@@ -95,11 +94,11 @@ func (e *waitEdge) endedBy(message *waitMessage) bool {
 	}
 }
 
-// applyWaits puts the active waits on the roster. The newest wait of a member is its evidence.
+// applyWaits puts the active waits on the roster. The time is the one of the newest wait.
 func applyWaits(members []memberSummary, edges []waitEdge) {
 	for i := range members {
 		m := &members[i]
-		m.BlockedOn, m.blockedSeq, m.blockedAt, m.blockedText = nil, 0, "", ""
+		m.BlockedOn, m.blockedAt = nil, ""
 		for _, edge := range edges {
 			if edge.Member != m.Name {
 				continue
@@ -107,7 +106,7 @@ func applyWaits(members []memberSummary, edges []waitEdge) {
 			if !slices.Contains(m.BlockedOn, edge.Target) {
 				m.BlockedOn = append(m.BlockedOn, edge.Target)
 			}
-			m.blockedSeq, m.blockedAt, m.blockedText = int64(edge.Seq), edge.Since, edge.text
+			m.blockedAt = edge.Since
 		}
 	}
 }
