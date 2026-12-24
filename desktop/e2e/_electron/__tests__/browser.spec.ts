@@ -969,6 +969,9 @@ test.describe("A page that the app hosts", () => {
       await browser.getByRole("button", { name: "Reload", exact: true }).click();
       await answer(leaving, "Stay");
       expect(count("GET /notes")).toBe(1);
+      // Reload belongs to the page. The CompozyOS window keeps its document.
+      const loadedAt = () => product.evaluate(() => performance.timeOrigin);
+      const windowLoad = await loadedAt();
       await browser.getByRole("button", { name: "Reload", exact: true }).click();
       await answer(leaving, "Leave");
       await expect.poll(title).toBe("notes");
@@ -1010,6 +1013,11 @@ test.describe("A page that the app hosts", () => {
       await clickPage(desktop, page, "#save");
       await desktopPageOnScreen(product, tab, "/saved");
       expect(saved()).toEqual(["POST /saved note=Buy+milk"]);
+      // Reload gets the address and does not send the form again.
+      await browser.getByRole("button", { name: "Reload", exact: true }).click();
+      await expect.poll(saved).toEqual(["POST /saved note=Buy+milk", "GET /saved"]);
+      await desktopPageOnScreen(product, tab, "/saved");
+      expect(await loadedAt()).toBe(windowLoad);
       await expect(dialog).toHaveCount(0);
 
       // The operator closes the tab. The page is ready, so it can ask.

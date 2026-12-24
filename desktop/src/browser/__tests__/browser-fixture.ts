@@ -98,6 +98,7 @@ export function electronFixture() {
     isDevToolsOpened: vi.fn(() => false),
     openDevTools: vi.fn(),
     closeDevTools: vi.fn(),
+    reload: vi.fn(),
     reloadIgnoringCache: vi.fn(),
     copy: vi.fn(),
     paste: vi.fn(),
