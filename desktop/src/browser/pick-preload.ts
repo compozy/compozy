@@ -1,6 +1,7 @@
-import { ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webFrame } from "electron";
 
 import { reportPageKeys, reportPaste } from "./guest-key-report";
+import { restorePrompt } from "./page-prompt";
 
 reportPageKeys(ipcRenderer);
 reportPaste(ipcRenderer);
@@ -81,3 +82,5 @@ ipcRenderer.on("browser:pick-mode", (_event, session: PickSession | null) => {
   );
   window.addEventListener("pagehide", finish, options);
 });
+
+restorePrompt(contextBridge, webFrame);
