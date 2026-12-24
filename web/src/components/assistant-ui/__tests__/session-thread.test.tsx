@@ -3574,6 +3574,32 @@ describe("SessionThread transcript states", () => {
     expect(useSessionRewindMessageAction).not.toHaveBeenCalled();
   });
 
+  // Invariant: an edit lasts while its composer has text, and an emptied composer cancels it.
+  // Owner: message edit state; canonical suite: SessionThread.
+  it("Should cancel Edit message when the operator empties the composer", async () => {
+    onTestFinished(() => {
+      sessionStore.trigger.composerDraftDiscarded({ sessionId: primarySessionFixture.id });
+    });
+    renderThreadState({
+      status: "success",
+      messages: toReadonlyThreadMessages(sessionTranscriptFixture.slice(0, 2)),
+      durableMessageIds: ["transcript_user_001"],
+      contextControl: <ComposerAuiProbe />,
+    });
+    const edit = await screen.findByTestId("user-message-rewind");
+    await waitFor(() => expect(edit).toBeEnabled());
+    fireEvent.click(edit);
+    await waitFor(() => expect(composerText()).not.toBe(""));
+
+    await setComposerText("shorter");
+    expect(screen.getByRole("button", { name: "Cancel edit" })).toBeInTheDocument();
+
+    await setComposerText("");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Cancel edit" })).not.toBeInTheDocument()
+    );
+  });
+
   // Invariant: user prose links permit only safe external protocols and leave
   // code literal. Owner: user-message rendering; canonical suite: SessionThread.
   it("renders safe user links while preserving code and unsafe link labels", async () => {
