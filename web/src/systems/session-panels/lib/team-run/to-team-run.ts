@@ -307,7 +307,11 @@ export function toTeamRun(tree: PanelTree, options: ToTeamRunOptions = {}): Team
     tabs: wire.tabs,
     overview,
     activity: wireActivity(tree, blocks.activity, context),
-    conversation: wireConversation(blockOf(blocks.messages, "feed", "feed"), context),
+    conversation: wireConversation(
+      blockOf(blocks.messages, "feed", "feed"),
+      context,
+      blockOf(blocks.messages, "composer", "composer")
+    ),
     team: blocks.members && {
       run: wireRun(blocks.members, members),
       waits: wireWaits(blocks.members),

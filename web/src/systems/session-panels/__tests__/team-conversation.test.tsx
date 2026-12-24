@@ -1,0 +1,235 @@
+// Suite: Conversation tab of the team panel (US-010, US-011, UT-050, UT-051, UT-052)
+// Invariant: the list draws what the program sends, in its order; an empty list says why it is empty;
+// the text field is there only while somebody can read; and the tab counts only what is for the
+// operator, from the counts of the tree.
+// Boundary IN: the real panel body, its view state and the mappers, over the blocks of the program.
+// Boundary OUT: transport (panel session suite), VirtualList internals (its own suite), the filters
+// and the counts of the program (Go suite of the extension).
+import { UIProvider } from "@compozy/ui";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { SessionPanelFrame } from "../components/session-panel-frame";
+import { TeamPanel } from "../components/team/team-panel";
+import { teamTabItem } from "../components/team/team-tabs";
+import { PanelBlockHostContext } from "../contexts/panel-block-context";
+import { TeamPartsContext } from "../contexts/team-parts-context";
+import { toTeamRun } from "../lib/team-run/to-team-run";
+import type { TeamMessage, TeamMessageKind, TeamRun } from "../lib/team-run/types";
+import {
+  conversationOf,
+  DEFAULT_QUERY,
+  feedBlock,
+  nextQuery,
+  notesParts,
+  type FeedPayload,
+} from "../mocks/team-run/conversation-program";
+import { FIXTURE_NAV, fixtureHost } from "../mocks/team-run/host";
+import { TEAM_NOW } from "../mocks/team-run/members";
+import { teamMessages } from "../mocks/team-run/messages";
+import { DELIVERED_RUN } from "../mocks/team-run/results";
+import { PAUSED_RUN, STARTING_RUN, WORKING_RUN } from "../mocks/team-run/runs";
+import { teamTree } from "../mocks/team-run/tree";
+import { teamPartsLogic } from "../stores/team-parts-store";
+import type { PanelTab } from "../types";
+
+function message(
+  number: number,
+  kind: TeamMessageKind,
+  from = "s1-stream",
+  to = "lead"
+): TeamMessage {
+  const headline = `Message ${number}`;
+  return {
+    type: "message",
+    number,
+    at: TEAM_NOW - (100 - number) * 1_000,
+    from,
+    to: [to],
+    kind,
+    headline,
+    body: { text: headline, truncated: false },
+    receipts: [],
+    images: [],
+  };
+}
+
+/** The panel over a program that applies each filter and each search. */
+function Panel({ run, messages }: { run: TeamRun; messages: readonly TeamMessage[] }) {
+  const [query, setQuery] = useState(DEFAULT_QUERY);
+  const [parts] = useState(() => teamPartsLogic.createStore({ entries: notesParts({ messages }) }));
+  const host = fixtureHost({
+    sendEvent: (handler, args = []) =>
+      setQuery(held => nextQuery(held, handler, args[0] as FeedPayload, messages)),
+  });
+  return (
+    <UIProvider reducedMotion="always" skipAnimations>
+      <PanelBlockHostContext value={host}>
+        <TeamPartsContext value={parts}>
+          <TeamPanel
+            closeMember={() => undefined}
+            focus={null}
+            member={null}
+            nav={FIXTURE_NAV}
+            now={TEAM_NOW}
+            run={{ ...run, conversation: conversationOf({ run, messages, query }) }}
+            tab="messages"
+          />
+        </TeamPartsContext>
+      </PanelBlockHostContext>
+    </UIProvider>
+  );
+}
+
+function renderConversation(run: TeamRun, messages: readonly TeamMessage[]) {
+  render(<Panel messages={messages} run={run} />);
+  return userEvent.setup();
+}
+
+function textField() {
+  return screen.queryByRole("textbox", { name: /^Message the swarm/ });
+}
+
+/** The numbers of the messages and the names of the rows of notes, from top to bottom. */
+function drawnRows(): readonly string[] {
+  const rows = screen
+    .getByRole("feed", { name: "Messages, newest last" })
+    .querySelectorAll<HTMLElement>('[data-message], [data-testid="team-notes"] > button');
+  return Array.from(rows, row => row.dataset.message ?? row.textContent ?? "");
+}
+
+beforeEach(() => {
+  // jsdom has no layout. Each row gets a height, and the list has room for all of them.
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+    this: HTMLElement
+  ) {
+    return this.dataset.slot === "virtual-list" ? 4_000 : 60;
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(640);
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(4_000);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("states of the list [UT-050]", () => {
+  it("Should say who writes first when there is no message, and let the operator write", () => {
+    renderConversation(STARTING_RUN, []);
+
+    expect(screen.getByText(/^No messages yet\. The lead writes here/)).toBeVisible();
+    expect(screen.queryByRole("feed")).not.toBeInTheDocument();
+    expect(textField()).toBeEnabled();
+  });
+
+  it("Should name the search that found nothing and show the messages again after it", async () => {
+    const user = renderConversation(WORKING_RUN, teamMessages(WORKING_RUN));
+
+    await user.click(screen.getByRole("button", { name: "Search messages" }));
+    await user.type(screen.getByRole("searchbox", { name: "Search messages" }), "invoice");
+    expect(await screen.findByText("No message contains “invoice”.")).toBeVisible();
+    expect(screen.queryByRole("feed")).not.toBeInTheDocument();
+
+    const result = within(screen.getByTestId("team-conversation-no-result"));
+    await user.click(result.getByRole("button", { name: "Clear search" }));
+    await waitFor(() => expect(drawnRows()).toContain("131"));
+  });
+
+  it("Should have no text field after the end of the swarm", () => {
+    renderConversation(DELIVERED_RUN, teamMessages(DELIVERED_RUN));
+
+    expect(screen.getByRole("feed")).toBeVisible();
+    expect(textField()).not.toBeInTheDocument();
+    expect(screen.getByText(/^The swarm is finished\. Write to the lead/)).toBeVisible();
+  });
+
+  it("Should tell when the members of a paused swarm read the message", () => {
+    renderConversation(PAUSED_RUN, teamMessages(PAUSED_RUN));
+
+    expect(
+      screen.getByText("The swarm is paused. Members read your message when it continues.")
+    ).toBeVisible();
+    expect(textField()).toBeEnabled();
+  });
+});
+
+describe("highlights and the notes between them [UT-051]", () => {
+  const NOTES = Array.from({ length: 12 }, (_, index) => index + 2);
+  const MESSAGES = [
+    message(1, "handoff", "lead", "s1-stream"),
+    ...NOTES.map(number => message(number, "note")),
+    message(14, "decision", "review-fable"),
+    message(15, "note"),
+    message(16, "result"),
+  ];
+
+  it("Should draw the highlights and the rows of notes in the order of the tree", async () => {
+    renderConversation(WORKING_RUN, MESSAGES);
+
+    await waitFor(() => expect(drawnRows()).toEqual(["1", "12 notes", "14", "1 note", "16"]));
+  });
+
+  it("Should open a row of 12 notes in its place and close it again", async () => {
+    const user = renderConversation(WORKING_RUN, MESSAGES);
+    await user.click(await screen.findByRole("button", { name: "12 notes" }));
+
+    const open = await screen.findByRole("button", {
+      name: "12 notes from s1-stream",
+      expanded: true,
+    });
+    expect(drawnRows()).toEqual([
+      "1",
+      "12 notes from s1-stream",
+      ...NOTES.map(String),
+      "14",
+      "1 note",
+      "16",
+    ]);
+
+    await user.click(open);
+    expect(drawnRows()).toHaveLength(5);
+  });
+});
+
+describe("mark of the tab [UT-052]", () => {
+  // The page has two messages for the operator. The marks come from the tree, so they do not count.
+  const PAGE = [
+    message(1, "question", "s2-native", "you"),
+    message(2, "note"),
+    message(3, "result", "lead", "you"),
+  ];
+
+  function renderTab(marks: Pick<PanelTab, "badge" | "unread">) {
+    const feed = feedBlock({ run: WORKING_RUN, messages: PAGE, unreadFrom: 1 });
+    const tree = teamTree({ blocks: { messages: [feed] } });
+    const run = toTeamRun({
+      ...tree,
+      tabs: tree.tabs?.map(tab => (tab.id === "messages" ? { ...tab, ...marks } : tab)),
+    });
+    if (!run) throw new Error("the tree has no team presentation");
+    render(
+      <UIProvider>
+        <SessionPanelFrame
+          activeTab="overview"
+          icon="network"
+          onClose={() => undefined}
+          tabs={run.tabs.map(tab => teamTabItem(tab, "en"))}
+          title="Swarm"
+        >
+          {null}
+        </SessionPanelFrame>
+      </UIProvider>
+    );
+    return screen.getByRole("tab", { name: /Conversation/ });
+  }
+
+  it.each([
+    { name: "a dot for talk between members", marks: { unread: true }, text: "New messages" },
+    { name: "a count for the operator", marks: { badge: 5, unread: true }, text: "5" },
+    { name: "nothing when each message is read", marks: {}, text: "" },
+  ])("Should show $name", ({ marks, text }) => {
+    expect(renderTab(marks)).toHaveTextContent(new RegExp(`^Conversation\\s*${text}$`));
+  });
+});

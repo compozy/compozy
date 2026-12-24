@@ -10,6 +10,7 @@ import { formatTeamClock, formatTeamTokens } from "../../../lib/team-run/format"
 import { lastSaid } from "../../../lib/team-run/member-facts";
 import type { TeamMemberDetail } from "../../../lib/team-run/part-types";
 import type { TeamMember, TeamNav, TeamText } from "../../../lib/team-run/types";
+import { MessageThumbs } from "../conversation/message-images";
 import { Fold } from "../parts/fold";
 import { LongText } from "../parts/long-text";
 import { SectionHead } from "../parts/section-head";
@@ -55,6 +56,14 @@ function Said({ member, detail, nav }: Omit<MemberSideProps, "session" | "modelF
                 {message.headline}
               </span>
             </button>
+            {message.images.length > 0 ? (
+              <div className="pt-1 pb-2 pl-13">
+                <MessageThumbs
+                  images={message.images}
+                  onOpen={() => nav.openMessage(message.number)}
+                />
+              </div>
+            ) : null}
           </li>
         ))}
       </ul>

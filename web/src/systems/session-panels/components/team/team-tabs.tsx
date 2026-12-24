@@ -29,17 +29,21 @@ export const TEAM_FRAME_CLASS = [
   "[&_[data-slot=session-panel-tabs]_[data-slot=tabs-trigger-count]]:text-attn",
 ].join(" ");
 
+/** The tabs that count what the operator must read or answer. */
+const COUNTED: readonly TeamTabId[] = ["overview", "messages"];
+
 /** The number is only for the operator. New messages between members are a dot, never a number. */
 export function teamTabItem(tab: TeamTabInfo, locale: Locale): LaneTabsItem<string> {
   const Icon = TAB_ICON[tab.id];
+  const count = COUNTED.includes(tab.id) && tab.badge ? tab.badge : undefined;
   return {
     value: tab.id,
-    count: tab.id === "overview" && tab.badge ? tab.badge : undefined,
+    count,
     label: (
       <span className="inline-flex items-center gap-1.5">
         <Icon aria-hidden="true" className="hidden size-3.5 @min-[27rem]/team-frame:block" />
         {tab.title}
-        {tab.unread ? (
+        {tab.unread && count === undefined ? (
           <span
             className="size-1.5 rounded-pill bg-brand"
             title={m.swarm_overview_new_messages({}, { locale })}

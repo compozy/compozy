@@ -92,7 +92,13 @@ export function TeamPanelHost({ run, tree, view, frame, crash, children }: TeamP
         }}
         tabs={run.tabs.map(tab => teamTabItem(tab, locale))}
       >
-        {crash ? <PanelDimmed>{body}</PanelDimmed> : body}
+        {crash ? (
+          <PanelDimmed className="flex min-h-0 flex-[1_0_auto] flex-col has-[[data-fill]]:flex-1">
+            {body}
+          </PanelDimmed>
+        ) : (
+          body
+        )}
       </SessionPanelFrame>
       {limitsOpen && form && selected?.id === "overview" && selected.status === "ready" ? (
         <PanelBlockDialog block={form} onClose={closeLimits} />

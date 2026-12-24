@@ -114,7 +114,8 @@ export function wireMessages(
 
 export function wireConversation(
   block: PanelBlock | undefined,
-  context: WireContext
+  context: WireContext,
+  composer?: PanelBlock
 ): TeamConversation | undefined {
   if (!block) return undefined;
   const { first = 0, last = 0, total = 0, has_earlier = false } = block.window ?? {};
@@ -125,6 +126,10 @@ export function wireConversation(
     last,
     total,
     hasEarlier: has_earlier,
+    // The program labels its way back to the newest message only when the page ends before it.
+    newer: Boolean(block.label),
     unreadFrom: block.unread_from ?? undefined,
+    filters: (block.filters ?? []).map(filter => filter.id),
+    composer: composer?.submit ? composer : undefined,
   };
 }
