@@ -16,6 +16,7 @@ import type { PanelBlock } from "../../types";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 import { PanelActionNote } from "./panel-action-button";
 import { usePanelComposer } from "../../hooks/use-panel-composer";
+import { usePanelDrafts } from "../../hooks/use-panel-draft";
 
 function MentionMenu({
   mentions,
@@ -93,7 +94,12 @@ function MentionSuggestions({
 export function ComposerBlock({ block }: { block: PanelBlock }) {
   const locale = useLocale();
 
-  const composer = usePanelComposer(block);
+  const drafts = usePanelDrafts();
+  const composer = usePanelComposer(block, {
+    drafts,
+    key: block.submit?.action.id ?? block.id ?? "",
+    start: block.text ?? "",
+  });
   const { disabled, sending } = composer;
   const placeholder = block.placeholder ?? m.panels_write_a_message({}, { locale });
   return (

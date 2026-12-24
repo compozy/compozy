@@ -1,16 +1,16 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useState } from "react";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
 import { extensionAssetUrl, type PanelScope } from "../adapters/session-panels-api";
 import type { PanelBlockHost } from "../contexts/panel-block-context";
 import { swarmBlockArgs } from "../lib/panel-events";
-import { FEED_RANGE_PAGE } from "../lib/panel-feed";
-import { panelReconnectDelay, PANEL_TAB_SELECT_HANDLER } from "../lib/panel-session";
+import { FEED_EVENT, FEED_RANGE_PAGE } from "../lib/panel-feed";
+import { PANEL_TAB_SELECT_HANDLER } from "../lib/panel-session";
 import type { PanelDescriptor, PanelTab, PanelTree } from "../types";
 import type { PanelAttachmentSource } from "./use-panel-connection";
-import { usePanelFocusTab } from "./use-panel-focus-tab";
 import { usePanelHostSession } from "./use-panel-host-session";
+import { usePanelTabSelection } from "./use-panel-tab-selection";
 
 export interface PanelHostViewInput {
   scope: PanelScope;
@@ -84,7 +84,6 @@ export function usePanelHostView({
     eventSourceFactory,
     healthy: descriptor.healthy,
   });
-  usePanelFocusTab(connection.store, onSelectTab);
 
   const tree = connection.state.snapshot?.tree;
   const isSwarm = descriptor.id === "ext.swarm.swarm";
@@ -96,51 +95,23 @@ export function usePanelHostView({
   const focusFeed = focusFeedOf(tree, currentTab);
   const focusRef = tree?.focus?.ref;
 
-  const requestedTab = useRef<{ viewSession: string; tab?: string } | undefined>(undefined);
-  const syncRestoredTab = useEffectEvent((tab: string) =>
-    connection.trySendEvent(PANEL_TAB_SELECT_HANDLER, [tab])
-  );
-  const viewSession = connection.viewSession;
-  const tabToSync = currentTab?.id;
-  const firstTab = tabs[0]?.id;
-  const canSelectTab = connection.state.handlers.includes(PANEL_TAB_SELECT_HANDLER);
-  useEffect(() => {
-    if (!viewSession || !canSelectTab || !tabToSync) return;
-    const previous = requestedTab.current;
-    if (previous?.viewSession === viewSession && previous.tab === tabToSync) return;
-    const request = { viewSession, tab: tabToSync };
-    // A change back to the old tab must supersede any pending selection.
-    requestedTab.current = request;
-    if (previous?.viewSession !== viewSession && tabToSync === firstTab) {
-      return;
-    }
-    let disposed = false;
-    let retry: number | undefined;
-    const send = async (canRetry: boolean) => {
-      if (disposed || requestedTab.current !== request) return;
-      const accepted = await syncRestoredTab(tabToSync);
-      if (accepted || disposed || requestedTab.current !== request) return;
-      if (canRetry) {
-        retry = window.setTimeout(() => void send(false), panelReconnectDelay(0));
-      } else {
-        requestedTab.current = { viewSession };
-      }
-    };
-    void send(true);
-    return () => {
-      disposed = true;
-      window.clearTimeout(retry);
-    };
-  }, [canSelectTab, firstTab, tabToSync, viewSession]);
+  const select = usePanelTabSelection({
+    connection,
+    tab: currentTab?.id,
+    firstTab: tabs[0]?.id,
+    onSelectTab,
+  });
 
   // The program opens the tab and the page of the item in one event. The daemon runs two events at
   // the same time, so a `range` after `tab.select` has no safe order.
   const selectTab = (tab: string, item?: number) => {
-    if (viewSession) requestedTab.current = { viewSession, tab };
     setCitation(undefined);
-    onSelectTab(tab);
     const target = item === undefined ? undefined : { ref: String(item), swarm_id: swarmId };
-    connection.sendEvent(PANEL_TAB_SELECT_HANDLER, target ? [tab, target] : [tab]);
+    select(tab, {
+      handler: PANEL_TAB_SELECT_HANDLER,
+      args: target ? [tab, target] : [tab],
+      item,
+    });
   };
 
   // A citation link opens the tab and asks the program for the page that holds the item.
@@ -153,17 +124,18 @@ export function usePanelHostView({
     // A deferred tab has no feed yet. The program knows which page has the item.
     if (!block) return () => (tab.deferred ? selectTab(id, number) : selectTab(id));
     return () => {
-      if (viewSession) requestedTab.current = { viewSession, tab: id };
       setCitation({ swarmId, target: { block, number } });
-      onSelectTab(id);
-      events.sendEvent("range", [
-        {
-          block,
-          first: number,
-          last: Math.min(number + FEED_RANGE_PAGE - 1, Number.MAX_SAFE_INTEGER),
-          citation: true,
-        },
-      ]);
+      const range = {
+        block,
+        first: number,
+        last: Math.min(number + FEED_RANGE_PAGE - 1, Number.MAX_SAFE_INTEGER),
+        citation: true,
+      };
+      select(id, {
+        handler: FEED_EVENT.range,
+        args: swarmId ? swarmBlockArgs(swarmId, FEED_EVENT.range, [range]) : [range],
+        item: number,
+      });
     };
   };
 

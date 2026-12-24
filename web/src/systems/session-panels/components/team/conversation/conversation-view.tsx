@@ -224,7 +224,7 @@ export function ConversationView({
           key={focus?.to === undefined ? "draft" : `to-${focus.key}`}
           onSent={() => store.trigger.messageSent({ newer })}
           run={run}
-          to={focus?.to}
+          request={focus}
         />
       ) : null}
       {finished ? (

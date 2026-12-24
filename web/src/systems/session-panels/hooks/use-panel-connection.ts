@@ -60,13 +60,23 @@ export interface UsePanelConnectionInput {
   eventSourceFactory?: (url: string) => StreamEventSource;
 }
 
+/**
+ * Resolves to true when the daemon admits the event. The program holds one thing in each `slot`, so
+ * a later event of the slot ends the retry of an earlier one, whatever they refer to.
+ */
+export type SendPanelEvent = (
+  handler: string,
+  args?: readonly unknown[],
+  slot?: string
+) => Promise<boolean>;
+
 export interface UsePanelConnectionResult {
   store: PanelSessionStore;
   state: PanelSessionContext;
   viewSession?: string;
   /** Sends a program event; a handler the latest frame did not declare is dropped. */
   sendEvent: (handler: string, args?: readonly unknown[]) => void;
-  trySendEvent: (handler: string, args?: readonly unknown[]) => Promise<boolean>;
+  trySendEvent: SendPanelEvent;
   retry: () => void;
   /** `action_stale`: ask for a full tree under a new revision. */
   reload: () => void;
@@ -81,8 +91,9 @@ function refusedBeforeAdmission(error: unknown): boolean {
   return error instanceof SessionPanelApiError && (error.status === 400 || error.status === 409);
 }
 
-/** A later event with the same handler and target replaces an earlier one. */
-function eventTarget(handler: string, args: readonly unknown[]): string {
+/** A later event with the same slot, or with the same handler and target, replaces an earlier one. */
+function eventTarget(handler: string, args: readonly unknown[], slot?: string): string {
+  if (slot) return `slot:${slot}`;
   const target = args[0] as { block?: unknown; ref?: unknown } | null | undefined;
   return `${handler}:${String(target?.block ?? target?.ref ?? "")}`;
 }
@@ -91,7 +102,7 @@ interface PanelEventTarget {
   store: PanelSessionStore;
   sessionRef: RefObject<ViewSessionIdentity | null>;
   seqRef: RefObject<number>;
-  /** The last event of each handler and target. */
+  /** The last event of each slot, or of each handler and target. */
   latestRef: RefObject<Map<string, symbol>>;
   recoverEvent: (error: unknown, identity: ViewSessionIdentity, proof: string) => void;
   attachmentToken: string;
@@ -106,13 +117,14 @@ interface PanelEventTarget {
 async function postPanelEvent(
   target: PanelEventTarget,
   handler: string,
-  args: readonly unknown[]
+  args: readonly unknown[],
+  slot?: string
 ): Promise<boolean> {
   const { store, sessionRef, seqRef, latestRef, attachmentToken, computerId, recoverEvent } =
     target;
   const identity = sessionRef.current;
   const control = CONTROL_HANDLERS.has(handler);
-  const key = eventTarget(handler, args);
+  const key = eventTarget(handler, args, slot);
   const mark = Symbol(key);
   latestRef.current.set(key, mark);
   for (let attempt = 1; ; attempt += 1) {
@@ -339,11 +351,12 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
   }, [state.phase, state.reconnectAttempts]);
 
   const onEventRefusal = useEffectEvent(recoverEvent);
-  const trySendEvent = (handler: string, args: readonly unknown[] = []) =>
+  const trySendEvent: SendPanelEvent = (handler, args = [], slot) =>
     postPanelEvent(
       { store, sessionRef, seqRef, latestRef, attachmentToken, computerId, recoverEvent },
       handler,
-      args
+      args,
+      slot
     );
   const sendEvent = (handler: string, args: readonly unknown[] = []): void => {
     void trySendEvent(handler, args);

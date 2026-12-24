@@ -1,4 +1,5 @@
 import { cn } from "@compozy/ui";
+import { useStore } from "@xstate/store-react";
 import { use, type ReactNode } from "react";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
@@ -18,6 +19,8 @@ import {
   type PanelTree,
 } from "../types";
 import { PanelBlockHostContext } from "../contexts/panel-block-context";
+import { PanelDraftsContext } from "../contexts/panel-drafts-context";
+import { panelDraftsLogic } from "../stores/panel-drafts-store";
 import { MemberRoster } from "./blocks/member-roster";
 import { SUPPORTED_PANEL_BLOCKS } from "./blocks/panel-block-registry";
 import { PanelBlockList, PanelBlockView } from "./blocks/panel-block-view";
@@ -209,6 +212,8 @@ function OpenPanel(props: OpenPanelProps) {
  */
 export function SessionPanelHost({ onClose, ...props }: SessionPanelHostProps) {
   const links = use(SessionPanelLinksContext);
+  // Above each state of the connection and each swarm, so an unsent text outlives both.
+  const drafts = useStore(panelDraftsLogic);
   const { descriptor, scope } = props;
   const view = usePanelHostView({
     ...props,
@@ -249,15 +254,17 @@ export function SessionPanelHost({ onClose, ...props }: SessionPanelHostProps) {
     </OpenPanel>
   );
   return (
-    <PanelBlockHostContext value={view.host}>
-      {view.isSwarm ? (
-        <SwarmPanelScope scope={scope} swarmId={tree.header?.id}>
-          {content}
-        </SwarmPanelScope>
-      ) : (
-        content
-      )}
-      <PanelActionConfirm actions={view.actions} />
-    </PanelBlockHostContext>
+    <PanelDraftsContext value={drafts}>
+      <PanelBlockHostContext value={view.host}>
+        {view.isSwarm ? (
+          <SwarmPanelScope scope={scope} swarmId={tree.header?.id}>
+            {content}
+          </SwarmPanelScope>
+        ) : (
+          content
+        )}
+        <PanelActionConfirm actions={view.actions} />
+      </PanelBlockHostContext>
+    </PanelDraftsContext>
   );
 }
