@@ -120,6 +120,10 @@ export interface MemberScreenProps extends TeamMemberProps {
   monitor: ReactNode;
   /** The turns and calls. */
   trace: ReactNode;
+  /** Changes the model. Absent when the model cannot change now. */
+  modelForm?: ReactNode;
+  /** For a story: the menu of the actions is open. */
+  defaultActionsOpen?: boolean;
 }
 
 /** The full story of one member, over the tab that opened it. Back and Escape return to the tab. */
@@ -135,6 +139,8 @@ export function MemberScreen({
   needs,
   monitor,
   trace,
+  modelForm,
+  defaultActionsOpen,
 }: MemberScreenProps) {
   const locale = useLocale();
   const back = useRef<HTMLButtonElement>(null);
@@ -164,6 +170,7 @@ export function MemberScreen({
       <div className="flex min-w-0 flex-col gap-6 px-5 pt-3 pb-6 @min-[56rem]/team-panel:px-8">
         <MemberHead
           backRef={back}
+          defaultActionsOpen={defaultActionsOpen}
           backTo={run.tabs.find(tab => tab.id === from)?.title ?? from}
           member={member}
           nav={nav}
@@ -190,7 +197,13 @@ export function MemberScreen({
         className="flex flex-col gap-6 px-5 pb-6 @min-[56rem]/team-panel:px-6 @min-[56rem]/team-panel:pt-5"
         label={m.swarm_team_more_about({ member: member.name }, { locale })}
       >
-        <MemberSide detail={detail} member={member} nav={nav} session={session} />
+        <MemberSide
+          detail={detail}
+          member={member}
+          modelForm={modelForm}
+          nav={nav}
+          session={session}
+        />
       </SideColumn>
     </div>
   );

@@ -1,8 +1,6 @@
 import { useSelector } from "@xstate/store-react";
 import { useLayoutEffect, useRef } from "react";
 
-import { useProfileReadScopeParams, type ProfileScopeParams } from "@/systems/profiles";
-
 import type { PanelScope } from "../adapters/session-panels-api";
 import type { PanelBlockHost } from "../contexts/panel-block-context";
 import { isRosterList, memberCells, PREVIOUS_MEMBERS } from "../lib/panel-member-roster";
@@ -17,16 +15,6 @@ export interface MemberInspectorSource {
   viewSession: string | undefined;
 }
 
-function memberReadScope(
-  swarmId: string | undefined,
-  ownerProfile: string | undefined,
-  params: ProfileScopeParams
-): PanelBlockHost["memberReadScope"] {
-  const owner = params.all_profiles ? ownerProfile : params.profile;
-  if (!swarmId || !owner || (ownerProfile && ownerProfile !== owner)) return undefined;
-  return { params, owner };
-}
-
 /** Keep the original identity through reconnects and resolve its details from the current roster. */
 export function useMemberInspectorHost({
   scope,
@@ -35,7 +23,6 @@ export function useMemberInspectorHost({
   viewSession,
 }: MemberInspectorSource) {
   const host = usePanelBlockHost();
-  const params = useProfileReadScopeParams();
   const store = host.memberInspector;
   if (!store) throw new Error("The member inspector requires a scoped panel store.");
   const selection = useSelector(store, snapshot => snapshot.context.selection);
@@ -88,7 +75,6 @@ export function useMemberInspectorHost({
   const local: PanelBlockHost = {
     ...host,
     inspectMember,
-    memberReadScope: memberReadScope(swarmId, scope.profile, params),
     onOpenSession: viewSession ? inspectMember : undefined,
     canInspectActiveMember: sessionId => {
       const cell = cellForSession(sessionId);
@@ -98,6 +84,7 @@ export function useMemberInspectorHost({
   };
   const detail: PanelBlockHost = {
     ...host,
+    memberReadScope: undefined,
     onOpenSession: undefined,
     onTabLink: (id, ref) => {
       const jump = host.onTabLink?.(id, ref);

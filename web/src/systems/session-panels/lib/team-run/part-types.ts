@@ -1,5 +1,6 @@
 /** The contract between the parts client and the views. */
 import type { TeamActivityPage } from "./activity-types";
+import type { PanelBlock } from "../../types";
 import type {
   TeamAttention,
   TeamImage,
@@ -17,6 +18,8 @@ export interface TeamMemberDetail {
   result?: TeamText;
   messages: readonly TeamMessage[];
   images: readonly TeamImage[];
+  /** The form that changes the model. The program sends it only for a member that can still work. */
+  modelForm?: PanelBlock;
 }
 
 export interface TeamPartContent {

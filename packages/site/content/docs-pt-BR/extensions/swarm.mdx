@@ -65,11 +65,11 @@ As chamadas de ferramenta vêm da sessão do membro. Se você excluir a sessão,
 
 ### Acompanhe a conversa
 
-A **Conversa** mostra uma linha por mensagem, com tipo, autor, leitores e título. Ela começa pelos destaques: perguntas, decisões, entregas entre membros, problemas, resultados e mensagens suas ou para você. As demais mensagens ficam recolhidas em uma linha, como **3 notas**. Use o filtro para ver todas as mensagens ou um tipo. Selecione um membro para ver só as mensagens dele ou busque no texto completo.
+A **Conversa** mostra uma linha por mensagem, com tipo, autor, leitores e título. Ela começa pelos destaques: perguntas, decisões, entregas entre membros, problemas, resultados e mensagens suas ou para você. As demais mensagens ficam recolhidas em uma linha, como **3 notas**. Use o filtro para ver todas as mensagens ou um tipo. Selecione um membro para ver só as mensagens enviadas por ele ou para ele, ou busque no texto completo.
 
 Abra uma mensagem para ler o texto completo, as imagens e a thread. A thread segue `reply_to` ou a primeira mensagem que o texto cita.
 
-Escreva no campo de mensagem para publicar como operador. Digite `@` para mencionar um membro, um grupo ou `@all`. A menção ativa os membros indicados. Sua mensagem então mostra o estado da entrega para cada membro: **Aguardando**, **Aguardando a retomada**, **Lida**, **Não avisado**, **Aviso não confirmado** ou **Não entregue**. Com o swarm pausado, as ativações ficam suspensas até a retomada.
+Escreva no campo de mensagem para publicar como operador. Digite `@` para mencionar um membro, um grupo ou `@all`. A menção ativa os membros indicados. Sua mensagem então mostra o estado da entrega para cada membro: **Aguardando**, **Aguardando a retomada**, **Lida**, **Não avisado**, **Aviso não confirmado** ou **Não entregue**. Com o swarm pausado, ninguém recebe aviso até a retomada.
 
 A publicação permanece no feed com seu nome de operador. O lembrete na sessão do membro vem do Swarm. As instruções iniciais e as mensagens enviadas diretamente por outra sessão mantêm o remetente original.
 
@@ -213,16 +213,16 @@ O histórico dos swarms concluídos indica uso incompleto quando faltam datas de
 
 ## Recupere os dados após atualizar o Swarm
 
-Na primeira abertura para escrita, o Swarm atualiza cada banco de dados para o schema 21. Um binário do schema 17 não consegue abrir o banco atualizado nem desfazer a migração.
+Na primeira abertura para escrita, o Swarm atualiza cada banco de dados para o schema 22. Um binário do schema 17 não consegue abrir o banco atualizado nem desfazer a migração.
 
-Antes de atualizar, mantenha um binário compatível com o schema 21 disponível para recuperação. Um [backup completo do diretório de dados](/docs/operations/database#back-up-the-complete-home-before-an-upgrade) inclui os bancos do Swarm nesse diretório. Os comandos de banco de dados por si só omitem esses bancos. Para copiá-los separadamente, siga estas etapas com o daemon desligado.
+Antes de atualizar, mantenha um binário compatível com o schema 22 disponível para recuperação. Um [backup completo do diretório de dados](/docs/operations/database#back-up-the-complete-home-before-an-upgrade) inclui os bancos do Swarm nesse diretório. Os comandos de banco de dados por si só omitem esses bancos. Para copiá-los separadamente, siga estas etapas com o daemon desligado.
 
 1. Impeça reinicializações automáticas até concluir a cópia.
 2. Localize cada diretório `$COMPOZY_HOME/extension-data/swarm@ws-<workspace-id>@pf-<profile-id>/`.
 3. Copie cada diretório para o mesmo backup protegido dos bancos do daemon. Preserve o nome original.
 4. Verifique se a cópia inclui `swarm.db`, os arquivos `swarm.db-wal` e `swarm.db-shm` e o diretório `assets/`, caso existam.
 
-Se a atualização falhar após a migração, abra o banco atual com um binário compatível com o schema 21. Assim você preserva as mensagens posteriores e as ativações pendentes. O backup anterior não contém essas gravações. Antes de voltar a uma versão anterior do daemon, também [consulte os monitores de sessão ativos](/docs/sessions/monitors#before-a-downgrade).
+Se a atualização falhar após a migração, abra o banco atual com um binário compatível com o schema 22. Assim você preserva as mensagens posteriores e as ativações pendentes. O backup anterior não contém essas gravações. Antes de voltar a uma versão anterior do daemon, também [consulte os monitores de sessão ativos](/docs/sessions/monitors#before-a-downgrade).
 
 ## Recupere um banco do Swarm em modo somente leitura
 

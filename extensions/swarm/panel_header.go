@@ -59,7 +59,7 @@ func panelHeader(r *statusResult, count int, history []contracts.PanelFilter) co
 	})}
 	if issues := r.Wakes.Lost + r.Wakes.Refused; issues > 0 {
 		header.Blocks = append(header.Blocks, panel.Text(contracts.PanelBlock{
-			ID: "wake-delivery",
+			ID: "wake-delivery", Role: roleDelivery,
 			Spans: []contracts.PanelSpan{
 				{Type: panelSpanTab, ID: "messages", Text: wakeDeliveryLabel(issues, r.locale)},
 			},
@@ -106,9 +106,8 @@ func panelSwarmState(r *statusResult) *contracts.PanelState {
 			state.Tone = panelToneIdle
 		}
 	case r.State == statePaused:
-		var word string
-		state.Code, word = pausedState(r.PauseCause)
-		state.Word, state.Tone = r.locale.text(word), panelToneIdle
+		pause := r.currentPause()
+		state.Code, state.Word, state.Tone = pause.Code, r.locale.text(pause.Word), panelToneIdle
 	case r.Stalled:
 		state.Code, state.Word, state.Tone = "stalled", r.locale.text("swarm_stalled"), panelToneAttention
 	default:
@@ -124,24 +123,7 @@ func outcomeText(result *runResult) string {
 	return "swarm_outcome_" + string(result.Outcome)
 }
 
-// pausedState returns the stable code of a pause and the catalog key of its word.
-func pausedState(cause string) (code, word string) {
-	switch cause {
-	case spendLimitCause:
-		return "limit", "swarm_paused_spend"
-	case pauseOperatorStopped:
-		return statePaused, "swarm_paused_stopped"
-	case leadArchivedCause:
-		return leadArchivedCause, "swarm_paused_archived"
-	case leadUnavailableCause:
-		return leadUnavailableCause, "swarm_paused_unavailable"
-	case "finish":
-		return "closing", "swarm_finishing"
-	default:
-		return statePaused, "swarm_paused"
-	}
-}
-
+// panelUsage is not complete while a member has no token report.
 func panelUsage(r *statusResult) contracts.PanelBlock {
 	label := r.locale.tokens(r.Usage.TotalTokens)
 	if r.Limits.SpendTokens != nil {
@@ -154,12 +136,14 @@ func panelUsage(r *statusResult) contracts.PanelBlock {
 		label += r.locale.text("swarm_partial")
 	}
 	if r.Limits.SpendTokens == nil {
-		return panel.Text(contracts.PanelBlock{Text: label})
+		return panel.Text(contracts.PanelBlock{Role: roleUsage, Text: label, Complete: new(r.Usage.Complete)})
 	}
 	used := min(r.Usage.TotalTokens, *r.Limits.SpendTokens)
 	return panel.Progress(contracts.PanelBlock{
-		Label: label,
-		Total: float64(*r.Limits.SpendTokens),
+		Role:     roleUsage,
+		Label:    label,
+		Complete: new(r.Usage.Complete),
+		Total:    float64(*r.Limits.SpendTokens),
 		Segments: []contracts.PanelSegment{
 			{Value: float64(used), Tone: panelToneNeutral, Label: r.locale.text("swarm_used")},
 		},

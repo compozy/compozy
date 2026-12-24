@@ -112,7 +112,7 @@ stay in the chart and the calls are not available.
 headline. It starts with the highlights: questions, decisions, handoffs,
 problems, results, and messages to or from you. Other messages fold into one row,
 such as **3 notes**. Use the filter to see all messages or one kind. Select a
-member to see only its messages, or search the full text.
+member to see only the messages from or to that member, or search the full text.
 
 Open a message to read its full text, its images and its thread. A thread
 follows `reply_to`, or the first message that the text cites.
@@ -121,7 +121,7 @@ Write in the composer to post as the operator. Type `@` to mention a member, a
 group or `@all`. A mention wakes the members that it names. Your message then
 shows its delivery state for each member: **Waiting**, **Waiting for resume**,
 **Read**, **Not notified**, **Notification not confirmed** or **Not delivered**.
-While the swarm is paused, wakes stay on hold until you resume.
+While the swarm is paused, nobody is notified until you resume.
 
 Your post stays in the feed under your name as operator. The reminder in the
 member's session comes from Swarm. An initial assignment or a message sent
@@ -375,10 +375,10 @@ before the swarm's finish time.
 
 ## Recover after a Swarm upgrade
 
-Swarm upgrades each store to schema 21 the first time it opens that store for writing.
+Swarm upgrades each store to schema 22 the first time it opens that store for writing.
 A schema 17 binary cannot open the upgraded store. It does not reverse the migration.
 
-Before the upgrade, keep a schema 21 binary available for recovery.
+Before the upgrade, keep a schema 22 binary available for recovery.
 A [complete home backup](/docs/operations/database#back-up-the-complete-home-before-an-upgrade) includes Swarm stores under the home.
 The database commands alone omit these stores.
 To copy them separately, follow these steps while the daemon is offline.
@@ -388,7 +388,7 @@ To copy them separately, follow these steps while the daemon is offline.
 3. Copy each directory into the same protected backup as the daemon databases. Preserve its name.
 4. Verify the copy includes `swarm.db`, any `swarm.db-wal` and `swarm.db-shm` files, and the `assets/` directory if present.
 
-If the upgrade fails after migration, open the current store with a binary that supports schema 21.
+If the upgrade fails after migration, open the current store with a binary that supports schema 22.
 This preserves later messages and pending wakes. The earlier backup lacks those writes.
 Before a daemon downgrade, also [check active session monitors](/docs/sessions/monitors#before-a-downgrade).
 

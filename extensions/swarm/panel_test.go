@@ -3,6 +3,7 @@ package swarm
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -22,6 +23,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Parallel()
 	t.Run("Should isolate panel languages while sharing the same Swarm", testPanelLanguages)
 	t.Run("Should show no cost and keep the stored amount [UT-018]", testPanelWithoutCost)
+	t.Run("Should send the short facts of a run and of its notifications", testPanelRunFacts)
 	t.Run("Should agree on operator attention across read, open, status and badge [UT-053]", testPanelAttention)
 	t.Run("Should bound a large feed and fold retired members [UT-054]", testPanelMessagesAndMembers)
 	t.Run("Should draw the active waits from their blocked messages [UT-010]", testPanelWaits)
@@ -39,6 +41,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should page all entries without a loss or a repeat [IT-007]", testPanelActivityPages)
 	t.Run("Should show the heaviest pairs and page all of them [IT-008]", testPanelPairPages)
 	t.Run("Should store the tokens and the model of each turn [IT-020]", testPanelTurnTokens)
+	t.Run("Should ask for an old turn behind 200 turns without a report", testOldTurnTokens)
 	t.Run("Should project capture series in time order [UT-055]", testPanelProgress)
 	t.Run("Should preserve the selected tab when a capture jump crosses Swarms", testPanelCaptureRollover)
 	t.Run("Should navigate history beyond the panel wire cap [UT-055]", testPanelHistoryWindows)
@@ -181,7 +184,10 @@ func testPanelHighlights(t *testing.T) {
 	applySQL(t, c.db, `WITH RECURSIVE history(n) AS (VALUES(2) UNION ALL SELECT n+1 FROM history WHERE n < ?2)
 		INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text, mentions_json)
 		SELECT ?1, n, 'lead', 'lead', IIF(n <= 100 AND n % 10 = 0, 'decision', 'note'), 'Message ' || n,
-			IIF(n IN (20, 30), '["operator"]', '[]') FROM history`, id, total)
+			CASE WHEN n IN (20, 30) THEN '["operator"]' WHEN n BETWEEN 40 AND 42 THEN '["docs"]' ELSE '[]' END
+		FROM history`, id, total)
+	applySQL(t, c.db, `INSERT INTO members (swarm_id, name, kind, state, session_id)
+		VALUES (?, 'docs', 'member', 'live', 'sess-docs')`, id)
 	view := openActivityView(t, p, c)
 	tab := view.tree.Tabs[slices.IndexFunc(view.tree.Tabs, func(tab contracts.PanelTab) bool {
 		return tab.ID == messagesTab
@@ -236,6 +242,64 @@ func testPanelHighlights(t *testing.T) {
 			t.Fatalf("read mark after %q with search %q = %d, want %d", tc.filter, tc.query, got, tc.want)
 		}
 	}
+	assertReceivedMessages(t, c, id)
+}
+
+// assertReceivedMessages reads the messages of docs and the operator, who sent none.
+func assertReceivedMessages(t *testing.T, c call, id string) {
+	t.Helper()
+	docs, all := memberFilterPrefix+"docs", filterAll
+	for _, tc := range []struct {
+		name          string
+		query         panelMessageQuery
+		want          []int64
+		total         int64
+		earlier, more bool
+	}{
+		{"docs", panelMessageQuery{filters: []string{docs, all}}, []int64{40, 41, 42}, 3, false, false},
+		{"operator", panelMessageQuery{filters: []string{memberFilterPrefix + roleOperator, all}},
+			[]int64{20, 30}, 2, false, false},
+		{"newest page", panelMessageQuery{filters: []string{docs, all}, limit: 1}, []int64{42}, 3, true, false},
+		{"middle page", panelMessageQuery{filters: []string{docs, all}, first: 41, limit: 1}, []int64{41}, 3, true, true},
+		{"search", panelMessageQuery{filters: []string{docs, all}, search: "Message 41"}, []int64{41}, 1, false, false},
+		{"short search", panelMessageQuery{filters: []string{docs, all}, search: "42"}, []int64{42}, 1, false, false},
+		{"member view", panelMessageQuery{filters: []string{docs}, flat: true, authored: true}, nil, 0, false, false},
+	} {
+		page, err := readPanelMessages(t.Context(), c.db, id, tc.query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := messageNumbers(page.items); !slices.Equal(got, tc.want) || page.window.Total != tc.total ||
+			page.window.HasEarlier != tc.earlier || page.more != tc.more {
+			t.Errorf(
+				"%s = %v of %d, earlier %t, more %t",
+				tc.name,
+				got,
+				page.window.Total,
+				page.window.HasEarlier,
+				page.more,
+			)
+		}
+	}
+	page, err := readPanelMessages(t.Context(), c.db, id, panelMessageQuery{filters: []string{docs, filterHighlights}})
+	if err != nil || len(page.items) != 2 || page.items[0].Number == nil || *page.items[0].Number != 40 ||
+		page.items[1].Kind != itemFold || page.items[1].Count != 2 {
+		t.Fatalf("highlights of docs = %+v, %v", page.items, err)
+	}
+	chunks := readPartChunks(t, c, page.items[1].Part)
+	if got := messageNumbers(chunks[0].Blocks[0].Items); len(chunks) != 1 || !slices.Equal(got, []int64{41, 42}) {
+		t.Fatalf("the fold row of docs opened %v", got)
+	}
+}
+
+func messageNumbers(items []contracts.PanelItem) []int64 {
+	var numbers []int64
+	for i := range items {
+		if items[i].Number != nil {
+			numbers = append(numbers, *items[i].Number)
+		}
+	}
+	return numbers
 }
 
 // readPartChunks follows the cursors of a part from the first chunk to the last one.
@@ -861,6 +925,13 @@ func testPanelMemberPart(t *testing.T) {
 	if part := view.tree.Detail; part == nil || part.Ref != ref || part.Error == nil || len(part.Blocks) != 0 {
 		t.Fatalf("a late answer has content of the previous Swarm: %+v", part)
 	}
+	assertOpenTab(t, view.tree, messagesTab)
+	view.updates = updates
+	p.refreshPanelViews(t.Context(), c.workspace, nil)
+	assertOpenTab(t, view.tree, messagesTab)
+	if view.tree.Detail != nil {
+		t.Fatalf("the refused member stays in the view: %+v", view.tree.Detail)
+	}
 	read, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
 		PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Part: ref},
 	})
@@ -946,6 +1017,28 @@ func testPanelFeedScope(t *testing.T) {
 	if got := number(t, c.db, cursor, previous); got != 0 {
 		t.Fatalf("current reads changed the previous Swarm cursor to %d", got)
 	}
+
+	openMessage := func(id string) {
+		t.Helper()
+		selectPanelTab(t, p, "view", overviewTab)
+		if view.tree.Focus != nil {
+			t.Fatalf("Overview keeps the message %+v", view.tree.Focus)
+		}
+		requirePanelEvent(t, p, sdk.PanelEvent{
+			ViewSession: "view", Seq: view.tabSeq + 1, Name: panelEventTabSelect, Updates: &panelTestUpdates{},
+			Args: []any{messagesTab, map[string]any{"swarm_id": id, "ref": "2"}},
+		})
+		assertOpenTab(t, view.tree, messagesTab)
+	}
+	openMessage(previous)
+	if view.tree.Focus != nil {
+		t.Fatalf("a message of the previous Swarm opened: %+v", view.tree.Focus)
+	}
+	openMessage(current)
+	if focus := view.tree.Focus; focus == nil || focus.Tab != messagesTab || focus.Ref != 2 {
+		t.Fatalf("message jump from Overview = %+v", focus)
+	}
+	assertFocusedPanelMessages(t, view.tree, 2, 3)
 }
 
 func testPanelMessageFilters(t *testing.T) {
@@ -1101,6 +1194,70 @@ func testPanelLanguages(t *testing.T) {
 		pt.Header.Actions[0].Tool != "ext__swarm__pause" {
 		t.Fatalf("unexpected localized actions: %+v", pt.Header.Actions)
 	}
+}
+
+// The Web reads these facts from their roles and IDs, so the suite of its mapper has the same blocks.
+func testPanelRunFacts(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api", "docs")
+	setReconcileCatalog(t, host,
+		snapshot(id, "sess-lead", roleLead, roleLead, activityWorking),
+		snapshot(id, "sess-api", roleMember, "api", "idle"),
+		snapshot(id, "sess-docs", roleMember, "docs", activityWorking))
+	applySQL(t, c.db, `UPDATE swarms SET created_at = '2026-12-09T20:00:00Z', limit_spend_tokens = 2000
+		WHERE id = ?`, id)
+	applySQL(t, c.db, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at)
+		VALUES (?, 'api', 'turn-1', '2026-12-09T20:01:00Z', '2026-12-09T20:03:00Z')`, id)
+	applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, time, author_name, author_kind, kind, text, mentions_json)
+		VALUES (?, 900, '2026-12-09T20:03:00Z', 'api', 'member', 'blocked', '@docs schema', '["docs"]')`, id)
+	// The message is from a member, so no item of the operator reports its lost notification.
+	applySQL(
+		t,
+		c.db,
+		`INSERT INTO outbox (swarm_id, target_name, first_unread_seq, reason, origin, state, idempotency_key)
+		VALUES (?, 'docs', 900, 'mention', 'invocation', 'lost', 'lost-1')`,
+		id,
+	)
+
+	tree := readPanelTree(t, c, id)
+	titles := make([]string, 0, len(tree.Tabs))
+	for i := range tree.Tabs {
+		titles = append(titles, tree.Tabs[i].Title)
+	}
+	if want := []string{"Overview", "Activity", "Conversation", "Team"}; !slices.Equal(titles, want) {
+		t.Errorf("tab titles = %q, want %q", titles, want)
+	}
+	tiles := make(map[string]string)
+	for _, metric := range overviewBlock(t, tree, roleTiles).Metrics {
+		tiles[metric.ID] = string(metric.Value)
+	}
+	if want := map[string]string{"waiting": "1", "work_time": "120000", "tokens": "0"}; !maps.Equal(tiles, want) {
+		t.Errorf("tiles = %v, want %v", tiles, want)
+	}
+	usage := headerBlock(t, tree, roleUsage)
+	if usage.Type != "progress" || usage.Total != 2000 || usage.Complete == nil || *usage.Complete {
+		t.Errorf("usage without a token report = %+v", usage)
+	}
+	if delivery := headerBlock(t, tree, roleDelivery); len(delivery.Spans) != 1 ||
+		delivery.Spans[0].Text != "1 notification had a problem" ||
+		!strings.HasPrefix(delivery.Hint, "0 not delivered · 1 not confirmed") {
+		t.Errorf("lost notification = %+v", delivery)
+	}
+	if slices.ContainsFunc(
+		tree.Tabs[0].Blocks,
+		func(block contracts.PanelBlock) bool { return block.Role == roleNeeds },
+	) {
+		t.Error("a lost notification of a member is an item of the operator")
+	}
+}
+
+func headerBlock(t *testing.T, tree *contracts.Panel, role string) contracts.PanelBlock {
+	t.Helper()
+	index := slices.IndexFunc(tree.Header.Blocks, func(block contracts.PanelBlock) bool { return block.Role == role })
+	if index < 0 {
+		t.Fatalf("the header has no block with role %q: %+v", role, tree.Header.Blocks)
+	}
+	return tree.Header.Blocks[index]
 }
 
 func testPanelWithoutCost(t *testing.T) {

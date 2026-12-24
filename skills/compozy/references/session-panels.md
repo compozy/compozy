@@ -123,15 +123,19 @@ ignore the value and draw the same blocks, so each block keeps its visible text.
 The Web finds each block by its `role`, not by its title or position. A tab uses the team
 view only when it has all its required blocks. Without one of them, that tab uses the standard blocks.
 
-| Tab ID     | Required `role` (block type) | Optional `role`                                                                                       |
-| ---------- | ---------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `overview` | `tasks` (`progress`)         | `team`, `needs`, `tiles`, `run`, `time_split`, `waits`, `summary`, `left`, `images`, `kept`, `limits` |
-| `activity` | `entries` (`timeline`)       | `pairs`, `tokens`                                                                                     |
-| `messages` | `feed` (`feed`)              | `composer`                                                                                            |
-| `members`  | `team` (`list`)              | `run`, `waits`                                                                                        |
+| Tab ID     | Required `role` (block type) | Optional `role`                                                                                                 |
+| ---------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `overview` | `tasks` (`progress`)         | `team`, `needs`, `tiles`, `run`, `time_split`, `tokens`, `waits`, `summary`, `left`, `images`, `kept`, `limits` |
+| `activity` | `entries` (`timeline`)       | `pairs`, `tokens`                                                                                               |
+| `messages` | `feed` (`feed`)              | `composer`                                                                                                      |
+| `members`  | `team` (`list`)              | `run`, `waits`                                                                                                  |
 
 - The `header` block gives the title, `state.code`, `outcome`, `proof`, `links`, `started_at` and `ended_at`.
+  `header.blocks` can have a `usage` block (`complete`, and the token limit in `total`) and a `delivery` block
+  (`spans`, `hint`) for lost or refused notifications.
 - A tab with `deferred: true` has no blocks until the operator selects it. The host shows a loading state.
+- `tab.select` sends the tab ID. To open one message of a tab, the host sends `[tab, {ref, swarm_id?}]` in the
+  same event, where `ref` is the message number as text. Answer with the page of that message and `focus`.
 - `warnings` at the tree root are lines that the text rendering prints first.
 - To answer parts in a live panel, set `Parts` in the Go `PanelHandlers` or `parts` in the TypeScript handlers.
   The host puts the answer in the `part` of the tree. An error stays in the part and does not close the panel.

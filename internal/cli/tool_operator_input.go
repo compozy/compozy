@@ -16,6 +16,7 @@ func runToolCatalogCommand(cmd *cobra.Command, deps commandDeps, run func(toolCa
 	if err != nil {
 		return err
 	}
+	cmd.SetContext(withClientAgentShell(cmd.Context(), deps))
 	err = run(client)
 	if err != nil {
 		return writeToolCommandError(cmd, err)
@@ -28,6 +29,7 @@ func runToolApprovalCommand(cmd *cobra.Command, deps commandDeps, run func(toolA
 	if err != nil {
 		return err
 	}
+	cmd.SetContext(withClientAgentShell(cmd.Context(), deps))
 	if err := run(client); err != nil {
 		return writeToolCommandError(cmd, err)
 	}
@@ -43,6 +45,7 @@ func runToolInvocationCommand(
 	if err != nil {
 		return err
 	}
+	cmd.SetContext(withClientAgentShell(cmd.Context(), deps))
 	if err := run(client); err != nil {
 		return writeToolCommandError(cmd, err)
 	}

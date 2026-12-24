@@ -58,7 +58,7 @@ func foldNotes(
 		}
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT m.seq FROM messages m WHERE "+panelMessageWhere+
-		" AND NOT "+highlightSQL+" AND m.seq >= ?11 AND m.seq <= ?12 ORDER BY m.seq", append(scope, first, last)...)
+		" AND NOT "+highlightSQL+" AND m.seq >= ?12 AND m.seq <= ?13 ORDER BY m.seq", append(scope, first, last)...)
 	if err != nil {
 		return nil, fmt.Errorf("read notes between highlights: %w", err)
 	}
@@ -84,10 +84,10 @@ func foldNotes(
 }
 
 func labelFolds(items []contracts.PanelItem, id string, q *panelMessageQuery) {
-	var authors []string
+	var members []string
 	for _, filter := range q.filters {
 		if name, ok := strings.CutPrefix(filter, memberFilterPrefix); ok {
-			authors = append(authors, name)
+			members = append(members, name)
 		}
 	}
 	for i := range items {
@@ -97,7 +97,7 @@ func labelFolds(items []contracts.PanelItem, id string, q *panelMessageQuery) {
 		}
 		first, last := strconv.FormatInt(item.First, 10), strconv.FormatInt(item.Last, 10)
 		item.Key = "fold-" + first
-		item.Part = panelPartRef(partKindNotes, id, append([]string{first, last}, authors...)...)
+		item.Part = panelPartRef(partKindNotes, id, append([]string{first, last}, members...)...)
 		item.Text = q.locale.text("swarm_one_note")
 		if item.Count > 1 {
 			item.Text = q.locale.format("swarm_note_count", map[string]any{paramCount: item.Count})

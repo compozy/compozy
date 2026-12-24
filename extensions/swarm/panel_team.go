@@ -2,6 +2,7 @@ package swarm
 
 import (
 	"cmp"
+	"context"
 	"slices"
 	"strconv"
 	"time"
@@ -19,6 +20,11 @@ const (
 	roleLeft    = "left"
 	roleKept    = "kept"
 	roleLimits  = "limits"
+	// The header has these two blocks.
+	roleUsage    = "usage"
+	roleDelivery = "delivery"
+
+	overviewTokens = "overview-tokens"
 )
 
 // Status words of a row in the team presentation. internal/extensionprotocol has the contract text.
@@ -48,7 +54,7 @@ func (r *panelRoster) overview(attention swarmAttention, captures *contracts.Pan
 	}
 	blocks = append(blocks, taskProgress(&r.statusResult))
 	blocks = append(blocks, r.overviewTeam()...)
-	if tiles := overviewTiles(&r.statusResult, images); len(tiles) > 0 {
+	if tiles := r.overviewTiles(images); len(tiles) > 0 {
 		blocks = append(blocks, panel.MetricGrid(contracts.PanelBlock{
 			ID: "overview-tiles", Role: roleTiles, Metrics: tiles,
 		}))
@@ -212,7 +218,8 @@ func (r *panelRoster) memberStatus(m memberSummary) string {
 		return memberClosed
 	case m.pending > 0 || m.Activity == "needs_operator":
 		return memberNeedsYou
-	case m.Activity == activityFailed, rateLimitedMember(m), m.Activity == activityStopped && m.OperatorStopped:
+	case m.Activity == activityFailed, rateLimitedMember(m),
+		m.Activity == activityStopped && (m.OperatorStopped || !reported && m.Cause.stoppedByCaller()):
 		return memberFailed
 	case m.Activity == activityWorking, m.Activity == "starting":
 		return memberWorking
@@ -227,9 +234,26 @@ func (r *panelRoster) memberStatus(m memberSummary) string {
 	}
 }
 
-func overviewTiles(r *statusResult, images int64) []contracts.PanelMetric {
+// overviewTiles has a metric only for a value that exists. A token limit shows before the first token report.
+func (r *panelRoster) overviewTiles(images int64) []contracts.PanelMetric {
 	var tiles []contracts.PanelMetric
-	if r.Usage.TotalTokens > 0 {
+	waiting := 0
+	for i := range r.Members {
+		if m := &r.Members[i]; m.Kind != roleLead && rosterVisible(*m) && r.memberStatus(*m) == memberWaiting {
+			waiting++
+		}
+	}
+	if waiting > 0 {
+		tile := panelMetric(r.locale.text("swarm_time_waiting"), waiting)
+		tile.ID = "waiting"
+		tiles = append(tiles, tile)
+	}
+	if work := r.run.Split.Work; work > 0 {
+		tile := panelMetric(r.locale.text("swarm_work_time"), work)
+		tile.ID, tile.Hint = "work_time", durationText(work)
+		tiles = append(tiles, tile)
+	}
+	if r.Usage.TotalTokens > 0 || r.Limits.SpendTokens != nil {
 		tile := panelMetric(r.locale.text("swarm_tokens_label"), r.Usage.TotalTokens)
 		tile.ID = "tokens"
 		tiles = append(tiles, tile)
@@ -240,6 +264,30 @@ func overviewTiles(r *statusResult, images int64) []contracts.PanelMetric {
 		tiles = append(tiles, tile)
 	}
 	return tiles
+}
+
+// overviewBlocks reads the images, and the tokens of each member when the run has ended.
+func (r *panelRoster) overviewBlocks(
+	ctx context.Context, db *swarmStore, in *panelReadInput, attention swarmAttention, byteBudget int,
+) ([]contracts.PanelBlock, error) {
+	captures, err := panelCaptures(ctx, db, r.SwarmID, in.selection.progressWindow, r.locale)
+	if err != nil {
+		return nil, err
+	}
+	blocks := r.overview(attention, &captures)
+	if r.State != stateFinished {
+		return blocks, nil
+	}
+	tokens, ok, err := r.tokensBlock(ctx, db, activityBudgetsOf(byteBudget).tokens)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		// Activity shows the same list with its own ID.
+		tokens.ID = overviewTokens
+		blocks = append(blocks, tokens)
+	}
+	return blocks, nil
 }
 
 func (r *statusResult) resultBlocks() []contracts.PanelBlock {

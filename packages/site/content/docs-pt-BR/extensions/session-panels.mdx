@@ -119,6 +119,7 @@ A solicitação de abertura inclui a anotação da sessão que o daemon registro
 - Quando o host anunciar `collection`, use `Append`, `Prepend` ou `ReplaceRange` para atualizar um feed com ID de bloco estável. Os limites do intervalo são inclusivos. `Collection` aceita o corpo de frame gerado para uma operação de lista ou feed. A atualização de lista se aplica a uma lista com um grupo.
 - Use `Reset(tree)` após um evento `resync` ou quando o host precisar da árvore completa.
 - As solicitações de leitura da fonte incluem `session_id`, `tab`, `after` e `limit`. Retorne uma árvore limitada com `more: true` se houver outra página. Em uma visualização aberta, trate o evento `range` do host e envie a janela solicitada. O handler também recebe os eventos `tab.select`, `filter`, `search`, `focus`, `replay`, `visibility` e `resync`.
+- O evento `tab.select` envia o ID da aba. Quando o operador abre uma mensagem de uma aba com `deferred: true`, o evento também traz `{ref}` com o número da mensagem em texto. Responda com a aba, a página dessa mensagem e `focus: {tab, ref}`.
 - Declare a permissão `view/patch` para atualizações ao vivo. O host valida os frames antes da entrega. Limite cada frame a 256 KiB e cada janela de feed ou lista a 200 itens. Um painel aceita até 1.500 blocos e oito abas. Uma sessão de visualização entrega até dez frames comuns por segundo. Se uma publicação chegar antes da hora, ela aguarda a próxima vaga. Antes da entrega, o host confere a revisão atual da sessão. Uma árvore completa em resposta a `resync` pode chegar imediatamente.
 - Declare `panels/badge` em `permissions.requires` para atualizar o indicador do painel da extensão. Essa permissão aparece em Painéis na tela de consentimento da extensão.
 
@@ -250,6 +251,7 @@ Cada bloco tem um `role` que indica a finalidade dele. O host web encontra o blo
 | `overview` | `tiles`      | `metric_grid`            | Não         | Métricas com os IDs `waiting`, `work_time`, `tokens` e `images`                                              |
 | `overview` | `run`        | `timeline`               | Não         | `lanes`, `spans`, `range`                                                                                    |
 | `overview` | `time_split` | `progress`               | Não         | `segments` com os IDs `work`, `waiting` e `idle`, em milissegundos                                           |
+| `overview` | `tokens`     | `list`                   | Não         | Linhas de uma execução finalizada: `id`, `title` (membro), `group`, `model`, `status`, `code`, `tokens`      |
 | `overview` | `waits`      | `graph`                  | Não         | `nodes`, `edges` com `from`, `to`, `since`, `ref`                                                            |
 | `overview` | `summary`    | `text`                   | Não         | `text`, `truncated`, `part`                                                                                  |
 | `overview` | `left`       | `list`                   | Não         | Linhas: `id`, `title`, `subtitle`, `handled`, `actions`                                                      |
@@ -258,14 +260,23 @@ Cada bloco tem um `role` que indica a finalidade dele. O host web encontra o blo
 | `overview` | `limits`     | `form`                   | Não         | Os campos do bloco                                                                                           |
 | `activity` | `entries`    | `timeline`               | Sim         | `lanes`, `range`, `part`, `next`, `spans` para os turnos e `marks` para as mensagens                         |
 | `activity` | `pairs`      | `graph`                  | Não         | `nodes`, `edges` com `from`, `to`, `weight`                                                                  |
-| `activity` | `tokens`     | `list`                   | Não         | Linhas: `id`, `group`, `model`, `status`, `tokens`                                                           |
+| `activity` | `tokens`     | `list`                   | Não         | Linhas: `id`, `title` (membro), `group`, `model`, `status`, `code`, `tokens`                                 |
 | `messages` | `feed`       | `feed`                   | Sim         | `id`, `window`, itens com `number`, `time`, `author`, `kind`, `to`, `reply_to`, `headline`, `receipts`       |
 | `messages` | `composer`   | `composer`               | Não         | Os campos do bloco                                                                                           |
 | `members`  | `team`       | `list`                   | Sim         | Os campos de `team` em `overview`, além de `subtitle`, `parent`, `waiting_for`, `cause`, `tokens`, `actions` |
 | `members`  | `run`        | `timeline`               | Não         | Como em `overview`                                                                                           |
 | `members`  | `waits`      | `graph`                  | Não         | Como em `overview`                                                                                           |
 
-O bloco `header` fornece o título, `state.code`, `started_at`, `ended_at`, `outcome`, `proof`, `links` e a frase de estado em `text`.
+O bloco `header` fornece o título, `state.code`, `started_at`, `ended_at`, `outcome`, `proof`, `links` e a frase de estado em `text`. A visualização de equipe também lê dois blocos opcionais em `header.blocks`:
+
+- `usage` é um bloco `text` ou `progress` com os tokens usados. Defina `complete` como `false` quando um membro não tiver relatório de tokens. Com um limite de tokens, use `progress` e coloque o limite em `total`.
+- `delivery` é um bloco `text` para notificações perdidas ou recusadas. A visualização lê o texto curto de `spans` e a explicação de `hint`.
+
+Alguns valores da tabela têm um significado fixo:
+
+- `tiles`: o valor de `work_time` está em milissegundos. Coloque o mesmo tempo como texto em `hint`. Quando houver um limite de tokens, envie `tokens` também com o valor 0.
+- `tokens`: uma linha pode ter o `code` `unassigned` ou `unreported`. `unassigned` contém os tokens de um membro que nenhum turno informou. `unreported` é um membro sem relatório de tokens, e a linha dele não tem `tokens`.
+- `entries`: defina o `status` de uma raia apenas para um membro que saiu. Use `finished` quando o membro entregou o relatório da tarefa e `left` quando não entregou.
 
 Uma aba usa a visualização de equipe quando tem todos os blocos obrigatórios. Se faltar algum, essa aba usa os blocos padrão e as outras não mudam. A visualização de equipe ignora um `role` desconhecido.
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"time"
 
@@ -124,20 +125,17 @@ func readSwarmUsage(ctx context.Context, c call, id string) (usageCheck, error) 
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, usageHostTimeout)
 	defer cancel()
-	turns, err := unreportedTurns(ctx, c.db, id)
+	pages, err := unreportedTurns(ctx, c.db, id)
 	if err != nil {
 		return usageCheck{started: started}, err
 	}
-	var summary contracts.SessionsUsageSummaryResult
-	err = c.host.Request(ctx, sdk.HostAPIMethodSessionsUsageSummary, contracts.SessionsUsageSummaryParams{
-		WorkspaceID: c.workspace, Annotation: contracts.SessionAnnotationFilter{Namespace: Name, Key: id},
-		Turns: turns,
-	}, &summary)
+	summary, err := requestUsage(ctx, c, id, nil, pages[0])
 	if err != nil {
 		return usageCheck{started: started}, err
 	}
-	if err := storeTurnUsage(ctx, c.db, id, summary.Turns); err != nil {
-		return usageCheck{started: started}, err
+	// The first answer has the usage of all the sessions. The spend limit does not depend on the older turns.
+	if err := requestOlderTurns(ctx, c, id, nil, pages); err != nil {
+		slog.WarnContext(ctx, "Could not read the tokens of all Swarm turns", "swarm_id", id, "error", err)
 	}
 	baselines, err := readUsageBaselines(ctx, c.db, id)
 	if err != nil {

@@ -100,6 +100,7 @@ function renderTrace(initial = member) {
   });
   return {
     result: view.result,
+    close: view.unmount,
     select: (session: SessionPayload, nextComputer = "local", nextProfile = "default") => {
       computer = nextComputer;
       profile = nextProfile;
@@ -225,5 +226,47 @@ describe("session trace cache", () => {
     act(() => result.current.refresh());
     await waitFor(() => expect(result.current.unavailable).toBe(true));
     expect(result.current.trace).toBeUndefined();
+  });
+
+  it("Should keep the trace through a failed read and remove it after a refusal [UT-056]", async () => {
+    read
+      .mockResolvedValueOnce(page([turn("turn-1", 1, [call("private", 2)])]))
+      .mockRejectedValueOnce(new TypeError("Network error"))
+      .mockRejectedValueOnce(new SessionApiError("Forbidden", 403));
+    const { result } = renderTrace();
+    await waitFor(() => expect(callIds(result.current.trace)).toEqual(["private"]));
+
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.error).toBe(true));
+    expect(result.current.unavailable).toBe(false);
+    expect(callIds(result.current.trace)).toEqual(["private"]);
+
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.unavailable).toBe(true));
+    expect(result.current.trace).toBeUndefined();
+  });
+
+  it("Should abort the read of a member that is not open anymore [UT-056]", async () => {
+    // The request answers an abort as `fetch` does, so it also leaves the read queue.
+    read.mockImplementation(
+      (_workspace, _session, _query, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+        })
+    );
+    const { result, select, close } = renderTrace();
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    const first = read.mock.calls[0]?.[3];
+
+    select({ ...member, id: "sess-qa" });
+    await waitFor(() => expect(first?.aborted).toBe(true));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    const second = read.mock.calls[1]?.[3];
+    expect(read.mock.calls[1]?.[1]).toBe("sess-qa");
+    expect(second?.aborted).toBe(false);
+    expect(result.current.trace).toBeUndefined();
+
+    close();
+    await waitFor(() => expect(second?.aborted).toBe(true));
   });
 });

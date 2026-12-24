@@ -93,6 +93,19 @@ const traceTurnsWithCalls = `SELECT w.value FROM json_each(?) AS w WHERE EXISTS 
     AND e.type IN ('tool_call', 'tool_result') AND e.archived = 0
 )`
 
+// traceTurnsInRange finds the turns that announced a call in a time range. A call starts at its first
+// tool_call event. A call without one starts at its first tool_result event, and the type order puts it last.
+const traceTurnsInRange = `SELECT DISTINCT turn_id
+FROM (
+  SELECT t.turn_id, e.timestamp,
+    ROW_NUMBER() OVER (PARTITION BY t.turn_id, ` + traceToolKey + ` ORDER BY e.type, e.sequence) AS place
+  FROM json_each(?) AS w
+  CROSS JOIN transcript_entries AS t ON t.kind = 'assistant' AND t.turn_id = w.value
+  CROSS JOIN events AS e ON e.transcript_entry_key = t.entry_key
+  WHERE e.type IN ('tool_call', 'tool_result') AND e.archived = 0
+)
+WHERE place = 1 AND timestamp >= ? AND (? = '' OR timestamp < ?)`
+
 // SQLite takes the timestamp from the row that has the minimum sequence.
 const traceTurnStarts = `SELECT e.turn_id, MIN(e.sequence), e.timestamp
 FROM json_each(?) AS w CROSS JOIN events AS e INDEXED BY idx_events_turn ON e.turn_id = w.value
@@ -231,16 +244,34 @@ func (r *traceReader) openCalls(ctx context.Context, turns []string) ([]traceKey
 }
 
 func (r *traceReader) turnsWithCalls(ctx context.Context, turns []string) (map[string]bool, error) {
-	owners := make(map[string]bool, len(turns))
-	err := r.eachTurn(ctx, "trace turns", traceTurnsWithCalls, turns, func(rows *sql.Rows) error {
+	return r.matchingTurns(ctx, "trace turns", traceTurnsWithCalls, turns)
+}
+
+// turnsInRange returns the turns that have a call in the time range of the query.
+func (r *traceReader) turnsInRange(ctx context.Context, turns []string) (map[string]bool, error) {
+	var since, until string
+	if !r.query.Since.IsZero() {
+		since = store.FormatTimestamp(r.query.Since)
+	}
+	if !r.query.Until.IsZero() {
+		until = store.FormatTimestamp(r.query.Until)
+	}
+	return r.matchingTurns(ctx, "trace turns in range", traceTurnsInRange, turns, since, until, until)
+}
+
+func (r *traceReader) matchingTurns(
+	ctx context.Context, label, query string, turns []string, args ...any,
+) (map[string]bool, error) {
+	found := make(map[string]bool, len(turns))
+	err := r.eachTurn(ctx, label, query, turns, func(rows *sql.Rows) error {
 		var turn string
 		if err := rows.Scan(&turn); err != nil {
 			return err
 		}
-		owners[turn] = true
+		found[turn] = true
 		return nil
-	})
-	return owners, err
+	}, args...)
+	return found, err
 }
 
 type traceStart struct {
@@ -316,7 +347,7 @@ func (r *traceReader) turnFacts(
 }
 
 func (r *traceReader) eachTurn(
-	ctx context.Context, label, query string, turns []string, scan func(*sql.Rows) error,
+	ctx context.Context, label, query string, turns []string, scan func(*sql.Rows) error, args ...any,
 ) error {
 	if len(turns) == 0 {
 		return nil
@@ -325,7 +356,7 @@ func (r *traceReader) eachTurn(
 	if err != nil {
 		return fmt.Errorf("store: encode %s: %w", label, err)
 	}
-	return r.each(ctx, label, query, scan, string(ids))
+	return r.each(ctx, label, query, scan, append([]any{string(ids)}, args...)...)
 }
 
 func (r *traceReader) each(

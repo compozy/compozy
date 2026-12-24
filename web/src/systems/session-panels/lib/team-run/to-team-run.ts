@@ -1,6 +1,7 @@
 /** The one mapper from the panel tree to the model that every team view reads. */
 import type { PanelAction, PanelBlock, PanelTab, PanelTree } from "../../types";
 import { toTeamActivity } from "./activity";
+import type { TeamDelivery, TeamUsage } from "./overview-types";
 import type {
   TeamActivity,
   TeamControls,
@@ -14,10 +15,10 @@ import type {
   TeamTabId,
   TeamTabInfo,
   TeamTasks,
-  TeamUsage,
 } from "./types";
 import {
   blockOf,
+  blocksOf,
   countOf,
   hasTeamBlocks,
   isTeamTabId,
@@ -242,6 +243,29 @@ function wireLimits(blocks: readonly PanelBlock[] | undefined) {
   return { members: value("live_members"), tokens: value("spend_tokens") };
 }
 
+const USAGE: ReadonlySet<string> = new Set(["text", "progress"]);
+
+/** The header has the limit also after the end, when the form of the limits is absent. */
+function wireUsage(
+  header: PanelBlock,
+  tokens: number | undefined,
+  limit: number | undefined
+): TeamUsage | undefined {
+  if (tokens === undefined) return undefined;
+  const block = blocksOf(header.blocks, "usage", USAGE)[0];
+  return {
+    tokens,
+    limit: limit ?? block?.total ?? null,
+    partial: block?.complete === false || undefined,
+  };
+}
+
+function wireDelivery(header: PanelBlock): TeamDelivery | undefined {
+  const block = blockOf(header.blocks, "delivery", "text");
+  const text = block?.text || (block?.spans ?? []).map(span => span.text ?? "").join("");
+  return text ? { text, detail: block?.hint || undefined } : undefined;
+}
+
 /** `null` for a tree without the hint. The IDs of the tabs never select the team views. */
 export function toTeamRun(tree: PanelTree, options: ToTeamRunOptions = {}): TeamRun | null {
   const { header } = tree;
@@ -258,9 +282,6 @@ export function toTeamRun(tree: PanelTree, options: ToTeamRunOptions = {}): Team
   const finished = state.state === "finished";
   const overview = wireOverview(blocks.overview, members);
   const limits = wireLimits(blocks.overview);
-  const tokens = overview?.tiles.tokens;
-  const usage: TeamUsage | undefined =
-    tokens === undefined ? undefined : { tokens, limit: limits.tokens ?? null };
   const history = header.filters ?? [];
   return {
     id: header.id ?? "",
@@ -274,7 +295,8 @@ export function toTeamRun(tree: PanelTree, options: ToTeamRunOptions = {}): Team
     groups,
     members,
     attention: finished ? [] : wireAttention(blocks.overview, members),
-    usage,
+    usage: wireUsage(header, overview?.tiles.tokens, limits.tokens),
+    delivery: wireDelivery(header),
     memberLimit: limits.members,
     controls: wireControls(header),
     earlier:
@@ -285,7 +307,11 @@ export function toTeamRun(tree: PanelTree, options: ToTeamRunOptions = {}): Team
     tabs: wire.tabs,
     overview,
     activity: wireActivity(tree, blocks.activity, context),
-    conversation: wireConversation(blockOf(blocks.messages, "feed", "feed"), context),
+    conversation: wireConversation(
+      blockOf(blocks.messages, "feed", "feed"),
+      context,
+      blockOf(blocks.messages, "composer", "composer")
+    ),
     team: blocks.members && {
       run: wireRun(blocks.members, members),
       waits: wireWaits(blocks.members),

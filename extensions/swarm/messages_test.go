@@ -697,6 +697,29 @@ func TestMessageReceipts(t *testing.T) {
 	t.Parallel()
 	t.Run("Should derive the state from the read and the newest notification [UT-014]", testReceiptStates)
 	t.Run("Should follow a message through reads, a pause and a refused attempt [IT-018]", testReceiptJourney)
+	t.Run("Should record a read after the swarm finished", testReceiptAfterFinish)
+}
+
+func testReceiptAfterFinish(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	message := requirePost(t, operatorCall(c, "sess-lead"), postInput{Text: "@lead @api Last", RequestID: "last"})
+	applySQL(t, c.db, "UPDATE swarms SET state = 'finished', finished_at = '2030-01-01T00:00:00.000Z' WHERE id = ?", id)
+	applySQL(t, c.db, "UPDATE members SET state = 'retired' WHERE swarm_id = ?", id)
+	unread := messageReceipt{Name: "api", State: receiptNotDelivered}
+	requireReceipts(t, c, id, message.Seq, messageReceipt{Name: roleLead, State: receiptNotDelivered}, unread)
+
+	cursor := number(t, c.db, "SELECT read_seq FROM members WHERE swarm_id = ? AND name = 'lead'", id)
+	if page, err := read(t.Context(), c, readInput{Seq: &message.Seq}); err != nil || len(page.Messages) != 1 {
+		t.Fatalf("read after the end = %+v, %v", page, err)
+	}
+	requireReceipts(t, c, id, message.Seq, messageReceipt{Name: roleLead, State: receiptRead}, unread)
+	if _, err := read(t.Context(), c, readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := number(t, c.db, "SELECT read_seq FROM members WHERE swarm_id = ? AND name = 'lead'", id); got != cursor {
+		t.Fatalf("a read after the end moved the cursor from %d to %d", cursor, got)
+	}
 }
 
 func requireReceipts(t *testing.T, c call, id string, seq int, want ...messageReceipt) {

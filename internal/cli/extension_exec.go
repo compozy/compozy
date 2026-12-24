@@ -90,7 +90,8 @@ func newExtensionExecCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			response, err := client.InvokeTool(cmd.Context(), toolID.String(), ToolInvokeRequest{
+			ctx := withClientAgentShell(cmd.Context(), deps)
+			response, err := client.InvokeTool(ctx, toolID.String(), ToolInvokeRequest{
 				WorkspaceID:   workspaceID,
 				SessionID:     strings.TrimSpace(host.session),
 				AgentName:     strings.TrimSpace(host.agent),

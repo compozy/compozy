@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -61,6 +62,12 @@ func testPanelActivityPages(t *testing.T) {
 			t.Fatal("the pages do not end")
 		}
 		cursor = part.Next
+	}
+	reported := memberNode(&statusResult{State: stateOpen}, &memberSummary{
+		Name: "gone", State: stateRetired, Assignment: &assignment{State: taskFinished},
+	})
+	if reported.Status != memberFinished {
+		t.Fatalf("lane of a member that reported and left = %+v", reported)
 	}
 	if len(seen) != 620 {
 		t.Fatalf("the pages have %d entries, want 620", len(seen))
@@ -287,5 +294,69 @@ func testPanelTurnTokens(t *testing.T) {
 		"api model-a 30", "api Unknown model 20", "lead Unknown model 10", "lead Not assigned to a turn 5",
 	}; !slices.Equal(rows, want) {
 		t.Fatalf("token rows = %q, want %q", rows, want)
+	}
+}
+
+func testOldTurnTokens(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{stateOpen, stateFinished} {
+		_, c, id, host := reconciliationFixture(t)
+		applySQL(t, c.db, "UPDATE swarms SET created_at = '2026-12-09T20:00:00.000Z' WHERE id = ?", id)
+		applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (0) UNION ALL SELECT i+1 FROM n WHERE i < 200)
+			INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at, end_reason)
+			SELECT ?, 'lead', printf('turn-%03d', i), '2026-12-09T20:00:00Z',
+				strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-09 20:01:00', '+'||i||' seconds'), 'done' FROM n`, id)
+		if state == stateFinished {
+			applySQL(t, c.db, `UPDATE swarms SET state = 'finished', finished_at = '2026-12-09T21:00:00.000Z'
+				WHERE id = ?`, id)
+		}
+		failOlder := true
+		host.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+			if method != sdk.HostAPIMethodSessionsUsageSummary {
+				return false, nil
+			}
+			var asked []string
+			for _, turns := range in.(contracts.SessionsUsageSummaryParams).Turns {
+				asked = append(asked, turns.TurnIDs...)
+			}
+			if len(asked) > usageTurnLimit {
+				t.Errorf("one call of the %s swarm has %d turns", state, len(asked))
+			}
+			result := out.(*contracts.SessionsUsageSummaryResult)
+			result.Complete = true
+			result.Sessions = []contracts.SessionUsageRow{
+				{SessionID: "sess-lead", Usage: contracts.SessionUsage{TotalTokens: new(int64(15))}},
+			}
+			if slices.Contains(asked, "turn-000") {
+				if failOlder {
+					return true, errInterrupted
+				}
+				result.Turns = []contracts.SessionTurnUsage{
+					{SessionID: "sess-lead", TurnID: "turn-000", TotalTokens: 15},
+				}
+			}
+			return true, nil
+		}
+		check := func(at time.Time) {
+			if state == stateFinished {
+				if err := backfillFinishedUsage(t.Context(), c, at); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if usage, err := readSwarmUsage(t.Context(), c, id); err != nil || usage.totalTokens != 15 {
+				t.Fatalf("usage of the open swarm = %+v, %v", usage, err)
+			}
+		}
+		at := time.Unix(500, 0)
+		check(at)
+		if number(t, c.db, "SELECT usage_finalized FROM swarms WHERE id = ?", id) != 0 {
+			t.Fatal("a failed page of turns ended the checks of the usage")
+		}
+		failOlder = false
+		check(at.Add(usageRetryCap))
+		if number(t, c.db, "SELECT COALESCE(SUM(total_tokens), 0) FROM turn_spans WHERE swarm_id = ?", id) != 15 {
+			t.Fatalf("the oldest turn of the %s swarm has no tokens", state)
+		}
 	}
 }

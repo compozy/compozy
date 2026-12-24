@@ -1,0 +1,518 @@
+{
+    "version": 2,
+    "agents": [
+        {
+            "name": "swarm-team-lead",
+            "provider": "claude",
+            "permissions": "approve-all",
+            "prompt": "Lead the scripted browser swarm.",
+            "turns": [
+                {
+                    "name": "start-team",
+                    "match": {
+                        "raw_user_text_contains": "Build the media library"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__start",
+                            "tool_call_id": "start-team",
+                            "raw_input": {
+                                "objective": "Build the media library",
+                                "request_id": "e2e-008-start"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__plan",
+                            "tool_call_id": "plan-team",
+                            "raw_input": {
+                                "title": "Media library",
+                                "groups": [
+                                    {
+                                        "name": "research",
+                                        "title": "Research",
+                                        "kind": "research"
+                                    },
+                                    {
+                                        "name": "server",
+                                        "title": "Server",
+                                        "kind": "build"
+                                    },
+                                    {
+                                        "name": "web",
+                                        "title": "Web panel",
+                                        "kind": "build"
+                                    },
+                                    {
+                                        "name": "mobile",
+                                        "title": "Phone app",
+                                        "kind": "mobile"
+                                    },
+                                    {
+                                        "name": "docs",
+                                        "title": "Guides",
+                                        "kind": "docs"
+                                    },
+                                    {
+                                        "name": "checks",
+                                        "title": "Checks",
+                                        "kind": "check"
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__limits",
+                            "tool_call_id": "limits-team",
+                            "raw_input": {
+                                "live_members": 26
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-ref-stream",
+                            "raw_input": {
+                                "name": "ref-stream",
+                                "group": "research",
+                                "assignment": "Media library: part of ref-stream",
+                                "brief": "Report this part when it is ready.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-ref-stream"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-ref-journal",
+                            "raw_input": {
+                                "name": "ref-journal",
+                                "group": "research",
+                                "assignment": "Media library: part of ref-journal",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-ref-journal"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-ref-panels",
+                            "raw_input": {
+                                "name": "ref-panels",
+                                "group": "research",
+                                "assignment": "Media library: part of ref-panels",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-ref-panels"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-ref-synara-agent",
+                            "raw_input": {
+                                "name": "ref-synara-agent",
+                                "group": "research",
+                                "assignment": "Media library: part of ref-synara-agent",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-ref-synara-agent"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-s1-stream",
+                            "raw_input": {
+                                "name": "s1-stream",
+                                "group": "server",
+                                "assignment": "Media library: part of s1-stream",
+                                "brief": "Report this part when it is ready.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-s1-stream"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-s2-journal",
+                            "raw_input": {
+                                "name": "s2-journal",
+                                "group": "server",
+                                "assignment": "Media library: part of s2-journal",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-s2-journal"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-s3-queue",
+                            "raw_input": {
+                                "name": "s3-queue",
+                                "group": "server",
+                                "assignment": "Media library: part of s3-queue",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-s3-queue"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-s4-media-journal",
+                            "raw_input": {
+                                "name": "s4-media-journal",
+                                "group": "server",
+                                "assignment": "Media library: part of s4-media-journal",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-s4-media-journal"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-s5-exports",
+                            "raw_input": {
+                                "name": "s5-exports",
+                                "group": "server",
+                                "assignment": "Media library: part of s5-exports",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-s5-exports"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-w1-timeline",
+                            "raw_input": {
+                                "name": "w1-timeline",
+                                "group": "web",
+                                "assignment": "Media library: part of w1-timeline",
+                                "brief": "Report this part when it is ready.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-w1-timeline"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-w2-player",
+                            "raw_input": {
+                                "name": "w2-player",
+                                "group": "web",
+                                "assignment": "Media library: part of w2-player",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-w2-player"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-w3-downloads",
+                            "raw_input": {
+                                "name": "w3-downloads",
+                                "group": "web",
+                                "assignment": "Media library: part of w3-downloads",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-w3-downloads"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-w4-settings",
+                            "raw_input": {
+                                "name": "w4-settings",
+                                "group": "web",
+                                "assignment": "Media library: part of w4-settings",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-w4-settings"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-w5-search",
+                            "raw_input": {
+                                "name": "w5-search",
+                                "group": "web",
+                                "assignment": "Media library: part of w5-search",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-w5-search"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-m1-player",
+                            "raw_input": {
+                                "name": "m1-player",
+                                "group": "mobile",
+                                "assignment": "Media library: part of m1-player",
+                                "brief": "Report this part when it is ready.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-m1-player"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-m2-downloads",
+                            "raw_input": {
+                                "name": "m2-downloads",
+                                "group": "mobile",
+                                "assignment": "Media library: part of m2-downloads",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-m2-downloads"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-m3-offline",
+                            "raw_input": {
+                                "name": "m3-offline",
+                                "group": "mobile",
+                                "assignment": "Media library: part of m3-offline",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-m3-offline"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-m4-links",
+                            "raw_input": {
+                                "name": "m4-links",
+                                "group": "mobile",
+                                "assignment": "Media library: part of m4-links",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-m4-links"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-d1-guide",
+                            "raw_input": {
+                                "name": "d1-guide",
+                                "group": "docs",
+                                "assignment": "Media library: part of d1-guide",
+                                "brief": "Report this part when it is ready.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-d1-guide"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-d2-reference",
+                            "raw_input": {
+                                "name": "d2-reference",
+                                "group": "docs",
+                                "assignment": "Media library: part of d2-reference",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-d2-reference"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-d3-changelog",
+                            "raw_input": {
+                                "name": "d3-changelog",
+                                "group": "docs",
+                                "assignment": "Media library: part of d3-changelog",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-d3-changelog"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-d4-examples",
+                            "raw_input": {
+                                "name": "d4-examples",
+                                "group": "docs",
+                                "assignment": "Media library: part of d4-examples",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-d4-examples"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-c1-unit",
+                            "raw_input": {
+                                "name": "c1-unit",
+                                "group": "checks",
+                                "assignment": "Media library: part of c1-unit",
+                                "brief": "Report this part when it is ready.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-c1-unit"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-c2-browser",
+                            "raw_input": {
+                                "name": "c2-browser",
+                                "group": "checks",
+                                "assignment": "Media library: part of c2-browser",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-c2-browser"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-c3-load",
+                            "raw_input": {
+                                "name": "c3-load",
+                                "group": "checks",
+                                "assignment": "Media library: part of c3-load",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-c3-load"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "add-c4-upgrade",
+                            "raw_input": {
+                                "name": "c4-upgrade",
+                                "group": "checks",
+                                "assignment": "Media library: part of c4-upgrade",
+                                "brief": "Work on this part until the operator stops it.",
+                                "workspace": "shared",
+                                "agent": "swarm-team-member",
+                                "request_id": "e2e-008-add-c4-upgrade"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["The team has 26 members."]
+                        }
+                    ]
+                },
+                {
+                    "name": "swarm-notice",
+                    "match": {
+                        "raw_user_text_contains": "[swarm "
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "chunks": ["I read the reports when the parts are ready."]
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "swarm-team-member",
+            "provider": "claude",
+            "permissions": "approve-all",
+            "prompt": "Work on the swarm assignment.",
+            "turns": [
+                {
+                    "name": "work",
+                    "match": {
+                        "raw_user_text_contains": "Work on this part until the operator stops it."
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Working on this part."]
+                        },
+                        {
+                            "kind": "driver_control",
+                            "driver_control": {
+                                "action": "block_until_cancel"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "report",
+                    "match": {
+                        "raw_user_text_contains": "Report this part when it is ready."
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__done",
+                            "tool_call_id": "report-part",
+                            "raw_input": {
+                                "summary": "This part is ready.",
+                                "headline": "This part is ready",
+                                "request_id": "e2e-008-done"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Reported."]
+                        }
+                    ]
+                },
+                {
+                    "name": "swarm-notice",
+                    "match": {
+                        "raw_user_text_contains": "[swarm "
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "chunks": ["I read the reports when the parts are ready."]
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

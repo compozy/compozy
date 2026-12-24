@@ -208,8 +208,7 @@ func pixInvestigationTurns() []map[string]any {
 			"inspect-routes",
 			trafficBrief,
 			pixEvidence("route-windows", "Inspect five-minute route windows", "09:15,Serra,2000,96,2410"),
-			pixDone(pixTraffic, "Serra p95 rose to 2,410 ms. Keep its weight at zero. Costa stayed below the 1% stop "+
-				"line in all four windows.",
+			pixDone(pixTraffic, pixTrafficReport,
 				pixCapture(
 					"route-incident",
 					pixRouteSeries,

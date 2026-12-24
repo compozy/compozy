@@ -44,6 +44,19 @@ func parseActivityCursor(cursor string) (activityKey, error) {
 	return key, nil
 }
 
+// requireActivityKey refuses a key that no entry of the swarm has. A key of an earlier page always has one.
+func requireActivityKey(ctx context.Context, q rowQuery, id string, key activityKey) error {
+	var found bool
+	if err := q.QueryRowContext(ctx, activityKeysSQL+`SELECT 1 FROM keys WHERE (at, kind, id) = (?2, ?3, ?4))
+		SELECT EXISTS (SELECT 1 FROM page)`, id, key.at, key.kind, key.id).Scan(&found); err != nil {
+		return fmt.Errorf("swarm %s: find the activity cursor: %w", id, err)
+	}
+	if !found {
+		return wrongPartCursor()
+	}
+	return nil
+}
+
 // activityEntry is one turn as a span, or one message as a mark.
 type activityEntry struct {
 	key  activityKey

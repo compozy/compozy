@@ -16,7 +16,7 @@ const (
 	roleFeed         = "feed"
 	roleComposer     = "composer"
 	panelFeedLimit   = 200
-	// memberFilterPrefix is before the name of the author in a filter.
+	// memberFilterPrefix is before the name of a member in a filter. It finds the messages from or to that member.
 	memberFilterPrefix = roleMember + ":"
 )
 

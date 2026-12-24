@@ -4,8 +4,9 @@
 // The real panel body, navigation and mappers run. Session reads are replaced at their I/O boundary.
 import { UIProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
@@ -19,14 +20,18 @@ import type {
 import { fetchSessionTrace } from "../adapters/session-trace-api";
 import { TeamPanel } from "../components/team/team-panel";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
+import { TeamPartsContext } from "../contexts/team-parts-context";
 import { useTeamNav } from "../hooks/use-team-nav";
-import type { TeamRun } from "../lib/team-run/types";
+import type { TeamRun, TeamTabId } from "../lib/team-run/types";
 import { CLOSED_RUN } from "../mocks/team-run/closed-run";
 import { HELPERS_RUN } from "../mocks/team-run/helpers-run";
 import { fixtureHost } from "../mocks/team-run/host";
 import { memberActions, memberSession } from "../mocks/team-run/member-details";
 import { TEAM_NOW } from "../mocks/team-run/members";
 import { STOPPED_RUN, WORKING_RUN } from "../mocks/team-run/runs";
+import { teamGroupOf, teamList } from "../mocks/team-run/tree";
+import { teamPartsLogic } from "../stores/team-parts-store";
+import type { PanelBlock } from "../types";
 
 interface SessionRead {
   data?: SessionPayload;
@@ -49,6 +54,10 @@ vi.mock("@/systems/session/hooks/use-sessions", async importOriginal => ({
   useSessionDetails: (ids: readonly string[]) => ids.map(readOf),
 }));
 
+vi.mock("@/systems/settings/hooks/use-settings-runtime-catalog", () => ({
+  useSettingsRuntimeCatalog: () => ({ providers: [], models: [], loading: false }),
+}));
+
 vi.mock("../adapters/session-trace-api", () => ({ fetchSessionTrace: vi.fn() }));
 
 vi.mock("@/systems/session/adapters/session-clarification-api", async importOriginal => ({
@@ -68,9 +77,15 @@ function seedSession(run: TeamRun, name: string, asks: SessionPendingInteraction
   io.sessions.set(data.id, { data, error: undefined, fetchStatus: "idle" });
 }
 
-function Panel({ run }: { run: TeamRun }) {
+type SelectTab = (tab: TeamTabId, item?: number) => void;
+
+function Panel({ run, onSelectTab }: { run: TeamRun; onSelectTab: SelectTab }) {
+  const [tab, setTab] = useState<TeamTabId>("members");
   const { nav, member, focus, closeMember } = useTeamNav({
-    selectTab: () => undefined,
+    selectTab: (next, item) => {
+      setTab(next);
+      onSelectTab(next, item);
+    },
     openSession: () => undefined,
   });
   return (
@@ -81,26 +96,43 @@ function Panel({ run }: { run: TeamRun }) {
       nav={nav}
       now={TEAM_NOW}
       run={run}
-      tab="members"
+      tab={tab}
     />
   );
 }
 
 function renderTeam(run: TeamRun, overrides: Partial<PanelBlockHost> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const parts = teamPartsLogic.createStore(undefined);
+  const selectTab = vi.fn<SelectTab>();
   render(
     <QueryClientProvider client={client}>
       <UIProvider reducedMotion="always" skipAnimations>
         <PanelBlockHostContext
           value={fixtureHost({ workspaceId: primarySessionFixture.workspace_id, ...overrides })}
         >
-          <Panel run={run} />
+          <TeamPartsContext value={parts}>
+            <Panel onSelectTab={selectTab} run={run} />
+          </TeamPartsContext>
         </PanelBlockHostContext>
       </UIProvider>
     </QueryClientProvider>
   );
   const groups = within(screen.getByRole("list", { name: "Team by group" }));
-  return { user: userEvent.setup(), groups };
+  return { user: userEvent.setup(), groups, parts, selectTab };
+}
+
+/** The run with a conversation that has no message yet, and with the field that writes to it. */
+function writableRun(run: TeamRun): TeamRun {
+  const composer: PanelBlock = {
+    type: "composer",
+    id: "composer",
+    role: "composer",
+    mentions: run.members.map(member => member.name),
+    submit: { field: "text", action: { id: "post", label: "Send", tool: "ext__swarm__post" } },
+  };
+  const conversation = { first: 0, last: 0, total: 0, hasEarlier: false };
+  return { ...run, conversation: { feedId: "feed", entries: [], composer, ...conversation } };
 }
 
 beforeEach(() => {
@@ -172,7 +204,7 @@ describe("member view [UT-054]", () => {
 
     const view = within(screen.getByTestId("team-member"));
     const needs = view.getByRole("region", { name: "Needs you" });
-    expect(await within(needs).findByText(QUESTION)).toBeVisible();
+    expect(await within(needs).findByRole("heading", { name: QUESTION })).toBeVisible();
     expect(view.getAllByRole("region")[0]).toBe(needs);
     expect(view.getByRole("region", { name: "What s2-native does now" })).toBeVisible();
   });
@@ -189,6 +221,96 @@ describe("member view [UT-054]", () => {
       STOPPED_RUN.attention[0]?.actions[0],
       expect.anything()
     );
+  });
+
+  it("Should save the model with the form that the program sends for the member", async () => {
+    const runAction = vi.fn(async () => true);
+    const runtime = { provider: "codex", model: "gpt-6-astra", reasoning_effort: "high" };
+    const form: PanelBlock = {
+      type: "form",
+      id: "set_runtime-s1-stream",
+      fields: [
+        { id: "runtime", label: "Model", type: "runtime", required: true, default: runtime },
+      ],
+      submit: {
+        action: {
+          id: "set_runtime-s1-stream",
+          label: "Save model",
+          tool: "ext__swarm__set_runtime",
+          input: { name: "s1-stream" },
+          fields: ["runtime"],
+        },
+      },
+    };
+    const { user, groups, parts } = renderTeam(WORKING_RUN, { runAction });
+    await user.click(groups.getByRole("button", { name: "s1-stream" }));
+    const view = within(screen.getByTestId("team-member"));
+    await user.click(view.getByRole("button", { name: /^Details/ }));
+    expect(view.queryByRole("button", { name: "Save model" })).not.toBeInTheDocument();
+
+    const ref = WORKING_RUN.members.find(member => member.name === "s1-stream")?.part ?? "";
+    const row = { id: "s1-stream", title: "s1-stream", status: "working", detail: [form] };
+    act(() => {
+      parts.trigger.treeArrived({
+        detail: { ref, blocks: [{ ...teamList(teamGroupOf("build", [row])), role: "member" }] },
+      });
+    });
+    await user.click(view.getByRole("button", { name: "Save model" }));
+    expect(runAction).toHaveBeenCalledExactlyOnceWith(form.submit?.action, { fields: { runtime } });
+  });
+
+  it("Should show the images of a message of the member, and open that message", async () => {
+    const { user, groups, parts, selectTab } = renderTeam(writableRun(WORKING_RUN));
+    await user.click(groups.getByRole("button", { name: "s1-stream" }));
+    const said = { kind: "message", author: "s1-stream", to: ["lead"] };
+    const feed: PanelBlock = {
+      type: "feed",
+      id: "member-messages",
+      role: "messages",
+      items: [
+        { ...said, number: 41, headline: "The stream starts" },
+        {
+          ...said,
+          number: 42,
+          headline: "The text is sharp now",
+          media: [{ asset: "sharp", caption: "Text on a Retina screen" }],
+        },
+      ],
+    };
+    const ref = WORKING_RUN.members.find(member => member.name === "s1-stream")?.part ?? "";
+    const row = { id: "s1-stream", title: "s1-stream", status: "working" };
+    act(() => {
+      parts.trigger.treeArrived({
+        detail: {
+          ref,
+          blocks: [{ ...teamList(teamGroupOf("build", [row])), role: "member" }, feed],
+        },
+      });
+    });
+
+    const view = within(screen.getByRole("region", { name: "What s1-stream said" }));
+    const [newest, first] = view.getAllByRole("listitem");
+    expect(
+      within(first as HTMLElement).queryByRole("button", { name: /^Open the image/ })
+    ).not.toBeInTheDocument();
+    await user.click(
+      within(newest as HTMLElement).getByRole("button", {
+        name: "Open the image Text on a Retina screen",
+      })
+    );
+    expect(selectTab).toHaveBeenCalledExactlyOnceWith("messages", 42);
+    expect(screen.queryByTestId("team-member")).not.toBeInTheDocument();
+  });
+
+  it("Should write to the member in Conversation from its view", async () => {
+    const { user, groups } = renderTeam(writableRun(WORKING_RUN));
+    await user.click(groups.getByRole("button", { name: "s1-stream" }));
+    await user.click(screen.getByRole("button", { name: "Message" }));
+
+    expect(screen.queryByTestId("team-member")).not.toBeInTheDocument();
+    const field = within(screen.getByTestId("team-composer")).getByRole("textbox");
+    expect(field).toHaveValue("@s1-stream ");
+    expect(field).toHaveFocus();
   });
 
   it("Should offer no live action for a member that left", async () => {
