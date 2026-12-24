@@ -1,7 +1,6 @@
 /** The route of one case: reads it, keeps the selection in the address, and shows every read state. */
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
-import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
@@ -11,6 +10,7 @@ import { WifiOff } from "@compozy/ui/icons";
 import { useDaemonConnectionStatus } from "@/systems/status";
 
 import { isCaseUnavailable } from "../adapters/cases-api";
+import { useCase } from "../hooks/use-case";
 import { useCaseAttempts } from "../hooks/use-case-attempts";
 import { useCaseStream } from "../hooks/use-case-stream";
 import { useCaseTopbar } from "../hooks/use-case-topbar";
@@ -19,7 +19,6 @@ import { useMinuteNow } from "../hooks/use-minute-now";
 import { useCaseMemory } from "../hooks/use-case-memory";
 import type { CaseDetailSearch, CaseListSearch } from "../lib/case-search";
 import { clock } from "../lib/format";
-import { caseOptions } from "../lib/query-options";
 import { rowOfSession } from "../lib/selectors";
 import { caseMemory } from "../lib/view-memory";
 import type { Case } from "../types";
@@ -102,8 +101,7 @@ export function CaseDetailPage({
   onBack: (list: CaseListSearch) => void;
 }) {
   const locale = useLocale();
-  // The key is the case alone: a later selection stays on the client and reads nothing.
-  const query = useQuery(caseOptions(id, search.attempt));
+  const { query, scopeKey } = useCase(id, search.attempt);
   const connection = useDaemonConnectionStatus();
   const { memory } = useCaseMemory();
   const back = () => onBack(memory.list);
@@ -147,5 +145,5 @@ export function CaseDetailPage({
   ) : connection === "connected" ? null : (
     <StaleNotice at={query.dataUpdatedAt} />
   );
-  return <LoadedCase data={data} notice={notice} search={search} />;
+  return <LoadedCase key={scopeKey} data={data} notice={notice} search={search} />;
 }

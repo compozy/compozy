@@ -7,6 +7,7 @@ import {
   defaultApiErrorMessage,
   requireResponseData,
 } from "@/lib/api-client";
+import type { ProfileMutationScopeParams, ProfileScopeParams } from "@/systems/profiles";
 
 import type {
   AttemptsPage,
@@ -31,7 +32,10 @@ export class CasesApiError extends Error {
 export const isCaseUnavailable = (error: unknown) =>
   error instanceof CasesApiError && error.status === 404;
 
-export interface CasesQuery {
+/** One profile, or the explicit aggregate. Without it the daemon reads the default profile. */
+export type CaseScope = ProfileScopeParams;
+
+export interface CaseFilters {
   q?: string;
   state?: string[];
   source?: string[];
@@ -44,6 +48,8 @@ export interface CasesQuery {
   cursor?: string;
   limit?: number;
 }
+
+export type CasesQuery = CaseFilters & CaseScope;
 
 /** One page of cases. The daemon searches, filters, orders, counts and pages before the cut. */
 export async function fetchCases(query: CasesQuery, signal?: AbortSignal): Promise<CasesPage> {
@@ -61,12 +67,13 @@ export async function fetchCases(query: CasesQuery, signal?: AbortSignal): Promi
 /** One case. `attemptId` brings that attempt into the first page of its step. */
 export async function fetchCase(
   id: string,
+  scope: CaseScope,
   attemptId: string | undefined,
   signal?: AbortSignal
 ): Promise<Case> {
   const fallback = m.cases_error_case({}, { locale: getLocale() });
   const { data, error, response } = await apiClient.GET("/api/cases/{id}", {
-    params: { path: { id }, query: attemptId ? { attempt_id: attemptId } : {} },
+    params: { path: { id }, query: { ...scope, ...(attemptId ? { attempt_id: attemptId } : {}) } },
     signal,
   });
   if (apiRequestFailed(response, error)) {
@@ -86,12 +93,13 @@ export interface AttemptsQuery {
 /** One page of the attempts of a step. */
 export async function fetchCaseAttempts(
   id: string,
+  scope: CaseScope,
   query: AttemptsQuery,
   signal?: AbortSignal
 ): Promise<AttemptsPage> {
   const fallback = m.cases_page_failed({}, { locale: getLocale() });
   const { data, error, response } = await apiClient.GET("/api/cases/{id}/attempts", {
-    params: { path: { id }, query },
+    params: { path: { id }, query: { ...query, ...scope } },
     signal,
   });
   if (apiRequestFailed(response, error)) {
@@ -110,12 +118,13 @@ export interface EventsQuery {
 /** One page of the events of a case, oldest first. The daemon filters and counts before the cut. */
 export async function fetchCaseEvents(
   id: string,
+  scope: CaseScope,
   query: EventsQuery,
   signal?: AbortSignal
 ): Promise<EventsPage> {
   const fallback = m.cases_events_failed({}, { locale: getLocale() });
   const { data, error, response } = await apiClient.GET("/api/cases/{id}/events", {
-    params: { path: { id }, query },
+    params: { path: { id }, query: { ...query, ...scope } },
     signal,
   });
   if (apiRequestFailed(response, error)) {
@@ -132,10 +141,14 @@ export interface Statement {
 }
 
 /** Records the result that the operator states. */
-export async function stateCaseOutcome(id: string, body: Statement): Promise<StatedResult> {
+export async function stateCaseOutcome(
+  id: string,
+  scope: ProfileMutationScopeParams,
+  body: Statement
+): Promise<StatedResult> {
   const fallback = m.cases_result_failed({}, { locale: getLocale() });
   const { data, error, response } = await apiClient.POST("/api/cases/{id}/outcome", {
-    params: { path: { id } },
+    params: { path: { id }, query: scope },
     body,
   });
   if (apiRequestFailed(response, error)) {
@@ -145,10 +158,14 @@ export async function stateCaseOutcome(id: string, body: Statement): Promise<Sta
 }
 
 /** Withdraws the statement made at `statedAt`. A newer one stays and comes back in the answer. */
-export async function withdrawCaseOutcome(id: string, statedAt?: string): Promise<WithdrawnResult> {
+export async function withdrawCaseOutcome(
+  id: string,
+  scope: ProfileMutationScopeParams,
+  statedAt?: string
+): Promise<WithdrawnResult> {
   const fallback = m.cases_result_withdraw_failed({}, { locale: getLocale() });
   const { data, error, response } = await apiClient.DELETE("/api/cases/{id}/outcome", {
-    params: { path: { id }, query: { stated_at: statedAt } },
+    params: { path: { id }, query: { ...scope, stated_at: statedAt } },
   });
   if (apiRequestFailed(response, error)) {
     throw new CasesApiError(defaultApiErrorMessage(fallback, response, error), response.status);

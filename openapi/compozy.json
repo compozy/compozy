@@ -6656,6 +6656,21 @@
             },
             "type": "array"
           },
+          "profile_color": {
+            "type": "string"
+          },
+          "profile_emoji": {
+            "type": "string"
+          },
+          "profile_icon": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "profile_name": {
+            "type": "string"
+          },
           "seen_again": {
             "oneOf": [
               {
@@ -7917,6 +7932,21 @@
               "$ref": "#/components/schemas/CasePeriod"
             },
             "type": "array"
+          },
+          "profile_color": {
+            "type": "string"
+          },
+          "profile_emoji": {
+            "type": "string"
+          },
+          "profile_icon": {
+            "type": "string"
+          },
+          "profile_id": {
+            "type": "string"
+          },
+          "profile_name": {
+            "type": "string"
           },
           "seen_again": {
             "oneOf": [

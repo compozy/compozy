@@ -48,6 +48,17 @@ func loadCaseSnapshot(ctx context.Context, q *sqlcgen.Queries, id string) (snaps
 		return snapshot, err
 	}
 	snapshot.Summary = caseSummary(row)
+	owner, err := q.GetCaseOwner(ctx, row.ProfileID)
+	if err != nil {
+		return snapshot, err
+	}
+	snapshot.Summary.Owner = cases.Owner{
+		ProfileID:    row.ProfileID,
+		ProfileName:  owner.Name,
+		ProfileColor: owner.Color,
+		ProfileIcon:  owner.Icon,
+		ProfileEmoji: owner.Emoji,
+	}
 	snapshot.Origin = cases.Origin{
 		Kind:          row.OriginKind,
 		Label:         row.OriginLabel,
@@ -325,7 +336,29 @@ func (r *CaseRepo) SaveSummary(
 		r.db,
 		"save case summary",
 		func(ctx context.Context, tx *store.WriteTx) error {
-			return sqlcgen.New(tx).SaveCaseSummary(ctx, params)
+			q := sqlcgen.New(tx)
+			// A reader can see the change of the case before its summary, so a list filter still
+			// hid the case then. A summary that moves such a value is a change of its own.
+			moved, err := q.ForgetCaseListChange(ctx, sqlcgen.ForgetCaseListChangeParams{
+				ID:            id,
+				Revision:      params.Revision,
+				Worked:        params.Worked,
+				State:         params.State,
+				NeedsOperator: params.NeedsOperator,
+				OutcomeKind:   params.OutcomeKind,
+				LastAgent:     params.LastAgent,
+				UpdatedAt:     s.UpdatedAt,
+			})
+			if err != nil {
+				return err
+			}
+			if err := q.SaveCaseSummary(ctx, params); err != nil {
+				return err
+			}
+			if moved == 0 {
+				return nil
+			}
+			return q.InsertCaseChange(ctx, id)
 		},
 	)
 }

@@ -2,6 +2,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { useProfileReadScope } from "@/systems/profiles";
+
 import { ATTEMPTS_PAGE, withAttempt, withStepPages, type WantedPages } from "../lib/case-pages";
 import { caseAttemptsOptions, caseSelectedOptions } from "../lib/query-options";
 import { findRow } from "../lib/selectors";
@@ -18,12 +20,13 @@ export function useCaseAttempts(
   detail: Case,
   selectedId: string | null
 ): { data: Case; paging: AttemptPaging } {
+  const { params } = useProfileReadScope();
   const [wanted, setWanted] = useState<WantedPages>({});
-  const pages = useQuery(caseAttemptsOptions(detail.id, wanted, selectedId ?? undefined));
+  const pages = useQuery(caseAttemptsOptions(detail.id, params, wanted, selectedId ?? undefined));
   const paged = withStepPages(detail, pages.data);
   const missing = selectedId && !findRow(paged, selectedId) ? selectedId : "";
   const extra = useQuery({
-    ...caseSelectedOptions(detail.id, missing),
+    ...caseSelectedOptions(detail.id, params, missing),
     enabled: missing !== "",
   });
   const data = missing && extra.data ? withAttempt(paged, extra.data, missing) : paged;

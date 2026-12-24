@@ -6,6 +6,8 @@ import { Link } from "@tanstack/react-router";
 
 import { ListingRow } from "@compozy/ui";
 
+import { ProfileOwnerTag, type ProfileOwner } from "@/systems/profiles";
+
 import { list, number, plural, whenText } from "../lib/format";
 import {
   agentRefText,
@@ -46,11 +48,17 @@ function failuresOf({ counts }: CaseSummary, locale: Locale) {
 const titleOf = (data: CaseSummary, locale: Locale) =>
   data.origin.accessible ? data.title : m.cases_origin_denied({}, { locale });
 
-function rowName(data: CaseSummary, now: number, locale: Locale): string {
+function rowName(
+  data: CaseSummary,
+  owner: ProfileOwner | null,
+  now: number,
+  locale: Locale
+): string {
   const failures = failuresOf(data, locale);
   return list(
     [
       m.cases_row_open({ title: titleOf(data, locale) }, { locale }),
+      ...(owner ? [owner.name] : []),
       caseStateText(data, locale),
       ...(failures ? [failures.text] : []),
       ...(data.last_agent ? [agentRefText(data.last_agent, locale)] : []),
@@ -60,7 +68,15 @@ function rowName(data: CaseSummary, now: number, locale: Locale): string {
   );
 }
 
-function Facts({ data, now }: { data: CaseSummary; now: number }) {
+function Facts({
+  data,
+  owner,
+  now,
+}: {
+  data: CaseSummary;
+  owner: ProfileOwner | null;
+  now: number;
+}) {
   const locale = useLocale();
   const { last_agent: agent, matched_signal: matched, origin } = data;
   const signals = data.signals_total ?? 1;
@@ -69,6 +85,7 @@ function Facts({ data, now }: { data: CaseSummary; now: number }) {
       <span className="font-medium text-fg-2 @min-[52em]/listing-row:hidden">
         {caseStateText(data, locale)}
       </span>
+      {owner ? <ProfileOwnerTag owner={owner} /> : null}
       {origin.accessible ? (
         <>
           <UntrustedText>{origin.label}</UntrustedText>
@@ -117,12 +134,15 @@ function Failures({ data }: { data: CaseSummary }) {
 
 export function CaseRow({
   data,
+  owner,
   position,
   total,
   tabStop,
   now,
 }: {
   data: CaseSummary;
+  /** Named only while the list shows every profile. */
+  owner: ProfileOwner | null;
   position: number;
   total: number;
   tabStop: boolean;
@@ -146,7 +166,7 @@ export function CaseRow({
       </span>
       <ListingRow.Main>
         <Link
-          aria-label={rowName(data, now, locale)}
+          aria-label={rowName(data, owner, now, locale)}
           className="block min-w-0 outline-none after:absolute after:inset-0 after:rounded-sm focus-visible:after:shadow-focus-inset"
           data-row={position}
           params={{ id: data.id }}
@@ -161,7 +181,7 @@ export function CaseRow({
             )}
           </ListingRow.Title>
         </Link>
-        <Facts data={data} now={now} />
+        <Facts data={data} now={now} owner={owner} />
       </ListingRow.Main>
       <span className="flex h-[1.55em] items-center gap-4 @min-[52em]/listing-row:self-center">
         <Failures data={data} />

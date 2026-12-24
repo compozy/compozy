@@ -8,6 +8,7 @@ import { useRef, type RefObject } from "react";
 import { toast } from "@compozy/ui";
 
 import { createClientId } from "@/lib/client-id";
+import { useProfileReadScope, type ProfileMutationScopeParams } from "@/systems/profiles";
 
 import {
   CasesApiError,
@@ -17,7 +18,7 @@ import {
 } from "../adapters/cases-api";
 import { outcomeLabel } from "../lib/labels";
 import { caseKeys } from "../lib/query-options";
-import type { CaseOutcome, StatementKind } from "../types";
+import type { Case, CaseOutcome, StatementKind } from "../types";
 
 /** The case, its pages, its events and the lists all show the statement, so all read again. */
 const readAgain = (client: QueryClient) => client.invalidateQueries({ queryKey: caseKeys.all });
@@ -38,11 +39,12 @@ function refusalText(error: unknown, fallback: string, locale: Locale): string {
 async function withdrawStatement(
   client: QueryClient,
   caseId: string,
+  scope: ProfileMutationScopeParams,
   stated: CaseOutcome,
   locale: Locale
 ): Promise<boolean> {
   try {
-    const { withdrawn, outcome } = await withdrawCaseOutcome(caseId, stated.at);
+    const { withdrawn, outcome } = await withdrawCaseOutcome(caseId, scope, stated.at);
     await readAgain(client);
     if (withdrawn) {
       toast.success(m.cases_result_withdrawn({}, { locale }));
@@ -72,14 +74,17 @@ async function oneAtATime(
   }
 }
 
-export function useStateResult(caseId: string) {
+export function useStateResult({ id: caseId, profile_name: owner }: Case) {
   const locale = useLocale();
   const client = useQueryClient();
+  const { destination } = useProfileReadScope();
+  // Every profile can be on screen, and a statement belongs to the profile of the case.
+  const scope = { profile: owner ?? destination };
   // One key for each intention: a retry keeps it, other content gets a new one.
   const intention = useRef<(Statement & { sent: boolean }) | null>(null);
   const busy = useRef(false);
   const mutation = useMutation({
-    mutationFn: (statement: Statement) => stateCaseOutcome(caseId, statement),
+    mutationFn: (statement: Statement) => stateCaseOutcome(caseId, scope, statement),
     onSuccess: () => readAgain(client),
     retry: false,
   });
@@ -112,14 +117,14 @@ export function useStateResult(caseId: string) {
       toast.success(m.cases_result_saved({ result: outcomeLabel(outcome, locale) }, { locale }), {
         action: {
           label: m.cases_undo({}, { locale }),
-          onClick: () => void withdrawStatement(client, caseId, outcome, locale),
+          onClick: () => void withdrawStatement(client, caseId, scope, outcome, locale),
         },
       });
       return true;
     });
 
   const withdraw = (stated: CaseOutcome) =>
-    oneAtATime(busy, () => withdrawStatement(client, caseId, stated, locale));
+    oneAtATime(busy, () => withdrawStatement(client, caseId, scope, stated, locale));
 
   const error = mutation.isError
     ? refusalText(mutation.error, m.cases_result_failed({}, { locale }), locale)

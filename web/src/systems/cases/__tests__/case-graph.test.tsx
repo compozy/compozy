@@ -119,6 +119,8 @@ function graphCase(signals: Partial<GraphEdge> = {}): Case {
 
 const server = setupServer(...profileHandlers);
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
+// The screen loads the graph on demand. Loaded here, a busy machine cannot outlast the wait of a test.
+beforeAll(() => import("../components/case-graph"));
 afterAll(() => server.close());
 afterEach(() => {
   server.resetHandlers();

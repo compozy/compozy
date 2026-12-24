@@ -1182,6 +1182,48 @@ func TestCaseLedgerStreamChanges(t *testing.T) {
 	})
 }
 
+func TestCaseLedgerSummaryChange(t *testing.T) {
+	t.Parallel()
+	t.Run("Should return a case again when its summary moves it into the list", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		repo := db.Cases()
+		all := cases.AccessFilter{AllProfiles: true, AllWorkspaces: true}
+		id := seedBoundaryCase(t, db, "", "summary-change")
+		// The reader has the first change of the case, while the list still hides it.
+		position, err := repo.ChangeHead(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := repo.Load(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		basis := cases.SummaryBasis{Revision: snapshot.Revision, ObservedAt: snapshot.ObservedAt}
+		save := func(summary cases.Summary, basis cases.SummaryBasis, want int) {
+			t.Helper()
+			if err := repo.SaveSummary(t.Context(), id, &summary, basis); err != nil {
+				t.Fatal(err)
+			}
+			changes, next, err := repo.Changes(t.Context(), all, position)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(changes) != want {
+				t.Fatalf("changes = %v, want %d", changes, want)
+			}
+			position = next
+		}
+		worked := cases.Summary{State: "in_progress", Worked: true}
+		stale := basis
+		stale.Revision--
+		save(worked, stale, 0)
+		save(worked, basis, 1)
+		save(worked, basis, 0)
+		save(cases.Summary{State: "failed", Worked: true}, basis, 1)
+	})
+}
+
 func TestCaseLedgerSearchSignals(t *testing.T) {
 	t.Parallel()
 	t.Run("Should match an exact URL or second signal without changing the origin order", func(t *testing.T) {

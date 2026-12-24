@@ -1,6 +1,12 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 
-import { fetchCase, fetchCaseEvents, fetchCases, type CasesQuery } from "../adapters/cases-api";
+import {
+  fetchCase,
+  fetchCaseEvents,
+  fetchCases,
+  type CaseFilters,
+  type CaseScope,
+} from "../adapters/cases-api";
 import {
   fetchQuietCheckIns,
   fetchQuietRows,
@@ -12,15 +18,21 @@ import { periodStart, stageOf, type CaseListSearch } from "./case-search";
 
 const PAGE = 100;
 
+/** One read of the list, whatever its page. */
+type CasesRead = Omit<CaseFilters, "cursor"> & CaseScope;
+
 export const caseKeys = {
   all: ["cases"] as const,
   lists: () => [...caseKeys.all, "list"] as const,
-  list: (query: Omit<CasesQuery, "cursor">) => [...caseKeys.lists(), query] as const,
-  count: (query: Omit<CasesQuery, "cursor">) => [...caseKeys.all, "count", query] as const,
+  list: (query: CasesRead) => [...caseKeys.lists(), query] as const,
+  count: (query: CasesRead) => [...caseKeys.all, "count", query] as const,
   newer: () => [...caseKeys.all, "newer"] as const,
   details: () => [...caseKeys.all, "detail"] as const,
+  /** One case in every scope: a change of the case makes all of them old. */
   detail: (id: string) => [...caseKeys.details(), id] as const,
-  session: (sessionId: string) => [...caseKeys.all, "session", sessionId] as const,
+  detailIn: (id: string, scope: CaseScope) => [...caseKeys.detail(id), scope] as const,
+  session: (sessionId: string, scope: CaseScope) =>
+    [...caseKeys.all, "session", sessionId, scope] as const,
   quiet: () => [...caseKeys.all, "quiet"] as const,
   quietRead: (query: QuietReadQuery) => [...caseKeys.quiet(), "read", query] as const,
   quietRows: (instanceId: string, query: QuietRowsQuery) =>
@@ -28,8 +40,9 @@ export const caseKeys = {
 };
 
 /** The read query of a list address. `now` is the minute that a period counts back from. */
-export function casesQuery(search: CaseListSearch, now: number): Omit<CasesQuery, "cursor"> {
+export function casesQuery(search: CaseListSearch, now: number, scope: CaseScope): CasesRead {
   return {
+    ...scope,
     ...(search.q ? { q: search.q } : {}),
     ...(search.state ? { state: search.state } : {}),
     ...(search.source ? { source: search.source } : {}),
@@ -43,7 +56,7 @@ export function casesQuery(search: CaseListSearch, now: number): Omit<CasesQuery
 }
 
 /** Pages of one query. The cursor holds the daemon's snapshot, so order stays between pages. */
-export function casesListOptions(query: Omit<CasesQuery, "cursor">) {
+export function casesListOptions(query: CasesRead) {
   return infiniteQueryOptions({
     queryKey: caseKeys.list(query),
     queryFn: ({ pageParam, signal }) =>
@@ -59,7 +72,7 @@ export function casesListOptions(query: Omit<CasesQuery, "cursor">) {
 }
 
 /** Only the totals of a query, for a link that says how many cases it opens. */
-export function casesCountOptions(query: Omit<CasesQuery, "cursor" | "limit">) {
+export function casesCountOptions(query: Omit<CaseFilters, "cursor" | "limit"> & CaseScope) {
   const counted = { ...query, limit: 1 };
   return queryOptions({
     queryKey: caseKeys.count(counted),
@@ -70,20 +83,20 @@ export function casesCountOptions(query: Omit<CasesQuery, "cursor" | "limit">) {
 }
 
 /** The cases one session worked on. Two rows tell one case from several; the total says how many. */
-export function sessionCasesOptions(sessionId: string) {
-  const query = { session_id: sessionId, stage: "all", limit: 2 } as const;
+export function sessionCasesOptions(sessionId: string, scope: CaseScope) {
+  const query = { ...scope, session_id: sessionId, stage: "all", limit: 2 } as const;
   return queryOptions({
-    queryKey: caseKeys.session(sessionId),
+    queryKey: caseKeys.session(sessionId, scope),
     queryFn: ({ signal }) => fetchCases(query, signal),
     staleTime: 30_000,
     retry: false,
   });
 }
 
-export function caseOptions(id: string, attemptId?: string) {
+export function caseOptions(id: string, scope: CaseScope, attemptId?: string) {
   return queryOptions({
-    queryKey: caseKeys.detail(id),
-    queryFn: ({ signal }) => fetchCase(id, attemptId, signal),
+    queryKey: caseKeys.detailIn(id, scope),
+    queryFn: ({ signal }) => fetchCase(id, scope, attemptId, signal),
     staleTime: 5_000,
     // An absent or denied case stays so: no read again until the reader asks.
     retryOnMount: false,
@@ -92,7 +105,7 @@ export function caseOptions(id: string, attemptId?: string) {
 }
 
 /** How many cases of a query changed after the rows on screen were read. The daemon counts. */
-export function casesNewerOptions(query: Omit<CasesQuery, "cursor">, after: string) {
+export function casesNewerOptions(query: CasesRead, after: string) {
   const since = query.since && query.since > after ? query.since : after;
   const newer = { ...query, since, limit: 1 };
   return queryOptions({
@@ -103,20 +116,25 @@ export function casesNewerOptions(query: Omit<CasesQuery, "cursor">, after: stri
 }
 
 /** An attempt that no loaded page holds, read through the detail that brings it along. */
-export function caseSelectedOptions(id: string, attemptId: string) {
+export function caseSelectedOptions(id: string, scope: CaseScope, attemptId: string) {
   return queryOptions({
-    queryKey: [...caseKeys.detail(id), "selected", attemptId] as const,
-    queryFn: ({ signal }) => fetchCase(id, attemptId, signal),
+    queryKey: [...caseKeys.detailIn(id, scope), "selected", attemptId] as const,
+    queryFn: ({ signal }) => fetchCase(id, scope, attemptId, signal),
     staleTime: 5_000,
     retry: false,
   });
 }
 
 /** The pages that the reader asked for. A change reads them again from the first cursor. */
-export function caseAttemptsOptions(id: string, wanted: WantedPages, attemptId?: string) {
+export function caseAttemptsOptions(
+  id: string,
+  scope: CaseScope,
+  wanted: WantedPages,
+  attemptId?: string
+) {
   return queryOptions({
-    queryKey: [...caseKeys.detail(id), "attempts", wanted] as const,
-    queryFn: ({ signal }) => fetchStepPages(id, wanted, attemptId, signal),
+    queryKey: [...caseKeys.detailIn(id, scope), "attempts", wanted] as const,
+    queryFn: ({ signal }) => fetchStepPages(id, scope, wanted, attemptId, signal),
     enabled: Object.keys(wanted).length > 0,
     placeholderData: keepPreviousData,
     staleTime: 5_000,
@@ -127,12 +145,12 @@ export function caseAttemptsOptions(id: string, wanted: WantedPages, attemptId?:
 export const EVENTS_PAGE = 50;
 
 /** The events of a case from the oldest one, page by page. */
-export function caseEventsOptions(id: string, kinds: readonly string[]) {
+export function caseEventsOptions(id: string, scope: CaseScope, kinds: readonly string[]) {
   const query = { ...(kinds.length > 0 ? { kind: [...kinds] } : {}), limit: EVENTS_PAGE };
   return infiniteQueryOptions({
-    queryKey: [...caseKeys.detail(id), "events", query] as const,
+    queryKey: [...caseKeys.detailIn(id, scope), "events", query] as const,
     queryFn: ({ pageParam, signal }) =>
-      fetchCaseEvents(id, { ...query, ...(pageParam ? { cursor: pageParam } : {}) }, signal),
+      fetchCaseEvents(id, scope, { ...query, ...(pageParam ? { cursor: pageParam } : {}) }, signal),
     initialPageParam: "",
     getNextPageParam: page => page.next_cursor || undefined,
     staleTime: 5_000,
@@ -141,15 +159,15 @@ export function caseEventsOptions(id: string, kinds: readonly string[]) {
 }
 
 /** The newest page, so the end of a long case is in sight before the middle is loaded. */
-export function caseEventsEndOptions(id: string, kinds: readonly string[]) {
+export function caseEventsEndOptions(id: string, scope: CaseScope, kinds: readonly string[]) {
   const query = {
     ...(kinds.length > 0 ? { kind: [...kinds] } : {}),
     from: "end" as const,
     limit: EVENTS_PAGE,
   };
   return queryOptions({
-    queryKey: [...caseKeys.detail(id), "events-end", query] as const,
-    queryFn: ({ signal }) => fetchCaseEvents(id, query, signal),
+    queryKey: [...caseKeys.detailIn(id, scope), "events-end", query] as const,
+    queryFn: ({ signal }) => fetchCaseEvents(id, scope, query, signal),
     staleTime: 5_000,
     retry: false,
   });

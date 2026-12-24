@@ -12506,6 +12506,11 @@ export interface components {
       outcome?: components["schemas"]["CaseOutcome"] | null;
       path_kind: string;
       periods?: components["schemas"]["CasePeriod"][];
+      profile_color?: string;
+      profile_emoji?: string;
+      profile_icon?: string;
+      profile_id?: string;
+      profile_name?: string;
       seen_again?: components["schemas"]["CaseSeenAgain"] | null;
       session_attempt_id?: string;
       signals_total?: number;
@@ -12799,6 +12804,11 @@ export interface components {
       outcome?: components["schemas"]["CaseOutcome"] | null;
       path_kind: string;
       periods?: components["schemas"]["CasePeriod"][];
+      profile_color?: string;
+      profile_emoji?: string;
+      profile_icon?: string;
+      profile_id?: string;
+      profile_name?: string;
       seen_again?: components["schemas"]["CaseSeenAgain"] | null;
       session_attempt_id?: string;
       signals_total?: number;

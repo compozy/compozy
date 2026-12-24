@@ -92,6 +92,7 @@ func newCaseConcludeCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().StringVar(&as, "as", "", "Result to state: resolved or no_action")
 	cmd.Flags().StringVar(&note, "note", "", "Reason, up to 500 characters")
 	cmd.Flags().BoolVar(&withdraw, "withdraw", false, "Take your statement back")
+	configureProfileMutationCommand(cmd, deps)
 	return cmd
 }
 

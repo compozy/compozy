@@ -1802,6 +1802,11 @@ export type Case = {
   outcome?: CaseOutcome | null;
   path_kind: string;
   periods?: Array<CasePeriod>;
+  profile_color?: string;
+  profile_emoji?: string;
+  profile_icon?: string;
+  profile_id?: string;
+  profile_name?: string;
   seen_again?: CaseSeenAgain | null;
   session_attempt_id?: string;
   signals_total?: number;
@@ -2122,6 +2127,11 @@ export type CaseSummary = {
   outcome?: CaseOutcome | null;
   path_kind: string;
   periods?: Array<CasePeriod>;
+  profile_color?: string;
+  profile_emoji?: string;
+  profile_icon?: string;
+  profile_id?: string;
+  profile_name?: string;
   seen_again?: CaseSeenAgain | null;
   session_attempt_id?: string;
   signals_total?: number;

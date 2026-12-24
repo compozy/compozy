@@ -175,7 +175,17 @@ type Batch struct {
 	Cases       []BatchCase `json:"cases"`
 }
 
+// Owner labels the profile of a case. It is empty when the reader cannot see the origin.
+type Owner struct {
+	ProfileID    string `json:"profile_id,omitempty"`
+	ProfileName  string `json:"profile_name,omitempty"`
+	ProfileColor string `json:"profile_color,omitempty"`
+	ProfileIcon  string `json:"profile_icon,omitempty"`
+	ProfileEmoji string `json:"profile_emoji,omitempty"`
+}
+
 type Summary struct {
+	Owner
 	ID            string         `json:"id"`
 	CaseKey       string         `json:"case_key"`
 	KeyEvidence   string         `json:"key_evidence"`

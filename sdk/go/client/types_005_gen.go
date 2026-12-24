@@ -249,6 +249,11 @@ type CancelWorktreeExitActionRequest struct {
 
 // Case is a daemon API value.
 type Case struct {
+	ProfileID        string             `json:"profile_id,omitempty"`
+	ProfileName      string             `json:"profile_name,omitempty"`
+	ProfileColor     string             `json:"profile_color,omitempty"`
+	ProfileIcon      string             `json:"profile_icon,omitempty"`
+	ProfileEmoji     string             `json:"profile_emoji,omitempty"`
 	ID               string             `json:"id"`
 	CaseKey          string             `json:"case_key"`
 	KeyEvidence      string             `json:"key_evidence"`

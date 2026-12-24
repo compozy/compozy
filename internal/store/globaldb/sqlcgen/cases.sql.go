@@ -60,6 +60,43 @@ func (q *Queries) DeleteCasesByWorkspace(ctx context.Context, workspaceID string
 	return err
 }
 
+const forgetCaseListChange = `-- name: ForgetCaseListChange :execrows
+DELETE FROM case_changes WHERE case_id = ?1 AND EXISTS (
+ SELECT 1 FROM cases c WHERE c.id = ?1 AND c.revision = ?2
+ AND (c.worked <> ?3 OR c.state <> ?4 OR c.needs_operator <> ?5
+ OR c.outcome_kind <> ?6 OR c.last_agent <> ?7 OR c.updated_at < CAST(?8 AS TEXT))
+)
+`
+
+type ForgetCaseListChangeParams struct {
+	ID            string `json:"id"`
+	Revision      int64  `json:"revision"`
+	Worked        int64  `json:"worked"`
+	State         string `json:"state"`
+	NeedsOperator int64  `json:"needs_operator"`
+	OutcomeKind   string `json:"outcome_kind"`
+	LastAgent     string `json:"last_agent"`
+	UpdatedAt     string `json:"updated_at"`
+}
+
+// Removes the change of a case when a summary moves a value that the list filters or orders by.
+func (q *Queries) ForgetCaseListChange(ctx context.Context, arg ForgetCaseListChangeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, forgetCaseListChange,
+		arg.ID,
+		arg.Revision,
+		arg.Worked,
+		arg.State,
+		arg.NeedsOperator,
+		arg.OutcomeKind,
+		arg.LastAgent,
+		arg.UpdatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getCase = `-- name: GetCase :one
 SELECT id, profile_id, workspace_id, origin_kind, origin_label, source_id, source_ref, instance_id, title, state, worked, needs_operator, sessions, attempts, failures, retries, again, stalls, waiting_operator, gaps, last_agent, last_agent_role, outcome_kind, opened_at, updated_at, observed_at, closed_at, revision, summarized_revision, backfilled FROM cases WHERE id = ?
 `
@@ -211,6 +248,29 @@ func (q *Queries) GetCaseLedgerHealth(ctx context.Context) (GetCaseLedgerHealthR
 	row := q.db.QueryRowContext(ctx, getCaseLedgerHealth)
 	var i GetCaseLedgerHealthRow
 	err := row.Scan(&i.SummaryPending, &i.OldestPending, &i.KeyConflicts)
+	return i, err
+}
+
+const getCaseOwner = `-- name: GetCaseOwner :one
+SELECT name, color, COALESCE(icon, '') AS icon, COALESCE(emoji, '') AS emoji FROM profiles WHERE id = ?
+`
+
+type GetCaseOwnerRow struct {
+	Name  string `json:"name"`
+	Color string `json:"color"`
+	Icon  string `json:"icon"`
+	Emoji string `json:"emoji"`
+}
+
+func (q *Queries) GetCaseOwner(ctx context.Context, id string) (GetCaseOwnerRow, error) {
+	row := q.db.QueryRowContext(ctx, getCaseOwner, id)
+	var i GetCaseOwnerRow
+	err := row.Scan(
+		&i.Name,
+		&i.Color,
+		&i.Icon,
+		&i.Emoji,
+	)
 	return i, err
 }
 
@@ -515,6 +575,15 @@ func (q *Queries) InsertCaseAttemptTurn(ctx context.Context, arg InsertCaseAttem
 		arg.EndedAt,
 		arg.Outcome,
 	)
+	return err
+}
+
+const insertCaseChange = `-- name: InsertCaseChange :exec
+INSERT INTO case_changes (case_id) VALUES (?)
+`
+
+func (q *Queries) InsertCaseChange(ctx context.Context, caseID string) error {
+	_, err := q.db.ExecContext(ctx, insertCaseChange, caseID)
 	return err
 }
 

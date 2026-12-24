@@ -51,6 +51,7 @@ function Rows({ model, now }: { model: CaseListModel; now: number }) {
             <CaseRow
               data={item}
               now={now}
+              owner={model.ownerOf(item)}
               position={index}
               tabStop={index === stop}
               total={model.total ?? rows.length}

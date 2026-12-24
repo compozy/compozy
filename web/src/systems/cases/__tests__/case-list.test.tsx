@@ -6,6 +6,7 @@ import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { handlers as profileHandlers } from "@/systems/profiles/mocks";
+import { profileViewStore } from "@/systems/profiles/stores/profile-view-store";
 
 import { caseSummaryFixture, casesPageFixture, quietReadFixture } from "../mocks/case-fixtures";
 import type { CasesPage } from "../types";
@@ -38,10 +39,18 @@ vi.mock("@/systems/status/hooks/use-daemon-connection-status", async () => {
 
 const stream = vi.hoisted(() => ({
   frame: (_caseId: string) => undefined as void,
+  scopes: [] as string[],
 }));
 
 vi.mock("../adapters/case-stream", () => ({
-  openCaseStream: ({ onChange }: { onChange: (change: { case_id: string }) => void }) => {
+  openCaseStream: ({
+    scope,
+    onChange,
+  }: {
+    scope: string;
+    onChange: (change: { case_id: string }) => void;
+  }) => {
+    stream.scopes.push(scope);
     stream.frame = caseId => onChange({ case_id: caseId });
     return () => undefined;
   },
@@ -89,6 +98,29 @@ afterEach(() => {
 });
 
 const lastRead = () => reads.at(-1);
+
+describe("profile scope", () => {
+  afterEach(() => act(() => profileViewStore.trigger.viewCleared()));
+
+  it("Should read and stream the active profile, and follow a switch", async () => {
+    profileViewStore.trigger.viewChanged({ view: { kind: "profile", profile: "marketing" } });
+    stream.scopes.length = 0;
+    await renderCases("/cases");
+
+    expect(await screen.findByText("Nightly build fails on the test job")).toBeInTheDocument();
+    expect(reads.map(read => read.get("profile"))).toEqual(["marketing"]);
+    expect(stream.scopes).toEqual(["profile=marketing"]);
+    expect(screen.queryByTestId("profile-owner-tag")).toBeNull();
+
+    act(() => profileViewStore.trigger.viewChanged({ view: { kind: "aggregate" } }));
+
+    // Every profile is on screen, so each row names its own.
+    expect(await screen.findByTestId("profile-owner-tag")).toHaveTextContent("consulting");
+    expect(lastRead()?.get("all_profiles")).toBe("true");
+    expect(lastRead()?.has("profile")).toBe(false);
+    expect(stream.scopes).toEqual(["profile=marketing", "all_profiles=true"]);
+  });
+});
 
 describe("cases list states (WT-005)", () => {
   it("Should explain the first use when no case and no signal exist yet", async () => {

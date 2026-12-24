@@ -67,6 +67,8 @@ export function caseFixture(overrides: Partial<Case> = {}): Case {
   const steps = overrides.steps ?? [ORIGIN_STEP, stepFixture()];
   return {
     id: "case-1",
+    profile_id: "profile-consulting",
+    profile_name: "consulting",
     case_key: "build-1042",
     title: "Nightly build fails on the test job",
     state: "in_progress",

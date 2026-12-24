@@ -1,5 +1,5 @@
 /** Attempts of long steps: the pages read for them, merged into the case that the screen shows. */
-import { fetchCaseAttempts } from "../adapters/cases-api";
+import { fetchCaseAttempts, type CaseScope } from "../adapters/cases-api";
 import type { Attempt, Case } from "../types";
 
 export const ATTEMPTS_PAGE = 50;
@@ -17,6 +17,7 @@ export interface StepPages {
 
 async function readStep(
   id: string,
+  scope: CaseScope,
   stepId: string,
   requested: number,
   attemptId: string | undefined,
@@ -28,6 +29,7 @@ async function readStep(
       const extra = cursor ? { cursor } : attemptId ? { attempt_id: attemptId } : {};
       const page = await fetchCaseAttempts(
         id,
+        scope,
         { step_id: stepId, limit: ATTEMPTS_PAGE, ...extra },
         signal
       );
@@ -46,6 +48,7 @@ async function readStep(
 
 export async function fetchStepPages(
   id: string,
+  scope: CaseScope,
   wanted: WantedPages,
   attemptId: string | undefined,
   signal: AbortSignal
@@ -53,7 +56,7 @@ export async function fetchStepPages(
   const entries = await Promise.all(
     Object.entries(wanted).map(
       async ([stepId, pages]) =>
-        [stepId, await readStep(id, stepId, pages, attemptId, signal)] as const
+        [stepId, await readStep(id, scope, stepId, pages, attemptId, signal)] as const
     )
   );
   return Object.fromEntries(entries);

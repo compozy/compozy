@@ -7,6 +7,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
+import { useProfileReadScope } from "@/systems/profiles";
 import { SessionInspectorSection, SessionInspectorSectionHead } from "@/systems/session";
 
 import { plural } from "../lib/format";
@@ -19,7 +20,8 @@ const LINK =
 
 export function SessionCaseSection({ sessionId }: { sessionId: string }) {
   const locale = useLocale();
-  const { data } = useQuery(sessionCasesOptions(sessionId));
+  const { params } = useProfileReadScope();
+  const { data } = useQuery(sessionCasesOptions(sessionId, params));
   const first = data?.cases[0];
   if (!data || data.total === 0 || !first) return null;
   const one = data.total === 1;

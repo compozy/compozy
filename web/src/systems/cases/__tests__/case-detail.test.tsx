@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { toast } from "@compozy/ui";
 
 import { handlers as profileHandlers } from "@/systems/profiles/mocks";
+import { profileViewStore } from "@/systems/profiles/stores/profile-view-store";
 
 import { attemptFixture, caseFixture, stepFixture, waitingAttempt } from "../mocks/case-fixtures";
 import type { Case, CaseOutcome, Step } from "../types";
@@ -325,6 +326,8 @@ const STATED: CaseOutcome = {
 
 interface Writes {
   posted: { kind: string; note?: string; idempotency_key?: string }[];
+  /** The profile that each write names. */
+  profiles: (string | null)[];
   withdrawn: number;
   /** The status of the next writes; 201 records the statement. */
   status: number;
@@ -332,10 +335,11 @@ interface Writes {
 
 /** The daemon side of a statement: the case changes only through these two routes. */
 function serveStatements(): Writes {
-  const writes: Writes = { posted: [], withdrawn: 0, status: 201 };
+  const writes: Writes = { posted: [], profiles: [], withdrawn: 0, status: 201 };
   serve();
   server.use(
     http.post("*/api/cases/:id/outcome", async ({ request }) => {
+      writes.profiles.push(new URL(request.url).searchParams.get("profile"));
       writes.posted.push((await request.json()) as Writes["posted"][number]);
       if (writes.status === 0) return HttpResponse.error();
       if (writes.status !== 201) {
@@ -349,6 +353,7 @@ function serveStatements(): Writes {
     }),
     http.delete("*/api/cases/:id/outcome", ({ request }) => {
       if (current === "missing") return new HttpResponse(null, { status: 404 });
+      writes.profiles.push(new URL(request.url).searchParams.get("profile"));
       const standing = current.outcome;
       if (standing?.at !== new URL(request.url).searchParams.get("stated_at")) {
         return HttpResponse.json({
@@ -399,6 +404,22 @@ describe("state a result (WT-015, WT-001)", () => {
     expect(writes.posted).toHaveLength(1);
     expect(writes.posted[0]).toMatchObject({ kind: "resolved", note: "Fixed by hand" });
     expect(success).toHaveBeenCalledWith("Result stated: Resolved", expect.anything());
+  });
+
+  it("Should state and undo in the profile of the case while every profile is on screen", async () => {
+    profileViewStore.trigger.viewChanged({ view: { kind: "aggregate" } });
+    const writes = serveStatements();
+    const user = userEvent.setup();
+    await renderCases("/cases/case-1");
+
+    const form = await openStatement(user);
+    await user.click(within(form).getByRole("button", { name: "Mark as resolved" }));
+    await screen.findByRole("button", { name: "Withdraw result" });
+    act(() => undo()!());
+
+    await waitFor(() => expect(writes.withdrawn).toBe(1));
+    expect(writes.profiles).toEqual(["consulting", "consulting"]);
+    act(() => profileViewStore.trigger.viewCleared());
   });
 
   it("Should send nothing on cancel or Escape and give the focus back", async () => {

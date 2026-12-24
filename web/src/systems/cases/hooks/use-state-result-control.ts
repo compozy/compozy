@@ -6,7 +6,7 @@ import type { Case, CaseOutcome, StatementKind } from "../types";
 import { useStateResult } from "./use-state-result";
 
 export function useStateResultControl(data: Case) {
-  const result = useStateResult(data.id);
+  const result = useStateResult(data);
   const [kind, setKind] = useState<StatementKind | null>(null);
   const [note, setNote] = useState("");
   const holderRef = useRef<HTMLSpanElement | null>(null);

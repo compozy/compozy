@@ -122,6 +122,7 @@ func newCaseAttemptsCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().StringVar(&selected, automationAttemptKey, "", "Include an accessible attempt")
 	cmd.Flags().StringVar(&cursor, cliCursorKey, "", "Snapshot continuation")
 	cmd.Flags().IntVar(&limit, listLimitField, 20, "Page size, 1 to 100")
+	configureProfileReadCommand(cmd, deps)
 	return cmd
 }
 
@@ -189,5 +190,6 @@ func newCaseEventsCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().StringVar(&from, "from", "start", "Start at the oldest or newest page")
 	cmd.Flags().StringVar(&cursor, cliCursorKey, "", "Snapshot continuation")
 	cmd.Flags().IntVar(&limit, listLimitField, 50, "Page size, 1 to 100")
+	configureProfileReadCommand(cmd, deps)
 	return cmd
 }

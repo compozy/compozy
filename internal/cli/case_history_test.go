@@ -8,8 +8,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cases"
 )
+
+// caseProfiles is what the scoped case commands resolve a name against.
+func caseProfiles(context.Context) ([]contract.Profile, error) {
+	return []contract.Profile{
+		{ID: "profile-default", Name: "default", State: "active"},
+		{ID: "profile-marketing", Name: "marketing", State: "active"},
+	}, nil
+}
 
 type caseHistoryCommandClient struct {
 	*stubClient
@@ -102,6 +111,7 @@ func TestCaseHistoryCommands(t *testing.T) {
 
 type caseOutcomeCommandClient struct {
 	*stubClient
+	profile   string
 	request   cases.OutcomeRequest
 	withdrawn string
 }
@@ -109,10 +119,11 @@ type caseOutcomeCommandClient struct {
 var _ caseOutcomeClient = (*caseOutcomeCommandClient)(nil)
 
 func (c *caseOutcomeCommandClient) StateCaseOutcome(
-	_ context.Context,
+	ctx context.Context,
 	_ string,
 	request cases.OutcomeRequest,
 ) (cases.StatedResult, error) {
+	c.profile = profileQueryValues(ctx, nil).Get(profileFlagName)
 	c.request = request
 	return cases.StatedResult{
 		Created: true,
@@ -139,7 +150,7 @@ func TestCaseConcludeCommand(t *testing.T) {
 	t.Parallel()
 	run := func(t *testing.T, args ...string) (*caseOutcomeCommandClient, string, error) {
 		t.Helper()
-		client := &caseOutcomeCommandClient{stubClient: &stubClient{}}
+		client := &caseOutcomeCommandClient{stubClient: &stubClient{listProfilesFn: caseProfiles}}
 		withWorkspaceResolution(client.stubClient)
 		out, _, err := executeRootCommand(
 			t,
@@ -156,6 +167,16 @@ func TestCaseConcludeCommand(t *testing.T) {
 		if client.request.Kind != "resolved" || client.request.Note != "Confirmed" ||
 			!strings.Contains(out, "Resolved. Stated by you.") || !strings.Contains(out, "Sessions still working: 2") {
 			t.Fatalf("request=%+v out=%q", client.request, out)
+		}
+	})
+	t.Run("Should state the result in the selected profile", func(t *testing.T) {
+		t.Parallel()
+		client, _, err := run(t, "--as", "resolved", "--profile", "marketing")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if client.profile != "marketing" {
+			t.Fatalf("profile = %q, want marketing", client.profile)
 		}
 	})
 	t.Run("Should withdraw the statement", func(t *testing.T) {

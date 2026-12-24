@@ -7,12 +7,15 @@ import { ArrowUpRight } from "@compozy/ui/icons";
 
 import { buttonVariants } from "@compozy/ui";
 
+import { useProfileReadScope } from "@/systems/profiles";
+
 import { plural } from "../lib/format";
 import { casesCountOptions } from "../lib/query-options";
 
 export function AgentCasesLink({ agentName }: { agentName: string }) {
   const locale = useLocale();
-  const { data } = useQuery(casesCountOptions({ agent: [agentName], stage: "worked" }));
+  const { params } = useProfileReadScope();
+  const { data } = useQuery(casesCountOptions({ ...params, agent: [agentName], stage: "worked" }));
   if (!data || data.total === 0) return null;
   return (
     <Link

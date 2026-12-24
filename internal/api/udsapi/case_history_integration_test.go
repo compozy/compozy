@@ -209,10 +209,13 @@ func TestCaseHistoryTransports(t *testing.T) {
 				t.Fatalf("stream payload=%s", payload)
 			}
 			// The operator states and withdraws over each transport. An agent cannot use this door [IT-040 IT-034].
-			write := func(method, body, agentName string, want int) string {
+			write := func(method, body, agentName string, want int, query ...string) string {
 				t.Helper()
 				req, err := http.NewRequestWithContext(
-					t.Context(), method, client.base+"/api/cases/history/outcome", strings.NewReader(body),
+					t.Context(),
+					method,
+					client.base+"/api/cases/history/outcome"+strings.Join(query, ""),
+					strings.NewReader(body),
 				)
 				if err != nil {
 					t.Fatal(err)
@@ -244,6 +247,8 @@ func TestCaseHistoryTransports(t *testing.T) {
 				t.Fatalf("refusal=%s", refused)
 			}
 			write(http.MethodDelete, "", "coder", http.StatusForbidden)
+			// A statement belongs to one profile.
+			write(http.MethodPost, statement, "", http.StatusBadRequest, "?all_profiles=true")
 			write(http.MethodPost, statement, "", http.StatusCreated)
 			write(http.MethodPost, statement, "", http.StatusOK)
 			var stated cases.Case

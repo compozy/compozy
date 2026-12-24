@@ -202,6 +202,7 @@ func AssembleForAccess(source *Snapshot, access AccessFilter) (Case, error) {
 	}
 	if !originAllowed {
 		snapshot.Summary.Title, snapshot.Summary.CaseKey, snapshot.Summary.KeyEvidence = "", "", ""
+		snapshot.Summary.Owner = Owner{}
 		snapshot.Summary.Origin = CaseOrigin{Kind: snapshot.Origin.Kind, Signals: []Signal{}}
 		snapshot.Summary.Batch = nil
 		snapshot.Summary.SignalsTotal = 0

@@ -86,10 +86,15 @@ func newCaseListCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			return writeCommandOutput(cmd, outputBundle{jsonValue: page, human: func() (string, error) {
+				selection, _ := commandProfileReadSelection(cmd)
 				var out strings.Builder
 				for index := range page.Cases {
 					c := &page.Cases[index]
-					fmt.Fprintf(&out, "%s\t%s\t%s\n", c.ID, caseStateLabel(c), c.Title)
+					fmt.Fprintf(&out, "%s\t", c.ID)
+					if selection.AllProfiles {
+						fmt.Fprintf(&out, "%s\t", c.ProfileName)
+					}
+					fmt.Fprintf(&out, "%s\t%s\n", caseStateLabel(c), c.Title)
 				}
 				fmt.Fprintf(&out, "%s: %d\n", OutputHuman.label("Cases"), page.Total)
 				if page.NoWorkTotal > 0 {
@@ -119,6 +124,7 @@ func newCaseListCommand(deps commandDeps) *cobra.Command {
 	f.StringArrayVar(&sources, "source", nil, "Source ID; repeat to include several")
 	f.StringArrayVar(&agents, agentAgentKey, nil, "Agent name; repeat to include several")
 	f.StringArrayVar(&workspaces, workspaceSkillSource, nil, "Workspace ID; repeat to include several")
+	configureProfileReadCommand(cmd, deps)
 	return cmd
 }
 
@@ -164,6 +170,7 @@ func newCaseShowCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&selected, automationAttemptKey, "", "Include an accessible attempt")
+	configureProfileReadCommand(cmd, deps)
 	return cmd
 }
 

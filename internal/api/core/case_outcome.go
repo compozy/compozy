@@ -58,6 +58,11 @@ func (h *BaseHandlers) caseOperatorAccess(c *gin.Context) (cases.AccessFilter, b
 		})
 		return cases.AccessFilter{}, false
 	}
+	// A statement belongs to one profile, so the scope of every profile is refused as in other writes.
+	if _, err := h.resolveProfileMutationScope(c); err != nil {
+		h.respondProfileReadScopeError(c, err)
+		return cases.AccessFilter{}, false
+	}
 	return h.caseAccess(c)
 }
 

@@ -1,11 +1,14 @@
 /** The events of one case: pages from the start, and the newest page when there is a middle. */
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
+import { useProfileReadScope } from "@/systems/profiles";
+
 import { caseEventsEndOptions, caseEventsOptions } from "../lib/query-options";
 
 export function useCaseEvents(id: string, kinds: readonly string[]) {
-  const head = useInfiniteQuery(caseEventsOptions(id, kinds));
-  const end = useQuery({ ...caseEventsEndOptions(id, kinds), enabled: head.hasNextPage });
+  const { params } = useProfileReadScope();
+  const head = useInfiniteQuery(caseEventsOptions(id, params, kinds));
+  const end = useQuery({ ...caseEventsEndOptions(id, params, kinds), enabled: head.hasNextPage });
   const first = head.data?.pages.at(-1);
   const events = head.data?.pages.flatMap(page => page.events) ?? [];
   const known = new Set(events.map(event => event.id));

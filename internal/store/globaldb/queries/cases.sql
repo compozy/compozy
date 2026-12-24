@@ -1,6 +1,9 @@
 -- name: GetCase :one
 SELECT * FROM cases WHERE id = ?;
 
+-- name: GetCaseOwner :one
+SELECT name, color, COALESCE(icon, '') AS icon, COALESCE(emoji, '') AS emoji FROM profiles WHERE id = ?;
+
 -- name: DeleteCasesByWorkspace :exec
 DELETE FROM cases WHERE workspace_id = ?;
 
@@ -162,6 +165,17 @@ SELECT q.* FROM session_input_queue q WHERE EXISTS (SELECT 1 FROM case_attempts 
 -- name: SaveCaseSummary :exec
 UPDATE cases SET state = sqlc.arg(state), worked = sqlc.arg(worked), needs_operator = sqlc.arg(needs_operator), sessions = sqlc.arg(sessions), attempts = sqlc.arg(attempts), failures = sqlc.arg(failures), retries = sqlc.arg(retries), again = sqlc.arg(again), stalls = sqlc.arg(stalls), waiting_operator = sqlc.arg(waiting_operator), gaps = sqlc.arg(gaps), last_agent = sqlc.arg(last_agent), last_agent_role = sqlc.arg(last_agent_role), outcome_kind = sqlc.arg(outcome_kind), closed_at = sqlc.arg(closed_at), observed_at = sqlc.arg(observed_at), summarized_revision = sqlc.arg(summarized_revision), updated_at = MAX(updated_at, sqlc.arg(updated_at))
 WHERE id = sqlc.arg(id) AND revision = sqlc.arg(revision);
+
+-- name: ForgetCaseListChange :execrows
+-- Removes the change of a case when a summary moves a value that the list filters or orders by.
+DELETE FROM case_changes WHERE case_id = sqlc.arg(id) AND EXISTS (
+ SELECT 1 FROM cases c WHERE c.id = sqlc.arg(id) AND c.revision = sqlc.arg(revision)
+ AND (c.worked <> sqlc.arg(worked) OR c.state <> sqlc.arg(state) OR c.needs_operator <> sqlc.arg(needs_operator)
+ OR c.outcome_kind <> sqlc.arg(outcome_kind) OR c.last_agent <> sqlc.arg(last_agent) OR c.updated_at < CAST(sqlc.arg(updated_at) AS TEXT))
+);
+
+-- name: InsertCaseChange :exec
+INSERT INTO case_changes (case_id) VALUES (?);
 
 -- name: SweepCases :execrows
 DELETE FROM cases WHERE id IN (

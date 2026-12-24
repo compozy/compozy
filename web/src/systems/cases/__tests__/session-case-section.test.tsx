@@ -3,12 +3,14 @@ import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import { handlers as profileHandlers } from "@/systems/profiles/mocks";
+
 import { SessionCaseSection } from "../components/session-case-section";
 import { caseSummaryFixture, casesPageFixture } from "../mocks/case-fixtures";
 import type { CasesPage } from "../types";
 import { renderCases } from "./render-cases";
 
-const server = setupServer();
+const server = setupServer(...profileHandlers);
 const reads: URLSearchParams[] = [];
 
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
@@ -41,6 +43,7 @@ describe("session inspector case row (WT-009)", () => {
     expect(screen.getByText("In progress")).toBeInTheDocument();
     expect(reads[0]?.get("session_id")).toBe("session-1");
     expect(reads[0]?.get("stage")).toBe("all");
+    expect(reads[0]?.get("profile")).toBe("default");
   });
 
   it("Should name the attempt of the session, which may be past the first page", async () => {

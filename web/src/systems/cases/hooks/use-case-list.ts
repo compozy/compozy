@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 
 import type { Filter } from "@compozy/ui";
 
+import { useProfileReadScope, type ProfileOwner } from "@/systems/profiles";
+
 import type { CaseListSearch } from "../lib/case-search";
 import { stageOf } from "../lib/case-search";
 import { searchFromChips } from "../lib/list-filters";
@@ -17,6 +19,8 @@ const withoutQ = ({ q: _q, ...rest }: CaseListSearch) => rest;
 export interface CaseListModel {
   search: CaseListSearch;
   rows: readonly CaseSummary[];
+  /** The profile of a row, only while the list shows every profile. */
+  ownerOf: (row: CaseSummary) => ProfileOwner | null;
   /** From the daemon, for the whole query. `null` until the first page arrives. */
   total: number | null;
   noWorkTotal: number;
@@ -48,7 +52,8 @@ export function useCaseList(
 ): CaseListModel {
   // A period counts back from when the list opened, so the query, and its pages, hold still.
   const [openedAt] = useState(() => Date.now());
-  const read = casesQuery(search, openedAt);
+  const scope = useProfileReadScope();
+  const read = casesQuery(search, openedAt, scope.params);
   const query = useInfiniteQuery(casesListOptions(read));
   const [text, setTextState] = useState(search.q ?? "");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -75,6 +80,10 @@ export function useCaseList(
   return {
     search,
     rows,
+    ownerOf: ({ profile_id, profile_name, ...row }) =>
+      scope.aggregate && profile_id && profile_name
+        ? scope.ownerOf({ ...row, profile_id, profile_name })
+        : null,
     total: first ? first.total : null,
     noWorkTotal: first?.no_work_total ?? 0,
     showsNoWork: stageOf(search) !== "worked",

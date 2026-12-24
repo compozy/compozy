@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/cases"
@@ -12,11 +13,13 @@ import (
 
 type caseCommandClient struct {
 	*stubClient
-	list func(url.Values) (cases.Page, error)
-	get  func(string, string) (cases.Case, error)
+	scope url.Values
+	list  func(url.Values) (cases.Page, error)
+	get   func(string, string) (cases.Case, error)
 }
 
-func (c *caseCommandClient) ListCases(_ context.Context, q url.Values) (cases.Page, error) {
+func (c *caseCommandClient) ListCases(ctx context.Context, q url.Values) (cases.Page, error) {
+	c.scope = profileQueryValues(ctx, nil)
 	return c.list(q)
 }
 func (c *caseCommandClient) GetCase(_ context.Context, id, selected string) (cases.Case, error) {
@@ -73,6 +76,42 @@ func TestCaseCommands(t *testing.T) {
 			t.Fatalf("page.BackfillPending = %v, want true", actual)
 		}
 	})
+	for name, tc := range map[string]struct {
+		args  []string
+		scope url.Values
+		want  string
+	}{
+		"Should read the selected profile": {
+			args: []string{"--profile", "marketing"}, scope: url.Values{"profile": {"marketing"}},
+			want: "case-example\tFailed\t",
+		},
+		"Should read every profile and name the owner of each case": {
+			args: []string{"--all-profiles"}, scope: url.Values{"all_profiles": {"true"}},
+			want: "case-example\tmarketing\tFailed\t",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			client := &caseCommandClient{
+				stubClient: &stubClient{listProfilesFn: caseProfiles},
+				list: func(url.Values) (cases.Page, error) {
+					return cases.Page{Total: 1, Cases: []cases.Summary{{
+						ID: "case-example", State: "failed", Worked: true, Owner: cases.Owner{ProfileName: "marketing"},
+					}}}, nil
+				},
+			}
+			withWorkspaceResolution(client.stubClient)
+			out, _, err := executeRootCommand(
+				t, newWorkspaceTestDeps(t, client), append([]string{"case", "list"}, tc.args...)...,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(client.scope, tc.scope) || !strings.Contains(out, tc.want) {
+				t.Fatalf("scope=%v out=%q, want scope %v and %q", client.scope, out, tc.scope, tc.want)
+			}
+		})
+	}
 	t.Run("Should forward a selected attempt without changing the case payload", func(t *testing.T) {
 		t.Parallel()
 		client := &caseCommandClient{stubClient: &stubClient{}, get: func(id, selected string) (cases.Case, error) {
