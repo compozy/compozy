@@ -93,6 +93,9 @@ Use a synthetic Chrome folder and fixture sites. Follow the safety rules of **BR
 9. Request sign-in in a named browser profile. Import, then verify that **Default** and **Agents** did not change.
 10. Import a site, then sign in by hand on a new request and select **Done signing in**. Change that login in the folder.
     Verify that this browser profile keeps the account of the operator.
+11. Import from a request and select **Stop** while the page loads again. Verify that the request stays open.
+    Reload the page and select **Done signing in**. Verify that the agent receives `completed` once.
+    Change that login in the folder. Verify that this browser profile receives the change.
 
 ## Profile and All Projects coverage
 
