@@ -64,7 +64,7 @@ function isHighlight({ from, to, kind }: TeamMessage): boolean {
 }
 
 function wireItem(message: TeamMessage): PanelItem {
-  const { number, at, from, fromPanel, to, kind, headline, body, replyTo } = message;
+  const { number, at, from, fromPanel, to, kind, open, headline, body, replyTo } = message;
   return {
     id: String(number),
     number,
@@ -73,6 +73,7 @@ function wireItem(message: TeamMessage): PanelItem {
     via: fromPanel ? "panel" : undefined,
     to: [...to],
     kind: WIRE_KIND[kind],
+    status: open ? "open" : undefined,
     headline,
     text: body.text,
     truncated: body.truncated,

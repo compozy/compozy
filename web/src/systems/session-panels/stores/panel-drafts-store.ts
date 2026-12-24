@@ -7,7 +7,7 @@ interface PanelDraft {
 }
 
 interface TeamRecipient {
-  /** The member or the group. Absent after the message went. */
+  /** The member or the group. Absent after the message went, or after the operator left it. */
   to?: string;
   /** The request that named it, so one request counts one time. */
   request: object;
@@ -71,6 +71,20 @@ export const panelDraftsLogic = createStoreLogic({
         ...state,
         drafts: blank ? without(state.drafts, key) : state.drafts,
         recipients: { ...state.recipients, [swarmId]: { to, request } },
+      };
+    },
+    /**
+     * No surface asks for a recipient now. Without own text for it, the field of the swarm returns to
+     * the text that has no recipient. Both texts stay.
+     */
+    left: (state, { swarmId }: { swarmId: string }) => {
+      const held = state.recipients[swarmId];
+      if (held?.to === undefined) return undefined;
+      const text = state.drafts[teamDraftKey(swarmId, held.to)]?.text.trim() ?? "";
+      if (text !== "" && text !== `@${held.to}`) return undefined;
+      return {
+        ...state,
+        recipients: { ...state.recipients, [swarmId]: { request: held.request } },
       };
     },
   },

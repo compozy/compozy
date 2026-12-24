@@ -1,5 +1,5 @@
 import { useSelector } from "@xstate/store-react";
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 
 import type { TeamFocus } from "../lib/team-run/types";
 import { teamDraftKey } from "../stores/panel-drafts-store";
@@ -15,7 +15,8 @@ export interface UseTeamDraftInput {
 
 /**
  * The text of the operator for one swarm and one recipient. The recipient stays after a change of the
- * tab, until the message goes or another surface names a new one.
+ * tab, until the message goes or another surface names a new one. A recipient without own text ends
+ * when the operator leaves the request.
  */
 export function useTeamDraft({ swarmId, initial, request }: UseTeamDraftInput): PanelDraftSlot {
   const drafts = usePanelDrafts();
@@ -23,9 +24,10 @@ export function useTeamDraft({ swarmId, initial, request }: UseTeamDraftInput): 
   const asked = request?.to !== undefined && recipient?.request !== request;
   const to = asked ? request?.to : recipient?.to;
 
-  useEffect(() => {
-    if (!asked || request?.to === undefined) return;
-    drafts.trigger.addressed({ swarmId, to: request.to, request });
+  // Before the paint, so the field never shows the text of a recipient that ends here.
+  useLayoutEffect(() => {
+    if (request?.to === undefined) drafts.trigger.left({ swarmId });
+    else if (asked) drafts.trigger.addressed({ swarmId, to: request.to, request });
   }, [drafts, swarmId, asked, request]);
 
   return {

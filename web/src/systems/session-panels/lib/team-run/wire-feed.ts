@@ -84,6 +84,7 @@ function messageOf(item: PanelItem, context: WireContext): TeamMessage | undefin
     fromPanel: item.via === "panel" || undefined,
     to: item.to ?? [],
     kind: toMessageKind(item.kind),
+    open: item.status === "open" || undefined,
     headline: item.headline || body.text.trim().split("\n", 1)[0] || "",
     body,
     replyTo: item.reply_to || undefined,

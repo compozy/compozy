@@ -1929,17 +1929,26 @@ describe("team items that need the operator [UT-026]", () => {
     });
   });
 
-  it("Should keep an answer that changed while the first one went", async () => {
-    const first = createDeferred<boolean>();
-    renderNeed(QUESTION_ROW, { runAction: () => first.promise });
+  it("Should take no edit of an answer while it goes, and take it again after a failure", async () => {
+    const sent = createDeferred<PanelActionResponse>();
+    vi.mocked(invokeSessionPanelAction).mockReset().mockReturnValueOnce(sent.promise);
+    const user = userEvent.setup();
+    const needs = teamNeeds(QUESTION_ROW);
+    renderHost(teamTree({ blocks: { overview: [teamTasks(1), needs] } }), "overview");
 
-    const field = screen.getByRole("textbox", { name: "Answer to: Which schema?" });
-    fireEvent.change(field, { target: { value: "Use the first one" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send the answer" }));
-    fireEvent.change(field, { target: { value: "Use the second one" } });
-    await act(async () => first.resolve(true));
+    const field = await screen.findByRole("textbox", { name: "Answer to: Which schema?" });
+    await user.type(field, "Use the first one{Enter}");
+    await waitFor(() => expect(invokeSessionPanelAction).toHaveBeenCalledTimes(1));
+    await user.keyboard(" or the second one");
+    expect(field).toHaveValue("Use the first one");
+    expect(field).toHaveFocus();
 
-    expect(field).toHaveValue("Use the second one");
+    await act(async () =>
+      sent.reject(new SessionPanelApiError("The answer did not arrive.", 409, "invalid_request"))
+    );
+    expect(await screen.findByText("The answer did not arrive.")).toBeVisible();
+    await user.keyboard(" or the second one");
+    expect(field).toHaveValue("Use the first one or the second one");
   });
 
   it("Should keep the open answer when an approval comes before it, and after a fold", () => {

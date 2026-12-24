@@ -50,6 +50,8 @@ function AnswerField({ answer, title }: { answer: TeamAnswer; title: string }) {
           disabled={status?.status === "denied"}
           onChange={event => draft.setText(event.target.value)}
           placeholder={m.swarm_overview_answer_placeholder({}, { locale })}
+          // An accepted answer closes the question, so a text of this moment would have no field.
+          readOnly={sending}
           value={draft.text}
         />
         <InputGroupAddon align="inline-end">

@@ -73,7 +73,8 @@ function wireTab(
     if (hasTeamBlocks(id, tab)) {
       return { info: { ...info, status: "ready", notice }, blocks: tab.blocks };
     }
-    return { info: { ...info, status: notice ? "cut" : "standard", notice } };
+    const cut = notice !== undefined && tab.blocks.length === 1;
+    return { info: { ...info, status: cut ? "cut" : "standard", notice } };
   }
   const held = cached && hasTeamBlocks(id, { ...tab, blocks: [...cached] }) ? cached : undefined;
   return {

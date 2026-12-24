@@ -135,7 +135,7 @@ export interface NeedsYouProps {
   entries: readonly NeedEntry[];
   /** Sessions that this panel cannot read, so their requests cannot show. */
   unavailable?: number;
-  /** The item that another surface asked to show. */
+  /** The item that another surface asked to show. Without it in the list, no other item opens. */
   first?: string;
 }
 
@@ -152,7 +152,8 @@ export function NeedsYou({ entries, unavailable = 0, first }: NeedsYouProps) {
     return unavailable > 0 ? <UnavailableSessions count={unavailable} /> : null;
   }
   const known = entries.some(entry => entry.id === selected);
-  const openId = known || selected === null ? selected : entries[0]?.id;
+  const missing = choice === undefined && first !== undefined && !known;
+  const openId = known || missing || selected === null ? selected : entries[0]?.id;
   const title = m.swarm_overview_needs_you({}, { locale });
   return (
     <section aria-label={title} className="flex flex-col gap-2" data-testid="team-needs">
@@ -160,7 +161,7 @@ export function NeedsYou({ entries, unavailable = 0, first }: NeedsYouProps) {
       <ul className="m-0 flex list-none flex-col divide-y divide-line-soft overflow-hidden rounded-lg bg-card p-0 shadow-card">
         {entries.map((entry, index) => (
           <li className="min-w-0" key={entry.id}>
-            {entries.length === 1 || entry.id === openId ? (
+            {(entries.length === 1 && !missing) || entry.id === openId ? (
               <OpenEntry
                 entry={entry}
                 onClose={() => setSelected(null)}
