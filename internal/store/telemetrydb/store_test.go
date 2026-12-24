@@ -144,6 +144,45 @@ func TestTelemetryIncrementalAutoVacuumAndOutbox(t *testing.T) {
 		},
 	)
 
+	t.Run("Should reclaim the pages that a schema change freed when the sweep deletes no row", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, err := Open(ctx, filepath.Join(t.TempDir(), "telemetry-freelist.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		for _, statement := range []string{
+			"CREATE TABLE retired (payload BLOB)",
+			"INSERT INTO retired (payload) VALUES (zeroblob(262144))",
+			"DROP TABLE retired",
+		} {
+			if _, err := db.DB().ExecContext(ctx, statement); err != nil {
+				t.Fatalf("%s: %v", statement, err)
+			}
+		}
+		freePages := func() (count int64) {
+			t.Helper()
+			if err := db.DB().QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&count); err != nil {
+				t.Fatal(err)
+			}
+			return count
+		}
+		if before := freePages(); before == 0 {
+			t.Fatal("the schema change freed no page")
+		}
+		if deleted, err := db.Sweep(ctx, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)); err != nil || deleted != 0 {
+			t.Fatalf("Sweep() = (%d, %v), want (0, nil)", deleted, err)
+		}
+		if after := freePages(); after != 0 {
+			t.Fatalf("freelist_count after sweep = %d, want 0", after)
+		}
+	})
+
 	t.Run("Should upgrade existing auto_vacuum=NONE telemetry DB to INCREMENTAL without data loss", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
