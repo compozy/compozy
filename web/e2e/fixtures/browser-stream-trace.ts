@@ -16,12 +16,39 @@ export interface StreamTraceReport {
   painted: number;
   paintedPerSecond: number;
   receivedBytes: number;
+  /** The daemon and the page use the same host clock. */
+  startedAtMs: number;
+  durationMs: number;
+  /** Times relative to scroll start. The simulated link sits between socket and arrival. */
+  arrivals: {
+    socketMs: number;
+    arrivalMs: number;
+    width: number | null;
+    paintMs: number | null;
+  }[];
   /** From the arrival of a picture to the start of its decode. */
   queueMs: TraceSpread;
   /** From a wheel event to the first drawn picture that shows it. */
   inputToPaintMs: TraceSpread;
   /** Width of the drawn pictures, in picture pixels. */
   pictureWidth: { min: number; max: number };
+}
+
+/** Count actual Chromium restarts. A JPEG width change alone can also come from the socket writer. */
+export function castTrace(log: string, tab: string, report: StreamTraceReport) {
+  const event = /browser\.cast\.started tab_id=(\S+) at_ms=(\d+) width=(\d+) restart=(true|false)/g;
+  const restarts: { atMs: number; width: number }[] = [];
+  let initialWidth: number | null = null;
+  for (const [, id, time, width, restart] of log.matchAll(event)) {
+    if (id !== tab) continue;
+    const atMs = Number(time) - report.startedAtMs;
+    if (atMs < 0 || (atMs === 0 && restart === "false")) initialWidth = Number(width);
+    else if (atMs <= report.durationMs && restart === "true") {
+      restarts.push({ atMs, width: Number(width) });
+    }
+  }
+  // An absent start record cannot prove zero restarts.
+  return { initialWidth, castRestarts: initialWidth === null ? null : restarts.length, restarts };
 }
 
 export interface TraceSpread {
@@ -147,7 +174,25 @@ function recordStream({ trace, conditions, cells, stepPx, steps, durationMs }: T
     megabitsPerSecond = 0,
     decodeMs = 0,
   } = JSON.parse(sessionStorage.getItem(conditions) ?? "{}") as StreamTraceConditions;
-  type Picture = { arrived: number; bytes: number; decoding?: number };
+  type Picture = {
+    socket: number;
+    arrived: number;
+    width: number | null;
+    bytes: number;
+    decoding?: number;
+    painted?: number;
+  };
+  // A replaced picture never reaches createImageBitmap. Read its JPEG header without a decode.
+  function jpegWidth(data: ArrayBuffer) {
+    const view = new DataView(data);
+    for (let offset = 2; offset + 9 <= view.byteLength && view.getUint8(offset) === 0xff;) {
+      const marker = view.getUint8(offset + 1);
+      if (marker === 0xc0 || marker === 0xc2) return view.getUint16(offset + 7);
+      if (marker === 0xda || marker === 0xd9) break;
+      offset += 2 + view.getUint16(offset + 2);
+    }
+    return null;
+  }
   type Paint = PaintedPicture & { at: number };
   const pictures: Picture[] = [];
   const paints: Paint[] = [];
@@ -189,9 +234,15 @@ function recordStream({ trace, conditions, cells, stepPx, steps, durationMs }: T
       socket.addEventListener("message", event => {
         const data: unknown = event.data;
         const bytes = data instanceof ArrayBuffer ? data.byteLength : String(data).length;
+        const socketAt = performance.now();
         down(bytes, () => {
           if (data instanceof ArrayBuffer && bytes) {
-            const picture = { arrived: performance.now(), bytes };
+            const picture = {
+              socket: socketAt,
+              arrived: performance.now(),
+              bytes,
+              width: jpegWidth(data),
+            };
             pictures.push(picture);
             origins.set(data, picture);
           }
@@ -260,9 +311,12 @@ function recordStream({ trace, conditions, cells, stepPx, steps, durationMs }: T
   ) {
     Reflect.apply(draw, this, args);
     const [image] = args;
-    if (!(image instanceof ImageBitmap) || !origins.has(image)) return;
+    if (!(image instanceof ImageBitmap)) return;
+    const picture = origins.get(image);
+    if (!picture) return;
     const { width, height } = image;
-    paints.push({ at: performance.now(), step: pictureStep(image), width, height });
+    picture.painted = performance.now();
+    paints.push({ at: picture.painted, step: pictureStep(image), width, height });
   };
 
   const spread = (values: number[]) => {
@@ -307,7 +361,16 @@ function recordStream({ trace, conditions, cells, stepPx, steps, durationMs }: T
     const drawn = paints.filter(during);
     const received = pictures.filter(({ arrived }) => during({ at: arrived }));
     const widths = drawn.map(({ width }) => width);
+    const relative = (at: number) => Math.round((at - start) * 10) / 10;
     return {
+      startedAtMs: Math.round(performance.timeOrigin + start),
+      durationMs: relative(end),
+      arrivals: received.map(({ socket, arrived, width, painted }) => ({
+        socketMs: relative(socket),
+        arrivalMs: relative(arrived),
+        width,
+        paintMs: painted === undefined ? null : relative(painted),
+      })),
       arrived: received.length,
       painted: drawn.length,
       paintedPerSecond: Math.round((drawn.length * 10_000) / (end - start)) / 10,

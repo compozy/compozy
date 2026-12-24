@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"image/jpeg"
+	"log/slog"
 	"math"
+	"os"
 	"sync"
 	"time"
 
@@ -130,7 +132,8 @@ func (s *Stream) setCasting(ctx context.Context, active bool) error {
 // The cast belongs to the tab. A viewer can leave while Chromium starts the replacement.
 func (t *liveTab) restartCastLocked(next headless.ScreencastOptions) error {
 	c := &t.hub.cast
-	if c.cancel != nil {
+	restart := c.cancel != nil
+	if restart {
 		c.cancel()
 		<-c.done
 		c.cancel = nil
@@ -167,6 +170,11 @@ func (t *liveTab) restartCastLocked(next headless.ScreencastOptions) error {
 		cancel()
 		t.hub.failCast(t.media.life)
 		return err
+	}
+	// The scroll trace correlates successful CDP starts with arrivals, including skipped pictures.
+	if os.Getenv("COMPOZY_INTERNAL_BROWSER_STREAM_TRACE") == "1" {
+		slog.InfoContext(life, "browser.cast.started", fieldTabID, t.id,
+			"at_ms", time.Now().UnixMilli(), "width", next.MaxWidth, "restart", restart)
 	}
 	c.minimum = max(1, c.minimum)
 	c.cancel = cancel
