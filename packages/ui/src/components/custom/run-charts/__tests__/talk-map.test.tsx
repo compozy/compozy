@@ -109,6 +109,20 @@ describe("TalkTable", () => {
     expect(cell("d", "b")).toHaveFocus();
   });
 
+  it("Should keep one tab stop when a rewind removes the selected direction", () => {
+    const stops = () => screen.getAllByRole("button").filter(button => button.tabIndex === 0);
+    const { rerender } = render(<Table messages={APART} />);
+    fireEvent.click(cell("d", "c"));
+    expect(stops()).toEqual([cell("d", "c")]);
+
+    // The other direction of the pair, and not the first cell of the table.
+    rerender(<Table messages={APART.slice(0, 3)} />);
+    expect(stops()).toEqual([cell("c", "d")]);
+
+    rerender(<Table messages={APART.slice(0, 2)} />);
+    expect(stops()).toEqual([cell("a", "b")]);
+  });
+
   it("Should press one direction and clear it with a second click or Escape", () => {
     render(<Table messages={APART} />);
     const forward = cell("a", "b");

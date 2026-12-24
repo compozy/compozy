@@ -19,8 +19,8 @@ import {
   type PanelTree,
 } from "../types";
 import { PanelBlockHostContext } from "../contexts/panel-block-context";
-import { PanelDraftsContext } from "../contexts/panel-drafts-context";
-import { panelDraftsLogic } from "../stores/panel-drafts-store";
+import { PanelDraftPlaceContext, PanelDraftsContext } from "../contexts/panel-drafts-context";
+import { draftPlace, panelDraftsLogic } from "../stores/panel-drafts-store";
 import { MemberRoster } from "./blocks/member-roster";
 import { SUPPORTED_PANEL_BLOCKS } from "./blocks/panel-block-registry";
 import { PanelBlockList, PanelBlockView } from "./blocks/panel-block-view";
@@ -106,6 +106,7 @@ export function PanelHostBody({
   // A tab of rich visualizations reads as a story: a larger sentence, wider padding, 28 px
   // sections and no dividers (`_uiux.md` density calibration). The blocks decide, never the name.
   const story = hasPanelVisualizations(currentTab?.blocks);
+  const headerId = tree.header?.id;
   return (
     <div
       className={cn(
@@ -118,9 +119,13 @@ export function PanelHostBody({
       data-revision={revision}
     >
       {currentTab ? (
-        <CurrentTabBlocks tab={currentTab} headerId={tree.header?.id} citationKey={citationKey} />
+        <PanelDraftPlaceContext value={draftPlace(headerId, currentTab.id)}>
+          <CurrentTabBlocks tab={currentTab} headerId={headerId} citationKey={citationKey} />
+        </PanelDraftPlaceContext>
       ) : null}
-      <PanelBlockList blocks={tree.blocks} />
+      <PanelDraftPlaceContext value={draftPlace(headerId)}>
+        <PanelBlockList blocks={tree.blocks} />
+      </PanelDraftPlaceContext>
     </div>
   );
 }
