@@ -19,6 +19,9 @@ func (s *runtimeState) joinJar(ctx context.Context, l *ProfileLease, tab pageKey
 	if _, ok := l.tabs[tab]; !ok {
 		return missingTab()
 	}
+	// An open can have no deadline, and all other users of the profile wait for this lock.
+	ctx, cancel := context.WithTimeout(ctx, loginJoinTimeout)
+	defer cancel()
 	var err error
 	if j := l.logins; j == nil || !j.prepared || j.process != processOf(page) {
 		err = s.prepareJar(ctx, l, page)

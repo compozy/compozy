@@ -67,8 +67,15 @@ func (m *Manager) ApplyLogins(ctx context.Context, profileID string, c LoginChan
 	return result, nil
 }
 
+// keyState asks for the record key with a short limit. If the Keychain does not answer, a page must still open.
+func (c *LoginImportConfig) keyState(ctx context.Context) LoginKeyState {
+	ctx, cancel := context.WithTimeout(ctx, loginKeyTimeout)
+	defer cancel()
+	return c.Cipher.State(ctx)
+}
+
 func (c *LoginImportConfig) keyError(ctx context.Context) error {
-	switch c.Cipher.State(ctx) {
+	switch c.keyState(ctx) {
 	case LoginKeyReady:
 		return nil
 	case LoginKeyLost:
@@ -165,7 +172,7 @@ func (s *runtimeState) saveOpenLogins(ctx context.Context, l *ProfileLease) {
 	if j == nil || !j.prepared || len(j.held) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, loginStepTimeout)
+	ctx, cancel := context.WithTimeout(ctx, loginApplyTimeout)
 	defer cancel()
 	if _, err := l.withPageLocked(func(page CookieJar) error {
 		cookies, err := page.ExportCookies(ctx)
@@ -322,7 +329,7 @@ func (s *runtimeState) applyTarget(ctx context.Context, t *loginTarget, result *
 	var open bool
 	var err error
 	if j != nil && j.prepared {
-		step, cancel := context.WithTimeout(ctx, loginStepTimeout)
+		step, cancel := context.WithTimeout(ctx, loginApplyTimeout)
 		defer cancel()
 		open, err = l.withPageLocked(func(page CookieJar) error { return s.settleLogins(step, l, page, j) })
 		if !open {
