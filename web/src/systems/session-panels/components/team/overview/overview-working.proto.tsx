@@ -1,0 +1,103 @@
+import { definePrototype, type PrototypeProps } from "@protohq/cli";
+
+import { attentionKind, pendingNeeds, type NeedEntry } from "../../../lib/team-run/needs";
+import type { TeamRun } from "../../../lib/team-run/types";
+import { TEAM_NOW } from "../../../mocks/team-run/members";
+import {
+  CALM_RUN,
+  DEADLOCK_RUN,
+  LEAD_ARCHIVED_RUN,
+  LIMIT_RUN,
+  MANY_RUN,
+  PAUSED_RUN,
+  QUIET_RUN,
+  STARTING_RUN,
+  STOPPED_RUN,
+  VOLUME_RUN,
+  WORKING_RUN,
+} from "../../../mocks/team-run/runs";
+import { APPROVAL_ENTRY, QUESTION_ENTRY } from "../../../mocks/team-run/ask-entries";
+import { FIXTURE_NAV } from "../../../mocks/team-run/host";
+import { TeamScene } from "../../../mocks/team-run/team-scene";
+import { NeedContent } from "./need-content";
+import { OverviewWorking } from "./overview-working";
+
+export const meta = definePrototype({
+  title: "Team overview",
+  spec: "swarm-ui",
+  surface: "Session panel",
+  route: "/sessions/$id",
+  states: [
+    { id: "working", label: "Work runs and one member has a question for you" },
+    { id: "calm", label: "Work runs and nothing needs you" },
+    { id: "needs-many", label: "Three things need you" },
+    { id: "stopped", label: "A member stopped because of its provider limit" },
+    { id: "deadlock", label: "Two members wait for each other" },
+    { id: "paused", label: "You paused the swarm" },
+    { id: "limit", label: "The swarm reached its usage limit" },
+    { id: "quiet", label: "Nobody works and tasks are still open" },
+    { id: "lead-archived", label: "All tasks are done but the lead session is archived" },
+    { id: "starting", label: "The lead is planning and has no members yet" },
+    { id: "volume", label: "26 members in six groups" },
+    { id: "finish-confirm", label: "You ask to finish the swarm early" },
+    { id: "narrow", label: "Panel at its smallest width, 360 px" },
+    { id: "wide", label: "Wide panel, 1090 px: the page has two columns" },
+  ],
+});
+
+interface Preset {
+  run: TeamRun;
+  asks?: readonly NeedEntry[];
+  finishOpen?: boolean;
+  width?: number;
+}
+
+const BASE: Preset = { run: WORKING_RUN, asks: [QUESTION_ENTRY] };
+
+const PRESETS: Record<string, Preset> = {
+  working: BASE,
+  calm: { run: CALM_RUN },
+  "needs-many": { run: MANY_RUN, asks: [APPROVAL_ENTRY, QUESTION_ENTRY] },
+  stopped: { run: STOPPED_RUN },
+  deadlock: { run: DEADLOCK_RUN },
+  paused: { run: PAUSED_RUN },
+  limit: { run: LIMIT_RUN },
+  quiet: { run: QUIET_RUN },
+  "lead-archived": { run: LEAD_ARCHIVED_RUN },
+  starting: { run: STARTING_RUN },
+  volume: { run: VOLUME_RUN, asks: [QUESTION_ENTRY] },
+  "finish-confirm": { ...BASE, finishOpen: true },
+  narrow: { ...BASE, width: 360 },
+  wide: { ...BASE, width: 1090 },
+};
+
+export default function OverviewWorkingPrototype({ state }: PrototypeProps) {
+  const { run, asks = [], finishOpen, width } = PRESETS[state] ?? BASE;
+  const entries: readonly NeedEntry[] = [
+    ...asks,
+    ...run.attention.map(item => ({
+      id: item.id,
+      kind: attentionKind(item),
+      title: item.title,
+      member: item.member,
+      since: item.since,
+      content: <NeedContent item={item} nav={FIXTURE_NAV} />,
+    })),
+  ];
+  const badge = entries.length || undefined;
+  const shown = {
+    ...run,
+    tabs: run.tabs.map(tab => (tab.id === "overview" ? { ...tab, badge } : tab)),
+  };
+  return (
+    <TeamScene finishOpen={finishOpen} key={state} run={shown} tab="overview" width={width}>
+      <OverviewWorking
+        entries={entries}
+        nav={FIXTURE_NAV}
+        needs={pendingNeeds(entries)}
+        now={TEAM_NOW}
+        run={shown}
+      />
+    </TeamScene>
+  );
+}
