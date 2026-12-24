@@ -399,7 +399,7 @@
                         },
                         "tab": {
                             "type": "string",
-                            "description": "Optional panel tab to read or page, such as overview, messages, members, activity, or progress."
+                            "description": "Optional panel tab to read or page, such as overview, activity, messages, or members. The value progress still works, and v0.10.0 removes it."
                         },
                         "after": {
                             "type": "integer",

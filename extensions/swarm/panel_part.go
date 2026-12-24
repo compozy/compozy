@@ -24,7 +24,7 @@ const (
 	fieldPart = "part"
 	// Both limits are for encoded JSON. A live frame has the header, one tab or detail, and one part.
 	panelPartBudget   = 64 * 1024
-	panelDetailBudget = 160 * 1024
+	panelDetailBudget = panelLiveTreeBudget
 )
 
 // panelPartFunc answers one kind of part. It returns the content and Next.

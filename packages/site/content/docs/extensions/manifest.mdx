@@ -307,7 +307,7 @@ Generated from each SDK tool registration. Fields the daemon reads:
 | `backend.kind`                                                                               | Always `extension_host` for SDK-registered tools.                                                          |
 | `input_schema`, `output_schema`                                                              | Canonical JSON Schema strings. The digest of `input_schema` must match what the running extension reports. |
 | `risk`, `read_only`, `destructive`, `open_world`, `requires_interaction`, `concurrency_safe` | Policy metadata the tool runtime enforces.                                                                 |
-| `visibility`                                                                                 | `model` for agent-callable tools. `operator`, the default, for tools that only a person can call.           |
+| `visibility`                                                                                 | `model` for agent-callable tools. `operator`, the default, for tools that only a person can call.          |
 | `command`                                                                                    | Optional operator-verb presentation block. See [Extension Commands](/docs/extensions/commands).            |
 
 A tool with `operator` visibility does not enter the tool list of a session. A person can call it from a
