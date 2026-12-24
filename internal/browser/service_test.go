@@ -372,7 +372,8 @@ func TestBrowserService(t *testing.T) {
 			requireOK(t, s.Handle(ctx, []byte(raw)))
 		}
 		if len(events) != 4 || events[0]["autoRepeat"] != true || events[0]["windowsVirtualKeyCode"] != 40 || events[1]["location"] != 2 ||
-			events[2]["isKeypad"] != true || events[2]["location"] != nil ||
+			events[2]["isKeypad"] != true ||
+			events[2]["location"] != nil ||
 			events[3]["autoRepeat"] != nil {
 			t.Fatal(events)
 		}

@@ -288,6 +288,67 @@ func TestBrowserStream(t *testing.T) {
 			t.Fatal(events)
 		}
 	})
+	t.Run("Should fence held input on overflow and disconnect", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		page := &probePage{}
+		m, actor, id := newProbeTab(t, page)
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			actor,
+			browser.AttachBinding{
+				ProfileID:   actor.ProfileID,
+				WorkspaceID: actor.WorkspaceID,
+				TabID:       id,
+				Mode:        browser.AttachOperate,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := wire.NewFrameWindow(nil)
+		s, err := m.Attach(ctx, actor, id, ticket.Token, w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		press := func() {
+			t.Helper()
+			if err := s.Handle(
+				ctx,
+				[]byte(`{"type":"mouse","action":"mousePressed","button":"left","buttons":1}`),
+			); err != nil ||
+				!page.held.Load() {
+				t.Fatal("No held input.", err)
+			}
+		}
+		press()
+		q := newBrowserInputQueue(ctx)
+		defer func() { q.stop() }()
+		for i := range 300 {
+			delta := 100
+			if i%2 != 0 {
+				delta = -40
+			}
+			if err := q.receive(s, w, fmt.Appendf(nil, `{"type":"wheel","deltaY":%d}`, delta), time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if len(q.items) > browser.MaxWaitingInputs {
+				t.Fatal("Socket queue exceeded its limit.")
+			}
+		}
+		item, ok := q.next()
+		if !ok || item.data != nil {
+			t.Fatal("Expected the release fence before new input.")
+		}
+		if err := q.dispatch(ctx, s, item); err != nil || page.held.Load() {
+			t.Fatal("Overflow left the button down.", err)
+		}
+		press()
+		q.stop()
+		if err := s.Close(ctx); err != nil || page.held.Load() {
+			t.Fatal("Disconnect left the button down.", err)
+		}
+	})
 	t.Run("Should merge only adjacent moves while acknowledgments bypass input", func(t *testing.T) {
 		t.Parallel()
 		q := newBrowserInputQueue(t.Context())
@@ -520,7 +581,7 @@ func TestBrowserStream(t *testing.T) {
 				t.Fatalf("expected %s before any frame, got %s, %v", want, msg.Type, err)
 			}
 		}
-		// Leave the initial probe and JPEG unacknowledged to exhaust the frame credit.
+		// Leave the initial probe and JPEG in flight while the viewer pauses.
 		for {
 			kind, data, err := conn.ReadMessage()
 			if err != nil {
@@ -561,6 +622,7 @@ func TestBrowserStream(t *testing.T) {
 }
 
 type probePage struct {
+	held                atomic.Bool
 	mouse               func(map[string]any)
 	shots, starts, acks atomic.Int32
 	stopped             chan struct{}
@@ -570,8 +632,8 @@ type probePage struct {
 	subscriptions int
 }
 
-func (*probePage) DriverGeneration() uint64                    { return 1 }
-func (*probePage) FenceTakeover(context.Context, uint64) error { return nil }
+func (*probePage) DriverGeneration() uint64                      { return 1 }
+func (p *probePage) FenceTakeover(context.Context, uint64) error { p.held.Store(false); return nil }
 func (p *probePage) SubscribeEvents(context.Context) (<-chan browser.CDPEvent, error) {
 	p.subscriptions++
 	if p.subscriptions == 1 {
@@ -583,6 +645,12 @@ func (*probePage) Close(context.Context) error { return nil }
 func (p *probePage) Call(_ context.Context, _ string, _ uint64, method string, params any, result any) error {
 	switch method {
 	case "Input.dispatchMouseEvent":
+		switch params.(map[string]any)["type"] {
+		case "mousePressed":
+			p.held.Store(true)
+		case "mouseReleased":
+			p.held.Store(false)
+		}
 		if p.mouse != nil {
 			p.mouse(params.(map[string]any))
 		}
