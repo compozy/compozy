@@ -1350,7 +1350,7 @@ test.describe("swarm panel journey", () => {
       const timeline = slot.getByTestId("team-timeline");
       const opener = timeline.getByRole("button", { name, exact: true });
       await opener.click();
-      await expect(member.getByRole("heading", { name })).toBeVisible();
+      await expect(member.getByRole("heading", { name, exact: true })).toBeVisible();
       await expect(timeline).toBeHidden();
       await saveModel();
       await browserArtifacts.captureScreenshot("swarm-panel-member-model", page);
@@ -1366,7 +1366,7 @@ test.describe("swarm panel journey", () => {
       await panelTab(slot, "Activity").click();
       const activity = slot.getByTestId("team-activity");
       await activity
-        .getByRole("button", { name: new RegExp(`^${name}, Working.*so far$`) })
+        .getByRole("button", { name: new RegExp(`^${name}, Working.*, since [\\d:]+$`) })
         .click({ timeout: 60_000 });
       const turn = activity.getByTestId("team-turn");
       await expect(turn).toBeVisible();
@@ -1374,7 +1374,7 @@ test.describe("swarm panel journey", () => {
         .locator('[data-slot="run-timeline"]')
         .getByRole("button", { name, exact: true });
       await opener.click();
-      await expect(member.getByRole("heading", { name })).toBeVisible();
+      await expect(member.getByRole("heading", { name, exact: true })).toBeVisible();
       await expect(activity).toBeHidden();
       await saveModel();
       await member.getByRole("button", { name: "Back to Activity" }).click();
@@ -1514,7 +1514,7 @@ test.describe("swarm panel journey", () => {
       await page.keyboard.press("Enter");
       await pressUntilFocused(page, "Tab", '[data-member="fields"] button');
       await page.keyboard.press("Enter");
-      await expect(member.getByRole("heading", { name: "fields" })).toBeVisible();
+      await expect(member.getByRole("heading", { name: "fields", exact: true })).toBeVisible();
     });
 
     await test.step("Portuguese titles, with the same member open", async () => {
@@ -1529,7 +1529,7 @@ test.describe("swarm panel journey", () => {
         "aria-selected",
         "true"
       );
-      await expect(member.getByRole("heading", { name: "fields" })).toBeVisible();
+      await expect(member.getByRole("heading", { name: "fields", exact: true })).toBeVisible();
       await browserArtifacts.captureScreenshot("swarm-panel-portuguese", page);
     });
   });
