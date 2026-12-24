@@ -5,6 +5,8 @@ export interface SessionMessageEdit {
   pending: boolean;
   start: (messageId: string, text: string) => void;
   cancel: () => void;
+  /** Empty text ends the edit, because it leaves nothing to send. */
+  composerEmptied: () => void;
   submit: () => Promise<void>;
 }
 
