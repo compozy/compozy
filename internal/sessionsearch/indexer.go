@@ -19,6 +19,10 @@ const (
 	removeTimeout    = time.Second
 	transcriptWait   = 30 * time.Second
 	maintenanceLimit = 5 * time.Second
+
+	// liveReads is the number of changed sessions that are read at the same time, so that one slow
+	// session does not hold the next one. The build has one more read.
+	liveReads = 3
 )
 
 var (
@@ -47,8 +51,9 @@ func WithLogger(logger *slog.Logger) Option {
 	}
 }
 
-// Indexer is the only writer of the search database. One worker reads the sessions. The other methods
-// record work for it, because session code calls them while it holds its own locks.
+// Indexer is the only writer of the search database. One worker writes the pages that a small number
+// of goroutines read. The other methods record work for it, because session code calls them while it
+// holds its own locks.
 type Indexer struct {
 	path        string
 	catalog     Catalog
@@ -57,6 +62,8 @@ type Indexer struct {
 	logger      *slog.Logger
 	timing      timing
 	wake        chan struct{}
+	// pages has the finished reads.
+	pages chan *activeRead
 
 	lifecycle sync.Mutex
 	cancel    context.CancelFunc
@@ -80,7 +87,7 @@ type Indexer struct {
 	revision uint64
 	removals map[string]uint64
 	attempts map[string]int
-	// reading has the session of the worker, and the due session that it reads during a long wait.
+	// reading has one entry for each read that runs or waits in pages. Only the worker changes it.
 	reading   map[string]*activeRead
 	compared  bool
 	build     *build
@@ -101,7 +108,7 @@ func New(path string, catalog Catalog, transcripts Transcripts, events Events, o
 			join: markJoinDelay, running: runningTurnInterval, pause: buildPause,
 			retry: retryDelay, removeTimeout: removeTimeout,
 		},
-		wake: make(chan struct{}, 1), held: make(map[string]struct{}),
+		wake: make(chan struct{}, 1), pages: make(chan *activeRead, liveReads+1), held: make(map[string]struct{}),
 		unverified: make(map[string]struct{}), removals: make(map[string]uint64), attempts: make(map[string]int),
 		reading: make(map[string]*activeRead),
 	}

@@ -21,151 +21,89 @@ const (
 	failureUnreadable   = "transcript_unreadable"
 )
 
-// progress follows one session through its pages.
-type progress struct {
+// activeRead is one page of a session. A goroutine reads the page, and only the worker writes it.
+type activeRead struct {
+	// saved is the state of the session before the page.
 	saved     searchdb.Session
 	cursor    int64
 	reset     bool
 	prompting bool
 	checkedAt int64
-	// serves is false for a read that is itself due work, so that such reads never nest deeper.
-	serves bool
-}
-
-// activeRead is the state of a session while the worker reads it.
-type activeRead struct {
-	// stale tells that the pages can have removed text.
+	// build tells that the page is a part of the build, and not of a changed session.
+	build  bool
+	cancel context.CancelFunc
+	// page and err are the answer. The worker uses them after the read arrives in Indexer.pages.
+	page transcript.FinishedPage
+	err  error
+	// stale tells that the page can have removed text. The lock of the indexer protects it.
 	stale bool
-	// repeat tells that the session changed again.
+	// repeat tells that the session changed again. The lock of the indexer protects it.
 	repeat bool
 }
 
-// finishedRead is the answer of one page read.
-type finishedRead struct {
-	page transcript.FinishedPage
-	err  error
+// replaced tells that a clear or a rewind replaced the history after the last page: it has a new
+// generation or an older end.
+func (r *activeRead) replaced() bool {
+	return r.err == nil && r.cursor > 0 &&
+		(r.page.Generation != r.saved.Generation || r.page.LastSequence < r.cursor)
 }
 
-// index makes the rows of one session equal to its finished messages. With serves, it also does the
-// due work of other sessions before and during each page. It returns only the errors that stop all
-// index work.
-func (x *Indexer) index(ctx context.Context, store *searchdb.Store, sessionID string, serves bool) error {
-	if !x.begin(sessionID) {
+// startRead begins the next page of a session. It returns only the errors that stop all index work.
+func (x *Indexer) startRead(ctx context.Context, database *searchdb.Store, sessionID string, build bool) error {
+	read := x.begin(sessionID, build)
+	if read == nil {
 		return nil
 	}
-	defer x.end(sessionID)
+	exists, err := x.prepareRead(ctx, database, read)
+	if err != nil || !exists {
+		x.end(read, err != nil)
+		return err
+	}
+	x.launch(ctx, read)
+	return nil
+}
+
+// prepareRead finds the start of the page. It deletes the rows of a session that does not exist.
+func (x *Indexer) prepareRead(ctx context.Context, database *searchdb.Store, read *activeRead) (bool, error) {
+	sessionID := read.saved.ID
 	exists, err := x.catalog.SearchIndexSessionExists(ctx, sessionID)
 	if err != nil {
-		return &workError{code: codeCatalogFailed, err: err}
+		return false, &workError{code: codeCatalogFailed, err: err}
 	}
 	if !exists {
-		if err := store.Remove(ctx, sessionID); err != nil {
-			return databaseError(codeWriteFailed, err)
+		if err := database.Remove(ctx, sessionID); err != nil {
+			return false, databaseError(codeWriteFailed, err)
 		}
 		x.removed(sessionID)
 		x.requestScrub()
 		x.settle(sessionID)
-		return nil
+		return false, nil
 	}
-	saved, found, err := store.Session(ctx, sessionID)
+	saved, found, err := database.Session(ctx, sessionID)
 	if err != nil {
-		return databaseError(codeReadFailed, err)
+		return false, databaseError(codeReadFailed, err)
 	}
 	saved.ID = sessionID
-	run := progress{
-		saved: saved, cursor: saved.Sequence,
-		// These two reads come first, so that a change during the pages plans a new read.
-		prompting: x.transcripts.IsPrompting(sessionID), checkedAt: time.Now().UnixMilli(),
-		serves: serves,
-	}
+	read.saved, read.cursor = saved, saved.Sequence
 	if found && saved.Format != indexFormat {
-		run.cursor, run.reset = 0, true
+		read.cursor, read.reset = 0, true
 	}
-	return x.indexPages(ctx, store, &run)
+	// These two reads come before the page, so that a change during the page plans a new read.
+	read.prompting, read.checkedAt = x.transcripts.IsPrompting(sessionID), time.Now().UnixMilli()
+	return true, nil
 }
 
-func (x *Indexer) indexPages(ctx context.Context, store *searchdb.Store, run *progress) error {
-	for {
-		page, err := x.readPage(ctx, store, run)
-		if err != nil {
-			return x.sessionFailed(ctx, store, run.saved.ID, err)
-		}
-		// A new generation, or an older end, tells that clear or rewind replaced the history.
-		if run.cursor > 0 && (page.Generation != run.saved.Generation || page.LastSequence < run.cursor) {
-			run.cursor, run.reset = 0, true
-			continue
-		}
-		run.saved.Generation, run.saved.Sequence, run.saved.Format = page.Generation, page.Next, indexFormat
-		run.saved.State, run.saved.FailureCode = searchdb.StatePending, ""
-		if !page.More {
-			run.saved.CheckedAt = run.checkedAt
-			if !run.prompting {
-				run.saved.State = searchdb.StateReady
-			}
-		}
-		entries := make([]searchdb.Entry, len(page.Entries))
-		for index := range page.Entries {
-			entries[index] = indexEntry(&page.Entries[index])
-		}
-		err = store.ApplyPage(
-			ctx, searchdb.Page{Session: run.saved, Reset: run.reset, Entries: entries},
-			func() error { return x.admit(run.saved.ID) },
-		)
-		if errors.Is(err, errSessionChanged) {
-			return nil
-		}
-		if err != nil {
-			return databaseError(codeWriteFailed, err)
-		}
-		if run.reset {
-			x.requestScrub()
-		}
-		run.cursor, run.reset = page.Next, false
-		if !page.More {
-			x.settle(run.saved.ID)
-			if run.prompting {
-				x.readAgain(run.saved.ID)
-			}
-			return nil
-		}
-	}
-}
-
-// readPage reads the next page. A large history can need a long time, and a new message must not wait
-// for it, so the worker does the due work before and during the read.
-func (x *Indexer) readPage(
-	ctx context.Context, store *searchdb.Store, run *progress,
-) (transcript.FinishedPage, error) {
-	if !run.serves {
-		return x.finishedPage(ctx, run.saved.ID, run.cursor)
-	}
-	delay, err := x.workDue(ctx, store)
-	if err != nil {
-		return transcript.FinishedPage{}, err
-	}
-	readCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	done := make(chan finishedRead, 1)
-	go func(sessionID string, cursor int64) {
-		page, err := x.finishedPage(readCtx, sessionID, cursor)
-		done <- finishedRead{page: page, err: err}
-	}(run.saved.ID, run.cursor)
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	for {
-		select {
-		case read := <-done:
-			return read.page, read.err
-		case <-timer.C:
-		case <-x.wake:
-		}
-		if delay, err = x.workDue(ctx, store); err != nil {
-			cancel()
-			<-done
-			return transcript.FinishedPage{}, err
-		}
-		timer.Reset(delay)
-	}
+// launch reads the page beside the worker, because a large history can need a long time and a new
+// message must not wait for it. The channel has a place for each read, so the goroutine always ends.
+func (x *Indexer) launch(ctx context.Context, read *activeRead) {
+	ctx, cancel := context.WithCancel(ctx)
+	read.cancel = cancel
+	go func() {
+		defer cancel()
+		read.page, read.err = x.finishedPage(ctx, read.saved.ID, read.cursor)
+		x.pages <- read
+		x.signal()
+	}()
 }
 
 func (x *Indexer) finishedPage(
@@ -179,7 +117,75 @@ func (x *Indexer) finishedPage(
 	if errors.Is(err, ErrNoTranscript) {
 		return transcript.FinishedPage{}, nil
 	}
-	return page, err
+	if err != nil {
+		return transcript.FinishedPage{}, err
+	}
+	return page, nil
+}
+
+// finishRead writes a page. The index keeps the position, so the next page of the session is a read
+// of its own and the other due sessions come before it.
+func (x *Indexer) finishRead(ctx context.Context, database *searchdb.Store, read *activeRead) error {
+	if read.replaced() {
+		read.cursor, read.reset = 0, true
+		x.launch(ctx, read)
+		return nil
+	}
+	err := x.applyRead(ctx, database, read)
+	x.end(read, err != nil || read.page.More)
+	return err
+}
+
+func (x *Indexer) applyRead(ctx context.Context, database *searchdb.Store, read *activeRead) error {
+	session, page := read.saved, &read.page
+	if read.err != nil {
+		return x.sessionFailed(ctx, database, session.ID, read.err)
+	}
+	session.Generation, session.Sequence, session.Format = page.Generation, page.Next, indexFormat
+	session.State, session.FailureCode = searchdb.StatePending, ""
+	if !page.More {
+		session.CheckedAt = read.checkedAt
+		if !read.prompting {
+			session.State = searchdb.StateReady
+		}
+	}
+	entries := make([]searchdb.Entry, len(page.Entries))
+	for index := range page.Entries {
+		entries[index] = indexEntry(&page.Entries[index])
+	}
+	err := database.ApplyPage(
+		ctx, searchdb.Page{Session: session, Reset: read.reset, Entries: entries},
+		func() error { return x.admit(read) },
+	)
+	if errors.Is(err, errSessionChanged) {
+		return nil
+	}
+	if err != nil {
+		return databaseError(codeWriteFailed, err)
+	}
+	if read.reset {
+		x.requestScrub()
+	}
+	if !page.More {
+		x.settle(session.ID)
+		if read.prompting {
+			x.readAgain(session.ID)
+		}
+	}
+	return nil
+}
+
+// stopReads cancels the reads and waits for them. Each session keeps its place in the work.
+func (x *Indexer) stopReads() {
+	x.mu.Lock()
+	active := len(x.reading)
+	for _, read := range x.reading {
+		read.cancel()
+	}
+	x.mu.Unlock()
+	for range active {
+		x.end(<-x.pages, true)
+	}
 }
 
 // sessionFailed records that one session cannot be read, and lets the worker continue.
@@ -188,10 +194,6 @@ func (x *Indexer) sessionFailed(
 ) error {
 	if err := ctx.Err(); err != nil {
 		return err
-	}
-	if _, ok := errors.AsType[*workError](cause); ok {
-		// The due work failed, and not the read of this session.
-		return cause
 	}
 	if isTransient(cause) && x.tryLater(sessionID) {
 		return nil
@@ -227,40 +229,49 @@ func failureCode(err error) string {
 	}
 }
 
-// begin tells whether the worker can read the session now. A session that the worker reads already
-// gets another read after this one.
-func (x *Indexer) begin(sessionID string) bool {
+// begin returns nil when the worker cannot read the session now. A changed session that the worker
+// reads already gets another read after this one.
+func (x *Indexer) begin(sessionID string, build bool) *activeRead {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	_, held := x.held[sessionID]
 	_, hidden := x.hidden[sessionID]
-	if held || hidden {
-		return false
+	active := x.reading[sessionID]
+	if !held && !hidden && active == nil {
+		read := &activeRead{saved: searchdb.Session{ID: sessionID}, build: build}
+		x.reading[sessionID] = read
+		return read
 	}
-	if read := x.reading[sessionID]; read != nil {
-		read.repeat = true
-		return false
+	if build {
+		// The build still waits for the session, and its next mark or the active read continues it.
+		x.leaveQueueLocked(sessionID)
+	} else if active != nil {
+		active.repeat = true
 	}
-	x.reading[sessionID] = &activeRead{}
-	return true
+	return nil
 }
 
-func (x *Indexer) end(sessionID string) {
+// end finishes a read. With again, the session has another page or its work failed, so it keeps its
+// place: the head of the build, or the end of the due sessions.
+func (x *Indexer) end(read *activeRead, again bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	read := x.reading[sessionID]
+	sessionID := read.saved.ID
 	delete(x.reading, sessionID)
-	if _, held := x.held[sessionID]; read.repeat && !held {
+	if read.build && !again {
+		x.leaveQueueLocked(sessionID)
+	}
+	if _, held := x.held[sessionID]; !held && (read.repeat || again && !read.build) {
 		x.marks.at(sessionID, time.Now())
 	}
 }
 
 // admit runs in the write transaction. A Remove that starts later waits for the transaction and then
 // deletes its rows.
-func (x *Indexer) admit(sessionID string) error {
+func (x *Indexer) admit(read *activeRead) error {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if x.reading[sessionID].stale {
+	if read.stale {
 		return errSessionChanged
 	}
 	return nil

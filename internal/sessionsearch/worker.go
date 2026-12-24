@@ -73,7 +73,8 @@ func (x *Indexer) step(ctx context.Context) time.Duration {
 		return x.fail(ctx, err)
 	}
 	x.mu.Lock()
-	if x.failing {
+	// The start of a read does not show that its page can be written.
+	if x.failing && len(x.reading) == 0 {
 		x.failing, x.lastError = false, ""
 	}
 	x.mu.Unlock()
@@ -90,6 +91,7 @@ func (x *Indexer) fail(ctx context.Context, err error) time.Duration {
 	if ctx.Err() != nil {
 		return 0
 	}
+	x.stopReads()
 	code, reason := codeReadFailed, ""
 	if failure, ok := errors.AsType[*workError](err); ok {
 		code = failure.code
@@ -128,6 +130,8 @@ func (x *Indexer) openStore(ctx context.Context) (*searchdb.Store, error) {
 		return store, nil
 	}
 	if reason != "" {
+		// A page continues the rows of the old file.
+		x.stopReads()
 		if err := x.discard(ctx, store, reason); err != nil {
 			return nil, err
 		}
@@ -167,7 +171,8 @@ func (x *Indexer) discard(ctx context.Context, store *searchdb.Store, reason str
 	return nil
 }
 
-// work follows the order of urgency: removed text, durable marks, live sessions, then the build.
+// work follows the order of urgency: removed text, durable marks, live sessions, then the build. It
+// writes a finished page first, because that gives its place to the next session.
 func (x *Indexer) work(ctx context.Context, store *searchdb.Store) (time.Duration, error) {
 	if err := x.keepChanges(ctx, store); err != nil {
 		return 0, err
@@ -175,30 +180,22 @@ func (x *Indexer) work(ctx context.Context, store *searchdb.Store) (time.Duratio
 	if err := x.compare(ctx, store); err != nil {
 		return 0, err
 	}
-	if id, ok := x.takeDue(); ok {
-		return 0, x.indexDue(ctx, store, id, true)
-	}
-	if id, ok := x.nextBuild(); ok {
-		if err := x.index(ctx, store, id, true); err != nil {
+	select {
+	case read := <-x.pages:
+		if err := x.finishRead(ctx, store, read); err != nil {
 			return 0, err
 		}
-		x.finishBuildItem(id)
 		x.endBuild(ctx, store)
-		return x.timing.pause, nil
-	}
-	x.endBuild(ctx, store)
-	return x.nextDelay(), nil
-}
-
-// workDue does one unit of urgent work while the worker reads another session, and returns the time
-// until the next one.
-func (x *Indexer) workDue(ctx context.Context, store *searchdb.Store) (time.Duration, error) {
-	if err := x.keepChanges(ctx, store); err != nil {
-		return 0, err
+		return 0, nil
+	default:
 	}
 	if id, ok := x.takeDue(); ok {
-		return 0, x.indexDue(ctx, store, id, false)
+		return 0, x.startRead(ctx, store, id, false)
 	}
+	if id, ok := x.nextBuild(); ok {
+		return 0, x.startRead(ctx, store, id, true)
+	}
+	x.endBuild(ctx, store)
 	return x.nextDelay(), nil
 }
 
@@ -209,15 +206,6 @@ func (x *Indexer) keepChanges(ctx context.Context, store *searchdb.Store) error 
 	}
 	x.scrub(ctx, store)
 	return x.saveMarks(ctx, store)
-}
-
-// indexDue plans the session again when a failure stops all index work.
-func (x *Indexer) indexDue(ctx context.Context, store *searchdb.Store, sessionID string, serves bool) error {
-	err := x.index(ctx, store, sessionID, serves)
-	if err != nil {
-		x.replan(sessionID)
-	}
-	return err
 }
 
 func (x *Indexer) repairHidden(ctx context.Context, store *searchdb.Store) error {
@@ -297,26 +285,33 @@ func (x *Indexer) tryScrub(ctx context.Context, store *searchdb.Store) {
 	}
 }
 
+// takeDue returns the next changed session when one more read can start.
 func (x *Indexer) takeDue() (string, bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	if x.readsLocked(false) >= liveReads {
+		return "", false
+	}
 	return x.marks.take(time.Now())
 }
 
-func (x *Indexer) replan(sessionID string) {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	if _, held := x.held[sessionID]; !held {
-		x.marks.at(sessionID, time.Now())
+func (x *Indexer) readsLocked(build bool) int {
+	count := 0
+	for _, read := range x.reading {
+		if read.build == build {
+			count++
+		}
 	}
+	return count
 }
 
 func (x *Indexer) nextDelay() time.Duration {
 	now := time.Now()
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	delay := idle
-	if wait, ok := x.marks.wait(now); ok {
+	delay := x.buildDelayLocked(now)
+	// Without a free place, the end of a read wakes the worker.
+	if wait, ok := x.marks.wait(now); ok && x.readsLocked(false) < liveReads {
 		delay = min(delay, wait)
 	}
 	if !x.scrubAt.IsZero() {
@@ -330,6 +325,7 @@ func (x *Indexer) nextDelay() time.Duration {
 func (x *Indexer) shutdown(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), maintenanceLimit)
 	defer cancel()
+	x.stopReads()
 	x.mu.Lock()
 	store := x.store
 	x.mu.Unlock()

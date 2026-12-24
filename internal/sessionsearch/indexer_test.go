@@ -84,7 +84,7 @@ func TestIndexerPlansRunningTurn(t *testing.T) {
 		library.setPrompting("sess-a", true)
 		path := searchPath(t)
 		x := newTestIndexer(path, library, func(x *Indexer) { x.timing.running = runningTurnInterval })
-		x.step(t.Context())
+		finishStep(t, x)
 		x.mu.Lock()
 		wait, planned := x.marks.wait(time.Now())
 		x.mu.Unlock()
@@ -113,7 +113,7 @@ func TestIndexerBuild(t *testing.T) {
 		}
 		path := searchPath(t)
 		first := newTestIndexer(path, library)
-		first.step(t.Context())
+		finishStep(t, first)
 		status, err := first.Status(t.Context())
 		first.shutdown(t.Context())
 		if err != nil || status.State != StateBuilding || status.IndexedSessions != 1 || status.TotalSessions != 3 {
@@ -210,7 +210,7 @@ func TestIndexerBuild(t *testing.T) {
 		library.say("sess-a", "text that comes late")
 		library.fail("sess-a", context.DeadlineExceeded)
 		x := newTestIndexer(searchPath(t), library)
-		x.step(t.Context())
+		finishStep(t, x)
 		status, err := x.Status(t.Context())
 		if _, ready := library.events(); err != nil || status.State != StateBuilding || len(ready) != 0 {
 			t.Fatalf("Status() = %#v, %v with ready events %v, want a build that continues", status, err, ready)
@@ -252,6 +252,112 @@ func TestIndexerBuild(t *testing.T) {
 		}
 	})
 
+	t.Run("Should index a new message while the build and a changed session wait for slow reads", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-build", "text of a large history")
+		buildEntered, releaseBuild := library.pauseRead(t, "sess-build")
+		slowEntered, releaseSlow := library.pauseRead(t, "sess-slow")
+		x := startIndexer(t, searchPath(t), library)
+		t.Cleanup(releaseBuild)
+		t.Cleanup(releaseSlow)
+		<-buildEntered
+		library.say("sess-slow", "text of a slow change")
+		x.MarkPending(t.Context(), "sess-slow")
+		<-slowEntered
+		library.say("sess-live", "text of a new prompt")
+		x.MarkPending(t.Context(), "sess-live")
+		testutil.Eventually(t, "new prompt in the search", waitBudget, func() bool {
+			result, err := x.Search(t.Context(), Request{
+				Text: "new prompt", Limit: DefaultLimit, Scope: topLevel("sess-build", "sess-slow", "sess-live"),
+			})
+			return err == nil && slices.Equal(messageRows(&result), []string{"sess-live"}) &&
+				result.Index.State == StateBuilding
+		})
+		releaseSlow()
+		releaseBuild()
+		waitForState(t, x, StateReady)
+		testutil.Eventually(t, "slow change in the search", waitBudget, func() bool {
+			result, err := x.Search(t.Context(), Request{
+				Text: "slow change", Limit: DefaultLimit, Scope: topLevel("sess-slow"),
+			})
+			return err == nil && len(result.Messages) == 1
+		})
+		assertFinds(t, x, library, "large history", "sess-build")
+	})
+
+	t.Run("Should keep the number of reads at the same time fixed", func(t *testing.T) {
+		t.Parallel()
+		const changed = 2 * liveReads
+		library := newLibrary()
+		library.say("sess-build", "needle in every session")
+		entered, resume := make(chan string, changed+1), make(chan struct{})
+		release := sync.OnceFunc(func() { close(resume) })
+		library.afterRead = func(id string) {
+			entered <- id
+			<-resume
+		}
+		x := newTestIndexer(searchPath(t), library)
+		x.step(t.Context())
+		want := []string{"sess-build"}
+		for index := range changed {
+			id := fmt.Sprintf("sess-%d", index)
+			want = append(want, id)
+			library.say(id, "needle in every session")
+			x.mu.Lock()
+			x.marks.at(id, time.Now())
+			x.mu.Unlock()
+		}
+		t.Cleanup(release)
+		for range changed + 1 {
+			x.step(t.Context())
+		}
+		for range liveReads + 1 {
+			<-entered
+		}
+		if active := len(x.reading); active != liveReads+1 {
+			t.Fatalf("reads at the same time = %d, want %d", active, liveReads+1)
+		}
+		release()
+		x.Start(t.Context())
+		t.Cleanup(func() { closeIndexer(t, x) })
+		testutil.Eventually(t, "every session in the search", waitBudget, func() bool {
+			result, err := x.Search(t.Context(), Request{
+				Text: "needle", Limit: DefaultLimit, Scope: topLevel(want...),
+			})
+			return err == nil && len(result.Messages) == len(want)
+		})
+	})
+
+	t.Run("Should read a large session in pages and let a changed session go between them", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		texts := make([]string, 2*pageEntries+1)
+		for index := range texts {
+			texts[index] = fmt.Sprintf("message %d of a large history", index)
+		}
+		library.say("sess-large", texts...)
+		path := searchPath(t)
+		x := newTestIndexer(path, library)
+		finishStep(t, x)
+		library.say("sess-live", "text of a new prompt")
+		x.mu.Lock()
+		x.marks.at("sess-live", time.Now())
+		x.mu.Unlock()
+		finishStep(t, x)
+		if large, live := library.reads("sess-large"), library.reads("sess-live"); large != 1 || live != 1 {
+			t.Fatalf("reads = %d of the large session and %d of the changed one, want 1 and 1", large, live)
+		}
+		x.Start(t.Context())
+		t.Cleanup(func() { closeIndexer(t, x) })
+		waitForState(t, x, StateReady)
+		closeIndexer(t, x)
+		assertIndexed(t, path, "sess-large", texts...)
+		if reads := library.reads("sess-large"); reads != 3 {
+			t.Fatalf("large session was read %d times, want one read for each page", reads)
+		}
+	})
+
 	t.Run("Should read a session again when it changes during its read", func(t *testing.T) {
 		t.Parallel()
 		library := newLibrary()
@@ -282,7 +388,7 @@ func TestIndexerBuild(t *testing.T) {
 		library.say("sess-a", "text that goes away")
 		library.fail("sess-a", context.DeadlineExceeded)
 		x := newTestIndexer(searchPath(t), library)
-		x.step(t.Context())
+		finishStep(t, x)
 		removeText(t, x, "sess-a")
 		library.remove("sess-a")
 		x.Start(t.Context())
@@ -296,7 +402,7 @@ func TestIndexerBuild(t *testing.T) {
 		library.say("sess-a", "text that survives")
 		path := searchPath(t)
 		x := newTestIndexer(path, library)
-		x.step(t.Context())
+		finishStep(t, x)
 		if err := x.Rebuild(t.Context()); err != nil {
 			t.Fatalf("Rebuild() error = %v", err)
 		}
@@ -445,18 +551,19 @@ func TestIndexerRemoval(t *testing.T) {
 		library.say("sess-a", removed)
 		path := searchPath(t)
 		x := newTestIndexer(path, library)
-		x.step(t.Context())
+		finishStep(t, x)
 		if err := x.Remove(t.Context(), "sess-a"); err != nil {
 			t.Fatalf("Remove() error = %v", err)
 		}
-		if x.begin("sess-a") {
-			t.Fatal("begin() = true, want the session held until its next mark")
+		if read := x.begin("sess-a", false); read != nil {
+			t.Fatal("begin() gave a read, want the session held until its next mark")
 		}
 		x.MarkPending(t.Context(), "sess-a")
-		if !x.begin("sess-a") {
-			t.Fatal("begin() = false after the change")
+		read := x.begin("sess-a", false)
+		if read == nil {
+			t.Fatal("begin() gave no read after the change")
 		}
-		x.end("sess-a")
+		x.end(read, false)
 		x.shutdown(t.Context())
 	})
 
@@ -471,7 +578,7 @@ func TestIndexerRemoval(t *testing.T) {
 				t.Errorf("Remove() error = %v", err)
 			}
 		}
-		x.step(t.Context())
+		finishStep(t, x)
 		x.shutdown(t.Context())
 		assertIndexed(t, path, "sess-a")
 	})
@@ -482,7 +589,7 @@ func TestIndexerRemoval(t *testing.T) {
 		library.say("sess-a", slices.Repeat([]string{removed}, 200)...)
 		path := searchPath(t)
 		x := newTestIndexer(path, library)
-		x.step(t.Context())
+		finishStep(t, x)
 		if !filesHaveText(t, path, removed) {
 			t.Fatal("the text did not reach the files, so its removal proves nothing")
 		}
@@ -597,6 +704,19 @@ func newTestIndexer(path string, library *library, options ...Option) *Indexer {
 		},
 	}
 	return New(path, library, library, library, append(defaults, options...)...)
+}
+
+// finishStep starts one read and writes its page, for a test without a worker.
+func finishStep(t *testing.T, x *Indexer) {
+	t.Helper()
+	x.step(t.Context())
+	select {
+	case read := <-x.pages:
+		x.pages <- read
+	case <-time.After(waitBudget):
+		t.Fatal("the step did not start a read")
+	}
+	x.step(t.Context())
 }
 
 func startIndexer(t *testing.T, path string, library *library, options ...Option) *Indexer {
@@ -851,7 +971,11 @@ func (l *library) pauseRead(t *testing.T, sessionID string) (entered <-chan stru
 	t.Helper()
 	reached, resume := make(chan struct{}), make(chan struct{})
 	var once sync.Once
+	previous := l.afterRead
 	l.afterRead = func(id string) {
+		if previous != nil {
+			previous(id)
+		}
 		if id == sessionID {
 			once.Do(func() {
 				close(reached)
@@ -934,6 +1058,10 @@ func (l *library) readPage(sessionID string, query transcript.FinishedQuery) (tr
 	}
 	for index := range session.entries {
 		if session.entries[index].UpdatedSequence > query.AfterUpdated {
+			if query.Limit > 0 && len(page.Entries) == query.Limit {
+				page.More = true
+				break
+			}
 			page.Entries = append(page.Entries, session.entries[index])
 			page.Next = session.entries[index].UpdatedSequence
 		}
