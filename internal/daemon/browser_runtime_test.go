@@ -691,7 +691,6 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		var revision atomic.Int64
 		revision.Store(1)
 		cfg := browser.DesktopConnection{
-			Capabilities: []string{desktoprelay.CapabilityHookWorkspaces},
 			Policy: func(profile, workspace string) (int64, browser.NavigationHook) {
 				version := revision.Load()
 				if profile == "alpha" && workspace == "team" {
@@ -700,7 +699,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 				return version, browser.NavigationHook{}
 			},
 			OperatorID: "operator", ClientID: "desktop", ProfileID: "alpha", ProductWCID: 17,
-			Capabilities: []string{desktoprelay.CapabilityCookieEncryption},
+			Capabilities: []string{desktoprelay.CapabilityCookieEncryption, desktoprelay.CapabilityHookWorkspaces},
 			Pending: func(context.Context) ([]browser.PartitionPurge, error) {
 				return []browser.PartitionPurge{
 					{ID: "p1", ProfileID: "alpha", Partition: "persist:pending"},
