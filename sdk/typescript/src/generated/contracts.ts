@@ -5004,6 +5004,8 @@ export interface SessionAnnotationPayload {
   kind: string;
   name: string;
   fold: boolean;
+  outcome?: string;
+  left?: number;
 }
 
 export type SessionRuntimeStatus = string;

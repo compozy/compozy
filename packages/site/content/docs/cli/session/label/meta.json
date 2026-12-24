@@ -1,4 +1,12 @@
 {
     "title": "Label",
-    "pages": ["index", "archive", "create", "list", "reorder", "restore", "update"]
+    "pages": [
+        "index",
+        "archive",
+        "create",
+        "list",
+        "reorder",
+        "restore",
+        "update"
+    ]
 }

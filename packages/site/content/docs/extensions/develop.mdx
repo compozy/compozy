@@ -478,6 +478,12 @@ in its namespace by supplying the current key. Other repair targets return `capa
 
 Set `require_child_eligible: true` to apply the child-session eligibility checks before changing the annotation.
 
+When a group ends, set `outcome` on the annotation of kind `lead` to `delivered`, `partly`,
+`cancelled`, or `finished`. Use `finished` when the group reported no outcome. Set `left` to the number of
+open items for the operator. The session list and the board show both values. An annotation of
+another kind with these fields is invalid. Omit both fields to clear them when the lead starts a new
+group.
+
 The annotation `kind` also assigns supervision. With the kind `lead`, CompozyOS keeps its early-stop
 alert for a child that ends a turn without a delivery. With any other kind, your extension supervises
 the session: CompozyOS sends no early-stop alert, so report stalled or silent members to the lead.

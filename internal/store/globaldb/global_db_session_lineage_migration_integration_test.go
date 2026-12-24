@@ -532,6 +532,50 @@ func TestGlobalDBSessionAnnotationMigration(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should keep earlier annotations with no outcome and no open items [swarm-ui IT-014]",
+		testSessionAnnotationOutcomeMigration)
+}
+
+func testSessionAnnotationOutcomeMigration(t *testing.T) {
+	t.Parallel()
+	const next = "00266_schema.sql"
+	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+	assertSessionMigrationKeepsTable(t, next)
+	seedSessionAnnotationMigration(t, path, next)
+	want := store.SessionAnnotation{
+		Namespace: "swarm", Key: "sw_old", Kind: store.SessionAnnotationKindLead, Name: "lead",
+	}
+	old, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, updateErr := old.ExecContext(t.Context(), `UPDATE sessions SET annotation_namespace = ?, annotation_key = ?,
+		annotation_kind = ?, annotation_name = ? WHERE id = 'annotation-upgrade-one'`,
+		want.Namespace, want.Key, want.Kind, want.Name)
+	if err := errors.Join(updateErr, old.Close()); err != nil {
+		t.Fatal(err)
+	}
+	db, err := openGlobalMigrationUpgrade(t, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.WithoutCancel(t.Context())); err != nil {
+			t.Error(err)
+		}
+	})
+	sessions, err := db.ListSessions(t.Context(), SessionListQuery{
+		ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+	})
+	if err != nil || len(sessions) != 2 {
+		t.Fatalf("upgraded sessions = %+v, error = %v", sessions, err)
+	}
+	for _, row := range sessions {
+		annotated := row.ID == "annotation-upgrade-one"
+		if (row.Annotation != nil) != annotated || (annotated && *row.Annotation != want) {
+			t.Fatalf("annotation of %s after the upgrade = %+v", row.ID, row.Annotation)
+		}
+	}
 }
 
 func seedSessionAnnotationMigration(t *testing.T, path, next string) int {

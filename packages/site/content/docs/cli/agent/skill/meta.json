@@ -1,4 +1,8 @@
 {
     "title": "Skill",
-    "pages": ["index", "install-conflict", "review"]
+    "pages": [
+        "index",
+        "install-conflict",
+        "review"
+    ]
 }

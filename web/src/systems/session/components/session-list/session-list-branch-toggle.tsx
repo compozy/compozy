@@ -98,11 +98,13 @@ function childIndicator(
       glyph: null,
       label: summary.text,
       panel: true,
-      counts: {
-        total: summary.total,
-        needsYou: summary.needsYou,
-        working: session.annotated?.working ?? 0,
-      },
+      counts: summary.ended
+        ? undefined
+        : {
+            total: summary.total,
+            needsYou: summary.needsYou,
+            working: session.annotated?.working ?? 0,
+          },
       words: true,
     };
   }
@@ -279,8 +281,8 @@ export function SessionListBranchToggle(props: SessionListBranchToggleProps) {
 }
 
 /**
- * An annotated group head with no child rows on this page: the panel mark and its summary, read
- * from the catalog rollup, with nothing to unfold.
+ * An annotated group head with nothing to unfold: the panel mark and its summary. The row target or
+ * the card that holds it already says the summary in its accessible name.
  */
 export function SessionListGroupSummary({
   session,
@@ -293,6 +295,7 @@ export function SessionListGroupSummary({
 }) {
   return (
     <span
+      aria-hidden="true"
       className="inline-flex min-w-0 items-center gap-1 text-eyebrow text-subtle"
       title={summary.text}
       data-slot="session-group-summary"

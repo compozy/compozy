@@ -1,4 +1,7 @@
 {
     "title": "Soul",
-    "pages": ["index", "refresh"]
+    "pages": [
+        "index",
+        "refresh"
+    ]
 }

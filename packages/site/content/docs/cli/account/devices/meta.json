@@ -1,4 +1,8 @@
 {
     "title": "Devices",
-    "pages": ["index", "list", "rename"]
+    "pages": [
+        "index",
+        "list",
+        "rename"
+    ]
 }

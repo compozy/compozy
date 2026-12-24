@@ -1,4 +1,8 @@
 {
     "title": "Execution",
-    "pages": ["index", "result", "show"]
+    "pages": [
+        "index",
+        "result",
+        "show"
+    ]
 }

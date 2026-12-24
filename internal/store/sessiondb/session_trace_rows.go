@@ -20,7 +20,8 @@ import (
 // dynamic-sql: these statements share the tool key and the event types, so they stay constants of
 // this owner. All values stay bound.
 
-// traceToolKey is the tool lifecycle key of internal/transcript/projector.go.
+// traceToolKey is the tool lifecycle key of internal/transcript/projector.go. The index
+// idx_events_tool_call stores the same expression, so change both together.
 const traceToolKey = `COALESCE(
   CASE WHEN json_valid(e.content) THEN COALESCE(
     NULLIF(trim(e.content ->> '$.tool_call_id'), ''), NULLIF(trim(e.content ->> '$.toolCallId'), '')
@@ -62,19 +63,18 @@ const traceToolFacts = `CASE WHEN json_valid(e.content) THEN json_object(
     NULLIF(trim(e.content ->> '$.tool_result.error'), ''), e.content ->> '$.error'), 1, 4096)
 ) ELSE '{}' END`
 
+// traceToolRows searches idx_events_tool_call for each wanted call, so its cost follows the page and
+// not the turn. The literal event types and the archived term let SQLite use that partial index.
 const traceToolRows = `WITH wanted AS MATERIALIZED (
   SELECT value ->> 0 AS turn_id, value ->> 1 AS call_id FROM json_each(?)
 )
-SELECT tool.turn_id, tool.call_id, tool.sequence, tool.timestamp, tool.facts
-FROM (
-  SELECT t.turn_id, ` + traceToolKey + ` AS call_id, e.sequence, e.timestamp, ` + traceToolFacts + ` AS facts
-  FROM (SELECT DISTINCT turn_id FROM wanted) AS w
-  CROSS JOIN transcript_entries AS t ON t.kind = 'assistant' AND t.turn_id = w.turn_id
-  CROSS JOIN events AS e ON e.transcript_entry_key = t.entry_key AND e.sequence >= ?
-  WHERE e.type = ? AND e.archived = 0
-) AS tool
-WHERE (tool.turn_id, tool.call_id) IN (SELECT turn_id, call_id FROM wanted)
-ORDER BY tool.sequence`
+SELECT w.turn_id, w.call_id, e.sequence, e.timestamp, ` + traceToolFacts + ` AS facts
+FROM wanted AS w
+CROSS JOIN transcript_entries AS t ON t.kind = 'assistant' AND t.turn_id = w.turn_id
+CROSS JOIN events AS e ON e.transcript_entry_key = t.entry_key
+  AND ` + traceToolKey + ` = w.call_id AND e.sequence >= ?
+WHERE e.type = ? AND e.type IN ('tool_call', 'tool_result') AND e.archived = 0
+ORDER BY e.sequence`
 
 const traceOpenCalls = `SELECT turn_id, call_id
 FROM (
