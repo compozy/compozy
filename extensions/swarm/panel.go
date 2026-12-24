@@ -210,11 +210,11 @@ func swarmPanelTabs(
 	activity := panel.Tab(activityTab, r.locale.text("swarm_activity"))
 	messages, members := panelMessages(r, page), panel.Tab(membersTab, r.locale.text("swarm_members"))
 	if in.shows(overviewTab) {
-		captures, err := panelCaptures(ctx, db, r.SwarmID, in.selection.progressWindow, r.locale)
+		blocks, err := roster.overviewBlocks(ctx, db, in, attention, byteBudget)
 		if err != nil {
 			return nil, err
 		}
-		overview.Blocks = roster.overview(attention, &captures)
+		overview.Blocks = blocks
 	}
 	if in.shows(activityTab) {
 		tab, err := panelActivityTab(ctx, db, roster, in.selection, activityBudgetsOf(byteBudget))

@@ -57,9 +57,12 @@ export interface FixtureRun {
   result?: (start: number) => TeamResult;
 }
 
-function tabsOf({ attention = [], unread = false, result }: FixtureRun): readonly TeamTabInfo[] {
+/** Overview counts the items of the program and the requests that the sessions of the members hold. */
+function tabsOf(input: FixtureRun): readonly TeamTabInfo[] {
+  const { attention = [], members, unread = false, result } = input;
   const left = result?.(0).left.filter(item => !item.handled).length;
-  const badge = left ?? attention.length;
+  const asks = members.filter(member => member.state === "needs_you").length;
+  const badge = left ?? asks + attention.length;
   return [
     {
       id: "overview",

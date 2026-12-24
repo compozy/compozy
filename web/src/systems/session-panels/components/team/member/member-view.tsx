@@ -6,6 +6,7 @@ import { useTeamAsks } from "../../../hooks/use-team-asks";
 import { useTeamPart } from "../../../hooks/use-team-part";
 import { canReach, memberNeeds, mergedMember } from "../../../lib/team-run/member-facts";
 import type { TeamMemberProps } from "../../../lib/team-run/types";
+import { FormBlock } from "../../blocks/form-block";
 import { needEntries } from "../overview/need-entries";
 import { LiveMemberMonitor, LiveMemberTrace } from "./member-live";
 import { MemberMonitor } from "./member-monitor";
@@ -38,11 +39,18 @@ export function MemberView({ member: listed, ...props }: TeamMemberProps) {
   const asks = useTeamAsks(sessionId && canReach(run, member) ? [sessionId] : []);
   const { stopped, others } = memberNeeds(run, member, part.content);
   const shared = { run, member, nav, now };
+  const form = part.content?.modelForm;
   return (
     <MemberScreen
       {...props}
       detail={part.content}
       member={{ ...member, provider: member.provider ?? session?.runtime?.effective?.provider }}
+      modelForm={
+        form ? (
+          // Another model starts the form again, so Save cannot return to the old one.
+          <FormBlock block={form} key={JSON.stringify([form.id, form.fields?.[0]?.default])} />
+        ) : undefined
+      }
       monitor={
         session ? (
           <LiveMemberMonitor {...shared} session={session} stopped={stopped} />
