@@ -42,7 +42,7 @@ func TestCaseLedgerMixedSourceOutcome(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	page, err := cases.NewService(db.Cases()).List(t.Context(), cases.Query{}, cases.AccessFilter{
+	page, err := cases.NewService(db.Cases()).List(t.Context(), cases.Query{Stage: "all"}, cases.AccessFilter{
 		AllProfiles: true, AllWorkspaces: true,
 	})
 	if err != nil || len(page.Cases) != 1 {
