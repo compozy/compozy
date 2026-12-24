@@ -143,7 +143,8 @@ func (x *Indexer) applyRead(ctx context.Context, database *searchdb.Store, read 
 	}
 	session.Generation, session.Sequence, session.Format = page.Generation, page.Next, indexFormat
 	session.State, session.FailureCode = searchdb.StatePending, ""
-	if !page.More {
+	// A newer mark can be in the row already, and only the row keeps it after a restart.
+	if !page.More && !x.planned(session.ID) {
 		session.CheckedAt = read.checkedAt
 		if !read.prompting {
 			session.State = searchdb.StateReady
@@ -276,6 +277,19 @@ func (x *Indexer) admit(read *activeRead) error {
 		return errSessionChanged
 	}
 	return nil
+}
+
+func (x *Indexer) planned(sessionID string) bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.plannedLocked(sessionID)
+}
+
+// plannedLocked tells that the session gets one more read after the active one.
+func (x *Indexer) plannedLocked(sessionID string) bool {
+	_, due := x.marks.due[sessionID]
+	read := x.reading[sessionID]
+	return due || read != nil && read.repeat
 }
 
 func (x *Indexer) settle(sessionID string) {

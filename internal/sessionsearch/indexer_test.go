@@ -382,6 +382,36 @@ func TestIndexerBuild(t *testing.T) {
 		})
 	})
 
+	t.Run("Should read a session again after a restart when it changed during its read", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-a", "first message")
+		entered, release := library.pauseRead(t, "sess-a")
+		path := searchPath(t)
+		x := startIndexer(t, path, library, func(x *Indexer) { x.timing.join = time.Hour })
+		t.Cleanup(release)
+		<-entered
+		library.say("sess-a", "second message")
+		x.MarkPending(t.Context(), "sess-a")
+		testutil.Eventually(t, "durable mark", waitBudget, func() bool {
+			x.mu.Lock()
+			defer x.mu.Unlock()
+			return len(x.marks.unsaved) == 0
+		})
+		release()
+		testutil.Eventually(t, "end of the older read", waitBudget, func() bool {
+			x.mu.Lock()
+			defer x.mu.Unlock()
+			return len(x.reading) == 0
+		})
+		closeIndexer(t, x)
+		assertIndexed(t, path, "sess-a", "first message")
+
+		restarted := startIndexer(t, path, library)
+		waitForState(t, restarted, StateReady)
+		assertFinds(t, restarted, library, "second message", "sess-a")
+	})
+
 	t.Run("Should not end a build before the text that a rewind keeps is read", func(t *testing.T) {
 		t.Parallel()
 		library := newLibrary()

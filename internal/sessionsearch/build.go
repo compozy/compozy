@@ -126,10 +126,11 @@ func (x *Indexer) leaveQueueLocked(sessionID string) {
 	}
 }
 
-// concludeLocked records that the build has a result for the session. A removal during the read
-// makes that result old.
+// concludeLocked records that the build has a result for the session. A removal or a mark during the
+// read makes that result old, and then the next read gives the result.
 func (x *Indexer) concludeLocked(sessionID string) {
-	if read := x.reading[sessionID]; x.build != nil && (read == nil || !read.stale) {
+	read := x.reading[sessionID]
+	if x.build != nil && !x.plannedLocked(sessionID) && (read == nil || !read.stale) {
 		delete(x.build.open, sessionID)
 	}
 }
