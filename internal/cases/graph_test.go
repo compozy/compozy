@@ -94,8 +94,10 @@ func TestAssembleGraph(t *testing.T) {
 	t.Parallel()
 	t.Run("Should draw requests only between the one that asked and the one asked", func(t *testing.T) {
 		t.Parallel()
+		pick := graphAttempt("pick", "pick", "Triage", "s-triage", "", 1)
+		pick.SignalKeys, pick.SignalEvidence = []string{"DEMO-1"}, "recorded"
 		s := graphSnapshot(
-			graphAttempt("pick", "pick", "Triage", "s-triage", "", 1),
+			pick,
 			graphAttempt("investigate", "delegated", "Investigator", "s-investigator", "pick", 2),
 			graphAttempt("orchestrate", "delegated", "Orchestrator", "s-orchestrator", "pick", 3),
 			graphAttempt("back", "delegated", "Triage", "s-second", "orchestrate", 4),
@@ -118,6 +120,24 @@ func TestAssembleGraph(t *testing.T) {
 			t.Fatalf("origin.PathPositions = %v, want [1]", origin.PathPositions)
 		}
 		assertGraphCloses(t, &got, s)
+	})
+	t.Run("Should count on a signals line only the signals that an attempt names", func(t *testing.T) {
+		t.Parallel()
+		unnamed := graphAttempt("unnamed", "pick", "Triage", "s-triage", "", 1)
+		check := graphAttempt("check", "check", "Watcher", "s-watcher", "", 2)
+		check.SignalKeys, check.SignalEvidence = []string{"DEMO-1"}, "derived"
+		s := graphSnapshot(unnamed, check)
+		s.Origin.Signals = append(s.Origin.Signals, Signal{Key: "DEMO-2", FirstSeenAt: "2026-01-01T01:00:00Z"})
+		got := Assemble(&s)
+		origin := graphNodeNamed(t, got.Graph, "origin")
+		edge := graphEdgeBetween(t, got.Graph, origin, graphNodeNamed(t, got.Graph, "Triage"))
+		if edge.Count != 0 || edge.Evidence != "recorded" {
+			t.Fatalf("unnamed signals edge = %#v, want no count", edge)
+		}
+		edge = graphEdgeBetween(t, got.Graph, origin, graphNodeNamed(t, got.Graph, "Watcher"))
+		if edge.Count != 1 || edge.Evidence != "derived" || edge.EvidenceCounts["derived"] != 1 {
+			t.Fatalf("derived signals edge = %#v", edge)
+		}
 	})
 	t.Run("Should count one agent asking itself as general and split its other roles", func(t *testing.T) {
 		t.Parallel()

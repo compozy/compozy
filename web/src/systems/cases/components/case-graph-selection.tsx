@@ -41,7 +41,10 @@ function selectionOf(data: Case, picked: string, locale: Locale) {
   if (!edge) return null;
   return {
     title: edgeName(data, edge, locale),
-    facts: list([edgeCount(edge, locale), edgeEvidence(edge, locale)], locale),
+    facts: list(
+      [edgeCount(edge, locale), edgeEvidence(edge, locale)].filter(fact => fact !== null),
+      locale
+    ),
     outcomes: [],
     rows: edgeRows(data, edge),
     paged: edge.kind !== "result",

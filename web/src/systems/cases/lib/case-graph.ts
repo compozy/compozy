@@ -147,8 +147,10 @@ export function nodeLabel(data: Case, node: GraphNode, locale: Locale): string {
   );
 }
 
-export function edgeCount(edge: GraphEdge, locale: Locale): string {
+/** Null when the connection has no known number of signals. */
+export function edgeCount(edge: GraphEdge, locale: Locale): string | null {
   if (edge.kind === "result") return m.cases_graph_result({}, { locale });
+  if (edge.kind === "signals" && edge.count === 0) return null;
   return edge.kind === "signals"
     ? plural(edge.count, m.cases_signals_one, m.cases_signals_other, locale)
     : plural(edge.count, m.cases_graph_requests_one, m.cases_graph_requests_other, locale);
@@ -188,13 +190,15 @@ export function edgeName(data: Case, edge: GraphEdge, locale: Locale): string {
     : m.cases_graph_led(names, { locale });
 }
 
-export const edgeLabel = (data: Case, edge: GraphEdge, locale: Locale) =>
-  list(
+export const edgeLabel = (data: Case, edge: GraphEdge, locale: Locale) => {
+  const count = edgeCount(edge, locale);
+  return list(
     [
       edgeName(data, edge, locale),
-      edgeCount(edge, locale),
+      ...(count ? [count] : []),
       edgeEvidence(edge, locale),
       ...(edge.on_main_path ? [m.cases_graph_on_path({}, { locale })] : []),
     ],
     locale
   );
+};
