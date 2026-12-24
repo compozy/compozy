@@ -329,6 +329,8 @@ describe("team run selector", () => {
               lanes: [
                 { id: "gone", title: "gone", status: "left" },
                 { id: "docs", title: "docs", status: "finished" },
+                // A state that only a newer program knows does not tell that the member left.
+                { id: "api", title: "api", status: "reviewing" },
               ],
             },
           ],
@@ -339,8 +341,9 @@ describe("team run selector", () => {
     expect(run.members.map(({ name, state }) => [name, state])).toEqual([
       ["gone", "closed"],
       ["docs", "finished"],
+      ["api", "unknown"],
     ]);
-    expect(run.activity?.timeline.lanes.map(lane => lane.left)).toEqual([true, true]);
+    expect(run.activity?.timeline.lanes.map(lane => lane.left)).toEqual([true, true, false]);
   });
 
   it("Should add the name of a turn, the stop and the question that the entries do not have [UT-062]", () => {

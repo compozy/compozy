@@ -39,9 +39,12 @@ export interface AskedTurn {
   turnFrom: number | null;
 }
 
-/** The turn is older than the entries that the charts show. */
+/**
+ * The turn is older than the entries that the charts show. The program can cut a page between two turns
+ * with the same start, so then only the ID tells it.
+ */
 export function isOlderTurn(held: HeldEntries, { turn, turnFrom }: AskedTurn): boolean {
-  if (turn === null || turnFrom === null || turnFrom >= shownFrom(held)) return false;
+  if (turn === null || turnFrom === null || turnFrom > shownFrom(held)) return false;
   return !shownEntries(held).spans.some(span => span.id === turn);
 }
 

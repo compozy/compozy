@@ -428,36 +428,72 @@ describe("pairs of the map [US-009]", () => {
     expect(tab.wanted()).toBeUndefined();
   });
 
-  it("Should keep the loaded pairs and count a new message when a frame arrives", () => {
-    const withPairs = (to: number, next: string, messages: ReadonlyMap<number, string>) => ({
-      ...frame(0, to, messages),
+  /** The program sends the heaviest pair, and `next` gives the others. */
+  function withPairs(activity: TeamActivity, next: string): TeamActivity {
+    return {
+      ...activity,
       pairs: [{ a: "lead", b: FIRST, ab: 9, ba: 0 }],
       pairsPart: "pairs:sw_browser",
       pairsNext: next,
-    });
-    const tab = renderTab(withPairs(100, "first", talk), 100);
-    show("Table");
-    show("Load more pairs");
-    expect(tab.wanted()).toBe("first");
-    tab.answer({
+    };
+  }
+
+  function pairsPage(cursor: string, sent: number): PanelPart {
+    return {
       ref: "pairs:sw_browser",
-      cursor: "first",
+      cursor,
       blocks: [
         {
           type: "graph",
           edges: [
-            { from: FIRST, to: SECOND, weight: 4 },
+            { from: FIRST, to: SECOND, weight: sent },
             { from: SECOND, to: FIRST, weight: 1 },
           ],
         },
       ],
-    });
-    screen.getByRole("button", { name: `${FIRST} to ${SECOND}, 4 messages` });
+    };
+  }
 
-    tab.update(withPairs(101, "second", new Map([...talk, [100, FIRST]])), 101);
-    screen.getByRole("button", { name: `${FIRST} to ${SECOND}, 5 messages` });
+  function expectPair(sent: number) {
+    screen.getByRole("button", { name: `${FIRST} to ${SECOND}, ${countText(sent)}` });
     screen.getByRole("button", { name: `${SECOND} to ${FIRST}, 1 message` });
+  }
+
+  it("Should keep the loaded pairs and count a new message until the limit removes it", () => {
+    const later = new Map([...talk, [100, FIRST]]);
+    const tab = renderTab(withPairs(frame(0, 100, talk), "first"), 100);
+    show("Table");
+    show("Load more pairs");
+    expect(tab.wanted()).toBe("first");
+    tab.answer(pairsPage("first", 4));
+    expectPair(4);
+
+    tab.update(withPairs(frame(0, 101, later), "second"), 101);
+    expectPair(5);
     expect(tab.wanted()).toBeUndefined();
+
+    // The newest 5,000 entries start after the new message, so only the program can count it.
+    tab.update(withPairs(frame(50, 5_400, later), "third"), 5_400);
+    expect(
+      screen.queryByRole("button", { name: new RegExp(`^${FIRST} to ${SECOND}`) })
+    ).not.toBeInTheDocument();
+    show("Load more pairs");
+    expect(tab.wanted()).toBe("third");
+    tab.answer(pairsPage("third", 5));
+    expectPair(5);
+  });
+
+  it("Should count an older message one time when the newest entries have only turns", () => {
+    const tab = renderTab(withPairs(frame(100, 110, talk), "first"), 110);
+    tab.answer(page(100, 100, talk));
+    show("Table");
+    show("Load more pairs");
+    tab.answer(pairsPage("first", 1));
+    expectPair(1);
+
+    const later = new Map([...talk, [110, FIRST]]);
+    tab.update(withPairs(frame(100, 111, later), "second"), 111);
+    expectPair(2);
   });
 });
 
@@ -607,6 +643,21 @@ describe("a turn that another surface asks for [UT-058]", () => {
 
     expect(
       within(screen.getByTestId("team-turn")).getByRole("heading", { name: "turn:200" })
+    ).toBeVisible();
+    expect(tab.wanted()).toBeUndefined();
+  });
+
+  it("Should load the older page of a turn that starts at the same time as the oldest entry", () => {
+    const tie = { turn: "turn:tie", turnFrom: timeOf(600) };
+    const tab = renderTab(frame(600, 1_100, talk), 1_100, { focus: { view: "timeline", ...tie } });
+    expect(tab.wanted()).toBe("600");
+
+    const { spans } = entriesBetween(599, 601, talk);
+    const [older, same] = spans;
+    const both = [older!, { ...same!, id: tie.turn, label: tie.turn }];
+    tab.answer(answer("600", 599, "599", { spans: both, marks: [] }));
+    expect(
+      within(screen.getByTestId("team-turn")).getByRole("heading", { name: "turn:tie" })
     ).toBeVisible();
     expect(tab.wanted()).toBeUndefined();
   });
