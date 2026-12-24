@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/store"
@@ -82,18 +83,21 @@ func loadContentLiterals(
 	for hash := range hashes {
 		keys = append(keys, hash[:])
 	}
-	blobs, err := queries.ListContentBlobs(ctx, keys)
-	if err != nil {
-		return nil, fmt.Errorf("store: read content blobs: %w", err)
-	}
 	literals := make(map[contentHash]string, len(hashes))
-	for _, blob := range blobs {
-		hash := contentHash(blob.Hash)
-		literal, err := decodeContentBlob(blob)
+	// One row can hold more references than SQLite permits as query parameters.
+	for chunk := range slices.Chunk(keys, contentBlobQuerySize) {
+		blobs, err := queries.ListContentBlobs(ctx, chunk)
 		if err != nil {
-			literal = unreadableContentNotice(ctx, hash, err)
+			return nil, fmt.Errorf("store: read content blobs: %w", err)
 		}
-		literals[hash] = literal
+		for _, blob := range blobs {
+			hash := contentHash(blob.Hash)
+			literal, err := decodeContentBlob(blob)
+			if err != nil {
+				literal = unreadableContentNotice(ctx, hash, err)
+			}
+			literals[hash] = literal
+		}
 	}
 	for hash := range hashes {
 		if _, ok := literals[hash]; !ok {
@@ -107,7 +111,7 @@ func loadContentLiterals(
 func unreadableContentNotice(ctx context.Context, hash contentHash, err error) string {
 	id := hex.EncodeToString(hash[:])
 	slog.Default().ErrorContext(ctx, "store: stored tool content is unreadable", "content_blob", id, "error", err)
-	return "[CompozyOS cannot read this tool content. The stored content blob " + id + " is missing or damaged.]"
+	return unreadableContentStart + id + unreadableContentEnd
 }
 
 // referencedSequences names the events of one page that hold references.

@@ -183,10 +183,23 @@ func (s *SessionDB) findIdenticalEvent(
 	if err := referenced.hydrate(ctx, queries, restored); err != nil {
 		return store.SessionEvent{}, false, err
 	}
-	if !sessionEventsHaveIdenticalIdentity(restored[0], event) {
+	if !sessionEventsHaveIdenticalIdentity(restored[0], event) &&
+		!sharesContentReferences(row.ContentEncoding, existing, event) {
 		return store.SessionEvent{}, false, fmt.Errorf("%w: %s", ErrEventIdentityCollision, event.ID)
 	}
 	return restored[0], true, nil
+}
+
+// sharesContentReferences compares an event with a stored row through the references of the row.
+// They identify the original bytes even when a blob cannot be read.
+func sharesContentReferences(encoding int64, stored, candidate store.SessionEvent) bool {
+	if encoding != contentReferenced {
+		return false
+	}
+	candidate.Content = referenceContentLiterals(
+		candidate.Content, longEventLiterals(candidate.Type, candidate.Content),
+	)
+	return sessionEventsHaveIdenticalIdentity(stored, candidate)
 }
 
 func checkReplyAnswer(ctx context.Context, db projectionDB, event store.SessionEvent) error {
