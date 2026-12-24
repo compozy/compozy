@@ -26,4 +26,4 @@ type Story = StoryObj<typeof meta>;
 
 export const Live: Story = { args: { live: true } };
 
-export const Labels: Story = { args: { showLabels: true, className: "h-7", position: at(90) } };
+export const Past: Story = { args: { position: at(90), label: "s1-stream, work periods" } };

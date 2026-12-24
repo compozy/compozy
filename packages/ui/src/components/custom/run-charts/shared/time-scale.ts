@@ -12,7 +12,7 @@ export interface TimeScale extends RunChartRange {
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
-export const DAY_MS = 24 * HOUR;
+const DAY_MS = 24 * HOUR;
 
 const STEPS = [
   SECOND,
@@ -50,13 +50,6 @@ export function timeToX(scale: TimeScale, at: number): number {
   const length = scale.to - scale.from;
   if (length <= 0) return 0;
   return ((clampToRange(at, scale) - scale.from) / length) * scale.width;
-}
-
-/** The time under a pixel position. */
-export function xToTime(scale: TimeScale, x: number): number {
-  if (scale.width <= 0) return scale.from;
-  const share = Math.min(1, Math.max(0, x / scale.width));
-  return scale.from + share * (scale.to - scale.from);
 }
 
 /** The shortest round step that keeps two ticks at least `minGapPx` apart. */
