@@ -12,6 +12,12 @@ const (
 	fieldSummary = "summary"
 	system       = "system"
 	fieldText    = "text"
+
+	fieldKind     = "kind"
+	fieldHeadline = "headline"
+	fieldReplyTo  = "reply_to"
+	fieldVia      = "via"
+	fieldAsMember = "as_member"
 )
 
 const (
@@ -20,6 +26,11 @@ const (
 	kindBlocked     = "blocked"
 	kindError       = "error"
 	kindDone        = "done"
+	kindQuestion    = "question"
+	kindDecision    = "decision"
+	kindHandoff     = "handoff"
+	kindBrief       = "brief"
+	viaPanel        = "panel"
 	doneNextHint    = "End your turn now. Wait for new instructions. Do not poll the feed."
 )
 
@@ -29,6 +40,10 @@ type postInput struct {
 	Captures      []captureInput `json:"captures,omitempty"`
 	RequestID     string         `json:"request_id"`
 	SwarmID       string         `json:"swarm_id,omitempty"`
+	Headline      string         `json:"headline,omitempty"`
+	ReplyTo       *int           `json:"reply_to,omitempty"`
+	Via           string         `json:"via,omitempty"`
+	AsMember      bool           `json:"as_member,omitempty"`
 	ignoredFields bool
 }
 
@@ -36,6 +51,7 @@ type doneInput struct {
 	Summary   string         `json:"summary"`
 	Captures  []captureInput `json:"captures,omitempty"`
 	RequestID string         `json:"request_id"`
+	Headline  string         `json:"headline,omitempty"`
 }
 
 type postResult struct {
@@ -86,17 +102,20 @@ type postTarget struct {
 
 func post(ctx context.Context, c call, in postInput) (postResult, error) {
 	kind := firstNonempty(in.Kind, kindNote)
-	switch kind {
-	case kindNote, kindBlocked, kindError:
-	default:
-		return postResult{}, invalid("kind", "use note, blocked, or error")
+	if err := validatePost(c, in, kind); err != nil {
+		return postResult{}, err
 	}
 	if in.RequestID == "" && c.caller.Kind == callerHuman && c.subject != "" && c.invocation != "" {
 		in.RequestID = c.invocation
 	}
-	result, _, err := sendMessage(ctx, c, in.SwarmID, messageDraft{
+	draft := messageDraft{
 		body: in.Text, kind: kind, requestID: in.RequestID, captures: in.Captures,
-	}, time.Now())
+		headline: in.Headline, via: in.Via, asMember: in.AsMember,
+	}
+	if in.ReplyTo != nil {
+		draft.replyTo = *in.ReplyTo
+	}
+	result, _, err := sendMessage(ctx, c, in.SwarmID, draft, time.Now())
 	if err == nil {
 		result.Warnings = captureCompatibilityWarnings(result.Warnings, in.Captures)
 		if in.ignoredFields {
@@ -109,9 +128,28 @@ func post(ctx context.Context, c call, in postInput) (postResult, error) {
 	return result, err
 }
 
+func validatePost(c call, in postInput, kind string) error {
+	switch kind {
+	case kindNote, kindBlocked, kindError, kindQuestion, kindDecision, kindHandoff:
+	default:
+		return invalid(fieldKind, "use note, blocked, error, question, decision, or handoff")
+	}
+	switch {
+	case in.ReplyTo != nil && *in.ReplyTo < 1:
+		return invalid(fieldReplyTo, "use the number of an earlier message")
+	case in.Via != "" && in.Via != viaPanel:
+		return invalid(fieldVia, "use panel")
+	case in.Via != "" && c.caller.Kind != callerHuman:
+		return invalid(fieldVia, "Only the operator can use this field")
+	case in.AsMember && c.caller.Kind != callerHuman:
+		return invalid(fieldAsMember, "Only the operator can use this field")
+	}
+	return nil
+}
+
 func done(ctx context.Context, c call, in doneInput) (doneResult, error) {
 	result, worktree, err := sendMessage(ctx, c, "", messageDraft{
-		body: in.Summary, kind: kindDone, requestID: in.RequestID, captures: in.Captures,
+		body: in.Summary, kind: kindDone, requestID: in.RequestID, captures: in.Captures, headline: in.Headline,
 	}, time.Now())
 	if err != nil {
 		return doneResult{}, err
@@ -136,8 +174,11 @@ func sendMessage(
 		return postResult{}, worktreeReport{}, err
 	}
 	a, err := messageActor(ctx, c)
-	if err == nil && draft.kind == kindDone && a.role == roleOperator {
+	if err == nil && (draft.kind == kindDone || draft.asMember) && a.role == roleOperator {
 		a, err = selectedReporter(ctx, c, a)
+		if err == nil && draft.asMember && a.role == roleOperator {
+			err = invalid(fieldAsMember, "Select a member session")
+		}
 	}
 	if err != nil {
 		return postResult{}, worktreeReport{}, err
@@ -172,7 +213,7 @@ func messageActor(ctx context.Context, c call) (actor, error) {
 }
 
 // Only a member can finish an assignment. A report from the CLI for a selected member
-// session belongs to that member.
+// session belongs to that member, and so does a post with as_member.
 func selectedReporter(ctx context.Context, c call, operator actor) (actor, error) {
 	member, err := lookupSession(ctx, c.db, c.subject)
 	if err != nil || (member.role != roleMember && member.role != roleHelper) {
@@ -252,6 +293,9 @@ func validateMessage(draft messageDraft) error {
 		return invalid(field, "provide a message")
 	case len(draft.body) > maxMessageBytes:
 		return tooLarge(field, "bytes", maxMessageBytes, len(draft.body))
+	}
+	if err := validateHeadline(draft.headline); err != nil {
+		return err
 	}
 	return requireRequestID(draft.requestID)
 }

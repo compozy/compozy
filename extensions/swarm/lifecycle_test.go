@@ -582,7 +582,8 @@ func testStopMember(t *testing.T) {
 func testChangeRuntime(t *testing.T) {
 	t.Parallel()
 	c, id, h := messageFixture(t, "api")
-	applySQL(t, c.db, "INSERT INTO groups VALUES (?, 'audit', 'Audit (Fable 5.2 XHigh)', 0)", id)
+	applySQL(t, c.db, `INSERT INTO groups (swarm_id, name, title, position)
+		VALUES (?, 'audit', 'Audit (Fable 5.2 XHigh)', 0)`, id)
 	applySQL(t, c.db, `UPDATE members SET group_name = 'audit',
 		request_json = '{"runtime":{"provider":"claude","model":"claude-fable-5-2","reasoning_effort":"xhigh"}}'
 		WHERE name = 'api'`)
@@ -773,4 +774,107 @@ func testFinishQueuedNotices(t *testing.T) {
 		t.Fatalf("notice cleanup = %+v", canceled)
 	}
 	assertReconcileState(t, db, id, stateFinished)
+}
+
+func TestStopCause(t *testing.T) {
+	t.Parallel()
+	const reset = "2026-12-11T13:36:36Z"
+	for _, tc := range []struct {
+		name, code, until, details string
+		facts                      stopFacts
+	}{
+		{
+			name: "name a provider limit and its reset time", code: causeRateLimited, until: reset,
+			details: "Provider rate limit (retry after 6m36s)",
+			facts: stopFacts{activity: "idle", turnError: providerRateLimited, turnEndedAt: "2026-12-11T13:30:00Z",
+				rateLimit: "Provider rate limit (retry after 6m36s)"},
+		},
+		{
+			name: "name a sign-in error", code: causeSignIn, details: providerAuthRequired,
+			facts: stopFacts{activity: "idle", turnError: providerAuthRequired},
+		},
+		{
+			name: "name a process exit", code: causeCrashed, details: providerProcessExit,
+			facts: stopFacts{activity: activityFailed, providerError: providerProcessExit},
+		},
+		{
+			name: "name a stop from the panel", code: causeStoppedByYou,
+			facts: stopFacts{activity: activityStopped, stoppedBy: roleOperator},
+		},
+		{
+			name: "name a stop from the lead", code: causeStoppedByLead,
+			facts: stopFacts{activity: activityStopped, stoppedBy: roleLead},
+		},
+		{
+			name: "keep other text in the details", code: causeUnknown, details: "socket closed",
+			facts: stopFacts{activity: activityFailed, providerError: "socket closed"},
+		},
+		{name: "give no cause to a member that works", facts: stopFacts{activity: activityWorking, turnError: providerAuthRequired}},
+	} {
+		t.Run("Should "+tc.name+" [UT-012]", func(t *testing.T) {
+			t.Parallel()
+			cause, details := memberStopCause(tc.facts)
+			var code, until string
+			if cause != nil {
+				code = cause.Code
+				if cause.Until != nil {
+					until = cause.Until.Format(time.RFC3339)
+				}
+			}
+			if code != tc.code || until != tc.until || details != tc.details {
+				t.Fatalf("cause = %q until %q, details %q", code, until, details)
+			}
+		})
+	}
+	t.Run("Should record a stop from the panel until the member works again [UT-012]", testPanelStopCause)
+}
+
+func testPanelStopCause(t *testing.T) {
+	t.Parallel()
+	_, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	lead, api := snapshot(
+		id,
+		"sess-lead",
+		roleLead,
+		roleLead,
+		"idle",
+	), snapshot(
+		id,
+		"sess-api",
+		roleMember,
+		"api",
+		activityWorking,
+	)
+	setReconcileCatalog(t, host, lead, api)
+	operator := c
+	operator.caller, operator.subject, operator.invocation = sdk.ToolCaller{Kind: callerHuman}, "sess-lead", "stop"
+	if _, err := stopMember(t.Context(), operator, memberInput{Name: "api"}); err != nil {
+		t.Fatal(err)
+	}
+	cause := func(activity string) string {
+		t.Helper()
+		row := snapshot(id, "sess-api", roleMember, "api", activity)
+		if err := saveMemberSnapshot(t.Context(), c.db, id, "api", row); err != nil {
+			t.Fatal(err)
+		}
+		r, err := readStatus(t.Context(), c.db, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.applySessionActivity(map[string]contracts.AnnotatedSessionSummary{"sess-api": row})
+		if r.Members[1].Cause == nil {
+			return ""
+		}
+		return r.Members[1].Cause.Code
+	}
+	if got := cause(activityStopped); got != causeStoppedByYou {
+		t.Fatalf("cause after a panel stop = %q", got)
+	}
+	if got := cause(activityWorking); got != "" {
+		t.Fatalf("cause of a member that works = %q", got)
+	}
+	if got := cause(activityStopped); got != causeUnknown {
+		t.Fatalf("cause of a later stop = %q", got)
+	}
 }

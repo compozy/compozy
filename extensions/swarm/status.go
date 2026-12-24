@@ -66,6 +66,9 @@ type statusResult struct {
 	stalledSince  string
 	lastMessageAt string
 	spendSince    string
+	waits         []waitEdge
+	questions     []feedQuestion
+	stops         map[string]stopFacts
 }
 
 type listResult struct {
@@ -77,6 +80,8 @@ type listResult struct {
 type assignment struct {
 	Title string     `json:"title"`
 	State taskStatus `json:"state"`
+	// Headline is the result in the words of the member.
+	Headline string `json:"headline,omitempty"`
 	// ReportedBy is "operator" when the CLI filed the report that finished the assignment.
 	ReportedBy string `json:"reported_by,omitempty"`
 }
@@ -128,9 +133,10 @@ type memberSummary struct {
 	blockedSeq      int64
 	blockedAt       string
 	pending         int
-	RateLimit       string `json:"rate_limit,omitempty"`
-	ProviderError   string `json:"provider_error,omitempty"`
-	LastTurnAt      string `json:"last_turn_at,omitempty"`
+	RateLimit       string     `json:"rate_limit,omitempty"`
+	Cause           *stopCause `json:"cause,omitempty"`
+	ProviderError   string     `json:"provider_error,omitempty"`
+	LastTurnAt      string     `json:"last_turn_at,omitempty"`
 	addStartedMS    int64
 	retiredAt       *string
 	briefSeq        int64
@@ -217,24 +223,7 @@ func (r *statusResult) applySessionActivity(catalog map[string]contracts.Annotat
 			r.Counts.countActivity(m.Activity)
 		}
 	}
-}
-
-func loadBlockedOn(members []memberSummary) {
-	roster := make([]wakeTarget, 0, len(members))
-	for _, m := range members {
-		if m.State == stateLive {
-			roster = append(roster, wakeTarget{name: m.Name, group: m.Group, state: m.State})
-		}
-	}
-	for i := range members {
-		m := &members[i]
-		if m.blockedText != "" && m.State == stateLive {
-			refs := parseReferences(m.blockedText, actor{name: m.Name, role: m.Kind}, roster, false)
-			for _, target := range refs.targets {
-				m.BlockedOn = append(m.BlockedOn, target.name)
-			}
-		}
-	}
+	r.applyStopCauses()
 }
 
 func (c *counts) countActivity(current string) {

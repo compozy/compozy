@@ -279,7 +279,7 @@ func stop(ctx context.Context, c call, in controlInput) (stopResult, error) {
 	}
 	fenceErr := takeBackQueuedWakes(ctx, c, a.swarmID)
 	stopped, err := stopWorkingMembers(ctx, c, a.swarmID, members)
-	return stopped, errors.Join(fenceErr, err)
+	return stopped, errors.Join(fenceErr, err, recordStopCaller(ctx, c.db, a, stopped.Stopped...))
 }
 
 func prepareSwarmStop(ctx context.Context, db *swarmStore, id string) ([]lifecycleMember, error) {
@@ -391,7 +391,11 @@ func stopMember(ctx context.Context, c call, in memberInput) (stopMemberResult, 
 	if err != nil {
 		return stopMemberResult{}, err
 	}
-	return stopWorkingMember(ctx, c, m, catalog[m.sessionID])
+	result, err := stopWorkingMember(ctx, c, m, catalog[m.sessionID])
+	if err == nil && result.Stopped {
+		err = recordStopCaller(ctx, c.db, a, result.Name)
+	}
+	return result, err
 }
 
 func stopWorkingMember(

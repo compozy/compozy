@@ -105,7 +105,7 @@ func (in *finishInput) validate(operator bool) error {
 }
 
 func validateResultLine(field, value string, limit int) error {
-	if strings.ContainsAny(value, "\n\r\v\f\u0085\u2028\u2029") {
+	if strings.ContainsFunc(value, isLineBreak) {
 		return invalid(field, "Use one line")
 	}
 	return validateResultLength(field, value, limit)

@@ -1,0 +1,18 @@
+{
+    "swarm_overview_state_needs_you": "Needs you",
+    "swarm_overview_state_failed": "Stopped",
+    "swarm_overview_state_working": "Working",
+    "swarm_overview_state_waiting": "Waiting",
+    "swarm_overview_state_idle": "Not working",
+    "swarm_overview_state_ready": "Ready",
+    "swarm_overview_state_finished": "Finished",
+    "swarm_overview_state_closed": "Closed without a report",
+    "swarm_overview_duration_now": "now",
+    "swarm_overview_duration_minutes": "{minutes} min",
+    "swarm_overview_duration_hours": "{hours} h",
+    "swarm_overview_duration_hours_minutes": "{hours} h {minutes} min",
+    "swarm_overview_duration_days": "{days} d",
+    "swarm_overview_duration_days_hours": "{days} d {hours} h",
+    "swarm_overview_lead": "Lead",
+    "swarm_overview_colors": "Colors"
+}

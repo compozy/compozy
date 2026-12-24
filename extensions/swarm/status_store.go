@@ -59,7 +59,9 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 	if err := loadStoredUsage(ctx, tx, &r, db.readOnly); err != nil {
 		return r, err
 	}
-	loadBlockedOn(r.Members)
+	if err := loadMessageFacts(ctx, tx, &r); err != nil {
+		return r, err
+	}
 	err = tx.QueryRowContext(ctx, `SELECT
 		COUNT(*) FILTER (WHERE state IN ('pending', 'held', 'sending', 'admitted')),
 		COUNT(*) FILTER (WHERE state = 'held'), COUNT(*) FILTER (WHERE state = 'refused'),
@@ -74,7 +76,8 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 }
 
 func loadGroups(ctx context.Context, tx *sql.Tx, id string) (groups []group, err error) {
-	rows, err := tx.QueryContext(ctx, "SELECT name, title FROM groups WHERE swarm_id = ? ORDER BY position", id)
+	rows, err := tx.QueryContext(ctx, `SELECT name, title, COALESCE(kind, '') FROM groups
+		WHERE swarm_id = ? ORDER BY position`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +85,7 @@ func loadGroups(ctx context.Context, tx *sql.Tx, id string) (groups []group, err
 	groups = make([]group, 0)
 	for rows.Next() {
 		var g group
-		if err := rows.Scan(&g.Name, &g.Title); err != nil {
+		if err := rows.Scan(&g.Name, &g.Title, &g.Kind); err != nil {
 			return nil, err
 		}
 		groups = append(groups, g)
@@ -96,7 +99,6 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		COALESCE(m.worktree_path, ''), COALESCE(m.worktree_kept_reason, ''),
 		json_extract(report.post_receipt, '$.worktree.uncommitted'), COALESCE(m.added_by, ''),
 		COALESCE(m.runtime_json, 'null'), COALESCE(m.worktree_id, ''), m.activity, m.operator_stopped,
-		COALESCE(blocked.text, ''), COALESCE(blocked.seq, 0), COALESCE(blocked.time, ''),
 		m.pending_questions + m.pending_approvals, COALESCE(m.last_provider_error, ''), m.add_started_ms,
 		COALESCE((SELECT MAX(MAX(COALESCE(t.started_at, ''), COALESCE(t.ended_at, '')))
 			FROM turn_spans t WHERE t.swarm_id = m.swarm_id AND t.member_name = m.name), ''),
@@ -117,9 +119,6 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 			AND report.seq = m.done_summary_seq
 		LEFT JOIN provider_notice_events rate ON rate.swarm_id = m.swarm_id
 			AND rate.event_key = 'rate-limit:' || m.name || ':' || m.latest_turn_id AND m.state = 'live'
-		LEFT JOIN messages blocked ON blocked.swarm_id = m.swarm_id AND blocked.seq = (
-			SELECT f.seq FROM messages f WHERE f.swarm_id = m.swarm_id AND f.author_name = m.name
-				AND f.kind = 'blocked' AND f.seq > COALESCE(m.done_summary_seq, 0) ORDER BY f.seq DESC LIMIT 1)
 		LEFT JOIN messages latest ON latest.swarm_id = m.swarm_id AND latest.seq = (
 			SELECT f.seq FROM messages f WHERE f.swarm_id = m.swarm_id AND f.author_name = m.name
 			ORDER BY f.seq DESC LIMIT 1)
@@ -141,8 +140,8 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		if err := rows.Scan(&member.Name, &member.Kind, &member.State, &member.Group, &member.SessionID,
 			&work.Title, &record.assignmentState, &record.doneSummarySeq, &worktree.Path, &worktree.Reason,
 			&member.Uncommitted, &member.AddedBy,
-			&runtime, &worktree.worktreeID, &member.Activity, &member.OperatorStopped, &member.blockedText,
-			&member.blockedSeq, &member.blockedAt, &member.pending, &member.ProviderError,
+			&runtime, &worktree.worktreeID, &member.Activity, &member.OperatorStopped,
+			&member.pending, &member.ProviderError,
 			&member.addStartedMS, &member.LastTurnAt,
 			&member.briefSeq, &member.branch, &member.reportedAhead, &work.ReportedBy, &member.LastMessageSeq,
 			&member.lastMessage,
