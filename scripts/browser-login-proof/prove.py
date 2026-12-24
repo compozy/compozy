@@ -159,6 +159,10 @@ class Proof:
         finding = ""
         if other:
             finding = "macOS asked for more than the key"
+        elif seen > expected and self.prompts.works and (logged, unknown) == (expected, 0):
+            # The log has each dialog of the proof, so the additional one is from a different program.
+            if not problem:
+                problem, kit = "a program outside the proof opened a dialog. Close the CompozyOS app, then repeat", True
         elif seen > expected or self.prompts.works and logged > expected:
             finding = "macOS showed too many prompts"
         elif not problem and (seen < expected or self.prompts.works and logged + unknown < expected):
@@ -438,6 +442,7 @@ def prove():
         raise KitError("set COMPOZY_ACCOUNT_TOKEN. The runbook has the command")
     if not (ROOT / "web").is_dir():  # This is the last work of prepare.
         raise KitError("the downloads are not complete. Run cleanup, then prepare")
+    act("Close the window of your installed CompozyOS app. Its dialogs look the same. Do not stop its daemon.")
     discard()
     claim(CHROME_DIR, owner(ROOT))
     if GRANT.exists():
@@ -477,12 +482,7 @@ def main():
     try:
         if sys.platform != "darwin" or os.uname().machine != "arm64":
             raise KitError("the proof needs a Mac with Apple silicon")
-        if options.command == "prepare":
-            prepare(options)
-        elif options.command == "cleanup":
-            cleanup()
-        else:
-            prove()
+        {"prepare": lambda: prepare(options), "run": prove, "cleanup": cleanup}[options.command]()
     except ProofError as error:
         place = f" in step {error.step}" if error.step else ""
         if isinstance(error, ProofFailed):
