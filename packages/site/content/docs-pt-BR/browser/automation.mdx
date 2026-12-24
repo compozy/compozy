@@ -8,9 +8,22 @@ description: "Inspecione uma página pela CLI ou em uma sessão, solicite login,
 Execute este exemplo no workspace que serve a aplicação. Ele usa `jq` para ler o ID da aba do navegador.
 
 ```bash
-TAB_ID=$(compozy browser open http://localhost:5173 --runtime headless -o json | jq -r .tab_id)
-compozy browser snapshot "$TAB_ID" -o json
-compozy browser logs "$TAB_ID" --kind all --after-seq 0 --limit 20 -o json
+URL=http://localhost:5173/
+TAB_ID=$(compozy browser open "$URL" --runtime headless -o json | jq -er .tab_id)
+```
+
+Confira a mesma aba antes de cada snapshot. Se `loading` for verdadeiro, repita apenas esta verificação após o carregamento.
+Se aparecer `load_error` ou uma URL inesperada, examine o resultado antes de continuar.
+
+```bash
+TAB=$(compozy browser get "$TAB_ID" -o json)
+if jq -e --arg url "$URL" '.url == $url and (.loading != true) and (.load_error == null)' <<<"$TAB" >/dev/null
+then
+  compozy browser snapshot "$TAB_ID" -o json
+  compozy browser logs "$TAB_ID" --kind all --after-seq 0 --limit 20 -o json
+else
+  jq '{url, loading, load_error}' <<<"$TAB"
+fi
 ```
 
 Em uma página de teste com o campo **E-mail**, substitua `1:4` pela referência atual do campo na árvore de acessibilidade. Use a mesma identidade para obter o snapshot e executar a ação.
