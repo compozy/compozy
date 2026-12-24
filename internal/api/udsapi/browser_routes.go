@@ -17,6 +17,10 @@ func registerBrowserRoutes(api gin.IRouter, handlers *Handlers) {
 	registerBrowserCatalogRoutes(api, handlers)
 
 	api.POST("/workspaces/:workspace_id/browsers/:tab_id/navigate", handlers.BrowserOperation("navigate"))
+	api.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/certificate-trust",
+		handlers.BrowserOperation("certificate-trust"),
+	)
 	api.POST("/workspaces/:workspace_id/browsers/:tab_id/control", handlers.BrowserOperation("control"))
 	api.POST("/workspaces/:workspace_id/browsers/:tab_id/attach-ticket", handlers.BrowserOperation("attach-ticket"))
 	api.GET("/workspaces/:workspace_id/browsers/:tab_id/stream", handlers.StreamBrowser)

@@ -170,7 +170,12 @@ func (t *liveTab) restoreScroll(ctx context.Context, p *PagePosition) {
 	if err != nil {
 		return
 	}
-	expr := fmt.Sprintf("location.href===%s && (scrollTo({left:%g,top:%g,behavior:'instant'}),true)", url, p.ScrollX, p.ScrollY)
+	expr := fmt.Sprintf(
+		"location.href===%s && (scrollTo({left:%g,top:%g,behavior:'instant'}),true)",
+		url,
+		p.ScrollX,
+		p.ScrollY,
+	)
 	var applied bool
 	_ = t.read(ctx, expr, &applied)
 }

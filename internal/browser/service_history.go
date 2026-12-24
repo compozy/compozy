@@ -16,7 +16,12 @@ type historyTarget struct {
 	saved *PagePosition
 }
 
-func (t *liveTab) historyEntry(ctx context.Context, epoch uint64, direction string, guard NavGuard) (historyTarget, error) {
+func (t *liveTab) historyEntry(
+	ctx context.Context,
+	epoch uint64,
+	direction string,
+	guard NavGuard,
+) (historyTarget, error) {
 	var h pageHistory
 	if err := t.driver.Call(ctx, "", epoch, getHistory, nil, &h); err != nil {
 		return historyTarget{}, err
@@ -27,7 +32,14 @@ func (t *liveTab) historyEntry(ctx context.Context, epoch uint64, direction stri
 	}
 	index := h.CurrentIndex + delta
 	if index >= 0 && index < len(h.Entries) {
-		return historyTarget{id: h.Entries[index].ID, url: h.Entries[index].URL}, guard.CheckURL(ctx, h.Entries[index].URL, true)
+		return historyTarget{
+			id:  h.Entries[index].ID,
+			url: h.Entries[index].URL,
+		}, guard.CheckURL(
+			ctx,
+			h.Entries[index].URL,
+			true,
+		)
 	}
 	t.mu.Lock()
 	t.applyHistoryLocked(&h)
