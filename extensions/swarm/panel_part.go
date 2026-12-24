@@ -87,15 +87,21 @@ func (s panelPartSelection) isDetail() bool {
 	return strings.HasPrefix(s.ref, partKindMember+":")
 }
 
+// target gives the kind and the arguments of a part of the swarm id. It refuses a part of another swarm.
+func (s panelPartSelection) target(id string) (kind string, args []string, err error) {
+	kind, swarmID, args, err := parsePanelPartRef(s.ref)
+	if err == nil && swarmID != id {
+		err = swarmNotFound()
+	}
+	return kind, args, err
+}
+
 func (s panelPartSelection) read(
 	ctx context.Context, c call, source *panelRefreshSource,
 ) (contracts.PanelPart, error) {
-	kind, swarmID, args, err := parsePanelPartRef(s.ref)
+	kind, args, err := s.target(source.status.SwarmID)
 	if err != nil {
 		return contracts.PanelPart{}, err
-	}
-	if swarmID != source.status.SwarmID {
-		return contracts.PanelPart{}, swarmNotFound()
 	}
 	budget := panelPartBudget
 	if s.isDetail() {
@@ -211,6 +217,11 @@ func (p *provider) panelPartEvent(ctx context.Context, req sdk.PanelPartRequest)
 			return nil
 		}
 		open = panelPartSelection{}
+	} else if _, _, err := open.target(input.selection.swarmID); err != nil {
+		// The refusal is only in this frame. A saved member of another swarm keeps all tabs closed.
+		next, part := view.tree, failedPart(ctx, open, input.locale, err)
+		setPanelPart(&next, open, &part)
+		return view.publishInput(ctx, input, next, req.Updates)
 	}
 	*slot = open
 	return view.updateInput(ctx, input, req.Updates)
