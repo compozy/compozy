@@ -5,80 +5,99 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"time"
 
 	"github.com/compozy/compozy/internal/browser"
 )
 
 const (
-	guardsPerRelay   = 32
-	guardsPerTab     = 8
-	maxWaitingGuards = 1024
+	guardsPerRelay     = 32
+	guardsPerTab       = 8
+	preflightsPerRelay = 8
+	preflightTimeout   = 250 * time.Millisecond
+	maxWaitingGuards   = 1024
 )
 
+// Relay.mu protects both stages. One destination check per tab preserves
+// arrival order without letting a slow name occupy another tab's slot.
 type guardQueue struct {
-	cancel   context.CancelFunc
-	incoming chan Envelope
-	finished chan string
+	ctx             context.Context
+	cancel          context.CancelFunc
+	incoming, ready []Envelope
+	checking        map[string]bool
+	running         map[string]int
+	active          int
 }
 
-// The reader must remain available for CDP replies, including replies that
-// a hook needs. Never block that reader behind a full work queue.
-func (r *Relay) enqueueGuardLocked(ctx context.Context, e Envelope) error {
+func (r *Relay) enqueueGuardLocked(ctx context.Context, e Envelope) bool {
 	if r.guards == nil {
 		life, cancel := context.WithCancel(ctx)
-		q := &guardQueue{
+		r.guards = &guardQueue{
+			ctx:      life,
 			cancel:   cancel,
-			incoming: make(chan Envelope, maxWaitingGuards),
-			finished: make(chan string, guardsPerRelay),
+			checking: make(map[string]bool),
+			running:  make(map[string]int),
 		}
-		r.guards = q
-		r.workers.Go(func() { r.scheduleGuards(life, q) })
 	}
-	select {
-	case r.guards.incoming <- e:
-		return nil
-	default:
-		return denied()
+	q := r.guards
+	if len(q.incoming)+len(q.ready) >= maxWaitingGuards {
+		return false
+	}
+	q.incoming = append(q.incoming, e)
+	r.scheduleGuardsLocked()
+	return true
+}
+
+func (r *Relay) scheduleGuardsLocked() {
+	q := r.guards
+	if r.closed || q.ctx.Err() != nil {
+		return
+	}
+	for len(q.checking) < preflightsPerRelay {
+		i := slices.IndexFunc(q.incoming, func(e Envelope) bool { return !q.checking[e.TabID] })
+		if i < 0 {
+			break
+		}
+		e := q.incoming[i]
+		q.incoming = slices.Delete(q.incoming, i, i+1)
+		q.checking[e.TabID] = true
+		r.workers.Go(func() { r.checkDestination(q, e) })
+	}
+	for q.active < guardsPerRelay {
+		i := slices.IndexFunc(q.ready, func(e Envelope) bool { return q.running[e.TabID] < guardsPerTab })
+		if i < 0 {
+			break
+		}
+		e := q.ready[i]
+		q.ready = slices.Delete(q.ready, i, i+1)
+		q.running[e.TabID]++
+		q.active++
+		r.workers.Go(func() {
+			r.answerGuard(q.ctx, e, r.runGuard(q.ctx, e))
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			q.active--
+			q.running[e.TabID]--
+			if q.running[e.TabID] == 0 {
+				delete(q.running, e.TabID)
+			}
+			r.scheduleGuardsLocked()
+		})
 	}
 }
 
-func (r *Relay) scheduleGuards(ctx context.Context, q *guardQueue) {
-	active := make(map[string]int)
-	total := 0
-	var waiting []Envelope
-	for ctx.Err() == nil {
-		select {
-		case <-ctx.Done():
-			return
-		case id := <-q.finished:
-			active[id]--
-			total--
-			if active[id] == 0 {
-				delete(active, id)
-			}
-		case e := <-q.incoming:
-			// Check the destination even when all hook slots are in use.
-			if !r.preflight(ctx, e) || len(waiting) >= maxWaitingGuards {
-				r.answerGuard(ctx, e, false)
-				continue
-			}
-			waiting = append(waiting, e)
-		}
-		for total < guardsPerRelay && len(waiting) > 0 {
-			index := slices.IndexFunc(waiting, func(e Envelope) bool { return active[e.TabID] < guardsPerTab })
-			if index < 0 {
-				break
-			}
-			e := waiting[index]
-			waiting = slices.Delete(waiting, index, index+1)
-			active[e.TabID]++
-			total++
-			r.workers.Go(func() {
-				r.answerGuard(ctx, e, r.runGuard(ctx, e))
-				q.finished <- e.TabID
-			})
-		}
+func (r *Relay) checkDestination(q *guardQueue, e Envelope) {
+	allowed := r.preflight(q.ctx, e)
+	if !allowed {
+		r.answerGuard(q.ctx, e, false)
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(q.checking, e.TabID)
+	if allowed && !r.closed {
+		q.ready = append(q.ready, e)
+	}
+	r.scheduleGuardsLocked()
 }
 
 func (r *Relay) guardPolicy(e Envelope) (Policy, bool) {
@@ -89,14 +108,14 @@ func (r *Relay) guardPolicy(e Envelope) (Policy, bool) {
 }
 
 func (r *Relay) preflight(ctx context.Context, e Envelope) bool {
-	p, current := r.guardPolicy(e)
+	_, current := r.guardPolicy(e)
 	if !current || r.callbacks.Guard == nil {
 		return false
 	}
 	if r.callbacks.Preflight == nil {
 		return true
 	}
-	check, cancel := context.WithTimeout(ctx, browser.HookChainDeadline(p.Hooks))
+	check, cancel := context.WithTimeout(ctx, preflightTimeout)
 	defer cancel()
 	return r.callbacks.Preflight(check, e) == nil && check.Err() == nil
 }

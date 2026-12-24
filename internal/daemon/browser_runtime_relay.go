@@ -245,7 +245,7 @@ func (d *browserDesktop) connect(ctx context.Context, s *browserRelaySession) er
 			); err != nil {
 				return err
 			}
-			return s.refreshPolicy(ctx)
+			return s.refreshPolicy(context.WithoutCancel(ctx))
 		},
 		Notify: s.notify,
 		Guard:  s.guard,

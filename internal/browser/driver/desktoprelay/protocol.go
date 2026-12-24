@@ -256,8 +256,12 @@ func (r *Relay) handleGuest(ctx context.Context, e Envelope) error {
 			return ErrStaleGuest
 		}
 	case "nav_guard_req":
-		defer r.mu.Unlock()
-		return r.enqueueGuardLocked(ctx, e)
+		queued := r.enqueueGuardLocked(ctx, e)
+		r.mu.Unlock()
+		if !queued {
+			r.answerGuard(ctx, e, false)
+		}
+		return nil
 	case envelopeHumanInput:
 		// A late physical press must not advance the agent's epoch or cancel its commands.
 		if d.agentActive {
