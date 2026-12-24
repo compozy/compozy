@@ -6,6 +6,7 @@
 //            and never after a removal. Each computer says what its answer lacks, and the same id on
 //            two computers is two sessions.
 //            An open search finds a session that starts to match, and it keeps its rows meanwhile.
+//            After a failed refresh, the rows and the note of a computer agree: its rows leave.
 //            A computer with several scopes answers when all of them do.
 //            The preview follows the selection when it rests and drops a late answer, and its steps
 //            change the match and never the selected session. The steps go through every match of
@@ -137,6 +138,18 @@ function setup(
 async function advance(milliseconds: number) {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(milliseconds);
+  });
+}
+
+/** Each computer has one row with its own name. The ones in `down` fail, and `cut` has more rows. */
+function answerExcept(down: ReadonlySet<string>, cut?: string) {
+  search.mockImplementation(async (_request, _signal, computerId = "local") => {
+    if (down.has(computerId)) throw new SessionApiError("Failed", 503);
+    return response({
+      query: { terms: [{ text: computerId }], filters: [] },
+      messages: [messageRow(computerId, 1)],
+      truncated: { sessions: false, messages: computerId === cut, targets: false },
+    });
   });
 }
 
@@ -437,6 +450,56 @@ describe("useSessionSearch", () => {
     expect(result.current).toMatchObject({ refused: true, failed: true, settled: false });
   });
 
+  it.each([
+    {
+      down: "cmp_studio",
+      kept: "local",
+      note: {
+        failed: false,
+        index: { state: "ready" },
+        incompleteComputers: [{ id: "cmp_studio", name: "studio", index: null }],
+      },
+    },
+    {
+      down: "local",
+      kept: "cmp_studio",
+      note: { failed: true, index: { state: "unavailable" }, incompleteComputers: [] },
+    },
+  ])(
+    "Should drop the rows of $down after a failed refresh until it answers again",
+    async ({ down, kept, note }) => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      answerExcept(new Set(), down);
+      const { result } = setup(["studio"]);
+      const rows = () => result.current.messages.map(row => row.session.id);
+      await advance(10);
+      expect(rows()).toEqual(["local", "cmp_studio"]);
+      expect(result.current).toMatchObject({ failed: false, truncated: true });
+
+      answerExcept(new Set([down]), down);
+      await advance(REMOTE_SESSION_REFETCH_MS + 10);
+      expect(rows()).toEqual([kept]);
+      expect(result.current).toMatchObject({
+        ...note,
+        truncated: false,
+        query: { terms: [{ text: kept }] },
+      });
+
+      answerExcept(new Set(), down);
+      await advance(REMOTE_SESSION_REFETCH_MS + 10);
+      expect(rows()).toEqual(["local", "cmp_studio"]);
+      expect(result.current).toMatchObject({
+        failed: false,
+        truncated: true,
+        index: { state: "ready" },
+        incompleteComputers: [],
+      });
+    }
+  );
+
   it("Should keep the cut of each group", async () => {
     search.mockImplementation(async (_request, _signal, computerId) =>
       response({
@@ -508,6 +571,25 @@ describe("useSessionSearchCounts", () => {
       );
     }
   );
+
+  it("Should count only the computers that answered the last refresh", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    answerExcept(new Set());
+    const { result } = setupCounts();
+    await advance(10);
+    expect(result.current.get("gateway")).toMatchObject({ count: 2, truncated: false });
+
+    answerExcept(new Set(["cmp_studio"]));
+    await advance(REMOTE_SESSION_REFETCH_MS + 10);
+    expect(result.current.get("gateway")).toMatchObject({ count: 1, truncated: true });
+
+    answerExcept(new Set(["local", "cmp_studio"]));
+    await advance(REMOTE_SESSION_REFETCH_MS + 10);
+    expect(result.current.get("gateway")).toMatchObject({ count: null, truncated: true });
+  });
 });
 
 function previewMessage(sequence: number, selected: boolean): SessionSearchPreviewMessage {

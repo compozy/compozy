@@ -112,6 +112,7 @@ export interface SearchSource {
 
 export interface SourceAnswer {
   readonly computer: SessionSearchComputer;
+  /** Absent until the first answer, and while the last request failed. */
   readonly answer: SessionSearchAnswer | undefined;
   /** The last request to this computer failed. */
   readonly failed: boolean;
@@ -178,11 +179,7 @@ export function useSessionSearch({
     contextClient ?? NOOP_QUERY_CLIENT
   );
 
-  const answers = sources.map((source, index) => ({
-    computer: source.computer,
-    answer: queries[index]?.data,
-    failed: queries[index]?.isError === true,
-  }));
+  const answers = sources.map((source, index) => sourceAnswer(source, queries[index]));
   const ready = sources.map((source, index) => isReady(source, queries[index]));
   const answered = isAnswered(sources, queries, ready);
   const shown = useShownAnswers(sources, answers, answered);
@@ -267,6 +264,18 @@ function searchedPopulation(sources: readonly SearchSource[], removals: number):
 }
 
 type SearchQuery = UseQueryResult<SessionSearchAnswer>;
+
+/**
+ * What a computer gives to the joined results. After a failed refresh the cache still has the
+ * earlier answer, but the note says that the computer did not answer, so its rows must not stay.
+ */
+export function sourceAnswer(
+  { computer }: SearchSource,
+  query: SearchQuery | undefined
+): SourceAnswer {
+  const failed = query?.isError === true;
+  return { computer, answer: failed ? undefined : query?.data, failed };
+}
 
 /** A computer that is not connected has nothing to wait for. */
 function isReady(source: SearchSource, query: SearchQuery | undefined): boolean {

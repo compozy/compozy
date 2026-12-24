@@ -10,6 +10,7 @@ import {
   joinAnswers,
   NOOP_QUERY_CLIENT,
   searchSources,
+  sourceAnswer,
   type SessionSearchResults,
   type UseSessionSearchOptions,
 } from "./use-session-search";
@@ -70,11 +71,7 @@ export function useSessionSearchCounts({
         source.text === text ? [{ ...source, query: queries[index] }] : []
       );
       const waiting = asked.some(({ enabled, query }) => enabled && query?.isPending !== false);
-      const answers = asked.map(({ computer, query }) => ({
-        computer,
-        answer: query?.data,
-        failed: query?.isError === true,
-      }));
+      const answers = asked.map(({ query, ...source }) => sourceAnswer(source, query));
       const answered = !waiting && answers.some(({ answer }) => answer !== undefined);
       return [text, countOf(joinAnswers(answers), answered)] as const;
     })
