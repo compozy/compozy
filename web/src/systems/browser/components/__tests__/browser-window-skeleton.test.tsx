@@ -49,6 +49,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+/**
+ * Gives the test the clock of dates and timeouts. Intervals stay real, because jsdom runs its
+ * animation frames on one: an interval that starts on a fake clock and outlives it stops each later
+ * frame of this file.
+ */
+function fakeTimeouts(shouldAdvanceTime = false) {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime });
+}
+
 describe("Browser window integration", () => {
   it("announces a busy status until the OS window loads", () => {
     render(<BrowserWindowSkeleton />);
@@ -1170,7 +1180,7 @@ it("shows the generic failure for unknown codes from older browsers", () => {
 });
 
 it("delays the bar of a load, and offers Stop after ten seconds without a second message (UT-023)", async () => {
-  vi.useFakeTimers();
+  fakeTimeouts();
   try {
     let current: BrowserTab = tab;
     const navigate = vi.spyOn(browserApi, "navigate").mockImplementation((_, __, { direction }) => {
@@ -1369,7 +1379,7 @@ it("answers a native prompt once and recovers from a document conflict", async (
 it.each(["the navigation", "30 seconds"])(
   "asks the operator to repeat the action after Leave until %s",
   async end => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fakeTimeouts(true);
     try {
       vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
       const page: BrowserTab = { ...tab, runtime: "desktop", navigation_id: 4 };
@@ -1541,7 +1551,7 @@ it("attaches a page again when it wakes in the window that kept its place", asyn
 });
 
 it("waits for the desktop app to connect, and gives the operator their own text", async () => {
-  vi.useFakeTimers();
+  fakeTimeouts();
   try {
     vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
     const refuse = (cause: string) =>
@@ -1583,7 +1593,7 @@ it("waits for the desktop app to connect, and gives the operator their own text"
 });
 
 it("waits for Show here when another window shows the same headless tab", async () => {
-  vi.useFakeTimers();
+  fakeTimeouts();
   try {
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
       new DOMRect(0, 0, 800, 600)
