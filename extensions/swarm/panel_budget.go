@@ -109,6 +109,14 @@ func shortenOverview(
 			blocks[i].Part = panelPartRef(partKindText, tree.Header.ID, partSourceSummary)
 		}
 	}
+	return withFewerLinks(tree, limit)
+}
+
+// withFewerLinks removes only the links that do not fit. Overview shows them, so an open member view needs none.
+func withFewerLinks(tree contracts.Panel, limit int) (short contracts.Panel, fits bool, err error) {
+	if tree.Header == nil {
+		return tree, false, nil
+	}
 	header := *tree.Header
 	tree.Header = &header
 	for {
@@ -122,11 +130,15 @@ func shortenOverview(
 
 // limitPanelHeader reduces a tree whose tabs have no more content to remove.
 func limitPanelHeader(tree contracts.Panel, limit int, notice *contracts.PanelBlock) (contracts.Panel, error) {
+	tree, fits, err := withFewerLinks(tree, limit)
+	if fits || err != nil {
+		return tree, err
+	}
 	if tree.Header != nil && len(tree.Header.Filters) > 0 {
 		header := *tree.Header
 		header.Filters = nil
 		tree.Header = &header
-		fits, err := panelFitsBudget(tree, limit)
+		fits, err = panelFitsBudget(tree, limit)
 		if fits || err != nil {
 			return tree, err
 		}

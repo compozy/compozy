@@ -24,8 +24,9 @@ const (
 const (
 	fieldPart = "part"
 	// Both limits are for encoded JSON. A live frame has the header, one tab or detail, and one part.
+	// A read sends a part two times, as fields and as text. A live tree also has its header and its tabs.
 	panelPartBudget   = 64 * 1024
-	panelDetailBudget = panelLiveTreeBudget
+	panelDetailBudget = 96 * 1024
 )
 
 // panelPartFunc answers one kind of part. It returns the content and Next.
