@@ -943,6 +943,12 @@ test.describe("A page that the app hosts", () => {
               <button id="alert" onclick="alert('Draft saved'); document.title = 'read'">Alert</button>
               <button id="confirm" onclick="document.title = confirm('Delete the draft?')">Confirm</button>
               <button id="prompt" onclick="document.title = prompt('Name the draft', 'Draft 1')">Prompt</button>
+              <button id="frame-prompt" onclick="document.title = frames[0].ask()">Prompt of the frame</button>
+              <iframe hidden srcdoc="<script>function ask() { return prompt('Name the list', 'List 1'); }</script>"></iframe>
+              <script>
+                // The frame then keeps the window of its empty document, without the preload script.
+                frames[0].document;
+              </script>
               <form method="post" action="/saved">
                 <input name="note" value="Buy milk"><button id="save">Save</button>
               </form>
@@ -1014,6 +1020,11 @@ test.describe("A page that the app hosts", () => {
       await response.fill("Groceries");
       await answer("Name the draft", "OK");
       await expect.poll(title).toBe("Groceries");
+      await clickPage(desktop, page, "#frame-prompt");
+      await expect(response).toHaveValue("List 1");
+      await response.fill("Errands");
+      await answer("Name the list", "OK");
+      await expect.poll(title).toBe("Errands");
 
       const leaving = "Leave this page?";
       await browser.getByRole("button", { name: "Reload", exact: true }).click();
