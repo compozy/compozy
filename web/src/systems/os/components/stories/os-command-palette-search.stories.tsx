@@ -67,6 +67,12 @@ export const OneProject: Story = {
   play: searching("gateway timeout", "os-palette-search-all-projects"),
 };
 
+/** The text can be the name of a file, so the root offers the sessions that used it. */
+export const FileName: Story = {
+  ...Results,
+  play: searching("tokens.css", "os-palette-sessions-that-used"),
+};
+
 /** The same text after "Search all projects": each result names its project. */
 export const OneProjectWidened: Story = {
   ...OneProject,

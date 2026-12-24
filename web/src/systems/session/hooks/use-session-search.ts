@@ -15,6 +15,7 @@ import {
   sessionSearchRequest,
   type OwnedSessionSearchMessage,
   type OwnedSessionSearchSession,
+  type OwnedSessionSearchTarget,
   type SessionSearchAnswer,
 } from "../lib/session-search-options";
 import type { SessionListFilters, SessionSearchIndexSummary, SessionSearchRequest } from "../types";
@@ -23,7 +24,7 @@ import {
   useUnlabeledCatalogDenialStore,
 } from "./use-unlabeled-catalog-denial";
 
-const NOOP_QUERY_CLIENT = new QueryClient({
+export const NOOP_QUERY_CLIENT = new QueryClient({
   defaultOptions: { queries: { enabled: false, retry: false } },
 });
 
@@ -40,12 +41,17 @@ export type SessionSearchSessionRow = OwnedSessionSearchSession & {
 export type SessionSearchMessageRow = OwnedSessionSearchMessage & {
   readonly computer?: SessionSearchComputer;
 };
+export type SessionSearchTargetRow = OwnedSessionSearchTarget & {
+  readonly computer?: SessionSearchComputer;
+};
 
 export interface SessionSearchResults {
   /** Sessions whose title, agent, branch or pull request matches. Best first. */
   readonly sessions: readonly SessionSearchSessionRow[];
   /** Sessions where only the messages match, one row each. Best first. */
   readonly messages: readonly SessionSearchMessageRow[];
+  /** Sessions that used the file or the command of a filter. Best first. */
+  readonly targets: readonly SessionSearchTargetRow[];
   /** What the text was read as. Empty until the first answer. */
   readonly query: SessionSearchAnswer["query"];
   /** The state of the message index of this computer, or of the only one that was searched. */
@@ -77,13 +83,13 @@ export interface UseSessionSearchOptions {
   readonly remote: ((computer: ComputerPayload) => SessionSearchScope) | null;
 }
 
-interface SearchSource {
+export interface SearchSource {
   readonly computer: SessionSearchComputer;
   readonly request: SessionSearchRequest;
   readonly enabled: boolean;
 }
 
-interface SourceAnswer {
+export interface SourceAnswer {
   readonly computer: SessionSearchComputer;
   readonly answer: SessionSearchAnswer | undefined;
 }
@@ -151,7 +157,8 @@ export function useSessionSearch({
       source.computer.id === sources[0]?.computer.id && queries[index]?.isError === true
   );
   const joined = joinAnswers(shown);
-  const hasRows = joined.sessions.length > 0 || joined.messages.length > 0;
+  const hasRows =
+    joined.sessions.length > 0 || joined.messages.length > 0 || joined.targets.length > 0;
 
   return {
     ...joined,
@@ -162,7 +169,7 @@ export function useSessionSearch({
   };
 }
 
-function searchSources(
+export function searchSources(
   text: string,
   local: SessionSearchScope,
   remote: UseSessionSearchOptions["remote"],
@@ -219,14 +226,15 @@ function sameAnswers(left: readonly SourceAnswer[], right: readonly SourceAnswer
   );
 }
 
-function joinAnswers(
+export function joinAnswers(
   answers: readonly SourceAnswer[]
 ): Pick<
   SessionSearchResults,
-  "sessions" | "messages" | "query" | "index" | "olderComputers" | "truncated"
+  "sessions" | "messages" | "targets" | "query" | "index" | "olderComputers" | "truncated"
 > {
   const sessions: SessionSearchSessionRow[] = [];
   const messages: SessionSearchMessageRow[] = [];
+  const targets: SessionSearchTargetRow[] = [];
   const olderComputers = new Set<string>();
   const received = answers.flatMap(({ computer, answer }) =>
     answer === undefined ? [] : [{ computer, answer }]
@@ -235,18 +243,49 @@ function joinAnswers(
     const owner = isRemoteComputerId(computer.id) ? { computer } : {};
     sessions.push(...answer.sessions.map(row => ({ ...row, ...owner })));
     messages.push(...answer.messages.map(row => ({ ...row, ...owner })));
+    targets.push(...answer.targets.map(row => ({ ...row, ...owner })));
     if (answer.index === null) olderComputers.add(computer.name);
   }
   // Array sort is stable: with equal scores, this computer comes first.
   sessions.sort((left, right) => right.score - left.score);
   messages.sort((left, right) => right.score - left.score);
+  targets.sort((left, right) => right.score - left.score);
   const first = received[0]?.answer;
   return {
     sessions,
     messages,
-    query: first?.query ?? NO_QUERY,
+    targets,
+    query: joinQueries(received.map(({ answer }) => answer.query)),
     index: first?.index ?? null,
     olderComputers: [...olderComputers],
     truncated: received.some(({ answer }) => answer.truncated),
+  };
+}
+
+/**
+ * What the text was read as. A project or an agent can exist on one computer only, so a filter that
+ * one of them applied is not an unknown one.
+ */
+function joinQueries(
+  queries: readonly SessionSearchAnswer["query"][]
+): SessionSearchAnswer["query"] {
+  const [first = NO_QUERY, ...others] = queries;
+  if (others.length === 0 || first.filters.every(filter => filter.status === "applied")) {
+    return first;
+  }
+  const applied = new Set(
+    others.flatMap(query =>
+      query.filters.flatMap(filter =>
+        filter.status === "applied" ? [`${filter.key}:${filter.value}`] : []
+      )
+    )
+  );
+  return {
+    ...first,
+    filters: first.filters.map(filter =>
+      applied.has(`${filter.key}:${filter.value}`)
+        ? { ...filter, status: "applied" as const }
+        : filter
+    ),
   };
 }

@@ -3,7 +3,9 @@
 //            replaces the rows of the new one, the earlier rows stay until the new answer comes,
 //            and a computer without the search route gives titles and its name.
 //            A computer with several scopes answers when all of them do.
-// Owning layer: hook (systems/session/hooks/use-session-search)
+//            The preview follows the selection when it rests and drops a late answer, and its steps
+//            change the match and never the selected session.
+// Owning layer: hook (systems/session/hooks/use-session-search, use-session-search-preview)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -14,18 +16,28 @@ import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtu
 
 import { SessionApiError } from "../../adapters/session-api-errors";
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
-import { searchSessions } from "../../adapters/session-search-api";
+import { fetchSessionSearchPreview, searchSessions } from "../../adapters/session-search-api";
 import { primarySessionFixture } from "../../mocks/fixtures";
-import type { SessionPayload, SessionSearchResponse } from "../../types";
+import type {
+  SessionPayload,
+  SessionSearchPreviewMessage,
+  SessionSearchPreviewResponse,
+  SessionSearchResponse,
+} from "../../types";
 import { useSessionSearch, type SessionSearchScope } from "../use-session-search";
+import { useSessionSearchPreview } from "../use-session-search-preview";
 
-vi.mock("../../adapters/session-search-api", () => ({ searchSessions: vi.fn() }));
+vi.mock("../../adapters/session-search-api", () => ({
+  fetchSessionSearchPreview: vi.fn(),
+  searchSessions: vi.fn(),
+}));
 vi.mock("../../adapters/session-catalog-api", () => ({
   fetchSessionCatalogPage: vi.fn(),
   fetchSessionFacets: vi.fn(),
 }));
 
 const search = vi.mocked(searchSessions);
+const readPreview = vi.mocked(fetchSessionSearchPreview);
 const catalogPage = vi.mocked(fetchSessionCatalogPage);
 
 function session(id: string, name: string): SessionPayload {
@@ -214,5 +226,123 @@ describe("useSessionSearch", () => {
     await act(async () => waiting.get("work")?.(response({ messages: [messageRow("high", 9)] })));
     await waitFor(() => expect(result.current.settled).toBe(true));
     expect(result.current.messages.map(row => row.session.id)).toEqual(["high", "low"]);
+  });
+});
+
+function previewMessage(sequence: number, selected: boolean): SessionSearchPreviewMessage {
+  return {
+    sequence,
+    author: "agent",
+    at: "2026-12-20T12:00:00Z",
+    selected,
+    segments: [{ text: "gateway", hit: true }, { text: ` ${sequence}` }],
+  };
+}
+
+/** A conversation with one match for each sequence, around the one that the request names. */
+function conversation(
+  sessionId: string,
+  matches: readonly number[],
+  at?: number
+): SessionSearchPreviewResponse {
+  return {
+    session_id: sessionId,
+    messages: matches.map(sequence => previewMessage(sequence, sequence === at)),
+    matches: matches.map(sequence => previewMessage(sequence, sequence === at)),
+    match_count: matches.length,
+  };
+}
+
+const PREVIEW_TARGETS = {
+  first: { sessionId: "first", profile: "default", sequence: 10 },
+  passed: { sessionId: "passed", profile: "default", sequence: 1 },
+  studio: { sessionId: "studio", profile: "work", sequence: 5, computerId: "cmp_studio" },
+} as const;
+
+function setupPreview() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  return renderHook(
+    ({ selected }: { selected: keyof typeof PREVIEW_TARGETS }) =>
+      useSessionSearchPreview({
+        selected,
+        targetOf: value => PREVIEW_TARGETS[value as keyof typeof PREVIEW_TARGETS],
+        words: "gateway",
+        authors: null,
+      }),
+    { initialProps: { selected: "first" as keyof typeof PREVIEW_TARGETS }, wrapper }
+  );
+}
+
+describe("useSessionSearchPreview", () => {
+  beforeEach(() => {
+    readPreview.mockReset();
+  });
+
+  it("Should follow the selection when it rests and drop a late answer [UT-015]", async () => {
+    const waiting = new Map<string, (answer: SessionSearchPreviewResponse) => void>();
+    readPreview.mockImplementation(
+      request => new Promise(resolve => waiting.set(request.session_id, resolve))
+    );
+    const { result, rerender } = setupPreview();
+    expect(result.current).toMatchObject({ value: "first", status: "loading" });
+
+    // The arrows pass over one row on the way to the next one.
+    rerender({ selected: "passed" });
+    rerender({ selected: "studio" });
+    await waitFor(() => expect(result.current?.value).toBe("studio"));
+    expect(readPreview).toHaveBeenLastCalledWith(
+      { session_id: "studio", profile: "work", q: "gateway", sequence: 5 },
+      expect.any(AbortSignal),
+      "cmp_studio"
+    );
+    expect(waiting.has("passed")).toBe(false);
+
+    await act(async () => waiting.get("studio")?.(conversation("studio", [5], 5)));
+    await waitFor(() => expect(result.current?.status).toBe("ready"));
+    await act(async () => waiting.get("first")?.(conversation("first", [10, 20], 10)));
+
+    expect(result.current).toMatchObject({ value: "studio", sequence: 5, matchCount: 1 });
+    expect(result.current?.messages.map(message => message.sequence)).toEqual([5]);
+  });
+
+  it("Should step through the matches and stay on the selected session [UT-015]", async () => {
+    readPreview.mockImplementation(async request =>
+      conversation(request.session_id, [10, 20, 30], request.sequence)
+    );
+    const { result } = setupPreview();
+    await waitFor(() => expect(result.current?.status).toBe("ready"));
+    expect(result.current).toMatchObject({ position: 1, matchCount: 3, first: true });
+
+    act(() => result.current?.next?.());
+    expect(result.current).toMatchObject({ value: "first", sequence: 20, position: 2 });
+    expect(result.current?.status).toBe("ready");
+    await waitFor(() =>
+      expect(result.current?.messages.find(message => message.selected)?.sequence).toBe(20)
+    );
+
+    act(() => result.current?.previous?.());
+    expect(result.current).toMatchObject({ value: "first", sequence: 10, first: true });
+    act(() => result.current?.previous?.());
+    expect(result.current).toMatchObject({ value: "first", sequence: 30, position: 3 });
+    act(() => result.current?.next?.());
+    expect(result.current).toMatchObject({ value: "first", sequence: 10, position: 1 });
+    expect(new Set(readPreview.mock.calls.map(([request]) => request.session_id))).toEqual(
+      new Set(["first"])
+    );
+  });
+
+  it("Should say that the message is gone only for that answer of the daemon", async () => {
+    readPreview.mockRejectedValue(
+      new SessionApiError("Gone", 409, "first", { code: "session_search_match_gone" })
+    );
+    const gone = setupPreview();
+    await waitFor(() => expect(gone.result.current?.status).toBe("gone"));
+
+    readPreview.mockRejectedValue(new SessionApiError("Failed", 500));
+    const failed = setupPreview();
+    await waitFor(() => expect(failed.result.current?.status).toBe("unavailable"));
   });
 });

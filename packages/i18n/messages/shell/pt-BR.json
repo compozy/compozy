@@ -307,5 +307,8 @@
     "shell_one_session": "1 sessão",
     "shell_session_count": "{count} sessões",
     "shell_one_search_result": "1 resultado",
-    "shell_search_result_count": "{count} resultados"
+    "shell_search_result_count": "{count} resultados",
+    "shell_sessions_that_used": "Sessões que usaram {file}",
+    "shell_use_filter": "usar filtro",
+    "shell_next_match": "próximo resultado"
 }

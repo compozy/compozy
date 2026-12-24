@@ -1,0 +1,77 @@
+import type { Locale } from "@compozy/i18n";
+
+import {
+  canSearchSessions,
+  openSearchFilter,
+  sessionSearchSuggestions,
+  suggestedSearchText,
+  useSessionListAgentOptions,
+  useSessionSearchCounts,
+  type SessionSearchProjectOption,
+} from "@/systems/session";
+import { destinationCopy, type DataScope } from "@/systems/workspace";
+
+import type { PaletteFilterSuggestion } from "../lib/palette-sessions-search";
+import type { OsPaletteSessionsField } from "./use-os-palette-sessions-field";
+
+type SearchReach = Pick<Parameters<typeof useSessionSearchCounts>[0], "local" | "remote">;
+
+/** The value of the filter for the sessions outside every project. */
+const USER_PROJECT = "user";
+
+/** The projects that a filter can name. A search of one project knows no other one. */
+function filterProjects(
+  scope: DataScope | null,
+  workspaces: readonly { readonly id: string; readonly name: string }[],
+  locale: Locale
+): SessionSearchProjectOption[] {
+  const user = { value: USER_PROJECT, label: destinationCopy(locale).user };
+  if (scope?.kind === "user") return [user];
+  const inScope =
+    scope?.kind === "project"
+      ? workspaces.filter(workspace => workspace.id === scope.workspaceId)
+      : workspaces;
+  const names = [...new Set(inScope.map(workspace => workspace.name))];
+  const projects = names.map(name => ({ value: name, label: name }));
+  return scope?.kind === "project" ? projects : [...projects, user];
+}
+
+/** What the filters can name, and the values for the one that the operator types now. */
+export function useOsPaletteSessionsSuggestions({
+  field,
+  locale,
+  reach,
+  scope,
+  workspaces,
+}: {
+  field: OsPaletteSessionsField;
+  locale: Locale;
+  reach: SearchReach;
+  scope: DataScope | null;
+  workspaces: readonly { readonly id: string; readonly name: string }[];
+}) {
+  const agents = useSessionListAgentOptions();
+  const projects = filterProjects(scope, workspaces, locale);
+  const open = openSearchFilter(field.text);
+  const options = sessionSearchSuggestions(open, { agents, projects }, locale);
+  const suggested = options.map(option => ({
+    value: `filter:${option.key}:${option.value}`,
+    option,
+    text: open === null ? "" : suggestedSearchText(field.chips, open, option),
+  }));
+  // Without a word there is no search, so nothing can count what a value leaves.
+  const counts = useSessionSearchCounts({
+    ...reach,
+    texts: suggested.flatMap(({ text }) => (canSearchSessions(text) ? [text] : [])),
+  });
+  const suggestions: PaletteFilterSuggestion[] = suggested.map(suggestion => ({
+    ...suggestion,
+    found: counts.get(suggestion.text),
+  }));
+  return {
+    sources: { agents, projects },
+    suggestions,
+    /** The field without the open filter, while its values are on screen. */
+    before: suggestions.length > 0 ? (open?.before ?? "") : null,
+  };
+}

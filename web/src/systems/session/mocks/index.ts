@@ -45,6 +45,7 @@ export {
 export {
   messagedSessionFixture,
   searchedSessionFixture,
+  sessionListSearchProjects,
   sessionSearchFixtures,
   sessionSearchProjects,
   type SearchableSession,
@@ -56,10 +57,14 @@ export {
   type SessionSearchHandlerOptions,
 } from "./session-search-handlers";
 export {
+  searchFixturePreview,
+  sessionSearchPreviewHandler,
+} from "./session-search-preview-handler";
+export { sessionSearchTalkFixtures } from "./session-search-talk-fixtures";
+export {
   sessionListSearchHandlers,
   sessionListSearchModels,
   sessionListSearchPopulationFixture,
-  sessionListSearchProjects,
   sessionListSearchWorkspacesHandler,
 } from "./session-list-search-fixtures";
 export { sessionListCatalogFixture, sessionListViewFixture } from "./session-list-view-fixtures";

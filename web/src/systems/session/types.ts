@@ -315,6 +315,12 @@ export type SessionSearchMessageResult = SessionSearchResponse["messages"][numbe
 export type SessionSearchMatch = SessionSearchMessageResult["match"];
 export type SessionSearchSegment = SessionSearchMatch["segments"][number];
 export type SessionSearchIndexSummary = SessionSearchResponse["index"];
+export type SessionSearchTargetResult = SessionSearchResponse["targets"][number];
+export type SessionSearchTargetMatch = SessionSearchTargetResult["match"];
+export type SessionSearchQueryFilter = SessionSearchResponse["query"]["filters"][number];
+export type SessionSearchPreviewRequest = NonNullable<OperationQuery<"previewSessionSearch">>;
+export type SessionSearchPreviewResponse = OperationResponse<"previewSessionSearch", 200>;
+export type SessionSearchPreviewMessage = SessionSearchPreviewResponse["messages"][number];
 
 /* Session folders and manual order (issue #781): daemon-owned sidebar layout. */
 export type SessionFoldersResponse = OperationResponse<"listSessionFolders", 200>;

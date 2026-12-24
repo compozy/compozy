@@ -7,6 +7,7 @@ import {
 import type {
   FetchSessionEventsParams,
   SessionListFilters,
+  SessionSearchPreviewRequest,
   SessionSearchRequest,
   SessionTranscriptSearchMode,
 } from "../types";
@@ -85,6 +86,9 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
       [...workspaceLists(filters.workspace_id ?? ""), "page", filters] as const,
     /** One search across this computer's sessions; each text and scope is its own entry. */
     search: (request: SessionSearchRequest) => [...all, "search", request] as const,
+    /** The part of one conversation that a search result previews. */
+    searchPreview: (request: SessionSearchPreviewRequest) =>
+      [...all, "search-preview", request] as const,
     launchPreview: (filters: SessionListFilters) => [...all, "launch-preview", filters] as const,
     /** One profile's session folders in a workspace; under the list family so catalog wakes reread it. */
     folders: (ws: string, profile: string) =>

@@ -17,11 +17,14 @@ export interface PaletteSelectionRoot {
   readonly fallback: { readonly value: string } | null;
   /** The search has a result, so the Sessions view can show all of them. */
   readonly canShowAllResults: boolean;
+  /** The text can name a file. `null` when it cannot. */
+  readonly searchedFile: string | null;
   /** The last row while one project was searched and every project is still open. */
   readonly canSearchAllProjects: boolean;
 }
 
 export const PALETTE_SHOW_ALL_RESULTS_VALUE = "show-all-results";
+export const PALETTE_SESSIONS_THAT_USED_VALUE = "sessions-that-used";
 export const PALETTE_SEARCH_ALL_PROJECTS_VALUE = "search-all-projects";
 
 /** Selection keys follow the same row sources the action panel resolves. */
@@ -37,6 +40,7 @@ export function paletteSelectionValues(root: PaletteSelectionRoot): readonly str
     ...sources.tabs.map(tab => `tab:${tab.windowId}`),
     ...sources.worktrees.map(entry => `worktree:${entry.key}`),
     ...sources.domainRows.map(row => row.key),
+    ...(root.searchedFile === null ? [] : [PALETTE_SESSIONS_THAT_USED_VALUE]),
     ...(root.canSearchAllProjects ? [PALETTE_SEARCH_ALL_PROJECTS_VALUE] : []),
   ];
 }

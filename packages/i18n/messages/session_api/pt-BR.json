@@ -153,5 +153,6 @@
     "session_api_update": "atualizar",
     "session_api_close": "fechar",
     "session_api_archive": "arquivar",
-    "session_api_unarchive": "desarquivar"
+    "session_api_unarchive": "desarquivar",
+    "session_api_failed_to_preview_the_session": "Falha ao carregar a prévia da sessão"
 }

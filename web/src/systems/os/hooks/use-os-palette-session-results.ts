@@ -207,7 +207,8 @@ function searchedSessions(
   // A destination takes a session, not a place in its conversation.
   const messages = destination ? [] : projectPaletteMessageResults(search, projection);
   const titleLimit = destination ? signals?.weights.entity_section_visible_cap : ROOT_SESSIONS;
-  const total = titles.length + messages.length;
+  // The root has no group for a file or a command. The Sessions view shows them.
+  const total = titles.length + messages.length + search.targets.length;
   const typing = waiting && query.trim() !== "";
   const pending = search.pending || (typing && total === 0);
   return {

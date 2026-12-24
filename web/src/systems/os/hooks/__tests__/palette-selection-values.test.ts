@@ -1,6 +1,7 @@
 // Suite: palette selection keys
 // Invariant: selection values are derived from rowSources plus the fallback row, the row that
-// shows all results after the results themselves, and the wider search, which stays last.
+// shows all results after the results themselves, then the search for a file and the wider search,
+// which stays last.
 // Boundary IN: paletteSelectionValues.
 // Boundary OUT: action-panel subject resolution.
 import { describe, expect, it } from "vitest";
@@ -21,6 +22,7 @@ describe("palette selection values", () => {
       },
       fallback: { value: "ask:general" },
       canShowAllResults: true,
+      searchedFile: "retry.ts",
       canSearchAllProjects: true,
     });
 
@@ -34,6 +36,7 @@ describe("palette selection values", () => {
       "tab:w1",
       "worktree:wt1",
       "task:1",
+      "sessions-that-used",
       "search-all-projects",
     ]);
   });

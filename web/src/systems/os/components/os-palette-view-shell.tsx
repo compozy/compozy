@@ -1,5 +1,3 @@
-import * as m from "@compozy/i18n/messages/shell";
-import { useLocale } from "@compozy/i18n/react";
 import type { KeyboardEvent } from "react";
 
 import { Command, CommandInput, CommandItem, CommandList } from "@compozy/ui";
@@ -19,7 +17,6 @@ import { OsPaletteBreadcrumb } from "./os-palette-breadcrumb";
 import { OsPaletteFooter } from "./os-palette-footer";
 import { OsPaletteVirtualRows } from "./os-palette-virtual-rows";
 import { PALETTE_VIEW_VIRTUAL_THRESHOLD } from "./os-palette-virtual-rows-constants";
-import { OsPaletteWideView } from "./os-palette-wide-view";
 
 export interface OsPaletteViewShellProps {
   definition: PaletteViewDefinition;
@@ -51,7 +48,6 @@ export function OsPaletteViewShell({
   onPop,
   loading = false,
 }: OsPaletteViewShellProps) {
-  const locale = useLocale();
   const { frameRef, inputRef, selected, setSelected } = useOsPaletteViewFrame(content, query);
 
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -88,29 +84,6 @@ export function OsPaletteViewShell({
         {content.note}
       </CommandList>
     );
-
-  if (definition.wide) {
-    return (
-      <OsPaletteWideView
-        backLabel={
-          breadcrumb.visible.length > 1
-            ? m.shell_back({}, { locale })
-            : m.shell_back_to_commands({}, { locale })
-        }
-        content={content}
-        definition={definition}
-        frameRef={frameRef}
-        inputRef={inputRef}
-        loading={loading}
-        query={query}
-        selected={selected}
-        onInputKeyDown={onInputKeyDown}
-        onPop={onPop}
-        onQueryChange={onQueryChange}
-        onSelectionChange={onSelectionChange}
-      />
-    );
-  }
 
   return (
     <div ref={frameRef} className="contents">

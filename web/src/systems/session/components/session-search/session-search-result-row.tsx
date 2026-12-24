@@ -12,9 +12,15 @@ import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-v
 import { ProfileOwnerTag } from "@/systems/profiles/components/profile-owner-tag";
 
 import { sessionAttentionClass, toSessionBadge } from "../../lib/session-badge";
-import type { SessionSearchResultView, SessionSearchSaid } from "../../lib/session-search-row";
+import {
+  sessionSearchShelfLabel,
+  type SessionSearchResultView,
+  type SessionSearchSaid,
+} from "../../lib/session-search-row";
+import { sessionSearchUses } from "../../lib/session-search-uses";
 import { SessionBadgeMark } from "../session-badge-mark";
 import { SearchSegments } from "./search-segments";
+import { SessionSearchUsedLine } from "./session-search-used";
 
 /** `root`: the short form of the palette root. `view`: a full list. `list`: a narrow column. */
 export type SessionSearchResultSize = "root" | "view" | "list";
@@ -39,11 +45,6 @@ function liveWord(badge: SessionSearchResultView["badge"], locale: Locale) {
     return <span className="text-success">{m.session_list_working({}, { locale })}</span>;
   }
   return null;
-}
-
-function shelfWord(shelf: SessionSearchResultView["shelf"], locale: Locale): string | null {
-  if (shelf === "archived") return m.session_list_archived({}, { locale });
-  return shelf === "later" ? m.session_list_later({}, { locale }) : null;
 }
 
 function ResultMark({ result, size }: Required<SessionSearchResultRowProps>) {
@@ -110,17 +111,18 @@ function ResultSentence({
 /** The last line: who worked, where, and the shelf that holds the session. */
 function ResultContext({ result }: { result: SessionSearchResultView }) {
   const locale = useLocale();
-  const { matchCount, said } = result;
+  const { matchCount, said, used } = result;
   const parts: { id: string; node: ReactNode }[] = [
     { id: "live", node: liveWord(result.badge, locale) },
-    // The sentence already names who worked.
-    { id: "agent", node: said ? null : <AgentIdentityLabel name={result.agentName} /> },
+    // The sentence already names who worked, and the target is what counts for a file.
+    { id: "agent", node: said || used ? null : <AgentIdentityLabel name={result.agentName} /> },
     { id: "pull-request", node: result.pullRequestLabel },
     { id: "place", node: result.place },
-    { id: "shelf", node: shelfWord(result.shelf, locale) },
+    { id: "shelf", node: sessionSearchShelfLabel(result.shelf, locale) },
   ].filter(part => Boolean(part.node));
   // One sentence is the match that the row shows. A count adds something from the second one.
-  const count = matchCount > (said ? 1 : 0) ? matchWord(matchCount, locale) : null;
+  const matches = matchCount > (said ? 1 : 0) ? matchWord(matchCount, locale) : null;
+  const count = used ? sessionSearchUses(used, locale) : matches;
   if (parts.length === 0 && count === null && result.owner === undefined) return null;
   return (
     <span className="flex min-w-0 items-center gap-3 text-eyebrow text-subtle">
@@ -160,6 +162,7 @@ export function SessionSearchResultRow({ result, size = "view" }: SessionSearchR
           ) : null}
         </span>
         {result.said ? <ResultSentence said={result.said} size={size} /> : null}
+        {result.used ? <SessionSearchUsedLine used={result.used} /> : null}
         <ResultContext result={result} />
       </span>
     </>

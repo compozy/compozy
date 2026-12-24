@@ -4,13 +4,14 @@ import * as m from "@compozy/i18n/messages/shell";
 import type { RefObject } from "react";
 
 import { Command, CommandEmpty, CommandInput, CommandList } from "@compozy/ui";
-import { Globe } from "@compozy/ui/icons";
+import { FileText, Globe } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
 import { SessionSearchNote } from "@/systems/session/components/session-search";
 
 import {
   PALETTE_SEARCH_ALL_PROJECTS_VALUE,
+  PALETTE_SESSIONS_THAT_USED_VALUE,
   PALETTE_SHOW_ALL_RESULTS_VALUE,
 } from "../hooks/os-palette-selection-values";
 import type { OsPaletteRootModel } from "../hooks/use-os-palette-root";
@@ -43,9 +44,15 @@ export interface OsPaletteRootFrameProps {
 function isSearchAction(model: OsPaletteRootModel, value: string): boolean {
   return (
     value === PALETTE_SHOW_ALL_RESULTS_VALUE ||
+    value === PALETTE_SESSIONS_THAT_USED_VALUE ||
     value === PALETTE_SEARCH_ALL_PROJECTS_VALUE ||
     value === model.fallback?.value
   );
+}
+
+/** Rows at the end of the list, after every group. */
+function isLastAction(value: string): boolean {
+  return value === PALETTE_SESSIONS_THAT_USED_VALUE || value === PALETTE_SEARCH_ALL_PROJECTS_VALUE;
 }
 
 /** Copy, hints, and the empty state the root frame derives from the live model. */
@@ -59,10 +66,9 @@ function rootFrameView(
     section => section.loading || section.error !== null
   );
   const found = values.some(value => !isSearchAction(model, value));
-  const noMatch =
-    !found && !domainBusy && !model.destination && model.entities.sessionSearch?.settled === true;
-  const searching = !model.destination && model.entities.sessionSearch !== undefined;
-  const pending = searching && model.entities.sessionSearch?.pending === true;
+  const search = model.destination ? undefined : model.entities.sessionSearch;
+  const noMatch = !found && !domainBusy && search?.settled === true && search.total === 0;
+  const pending = search?.pending === true;
   const empty = values.length === 0 && !domainBusy && !noMatch && !pending;
   // The actions hint is only true while there is a row to act on, and its chord
   // comes from the keymap the daemon serves.
@@ -78,8 +84,10 @@ function rootFrameView(
     empty,
     found,
     noMatch,
-    /** The wider search follows the row that shows all results, without a space between them. */
-    joinsShowAll: values.at(-2) === PALETTE_SHOW_ALL_RESULTS_VALUE && !domainBusy,
+    /** These rows follow the one that shows all results, without a space between them. */
+    joinsShowAll:
+      values.filter(value => !isLastAction(value)).at(-1) === PALETTE_SHOW_ALL_RESULTS_VALUE &&
+      !domainBusy,
     actionsChord,
     emptyCopy: rootEmptyCopy(model, locale),
     placeholder: !model.destination
@@ -96,6 +104,36 @@ function rootEmptyCopy(model: OsPaletteRootModel, locale: Locale = getLocale()):
   return model.destination
     ? m.shell_no_matches_try_an_app_or_a_session({}, { locale })
     : m.shell_no_matches_try_an_app_a_session_title({}, { locale });
+}
+
+/** The rows that send the same text to another search. */
+function LastActions({ model, spaced }: { model: OsPaletteRootModel; spaced: boolean }) {
+  const locale = useLocale();
+  const { searchedFile } = model;
+  if (searchedFile === null && !model.canSearchAllProjects) return null;
+  return (
+    <div className={spaced ? "mt-3" : undefined}>
+      {searchedFile === null ? null : (
+        <OsPaletteActionRow
+          end={<span className="font-mono text-mono-id">{`file:${searchedFile}`}</span>}
+          icon={<FileText className="size-4" />}
+          onSelect={() => model.showSessionsThatUsed(searchedFile)}
+          value={PALETTE_SESSIONS_THAT_USED_VALUE}
+        >
+          {m.shell_sessions_that_used({ file: searchedFile }, { locale })}
+        </OsPaletteActionRow>
+      )}
+      {model.canSearchAllProjects ? (
+        <OsPaletteActionRow
+          icon={<Globe className="size-4" />}
+          onSelect={model.searchAllProjects}
+          value={PALETTE_SEARCH_ALL_PROJECTS_VALUE}
+        >
+          {m.shell_search_all_projects({}, { locale })}
+        </OsPaletteActionRow>
+      ) : null}
+    </div>
+  );
 }
 
 /**
@@ -207,17 +245,7 @@ export function OsPaletteRootFrame({
           searching={search !== undefined}
           sections={model.domainSections}
         />
-        {model.canSearchAllProjects ? (
-          <div className={view.found && !view.joinsShowAll ? "mt-3" : undefined}>
-            <OsPaletteActionRow
-              icon={<Globe className="size-4" />}
-              onSelect={model.searchAllProjects}
-              value={PALETTE_SEARCH_ALL_PROJECTS_VALUE}
-            >
-              {m.shell_search_all_projects({}, { locale })}
-            </OsPaletteActionRow>
-          </div>
-        ) : null}
+        <LastActions model={model} spaced={view.found && !view.joinsShowAll} />
       </CommandList>
       {search === undefined ? null : (
         <SessionSearchNote

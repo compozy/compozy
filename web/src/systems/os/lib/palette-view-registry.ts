@@ -114,6 +114,8 @@ export interface PaletteViewRow {
   readonly twoLine?: boolean;
   /** The heading over this row and its neighbours with the same one. A wide view draws it. */
   readonly group?: string;
+  /** One line in the results of a wide view, such as a value to pick. */
+  readonly oneLine?: boolean;
   onSelect(): void;
 }
 
@@ -129,6 +131,8 @@ export interface PaletteViewContent {
   readonly header: ReactNode | null;
   /** Shown in place of the results when `rows` is empty — names why. */
   readonly empty: ReactNode;
+  /** `empty` stands for rows on their way, so a wide view keeps its columns. */
+  readonly awaitingRows?: boolean;
   /**
    * The line above the footer, outside the scroll area of a wide view: what its answer lacks.
    */
@@ -158,8 +162,6 @@ export interface PaletteViewContent {
 
 export interface PaletteViewControllerInput {
   readonly query: string;
-  /** The text of the field goes to every project, as in the search that opened the view. */
-  readonly searchAllProjects?: boolean;
   /** Closes the whole palette — call it when a row activates. */
   onDismiss(): void;
 }

@@ -7,9 +7,10 @@ import { closeProfileDialog, resetProfileViews } from "@/systems/profiles";
 import { createSessionCreateStore, SessionCreateProvider } from "@/systems/session";
 import {
   sessionFixtures,
-  sessionSearchFixtures,
+  sessionListSearchProjects,
   sessionSearchHandler,
-  sessionSearchProjects,
+  sessionSearchPreviewHandler,
+  sessionSearchTalkFixtures,
   type SessionSearchHandlerOptions,
 } from "@/systems/session/mocks";
 import { rehydrateActiveWorkspaceStore, setActiveWorkspaceId } from "@/systems/workspace";
@@ -83,13 +84,20 @@ function inProject(sessions: readonly SessionFixture[], params: URLSearchParams)
       );
 }
 
+/** The archive is a list of its own, and a session in Later is in neither. */
+function inArchive(sessions: readonly SessionFixture[], params: URLSearchParams) {
+  const archived = params.get("archive") === "only";
+  return sessions.filter(session =>
+    archived ? Boolean(session.archived_at) : !session.archived_at && !session.later
+  );
+}
+
 /** The session list and its counts, over one set of sessions. */
 function sessionCatalogHandlers(sessions: readonly SessionFixture[]) {
   return [
     compozyApiMock.get("/api/sessions/facets", ({ request }) => {
-      const counts = paletteSessionFilterCounts(
-        inProject(sessions, new URL(request.url).searchParams)
-      );
+      const params = new URL(request.url).searchParams;
+      const counts = paletteSessionFilterCounts(inArchive(inProject(sessions, params), params));
       return HttpResponse.json({
         facets: {
           terminal_approvals: 0,
@@ -118,7 +126,9 @@ function sessionCatalogHandlers(sessions: readonly SessionFixture[]) {
       // A linked computer has no session of its own in these stories.
       const listed = url.pathname.startsWith("/c/")
         ? []
-        : inProject(sessions, url.searchParams).filter(session => filter.matches(session, "en"));
+        : inArchive(inProject(sessions, url.searchParams), url.searchParams).filter(session =>
+            filter.matches(session, "en")
+          );
       return HttpResponse.json({
         sessions: listed,
         page: { has_more: false, limit: 100, total: listed.length },
@@ -127,19 +137,25 @@ function sessionCatalogHandlers(sessions: readonly SessionFixture[]) {
   ];
 }
 
+export interface PaletteSearchOptions extends Omit<SessionSearchHandlerOptions, "sessions"> {
+  /** The previews find that the message left the session. */
+  readonly gone?: boolean;
+}
+
 /** Several projects with conversations to search, by the names that the rows show. */
-export function paletteSearchHandlers(options: Omit<SessionSearchHandlerOptions, "sessions"> = {}) {
-  const names = new Map<string, string>(
-    Object.entries(sessionSearchProjects).map(([name, id]) => [id, name])
-  );
+export function paletteSearchHandlers({ gone, ...options }: PaletteSearchOptions = {}) {
+  const names = new Map(sessionListSearchProjects.map(({ id, name }) => [id, name]));
+  const newestFirst = sessionSearchTalkFixtures
+    .map(entry => entry.session)
+    .sort((left, right) => right.updated_at.localeCompare(left.updated_at));
   return storybookMswParameters({
     workspace: [
       compozyApiMock.get("/api/workspaces", () =>
         HttpResponse.json({
-          workspaces: workspaceFixtures.map(workspace => ({
-            ...workspace,
-            name: names.get(workspace.id) ?? workspace.name,
-          })),
+          workspaces: workspaceFixtures.flatMap(workspace => {
+            const name = names.get(workspace.id);
+            return name === undefined ? [] : [{ ...workspace, name }];
+          }),
         })
       ),
     ],
@@ -150,8 +166,9 @@ export function paletteSearchHandlers(options: Omit<SessionSearchHandlerOptions,
     ],
     settings: [compozyApiMock.get("/api/settings/shell", () => HttpResponse.json(shellSettings()))],
     session: [
-      sessionSearchHandler({ ...options, sessions: sessionSearchFixtures }),
-      ...sessionCatalogHandlers(sessionSearchFixtures.map(entry => entry.session)),
+      sessionSearchHandler({ ...options, sessions: sessionSearchTalkFixtures }),
+      sessionSearchPreviewHandler({ gone, sessions: sessionSearchTalkFixtures }),
+      ...sessionCatalogHandlers(newestFirst),
     ],
   });
 }
@@ -185,6 +202,7 @@ export function paletteHandlers(
     settings: [compozyApiMock.get("/api/settings/shell", () => HttpResponse.json(shellSettings()))],
     session: [
       sessionSearchHandler({ sessions: sessions.map(session => ({ session, messages: [] })) }),
+      sessionSearchPreviewHandler(),
       ...sessionCatalogHandlers(sessions),
     ],
   });

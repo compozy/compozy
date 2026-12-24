@@ -1,0 +1,212 @@
+/**
+ * The search text as the field shows it: words, and `key:value` filters that can be chips. The
+ * daemon owns the meaning of each filter. This module only cuts the text where the daemon cuts it.
+ */
+import type { Filter } from "@compozy/ui";
+
+import type { SessionSearchMatch, SessionSearchQueryFilter } from "../types";
+
+const FILTER_KEYS = ["from", "project", "agent", "before", "after", "is", "file", "cmd"] as const;
+
+export type SessionSearchFilterKey = (typeof FILTER_KEYS)[number];
+
+export interface SessionSearchFilterWord {
+  readonly key: SessionSearchFilterKey;
+  readonly value: string;
+}
+
+/** One filter in the row under the field. A chip can wait for its value. */
+export type SessionSearchChip = Filter<string>;
+
+/** The two dates share one chip, and its values keep their key: `after:7d`. */
+export const SESSION_SEARCH_DATE_FIELD = "date";
+export const SESSION_SEARCH_CHIP_OPERATOR = "is";
+
+interface SearchToken {
+  /** Absent on a word. */
+  readonly key?: SessionSearchFilterKey;
+  readonly value: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+function isFilterKey(key: string): key is SessionSearchFilterKey {
+  return FILTER_KEYS.some(known => known === key);
+}
+
+/** The end of a word or of a quoted phrase, and its value. A quote without its pair is text. */
+function readValue(text: string, start: number): { value: string; end: number } {
+  if (text[start] === '"') {
+    const close = text.indexOf('"', start + 1);
+    const inner = close < 0 ? "" : text.slice(start + 1, close);
+    if (inner.trim() !== "") return { value: inner, end: close + 1 };
+  }
+  const space = text.slice(start).search(/\s/);
+  const end = space < 0 ? text.length : start + space;
+  return { value: text.slice(start, end), end };
+}
+
+function searchTokens(text: string): SearchToken[] {
+  const tokens: SearchToken[] = [];
+  let start = 0;
+  while (start < text.length) {
+    if (/\s/.test(text[start] ?? "")) {
+      start += 1;
+      continue;
+    }
+    const named = /^([a-z]+):/i.exec(text.slice(start))?.[1] ?? "";
+    const key = named.toLowerCase();
+    const filter = isFilterKey(key);
+    const { value, end } = readValue(text, filter ? start + key.length + 1 : start);
+    tokens.push({
+      ...(filter ? { key } : {}),
+      value: filter && value === '""' ? "" : value,
+      start,
+      end,
+    });
+    start = end;
+  }
+  return tokens;
+}
+
+/**
+ * Moves the finished filters out of a text. A filter is finished when something follows it, so a
+ * value that the operator still types stays in the field.
+ */
+export function takeFinishedFilters(
+  text: string,
+  { last = false }: { last?: boolean } = {}
+): { filters: SessionSearchFilterWord[]; text: string } {
+  const filters: SessionSearchFilterWord[] = [];
+  let rest = "";
+  let kept = 0;
+  for (const { key, value, start, end } of searchTokens(text)) {
+    if (key === undefined || value === "" || (end === text.length && !last)) continue;
+    filters.push({ key, value });
+    rest += text.slice(kept, start);
+    kept = end + (/^\s*/.exec(text.slice(end))?.[0].length ?? 0);
+  }
+  return filters.length === 0 ? { filters, text } : { filters, text: rest + text.slice(kept) };
+}
+
+function filterWord(key: string, value: string): string | null {
+  const plain = value.replaceAll('"', " ").trim();
+  if (plain === "") return null;
+  return `${key}:${/\s/.test(plain) ? `"${plain}"` : plain}`;
+}
+
+/** The words that a chip stands for. Two values of one key are alternatives. */
+function chipWords({ field, values }: SessionSearchChip): string[] {
+  return values.flatMap(value => {
+    const cut = field === SESSION_SEARCH_DATE_FIELD ? value.indexOf(":") : -1;
+    const word =
+      cut < 0 ? filterWord(field, value) : filterWord(value.slice(0, cut), value.slice(cut + 1));
+    return word ?? [];
+  });
+}
+
+/** The search text that the daemon reads: the chips, then the field. */
+export function sessionSearchText(chips: readonly SessionSearchChip[], text: string): string {
+  return [...chips.flatMap(chipWords), text.trim()].filter(part => part !== "").join(" ");
+}
+
+/** Whether a text finds anything: a word, a file or a command. The other filters only narrow. */
+export function canSearchSessions(text: string): boolean {
+  return searchTokens(text).some(
+    ({ key, value }) => key === undefined || ((key === "file" || key === "cmd") && value !== "")
+  );
+}
+
+function freeChipId(chips: readonly SessionSearchChip[], field: string): string {
+  let id = `search-${field}`;
+  for (let count = 2; chips.some(chip => chip.id === id); count += 1) {
+    id = `search-${field}-${count}`;
+  }
+  return id;
+}
+
+function newChip(chips: readonly SessionSearchChip[], field: string, value: string) {
+  return {
+    id: freeChipId(chips, field),
+    field,
+    operator: SESSION_SEARCH_CHIP_OPERATOR,
+    values: [value],
+  };
+}
+
+/** A file and a command have a chip for each value, because their chip holds one text. */
+function addTextChip(
+  chips: readonly SessionSearchChip[],
+  { key, value }: SessionSearchFilterWord
+): SessionSearchChip[] {
+  const same = chips.filter(chip => chip.field === key);
+  if (same.some(chip => chip.values[0] === value)) return [...chips];
+  const waiting = same.find(chip => !chip.values[0]?.trim());
+  if (waiting === undefined) return [...chips, newChip(chips, key, value)];
+  return chips.map(chip => (chip === waiting ? { ...chip, values: [value] } : chip));
+}
+
+function addChip(
+  chips: readonly SessionSearchChip[],
+  word: SessionSearchFilterWord
+): SessionSearchChip[] {
+  const { key, value } = word;
+  if (key === "file" || key === "cmd") return addTextChip(chips, word);
+  const dated = key === "before" || key === "after";
+  const field = dated ? SESSION_SEARCH_DATE_FIELD : key;
+  const entry = dated ? `${key}:${value}` : value;
+  const current = chips.find(chip => chip.field === field);
+  if (current === undefined) return [...chips, newChip(chips, field, entry)];
+  // A new date replaces the one of the same key. The other values are alternatives.
+  const kept = current.values.filter(item =>
+    dated ? !item.startsWith(`${key}:`) : item !== entry && item !== ""
+  );
+  return chips.map(chip => (chip === current ? { ...chip, values: [...kept, entry] } : chip));
+}
+
+/** The chips with more filters. A key that is there takes the value into its chip. */
+export function addSearchChips(
+  chips: readonly SessionSearchChip[],
+  filters: readonly SessionSearchFilterWord[]
+): SessionSearchChip[] {
+  return filters.reduce<SessionSearchChip[]>(addChip, [...chips]);
+}
+
+/** The keys whose values have a list. */
+export type SessionSearchListKey = "project" | "agent" | "from" | "is";
+
+/** The filter that the operator types now, at the end of the field. */
+export interface OpenSessionSearchFilter {
+  readonly key: SessionSearchListKey;
+  /** What the value has so far. */
+  readonly typed: string;
+  /** The field without the filter. */
+  readonly before: string;
+}
+
+export function openSearchFilter(text: string): OpenSessionSearchFilter | null {
+  const open = /(?:^|\s)(project|agent|from|is):(?:"([^"]*)|([^\s"]*))$/i.exec(text);
+  if (open === null) return null;
+  return {
+    key: (open[1] ?? "").toLowerCase() as SessionSearchListKey,
+    typed: open[2] ?? open[3] ?? "",
+    before: text.slice(0, open.index),
+  };
+}
+
+/** A text that can be the name of a file: one word with a dot or a slash inside it. */
+export function fileOfSearchText(text: string): string | null {
+  const word = text.trim();
+  return /^[^\s:"]*[./][^\s:"]+$/.test(word) ? word : null;
+}
+
+/** The authors that the applied `from:` filters keep. `null`: everybody. */
+export function searchFilterAuthors(
+  filters: readonly SessionSearchQueryFilter[]
+): SessionSearchMatch["author"][] | null {
+  const authors = filters.flatMap(({ key, value, status }): SessionSearchMatch["author"][] => {
+    if (key !== "from" || status !== "applied") return [];
+    return [value === "me" ? "operator" : "agent"];
+  });
+  return authors.length === 0 ? null : authors;
+}

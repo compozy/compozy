@@ -1,6 +1,6 @@
 import { storyWorkspaceIds } from "@/storybook/fintech-scenario";
 
-import type { SessionPayload, SessionSearchMatch } from "../types";
+import type { SessionPayload, SessionSearchMatch, SessionSearchTargetMatch } from "../types";
 import { primarySessionFixture } from "./fixtures";
 
 const MINUTE_MS = 60_000;
@@ -24,10 +24,17 @@ export interface SearchableMessage {
   readonly child?: { readonly id: string; readonly title: string; readonly agentName: string };
 }
 
+/** A file or a command that a session used, at its last use. */
+export type SearchableTarget = Pick<
+  SessionSearchTargetMatch,
+  "sequence" | "kind" | "action" | "target" | "uses" | "at"
+>;
+
 /** A session with what was said in it. */
 export interface SearchableSession {
   readonly session: SessionPayload;
   readonly messages: readonly SearchableMessage[];
+  readonly targets?: readonly SearchableTarget[];
 }
 
 /** The projects of the search fixtures, by the name that a row shows. */
@@ -36,6 +43,13 @@ export const sessionSearchProjects = {
   worqio: storyWorkspaceIds.product,
   proto: storyWorkspaceIds.growth,
 } as const;
+
+/** The projects of the list, by the name that a group and a row show. */
+export const sessionListSearchProjects: readonly { id: string; name: string }[] = [
+  { id: sessionSearchProjects.compozy, name: "compozy" },
+  { id: sessionSearchProjects.worqio, name: "worqio-platform" },
+  { id: sessionSearchProjects.proto, name: "proto" },
+];
 
 function searchSession(
   id: string,

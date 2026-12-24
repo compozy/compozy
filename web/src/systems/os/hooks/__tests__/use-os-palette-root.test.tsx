@@ -153,6 +153,10 @@ const paletteMocks = vi.hoisted(() => {
     sessions: [] as PaletteSessionFixture[],
     /** Sessions where a message has the words, with the sentence that has them. */
     messages: [] as Array<{ session: PaletteSessionFixture; sequence: number; text: string }>,
+    /** The match that the preview is on, with one more after it. `null`: no preview. */
+    previewSequence: null as number | null,
+    nextMatch: vi.fn(),
+    previousMatch: vi.fn(),
     searches: vi.fn<(options: { text: string; local: Record<string, unknown> | null }) => void>(),
     sessionsLoading: false,
     sessionsWorkspaceId: vi.fn(),
@@ -301,6 +305,7 @@ vi.mock("@/systems/session", async importOriginal => ({
           match_count: 1,
           score: 1,
         })),
+      targets: [],
       query: { terms: [{ text }], filters: [] },
       index: null,
       olderComputers: [],
@@ -311,6 +316,24 @@ vi.mock("@/systems/session", async importOriginal => ({
       failed: false,
     };
   },
+  useSessionSearchPreview: ({ selected }: { selected: string }) =>
+    paletteMocks.previewSequence === null
+      ? null
+      : {
+          value: selected,
+          status: "ready",
+          messages: [],
+          needles: [],
+          sequence: paletteMocks.previewSequence,
+          position: 1,
+          matchCount: 2,
+          first: true,
+          complete: true,
+          next: paletteMocks.nextMatch,
+          previous: paletteMocks.previousMatch,
+        },
+  useSessionSearchCounts: () => new Map(),
+  useSessionListAgentOptions: () => [],
   useSessions: (
     workspaceId: string | null,
     options?: { filters?: Record<string, unknown>; enabled?: boolean }
@@ -813,6 +836,9 @@ function resetPaletteHarness() {
   paletteMocks.domainSections = [];
   paletteMocks.sessions = [];
   paletteMocks.messages = [];
+  paletteMocks.previewSequence = null;
+  paletteMocks.nextMatch.mockClear();
+  paletteMocks.previousMatch.mockClear();
   paletteMocks.searches.mockClear();
   paletteMocks.sessionsLoading = false;
   paletteMocks.sessionsWorkspaceId.mockClear();
@@ -1056,6 +1082,26 @@ describe("useOsPaletteRoot", () => {
       workspaceId: "workspace:alpha",
       find: { text: "webhook", sequence: 4 },
     });
+  });
+
+  it("Should offer the sessions that used the file named in the root", async () => {
+    const user = userEvent.setup();
+    paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+    renderPalette();
+
+    await user.type(
+      screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
+      "tokens.css"
+    );
+    await user.click(await screen.findByTestId("os-palette-sessions-that-used"));
+
+    expect(screen.getByPlaceholderText("Search titles and messages…")).toHaveValue("");
+    expect(screen.getByTestId("session-search-filter-clear")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(paletteMocks.searches).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "file:tokens.css" })
+      )
+    );
   });
 
   it("Should keep the mark of an archived result until a cleared field drops the row", async () => {
@@ -1987,6 +2033,77 @@ describe("palette nested views", () => {
     await user.keyboard("{Backspace}");
     expect(screen.queryByTestId("os-palette-back")).not.toBeInTheDocument();
     expect(screen.getByTestId("os-palette-command-palette.view.sessions")).toBeInTheDocument();
+  });
+
+  it("Should make a chip of a finished filter or of an accepted value, and drop it before the view", async () => {
+    const user = userEvent.setup();
+    renderPalette();
+    const input = await pushSessionsView(user);
+
+    await user.type(input, "webhook from:me ");
+    expect(input).toHaveValue("webhook ");
+    await waitFor(() =>
+      expect(paletteMocks.searches).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "from:me webhook" })
+      )
+    );
+
+    await user.type(input, "project:");
+    expect(screen.getByTestId("os-palette-filter-suggestion-project-Alpha")).toBeInTheDocument();
+    // The search is in one project, so no other one can be the value.
+    expect(
+      screen.queryByTestId("os-palette-filter-suggestion-project-Beta")
+    ).not.toBeInTheDocument();
+    await user.keyboard("{Tab}");
+    expect(input).toHaveValue("webhook");
+    await waitFor(() =>
+      expect(paletteMocks.searches).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "from:me project:Alpha webhook" })
+      )
+    );
+
+    await user.clear(input);
+    await user.keyboard("{Backspace}");
+    expect(screen.getByTestId("session-search-filter-clear")).toBeInTheDocument();
+    await user.keyboard("{Backspace}");
+    expect(screen.queryByTestId("session-search-filter-clear")).not.toBeInTheDocument();
+    expect(screen.getByTestId("os-palette-back")).toBeInTheDocument();
+    await user.keyboard("{Backspace}");
+    expect(screen.queryByTestId("os-palette-back")).not.toBeInTheDocument();
+  });
+
+  it("Should step the matches from the end of the text and open the session at the match on screen", async () => {
+    const user = userEvent.setup();
+    paletteMocks.previewSequence = 9;
+    paletteMocks.messages = ["1", "2"].map(id => ({
+      session: paletteSession({ id: `said-${id}`, name: `Billing ${id}` }),
+      sequence: Number(id),
+      text: "The webhook retries three times.",
+    }));
+    renderPalette();
+    const input = await pushSessionsView(user);
+    await user.type(input, "webhook");
+    const first = await screen.findByTestId("os-palette-message-view-said-1");
+    await waitFor(() => expect(first).toHaveAttribute("aria-selected", "true"));
+
+    await user.keyboard("{ArrowRight}");
+    expect(paletteMocks.nextMatch).toHaveBeenCalledOnce();
+    expect(first).toHaveAttribute("aria-selected", "true");
+
+    // At the first match the left arrow is the caret's, and inside the text both are.
+    await user.keyboard("{ArrowLeft}{ArrowRight}");
+    expect(paletteMocks.previousMatch).not.toHaveBeenCalled();
+    expect(paletteMocks.nextMatch).toHaveBeenCalledOnce();
+
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByTestId("os-palette-message-view-said-2")).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    await user.keyboard("{Enter}");
+    expect(paletteMocks.jumpToSession).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: "said-2", find: { text: "webhook", sequence: 9 } })
+    );
   });
 
   it("Should enable the All projects Sessions view without a project workspace", async () => {

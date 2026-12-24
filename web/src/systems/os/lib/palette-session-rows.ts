@@ -9,9 +9,11 @@ import {
   sessionSearchDestination,
   sessionSearchListView,
   sessionSearchMessageView,
+  sessionSearchTargetView,
   sessionSearchTitleView,
   type SessionPayload,
   type SessionSearchComputer,
+  type SessionSearchDestination,
   type SessionSearchResults,
   type SessionSearchResultView,
   type SessionSearchRowContext,
@@ -22,6 +24,8 @@ import type { OsPaletteSessionResult } from "../hooks/use-os-palette-entities";
 
 /** A session as the palette opens it, with the content of its result row. */
 export interface PaletteSearchResult extends OsPaletteSessionResult {
+  /** The profile that owns the session, for a read of its conversation. */
+  readonly profile: string;
   readonly view: SessionSearchResultView;
 }
 
@@ -116,8 +120,9 @@ function searchRowReader(options: ProjectPaletteSessionsOptions) {
       place,
       pullRequestLabel,
     };
-    const target: OsPaletteSessionResult = {
+    const target: Omit<PaletteSearchResult, "view"> = {
       sessionId: session.id,
+      profile: session.profile_name,
       title: getSessionDisplayTitle(session, labelOf, locale),
       agentName,
       workspaceId,
@@ -163,6 +168,21 @@ export function projectPaletteTitleResults(
   });
 }
 
+/** A row that opens the session of its match, which can be a child, at that place. */
+function atMatch(
+  target: Omit<PaletteSearchResult, "view">,
+  { sessionId, agentName, find }: SessionSearchDestination
+): Omit<PaletteSearchResult, "view"> {
+  const agent = agentName || target.agentName;
+  return {
+    ...target,
+    sessionId,
+    agentName: agent,
+    find,
+    route: { ...target.route, pathname: sessionPathname(agent, sessionId) },
+  };
+}
+
 /** Sessions where the text is in a message. Each one opens at that message. */
 export function projectPaletteMessageResults(
   results: Pick<SessionSearchResults, "messages" | "query">,
@@ -171,21 +191,24 @@ export function projectPaletteMessageResults(
   const read = searchRowReader(options);
   return eachSession(results.messages).map(row => {
     const { context, target } = read(row);
-    const { sessionId, agentName, find } = sessionSearchDestination(
-      row,
-      options.query,
-      results.query
-    );
     return {
-      ...target,
-      sessionId,
-      agentName: agentName || target.agentName,
-      find,
-      route: {
-        ...target.route,
-        pathname: sessionPathname(agentName || target.agentName, sessionId),
-      },
+      ...atMatch(target, sessionSearchDestination(row, options.query, results.query)),
       view: sessionSearchMessageView(row, context),
+    };
+  });
+}
+
+/** Sessions that used a file or ran a command. Each one opens at the last use. */
+export function projectPaletteTargetResults(
+  results: Pick<SessionSearchResults, "targets" | "query">,
+  options: ProjectPaletteSessionsOptions
+): PaletteSearchResult[] {
+  const read = searchRowReader(options);
+  return eachSession(results.targets).map(row => {
+    const { context, target } = read(row);
+    return {
+      ...atMatch(target, sessionSearchDestination(row, options.query, results.query)),
+      view: sessionSearchTargetView(row, results.query, context),
     };
   });
 }

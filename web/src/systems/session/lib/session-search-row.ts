@@ -1,13 +1,23 @@
 import { getLocale, type Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/session_list";
 import type { SessionAgentLabelOf } from "@compozy/client-core";
 
 import type { ProfileOwner } from "@/systems/profiles";
 
-import type { SessionPayload, SessionSearchMatch, SessionSearchSegment } from "../types";
-import type { SessionSearchMessageRow, SessionSearchSessionRow } from "../hooks/use-session-search";
+import type {
+  SessionPayload,
+  SessionSearchMatch,
+  SessionSearchSegment,
+  SessionSearchTargetMatch,
+} from "../types";
+import type {
+  SessionSearchMessageRow,
+  SessionSearchSessionRow,
+  SessionSearchTargetRow,
+} from "../hooks/use-session-search";
 import type { SessionFindTarget } from "./session-deeplink-search";
 import { getSessionDisplayTitle } from "./session-display-title";
-import type { SessionSearchAnswer } from "./session-search-options";
+import { titleSegments, type SessionSearchAnswer } from "./session-search-options";
 
 /** The shelf a session is on. The active list has no word for itself. */
 export type SessionSearchShelf = "archived" | "later";
@@ -22,6 +32,17 @@ export interface SessionSearchSaid {
   readonly segments: readonly SessionSearchSegment[];
 }
 
+/** The file or the command that a session used. */
+export interface SessionSearchUsed {
+  readonly kind: SessionSearchTargetMatch["kind"];
+  readonly action: SessionSearchTargetMatch["action"];
+  readonly uses: number;
+  /** The path or the command, with the part that the filter names. */
+  readonly segments: readonly SessionSearchSegment[];
+  /** The child session that used it. */
+  readonly child?: { readonly title: string; readonly agentName: string };
+}
+
 /** One result as its row draws it. The palette and the session list read the same facts. */
 export interface SessionSearchResultView {
   readonly title: readonly SessionSearchSegment[];
@@ -30,6 +51,7 @@ export interface SessionSearchResultView {
   /** The time of the message, or of the last activity when the title matched. */
   readonly at?: string;
   readonly said?: SessionSearchSaid;
+  readonly used?: SessionSearchUsed;
   readonly matchCount: number;
   readonly shelf?: SessionSearchShelf;
   readonly pullRequestLabel?: string;
@@ -50,6 +72,14 @@ export interface SessionSearchRowContext {
 export function sessionSearchShelf(session: SessionPayload): SessionSearchShelf | undefined {
   if (session.archived_at) return "archived";
   return session.later ? "later" : undefined;
+}
+
+export function sessionSearchShelfLabel(
+  shelf: SessionSearchShelf | undefined,
+  locale: Locale
+): string | null {
+  if (shelf === "archived") return m.session_list_archived({}, { locale });
+  return shelf === "later" ? m.session_list_later({}, { locale }) : null;
 }
 
 function sessionFacts(
@@ -113,6 +143,31 @@ export function sessionSearchMessageView(
   };
 }
 
+/** A session that used a file or a command, with its last use. */
+export function sessionSearchTargetView(
+  row: SessionSearchTargetRow,
+  query: SessionSearchAnswer["query"],
+  context: SessionSearchRowContext = {}
+): SessionSearchResultView {
+  const { session, match } = row;
+  const key = match.kind === "file" ? "file" : "cmd";
+  const named = query.filters.flatMap(filter => (filter.key === key ? [filter.value] : []));
+  return {
+    ...sessionFacts(row, context),
+    title: plainTitle(session, context),
+    at: match.at,
+    used: {
+      kind: match.kind,
+      action: match.action,
+      uses: match.uses,
+      segments: titleSegments(match.target, named),
+      child: match.session_title?.trim()
+        ? { title: match.session_title.trim(), agentName: match.agent_name?.trim() ?? "" }
+        : undefined,
+    },
+  };
+}
+
 /** A session that a list shows without a text. */
 export function sessionSearchListView(
   session: SessionPayload,
@@ -125,7 +180,7 @@ export function sessionSearchListView(
   };
 }
 
-/** The conversation that a message result opens. A match in a child opens the child. */
+/** The conversation that a result opens. A match in a child opens the child. */
 export interface SessionSearchDestination {
   readonly sessionId: string;
   readonly agentName: string;
@@ -136,19 +191,25 @@ export interface SessionSearchDestination {
  * The words that Find shows: the text as typed, or only its words when a part of it was a filter.
  * A phrase keeps its quotes, so that Find reads it as one term too.
  */
-function findText(text: string, query: SessionSearchAnswer["query"]): string {
+export function sessionSearchFindText(text: string, query: SessionSearchAnswer["query"]): string {
   if (query.filters.length === 0) return text.trim();
   return query.terms.map(term => (/\s/.test(term.text) ? `"${term.text}"` : term.text)).join(" ");
 }
 
 export function sessionSearchDestination(
-  { session, match }: SessionSearchMessageRow,
+  {
+    session,
+    match,
+  }: {
+    readonly session: SessionPayload;
+    readonly match: Pick<SessionSearchMatch, "session_id" | "agent_name" | "sequence">;
+  },
   text: string,
   query: SessionSearchAnswer["query"]
 ): SessionSearchDestination {
   return {
     sessionId: match.session_id,
     agentName: match.agent_name?.trim() || (session.agent_name?.trim() ?? ""),
-    find: { text: findText(text, query), sequence: match.sequence },
+    find: { text: sessionSearchFindText(text, query), sequence: match.sequence },
   };
 }

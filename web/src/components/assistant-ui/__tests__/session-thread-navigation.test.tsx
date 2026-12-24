@@ -42,7 +42,8 @@ vi.mock("@tanstack/react-router", async importOriginal => {
 // a match") and the collapsed body holding the field, each hold released by the reader's own
 // click; a match without a source opens the turn only and claims no part; the closed fold names
 // its located matches; a session opened from a search shows its message with the words found, one
-// time, in a window that was closed or open, and the shortcut finds the text as typed again; the full-history reads refetch when durable history settles, never per
+// time, in a window that was closed or open, and the shortcut finds the text as typed again; a file
+// or a command of a search has no words, so the session shows its place without Find; the full-history reads refetch when durable history settles, never per
 // token delta. A wide pane shows the message trail and reads its outline; an always-on main's
 // thread (`messageTrail={false}`, #1303) mounts neither.
 // Owning layer: assistant-ui viewport host + session navigation hooks. Canonical suite: this file.
@@ -491,6 +492,15 @@ describe("SessionThread navigation host", () => {
     await waitFor(() => expect(log.searchModes?.at(-1)).toBeNull());
     expect(screen.getByTestId("session-find-input")).toHaveValue("lifecycle");
     expect(log.searchRequests.at(-1)).toBe("lifecycle");
+  });
+
+  it("Should open at the last use of a file without Find", async () => {
+    act(() => requestSessionFind({ sessionId: SESSION_ID }, { sequence: 2, text: "" }));
+    renderNavigationThread();
+    expect(await screen.findByText("Refactor the lifecycle tests first.")).toBeInTheDocument();
+    expect(log.olderPageRequests).toBe(1);
+    expect(sessionFindRequestStore.getSnapshot().context.request).toBeNull();
+    expect(screen.queryByTestId("session-find-input")).not.toBeInTheDocument();
   });
 
   it("Should reveal reasoning and tool details inside the same mixed work disclosure", async () => {

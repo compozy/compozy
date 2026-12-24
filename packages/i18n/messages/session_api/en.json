@@ -153,5 +153,6 @@
     "session_api_update": "update",
     "session_api_close": "close",
     "session_api_archive": "archive",
-    "session_api_unarchive": "unarchive"
+    "session_api_unarchive": "unarchive",
+    "session_api_failed_to_preview_the_session": "Failed to preview the session"
 }

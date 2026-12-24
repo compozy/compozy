@@ -9,7 +9,6 @@ import { useCmdPaletteDeclarativeView } from "../hooks/use-cmd-palette-declarati
 import { useCmdPaletteProgramView } from "../hooks/use-cmd-palette-program-view";
 import type { CmdPaletteDispatch } from "../hooks/use-cmd-palette-dispatch";
 import { useOsPaletteDomainView } from "../hooks/use-os-palette-domain-view";
-import { useOsPaletteSessionsView } from "../hooks/use-os-palette-sessions-view";
 import { OS_APP_DESCRIPTORS } from "../lib/app-catalog";
 import {
   parseExtensionName,
@@ -20,6 +19,7 @@ import type { PaletteBreadcrumb, PaletteViewSearch } from "../lib/palette-view-s
 import type { WindowManagerRegisteredClientView } from "../lib/window-manager-types";
 import { useProfilesPaletteView } from "@/systems/profiles";
 
+import { OsPaletteSessionsView } from "./os-palette-sessions-view";
 import { OsPaletteViewShell } from "./os-palette-view-shell";
 import type { OsPaletteDomainRow } from "../lib/os-palette-domain-search";
 
@@ -27,7 +27,6 @@ interface PaletteViewFrameProps {
   dispatch: CmdPaletteDispatch;
   breadcrumb: PaletteBreadcrumb;
   query: string;
-  searchAllProjects: boolean;
   onQueryChange: (query: string) => void;
   onPop: () => void;
   onDismiss: () => void;
@@ -37,24 +36,8 @@ interface PaletteViewFrameProps {
 /**
  * One registration = one frame: it names the view's controller and hands its
  * content to the shared shell. Everything visible and every keystroke belong to
- * the shell, so a second view is this file plus a controller — not a second
- * palette.
- */
-function SessionsPaletteViewFrame({
-  client: _client,
-  dispatch: _dispatch,
-  onDismiss,
-  searchAllProjects,
-  ...shell
-}: PaletteViewFrameProps) {
-  const locale = useLocale();
-  const content = useOsPaletteSessionsView({ query: shell.query, searchAllProjects, onDismiss });
-  const definition = paletteViewDefinition("sessions", locale);
-  if (definition === null) return null;
-  return <OsPaletteViewShell definition={definition} content={content} {...shell} />;
-}
-
-/**
+ * the shell, so another list is one more controller, not a second palette.
+ *
  * Profiles renders identities, not catalog entries, so it names its own
  * controller. Switching happens inline; every mutation hands off to the shared
  * lifecycle dialogs, which is why nothing here touches a plan.
@@ -63,7 +46,6 @@ function ProfilesPaletteViewFrame({
   client: _client,
   dispatch: _dispatch,
   onDismiss,
-  searchAllProjects: _searchAllProjects,
   ...shell
 }: PaletteViewFrameProps) {
   const locale = useLocale();
@@ -78,7 +60,6 @@ function DomainPaletteViewFrame({
   dispatch: _dispatch,
   onDismiss,
   openDomainRow,
-  searchAllProjects: _searchAllProjects,
   viewId,
   ...shell
 }: PaletteViewFrameProps & { viewId: string; openDomainRow: (row: OsPaletteDomainRow) => void }) {
@@ -98,7 +79,6 @@ function DeclarativePaletteViewFrame({
   client,
   dispatch,
   onDismiss,
-  searchAllProjects: _searchAllProjects,
   viewId,
   ...shell
 }: PaletteViewFrameProps & { viewId: string }) {
@@ -179,8 +159,8 @@ const EMPTY_SEARCH: PaletteViewSearch = { query: "", searchAllProjects: false };
  *
  * The query lives here rather than in the shell so that entering or leaving a
  * level starts the new level's search clean — the level owns the question being
- * asked, and a stale query would ask it of the wrong list. A level that was
- * opened to show all the results of the root starts with that search.
+ * asked, and a stale query would ask it of the wrong list. The Sessions view
+ * keeps its own search: it has filters, and it can continue the one of the root.
  */
 export function OsPaletteViewStack({
   client,
@@ -193,29 +173,31 @@ export function OsPaletteViewStack({
   openDomainRow,
 }: OsPaletteViewStackProps) {
   const locale = useLocale();
-  const [owned, setOwned] = useState({ viewId, search: initialSearch });
+  const [owned, setOwned] = useState({ viewId, query: initialSearch.query });
   if (owned.viewId !== viewId) {
-    setOwned({ viewId, search: initialSearch });
+    setOwned({ viewId, query: initialSearch.query });
   }
   const definition = paletteViewDefinition(viewId, locale);
+  if (viewId === "sessions" && definition !== null) {
+    return (
+      <OsPaletteSessionsView
+        breadcrumb={breadcrumb}
+        definition={definition}
+        initialSearch={initialSearch}
+        onDismiss={onDismiss}
+        onPop={onPop}
+      />
+    );
+  }
   const shell = {
     breadcrumb,
     client,
     dispatch,
-    query: owned.search.query,
-    searchAllProjects: owned.search.searchAllProjects,
-    onQueryChange: (query: string) =>
-      setOwned({
-        viewId,
-        // A new search starts in the scope that the palette opened on.
-        search: query.trim() === "" ? { ...EMPTY_SEARCH, query } : { ...owned.search, query },
-      }),
+    query: owned.query,
+    onQueryChange: (query: string) => setOwned({ viewId, query }),
     onPop,
     onDismiss,
   };
-  if (viewId === "sessions") {
-    return <SessionsPaletteViewFrame {...shell} />;
-  }
   if (viewId === "profiles") {
     return <ProfilesPaletteViewFrame {...shell} />;
   }

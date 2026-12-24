@@ -2,14 +2,16 @@ import { delay, HttpResponse } from "msw";
 
 import { compozyApiMock } from "@/storybook/openapi-msw";
 
-import { distinctNeedles, searchWords } from "../lib/session-search-text";
+import { distinctNeedles } from "../lib/session-search-text";
 import type {
   SessionSearchIndexSummary,
   SessionSearchMessageResult,
   SessionSearchResponse,
   SessionSearchSegment,
+  SessionSearchTargetResult,
 } from "../types";
 import { sessionFixtures } from "./fixtures";
+import { searchFixtureFilters, type SearchFixtureFilters } from "./session-search-filter-fixtures";
 import type { SearchableMessage, SearchableSession } from "./session-search-fixtures";
 
 const READY: SessionSearchIndexSummary = {
@@ -93,29 +95,58 @@ function messageResult(
   };
 }
 
+/** The last use of a target that has the text of a `file:` or of a `cmd:`. */
+function targetResult(
+  { session, targets = [] }: SearchableSession,
+  { targets: wanted }: SearchFixtureFilters
+): SessionSearchTargetResult[] {
+  const used = targets.filter(({ kind, target }) =>
+    wanted.some(filter => filter.kind === kind && searchFixtureHasWords(target, [filter.text]))
+  );
+  const last = used[0];
+  if (last === undefined) return [];
+  return [
+    {
+      session,
+      match: { ...last, session_id: session.id, agent_name: session.agent_name },
+      match_count: used.length,
+      score: Date.parse(last.at),
+    },
+  ];
+}
+
 /** The answer of the daemon over a list of sessions, the best one first. */
 export function searchSessionFixtures(
   sessions: readonly SearchableSession[],
   text: string,
   index: SessionSearchIndexSummary = READY
 ): SessionSearchResponse {
-  const words = searchWords(text);
+  const filters = searchFixtureFilters(text, sessions);
+  const { words } = filters;
   const response: SessionSearchResponse = {
     index,
-    query: { terms: words.map(word => ({ text: word })), filters: [] },
+    query: { terms: words.map(word => ({ text: word })), filters: filters.read },
     sessions: [],
     messages: [],
     targets: [],
     truncated: { sessions: false, messages: false, targets: false },
   };
-  for (const [position, entry] of sessions.entries()) {
-    const score = sessions.length - position;
+  if (filters.read.some(filter => filter.status !== "applied")) return response;
+  const kept = sessions.filter(filters.hasSession);
+  if (words.length === 0) {
+    const targets = kept.flatMap(entry => targetResult(entry, filters));
+    return { ...response, targets: targets.sort((left, right) => right.score - left.score) };
+  }
+  for (const [position, entry] of kept.entries()) {
+    const score = kept.length - position;
     const title = entry.session.name ?? "";
     const matches =
       index.state === "unavailable"
         ? []
-        : entry.messages.filter(message => searchFixtureHasWords(message.text, words));
-    if (searchFixtureHasWords(title, words)) {
+        : entry.messages.filter(
+            message => filters.hasMessage(message) && searchFixtureHasWords(message.text, words)
+          );
+    if (filters.hasTitles && searchFixtureHasWords(title, words)) {
       response.sessions.push({
         session: entry.session,
         title_segments: searchFixtureSegments(title, words),

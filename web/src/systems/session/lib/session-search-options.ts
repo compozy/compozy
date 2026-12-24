@@ -15,6 +15,7 @@ import type {
   SessionSearchResponse,
   SessionSearchSegment,
   SessionSearchSessionResult,
+  SessionSearchTargetResult,
 } from "../types";
 import { sessionKeys } from "./query-keys";
 import { getSessionDisplayTitle } from "./session-display-title";
@@ -35,6 +36,9 @@ export type OwnedSessionSearchSession = Omit<SessionSearchSessionResult, "sessio
 export type OwnedSessionSearchMessage = Omit<SessionSearchMessageResult, "session"> & {
   session: SessionPayload;
 };
+export type OwnedSessionSearchTarget = Omit<SessionSearchTargetResult, "session"> & {
+  session: SessionPayload;
+};
 
 /** What one computer answered. */
 export interface SessionSearchAnswer {
@@ -43,6 +47,8 @@ export interface SessionSearchAnswer {
   readonly query: SessionSearchResponse["query"];
   readonly sessions: readonly OwnedSessionSearchSession[];
   readonly messages: readonly OwnedSessionSearchMessage[];
+  /** Sessions that used a file or a command that the text names with `file:` or `cmd:`. */
+  readonly targets: readonly OwnedSessionSearchTarget[];
   readonly truncated: boolean;
 }
 
@@ -102,7 +108,11 @@ function answerOf(response: SessionSearchResponse, computerId: ComputerId): Sess
       ...row,
       session: withSessionComputer<SessionPayload>(row.session, computerId),
     })),
-    truncated: truncated.sessions || truncated.messages,
+    targets: response.targets.map(row => ({
+      ...row,
+      session: withSessionComputer<SessionPayload>(row.session, computerId),
+    })),
+    truncated: truncated.sessions || truncated.messages || truncated.targets,
   };
 }
 
@@ -147,6 +157,7 @@ async function searchTitles(
       };
     }),
     messages: [],
+    targets: [],
     truncated: page.page.has_more,
   };
 }

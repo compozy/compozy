@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode, RefObject } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode, RefObject } from "react";
 
 import {
   Button,
@@ -32,11 +32,23 @@ import { PALETTE_VIEW_VIRTUAL_THRESHOLD } from "./os-palette-virtual-rows-consta
 
 export interface OsPaletteWideViewProps {
   definition: PaletteViewDefinition;
+  /** `aside` goes in the second column. A narrow frame has the results only. */
   content: PaletteViewContent;
   query: string;
   selected: string;
-  loading: boolean;
   backLabel: string;
+  /** What ⌫ does now. Absent while the field has something to delete. */
+  backHint?: string;
+  /** What ⏎ does on these rows, when it is not what the view does. */
+  enterHint?: string;
+  /** What → does at the end of the text. */
+  nextHint?: string;
+  /** The control at the end of the field. */
+  fieldEnd?: ReactNode;
+  /** The filters of the search, in the head under the field. */
+  filters?: ReactNode;
+  /** ⇥ goes from the field to a filter. */
+  hasFilters: boolean;
   frameRef: RefObject<HTMLDivElement | null>;
   inputRef: RefObject<HTMLInputElement | null>;
   onInputKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
@@ -64,13 +76,20 @@ function groupRows(rows: readonly PaletteViewRow[]): RowGroup[] {
 /** A long list paints only the rows near the ones on screen. */
 const LONG_LIST_ROW_STYLE = { contentVisibility: "auto", containIntrinsicSize: "0 60px" } as const;
 
+/** The field keeps the focus: the operator goes on with the same text. */
+function keepFocus(event: MouseEvent) {
+  event.preventDefault();
+}
+
 function WideRow({ row, long }: { row: PaletteViewRow; long: boolean }) {
+  const oneLine = row.oneLine === true || row.group === undefined;
   return (
     <CommandItem
-      className={row.group === undefined ? paletteActionRowClass : paletteResultRowClass}
+      className={oneLine ? paletteActionRowClass : paletteResultRowClass}
       data-testid={row.testId}
       disabled={row.disabled}
       forceMount
+      onMouseDown={oneLine ? keepFocus : undefined}
       onSelect={row.onSelect}
       style={long ? LONG_LIST_ROW_STYLE : undefined}
       value={row.value}
@@ -95,16 +114,59 @@ function WideRows({ rows }: { rows: readonly PaletteViewRow[] }): ReactNode {
 }
 
 /**
+ * The results, with what the selected one says beside them. Without a result, the message takes the
+ * whole width. Rows on their way keep the columns, so nothing moves when they come.
+ */
+function WideBody({ content }: { content: PaletteViewContent }) {
+  const { aside, awaitingRows, empty, header, note, notice, rows } = content;
+  const results =
+    rows.length === 0 ? (
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{empty}</div>
+    ) : (
+      <CommandList className={paletteFrameListClass}>
+        <WideRows rows={rows} />
+        {note}
+      </CommandList>
+    );
+  if (rows.length === 0 && awaitingRows !== true) {
+    return (
+      <>
+        {header}
+        {results}
+        {notice}
+      </>
+    );
+  }
+  return (
+    <div className="flex min-h-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col @4xl/palette:w-104 @4xl/palette:flex-none">
+        {header}
+        {results}
+        {notice}
+      </div>
+      <div className="hidden min-w-0 flex-1 border-s border-line bg-canvas @4xl/palette:block">
+        {aside}
+      </div>
+    </div>
+  );
+}
+
+/**
  * A palette view with a frame of one size: nothing moves while the operator types. The head has the
- * way back and the field, and only the results scroll.
+ * way back, the field and its filters, and only the results scroll.
  */
 export function OsPaletteWideView({
   definition,
   content,
   query,
   selected,
-  loading,
   backLabel,
+  backHint,
+  enterHint = definition.enterHint,
+  nextHint,
+  fieldEnd,
+  filters,
+  hasFilters,
   frameRef,
   inputRef,
   onInputKeyDown,
@@ -115,7 +177,6 @@ export function OsPaletteWideView({
   return (
     <div ref={frameRef} className="contents">
       <Command
-        aria-busy={loading}
         className="@container/palette h-[min(var(--height-modal-md),82dvh)] min-w-0 p-0"
         data-palette-kind={content.kind ?? "list"}
         data-palette-view={definition.id}
@@ -147,24 +208,18 @@ export function OsPaletteWideView({
                 variant="quiet"
               />
             </div>
+            {fieldEnd}
           </div>
+          {filters}
         </div>
-        {content.header}
-        {content.rows.length === 0 ? (
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{content.empty}</div>
-        ) : (
-          <CommandList className={paletteFrameListClass}>
-            <WideRows rows={content.rows} />
-            {content.note}
-          </CommandList>
-        )}
-        {content.notice}
+        <WideBody content={content} />
         <OsPaletteResultCount count={content.resultCount ?? null} />
         <OsPaletteFooter
-          backHint={query === "" ? content.backHint : undefined}
+          backHint={backHint}
           className={paletteFrameFooterClass}
-          enterHint={definition.enterHint}
-          hasFilters={content.header !== null}
+          enterHint={enterHint}
+          hasFilters={hasFilters}
+          nextHint={nextHint}
         />
       </Command>
     </div>

@@ -6,6 +6,7 @@ import { workspaceFixtures } from "@/systems/workspace/mocks";
 
 import type { SessionPayload } from "../types";
 import {
+  sessionListSearchProjects,
   sessionSearchFixtures,
   sessionSearchProjects,
   type SearchableSession,
@@ -14,13 +15,6 @@ import { sessionSearchHandler, type SessionSearchHandlerOptions } from "./sessio
 
 const MINUTE_MS = 60_000;
 const NOW = Date.now();
-
-/** The projects of the list, by the name that a group and a row show. */
-export const sessionListSearchProjects: readonly { id: string; name: string }[] = [
-  { id: sessionSearchProjects.compozy, name: "compozy" },
-  { id: sessionSearchProjects.worqio, name: "worqio-platform" },
-  { id: sessionSearchProjects.proto, name: "proto" },
-];
 
 const MODELS = {
   opus: ["claude", "claude-opus-5-5", "Opus 5.5"],
@@ -117,7 +111,7 @@ function more(
 }
 
 /** Every session of the list, with what was said in it. */
-const sessionListSearchFixtures: readonly SearchableSession[] = [
+export const sessionListSearchFixtures: readonly SearchableSession[] = [
   ...sessionSearchFixtures.map(({ session, messages }) => ({
     session: listed(session, FOUND[session.id] ?? {}),
     messages,

@@ -7,11 +7,13 @@ import {
   searchSessionFixtures,
   sessionSearchFixtures,
   sessionSearchProjects,
+  sessionSearchTalkFixtures,
 } from "@/systems/session/mocks";
 
 import {
   sessionSearchListView,
   sessionSearchMessageView,
+  sessionSearchTargetView,
   sessionSearchTitleView,
   type SessionSearchResultView,
 } from "../../../lib/session-search-row";
@@ -46,6 +48,16 @@ const LISTED: readonly ListedResult[] = sessionSearchFixtures.map(({ session }) 
   id: session.id,
   view: sessionSearchListView(session, { place: place(session) }),
 }));
+
+function usedBy(text: string): ListedResult[] {
+  const { targets, query } = searchSessionFixtures(sessionSearchTalkFixtures, text);
+  return targets.map(row => ({
+    id: row.session.id,
+    view: sessionSearchTargetView(row, query, { place: place(row.session) }),
+  }));
+}
+
+const USED: readonly ListedResult[] = [...usedBy("file:tokens.css"), ...usedBy("cmd:gate-full")];
 
 const WIDTH: Record<SessionSearchResultSize, string> = {
   root: "w-[720px]",
@@ -95,3 +107,6 @@ export const List: Story = { args: { size: "list" } };
 
 /** Sessions without a search: nothing is marked and nothing is quoted. */
 export const WithoutText: Story = { args: { results: LISTED, size: "view" } };
+
+/** The file or the command that each session used, with the number of uses. */
+export const FilesAndCommands: Story = { args: { results: USED, size: "view" } };

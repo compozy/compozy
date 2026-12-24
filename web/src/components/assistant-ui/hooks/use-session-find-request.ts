@@ -54,6 +54,12 @@ export function useSessionFindRequest({
   const begin = useEffectEvent((key: number) => {
     const pending = sessionFindRequestStore.getSnapshot().context.request;
     if (pending?.key !== key || pending.phase !== "requested") return;
+    if (normalizeTranscriptSearchQuery(pending.text) === "") {
+      // A file or a command has no words, so Find has nothing to answer. The place is known.
+      sessionFindRequestStore.trigger.settled({ key });
+      if (pending.sequence !== null) find.jumpTo(pending.sequence);
+      return;
+    }
     openFind(pending.text);
     sessionFindRequestStore.trigger.searching({ key });
   });

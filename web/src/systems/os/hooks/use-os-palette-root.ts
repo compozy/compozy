@@ -1,7 +1,7 @@
 import { useLocale } from "@compozy/i18n/react";
 import { useEffect, useState } from "react";
 
-import { useSessionPromptFallback } from "@/systems/session";
+import { fileOfSearchText, useSessionPromptFallback } from "@/systems/session";
 import { clearChooseSessionTerminalQuote } from "@/systems/terminal/parts";
 import { useActiveWorkspace } from "@/systems/workspace";
 
@@ -48,6 +48,10 @@ export interface OsPaletteRootModel {
   readonly canShowAllResults: boolean;
   /** Opens the Sessions view with the same text and scope. */
   showAllResults(): void;
+  /** The text can be the name of a file that sessions used. `null` when it cannot. */
+  readonly searchedFile: string | null;
+  /** Opens the Sessions view on the sessions that used the file. */
+  showSessionsThatUsed(file: string): void;
   /** The text can go from the project in scope to every project. */
   readonly canSearchAllProjects: boolean;
   /** The text already goes to every project. */
@@ -115,6 +119,16 @@ function visiblePaletteFallback(
     Boolean(entities.rewindSessionId) ||
     domainSections.some(section => section.rows.length > 0);
   return fallback !== null && hasDirectResult ? null : fallback;
+}
+
+/** Offered with the first answer, so that Enter on a fast text never opens it in place of a result. */
+function searchedFileOf(
+  { sessionSearch }: OsPaletteEntities,
+  destination: boolean,
+  query: string
+): string | null {
+  if (destination || sessionSearch === undefined || sessionSearch.pending) return null;
+  return fileOfSearchText(query);
 }
 
 function paletteRowSources({
@@ -267,6 +281,12 @@ export function useOsPaletteRoot({
     canShowAllResults: !destination && (entities.sessionSearch?.total ?? 0) > 0,
     showAllResults: () =>
       showPaletteResultsInSessions({ query, searchAllProjects: searchesAllProjects }),
+    searchedFile: searchedFileOf(entities, destination, query),
+    showSessionsThatUsed: file =>
+      showPaletteResultsInSessions({
+        query: `file:${file}`,
+        searchAllProjects: searchesAllProjects,
+      }),
     canSearchAllProjects: entities.sessionSearch?.canWiden === true,
     searchesAllProjects,
     searchAllProjects: () => setSearchesAllProjects(true),
