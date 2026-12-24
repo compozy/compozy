@@ -21,7 +21,7 @@ function NodeMark({ node, small = false }: { node: FlowNode; small?: boolean }) 
   if (!node.mark) {
     return (
       <span aria-hidden="true" className="grid size-4.5 shrink-0 place-items-center">
-        <span className="size-2.5 rounded-xxs" style={{ background: node.color }} />
+        <span className="size-2.5 rounded-pill" style={{ background: node.color }} />
       </span>
     );
   }
@@ -341,16 +341,17 @@ function detailStyle(node: FlowNode, box: FlowBox, layout: FlowLayout): CSSPrope
   const width = Math.min(DETAIL_W, layout.width - 16);
   const right = box.x + box.width + 12;
   const left = box.x - 12 - width;
-  const x = layout.compact
-    ? (layout.width - width) / 2
-    : node.column === 0 || (node.column === 1 && right + width < layout.width)
-      ? right
-      : Math.max(4, left);
-  const middle = box.y + box.height / 2;
-  // The half that has more room takes the card, so its end stays near the plot.
-  return middle < layout.height / 2
-    ? { left: x, width, top: Math.max(4, box.y) }
-    : { left: x, width, bottom: Math.max(4, layout.height - box.y - box.height) };
+  if (layout.compact || (left < 0 && right + width > layout.width)) {
+    const middle = box.x + box.width / 2 - width / 2;
+    const x = Math.min(layout.width - width, Math.max(0, middle));
+    return { left: x, width, top: box.y + box.height + 8 };
+  }
+  // The half that has more room takes the details, so their end stays near the plot.
+  const isUpper = box.y + box.height / 2 < layout.height / 2;
+  const x = node.column === 2 || right + width > layout.width ? left : right;
+  return isUpper
+    ? { left: x, width, top: box.y }
+    : { left: x, width, bottom: layout.height - box.y - box.height };
 }
 
 export interface FlowDetailProps {
