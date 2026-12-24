@@ -1254,10 +1254,17 @@ func TestBrowserMediaChromium(t *testing.T) {
 		if string(data) != pdf {
 			t.Fatalf("unexpected PDF: %q", data)
 		}
+		before := live.snapshot()
 		unrelated, err := m.Navigate(ctx, a, tab.TabID, NavigateRequest{URL: site.URL + "/no-content", TimeoutMS: 3000})
 		requireOK(t, err)
-		if unrelated.LoadError == "" {
-			t.Fatal("The captured PDF hid an unrelated navigation abort.")
+		after := live.snapshot()
+		live.mu.Lock()
+		sameDocument := live.media.document == gen
+		live.mu.Unlock()
+		if !sameDocument || unrelated.LoadError != "" || unrelated.URL != before.URL ||
+			after.URL != before.URL || after.Title != before.Title || after.LoadError != nil || after.Loading ||
+			after.CanGoBack != before.CanGoBack || after.CanGoForward != before.CanGoForward {
+			t.Fatalf("A 204 after the PDF changed the page: %+v, result = %+v", after, unrelated)
 		}
 		_, err = m.Navigate(ctx, a, tab.TabID, NavigateRequest{URL: site.URL + "/next", TimeoutMS: 3000})
 		requireOK(t, err)
