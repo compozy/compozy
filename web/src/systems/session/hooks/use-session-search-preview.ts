@@ -114,26 +114,31 @@ function useMatchEnd(
   query: PreviewQuery,
   wanted: SessionSearchMatchStep["wrap"]
 ) {
-  const { data: ends } = useQuery(previewRead(wanted ? target : NOTHING, query));
+  const { data: ends, isLoadingError: endsFailed } = useQuery(
+    previewRead(wanted ? target : NOTHING, query)
+  );
   const lastMessage = wanted === "last" ? ends?.messages.at(-1)?.sequence : undefined;
-  const { data: tail } = useQuery(
+  const { data: tail, isLoadingError: tailFailed } = useQuery(
     previewRead(lastMessage === undefined ? NOTHING : target, query, lastMessage)
   );
   const end = wanted === "first" ? ends?.matches[0] : tail?.matches.at(-1);
-  return { reached: end?.sequence, windows: [ends, tail] };
+  return { reached: end?.sequence, failed: endsFailed || tailFailed, windows: [ends, tail] };
 }
 
 /**
  * The match that the preview is at. It starts at the message of the row, or at the first match. A
  * step to the other end of a long conversation stays where it is until the read of that end comes.
+ * When that read fails, the step ends there, and the next one reads the end again.
  */
 function useSelectedMatch(shown: SessionSearchPreviewTarget, query: PreviewQuery, key: string) {
   const [pick, setPick] = useState<(SessionSearchMatchStep & { key: string }) | null>(null);
   const picked = pick?.key === key ? pick : undefined;
   const start = shown.sequence === undefined ? "first" : undefined;
-  const { reached, windows } = useMatchEnd(shown, query, picked ? picked.wrap : start);
+  const { reached, failed, windows } = useMatchEnd(shown, query, picked ? picked.wrap : start);
   // From here it is a match as any other one, so a newer match does not move the reader.
-  if (picked && reached !== undefined) setPick({ key, sequence: reached });
+  if (picked?.wrap && (reached !== undefined || failed)) {
+    setPick({ key, sequence: reached ?? picked.sequence });
+  }
   return {
     sequence: reached ?? picked?.sequence ?? shown.sequence,
     windows,

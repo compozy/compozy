@@ -628,6 +628,31 @@ describe("useSessionSearchPreview", () => {
     expect(result.current).toMatchObject({ sequence: 1_190, position: 119, matchCount: 120 });
   });
 
+  it.each([
+    { end: "first", selected: "end", step: "next", from: 120, to: 1 },
+    { end: "last", selected: "start", step: "previous", from: 1, to: 120 },
+  ] as const)(
+    "Should keep the match when the read of the $end match fails, and read it again on the next step",
+    async ({ selected, step, from, to }) => {
+      readLongConversation();
+      const { client, result } = setupPreview({ selected });
+      await waitFor(() => expect(result.current?.position).toBe(from));
+
+      readPreview.mockRejectedValueOnce(new SessionApiError("Failed", 503));
+      act(() => result.current?.[step]?.());
+      await waitFor(() => expect(readPreview).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      // The failure reaches the hook in a later task.
+      await act(async () => {
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+      expect(result.current).toMatchObject({ status: "ready", position: from, matchCount: 120 });
+
+      act(() => result.current?.[step]?.());
+      await waitFor(() => expect(result.current?.position).toBe(to));
+    }
+  );
+
   it("Should count and step only the matches of one author", async () => {
     readLongConversation();
     const { result } = setupPreview({ selected: "start", from: ["me"] });
