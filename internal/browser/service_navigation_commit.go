@@ -237,6 +237,9 @@ func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRe
 		return t.currentNavigation(), nil
 	}
 	if err == nil && !aborted {
+		if r.Readiness == readinessNone {
+			t.refreshHistory(ctx, n.revision)
+		}
 		err = m.persist(ctx, t, saveNavigation)
 	}
 	return out, err

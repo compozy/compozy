@@ -124,6 +124,9 @@ func (d *DB) SaveBrowserTab(ctx context.Context, tab BrowserTab, create bool) er
 
 func insertBrowserTab(ctx context.Context, q *sqlcgen.Queries, tab BrowserTab, now int64) error {
 	failed := sql.NullInt64{Int64: boolInteger(tab.LastURLFailed), Valid: true}
+	if tab.PositionJSON == "" {
+		tab.PositionJSON = "{}"
+	}
 	if err := putBrowserGroup(ctx, q, tab); err != nil {
 		return err
 	}

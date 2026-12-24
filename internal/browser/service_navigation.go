@@ -126,14 +126,7 @@ func (t *liveTab) navigate(
 		if err != nil {
 			return result, driverError(err)
 		}
-		err = t.driver.Call(
-			ctx,
-			"",
-			epoch,
-			"Page.navigateToHistoryEntry",
-			map[string]int{"entryId": entryID},
-			nil,
-		)
+		err = t.navigateHistory(ctx, epoch, entryID)
 	case r.URL != "" && !r.Reload && r.Direction == "":
 		if err := guard.CheckURL(ctx, r.URL, true); err != nil {
 			return result, err
@@ -267,6 +260,7 @@ func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
 }
 
 type tabNavigation struct {
+	history         tabHistory
 	loader          string
 	attempt         *navigationAttempt
 	stopping        chan struct{}
