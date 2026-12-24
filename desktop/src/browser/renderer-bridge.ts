@@ -35,14 +35,9 @@ export function validBrowserID(value: unknown): value is string {
   return typeof value === "string" && /^[a-zA-Z0-9_-]{1,256}$/u.test(value);
 }
 
-interface BrowserOpenRequest {
-  tab_id: string;
-  product_wc_id: number;
-  driver_gen: number;
-  workspace_id?: string;
-}
-
-export function browserOpenRequest(data: unknown): BrowserOpenRequest | null {
+export function browserOpenRequest(
+  data: unknown
+): { tab_id: string; product_wc_id: number; driver_gen: number; workspace_id?: string } | null {
   if (!data || typeof data !== "object") return null;
   const { tab_id, product_wc_id, driver_gen, workspace_id } = data as Record<string, unknown>;
   if (
