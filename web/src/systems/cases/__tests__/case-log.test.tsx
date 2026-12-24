@@ -135,6 +135,24 @@ describe("noise in All events (WT-019)", () => {
     );
     expect(within(log).getAllByText("Signal found")).toHaveLength(2);
   });
+
+  it("Should keep the noise choice of one window out of another window", async () => {
+    answer = () => eventsPageFixture({ events: [signal("r1", 1), signal("r2", 2)] });
+    const first = await renderEvents();
+    await first.user.click(screen.getByRole("button", { name: "View options" }));
+    await first.user.click(
+      await screen.findByRole("menuitemcheckbox", { name: "Repeated signals" })
+    );
+    await waitFor(() =>
+      expect(within(first.log).queryByRole("button", { name: /repeated signals/ })).toBeNull()
+    );
+    first.unmount();
+
+    const second = await renderEvents();
+    expect(
+      await within(second.log).findByRole("button", { name: /2 repeated signals/ })
+    ).toBeInTheDocument();
+  });
 });
 
 describe("evidence and missing records (WT-002)", () => {

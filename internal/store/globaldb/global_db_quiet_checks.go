@@ -1,10 +1,12 @@
 package globaldb
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json/v2"
 	"errors"
 	"strings"
 
@@ -15,37 +17,88 @@ import (
 
 var _ agentinstance.QuietCheckInReader = (*InstanceRepo)(nil)
 
-func (r *InstanceRepo) enrichCheckInSources(ctx context.Context, id string, check *agentinstance.CheckIn) error {
-	classification, err := r.readQueries.ReadCheckInClassification(
-		ctx,
-		sqlcgen.ReadCheckInClassificationParams{InstanceID: id, ID: check.ID},
-	)
+// enrichCheckInSources adds the classification and the source outcomes of a page, with one query for each.
+func (r *InstanceRepo) enrichCheckInSources(ctx context.Context, id string, checks []agentinstance.CheckIn) error {
+	if len(checks) == 0 {
+		return nil
+	}
+	ids, outcomeIDs := make([]string, len(checks)), make([]string, len(checks))
+	for index := range checks {
+		ids[index] = checks[index].ID
+		outcomeIDs[index] = cmp.Or(checks[index].OccurrenceID, checks[index].ID)
+	}
+	classified, err := r.checkInClassifications(ctx, id, ids)
 	if err != nil {
 		return err
 	}
-	check.CalledModel = classification.CalledModel != 0
-	check.QuietReason, check.Evidence = classification.QuietReason, classification.Evidence
-	checkID := check.ID
-	if check.OccurrenceID != "" {
-		checkID = check.OccurrenceID
-	}
-	rows, err := r.readQueries.ListHeartbeatSourceOutcomes(
-		ctx,
-		sqlcgen.ListHeartbeatSourceOutcomesParams{InstanceID: id, CheckID: checkID},
-	)
+	outcomes, err := r.checkInOutcomes(ctx, id, outcomeIDs)
 	if err != nil {
 		return err
 	}
-	check.Sources = make([]agentinstance.CheckInSource, 0, len(rows))
+	for index := range checks {
+		check := &checks[index]
+		classification, ok := classified[check.ID]
+		if !ok {
+			return sql.ErrNoRows
+		}
+		check.CalledModel = classification.CalledModel != 0
+		check.QuietReason, check.Evidence = classification.QuietReason, classification.Evidence
+		// Two rows can name one occurrence, so each gets its own list.
+		check.Sources = append([]agentinstance.CheckInSource{}, outcomes[outcomeIDs[index]]...)
+	}
+	return nil
+}
+
+func (r *InstanceRepo) checkInClassifications(
+	ctx context.Context,
+	id string,
+	ids []string,
+) (map[string]sqlcgen.ListCheckInClassificationsRow, error) {
+	encoded, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.readQueries.ListCheckInClassifications(
+		ctx,
+		sqlcgen.ListCheckInClassificationsParams{InstanceID: id, Ids: string(encoded)},
+	)
+	if err != nil {
+		return nil, err
+	}
+	classified := make(map[string]sqlcgen.ListCheckInClassificationsRow, len(rows))
 	for _, row := range rows {
+		classified[row.ID] = row
+	}
+	return classified, nil
+}
+
+func (r *InstanceRepo) checkInOutcomes(
+	ctx context.Context,
+	id string,
+	checkIDs []string,
+) (map[string][]agentinstance.CheckInSource, error) {
+	encoded, err := json.Marshal(checkIDs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.readQueries.ListHeartbeatSourceOutcomesOfChecks(
+		ctx,
+		sqlcgen.ListHeartbeatSourceOutcomesOfChecksParams{InstanceID: id, CheckIds: string(encoded)},
+	)
+	if err != nil {
+		return nil, err
+	}
+	outcomes := map[string][]agentinstance.CheckInSource{}
+	for index := range rows {
+		row := &rows[index]
 		item := agentinstance.CheckInSource{SourceID: row.SourceID, Polled: row.Polled != 0, Result: row.Result,
 			Items: row.Items, ItemsMissing: row.ItemsMissing, LastSuccessAt: row.LastSuccessAt}
 		if row.ErrorCode != "" {
 			item.Error = source.Failure(row.ErrorCode, row.ErrorDetail)
 		}
-		check.Sources = append(check.Sources, item)
+		outcomes[row.CheckID] = append(outcomes[row.CheckID], item)
 	}
-	return nil
+	return outcomes, nil
 }
 
 func (r *InstanceRepo) QuietCheckIns(

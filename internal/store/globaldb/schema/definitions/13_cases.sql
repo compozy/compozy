@@ -116,6 +116,8 @@ CREATE UNIQUE INDEX idx_case_attempts_proposal ON case_attempts(case_id, report_
 CREATE INDEX idx_case_attempts_session ON case_attempts(session_id);
 CREATE INDEX idx_case_attempts_time ON case_attempts(case_id, started_at);
 CREATE INDEX idx_case_attempts_workspace ON case_attempts(workspace_id);
+CREATE INDEX idx_case_attempts_admission ON case_attempts(admission_id);
+CREATE INDEX idx_case_attempts_by_subagent ON case_attempts(subagent_id);
 
 CREATE TABLE case_attempt_turns (
     session_id TEXT NOT NULL,
@@ -158,3 +160,4 @@ CREATE TABLE case_facts (
 CREATE UNIQUE INDEX idx_case_facts_request ON case_facts(case_id, stated_by, request_key, COALESCE(attempt_id, ''), COALESCE(signal_id, '')) WHERE request_key IS NOT NULL;
 CREATE INDEX idx_case_facts_time ON case_facts(case_id, at, id);
 CREATE INDEX idx_case_facts_attempt ON case_facts(attempt_id);
+CREATE INDEX idx_case_facts_missing ON case_facts(at, id) WHERE kind = 'write_missing';

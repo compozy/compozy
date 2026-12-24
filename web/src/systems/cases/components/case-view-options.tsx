@@ -2,7 +2,6 @@
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
 import { RotateCcw, Settings2 } from "@compozy/ui/icons";
-import { useSelector } from "@xstate/store-react";
 
 import {
   Button,
@@ -18,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@compozy/ui";
 
+import { useCaseMemory } from "../hooks/use-case-memory";
 import { caseMemory, isDefaultChoice, NOISE_TYPES, type GroupsChoice } from "../lib/view-memory";
 
 const GROUPS = [
@@ -32,10 +32,10 @@ const ITEM = "text-muted-foreground data-checked:font-medium data-checked:text-f
 
 export function CaseViewOptions({ onGroups }: { onGroups: (groups: GroupsChoice) => void }) {
   const locale = useLocale();
-  const choices = useSelector(caseMemory, state => state.context);
+  const { window, memory: choices } = useCaseMemory();
   const label = m.cases_view_options({}, { locale });
   const choose = (groups: GroupsChoice) => {
-    caseMemory.trigger.groupsChosen({ groups });
+    caseMemory.trigger.groupsChosen({ window, groups });
     // A click on the current choice counts too: it undoes the groups opened one by one.
     onGroups(groups);
   };
@@ -70,7 +70,7 @@ export function CaseViewOptions({ onGroups }: { onGroups: (groups: GroupsChoice)
               checked={choices.noise.includes(noise)}
               className={ITEM}
               key={noise}
-              onCheckedChange={() => caseMemory.trigger.noiseToggled({ noise })}
+              onCheckedChange={() => caseMemory.trigger.noiseToggled({ window, noise })}
             >
               {NOISE[noise]({}, { locale })}
             </DropdownMenuCheckboxItem>
@@ -81,7 +81,7 @@ export function CaseViewOptions({ onGroups }: { onGroups: (groups: GroupsChoice)
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={() => {
-                caseMemory.trigger.choicesReset();
+                caseMemory.trigger.choicesReset({ window });
                 onGroups("collapsed");
               }}
             >

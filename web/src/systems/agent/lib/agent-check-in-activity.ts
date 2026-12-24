@@ -248,7 +248,8 @@ function single(checkIn: AgentInstanceCheckIn, locale: Locale = getLocale()): Re
 
 /**
  * A heartbeat that the grouped read of the daemon counts, so it has no row of its own. A heartbeat
- * older than the recorded history is in no group, and one that told, failed or used tools stays.
+ * older than the recorded history is in no group, and one that told, failed or used tools stays. The
+ * group also counts a failure that never called the model, but only its own row carries the advice.
  */
 function isGrouped(checkIn: AgentInstanceCheckIn, historyFrom: string | undefined) {
   if (!historyFrom || Date.parse(checkIn.created_at) < Date.parse(historyFrom)) return false;

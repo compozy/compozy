@@ -175,7 +175,7 @@ URLs of signals are untrusted data.
 
 Over HTTP and UDS the reads are `GET /api/cases`, `GET /api/cases/{id}`,
 `GET /api/cases/{id}/attempts`, `GET /api/cases/{id}/events` and `GET /api/cases/stream`. The stream
-sends only the ID and revision of a changed case. A result is `POST` or `DELETE`
+sends only the ID and revision of a changed case. It does not report a case that retention removes. A result is `POST` or `DELETE`
 `/api/cases/{id}/outcome`. See the [API reference](/docs/api).
 
 ## Retention

@@ -1,8 +1,10 @@
 package core_test
 
 import (
+	"bufio"
 	"context"
 	"encoding/json/v2"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 // Invariant: history endpoints use the same typed validation and absence boundary as detail.
@@ -38,18 +41,39 @@ func TestCaseHistoryRoutes(t *testing.T) {
 				}, nil
 			},
 		}
+		server := httptest.NewServer(fixture.Engine)
+		t.Cleanup(server.Close)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/cases/stream", http.NoBody)
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/cases/stream", http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
 		request.Header.Set(agentidentity.HeaderSessionID, "sess-agent")
 		request.Header.Set(agentidentity.HeaderAgent, "coder")
-		response := httptest.NewRecorder()
-		fixture.Engine.ServeHTTP(response, request)
-		if ctx.Err() != nil {
-			t.Fatal("stream stayed open after access was lost")
+		response, err := server.Client().Do(request)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if body := response.Body.String(); response.Code != http.StatusOK || strings.Contains(body, "{") {
-			t.Fatalf("status=%d body=%q", response.Code, body)
+		defer response.Body.Close()
+		reader := bufio.NewReader(response.Body)
+		if line, err := reader.ReadString('\n'); err != nil || !strings.Contains(line, "ready") {
+			t.Fatalf("first line=%q err=%v", line, err)
+		}
+		// A change makes the stream ask for access again at the next tick.
+		db, ok := fixture.Handlers.SessionCatalog.(*globaldb.GlobalDB)
+		if !ok {
+			t.Fatalf("SessionCatalog = %T", fixture.Handlers.SessionCatalog)
+		}
+		if _, err := db.DB().ExecContext(ctx, "UPDATE cases SET revision = revision + 1"); err != nil {
+			t.Fatal(err)
+		}
+		rest, err := io.ReadAll(reader)
+		if err != nil {
+			t.Fatalf("stream stayed open after access was lost: %v", err)
+		}
+		if response.StatusCode != http.StatusOK || strings.Contains(string(rest), "{") {
+			t.Fatalf("status=%d body=%q", response.StatusCode, rest)
 		}
 	})
 	for _, tc := range []struct {

@@ -16,12 +16,13 @@ import { act, type ReactNode } from "react";
 
 import { TooltipProvider, Topbar, TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
 
+import { WindowScopeContext } from "@/hooks/use-window-scope";
+
 import { CaseDetailPage } from "../components/case-detail-page";
 import { CasesPage } from "../components/cases-page";
 import { QuietPage } from "../components/quiet-page";
 import { validateCaseDetailSearch, validateCaseListSearch } from "../lib/case-search";
 import { validateQuietSearch } from "../lib/quiet-search";
-import { caseMemory } from "../lib/view-memory";
 
 function Toolbar() {
   const slot = useTopbarSlotValue();
@@ -61,13 +62,16 @@ export function testQueryClient() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
 }
 
+let windows = 0;
+
 /** `ui` renders at `/`; the case routes render their pages. */
 export async function renderCases(
   path: string,
   { client = testQueryClient(), ui = null }: { client?: QueryClient; ui?: ReactNode } = {}
 ) {
   // Each render stands for a new window.
-  caseMemory.trigger.forgotten();
+  windows += 1;
+  const windowId = `window-${windows}`;
   const root = createRootRoute({
     component: () => (
       <QueryClientProvider client={client}>
@@ -75,7 +79,9 @@ export async function renderCases(
           <TopbarSlotProvider>
             <Topbar title="Test" />
             <Toolbar />
-            <Outlet />
+            <WindowScopeContext value={windowId}>
+              <Outlet />
+            </WindowScopeContext>
           </TopbarSlotProvider>
         </TooltipProvider>
       </QueryClientProvider>

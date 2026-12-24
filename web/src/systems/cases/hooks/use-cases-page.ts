@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
+import { useWorktreeScopeId } from "@/hooks/use-window-scope";
 import { useProfileReadScope } from "@/systems/profiles";
 import { useDaemonConnectionStatus } from "@/systems/status";
 import { useWorkspaces } from "@/systems/workspace";
@@ -30,13 +31,14 @@ export function useCasesPage(search: CaseListSearch) {
   const locale = useLocale();
   const navigate = useNavigate();
   const now = useMinuteNow();
+  const windowId = useWorktreeScopeId();
   const online = useDaemonConnectionStatus() === "connected";
   const workspaces = useWorkspaces();
   const [changed, setChanged] = useState(false);
   useCaseStream(() => setChanged(true));
   useEffect(() => {
-    caseMemory.trigger.listRead({ list: search });
-  }, [search]);
+    caseMemory.trigger.listRead({ window: windowId, list: search });
+  }, [windowId, search]);
   const model = useCaseList(
     search,
     next => void navigate({ to: "/cases", search: next, replace: true }),

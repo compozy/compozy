@@ -10,7 +10,17 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
+// RecordCaseRefusal records a refused hand-off in each case of the turn. A turn outside every case, the
+// common one, takes no write lock.
 func (g *SessionRepo) RecordCaseRefusal(ctx context.Context, refusal store.CaseRefusal) error {
+	turn := sqlcgen.ListCaseCallerAttemptsParams{SessionID: refusal.SessionID, TurnID: refusal.TurnID}
+	callers, err := g.readQueries.ListCaseCallerAttempts(ctx, turn)
+	if err != nil {
+		return err
+	}
+	if len(callers) == 0 {
+		return nil
+	}
 	return g.withImmediateTransaction(ctx, "record case refusal", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
 		if _, err := q.GetSubagent(ctx, refusal.ID); err == nil {
@@ -18,10 +28,7 @@ func (g *SessionRepo) RecordCaseRefusal(ctx context.Context, refusal store.CaseR
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		callers, err := q.ListCaseCallerAttempts(
-			ctx,
-			sqlcgen.ListCaseCallerAttemptsParams{SessionID: refusal.SessionID, TurnID: refusal.TurnID},
-		)
+		callers, err := q.ListCaseCallerAttempts(ctx, turn)
 		if err != nil {
 			return err
 		}

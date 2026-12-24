@@ -3,7 +3,6 @@ import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useSelector } from "@xstate/store-react";
 import type { ReactNode } from "react";
 
 import { Alert, AlertTitle } from "@compozy/ui";
@@ -17,6 +16,7 @@ import { useCaseStream } from "../hooks/use-case-stream";
 import { useCaseTopbar } from "../hooks/use-case-topbar";
 import { useCaseView } from "../hooks/use-case-view";
 import { useMinuteNow } from "../hooks/use-minute-now";
+import { useCaseMemory } from "../hooks/use-case-memory";
 import type { CaseDetailSearch, CaseListSearch } from "../lib/case-search";
 import { clock } from "../lib/format";
 import { caseOptions } from "../lib/query-options";
@@ -49,7 +49,7 @@ function LoadedCase({
 }) {
   const navigate = useNavigate();
   const now = useMinuteNow();
-  const remembered = useSelector(caseMemory, state => state.context.view);
+  const { window, memory } = useCaseMemory();
   // A link from a session selects that session's attempt until the reader picks another one.
   const selectedId =
     search.attempt ??
@@ -83,10 +83,10 @@ function LoadedCase({
         })
       }
       onView={view => {
-        caseMemory.trigger.viewChosen({ view });
+        caseMemory.trigger.viewChosen({ window, view });
         go({ ...kept, ...selection, view });
       }}
-      view={search.view ?? remembered}
+      view={search.view ?? memory.view}
     />
   );
 }
@@ -105,7 +105,8 @@ export function CaseDetailPage({
   // The key is the case alone: a later selection stays on the client and reads nothing.
   const query = useQuery(caseOptions(id, search.attempt));
   const connection = useDaemonConnectionStatus();
-  const back = () => onBack(caseMemory.getSnapshot().context.list);
+  const { memory } = useCaseMemory();
+  const back = () => onBack(memory.list);
   useCaseStream();
   const data = query.data;
   const unavailable = query.isError && isCaseUnavailable(query.error);

@@ -8,6 +8,23 @@ import (
 
 func TestAssemble(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep the path of live work when the operator states a result", func(t *testing.T) {
+		t.Parallel()
+		snapshot := flowSnapshot(t, "running")
+		snapshot.Attempts[1].EndedAt = ""
+		snapshot.Outcomes = []OutcomeRecord{{Outcome: Outcome{
+			Kind: "resolved", StatedBy: "operator", Strength: 3, At: "2026-01-01T02:30:00Z", Evidence: "recorded",
+		}, ID: "stated"}}
+		value := Assemble(&snapshot)
+		if value.PathKind != "main" {
+			t.Fatalf("path kind = %q", value.PathKind)
+		}
+		for i := range value.Steps {
+			if step := &value.Steps[i]; step.Kind == "agent" && !step.OnMainPath {
+				t.Fatalf("step %q is not on the path: %+v", step.AgentName, value.MainPath)
+			}
+		}
+	})
 	for _, test := range []struct{ name, childStatus, wantState string }{
 		{"Should end at the investigator although the caller replied last", "completed", "settled"},
 		{"Should retain the child failure after its caller completes", "failed", "failed"},

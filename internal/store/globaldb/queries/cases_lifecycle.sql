@@ -81,9 +81,9 @@ SELECT ch.seq, c.id, c.revision, CAST((
  (sqlc.arg(all_profiles) = 1 OR c.profile_id = sqlc.arg(profile_id))
  AND (sqlc.arg(all_workspaces) = 1 OR c.workspace_id IN (SELECT value FROM json_each(sqlc.arg(workspace_ids))))
 ) OR EXISTS (
- SELECT 1 FROM case_attempts a WHERE a.case_id = c.id
- AND (sqlc.arg(all_profiles) = 1 OR a.profile_id = sqlc.arg(profile_id))
- AND (sqlc.arg(all_workspaces) = 1 OR a.workspace_id IN (SELECT value FROM json_each(sqlc.arg(workspace_ids))))
+ SELECT 1 FROM case_attempts a LEFT JOIN sessions s ON s.id = a.session_id WHERE a.case_id = c.id
+ AND (sqlc.arg(all_profiles) = 1 OR COALESCE(s.profile_id, a.profile_id) = sqlc.arg(profile_id))
+ AND (sqlc.arg(all_workspaces) = 1 OR COALESCE(s.workspace_id, a.workspace_id) IN (SELECT value FROM json_each(sqlc.arg(workspace_ids))))
 ) AS INTEGER) AS visible
 FROM case_changes ch JOIN cases c ON c.id = ch.case_id
 WHERE ch.seq > sqlc.arg(after_seq) ORDER BY ch.seq LIMIT sqlc.arg(batch_limit);

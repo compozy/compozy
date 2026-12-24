@@ -4,9 +4,9 @@ import { useState } from "react";
 import { pickedStepIds } from "../lib/case-graph";
 import { agentLanes } from "../lib/case-lanes";
 import { earlierPeriodOf, findRow, pathStops, periodSteps, unlinkedSteps } from "../lib/selectors";
-import { caseMemory } from "../lib/view-memory";
 import type { Case } from "../types";
 import type { AttemptPaging } from "./use-case-attempts";
+import { useCaseMemory } from "./use-case-memory";
 
 export const UNLINKED = "unlinked";
 export const periodGroup = (index: number) => `period-${index}`;
@@ -61,10 +61,11 @@ export function useCaseView(
   onSelect: (attemptId: string | null) => void,
   paging: AttemptPaging
 ): CaseViewModel {
+  const { memory } = useCaseMemory();
   const selectedGroup = selectedId ? groupOf(data, selectedId) : null;
   // A refetch replaces `data`; the open groups are ids, so they survive it (US-006 EC-3).
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => {
-    if (caseMemory.getSnapshot().context.groups === "expanded") return new Set(groupIds(data));
+    if (memory.groups === "expanded") return new Set(groupIds(data));
     return new Set(selectedGroup ? [selectedGroup] : []);
   });
   // The group of a selection opens once: from the address, another view or a late read.

@@ -3,7 +3,6 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
 import { CircleAlert } from "@compozy/ui/icons";
-import { useSelector } from "@xstate/store-react";
 import { useState } from "react";
 
 import { Alert, AlertAction, AlertTitle, Button, Skeleton } from "@compozy/ui";
@@ -12,10 +11,10 @@ import { useCaseEvents } from "../hooks/use-case-events";
 import { useEventSelection, type EventSelection } from "../hooks/use-event-selection";
 import type { CaseViewModel } from "../hooks/use-case-view";
 import { useRovingRegion } from "../hooks/use-roving-region";
+import { useCaseMemory } from "../hooks/use-case-memory";
 import { foldEvents, type EventItem } from "../lib/event-folds";
 import { list, day, number, plural } from "../lib/format";
 import { eventLabel } from "../lib/labels";
-import { caseMemory } from "../lib/view-memory";
 import type { CaseEvent } from "../types";
 import { GapList } from "./case-gaps";
 import { EventFilter } from "./event-filter";
@@ -208,7 +207,7 @@ export function CaseLog({
   const locale = useLocale();
   const { data } = model;
   const read = useCaseEvents(data.id, kinds);
-  const noise = useSelector(caseMemory, state => state.context.noise);
+  const { noise } = useCaseMemory().memory;
   const selection = useEventSelection(model, [...read.events, ...read.newest]);
   const { ref, onKeyDown } = useRovingRegion<HTMLElement>(selection.close);
   const items = foldEvents(data, read.events, noise, { end: read.hasMore });

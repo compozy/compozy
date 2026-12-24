@@ -137,6 +137,53 @@ func (q *Queries) ListHeartbeatSourceOutcomes(ctx context.Context, arg ListHeart
 	return items, nil
 }
 
+const listHeartbeatSourceOutcomesOfChecks = `-- name: ListHeartbeatSourceOutcomesOfChecks :many
+SELECT check_id, instance_id, source_id, polled, result, items, items_missing, error_code, error_detail, last_success_at, created_at, expires_at FROM agent_heartbeat_source_outcomes
+WHERE instance_id = ?1 AND check_id IN (SELECT value FROM json_each(?2))
+ORDER BY check_id, source_id
+`
+
+type ListHeartbeatSourceOutcomesOfChecksParams struct {
+	InstanceID string `json:"instance_id"`
+	CheckIds   any    `json:"check_ids"`
+}
+
+func (q *Queries) ListHeartbeatSourceOutcomesOfChecks(ctx context.Context, arg ListHeartbeatSourceOutcomesOfChecksParams) ([]AgentHeartbeatSourceOutcome, error) {
+	rows, err := q.db.QueryContext(ctx, listHeartbeatSourceOutcomesOfChecks, arg.InstanceID, arg.CheckIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AgentHeartbeatSourceOutcome{}
+	for rows.Next() {
+		var i AgentHeartbeatSourceOutcome
+		if err := rows.Scan(
+			&i.CheckID,
+			&i.InstanceID,
+			&i.SourceID,
+			&i.Polled,
+			&i.Result,
+			&i.Items,
+			&i.ItemsMissing,
+			&i.ErrorCode,
+			&i.ErrorDetail,
+			&i.LastSuccessAt,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const raiseHeartbeatSourceItemsMissing = `-- name: RaiseHeartbeatSourceItemsMissing :execrows
 UPDATE agent_heartbeat_source_outcomes SET items_missing = items_missing + ?1
 WHERE instance_id = ?2 AND check_id = ?3 AND source_id = ?4

@@ -48,7 +48,9 @@ func pathEnd(attempts []AttemptRecord, outcomes []OutcomeRecord) (string, string
 			return id, "current"
 		}
 	}
-	return lastLeaf(attempts, kind == pathMain), kind
+	// A result that names no attempt can stand while the only branch still works. The path then ends at that
+	// work: without an end, every step would lose its place.
+	return cmp.Or(lastLeaf(attempts, kind == pathMain), latestLive(attempts)), kind
 }
 
 func latestLive(attempts []AttemptRecord) string {

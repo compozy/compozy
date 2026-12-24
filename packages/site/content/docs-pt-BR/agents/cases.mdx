@@ -182,7 +182,7 @@ são dados não confiáveis.
 
 Por HTTP e UDS, as leituras são `GET /api/cases`, `GET /api/cases/{id}`,
 `GET /api/cases/{id}/attempts`, `GET /api/cases/{id}/events` e `GET /api/cases/stream`. O stream envia
-apenas o ID e a revisão do caso alterado. O resultado usa `POST` ou `DELETE`
+apenas o ID e a revisão do caso alterado. Ele não informa quando a retenção remove um caso. O resultado usa `POST` ou `DELETE`
 `/api/cases/{id}/outcome`. Consulte a [referência da API](/docs/api).
 
 ## Retenção

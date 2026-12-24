@@ -355,9 +355,9 @@ SELECT ch.seq, c.id, c.revision, CAST((
  (?1 = 1 OR c.profile_id = ?2)
  AND (?3 = 1 OR c.workspace_id IN (SELECT value FROM json_each(?4)))
 ) OR EXISTS (
- SELECT 1 FROM case_attempts a WHERE a.case_id = c.id
- AND (?1 = 1 OR a.profile_id = ?2)
- AND (?3 = 1 OR a.workspace_id IN (SELECT value FROM json_each(?4)))
+ SELECT 1 FROM case_attempts a LEFT JOIN sessions s ON s.id = a.session_id WHERE a.case_id = c.id
+ AND (?1 = 1 OR COALESCE(s.profile_id, a.profile_id) = ?2)
+ AND (?3 = 1 OR COALESCE(s.workspace_id, a.workspace_id) IN (SELECT value FROM json_each(?4)))
 ) AS INTEGER) AS visible
 FROM case_changes ch JOIN cases c ON c.id = ch.case_id
 WHERE ch.seq > ?5 ORDER BY ch.seq LIMIT ?6

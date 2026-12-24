@@ -93,9 +93,9 @@ func (r *InstanceRepo) checkInsFromRows(
 				CreatedAt:    at,
 			},
 		)
-		if err := r.enrichCheckInSources(ctx, id, &result[len(result)-1]); err != nil {
-			return nil, err
-		}
+	}
+	if err := r.enrichCheckInSources(ctx, id, result); err != nil {
+		return nil, err
 	}
 	return result, nil
 }

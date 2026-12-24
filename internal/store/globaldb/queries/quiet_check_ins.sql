@@ -43,7 +43,7 @@ AND (sqlc.arg(cursor) = '' OR (e.created_at, e.id) <
  (SELECT c.created_at, c.id FROM agent_heartbeat_wake_events c WHERE c.instance_id=sqlc.arg(instance_id) AND c.id=sqlc.arg(cursor)))
 ORDER BY e.created_at DESC, e.id DESC LIMIT sqlc.arg(page_limit);
 
--- name: ReadCheckInClassification :one
+-- name: ListCheckInClassifications :many
 WITH facts AS (
  SELECT e.*,
   CASE WHEN e.result IN ('quiet', 'reported') OR
@@ -72,9 +72,10 @@ WITH facts AS (
 SELECT classified.*, CASE WHEN classified.quiet_reason = 'not_run' THEN classified.reason ELSE '' END AS raw_reason
 FROM classified
 )
-SELECT CAST(called_model AS INTEGER) AS called_model, CAST(quiet_reason AS TEXT) AS quiet_reason,
+SELECT e.id, CAST(called_model AS INTEGER) AS called_model, CAST(quiet_reason AS TEXT) AS quiet_reason,
  CAST(evidence AS TEXT) AS evidence
-FROM agent_heartbeat_classified_checks e WHERE e.instance_id = ? AND e.id = ?;
+FROM agent_heartbeat_classified_checks e
+WHERE e.instance_id = sqlc.arg(instance_id) AND e.id IN (SELECT value FROM json_each(sqlc.arg(ids)));
 
 -- name: ReadQuietHistoryFrom :one
 SELECT CAST(coalesce(min(created_at), '') AS TEXT) AS history_from FROM agent_heartbeat_wake_events e WHERE e.sources_asked IS NOT NULL AND e.instance_id = ?;

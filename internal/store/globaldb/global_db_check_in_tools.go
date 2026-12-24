@@ -249,8 +249,9 @@ func (r *InstanceRepo) CheckInOccurrence(
 		ToolsStatus:  row.ToolsStatus,
 		ToolCalls:    calls,
 	}
-	err = r.enrichCheckInSources(ctx, instance, &check)
-	return check, err
+	checks := []agentinstance.CheckIn{check}
+	err = r.enrichCheckInSources(ctx, instance, checks)
+	return checks[0], err
 }
 
 func (r *InstanceRepo) MarkAuthorityNotice(ctx context.Context, profile, dir, digest string) (bool, error) {

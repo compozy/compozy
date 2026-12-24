@@ -184,10 +184,17 @@ func testQuietQueryParity(t *testing.T) {
 			key := fmt.Sprintf("parity-%02d", i)
 			at := now.Add(time.Duration(i) * time.Second)
 			since, until := store.FormatTimestamp(at), store.FormatTimestamp(at.Add(time.Second))
-			one, err := repo.readQueries.ReadCheckInClassification(t.Context(), sqlcgen.ReadCheckInClassificationParams{
-				InstanceID: instance, ID: key,
-			})
-			if err != nil || one.QuietReason != tc.reason || one.Evidence != tc.evidence ||
+			rows, err := repo.readQueries.ListCheckInClassifications(
+				t.Context(),
+				sqlcgen.ListCheckInClassificationsParams{
+					InstanceID: instance, Ids: fmt.Sprintf("[%q]", key),
+				},
+			)
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("%s rows: %#v %v", key, rows, err)
+			}
+			one := rows[0]
+			if one.QuietReason != tc.reason || one.Evidence != tc.evidence ||
 				(one.CalledModel != 0) != tc.called {
 				t.Fatalf("%s single: %#v %v", key, one, err)
 			}

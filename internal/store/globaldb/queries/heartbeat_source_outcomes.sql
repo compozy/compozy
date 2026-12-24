@@ -22,6 +22,11 @@ SELECT * FROM agent_heartbeat_source_outcomes
 WHERE instance_id = sqlc.arg(instance_id) AND check_id = sqlc.arg(check_id)
 ORDER BY source_id;
 
+-- name: ListHeartbeatSourceOutcomesOfChecks :many
+SELECT * FROM agent_heartbeat_source_outcomes
+WHERE instance_id = sqlc.arg(instance_id) AND check_id IN (SELECT value FROM json_each(sqlc.arg(check_ids)))
+ORDER BY check_id, source_id;
+
 -- name: SweepHeartbeatSourceOutcomes :exec
 DELETE FROM agent_heartbeat_source_outcomes
 WHERE agent_heartbeat_source_outcomes.expires_at < sqlc.arg(cutoff)
