@@ -4,7 +4,7 @@
 // The real panel body, navigation and mappers run. Session reads are replaced at their I/O boundary.
 import { UIProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,6 +19,7 @@ import type {
 import { fetchSessionTrace } from "../adapters/session-trace-api";
 import { TeamPanel } from "../components/team/team-panel";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
+import { TeamPartsContext } from "../contexts/team-parts-context";
 import { useTeamNav } from "../hooks/use-team-nav";
 import type { TeamRun } from "../lib/team-run/types";
 import { CLOSED_RUN } from "../mocks/team-run/closed-run";
@@ -27,6 +28,9 @@ import { fixtureHost } from "../mocks/team-run/host";
 import { memberActions, memberSession } from "../mocks/team-run/member-details";
 import { TEAM_NOW } from "../mocks/team-run/members";
 import { STOPPED_RUN, WORKING_RUN } from "../mocks/team-run/runs";
+import { teamGroupOf, teamList } from "../mocks/team-run/tree";
+import { teamPartsLogic } from "../stores/team-parts-store";
+import type { PanelBlock } from "../types";
 
 interface SessionRead {
   data?: SessionPayload;
@@ -47,6 +51,10 @@ vi.mock("@/systems/session/hooks/use-sessions", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/session/hooks/use-sessions")>()),
   useSession: (id: string) => readOf(id),
   useSessionDetails: (ids: readonly string[]) => ids.map(readOf),
+}));
+
+vi.mock("@/systems/settings/hooks/use-settings-runtime-catalog", () => ({
+  useSettingsRuntimeCatalog: () => ({ providers: [], models: [], loading: false }),
 }));
 
 vi.mock("../adapters/session-trace-api", () => ({ fetchSessionTrace: vi.fn() }));
@@ -88,19 +96,22 @@ function Panel({ run }: { run: TeamRun }) {
 
 function renderTeam(run: TeamRun, overrides: Partial<PanelBlockHost> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const parts = teamPartsLogic.createStore(undefined);
   render(
     <QueryClientProvider client={client}>
       <UIProvider reducedMotion="always" skipAnimations>
         <PanelBlockHostContext
           value={fixtureHost({ workspaceId: primarySessionFixture.workspace_id, ...overrides })}
         >
-          <Panel run={run} />
+          <TeamPartsContext value={parts}>
+            <Panel run={run} />
+          </TeamPartsContext>
         </PanelBlockHostContext>
       </UIProvider>
     </QueryClientProvider>
   );
   const groups = within(screen.getByRole("list", { name: "Team by group" }));
-  return { user: userEvent.setup(), groups };
+  return { user: userEvent.setup(), groups, parts };
 }
 
 beforeEach(() => {
@@ -189,6 +200,41 @@ describe("member view [UT-054]", () => {
       STOPPED_RUN.attention[0]?.actions[0],
       expect.anything()
     );
+  });
+
+  it("Should save the model with the form that the program sends for the member", async () => {
+    const runAction = vi.fn(async () => true);
+    const runtime = { provider: "codex", model: "gpt-6-astra", reasoning_effort: "high" };
+    const form: PanelBlock = {
+      type: "form",
+      id: "set_runtime-s1-stream",
+      fields: [
+        { id: "runtime", label: "Model", type: "runtime", required: true, default: runtime },
+      ],
+      submit: {
+        action: {
+          id: "set_runtime-s1-stream",
+          label: "Save model",
+          tool: "ext__swarm__set_runtime",
+          fields: ["runtime"],
+        },
+      },
+    };
+    const { user, groups, parts } = renderTeam(WORKING_RUN, { runAction });
+    await user.click(groups.getByRole("button", { name: "s1-stream" }));
+    const view = within(screen.getByTestId("team-member"));
+    await user.click(view.getByRole("button", { name: /^Details/ }));
+    expect(view.queryByRole("button", { name: "Save model" })).not.toBeInTheDocument();
+
+    const ref = WORKING_RUN.members.find(member => member.name === "s1-stream")?.part ?? "";
+    const row = { id: "s1-stream", title: "s1-stream", status: "working", detail: [form] };
+    act(() => {
+      parts.trigger.treeArrived({
+        detail: { ref, blocks: [{ ...teamList(teamGroupOf("build", [row])), role: "member" }] },
+      });
+    });
+    await user.click(view.getByRole("button", { name: "Save model" }));
+    expect(runAction).toHaveBeenCalledExactlyOnceWith(form.submit?.action, { fields: { runtime } });
   });
 
   it("Should offer no live action for a member that left", async () => {

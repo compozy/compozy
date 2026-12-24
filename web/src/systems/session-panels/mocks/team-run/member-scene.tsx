@@ -3,11 +3,12 @@ import { useLocale } from "@compozy/i18n/react";
 import { MemberMonitor } from "../../components/team/member/member-monitor";
 import { MemberScreen } from "../../components/team/member/member-screen";
 import { MemberTrace } from "../../components/team/member/member-trace";
-import { memberNeeds, mergedMember } from "../../lib/team-run/member-facts";
+import { canReach, memberNeeds, mergedMember } from "../../lib/team-run/member-facts";
 import { traceCalls } from "../../lib/team-run/trace-calls";
 import type { TeamRun } from "../../lib/team-run/types";
 import { QUESTION_ENTRY } from "./ask-entries";
 import { FIXTURE_NAV } from "./host";
+import { ModelForm } from "./model-form";
 import { memberDetail, memberSession } from "./member-details";
 import { TEAM_NOW } from "./members";
 import { TeamScene } from "./team-scene";
@@ -41,6 +42,11 @@ export function MemberScene({ run, name, loading = false, width }: MemberScenePr
         {...shared}
         detail={detail}
         from="members"
+        modelForm={
+          canReach(run, member) && member.role === "member" ? (
+            <ModelForm member={member} />
+          ) : undefined
+        }
         monitor={
           <MemberMonitor
             {...shared}

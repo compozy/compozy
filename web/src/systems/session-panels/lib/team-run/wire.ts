@@ -30,6 +30,8 @@ export function countOf(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
+export const LIST_BLOCKS: ReadonlySet<string> = new Set(["list"]);
+
 /** A role names the purpose of a block. A block of another type cannot fill it. */
 export function blocksOf(
   blocks: readonly PanelBlock[] | undefined,
