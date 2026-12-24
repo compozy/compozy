@@ -25,6 +25,7 @@ func (d *Daemon) publishBootState(state *bootState) {
 		sessionWakeBridge:     state.sessionWakeBridge,
 		sessionMonitors:       state.sessionMonitors,
 		sessionProcesses:      state.sessionProcesses,
+		sessionSearch:         state.sessionSearch,
 		loops:                 state.loops,
 		spawnReaper:           state.spawnReaper,
 		toolRegistry:          state.toolRegistry,

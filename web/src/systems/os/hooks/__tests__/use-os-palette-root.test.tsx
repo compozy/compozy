@@ -13,6 +13,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 // availability evaluation (cmd-palette-availability), overlay lifetime
 // (use-desktop-overlays), stack and filter mechanics (palette-view-stack,
 // palette-session-filters), and daemon command transport.
+import { computersListOptions } from "@/systems/computers/lib/query-options";
+import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtures";
+import { computerWorkspacesOptions } from "@/systems/workspace/lib/query-options";
 import { sessionLinkDialogStore } from "@/systems/session/hooks/use-session-link-dialog";
 import { sessionParentPickerStore } from "@/systems/session/hooks/use-session-parent-picker";
 import { subscribeSessionSameSetup } from "@/systems/session/lib/session-same-setup-request";
@@ -32,7 +35,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   clearChooseSessionTerminalQuote,
@@ -45,6 +48,7 @@ import {
   stageSessionTerminalQuote,
 } from "@/systems/session/lib/session-terminal-quote";
 import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
+import type { SessionSearchQueryFilter } from "@/systems/session/types";
 
 import type { LayoutDesktop } from "../../lib/window-manager-types";
 import type { OsAppId, OsDesktopRuntimeStore, OsWindow } from "../../lib/os-types";
@@ -53,6 +57,7 @@ import { OsCommandPalette } from "../../components/os-command-palette";
 import type { CmdPaletteRunOptions } from "../use-cmd-palette-dispatch";
 import { useOsPaletteSurface } from "../use-os-palette-surface";
 import { useOsPaletteRoot } from "../use-os-palette-root";
+import { useOsPaletteSessionsField } from "../use-os-palette-sessions-field";
 import {
   cmdPaletteExecutionStore,
   requestPaletteArgs,
@@ -68,8 +73,9 @@ import type {
 } from "../../lib/cmd-palette-types";
 import { paletteCommand } from "../../lib/__tests__/cmd-palette-dispatch-fixtures";
 import { paletteNavigationTarget } from "../../lib/cmd-palette-navigation";
+import type { PaletteViewFrame } from "../../lib/palette-view-stack";
 import {
-  filterPaletteSessions,
+  paletteSessionFilter,
   paletteSessionFilterCounts,
 } from "../../lib/palette-session-filters";
 import { compareAttentionFirst } from "../../lib/attention-order";
@@ -109,14 +115,19 @@ type PaletteSessionFixture = {
   profile_icon?: string;
   profile_emoji?: string;
   profile_archived?: boolean;
+  archived_at?: string;
+  later?: { parked_at: string };
 };
+
+type LinkedScopeOf = (computer: { id: string }) => unknown;
+const LINKED_COMPUTER_ID = "cmp_studio";
 
 // The view path is the one piece of palette state a click has to move, so the
 // mock is a real subscribable store rather than a value: pushing a view in a
 // test re-renders the palette exactly as it does in the shell.
 const paletteMocks = vi.hoisted(() => {
   const listeners = new Set<() => void>();
-  let viewStack: readonly { viewId: "sessions" }[] = [];
+  let viewStack: readonly PaletteViewFrame[] = [];
   return {
     activeWorkspaceId: "workspace:alpha" as string | null,
     closeWindow: vi.fn(async () => true),
@@ -148,6 +159,34 @@ const paletteMocks = vi.hoisted(() => {
     paletteIntentCleared: vi.fn(),
     paletteIntentRequested: vi.fn(),
     sessions: [] as PaletteSessionFixture[],
+    /** Sessions where a message has the words, with the sentence that has them. */
+    messages: [] as Array<{
+      session: PaletteSessionFixture;
+      sequence: number;
+      text: string;
+      computer?: { id: string; name: string; offline: boolean };
+    }>,
+    /** The search did not read everything. */
+    searchTruncated: false,
+    /** The search does not take the text. */
+    searchRefused: false,
+    /** The match that the preview is on, with one more after it. `null`: no preview. */
+    previewSequence: null as number | null,
+    nextMatch: vi.fn(),
+    previousMatch: vi.fn(),
+    searches: vi.fn<(options: { text: string; local: Record<string, unknown> | null }) => void>(),
+    /** What a search, or the counts of the filter values, ask of a linked computer. */
+    linkedSearches: vi.fn<(options: { text: string; linked: unknown }) => void>(),
+    linkedCounts: vi.fn<(linked: unknown) => void>(),
+    /** The sessions that stay with each value of a filter. `null`: nothing counts them. */
+    suggestionCount: null as number | null,
+    /** How the answer of a search read its filters. */
+    searchFilters: [] as SessionSearchQueryFilter[],
+    previewStepped: false,
+    previewAuthor: vi.fn<(from: readonly string[]) => void>(),
+    previewTarget: vi.fn<(target: unknown) => void>(),
+    /** The best message of each session whose title matches. */
+    titleMatch: null as null | Record<string, unknown>,
     sessionsLoading: false,
     sessionsWorkspaceId: vi.fn(),
     sessionsFilters: vi.fn(),
@@ -155,6 +194,7 @@ const paletteMocks = vi.hoisted(() => {
     nextCatalogPage: vi.fn(),
     previousCatalogPage: vi.fn(),
     windowSlots: new Map<string, { crumb?: string }>(),
+    worktreeId: undefined as string | undefined,
     workspaceGroups: [] as Array<{
       workspaceId: string;
       workspaceName: string;
@@ -175,13 +215,14 @@ const paletteMocks = vi.hoisted(() => {
       { id: "workspace:home", name: "Home" },
       { id: "workspace:alpha", name: "Alpha" },
       { id: "workspace:beta", name: "Beta" },
-    ],
+    ] as Array<{ id: string; name: string; repository_key?: string }>,
+    agentOptions: [] as Array<{ name: string; label: string }>,
     readViewStack: () => viewStack,
     subscribeViewStack: (listener: () => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    writeViewStack: (next: readonly { viewId: "sessions" }[]) => {
+    writeViewStack: (next: readonly PaletteViewFrame[]) => {
       viewStack = next;
       listeners.forEach(listener => listener());
     },
@@ -201,7 +242,12 @@ vi.mock("@/systems/session", async importOriginal => ({
   },
   useSessionCatalog: (
     scope: { kind: "all" } | { kind: "user" } | { kind: "project"; workspaceId: string } | null,
-    filters: { q?: string; badge?: string; attention?: boolean },
+    filters: {
+      badge?: string;
+      attention?: boolean;
+      archive?: string;
+      later?: string;
+    },
     enabled: boolean
   ) => {
     // Recorded as the selector the catalog sends: `null` = every project, `@user`
@@ -217,10 +263,16 @@ vi.mock("@/systems/session", async importOriginal => ({
     paletteMocks.sessionsWorkspaceId(workspaceId);
     paletteMocks.sessionsFilters(filters);
     paletteMocks.sessionsEnabled(enabled);
-    const population =
+    const scoped =
       workspaceId === null && paletteMocks.workspaceGroups.length > 0
         ? paletteMocks.workspaceGroups.flatMap(group => group.sessions)
         : paletteMocks.sessions;
+    // The daemon leaves a shelf out unless the read names it.
+    const population = scoped.filter(
+      session =>
+        (filters.archive !== undefined || !session.archived_at) &&
+        (filters.later !== undefined || !session.later)
+    );
     const counts = paletteSessionFilterCounts(population as never);
     const filterId = filters.attention
       ? "needs-you"
@@ -231,9 +283,10 @@ vi.mock("@/systems/session", async importOriginal => ({
           : filters.badge === "idle"
             ? "idle"
             : "all";
-    const matching = filterPaletteSessions(population as never, filterId, filters.q ?? "").sort(
-      compareAttentionFirst
-    );
+    const filter = paletteSessionFilter(filterId);
+    const matching = population
+      .filter(session => filter.matches(session as never, "en"))
+      .sort(compareAttentionFirst as never);
     return {
       sessions: matching.slice(0, 100),
       facets: {
@@ -253,6 +306,107 @@ vi.mock("@/systems/session", async importOriginal => ({
       retry: vi.fn(),
     };
   },
+  useSessionSearch: ({
+    text,
+    local,
+    remote,
+  }: {
+    text: string;
+    local: Record<string, unknown> | null;
+    remote: LinkedScopeOf | null;
+  }) => {
+    paletteMocks.searches({ text, local });
+    paletteMocks.linkedSearches({ text, linked: remote?.({ id: LINKED_COMPUTER_ID }) ?? null });
+    // Filters are not words of a title or a message.
+    const words = text.replace(/\b[a-z]+:\S+\s*/gi, "").toLowerCase();
+    const scoped =
+      local?.all_workspaces === true && paletteMocks.workspaceGroups.length > 0
+        ? paletteMocks.workspaceGroups.flatMap(group => group.sessions)
+        : paletteMocks.sessions;
+    const refused = paletteMocks.searchRefused && text !== "";
+    const searched = words !== "" && local !== null && !refused;
+    return {
+      sessions: scoped
+        .filter(
+          session =>
+            searched && `${session.name} ${session.agent_name}`.toLowerCase().includes(words)
+        )
+        .map(session => ({
+          session,
+          title_segments: [],
+          ...(paletteMocks.titleMatch ? { match: paletteMocks.titleMatch } : {}),
+          match_count: paletteMocks.titleMatch ? 1 : 0,
+          score: 1,
+        })),
+      messages: paletteMocks.messages
+        .filter(message => searched && message.text.toLowerCase().includes(words))
+        .map(({ session, sequence, text: sentence, computer }) => ({
+          session,
+          ...(computer ? { computer } : {}),
+          match: {
+            session_id: session.id,
+            sequence,
+            author: "operator",
+            at: session.updated_at,
+            segments: [{ text: sentence, hit: true }],
+          },
+          match_count: 1,
+          score: 1,
+        })),
+      targets: [],
+      query: { terms: [{ text }], filters: paletteMocks.searchFilters },
+      index: refused ? { state: "unavailable", indexed_sessions: 0, total_sessions: 0 } : null,
+      olderComputers: [],
+      incompleteComputers: [],
+      truncated: paletteMocks.searchTruncated,
+      pending: false,
+      stale: false,
+      settled: !refused,
+      failed: refused,
+      refused,
+    };
+  },
+  useSessionSearchPreview: ({
+    selected,
+    targetOf,
+    from,
+  }: {
+    selected: string;
+    targetOf: (value: string) => unknown;
+    from: readonly string[];
+  }) => {
+    paletteMocks.previewAuthor(from);
+    paletteMocks.previewTarget(targetOf(selected));
+    return paletteMocks.previewSequence === null
+      ? null
+      : {
+          value: selected,
+          status: "ready",
+          messages: [],
+          needles: [],
+          sequence: paletteMocks.previewSequence,
+          position: 1,
+          matchCount: 2,
+          first: true,
+          stepped: paletteMocks.previewStepped,
+          next: paletteMocks.nextMatch,
+          previous: paletteMocks.previousMatch,
+        };
+  },
+  useSessionSearchCounts: ({
+    texts,
+    remote,
+  }: {
+    texts: readonly string[];
+    remote: LinkedScopeOf | null;
+  }) => {
+    paletteMocks.linkedCounts(remote?.({ id: LINKED_COMPUTER_ID }) ?? null);
+    const count = paletteMocks.suggestionCount;
+    const query = { terms: [], filters: [] };
+    const found = { sessions: [], messages: [], targets: [], query, truncated: false, count };
+    return new Map(count === null ? [] : texts.map(text => [text, found] as const));
+  },
+  useSessionListAgentOptions: () => paletteMocks.agentOptions,
   useSessions: (
     workspaceId: string | null,
     options?: { filters?: Record<string, unknown>; enabled?: boolean }
@@ -285,7 +439,7 @@ vi.mock("@/systems/workspace", async importOriginal => ({
   useWorktrees: () => ({ data: undefined }),
   useWorktreeListings: () => ({}),
   useWorktreeAggregate: () => ({ data: undefined }),
-  useScopedWorktreeFilter: () => ({ worktreeId: undefined, resolved: true }),
+  useScopedWorktreeFilter: () => ({ worktreeId: paletteMocks.worktreeId, resolved: true }),
   useActiveWorktree: () => ({ selectedWorktreeId: null, activeWorktree: null, fallback: null }),
   useActiveWorkspace: () => ({
     activeWorkspaceId: paletteMocks.activeWorkspaceId,
@@ -411,17 +565,13 @@ vi.mock("../../stores/window-manager-store", async () => {
       trigger: {
         paletteIntentCleared: paletteMocks.paletteIntentCleared,
         paletteIntentRequested: paletteMocks.paletteIntentRequested,
-        paletteViewPushed: ({ viewId }: { viewId: "sessions" }) =>
+        paletteViewPushed: ({ viewId, search }: PaletteViewFrame) =>
           paletteMocks.writeViewStack(
-            pushPaletteViewFrame(paletteMocks.readViewStack(), viewId) as Array<{
-              viewId: "sessions";
-            }>
+            pushPaletteViewFrame(paletteMocks.readViewStack(), viewId, search)
           ),
         paletteViewPopped: () =>
-          paletteMocks.writeViewStack(
-            popPaletteViewFrame(paletteMocks.readViewStack()) as Array<{ viewId: "sessions" }>
-          ),
-        paletteViewStackSet: ({ stack }: { stack: readonly { viewId: "sessions" }[] }) =>
+          paletteMocks.writeViewStack(popPaletteViewFrame(paletteMocks.readViewStack())),
+        paletteViewStackSet: ({ stack }: { stack: readonly PaletteViewFrame[] }) =>
           paletteMocks.writeViewStack(stack),
       },
     },
@@ -730,6 +880,8 @@ function renderPalette(onOpenChange = vi.fn()) {
   );
 }
 
+const REGISTERED_WORKSPACES = paletteMocks.registeredWorkspaces;
+
 function resetPaletteHarness() {
   paletteQueryClient.clear();
   resetPaletteExecutionEntry();
@@ -757,7 +909,24 @@ function resetPaletteHarness() {
   paletteMocks.runFallback.mockClear();
   paletteMocks.domainWorkspaceNames.mockClear();
   paletteMocks.domainSections = [];
+  paletteMocks.registeredWorkspaces = REGISTERED_WORKSPACES;
+  paletteMocks.agentOptions = [];
   paletteMocks.sessions = [];
+  paletteMocks.messages = [];
+  paletteMocks.searchTruncated = false;
+  paletteMocks.searchRefused = false;
+  paletteMocks.previewSequence = null;
+  paletteMocks.nextMatch.mockClear();
+  paletteMocks.previousMatch.mockClear();
+  paletteMocks.searches.mockClear();
+  paletteMocks.linkedSearches.mockClear();
+  paletteMocks.linkedCounts.mockClear();
+  paletteMocks.suggestionCount = null;
+  paletteMocks.searchFilters = [];
+  paletteMocks.previewStepped = false;
+  paletteMocks.previewAuthor.mockClear();
+  paletteMocks.previewTarget.mockClear();
+  paletteMocks.titleMatch = null;
   paletteMocks.sessionsLoading = false;
   paletteMocks.sessionsWorkspaceId.mockClear();
   paletteMocks.sessionsFilters.mockClear();
@@ -765,6 +934,7 @@ function resetPaletteHarness() {
   paletteMocks.openItem.mockClear();
   paletteMocks.notifyUser.mockClear();
   paletteMocks.workspaceGroups = [];
+  paletteMocks.worktreeId = undefined;
   paletteMocks.writeViewStack([]);
   paletteMocks.windowSlots.clear();
   paletteMocks.desktop = desktopFixture({ "window:loops": windowFixture() }, "window:loops");
@@ -868,6 +1038,269 @@ describe("useOsPaletteRoot", () => {
     expect(paletteMocks.sessionsWorkspaceId).toHaveBeenLastCalledWith(null);
   });
 
+  it.each([
+    { scope: "global" as const, local: { all_workspaces: true } },
+    { scope: "user" as const, local: { workspace_id: "@user" } },
+  ])(
+    "Should search the sessions of this computer from two characters without rank signals in $scope scope",
+    async ({ scope, local }) => {
+      vi.useFakeTimers();
+      paletteMocks.scope = scope;
+      paletteMocks.activeWorkspaceId = null;
+      paletteMocks.sessions = [paletteSession({ id: "s-gateway", name: "Gateway timeout" })];
+      renderPalette();
+      const field = screen.getByPlaceholderText("Search apps, sessions, messages, and actions…");
+
+      fireEvent.change(field, { target: { value: "g" } });
+      await act(async () => vi.advanceTimersByTimeAsync(180));
+      expect(paletteMocks.searches).not.toHaveBeenCalledWith(
+        expect.objectContaining({ text: "g" })
+      );
+      expect(screen.queryByTestId("os-palette-session-s-gateway")).not.toBeInTheDocument();
+
+      fireEvent.change(field, { target: { value: "ga" } });
+      await act(async () => vi.advanceTimersByTimeAsync(180));
+      expect(paletteMocks.searches).toHaveBeenLastCalledWith({
+        text: "ga",
+        local: expect.objectContaining(local),
+      });
+      expect(screen.getByTestId("os-palette-session-s-gateway")).toHaveTextContent(
+        "Gateway timeout"
+      );
+      expect(
+        screen.getByRole("option", { name: /Show all results in Sessions/ })
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Search all projects")).not.toBeInTheDocument();
+    }
+  );
+
+  it("Should search past the worktree and the shelves, then widen the same text to every project", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+    paletteMocks.worktreeId = "worktree:feature";
+    paletteMocks.sessions = [
+      paletteSession({
+        id: "s-archived",
+        name: "Gateway timeout in staging",
+        archived_at: "2026-08-19T12:00:00Z",
+      }),
+      paletteSession({
+        id: "s-later",
+        name: "Gateway timeout budget",
+        later: { parked_at: "2026-08-19T12:00:00Z" },
+      }),
+    ];
+    paletteMocks.workspaceGroups = [
+      workspaceGroup("workspace:beta", "Beta", [
+        paletteSession({
+          id: "s-beta",
+          name: "Gateway timeout retries",
+          workspace_id: "workspace:beta",
+        }),
+      ]),
+    ];
+    renderPalette(onOpenChange);
+    expect(paletteMocks.sessionsFilters).toHaveBeenLastCalledWith(
+      expect.objectContaining({ worktree: "worktree:feature" })
+    );
+    expect(screen.queryByText("Search all projects")).not.toBeInTheDocument();
+
+    const field = screen.getByPlaceholderText("Search apps, sessions, messages, and actions…");
+    await user.type(field, "gateway timeout");
+
+    expect(await screen.findByTestId("os-palette-session-s-archived")).toHaveTextContent(
+      "Archived"
+    );
+    expect(screen.getByTestId("os-palette-session-s-later")).toHaveTextContent("Later");
+    expect(paletteMocks.sessionsWorkspaceId).toHaveBeenLastCalledWith("workspace:alpha");
+    expect(paletteMocks.searches).toHaveBeenLastCalledWith({
+      text: "gateway timeout",
+      local: expect.not.objectContaining({ worktree: expect.anything() }),
+    });
+
+    const widen = screen.getAllByRole("option").at(-1);
+    if (widen === undefined) throw new Error("Expected the palette to offer rows.");
+    expect(widen).toHaveTextContent("Search all projects");
+    await user.click(widen);
+
+    expect(await screen.findByTestId("os-palette-session-s-beta")).toHaveTextContent("Beta");
+    expect(paletteMocks.searches).toHaveBeenLastCalledWith({
+      text: "gateway timeout",
+      local: expect.objectContaining({ all_workspaces: true }),
+    });
+    expect(screen.queryByText("Search all projects")).not.toBeInTheDocument();
+    expect(field).toHaveValue("gateway timeout");
+    expect(field).toHaveFocus();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("Should show the best titles and sentences, and continue the same search in the Sessions view", async () => {
+    const user = userEvent.setup();
+    paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+    paletteMocks.sessions = ["1", "2", "3", "4"].map(id =>
+      paletteSession({ id: `title-${id}`, name: `Webhook retries ${id}` })
+    );
+    paletteMocks.messages = ["1", "2", "3", "4"].map(id => ({
+      session: paletteSession({ id: `said-${id}`, name: `Billing ${id}` }),
+      sequence: Number(id),
+      text: "The webhook retries three times.",
+    }));
+    renderPalette();
+
+    await user.type(
+      screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
+      "webhook"
+    );
+    expect(await screen.findAllByTestId(/^os-palette-session-title-/)).toHaveLength(3);
+    expect(screen.getAllByTestId(/^os-palette-message-said-/)).toHaveLength(3);
+    const showAll = screen.getByRole("option", { name: /Show all results in Sessions/ });
+    expect(showAll).toHaveTextContent("8 sessions");
+
+    await user.click(showAll);
+    expect(screen.getByPlaceholderText("Search titles and messages…")).toHaveValue("webhook");
+    expect(await screen.findAllByTestId(/^os-palette-session-view-title-/)).toHaveLength(4);
+    expect(screen.getAllByTestId(/^os-palette-message-view-said-/)).toHaveLength(4);
+
+    await user.click(screen.getByTestId("os-palette-message-view-said-4"));
+    expect(paletteMocks.jumpToSession).toHaveBeenCalledWith({
+      sessionId: "said-4",
+      agentName: "claude",
+      workspaceId: "workspace:alpha",
+      find: { text: "webhook", sequence: 4 },
+    });
+  });
+
+  it("Should say that a cut search without results did not read everything", async () => {
+    const user = userEvent.setup();
+    const limit = "The search didn't read everything. Try a longer word or add a filter.";
+    paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+    paletteMocks.searchTruncated = true;
+    renderPalette();
+
+    await user.type(
+      screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
+      "zq"
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("os-palette-result-count")).toHaveTextContent(limit)
+    );
+    expect(screen.getAllByText(limit)).toHaveLength(2);
+  });
+
+  it("Should name a refused text and keep the commands, never an index that is not available", async () => {
+    const user = userEvent.setup();
+    const refusal = "Search can't use this text. Try a shorter one.";
+    const failures = /Message search isn't available|Couldn’t load sessions/;
+    paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+    paletteMocks.searchRefused = true;
+    renderPalette();
+
+    await user.type(
+      screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
+      "sessions"
+    );
+    expect(await screen.findByText(refusal)).toBeVisible();
+    expect(screen.queryByText(failures)).not.toBeInTheDocument();
+
+    await user.type(await pushSessionsView(user), "webhook");
+    expect(await screen.findByRole("heading", { name: refusal })).toBeVisible();
+    expect(screen.getAllByText(refusal)).toHaveLength(1);
+    expect(screen.queryByText(failures)).not.toBeInTheDocument();
+  });
+
+  it("Should give the same session id on two computers one row each and open the chosen one", async () => {
+    const user = userEvent.setup();
+    const session = paletteSession({ id: "twin", name: "Billing" });
+    paletteMocks.messages = [
+      { session, sequence: 3, text: "The webhook stops here." },
+      {
+        session,
+        sequence: 8,
+        text: "The webhook stops there.",
+        computer: { id: "cmp_studio", name: "studio", offline: false },
+      },
+    ];
+    renderPalette();
+    await user.type(await pushSessionsView(user), "webhook");
+
+    const rows = await screen.findAllByTestId("os-palette-message-view-twin");
+    expect(rows.map(row => row.textContent)).toEqual([
+      expect.stringContaining("stops here"),
+      expect.stringContaining("stops there"),
+    ]);
+    await waitFor(() => expect(rows[0]).toHaveAttribute("aria-selected", "true"));
+    await user.keyboard("{ArrowDown}");
+    expect(rows.map(row => row.getAttribute("aria-selected"))).toEqual(["false", "true"]);
+    await user.keyboard("{Enter}");
+    expect(paletteMocks.jumpToSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: "twin",
+        computerId: "cmp_studio",
+        find: { text: "webhook", sequence: 8 },
+      })
+    );
+  });
+
+  it("Should offer the sessions that used the file named in the root", async () => {
+    const user = userEvent.setup();
+    paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+    renderPalette();
+
+    await user.type(
+      screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
+      "tokens.css"
+    );
+    await user.click(await screen.findByTestId("os-palette-sessions-that-used"));
+
+    expect(screen.getByPlaceholderText("Search titles and messages…")).toHaveValue("");
+    expect(screen.getByTestId("session-search-filter-clear")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(paletteMocks.searches).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "file:tokens.css" })
+      )
+    );
+  });
+
+  it("Should keep the mark of an archived result until a cleared field drops the row", async () => {
+    vi.useFakeTimers();
+    paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+    paletteMocks.sessions = [
+      paletteSession({
+        id: "s-archived",
+        name: "Gateway timeout in staging",
+        archived_at: "2026-08-19T12:00:00Z",
+      }),
+    ];
+    renderPalette();
+    const field = screen.getByPlaceholderText("Search apps, sessions, messages, and actions…");
+
+    fireEvent.change(field, { target: { value: "gateway timeout" } });
+    await act(async () => vi.advanceTimersByTimeAsync(180));
+    expect(screen.getByTestId("os-palette-session-s-archived")).toHaveTextContent("Archived");
+
+    fireEvent.change(field, { target: { value: "" } });
+    expect(screen.getByTestId("os-palette-session-s-archived")).toHaveTextContent("Archived");
+    expect(screen.queryByText("Search all projects")).not.toBeInTheDocument();
+
+    await act(async () => vi.advanceTimersByTimeAsync(180));
+    expect(screen.queryByTestId("os-palette-session-s-archived")).not.toBeInTheDocument();
+  });
+
+  it("Should name the text that no session matches and still offer every project", async () => {
+    const user = userEvent.setup();
+    paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+    renderPalette();
+
+    await user.type(
+      screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
+      "gibberish-with-no-match"
+    );
+
+    expect(await screen.findByText("No sessions match “gibberish-with-no-match”")).toBeVisible();
+    expect(screen.getByRole("option")).toHaveTextContent("Search all projects");
+  });
+
   it("Should identify root session results by owner under the aggregate profile lens", async () => {
     const user = userEvent.setup();
     paletteMocks.profileAggregate = true;
@@ -885,7 +1318,7 @@ describe("useOsPaletteRoot", () => {
 
     renderPalette();
     await user.type(
-      screen.getByPlaceholderText("Search apps, sessions, and actions…"),
+      screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
       "Campaign plan"
     );
 
@@ -901,7 +1334,7 @@ describe("useOsPaletteRoot", () => {
     const rendered = renderPalette();
 
     await user.type(
-      screen.getByPlaceholderText("Search apps, sessions, and actions…"),
+      screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
       "gibberish-with-no-match"
     );
     expect(screen.getByTestId("os-palette-agent-fallback")).toHaveTextContent(
@@ -1622,7 +2055,7 @@ describe("useOsPaletteRoot", () => {
     expect(result.current.entities.rewindSessionId).toBeNull();
   });
 
-  it("Should render contextual Go to tab results, attention, and no empty group [UT-100]", () => {
+  it("Should render contextual Go to tab results, attention, and no empty group [UT-100]", async () => {
     const alpha = windowFixture({ id: "window:alpha" });
     const beta = windowFixture({ desktopId: "desktop:beta", id: "window:beta" });
     const waiting = windowFixture({
@@ -1654,7 +2087,12 @@ describe("useOsPaletteRoot", () => {
     expect(screen.getByText("Go to tab")).toBeInTheDocument();
     expect(screen.getByTestId("os-palette-tab-window:alpha")).toHaveTextContent("LoopsAlpha");
     expect(screen.getByTestId("os-palette-tab-window:beta")).toHaveTextContent("LoopsBeta");
-    expect(screen.getByTestId("os-palette-tab-window:waiting")).toHaveTextContent(
+
+    paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+    fireEvent.change(screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"), {
+      target: { value: "Needs input" },
+    });
+    expect(await screen.findByTestId("os-palette-tab-window:waiting")).toHaveTextContent(
       "Needs input1Beta"
     );
 
@@ -1722,7 +2160,46 @@ function workspaceGroup(
 
 async function pushSessionsView(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByTestId("os-palette-command-palette.view.sessions"));
-  return screen.getByPlaceholderText("Search sessions…");
+  return screen.getByPlaceholderText("Search titles and messages…");
+}
+
+/**
+ * A linked computer that has one project. `null`: it did not send its projects yet. With `stale`, the
+ * palette reads them again.
+ */
+function linkComputer(
+  project: { id: string; name: string; repository_key: string } | null,
+  { stale = false } = {}
+) {
+  paletteQueryClient.setQueryData(computersListOptions(true).queryKey, {
+    computers: [
+      {
+        id: LINKED_COMPUTER_ID,
+        name: "studio",
+        platform: "darwin_arm64",
+        version: "1.0.0",
+        status: "connected",
+        enabled: true,
+        scopes: ["sessions:operate", "settings:write"],
+        diagnosis: null,
+        account_id: "acct_1",
+        added_at: "2026-08-15T00:00:00Z",
+        last_connected_at: "2026-08-15T10:00:00Z",
+        load_balancing_weight: 1,
+        plan_state: "ok",
+        protocol: { min: 1, max: 1 },
+        route_in_use: null,
+        routes: [],
+      },
+    ],
+    local: LOCAL_COMPUTER,
+  } as never);
+  if (project === null) return;
+  paletteQueryClient.setQueryData(
+    computerWorkspacesOptions(LINKED_COMPUTER_ID).queryKey,
+    [project] as never,
+    stale ? { updatedAt: 1 } : undefined
+  );
 }
 
 describe("palette nested views", () => {
@@ -1738,21 +2215,433 @@ describe("palette nested views", () => {
     const user = userEvent.setup();
     paletteMocks.sessions = [paletteSession({ id: "s-1", name: "Refactor session store" })];
     renderPalette();
-    expect(screen.queryByTestId("os-palette-breadcrumb")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("os-palette-back")).not.toBeInTheDocument();
 
     const input = await pushSessionsView(user);
-    expect(screen.getByTestId("os-palette-breadcrumb")).toHaveTextContent("Sessions");
+    expect(screen.getByTestId("os-palette-back")).toHaveAccessibleName("Back to commands");
 
     await user.type(input, "ref");
     expect(input).toHaveValue("ref");
     await user.keyboard("{Backspace}");
     expect(input).toHaveValue("re");
-    expect(screen.getByTestId("os-palette-breadcrumb")).toBeInTheDocument();
+    expect(screen.getByTestId("os-palette-back")).toBeInTheDocument();
 
     await user.clear(input);
     await user.keyboard("{Backspace}");
-    expect(screen.queryByTestId("os-palette-breadcrumb")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("os-palette-back")).not.toBeInTheDocument();
     expect(screen.getByTestId("os-palette-command-palette.view.sessions")).toBeInTheDocument();
+  });
+
+  it("Should make a chip of a finished filter or of an accepted value, and drop it before the view", async () => {
+    const user = userEvent.setup();
+    renderPalette();
+    const input = await pushSessionsView(user);
+
+    await user.type(input, "webhook from:me ");
+    expect(input).toHaveValue("webhook ");
+    await waitFor(() =>
+      expect(paletteMocks.searches).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "from:me webhook" })
+      )
+    );
+    // The chips show the filters, so the message quotes only the words.
+    expect(await screen.findByText("No sessions match “webhook”")).toBeVisible();
+
+    await user.type(input, "project:");
+    expect(screen.getByTestId("os-palette-filter-suggestion-project-Alpha")).toBeInTheDocument();
+    // The search is in one project, so no other one can be the value.
+    expect(
+      screen.queryByTestId("os-palette-filter-suggestion-project-Beta")
+    ).not.toBeInTheDocument();
+    await user.keyboard("{Tab}");
+    expect(input).toHaveValue("webhook ");
+    await waitFor(() =>
+      expect(paletteMocks.searches).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "from:me project:Alpha webhook" })
+      )
+    );
+    // The space stays, so the next word does not join the last one.
+    await user.type(input, "retries");
+    await waitFor(() =>
+      expect(paletteMocks.searches).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "from:me project:Alpha webhook retries" })
+      )
+    );
+
+    await user.clear(input);
+    await user.keyboard("{Backspace}");
+    expect(screen.getByTestId("session-search-filter-clear")).toBeInTheDocument();
+    await user.keyboard("{Backspace}");
+    expect(screen.queryByTestId("session-search-filter-clear")).not.toBeInTheDocument();
+    expect(screen.getByTestId("os-palette-back")).toBeInTheDocument();
+    await user.keyboard("{Backspace}");
+    expect(screen.queryByTestId("os-palette-back")).not.toBeInTheDocument();
+  });
+
+  it("Should make one chip of a quoted value with spaces, and keep a quote without its pair", async () => {
+    const user = userEvent.setup();
+    renderPalette();
+    const input = await pushSessionsView(user);
+
+    await user.type(input, 'cmd:"make gate from:me');
+    expect(input).toHaveValue('cmd:"make gate from:me');
+    expect(screen.queryByTestId("session-search-filter-clear")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("os-palette-filter-suggestion-from-me")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(paletteMocks.searches).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'cmd:"make gate from:me' })
+      )
+    );
+
+    await user.clear(input);
+    await user.type(input, 'cmd:"make gate"');
+    expect(input).toHaveValue('cmd:"make gate"');
+    await user.type(input, " lint");
+    expect(input).toHaveValue("lint");
+    expect(screen.getByTestId("session-search-filter-clear")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(paletteMocks.searches).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'cmd:"make gate" lint' })
+      )
+    );
+  });
+
+  it("Should open the Sessions view with a quote without its pair as text", () => {
+    const { result } = renderHook(() =>
+      useOsPaletteSessionsField({
+        query: 'from:me cmd:"make gate',
+        searchAllProjects: false,
+      })
+    );
+
+    expect(result.current.text).toBe('cmd:"make gate');
+    expect(result.current.query).toBe('from:me cmd:"make gate');
+  });
+
+  it.each([
+    ["after:30d", "after:7d"],
+    ["after:7d", "after:30d"],
+  ])("Should search with both typed dates %s and %s, until the menu sets one", (first, second) => {
+    const { result } = renderHook(() =>
+      useOsPaletteSessionsField({ query: "", searchAllProjects: false })
+    );
+
+    act(() => result.current.change(`${first} ${second} migration`));
+    expect(result.current.query).toBe(`${first} ${second} migration`);
+
+    // With two values, the list of the chip adds the one that the operator selects.
+    act(() =>
+      result.current.setChips(
+        result.current.chips.map(chip => ({ ...chip, values: [...chip.values, "after:1d"] }))
+      )
+    );
+    expect(result.current.query).toBe("after:1d migration");
+  });
+
+  it.each([
+    {
+      key: "project",
+      values: ["Alpha", "Beta", "Home", "user"],
+      load: (names: readonly string[]) => {
+        paletteMocks.registeredWorkspaces = names
+          .filter(name => name !== "user")
+          .map(name => ({ id: `workspace:${name}`, name }));
+      },
+      early: ["user"],
+    },
+    {
+      key: "agent",
+      values: ["claude", "codex", "reviewer", "writer"],
+      load: (names: readonly string[]) => {
+        paletteMocks.agentOptions = names.map(name => ({ name, label: name }));
+      },
+      early: ["writer"],
+    },
+  ])(
+    "Should keep the first value of $key: selected while the values load, and the chosen one after a move",
+    async ({ key, values, load, early }) => {
+      const user = userEvent.setup();
+      paletteMocks.scope = "global";
+      load(early);
+      const rendered = renderPalette();
+      const show = (names: readonly string[]) => {
+        load(names);
+        rendered.rerender(
+          <PaletteHarness>
+            <OsCommandPalette open dispatch={paletteDispatch} onOpenChange={vi.fn()} />
+          </PaletteHarness>
+        );
+      };
+      const suggestion = (value: string | undefined) =>
+        screen.getByTestId(`os-palette-filter-suggestion-${key}-${value}`);
+      const [first, second, third, last] = values;
+
+      await user.type(await pushSessionsView(user), `${key}:`);
+      expect(suggestion(last)).toHaveAttribute("aria-selected", "true");
+      show(values.slice(1));
+      expect(suggestion(second)).toHaveAttribute("aria-selected", "true");
+
+      await user.keyboard("{ArrowDown}");
+      expect(suggestion(third)).toHaveAttribute("aria-selected", "true");
+      show(values);
+      expect(suggestion(first)).toHaveAttribute("aria-selected", "false");
+      expect(suggestion(third)).toHaveAttribute("aria-selected", "true");
+    }
+  );
+
+  it.each([
+    { values: ["ME"], from: ["me"] },
+    { values: ["Agent"], from: ["agent"] },
+    { values: ["AGENT", "Me", "ME"], from: ["me", "agent"] },
+  ])("Should preview the matches of from: $values in any letter case", async options => {
+    const user = userEvent.setup();
+    paletteMocks.previewSequence = 1;
+    paletteMocks.searchFilters = options.values.map(value => ({
+      key: "from",
+      value,
+      status: "applied",
+    }));
+    paletteMocks.messages = [
+      {
+        session: paletteSession({ id: "said", name: "Storage" }),
+        sequence: 1,
+        text: "Move the store to sqlite.",
+      },
+    ];
+    renderPalette();
+    const input = await pushSessionsView(user);
+
+    await user.type(input, `${options.values.map(value => `from:${value}`).join(" ")} sqlite`);
+    await screen.findByTestId("os-palette-message-view-said");
+    await waitFor(() => expect(paletteMocks.previewAuthor).toHaveBeenLastCalledWith(options.from));
+  });
+
+  it.each([
+    { typed: "project:nope ", shown: "No project named “nope”" },
+    { typed: "agent:nope ", shown: "No agent named “nope”" },
+    { typed: "before:yesterdayish ", shown: /yesterdayish/ },
+    { typed: "project:nope is:archived ", shown: "No project named “nope”" },
+    { typed: "project:ALPH from:ME after:7d ", shown: /^Add a word to search/ },
+  ])("Should read the filters $typed without a word", async ({ typed, shown }) => {
+    const user = userEvent.setup();
+    paletteMocks.agentOptions = [{ name: "claude", label: "Claude" }];
+    renderPalette();
+
+    await user.type(await pushSessionsView(user), typed);
+    expect(await screen.findByRole("heading", { name: shown })).toBeVisible();
+    expect(screen.getByTestId("os-palette-session-clear-filters")).toBeInTheDocument();
+  });
+
+  it.each([
+    { name: "no session of another project", repository: "acme/other", linked: null },
+    {
+      name: "only the same project",
+      repository: "acme/alpha",
+      linked: { all_workspaces: true, workspace_ids: ["workspace:studio"], all_profiles: true },
+    },
+    {
+      name: "every project after Search all projects",
+      repository: "acme/other",
+      widen: true,
+      linked: { all_workspaces: true, all_profiles: true },
+    },
+    {
+      name: "only User sessions in User",
+      repository: "acme/alpha",
+      scope: "user" as const,
+      linked: { workspace_id: "@user", all_profiles: true },
+    },
+  ])(
+    "Should search $name on a linked computer, in the root, the Sessions view and its suggestions",
+    async ({ repository, linked, widen = false, scope = "workspace" as const }) => {
+      const user = userEvent.setup();
+      paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+      paletteMocks.scope = scope;
+      paletteMocks.registeredWorkspaces = [
+        { id: "workspace:alpha", name: "Alpha", repository_key: "acme/alpha" },
+      ];
+      paletteMocks.sessions = [paletteSession({ id: "s-gateway", name: "Gateway timeout" })];
+      linkComputer({ id: "workspace:studio", name: "Studio", repository_key: repository });
+      renderPalette();
+
+      await user.type(
+        screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
+        "gateway"
+      );
+      if (widen) await user.click(await screen.findByText("Search all projects"));
+      await waitFor(() =>
+        expect(paletteMocks.linkedSearches).toHaveBeenLastCalledWith({ text: "gateway", linked })
+      );
+
+      await user.click(await screen.findByRole("option", { name: /Show all results in Sessions/ }));
+      const input = screen.getByPlaceholderText("Search titles and messages…");
+      paletteMocks.linkedSearches.mockClear();
+      await user.type(input, " timeout");
+      await waitFor(() =>
+        expect(paletteMocks.linkedSearches).toHaveBeenCalledWith({
+          text: "gateway timeout",
+          linked,
+        })
+      );
+
+      await user.type(input, " from:");
+      expect(paletteMocks.linkedCounts).toHaveBeenLastCalledWith(linked);
+    }
+  );
+
+  // Invariant: a failed read of the projects is not "this computer does not have the project". The
+  // search leaves the computer out, and it says so. An earlier list decides only with the project.
+  it.each([
+    { name: "no computer that did not send its projects", project: null, noted: true },
+    {
+      name: "no computer without the project",
+      project: { id: "workspace:studio", name: "Studio", repository_key: "acme/other" },
+      noted: false,
+    },
+    {
+      name: "no computer whose earlier list does not have the project",
+      project: { id: "workspace:studio", name: "Studio", repository_key: "acme/other" },
+      stale: true,
+      noted: true,
+    },
+    {
+      name: "the project of an earlier list",
+      project: { id: "workspace:studio", name: "Studio", repository_key: "acme/alpha" },
+      stale: true,
+      noted: false,
+      linked: { all_workspaces: true, workspace_ids: ["workspace:studio"], all_profiles: true },
+    },
+  ])(
+    "Should search $name after a failed read, with a note only for a computer left out by it",
+    async ({ project, noted, stale = false, linked = null }) => {
+      const user = userEvent.setup();
+      const fetcher = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () => Response.json({ error: "unavailable" }, { status: 503 }));
+      onTestFinished(() => fetcher.mockRestore());
+      const note = "studio didn't answer. These results don't include its sessions.";
+      const expectNote = async () => {
+        if (noted) expect(await screen.findByText(note)).toBeVisible();
+        else expect(screen.queryByText(note)).not.toBeInTheDocument();
+      };
+      paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+      paletteMocks.suggestionCount = 3;
+      paletteMocks.registeredWorkspaces = [
+        { id: "workspace:alpha", name: "Alpha", repository_key: "acme/alpha" },
+      ];
+      paletteMocks.sessions = [paletteSession({ id: "s-gateway", name: "Gateway timeout" })];
+      linkComputer(project, { stale });
+      renderPalette();
+
+      await user.type(
+        screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
+        "gateway"
+      );
+      await waitFor(() =>
+        expect(paletteMocks.linkedSearches).toHaveBeenLastCalledWith({
+          text: "gateway",
+          linked,
+        })
+      );
+      if (stale) {
+        const { queryKey } = computerWorkspacesOptions(LINKED_COMPUTER_ID);
+        await waitFor(() =>
+          expect(paletteQueryClient.getQueryState(queryKey)?.status).toBe("error")
+        );
+      }
+      await expectNote();
+
+      await user.click(await screen.findByRole("option", { name: /Show all results in Sessions/ }));
+      const input = screen.getByPlaceholderText("Search titles and messages…");
+      await user.type(input, " backlog");
+      expect(await screen.findByRole("heading", { name: /^No sessions match/ })).toBeVisible();
+      await expectNote();
+
+      await user.type(input, " from:");
+      expect(screen.getByTestId("os-palette-filter-suggestion-from-me")).toHaveTextContent(
+        noted ? /3\+/ : /3(?!\+)/
+      );
+      expect(paletteMocks.linkedCounts).toHaveBeenLastCalledWith(linked);
+    }
+  );
+
+  it.each([
+    {
+      name: "its own session",
+      stepped: false,
+      opened: { sessionId: "parent", agentName: "claude" },
+    },
+    {
+      name: "the child at the match that the operator went to",
+      stepped: true,
+      opened: {
+        sessionId: "child",
+        agentName: "reviewer",
+        find: { text: "payments", sequence: 7 },
+      },
+    },
+  ])(
+    "Should preview the child that has the match of a title and open $name",
+    async ({ stepped, opened }) => {
+      const user = userEvent.setup();
+      paletteMocks.previewSequence = 7;
+      paletteMocks.previewStepped = stepped;
+      paletteMocks.sessions = [paletteSession({ id: "parent", name: "Payments" })];
+      paletteMocks.titleMatch = {
+        session_id: "child",
+        session_title: "Refund worker",
+        agent_name: "reviewer",
+        sequence: 7,
+      };
+      renderPalette();
+      await user.type(await pushSessionsView(user), "payments");
+
+      await waitFor(() =>
+        expect(paletteMocks.previewTarget).toHaveBeenLastCalledWith(
+          expect.objectContaining({ sessionId: "child", sequence: 7 })
+        )
+      );
+      expect(screen.getByRole("region", { name: "Preview of Refund worker" })).toBeInTheDocument();
+      await user.keyboard("{Enter}");
+      expect(paletteMocks.jumpToSession).toHaveBeenCalledExactlyOnceWith({
+        ...opened,
+        workspaceId: "workspace:alpha",
+      });
+    }
+  );
+
+  it("Should step the matches from the end of the text and open the session at the match on screen", async () => {
+    const user = userEvent.setup();
+    paletteMocks.previewSequence = 9;
+    paletteMocks.messages = ["1", "2"].map(id => ({
+      session: paletteSession({ id: `said-${id}`, name: `Billing ${id}` }),
+      sequence: Number(id),
+      text: "The webhook retries three times.",
+    }));
+    renderPalette();
+    const input = await pushSessionsView(user);
+    await user.type(input, "webhook");
+    const first = await screen.findByTestId("os-palette-message-view-said-1");
+    await waitFor(() => expect(first).toHaveAttribute("aria-selected", "true"));
+
+    await user.keyboard("{ArrowRight}");
+    expect(paletteMocks.nextMatch).toHaveBeenCalledOnce();
+    expect(first).toHaveAttribute("aria-selected", "true");
+
+    // At the first match the left arrow is the caret's, and inside the text both are.
+    await user.keyboard("{ArrowLeft}{ArrowRight}");
+    expect(paletteMocks.previousMatch).not.toHaveBeenCalled();
+    expect(paletteMocks.nextMatch).toHaveBeenCalledOnce();
+
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByTestId("os-palette-message-view-said-2")).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    await user.keyboard("{Enter}");
+    expect(paletteMocks.jumpToSession).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: "said-2", find: { text: "webhook", sequence: 9 } })
+    );
   });
 
   it("Should enable the All projects Sessions view without a project workspace", async () => {
@@ -1790,7 +2679,7 @@ describe("palette nested views", () => {
       </PaletteHarness>
     );
     expect(screen.getByText("No sessions in this project yet.")).toBeInTheDocument();
-    expect(screen.getByTestId("os-palette-breadcrumb")).toBeInTheDocument();
+    expect(screen.getByTestId("os-palette-back")).toBeInTheDocument();
   });
 
   it("Should name each session owner under the aggregate profile lens", async () => {
@@ -1823,26 +2712,32 @@ describe("palette nested views", () => {
       paletteSession({ id: "s-needs", name: "Chargeback flow", badge: "waiting-for-input" }),
       paletteSession({ id: "s-running", name: "Fix payment retries", badge: "running" }),
     ];
-    renderPalette();
+    const rendered = renderPalette();
     const input = await pushSessionsView(user);
 
     expect(screen.getByTestId("os-palette-session-filter-all")).toHaveTextContent(/All\s*2/);
-    expect(screen.getByTestId("os-palette-session-filter-finished")).toHaveTextContent(
-      /Finished\s*0/
-    );
+    expect(screen.queryByTestId("os-palette-session-filter-finished")).not.toBeInTheDocument();
 
     await user.click(screen.getByTestId("os-palette-session-filter-needs-you"));
     expect(screen.getByTestId("os-palette-session-view-s-needs")).toBeInTheDocument();
     expect(screen.queryByTestId("os-palette-session-view-s-running")).not.toBeInTheDocument();
 
-    await user.click(screen.getByTestId("os-palette-session-filter-finished"));
-    expect(screen.getByText("Nothing finished right now.")).toBeInTheDocument();
+    paletteMocks.sessions = [
+      paletteSession({ id: "s-needs", name: "Chargeback flow", badge: "running" }),
+      paletteSession({ id: "s-running", name: "Fix payment retries", badge: "running" }),
+    ];
+    rendered.rerender(
+      <PaletteHarness>
+        <OsCommandPalette open dispatch={paletteDispatch} onOpenChange={vi.fn()} />
+      </PaletteHarness>
+    );
+    expect(screen.getByText("No session needs you right now.")).toBeInTheDocument();
 
     await user.click(input);
     await user.keyboard("{Backspace}");
     expect(screen.getByTestId("os-palette-session-view-s-needs")).toBeInTheDocument();
     expect(screen.getByTestId("os-palette-session-view-s-running")).toBeInTheDocument();
-    expect(screen.getByTestId("os-palette-breadcrumb")).toBeInTheDocument();
+    expect(screen.getByTestId("os-palette-back")).toBeInTheDocument();
   });
 
   it("Should follow the topbar breadth across projects [UT-099]", async () => {
@@ -2047,12 +2942,13 @@ describe("palette nested views", () => {
     await user.click(input);
     await user.paste("Session 211");
     await waitFor(() =>
-      expect(paletteMocks.sessionsFilters).toHaveBeenLastCalledWith(
-        expect.objectContaining({ q: "Session 211", search_fields: "title_agent", limit: 100 })
+      expect(paletteMocks.searches).toHaveBeenLastCalledWith(
+        expect.objectContaining({ text: "Session 211" })
       )
     );
-    expect(screen.getByTestId("os-palette-session-view-s-211")).toBeInTheDocument();
-    expect(screen.getByTestId("os-palette-session-filter-all")).toHaveTextContent(/All\s*212/);
+    expect(screen.getAllByTestId(/^os-palette-session-view-/)).toEqual([
+      screen.getByTestId("os-palette-session-view-s-211"),
+    ]);
   });
 
   it("Should show session rows' shape, not a sentence, while the first Sessions read is out", async () => {
@@ -2221,7 +3117,7 @@ describe("palette nested views", () => {
     );
 
     await user.type(
-      screen.getByPlaceholderText("Search apps, sessions, and actions…"),
+      screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
       "shortcuts"
     );
     expect(screen.getByTestId("os-palette-section-commands")).toBeInTheDocument();
@@ -2233,7 +3129,7 @@ describe("palette nested views", () => {
     paletteMocks.rankSignals = TEST_RANK_SIGNALS;
     renderPalette();
     const input = screen.getByPlaceholderText(
-      "Search apps, sessions, and actions…"
+      "Search apps, sessions, messages, and actions…"
     ) as HTMLInputElement;
 
     await user.type(input, "Ne");
@@ -2261,6 +3157,17 @@ describe("palette execution surfaces", () => {
     );
     const result = render(tree());
     return { ...result, onOpenChange, refresh: () => result.rerender(tree()) };
+  }
+
+  /** The root offers a session only for a text. */
+  async function searchExecutionPalette(user: ReturnType<typeof userEvent.setup>, text: string) {
+    paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+    const rendered = renderExecutionPalette();
+    await user.type(
+      screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
+      text
+    );
+    return rendered;
   }
 
   beforeEach(() => {
@@ -2466,7 +3373,7 @@ describe("palette execution surfaces", () => {
     // after filtering, Home reaches it through cmdk's keyboard model, then
     // Enter reaches the one dispatch seam that refuses the run with the
     // runtime's reason.
-    const input = screen.getByPlaceholderText("Search apps, sessions, and actions…");
+    const input = screen.getByPlaceholderText("Search apps, sessions, messages, and actions…");
     await act(async () => fireEvent.change(input, { target: { value: "Recent notes" } }));
     await act(async () => fireEvent.keyDown(input, { key: "Home", code: "Home" }));
     expect(row).toHaveAttribute("data-selected", "true");
@@ -2494,9 +3401,9 @@ describe("palette execution surfaces", () => {
       paletteSession({ id: "session:one", name: "Refactor session store" }),
       paletteSession({ id: "session:two", name: "Fix payment retries" }),
     ];
-    const { refresh } = renderExecutionPalette();
+    const { refresh } = await searchExecutionPalette(user, "claude");
 
-    await user.hover(screen.getByTestId("os-palette-session-session:one"));
+    await user.hover(await screen.findByTestId("os-palette-session-session:one"));
     await user.keyboard("{Meta>}k{/Meta}");
     expect(await screen.findByTestId("os-palette-action-session.land")).toBeInTheDocument();
 
@@ -2521,7 +3428,9 @@ describe("palette execution surfaces", () => {
     expect(screen.getByTestId("os-palette-args")).toHaveTextContent("Capture note");
     expect(screen.getByTestId("os-palette-arg-title")).toHaveValue("");
     expect(screen.getByTestId("os-palette-arg-title")).toHaveAttribute("placeholder", "Note title");
-    expect(screen.queryByPlaceholderText("Search apps, sessions, and actions…")).toBeNull();
+    expect(
+      screen.queryByPlaceholderText("Search apps, sessions, messages, and actions…")
+    ).toBeNull();
 
     await user.type(screen.getByTestId("os-palette-arg-title"), "Standup follow-ups");
     await user.tab();
@@ -2552,7 +3461,9 @@ describe("palette execution surfaces", () => {
     await user.type(screen.getByTestId("os-palette-arg-title"), "Standup");
     await user.keyboard("{Escape}");
     expect(screen.queryByTestId("os-palette-args")).toBeNull();
-    expect(screen.getByPlaceholderText("Search apps, sessions, and actions…")).toBeInTheDocument();
+    expect(
+      screen.getByPlaceholderText("Search apps, sessions, messages, and actions…")
+    ).toBeInTheDocument();
 
     // Re-entering starts clean: the discarded value never comes back.
     await act(async () => requestPaletteArgs(CAPTURE_COMMAND));
@@ -2611,7 +3522,9 @@ describe("palette execution surfaces", () => {
     // outright and discards what was typed, rather than only dismissing options.
     await user.keyboard("{Escape}");
     expect(screen.queryByTestId("os-palette-args")).toBeNull();
-    expect(screen.getByPlaceholderText("Search apps, sessions, and actions…")).toBeInTheDocument();
+    expect(
+      screen.getByPlaceholderText("Search apps, sessions, messages, and actions…")
+    ).toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
     expect(paletteDispatch.run).not.toHaveBeenCalled();
   });
@@ -2716,9 +3629,9 @@ describe("palette execution surfaces", () => {
         workspace_id: "workspace:beta",
       }),
     ];
-    renderExecutionPalette();
+    await searchExecutionPalette(user, "payment");
 
-    await user.click(screen.getByTestId("os-palette-session-session:foreign"));
+    await user.click(await screen.findByTestId("os-palette-session-session:foreign"));
     expect(paletteMocks.notifyUser).toHaveBeenCalledWith({
       message: "Switched to Beta to open Fix payment retries",
       tone: "info",
@@ -2741,9 +3654,9 @@ describe("palette execution surfaces", () => {
         workspace_id: "workspace:beta",
       }),
     ];
-    renderExecutionPalette();
+    await searchExecutionPalette(user, "payment");
 
-    await user.click(screen.getByTestId("os-palette-session-session:foreign"));
+    await user.click(await screen.findByTestId("os-palette-session-session:foreign"));
     expect(paletteMocks.notifyUser).not.toHaveBeenCalledWith(
       expect.objectContaining({ message: expect.stringContaining("Switched to") })
     );
@@ -2759,9 +3672,9 @@ describe("palette execution surfaces", () => {
     paletteMocks.sessions = [
       paletteSession({ id: "session:local", name: "Refactor session store" }),
     ];
-    renderExecutionPalette();
+    await searchExecutionPalette(user, "refactor");
 
-    await user.click(screen.getByTestId("os-palette-session-session:local"));
+    await user.click(await screen.findByTestId("os-palette-session-session:local"));
     expect(paletteMocks.notifyUser).not.toHaveBeenCalled();
     expect(paletteMocks.jumpToSession).toHaveBeenCalledOnce();
   });

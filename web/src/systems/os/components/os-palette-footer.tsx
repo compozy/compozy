@@ -38,6 +38,8 @@ export interface OsPaletteFooterProps {
    * itself (BR-6) — and is omitted when nothing is selected to act on.
    */
   actionsChord?: string;
+  /** What → does at the end of the text, in a view that can step through one result. */
+  nextHint?: string;
   className?: string;
 }
 
@@ -54,6 +56,7 @@ export function OsPaletteFooter({
   backHint,
   hasFilters,
   actionsChord,
+  nextHint,
   className,
 }: OsPaletteFooterProps) {
   const locale = useLocale();
@@ -67,6 +70,11 @@ export function OsPaletteFooter({
     >
       <Hint keys="↑↓">{m.shell_move({}, { locale })}</Hint>
       <Hint keys="⏎">{enterHint}</Hint>
+      {nextHint === undefined ? null : (
+        <Hint keys="→" className="max-sm:hidden">
+          {nextHint}
+        </Hint>
+      )}
       {actionsChord === undefined ? null : (
         <Hint chords keys={actionsChord}>
           {m.shell_actions({}, { locale })}

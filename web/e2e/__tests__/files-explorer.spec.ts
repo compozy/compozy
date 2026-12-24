@@ -268,7 +268,7 @@ test("E2E-002: the Files dock app browses the active project and switches to a w
     const expectTabLabel = async (label: string) => {
       await appPage.keyboard.press("ControlOrMeta+K");
       const palette = appPage.getByTestId("os-command-palette");
-      await palette.getByPlaceholder("Search apps, sessions, and actions…").fill(label);
+      await palette.getByPlaceholder("Search apps, sessions, messages, and actions…").fill(label);
       await expect(palette.getByTestId(`os-palette-tab-${filesWindowID}`)).toContainText(label);
       await appPage.keyboard.press("Escape");
       await expect(palette).toBeHidden();

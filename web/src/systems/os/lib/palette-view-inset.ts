@@ -27,6 +27,27 @@ export const paletteRowClass = "mt-0.5 h-control-compact gap-2 px-3 py-0 leading
 
 export const paletteRowTwoLineClass = "mt-0.5 min-h-11 gap-2 px-3 py-1.5 leading-none first:mt-0";
 
+/** Search results: a space separates the groups, not a line. */
+export const paletteResultGroupClass =
+  "p-0 not-first:mt-4 **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pt-1 **:[[cmdk-group-heading]]:pb-2 **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-subtle";
+
+/** A group of the root that follows another one: results keep a space, the list at rest a line. */
+export function paletteRootGroupClass(searching: boolean, follows = true): string {
+  if (searching) return paletteResultGroupClass;
+  return follows ? `${paletteGroupClass} ${paletteGroupFollowClass}` : paletteGroupClass;
+}
+
+/**
+ * A result has two lines or more. The selected one is a clear neutral plate in both themes. A row
+ * of an earlier answer keeps its ink while the new one comes, so nothing flickers.
+ */
+export const paletteResultRowClass =
+  "items-start gap-3 rounded-lg px-3 py-2.5 leading-none aria-selected:bg-bar-fill data-[disabled=true]:opacity-100";
+
+/** One line that acts on the search, in the column of the results. */
+export const paletteActionRowClass =
+  "h-10 gap-3 rounded-lg px-3 py-0 text-item-title leading-none aria-selected:bg-bar-fill";
+
 /** Glyphs that sit in the open (back icon, breadcrumb, footer keys). */
 export const paletteViewLeadClass = "px-4";
 
@@ -42,3 +63,14 @@ export function paletteItemClass(twoLine = false): string {
 export function paletteRowEstimate(twoLine = false): number {
   return twoLine ? 44 : 32;
 }
+
+/** The search field in a head of 64 px. */
+export const paletteFieldClass =
+  "[&_[data-slot=command-input-group]]:h-12 [&_[data-slot=command-input-group]]:gap-3 [&_[data-slot=command-input-group]]:text-prose-h2";
+
+/** Only the results scroll: the head, the note and the footer keep their place in the frame. */
+export const paletteFrameListClass = "max-h-none min-h-0 flex-1 scroll-py-3 px-2 py-3";
+
+export const paletteFrameNoteClass = "shrink-0 border-t border-line px-5 py-3";
+
+export const paletteFrameFooterClass = "shrink-0 border-line px-5 py-3";

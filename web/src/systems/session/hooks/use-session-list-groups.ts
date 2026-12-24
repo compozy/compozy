@@ -11,7 +11,12 @@ import { alwaysOnResidentProfileIds } from "../lib/always-on-drawer-target";
 import { sessionFacetsOptions } from "../lib/session-catalog-options";
 import { computerReadFilters } from "../lib/session-list-filter";
 import type { SessionListFilters } from "../types";
-import { sessionListShelfFilters, type SessionListShelf } from "../lib/session-list-shelf";
+import {
+  sessionListSearchPopulation,
+  sessionListShelfFilters,
+  sessionListWorktree,
+  type SessionListShelf,
+} from "../lib/session-list-shelf";
 import {
   profileSessionGroups,
   projectSessionGroups,
@@ -278,11 +283,13 @@ export function sessionListFacetFilters({
     matchedWorkspaceIds.length > 0
       ? { all_workspaces: true, workspace_ids: [...matchedWorkspaceIds] }
       : sessionCatalogBreadthParams(breadthQuery(scope ?? { kind: "all" }));
+  const worktree = sessionListWorktree(worktreeId, search);
   return {
     ...breadth,
     ...(population ?? { subagents: sessionListSubagentsParam(search, shelf) }),
-    ...(worktreeId ? { worktree: worktreeId } : {}),
+    ...(worktree ? { worktree } : {}),
     ...shelfFilters,
+    ...sessionListSearchPopulation(shelf, search),
     ...(hideAutomation && !search?.trim() ? { exclude_automation: true } : {}),
     // A local Project names local workspaces: a remote read keeps its own breadth.
     ...(filterParams ? computerReadFilters(filterParams, !isRemoteComputerId(computerId)) : {}),
@@ -430,11 +437,7 @@ export function useSessionListLaterCount({
   computerId?: ComputerId;
   matchedWorkspaceIds?: readonly string[] | null;
 }): number | undefined {
-  const emptyRemoteMatch =
-    isRemoteComputerId(computerId) &&
-    scope?.kind === "project" &&
-    matchedWorkspaceIds != null &&
-    matchedWorkspaceIds.length === 0;
+  const emptyRemoteMatch = isEmptyRemoteProjectMatch(computerId, scope, matchedWorkspaceIds);
   const data = useQuery({
     ...sessionFacetsOptions(
       sessionListFacetFilters({
@@ -471,11 +474,7 @@ export function useSessionListArchivedCount({
   computerId?: ComputerId;
   matchedWorkspaceIds?: readonly string[] | null;
 }): number | undefined {
-  const emptyRemoteMatch =
-    isRemoteComputerId(computerId) &&
-    scope?.kind === "project" &&
-    matchedWorkspaceIds != null &&
-    matchedWorkspaceIds.length === 0;
+  const emptyRemoteMatch = isEmptyRemoteProjectMatch(computerId, scope, matchedWorkspaceIds);
   const count = useQuery({
     ...sessionFacetsOptions(
       sessionListFacetFilters({

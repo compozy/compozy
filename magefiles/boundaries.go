@@ -60,6 +60,12 @@ func directImportBoundaries() []directImportBoundary {
 		{"internal/providers", "internal/cli"},
 		{"internal/loop", "internal/cli"},
 		{"internal/diagnosticcontract", "internal/cli"},
+		{"internal/session", "internal/sessionsearch"},
+		{"internal/sessionsearch", "internal/session"},
+		{"internal/sessionsearch", "internal/daemon"},
+		{"internal/sessionsearch", "internal/api/httpapi"},
+		{"internal/sessionsearch", "internal/api/udsapi"},
+		{"internal/sessionsearch", "internal/cli"},
 		{"internal/providers", "internal/session"},
 		{"internal/providers", "internal/acp"},
 		{"internal/providers", "internal/api/core"},
@@ -290,6 +296,9 @@ func Boundaries(ctx context.Context) error {
 		},
 		{importer: "internal/workspaceaccess", allowed: map[string]struct{}{}},
 		{importer: "internal/mention", allowed: map[string]struct{}{}},
+		{importer: "internal/searchtext", allowed: map[string]struct{}{
+			"golang.org/x/text/unicode/norm": {},
+		}},
 		{
 			importer: "internal/dirpublish",
 			allowed: map[string]struct{}{

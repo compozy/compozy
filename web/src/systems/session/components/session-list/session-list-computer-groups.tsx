@@ -2,7 +2,7 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { Ban, TriangleAlert } from "@compozy/ui/icons";
-import { use } from "react";
+import { use, type ReactNode } from "react";
 
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { useProfileReadScope } from "@/systems/profiles";
@@ -10,11 +10,13 @@ import type { DataScope } from "@/systems/workspace";
 
 import { SessionListGroupSelectionContext } from "../../contexts/session-list-group-selection-context-value";
 import { type ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
+import { useSessionListGroupMatches } from "../../hooks/use-session-list-group-matches";
 import { usePublishSessionListGroupRows } from "../../hooks/use-session-list-group-rows";
 import { useSessionListTogetherFlatPages } from "../../hooks/use-session-list-together-flat-pages";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { SessionListComputerContext } from "../../lib/session-list-computer";
 import { computerWorkspaceBadgeIdentity } from "../../lib/session-list-computer-filter";
+import { matchedSessionListGroups } from "../../lib/session-list-group-matches";
 import type { SessionListGroupSpec } from "../../lib/session-list-groups";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
 import { togetherSourceView } from "../../lib/session-list-together-view";
@@ -39,17 +41,19 @@ import { SessionListSkeleton } from "./session-list-skeleton";
 import { SessionListThreadList } from "./session-list-thread-list";
 
 function TogetherGroupList({
-  groups,
+  groups: listedGroups,
   sources,
   emptyMessage,
   ...props
 }: GroupRowProps & {
   groups: readonly SessionListGroupSpec[];
   sources: readonly ComputerSessionsSource[];
-  emptyMessage: string | null;
+  emptyMessage: ReactNode;
 }) {
   const locale = useLocale();
   const { view } = props;
+  const { matches, settled } = useSessionListGroupMatches(listedGroups, view);
+  const groups = matchedSessionListGroups(listedGroups, matches);
   const sourcesById = new Map(sources.map(source => [source.key, source]));
   const connecting = sources.filter(source => source.read === "connecting");
   const failed = sources.flatMap(source =>
@@ -82,10 +86,8 @@ function TogetherGroupList({
           />
         );
       })}
-      {groups.length === 0 && connecting.length === 0 && failed.length === 0 && emptyMessage ? (
-        <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
-          {emptyMessage}
-        </p>
+      {groups.length === 0 && settled && connecting.length === 0 && failed.length === 0 ? (
+        <TogetherGroupsEmpty message={emptyMessage} />
       ) : null}
       <SessionListRemoteFooter
         failedComputers={failed}
@@ -97,6 +99,12 @@ function TogetherGroupList({
       />
     </div>
   );
+}
+
+function TogetherGroupsEmpty({ message }: { message: ReactNode }) {
+  // A search brings its own paragraph; a sentence is centered in the empty list.
+  if (typeof message !== "string") return message;
+  return <p className="px-3 py-8 text-center text-small-body text-muted-foreground">{message}</p>;
 }
 
 /**
@@ -135,7 +143,7 @@ function TogetherAlwaysOnReadFallbacks({
 export function SessionListTogetherProjectGroups(
   props: GroupRowProps & {
     sources: readonly ComputerSessionsSource[];
-    emptyMessage: string | null;
+    emptyMessage: ReactNode;
   }
 ) {
   const locale = useLocale();
@@ -152,7 +160,7 @@ export function SessionListTogetherProfileGroups(
   props: GroupRowProps & {
     sources: readonly ComputerSessionsSource[];
     scope: DataScope | null;
-    emptyMessage: string | null;
+    emptyMessage: ReactNode;
   }
 ) {
   const { scope, ...rest } = props;
@@ -193,7 +201,7 @@ export function SessionListTogetherFlatBody({
   sources: readonly ComputerSessionsSource[];
   scope: DataScope | null;
   selection?: SessionRowSelection;
-  emptyMessage: string | null;
+  emptyMessage: ReactNode;
 }) {
   const locale = useLocale();
 

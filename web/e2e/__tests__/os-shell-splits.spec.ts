@@ -356,7 +356,7 @@ test("Tabs-split #1658: palette Swap right trades the focused member with its ne
     await appPage.keyboard.press("ControlOrMeta+K");
     const palette = appPage.getByTestId("os-command-palette");
     await expect(palette).toBeVisible();
-    await palette.getByPlaceholder("Search apps, sessions, and actions…").fill(query);
+    await palette.getByPlaceholder("Search apps, sessions, messages, and actions…").fill(query);
     await paletteRow(palette, commandId).click();
     await expect(palette).toHaveCount(0);
   };

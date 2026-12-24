@@ -120,6 +120,7 @@ export function useOsPaletteLandingActions({
       agentName: session.agentName,
       workspaceId: session.workspaceId,
       ...(remote ? { computerId: session.computerId } : {}),
+      ...(session.find ? { find: session.find } : {}),
     });
   };
 

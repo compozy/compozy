@@ -1978,6 +1978,8 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__session_search", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
+		{id: "compozy__session_search_all", risk: toolspkg.RiskRead,
+			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__session_prompt", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__session_compact", risk: toolspkg.RiskMutating,
@@ -3705,6 +3707,7 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			t.Fatalf("Expand(sessions) error = %v", err)
 		}
 		if !slices.Contains(sessions, toolspkg.ToolIDSessionList) ||
+			!slices.Contains(sessions, toolspkg.ToolIDSessionSearchAll) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionArchive) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionUnarchive) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionPin) ||

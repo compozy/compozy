@@ -160,7 +160,7 @@ Session tools: `compozy__session_list`, `compozy__session_create`, `compozy__ses
 `compozy__session_checkpoints`, `compozy__session_rewind_preview`, `compozy__session_rewind`,
 `compozy__session_continue`, `compozy__session_fork`,
 `compozy__session_compact`, `compozy__session_status`, `compozy__session_history`,
-`compozy__session_events`, `compozy__session_describe`, `compozy__session_health`, `compozy__session_runtime_set`,
+`compozy__session_events`, `compozy__session_search`, `compozy__session_search_all`, `compozy__session_describe`, `compozy__session_health`, `compozy__session_runtime_set`,
 `compozy__session_runtime_clear`, `compozy__session_archive`,
 `compozy__session_unarchive`, `compozy__session_archive_stopped`, `compozy__session_cleanup`, `compozy__session_later`, `compozy__session_resume_later`, `compozy__session_pin`, `compozy__session_unpin`, `compozy__session_mark_seen`, `compozy__session_rename`, `compozy__session_reparent`, `compozy__session_move_to_profile`, `compozy__session_wait`,
 `compozy__session_computer_move_propose`, `compozy__session_computer_move_start`,
@@ -168,6 +168,9 @@ Session tools: `compozy__session_list`, `compozy__session_create`, `compozy__ses
 `compozy__session_computer_move_cancel`, `compozy__session_computer_move_release_checkout`,
 `compozy__session_spawn`, `compozy__session_stop`, `compozy__session_approve`,
 `compozy__session_clarify_answer`, `compozy__session_prompt_cancel`, `compozy__session_changes`.
+
+`compozy__session_search` reads one session that you know. `compozy__session_search_all` finds the session.
+Read **Find a past conversation** in `references/runtime-operations.md` for the query language and the limits.
 
 Session reads are paged. `compozy__session_events` returns the newest 50 events and
 `compozy__session_history` the newest 10 turns when `limit` is omitted or 0; an explicit `limit` is

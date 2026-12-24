@@ -348,7 +348,7 @@ func (c *daemonClient) ListArchivedWorkspaces(ctx context.Context) ([]WorkspaceR
 		ctx,
 		http.MethodGet,
 		"/api/workspaces",
-		url.Values{"archived": {toolBoolTrue}},
+		url.Values{cliArchivedKey: {toolBoolTrue}},
 		nil,
 		&response,
 	); err != nil {

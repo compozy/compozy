@@ -337,6 +337,16 @@ func (c *Client) GetSessionRecap(ctx context.Context, params GetSessionRecapPara
 	return &out, nil
 }
 
+// GetSessionSearchIndex Get the state of the text index of every session
+func (c *Client) GetSessionSearchIndex(ctx context.Context) (*SessionSearchIndexStatus, error) {
+	path := "/api/sessions/search/index"
+	var out SessionSearchIndexStatus
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetSessionStatusParams carries the path, query, and header parameters.
 type GetSessionStatusParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -433,12 +443,4 @@ func (c *Client) GetSessionTranscriptOutline(ctx context.Context, params GetSess
 		return nil, err
 	}
 	return &out, nil
-}
-
-// GetSessionUsageParams carries the path, query, and header parameters.
-type GetSessionUsageParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

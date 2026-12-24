@@ -79,6 +79,7 @@ export type {
   TranscriptMessageRole,
   TurnHistoryPayload,
   UIMessage,
+  SessionSearchIndexSummary,
 } from "./types";
 export type { SessionPromptRuntimeSnapshot } from "./contexts/session-prompt-runtime-context-value";
 export { isEditableTarget } from "./lib/editable-target";
@@ -213,10 +214,13 @@ export {
   sessionOwnerDialogState,
 } from "./lib/session-owner-resolution";
 export { fetchSessionOwner } from "./adapters/session-owner-api";
+export { consumeSessionFindSearch, requestSessionFind } from "./lib/session-find-request";
 export {
   SESSION_WORKSPACE_SWITCH_STATES,
+  takeSessionFindTarget,
   validateSessionDeepLinkSearch,
   type SessionDeepLinkSearch,
+  type SessionFindTarget,
   type SessionWorkspaceSwitchState,
 } from "./lib/session-deeplink-search";
 export {
@@ -472,6 +476,24 @@ export * from "./processes";
 export * from "./board-drawer";
 export * from "./always-on";
 export { useRemoteSessionsFanout } from "./hooks/use-remote-sessions-fanout";
+export * from "./hooks/use-linked-search-scope";
+export { useSessionSearch } from "./hooks/use-session-search";
+export { useSessionSearchCounts, type SessionSearchCount } from "./hooks/use-session-search-counts";
+export {
+  useSessionSearchPreview,
+  type SessionSearchPreviewModel,
+  type SessionSearchPreviewTarget,
+} from "./hooks/use-session-search-preview";
+export { useSessionListAgentOptions } from "./hooks/use-session-list-filter-sources";
+export * from "./components/session-search";
+export { sessionCatalogScopedFilters } from "./lib/session-catalog-scope";
+export type {
+  SessionSearchComputer,
+  SessionSearchMessageRow,
+  SessionSearchResults,
+  SessionSearchSessionRow,
+  SessionSearchTargetRow,
+} from "./hooks/use-session-search";
 export { useRootTurnSettled, type SessionTurnRoot } from "./hooks/use-root-turn-settled";
 export { markSessionDraftSent, setSessionDraftComputer } from "./lib/session-create-draft";
 export { RemoteOfflineComposerBanner } from "./components/remote-offline-composer-banner";

@@ -7,6 +7,10 @@ description: "Buscar em toda a transcrição retida da sessão"
 
 Buscar em toda a transcrição retida da sessão
 
+### Sinopse
+
+Busca na transcrição retida de uma sessão. Com --all, busca nos títulos e nas mensagens de todas as sessões e recebe apenas o texto da busca.
+
 ```
 compozy session search <id> <query> [flags]
 ```
@@ -15,13 +19,26 @@ compozy session search <id> <query> [flags]
 
 ```
   compozy session search sess_1234 lifecycle --limit 50 -o json
+
+  # Encontrar mensagens com as duas palavras, em qualquer ordem
+  compozy session search sess_1234 "flaky playwright" --match words
+
+  # Buscar em todas as sessões do projeto atual
+  compozy session search --all "flaky playwright"
 ```
 
 ### Opções
 
 ```
-  -h, --help        ajuda para search
-      --limit int   Máximo de correspondências (1 a 1000). Resultados omitidos ativam truncated (padrão 200)
+      --all                Buscar em todas as sessões. O comando recebe apenas o texto da busca
+      --all-profiles       Consultar todos os perfis e incluir os nomes dos responsáveis
+      --all-workspaces     Com --all, buscar em todos os projetos
+      --archive string     Com --all, sessões arquivadas (include|only|exclude) (padrão "include")
+  -h, --help               ajuda para search
+      --later string       Com --all, sessões em Mais tarde (include|only|exclude) (padrão "include")
+      --limit int          Máximo de correspondências (1 a 1000). Resultados omitidos ativam truncated. Com --all, resultados por grupo (1 a 50, padrão 20) (padrão 200)
+      --match string       Como comparar o texto da busca em uma sessão (literal|words) (padrão "literal")
+      --workspace string   Com --all, buscar em outro projeto (ID, nome ou caminho)
 ```
 
 ### Opções herdadas dos comandos superiores

@@ -218,6 +218,28 @@ Enforcement is per call against the effective grant, which is the declared list 
 
 The static resources shipped by one extension: skills, agents and their sidecars, Loops, automation, layouts, and MCP sidecars. Marketplace and local installs leave the kit inert; enable publishes resources owned by that extension instance, and disable removes them. The bundled `spec-cycle` extension is enabled on a fresh CompozyOS home, while later boot and update paths preserve the operator's explicit enabled or disabled state. Use **extension kit**, never **Bundle**, for this product concept.
 
+### Session search
+
+The search over the titles and the messages of every session in a scope. It has three result groups: `sessions` (title, agent, branch, or pull request), `messages` (message text), and `targets` (files and commands). Do not confuse it with **Find in session**, which searches one open session, or with `compozy__session_search`, which reads one session by ID.
+
+**UI label:** "Search sessions" for the field in the list, "Sessions", "Files and commands", and "In messages" for the groups. Copy rules are in `COPY.md` §6 "Session Search Terms".
+
+---
+
+### Search index
+
+The derived SQLite file `<global db>.search.db` with the text that session search reads. It is a copy: the session databases own the messages. Its states are `ready`, `building`, `degraded`, and `unavailable`. The CLI noun is `search-index`. Do not call it a cache, a memory, or a vector index.
+
+**UI label:** none. The app says "message search", for example "Preparing message search".
+
+---
+
+### Search filter
+
+A `key:value` word in a session search: `from:`, `project:`, `agent:`, `before:`, `after:`, `is:`, `file:`, and `cmd:`. The keys are English in every locale. The finished form in the Sessions view is a **chip**.
+
+---
+
 ### Transcript component
 
 An extension declaration under `resources.transcript.components` with full ID

@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// SessionArchiveStoppedSkip is a daemon API value.
+type SessionArchiveStoppedSkip struct {
+	RootID      string `json:"root_id"`
+	WorkspaceID string `json:"workspace_id"`
+	Title       string `json:"title"`
+	Reason      string `json:"reason"`
+}
+
 // SessionArchiveStoppedThread is a daemon API value.
 type SessionArchiveStoppedThread struct {
 	RootID      string   `json:"root_id"`

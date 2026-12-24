@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   FIND_SEED_MAX_CHARS,
   findCountLabel,
+  findMatchSegments,
+  findMatchSender,
   findMatchSpeaker,
+  findNeedles,
   findShortcutSeed,
   findSnippetSegments,
   isFindShortcut,
@@ -44,7 +47,7 @@ import type {
 // read model and interaction state for US-028).
 // Invariant: trail layout depends only on the count and the pane height and every tick keeps
 // its own hit target; the anchor is the last sent message at or above the viewport top; find
-// steps wrap, a refreshed list keeps the active match by identity and counts appended hits
+// steps wrap, a word search marks each word and a literal search only its text, a refreshed list keeps the active match by identity and counts appended hits
 // without moving anything, and a jump into unloaded history is blocked from stepping until
 // the page lands.
 // Owning layer: session navigation lib. Canonical suite: this file.
@@ -77,6 +80,39 @@ describe("find derivations", () => {
     ]);
     expect(findSnippetSegments("", "x")).toEqual([]);
     expect(findSnippetSegments("plain", "   ")).toEqual([{ match: false, text: "plain" }]);
+  });
+
+  it("Should mark each word of a word search and keep a literal search as typed", () => {
+    const apart: SessionTranscriptSearchMatch = {
+      ...match(4, "a sessão closes before the build"),
+      segments: [
+        { text: "a " },
+        { hit: true, text: "sessão" },
+        { text: " closes before the " },
+        { hit: true, text: "build" },
+      ],
+    };
+    const marked = (mode: "literal" | "words", query = "build sessao") =>
+      findMatchSegments(apart, query, mode)
+        .filter(segment => segment.match)
+        .map(segment => segment.text);
+    expect(marked("words")).toEqual(["sessão", "build"]);
+    expect(marked("literal")).toEqual([]);
+    expect(marked("literal", "the build")).toEqual(["the build"]);
+    // The conversation marks what was typed and each form that the daemon found.
+    expect(findNeedles([apart], "build sessao", "words")).toEqual(["build", "sessao", "sessão"]);
+    expect(findNeedles([apart], " the build ", "literal")).toEqual(["the build"]);
+    expect(findNeedles([apart], "", "literal")).toEqual([]);
+
+    // Without segments the words are marked where they are, and quotes keep a phrase together.
+    expect(
+      findMatchSegments(match(5, "Build the cache, then build it"), 'cache "build it"', "words")
+    ).toEqual([
+      { match: false, text: "Build the " },
+      { match: true, text: "cache" },
+      { match: false, text: ", then " },
+      { match: true, text: "build it" },
+    ]);
   });
 
   it("Should name the speaker in the reader's words and label the count for the whole session", () => {
@@ -215,6 +251,27 @@ describe("trail derivations (UT-111)", () => {
     expect(trailKeyTarget("ArrowDown", 0, 0)).toBeNull();
     expect(trailTickLabel(entry(3, "\n Ship it\nwith tests"), 2)).toBe("Message 2: Ship it");
     expect(trailTickLabel(entry(3, "  "), 2)).toBe("Message 2");
+  });
+
+  it("Should name the session that sent a match by its title alone, and nobody else", () => {
+    const sent = (sequence: number, origin: SessionTranscriptOutlineEntry["origin"]) => ({
+      ...entry(sequence),
+      origin,
+    });
+    const entries = [
+      entry(3),
+      sent(12, { kind: "operator" }),
+      sent(20, {
+        kind: "session",
+        session_id: "sess_gate",
+        agent_name: "release-captain",
+        title_at_send: "Staging merge gate",
+      }),
+      sent(41, { kind: "session", session_id: "sess_review", agent_name: "Reviewer" }),
+    ];
+    const senders = [3, 12, 20, 41, 90].map(sequence => findMatchSender(entries, sequence, "en"));
+    expect(senders).toEqual([null, null, "Staging merge gate", "Reviewer", null]);
+    expect(trailTickLabel(entries[2]!, 3)).toBe("Message 3, From Staging merge gate: ask 20");
   });
 
   it("Should name an untitled peer and keep hashed extension identities out of tick labels", () => {
@@ -408,11 +465,11 @@ describe("navigation host derivations", () => {
   });
 
   it("Should move the refresh key on fences, entry count and settling only", () => {
-    const base = { entryCount: 3, epoch: 1, generation: 2, streamTick: 0, streaming: false };
+    const base = { epoch: 1, generation: 2, newestSequence: 103, streamTick: 0, streaming: false };
     const settled = navigationRefreshKey(base);
     expect(navigationRefreshKey(base)).toBe(settled);
     expect(navigationRefreshKey({ ...base, generation: 3 })).not.toBe(settled);
-    expect(navigationRefreshKey({ ...base, entryCount: 4 })).not.toBe(settled);
+    expect(navigationRefreshKey({ ...base, newestSequence: 104 })).not.toBe(settled);
     const live = navigationRefreshKey({ ...base, streaming: true });
     expect(live).not.toBe(settled);
     expect(navigationRefreshKey({ ...base, streaming: true })).toBe(live);

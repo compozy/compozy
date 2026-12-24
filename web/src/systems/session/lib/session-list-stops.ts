@@ -19,6 +19,17 @@ export function sessionListStops(root: ParentNode): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(STOP_SELECTOR));
 }
 
+const RESULT_SELECTOR = '[data-session-list-scroll] [data-sidebar-stop="session"]';
+
+/** The session rows under the list's own scroller: results, never a header or the toolbar. */
+export function sessionListResults(root: ParentNode): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(RESULT_SELECTOR));
+}
+
+export function firstSessionListResult(root: ParentNode): HTMLElement | null {
+  return root.querySelector<HTMLElement>(RESULT_SELECTOR);
+}
+
 export function sessionListStopKind(stop: HTMLElement): SessionListStopKind | null {
   const kind = stop.dataset.sidebarStop;
   return kind === "project-folder" || kind === "group" || kind === "folder" || kind === "session"

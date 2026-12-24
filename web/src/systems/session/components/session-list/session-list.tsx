@@ -1,17 +1,16 @@
-import { type Locale } from "@compozy/i18n";
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { hasMultipleLabelSections } from "../../lib/session-list-label-occurrence";
 import { useSelector } from "@xstate/store-react";
 import { type ReactNode } from "react";
 
-import { SearchInput } from "@compozy/ui";
-
 import { useWorktreeScopeId } from "@/hooks/use-window-scope";
 import { useComputers } from "@/systems/computers";
 
 import { SessionListExcludedRowKeysContext } from "../../contexts/session-list-excluded-row-keys-context";
 import { SessionLabelGroupsContext } from "../../contexts/session-label-groups-context-value";
+import { SessionListMessageStatusContext } from "../../contexts/session-list-message-status-context-value";
 import { SessionMenuOpenContext } from "../../contexts/session-menu-open-context-value";
 import { sourceCatalogKey } from "../../lib/session-labels-model";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
@@ -30,6 +29,8 @@ import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
 import { sessionListPinnedToggleCount } from "../../lib/session-list-pinned";
 import { getSessionListNewFolderMultiComputerNote } from "../../lib/session-list-view-helpers";
 import { SessionListLookContext } from "../../lib/session-list-look";
+import { onSessionListResultKey } from "../../lib/session-list-result-keys";
+import { sessionListSearchesShelf } from "../../lib/session-list-shelf";
 import { sessionThreadFolds } from "../../lib/session-sidebar-scope";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import type { SessionListTarget, SessionPayload } from "../../types";
@@ -40,7 +41,10 @@ import { SessionListFilterChipsRow } from "./session-list-filter";
 import { SessionListFooter, SessionListMain } from "./session-list-main";
 import { filterMatchesNothing, listComputerCounts } from "./session-list-computer-counts";
 import { SessionListMissingMains } from "./session-list-missing-mains";
+import { SessionListSearchNotes, SessionListSearchTail } from "./session-list-messages";
 import { SessionListPriorityTabs } from "./session-list-needs-you";
+import { SessionListSearchAll, SessionListSearchField } from "./session-list-search";
+import { SessionListShownRowsProvider } from "./session-list-shown-rows-provider";
 import {
   SessionListOfflineNotice,
   SessionListScopeRemovedNotice,
@@ -168,11 +172,13 @@ export function SessionList(props: SessionListProps) {
   const needsComputers = (canRead && enabledComputers.length > 0) || windowComputerScope !== "all";
   return (
     <SessionListModelProvider>
-      {needsComputers ? (
-        <SessionListWithComputers {...props} />
-      ) : (
-        <SessionListCore {...props} multi={null} />
-      )}
+      <SessionListShownRowsProvider>
+        {needsComputers ? (
+          <SessionListWithComputers {...props} />
+        ) : (
+          <SessionListCore {...props} multi={null} />
+        )}
+      </SessionListShownRowsProvider>
     </SessionListModelProvider>
   );
 }
@@ -213,12 +219,14 @@ function SessionListCore({
   const {
     activeSearch,
     listed,
+    messages,
     normalizedFilter,
     projectFolderDialog,
-    setFilter,
+    searchInputRef,
     setProjectFolderDialog,
+    setSearch,
     threads,
-  } = useSessionListSearch(view, sessions, revealedSession);
+  } = useSessionListSearch(view, sessions, revealedSession, multi);
   const projectLayout = view.projectFolders?.layout;
   const grouped = view.groupBy !== "none";
   // The read the Pinned rows, the toolbar count and the header count all share: every computer's
@@ -268,6 +276,13 @@ function SessionListCore({
       view={view}
     />
   );
+  const searchTail = (
+    <SessionListSearchTail onSelectSession={onSelectSession} search={messages}>
+      {sessionListSearchesShelf(view.shelf, activeSearch) ? (
+        <SessionListSearchAll inputRef={searchInputRef} setShelf={view.setShelf} />
+      ) : null}
+    </SessionListSearchTail>
+  );
   const folders = useSessionListFolderLayout(view, threads, filtering);
   const { layout } = folders;
   const { bulk, groupSelection, subagentActions } = useSessionListSelection({
@@ -307,13 +322,25 @@ function SessionListCore({
     <SessionLabelGroupsContext value={labelGroupsLookup}>
       <SessionMenuOpenContext value={onSelectSession}>
         <SessionListLookContext
-          value={{ archive: view.shelf === "archive", filtering: view.filtering }}
+          value={{
+            archive: view.shelf === "archive",
+            later: view.shelf === "later",
+            filtering: view.filtering,
+          }}
         >
           <SessionListSubagentActionsHost actions={subagentActions}>
             <div
               className="@container/sessions flex min-h-0 flex-1 flex-col"
               data-testid={`${testIdPrefix}-content`}
-              onKeyDown={bulk.onKeyDown}
+              onKeyDown={event => {
+                onSessionListResultKey(event, {
+                  searching: filtering,
+                  selecting: bulk.active,
+                  field: searchInputRef.current,
+                  clear: () => setSearch(""),
+                });
+                bulk.onKeyDown(event);
+              }}
               ref={contentRef}
             >
               <span role="status" aria-live="polite" className="sr-only">
@@ -338,15 +365,14 @@ function SessionListCore({
                 {...toolbarNewFolder}
                 testIdPrefix={testIdPrefix}
               />
-              <div className="px-3 pb-1.5">
-                <SearchInput
-                  value={activeSearch}
-                  onChange={view.setSearch ?? setFilter}
-                  placeholder={m.session_sidebar_filter_sessions({}, { locale })}
-                  aria-label={m.session_sidebar_filter_sessions_2({}, { locale })}
-                  containerClassName="min-w-0"
-                />
-              </div>
+              <SessionListSearchField
+                contentRef={contentRef}
+                inputRef={searchInputRef}
+                onChange={setSearch}
+                value={activeSearch}
+                view={view}
+              />
+              <SessionListSearchNotes search={messages} />
               <SessionListFilterChipsRow testIdPrefix={testIdPrefix} view={view} />
               {scopeNotice ?? resolveScopeNotice(multi, testIdPrefix)}
               <SessionListMissingMains
@@ -359,33 +385,36 @@ function SessionListCore({
               />
               <SessionListStatus disconnected={disconnected} view={view} />
               <SessionListExcludedRowKeysContext value={excludedBodyRowKeys}>
-                <SessionListMain
-                  body={{
-                    bulk,
-                    collapsedThreads,
-                    currentSessionId,
-                    filtering,
-                    folders,
-                    groupSelection,
-                    normalizedFilter,
-                    onNewSession,
-                    onProjectFolderDialog: setProjectFolderDialog,
-                    onSelectSession,
-                    onThreadBranchChange,
-                    pinnedSection,
-                    sessionActions,
-                    subagentThreads,
-                    testIdPrefix,
-                    threads,
-                    view,
-                  }}
-                  computers={{ isRemoteOrMulti, scopedRemoteSource, computersLayout }}
-                  filterMatchesNothing={facetsMatchNothing}
-                  multi={multi}
-                  onOpenComputerDetails={onOpenComputerDetails}
-                  projectFolderDialog={projectFolderDialog}
-                  search={activeSearch}
-                />
+                <SessionListMessageStatusContext value={messages.status}>
+                  <SessionListMain
+                    body={{
+                      bulk,
+                      collapsedThreads,
+                      currentSessionId,
+                      filtering,
+                      folders,
+                      groupSelection,
+                      normalizedFilter,
+                      onNewSession,
+                      onProjectFolderDialog: setProjectFolderDialog,
+                      onSelectSession,
+                      onThreadBranchChange,
+                      pinnedSection,
+                      searchAll: searchTail,
+                      sessionActions,
+                      subagentThreads,
+                      testIdPrefix,
+                      threads,
+                      view,
+                    }}
+                    computers={{ isRemoteOrMulti, scopedRemoteSource, computersLayout }}
+                    filterMatchesNothing={facetsMatchNothing}
+                    multi={multi}
+                    onOpenComputerDetails={onOpenComputerDetails}
+                    projectFolderDialog={projectFolderDialog}
+                    search={activeSearch}
+                  />
+                </SessionListMessageStatusContext>
               </SessionListExcludedRowKeysContext>
               <SessionListLocalDialogs
                 folders={folders}

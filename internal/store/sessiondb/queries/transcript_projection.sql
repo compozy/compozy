@@ -179,7 +179,7 @@ JOIN transcript_entries AS e ON e.entry_key = recent.entry_key
 ORDER BY e.start_sequence DESC;
 
 -- name: ListTranscriptSearchCandidates :many
-SELECT entry_key, part_count, complete, message_json, start_sequence, turn_id
+SELECT entry_key, kind, part_count, complete, message_json, start_sequence, turn_id
 FROM transcript_entries
 WHERE message_json IS NOT NULL AND start_sequence > sqlc.arg(after_sequence)
 ORDER BY start_sequence ASC
@@ -318,3 +318,24 @@ SELECT CAST(json_extract(part.value, '$.toolCallId') AS TEXT) AS call_id,
 FROM transcript_entries AS e, json_each(e.message_json, '$.parts') AS part
 WHERE e.entry_key = sqlc.arg(entry_key) AND e.part_count = 0
   AND json_extract(part.value, '$.toolOutcome') IS NOT NULL;
+
+-- name: LastTranscriptUpdate :one
+SELECT CAST(COALESCE(MAX(updated_sequence), 0) AS INTEGER) AS last_sequence FROM transcript_entries;
+
+-- name: ListFinishedTranscriptEntries :many
+-- Whole groups keep an updated_sequence that several entries share on one page.
+SELECT e.entry_key, e.kind, e.part_count, e.start_sequence, e.updated_sequence,
+       CAST(COALESCE((
+           SELECT v.timestamp FROM events AS v WHERE v.sequence <= e.start_sequence
+           ORDER BY v.sequence DESC LIMIT 1
+       ), '') AS TEXT) AS at
+FROM transcript_entries AS e
+WHERE e.complete = 1 AND e.kind IN ('user', 'assistant')
+  AND e.updated_sequence IN (
+    SELECT DISTINCT c.updated_sequence
+    FROM transcript_entries AS c
+    WHERE c.complete = 1 AND c.kind IN ('user', 'assistant') AND c.updated_sequence > sqlc.arg(after_sequence)
+    ORDER BY c.updated_sequence ASC
+    LIMIT sqlc.arg(sequence_limit)
+  )
+ORDER BY e.updated_sequence ASC, e.start_sequence ASC;

@@ -75,6 +75,7 @@ type daemonNativeToolsDeps struct {
 	Registry                func() toolspkg.Registry
 	CmdPalette              func() cmdpalette.Registry
 	SessionPanels           func() *sessionpanel.Service
+	SessionSearch           func() core.SessionSearchIndexService
 	ToolArtifacts           toolspkg.ToolArtifactStore
 	Config                  compozyconfig.Config
 	Skills                  daemonNativeSkillsRegistry

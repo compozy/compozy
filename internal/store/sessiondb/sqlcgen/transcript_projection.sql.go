@@ -276,6 +276,17 @@ func (q *Queries) LastReplyRevision(ctx context.Context, whitespace string) (int
 	return sequence, err
 }
 
+const lastTranscriptUpdate = `-- name: LastTranscriptUpdate :one
+SELECT CAST(COALESCE(MAX(updated_sequence), 0) AS INTEGER) AS last_sequence FROM transcript_entries
+`
+
+func (q *Queries) LastTranscriptUpdate(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, lastTranscriptUpdate)
+	var last_sequence int64
+	err := row.Scan(&last_sequence)
+	return last_sequence, err
+}
+
 const listEventsForTranscriptEntry = `-- name: ListEventsForTranscriptEntry :many
 SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp, content_encoding
 FROM events
@@ -369,6 +380,69 @@ func (q *Queries) ListEventsForTranscriptEntryAfter(ctx context.Context, arg Lis
 			&i.Content,
 			&i.Archived,
 			&i.Timestamp,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFinishedTranscriptEntries = `-- name: ListFinishedTranscriptEntries :many
+SELECT e.entry_key, e.kind, e.part_count, e.start_sequence, e.updated_sequence,
+       CAST(COALESCE((
+           SELECT v.timestamp FROM events AS v WHERE v.sequence <= e.start_sequence
+           ORDER BY v.sequence DESC LIMIT 1
+       ), '') AS TEXT) AS at
+FROM transcript_entries AS e
+WHERE e.complete = 1 AND e.kind IN ('user', 'assistant')
+  AND e.updated_sequence IN (
+    SELECT DISTINCT c.updated_sequence
+    FROM transcript_entries AS c
+    WHERE c.complete = 1 AND c.kind IN ('user', 'assistant') AND c.updated_sequence > ?1
+    ORDER BY c.updated_sequence ASC
+    LIMIT ?2
+  )
+ORDER BY e.updated_sequence ASC, e.start_sequence ASC
+`
+
+type ListFinishedTranscriptEntriesParams struct {
+	AfterSequence int64 `json:"after_sequence"`
+	SequenceLimit int64 `json:"sequence_limit"`
+}
+
+type ListFinishedTranscriptEntriesRow struct {
+	EntryKey        string `json:"entry_key"`
+	Kind            string `json:"kind"`
+	PartCount       int64  `json:"part_count"`
+	StartSequence   int64  `json:"start_sequence"`
+	UpdatedSequence int64  `json:"updated_sequence"`
+	At              string `json:"at"`
+}
+
+// Whole groups keep an updated_sequence that several entries share on one page.
+func (q *Queries) ListFinishedTranscriptEntries(ctx context.Context, arg ListFinishedTranscriptEntriesParams) ([]ListFinishedTranscriptEntriesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFinishedTranscriptEntries, arg.AfterSequence, arg.SequenceLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFinishedTranscriptEntriesRow{}
+	for rows.Next() {
+		var i ListFinishedTranscriptEntriesRow
+		if err := rows.Scan(
+			&i.EntryKey,
+			&i.Kind,
+			&i.PartCount,
+			&i.StartSequence,
+			&i.UpdatedSequence,
+			&i.At,
 		); err != nil {
 			return nil, err
 		}
@@ -1031,7 +1105,7 @@ func (q *Queries) ListTranscriptOutlineCandidates(ctx context.Context, arg ListT
 }
 
 const listTranscriptSearchCandidates = `-- name: ListTranscriptSearchCandidates :many
-SELECT entry_key, part_count, complete, message_json, start_sequence, turn_id
+SELECT entry_key, kind, part_count, complete, message_json, start_sequence, turn_id
 FROM transcript_entries
 WHERE message_json IS NOT NULL AND start_sequence > ?1
 ORDER BY start_sequence ASC
@@ -1045,6 +1119,7 @@ type ListTranscriptSearchCandidatesParams struct {
 
 type ListTranscriptSearchCandidatesRow struct {
 	EntryKey      string         `json:"entry_key"`
+	Kind          string         `json:"kind"`
 	PartCount     int64          `json:"part_count"`
 	Complete      int64          `json:"complete"`
 	MessageJson   sql.NullString `json:"message_json"`
@@ -1063,6 +1138,7 @@ func (q *Queries) ListTranscriptSearchCandidates(ctx context.Context, arg ListTr
 		var i ListTranscriptSearchCandidatesRow
 		if err := rows.Scan(
 			&i.EntryKey,
+			&i.Kind,
 			&i.PartCount,
 			&i.Complete,
 			&i.MessageJson,

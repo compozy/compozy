@@ -6,6 +6,7 @@ import { useActiveWorkspace } from "@/systems/workspace";
 import { clearSessionConversation, repairSession } from "../adapters/session-api";
 import { sessionKeys } from "../lib/query-keys";
 import { invalidateSessionMutationQueries } from "../lib/session-query-invalidation";
+import { withdrawSessionSearches } from "../lib/session-search-removal";
 import type { SessionPayload, SessionRepairQuery } from "../types";
 import {
   requireWorkspace,
@@ -83,6 +84,7 @@ export function useClearSessionConversation(options: UseSessionWorkspaceOptions 
       queryClient.setQueryData(sessionKeys.history(errorWorkspaceId, id), snapshot.history);
     },
     onSuccess: (session, id) => {
+      withdrawSessionSearches(queryClient);
       const targetWorkspaceId = requireWorkspace(session.workspace_id, locale);
       queryClient.setQueryData(sessionKeys.detail(targetWorkspaceId, id), session);
       queryClient.setQueryData(sessionKeys.transcript(targetWorkspaceId, id), {

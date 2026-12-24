@@ -61,6 +61,7 @@ var builtinToolsets = []toolspkg.Toolset{
 		ID: toolspkg.ToolsetIDSessions,
 		Tools: []string{
 			toolspkg.ToolIDSessionList.String(),
+			toolspkg.ToolIDSessionSearchAll.String(),
 			toolspkg.ToolIDSessionArchive.String(),
 			toolspkg.ToolIDSessionUnarchive.String(),
 			toolspkg.ToolIDSessionArchiveStopped.String(),

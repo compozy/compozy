@@ -23,6 +23,7 @@ import {
   type SessionListFilterState,
 } from "./session-list-filter";
 import type { SessionListPair } from "./session-list-groups";
+import { localMessageScopes } from "./session-list-message-scopes";
 import { availableSessionListGroupBys, type SessionListGroupBy } from "./session-list-preferences";
 import {
   awaitingReads,
@@ -214,6 +215,17 @@ export function buildSessionListViewModel(
     setFoldAll: sidebar.setFoldAll,
     openThreadIds: sidebar.openThreadIds,
     groupFilters,
+    // A linked computer's own view is one section of a list, and the list searches once for all.
+    messageScopes: remote
+      ? undefined
+      : localMessageScopes({
+          scope,
+          lens: profile.params,
+          shelf: sidebar.shelf,
+          filters: groupFilters,
+          labelView: labels.labelState.view,
+          labelSources: labels.labelSources,
+        }),
     aggregate,
     scopeLabel: remote ? null : profile.scopeLabel,
     focusedWorkspaceId: scope ? workspaceSelectorOrAll(scope) : null,

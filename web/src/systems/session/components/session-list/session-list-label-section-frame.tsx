@@ -480,6 +480,7 @@ export function OfflineLabelSectionList({
           );
         })
       )}
+      {props.searchAll}
     </div>
   );
 }

@@ -27,7 +27,37 @@ func (c *daemonClient) SearchSessionTranscript(
 		return result, err
 	}
 	values := url.Values{"q": {query.Query}, listLimitField: {strconv.Itoa(query.Limit)}}
+	if query.Match != transcript.SearchMatchLiteral {
+		values.Set(sessionSearchMatchFlag, string(query.Match))
+	}
 	err = c.doJSON(ctx, http.MethodGet, path, values, nil, &result)
+	return result, err
+}
+
+// SessionSearchAllQuery selects the sessions and the words of a search across sessions.
+type SessionSearchAllQuery struct {
+	Text string
+	// Workspace is empty for a search of every project.
+	Workspace string
+	Archive   string
+	Later     string
+	Limit     int
+}
+
+// SearchSessions searches the titles and the messages of every readable session.
+func (c *daemonClient) SearchSessions(
+	ctx context.Context,
+	query SessionSearchAllQuery,
+) (contract.SessionSearchResponse, error) {
+	var result contract.SessionSearchResponse
+	values := url.Values{"q": {query.Text}, listLimitField: {strconv.Itoa(query.Limit)}}
+	if query.Workspace == "" {
+		values.Set("all_workspaces", toolBoolTrue)
+	}
+	setTrimmedValue(values, cliWorkspaceIDKey, query.Workspace)
+	setTrimmedValue(values, sessionSearchArchiveFlag, query.Archive)
+	setTrimmedValue(values, sessionSearchLaterFlag, query.Later)
+	err := c.doJSON(ctx, http.MethodGet, "/api/sessions/search", values, nil, &result)
 	return result, err
 }
 
