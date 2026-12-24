@@ -142,8 +142,7 @@ func (c *ContentConversion) open(ctx context.Context, lease *FamilyLease) (*sql.
 		return nil, err
 	}
 	// dynamic-sql: connection PRAGMAs are outside sqlc's schema query model.
-	// Each Step ends with a checkpoint, so an automatic one only writes the same pages more often.
-	pragma := fmt.Sprintf("PRAGMA busy_timeout = %d; PRAGMA wal_autocheckpoint = 0", conversionBusyWait.Milliseconds())
+	pragma := fmt.Sprintf("PRAGMA busy_timeout = %d", conversionBusyWait.Milliseconds())
 	if _, err := db.ExecContext(ctx, pragma); err != nil {
 		return nil, errors.Join(fmt.Errorf("store: configure session content conversion: %w", err), db.Close())
 	}
