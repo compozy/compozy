@@ -131,10 +131,10 @@ func window(text string, hits []span, limit int) (start, end int) {
 	}
 	end = stepForward(text, start, limit)
 	start = stepBack(text, start, limit-utf8.RuneCountInString(text[start:end]))
-	for start < end && continues(text[start:]) {
+	for start < end && splitsCharacter(text, start) {
 		start = stepForward(text, start, 1)
 	}
-	for start < end && end < len(text) && continues(text[end:]) {
+	for start < end && end < len(text) && splitsCharacter(text, end) {
 		end = stepBack(text, end, 1)
 	}
 	return start, end

@@ -211,6 +211,7 @@ func TestSegments(t *testing.T) {
 		{name: "Should cut around a match at the end", text: before + "playwright", query: "playwright", wantHit: true},
 		{name: "Should cut around a match at the start", text: "playwright" + after, query: "playwright", wantHit: true},
 		{name: "Should cut from the start without a match", text: before, query: "playwright"},
+		{name: "Should not cut a flag in half", text: "x" + strings.Repeat("🇧🇷", 40), query: "playwright"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -226,6 +227,10 @@ func TestSegments(t *testing.T) {
 			}
 			if continues(joined) {
 				t.Fatalf("cut %q starts with a mark", joined)
+			}
+			if flags := strings.Count(joined, "🇧🇷"); strings.ContainsFunc(joined, isRegionalIndicator) &&
+				joined != "x"+strings.Repeat("🇧🇷", flags) {
+				t.Fatalf("cut %q has a half of a flag", joined)
 			}
 			hit := slices.ContainsFunc(got, func(segment Segment) bool {
 				return segment.Hit && strings.EqualFold(segment.Text, tc.query)
@@ -294,6 +299,20 @@ func TestSnippet(t *testing.T) {
 			want: "flaky x…", wantHits: []string{"flaky"},
 		},
 		{
+			name:  "Should not split a flag at the end",
+			text:  "flaky " + strings.Repeat("x", 153) + "🇧🇷 end",
+			query: "flaky", limit: 160, want: "flaky " + strings.Repeat("x", 153) + "…", wantHits: []string{"flaky"},
+		},
+		{
+			name: "Should keep a complete flag before a flag that does not fit", text: "flaky 🇧🇷🇺🇸", query: "flaky",
+			limit: 9, want: "flaky 🇧🇷…", wantHits: []string{"flaky"},
+		},
+		{
+			name: "Should not split a flag at the start",
+			text: strings.Repeat("y", 9) + "🇧🇷" + strings.Repeat("x", 17) + "flaky", query: "flaky", limit: 160,
+			want: "…" + strings.Repeat("x", 17) + "flaky", wantHits: []string{"flaky"},
+		},
+		{
 			name: "Should give the space of the lead to a long match", text: "aaaa bbbb playwright cccc", query: "playwright",
 			limit: 12, want: "…playwright c…", wantHits: []string{"playwright"},
 		},
@@ -316,6 +335,19 @@ func TestSnippet(t *testing.T) {
 		{
 			name: "Should remove backticks and bold marks", text: "**Run** `make gate` for a_b and *.go", query: "gate",
 			limit: 160, want: "Run make gate for a_b and *.go", wantHits: []string{"gate"},
+		},
+		{
+			name: "Should keep a path pattern", text: "src/**/x", query: "src", limit: 160,
+			want: "src/**/x", wantHits: []string{"src"},
+		},
+		{
+			name:  "Should keep path patterns beside bold text",
+			text:  "**Only** `src/**`, lib/** and **/*.go (**not** **a/**/b**)",
+			query: "only", limit: 160, want: "Only src/**, lib/** and **/*.go (not a/**/b)", wantHits: []string{"Only"},
+		},
+		{
+			name: "Should remove bold marks around a path", text: "**src/** and **/etc/hosts** and **a**/**b**",
+			query: "hosts", limit: 160, want: "src/ and /etc/hosts and a/b", wantHits: []string{"hosts"},
 		},
 		{
 			name: "Should count the lead without the marks", text: "`a` `b` `c` `d` `e` flaky", query: "flaky",

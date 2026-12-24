@@ -12,10 +12,8 @@ const (
 	// snippetLead is the number of characters before the first match. A row shows only the start of a
 	// snippet, so a longer lead hides the match.
 	snippetLead = 18
+	strongMark  = "**"
 )
-
-// markdownMarks leaves out a single * and _, which are frequent in code and in file names.
-var markdownMarks = strings.NewReplacer("`", "", "**", "")
 
 // Matches reports that text has every term. No term gives no match.
 func Matches(text string, terms []Term) bool {
@@ -64,7 +62,7 @@ func snippetLine(text string, terms []Term) string {
 	// A term with an asterisk can match a part of a ** mark.
 	searched := func(term Term) bool { return strings.ContainsAny(term.Text, "`*") }
 	if !slices.ContainsFunc(terms, searched) {
-		text = markdownMarks.Replace(text)
+		text = withoutMarkdown(text)
 	}
 	return strings.TrimSpace(strings.Map(func(char rune) rune {
 		if char == '\n' || char == '\r' || char == '\t' {
@@ -72,6 +70,62 @@ func snippetLine(text string, terms []Term) string {
 		}
 		return char
 	}, text))
+}
+
+// withoutMarkdown removes backticks and strong marks. It keeps a single * and _, which are frequent in code
+// and in file names, and the ** of a path pattern.
+func withoutMarkdown(text string) string {
+	text = strings.ReplaceAll(text, "`", "")
+	var clean strings.Builder
+	at := 0
+	for _, mark := range strongMarks(text) {
+		clean.WriteString(text[at:mark])
+		at = mark + len(strongMark)
+	}
+	clean.WriteString(text[at:])
+	return clean.String()
+}
+
+// strongMarks returns the offset of each ** that is not a part of a path pattern, such as src/**/x. A **
+// beside a slash is a strong mark only when its other mark is not beside a slash, as in **src/**.
+func strongMarks(text string) []int {
+	var marks []int
+	open, openInPath := -1, false
+	for at := 0; ; at += len(strongMark) {
+		next := strings.Index(text[at:], strongMark)
+		if next < 0 {
+			break
+		}
+		at += next
+		before, _ := utf8.DecodeLastRuneInString(text[:at])
+		after, _ := utf8.DecodeRuneInString(text[at+len(strongMark):])
+		if before == '/' && after == '/' {
+			continue
+		}
+		inPath := before == '/' || after == '/'
+		if !inPath {
+			marks = append(marks, at)
+		}
+		closes := open >= 0 && !unicode.IsSpace(before)
+		if openInPath && (inPath || unicode.IsLetter(after) || unicode.IsDigit(after)) {
+			closes = false
+		}
+		if closes {
+			if inPath {
+				marks = append(marks, at)
+			}
+			if openInPath {
+				marks = append(marks, open)
+			}
+			open = -1
+			continue
+		}
+		if !unicode.IsSpace(after) {
+			open, openInPath = at, inPath
+		}
+	}
+	slices.Sort(marks)
+	return marks
 }
 
 // cutLead keeps at most count characters at the end of lead, and starts them at a word when it can.
@@ -115,7 +169,29 @@ func cutEnd(segments []Segment, limit int) ([]Segment, bool) {
 func splitsCharacter(text string, at int) bool {
 	next, _ := utf8.DecodeRuneInString(text[at:])
 	skinTone := next >= '\U0001F3FB' && next <= '\U0001F3FF'
-	return skinTone || continues(text[at:]) || strings.HasSuffix(text[:at], string(zeroWidthJoiner))
+	return skinTone || continues(text[at:]) || strings.HasSuffix(text[:at], string(zeroWidthJoiner)) ||
+		splitsFlag(text, at)
+}
+
+// splitsFlag reports that a cut at the offset separates the two regional indicators of one flag.
+func splitsFlag(text string, at int) bool {
+	if next, _ := utf8.DecodeRuneInString(text[at:]); !isRegionalIndicator(next) {
+		return false
+	}
+	split := false
+	for at > 0 {
+		char, size := utf8.DecodeLastRuneInString(text[:at])
+		if !isRegionalIndicator(char) {
+			break
+		}
+		at -= size
+		split = !split
+	}
+	return split
+}
+
+func isRegionalIndicator(char rune) bool {
+	return char >= '\U0001F1E6' && char <= '\U0001F1FF'
 }
 
 func join(segments []Segment) string {
