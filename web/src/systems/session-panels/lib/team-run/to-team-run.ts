@@ -221,7 +221,7 @@ function wireOverview(
     timeSplit: wireTimeSplit(blocks),
     waits: wireWaits(blocks),
     images: wireImages(blocks),
-    tokens: wireTokens(blocks),
+    ...wireTokens(blocks),
     askSessions: wireAskSessions(blocks),
   };
 }

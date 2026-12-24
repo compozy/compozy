@@ -18,10 +18,12 @@ export interface TokensViewProps {
   run: TeamRun;
   model: ActivityModel;
   rows: readonly TeamTokenRow[];
+  /** The program sent only a part of its rows. The rows of an earlier moment come from the turns. */
+  cut?: boolean;
 }
 
 /** Where the tokens went until the moment. */
-export function TokensView({ run, model, rows }: TokensViewProps) {
+export function TokensView({ run, model, rows, cut = false }: TokensViewProps) {
   const locale = useLocale();
   if (rows.length === 0) {
     return (
@@ -30,8 +32,16 @@ export function TokensView({ run, model, rows }: TokensViewProps) {
       </p>
     );
   }
-  const live = model.moment.live && run.state === "open";
-  return <RunTokens height={HEIGHT_PX} live={live} rows={rows} run={run} />;
+  const { live } = model.moment;
+  return (
+    <RunTokens
+      cut={live && cut}
+      height={HEIGHT_PX}
+      live={live && run.state === "open"}
+      rows={rows}
+      run={run}
+    />
+  );
 }
 
 export interface TokenRankingProps extends Pick<TokensViewProps, "model" | "rows"> {

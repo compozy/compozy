@@ -40,12 +40,14 @@ function outcomeOf(run: TeamRun, row: TeamTokenRow): TokenOutcome {
 export interface RunTokensProps {
   run: TeamRun;
   rows: readonly TeamTokenRow[];
+  /** The run has more rows than these. */
+  cut?: boolean;
   live?: boolean;
   height?: number;
 }
 
 /** Where the tokens went: from the group, through the model, to the work they paid for. */
-export function RunTokens({ run, rows, live = false, height }: RunTokensProps) {
+export function RunTokens({ run, rows, cut = false, live = false, height }: RunTokensProps) {
   const locale = useLocale();
   const providers = new Map<string, string | undefined>();
   for (const row of rows) {
@@ -63,6 +65,7 @@ export function RunTokens({ run, rows, live = false, height }: RunTokensProps) {
         uses: row.tokens === undefined ? null : [{ model: modelOf(row), tokens: row.tokens }],
       }))}
       height={height}
+      incomplete={cut}
       live={live}
       models={[
         ...[...providers].map(([model, provider], index) => ({

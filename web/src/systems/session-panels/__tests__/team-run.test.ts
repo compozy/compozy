@@ -214,6 +214,21 @@ describe("team run selector", () => {
     ]);
   });
 
+  it("Should tell both token views that the program sent only the first rows", () => {
+    const cut = (tree: PanelTree) => {
+      for (const tab of tree.tabs ?? []) {
+        for (const block of tab.blocks) if (block.role === "tokens") block.truncated = true;
+      }
+      return runOf(tree);
+    };
+    const active = () => teamTree({ blocks: { activity: sentActivity() } });
+
+    expect(cut(active()).activity?.tokensCut).toBe(true);
+    expect(cut(sentRun({ finished: true })).overview?.tokensCut).toBe(true);
+    expect(runOf(active()).activity?.tokensCut).toBeUndefined();
+    expect(runOf(sentRun({ finished: true })).overview?.tokensCut).toBeUndefined();
+  });
+
   it("Should offer the complete detail of a left item only to a host that can load it", () => {
     const tree = teamTree({
       header: { state: { code: "finished", word: "Finished", tone: "success" } },
