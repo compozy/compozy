@@ -128,8 +128,13 @@ func memberHistory(
 	ctx context.Context, db *swarmStore, r *statusResult, name string,
 ) (blocks []contracts.PanelBlock, err error) {
 	page, err := readPanelMessages(ctx, db, r.SwarmID, panelMessageQuery{
-		locale: r.locale, filters: []string{memberFilterPrefix + name}, limit: memberMessages, flat: true,
-		textLimit: memberMessageBytes, budget: memberHistoryBytes,
+		locale:    r.locale,
+		filters:   []string{memberFilterPrefix + name},
+		limit:     memberMessages,
+		flat:      true,
+		authored:  true,
+		textLimit: memberMessageBytes,
+		budget:    memberHistoryBytes,
 	})
 	if err != nil {
 		return nil, err
