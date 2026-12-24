@@ -9,6 +9,67 @@ import (
 	"strings"
 )
 
+// ReadLoopExecutionResult Read one exact byte page of a Loop execution result
+func (c *Client) ReadLoopExecutionResult(ctx context.Context, params ReadLoopExecutionResultParams) (*ResultPage, error) {
+	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}/result"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
+	path = strings.ReplaceAll(path, "{execution_id}", url.PathEscape(params.ExecutionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if params.Offset != nil {
+		query.Set("offset", strconv.FormatInt(*params.Offset, 10))
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ResultPage
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReadSessionAttachmentBytesParams carries the path, query, and header parameters.
+type ReadSessionAttachmentBytesParams struct {
+	WorkspaceID  string  `url:"workspace_id"`
+	SessionID    string  `url:"session_id"`
+	AttachmentID string  `url:"attachment_id"`
+	Profile      *string `url:"profile"`
+	AllProfiles  *bool   `url:"all_profiles"`
+}
+
+// ReadSessionAttachmentBytes Read session attachment bytes
+func (c *Client) ReadSessionAttachmentBytes(ctx context.Context, params ReadSessionAttachmentBytesParams) (*[]byte, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/attachments/{attachment_id}/bytes"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{attachment_id}", url.PathEscape(params.AttachmentID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "*/*"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ReadSessionFileBytesParams carries the path, query, and header parameters.
 type ReadSessionFileBytesParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -273,6 +334,16 @@ func (c *Client) ReadWorktreeFileBytes(ctx context.Context, params ReadWorktreeF
 	return &out, nil
 }
 
+// RebuildSessionSearchIndex Delete the text index and build it again from the stored sessions
+func (c *Client) RebuildSessionSearchIndex(ctx context.Context) (*SessionSearchIndexStatus, error) {
+	path := "/api/sessions/search/index/rebuild"
+	var out SessionSearchIndexStatus
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ReconfirmPeerComputerMoveParams carries the path, query, and header parameters.
 type ReconfirmPeerComputerMoveParams struct {
 	MoveID string `url:"move_id"`
@@ -364,78 +435,4 @@ func (c *Client) RefreshMarketplaceSource(ctx context.Context, params RefreshMar
 // RefreshProviderModelsParams carries the path, query, and header parameters.
 type RefreshProviderModelsParams struct {
 	Profile *string `url:"profile"`
-}
-
-// RefreshProviderModels Refresh provider model catalog sources across providers
-func (c *Client) RefreshProviderModels(ctx context.Context, params RefreshProviderModelsParams, body ProviderModelRefreshRequest) (*ProviderModelRefreshResponse, error) {
-	path := "/api/model-catalog/models/refresh"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ProviderModelRefreshResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RefreshProviderModelsByProviderParams carries the path, query, and header parameters.
-type RefreshProviderModelsByProviderParams struct {
-	ProviderID string `url:"provider_id"`
-}
-
-// RefreshProviderModelsByProvider Refresh provider model catalog sources for one provider
-func (c *Client) RefreshProviderModelsByProvider(ctx context.Context, params RefreshProviderModelsByProviderParams, body ProviderModelRefreshRequest) (*ProviderModelRefreshResponse, error) {
-	path := "/api/model-catalog/providers/{provider_id}/models/refresh"
-	path = strings.ReplaceAll(path, "{provider_id}", url.PathEscape(params.ProviderID))
-	var out ProviderModelRefreshResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RefreshProviderUsage Refresh provider usage (experimental) Experimental: pin the exact SDK version.
-func (c *Client) RefreshProviderUsage(ctx context.Context, body ProviderUsageRefreshRequest) (*ProviderUsageEnvelope, error) {
-	path := "/api/provider-usage/refresh"
-	var out ProviderUsageEnvelope
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RefreshSessionPullRequestParams carries the path, query, and header parameters.
-type RefreshSessionPullRequestParams struct {
-	SessionID string  `url:"session_id"`
-	Profile   *string `url:"profile"`
-}
-
-// RefreshSessionPullRequest Refresh a session pull request
-func (c *Client) RefreshSessionPullRequest(ctx context.Context, params RefreshSessionPullRequestParams) (*SessionPullRequestResponse, error) {
-	path := "/api/sessions/{session_id}/pull-request/refresh"
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionPullRequestResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RefreshSessionSoulParams carries the path, query, and header parameters.
-type RefreshSessionSoulParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
 }

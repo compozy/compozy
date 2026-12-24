@@ -980,6 +980,9 @@ import type {
   GetSessionRecapErrors,
   GetSessionRecapResponses,
   GetSessionResponses,
+  GetSessionSearchIndexData,
+  GetSessionSearchIndexErrors,
+  GetSessionSearchIndexResponses,
   GetSessionStatusData,
   GetSessionStatusErrors,
   GetSessionStatusResponses,
@@ -1594,6 +1597,9 @@ import type {
   PreviewSessionRewindData,
   PreviewSessionRewindErrors,
   PreviewSessionRewindResponses,
+  PreviewSessionSearchData,
+  PreviewSessionSearchErrors,
+  PreviewSessionSearchResponses,
   PreviewWindowManagerCommandData,
   PreviewWindowManagerCommandErrors,
   PreviewWindowManagerCommandResponses,
@@ -1696,6 +1702,9 @@ import type {
   ReadWorktreeFileBytesData,
   ReadWorktreeFileBytesErrors,
   ReadWorktreeFileBytesResponses,
+  RebuildSessionSearchIndexData,
+  RebuildSessionSearchIndexErrors,
+  RebuildSessionSearchIndexResponses,
   ReconfirmPeerComputerMoveData,
   ReconfirmPeerComputerMoveErrors,
   ReconfirmPeerComputerMoveResponses,
@@ -1939,6 +1948,9 @@ import type {
   SearchSessionFilesData,
   SearchSessionFilesErrors,
   SearchSessionFilesResponses,
+  SearchSessionsData,
+  SearchSessionsErrors,
+  SearchSessionsResponses,
   SearchSessionToolsData,
   SearchSessionToolsErrors,
   SearchSessionToolsResponses,
@@ -13038,6 +13050,93 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Search sessions by title and by the text of their messages
+   */
+  public searchSessions<ThrowOnError extends boolean = true>(
+    options: Options<SearchSessionsData, ThrowOnError>
+  ): RequestResult<SearchSessionsResponses, SearchSessionsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      SearchSessionsResponses,
+      SearchSessionsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/search",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the state of the text index of every session
+   */
+  public getSessionSearchIndex<ThrowOnError extends boolean = true>(
+    options?: Options<GetSessionSearchIndexData, ThrowOnError>
+  ): RequestResult<
+    GetSessionSearchIndexResponses,
+    GetSessionSearchIndexErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      GetSessionSearchIndexResponses,
+      GetSessionSearchIndexErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/search/index",
+      ...options,
+    });
+  }
+
+  /**
+   * Delete the text index and build it again from the stored sessions
+   */
+  public rebuildSessionSearchIndex<ThrowOnError extends boolean = true>(
+    options?: Options<RebuildSessionSearchIndexData, ThrowOnError>
+  ): RequestResult<
+    RebuildSessionSearchIndexResponses,
+    RebuildSessionSearchIndexErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).post<
+      RebuildSessionSearchIndexResponses,
+      RebuildSessionSearchIndexErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/search/index/rebuild",
+      ...options,
+    });
+  }
+
+  /**
+   * Read the messages around one search match and a window of the matches of its session
+   */
+  public previewSessionSearch<ThrowOnError extends boolean = true>(
+    options: Options<PreviewSessionSearchData, ThrowOnError>
+  ): RequestResult<
+    PreviewSessionSearchResponses,
+    PreviewSessionSearchErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      PreviewSessionSearchResponses,
+      PreviewSessionSearchErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/sessions/search/preview",
+      ...options,
+    });
+  }
+
+  /**
    * Get one session snapshot by id
    */
   public getSessionByID<ThrowOnError extends boolean = true>(
@@ -13490,7 +13589,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Search retained transcript messages with bounded literal matches for a Global session
+   * Search retained transcript messages by literal text or by words for a Global session
    */
   public searchGlobalSessionTranscript<ThrowOnError extends boolean = true>(
     options: Options<SearchGlobalSessionTranscriptData, ThrowOnError>
@@ -15656,7 +15755,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Search retained transcript messages with bounded literal matches
+   * Search retained transcript messages by literal text or by words
    */
   public searchSessionTranscript<ThrowOnError extends boolean = true>(
     options: Options<SearchSessionTranscriptData, ThrowOnError>

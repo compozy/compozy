@@ -1,0 +1,139 @@
+import { nextTranscriptPageParam } from "@compozy/client-core";
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/web_chat";
+import type { Dispatch, RefObject, SetStateAction } from "react";
+
+import { isSequenceLoaded } from "@/systems/session/lib/session-navigation";
+import {
+  findMatchSource,
+  landingMessageId,
+  type SessionSequenceIndex,
+} from "@/systems/session/lib/session-navigation-transcript";
+import type { SessionTranscriptData } from "@/systems/session/lib/session-transcript-query";
+import type { SessionTranscriptSearchMatch } from "@/systems/session/types";
+
+import type { SessionNavigationReveal } from "./hooks/session-navigation-target-context";
+import type { SessionNavigationHostOptions } from "./hooks/use-session-navigation-host";
+import { locateFindTarget } from "./session-find-ranges";
+
+/*
+ * One jump of the navigation host, from a start sequence to a row under the reader's eyes: load
+ * older history until the entry is there, then open its disclosures and scroll to it.
+ */
+
+/** A landed row rests this far under the viewport's top edge (S6/S8 artboards). */
+export const NAVIGATION_LANDING_OFFSET_PX = 16;
+/** Matched content deep inside a message lands lower, with a line or two of its row above it. */
+export const NAVIGATION_CONTENT_OFFSET_PX = 48;
+/** Bound on pages one jump may pull before giving up on an unreachable cursor. */
+const NAVIGATION_LOAD_OLDER_MAX_PAGES = 500;
+const EMPTY_RELEASED: ReadonlySet<string> = new Set();
+
+function nextFrame(): Promise<void> {
+  return new Promise(resolve => requestAnimationFrame(() => resolve()));
+}
+
+export interface NavigationLiveState {
+  matches: readonly SessionTranscriptSearchMatch[];
+  /** The texts that Find marks; a jump lands on the first of them in the matched part. */
+  needles: readonly string[];
+  readVisibleMessageIds: SessionNavigationHostOptions["readVisibleMessageIds"];
+  scrollToMessage: SessionNavigationHostOptions["scrollToMessage"];
+}
+
+interface NavigationHistoryLoader {
+  readIndex: () => SessionSequenceIndex;
+  readData: () => SessionTranscriptData | undefined;
+  fetchNextPage: () => Promise<{ isError: boolean; error: unknown }>;
+  setJumpActive: Dispatch<SetStateAction<boolean>>;
+}
+
+interface NavigationLanding {
+  readIndex: () => SessionSequenceIndex;
+  latest: RefObject<NavigationLiveState>;
+  setJumpActive: Dispatch<SetStateAction<boolean>>;
+  setReveal: Dispatch<SetStateAction<SessionNavigationReveal | null>>;
+  setReleased: Dispatch<SetStateAction<ReadonlySet<string>>>;
+}
+
+/** Pulls older pages until the entry at `sequence` is loaded; `false` when history ran out first. */
+export async function loadNavigationHistory(
+  sequence: number,
+  { readIndex, readData, fetchNextPage, setJumpActive }: NavigationHistoryLoader
+): Promise<boolean> {
+  setJumpActive(true);
+  let reached = false;
+  try {
+    for (let pages = 0; pages < NAVIGATION_LOAD_OLDER_MAX_PAGES; pages += 1) {
+      const current = readIndex();
+      if (isSequenceLoaded(current.range, sequence)) {
+        reached = true;
+        return true;
+      }
+      const data = readData();
+      const lastPage = data?.pages[data.pages.length - 1];
+      if (!lastPage || nextTranscriptPageParam(lastPage) === undefined) return false;
+      const result = await fetchNextPage();
+      if (result.isError) throw result.error;
+      const after = readIndex();
+      const progressed =
+        after.range !== null && (current.range === null || after.range.from < current.range.from);
+      if (!progressed) return false;
+    }
+    return false;
+  } finally {
+    // The landing keeps the pin; a failed load releases it here.
+    if (!reached) setJumpActive(false);
+  }
+}
+
+/**
+ * Opens what hides the entry and scrolls to it. The reveal names the exact part the daemon matched
+ * (`part_index`/`field`) when the match carries one; a match without a source (older daemon) names
+ * the turn only, which opens its fold and claims nothing about a part.
+ */
+export async function landNavigationSequence(
+  sequence: number,
+  { readIndex, latest, setJumpActive, setReveal, setReleased }: NavigationLanding
+): Promise<void> {
+  setJumpActive(true);
+  try {
+    const current = readIndex();
+    const entry = current.bySequence.get(sequence);
+    const match = latest.current.matches.find(candidate => candidate.sequence === sequence);
+    const source = match ? findMatchSource(match, entry) : null;
+    let partIndex: number | null = null;
+    if (entry) {
+      partIndex = source?.partIndex ?? null;
+      setReveal(previous => ({
+        field: source?.field ?? null,
+        key: (previous?.key ?? 0) + 1,
+        messageId: entry.messageId,
+        opensBody: source?.opensBody ?? false,
+        partIndex,
+        toolCallId: source?.toolCallId ?? null,
+        turnId: match?.turn_id ?? entry.turnId,
+      }));
+      setReleased(EMPTY_RELEASED);
+    }
+    const landing = landingMessageId(current, sequence);
+    if (landing === null)
+      throw new Error(
+        m.web_chat_that_part_of_the_history_is_not_loaded({}, { locale: getLocale() })
+      );
+    // Rows for a page that just landed, and the disclosures the reveal opens,
+    // commit on the next frames; the landing loop keeps waiting for them too.
+    await nextFrame();
+    await nextFrame();
+    const { needles } = latest.current;
+    const landed = await latest.current.scrollToMessage(
+      landing,
+      partIndex === null ? NAVIGATION_LANDING_OFFSET_PX : NAVIGATION_CONTENT_OFFSET_PX,
+      row => locateFindTarget(row, partIndex, needles)
+    );
+    if (!landed)
+      throw new Error(m.web_chat_that_message_did_not_come_into_view({}, { locale: getLocale() }));
+  } finally {
+    setJumpActive(false);
+  }
+}

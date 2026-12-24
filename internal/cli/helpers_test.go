@@ -67,6 +67,9 @@ type stubClient struct {
 	searchSessionTranscriptFn     func(context.Context, string, transcript.SearchQuery) (contract.SessionTranscriptSearchResponse, error)
 	getSessionOutlineFn           func(context.Context, string) (contract.SessionTranscriptOutlineResponse, error)
 	getSessionTraceFn             func(context.Context, string, transcript.TraceQuery) (contract.SessionTraceResponse, error)
+	searchSessionsFn              func(context.Context, SessionSearchAllQuery) (contract.SessionSearchResponse, error)
+	getSessionSearchIndexFn       func(context.Context) (contract.SessionSearchIndexStatus, error)
+	rebuildSessionSearchIndexFn   func(context.Context) (contract.SessionSearchIndexStatus, error)
 	statusFn                      func(context.Context) (StatusRecord, error)
 	observeOverviewFn             func(context.Context, ObserveOverviewQuery) (contract.ObserveOverviewResponse, error)
 	doctorFn                      func(context.Context, DoctorQuery) (DoctorRecord, error)
@@ -3367,6 +3370,16 @@ func (s *stubClient) SearchSessionTranscript(
 	return contract.SessionTranscriptSearchResponse{}, errors.New("unexpected SearchSessionTranscript call")
 }
 
+func (s *stubClient) SearchSessions(
+	ctx context.Context,
+	query SessionSearchAllQuery,
+) (contract.SessionSearchResponse, error) {
+	if s.searchSessionsFn != nil {
+		return s.searchSessionsFn(ctx, query)
+	}
+	return contract.SessionSearchResponse{}, errors.New("unexpected SearchSessions call")
+}
+
 func (s *stubClient) GetSessionOutline(
 	ctx context.Context,
 	id string,
@@ -3386,6 +3399,20 @@ func (s *stubClient) GetSessionTrace(
 		return s.getSessionTraceFn(ctx, id, query)
 	}
 	return contract.SessionTraceResponse{}, errors.New("unexpected GetSessionTrace call")
+}
+
+func (s *stubClient) GetSessionSearchIndex(ctx context.Context) (contract.SessionSearchIndexStatus, error) {
+	if s.getSessionSearchIndexFn != nil {
+		return s.getSessionSearchIndexFn(ctx)
+	}
+	return contract.SessionSearchIndexStatus{}, errors.New("unexpected GetSessionSearchIndex call")
+}
+
+func (s *stubClient) RebuildSessionSearchIndex(ctx context.Context) (contract.SessionSearchIndexStatus, error) {
+	if s.rebuildSessionSearchIndexFn != nil {
+		return s.rebuildSessionSearchIndexFn(ctx)
+	}
+	return contract.SessionSearchIndexStatus{}, errors.New("unexpected RebuildSessionSearchIndex call")
 }
 
 func (s *stubClient) ListMarketplaceSources(ctx context.Context) (contract.MarketplaceSourcesResponse, error) {

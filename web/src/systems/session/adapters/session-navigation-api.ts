@@ -20,8 +20,6 @@ import { sessionWorkspacePath } from "./session-workspace-path";
 
 /** The daemon's default page; the route caps at 1000 and reports `truncated` past the bound. */
 export const SESSION_TRANSCRIPT_SEARCH_LIMIT = 200;
-/** The route refuses longer queries; the bar stops before the request leaves. */
-export const SESSION_TRANSCRIPT_SEARCH_MAX_BYTES = 4_096;
 
 export async function searchSessionTranscript(
   workspaceId: string,

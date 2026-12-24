@@ -34,6 +34,7 @@ import (
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/sessionprocess"
+	"github.com/compozy/compozy/internal/sessionsearch"
 
 	"github.com/compozy/compozy/internal/resources"
 
@@ -108,6 +109,7 @@ type bootState struct {
 	monitorPullRequests   *sessionMonitorPullRequests
 	sessionWatchGate      chan struct{}
 	sessionProcesses      *sessionprocess.Service
+	sessionSearch         *sessionsearch.Indexer
 	hostedMCP             *mcppkg.HostedService
 	transcriptComponents  *components.Service
 	componentLifetimeID   string

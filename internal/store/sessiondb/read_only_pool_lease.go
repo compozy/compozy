@@ -23,6 +23,7 @@ var _ store.EventMetadataReader = (*readOnlyPoolLease)(nil)
 var _ store.EventWindowReader = (*readOnlyPoolLease)(nil)
 var _ transcript.Reader = (*readOnlyPoolLease)(nil)
 var _ transcript.NavigationReader = (*readOnlyPoolLease)(nil)
+var _ transcript.FinishedReader = (*readOnlyPoolLease)(nil)
 var _ store.ConversationRewindReader = (*readOnlyPoolLease)(nil)
 
 func newReadOnlyPoolLease(
@@ -163,6 +164,20 @@ func (l *readOnlyPoolLease) navigationReader() (transcript.NavigationReader, err
 		return nil, errors.New("store: pooled recorder has no transcript navigation")
 	}
 	return reader, nil
+}
+
+func (l *readOnlyPoolLease) TranscriptFinished(
+	ctx context.Context,
+	query transcript.FinishedQuery,
+) (transcript.FinishedPage, error) {
+	if l == nil || l.entry == nil || l.entry.recorder == nil {
+		return transcript.FinishedPage{}, errors.New("store: read-only pool lease recorder is required")
+	}
+	reader, ok := l.entry.recorder.(transcript.FinishedReader)
+	if !ok {
+		return transcript.FinishedPage{}, errors.New("store: pooled recorder has no finished transcript reads")
+	}
+	return reader.TranscriptFinished(ctx, query)
 }
 
 func (l *readOnlyPoolLease) ConversationRewindTarget(

@@ -73,23 +73,25 @@ type ListQuery struct {
 	RootSessionID    string
 	// ExcludeRootSessionID leaves out that session and every session rooted at it.
 	ExcludeRootSessionID string
-	SearchFields         string
 	Search               string
-	Badges               []Badge
-	Archive              store.SessionArchiveFilter
-	Later                store.SessionLaterFilter
+	// parsedSearch lets live rows share one parse of Search. A pointer keeps this by-value struct small.
+	parsedSearch *listSearch
+	Badges       []Badge
+	Archive      store.SessionArchiveFilter
+	Later        store.SessionLaterFilter
 	// Pinned narrows the read to pinned sessions or leaves them out; empty includes them.
-	Pinned          store.SessionPinnedFilter
-	Sort            string
-	Cursor          string
-	Limit           int
-	AncestorScope   AncestorScope
-	catalogMains    map[string]store.SessionCatalogMainOwner
-	InstanceMainIDs []string
-	HideChildren    bool
-	AllWorkspaces   bool
-	Resumable       bool
-	AttentionOnly   bool
+	Pinned           store.SessionPinnedFilter
+	Sort             string
+	Cursor           string
+	Limit            int
+	AncestorScope    AncestorScope
+	catalogMains     map[string]store.SessionCatalogMainOwner
+	InstanceMainIDs  []string
+	HideChildren     bool
+	AllWorkspaces    bool
+	Resumable        bool
+	AttentionOnly    bool
+	SearchTitleAgent bool // searches the visible title and the agent, not the default fields
 	// ExcludeInstanceMain hides InstanceMainIDs from pages and facets.
 	ExcludeInstanceMain bool
 	InstanceThreads     store.SessionInstanceThreads // removes or isolates the InstanceMainIDs threads
@@ -368,7 +370,7 @@ func sessionCatalogPageQuery(
 		ParentSessionID:      normalized.ParentSessionID,
 		RootSessionID:        normalized.RootSessionID,
 		ExcludeRootSessionID: normalized.ExcludeRootSessionID,
-		SearchTitleAgent:     normalized.SearchFields == sessionCatalogSearchTitleAgent,
+		SearchTitleAgent:     normalized.SearchTitleAgent,
 		Search:               normalized.Search,
 		AttentionOnly:        normalized.AttentionOnly,
 		Badges:               badgeStrings(normalized.Badges),
@@ -441,7 +443,7 @@ func sessionListFingerprintForQuery(query ListQuery) (string, error) {
 		ParentSessionID: query.ParentSessionID,
 		RootSessionID:   query.RootSessionID,
 		ExcludeRoot:     query.ExcludeRootSessionID,
-		SearchFields:    query.SearchFields,
+		SearchFields:    query.searchFields(),
 		Search:          query.Search,
 		Resumable:       query.Resumable,
 		AttentionOnly:   query.AttentionOnly,

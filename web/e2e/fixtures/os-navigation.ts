@@ -148,7 +148,7 @@ export async function focusWindowThroughPalette(page: Page, win: Locator): Promi
   // snapshot. A keyless target is already pinned to its opaque ID.
   await expect(target).toBeAttached();
   const id = await windowID(target);
-  await palette.getByPlaceholder("Search apps, sessions, and actions…").fill(label);
+  await palette.getByPlaceholder("Search apps, sessions, messages, and actions…").fill(label);
   await palette.getByTestId(`os-palette-tab-${id}`).click();
   await expect(target).toBeVisible();
   await expect(windowPane(target)).toHaveAttribute("data-focused", "");

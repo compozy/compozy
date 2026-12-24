@@ -339,18 +339,25 @@ type Scope string
 
 // SearchMatch is a daemon API value.
 type SearchMatch struct {
-	Sequence  int64  `json:"sequence"`
-	TurnID    string `json:"turn_id"`
-	Role      string `json:"role"`
-	Snippet   string `json:"snippet"`
-	PartIndex *int   `json:"part_index,omitzero"`
-	Field     string `json:"field,omitempty"`
+	Sequence  int64           `json:"sequence"`
+	TurnID    string          `json:"turn_id"`
+	Role      string          `json:"role"`
+	Snippet   string          `json:"snippet"`
+	PartIndex *int            `json:"part_index,omitzero"`
+	Field     string          `json:"field,omitempty"`
+	Segments  []SearchSegment `json:"segments,omitempty"`
 }
 
 // SearchResult is a daemon API value.
 type SearchResult struct {
 	Matches   []SearchMatch `json:"matches"`
 	Truncated bool          `json:"truncated"`
+}
+
+// SearchSegment is a daemon API value.
+type SearchSegment struct {
+	Text string `json:"text"`
+	Hit  bool   `json:"hit,omitzero"`
 }
 
 // Section is a daemon API value.
@@ -424,27 +431,4 @@ type Server struct {
 type ServerWait struct {
 	Address string    `json:"address"`
 	Since   time.Time `json:"since"`
-}
-
-// SessionActivityHealthPayload is a daemon API value.
-type SessionActivityHealthPayload struct {
-	SessionID          string     `json:"session_id"`
-	TurnID             string     `json:"turn_id,omitempty"`
-	TurnSource         string     `json:"turn_source,omitempty"`
-	TurnStartedAt      *time.Time `json:"turn_started_at,omitempty"`
-	DeadlineAt         *time.Time `json:"deadline_at,omitempty"`
-	LastActivityAt     *time.Time `json:"last_activity_at,omitempty"`
-	LastActivityKind   string     `json:"last_activity_kind,omitempty"`
-	LastActivityDetail string     `json:"last_activity_detail,omitempty"`
-	CurrentTool        string     `json:"current_tool,omitempty"`
-	ToolCallID         string     `json:"tool_call_id,omitempty"`
-	LastProgressAt     *time.Time `json:"last_progress_at,omitempty"`
-	IterationCurrent   int        `json:"iteration_current"`
-	IterationMax       int        `json:"iteration_max"`
-	IdleSeconds        int64      `json:"idle_seconds"`
-	ElapsedSeconds     int64      `json:"elapsed_seconds"`
-	ElapsedMS          int64      `json:"elapsed_ms"`
-	Status             string     `json:"status"`
-	StallState         string     `json:"stall_state,omitempty"`
-	StallReason        string     `json:"stall_reason,omitempty"`
 }

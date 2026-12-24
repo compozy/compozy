@@ -151,3 +151,21 @@ const sessionEventQueryInputSchema = `{
 	},
 	"additionalProperties":false
 }`
+
+func sessionDescribeDescriptor() toolspkg.Descriptor {
+	return withResultViews(nativeDescriptor(
+		toolspkg.ToolIDSessionDescribe,
+		"session_describe",
+		"Session Describe",
+		"Read a composite read-only session description with status, the newest event and turn history pages, "+
+			"and their page cursors (events_page, history_page).",
+		sessionEventQueryInputSchema,
+		toolspkg.RiskRead,
+		true,
+		false,
+		false,
+		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
+		[]string{sessionsSessionsKey, "describe"},
+		[]string{"session describe", "session detail"},
+	), sessionDescribeCompactOutputSchema, `{"type":"object"}`)
+}

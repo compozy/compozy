@@ -172,6 +172,7 @@ func planAtlasStream(
 			closeAtlasDatabase(closeDev, descriptor.name),
 		)
 	}
+	currentVirtual, desiredVirtual := detachSQLiteVirtualTables(current), detachSQLiteVirtualTables(desired)
 	if err := normalizeAtlasRealms(current, desired); err != nil {
 		return nil, nil, nil, errors.Join(err, closeAtlasDatabase(closeDev, descriptor.name))
 	}
@@ -196,6 +197,7 @@ func planAtlasStream(
 		}
 	}
 	restoreSQLiteExpressionIndexStatements(plan, desired)
+	appendSQLiteVirtualTableChanges(plan, currentVirtual, desiredVirtual)
 	appendSQLiteTriggerChanges(plan, currentTriggers, desiredSchema.triggers)
 	if len(plan.Changes) == 0 {
 		if closeErr := closeAtlasDatabase(closeDev, descriptor.name); closeErr != nil {

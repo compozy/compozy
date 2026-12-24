@@ -419,29 +419,25 @@ type SessionRuntimeStatus string
 // SessionRuntimeTransition is a daemon API value.
 type SessionRuntimeTransition string
 
-// SessionSideCommandResult is a daemon API value.
-type SessionSideCommandResult struct {
-	SessionID            string `json:"session_id"`
-	Seed                 string `json:"seed"`
-	SourceTurnInProgress bool   `json:"source_turn_in_progress"`
+// SessionSearchAuthor is a daemon API value.
+type SessionSearchAuthor string
+
+// SessionSearchChild is a daemon API value.
+type SessionSearchChild struct {
+	SessionID     string          `json:"session_id"`
+	AgentName     string          `json:"agent_name"`
+	TitleSegments []SearchSegment `json:"title_segments"`
 }
 
-// SessionSideItemPayload is a daemon API value.
-type SessionSideItemPayload struct {
-	OwnedSubagentCount     int                     `json:"owned_subagent_count"`
-	DeleteFamilyRevision   string                  `json:"delete_family_revision"`
-	SubagentSummary        *SubagentSummaryPayload `json:"subagent_summary,omitempty"`
-	AgentName              string                  `json:"agent_name"`
-	Badge                  string                  `json:"badge"`
-	HasFailure             bool                    `json:"has_failure"`
-	LastReplyRevision      int64                   `json:"last_reply_revision"`
-	ID                     string                  `json:"id"`
-	Name                   string                  `json:"name"`
-	State                  string                  `json:"state"`
-	Prompting              bool                    `json:"prompting"`
-	PendingPermissionCount int                     `json:"pending_permission_count"`
-	PendingClarifyCount    int                     `json:"pending_clarify_count"`
-	ArchivedAt             *time.Time              `json:"archived_at"`
-	CreatedAt              time.Time               `json:"created_at"`
-	UpdatedAt              time.Time               `json:"updated_at"`
+// SessionSearchFilter is a daemon API value.
+type SessionSearchFilter struct {
+	Key    string                    `json:"key"`
+	Value  string                    `json:"value"`
+	Status SessionSearchFilterStatus `json:"status"`
 }
+
+// SessionSearchFilterStatus is a daemon API value.
+type SessionSearchFilterStatus string
+
+// SessionSearchIndexState is a daemon API value.
+type SessionSearchIndexState string

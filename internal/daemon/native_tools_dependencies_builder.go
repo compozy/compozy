@@ -25,6 +25,7 @@ func (d *Daemon) nativeToolsDeps(
 		Registry:                registryRef,
 		CmdPalette:              func() cmdpalette.Registry { return state.cmdPalette },
 		SessionPanels:           func() *sessionpanel.Service { return state.deps.SessionPanels },
+		SessionSearch:           func() core.SessionSearchIndexService { return state.deps.SessionSearchIndex },
 		ToolArtifacts:           state.toolArtifacts,
 		Config:                  state.cfg,
 		Skills:                  skillsRegistryAPI(state.skillsRegistry),

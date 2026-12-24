@@ -79,6 +79,8 @@ export interface SessionListRowProps {
    * not archived says so.
    */
   archiveShelf?: boolean;
+  /** The row sits on the Later shelf, so it carries no Later note. */
+  laterShelf?: boolean;
   /**
    * The row is only context: a parent outside the list's filter or shelf that holds rows inside it.
    * It reads quieter than the rows it holds.
@@ -240,7 +242,8 @@ function sessionRowFrame(
   const offline = computer?.offline === true;
   const canAct = showActions && !offline && computer?.canOperate !== false;
   const alwaysOn = isAlwaysOnSession(props.session);
-  const archivedAlwaysOn = isArchivedAlwaysOnSession(props.session);
+  // On the active list an archived agent is a search result, and its words say it is archived.
+  const archivedAgent = props.archiveShelf === true && isArchivedAlwaysOnSession(props.session);
   return {
     selected,
     offline,
@@ -249,7 +252,7 @@ function sessionRowFrame(
       alwaysOn ? SESSION_ROW_ALWAYS_ON_FRAME : SESSION_ROW_FRAME,
       "group/session-row transition-colors hover:bg-surface-2 has-[[data-slot=session-row-target]:focus-visible]:shadow-focus-ring",
       (selected || props.current) && "bg-selected hover:bg-selected",
-      (offline || props.contextRow || archivedAlwaysOn) && "opacity-70"
+      (offline || props.contextRow || archivedAgent) && "opacity-70"
     ),
     onContextMenu: () => {
       if (canAct && selection?.mode && !selected) selection.selectOnly(rowKey);
@@ -279,6 +282,7 @@ function SessionListRowBody({
   selection,
   orphanedSubagent = false,
   archiveShelf = false,
+  laterShelf = false,
   contextRow = false,
   runtime,
   modelView: containerModelView,
@@ -344,6 +348,7 @@ function SessionListRowBody({
       signal,
       orphanedSubagent,
       archiveShelf,
+      laterShelf,
     },
     locale
   );

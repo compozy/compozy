@@ -1,0 +1,51 @@
+---
+title: "compozy session search-index"
+description: "Consultar ou recriar o índice de texto de todas as sessões"
+---
+
+## compozy session search-index
+
+Consultar ou recriar o índice de texto de todas as sessões
+
+### Exemplos
+
+```
+  # Mostrar quantas sessões a busca de texto inclui
+  compozy session search-index status -o json
+
+  # Excluir o índice e recriá-lo em segundo plano
+  compozy session search-index rebuild
+```
+
+### Opções
+
+```
+  -h, --help   ajuda para search-index
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+Este comando mostra a ajuda e a lista de subcomandos. As flags herdadas `-o, --output` e `--json` não serializam a ajuda.
+
+| Formato | Saída                        |
+| ------- | ---------------------------- |
+| `human` | Ajuda e lista de subcomandos |
+| `json`  | Sem saída para a ajuda       |
+| `jsonl` | Sem saída para a ajuda       |
+| `toon`  | Sem saída para a ajuda       |
+
+## Subcomandos
+
+| Comando                                                                        | Descrição                                                     |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| [compozy session search-index rebuild](/docs/cli/session/search-index/rebuild) | Excluir apenas o índice de texto e recriá-lo em segundo plano |
+| [compozy session search-index status](/docs/cli/session/search-index/status)   | Mostrar o estado e o tamanho do índice de texto               |

@@ -2016,6 +2016,83 @@ through its `through_sequence` before treating the view as current. Rewind and c
 projection generation atomically while preserving the active turn; archived event history
 remains available explicitly. Log resume positions now use stable monotonic sequences.
 
+### Find a past conversation
+
+Select the search by what you know:
+
+| You know                                               | Use                                                         |
+| ------------------------------------------------------ | ----------------------------------------------------------- |
+| A text, but not the session                            | `compozy__session_search_all`                               |
+| The session, and words of a message                    | `compozy__session_search` with `match: "words"`             |
+| The session, and text of a tool title, input or output | `compozy__session_search` with `match: "literal"` (default) |
+| A file or a command, but not the session               | `compozy__session_search_all` with `file:` or `cmd:`        |
+| A state, an agent or a parent, and no text             | `compozy__session_list`                                     |
+
+`compozy__session_search_all` reads the titles and the messages of one project. It includes archived
+sessions and sessions in Later. It is read-only. Input:
+
+- `q` (required, 1–512 bytes): words, `"exact phrases"` and filters. Every word must match, in any order.
+  Case and accents make no difference.
+- `workspace`: the project to search. The default is the project of the calling session.
+- `archive`: `include` (default), `only` or `exclude`. There is no `later` input. Use `is:later` in `q`.
+- `include_self`: `true` adds the calling session and its children. The default is `false`.
+- `limit`: rows in each group, 1–50. The default is 10.
+
+Each row is one top-level session. `sessions` match by title, agent, branch or pull request number.
+`messages` match by their text, and all the words must be in one message. A session is in only one of these two groups.
+A row of `sessions` has a `match` when `match_count` is more than 0. Then the messages also match.
+
+To read around a match:
+
+1. Take `match.session_id`. It can name a child of the session in the row.
+2. Call `compozy__session_search` with this ID, `match: "words"` and the words of `q` without the filters.
+3. Or call `compozy__session_history` with this ID and use `match.sequence` to find the position.
+
+Filters narrow the results. Put a value with spaces in quotes.
+
+| Filter                                 | Result                                                                               |
+| -------------------------------------- | ------------------------------------------------------------------------------------ |
+| `from:me`, `from:agent`                | Messages of the operator or of agents. `sessions` is empty.                          |
+| `project:<text>`, `agent:<text>`       | A part of the name. `project:user` is work outside a project.                        |
+| `after:<date>`, `before:<date>`        | `2026-12-01`, `7d` or `2w`. `after:` includes its day. `before:` leaves its day out. |
+| `is:active`, `is:later`, `is:archived` | The state of the session.                                                            |
+| `file:<text>`, `cmd:<text>`            | Sessions that used the file or ran the command.                                      |
+
+The values of one key are alternatives. Different keys must all be true. A query must have a word, `file:` or
+`cmd:`. Without them, the daemon returns `session_search_query_required`. When the query has `file:` or
+`cmd:` and no word, `targets` lists the sessions, and changes come before reads. With a word, these filters narrow
+`sessions` and `messages`.
+
+Read these fields before you report that a text does not exist:
+
+- `query.filters`: a filter with a status other than `applied` makes every group empty. Correct the value.
+- `truncated`: names the groups with more results. Add a word or a filter.
+- `index.state`: when it is not `ready`, some messages can be missing. Title results do not depend on the index.
+  The counts of `index` are for the sessions that this search can read, not for the complete computer.
+
+Search has these limits:
+
+- Messages of other sessions and automations have less weight in the order.
+- Side chats are not in the results.
+- `file:` does not find a file that only a shell command changed. Use `cmd:` for the command.
+- The index has no tool output, tool input or reasoning. Search one session with `match: "literal"` for them.
+- A message is searchable after it is complete. A fork has only its own messages, not the messages of its source.
+
+The CLI twin is `compozy session search --all "<query>" -o json`. It searches the current project.
+`--workspace <ref>` selects another project, `--all-workspaces` selects all projects, and `--all-profiles` reads all
+profiles. `--archive` and `--later` take `include`, `only` or `exclude`. Do not use `--match` with `--all`. HTTP and UDS use
+`GET /api/sessions/search` and `GET /api/sessions/search/preview?session_id=<id>&sequence=<n>&q=<query>`.
+The preview has at most 50 `matches` around `sequence`, and `match_offset` counts the matches before them. Send the
+sequence of the last match to get the next ones. `from=me` or `from=agent` keeps the matches of one author. Repeat `from` to
+keep both.
+A connected phone cannot use these routes.
+
+The index is a derived file, `<global db>.search.db`, with mode `0600`. Do not edit it.
+Its two commands and their routes are operator-only, because the index covers every profile. An agent identity receives
+`403 agent_scope_denied`. The `index` field of a search answer has the state for your scope. When it stays `degraded`,
+tell the operator to run `compozy session search-index status` and then `compozy session search-index rebuild`. The
+rebuild deletes only the index and reads the sessions again.
+
 ### Navigate a session's retained history
 
 Use `compozy__session_search` (`session_id`, optional `workspace`, literal `q`, optional
@@ -2024,6 +2101,9 @@ Use `compozy__session_search` (`session_id`, optional `workspace`, literal `q`, 
 maximum 1000, query 1–4096 bytes. Matching is case-insensitive and treats wildcard characters
 literally. An empty array is a valid no-match result. Results use stable message start
 sequences in chronological order and never include another workspace's session.
+Set `match` to `words` (CLI `--match words`) to find messages that have every word, in any order
+and without regard to accents. Quotes keep a phrase together. A `words` search reads only the visible
+text of user and assistant messages, and each match adds `segments`, which mark the words found.
 
 Use `compozy__session_outline` (`session_id`, optional `workspace`) for the full retained
 sent-message trail, including peer messages and extension notices. Each entry has

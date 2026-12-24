@@ -471,7 +471,7 @@ describe("OsSessionsModal", () => {
       </TestShell>
     );
 
-    const filter = screen.getByRole("searchbox", { name: "Filter sessions" });
+    const filter = screen.getByRole("searchbox", { name: "Search sessions" });
     await user.type(filter, "scrape");
     expect(screen.getAllByTestId("os-sessions-modal-session-session-1")).not.toHaveLength(0);
     expect(screen.getAllByTestId("os-sessions-modal-session-session-child")).not.toHaveLength(0);
@@ -486,7 +486,7 @@ describe("OsSessionsModal", () => {
     const shell = createShell();
     renderModal(shell);
 
-    const filter = screen.getByRole("searchbox", { name: "Filter sessions" });
+    const filter = screen.getByRole("searchbox", { name: "Search sessions" });
     await user.type(filter, "web");
     expect(screen.getAllByTestId("os-sessions-modal-session-session-1")).not.toHaveLength(0);
     expect(screen.getAllByTestId("os-sessions-modal-session-session-2")).not.toHaveLength(0);
@@ -496,14 +496,14 @@ describe("OsSessionsModal", () => {
     expect(screen.getAllByTestId("os-sessions-modal-session-session-3")).not.toHaveLength(0);
   });
 
-  it("Should name the active profile in filtered and archived empty states", async () => {
+  it("Should name the text that nothing matches, and the active profile when the archive is empty", async () => {
     const shell = createShell();
     renderModal(shell, true, listView({ scopeLabel: "marketing" }));
 
-    fireEvent.change(screen.getByLabelText("Filter sessions"), {
+    fireEvent.change(screen.getByLabelText("Search sessions"), {
       target: { value: "does-not-exist" },
     });
-    expect(screen.getByText("No matching sessions in marketing yet.")).toBeInTheDocument();
+    expect(screen.getByText("No sessions match “does-not-exist”")).toBeInTheDocument();
 
     renderModal(
       createShell(),

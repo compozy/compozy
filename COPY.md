@@ -420,6 +420,23 @@ belong to one computer, project, and profile. Use the nouns `folder`, `project`,
 - For an empty connected computer, show "No sessions on {computer} yet."
 - For Manual sort, show "Manual order applies inside one project and profile on one computer."
 
+### Session Search Terms
+
+**Search** finds a session by its title, its messages, or the files and commands that it used. **Find** stays for the text of one open session. Do not use "filter" for the text field, and do not name the index in the app.
+
+- Fields: palette root "Search apps, sessions, messages, and actions…"; Sessions view "Search titles and messages…"; session list "Search titles and messages" (aria "Search sessions").
+- Groups: "Sessions" · "Files and commands" · "In messages". A count that is not complete ends in "+".
+- Palette root rows: "Show all results in Sessions" · "Search all projects" · "Sessions that used {file}". List row on the Archived or Later view: "Search all sessions". Sessions view back button: "Back to commands".
+- Filters: "Written by" (Me · An agent) · "Project" · "Agent" · "Date" (Last 24 hours · Last 7 days · Last 30 days · Older than 30 days) · "Shelf" (Active · Later · Archived) · "File" · "Command". The typed keys (`from:`, `project:`, `agent:`, `before:`, `after:`, `is:`, `file:`, `cmd:`) stay English in every locale.
+- Authors: "You" · the agent name · "From {title}" · "From another session" · "Automation" · "{author} in {title}" for a child session.
+- Uses: "Read" · "Changed" · "Deleted" · "Moved" · "Ran", each with "once" or "{n} times".
+- Index notes: "Preparing message search · {n} of {total} sessions" · "Message search is missing some sessions · {n} of {total} sessions" · "Message search isn't available right now. These are title matches." · "{computer} shows title matches only. Update it to search messages."
+- Index notes of a linked computer: "{computer} is preparing message search · {n} of {total} sessions" · "Message search on {computer} is missing some sessions · {n} of {total} sessions" · "Message search isn't available on {computer} right now. It shows title matches only." · "{computer} didn't answer. These results don't include its sessions."
+- Limit note, also without results: "The search didn't read everything. Try a longer word or add a filter."
+- Filter problems name the value and the correction: "No project named “{name}”" · "No agent named “{name}”" · "“{value}” isn't a date. Use before:2026-12-31 or before:7d." · "“{value}” isn't an author. Use from:me or from:agent." · "“{value}” isn't a state. Use is:active, is:later or is:archived." · "Add a word to search, or use file: or cmd:."
+- No result: "No sessions match “{query}”" · "No archived sessions match “{query}”" · "No sessions in Later match “{query}”".
+- Preview: "{position} of {count}" · "No messages yet." · "This message is no longer in the session." · "The preview isn't available right now."
+
 ### Session Children in Archive and Delete
 
 A session's child sessions are the rows nested under it in the session list; continued and forked sessions are not children. With no children, archive stays one click and the delete dialog is unchanged.

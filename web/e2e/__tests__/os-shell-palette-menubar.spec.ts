@@ -54,7 +54,7 @@ test("E2E-008: palette stays global while RuntimeSelector owns scoped ⌘J", asy
   await appPage.keyboard.press("ControlOrMeta+K");
   const palette = appPage.getByTestId("os-command-palette");
   await expect(palette).toBeVisible();
-  const search = palette.getByPlaceholder("Search apps, sessions, and actions…");
+  const search = palette.getByPlaceholder("Search apps, sessions, messages, and actions…");
   await search.fill("terminal");
   await paletteRow(palette, "app.open.terminal").click();
   await expect(appWindow(appPage, "terminal")).toBeVisible();
@@ -101,19 +101,14 @@ test("Herdr E2E-016: ⌘E lands on a session while the shared chords keep their 
   const palette = appPage.getByTestId("os-command-palette");
   await expect(palette).toBeVisible();
   await expect(palette).toHaveAttribute("data-palette-view", "sessions");
-  await expect(palette.getByTestId("os-palette-breadcrumb")).toContainText("Sessions");
+  await expect(palette.getByTestId("os-palette-back")).toBeVisible();
 
-  // Chips narrow by state class and report truthful counts.
-  const idleChip = palette.getByTestId("os-palette-session-filter-idle");
-  await expect(idleChip).toBeVisible();
-  await palette.getByTestId("os-palette-session-filter-finished").click();
-  await expect(palette.getByTestId(`os-palette-session-view-${target.id}`)).toHaveCount(0);
-  await idleChip.click();
-  const targetRow = palette.getByTestId(`os-palette-session-view-${target.id}`);
-  await expect(targetRow).toBeVisible();
+  // Every session here is idle, so there is no state to choose from.
+  await expect(palette.getByTestId(/^os-palette-session-view-/)).toHaveCount(2);
+  await expect(palette.getByTestId(/^os-palette-session-filter-/)).toHaveCount(0);
 
   // Typing narrows, ⏎ lands on the session window and closes the palette.
-  const search = palette.getByPlaceholder("Search sessions…");
+  const search = palette.getByPlaceholder("Search titles and messages…");
   await search.fill("Palette view target");
   await expect(palette.getByTestId(/^os-palette-session-view-/)).toHaveCount(1);
   await search.press("Enter");
@@ -183,25 +178,25 @@ test("Herdr E2E-019: palette views push, pop, and always reopen at the root", as
   await appPage.keyboard.press("ControlOrMeta+K");
   const palette = appPage.getByTestId("os-command-palette");
   await expect(palette).toBeVisible();
-  await expect(palette.getByTestId("os-palette-breadcrumb")).toHaveCount(0);
+  await expect(palette.getByTestId("os-palette-back")).toHaveCount(0);
 
   // A root view entry pushes the view instead of closing the palette.
-  await palette.getByPlaceholder("Search apps, sessions, and actions…").fill("Sessions");
+  await palette.getByPlaceholder("Search apps, sessions, messages, and actions…").fill("Sessions");
   await paletteRow(palette, "palette.view.sessions").click();
   await expect(palette).toHaveAttribute("data-palette-view", "sessions");
-  await expect(palette.getByTestId("os-palette-breadcrumb")).toContainText("Sessions");
+  await expect(palette.getByTestId("os-palette-back")).toBeVisible();
   await expect(paletteRow(palette, "palette.view.sessions")).toHaveCount(0);
 
   // ⌫ edits the query while it has text, and pops only once it is empty.
-  const search = palette.getByPlaceholder("Search sessions…");
+  const search = palette.getByPlaceholder("Search titles and messages…");
   await search.fill("nested");
   await search.press("Backspace");
   await expect(search).toHaveValue("neste");
   await expect(palette).toHaveAttribute("data-palette-view", "sessions");
   await search.fill("");
   await search.press("Backspace");
-  await expect(palette.getByTestId("os-palette-breadcrumb")).toHaveCount(0);
-  await palette.getByPlaceholder("Search apps, sessions, and actions…").fill("Sessions");
+  await expect(palette.getByTestId("os-palette-back")).toHaveCount(0);
+  await palette.getByPlaceholder("Search apps, sessions, messages, and actions…").fill("Sessions");
   await expect(paletteRow(palette, "palette.view.sessions")).toBeVisible();
 
   // Dismiss closes the whole stack, and reopening starts at the root.
@@ -212,8 +207,8 @@ test("Herdr E2E-019: palette views push, pop, and always reopen at the root", as
 
   await appPage.keyboard.press("ControlOrMeta+K");
   await expect(palette).toBeVisible();
-  await expect(palette.getByTestId("os-palette-breadcrumb")).toHaveCount(0);
-  await palette.getByPlaceholder("Search apps, sessions, and actions…").fill("Sessions");
+  await expect(palette.getByTestId("os-palette-back")).toHaveCount(0);
+  await palette.getByPlaceholder("Search apps, sessions, messages, and actions…").fill("Sessions");
   await expect(paletteRow(palette, "palette.view.sessions")).toBeVisible();
 });
 
@@ -229,7 +224,7 @@ test("Command palette E2E-005 / ENG-131: Tasks and Scheduler are absent and a lo
 
   await test.step("E2E-005: Command palette omits Tasks and Scheduler while Loops view works", async () => {
     const palette = await openCommandPalette(appPage);
-    const rootSearch = palette.getByPlaceholder("Search apps, sessions, and actions…");
+    const rootSearch = palette.getByPlaceholder("Search apps, sessions, messages, and actions…");
     await rootSearch.fill("Tasks");
     await expect(paletteRow(palette, "palette.view.tasks")).toHaveCount(0);
     await expect(paletteRow(palette, "app.open.tasks")).toHaveCount(0);
@@ -247,7 +242,7 @@ test("Command palette E2E-005 / ENG-131: Tasks and Scheduler are absent and a lo
 
   await test.step("Command palette ENG-131: a loop row opens its detail route", async () => {
     const palette = await openCommandPalette(appPage);
-    const search = palette.getByPlaceholder("Search apps, sessions, and actions…");
+    const search = palette.getByPlaceholder("Search apps, sessions, messages, and actions…");
     await search.fill(loopName);
     const loopRow = palette.getByTestId(`os-palette-domain-row-loop:${workspace.id}:${loopName}`);
     await expect(loopRow).toBeVisible();
@@ -475,7 +470,7 @@ test("E2E-038 (logical E2E-014): palette Go to tab crosses desktops by opaque id
   await appPage.keyboard.press("ControlOrMeta+K");
   const palette = appPage.getByTestId("os-command-palette");
   await expect(palette).toBeVisible();
-  await palette.getByPlaceholder("Search apps, sessions, and actions…").fill("Agents");
+  await palette.getByPlaceholder("Search apps, sessions, messages, and actions…").fill("Agents");
   const agentsRow = palette.getByTestId(`os-palette-tab-${agentsID}`);
   const duplicateAgentsRow = palette.getByTestId(`os-palette-tab-${duplicateAgentsID}`);
   await expect(agentsRow).toContainText("Agents");
@@ -604,7 +599,9 @@ test("E2E-018: a cold daemon explains and refuses primary actions while exempt c
   // when the daemon disappears, without substituting browser connectivity for
   // daemon reachability.
   await appPage.route("**/api/cmd-palette/commands*", route => route.abort());
-  await palette.getByPlaceholder("Search apps, sessions, and actions…").fill("Close window");
+  await palette
+    .getByPlaceholder("Search apps, sessions, messages, and actions…")
+    .fill("Close window");
   await appPage.keyboard.press("ControlOrMeta+KeyK");
   const pin = appPage.getByTestId("os-palette-action-meta.pin");
   await expect(pin).toHaveText("Pin");
@@ -618,7 +615,7 @@ test("E2E-018: a cold daemon explains and refuses primary actions while exempt c
     "CompozyOS isn't reachable right now"
   );
   await expect(closeRow).toHaveAccessibleDescription("CompozyOS isn't reachable right now");
-  await palette.getByPlaceholder("Search apps, sessions, and actions…").press("Home");
+  await palette.getByPlaceholder("Search apps, sessions, messages, and actions…").press("Home");
   await expect(closeRow).toHaveAttribute("data-selected", "true");
   await appPage.keyboard.press("Enter");
   await expect(appPage.locator("[data-sonner-toast]:last-of-type")).toContainText(
@@ -635,7 +632,7 @@ test("E2E-018: a cold daemon explains and refuses primary actions while exempt c
   );
   await appPage.keyboard.press("Escape");
   // Availability-exempt commands survive the reconnect (US-001.EC-1).
-  await palette.getByPlaceholder("Search apps, sessions, and actions…").fill("");
+  await palette.getByPlaceholder("Search apps, sessions, messages, and actions…").fill("");
   const cheatsheet = paletteRow(palette, "shortcuts.cheatsheet");
   await expect(cheatsheet).toBeEnabled();
   await cheatsheet.click();

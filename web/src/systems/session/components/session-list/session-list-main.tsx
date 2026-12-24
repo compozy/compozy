@@ -5,9 +5,11 @@ import { useLocale } from "@compozy/i18n/react";
  * multi-computer body or the one-computer body, then the totals and the selection's folders.
  */
 import { Ban } from "@compozy/ui/icons";
+import { use, type ReactNode } from "react";
 
 import { ScopedComputerError } from "@/systems/computers";
 
+import { SessionListMessageStatusContext } from "../../contexts/session-list-message-status-context-value";
 import type { SessionListGroupSelection } from "../../contexts/session-list-group-selection-context-value";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { useSessionListBulkSelection } from "../../hooks/use-session-list-bulk-selection";
@@ -15,7 +17,11 @@ import type { useSessionListComputers } from "../../hooks/use-session-list-compu
 import type { SessionFolderDialogState } from "../../hooks/use-session-list-folder-layout";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import { DEFAULT_SESSION_LIST_FILTERS } from "../../lib/session-list-filter";
-import { sessionListShelfListsAlone } from "../../lib/session-list-shelf";
+import {
+  sessionListNoMatchMessage,
+  sessionListShelfListsAlone,
+  type SessionListShelf,
+} from "../../lib/session-list-shelf";
 import type { SessionListComputerLayout } from "../../lib/session-list-preferences";
 import type { WorkspaceFolderPayload } from "../../types";
 import { ArchivedCleanup } from "./archived-cleanup";
@@ -59,6 +65,45 @@ export interface SessionListMainProps {
   onOpenComputerDetails?: (computerId: string) => void;
 }
 
+/**
+ * The Filter leaves no title in the list. With a text, a message can still have it, so the end of
+ * the list stays, and the empty state waits for the messages.
+ */
+function SessionListFilteredOut({
+  search,
+  shelf,
+  searchTail,
+  onClear,
+  testIdPrefix,
+}: {
+  search: string;
+  shelf: SessionListShelf;
+  searchTail: ReactNode;
+  onClear: () => void;
+  testIdPrefix: string;
+}) {
+  const locale = useLocale();
+  const messages = use(SessionListMessageStatusContext);
+  if (search.trim() === "") {
+    return <SessionListFilterEmpty onClear={onClear} testIdPrefix={testIdPrefix} />;
+  }
+  return (
+    <div
+      className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto scroll-pt-10 px-2"
+      data-session-list-scroll
+    >
+      {messages === "off" || messages === "none" ? (
+        <SessionListFilterEmpty
+          onClear={onClear}
+          testIdPrefix={testIdPrefix}
+          title={sessionListNoMatchMessage(shelf, search, locale)}
+        />
+      ) : null}
+      {searchTail}
+    </div>
+  );
+}
+
 export function SessionListMain({
   filterMatchesNothing,
   multi,
@@ -71,11 +116,14 @@ export function SessionListMain({
   const { view, testIdPrefix, pinnedSection } = body;
   if (filterMatchesNothing) {
     return (
-      <SessionListFilterEmpty
+      <SessionListFilteredOut
         onClear={() => {
           view.setListFilters(DEFAULT_SESSION_LIST_FILTERS);
           view.clearLabelFilters?.();
         }}
+        search={search}
+        searchTail={body.searchAll}
+        shelf={view.shelf}
         testIdPrefix={testIdPrefix}
       />
     );
@@ -113,6 +161,7 @@ export function SessionListMain({
       scope={multi.dataScope}
       scopedSource={scopedRemoteSource}
       search={search}
+      searchAll={body.searchAll}
       sessionActions={body.sessionActions}
       sources={multi.computerSources.sources}
       subagentThreads={body.subagentThreads}

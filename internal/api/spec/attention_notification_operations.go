@@ -5,6 +5,8 @@ import "github.com/compozy/compozy/internal/api/contract"
 const (
 	specAPINotificationsAttentionPath   = "/api/notifications/attention"
 	specAPINotificationsAcknowledgePath = specAPINotificationsAttentionPath + "/acknowledge"
+
+	specOperatorSurfaceDescription = "Operator surface"
 )
 
 func attentionNotificationOperations() []OperationSpec {
@@ -26,7 +28,7 @@ func attentionNotificationOperations() []OperationSpec {
 				{Status: 200, Description: "Exact counts and first 100 rows; snapshot includes every occurrence",
 					Body: contract.AttentionNotificationsResponse{}},
 				{Status: 400, Description: "Invalid scope", Body: contract.ErrorPayload{}},
-				{Status: 403, Description: "Operator surface", Body: contract.ErrorPayload{}},
+				{Status: 403, Description: specOperatorSurfaceDescription, Body: contract.ErrorPayload{}},
 				{Status: 503, Description: "Notification source unavailable", Body: contract.ErrorPayload{}},
 				{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 			},
@@ -50,7 +52,7 @@ func attentionNotificationOperations() []OperationSpec {
 					Description: "Receipts committed atomically; bell layout-upgrade notices also acknowledged durably",
 				},
 				{Status: 400, Description: "Invalid snapshot request", Body: contract.ErrorPayload{}},
-				{Status: 403, Description: "Operator surface", Body: contract.ErrorPayload{}},
+				{Status: 403, Description: specOperatorSurfaceDescription, Body: contract.ErrorPayload{}},
 				{
 					Status:      409,
 					Description: "Snapshot expired or does not belong to this scope; refresh",

@@ -7,6 +7,26 @@ import (
 	"time"
 )
 
+// SessionComponentLiveClosedEvent is a daemon API value.
+type SessionComponentLiveClosedEvent struct {
+	Reason string `json:"reason"`
+}
+
+// SessionComponentLiveEventRequest is a daemon API value.
+type SessionComponentLiveEventRequest struct {
+	Handler      string        `json:"handler"`
+	Args         []any         `json:"args,omitempty"`
+	Revision     string        `json:"revision"`
+	Seq          int64         `json:"seq"`
+	AckEffects   []string      `json:"ack_effects,omitempty"`
+	EffectResult *EffectResult `json:"effect_result,omitempty"`
+}
+
+// SessionComponentLiveEventResponse is a daemon API value.
+type SessionComponentLiveEventResponse struct {
+	Accepted bool `json:"accepted"`
+}
+
 // SessionComponentLiveFrame is a daemon API value.
 type SessionComponentLiveFrame struct {
 	ViewSession        string     `json:"view_session"`
@@ -422,20 +442,4 @@ type SessionHistoryCleanupFailure struct {
 	Title       string `json:"title"`
 	Code        string `json:"code"`
 	Message     string `json:"message"`
-}
-
-// SessionHistoryCleanupPlan is a daemon API value.
-type SessionHistoryCleanupPlan struct {
-	ArchivedBefore *time.Time                       `json:"archived_before,omitempty"`
-	CountedAt      time.Time                        `json:"counted_at"`
-	Counts         SessionHistoryCleanupCounts      `json:"counts"`
-	KeptLive       int                              `json:"kept_live"`
-	Choices        SessionHistoryCleanupChoices     `json:"choices"`
-	Workspaces     []SessionHistoryCleanupWorkspace `json:"workspaces"`
-	Threads        int                              `json:"threads"`
-}
-
-// SessionHistoryCleanupPreviewResponse is a daemon API value.
-type SessionHistoryCleanupPreviewResponse struct {
-	Plan SessionHistoryCleanupPlan `json:"plan"`
 }

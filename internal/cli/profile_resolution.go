@@ -216,7 +216,7 @@ func resolveExplicitProfile(
 			"run compozy profile list",
 		)
 	}
-	if selected.State == "archived" && !allowArchived {
+	if selected.State == cliArchivedKey && !allowArchived {
 		return profileResolution{}, newProfileSelectionError(
 			"profile_archived",
 			fmt.Sprintf(commandLabel(cmd, "profile %q is archived"), name),

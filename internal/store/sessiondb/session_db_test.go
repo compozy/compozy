@@ -3343,6 +3343,145 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			}
 		},
 	)
+	// Invariant: a reader that keeps a cursor gets each finished message one time, never a running one.
+	// Owner: transcript projection reads. Suite: TestSessionDBTranscriptProjection.
+	t.Run("Should find words in visible messages at the position of the finished message", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestSessionDB(t, "sess-word-search")
+		at := time.Date(2026, 9, 1, 13, 40, 2, 0, time.UTC)
+		var input []SessionEvent
+		for _, event := range []acp.AgentEvent{
+			{Type: acp.EventTypeUserMessage, Text: "is the Playwright suite flaky?"},
+			{Type: acp.EventTypeThought, Text: "flaky playwright reasoning"},
+			{Type: acp.EventTypeToolCall, Title: "flaky playwright", ToolCallID: "word-call",
+				Raw: json.RawMessage(`{"rawInput":{"path":"flaky-playwright"}}`)},
+			{Type: acp.EventTypeToolResult, ToolCallID: "word-call",
+				Raw: json.RawMessage(`{"status":"completed","rawOutput":{"stdout":"flaky playwright"}}`)},
+			{Type: acp.EventTypeAgentMessage, Text: "yes, the flaky playwright suite needs a retry"},
+			{Type: acp.EventTypeDone, PromptStopReason: acp.PromptStopReasonEndTurn},
+		} {
+			event.SessionID, event.TurnID, event.Timestamp = "sess-word-search", "word-turn", at
+			input = append(input, canonicalStoreEvent(t, event, "coder"))
+		}
+		if _, err := db.RecordPersistedBatch(ctx, input); err != nil {
+			t.Fatal(err)
+		}
+		finished, err := db.TranscriptFinished(ctx, transcript.FinishedQuery{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want []int64
+		for index := range finished.Entries {
+			if finished.Entries[index].Message != nil {
+				want = append(want, finished.Entries[index].StartSequence)
+			}
+		}
+		slices.Sort(want)
+		words, err := db.TranscriptSearch(ctx, transcript.SearchQuery{
+			Query: "flaky playwright", Match: transcript.SearchMatchWords,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]int64, len(words.Matches))
+		for index, match := range words.Matches {
+			got[index] = match.Sequence
+			var text strings.Builder
+			hits := 0
+			for _, segment := range match.Segments {
+				text.WriteString(segment.Text)
+				if segment.Hit {
+					hits++
+				}
+			}
+			if hits == 0 || text.String() != match.Snippet {
+				t.Fatalf("segments = %+v, want the parts of %q with hits", match.Segments, match.Snippet)
+			}
+		}
+		slices.Sort(got)
+		if len(want) != 2 || !slices.Equal(got, want) {
+			t.Fatalf("matches = %+v, want one for each visible message at %v", words.Matches, want)
+		}
+		literal, err := db.TranscriptSearch(ctx, transcript.SearchQuery{Query: "Playwright suite flaky"})
+		if err != nil || len(literal.Matches) != 1 {
+			t.Fatalf("literal search = %+v, %v, want one match", literal, err)
+		}
+		encoded, err := json.Marshal(literal.Matches[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if literal.Matches[0].Segments != nil || strings.Contains(string(encoded), "segments") {
+			t.Fatalf("literal match = %s, want its older shape", encoded)
+		}
+	})
+
+	t.Run("Should page finished messages after a cursor", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestSessionDB(t, "sess-finished")
+		at := time.Date(2026, 9, 1, 13, 40, 2, 0, time.UTC)
+		record := func(turn string, events ...acp.AgentEvent) {
+			t.Helper()
+			input := make([]SessionEvent, 0, len(events))
+			for _, event := range events {
+				event.SessionID, event.TurnID, event.Timestamp = "sess-finished", turn, at
+				input = append(input, canonicalStoreEvent(t, event, "coder"))
+			}
+			if _, err := db.RecordPersistedBatch(ctx, input); err != nil {
+				t.Fatal(err)
+			}
+		}
+		read := func(cursor int64, limit int) (texts []string, next int64) {
+			t.Helper()
+			for {
+				page, err := db.TranscriptFinished(ctx, transcript.FinishedQuery{AfterUpdated: cursor, Limit: limit})
+				if err != nil {
+					t.Fatalf("TranscriptFinished() error = %v", err)
+				}
+				for index := range page.Entries {
+					entry := &page.Entries[index]
+					if entry.UpdatedSequence <= cursor || !entry.At.Equal(at) || entry.Message == nil {
+						t.Fatalf("entry after %d = %#v", cursor, entry)
+					}
+					texts = append(texts, transcript.UIMessageText(*entry.Message))
+				}
+				if !page.More {
+					return texts, page.Next
+				}
+				if page.Next <= cursor {
+					t.Fatalf("cursor stays at %d with more pages", cursor)
+				}
+				cursor = page.Next
+			}
+		}
+		done := acp.AgentEvent{Type: acp.EventTypeDone, StopReason: string(acp.PromptStopReasonEndTurn)}
+		for index := range 3 {
+			record(fmt.Sprintf("turn-%d", index),
+				acp.AgentEvent{Type: acp.EventTypeUserMessage, Text: fmt.Sprintf("question %d", index)},
+				acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: fmt.Sprintf("answer %d", index)}, done)
+		}
+		want := []string{"question 0", "answer 0", "question 1", "answer 1", "question 2", "answer 2"}
+		texts, cursor := read(0, 1)
+		slices.Sort(texts)
+		slices.Sort(want)
+		if !slices.Equal(texts, want) {
+			t.Fatalf("finished messages = %q, want %q", texts, want)
+		}
+		record("turn-3", acp.AgentEvent{Type: acp.EventTypeAgentMessage, Text: "answer 3"})
+		if texts, _ := read(cursor, 0); slices.Contains(texts, "answer 3") {
+			t.Fatalf("finished messages = %q, want no running answer", texts)
+		}
+		record("turn-3", done)
+		if texts, _ := read(cursor, 0); !slices.Contains(texts, "answer 3") || slices.Contains(texts, "answer 2") {
+			t.Fatalf("finished messages after the turn = %q, want only the new answer", texts)
+		}
+		for _, query := range []transcript.FinishedQuery{{AfterUpdated: -1}, {Limit: -1}, {Limit: 1001}} {
+			if _, err := db.TranscriptFinished(ctx, query); err == nil {
+				t.Fatalf("invalid query accepted: %#v", query)
+			}
+		}
+	})
 	t.Run("Should search and outline all retained projected messages with bounded matches", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)

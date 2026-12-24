@@ -4,9 +4,10 @@ import { collectFindRanges } from "../session-find-ranges";
 
 /*
  * In-transcript match marks (S8) through the CSS Custom Highlight API: every
- * occurrence of the committed query inside the rendered rows is painted as
- * `::highlight(session-find-match)`, the first occurrence in the active match's
- * row as `::highlight(session-find-active)` (styles in `src/styles.css`).
+ * occurrence of the searched texts inside the rendered rows is painted as
+ * `::highlight(session-find-match)`, the first occurrence of each text in the
+ * active match's row as `::highlight(session-find-active)` (styles in
+ * `src/styles.css`).
  * Ranges are cut with the daemon's per-code-point folding, in the original
  * text, so Unicode case pairs (İ, final sigma) never shift an offset.
  *
@@ -23,7 +24,7 @@ export const FIND_ACTIVE_HIGHLIGHT = "session-find-active";
 
 interface HostRanges {
   matches: Range[];
-  active: Range | null;
+  active: Range[];
 }
 
 const hostRanges = new Map<string, HostRanges>();
@@ -40,7 +41,7 @@ function paintUnion(registry: HighlightRegistry): void {
   const actives: Range[] = [];
   for (const host of hostRanges.values()) {
     matches.push(...host.matches);
-    if (host.active) actives.push(host.active);
+    actives.push(...host.active);
   }
   if (matches.length === 0) registry.delete(FIND_MATCH_HIGHLIGHT);
   else registry.set(FIND_MATCH_HIGHLIGHT, new Highlight(...matches));
@@ -50,16 +51,18 @@ function paintUnion(registry: HighlightRegistry): void {
 
 export function useSessionFindHighlights(
   contentRef: RefObject<HTMLElement | null>,
-  query: string,
+  needles: readonly string[],
   activeMessageId: string | null
 ): void {
   const hostId = useId();
+  // The list is new on each render. Its content decides when the marks change.
+  const signature = JSON.stringify(needles);
   useEffect(() => {
     const registry = highlightRegistry();
     const root = contentRef.current;
-    const needle = query.trim();
+    const wanted = JSON.parse(signature) as string[];
     if (!registry) return undefined;
-    if (!root || needle.length === 0) {
+    if (!root || wanted.length === 0) {
       hostRanges.delete(hostId);
       paintUnion(registry);
       return undefined;
@@ -67,7 +70,7 @@ export function useSessionFindHighlights(
     let frame = 0;
     const paint = () => {
       frame = 0;
-      hostRanges.set(hostId, collectFindRanges(root, needle, activeMessageId));
+      hostRanges.set(hostId, collectFindRanges(root, wanted, activeMessageId));
       paintUnion(registry);
     };
     const schedule = () => {
@@ -83,5 +86,5 @@ export function useSessionFindHighlights(
       hostRanges.delete(hostId);
       paintUnion(registry);
     };
-  }, [activeMessageId, contentRef, hostId, query]);
+  }, [activeMessageId, contentRef, hostId, signature]);
 }

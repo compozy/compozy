@@ -1,53 +1,42 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { QueryClient } from "@tanstack/react-query";
-import { HttpResponse } from "msw";
 import { useState } from "react";
-import { fireEvent, fn, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 
-import {
-  closeProfileDialog,
-  openProfileDialog,
-  ProfileLifecycleDialogs,
-  resetProfileViews,
-  setProfileView,
-} from "@/systems/profiles";
+import { openProfileDialog, ProfileLifecycleDialogs, setProfileView } from "@/systems/profiles";
 import { profileFixtures } from "@/systems/profiles/mocks";
-import { createSessionCreateStore, SessionCreateProvider } from "@/systems/session";
+import { SessionCreateProvider } from "@/systems/session";
 import { sessionFixtures } from "@/systems/session/mocks";
-import {
-  enableAllProjects,
-  rehydrateActiveWorkspaceStore,
-  setActiveWorkspaceId,
-} from "@/systems/workspace";
-import {
-  buildWorktreeFixture,
-  worktreeListingFixture,
-  workspaceFixtures,
-} from "@/systems/workspace/mocks";
+import { enableAllProjects } from "@/systems/workspace";
+import { buildWorktreeFixture, worktreeListingFixture } from "@/systems/workspace/mocks";
 import { storyDefaultWorkspaceId } from "@/storybook/fintech-scenario";
-import { storybookMswParameters } from "@/storybook/msw";
-import { compozyApiMock } from "@/storybook/openapi-msw";
 
 import { CmdPaletteRegistryProvider } from "../../contexts/cmd-palette-registry-context";
-import { OsShellContext, type OsShellHandle } from "../../contexts/os-shell-context";
+import { OsShellContext } from "../../contexts/os-shell-context";
 import type { CmdPaletteDispatch } from "../../hooks/use-cmd-palette-dispatch";
-import type { CmdPaletteContextSnapshot } from "../../lib/cmd-palette-context";
 import { buildPaletteRegistry } from "../../lib/cmd-palette-registry";
-import { WindowManagerRuntime } from "../../runtime/window-manager-runtime";
-import { RoutingCoordinator, type OsRouterPort } from "../../lib/routing-coordinator";
-import type { PaletteViewFrame } from "../../lib/palette-view-stack";
 import {
   cmdPaletteCatalogFixture,
   cmdPaletteProfileExtensionCommand,
-  cmdPaletteRankSignalsFixture,
 } from "../../mocks/cmd-palette-fixtures";
 import { windowManagerStore } from "../../stores/window-manager-store";
 import { OsCommandPalette } from "../os-command-palette";
 import { DesktopShell } from "./_desktop";
-
-const PALETTE_SESSIONS = sessionFixtures.filter(
-  session => session.workspace_id === storyDefaultWorkspaceId
-);
+import {
+  OPEN_ARGS,
+  PALETTE_SESSIONS,
+  paletteHandlers,
+  PaletteStory,
+  paletteViewLoader,
+  renderPalette,
+  resetPaletteScope,
+  type SessionFixture,
+  setPaletteQuery,
+  STORY_DESKTOP_CONTEXT,
+  STORY_DISPATCH,
+  STORY_REGISTRY,
+  STORY_SESSION_CREATE_STORE,
+  STORY_SHELL,
+} from "./_palette-fixture";
 
 const AGGREGATE_PALETTE_SESSIONS: SessionFixture[] = sessionFixtures
   .slice(0, 6)
@@ -80,116 +69,11 @@ const AGGREGATE_PALETTE_SESSIONS: SessionFixture[] = sessionFixtures
     };
   });
 
-type SessionFixture = (typeof sessionFixtures)[number];
-function shellSettings() {
-  return {
-    available_scopes: ["user" as const],
-    config: { sessions: { sort: "last_activity" as const } },
-    legacy_scope: { explicit: false, revision: 0, value: "workspace" as const },
-    scope: "user" as const,
-    section: "shell" as const,
-    warnings: [],
-  };
-}
-
-function paletteHandlers(sessions: SessionFixture[], worktrees?: typeof worktreeListingFixture) {
-  return storybookMswParameters({
-    workspace: [
-      compozyApiMock.get("/api/workspaces", () =>
-        HttpResponse.json({ workspaces: workspaceFixtures })
-      ),
-      ...(worktrees
-        ? [
-            compozyApiMock.get("/api/workspaces/{workspace_id}/worktrees", () =>
-              HttpResponse.json(worktrees)
-            ),
-          ]
-        : []),
-    ],
-    ...(worktrees
-      ? {
-          os: [
-            compozyApiMock.get("/api/cmd-palette/rank-signals", () =>
-              HttpResponse.json(cmdPaletteRankSignalsFixture)
-            ),
-          ],
-        }
-      : {}),
-    settings: [compozyApiMock.get("/api/settings/shell", () => HttpResponse.json(shellSettings()))],
-    session: [
-      compozyApiMock.get("/api/sessions", ({ request }) => {
-        const workspace = new URL(request.url).searchParams.get("workspace_id")?.trim();
-        const scoped =
-          workspace === undefined
-            ? sessions
-            : sessions.filter(
-                session =>
-                  session.workspace_id === workspace || session.workspace_path === workspace
-              );
-        return HttpResponse.json({
-          sessions: scoped,
-          page: { has_more: false, limit: 100, total: scoped.length },
-        });
-      }),
-    ],
-  });
-}
-
-/** Seeds the shell's view path so a story can open at a given level. */
-function paletteViewLoader(stack: readonly PaletteViewFrame[]) {
-  return async () => {
-    windowManagerStore.trigger.paletteViewStackSet({ stack });
-    return {};
-  };
-}
-
 const SCALE_SESSIONS: SessionFixture[] = Array.from({ length: 240 }, (_, index) => ({
   ...PALETTE_SESSIONS[index % PALETTE_SESSIONS.length],
   id: `session:scale-${index}`,
   name: `Scale session ${index}`,
 }));
-
-function createStoryShell(): OsShellHandle {
-  const manager = new WindowManagerRuntime(new QueryClient());
-  const router: OsRouterPort = { navigate: () => {}, replace: () => {} };
-  return {
-    projection: manager.projectionAtom,
-    manager,
-    coordinator: new RoutingCoordinator(manager, router),
-  };
-}
-
-const STORY_SHELL = createStoryShell();
-const STORY_SESSION_CREATE_STORE = createSessionCreateStore();
-const STORY_DISPATCH: CmdPaletteDispatch = {
-  run: async () => ({ status: "ran" }),
-  runById: async () => ({ status: "ran" }),
-  executeClientOp: async () => undefined,
-  setPinned: async () => undefined,
-};
-
-const STORY_DESKTOP_CONTEXT: CmdPaletteContextSnapshot = {
-  "window.focused": true,
-  "window.floating": false,
-  "window.stacked": false,
-  "desktop.windowCount": 1,
-  "scope.global": false,
-  "shell.desktop": true,
-  "session.focused.state": "idle",
-  "workspace.trusted": true,
-};
-
-const STORY_REGISTRY = buildPaletteRegistry({
-  catalog: {
-    commands: cmdPaletteCatalogFixture.commands,
-    sources: cmdPaletteCatalogFixture.sources,
-    catalogRevision: cmdPaletteCatalogFixture.catalog_revision,
-  },
-  context: STORY_DESKTOP_CONTEXT,
-  daemonReachable: true,
-  stale: false,
-  platform: "MacIntel",
-});
 
 const PROFILE_EXTENSION_REGISTRY = buildPaletteRegistry({
   catalog: {
@@ -218,45 +102,11 @@ const meta: Meta<typeof OsCommandPalette> = {
       },
     },
   },
-  loaders: [
-    async () => {
-      await rehydrateActiveWorkspaceStore();
-      setActiveWorkspaceId(storyDefaultWorkspaceId);
-      resetProfileViews();
-      closeProfileDialog();
-      return {};
-    },
-  ],
+  loaders: [resetPaletteScope],
 };
 
 export default meta;
 type Story = StoryObj<typeof meta>;
-
-function PaletteStory({
-  args,
-  profileExtension = false,
-}: {
-  args: React.ComponentProps<typeof OsCommandPalette>;
-  profileExtension?: boolean;
-}) {
-  return (
-    <OsShellContext.Provider value={STORY_SHELL}>
-      <CmdPaletteRegistryProvider
-        registry={profileExtension ? PROFILE_EXTENSION_REGISTRY : STORY_REGISTRY}
-      >
-        <SessionCreateProvider store={STORY_SESSION_CREATE_STORE}>
-          <DesktopShell wallpaper="ember" deskHint>
-            <OsCommandPalette {...args} />
-          </DesktopShell>
-        </SessionCreateProvider>
-      </CmdPaletteRegistryProvider>
-    </OsShellContext.Provider>
-  );
-}
-
-function renderPalette(args: React.ComponentProps<typeof OsCommandPalette>) {
-  return <PaletteStory args={args} />;
-}
 
 function PaletteLifecycleHandoffStory(args: React.ComponentProps<typeof OsCommandPalette>) {
   const [open, setOpen] = useState(true);
@@ -288,8 +138,6 @@ function PaletteLifecycleHandoffStory(args: React.ComponentProps<typeof OsComman
   );
 }
 
-const OPEN_ARGS = { open: true, onOpenChange: fn(), dispatch: STORY_DISPATCH };
-
 /**
  * Open — production palette at its root, real app registry, live query hooks,
  * and a deterministic active workspace/session catalog over the resting
@@ -302,7 +150,7 @@ export const Open: Story = {
   render: renderPalette,
 };
 
-/** The Sessions view pushed: state chips, attention-first rows, scope. */
+/** The Sessions view pushed: state filters, attention-first rows, scope. */
 export const SessionsView: Story = {
   args: OPEN_ARGS,
   parameters: paletteHandlers(PALETTE_SESSIONS),
@@ -333,25 +181,12 @@ export const WorktreesView: Story = {
   render: renderPalette,
 };
 
-/** A view with nothing to list still keeps its breadcrumb and keyboard contract. */
+/** A view with nothing to list still keeps its way back and its keyboard contract. */
 export const SessionsViewEmpty: Story = {
   args: OPEN_ARGS,
   parameters: paletteHandlers([]),
   loaders: [paletteViewLoader([{ viewId: "sessions" }])],
   render: renderPalette,
-};
-
-/** A state chip with no matches names the filter and remains one Backspace from the full list. */
-export const SessionsViewZeroMatch: Story = {
-  args: OPEN_ARGS,
-  parameters: paletteHandlers(PALETTE_SESSIONS),
-  loaders: [paletteViewLoader([{ viewId: "sessions" }])],
-  tags: ["play-fn"],
-  render: renderPalette,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement.ownerDocument.body);
-    await userEvent.click(await canvas.findByTestId("os-palette-session-filter-working"));
-  },
 };
 
 /** Under the topbar's All projects, the view lists every project's sessions. */
@@ -383,14 +218,6 @@ export const ProfilesView: Story = {
   loaders: [paletteViewLoader([{ viewId: "profiles" }])],
   render: renderPalette,
 };
-
-async function setPaletteQuery(
-  canvas: ReturnType<typeof within>,
-  value: string,
-  placeholder = "Search apps, sessions, and actions…"
-) {
-  await fireEvent.change(await canvas.findByPlaceholderText(placeholder), { target: { value } });
-}
 
 /** The Profiles view keeps an unavailable row visible with its typed runtime reason. */
 export const ProfilesViewUnavailable: Story = {
@@ -430,7 +257,7 @@ export const ProfileLifecycleHandoff: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement.ownerDocument.body);
     await userEvent.type(
-      await canvas.findByPlaceholderText("Search apps, sessions, and actions…"),
+      await canvas.findByPlaceholderText("Search apps, sessions, messages, and actions…"),
       "archive profile"
     );
     await userEvent.click(await canvas.findByTestId("os-palette-command-profile.archive"));
@@ -459,7 +286,7 @@ export const ProfileExtensionContribution: Story = {
   parameters: paletteHandlers(PALETTE_SESSIONS),
   loaders: [paletteViewLoader([])],
   tags: ["play-fn"],
-  render: args => <PaletteStory args={args} profileExtension />,
+  render: args => <PaletteStory args={args} registry={PROFILE_EXTENSION_REGISTRY} />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement.ownerDocument.body);
     await setPaletteQuery(canvas, "campaign");
@@ -482,15 +309,14 @@ export const ProfileExtensionContributionAbsent: Story = {
 };
 
 /**
- * Three levels deep. Only one view is registered in v1, so the depth is seeded
- * through the store rather than reachable by clicking — the breadcrumb's
- * left-truncation is the thing on display.
+ * Three levels deep. The depth is seeded through the store rather than reachable
+ * by clicking — the breadcrumb's left-truncation is the thing on display.
  */
 export const ViewStackDepth: Story = {
   args: OPEN_ARGS,
   parameters: paletteHandlers(PALETTE_SESSIONS),
   loaders: [
-    paletteViewLoader([{ viewId: "sessions" }, { viewId: "sessions" }, { viewId: "sessions" }]),
+    paletteViewLoader([{ viewId: "sessions" }, { viewId: "profiles" }, { viewId: "profiles" }]),
   ],
   render: renderPalette,
 };

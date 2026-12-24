@@ -685,18 +685,25 @@ describe("useSessionListView", () => {
       }
     });
 
-    it("UT-038: Should read and render Inline while a search suspends the placement", async () => {
-      daemon.always_on = "drawer";
-      const { result } = renderHook(() => useSessionListView({ search: "docs" }), { wrapper });
+    it.each(["strip", "drawer"])(
+      "UT-038: Should read and render Inline while a search suspends the %s placement",
+      async placement => {
+        daemon.always_on = placement;
+        const { result } = renderHook(() => useSessionListView({ search: "docs" }), { wrapper });
 
-      await waitFor(() => expect(fetchSessionCatalogPage).toHaveBeenCalled());
-      await waitFor(() => expect(result.current.alwaysOn).toBe("drawer"));
-      expect(result.current.alwaysOnPlacement).toBe("inline");
-      expect(result.current.placementParams).toEqual({});
-      for (const [query] of vi.mocked(fetchSessionCatalogPage).mock.calls) {
-        expect(query).not.toHaveProperty("instance_threads");
+        await waitFor(() => expect(fetchSessionCatalogPage).toHaveBeenCalled());
+        await waitFor(() => expect(result.current.alwaysOn).toBe(placement));
+        expect(result.current.alwaysOnPlacement).toBe("inline");
+        expect(result.current.placementParams).toEqual({});
+        for (const [query] of vi.mocked(fetchSessionCatalogPage).mock.calls) {
+          expect(query).not.toHaveProperty("instance_threads");
+        }
+        // The messages come from the population of the rows: agents, archived and Later included.
+        const [messages] = result.current.messageScopes ?? [];
+        expect(messages).toMatchObject({ q: "docs", archive: "include", later: "include" });
+        expect(messages).not.toHaveProperty("instance_threads");
       }
-    });
+    );
 
     it("UT-039: Should render Inline when the daemon does not echo instance_threads", async () => {
       daemon.always_on = "drawer";
@@ -1221,6 +1228,54 @@ describe("useSessionListView", () => {
     act(() => result.current.toggleGroup(key));
     expect(result.current.collapsedGroupKeys.has(key)).toBe(false);
     resetProfileViews();
+  });
+
+  // Invariant: a text on the active list also finds archived sessions and sessions in Later, in
+  // every worktree. On a shelf it stays on that shelf, and an empty field reads the list as before.
+  it("Should search every session from the active list and one shelf from a shelf", async () => {
+    const { result } = renderHook(() => useSessionListView({ worktreeId: "wt-1" }), { wrapper });
+    await waitFor(() => expect(fetchSessionCatalogPage).toHaveBeenCalled());
+    const listed = result.current.groupFilters;
+    expect(listed).toMatchObject({ worktree: "wt-1" });
+    expect(listed.archive).toBeUndefined();
+    expect(listed.later).toBeUndefined();
+
+    act(() => result.current.setSearch?.("gateway timeout"));
+    await waitFor(() => expect(result.current.groupFilters.q).toBe("gateway timeout"));
+    expect(result.current.groupFilters).toMatchObject({ archive: "include", later: "include" });
+    expect(result.current.groupFilters.worktree).toBeUndefined();
+    const searchReads = () =>
+      vi
+        .mocked(fetchSessionCatalogPage)
+        .mock.calls.flatMap(([query]) => (query?.q === "gateway timeout" ? [query] : []));
+    await waitFor(() => expect(searchReads()).not.toHaveLength(0));
+    for (const query of searchReads()) {
+      expect(query).toMatchObject({ archive: "include", later: "include" });
+      expect(query.worktree).toBeUndefined();
+    }
+
+    act(() => result.current.setShelf("archive"));
+    await waitFor(() => expect(result.current.groupFilters.archive).toBe("only"));
+    expect(result.current.groupFilters.q).toBe("gateway timeout");
+    expect(result.current.groupFilters.later).toBeUndefined();
+
+    act(() => result.current.setShelf("later"));
+    await waitFor(() => expect(result.current.groupFilters.later).toBe("only"));
+    expect(result.current.groupFilters.q).toBe("gateway timeout");
+    expect(result.current.groupFilters.archive).toBeUndefined();
+    expect(result.current.messageScopes).toHaveLength(1);
+
+    // A shelf that lists one read alone finds titles only: it has no place for the messages.
+    for (const shelf of ["pinned", "always_on"] as const) {
+      act(() => result.current.setShelf(shelf));
+      await waitFor(() => expect(result.current.shelf).toBe(shelf));
+      expect(result.current.groupFilters.q).toBe("gateway timeout");
+      expect(result.current.messageScopes).toBeUndefined();
+    }
+
+    act(() => result.current.setShelf("active"));
+    act(() => result.current.setSearch?.(""));
+    await waitFor(() => expect(result.current.groupFilters).toEqual(listed));
   });
 
   it("Should preserve selected label group while catalog loads and restore prior manual order/folds only after confirmed invalidation (UT-006)", async () => {

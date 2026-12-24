@@ -7,6 +7,10 @@ import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { createDeferred } from "@/test/event-recorder";
 import { SessionChatRuntimeProvider } from "@/systems/session/components/session-chat-runtime-provider";
 import { subagentRevealStore } from "@/systems/session";
+import {
+  requestSessionFind,
+  sessionFindRequestStore,
+} from "@/systems/session/lib/session-find-request";
 import { sessionKeys } from "@/systems/session/lib/query-keys";
 import type { SessionTranscriptData } from "@/systems/session/lib/session-transcript-query";
 import { primarySessionFixture } from "@/systems/session/mocks";
@@ -37,7 +41,9 @@ vi.mock("@tanstack/react-router", async importOriginal => {
 // the daemon located behind a settled fold (`part_index`/`field`) opens that fold ("opened for
 // a match") and the collapsed body holding the field, each hold released by the reader's own
 // click; a match without a source opens the turn only and claims no part; the closed fold names
-// its located matches; the full-history reads refetch when durable history settles, never per
+// its located matches; a session opened from a search shows its message with the words found, one
+// time, in a window that was closed or open, and the shortcut finds the text as typed again; a file
+// or a command of a search has no words, so the session shows its place without Find; the full-history reads refetch when durable history settles, never per
 // token delta. A wide pane shows the message trail and reads its outline; an always-on main's
 // thread (`messageTrail={false}`, #1303) mounts neither.
 // Owning layer: assistant-ui viewport host + session navigation hooks. Canonical suite: this file.
@@ -183,6 +189,7 @@ interface FetchLog {
   olderPageRequests: number;
   outlineRequests?: number;
   outlinePaths?: Set<string>;
+  searchModes?: (string | null)[];
   searchRequests: string[];
 }
 
@@ -219,6 +226,7 @@ function createFetchMock(
     }
     if (pathname === `${SESSION_PATH}/transcript/search`) {
       log.searchRequests.push(url.searchParams.get("q") ?? "");
+      log.searchModes?.push(url.searchParams.get("match"));
       return jsonResponse(search());
     }
     if (pathname === `${SESSION_PATH}/transcript/outline`) {
@@ -314,6 +322,8 @@ describe("SessionThread navigation host", () => {
   afterEach(() => {
     const request = subagentRevealStore.getSnapshot().context.request;
     if (request) subagentRevealStore.trigger.settled({ key: request.key });
+    const find = sessionFindRequestStore.getSnapshot().context.request;
+    if (find) sessionFindRequestStore.trigger.settled({ key: find.key });
     vi.unstubAllGlobals();
   });
 
@@ -454,6 +464,43 @@ describe("SessionThread navigation host", () => {
     await user.click(fold);
     await waitFor(() => expect(fold).toHaveAttribute("aria-expanded", "false"));
     expect(screen.getByTestId("turn-fold-note")).toHaveTextContent("1 match inside");
+  });
+
+  it("Should open at the message of a search one time, and move an open window to another one", async () => {
+    log.searchModes = [];
+    act(() =>
+      requestSessionFind({ sessionId: SESSION_ID }, { sequence: 2, text: "tests lifecycle" })
+    );
+    renderNavigationThread();
+    expect(await screen.findByText("Refactor the lifecycle tests first.")).toBeInTheDocument();
+    expect(log.olderPageRequests).toBe(1);
+    expect(log.searchModes).toEqual(["words"]);
+    expect(screen.getByTestId("session-find-input")).toHaveValue("tests lifecycle");
+    await waitFor(() =>
+      expect(screen.getByTestId("session-find-count")).toHaveTextContent("1 of 2")
+    );
+    expect(sessionFindRequestStore.getSnapshot().context.request).toBeNull();
+
+    act(() => requestSessionFind({ sessionId: SESSION_ID }, { sequence: 102, text: "lifecycle" }));
+    await waitFor(() => expect(screen.getByTestId("session-find-input")).toHaveValue("lifecycle"));
+    await waitFor(() =>
+      expect(screen.getByTestId("session-find-count")).toHaveTextContent("2 of 2")
+    );
+
+    // The shortcut keeps the text and finds it as typed.
+    pressFindShortcut();
+    await waitFor(() => expect(log.searchModes?.at(-1)).toBeNull());
+    expect(screen.getByTestId("session-find-input")).toHaveValue("lifecycle");
+    expect(log.searchRequests.at(-1)).toBe("lifecycle");
+  });
+
+  it("Should open at the last use of a file without Find", async () => {
+    act(() => requestSessionFind({ sessionId: SESSION_ID }, { sequence: 2, text: "" }));
+    renderNavigationThread();
+    expect(await screen.findByText("Refactor the lifecycle tests first.")).toBeInTheDocument();
+    expect(log.olderPageRequests).toBe(1);
+    expect(sessionFindRequestStore.getSnapshot().context.request).toBeNull();
+    expect(screen.queryByTestId("session-find-input")).not.toBeInTheDocument();
   });
 
   it("Should reveal reasoning and tool details inside the same mixed work disclosure", async () => {
