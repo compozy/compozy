@@ -2,22 +2,25 @@
 import type { TeamWait } from "./types";
 
 /** Follows the waits from a member until one that waits for nobody, or until a member repeats. */
-function followWaits(waits: readonly TeamWait[], first: string): readonly string[] {
+function followWaits(targets: ReadonlyMap<string, string>, first: string): readonly string[] {
   const chain = [first];
-  let next = waits.find(wait => wait.from === first)?.to;
+  let next = targets.get(first);
   while (next !== undefined && !chain.includes(next)) {
     chain.push(next);
-    const from: string = next;
-    next = waits.find(wait => wait.from === from)?.to;
+    next = targets.get(next);
   }
   return chain;
 }
 
-/** The longest line of waits. The last member goes first. */
+/** The longest line of waits. The last member goes first. The first wait of a member counts. */
 export function longestWait(waits: readonly TeamWait[]): readonly string[] {
-  let longest: readonly string[] = [];
+  const targets = new Map<string, string>();
   for (const wait of waits) {
-    const chain = followWaits(waits, wait.from);
+    if (!targets.has(wait.from)) targets.set(wait.from, wait.to);
+  }
+  let longest: readonly string[] = [];
+  for (const first of targets.keys()) {
+    const chain = followWaits(targets, first);
     if (chain.length > longest.length) longest = chain;
   }
   return longest;
