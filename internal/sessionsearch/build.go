@@ -10,8 +10,8 @@ import (
 // build is the list of sessions that a start or a new file must read.
 type build struct {
 	queue []string
-	// waiting has the sessions that refused a read and get another one later.
-	waiting map[string]struct{}
+	// open has the sessions that the build waits for, also after they left the queue.
+	open map[string]struct{}
 	// resumeAt is the end of the pause between two sessions.
 	resumeAt time.Time
 	started  time.Time
@@ -86,8 +86,11 @@ func (x *Indexer) compare(ctx context.Context, store *searchdb.Store) error {
 	x.unverified, x.compared = plan.unverified, true
 	if len(plan.queue) > 0 {
 		x.build = &build{
-			queue: plan.queue, waiting: make(map[string]struct{}),
+			queue: plan.queue, open: make(map[string]struct{}, len(plan.queue)),
 			started: time.Now(), announce: plan.missing > 0,
+		}
+		for _, id := range plan.queue {
+			x.build.open[id] = struct{}{}
 		}
 	}
 	return nil
@@ -115,49 +118,75 @@ func (x *Indexer) buildDelayLocked(now time.Time) time.Duration {
 	}
 }
 
-// leaveQueueLocked removes the first session of the queue. A session that waits for another read stays
-// a part of the build.
+// leaveQueueLocked removes the first session of the queue. The build can still wait for it.
 func (x *Indexer) leaveQueueLocked(sessionID string) {
 	if x.build != nil && len(x.build.queue) > 0 && x.build.queue[0] == sessionID {
 		x.build.queue = x.build.queue[1:]
 		x.build.resumeAt = time.Now().Add(x.timing.pause)
-		if x.attempts[sessionID] > 0 {
-			x.build.waiting[sessionID] = struct{}{}
+	}
+}
+
+// concludeLocked records that the build has a result for the session. A removal during the read
+// makes that result old.
+func (x *Indexer) concludeLocked(sessionID string) {
+	if read := x.reading[sessionID]; x.build != nil && (read == nil || !read.stale) {
+		delete(x.build.open, sessionID)
+	}
+}
+
+// unplannedBuild returns the sessions that the build waits for and that no read or mark covers.
+func (x *Indexer) unplannedBuild() []string {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.build == nil || len(x.build.queue) > 0 {
+		return nil
+	}
+	var sessionIDs []string
+	for id := range x.build.open {
+		if _, planned := x.marks.due[id]; !planned && x.reading[id] == nil {
+			sessionIDs = append(sessionIDs, id)
 		}
 	}
+	return sessionIDs
 }
 
 // takeEndedBuild returns the build after its last session was read, failed or went away.
 func (x *Indexer) takeEndedBuild() *build {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if x.build == nil || len(x.build.queue) > 0 {
+	if x.build == nil || len(x.build.queue) > 0 || len(x.build.open) > 0 {
 		return nil
-	}
-	for id := range x.build.waiting {
-		if x.attempts[id] > 0 {
-			return nil
-		}
 	}
 	ended := x.build
 	x.build = nil
 	return ended
 }
 
-// endBuild records the end of a build.
-func (x *Indexer) endBuild(ctx context.Context, store *searchdb.Store) {
+// endBuild records the end of a build. A clear and a delete look the same until the next mark, so
+// only the catalog tells that a removed session does not come back.
+func (x *Indexer) endBuild(ctx context.Context, store *searchdb.Store) error {
+	for _, id := range x.unplannedBuild() {
+		exists, err := x.catalog.SearchIndexSessionExists(ctx, id)
+		if err != nil {
+			return &workError{code: codeCatalogFailed, err: err}
+		}
+		if !exists {
+			x.settle(id)
+		}
+	}
 	ended := x.takeEndedBuild()
 	if ended == nil || !ended.announce {
-		return
+		return nil
 	}
 	result := BuildResult{Duration: time.Since(ended.started)}
 	counts, err := store.Counts(ctx, indexFormat)
 	if err != nil {
 		x.logger.Warn("session search: count sessions after build", "error", err)
-		return
+		return nil
 	}
 	result.Sessions, result.Failed = counts.Searchable, counts.Failed
 	x.logger.Info("session search: index is ready",
 		"sessions", result.Sessions, "failed", result.Failed, "duration", result.Duration)
 	x.events.SearchIndexReady(ctx, result)
+	return nil
 }

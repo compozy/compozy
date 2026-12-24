@@ -185,8 +185,7 @@ func (x *Indexer) work(ctx context.Context, store *searchdb.Store) (time.Duratio
 		if err := x.finishRead(ctx, store, read); err != nil {
 			return 0, err
 		}
-		x.endBuild(ctx, store)
-		return 0, nil
+		return 0, x.endBuild(ctx, store)
 	default:
 	}
 	if id, ok := x.takeDue(); ok {
@@ -195,7 +194,9 @@ func (x *Indexer) work(ctx context.Context, store *searchdb.Store) (time.Duratio
 	if id, ok := x.nextBuild(); ok {
 		return 0, x.startRead(ctx, store, id, true)
 	}
-	x.endBuild(ctx, store)
+	if err := x.endBuild(ctx, store); err != nil {
+		return 0, err
+	}
 	return x.nextDelay(), nil
 }
 

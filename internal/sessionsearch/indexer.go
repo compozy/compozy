@@ -214,6 +214,10 @@ func (x *Indexer) hold(sessionID string) (*searchdb.Store, bool) {
 	x.held[sessionID] = struct{}{}
 	x.marks.forget(sessionID)
 	delete(x.attempts, sessionID)
+	if x.build != nil {
+		// The session can stay with other text, so the build must see it again.
+		x.build.open[sessionID] = struct{}{}
+	}
 	if read := x.reading[sessionID]; read != nil {
 		read.stale = true
 	}

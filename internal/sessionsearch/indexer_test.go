@@ -382,6 +382,41 @@ func TestIndexerBuild(t *testing.T) {
 		})
 	})
 
+	t.Run("Should not end a build before the text that a rewind keeps is read", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-a", "text that stays", "text that goes away")
+		library.fail("sess-a", context.DeadlineExceeded)
+		x := newTestIndexer(searchPath(t), library)
+		finishStep(t, x)
+		assertBuilding := func(when string) {
+			t.Helper()
+			x.step(t.Context())
+			status, err := x.Status(t.Context())
+			if _, ready := library.events(); err != nil || status.State != StateBuilding || len(ready) != 0 {
+				t.Fatalf("Status() %s = %#v, %v with ready events %v, want a build that continues",
+					when, status, err, ready)
+			}
+		}
+		removeText(t, x, "sess-a")
+		library.rewind("sess-a", 1)
+		library.fail("sess-a", nil)
+		assertBuilding("after the removal")
+		x.marks.join = time.Hour
+		x.MarkPending(t.Context(), "sess-a")
+		assertBuilding("before the mark is due")
+		x.marks.join = 0
+		x.MarkPending(t.Context(), "sess-a")
+		x.Start(t.Context())
+		t.Cleanup(func() { closeIndexer(t, x) })
+		waitForState(t, x, StateReady)
+		assertFinds(t, x, library, "text that stays", "sess-a")
+		closeIndexer(t, x)
+		if _, ready := library.events(); len(ready) != 1 || ready[0].Sessions != 1 || ready[0].Failed != 0 {
+			t.Fatalf("ready events = %#v, want one build with the session", ready)
+		}
+	})
+
 	t.Run("Should end a build when the session that it waits for is removed", func(t *testing.T) {
 		t.Parallel()
 		library := newLibrary()

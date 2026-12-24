@@ -204,6 +204,7 @@ func (x *Indexer) sessionFailed(
 	}
 	x.mu.Lock()
 	delete(x.attempts, sessionID)
+	x.concludeLocked(sessionID)
 	x.lastError = code
 	x.mu.Unlock()
 	// The cause can quote stored data, so the log has only the code.
@@ -282,6 +283,7 @@ func (x *Indexer) settle(sessionID string) {
 	defer x.mu.Unlock()
 	delete(x.unverified, sessionID)
 	delete(x.attempts, sessionID)
+	x.concludeLocked(sessionID)
 }
 
 func (x *Indexer) readAgain(sessionID string) {
