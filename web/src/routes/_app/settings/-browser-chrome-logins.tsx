@@ -14,7 +14,7 @@ import {
   formatRelativeTime,
   toast,
 } from "@compozy/ui";
-import { KeyRound, Trash2 } from "@compozy/ui/icons";
+import { AlertCircle, AlertTriangle, KeyRound, Trash2 } from "@compozy/ui/icons";
 import { useState } from "react";
 import {
   AGENTS_BROWSER_PROFILE,
@@ -67,18 +67,16 @@ export function BrowserChromeLogins({ scope }: { scope: BrowserScope }) {
     <>
       {login.imported ? (
         <CurrentLogins login={login} status={status} blocked={blocked} />
+      ) : blocked ? (
+        <SettingRow label={<RowLabel />} description={blocked} />
       ) : (
-        <SettingRow
-          label={<RowLabel />}
-          description={blocked ?? <BrowserLoginImportOffer login={login} />}
-          control={
-            !blocked && (
-              <div className="empty:hidden">
-                <BrowserLoginImportActions login={login} />
-              </div>
-            )
-          }
-        />
+        <>
+          <SettingRow className="min-h-0 pb-1" label={<RowLabel />} />
+          <div className="flex flex-col gap-3 px-4 pb-3">
+            <BrowserLoginImportOffer login={login} />
+            <BrowserLoginImportActions login={login} />
+          </div>
+        </>
       )}
       <RemovalNotes login={login} status={status} />
       <BrowserLoginImportSites login={login} />
@@ -191,11 +189,26 @@ function SyncState({
       {!login.sites.open && <BrowserLoginImportFailureAlert failure={login.failure} />}
       {!asksForAccess && <BrowserLoginImportFailureAlert failure={login.changeFailure} />}
       {(asksForAccess || status.state === "paused") && (
-        <Alert variant="warning">
-          <AlertTitle>{m.web_routes_chrome_logins_sync_paused({}, { locale })}</AlertTitle>
-          <AlertDescription>{pausedText(status, blocked, locale)}</AlertDescription>
+        <>
+          <Alert variant="warning">
+            <AlertTriangle aria-hidden />
+            <AlertTitle>{m.web_routes_chrome_logins_sync_paused({}, { locale })}</AlertTitle>
+            <AlertDescription>{pausedText(status, blocked, locale)}</AlertDescription>
+            {!asksForAccess && canCheckAgain(status) && (
+              <AlertActions>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={login.changing}
+                  onClick={() => login.setSync(true)}
+                >
+                  {m.web_routes_try_again({}, { locale })}
+                </Button>
+              </AlertActions>
+            )}
+          </Alert>
           <PausedAction login={login} status={status} asksForAccess={asksForAccess} />
-        </Alert>
+        </>
       )}
     </>
   );
@@ -223,6 +236,12 @@ function pausedText(status: BrowserLoginImportStatus, blocked: string | undefine
   }
 }
 
+/** A lost key needs a new import. The other two end on their own: after the unlock or an app update. */
+function canCheckAgain({ paused_reason: reason }: BrowserLoginImportStatus) {
+  return reason !== "key_lost" && reason !== "key_locked" && reason !== "protection_missing";
+}
+
+/** The actions that can open the macOS prompt. Each has its notice directly above it. */
 function PausedAction({
   login,
   status,
@@ -238,40 +257,29 @@ function PausedAction({
     return (
       <>
         <BrowserLoginMacosNotice />
-        <AlertActions>
+        <div className="flex justify-end">
           <Button size="sm" disabled={disabled} onClick={login.allowSync}>
             {m.web_routes_chrome_logins_allow_sync({}, { locale })}
           </Button>
-        </AlertActions>
+        </div>
       </>
     );
-  if (status.paused_reason === "key_lost") {
-    // Without `all_sites` the operator limited the import. A new import must not add other sites.
-    const all = status.all_sites === true;
-    return (
-      <>
-        {all && <BrowserLoginImportConsent cover={{ kind: "all" }} login={login} />}
-        <AlertActions>
-          <Button
-            size="sm"
-            disabled={disabled}
-            onClick={() => (all ? void login.begin({ kind: "all" }) : login.sites.show())}
-          >
-            {actions.browser_login_import_import_from_chrome({}, { locale })}
-          </Button>
-        </AlertActions>
-      </>
-    );
-  }
-  // These two end on their own: after the unlock, and after an update of the app.
-  if (status.paused_reason === "key_locked" || status.paused_reason === "protection_missing")
-    return null;
+  if (status.paused_reason !== "key_lost") return null;
+  // Without `all_sites` the operator limited the import. A new import must not add other sites.
+  const all = status.all_sites === true;
   return (
-    <AlertActions>
-      <Button size="sm" variant="secondary" disabled={disabled} onClick={() => login.setSync(true)}>
-        {m.web_routes_try_again({}, { locale })}
-      </Button>
-    </AlertActions>
+    <>
+      {all && <BrowserLoginImportConsent cover={{ kind: "all" }} login={login} />}
+      <div className="flex justify-end">
+        <Button
+          size="sm"
+          disabled={disabled}
+          onClick={() => (all ? void login.begin({ kind: "all" }) : login.sites.show())}
+        >
+          {actions.browser_login_import_import_from_chrome({}, { locale })}
+        </Button>
+      </div>
+    </>
   );
 }
 
@@ -348,12 +356,13 @@ function RemovalNotes({
       )}
       {removal.failed.length > 0 && (
         <Alert variant="destructive">
-          <AlertDescription>
+          <AlertCircle aria-hidden />
+          <AlertTitle>
             {m.web_routes_chrome_logins_not_removed(
               { destinations: destinationNames(removal.failed, locale) },
               { locale }
             )}
-          </AlertDescription>
+          </AlertTitle>
           <AlertActions>
             <Button
               size="sm"

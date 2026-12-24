@@ -440,7 +440,7 @@ describe("BrowserSettingsPage", () => {
     const { user } = renderPage({ disabled: true });
     expect(await screen.findByText("The import is off on this computer.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Import from Chrome" })).toBeNull();
-    await user.click(screen.getByRole("switch", { name: "Enable cookie import" }));
+    await user.click(screen.getByRole("switch", { name: "Chrome login import" }));
     await user.click(screen.getByTestId("settings-page-browser-save"));
     expect(await screen.findByRole("button", { name: "Import from Chrome" })).toBeEnabled();
   });

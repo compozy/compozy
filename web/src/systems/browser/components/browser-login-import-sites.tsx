@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import {
   Alert,
   AlertActions,
-  AlertDescription,
+  AlertTitle,
   Button,
   Checkbox,
   Dialog,
@@ -16,6 +16,7 @@ import {
   useVirtualList,
   VirtualList,
 } from "@compozy/ui";
+import { AlertTriangle } from "@compozy/ui/icons";
 import { useState } from "react";
 import type { BrowserLoginImport } from "../hooks/use-browser-login-import";
 import {
@@ -57,7 +58,8 @@ function SitesBody({ login }: { login: BrowserLoginImport }) {
   if (sites.error)
     return (
       <Alert variant="warning">
-        <AlertDescription>{loginImportFailureText(sites.error, locale)}</AlertDescription>
+        <AlertTriangle aria-hidden />
+        <AlertTitle>{loginImportFailureText(sites.error, locale)}</AlertTitle>
         {canRetryImport(sites.error) && (
           <AlertActions>
             <Button type="button" size="sm" variant="secondary" onClick={sites.retry}>
