@@ -289,6 +289,13 @@ func newestActivity(
 	if err != nil {
 		return contracts.PanelBlock{}, err
 	}
+	// The limit can cut this list, so the turns with the newest change come first. An open turn has no end.
+	slices.SortStableFunc(last, func(a, c activityEntry) int {
+		if (a.span.To == 0) != (c.span.To == 0) {
+			return cmp.Compare(a.span.To, c.span.To)
+		}
+		return cmp.Compare(c.span.To, a.span.To)
+	})
 	for i := range last[:min(len(last), activityEntryLimit/2)] {
 		if added, err := b.add(&last[i], limit/2); err != nil {
 			return contracts.PanelBlock{}, err

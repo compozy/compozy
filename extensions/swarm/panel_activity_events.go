@@ -89,7 +89,7 @@ func selectMentions(ctx context.Context, q rowQuery, s *swarmPanelSelection, arg
 		edge = *args.Edge
 	}
 	if node != "" || edge != (panelMention{}) {
-		found, err := hasMentions(ctx, q, s.swarmID, node, edge)
+		found, err := hasMentions(ctx, q, s.swarmID, node, edge, 0)
 		if err != nil || !found {
 			return false, err
 		}

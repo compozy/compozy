@@ -27,6 +27,10 @@ func activityPart(ctx context.Context, c call, req *panelPartRequest) (contracts
 	if err != nil {
 		return contracts.PanelPart{}, err
 	}
+	// A page has a cursor only when an older entry exists.
+	if before != nil && len(entries) == 0 {
+		return contracts.PanelPart{}, wrongPartCursor()
+	}
 	b := newActivityBuilder(r)
 	oldest, err := b.addPage(entries, req.budget-partEnvelope)
 	if err != nil {
