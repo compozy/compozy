@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	// Reserve room for the view envelope and for the feed to prepend another page.
+	// A frame has the header with one tab or one member view, one part, and the view envelope.
 	panelFrameBudget    = 240 * 1024
-	panelLiveTreeBudget = panelFrameBudget - panelFeedBytes
+	panelLiveTreeBudget = 160 * 1024
 	// Read responses also include rendered text and daemon-resolved session facts.
 	panelReadTreeBudget = 112 * 1024
 	panelSizeNoticeID   = "swarm-size-limit"
@@ -38,8 +38,15 @@ func limitSwarmPanel(tree contracts.Panel, limit int, selected string, locale pa
 	tabs = slices.DeleteFunc(tabs, func(tab string) bool { return tab == selected })
 	for _, tab := range append(tabs, selected) {
 		index := slices.IndexFunc(tree.Tabs, func(item contracts.PanelTab) bool { return item.ID == tab })
-		if index < 0 {
+		if index < 0 || tree.Tabs[index].Deferred {
 			continue
+		}
+		if tab == membersTab {
+			tree.Tabs[index].Blocks = withoutRowDetails(tree.Tabs[index].Blocks)
+			fits, err = panelFitsBudget(tree, limit)
+			if fits || err != nil {
+				return tree, err
+			}
 		}
 		tabNotice := notice
 		tabNotice.ID += "-" + tab
@@ -52,11 +59,16 @@ func limitSwarmPanel(tree contracts.Panel, limit int, selected string, locale pa
 			return tree, err
 		}
 	}
+	return limitPanelHeader(tree, limit, &notice)
+}
+
+// limitPanelHeader reduces a tree whose tabs have no more content to remove.
+func limitPanelHeader(tree contracts.Panel, limit int, notice *contracts.PanelBlock) (contracts.Panel, error) {
 	if tree.Header != nil && len(tree.Header.Filters) > 0 {
 		header := *tree.Header
 		header.Filters = nil
 		tree.Header = &header
-		fits, err = panelFitsBudget(tree, limit)
+		fits, err := panelFitsBudget(tree, limit)
 		if fits || err != nil {
 			return tree, err
 		}
@@ -65,16 +77,7 @@ func limitSwarmPanel(tree contracts.Panel, limit int, selected string, locale pa
 	if tree.Header != nil {
 		id = tree.Header.ID
 	}
-	return panel.New(panel.Header(contracts.PanelBlock{ID: id, Title: swarmTitle}), notice), nil
-}
-
-func panelTabWasReduced(tree contracts.Panel, tab string) bool {
-	for _, item := range tree.Tabs {
-		if item.ID == tab {
-			return len(item.Blocks) == 1 && item.Blocks[0].ID == panelSizeNoticeID+"-"+tab
-		}
-	}
-	return false
+	return panel.New(panel.Header(contracts.PanelBlock{ID: id, Title: swarmTitle}), *notice), nil
 }
 
 func panelFitsBudget(value any, limit int) (bool, error) {
@@ -82,11 +85,31 @@ func panelFitsBudget(value any, limit int) (bool, error) {
 	return len(wire) <= limit, err
 }
 
-// panelPartBytes measures the open parts, so the tabs use only the rest of the frame.
-func panelPartBytes(open *contracts.Panel) (int, error) {
-	if open.Detail == nil && open.Part == nil {
+// panelDetailBytes measures the open member view, so the other content uses only the rest. An open part
+// has its own share of the frame.
+func panelDetailBytes(detail *contracts.PanelPart) (int, error) {
+	if detail == nil {
 		return 0, nil
 	}
-	wire, err := json.Marshal(open)
+	wire, err := json.Marshal(detail)
 	return len(wire), err
+}
+
+// withoutRowDetails removes the fields and forms of the members. The member view has them.
+func withoutRowDetails(blocks []contracts.PanelBlock) []contracts.PanelBlock {
+	blocks = slices.Clone(blocks)
+	for i := range blocks {
+		blocks[i].Groups = slices.Clone(blocks[i].Groups)
+		for g := range blocks[i].Groups {
+			rows := slices.Clone(blocks[i].Groups[g].Rows)
+			for r := range rows {
+				rows[r].Detail, rows[r].Children = nil, slices.Clone(rows[r].Children)
+				for c := range rows[r].Children {
+					rows[r].Children[c].Detail = nil
+				}
+			}
+			blocks[i].Groups[g].Rows = rows
+		}
+	}
+	return blocks
 }

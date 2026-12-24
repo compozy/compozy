@@ -80,6 +80,23 @@ function lengthOf(spans: readonly TeamSpan[], kind: TeamSpan["kind"], edge: numb
   return total;
 }
 
+/** The time between the first and the last period of each member that has no period. */
+function idleOf(spans: readonly TeamSpan[], edge: number): number {
+  const members = new Map<string, { from: number; to: number; used: number }>();
+  for (const span of spans) {
+    const to = span.to ?? edge;
+    const seen = members.get(span.member) ?? { from: span.from, to, used: 0 };
+    members.set(span.member, {
+      from: Math.min(seen.from, span.from),
+      to: Math.max(seen.to, to),
+      used: seen.used + to - span.from,
+    });
+  }
+  let total = 0;
+  for (const { from, to, used } of members.values()) total += Math.max(0, to - from - used);
+  return total;
+}
+
 /** One complete run from a short description. */
 export function buildTeamRun(input: FixtureRun): TeamRun {
   const { state = "open", length, ago = 0, members, groups = TEAM_GROUPS, images = [] } = input;
@@ -147,11 +164,20 @@ export function buildTeamRun(input: FixtureRun): TeamRun {
       timeSplit: {
         work,
         waiting,
-        idle: Math.max(0, members.length * length * MINUTE - work - waiting) / 4,
+        idle: idleOf(spans, end),
       },
       waits,
       images,
       askSessions: [],
+      tokens: finished
+        ? roster.map(member => ({
+            member: member.name,
+            groupId: member.groupId,
+            model: member.model,
+            state: member.state,
+            tokens: member.tokens,
+          }))
+        : undefined,
     },
     team: { run, waits },
   };

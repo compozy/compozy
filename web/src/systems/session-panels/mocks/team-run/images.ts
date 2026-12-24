@@ -22,24 +22,43 @@ export function teamAssetUrl(asset: string | undefined): string | null {
   return (asset && ASSETS.get(asset)) || null;
 }
 
-const IMAGES: readonly (Omit<TeamImage, "asset" | "at"> & { minute: number })[] = [
-  {
-    id: "sharp",
-    title: "Text on a Retina screen",
-    before: "sharp-before",
-    member: "s1-stream",
-    minute: 318,
-  },
-  { id: "window", title: "Two windows, one page", member: "s5-window", minute: 402 },
-  { id: "downloads", title: "History of downloads", member: "s4-media-journal", minute: 287 },
+type ImageFixture = Omit<TeamImage, "asset" | "at"> & { minute: number };
+
+const SHARP: ImageFixture = {
+  id: "sharp",
+  title: "Text on a Retina screen",
+  before: "sharp-before",
+  member: "s1-stream",
+  minute: 246,
+};
+
+const IMAGES: readonly ImageFixture[] = [
+  SHARP,
+  { id: "downloads", title: "History of downloads", member: "s4-media-journal", minute: 262 },
+  { id: "window", title: "Two windows, one page", member: "s5-window", minute: 356 },
   { id: "start", title: "The new start page", member: "s6-home", minute: 431 },
-  { id: "signals", title: "What the agent sees", member: "qa-lab", minute: 655 },
+  { id: "signals", title: "What the agent sees", member: "qa-lab", minute: 648 },
 ];
 
-export function teamImages(start: number): readonly TeamImage[] {
-  return IMAGES.map(({ minute, ...image }) => ({
+/** The first images, from the hours that the working run covers. */
+const EARLY_IMAGES: readonly ImageFixture[] = [
+  { ...SHARP, minute: 131 },
+  { id: "window", title: "First window that moves", member: "s5-window", minute: 149 },
+  { id: "start", title: "First start page", member: "s6-home", minute: 156 },
+];
+
+function toTeamImages(images: readonly ImageFixture[], start: number): readonly TeamImage[] {
+  return images.map(({ minute, ...image }) => ({
     ...image,
     asset: image.id,
     at: start + minute * MINUTE,
   }));
+}
+
+export function teamImages(start: number): readonly TeamImage[] {
+  return toTeamImages(IMAGES, start);
+}
+
+export function earlyTeamImages(start: number): readonly TeamImage[] {
+  return toTeamImages(EARLY_IMAGES, start);
 }

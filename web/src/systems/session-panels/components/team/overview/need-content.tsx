@@ -104,10 +104,10 @@ export function NeedContent({ item, nav, leadRecovery }: NeedContentProps) {
               {m.swarm_overview_open_session({}, { locale })}
             </Button>
           ) : null}
+          {leadRecovery}
           {actions.map(action => (
             <PanelActionButton action={action} key={action.id} size="sm" />
           ))}
-          {leadRecovery}
           {canRaise ? (
             <Button onClick={openLimits} size="sm" type="button" variant="primary">
               {m.swarm_overview_raise_limit({}, { locale })}

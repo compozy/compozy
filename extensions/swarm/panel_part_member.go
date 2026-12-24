@@ -25,6 +25,8 @@ const (
 	memberMessageBytes = 1 << 10
 	memberMessages     = 10
 	memberNeeds        = 20
+	// memberHistoryBytes holds the messages with their references, images and receipts.
+	memberHistoryBytes = 48 << 10
 )
 
 // memberPart answers the view of one member. Ref: member:<swarm>:<name>. It has one page.
@@ -43,7 +45,14 @@ func memberPart(ctx context.Context, c call, req *panelPartRequest) (contracts.P
 	m := r.Members[index]
 	roster := &panelRoster{statusResult: *r, catalog: req.catalog, usage: req.usage, selected: m.Name}
 	roster.loadWorktree(ctx, c)
-	blocks := []contracts.PanelBlock{roster.memberBlock(m)}
+	blocks := []contracts.PanelBlock{roster.memberRow(m)}
+	if r.State != stateFinished && m.State == stateLive && m.pending > 0 {
+		blocks = append(blocks, panel.Attention(contracts.PanelBlock{
+			ID:       memberBlockPrefix + "attention",
+			Title:    r.locale.text("swarm_needs_you"),
+			Sessions: []string{m.SessionID},
+		}))
+	}
 	if rows := memberNeedRows(r, &m); len(rows) > 0 {
 		needs := needsBlock(rows, r.locale)
 		needs.ID = memberBlockPrefix + roleNeeds
@@ -69,7 +78,7 @@ func memberPart(ctx context.Context, c call, req *panelPartRequest) (contracts.P
 	return contracts.PanelPart{Blocks: append(blocks, history...)}, err
 }
 
-func (r *panelRoster) memberBlock(m memberSummary) contracts.PanelBlock {
+func (r *panelRoster) memberRow(m memberSummary) contracts.PanelBlock {
 	owner := teamGroup("", r.locale.text("swarm_ungrouped"))
 	if index := slices.IndexFunc(r.Groups, func(g group) bool { return g.Name == m.Group }); index >= 0 {
 		owner = plannedGroup(r.Groups[index])
@@ -120,7 +129,7 @@ func memberHistory(
 ) (blocks []contracts.PanelBlock, err error) {
 	page, err := readPanelMessages(ctx, db, r.SwarmID, panelMessageQuery{
 		locale: r.locale, filters: []string{memberFilterPrefix + name}, limit: memberMessages, flat: true,
-		textLimit: memberMessageBytes,
+		textLimit: memberMessageBytes, budget: memberHistoryBytes,
 	})
 	if err != nil {
 		return nil, err

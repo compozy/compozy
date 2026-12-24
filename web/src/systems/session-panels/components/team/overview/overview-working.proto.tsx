@@ -1,3 +1,5 @@
+import * as m from "@compozy/i18n/messages/swarm_overview";
+import { Button } from "@compozy/ui";
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
 
 import { attentionKind, pendingNeeds, type NeedEntry } from "../../../lib/team-run/needs";
@@ -71,6 +73,13 @@ const PRESETS: Record<string, Preset> = {
   wide: { ...BASE, width: 1090 },
 };
 
+/** The canvas has no session, so the button that needs one is a drawing here. */
+const LEAD_RECOVERY = (
+  <Button size="sm" type="button" variant="secondary">
+    {m.swarm_overview_bring_lead_back()}
+  </Button>
+);
+
 export default function OverviewWorkingPrototype({ state }: PrototypeProps) {
   const { run, asks = [], finishOpen, width } = PRESETS[state] ?? BASE;
   const entries: readonly NeedEntry[] = [
@@ -81,7 +90,13 @@ export default function OverviewWorkingPrototype({ state }: PrototypeProps) {
       title: item.title,
       member: item.member,
       since: item.since,
-      content: <NeedContent item={item} nav={FIXTURE_NAV} />,
+      content: (
+        <NeedContent
+          item={item}
+          leadRecovery={item.code === "lead_archived" ? LEAD_RECOVERY : undefined}
+          nav={FIXTURE_NAV}
+        />
+      ),
     })),
   ];
   const badge = entries.length || undefined;
