@@ -421,8 +421,8 @@ that answers `GET /api/agent-instances?…&profile=<name>` with 503):
    both mains as separate flat rows, and its count includes both. Open a child of the inner main:
    the closed drawer toggle shows the selected plate; under Avatar strip the inner agent's avatar,
    not the outer one's, carries `aria-current="page"`.
-7. Start a child of an always-on main in another project (`compozy spawn --workspace <other>
-   --inherit-permissions` from the main; this needs the main at `approve-all` and the other project
+7. Start a child of an always-on main in another project (`compozy spawn --agent <agent>
+   --ttl-seconds 3600 --workspace <other> --inherit-permissions` from the main; this needs the main at `approve-all` and the other project
    added to the main's project with `compozy workspace edit <project> --add-dir`): the child is an
    ordinary row of the other project under Inline, Drawer and Strip, no toggle or avatar is plated
    while it is open, `instance_threads=exclude` lists it, and its detail
