@@ -55,13 +55,29 @@ const KIND_LOOK: Record<TalkKind, KindLook> = {
 
 export interface TalkKindIconProps {
   kind: TalkKind;
+  /** Shows the word of the kind after the icon. */
+  withWord?: boolean;
   className?: string;
 }
 
-export function TalkKindIcon({ kind, className }: TalkKindIconProps) {
+export function TalkKindIcon({ kind, withWord = false, className }: TalkKindIconProps) {
   const locale = useLocale();
   const look = KIND_LOOK[kind];
   const Icon = look.icon;
+  if (withWord) {
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1.5 text-meta font-medium",
+          look.className,
+          className
+        )}
+      >
+        <Icon aria-hidden="true" className="size-3.5" />
+        {look.word({}, { locale })}
+      </span>
+    );
+  }
   return (
     <Icon
       aria-label={look.word({}, { locale })}
