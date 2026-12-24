@@ -156,7 +156,10 @@ export interface TeamLeftItem {
 export interface TeamImage {
   id: string;
   title: string;
+  /** The bounded preview. */
   asset: string;
+  /** The image at full size, for the viewer. */
+  original?: string;
   before?: string;
   member?: string;
   at?: number;
@@ -262,6 +265,8 @@ export interface TeamOverview {
   timeSplit?: TeamTimeSplit;
   waits: readonly TeamWait[];
   images: readonly TeamImage[];
+  /** Tokens of each member, on a finished run. */
+  tokens?: readonly TeamTokenRow[];
   /** Sessions whose own questions and approvals the operator answers here. */
   askSessions: readonly string[];
 }
@@ -388,6 +393,22 @@ export interface TeamTabInfo {
   unread: boolean;
 }
 
+/** An earlier swarm of the same lead. */
+export interface TeamEarlierRun {
+  id: string;
+  title: string;
+}
+
+/** The actions of the whole swarm. Each one is absent when it cannot work now. */
+export interface TeamControls {
+  pause?: PanelAction;
+  resume?: PanelAction;
+  /** It needs no text. The view asks for the confirmation. */
+  finish?: PanelAction;
+  /** Actions that this Web does not know, such as one that stops the sessions. */
+  other: readonly PanelAction[];
+}
+
 export interface TeamRun {
   id: string;
   title: string;
@@ -404,6 +425,11 @@ export interface TeamRun {
   members: readonly TeamMember[];
   attention: readonly TeamAttention[];
   usage?: TeamUsage;
+  /** The number of members that can live at the same time. */
+  memberLimit?: number;
+  controls?: TeamControls;
+  /** Absent when this is the only swarm of the lead. */
+  earlier?: readonly TeamEarlierRun[];
   /** Present on a finished run only. */
   result?: TeamResult;
   tabs: readonly TeamTabInfo[];
@@ -442,6 +468,8 @@ export interface TeamNav {
   openMember: (name: string) => void;
   /** Absent for a session that this panel cannot open. */
   openSession?: (sessionId: string) => void;
+  /** Opens the form of the limits. Absent when the limits cannot change now. */
+  openLimits?: () => void;
 }
 
 /** The props that the frame gives to each tab. */

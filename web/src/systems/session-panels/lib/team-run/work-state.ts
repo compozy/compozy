@@ -97,6 +97,25 @@ export function workStateWord(state: WorkState, locale: Locale): string {
   return STATE_WORD[state](locale);
 }
 
+const STATE_LEGEND: Record<WorkState, (locale: Locale) => string> = {
+  needs_you: locale => m.swarm_overview_legend_need_you({}, { locale }),
+  failed: locale => m.swarm_overview_legend_failed({}, { locale }),
+  working: locale => m.swarm_overview_legend_working({}, { locale }),
+  waiting: locale => m.swarm_overview_legend_waiting({}, { locale }),
+  idle: locale => m.swarm_overview_legend_idle({}, { locale }),
+  ready: locale => m.swarm_overview_legend_ready({}, { locale }),
+  finished: locale => m.swarm_overview_legend_finished({}, { locale }),
+  closed: locale => m.swarm_overview_legend_closed({}, { locale }),
+};
+
+/** The words after a count, such as "3 working". */
+export function workStateLegend(state: WorkState, count: number, locale: Locale): string {
+  if (state === "needs_you" && count === 1) {
+    return m.swarm_overview_legend_needs_you({}, { locale });
+  }
+  return STATE_LEGEND[state](locale);
+}
+
 /** The task ended, with or without a report. */
 export function isOver(member: Pick<TeamMember, "state">): boolean {
   return member.state === "finished" || member.state === "closed";
