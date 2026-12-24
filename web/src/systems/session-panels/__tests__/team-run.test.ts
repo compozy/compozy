@@ -15,6 +15,7 @@ import { stateSentence, type PendingNeeds } from "../lib/team-run/state-sentence
 import { toTeamRun } from "../lib/team-run/to-team-run";
 import type { TeamRun, TeamTabId } from "../lib/team-run/types";
 import {
+  sentRun,
   teamGroupOf,
   teamList,
   teamTasks,
@@ -154,6 +155,58 @@ describe("team run selector", () => {
       expect.objectContaining({ member: "web", tokens: undefined }),
     ]);
     expect(activity?.tokens[0]?.unassigned).toBeUndefined();
+  });
+
+  it("Should read the tiles, the partial use and the lost notifications of a run [UT-062]", () => {
+    const run = runOf(sentRun());
+
+    expect(run.overview?.tiles).toEqual({
+      waiting: 1,
+      workTime: 120_000,
+      tokens: 0,
+      images: undefined,
+    });
+    expect(run.usage).toEqual({ tokens: 0, limit: 2_000, partial: true });
+    expect(run.delivery).toEqual({
+      text: "1 wake issue",
+      detail: "1 unconfirmed · 0 refused. Messages remain in the feed.",
+    });
+  });
+
+  it("Should keep the tokens of each member and the limit after the end [UT-062]", () => {
+    const run = runOf(sentRun({ finished: true }));
+
+    expect(run.usage).toEqual({ tokens: 120, limit: 2_000, partial: true });
+    expect(run.overview?.tokens).toEqual([
+      expect.objectContaining({ member: "api", state: "closed", tokens: 120, unassigned: true }),
+    ]);
+  });
+
+  it("Should not show a member that left as a member that stands still [UT-062]", () => {
+    const run = runOf(
+      teamTree({
+        deferred: ["overview", "messages", "members"],
+        blocks: {
+          activity: [
+            {
+              type: "timeline",
+              id: "activity-entries",
+              role: "entries",
+              range: { from: 1, to: 2 },
+              lanes: [
+                { id: "gone", title: "gone", status: "left" },
+                { id: "docs", title: "docs", status: "finished" },
+              ],
+            },
+          ],
+        },
+      })
+    );
+
+    expect(run.members.map(({ name, state }) => [name, state])).toEqual([
+      ["gone", "closed"],
+      ["docs", "finished"],
+    ]);
   });
 
   it("Should add the name of a turn, the stop and the question that the entries do not have [UT-062]", () => {

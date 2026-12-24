@@ -11,6 +11,7 @@ import type { TeamTabProps, WorkState } from "../../../lib/team-run/types";
 import { waitCycle } from "../../../lib/team-run/waits";
 import { countWorkStates } from "../../../lib/team-run/work-state";
 import { Fold } from "../parts/fold";
+import { DeliveryNote } from "./delivery-note";
 import { NeedsYou } from "./needs-you";
 import { NowList } from "./now-list";
 import { ProgressHero } from "./progress-hero";
@@ -65,6 +66,7 @@ export function OverviewWorking({
           run={run}
         />
         <NeedsYou entries={entries} unavailable={unavailable} />
+        <DeliveryNote delivery={run.delivery} nav={nav} />
         {blocked ? <WaitsChart nav={nav} now={now} run={run} waits={waits} /> : null}
         <NowList
           nav={nav}

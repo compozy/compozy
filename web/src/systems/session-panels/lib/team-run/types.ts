@@ -4,6 +4,7 @@
  * the epoch, and each length is a number of milliseconds.
  */
 import type { PanelAction } from "../../types";
+import type { TeamDelivery, TeamTiles, TeamUsage } from "./overview-types";
 
 /** The wire IDs of the root tabs. The titles are Overview, Activity, Conversation and Team. */
 export type TeamTabId = "overview" | "activity" | "messages" | "members";
@@ -254,20 +255,6 @@ export interface TeamWait {
   number?: number;
 }
 
-export interface TeamUsage {
-  tokens: number;
-  /** `null` means no limit. */
-  limit: number | null;
-}
-
-/** Each value is absent when the program has none. The tile then does not show. */
-export interface TeamTiles {
-  waiting?: number;
-  workTime?: number;
-  tokens?: number;
-  images?: number;
-}
-
 export interface TeamOverview {
   tiles: TeamTiles;
   run?: TeamTimeline;
@@ -429,6 +416,8 @@ export interface TeamRun {
   members: readonly TeamMember[];
   attention: readonly TeamAttention[];
   usage?: TeamUsage;
+  /** Absent when each notification arrived. */
+  delivery?: TeamDelivery;
   /** The number of members that can live at the same time. */
   memberLimit?: number;
   controls?: TeamControls;

@@ -86,6 +86,7 @@
     "swarm_overview_members": "{count} members",
     "swarm_overview_tokens_used": "{used} tokens",
     "swarm_overview_tokens_used_of": "{used} of {limit} tokens",
+    "swarm_overview_usage_partial": "{usage} · Partial",
     "swarm_overview_at_once": "{members} at once",
     "swarm_overview_members_now": "Members now",
     "swarm_overview_members_allowed": "{count} of {limit} allowed at the same time",

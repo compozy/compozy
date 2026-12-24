@@ -86,6 +86,11 @@ export function wireTeam(
   };
 }
 
+/** A lane has a status only when its member left. Without a report, its task is closed. */
+function laneState(status: string | undefined): TeamMember["state"] {
+  return status === "left" ? "closed" : workStateOf(status);
+}
+
 /** The names of a timeline stand in for the roster until a tab with the team loads. */
 export function membersOfLanes(lanes: readonly PanelNode[]): readonly TeamMember[] {
   return lanes.map(lane => {
@@ -94,7 +99,7 @@ export function membersOfLanes(lanes: readonly PanelNode[]): readonly TeamMember
       name: lane.id,
       role: lead ? "lead" : "member",
       groupId: lead ? undefined : lane.group || undefined,
-      state: workStateOf(lane.status),
+      state: laneState(lane.status),
       task: lane.subtitle ?? "",
       sessionId: lane.session_id || undefined,
       actions: [],
@@ -204,6 +209,7 @@ export function wireTokens(
         model: row.model || undefined,
         state: workStateOf(row.status),
         tokens: row.tokens ?? undefined,
+        unassigned: row.code === "unassigned" || undefined,
       }))
     )
   );

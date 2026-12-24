@@ -71,7 +71,14 @@ import {
 } from "../mocks/panel-fixtures";
 import { FIXTURE_NAV } from "../mocks/team-run/host";
 import { DELIVERED_RUN, NO_REPORT_RUN, PARTLY_RUN } from "../mocks/team-run/results";
-import { teamNeeds, teamTasks, teamTree } from "../mocks/team-run/tree";
+import {
+  sentRun,
+  teamGroupOf,
+  teamList,
+  teamNeeds,
+  teamTasks,
+  teamTree,
+} from "../mocks/team-run/tree";
 import { createPanelActionStore } from "../stores/panel-action-store";
 import { sessionRightRegion, sessionRightRegionStore } from "../stores/right-region-store";
 import type { PanelGraphEdgeData, PanelGraphNodeData } from "../lib/panel-graph-layout";
@@ -1726,6 +1733,34 @@ describe("team items that need the operator [UT-026]", () => {
     expect(screen.getByText("429: hourly request limit reached")).toBeVisible();
   });
 
+  it("Should send the retry of a stopped member beside its session", async () => {
+    const retry: PanelAction = {
+      id: "sw_1-post-retry-api",
+      label: "Try again",
+      tool: "ext__swarm__post",
+      input: { swarm_id: "sw_1", text: "@api Your last turn stopped.", via: "panel" },
+      tone: "primary",
+    };
+    const runAction = vi.fn(async () => true);
+    renderNeed(
+      {
+        id: "stopped-api",
+        code: "member_stopped",
+        title: "api stopped",
+        session_id: "sess-api",
+        cause: { code: "crashed" },
+        actions: [retry],
+      },
+      { runAction }
+    );
+
+    expect(screen.getByRole("button", { name: "Open session" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(runAction).toHaveBeenCalledTimes(1));
+    expect(runAction).toHaveBeenCalledWith(retry, { fields: undefined });
+  });
+
   it("Should send the answer to the author of a question", async () => {
     const answer: PanelAction = {
       id: "sw_1-post-answer-7",
@@ -1766,6 +1801,58 @@ describe("team items that need the operator [UT-026]", () => {
 });
 
 describe("team presentation in the host", () => {
+  it("Should show a limit without a use, a partial use and the lost notifications", async () => {
+    renderHost(sentRun(), "overview");
+
+    expect(await screen.findByTestId("team-tile-tokens")).toHaveAccessibleName(
+      "Tokens: 0 of 2K · Partial. 0% of the limit"
+    );
+    expect(screen.getByTestId("team-tile-waiting")).toBeVisible();
+    expect(screen.getByTestId("team-tile-work-time")).toBeVisible();
+    expect(
+      within(screen.getByTestId("team-delivery")).getByRole("button", { name: "1 wake issue" })
+    ).toBeVisible();
+    expect(screen.getByTestId("team-delivery")).toHaveTextContent("1 unconfirmed · 0 refused");
+  });
+
+  it("Should keep the partial use and the lost notifications after the end", async () => {
+    renderHost(sentRun({ finished: true }), "overview");
+
+    expect(await screen.findByTestId("team-delivery")).toHaveTextContent("1 wake issue");
+    expect(screen.getByRole("button", { name: /Details/ })).toHaveTextContent(
+      "120 of 2K tokens · Partial"
+    );
+  });
+
+  it("Should count all the images of the run, not only the ones that it has", async () => {
+    const items = ["one", "two"].map(name => ({ asset: `captures/${name}.png`, caption: name }));
+    renderHost(
+      teamTree({
+        blocks: {
+          overview: [
+            teamTasks(1),
+            teamList(teamGroupOf("build", [{ id: "api", title: "api", status: "working" }])),
+            {
+              type: "metric_grid",
+              id: "overview-tiles",
+              role: "tiles",
+              metrics: [{ id: "images", label: "Images", value: 40 }],
+            },
+            {
+              type: "media_strip",
+              id: "progress-captures",
+              role: "images",
+              series: [{ id: "home", title: "Home", items }],
+            },
+          ],
+        },
+      }),
+      "overview"
+    );
+
+    expect(await screen.findByTestId("team-tile-images")).toHaveAccessibleName("Images: 40");
+  });
+
   it("Should keep the block renderer for the tab IDs of a Swarm without the hint [UT-028]", async () => {
     const { presentation: _hint, ...tree } = teamTree({
       blocks: { overview: [{ type: "text", text: "Two tasks are open" }] },

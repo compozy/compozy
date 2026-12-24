@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { useTeamImages } from "../../../hooks/use-team-images";
 import { formatTeamHours, formatTeamTokens, memberCount } from "../../../lib/team-run/format";
+import { withPartial } from "../../../lib/team-run/hints";
 import { groupColor, LEAD_GROUP_ID } from "../../../lib/team-run/identity";
 import type { TeamNav, TeamRun } from "../../../lib/team-run/types";
 import { longestWait } from "../../../lib/team-run/waits";
@@ -105,7 +106,7 @@ function TokensTile({ run, nav }: TileInput) {
   const locale = useLocale();
   const tokens = run.usage?.tokens ?? run.overview?.tiles.tokens ?? 0;
   const limit = run.usage?.limit ?? null;
-  if (tokens === 0) return null;
+  if (tokens === 0 && limit === null) return null;
   return (
     <Tile
       hint={
@@ -120,13 +121,14 @@ function TokensTile({ run, nav }: TileInput) {
       onOpen={() => nav.openActivity({ view: "tokens" })}
       testId="team-tile-tokens"
       title={m.swarm_overview_tile_tokens({}, { locale })}
-      value={tokensValue(tokens, limit, locale)}
+      value={withPartial(tokensValue(tokens, limit, locale), run.usage?.partial, locale)}
     >
       <ShareBar parts={tokenParts(run, tokens)} whole={Math.max(tokens, limit ?? 0)} />
     </Tile>
   );
 }
 
+/** A long run sends only its newest images, so the program gives the count. */
 function ImagesTile({ run }: { run: TeamRun }) {
   const locale = useLocale();
   const [index, setIndex] = useState<number | null>(null);
@@ -140,7 +142,7 @@ function ImagesTile({ run }: { run: TeamRun }) {
         onOpen={() => setIndex(0)}
         testId="team-tile-images"
         title={title}
-        value={images.length.toLocaleString(locale)}
+        value={(run.overview?.tiles.images ?? images.length).toLocaleString(locale)}
       >
         <span className="flex w-full gap-1.5">
           {images
