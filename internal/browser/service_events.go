@@ -246,7 +246,17 @@ func (t *liveTab) continueRequest(ctx context.Context, cfg *ServiceConfig, sid s
 	if err := t.checkNavigation(ctx, cfg, req); err != nil {
 		t.mu.Lock()
 		t.blocked++
+		main := req.TopLevel && sid == "" && p.FrameID != "" && p.FrameID == t.media.mainFrameID
+		if main {
+			t.nav.retryURL = t.values.Scrub(req.URL)
+			t.info.LoadError = &TabLoadError{Code: loadBlocked, URL: journalLocation(req.URL, t.values)}
+			t.info.Loading = false
+			t.settleLocked(t.nav.loader, true)
+		}
 		t.mu.Unlock()
+		if main {
+			t.notifyNavigation()
+		}
 		method = cdpFailRequest
 		args["errorReason"] = "BlockedByClient"
 	}
