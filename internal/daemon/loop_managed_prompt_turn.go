@@ -18,8 +18,11 @@ func readManagedGoalTurn(
 ) ([]store.SessionEvent, error) {
 	query := store.EventQuery{TurnID: promptID}
 	metadata, err := reader.EventMetadata(ctx, sessionID, query)
-	if err != nil || len(metadata) == 0 {
-		return nil, err
+	if err != nil {
+		return nil, fmt.Errorf("daemon: read managed Goal turn metadata: %w", err)
+	}
+	if len(metadata) == 0 {
+		return nil, nil
 	}
 	for _, row := range metadata {
 		if !isManagedGoalToolEvent(row.Type) && !slices.Contains(query.Types, row.Type) {
@@ -30,7 +33,7 @@ func readManagedGoalTurn(
 	if len(query.Types) > 0 {
 		content, err = reader.Events(ctx, sessionID, query)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("daemon: read managed Goal turn content: %w", err)
 		}
 	}
 	events := make([]store.SessionEvent, 0, len(metadata))

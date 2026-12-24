@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/compozy/compozy/internal/store"
@@ -27,8 +28,11 @@ func VisitRecentEvents(
 	visit func(store.SessionEvent) (bool, error),
 ) error {
 	latest, err := reader.EventMetadata(ctx, id, store.EventQuery{Limit: 1})
-	if err != nil || len(latest) == 0 {
-		return err
+	if err != nil {
+		return fmt.Errorf("session: read the newest event of %q: %w", id, err)
+	}
+	if len(latest) == 0 {
+		return nil
 	}
 	window := int64(recentEventWindow)
 	for before := latest[0].Sequence + 1; before > 1; window *= recentEventWindowGrowth {
@@ -37,7 +41,7 @@ func VisitRecentEvents(
 			Types: types, Forward: true, AfterSequence: after, BeforeSequence: before,
 		})
 		if err != nil {
-			return err
+			return fmt.Errorf("session: read recent events of %q after %d: %w", id, after, err)
 		}
 		for _, row := range slices.Backward(rows) {
 			done, err := visit(row)
