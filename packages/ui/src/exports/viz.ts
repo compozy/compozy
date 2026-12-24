@@ -121,6 +121,7 @@ export {
   type RunTimelineStripProps,
   type RunTimelineStripSpan,
 } from "../components/custom/run-charts/run-timeline-strip";
+export { RunCurve, type RunCurveProps } from "../components/custom/run-charts/run-curve";
 export {
   RunMonitor,
   type RunMonitorProps,

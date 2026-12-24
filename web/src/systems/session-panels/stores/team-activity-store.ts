@@ -12,7 +12,7 @@ import {
   shownFrom,
   type HeldEntries,
 } from "../lib/team-run/activity-entries";
-import type { LaneTrace } from "../lib/team-run/activity-trace";
+import type { LaneTrace, LaneTraces } from "../lib/team-run/activity-trace";
 import type {
   TeamActivity,
   TeamActivityPage,
@@ -22,6 +22,9 @@ import type {
 
 export const REPLAY_SPEEDS = [1, 2, 4] as const;
 export type ReplaySpeed = (typeof REPLAY_SPEEDS)[number];
+
+/** Calls that the tab asks for in one lane, and for each "Load the earlier calls". */
+export const CALL_STEP = 1_000;
 
 export interface ReplayClock {
   /** The held moment. `null` follows the newest moment. */
@@ -47,11 +50,19 @@ interface TeamActivityContext {
   message: number | null;
   pair: TalkPairEnds | null;
   pairView: "bars" | "table";
+  /** The reader asked for the pairs after the heaviest ones. */
+  morePairs: boolean;
   filter: TraceFilter;
-  traces: Readonly<Record<string, LaneTrace>>;
+  traces: LaneTraces;
+  /** Lanes of the trace that are on the screen. `null` means that the browser cannot tell. */
+  shownLanes: readonly string[] | null;
+  /** The calls to load in each lane, when it is more than one step. */
+  callTargets: Readonly<Record<string, number>>;
+  /** The last request of another surface that the tab followed. */
+  focusKey: number | null;
 }
 
-type ActivityFocus = Extract<TeamFocus, { tab: "activity" }>;
+export type ActivityFocus = Extract<TeamFocus, { tab: "activity" }>;
 
 export interface TeamActivityInput {
   activity: TeamActivity;
@@ -68,6 +79,7 @@ function applyFocus(context: TeamActivityContext, focus: ActivityFocus): TeamAct
     turn: focus.turn ?? null,
     clock: { ...context.clock, playing: false, waiting: false, cursor: focus.at ?? null },
     target: held ? ENTRY_LIMIT : context.target,
+    focusKey: focus.key,
   };
 }
 
@@ -81,8 +93,12 @@ function start({ activity, focus }: TeamActivityInput): TeamActivityContext {
     message: null,
     pair: null,
     pairView: "bars",
+    morePairs: false,
     filter: "all",
     traces: {},
+    shownLanes: [],
+    callTargets: {},
+    focusKey: null,
   };
   return focus ? applyFocus(context, focus) : context;
 }
@@ -178,11 +194,27 @@ export const teamActivityLogic = createStoreLogic({
       pairView: view,
     }),
     filterChanged: (context, { filter }: { filter: TraceFilter }) => ({ ...context, filter }),
+    morePairsRequested: context => ({ ...context, morePairs: true }),
+    lanesShown: (context, { lanes }: { lanes: readonly string[] | null }) => ({
+      ...context,
+      shownLanes: lanes,
+    }),
+    earlierCallsRequested: (context, { lanes }: { lanes: readonly string[] }) => ({
+      ...context,
+      callTargets: {
+        ...context.callTargets,
+        ...Object.fromEntries(
+          lanes.map(lane => [lane, (context.callTargets[lane] ?? CALL_STEP) + CALL_STEP])
+        ),
+      },
+    }),
     traceArrived: (context, { lane, trace }: { lane: string; trace: LaneTrace }) => ({
       ...context,
       traces: { ...context.traces, [lane]: trace },
     }),
-    focusRequested: (context, { focus }: { focus: ActivityFocus }) => applyFocus(context, focus),
+    /** The tab shows again after a member view, and the same request must not run a second time. */
+    focusRequested: (context, { focus }: { focus: ActivityFocus }) =>
+      context.focusKey === focus.key ? undefined : applyFocus(context, focus),
   },
 });
 

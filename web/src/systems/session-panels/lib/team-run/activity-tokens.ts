@@ -1,106 +1,64 @@
-/** Tokens of the run by member and by model, at the shown moment. */
-import type { ActivityMoment } from "./activity-moment";
+/** Token reports of the run at the shown moment, one row for each member and model. */
+import { stateAt, type ActivityMoment } from "./activity-moment";
 import type { ActivityPerson } from "./activity-people";
-import type { TeamActivity, TeamSpan, TeamTokenRow, WorkState } from "./types";
-
-export type TokenOutcome = "finished" | "open" | "closed";
-
-export interface TokenUse {
-  /** `null` when the provider did not report a model. */
-  model: string | null;
-  tokens: number;
-}
-
-export interface MemberTokens {
-  person: ActivityPerson;
-  outcome: TokenOutcome;
-  /** `null` when the member worked and its provider sent no report. */
-  uses: readonly TokenUse[] | null;
-  total: number;
-}
-
-function outcomeOf(state: WorkState | undefined): TokenOutcome {
-  if (state === "finished" || state === "closed") return state;
-  return "open";
-}
-
-function groupBy<T>(items: readonly T[], keyOf: (item: T) => string): ReadonlyMap<string, T[]> {
-  const groups = new Map<string, T[]>();
-  for (const item of items) {
-    const key = keyOf(item);
-    const group = groups.get(key);
-    if (group) group.push(item);
-    else groups.set(key, [item]);
-  }
-  return groups;
-}
-
-interface Report {
-  model?: string;
-  tokens?: number;
-}
-
-/** One entry for each model. Zero is a report, and an absent count is none. */
-function usesOf(reports: readonly Report[]): readonly TokenUse[] | null {
-  const totals = new Map<string | null, number>();
-  for (const { model, tokens } of reports) {
-    if (tokens !== undefined) totals.set(model ?? null, (totals.get(model ?? null) ?? 0) + tokens);
-  }
-  if (totals.size === 0) return null;
-  return [...totals].map(([model, tokens]) => ({ model, tokens }));
-}
-
-function memberTokens(
-  person: ActivityPerson,
-  outcome: TokenOutcome,
-  reports: readonly Report[]
-): MemberTokens {
-  const uses = usesOf(reports);
-  return {
-    person,
-    outcome,
-    uses,
-    total: uses?.reduce((sum, use) => sum + use.tokens, 0) ?? 0,
-  };
-}
-
-/** The end of a member is true only when none of its turns comes after the moment. */
-function endedBy(at: number, spans: readonly TeamSpan[]): boolean {
-  return spans.every(span => span.to !== null && span.to <= at);
-}
+import type { TeamActivity, TeamSpan, TeamTokenRow } from "./types";
 
 /**
  * The newest moment has the totals of the program. A held moment has the reports of the turns that
- * ended until then. `all` holds each turn of the tab, also after the moment.
+ * ended until then. `all` holds each turn of the tab, also the ones after the moment.
  */
-export function tokensAt(
+export function tokenRowsAt(
   activity: TeamActivity,
   people: readonly ActivityPerson[],
   moment: ActivityMoment,
   all: readonly TeamSpan[]
-): readonly MemberTokens[] {
-  const rows = groupBy<TeamTokenRow>(activity.tokens, row => row.member);
-  if (moment.live) {
-    return people.flatMap(person => {
-      const own = rows.get(person.id);
-      return own ? [memberTokens(person, outcomeOf(own[0]?.state ?? person.state), own)] : [];
+): readonly TeamTokenRow[] {
+  if (moment.live) return activity.tokens;
+  const known = new Map(activity.tokens.map(row => [row.member, row]));
+  const rows = new Map<string, TeamTokenRow>();
+  for (const { member, model, tokens, kind, to } of moment.spans) {
+    // Only a turn uses tokens. A wait has none, so its missing report says nothing.
+    if (to === null || (kind !== "work" && tokens === undefined)) continue;
+    const key = JSON.stringify([
+      member,
+      tokens === undefined ? undefined : model,
+      tokens === undefined,
+    ]);
+    const row = rows.get(key);
+    if (row) {
+      if (tokens !== undefined) rows.set(key, { ...row, tokens: (row.tokens ?? 0) + tokens });
+      continue;
+    }
+    const person = people.find(item => item.id === member);
+    rows.set(key, {
+      member,
+      groupId: person?.groupId ?? known.get(member)?.groupId,
+      model: tokens === undefined ? undefined : model,
+      state: (person && stateAt(person, moment, all)) ?? "closed",
+      tokens,
     });
   }
-  const turns = groupBy(
-    moment.spans.filter(span => span.kind === "work" && span.to !== null),
-    span => span.member
-  );
-  const later = groupBy(all, span => span.member);
-  return people.flatMap(person => {
-    const own = turns.get(person.id);
-    if (!own) return [];
-    const ended = endedBy(moment.at, later.get(person.id) ?? []);
-    const state = rows.get(person.id)?.[0]?.state ?? person.state;
-    return [memberTokens(person, ended ? outcomeOf(state) : "open", own)];
-  });
+  return withoutRepeatedGaps([...rows.values()]);
 }
 
-/** The members with the most tokens first. */
-export function rankTokens(tokens: readonly MemberTokens[]): readonly MemberTokens[] {
-  return tokens.filter(item => item.total > 0).sort((a, b) => b.total - a.total);
+/** The total of the program names only the members without any report, and this one does the same. */
+function withoutRepeatedGaps(rows: readonly TeamTokenRow[]): readonly TeamTokenRow[] {
+  const reported = new Set(rows.flatMap(row => (row.tokens === undefined ? [] : [row.member])));
+  return rows.filter(row => row.tokens !== undefined || !reported.has(row.member));
+}
+
+export interface RankedMember {
+  member: string;
+  tokens: number;
+}
+
+/** The member with the most tokens first. A member with two models has one place. */
+export function rankTokens(rows: readonly TeamTokenRow[]): readonly RankedMember[] {
+  const totals = new Map<string, number>();
+  for (const { member, tokens } of rows) {
+    if (tokens) totals.set(member, (totals.get(member) ?? 0) + tokens);
+  }
+  return [...totals]
+    .map(([member, tokens]) => ({ member, tokens }))
+    .sort((a, b) => b.tokens - a.tokens || (a.member < b.member ? -1 : 1));
 }

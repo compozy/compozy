@@ -524,6 +524,8 @@ export interface TeamPartState<K extends TeamPartKind> {
   content?: TeamPartContent[K];
   /** Another page exists. */
   more: boolean;
+  /** Cursor of that page. */
+  next?: string;
   loadMore: () => void;
   /** Asks again for the request that failed. */
   retry: () => void;
