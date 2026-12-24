@@ -490,6 +490,21 @@ describe("requests without a navigation hook", () => {
     expect(guestPolicy.check).toHaveBeenCalledTimes(2);
   });
 
+  it("asks again after a newer rule version, until the daemon permits a document under it", async () => {
+    const { guestPolicy, request } = page();
+    expect(await request(a, "mainFrame")).toBe(true);
+    guestPolicy.guard.update({ ...hooks, policy_version: 3 });
+    guestPolicy.check.mockClear();
+    guestPolicy.check.mockResolvedValueOnce(false);
+    expect(await request(a + "/one.png")).toBe(false);
+    expect(await request(a + "/two.png")).toBe(true);
+    expect(guestPolicy.check).toHaveBeenCalledTimes(2);
+    expect(await request(a, "mainFrame")).toBe(true);
+    guestPolicy.check.mockClear();
+    expect(await request(a + "/three.png")).toBe(true);
+    expect(guestPolicy.check).not.toHaveBeenCalled();
+  });
+
   it("denies a resource after an older rule version", async () => {
     const { guestPolicy, request } = page();
     expect(await request(a, "mainFrame")).toBe(true);

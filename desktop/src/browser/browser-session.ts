@@ -270,7 +270,7 @@ export class BrowserSession {
       throw new Error("Browser partition unavailable.");
     const id = wc.id;
     this.#guests.set(id, policy);
-    this.#pages.set(id, { workspace: policy.workspace, permitted: false });
+    this.#pages.set(id, { workspace: policy.workspace, permittedBy: undefined });
     this.#closeGuest.set(id, () => {
       if (wc.isDestroyed()) return Promise.resolve();
       return new Promise<void>((resolve, reject) => {
