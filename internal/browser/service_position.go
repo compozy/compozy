@@ -340,12 +340,15 @@ func (t *liveTab) restoreDesktopFailure(r OpenRequest) {
 
 // The guest has no live history yet. A new navigation must retain the
 // previous document as a Back entry until Chromium has a page of its own.
-func (t *liveTab) leaveRecoveredFailureLocked() {
+func (t *liveTab) leaveRecoveredFailureLocked(n *navigationAttempt) {
 	h := &t.nav.history
 	if h.recovered == nil {
 		return
 	}
-	if t.info.LoadError == h.recovered && t.info.URL != t.nav.retryURL && t.info.URL != blankURL {
+	// Another attempt at the page that failed replaces its entry. A different address adds one.
+	leaves := t.info.URL != t.nav.retryURL ||
+		n != nil && n.address != "" && t.values.Scrub(n.address) != t.nav.retryURL
+	if t.info.LoadError == h.recovered && leaves && t.info.URL != blankURL {
 		h.before = append(h.before, HistoryEntry{URL: t.info.URL, Title: t.info.Title})
 		h.live = PagePosition{}
 		h.after = nil

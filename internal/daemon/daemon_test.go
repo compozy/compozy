@@ -1657,8 +1657,12 @@ func TestBootRemovesStaleSocketAndCleansOrphans(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ReadInfo(daemon.json) error = %v", err)
 		}
-		if info.Socket != staleSocket {
-			t.Fatalf("daemon.json socket = %q, want %q", info.Socket, staleSocket)
+		wantSocket, err := filepath.Abs(staleSocket)
+		if err != nil {
+			t.Fatalf("filepath.Abs(%q) error = %v", staleSocket, err)
+		}
+		if info.Socket != wantSocket {
+			t.Fatalf("daemon.json socket = %q, want %q", info.Socket, wantSocket)
 		}
 		if got, want := info.PID, 777; got != want {
 			t.Fatalf("daemon info pid = %d, want %d", got, want)

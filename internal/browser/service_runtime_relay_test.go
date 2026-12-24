@@ -165,4 +165,30 @@ func TestDesktopFailureRecovery(t *testing.T) {
 			}
 		})
 	}
+	for _, tc := range []struct {
+		name, address string
+		before, after int
+	}{
+		{"Should keep the failed page behind a new address", "https://example.org/new", 2, 0},
+		{"Should keep both history ranges when the failed page loads again", source, 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tab := NewService(&ServiceConfig{}).newLiveTab(Actor{}, "page", OpenRequest{Runtime: RuntimeDesktop})
+			tab.restoreDesktopFailure(OpenRequest{
+				URL:            source,
+				desktopFailure: &TabLoadError{Code: loadFailed, URL: source, RetryURL: source},
+				position: &PagePosition{Index: 1, Entries: []HistoryEntry{
+					{URL: "https://example.org/first"}, {URL: source}, {URL: "https://example.org/third"},
+				}},
+			})
+			ctx := context.WithValue(t.Context(), navigationKey{}, &navigationAttempt{address: tc.address})
+			_, err := tab.beginNavigation(ctx)
+			requireOK(t, err)
+			h := &tab.nav.history
+			if len(h.before) != tc.before || len(h.after) != tc.after || h.before[tc.before-1].URL == tc.address {
+				t.Fatalf("History before = %+v, after = %+v", h.before, h.after)
+			}
+		})
+	}
 }

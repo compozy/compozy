@@ -16,6 +16,7 @@ var errReplacedNavigation = errors.New("navigation superseded")
 // The reader reserves the command before it enters either queue.
 type navigationAttempt struct {
 	actor          Actor
+	address        string // Empty for Reload, Back and Forward.
 	cancel         context.CancelCauseFunc
 	revision       uint64
 	loader         string

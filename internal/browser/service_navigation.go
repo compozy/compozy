@@ -100,6 +100,11 @@ func (t *liveTab) navigate(
 	if target.dismissed {
 		return t.currentNavigation(), nil
 	}
+	if n := attemptFor(ctx); n != nil {
+		t.mu.Lock()
+		n.address = r.URL
+		t.mu.Unlock()
+	}
 	revision, err := t.beginNavigation(ctx)
 	if err != nil {
 		return result, driverError(err)
@@ -356,7 +361,7 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 		t.endServerWaitLocked("connected")
 	}
 	t.nextNavigationLocked()
-	t.leaveRecoveredFailureLocked()
+	t.leaveRecoveredFailureLocked(attemptFor(ctx))
 	t.nav.stoppedWake = false
 	if t.nav.openWait != nil {
 		t.nav.openingID = t.info.NavigationID
