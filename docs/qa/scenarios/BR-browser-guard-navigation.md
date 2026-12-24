@@ -37,6 +37,7 @@ Integrated Browser · S10 · US-017 · IT-017
 12. Restart without resizing. Check the main URL and title. Verify Back and Forward at each history boundary.
 13. Stop a slow load. Start another load. Repeat the old Stop request and confirm the new load continues.
    - Start a slow navigation while the previous page loads. Let the previous page finish. Confirm **Stop** remains available.
+   - Delay the first byte past the command deadline. Confirm **Stop** still cancels the request without a page error.
    - Let the new document commit. Confirm that the next click reaches it immediately.
 14. Open an unreachable address with a query and fragment. Retry locally. Confirm both survive and success removes the error.
 15. Select text. Find a phrase across bold and plain text. Confirm the original selection stays intact.

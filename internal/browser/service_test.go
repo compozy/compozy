@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -4351,6 +4352,39 @@ func (p *sleepDriver) Close(ctx context.Context) error {
 
 func TestNavigationQueue(t *testing.T) {
 	t.Parallel()
+	t.Run("Should let Stop interrupt a request after the navigation deadline", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, a, _ := loginService(t)
+		page := &servicePage{}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			return mockPage{
+				PageDriver: page,
+				call: func(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
+					if method == "Page.navigate" {
+						return context.DeadlineExceeded
+					}
+					return page.Call(ctx, sid, epoch, method, params, out)
+				},
+			}, nil
+		}
+		v, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{URL: "https://slow.test/"})
+		requireCode(t, err, ErrorCodeTimeout)
+		state, err := m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		if !state.Loading || state.LoadError != nil || state.NavigationID == 0 {
+			t.Fatalf("Page at the deadline = %+v", state)
+		}
+		_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{Direction: "stop", NavigationID: state.NavigationID})
+		requireOK(t, err)
+		state, err = m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		if state.Loading || state.LoadError != nil || !slices.Contains(page.recordedMethods(), "Page.stopLoading") {
+			t.Fatal("Stop did not reach the pending document.")
+		}
+	})
 	t.Run("Should keep the next navigation pending when the previous document commits and stops", func(t *testing.T) {
 		t.Parallel()
 		s := testInputStream(t, AttachOperate, &servicePage{})
@@ -4699,32 +4733,10 @@ func TestLocalPageRecovery(t *testing.T) {
 					requireOK(t, tab.control.Take(ctx, opener))
 					requireOK(t, tab.control.Release(ctx, opener))
 				}
-				tab.mu.Lock()
-				tab.info.NavigationID = 17
-				tab.info.Loading = false
-				tab.nav.retryURL = "http://localhost:3000/"
-				if end == "public" {
-					tab.nav.retryURL = "https://example.org/"
-				}
-				tab.info.LoadError = &TabLoadError{Code: "net::ERR_CONNECTION_REFUSED", URL: tab.nav.retryURL}
-				tab.updateServerWaitLocked()
-				w := tab.nav.wait
-				tab.mu.Unlock()
-				if end == "public" {
-					if w != nil {
-						t.Fatal("public wait")
-					}
-					return
-				}
-				if w == nil {
-					t.Fatal("missing wait")
-				}
-				var probes int
+				var probes atomic.Int32
 				released := make(chan struct{})
-				synctest.Wait()
-				w.probe = func(ctx context.Context) bool {
-					probes++
-					if probes == 1 || end == "timeout" {
+				probe := func(ctx context.Context) bool {
+					if probes.Add(1) == 1 || end == "timeout" {
 						return false
 					}
 					if end != "transfer" {
@@ -4735,6 +4747,30 @@ func TestLocalPageRecovery(t *testing.T) {
 						}
 					}
 					return true
+				}
+				tab.mu.Lock()
+				tab.info.NavigationID = 17
+				tab.info.Loading = false
+				tab.nav.retryURL = "http://localhost:3000/"
+				if end == "public" {
+					tab.nav.retryURL = "https://example.org/"
+				}
+				tab.info.LoadError = &TabLoadError{Code: "net::ERR_CONNECTION_REFUSED", URL: tab.nav.retryURL}
+				tab.updateServerWaitLocked()
+				w := tab.nav.wait
+				if w != nil {
+					w.probe = probe
+				}
+				tab.mu.Unlock()
+				synctest.Wait()
+				if end == "public" {
+					if w != nil {
+						t.Fatal("public wait")
+					}
+					return
+				}
+				if w == nil {
+					t.Fatal("missing wait")
 				}
 				if end == "transfer" {
 					tab.control.mu.Lock()
@@ -4747,8 +4783,8 @@ func TestLocalPageRecovery(t *testing.T) {
 				}
 				time.Sleep(2100 * time.Millisecond)
 				synctest.Wait()
-				if probes != 2 {
-					t.Fatalf("probes=%d", probes)
+				if got := probes.Load(); got != 2 {
+					t.Fatalf("probes=%d", got)
 				}
 				switch end {
 				case "stop":
