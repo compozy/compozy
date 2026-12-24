@@ -1,0 +1,103 @@
+/** Messages and pairs of the Activity tab in the shape of the talk charts. */
+import { connectsTalkPair, talkPairs, type TalkMessage, type TalkPair } from "@compozy/ui";
+
+import type { ActivityMoment } from "./activity-moment";
+import { OPERATOR_NAMES } from "./activity-people";
+import type { TeamActivity, TeamMark, TeamPair } from "./types";
+
+/** The one ID of the operator in the charts. */
+export const YOU_ID = "you";
+
+function idOf(name: string): string {
+  return OPERATOR_NAMES.includes(name) ? YOU_ID : name;
+}
+
+/** Lines of Swarm itself are not talk. */
+export function talkMessages(marks: readonly TeamMark[]): readonly TalkMessage[] {
+  return marks.flatMap(({ number, at, member, to, kind, headline }) =>
+    kind === "system"
+      ? []
+      : [{ seq: number, at, from: idOf(member), to: to.map(idOf), kind, headline }]
+  );
+}
+
+function keyOf({ a, b }: Pick<TeamPair, "a" | "b">): string {
+  return `${a}|${b}`;
+}
+
+/** The heaviest pairs of the frame, then the pairs of the loaded pages. */
+export function joinPairs(
+  first: readonly TeamPair[],
+  more: readonly TeamPair[]
+): readonly TeamPair[] {
+  const known = new Set(first.map(keyOf));
+  return [...first, ...more.filter(pair => !known.has(keyOf(pair)))];
+}
+
+/**
+ * The newest moment counts the full run, so its pairs come from the program. A held moment counts
+ * only the held messages. `undefined` lets the charts count the messages.
+ */
+export function pairsOf(
+  moment: ActivityMoment,
+  activity: TeamActivity,
+  more: readonly TeamPair[]
+): readonly TeamPair[] | undefined {
+  if (!moment.live || activity.pairs.length === 0) return undefined;
+  return joinPairs(activity.pairs, more);
+}
+
+/** Heaviest first. */
+export function rankedPairs(
+  pairs: readonly TeamPair[] | undefined,
+  messages: readonly TalkMessage[]
+): readonly TalkPair[] {
+  if (!pairs) return talkPairs(messages);
+  return [...pairs].sort((x, y) => pairCount(y) - pairCount(x) || (keyOf(x) < keyOf(y) ? -1 : 1));
+}
+
+export function pairCount(pair: TalkPair): number {
+  return pair.ab + pair.ba;
+}
+
+export function pairMessages(
+  messages: readonly TalkMessage[],
+  { a, b }: Pick<TalkPair, "a" | "b">
+): readonly TalkMessage[] {
+  return messages.filter(message => connectsTalkPair(message, a, b));
+}
+
+/** The first message of the thread of `mark`. A parent that is not held ends the search. */
+function rootOf(mark: TeamMark, byNumber: ReadonlyMap<number, TeamMark>): number {
+  const seen = new Set<number>();
+  let current = mark;
+  while (current.replyTo !== undefined && !seen.has(current.number)) {
+    seen.add(current.number);
+    const parent = byNumber.get(current.replyTo);
+    if (!parent) return current.replyTo;
+    current = parent;
+  }
+  return current.number;
+}
+
+/** Threads with more than one message, the newest one first. Messages are oldest first. */
+export function threadsOf(marks: readonly TeamMark[]): readonly (readonly TeamMark[])[] {
+  const byNumber = new Map(marks.map(mark => [mark.number, mark]));
+  const threads = new Map<number, TeamMark[]>();
+  for (const mark of marks) {
+    const root = rootOf(mark, byNumber);
+    const thread = threads.get(root);
+    if (thread) thread.push(mark);
+    else threads.set(root, [mark]);
+  }
+  return [...threads.values()]
+    .filter(thread => thread.length > 1)
+    .sort((x, y) => (y.at(-1)?.number ?? 0) - (x.at(-1)?.number ?? 0));
+}
+
+/** The thread of one message, the message included. */
+export function threadOf(mark: TeamMark, marks: readonly TeamMark[]): readonly TeamMark[] {
+  return (
+    threadsOf(marks).find(thread => thread.some(item => item.number === mark.number)) ?? [mark]
+  );
+}

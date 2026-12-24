@@ -267,6 +267,7 @@ export function TraceWaterfallLine({
         selected && "bg-surface-2"
       )}
       data-kind={node.kind}
+      data-row-id={node.target.rowId}
       data-state={node.state}
       data-trace-line=""
       onClick={event => onSelect(line, event.currentTarget)}
