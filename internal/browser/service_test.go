@@ -4751,6 +4751,24 @@ func TestLocalPageRecovery(t *testing.T) {
 
 func TestBrowserCertificateEvents(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the certificate error when the denied request aborts", func(t *testing.T) {
+		t.Parallel()
+		const address = "https://untrusted.example.test/"
+		const code = "net::ERR_CERT_AUTHORITY_INVALID"
+		tab := &liveTab{values: &RedactedValues{}, requests: make(map[string]pendingRequest)}
+		tab.info.NavigationID, tab.info.Life, tab.info.Loading = 1, 1, true
+		tab.nav.documentRequest = "first"
+		tab.requests["first"] = pendingRequest{LogEntry: LogEntry{URL: address}}
+		if tab.inspectCertificate(t.Context(), address, code, "first", 1, 1) {
+			t.Fatal("An unknown certificate passed.")
+		}
+		tab.finishRequestLocked("first", LogEntry{URL: address, ErrorText: loadAborted})
+		failure := tab.info.LoadError
+		if tab.info.Loading || failure == nil || failure.Code != code || failure.URL != address ||
+			failure.Certificate == nil || failure.Certificate.Trustable {
+			t.Fatalf("Denied certificate = %+v", failure)
+		}
+	})
 	t.Run("Should process later events during a stalled TLS handshake", func(t *testing.T) {
 		t.Parallel()
 		listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp4", "127.0.0.1:0")
