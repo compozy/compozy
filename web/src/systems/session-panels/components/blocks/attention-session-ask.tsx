@@ -1,6 +1,4 @@
-import * as m from "@compozy/i18n/messages/panels";
 import { pendingInteractionPermission } from "@compozy/client-core";
-import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { AgentAvatar, Skeleton, Time } from "@compozy/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -12,7 +10,6 @@ import { SessionQuestionnaireDock } from "@/systems/session/components/session-q
 import { sessionClarificationsOptions } from "@/systems/session/lib/query-options";
 import type { SessionPendingInteraction } from "@/systems/session/types";
 
-import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { isBrowserSignIn, type PanelAttentionAsk } from "../../lib/panel-attention";
 import { AttentionSignIn } from "./attention-sign-in";
 
@@ -132,30 +129,15 @@ export function AttentionSessionAsk({
   countLabel: string | null;
   onResolved: () => void;
 }) {
-  const locale = useLocale();
-
-  const { inspectMember, canInspectActiveMember } = usePanelBlockHost();
   const { ask, session } = entry;
   const name = session.name?.trim() || session.agent_name;
-  const origin = <AskOrigin first={first} name={name} since={ask.created_at} />;
   return (
     <div
       className="flex min-w-0 flex-col gap-1.5"
       data-kind={ask.kind}
       data-testid={`panel-attention-ask-${ask.interaction_id}`}
     >
-      {inspectMember && ask.session_id === session.id && canInspectActiveMember?.(session.id) ? (
-        <button
-          type="button"
-          aria-label={m.panels_inspect_name({ name }, { locale })}
-          className="min-w-0 max-w-full self-start rounded-sm outline-none hover:underline focus-visible:shadow-focus-ring"
-          onClick={event => inspectMember(session.id, event.currentTarget)}
-        >
-          {origin}
-        </button>
-      ) : (
-        origin
-      )}
+      <AskOrigin first={first} name={name} since={ask.created_at} />
       <AttentionAskControl countLabel={countLabel} entry={entry} onResolved={onResolved} />
     </div>
   );

@@ -2,7 +2,6 @@ import { cn } from "@compozy/ui";
 import { useStore } from "@xstate/store-react";
 import { use, type ReactNode } from "react";
 
-import { isRemoteComputerId } from "@/lib/computer-scope";
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
 import type { PanelScope } from "../adapters/session-panels-api";
@@ -26,8 +25,6 @@ import { MemberRoster } from "./blocks/member-roster";
 import { SUPPORTED_PANEL_BLOCKS } from "./blocks/panel-block-registry";
 import { PanelBlockList, PanelBlockView } from "./blocks/panel-block-view";
 import { PanelBlockBoundary } from "./blocks/panel-block-states";
-import { MemberInspectorHost } from "./overview/member-inspector-host";
-import { WorkViewsContext } from "./overview/work-views";
 import { PanelActionConfirm } from "./panel-action-confirm";
 import { SessionPanelFrame, type SessionPanelFrameProps } from "./session-panel-frame";
 import { SessionPanelLinksContext } from "./session-panel-links";
@@ -75,25 +72,6 @@ function renderPanelBlocks(blocks: readonly PanelBlock[] | undefined) {
   return <PanelBlockList blocks={blocks} />;
 }
 
-/** Only the dedicated feed owns the scroll. Mixed block trees keep their natural height. */
-function workBodyLayout(tree: PanelTree, tab: PanelTab | undefined) {
-  if (!tab) return "standard";
-  const { blocks } = tab;
-  if (!tree.blocks?.length && blocks[0]?.type === "feed") {
-    if (blocks.length === 1 || (blocks.length === 2 && blocks[1]?.type === "composer")) {
-      return "feed";
-    }
-  }
-  // The feed cancels the standard gutters. Only assignment overviews need extra room.
-  if (
-    tab.id === "overview" &&
-    blocks.some(block => block.type === "section" && block.id === "assignments") &&
-    !blocks.some(block => block.type === "feed")
-  )
-    return "overview";
-  return "standard";
-}
-
 function CurrentTabBlocks({
   tab,
   headerId,
@@ -115,8 +93,8 @@ function CurrentTabBlocks({
 
 /**
  * The block registry and the list's `roster` hint select renderers for every extension
- * (ADR-001 decision 5, ADR-006). The host separately gates local member inspection and
- * run-scoped events on the Swarm panel ID. Stories can render this body from a fixture tree.
+ * (ADR-001 decision 5, ADR-006). The host separately gates run-scoped events on the Swarm
+ * panel ID. Stories can render this body from a fixture tree.
  */
 export function PanelHostBody({
   tree,
@@ -129,8 +107,6 @@ export function PanelHostBody({
   currentTab: PanelTab | undefined;
   citationKey: string | number | undefined;
 }) {
-  const views = use(WorkViewsContext);
-  const layout = views ? workBodyLayout(tree, currentTab) : "standard";
   // A tab of rich visualizations reads as a story: a larger sentence, wider padding, 28 px
   // sections and no dividers (`_uiux.md` density calibration). The blocks decide, never the name.
   const story = hasPanelVisualizations(currentTab?.blocks);
@@ -138,16 +114,11 @@ export function PanelHostBody({
     <div
       className={cn(
         "flex min-w-0 flex-1 flex-col",
-        layout === "feed" && "min-h-0 [&>[data-slot=panel-composer-block]]:shrink-0",
         story
           ? "@container/panel-body gap-7 px-4 py-5 @min-[26rem]/panel-body:px-6 [&>[data-slot=panel-text-block]:first-child_span]:text-body"
-          : "gap-3 px-4 py-3",
-        layout === "overview" &&
-          !story &&
-          "gap-5 py-4 @min-[30rem]/work-panel:px-6 [&>[data-slot=panel-text-block]>span]:text-meta [&>[data-slot=panel-text-block]>span]:text-muted-foreground"
+          : "gap-3 px-4 py-3"
       )}
       data-density={story ? "story" : undefined}
-      data-panel-layout={layout}
       data-revision={revision}
     >
       {currentTab ? (
@@ -236,35 +207,6 @@ function OpenPanel(props: OpenPanelProps) {
 }
 
 /**
- * Session activity is private to the Swarm panel. Matching another extension's tab IDs
- * or roster hint must never grant it access to the inspector.
- */
-function SwarmInspection({
-  scope,
-  attachment,
-  tree,
-  view,
-  children,
-}: Pick<SessionPanelHostProps, "scope" | "attachment"> &
-  Pick<OpenPanelProps, "tree" | "view" | "children">) {
-  const { state, viewSession } = view.connection;
-  // A remote panel has no client attachment: the remote daemon binds its view to this device.
-  const attached = isRemoteComputerId(scope.computerId) || Boolean(attachment.current);
-  return (
-    <SwarmPanelScope scope={scope} swarmId={tree.header?.id}>
-      <MemberInspectorHost
-        scope={scope}
-        swarmId={tree.header?.id}
-        tabs={view.tabs}
-        viewSession={state.phase === "open" && attached ? viewSession : undefined}
-      >
-        {children}
-      </MemberInspectorHost>
-    </SwarmPanelScope>
-  );
-}
-
-/**
  * One open extension panel (US-029, US-032, US-033): the view session, the host states, the
  * block tree through the registry, and the host-drawn action confirmation.
  */
@@ -272,7 +214,7 @@ export function SessionPanelHost({ onClose, ...props }: SessionPanelHostProps) {
   const links = use(SessionPanelLinksContext);
   // Above each state of the connection and each swarm, so an unsent text outlives both.
   const drafts = useStore(panelDraftsLogic);
-  const { descriptor, scope, attachment } = props;
+  const { descriptor, scope } = props;
   const view = usePanelHostView({
     ...props,
     blocks: SUPPORTED_PANEL_BLOCKS,
@@ -315,9 +257,9 @@ export function SessionPanelHost({ onClose, ...props }: SessionPanelHostProps) {
     <PanelDraftsContext value={drafts}>
       <PanelBlockHostContext value={view.host}>
         {view.isSwarm ? (
-          <SwarmInspection attachment={attachment} scope={scope} tree={tree} view={view}>
+          <SwarmPanelScope scope={scope} swarmId={tree.header?.id}>
             {content}
-          </SwarmInspection>
+          </SwarmPanelScope>
         ) : (
           content
         )}

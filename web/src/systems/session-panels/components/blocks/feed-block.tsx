@@ -4,8 +4,6 @@ import { Button, Empty, Separator, Spinner, VirtualList } from "@compozy/ui";
 import { ArrowDown, ChevronUp, MessageSquare, RotateCcw, SearchX, X } from "@compozy/ui/icons";
 
 import { usePanelFeed, type PanelFeed } from "../../hooks/use-panel-feed";
-import { usePanelCitationTrace } from "../../hooks/use-panel-citation-trace";
-import { FeedCitationTrace } from "./feed-citation-trace";
 import type { FeedRow } from "../../lib/panel-feed";
 import type { PanelBlock } from "../../types";
 import { PanelFeedItemRow } from "./feed-item-row";
@@ -174,103 +172,83 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
   const citation = host.feedCitation?.block === block.id ? host.feedCitation?.number : undefined;
   const feed = usePanelFeed(block, host.sendEvent, citation);
   const { list, rows } = feed;
-  const trace = usePanelCitationTrace(block);
-  // In a work panel only the controls and a small reading area set the minimum.
-  // Size containment keeps the virtual spacer out of that intrinsic measurement.
   return (
     <div
-      className="relative -mx-4 flex min-h-72 min-w-0 flex-1 flex-col first:-mt-3 last:-mb-3 [[data-panel-layout=feed]>&]:min-h-auto [[data-panel-layout=feed]>&_[data-slot=panel-feed-scroll]]:min-h-24 [[data-panel-layout=feed]>&_[data-slot=panel-feed-scroll]]:[contain:size]"
+      className="-mx-4 flex min-h-72 min-w-0 flex-1 flex-col first:-mt-3 last:-mb-3"
       data-slot="panel-feed-block"
     >
-      <section
-        ref={trace.feedRef}
-        aria-label={trace.enabled ? m.panels_swarm_messages({}, { locale }) : undefined}
-        className="flex min-h-0 flex-1 flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-        inert={trace.origin !== null}
-        tabIndex={trace.enabled ? -1 : undefined}
-      >
-        <PanelFeedToolbar feed={feed} />
-        <PanelFeedFilterBar feed={feed} />
-        <MarkedBand feed={feed} />
-        {rows.length === 0 ? (
-          <FeedEmpty block={block} feed={feed} />
-        ) : (
-          <div className="relative flex min-h-0 flex-1" data-slot="panel-feed-scroll">
-            <VirtualList
-              aria-label={m.panels_feed({}, { locale })}
-              className="min-w-0 flex-1 px-3 py-2"
-              data-testid="panel-feed-viewport"
-              header={<EarlierControl feed={feed} />}
-              list={list}
-              renderItem={(row, index) => (
-                <>
-                  {row.day ? <DayDivider label={row.day} /> : null}
-                  {row.unread ? (
-                    <UnreadDivider count={feed.unreadCount} onMarkRead={feed.markRead} />
-                  ) : null}
-                  <PanelFeedItemRow
-                    assetUrl={host.assetUrl}
-                    flashing={row.number !== null && row.number === feed.flashingNumber}
-                    highlight={feed.filters.query}
-                    marked={row.number !== null && row.number === feed.markedNumber}
-                    onCite={feed.jumpTo}
-                    onTrace={trace.actionFor(row.number)}
-                    onFlashEnd={feed.endFlash}
-                    onName={feed.filters.selectName}
-                    row={row}
-                    separated={separatedFrom(rows[index - 1], row)}
-                  />
-                </>
-              )}
+      <PanelFeedToolbar feed={feed} />
+      <PanelFeedFilterBar feed={feed} />
+      <MarkedBand feed={feed} />
+      {rows.length === 0 ? (
+        <FeedEmpty block={block} feed={feed} />
+      ) : (
+        <div className="relative flex min-h-0 flex-1" data-slot="panel-feed-scroll">
+          <VirtualList
+            aria-label={m.panels_feed({}, { locale })}
+            className="min-w-0 flex-1 px-3 py-2"
+            data-testid="panel-feed-viewport"
+            header={<EarlierControl feed={feed} />}
+            list={list}
+            renderItem={(row, index) => (
+              <>
+                {row.day ? <DayDivider label={row.day} /> : null}
+                {row.unread ? (
+                  <UnreadDivider count={feed.unreadCount} onMarkRead={feed.markRead} />
+                ) : null}
+                <PanelFeedItemRow
+                  assetUrl={host.assetUrl}
+                  flashing={row.number !== null && row.number === feed.flashingNumber}
+                  highlight={feed.filters.query}
+                  marked={row.number !== null && row.number === feed.markedNumber}
+                  onCite={feed.jumpTo}
+                  onFlashEnd={feed.endFlash}
+                  onName={feed.filters.selectName}
+                  row={row}
+                  separated={separatedFrom(rows[index - 1], row)}
+                />
+              </>
+            )}
+          />
+          {block.rail ? (
+            <FeedPositionRail
+              activeKey={list.activeKey}
+              markedNumber={feed.markedNumber}
+              onJump={feed.jumpTo}
+              rows={rows}
+              visibleKeys={list.visibleKeys}
             />
-            {block.rail ? (
-              <FeedPositionRail
-                activeKey={list.activeKey}
-                markedNumber={feed.markedNumber}
-                onJump={feed.jumpTo}
-                rows={rows}
-                visibleKeys={list.visibleKeys}
-              />
-            ) : null}
-            {feed.showNewest ? (
-              <div className="pointer-events-none absolute right-6 bottom-3 left-3 z-20 flex justify-center">
-                <Button
-                  aria-label={
-                    block.label ||
-                    m.panels_go_to_newest_new_below_count_new(
+          ) : null}
+          {feed.showNewest ? (
+            <div className="pointer-events-none absolute right-6 bottom-3 left-3 z-20 flex justify-center">
+              <Button
+                aria-label={
+                  block.label ||
+                  m.panels_go_to_newest_new_below_count_new(
+                    { new_below_count: list.newBelowCount },
+                    { locale }
+                  )
+                }
+                className="pointer-events-auto rounded-pill shadow-pop"
+                data-testid="panel-feed-go-newest"
+                onClick={feed.goToNewest}
+                size="xs"
+                type="button"
+                variant="primary"
+              >
+                <ArrowDown aria-hidden="true" className="size-3.5" />
+                <span className="tabular-nums">
+                  {block.label ||
+                    m.panels_new_below_count_new(
                       { new_below_count: list.newBelowCount },
                       { locale }
-                    )
-                  }
-                  className="pointer-events-auto rounded-pill shadow-pop"
-                  data-testid="panel-feed-go-newest"
-                  onClick={feed.goToNewest}
-                  size="xs"
-                  type="button"
-                  variant="primary"
-                >
-                  <ArrowDown aria-hidden="true" className="size-3.5" />
-                  <span className="tabular-nums">
-                    {block.label ||
-                      m.panels_new_below_count_new(
-                        { new_below_count: list.newBelowCount },
-                        { locale }
-                      )}
-                  </span>
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        )}
-      </section>
-      {trace.origin !== null ? (
-        <FeedCitationTrace
-          origin={trace.origin}
-          entries={trace.entries}
-          onClose={trace.close}
-          onJump={feed.jumpTo}
-        />
-      ) : null}
+                    )}
+                </span>
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }
