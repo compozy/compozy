@@ -273,6 +273,7 @@
     "Null imports every site. A list replaces the current login of these sites.": "Null importa todos os sites. Uma lista substitui o login atual destes sites.",
     "An agent gets only supported, enabled and state.": "Um agente recebe apenas supported, enabled e state.",
     "The daemon owns the import. Read its result with operation_id.": "O daemon controla a importação. Leia o resultado com operation_id.",
+    "Finish only the open removals. The import stays.": "Conclua só as remoções abertas. A importação continua.",
     "Chrome profile identifier": "Identificador do perfil do Chrome",
     "Browser operation failed": "Falha na operação do navegador",
     "For an operator in the desktop app, save the tab as dormant until the operator selects it. Other runtimes and callers ignore this field.": "Para um operador no app de desktop, salve a aba como inativa até que ele a selecione. Outros runtimes e chamadores ignoram este campo.",
