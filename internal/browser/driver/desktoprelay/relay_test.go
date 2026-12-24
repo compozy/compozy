@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -88,6 +89,66 @@ func attach(t *testing.T, r *Relay, s *testSocket) *Driver {
 
 func TestRelay(t *testing.T) {
 	t.Parallel()
+	t.Run("Should isolate a slow destination check and deny its late success", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r, s := connect(t, &Hub{})
+			attach(t, r, s)
+			must(t, r.Register(TabBinding{"other", "jar", 7, 1}))
+			must(t, send(t, r, Envelope{Type: "authorize_tab_req", TabID: "other", ProductWCID: 7}))
+			grant := <-s.frames
+			grant.Type, grant.GuestWCID = "attached", 9
+			must(t, send(t, r, grant))
+			r.callbacks.Preflight = func(ctx context.Context, e Envelope) error {
+				if e.TabID == "tab" {
+					<-ctx.Done()
+				}
+				return nil
+			}
+			start := time.Now()
+			for _, tab := range []string{"tab", "other"} {
+				must(
+					t,
+					send(
+						t,
+						r,
+						Envelope{Type: "nav_guard_req", TabID: tab, DriverGen: 1, RequestID: tab, PolicyVersion: 1},
+					),
+				)
+				synctest.Wait()
+			}
+			if f := <-s.frames; f.TabID != "other" || f.Allow == nil || !*f.Allow || time.Since(start) != 0 {
+				t.Fatal(f)
+			}
+			if f := <-s.frames; f.TabID != "tab" || f.Allow == nil || *f.Allow ||
+				time.Since(start) != preflightTimeout {
+				t.Fatal(f)
+			}
+		})
+	})
+	t.Run("Should deny excess guard requests without disconnecting the relay", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r, s := connect(t, &Hub{})
+			attach(t, r, s)
+			r.callbacks.Preflight = func(ctx context.Context, _ Envelope) error { <-ctx.Done(); return ctx.Err() }
+			req := Envelope{Type: "nav_guard_req", TabID: "tab", DriverGen: 1, RequestID: "active", PolicyVersion: 1}
+			must(t, send(t, r, req))
+			for i := range maxWaitingGuards {
+				req.RequestID = strconv.Itoa(i)
+				must(t, send(t, r, req))
+			}
+			req.RequestID = "excess"
+			must(t, send(t, r, req))
+			if f := <-s.frames; f.RequestID != "excess" || f.Allow == nil || *f.Allow || s.closed {
+				t.Fatal(f)
+			}
+			if _, err := r.Driver("tab"); err != nil {
+				t.Fatal(err)
+			}
+			must(t, r.Close())
+		})
+	})
 	t.Run("Should send saved entries only in a negotiated attach grant", func(t *testing.T) {
 		t.Parallel()
 		r, s := connect(t, &Hub{})

@@ -453,6 +453,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, tab := range []string{"b", "c", "d", "e"} {
+				synctest.Wait()
 				for i := range 8 {
 					guard(tab, tab+fmt.Sprint(i), safe)
 				}
