@@ -11,11 +11,25 @@ export function useDesktopLayer(pane: HTMLElement | null) {
   return [layer, setLayer] as const;
 }
 
+/** A ref that gives the focus of a removed element to the element that replaces it. */
+function focusKeeper() {
+  let focused = false;
+  return (element: HTMLElement) => {
+    if (focused && document.activeElement === document.body) element.focus({ preventScroll: true });
+    focused = false;
+    // React runs this cleanup before it removes the element from the document.
+    return () => {
+      focused = document.activeElement === element;
+    };
+  };
+}
+
 /** A layer for the line of a split, while one of the windows beside the line has a native page. */
 export function useSeamLayer(windowIds: readonly string[]) {
   const native = useSyncExternalStore(watchDesktopSlots, () => holdsDesktopGuest(windowIds));
   const [line, setLine] = useState<HTMLElement | null>(null);
   const [layer, setLayer] = useState<HTMLElement | null>(null);
+  const [keepFocus] = useState(focusKeeper);
   const members = windowIds.join(" ");
   useLayoutEffect(() => {
     if (!line || !layer) return;
@@ -24,5 +38,5 @@ export function useSeamLayer(windowIds: readonly string[]) {
       Array.from(line.parentElement?.children ?? []).filter(part => part instanceof HTMLElement)
     );
   }, [line, layer, members]);
-  return { native, setLine, setLayer };
+  return { native, setLine, setLayer, keepFocus };
 }

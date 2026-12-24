@@ -123,15 +123,18 @@ function LiveOsSplitSeam({ slot }: { slot: OsSplitSeamSlot }) {
       axis={slot.axis}
       gap={slot.gap}
     >
-      <OsSplitSeam
-        axis={slot.axis}
-        gap={slot.gap}
-        valueNow={pair > 0 ? Math.round((leadingWeight / pair) * 100) : undefined}
-        state={state}
-        onPointerDown={onPointerDown}
-        onKeyDown={onKeyDown}
-        onDoubleClick={onDoubleClick}
-      />
+      {line => (
+        <OsSplitSeam
+          ref={line}
+          axis={slot.axis}
+          gap={slot.gap}
+          valueNow={pair > 0 ? Math.round((leadingWeight / pair) * 100) : undefined}
+          state={state}
+          onPointerDown={onPointerDown}
+          onKeyDown={onKeyDown}
+          onDoubleClick={onDoubleClick}
+        />
+      )}
     </WindowSeamLayer>
   );
 }

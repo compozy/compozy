@@ -1831,7 +1831,7 @@ it("puts the line of a split above the native page beside it, and moves it with 
     <QueryClientProvider client={client}>
       <div data-testid="leading" />
       <WindowSeamLayer windowIds={["agents", "browser"]} axis="horizontal" gap={0}>
-        <div role="separator" onPointerDown={pressed} />
+        {line => <div ref={line} role="separator" tabIndex={0} onPointerDown={pressed} />}
       </WindowSeamLayer>
       <div data-window-id="browser">{native && <NativePage />}</div>
     </QueryClientProvider>
@@ -1839,7 +1839,10 @@ it("puts the line of a split above the native page beside it, and moves it with 
   const { container, rerender, unmount } = render(split(false));
   try {
     expect(container).toContainElement(screen.getByRole("separator"));
+    // The arrow keys move the line, so the line keeps the keyboard when a native page comes or goes.
+    screen.getByRole("separator").focus();
     rerender(split(true));
+    expect(screen.getByRole("separator")).toHaveFocus();
     const layer = screen.getByRole("separator").parentElement!;
     expect(layer.parentElement).toBe(document.body);
     fireEvent.pointerDown(screen.getByRole("separator"));
@@ -1852,7 +1855,11 @@ it("puts the line of a split above the native page beside it, and moves it with 
     expect(layer).toHaveStyle({ left: "460px", top: "90px", width: "0px", height: "500px" });
     rerender(split(false));
     expect(container).toContainElement(screen.getByRole("separator"));
+    expect(screen.getByRole("separator")).toHaveFocus();
     expect(layer).not.toBeInTheDocument();
+    screen.getByRole("separator").blur();
+    rerender(split(true));
+    expect(screen.getByRole("separator")).not.toHaveFocus();
   } finally {
     unmount();
     on.mock.calls.find(([name]) => name === "release")?.[1]({ tab_id: tab.tab_id });

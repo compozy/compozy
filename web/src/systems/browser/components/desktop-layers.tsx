@@ -1,4 +1,11 @@
-import { createContext, useContext, useState, type ReactNode, type Ref } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  type ReactNode,
+  type Ref,
+  type RefCallback,
+} from "react";
 import { createPortal } from "react-dom";
 import { cn, OverlayContainerContext, useOverlayContainer } from "@compozy/ui";
 import { useDesktopLayer, useSeamLayer } from "../hooks/use-desktop-layer";
@@ -85,7 +92,8 @@ export function AbovePage({
 /**
  * Puts the line between the windows of a split above the native page of one of them. The page
  * covers half of the line, and a pointer on that half goes to the page. The line is also above the
- * tools of the page, and below the modals of the window.
+ * tools of the page, and below the modals of the window. The line is a new element when a native
+ * page comes or goes, so `children` gives it the ref that keeps its focus.
  */
 export function WindowSeamLayer({
   windowIds,
@@ -96,10 +104,10 @@ export function WindowSeamLayer({
   windowIds: readonly string[];
   axis: "horizontal" | "vertical";
   gap: number;
-  children: ReactNode;
+  children: (line: RefCallback<HTMLElement>) => ReactNode;
 }) {
-  const { native, setLine, setLayer } = useSeamLayer(windowIds);
-  if (!native) return children;
+  const { native, setLine, setLayer, keepFocus } = useSeamLayer(windowIds);
+  if (!native) return children(keepFocus);
   const row = axis === "horizontal";
   return (
     <>
@@ -112,7 +120,7 @@ export function WindowSeamLayer({
             !row && "flex-col"
           )}
         >
-          {children}
+          {children(keepFocus)}
         </div>,
         document.body
       )}
