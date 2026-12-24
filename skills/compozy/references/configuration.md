@@ -922,6 +922,11 @@ All must be positive; `max_proposals` cannot exceed 20. Changes take effect afte
 restart. Cadence, enabled state and event retention use the existing `[agents.heartbeat]`
 settings. Boot settles interrupted checks before scheduler timer traffic starts.
 
+`cases.retention` (default `"8760h"`) sets how long a case stays after its work ends. `"0s"` keeps
+all cases; any other value must be at least `"48h"`. Set it in the global `config.toml`. A case with
+live work never expires, and a change applies at the next maintenance sweep. Quiet heartbeats follow
+`agents.heartbeat.wake_event_retention` instead.
+
 Timer checks double the interval after each three consecutive quiet outcomes, capped by
 `agents.heartbeat.quiet_backoff_cap` (default `"4h"`). Failures back off exponentially, capped
 by `agents.heartbeat.max_interval`. `agents.heartbeat.fatigue_limit` (default 10) pauses the

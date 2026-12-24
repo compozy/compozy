@@ -214,6 +214,7 @@ var (
 		OutcomeProjectionDeclinedUnstable, OutcomeProjectionDeclinedError,
 	)
 	mcpProjectionLoops = newValueSet(MCPProjectionHostedStream, MCPProjectionSessionSummary)
+	caseTransitions    = newValueSet(caseTransitionNames...)
 	tokenTypes         = newValueSet(TokenInput, TokenOutput, TokenCacheRead, TokenCacheWrite)
 	costStatuses       = newValueSet(CostActual, CostEstimated)
 	// toolRisks mirrors tools.RiskClass; internal/tools is instrumented with this package, so it cannot

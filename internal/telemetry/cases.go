@@ -2,10 +2,35 @@ package telemetry
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"go.opentelemetry.io/otel/metric"
 )
+
+// caseTransitionNames mirrors the ledger writes of internal/store/globaldb, which imports this package.
+var caseTransitionNames = []string{
+	"sighting",
+	"absence",
+	"proposal",
+	"pick",
+	"refused",
+	"delegation",
+	"child_link",
+	"subagent_status",
+	"turn_start",
+	"turn_end",
+	"message",
+	"attention",
+	"stall",
+	"pull_request",
+	"check",
+	"journal_cleared",
+	"session_deleted",
+}
+
+// CaseTransitions lists the values of AttrCaseTransition. Any other value exports as ValueOther.
+func CaseTransitions() []string { return slices.Clone(caseTransitionNames) }
 
 func RecordCaseWriteFailure(ctx context.Context, transition string) {
 	counter, err := Meter(ScopeObserve).Int64Counter(MetricCaseWriteFailures)
