@@ -65,6 +65,40 @@ func async(f func() error) <-chan error {
 }
 
 func TestPipe(t *testing.T) {
+	t.Run("Should replace only the matching picture and preserve ordered guard events", func(t *testing.T) {
+		t.Parallel()
+		c, p := newPeer(t, MaxFrameSize)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		ordered, err := c.SubscribeEvents(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		latest, err := c.SubscribeLatest(ctx, "root", ScreencastFrameEvent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 1; i <= 3; i++ {
+			p.send(t, fmt.Sprintf(`{"sessionId":"root","method":"Page.screencastFrame","params":{"n":%d}}`, i))
+		}
+		p.send(t, `{"sessionId":"child","method":"Page.screencastFrame"}`)
+		p.send(t, `{"sessionId":"root","method":"Fetch.requestPaused"}`)
+		select {
+		case got := <-ordered:
+			if got.Method != "Fetch.requestPaused" || len(latest) != 1 {
+				t.Fatalf("Ordered event = %v, pictures = %d", got, len(latest))
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		if e := <-latest; e.SessionID != "root" || string(e.Params) != `{"n":3}` {
+			t.Fatalf("Picture = %v", e)
+		}
+		cancel()
+		if _, ok := <-latest; ok {
+			t.Fatal("Subscription survived cancellation.")
+		}
+	})
 	t.Run(
 		"Should cancel the guarded child's first request before close in either debugger reply order",
 		func(t *testing.T) {

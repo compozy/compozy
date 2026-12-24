@@ -73,7 +73,7 @@ type Client struct {
 	pending     map[uint64]*request
 	dialogs     map[string]bool
 	holders     map[*Session]struct{}
-	subscribers map[chan Event]struct{}
+	subscribers map[chan Event]eventFilter
 	err         error
 	closeErr    error
 	once        sync.Once
@@ -87,7 +87,7 @@ func New(pipe PipeTransport) *Client { return newClient(pipe, MaxFrameSize) }
 func newClient(pipe PipeTransport, limit int) *Client {
 	c := &Client{
 		pipe: pipe, limit: limit, writes: make(chan *request), done: make(chan struct{}),
-		pending: make(map[uint64]*request), subscribers: make(map[chan Event]struct{}),
+		pending: make(map[uint64]*request), subscribers: make(map[chan Event]eventFilter),
 		holders: make(map[*Session]struct{}),
 	}
 	c.Session = c.NewSession()
@@ -128,29 +128,6 @@ func (c *Client) Close() error {
 	c.shutdown(ErrDisconnected)
 	c.workers.Wait()
 	return c.closeErr
-}
-
-// SubscribeEvents fails closed on overflow. Dropping a paused target can bypass a guard.
-func (c *Client) SubscribeEvents(ctx context.Context) (<-chan Event, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.err != nil {
-		return nil, c.err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	ch := make(chan Event, 256)
-	c.subscribers[ch] = struct{}{}
-	context.AfterFunc(ctx, func() {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if _, ok := c.subscribers[ch]; ok {
-			delete(c.subscribers, ch)
-			close(ch)
-		}
-	})
-	return ch, nil
 }
 
 func readFrame(reader *bufio.Reader, limit int) ([]byte, error) {
@@ -204,14 +181,7 @@ func (c *Client) receive(m message) error {
 	}()
 	if m.ID == 0 {
 		c.observeReleaseLocked(m.Event)
-		for ch := range c.subscribers {
-			select {
-			case ch <- m.Event:
-			default:
-				return ErrEventOverflow
-			}
-		}
-		return nil
+		return c.publishLocked(m.Event)
 	}
 	r := c.pending[m.ID]
 	if r == nil || r.session != m.SessionID {
