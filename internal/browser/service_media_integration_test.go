@@ -134,23 +134,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 			}
 		}
 		start := s.metrics.stills.Load()
-		animate := func() {
-			requireOK(
-				t,
-				s.tab.driver.Call(
-					ctx,
-					"",
-					0,
-					cdpEvaluate,
-					map[string]any{
-						fieldExpression: `(()=>{let n=120;function step(){scrollBy(0,3);if(--n)requestAnimationFrame(step)}step()})()`,
-					},
-					nil,
-				),
-			)
-		}
-		animate()
-		if reportStreamPhase(t, ctx, s, "retina scroll", 3*time.Second) == nil || s.metrics.stills.Load() != start {
+		if scrollStream(t, ctx, s, "retina scroll") == nil || s.metrics.stills.Load() != start {
 			t.Fatal("The scroll did not use direct pictures.")
 		}
 		if reportStreamPhase(t, ctx, s, "idle", 5*time.Second) != nil || s.metrics.stills.Load() > start+1 {
@@ -160,8 +144,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: actionSetAppearance, Zoom: &zoom})
 		requireOK(t, err)
 		start = s.metrics.stills.Load()
-		animate()
-		last := reportStreamPhase(t, ctx, s, "zoom", 4*time.Second)
+		last := scrollStream(t, ctx, s, "zoom")
 		cfg, err := jpeg.DecodeConfig(bytes.NewReader(last))
 		requireOK(t, err)
 		if cfg.Width != 2880 || s.metrics.stills.Load() != start+1 {
@@ -1826,7 +1809,40 @@ func TestBrowserStreamReport(t *testing.T) {
 	}
 }
 
+func scrollStream(t *testing.T, ctx context.Context, s *Stream, phase string) []byte {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	const script = `(() => {
+        window.scrollSteps = 0;
+        function step() {
+            scrollBy(0, 3);
+            if (++window.scrollSteps < 120) requestAnimationFrame(step);
+        }
+        requestAnimationFrame(step);
+    })()`
+	requireOK(t, s.tab.driver.Call(ctx, "", 0, cdpEvaluate, map[string]any{fieldExpression: script}, nil))
+	return readStreamPhase(t, ctx, s, phase, 250*time.Millisecond, func() bool {
+		var steps int
+		requireOK(t, s.tab.read(ctx, "window.scrollSteps", &steps))
+		at, idle := s.window.IdleDeadline()
+		return steps == 120 && idle && !time.Now().Before(at) && !s.needsStill
+	})
+}
+
 func reportStreamPhase(t *testing.T, ctx context.Context, s *Stream, phase string, duration time.Duration) []byte {
+	t.Helper()
+	return readStreamPhase(t, ctx, s, phase, duration, nil)
+}
+
+func readStreamPhase(
+	t *testing.T,
+	ctx context.Context,
+	s *Stream,
+	phase string,
+	duration time.Duration,
+	complete func() bool,
+) []byte {
 	var last []byte
 	t.Helper()
 	stop := time.NewTimer(duration)
@@ -1851,6 +1867,10 @@ func reportStreamPhase(t *testing.T, ctx context.Context, s *Stream, phase strin
 		var messages []wire.Message
 		select {
 		case <-stop.C:
+			if complete != nil && !complete() {
+				stop.Reset(duration)
+				continue
+			}
 			stats, err := json.Marshal(s.stats(time.Now()))
 			requireOK(t, err)
 			var mem runtime.MemStats
