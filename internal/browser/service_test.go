@@ -474,7 +474,13 @@ func TestBrowserService(t *testing.T) {
 					requireOK(t, tab.consoleEvent(CDPEvent{Method: tc.method, Params: []byte(raw)}))
 				}
 				send(tc.raw)
-				send(strings.Replace(tc.raw, "1.25", "1.50", 1))
+				// Receipt and CDP times can differ when the debugger reconnects.
+				time.Sleep(2 * time.Second)
+				send(strings.Replace(tc.raw, "1.25", "101.25", 1))
+				if want := i*2 + 1; len(events) != want {
+					t.Fatalf("%s woke the monitor %d times, want %d", tc.method, len(events), want)
+				}
+				send(strings.Replace(tc.raw, "1.25", "1501.25", 1))
 				time.Sleep(2 * time.Second)
 				send(tc.raw)
 				logs, err := tab.logs.Read(LogsRequest{})

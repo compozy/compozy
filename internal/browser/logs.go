@@ -2,6 +2,7 @@ package browser
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -90,14 +91,17 @@ func (l *LogBuffers) duplicate(e LogEntry, stamp float64) bool {
 		if prev.Seq <= l.documentStart {
 			break
 		}
-		if stamp == 0 && e.Timestamp.Sub(prev.Timestamp) >= time.Second {
-			break
-		}
-		if stamp != 0 && (l.consoleTimes[index] != stamp || prev.Source != e.Source) {
+		if prev.Level != e.Level || prev.Source != e.Source || prev.Text != e.Text || prev.URL != e.URL ||
+			prev.Line != e.Line || prev.Column != e.Column || prev.Stack != e.Stack {
 			continue
 		}
-		if prev.Level == e.Level && prev.Text == e.Text && prev.URL == e.URL && prev.Line == e.Line &&
-			prev.Column == e.Column && prev.Stack == e.Stack {
+		previous := l.consoleTimes[index]
+		if stamp != 0 && previous != 0 {
+			// CDP timestamps use milliseconds. Only errors have a one-second window.
+			if stamp == previous || e.Level == eventError && math.Abs(stamp-previous) < 1000 {
+				return true
+			}
+		} else if e.Level == eventError && e.Timestamp.Sub(prev.Timestamp).Abs() < time.Second {
 			return true
 		}
 	}
