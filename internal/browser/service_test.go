@@ -5264,6 +5264,7 @@ func (certificateRetryPage) TrustCertificate(_ context.Context, id string, key T
 
 func TestBrowserCertificateEvents(t *testing.T) {
 	t.Parallel()
+	t.Run("Should report the certificate failure of the requested document", testCertificateNavigation)
 	for _, tc := range []struct{ name, fingerprint, code string }{
 		{"a replacement certificate", "second", loadAborted},
 		{"a failed grant write", "first", loadAborted},

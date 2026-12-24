@@ -333,12 +333,18 @@ func (m *Manager) navigatePage(
 	n := attemptFor(ctx)
 	t.mu.Lock()
 	aborted, committed := n.aborted, n.committed
+	cert := t.certificateFailureLocked(n)
 	t.mu.Unlock()
 	if errors.Is(context.Cause(ctx), errReplacedNavigation) || errors.Is(err, errReplacedNavigation) {
 		return t.currentNavigation(), committed, nil
 	}
 	if err != nil {
 		return out, committed, err
+	}
+	// Chromium can abort the request or commit its own error page. Neither loads the requested document.
+	if cert != nil {
+		out = NavigateResult{TabID: t.id, URL: cert.URL, LoadError: cert.Code}
+		committed = false
 	}
 	if out.LoadError == "" && !aborted && r.Readiness != readinessNone {
 		out, err = t.waitReady(ctx, r, n.revision)

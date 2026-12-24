@@ -220,6 +220,17 @@ func (t *liveTab) inspectCertificate(ctx context.Context, raw, code, request str
 	return false
 }
 
+func (t *liveTab) certificateFailureLocked(n *navigationAttempt) *TabLoadError {
+	if t.nav.attempt != n || n.revision == 0 || n.revision != t.info.NavigationID {
+		return nil
+	}
+	failure := t.info.LoadError
+	if failure == nil || !strings.HasPrefix(failure.Code, certificateErrorPrefix) {
+		return nil
+	}
+	return failure
+}
+
 func (t *liveTab) attachCertificateLocked() {
 	c := t.nav.certificates.challenge
 	failure := t.info.LoadError

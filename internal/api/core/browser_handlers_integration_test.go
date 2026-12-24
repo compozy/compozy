@@ -768,6 +768,9 @@ func TestBrowserTrustCertificate(t *testing.T) {
 				if v.LoadError == nil || v.LoadError.Certificate == nil {
 					t.Fatalf("missing certificate for %s: %+v", target, v)
 				}
+				if nav.LoadError != v.LoadError.Code || nav.URL != v.LoadError.URL || nav.HTTPStatus != 0 {
+					t.Fatalf("Navigate = %+v, tab failure = %+v", nav, v.LoadError)
+				}
 				return v
 			}
 			challenge := func(target string) string {
