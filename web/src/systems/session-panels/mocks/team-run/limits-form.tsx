@@ -11,8 +11,9 @@ export interface LimitsDialogProps {
   members?: number;
 }
 
-export function LimitsDialog({ run, members = run.memberLimit }: LimitsDialogProps) {
+export function LimitsDialog({ run, members }: LimitsDialogProps) {
   const [open, setOpen] = useState(true);
   if (!open) return null;
-  return <PanelBlockDialog block={limitsForm(run, members)} onClose={() => setOpen(false)} />;
+  const block = limitsForm(run, members ?? run.memberLimit);
+  return <PanelBlockDialog block={block} onClose={() => setOpen(false)} />;
 }
