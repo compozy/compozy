@@ -48,6 +48,7 @@ type ContentConversion struct {
 	// open the database and no handle is open. Ended runs only after a Step without an error. A Step
 	// that finds a write by another program returns ErrSessionDBInUse, so Ended does not confirm it.
 	// A write immediately before the Step opens the file, or after it closes the file, is not found.
+	// For a compaction, the first interval ends when the copy starts. Such a write is in the copy.
 	Began, Ended func()
 	// batched runs after each batch of rows. copied runs after the compact copy is written and before
 	// it is checked. Only tests set them.
