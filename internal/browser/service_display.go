@@ -134,6 +134,9 @@ func (t *liveTab) applyTheme(ctx context.Context, epoch uint64, scheme string) e
 }
 
 func (t *liveTab) displayScale(v Viewport, zoom float64) float64 {
+	if d, ok := t.driver.(interface{ RenderDensity() int }); ok {
+		return pageScale(v, zoom, float64(d.RenderDensity()))
+	}
 	var densities []float64
 	for _, viewer := range t.hub.Viewers() {
 		if viewer.mode == AttachOperate {

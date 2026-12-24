@@ -267,9 +267,7 @@ func pageScale(v Viewport, zoom float64, densities ...float64) float64 {
 		zoom = 1
 	}
 	limit := math.Sqrt(wire.MaxFramePixels / float64(v.Width*v.Height))
-	for step > 1 && step*zoom > limit {
-		step--
-	}
+
 	return min(step*zoom, limit)
 }
 
@@ -280,7 +278,7 @@ func (d displayRequest) frameSize(v Viewport, capWidth int, zoom float64) (int, 
 		if zoom <= 0 {
 			zoom = 1
 		}
-		scale = d.DPR * min(zoom, d.CSSWidth/float64(v.Width), d.CSSHeight/float64(v.Height))
+		scale = min(2, d.DPR) * min(zoom, d.CSSWidth/float64(v.Width), d.CSSHeight/float64(v.Height))
 	}
 	if capWidth > 0 {
 		scale = min(scale, float64(capWidth)/float64(v.Width))

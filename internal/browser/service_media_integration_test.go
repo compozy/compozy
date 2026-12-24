@@ -37,6 +37,56 @@ func (w *mediaPNGWriter) StorePNG(_ context.Context, _, _, session, _ string, da
 }
 
 func TestBrowserMediaChromium(t *testing.T) {
+	t.Run("Should preserve sharp lines in motion and take one still after zoom", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, `<!doctype html><style>body{margin:0;height:5000px;background:repeating-linear-gradient(black 0 1px,white 1px 4px)}::-webkit-scrollbar{display:none}</style>`)
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL, Viewport: Viewport{Mode: viewportFill, Width: 1440, Height: 860}})
+		requireOK(t, err)
+		h := Actor{Kind: ActorHuman, ID: "operator", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
+		ticket, err := m.MintAttachTicket(ctx, h, AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachOperate})
+		requireOK(t, err)
+		s, err := m.Attach(ctx, h, tab.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, s.Close(ctx)) }()
+		for _, dpr := range []int{1, 2} {
+			requireOK(t, s.Handle(ctx, fmt.Appendf(nil, `{"type":"display","css_width":1440,"css_height":860,"dpr":%d}`, dpr)))
+			data := reportStreamPhase(t, ctx, s, "lines", time.Second)
+			img, err := jpeg.Decode(bytes.NewReader(data))
+			requireOK(t, err)
+			dark, _, _, _ := img.At(12, 0).RGBA()
+			light, _, _, _ := img.At(12, 2*dpr).RGBA()
+			if img.Bounds().Dx() != 1440*dpr || light < dark+25000 {
+				t.Fatalf("Unclear lines at %dx: %v %d %d", dpr, img.Bounds(), light, dark)
+			}
+		}
+		start := s.metrics.stills.Load()
+		animate := func() {
+			requireOK(t, s.tab.driver.Call(ctx, "", 0, cdpEvaluate, map[string]any{fieldExpression: `(()=>{let n=120;function step(){scrollBy(0,3);if(--n)requestAnimationFrame(step)}step()})()`}, nil))
+		}
+		animate()
+		if reportStreamPhase(t, ctx, s, "retina scroll", 3*time.Second) == nil || s.metrics.stills.Load() != start {
+			t.Fatal("The scroll did not use direct pictures.")
+		}
+		if reportStreamPhase(t, ctx, s, "idle", 5*time.Second) != nil || s.metrics.stills.Load() > start+1 {
+			t.Fatal("The static picture changed.")
+		}
+		zoom := 1.5
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: actionSetAppearance, Zoom: &zoom})
+		requireOK(t, err)
+		start = s.metrics.stills.Load()
+		animate()
+		last := reportStreamPhase(t, ctx, s, "zoom", 4*time.Second)
+		cfg, err := jpeg.DecodeConfig(bytes.NewReader(last))
+		requireOK(t, err)
+		if cfg.Width != 2880 || s.metrics.stills.Load() != start+1 {
+			t.Fatalf("Zoom width %d, stills %d", cfg.Width, s.metrics.stills.Load()-start)
+		}
+	})
 	t.Run("Should report a shortcut only after the focused frame handles its trusted key", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -521,10 +571,10 @@ func TestBrowserMediaChromium(t *testing.T) {
 				)
 			}
 		}
-		check(agent.OwnerKey(), 1, 1280, 800)
+		check(agent.OwnerKey(), 2, 1280, 800)
 		reader := attach(AttachRead)
 		requireOK(t, reader.Handle(ctx, []byte(`{"type":"display","css_width":900,"css_height":600,"dpr":2}`)))
-		check(agent.OwnerKey(), 1, 1280, 800)
+		check(agent.OwnerKey(), 2, 1280, 800)
 		requireOK(t, reader.Close(ctx))
 		stream := attach(AttachOperate)
 		defer func() { requireOK(t, stream.Close(ctx)) }()
@@ -712,7 +762,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 		live := stream.tab
 		info := live.snapshot()
 		page, revision := live.media.viewport.Current()
-		if page.Width != 770 || page.Height != 480 || info.Scale != zoom {
+		if page.Width != 770 || page.Height != 480 || info.Scale != 2*zoom {
 			t.Fatalf("Unexpected page size or scale: %v at %v", page, info.Scale)
 		}
 		messages, err := stream.Next(ctx, time.Now())
@@ -802,7 +852,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 			}
 		}
 		standard := attach("standard", 1)
-		check("1")
+		check("2")
 		retina := attach("retina", 2)
 		check("2")
 		for stream, width := range map[*Stream]int{standard: 640, retina: 1280} {
@@ -845,7 +895,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 			t.Fatalf("saved screenshot width = %d", cfg.Width)
 		}
 		requireOK(t, retina.Close(ctx))
-		check("1")
+		check("2")
 		// The driver releases held inputs and advertises the new owner to peers.
 		peer := attach("peer", 1)
 		defer func() { requireOK(t, peer.Close(ctx)) }()
@@ -1570,7 +1620,8 @@ func TestBrowserStreamReport(t *testing.T) {
 	}
 }
 
-func reportStreamPhase(t *testing.T, ctx context.Context, s *Stream, phase string, duration time.Duration) {
+func reportStreamPhase(t *testing.T, ctx context.Context, s *Stream, phase string, duration time.Duration) []byte {
+	var last []byte
 	t.Helper()
 	stop := time.NewTimer(duration)
 	defer stop.Stop()
@@ -1600,7 +1651,7 @@ func reportStreamPhase(t *testing.T, ctx context.Context, s *Stream, phase strin
 			if s.stats(time.Now()).FramesSent == 0 {
 				t.Fatal("No picture arrived.")
 			}
-			return
+			return last
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		case <-s.window.WriterReady():
@@ -1612,6 +1663,14 @@ func reportStreamPhase(t *testing.T, ctx context.Context, s *Stream, phase strin
 		for _, msg := range messages {
 			if msg.Binary {
 				if len(msg.Data) > 0 {
+					last = msg.Data
+					if phase == "retina scroll" {
+						cfg, err := jpeg.DecodeConfig(bytes.NewReader(last))
+						requireOK(t, err)
+						if cfg.Width != 2880 {
+							t.Fatalf("Scroll width = %d", cfg.Width)
+						}
+					}
 					bytesSent += len(msg.Data)
 					s.RecordSent(msg.Data, time.Now())
 				}

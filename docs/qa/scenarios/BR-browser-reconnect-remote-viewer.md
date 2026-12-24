@@ -25,8 +25,8 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 5. Interrupt the connection while holding a modifier. Reconnect with fresh tickets and verify normal typing.
 6. Disconnect the network. Restore it during retry. Confirm that the viewer requests one new ticket immediately.
 7. Repeat after sleep and after a focus change. Check that the last image stays visible during reconnection.
-8. Check that the first frame is sharp. Scroll, stop and confirm one sharp frame within 200 ms with available credit.
-9. Delay the acknowledgment past 200 ms. Confirm that the viewer receives the sharp frame when credit returns.
+8. Check that text stays sharp during scrolling at 100% zoom with available credit.
+9. Withhold credit for 150 ms during motion. Check that only this viewer loses quality. Restore credit and stop. Check for a sharp picture after 200 ms.
 10. Revoke the remote session. Confirm immediate disconnection and no further input.
 11. Repeat with an older host or restricted device. Verify missing scope returns `remote_scope_denied`.
 12. Attach a 1× viewer and a 2× viewer. Check each canvas against its CSS size times its display density.
