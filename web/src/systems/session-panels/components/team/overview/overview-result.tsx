@@ -1,7 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/swarm_overview";
-import { TimeSplit } from "@compozy/ui";
+import { TimeSplit, type TimeSplitPart } from "@compozy/ui";
 import { FolderOpen, Info, ListChecks } from "@compozy/ui/icons";
 
 import { formatTeamHours } from "../../../lib/team-run/format";
@@ -21,29 +21,30 @@ import { TaskResults } from "./task-results";
 
 function RunTimeSplit({ split }: { split: TeamTimeSplit }) {
   const locale = useLocale();
+  const parts: readonly TimeSplitPart[] = [
+    {
+      id: "work",
+      label: m.swarm_overview_split_work({}, { locale }),
+      value: split.work,
+      color: "brand",
+    },
+    {
+      id: "waiting",
+      label: m.swarm_overview_split_waiting({}, { locale }),
+      value: split.waiting,
+      color: "neutral",
+    },
+    {
+      id: "idle",
+      label: m.swarm_overview_split_idle({}, { locale }),
+      value: split.idle,
+      color: "quiet",
+    },
+  ];
   return (
     <TimeSplit
       formatValue={ms => formatTeamHours(ms, locale)}
-      parts={[
-        {
-          id: "work",
-          label: m.swarm_overview_split_work({}, { locale }),
-          value: split.work,
-          color: "brand",
-        },
-        {
-          id: "waiting",
-          label: m.swarm_overview_split_waiting({}, { locale }),
-          value: split.waiting,
-          color: "neutral",
-        },
-        {
-          id: "idle",
-          label: m.swarm_overview_split_idle({}, { locale }),
-          value: split.idle,
-          color: "quiet",
-        },
-      ].filter(part => part.value > 0)}
+      parts={parts.filter(part => part.value > 0)}
       title={m.swarm_overview_time_split({}, { locale })}
     />
   );
