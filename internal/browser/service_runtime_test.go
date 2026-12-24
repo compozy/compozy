@@ -390,6 +390,7 @@ func (p *closingGuest) answer(t *testing.T, a Actor, answer *DialogResponse) (Ac
 
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
+	testBlockedOpeningRedirect(t)
 	t.Run("Should save cookies after DevTools closes and before the page asks to leave", func(t *testing.T) {
 		t.Parallel()
 		m, a, desktop, _ := runtimeService(t)

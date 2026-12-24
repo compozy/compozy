@@ -255,10 +255,7 @@ func (t *liveTab) continueRequest(ctx context.Context, cfg *ServiceConfig, sid s
 		t.blocked++
 		main := req.TopLevel && sid == "" && p.FrameID != "" && p.FrameID == t.media.mainFrameID
 		if main {
-			t.nav.retryURL = t.values.Scrub(req.URL)
-			t.info.LoadError = &TabLoadError{Code: loadBlocked, URL: journalLocation(req.URL, t.values)}
-			t.info.Loading = false
-			t.settleLocked(t.nav.loader, true)
+			t.blockDocumentLocked(req.URL)
 		}
 		t.mu.Unlock()
 		if main {

@@ -131,13 +131,32 @@ func (m *Manager) desktopGuard(t *liveTab) func(context.Context, string, string,
 		}
 		req := NavigationRequest{URL: url, ResourceType: resource, TopLevel: top}
 		err := t.checkNavigation(ctx, &m.cfg, req)
-		if err == nil && top {
+		if !top {
+			return err
+		}
+		if err == nil {
 			t.mu.Lock()
 			t.releaseOpenLocked()
 			t.mu.Unlock()
+		} else if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+			t.desktopOpeningBlocked(url)
 		}
 		return err
 	}
+}
+
+// The first URL stays visible until commit. A denied redirect can therefore
+// have a different URL from the tab and never produce a matching load failure.
+func (t *liveTab) desktopOpeningBlocked(raw string) {
+	t.mu.Lock()
+	if !t.awaitingFirstCommitLocked() || !t.info.Loading || t.info.VaultTainted {
+		t.mu.Unlock()
+		return
+	}
+	t.blocked++
+	t.blockDocumentLocked(raw)
+	t.mu.Unlock()
+	t.notifyDesktopFailure()
 }
 
 func (m *Manager) desktopCapturedDocument(t *liveTab) func(string) bool {
@@ -185,6 +204,11 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 		LoadFailed: func(raw string, code int) {
 			if m.currentPage(t) {
 				t.desktopLoadFailed(raw, code)
+			}
+		},
+		OpeningBlocked: func(raw string) {
+			if m.currentPage(t) {
+				t.desktopOpeningBlocked(raw)
 			}
 		},
 		CapturedDocument: m.desktopCapturedDocument(t),
@@ -399,7 +423,7 @@ func (t *liveTab) desktopLoadFailed(raw string, code int) {
 		URL:  t.values.Scrub(u.String()),
 	}
 	t.mu.Lock()
-	if t.info.URL != safe || t.info.VaultTainted {
+	if t.info.URL != safe || t.info.VaultTainted || t.info.LoadError != nil && t.info.LoadError.Code == loadBlocked {
 		t.mu.Unlock()
 		return
 	}
@@ -407,6 +431,10 @@ func (t *liveTab) desktopLoadFailed(raw string, code int) {
 	t.info.LoadError = failure
 	t.nav.retryURL = safe
 	t.mu.Unlock()
+	t.notifyDesktopFailure()
+}
+
+func (t *liveTab) notifyDesktopFailure() {
 	// The desktop can report a failure before the manager installs the stream hub.
 	if m := t.manager; m != nil {
 		m.mu.Lock()

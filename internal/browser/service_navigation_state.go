@@ -169,6 +169,13 @@ func (t *liveTab) snapshotForViewer(localOperator bool) TabSnapshot {
 	return view
 }
 
+func (t *liveTab) blockDocumentLocked(raw string) {
+	t.nav.retryURL = t.values.Scrub(raw)
+	t.info.LoadError = &TabLoadError{Code: loadBlocked, URL: journalLocation(raw, t.values)}
+	t.info.Loading = false
+	t.settleLocked(t.nav.loader, true)
+}
+
 func (t *liveTab) checkNavigation(ctx context.Context, cfg *ServiceConfig, req NavigationRequest) error {
 	// The desktop relay can request a guard before the tab has a controller.
 	ready := true

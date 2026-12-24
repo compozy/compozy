@@ -352,6 +352,34 @@ func (s guardTransport) Send(ctx context.Context, line []byte) error {
 
 func TestBrowserDesktopTransport(t *testing.T) {
 	t.Parallel()
+	t.Run("Should report only blocked main frames to the current desktop guest", func(t *testing.T) {
+		t.Parallel()
+		const origin = "http://localhost:7777"
+		var blocked []string
+		tab := browser.DesktopTab{OpeningBlocked: func(raw string) { blocked = append(blocked, raw) }}
+		s := browserRelaySession{
+			cfg:  browser.DesktopConnection{Guard: browser.NavGuard{Origins: []string{origin}}},
+			tabs: map[relayPage]*browserRelayBinding{{"tab", 2}: {tab: tab}},
+		}
+		for _, e := range []desktoprelay.Envelope{
+			{TabID: "tab", DriverGen: 1, URL: origin + "/old", TopLevel: true},
+			{TabID: "tab", DriverGen: 2, URL: origin + "/image"},
+			{TabID: "tab", DriverGen: 2, URL: origin + "/redirect", TopLevel: true},
+		} {
+			if err := s.preflight(
+				t.Context(),
+				&e,
+			); !errors.Is(
+				err,
+				&browser.Error{Code: browser.ErrorCodeNavigationBlocked},
+			) {
+				t.Fatalf("Preflight returned %v", err)
+			}
+		}
+		if !slices.Equal(blocked, []string{origin + "/redirect"}) {
+			t.Fatalf("Blocked destinations = %v", blocked)
+		}
+	})
 	t.Run("Should isolate tab guards and check protected ports before hook admission", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
