@@ -145,7 +145,7 @@ func applyCaseFacts(snapshot *cases.Snapshot, facts []sqlcgen.CaseFact, signalKe
 				snapshot.Sightings,
 				cases.SightingRecord{SignalKey: signalKeys[fact.SignalID.String], At: fact.At},
 			)
-		case "write_missing":
+		case caseFactWriteMissing:
 			if !repaired[fact.ID] {
 				snapshot.Gaps = append(snapshot.Gaps, cases.Gap{ID: fact.ID, Kind: "not_recorded", At: fact.At})
 			}
@@ -157,7 +157,7 @@ func applyCaseFacts(snapshot *cases.Snapshot, facts []sqlcgen.CaseFact, signalKe
 func repairedCaseWrites(facts []sqlcgen.CaseFact) (map[string]bool, error) {
 	repaired := map[string]bool{}
 	for index := range facts {
-		if facts[index].Kind != "write_repaired" {
+		if facts[index].Kind != caseFactWriteRepaired {
 			continue
 		}
 		var detail struct {

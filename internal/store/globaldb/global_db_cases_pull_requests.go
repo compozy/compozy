@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/url"
 	"path"
 	"strconv"
@@ -37,7 +36,7 @@ func recordCasePullRequest(
 		},
 	)
 	if err != nil {
-		slog.WarnContext(ctx, "case ledger write failed", "transition", caseKindPullRequest, "error", err)
+		warnCaseRead(ctx, "case ledger write failed", "transition", caseKindPullRequest, "error", err)
 		return
 	}
 	source := entry.Key.WorkspaceID + "\n" + entry.Key.RepoKey + "\n" + entry.Key.Branch

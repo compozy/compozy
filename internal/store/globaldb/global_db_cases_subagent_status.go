@@ -2,7 +2,6 @@ package globaldb
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -14,12 +13,12 @@ func recordCaseSubagentStatus(ctx context.Context, exec globalSQLExecutor, id st
 	q := sqlcgen.New(exec)
 	sub, err := q.GetSubagent(ctx, id)
 	if err != nil {
-		slog.WarnContext(ctx, "case subagent lookup failed", "error", err)
+		warnCaseRead(ctx, "case subagent lookup failed", "error", err)
 		return
 	}
 	ids, err := q.ListCasesBySubagent(ctx, id)
 	if err != nil {
-		slog.WarnContext(ctx, "case subagent cases failed", "error", err)
+		warnCaseRead(ctx, "case subagent cases failed", "error", err)
 		return
 	}
 	for _, caseID := range ids {

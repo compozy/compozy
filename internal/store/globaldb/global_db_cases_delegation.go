@@ -87,7 +87,7 @@ func recordCaseDelegation(
 }
 
 func warnCaseDelegation(ctx context.Context, err error) {
-	slog.WarnContext(ctx, "case ledger write failed", "transition", caseTransitionDelegation, "error", err)
+	warnCaseRead(ctx, "case ledger write failed", "transition", caseTransitionDelegation, "error", err)
 }
 
 // callerSignals lists the signals each caller attempt was working on.
@@ -214,7 +214,7 @@ func recordCaseChild(ctx context.Context, exec globalSQLExecutor, id, childID st
 	q := sqlcgen.New(exec)
 	ids, err := q.ListCasesBySubagent(ctx, id)
 	if err != nil {
-		slog.WarnContext(ctx, "case ledger write failed", "transition", caseTransitionChildLink, "error", err)
+		warnCaseRead(ctx, "case ledger write failed", "transition", caseTransitionChildLink, "error", err)
 		return
 	}
 	for _, caseID := range ids {

@@ -1451,19 +1451,27 @@ AND ((json_extract(f.detail, '$.transition') IN ('proposal','pick') AND EXISTS (
  OR (json_extract(f.detail, '$.transition') IN ('delegation','child_link','subagent_status') AND EXISTS (SELECT 1 FROM session_subagents s WHERE s.id = json_extract(f.detail, '$.source_id')))
  OR (json_extract(f.detail, '$.transition') = 'check' AND EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.occurrence_id = json_extract(f.detail, '$.source_id')))
  OR (json_extract(f.detail, '$.transition') = 'message' AND EXISTS (SELECT 1 FROM session_prompt_admissions a WHERE a.id = json_extract(f.detail, '$.source_id')))
- OR json_extract(f.detail, '$.transition') = 'pull_request')
+ OR (json_extract(f.detail, '$.transition') = 'pull_request' AND EXISTS (SELECT 1 FROM forge_pull_requests p WHERE p.workspace_id || char(10) || p.repo_key || char(10) || p.branch = json_extract(f.detail, '$.source_id'))))
+AND (f.at > ?2 OR (f.at = ?2 AND f.id > ?3))
 AND NOT EXISTS (
  SELECT 1 FROM case_facts repaired WHERE repaired.case_id = f.case_id AND repaired.kind = 'write_repaired' AND json_extract(repaired.detail, '$.missing_id') = f.id
-) ORDER BY f.at,f.id LIMIT ?2
+) ORDER BY f.at,f.id LIMIT ?4
 `
 
 type ListCaseMissingFactsParams struct {
-	SessionID  any   `json:"session_id"`
-	BatchLimit int64 `json:"batch_limit"`
+	SessionID  any    `json:"session_id"`
+	AfterAt    string `json:"after_at"`
+	AfterID    string `json:"after_id"`
+	BatchLimit int64  `json:"batch_limit"`
 }
 
 func (q *Queries) ListCaseMissingFacts(ctx context.Context, arg ListCaseMissingFactsParams) ([]CaseFact, error) {
-	rows, err := q.db.QueryContext(ctx, listCaseMissingFacts, arg.SessionID, arg.BatchLimit)
+	rows, err := q.db.QueryContext(ctx, listCaseMissingFacts,
+		arg.SessionID,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.BatchLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

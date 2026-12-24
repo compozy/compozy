@@ -123,7 +123,8 @@ AND ((json_extract(f.detail, '$.transition') IN ('proposal','pick') AND EXISTS (
  OR (json_extract(f.detail, '$.transition') IN ('delegation','child_link','subagent_status') AND EXISTS (SELECT 1 FROM session_subagents s WHERE s.id = json_extract(f.detail, '$.source_id')))
  OR (json_extract(f.detail, '$.transition') = 'check' AND EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.occurrence_id = json_extract(f.detail, '$.source_id')))
  OR (json_extract(f.detail, '$.transition') = 'message' AND EXISTS (SELECT 1 FROM session_prompt_admissions a WHERE a.id = json_extract(f.detail, '$.source_id')))
- OR json_extract(f.detail, '$.transition') = 'pull_request')
+ OR (json_extract(f.detail, '$.transition') = 'pull_request' AND EXISTS (SELECT 1 FROM forge_pull_requests p WHERE p.workspace_id || char(10) || p.repo_key || char(10) || p.branch = json_extract(f.detail, '$.source_id'))))
+AND (f.at > sqlc.arg(after_at) OR (f.at = sqlc.arg(after_at) AND f.id > sqlc.arg(after_id)))
 AND NOT EXISTS (
  SELECT 1 FROM case_facts repaired WHERE repaired.case_id = f.case_id AND repaired.kind = 'write_repaired' AND json_extract(repaired.detail, '$.missing_id') = f.id
 ) ORDER BY f.at,f.id LIMIT sqlc.arg(batch_limit);
