@@ -32,6 +32,7 @@ export type BrowserRecentVisit = OperationResponse<"browserRecentVisits", 200>["
 export type BrowserDownload = OperationResponse<"browserDownloads", 200>["downloads"][number];
 export type BrowserThumbnailWidth = 320 | 480;
 export type BrowserCloseReason = NonNullable<OperationResponse<"browserGet", 404>["reason"]>;
+export type BrowserCertificate = NonNullable<NonNullable<BrowserTab["load_error"]>["certificate"]>;
 export type BrowserDialogAnswer = NonNullable<OperationRequestBody<"browserAct">["dialog"]> & {
   username?: string;
   password?: string;

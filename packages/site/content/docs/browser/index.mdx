@@ -126,8 +126,24 @@ compozy browser servers
 compozy browser open http://localhost:5173 --reveal
 ```
 
-If the page fails to load, read the message above **Retry**.
-For example, if the server refused the connection, start the server and select **Retry**.
+If a local server does not run yet, Browser shows **Waiting for** and the address of the server.
+Start the server, and the page opens. Browser waits for 10 minutes. Select **Stop** to end the wait earlier.
+
+If a page fails to load, the page area shows the cause. Correct the cause and select **Retry**.
+If a rule or a hook blocks a page, select **Go back**.
+
+### Trust a local certificate
+
+A page with a self-signed certificate shows **This certificate is not trusted**, with its site, issuer, expiry and fingerprint.
+
+1. Compare the fingerprint with the certificate of your server.
+2. Select **Trust and open**.
+
+The page loads, and the next visit does not ask. Browser asks again when the certificate changes or after you clear the browser profile.
+In an Incognito tab, the trust ends with the tab.
+
+A streamed page can trust only local addresses, such as `localhost`. For another host, select **Open on this computer** if it is available.
+Only the operator can trust a certificate. An agent receives `browser_operator_only`.
 
 Use **Device toolbar** to rotate a preset or set a custom viewport. Press Cmd+F or Ctrl+F to find text.
 When Browser restores a persistent tab, it uses the last URL, viewport, zoom and color scheme.

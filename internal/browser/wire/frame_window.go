@@ -28,18 +28,18 @@ type control struct {
 // FrameWindow has one writer. Producers can replace the pending JPEG while
 // the writer waits for an ACK. Control messages never consume frame credit.
 type FrameWindow struct {
-	mu                            sync.Mutex
-	link                          linkState
-	pending                       []byte
-	controls                      []control
-	controlBytes                  int
-	sent                          []transmission
-	writerReady                   chan struct{}
-	probes, motionQuality         int
-	latency                       time.Duration
-	sampled, wide, paused, closed bool
+	mu                    sync.Mutex
+	link                  linkState
+	pending               []byte
+	controls              []control
+	controlBytes          int
+	sent                  []transmission
+	writerReady           chan struct{}
+	probes, motionQuality int
+	roundTrips            roundTripWindow
+	wide, paused, closed  bool
 
-	lastAck, stillAt       time.Time
+	stillAt                time.Time
 	crisp, last            []byte
 	meta                   FrameMeta
 	version                uint64
@@ -258,7 +258,7 @@ func (w *FrameWindow) ceiling() int {
 	return spec.Limits.Standard
 }
 func (w *FrameWindow) limit(now time.Time) int {
-	if len(w.sent) == 0 || now.Sub(w.sent[0].sent) < w.latency+100*time.Millisecond {
+	if len(w.sent) == 0 || now.Sub(w.sent[0].sent) < w.roundTrips.minimum(now)+100*time.Millisecond {
 		return w.ceiling()
 	}
 	return 2
@@ -280,11 +280,7 @@ func (w *FrameWindow) Ack(now time.Time) {
 	tx := w.sent[0]
 	w.sent = w.sent[1:]
 	elapsed := max(0, now.Sub(tx.sent))
-	if !w.sampled || now.Sub(w.lastAck) > time.Minute || elapsed < w.latency {
-		w.latency = elapsed
-		w.sampled = true
-	}
-	w.lastAck = now
+	w.roundTrips.record(now, elapsed)
 	if !w.link.wait.IsZero() && w.credit(now) {
 		w.link.backlogged(now)
 		w.link.wait = time.Time{}
