@@ -25,7 +25,7 @@ function endOf(span: TeamSpan): number {
 /** The program has no name for a turn. The last message that the member sent in it tells its result. */
 function namedTurn(turn: TeamSpan, sent: readonly TeamMark[]): TeamSpan {
   if (turn.label) return turn;
-  const last = sent.findLast(mark => mark.at >= turn.from && mark.at <= endOf(turn));
+  const last = sent.filter(mark => mark.at >= turn.from && mark.at <= endOf(turn)).at(-1);
   return last?.headline ? { ...turn, label: last.headline } : turn;
 }
 
@@ -62,17 +62,13 @@ function stopsBetween(turns: readonly TeamSpan[]): readonly TeamSpan[] {
 
 /** What holds the member now, when the entries do not have it. */
 function openState(
-  run: TeamRun,
   member: TeamMember,
-  spans: readonly TeamSpan[]
+  spans: readonly TeamSpan[],
+  asked: number | undefined
 ): readonly TeamSpan[] {
   const kind = HELD_KIND[member.state];
   if (!kind || spans.some(span => span.kind === kind && span.to === null)) return [];
-  const asked =
-    kind === "needs_you"
-      ? run.attention.find(item => item.code === "question" && item.member === member.name)?.since
-      : undefined;
-  const since = asked ?? member.since;
+  const since = (kind === "needs_you" ? asked : undefined) ?? member.since;
   // An open turn of a member that asks has no end. The question starts inside it.
   const worked = spans.map(span => span.to ?? span.from);
   const from = Math.max(since ?? 0, ...worked);
@@ -97,10 +93,15 @@ export function laneIntervals(
     });
     intervals.push(...named, ...held, ...stopsBetween(turns));
   }
-  if (run.state === "open") {
+  if (run.state !== "finished") {
     const known = byLane(intervals);
+    const askedAt = new Map(
+      run.attention.flatMap(({ code, member, since }) =>
+        code === "question" && member ? [[member, since] as const] : []
+      )
+    );
     for (const member of run.members) {
-      intervals.push(...openState(run, member, known.get(member.name) ?? []));
+      intervals.push(...openState(member, known.get(member.name) ?? [], askedAt.get(member.name)));
     }
   }
   return intervals.sort((a, b) => a.from - b.from);
