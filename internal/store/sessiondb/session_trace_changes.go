@@ -49,6 +49,9 @@ func (r *traceReader) changes(ctx context.Context, after transcript.TraceAfter) 
 		}
 		r.collect(&delta, units, turns, from, to)
 		if exhausted || len(delta.units) > r.query.Limit {
+			if err := r.dropTurnsOutOfRange(ctx, &delta); err != nil {
+				return transcript.TracePage{}, err
+			}
 			return r.deltaPage(&delta), nil
 		}
 		from = to + 1
@@ -71,13 +74,26 @@ func (r *traceReader) collect(
 		}
 	}
 	for turn, state := range turns {
+		// The answer that made the cursor has all metadata up to its changed sequence.
 		changed := state.ChangedSequence()
-		// A turn that started before the range can have calls in it, so its end still matters.
-		late := !r.query.Until.IsZero() && !state.StartedAt.Before(r.query.Until)
-		if !withoutCall[turn] && changed >= from && changed <= to && !late {
+		if !withoutCall[turn] && changed > delta.after.Changed && changed >= from && changed <= to {
 			delta.turns[turn] = state
 		}
 	}
+}
+
+// dropTurnsOutOfRange removes the turns that have no call in the time range. A turn that started
+// before the range can have a call in it, so its start does not decide.
+func (r *traceReader) dropTurnsOutOfRange(ctx context.Context, delta *traceDelta) error {
+	if r.query.Since.IsZero() && r.query.Until.IsZero() {
+		return nil
+	}
+	ranged, err := r.turnsInRange(ctx, slices.Sorted(maps.Keys(delta.turns)))
+	if err != nil {
+		return err
+	}
+	maps.DeleteFunc(delta.turns, func(turn string, _ *transcript.TraceTurnFacts) bool { return !ranged[turn] })
+	return nil
 }
 
 func (r *traceReader) deltaPage(delta *traceDelta) transcript.TracePage {
