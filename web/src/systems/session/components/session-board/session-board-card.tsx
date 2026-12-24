@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
 import { sessionLabelPickerAnchors } from "../../lib/session-label-picker-helpers";
-import { use, useContext, type ReactNode } from "react";
+import { memo, use, useContext, type ReactNode } from "react";
 import { Checkbox } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -273,7 +273,12 @@ function SessionBoardCardInteractiveFrame({
   );
 }
 
-export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
+// A catalog read rebuilds its column, and the compiler caches the column's cards as one list. The
+// boundary renders only the card whose session changed.
+export const SessionBoardCard = memo(function SessionBoardCard({
+  actions,
+  ...props
+}: SessionBoardCardProps) {
   const effectiveComputerId = props.computerId ?? sessionComputerOf(props.session);
   const session = withSessionComputer(props.session, effectiveComputerId);
   const rowKey = sessionRowKeyFor(session, effectiveComputerId);
@@ -344,7 +349,7 @@ export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
       trailingAction={props.trailingAction}
     />
   );
-}
+});
 
 function SessionBoardCardButton({
   selection,

@@ -1,20 +1,40 @@
-import { createServer } from "node:http";
+import { execFile } from "node:child_process";
+import { X509Certificate } from "node:crypto";
+import { once } from "node:events";
+import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 import type { Page } from "@playwright/test";
 
 import {
   coverProduct,
+  desktopRuntime,
   focusProduct,
   openAgentConversation,
   prepareBrowserAgents,
   typeAtFocus,
+  waitForDesktopPages,
 } from "../browser-agents";
-import { choosePageMenuItem, clickPage } from "../browser-guest";
-import { expect, test } from "../fixtures";
+import {
+  choosePageMenuItem,
+  clickPage,
+  desktopPageOnScreen,
+  expectAbovePage,
+  showDesktopPage,
+} from "../browser-guest";
+import {
+  foreground,
+  openSessionPage,
+  openWorkspacePages,
+  reviewer,
+  shopper,
+} from "../browser-pages";
+import { expect, test, type DesktopInstance } from "../fixtures";
 import { completeOnboarding, ensureProjectWorkspaceID } from "../helpers";
+import { startPageServer } from "../page-server";
 import {
   browserPageOnScreen,
   browserStripTab,
@@ -228,8 +248,6 @@ for (const scale of [1, 2])
 
 // The pages of an agent run in the daemon's Chromium, and never in a guest of the app.
 test.describe("Agent work beside the operator", () => {
-  const shopper = "browser-shopper";
-  const reviewer = "browser-reviewer";
   const blue = "#2563eb";
   const green = "#16a34a";
   /** This page asks for the keyboard all the time. Its button starts work that needs frames and timers. */
@@ -297,7 +315,7 @@ test.describe("Agent work beside the operator", () => {
     launchDesktop,
   }) => {
     const desktop = await launchDesktop({
-      environment: { COMPOZY_DESKTOP_E2E_FOREGROUND: "1" },
+      environment: foreground,
       prepare: ({ home }) => prepareBrowserAgents(home, shopper, reviewer),
     });
     const { browser, composer, conversation, product, runtime, subagent, workspaceId } =
@@ -392,5 +410,826 @@ test.describe("Agent work beside the operator", () => {
     await conversation.getByRole("button", { name: /^Browser, 2 tabs/ }).click();
     await browserStripTab(browser, receipt).getByRole("tab").click();
     await browserPageOnScreen(browser, green, { agentControl: true });
+  });
+});
+
+test.describe("A page that the app hosts", () => {
+  let site: BrowserTestSite;
+  let agents: BrowserAgent[] = [];
+
+  test.describe.configure({ timeout: 240_000 });
+  test.beforeEach(async () => {
+    agents = [];
+    site = await startBrowserTestSite();
+  });
+  test.afterEach(async () => {
+    await Promise.all(agents.map(agent => agent.close()));
+    await site.close();
+  });
+
+  /** Runs a script in the page and returns its result. */
+  const inPage = <T>(desktop: DesktopInstance, contentsId: number, script: string): Promise<T> =>
+    desktop.app.evaluate(
+      ({ webContents }, page) =>
+        webContents.fromId(page.contentsId)?.executeJavaScript(page.script),
+      { contentsId, script }
+    );
+
+  // E2E-010 and the desktop part of UT-041
+  test("has a white canvas, its own zoom and the identity of a browser", async ({
+    launchDesktop,
+  }) => {
+    const desktop = await launchDesktop({ environment: foreground });
+    const { browser, product, pages } = await openWorkspacePages(
+      desktop,
+      site,
+      "/first",
+      "/second"
+    );
+    const [firstTab = "", secondTab = ""] = pages;
+    const first = await showDesktopPage(product, browser, firstTab, "/first");
+    expect(await desktop.app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors)).toBe(
+      true
+    );
+    await expect
+      .poll(() =>
+        desktop.app.evaluate(async ({ webContents }, id) => {
+          const bitmap = (await webContents.fromId(id)?.capturePage())?.toBitmap();
+          if (!bitmap?.length) return [];
+          const middle = Math.floor(bitmap.length / 8) * 4;
+          return Array.from(bitmap.subarray(middle, middle + 4));
+        }, first)
+      )
+      .toEqual([255, 255, 255, 255]);
+
+    const second = await showDesktopPage(product, browser, secondTab, "/second");
+    const zooms = () =>
+      desktop.app.evaluate(
+        ({ webContents }, ids) =>
+          ids.map(id => Number(webContents.fromId(id)?.getZoomFactor().toFixed(2))),
+        [first, second]
+      );
+    const density = () => inPage<number>(desktop, second, "devicePixelRatio");
+    const native = await density();
+    await browser.getByRole("button", { name: "More", exact: true }).click();
+    // The address field has a second Reset zoom while the zoom is not 100%.
+    const more = product.getByRole("menu", { name: "More", exact: true });
+    for (const level of ["110%", "125%", "150%"]) {
+      await more.getByRole("button", { name: "Zoom in", exact: true }).click();
+      await expect(more.getByRole("button", { name: "Reset zoom", exact: true })).toHaveText(level);
+    }
+    await product.keyboard.press("Escape");
+    await expect.poll(zooms).toEqual([1, 1.5]);
+    await expect.poll(density).toBeCloseTo(native * 1.5, 2);
+
+    await desktop.app.evaluate(
+      async ({ webContents }, ids) => {
+        for (const id of ids) {
+          const page = webContents.fromId(id);
+          if (!page) throw new Error("The page has no contents.");
+          const loaded = new Promise<void>(resolve =>
+            page.once("did-finish-load", () => resolve())
+          );
+          page.reload();
+          await loaded;
+        }
+      },
+      [first, second]
+    );
+    await expect.poll(zooms).toEqual([1, 1.5]);
+
+    const window = await desktop.app.browserWindow(product);
+    await desktop.app.evaluate(({ Menu }) => {
+      const view = Menu.getApplicationMenu()?.items.find(item => item.label === "View");
+      const zoomIn = view?.submenu?.items.find(item => item.label === "Zoom In");
+      if (!zoomIn) throw new Error("The Zoom In menu item is missing.");
+      zoomIn.click();
+    });
+    await expect
+      .poll(() =>
+        window.evaluate((target: Electron.BrowserWindow) => target.webContents.getZoomLevel())
+      )
+      .toBe(1);
+    await expect.poll(zooms).toEqual([1, 1.5]);
+    await expect.poll(density).toBeCloseTo(native * 1.5, 2);
+
+    const server = createServer((_request, response) => response.end());
+    try {
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      const { port } = server.address() as AddressInfo;
+      const received = once(server, "request") as Promise<[IncomingMessage]>;
+      const identity = await inPage<{
+        agent: string;
+        brands: { brand: string; version: string }[];
+      }>(
+        desktop,
+        second,
+        `fetch("http://127.0.0.1:${port}/", { mode: "no-cors" }).then(() => ({
+          agent: navigator.userAgent,
+          brands: navigator.userAgentData.brands.map(({ brand, version }) => ({ brand, version })),
+        }))`
+      );
+      const [{ headers }] = await received;
+      const major = /Chrome\/(\d+)\./u.exec(identity.agent)?.[1];
+      expect(headers["user-agent"]).toBe(identity.agent);
+      expect(identity.brands).toContainEqual({ brand: "Chromium", version: major });
+      expect(headers["sec-ch-ua"]).toContain(`"Chromium";v="${major}"`);
+      expect(JSON.stringify([identity, headers["sec-ch-ua"]])).not.toMatch(/electron|compozy/iu);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  // E2E-011
+  test("copies text after a click and leaves select mode on Escape", async ({ launchDesktop }) => {
+    site.serve(
+      "/invoice",
+      `<button onclick="navigator.clipboard.writeText('Total 42 EUR')">Copy</button>
+        <script>addEventListener("keydown", event => { document.title = event.key; });</script>`
+    );
+    const desktop = await launchDesktop({ environment: foreground });
+    const { browser, product, pages } = await openWorkspacePages(desktop, site, "/invoice");
+    const [tab = ""] = pages;
+    const page = await showDesktopPage(product, browser, tab, "/invoice");
+    await desktop.app.evaluate(({ clipboard }) => clipboard.clear());
+    // A message box would hold the text until the operator answers it.
+    await clickPage(desktop, page, "button");
+    await expect
+      .poll(() => desktop.app.evaluate(({ clipboard }) => clipboard.readText()))
+      .toBe("Total 42 EUR");
+
+    const annotate = browser.getByRole("button", { name: "Annotate", exact: true });
+    const selecting = () =>
+      inPage<boolean>(desktop, page, `document.querySelector(":popover-open") !== null`);
+    await annotate.click();
+    await expect(annotate).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(selecting).toBe(true);
+    await product
+      .locator(`[data-browser-guest="${tab}"] webview`)
+      .evaluate(node => (node as Electron.WebviewTag).focus());
+    await expect
+      .poll(() =>
+        desktop.app.evaluate(({ webContents }, id) => webContents.fromId(id)?.isFocused(), page)
+      )
+      .toBe(true);
+    await desktop.app.evaluate(({ webContents }, id) => {
+      for (const type of ["keyDown", "keyUp"] as const)
+        webContents.fromId(id)?.sendInputEvent({ type, keyCode: "Escape" });
+    }, page);
+    await expect(annotate).toHaveAttribute("aria-pressed", "false");
+    expect(await selecting()).toBe(false);
+    // The page did not get the key.
+    expect(await inPage(desktop, page, "document.title")).toBe("invoice");
+  });
+
+  // Q-3. An agent can type in a page of the app only while the page has the keyboard, because
+  // Chromium sends the keys of the debugger to the frame that has the focus in the window. This
+  // test uses the keyboard loan of the shell, because the shell takes the focus from an inert page
+  // without one. It does not use the lease of the app (`InputLeases`). It proves that Chromium
+  // permits one.
+  test("gives the keyboard to a page for the agent and returns it with each key of the operator", async ({
+    launchDesktop,
+  }, testInfo) => {
+    site.serve("/form", `<input>`);
+    const { composer, desktop, page, product, subagent, tabId } = await openSessionPage(
+      launchDesktop,
+      { site, agents },
+      "/form"
+    );
+    const available = { tab_id: tabId, control_available: true, timeout_ms: 45_000 };
+    toolOutput(await subagent.call("wait", available));
+    // The shell makes the page inert for the operator while the agent uses it.
+    toolOutput(await subagent.call("act", { tab_id: tabId, action: "click", selector: "input" }));
+    await expect(product.locator(`[data-browser-guest="${tabId}"]`)).toHaveAttribute("inert", "");
+    await focusProduct(desktop, product);
+    await composer.click();
+    await expect(composer).toBeFocused();
+
+    const result = await desktop.app.evaluate(
+      async ({ webContents }, { contentsId, tab }) => {
+        const guest = webContents.fromId(contentsId);
+        const shell = guest?.hostWebContents;
+        if (!guest || !shell) throw new Error("The page has no contents.");
+        const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+        // A page has a focused frame only when the keys of its window go to it. `isFocused()` is
+        // also true while a field of the shell has the keyboard.
+        const pageHasKeys = () => guest.focusedFrame !== null;
+        const keysGoTo = async (target: "page" | "shell") => {
+          const start = performance.now();
+          while (pageHasKeys() !== (target === "page")) {
+            if (performance.now() - start > 5000)
+              throw new Error(`The keyboard did not go to the ${target}.`);
+            await pause(1);
+          }
+          return performance.now() - start;
+        };
+        // The shell remembers the element that has the focus now, and returns the keyboard to it.
+        const give = () => {
+          shell.send("browser:keyboard", { tab_id: tab, page: true });
+          return keysGoTo("page");
+        };
+        const giveBack = () => {
+          shell.send("browser:keyboard", { tab_id: tab, page: false });
+          return keysGoTo("shell");
+        };
+        const command = (method: string, params: object) =>
+          guest.debugger.sendCommand(method, params);
+        const insert = (text: string) => command("Input.insertText", { text });
+        const field = (): Promise<string> =>
+          guest.executeJavaScript("document.querySelector('input').value");
+        // The keyboard gives one key as two events, and Chromium finds the target for each.
+        const press = (key: string) => {
+          for (const type of ["keyDown", "char", "keyUp"] as const)
+            (pageHasKeys() ? guest : shell).sendInputEvent({ type, keyCode: key });
+        };
+        let typed = "";
+        const type = async (count: number) => {
+          for (let index = 0; index < count; index++) {
+            const key = String.fromCharCode(97 + (typed.length % 26));
+            typed += key;
+            press(key);
+            await pause(15);
+          }
+        };
+        const times: number[] = [];
+        const fields: string[] = [];
+
+        // The app returns the keyboard while the last command of the agent is on its way.
+        for (let round = 0; round < 10; round++) {
+          times.push(await give());
+          await command("Input.dispatchKeyEvent", { type: "rawKeyDown", commands: ["selectAll"] });
+          await command("Input.dispatchKeyEvent", { type: "keyUp" });
+          const last = insert(`${round}`);
+          times.push((await Promise.all([giveBack(), last]))[0]);
+          await type(3);
+          fields.push(await field());
+        }
+
+        // The operator starts to type while the agent types.
+        const late: string[] = [];
+        for (let round = 0; round < 10; round++) {
+          await give();
+          const held: string[] = [];
+          let returned: Promise<unknown> | undefined;
+          let open = false;
+          const stop = (event: Electron.Event, input: Electron.Input) => {
+            if (open) return;
+            event.preventDefault();
+            if (input.type !== "keyDown") return;
+            held.push(input.key);
+            returned ??= giveBack().then(ms => {
+              times.push(ms);
+              open = true;
+              for (const key of held)
+                for (const type of ["keyDown", "char", "keyUp"] as const)
+                  shell.sendInputEvent({ type, keyCode: key });
+            });
+          };
+          // The shell can get the next key before its field has the focus again.
+          const watch = (event: Electron.Event, input: Electron.Input) => {
+            if (returned) stop(event, input);
+          };
+          guest.prependListener("before-input-event", stop);
+          shell.prependListener("before-input-event", watch);
+          try {
+            const operator = pause(20 + round * 3).then(() => type(12));
+            while (!returned) {
+              await insert("1");
+              if (returned) break;
+              await command("Input.dispatchKeyEvent", { type: "keyDown", key: "2", text: "2" });
+              await command("Input.dispatchKeyEvent", { type: "keyUp", key: "2" });
+            }
+            await returned;
+            const before = await field();
+            await operator;
+            if ((await field()) !== before) late.push(`${before} ${await field()}`);
+          } finally {
+            guest.removeListener("before-input-event", stop);
+            shell.removeListener("before-input-event", watch);
+          }
+        }
+        const page = await field();
+        const inert = await shell.executeJavaScript(
+          `document.querySelector('[data-browser-guest="${tab}"]').inert`
+        );
+        return { fields, inert, late, page, slowest: Math.max(...times), typed };
+      },
+      { contentsId: page, tab: tabId }
+    );
+    const received = await composer.textContent();
+    await testInfo.attach("keyboard-return.json", {
+      body: JSON.stringify({ ...result, received }, null, 2),
+      contentType: "application/json",
+    });
+    expect(result.inert).toBe(true);
+    // The agent text of each round is complete, and no key of the operator is in the page.
+    expect(result.fields).toEqual(Array.from({ length: 10 }, (_, round) => `${round}`));
+    expect(result.page).toMatch(/^9[12]+$/u);
+    expect(result.late).toEqual([]);
+    expect(received).toBe(result.typed);
+    expect(result.slowest).toBeLessThan(250);
+  });
+
+  /** Types in the frame that has the keyboard at each key, as the keyboard does. */
+  const typeWithKeyboard = (desktop: DesktopInstance, contentsId: number, text: string) =>
+    desktop.app.evaluate(
+      async ({ webContents }, typing) => {
+        const guest = webContents.fromId(typing.contentsId);
+        const shell = guest?.hostWebContents;
+        if (!guest || !shell) throw new Error("The page has no contents.");
+        for (const keyCode of typing.text) {
+          for (const type of ["keyDown", "char", "keyUp"] as const)
+            (guest.focusedFrame ? guest : shell).sendInputEvent({ type, keyCode });
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+      },
+      { contentsId, text }
+    );
+
+  // E2E-008
+  test("keeps each key of the operator while an agent types in a page", async ({
+    launchDesktop,
+  }) => {
+    // The page is busy after a press, so the operator can type before the agent sends its text.
+    site.serve(
+      "/form",
+      `<input id="name"><input id="slow"><script>
+        document.querySelector("#slow").addEventListener("mousedown", () => {
+          const end = performance.now() + 300;
+          while (performance.now() < end);
+        });
+      </script>`
+    );
+    const { composer, desktop, page, product, subagent, tabId } = await openSessionPage(
+      launchDesktop,
+      { site, agents },
+      "/form"
+    );
+    const value = (id: string) =>
+      inPage<string>(desktop, page, `document.querySelector("#${id}").value`);
+    toolOutput(
+      await subagent.call("wait", { tab_id: tabId, control_available: true, timeout_ms: 45_000 })
+    );
+    await focusProduct(desktop, product);
+    await composer.click();
+    await expect(composer).toBeFocused();
+
+    const sentence = "thequickbrownfoxjumpsoverthelazydogatnoonagainand".padEnd(50, "z").repeat(10);
+    expect(sentence).toHaveLength(500);
+    const typing = typeWithKeyboard(desktop, page, sentence);
+    await expect(composer).toHaveText(/^thequick/u);
+    const fill = subagent.call("act", {
+      tab_id: tabId,
+      action: "fill",
+      selector: "#name",
+      text: "Ada Lovelace",
+      timeout_ms: 45_000,
+    });
+    await typing;
+    // The agent waits for the pause.
+    expect(await value("name")).toBe("");
+    toolOutput(await fill);
+    expect(await value("name")).toBe("Ada Lovelace");
+    await expect(composer).toHaveText(sentence);
+    await expect(composer).toBeFocused();
+
+    // The first key arrives while the press of the agent is on its way.
+    const later = "alphabet";
+    const slow = await inPage<{ x: number; y: number }>(
+      desktop,
+      page,
+      `(() => {
+        const box = document.querySelector("#slow").getBoundingClientRect();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      })()`
+    );
+    await desktop.app.evaluate(
+      ({ webContents }, { contentsId, text }) => {
+        const guest = webContents.fromId(contentsId);
+        const shell = guest?.hostWebContents;
+        if (!guest || !shell) throw new Error("The page has no contents.");
+        const typeText = async () => {
+          for (const keyCode of text) {
+            await new Promise(resolve => setTimeout(resolve, 10));
+            for (const type of ["keyDown", "char", "keyUp"] as const)
+              (guest.focusedFrame ? guest : shell).sendInputEvent({ type, keyCode });
+          }
+        };
+        const start = (_event: Electron.Event, mouse: Electron.MouseInputEvent) => {
+          if (mouse.type !== "mouseDown") return;
+          guest.removeListener("before-mouse-event", start);
+          void typeText();
+        };
+        guest.on("before-mouse-event", start);
+      },
+      { contentsId: page, text: later }
+    );
+    const stopped = await subagent.call("act", {
+      tab_id: tabId,
+      action: "type",
+      ...slow,
+      text: "Ada Lovelace",
+      timeout_ms: 45_000,
+    });
+    expect(stopped.isError).toBe(true);
+    expect(JSON.stringify(stopped.content)).toContain("browser_operator_typing");
+    expect(stopped.structuredContent).toMatchObject({
+      effect_may_have_committed: true,
+      retryable: false,
+    });
+    await expect(composer).toHaveText(sentence + later);
+    expect(await value("slow")).toBe("");
+
+    // Another window has the focus. The agent types, and the app stays behind that window.
+    const other = await desktop.app.evaluate(({ BrowserWindow }) => {
+      const window = new BrowserWindow({ width: 320, height: 240 });
+      return window.id;
+    });
+    const focused = () =>
+      desktop.app.evaluate(({ BrowserWindow }, id) => {
+        const window = BrowserWindow.fromId(id);
+        return window?.isFocused() === true && BrowserWindow.getFocusedWindow()?.id === id;
+      }, other);
+    await expect
+      .poll(async () => {
+        await desktop.app.evaluate(({ BrowserWindow }, id) => {
+          BrowserWindow.fromId(id)?.focus();
+        }, other);
+        return focused();
+      })
+      .toBe(true);
+    toolOutput(
+      await subagent.call("act", {
+        tab_id: tabId,
+        action: "fill",
+        selector: "#name",
+        text: "Grace Hopper",
+        timeout_ms: 45_000,
+      })
+    );
+    expect(await value("name")).toBe("Grace Hopper");
+    expect(await focused()).toBe(true);
+  });
+
+  // E2E-009
+  test("shows each dialog of a page once and leaves the page one time", async ({
+    launchDesktop,
+  }, testInfo) => {
+    const requests: string[] = [];
+    const server = await startPageServer(
+      createServer((request, response) => {
+        let body = "";
+        request.on("data", part => {
+          body += String(part);
+        });
+        request.on("end", () => {
+          requests.push([request.method, request.url, body].join(" ").trim());
+          response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+          response.end(
+            request.url === "/notes"
+              ? `<!doctype html><title>notes</title>
+              <button id="alert" onclick="alert('Draft saved'); document.title = 'read'">Alert</button>
+              <button id="confirm" onclick="document.title = confirm('Delete the draft?')">Confirm</button>
+              <button id="prompt" onclick="document.title = prompt('Name the draft', 'Draft 1')">Prompt</button>
+              <form method="post" action="/saved">
+                <input name="note" value="Buy milk"><button id="save">Save</button>
+              </form>
+              <script>addEventListener("beforeunload", event => event.preventDefault());</script>`
+              : `<!doctype html><title>${request.url}</title>`
+          );
+        });
+      })
+    );
+    try {
+      const desktop = await launchDesktop({ environment: foreground });
+      // Playwright takes a webview for a page of its own. Without a listener, it answers the dialogs.
+      desktop.app.context().on("dialog", () => undefined);
+      // The app of an operator would show these boxes over CompozyOS.
+      await desktop.app.evaluate(({ dialog }) => {
+        const boxes: unknown[] = [];
+        Object.assign(globalThis, { nativeBoxes: boxes });
+        dialog.showMessageBox = (...args: unknown[]) => {
+          boxes.push(args.at(-1));
+          return Promise.resolve({ response: 0, checkboxChecked: false });
+        };
+      });
+      const { browser, pages, product, runtime, workspaceId } = await openWorkspacePages(
+        desktop,
+        server,
+        "/start",
+        "/other"
+      );
+      const [tab = "", ...others] = pages;
+      const page = await showDesktopPage(product, browser, tab, "/start");
+      const address = browser.getByRole("combobox", { name: "Address", exact: true });
+      const visit = async (pathname: string) => {
+        await address.fill(server.url(pathname));
+        await address.press("Enter");
+      };
+      const dialog = product.getByRole("dialog");
+      const answer = async (text: string, button: string) => {
+        await expect(dialog).toHaveCount(1);
+        await expect(dialog).toContainText(text);
+        await dialog.getByRole("button", { name: button, exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+      };
+      const title = () => inPage<string>(desktop, page, "document.title");
+      const count = (request: string) => requests.filter(entry => entry === request).length;
+
+      await browser.getByRole("button", { name: "More", exact: true }).click();
+      await product.getByRole("menuitem", { name: /^Find on page/ }).click();
+      const findField = product.getByRole("searchbox", { name: "Find on page" });
+      await expectAbovePage(product, tab, findField);
+      await product.getByRole("button", { name: "Close find bar" }).click();
+      await expect(findField).toHaveCount(0);
+
+      await visit("/notes");
+      await desktopPageOnScreen(product, tab, "/notes");
+      await clickPage(desktop, page, "#alert");
+      await answer("Draft saved", "OK");
+      await expect.poll(title).toBe("read");
+      await clickPage(desktop, page, "#confirm");
+      await expectAbovePage(product, tab, dialog);
+      await browser.screenshot({ path: testInfo.outputPath("browser-ui-desktop-prompt.png") });
+      await answer("Delete the draft?", "OK");
+      await expect.poll(title).toBe("true");
+      await clickPage(desktop, page, "#confirm");
+      await answer("Delete the draft?", "Cancel");
+      await expect.poll(title).toBe("false");
+      await clickPage(desktop, page, "#prompt");
+      const response = dialog.getByRole("textbox", { name: "Response" });
+      await expect(response).toHaveValue("Draft 1");
+      await response.fill("Groceries");
+      await answer("Name the draft", "OK");
+      await expect.poll(title).toBe("Groceries");
+
+      const leaving = "Leave this page?";
+      await browser.getByRole("button", { name: "Reload", exact: true }).click();
+      await answer(leaving, "Stay");
+      expect(count("GET /notes")).toBe(1);
+      // Reload belongs to the page. The CompozyOS window keeps its document.
+      const loadedAt = () => product.evaluate(() => performance.timeOrigin);
+      const windowLoad = await loadedAt();
+      await browser.getByRole("button", { name: "Reload", exact: true }).click();
+      await answer(leaving, "Leave");
+      await expect.poll(title).toBe("notes");
+      expect(count("GET /notes")).toBe(2);
+      await desktopPageOnScreen(product, tab, "/notes");
+
+      // Chromium asks only for a page that the operator used.
+      await clickPage(desktop, page, "input");
+      await visit("/list");
+      await answer(leaving, "Leave");
+      await desktopPageOnScreen(product, tab, "/list");
+      expect(count("GET /list")).toBe(1);
+
+      await visit("/notes");
+      await desktopPageOnScreen(product, tab, "/notes");
+      const position = () =>
+        desktop.app.evaluate(
+          ({ webContents }, id) => webContents.fromId(id)?.navigationHistory.getActiveIndex(),
+          page
+        );
+      const before = await position();
+      await clickPage(desktop, page, "input");
+      await browser.getByRole("button", { name: "Back", exact: true }).click();
+      await answer(leaving, "Leave");
+      await desktopPageOnScreen(product, tab, "/list");
+      expect(await position()).toBe((before ?? 0) - 1);
+
+      await visit("/notes");
+      await desktopPageOnScreen(product, tab, "/notes");
+      await clickPage(desktop, page, "#save");
+      await answer(leaving, "Leave");
+      await expectAbovePage(
+        product,
+        tab,
+        product.getByText("You can leave now. Repeat your last action on the page.")
+      );
+      const saved = () => requests.filter(entry => entry.includes("/saved"));
+      expect(saved()).toEqual([]);
+      await clickPage(desktop, page, "#save");
+      await desktopPageOnScreen(product, tab, "/saved");
+      expect(saved()).toEqual(["POST /saved note=Buy+milk"]);
+      // Reload gets the address and does not send the form again.
+      await browser.getByRole("button", { name: "Reload", exact: true }).click();
+      await expect.poll(saved).toEqual(["POST /saved note=Buy+milk", "GET /saved"]);
+      await desktopPageOnScreen(product, tab, "/saved");
+      expect(await loadedAt()).toBe(windowLoad);
+      await expect(dialog).toHaveCount(0);
+
+      // The operator closes the tab. The page is ready, so it can ask.
+      const [asks = ""] = others;
+      const asking = await showDesktopPage(product, browser, asks, "/other");
+      await visit("/notes");
+      await desktopPageOnScreen(product, asks, "/notes");
+      await clickPage(desktop, asking, "input");
+      await inPage<string>(desktop, asking, "document.title = 'kept'");
+      const closing = browserStripTab(browser, asks);
+      const close = async () => {
+        await closing.hover();
+        await closing.getByRole("button", { name: "Close tab" }).click();
+      };
+      await close();
+      await answer(leaving, "Stay");
+      await desktopPageOnScreen(product, asks, "/notes");
+      expect(await inPage<string>(desktop, asking, "document.title")).toBe("kept");
+      await close();
+      await answer(leaving, "Leave");
+      await expect(product.locator(`[data-browser-guest="${asks}"]`)).toHaveCount(0);
+      await expect(closing).toHaveCount(0);
+
+      await showDesktopPage(product, browser, tab, "/saved");
+      await visit("/notes");
+      await desktopPageOnScreen(product, tab, "/notes");
+      await clickPage(desktop, page, "#alert");
+      await expect(dialog).toContainText("Draft saved");
+      const pagePath = `/api/workspaces/${encodeURIComponent(workspaceId)}/browsers/${tab}`;
+      await runtime.requestJSON(pagePath, { method: "DELETE" });
+      await expect(product.locator(`[data-browser-guest="${tab}"]`)).toHaveCount(0);
+      await expect(dialog).toHaveCount(0);
+      await expect
+        .poll(() =>
+          desktop.app.evaluate(({ webContents }, id) => webContents.fromId(id) === undefined, page)
+        )
+        .toBe(true);
+      expect(
+        await desktop.app.evaluate(
+          () => (globalThis as unknown as { nativeBoxes: unknown[] }).nativeBoxes
+        )
+      ).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  // The desktop part of UT-063
+  test("keeps the history of a page after the app and the daemon restart", async ({
+    launchDesktop,
+  }) => {
+    const desktop = await launchDesktop({ environment: foreground });
+    const opened = await openWorkspacePages(desktop, site, "/first");
+    const [tab = ""] = opened.pages;
+    await showDesktopPage(opened.product, opened.browser, tab, "/first");
+    // The document of the attach is not a page of the operator.
+    await expect(opened.browser.getByRole("button", { name: "Back", exact: true })).toBeDisabled();
+    const address = opened.browser.getByRole("combobox", { name: "Address", exact: true });
+    for (const pathname of ["/second", "/third"]) {
+      await address.fill(site.url(pathname));
+      await address.press("Enter");
+      await desktopPageOnScreen(opened.product, tab, pathname);
+    }
+    await opened.browser.getByRole("button", { name: "Back", exact: true }).click();
+    await desktopPageOnScreen(opened.product, tab, "/second");
+    await expect(
+      opened.browser.getByRole("button", { name: "Forward", exact: true })
+    ).toBeEnabled();
+    await desktop.closeShell();
+    await desktop.cli(["daemon", "stop"]);
+
+    const restarted = await launchDesktop({ home: desktop.home, environment: foreground });
+    const product = await restarted.product();
+    const runtime = desktopRuntime(restarted, product);
+    await waitForDesktopPages(runtime);
+    await product.goto(runtime.url(`/browser/${tab}`), { waitUntil: "domcontentloaded" });
+    await focusProduct(restarted, product);
+    const browser = appWindow(product, "browser");
+    const page = await showDesktopPage(product, browser, tab, "/second");
+    expect(
+      await restarted.app.evaluate(({ webContents }, id) => {
+        const history = webContents.fromId(id)?.navigationHistory;
+        return [history?.getActiveIndex(), history?.getAllEntries().map(({ url }) => url)];
+      }, page)
+    ).toEqual([1, ["/first", "/second", "/third"].map(pathname => site.url(pathname))]);
+    await browser.getByRole("button", { name: "Forward", exact: true }).click();
+    await desktopPageOnScreen(product, tab, "/third");
+  });
+
+  // E2E-013
+  test("opens a self-signed local site after Trust and open, and does not ask again", async ({
+    launchDesktop,
+  }, testInfo) => {
+    const keyFile = testInfo.outputPath("site.key");
+    const certFile = testInfo.outputPath("site.crt");
+    await promisify(execFile)("openssl", [
+      "req",
+      "-x509",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-days",
+      "2",
+      "-subj",
+      "/CN=127.0.0.1",
+      "-addext",
+      "subjectAltName=IP:127.0.0.1",
+      "-keyout",
+      keyFile,
+      "-out",
+      certFile,
+    ]);
+    const cert = await readFile(certFile, "utf8");
+    const secure = await startBrowserTestSite({ key: await readFile(keyFile, "utf8"), cert });
+    try {
+      const desktop = await launchDesktop({ environment: foreground });
+      const { browser, pages, product } = await openWorkspacePages(desktop, site, "/home");
+      const [tab = ""] = pages;
+      await showDesktopPage(product, browser, tab, "/home");
+      const address = browser.getByRole("combobox", { name: "Address", exact: true });
+      const visit = async (url: string) => {
+        await address.fill(url);
+        await address.press("Enter");
+      };
+
+      await visit(secure.url("/secure"));
+      const refused = browser.getByRole("heading", { name: "This certificate is not trusted" });
+      await expect(refused).toBeVisible();
+      await expect(
+        browser.getByText(new X509Certificate(cert).fingerprint256, { exact: true })
+      ).toBeVisible();
+      const stage = product.locator(`[data-browser-guest="${tab}"]`);
+      await expect(stage).toHaveCSS("visibility", "hidden");
+      await browser.screenshot({ path: testInfo.outputPath("browser-ui-desktop-certificate.png") });
+      expect(secure.requests()).toEqual([]);
+      await browser.getByRole("button", { name: "Trust and open", exact: true }).click();
+      const page = await desktopPageOnScreen(product, tab, "/secure");
+      await expect(stage).toHaveCSS("visibility", "visible");
+      // The exception also covers what the page loads from its own site.
+      const loadsData = "fetch('/data', { cache: 'no-store' }).then(({ ok }) => ok)";
+      expect(await inPage<boolean>(desktop, page, loadsData)).toBe(true);
+
+      await visit(site.url("/home"));
+      await desktopPageOnScreen(product, tab, "/home");
+      await visit(secure.url("/secure"));
+      await desktopPageOnScreen(product, tab, "/secure");
+      await expect(refused).toHaveCount(0);
+    } finally {
+      await secure.close();
+    }
+  });
+
+  // E2E-012
+  test("signs in to a site with HTTP authentication", async ({ launchDesktop }) => {
+    const answers: string[] = [];
+    const server = await startPageServer(
+      createServer((request, response) => {
+        const [, given = ""] = request.headers.authorization?.split(" ") ?? [];
+        const credentials = Buffer.from(given, "base64").toString();
+        if (request.url === "/orders") answers.push(credentials);
+        const known = credentials === "ada:correct horse";
+        response.writeHead(known ? 200 : 401, {
+          "content-type": "text/html; charset=utf-8",
+          ...(known ? {} : { "www-authenticate": 'Basic realm="Orders"' }),
+        });
+        response.end(`<!doctype html><title>orders</title><p>${known ? "Order 817" : "No access"}`);
+      })
+    );
+    try {
+      const desktop = await launchDesktop({ environment: foreground });
+      const { browser, pages, product } = await openWorkspacePages(desktop, server, "/orders");
+      const [tab = ""] = pages;
+      const prompt = { name: `Sign in to ${new URL(server.url("/")).host}` };
+      const dialog = product.getByRole("dialog", prompt);
+      const signIn = async (secret: string, shown = dialog) => {
+        const username = shown.getByRole("textbox", { name: "Username" });
+        await expect(username).toHaveValue("");
+        await username.fill("ada");
+        await shown.getByLabel("Password", { exact: true }).fill(secret);
+        await shown.getByRole("button", { name: "Sign in", exact: true }).click();
+      };
+
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      const page = await showDesktopPage(product, browser, tab, "/orders");
+      const text = () => inPage<string>(desktop, page, "document.body.textContent");
+      expect(await text()).toBe("No access");
+      await expect(dialog).toHaveCount(0);
+
+      await browser.getByRole("button", { name: "Reload", exact: true }).click();
+      await signIn("wrong horse");
+      await expect.poll(() => answers.at(-1)).toBe("ada:wrong horse");
+      await signIn("correct horse");
+      await expect.poll(text).toBe("Order 817");
+      await expect(dialog).toHaveCount(0);
+      expect(answers.filter(Boolean)).toEqual(["ada:wrong horse", "ada:correct horse"]);
+
+      // The app forgets the credentials, so the saved page asks for them before it has a document.
+      await desktop.closeShell();
+      await desktop.cli(["daemon", "stop"]);
+      const restarted = await launchDesktop({ home: desktop.home, environment: foreground });
+      const shell = await restarted.product();
+      const runtime = desktopRuntime(restarted, shell);
+      await waitForDesktopPages(runtime);
+      await shell.goto(runtime.url(`/browser/${tab}`), { waitUntil: "domcontentloaded" });
+      await focusProduct(restarted, shell);
+      await signIn("correct horse", shell.getByRole("dialog", prompt));
+      const restored = await showDesktopPage(shell, appWindow(shell, "browser"), tab, "/orders");
+      expect(await inPage<string>(restarted, restored, "document.body.textContent")).toBe(
+        "Order 817"
+      );
+    } finally {
+      await server.close();
+    }
   });
 });

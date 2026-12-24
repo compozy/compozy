@@ -37,6 +37,7 @@ func (s *browserSettings) liveConfig() browser.LiveConfig {
 	snapshot := s.active.Load()
 	cfg := snapshot.config
 	return browser.LiveConfig{
+		StreamMaxFPS:        cfg.StreamMaxFPS,
 		Disabled:            !cfg.Enabled,
 		DefaultRuntime:      browser.RuntimeKind(cfg.DefaultRuntime),
 		DefaultViewport:     cfg.DefaultViewport,
@@ -54,6 +55,7 @@ func (s *browserSettings) liveConfig() browser.LiveConfig {
 func (s *browserSettings) launchConfig() headless.LaunchConfig {
 	snapshot := s.active.Load()
 	return headless.LaunchConfig{
+		RenderDensity:       snapshot.config.RenderDensity,
 		Installer:           snapshot.installer,
 		MaxBrowserProcesses: snapshot.config.MaxBrowserProcesses,
 		IdleBrowserTimeout:  snapshot.config.IdleBrowserTimeout,

@@ -128,14 +128,14 @@ func (m *Manager) cleanupSessionDeleteTombstoneWithContext(
 		return err
 	}
 	defer func() {
-		retErr = errors.Join(retErr, parent.Close())
+		retErr = joinDeleteCleanupFailure(retErr, parent.Close())
 	}()
 	directory, err := parent.OpenDirectoryForMove(name)
 	if err != nil {
 		return err
 	}
 	defer func() {
-		retErr = errors.Join(retErr, directory.Close())
+		retErr = joinDeleteCleanupFailure(retErr, directory.Close())
 	}()
 
 	meta, owner, err := readSessionDeleteMetadata(ctx, directory)
@@ -150,7 +150,7 @@ func (m *Manager) cleanupSessionDeleteTombstoneWithContext(
 		return err
 	}
 	defer func() {
-		retErr = errors.Join(retErr, database.Close())
+		retErr = joinDeleteCleanupFailure(retErr, database.Close())
 	}()
 	if err := requireSessionDBInDirectory(database, directory); err != nil {
 		return err

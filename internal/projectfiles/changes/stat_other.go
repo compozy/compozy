@@ -2,6 +2,11 @@
 
 package changes
 
-import "os"
+import (
+	"os"
+	"time"
+)
 
-func statIdentity(_ *os.File, info os.FileInfo) (string, error) { return info.Name(), nil }
+func statIdentity(_ *os.File, info os.FileInfo) (string, time.Time, error) {
+	return info.Name(), time.Time{}, nil
+}

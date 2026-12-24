@@ -29,7 +29,7 @@ type loopManagedInputSessionManager interface {
 }
 
 type loopSessionEventReader interface {
-	Events(context.Context, string, store.EventQuery) ([]store.SessionEvent, error)
+	session.EventTailReader
 }
 
 func (b *loopActionSessionBinder) PrepareActionPrompt(

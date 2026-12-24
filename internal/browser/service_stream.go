@@ -5,9 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
-	"strings"
+	"runtime"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -15,8 +15,13 @@ import (
 )
 
 type Stream struct {
+	metrics         streamMetrics
 	ceiling, limits captureLimits
 	lastCapture     time.Time
+	recovery        time.Time
+	recoveryGen     uint64
+	lastCast        string
+	needsStill      bool
 	tab             *liveTab
 	viewer          *Viewer
 	window          *wire.FrameWindow
@@ -26,6 +31,7 @@ type Stream struct {
 	lastShortcutID  string // Serialized by viewer.input.
 	cursorMoves     chan cursorPoint
 	stopCursor      func()
+	pictureMu       sync.Mutex
 	latest          atomic.Pointer[castFrame]
 	castFailed      atomic.Bool
 }
@@ -62,6 +68,8 @@ func (m *Manager) PrepareStream(
 		return nil, err
 	}
 	s := &Stream{tab: t, viewer: viewer, window: window, guard: m.cfg.Guard}
+	viewer.stream = s
+	s.metrics.start = time.Now()
 	s.SetCaptureLimits(0, DefaultStreamQuality, DefaultStreamFPS)
 	return &PendingStream{stream: s, previous: previous}, nil
 }
@@ -102,6 +110,7 @@ func (p *PendingStream) Start(ctx context.Context) (*Stream, error) {
 // Automatic releases have no input handler to notify the viewers. Publish
 // the owner before Fill waits for any outstanding screenshot.
 func (t *liveTab) controlTransferred(ctx context.Context, epoch uint64) {
+	t.hub.still.release()
 	if err := t.hub.BroadcastControl(); err != nil {
 		slog.WarnContext(ctx, "Cannot send the browser control change.", fieldTabID, t.id, "error", err)
 	}
@@ -117,6 +126,7 @@ func (s *Stream) Done() <-chan struct{} { return s.tab.media.life.Done() }
 func (s *Stream) Replaced() <-chan struct{} { return s.viewer.replaced }
 
 func (s *Stream) Close(ctx context.Context) error {
+	defer s.logStats(ctx)
 	if s.stopCursor != nil {
 		s.stopCursor()
 	}
@@ -138,13 +148,18 @@ const (
 )
 
 type streamInput struct {
-	inputSession string
-	menu         *menuRequest
-	resizeEpoch  uint64
-	ShortcutID   string  `json:"shortcut_id"`
-	WindowsKey   int     `json:"windowsVirtualKeyCode"`
-	Revision     *uint64 `json:"revision"`
-	Generation   uint64  `json:"generation"`
+	received             time.Time
+	Repeat, Keypad, Left bool
+	Location             int
+	Platform             string
+	Reload               bool
+	inputSession         string
+	menu                 *menuRequest
+	resizeEpoch          uint64
+	ShortcutID           string  `json:"shortcut_id"`
+	WindowsKey           int     `json:"windowsVirtualKeyCode"`
+	Revision             *uint64 `json:"revision"`
+	Generation           uint64  `json:"generation"`
 	menuSelection
 	DialogAnswer
 	Query, Direction                              string
@@ -182,16 +197,27 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if kind == "display" {
 		return s.handleDisplay(ctx, raw)
 	}
-	var msg streamInput
+	received, ok := ctx.Value(orderedInputKey{}).(time.Time)
+	if !ok {
+		received = time.Now()
+	}
+	msg := streamInput{received: received}
 	if err := json.Unmarshal(raw, &msg); err != nil {
 		return err
 	}
 	if msg.Action == "" {
 		msg.Action = msg.Event
 	}
+	if msg.Left && (kind != inputMouse || msg.Action != cdpMouseMoved) {
+		return denied()
+	}
 	if err := s.validateFrame(kind, &msg); err != nil {
 		return err
 	}
+	return s.handleValidated(ctx, kind, raw, msg)
+}
+
+func (s *Stream) handleValidated(ctx context.Context, kind string, raw []byte, msg streamInput) error {
 	if kind == inputMouse && msg.Button == "right" {
 		if s.viewer.mode != AttachOperate {
 			return denied()
@@ -211,7 +237,10 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 		}
 		return s.passiveAction(ctx, &msg)
 	}
-	err = s.handleInput(ctx, kind, msg)
+	if kind == opNavigate {
+		return s.handleNavigation(ctx, raw, msg)
+	}
+	err := s.handleInput(ctx, kind, msg)
 	if kind == actionDialog && errors.Is(err, &Error{Code: ErrorCodeStaleRef}) {
 		// A replacement dialog can arrive while the previous answer is in transit.
 		return s.sendViewerError(ErrorCodeStaleRef, "The page no longer accepts this answer.")
@@ -219,16 +248,31 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	return err
 }
 
+func needsPaint(kind string) bool {
+	switch kind {
+	case inputMouse, inputWheel, inputPassive, fieldKey, fieldText, inputSelectMenu:
+		return true
+	}
+	return false
+}
+
 func (s *Stream) validateFrame(kind string, msg *streamInput) error {
+	generation, ready := s.tab.streamStamp()
+	if !ready && needsPaint(kind) {
+		return denied()
+	}
 	// Older clients can omit the frame stamp. A popup can start at revision zero.
 	if msg.Revision == nil && msg.Generation == 0 {
 		return nil
 	}
 	_, current := s.tab.media.viewport.Current()
-	if msg.Revision != nil && msg.Generation == s.tab.control.Refs().annotationSequence() {
+	if msg.Revision != nil && msg.Generation == generation {
 		revision := *msg.Revision
 		older := revision < current
 		if revision == current || older && kind == inputMouse && msg.Action == cdpMouseReleased {
+			return nil
+		}
+		if older && msg.canMapPoint(kind) && s.tab.media.viewport.mapInput(msg) {
 			return nil
 		}
 		if older && (kind == fieldKey || kind == fieldText) {
@@ -237,6 +281,12 @@ func (s *Stream) validateFrame(kind string, msg *streamInput) error {
 	}
 	s.resetCapture()
 	return denied()
+}
+
+func (msg *streamInput) canMapPoint(kind string) bool {
+	hover := kind == inputMouse && msg.Action == cdpMouseMoved && msg.Buttons == 0
+	wheel := kind == inputWheel || kind == inputPassive && msg.Action == inputWheel
+	return hover || wheel
 }
 
 // A key from an older viewport can continue an epoch, but cannot claim a free page.
@@ -299,7 +349,7 @@ func (s *Stream) handleInput(ctx context.Context, kind string, msg streamInput) 
 	if err == nil && kind == inputFrameCap {
 		s.applyFrameCap(msg)
 	}
-	if err == nil && kind == inputMouse && msg.Action == cdpMouseMoved {
+	if err == nil && kind == inputMouse && msg.Action == cdpMouseMoved && !msg.Left {
 		s.queueCursor(cursorPoint{msg.X, msg.Y})
 	}
 	if before.Owner == Unclaimed && kind != inputTakeControl && t.control.Observe().Owner == s.viewer.actor.OwnerKey() {
@@ -321,6 +371,10 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 			}
 			t.control.mu.Unlock()
 		}
+		if err := t.hub.still.beforeInput(ctx, kind, msg); err != nil {
+			return err
+		}
+		defer s.metrics.inputSince(msg.received)
 		err := s.dispatchStreamInput(ctx, epoch, kind, method, p, &msg)
 		if errors.Is(err, errInputOpenedDialog) {
 			return nil
@@ -330,23 +384,12 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 	switch kind {
 	case inputSelectMenu:
 		return t.selectMenu(ctx, epoch, msg.menuSelection)
-	case inputMouse, inputWheel:
-		if kind == inputMouse && msg.Button == mouseButtonLeft && msg.Action != cdpMouseMoved {
-			msg.Modifiers = t.clickModifiers(msg.Modifiers)
-		}
+	case inputWheel:
 		return call(cdpDispatchMouseEvent, msg.mouseParams(kind))
+	case inputMouse:
+		return s.dispatchMouse(&msg, call)
 	case fieldKey:
-		return call(
-			cdpDispatchKeyEvent,
-			map[string]any{
-				fieldType:               msg.Action,
-				fieldKey:                msg.Key,
-				"code":                  msg.Code,
-				"windowsVirtualKeyCode": msg.virtualKey(),
-				fieldModifiers:          msg.Modifiers,
-				fieldText:               msg.Text,
-			},
-		)
+		return call(cdpDispatchKeyEvent, msg.keyParams(runtime.GOOS))
 	case "text":
 		return call(cdpInsertText, map[string]any{fieldText: msg.Text})
 	case actionResize:
@@ -356,7 +399,7 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 		}
 		return err
 	case opNavigate:
-		_, err := t.navigate(ctx, epoch, NavigateRequest{URL: msg.URL}, s.guard)
+		_, err := t.navigate(ctx, epoch, msg.navigation(), s.guard)
 		return err
 	case actionDialog:
 		if msg.DialogID == "" || msg.DocumentGen == 0 {
@@ -366,6 +409,21 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 	default:
 		return invalidAction()
 	}
+}
+
+func (s *Stream) dispatchMouse(msg *streamInput, call func(string, map[string]any) error) error {
+	if msg.Button == mouseButtonLeft && msg.Action != cdpMouseMoved {
+		msg.Modifiers = s.tab.clickModifiers(msg.Modifiers)
+	}
+	skip, after := s.tab.hub.still.pointerLeave(msg)
+	if skip {
+		return nil
+	}
+	if err := call(cdpDispatchMouseEvent, msg.mouseParams(inputMouse)); err != nil || !after {
+		return err
+	}
+	msg.outsidePage()
+	return call(cdpDispatchMouseEvent, msg.mouseParams(inputMouse))
 }
 
 func (msg streamInput) mouseParams(kind string) map[string]any {
@@ -414,78 +472,6 @@ func (msg streamInput) virtualKey() int {
 	if msg.WindowsKey > 0 && msg.WindowsKey <= 255 {
 		return msg.WindowsKey
 	}
-	if len(msg.Key) == 1 {
-		return int(strings.ToUpper(msg.Key)[0])
-	}
-	return map[string]int{"Tab": 9, "Enter": 13, "Escape": 27, "Backspace": 8, "Delete": 46,
-		"ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40}[msg.Key]
-}
-
-type cursorPoint struct{ x, y float64 }
-
-// Keep only the latest position while the page is busy or the next lookup is not due.
-func (s *Stream) queueCursor(point cursorPoint) {
-	select {
-	case <-s.cursorMoves:
-	default:
-	}
-	select {
-	case s.cursorMoves <- point:
-	default:
-	}
-}
-
-// A dialog can block Runtime.evaluate. The socket reader must remain free to answer it.
-func (s *Stream) startCursor(ctx context.Context) {
-	ctx, cancel := context.WithCancel(ctx)
-	s.cursorMoves = make(chan cursorPoint, 1)
-	done := make(chan struct{})
-	s.stopCursor = func() {
-		cancel()
-		<-done
-	}
-	go func() {
-		defer close(done)
-		timer := time.NewTimer(0)
-		defer timer.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-timer.C:
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case point := <-s.cursorMoves:
-				timer.Reset(100 * time.Millisecond)
-				s.sendCursor(ctx, point)
-			}
-		}
-	}()
-}
-
-func (s *Stream) sendCursor(ctx context.Context, point cursorPoint) {
-	if ctx.Err() != nil || s.tab.vault.Tainted(s.tab.id) || s.window.Paused() {
-		return
-	}
-	var css string
-	// At an iframe boundary, elementFromPoint returns the frame element.
-	const query = `(()=>{
-  const element=document.elementFromPoint(%f,%f)
-  return element ? getComputedStyle(element).cursor : "default"
-})()`
-	expr := fmt.Sprintf(query, point.x, point.y)
-	work, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
-	defer cancel()
-	if err := s.tab.read(work, expr, &css); err != nil || len(css) > 32 || strings.ContainsAny(css, "(,") {
-		return
-	}
-	if work.Err() != nil || css == s.cursor || s.tab.vault.Tainted(s.tab.id) {
-		return
-	}
-	data, err := json.Marshal(map[string]string{fieldType: "cursor", "css": css})
-	if err == nil && s.window.Control(data) == nil {
-		s.cursor = css
-	}
+	key, _ := lookupKey(msg.Key)
+	return key.virtual
 }

@@ -1,6 +1,10 @@
 import { replaceEqualDeep } from "@tanstack/react-query";
-import { useLayoutEffect, useState } from "react";
+import { use, useLayoutEffect, useState } from "react";
 
+import {
+  SessionListComputerContext,
+  type SessionRowComputerInfo,
+} from "../lib/session-list-computer";
 import type { SessionThreadBranchChange } from "../lib/session-thread-branch";
 import type { SessionListTarget, SessionPayload } from "../types";
 import type { SessionLifecycleActionHandlers } from "./use-session-lifecycle-actions";
@@ -16,6 +20,37 @@ export function useSharedValue<T>(value: T): T {
   const next = replaceEqualDeep(shared, value);
   if (next !== shared) setShared(next);
   return next;
+}
+
+function sameEntries(
+  held: ReadonlyMap<unknown, unknown> | ReadonlySet<unknown>,
+  next: ReadonlyMap<unknown, unknown> | ReadonlySet<unknown>
+): boolean {
+  if (held.size !== next.size) return false;
+  if (held instanceof Map && next instanceof Map) {
+    return [...next].every(
+      ([key, value]) => held.has(key) && replaceEqualDeep(held.get(key), value) === held.get(key)
+    );
+  }
+  return [...next.keys()].every(key => held.has(key));
+}
+
+/** `useSharedValue` for a Map or Set of plain data, which reaches every row through context. */
+export function useSharedEntries<
+  T extends ReadonlyMap<unknown, unknown> | ReadonlySet<unknown> | undefined,
+>(value: T): T {
+  const [shared, setShared] = useState(value);
+  const next = shared && value && sameEntries(shared, value) ? shared : value;
+  if (next !== shared) setShared(next);
+  return next;
+}
+
+/** The computers a list provides above, with the ones of a nested lane on top. */
+export function useMergedRowComputers(
+  computerBySessionId: ReadonlyMap<string, SessionRowComputerInfo>
+): ReadonlyMap<string, SessionRowComputerInfo> {
+  const inherited = use(SessionListComputerContext);
+  return useSharedEntries(new Map([...(inherited ?? []), ...computerBySessionId]));
 }
 
 function createHandlerRelay() {

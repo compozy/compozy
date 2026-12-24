@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 
 	"github.com/compozy/compozy/internal/session"
@@ -47,11 +48,15 @@ func (r *windowManagerSessionReconciler) ReconcileDeletedSession(
 	if !r.ready.Load() {
 		return errWindowManagerSessionReconcilerNotReady
 	}
-	return r.registry.reconcilePartitions(
+	err := r.registry.reconcilePartitions(
 		ctx,
 		false,
 		func(manager *windowmanager.Manager, partition windowmanager.WorkspaceID) error {
 			return manager.ReconcileDeletedSession(ctx, partition, sessionID)
 		},
 	)
+	if errors.Is(err, errWindowPartitionsUnavailable) {
+		return fmt.Errorf("%w: %w", session.ErrWindowPartitionsUnavailable, err)
+	}
+	return err
 }

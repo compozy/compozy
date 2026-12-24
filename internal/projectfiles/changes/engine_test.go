@@ -244,13 +244,14 @@ func TestEngine(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
-		if calls != 1 || runner.calls.Load() != 2 {
+		// A clean tree needs one snapshot, because the marks before and after it are equal.
+		if calls != 1 || runner.calls.Load() != 1 {
 			t.Fatalf("snapshots before release=%d total=%d", calls, runner.calls.Load())
 		}
 		if _, err := e.Summary(t.Context(), root, Request{Scope: Uncommitted}); err != nil {
 			t.Fatal(err)
 		}
-		if runner.calls.Load() != 4 {
+		if runner.calls.Load() != 2 {
 			t.Fatal("later summary was cached")
 		}
 	})
@@ -271,7 +272,7 @@ func TestEngine(t *testing.T) {
 		if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(logs.String(), "private-host-orderfile") || entry["subcommand"] != "diff" ||
+		if strings.Contains(logs.String(), "private-host-orderfile") || entry["subcommand"] != "status" ||
 			entry["exit_status"] != float64(128) ||
 			entry["timeout"] != false {
 			t.Fatalf("logs=%s", &logs)
@@ -636,6 +637,254 @@ func TestEngineLimitsAndRaces(t *testing.T) {
 			t.Fatalf("rows=%d totals=%+v truncated=%v", len(s.Files), s.Totals, s.Truncated)
 		}
 	})
+	t.Run("Should prove a quiet tree with one snapshot and one read of each file", func(t *testing.T) {
+		t.Parallel()
+		root, e := repo(t)
+		git(t, root, "switch", "-c", "feature")
+		git(t, root, "mv", "a.go", "b.go")
+		git(t, root, "commit", "-m", "rename")
+		write(t, root, "c.go", "new\n")
+		write(t, root, "dir/binary", "a\x00b")
+		write(t, root, "dir/text", "one\ntwo\n")
+		req := Request{Scope: Branch, BaseRef: "main"}
+		inner := e.runner
+		measure := func(clock time.Duration) (Summary, *snapshotRunner, []string) {
+			runner := &snapshotRunner{StreamingGitRunner: inner}
+			reader := &recordingReader{Reader: projectfiles.NewReader()}
+			e.runner, e.reader = runner, reader
+			e.now = func() time.Time { return time.Now().Add(clock) }
+			s := summary(t, e, root, req)
+			slices.Sort(reader.paths)
+			return s, runner, reader.paths
+		}
+
+		settled, runner, paths := measure(time.Hour)
+		if want := []string{"a.go", "b.go", "c.go", "dir/binary", "dir/text"}; !slices.Equal(paths, want) {
+			t.Fatalf("file reads = %v, want %v", paths, want)
+		}
+		if runner.snapshots.Load() != 1 || runner.calls.Load() > 13 {
+			t.Fatalf("snapshots=%d git processes=%d, want 1 and at most 13",
+				runner.snapshots.Load(), runner.calls.Load())
+		}
+
+		// A change time that is too close to the read proves nothing, so the content is read again.
+		recent, runner, _ := measure(-time.Hour)
+		if runner.snapshots.Load() != 2 {
+			t.Fatalf("snapshots of a recent change = %d, want 2", runner.snapshots.Load())
+		}
+		if fmt.Sprint(settled) != fmt.Sprint(recent) {
+			t.Fatalf("summaries differ:\n%+v\n%+v", settled, recent)
+		}
+	})
+	// The last cases edit a file that git status does not list. They run after the mark of these files,
+	// immediately before the file reads.
+	for _, tt := range []struct {
+		name     string
+		change   func(*testing.T, projectfiles.Root)
+		unlisted bool
+	}{
+		{name: "edit of a changed file", change: func(t *testing.T, root projectfiles.Root) {
+			write(t, root, "c.go", "two\nthree\n")
+		}},
+		{name: "edit with the same size and modification time", change: func(t *testing.T, root projectfiles.Root) {
+			path := filepath.Join(root.AbsPath, "c.go")
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, root, "c.go", "two\n")
+			if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "edit of a clean file", change: func(t *testing.T, root projectfiles.Root) {
+			write(t, root, "a.go", "changed\n")
+		}},
+		{name: "new file in an untracked directory", change: func(t *testing.T, root projectfiles.Root) {
+			write(t, root, "dir/second", "second\n")
+		}},
+		{name: "delete of a changed file", change: func(t *testing.T, root projectfiles.Root) {
+			if err := os.Remove(filepath.Join(root.AbsPath, "c.go")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "commit", change: func(t *testing.T, root projectfiles.Root) {
+			git(t, root, "commit", "-am", "move head")
+		}},
+		{name: "edit of the ignored target of committed links", unlisted: true,
+			change: func(t *testing.T, root projectfiles.Root) {
+				write(t, root, "ignored", "second\n")
+			}},
+		{name: "edit of a file that the index skips", unlisted: true,
+			change: func(t *testing.T, root projectfiles.Root) {
+				write(t, root, "skipped", "second\n")
+			}},
+	} {
+		t.Run("Should return one tree state after a change during the snapshot "+tt.name, func(t *testing.T) {
+			t.Parallel()
+			root, e := repo(t)
+			req := Request{Scope: Uncommitted}
+			runner := &snapshotRunner{StreamingGitRunner: e.runner}
+			change := func(snapshot int64) {
+				if snapshot == 1 {
+					tt.change(t, root)
+				}
+			}
+			if tt.unlisted {
+				req = Request{Scope: Branch, BaseRef: "main"}
+				runner.beforeReads = change
+				git(t, root, "switch", "-c", "feature")
+				write(t, root, ".gitignore", "ignored\n")
+				write(t, root, "ignored", "first\n")
+				write(t, root, "skipped", "first\n")
+				for _, link := range []string{"link-a", "link-b"} {
+					if err := os.Symlink("ignored", filepath.Join(root.AbsPath, link)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				git(t, root, "add", ".")
+				git(t, root, "commit", "-m", "links")
+				git(t, root, "update-index", "--skip-worktree", "skipped")
+			} else {
+				runner.afterDiff = change
+				write(t, root, "c.go", "one\n")
+				write(t, root, "dir/first", "first\n")
+			}
+			e.runner = runner
+			e.now = func() time.Time { return time.Now().Add(time.Hour) }
+			got := summary(t, e, root, req)
+			if runner.snapshots.Load() != 2 {
+				t.Fatalf("snapshots = %d, want 2", runner.snapshots.Load())
+			}
+			want := summary(t, NewEngine(), root, req)
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Fatalf("mixed tree states:\n%+v\nwant\n%+v", got, want)
+			}
+		})
+	}
+	t.Run("Should drop an edit that exists only while the diff runs", func(t *testing.T) {
+		t.Parallel()
+		root, e := repo(t)
+		original, err := os.ReadFile(filepath.Join(root.AbsPath, "a.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner := &snapshotRunner{StreamingGitRunner: e.runner}
+		runner.beforeDiff = func(snapshot int64) {
+			if snapshot == 1 {
+				write(t, root, "a.go", "changed\n")
+			}
+		}
+		runner.afterDiff = func(snapshot int64) {
+			if snapshot == 1 {
+				write(t, root, "a.go", string(original))
+			}
+		}
+		e.runner = runner
+		// Only the first mark has the real time. A later clock must not settle a file that the diff lists.
+		var elapsed time.Duration
+		e.now = func() time.Time {
+			now := time.Now().Add(elapsed)
+			elapsed = time.Hour
+			return now
+		}
+		got := summary(t, e, root, Request{Scope: Uncommitted})
+		if len(got.Files) != 0 || runner.snapshots.Load() != 2 {
+			t.Fatalf("files = %+v, snapshots = %d, want no file and 2 snapshots", got.Files, runner.snapshots.Load())
+		}
+	})
+	t.Run("Should report a tree that changes during every snapshot as stale", func(t *testing.T) {
+		t.Parallel()
+		root, e := repo(t)
+		write(t, root, "c.go", "one\n")
+		runner := &snapshotRunner{StreamingGitRunner: e.runner}
+		runner.afterDiff = func(snapshot int64) {
+			write(t, root, "c.go", strings.Repeat("next\n", int(snapshot)))
+		}
+		e.runner = runner
+		if _, err := e.Summary(t.Context(), root, Request{Scope: Uncommitted}); !errors.Is(err, ErrStale) {
+			t.Fatalf("summary error = %v, want ErrStale", err)
+		}
+		if runner.snapshots.Load() != summaryAttempts {
+			t.Fatalf("snapshots = %d, want %d", runner.snapshots.Load(), summaryAttempts)
+		}
+	})
+	// Invariant: a mark that leaves out a state of a changed path proves nothing. Owner: changes engine.
+	t.Run("Should settle only a mark that covers every changed path", func(t *testing.T) {
+		t.Parallel()
+		root, e := repo(t)
+		if err := os.Mkdir(filepath.Join(root.AbsPath, "nested"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		outside := filepath.Join(t.TempDir(), "outside")
+		if err := os.WriteFile(outside, []byte("outside\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(root.AbsPath, "link")); err != nil {
+			t.Fatal(err)
+		}
+		// Each staged rename adds its old path, which does not exist, and its new path.
+		renames := func(count int) treeStatus {
+			var raw strings.Builder
+			for i := range count {
+				fmt.Fprintf(&raw, "2 R. N... 100644 100644 100644 aaaa aaaa R100 src/%d\x00lib/%d\x00", i, i)
+			}
+			return parseTreeStatus([]byte(raw.String()), "")
+		}
+		for _, tt := range []struct {
+			name    string
+			status  treeStatus
+			settled bool
+		}{
+			{name: "renames at the limit", status: renames(FileLimit / 2), settled: true},
+			{name: "renames above the limit", status: renames(FileLimit/2 + 1)},
+			{name: "directory", status: treeStatus{changed: []string{"nested"}}, settled: true},
+			{name: "file that cannot be read", status: treeStatus{changed: []string{"link"}}},
+		} {
+			mark, err := e.mark(t.Context(), root, &tt.status)
+			if err != nil || mark.settled != tt.settled {
+				t.Errorf("%s: settled = %t, error = %v, want %t", tt.name, mark.settled, err, tt.settled)
+			}
+		}
+	})
+	t.Run("Should settle a change time only after the margin of its file system", func(t *testing.T) {
+		t.Parallel()
+		whole := time.Unix(1_700_000_000, 0)
+		fine := whole.Add(time.Millisecond)
+		for _, tt := range []struct {
+			name    string
+			changed time.Time
+			age     time.Duration
+			settled bool
+		}{
+			{name: "fine time at the margin", changed: fine, age: 100 * time.Millisecond},
+			{name: "fine time after the margin", changed: fine, age: 101 * time.Millisecond, settled: true},
+			{name: "whole second after the fine margin", changed: whole, age: time.Second},
+			{name: "whole second at the margin", changed: whole, age: 2 * time.Second},
+			{name: "whole second after the margin", changed: whole, age: 2001 * time.Millisecond, settled: true},
+			{name: "time from the future", changed: fine, age: -time.Hour},
+			{name: "no change time", age: time.Hour},
+		} {
+			if got := settledBefore(tt.changed, tt.changed.Add(tt.age)); got != tt.settled {
+				t.Errorf("%s: settled = %t, want %t", tt.name, got, tt.settled)
+			}
+		}
+	})
+	t.Run("Should read the old path of a rename as a path and not as a record", func(t *testing.T) {
+		t.Parallel()
+		status := parseTreeStatus([]byte(strings.Join([]string{
+			"# branch.head main",
+			"2 R. N... 100644 100644 100644 aaaa aaaa R100 sub/moved file",
+			"? sub/old",
+			"1 .M N... 100644 100644 100644 aaaa aaaa other/outside",
+			"? sub/new",
+			"",
+		}, "\x00")), "sub/")
+		if !slices.Equal(status.untracked, []string{"new"}) ||
+			!slices.Equal(status.changed, []string{"moved file", "new"}) || len(status.conflicted) != 0 {
+			t.Fatalf("status = %+v", status)
+		}
+	})
 	t.Run("Should detect edits during patch generation", func(t *testing.T) {
 		t.Parallel()
 		root, e := repo(t)
@@ -821,6 +1070,40 @@ func TestEngineLimitsAndRaces(t *testing.T) {
 			t.Fatal("late filter ran")
 		}
 	})
+}
+
+// snapshotRunner counts the Git processes. It calls beforeDiff and afterDiff around the diff of each
+// snapshot, and beforeReads after the attribute lookup, which is the last command before the file reads.
+type snapshotRunner struct {
+	worktree.StreamingGitRunner
+	calls, snapshots atomic.Int64
+	beforeDiff       func(snapshot int64)
+	afterDiff        func(snapshot int64)
+	beforeReads      func(snapshot int64)
+}
+
+func (r *snapshotRunner) RunStreaming(
+	ctx context.Context,
+	dir string,
+	fn worktree.GitOutputHandler,
+	args ...string,
+) ([]byte, []byte, error) {
+	r.calls.Add(1)
+	diff := slices.Contains(args, "--numstat")
+	if diff && r.beforeDiff != nil {
+		r.beforeDiff(r.snapshots.Load() + 1)
+	}
+	out, stderr, err := r.StreamingGitRunner.RunStreaming(ctx, dir, fn, args...)
+	if diff {
+		snapshot := r.snapshots.Add(1)
+		if r.afterDiff != nil {
+			r.afterDiff(snapshot)
+		}
+	}
+	if r.beforeReads != nil && slices.Contains(args, "check-attr") {
+		r.beforeReads(r.snapshots.Load())
+	}
+	return out, stderr, err
 }
 
 type mutatingRunner struct {

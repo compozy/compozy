@@ -62,27 +62,35 @@ type BrowserSaveScreenshotParams struct {
 	TabID       string `json:"tab_id"`
 }
 
+// DialogResponse excludes operator credentials from the Host API.
+type DialogResponse struct {
+	DialogID    string `json:"dialog_id,omitempty"`
+	DocumentGen uint64 `json:"document_gen,omitempty"`
+	Accept      bool   `json:"accept"`
+	PromptText  string `json:"prompt_text,omitempty"`
+}
+
 type BrowserActParams struct {
-	WorkspaceID string                  `json:"workspace_id"`
-	TabID       string                  `json:"tab_id"`
-	Action      string                  `json:"action"`
-	Ref         string                  `json:"ref,omitempty"`
-	Selector    string                  `json:"selector,omitempty"`
-	X           *float64                `json:"x,omitempty"`
-	Y           *float64                `json:"y,omitempty"`
-	Text        *string                 `json:"text,omitempty"`
-	Values      []string                `json:"values,omitempty"`
-	SourceRef   string                  `json:"source_ref,omitempty"`
-	TargetRef   string                  `json:"target_ref,omitempty"`
-	Key         string                  `json:"key,omitempty"`
-	Modifiers   []string                `json:"modifiers,omitempty"`
-	DeltaX      *float64                `json:"delta_x,omitempty"`
-	DeltaY      *float64                `json:"delta_y,omitempty"`
-	Viewport    *browser.Viewport       `json:"viewport,omitempty"`
-	Zoom        *float64                `json:"zoom,omitempty"`
-	ColorScheme string                  `json:"color_scheme,omitempty"`
-	Dialog      *browser.DialogResponse `json:"dialog,omitempty"`
-	TimeoutMS   int                     `json:"timeout_ms,omitempty"`
+	WorkspaceID string            `json:"workspace_id"`
+	TabID       string            `json:"tab_id"`
+	Action      string            `json:"action"`
+	Ref         string            `json:"ref,omitempty"`
+	Selector    string            `json:"selector,omitempty"`
+	X           *float64          `json:"x,omitempty"`
+	Y           *float64          `json:"y,omitempty"`
+	Text        *string           `json:"text,omitempty"`
+	Values      []string          `json:"values,omitempty"`
+	SourceRef   string            `json:"source_ref,omitempty"`
+	TargetRef   string            `json:"target_ref,omitempty"`
+	Key         string            `json:"key,omitempty"`
+	Modifiers   []string          `json:"modifiers,omitempty"`
+	DeltaX      *float64          `json:"delta_x,omitempty"`
+	DeltaY      *float64          `json:"delta_y,omitempty"`
+	Viewport    *browser.Viewport `json:"viewport,omitempty"`
+	Zoom        *float64          `json:"zoom,omitempty"`
+	ColorScheme string            `json:"color_scheme,omitempty"`
+	Dialog      *DialogResponse   `json:"dialog,omitempty"`
+	TimeoutMS   int               `json:"timeout_ms,omitempty"`
 }
 
 type BrowserWaitParams struct {

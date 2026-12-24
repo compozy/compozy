@@ -15,6 +15,7 @@ import (
 )
 
 const (
+	DesktopAuthEnded   = "Desktop.authEnded"
 	cdpFrameDetached   = "Page.frameDetached"
 	cdpDocumentUpdated = "DOM.documentUpdated"
 	cdpChildRemoved    = "DOM.childNodeRemoved"
@@ -52,6 +53,7 @@ type tabMedia struct {
 	replayMu                   sync.Mutex
 	document                   uint64
 	answering                  *Dialog
+	closeRequest               *pageClose
 	transfers                  chan mediaTransfer
 	streamEpoch                uint64
 	journal                    interactionJournal
@@ -126,6 +128,18 @@ func (t *liveTab) clearChooserLocked() {
 		t.media.chooser = nil
 	}
 	t.info.PendingFileChoosers = []FileChooser{}
+}
+
+// The chooser ends with its document, its frame or the session of its frame.
+func (t *liveTab) chooserEndedLocked(method string, p pageEvent, main bool) bool {
+	c := t.media.chooser
+	if c == nil {
+		return false
+	}
+	frameChanged := c.node.FrameID != "" && (c.node.FrameID == p.FrameID || c.node.FrameID == p.Frame.ID) &&
+		(method == cdpPageFrameNavigated || method == cdpFrameDetached)
+	sessionClosed := c.node.CDPSessionID != "" && c.node.CDPSessionID == p.SessionID
+	return main || frameChanged || sessionClosed
 }
 
 func (t *liveTab) openChooser(ctx context.Context, sid string, p pageEvent) {
@@ -215,6 +229,8 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 		cdpTargetDetachedFromTarget,
 		"Page.frameAttached", cdpChildRemoved, cdpDocumentUpdated:
 		return t.invalidateMedia(ctx, e)
+	case DesktopAuthEnded:
+		return true, t.endDesktopAuth(e)
 	case "Page.fileChooserOpened", "Page.javascriptDialogOpening", "Page.javascriptDialogClosed", "Fetch.authRequired":
 	default:
 		return false, nil
@@ -229,6 +245,10 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 		t.openChooser(ctx, e.SessionID, p)
 		return true, nil
 	}
+	return true, t.dialogEvent(ctx, e, &p)
+}
+
+func (t *liveTab) dialogEvent(ctx context.Context, e CDPEvent, p *pageEvent) error {
 	var dialog *Dialog
 	auth := ""
 	switch e.Method {
@@ -240,12 +260,12 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 		}
 	case "Fetch.authRequired":
 		auth = p.RequestID
-		dialog = &Dialog{Type: "http_auth", Message: t.values.Scrub(p.Request.URL)}
+		dialog = &Dialog{Type: dialogHTTPAuth, Message: t.values.Scrub(p.Request.URL)}
 	}
 	t.mu.Lock()
-	if t.info.PendingDialog != nil && auth != "" {
+	if t.info.PendingDialog != nil && auth != "" && t.media.answering != t.info.PendingDialog {
 		t.mu.Unlock()
-		return true, t.driver.Call(
+		err := t.driver.Call(
 			ctx,
 			e.SessionID,
 			0,
@@ -256,11 +276,17 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 			},
 			nil,
 		)
+		if errors.Is(err, staleRef()) {
+			// The app already canceled this challenge.
+			return nil
+		}
+		return err
 	}
 	if dialog != nil {
 		dialog.DialogID = "dlg_" + rand.Text()
 		dialog.DocumentGen = t.media.document
 	}
+	t.closeDialogLocked(dialog)
 	t.media.answering = nil
 	resume := t.pageDialogLocked() && dialog == nil
 	wasWaiting := t.waitingForInputLocked()
@@ -268,6 +294,9 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	t.media.dialogReleases = nil
 	t.media.dialogSession = e.SessionID
 	t.media.authRequest = auth
+	if auth != "" && t.nav.openWait != nil {
+		t.nav.openWait(errOpeningSignIn)
+	}
 	if t.pageDialogLocked() {
 		t.interruptCommandsLocked(dialog)
 	}
@@ -276,7 +305,22 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	}
 	t.unlockAndNotifyInputWait(wasWaiting)
 	t.broadcastDialog(dialog != nil && auth == "")
-	return true, nil
+	return nil
+}
+
+func (t *liveTab) endDesktopAuth(e CDPEvent) error {
+	var p pageEvent
+	if err := json.Unmarshal(e.Params, &p); err != nil {
+		return err
+	}
+	t.mu.Lock()
+	dialog := t.info.PendingDialog
+	match := dialog != nil && p.RequestID != "" && t.media.authRequest == p.RequestID
+	t.mu.Unlock()
+	if match {
+		t.finishDialogAnswer(dialog)
+	}
+	return nil
 }
 
 func (t *liveTab) sendDialogLocked(viewer *Viewer) error {
@@ -303,7 +347,17 @@ func (t *liveTab) broadcastDialog(opening bool) {
 	}
 }
 
-func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answer DialogAnswer) (err error) {
+func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answer DialogAnswer) error {
+	return t.submitDialog(ctx, a, epoch, answer, &dialogResult{})
+}
+
+func (t *liveTab) submitDialog(
+	ctx context.Context,
+	a Actor,
+	epoch uint64,
+	answer DialogAnswer,
+	result *dialogResult,
+) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -311,33 +365,46 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 	dialog, sid, auth := t.info.PendingDialog, t.media.dialogSession, t.media.authRequest
 	releases := slices.Clone(t.media.dialogReleases)
 	identified := answer.DialogID != "" || answer.DocumentGen != 0
-	if dialog == nil || t.media.answering == dialog ||
+	if dialog == nil || t.media.answering == dialog || auth != "" && !identified ||
 		identified && (answer.DialogID != dialog.DialogID || answer.DocumentGen != dialog.DocumentGen) {
 		t.mu.Unlock()
 		return staleRef()
+	}
+	if auth != "" && (a.Kind != ActorHuman || !a.IsOperator) {
+		t.mu.Unlock()
+		return failure(ErrorCodeOperatorOnly, "Only the operator can answer an HTTP sign-in request.")
 	}
 	if err := HandleDialog(a, *dialog, answer); err != nil {
 		t.mu.Unlock()
 		return err
 	}
+	intent := t.beginCloseAnswerLocked(dialog, answer.Accept)
 	t.media.answering = dialog
 	t.mu.Unlock()
 	defer func() {
 		if err != nil {
-			t.mu.Lock()
-			if t.media.answering == dialog {
-				t.media.answering = nil
-			}
-			t.mu.Unlock()
+			t.failDialogAnswer(dialog, intent)
 		}
 	}()
 	if auth == "" {
-		if err := t.answerPageDialog(ctx, sid, epoch, answer, releases); err != nil {
+		if err := t.answerPageDialog(ctx, sid, epoch, answer, releases, result); err != nil {
 			return err
 		}
+		result.Leave = t.leaveResult(dialog, answer, result.Leave)
 		t.finishDialogAnswer(dialog)
+		if intent != nil {
+			return t.finishPageClose(ctx, intent, answer.Accept, result)
+		}
 		return nil
 	}
+	if err := t.answerAuth(ctx, sid, epoch, auth, answer); err != nil {
+		return err
+	}
+	t.finishDialogAnswer(dialog)
+	return nil
+}
+
+func (t *liveTab) answerAuth(ctx context.Context, sid string, epoch uint64, auth string, answer DialogAnswer) error {
 	response := map[string]string{fieldResponse: "CancelAuth"}
 	if answer.Accept {
 		response = map[string]string{
@@ -355,9 +422,11 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 		map[string]any{fieldRequestID: auth, "authChallengeResponse": response},
 		nil,
 	); err != nil {
-		return err
+		if errors.Is(err, staleRef()) {
+			return staleRef()
+		}
+		return failure(ErrorCodeInvalidRequest, "The browser could not answer the sign-in request.")
 	}
-	t.finishDialogAnswer(dialog)
 	return nil
 }
 
@@ -378,7 +447,7 @@ func (t *liveTab) finishDialogAnswer(dialog *Dialog) {
 		}
 	}
 	t.unlockAndNotifyInputWait(wasWaiting)
-	if resume {
+	if resume || dialog.Type == dialogHTTPAuth {
 		t.broadcastDialog(false)
 	}
 }
@@ -390,7 +459,9 @@ func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error)
 	}
 	main := e.SessionID == "" && e.Method == cdpPageFrameNavigated && p.Frame.ParentID == ""
 	if main {
-		t.control.documentChanged(p.Frame.LoaderID)
+		if !t.control.documentChanged(p.Frame.LoaderID) && t.resetDesktopContext(p.Frame.ID) {
+			return true, nil
+		}
 	} else {
 		t.control.invalidateFrameInput(e, p)
 	}
@@ -402,17 +473,13 @@ func (t *liveTab) invalidateMedia(ctx context.Context, e CDPEvent) (bool, error)
 	if main || e.Method == cdpPageNavigatedWithinDocument && e.SessionID == "" {
 		t.media.pdf.Invalidate()
 	}
-	if c := t.media.chooser; c != nil {
-		frameChanged := c.node.FrameID != "" && (c.node.FrameID == p.FrameID || c.node.FrameID == p.Frame.ID) &&
-			(e.Method == cdpPageFrameNavigated || e.Method == cdpFrameDetached)
-		sessionClosed := c.node.CDPSessionID != "" && c.node.CDPSessionID == p.SessionID
-		if main || frameChanged || sessionClosed {
-			t.clearChooserLocked()
-		}
+	if t.chooserEndedLocked(e.Method, p, main) {
+		t.clearChooserLocked()
 	}
 	resume := false
 	if main {
 		resume = t.pageDialogLocked()
+		t.closeDialogLocked(nil)
 		t.media.document++
 		t.media.windowOpen = nil
 		t.media.blockedPopups = nil

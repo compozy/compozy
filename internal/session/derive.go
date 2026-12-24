@@ -466,12 +466,19 @@ func (m *Manager) resolveDeriveTargetAgent(
 	if err != nil {
 		return compozyconfig.AgentDef{}, workspacepkg.ResolvedWorkspace{}, err
 	}
-	artifacts, err := m.resolveWorkspaceAgentArtifactsForSession(agentName, SessionTypeUser, &resolved)
+	agentDef, err := m.deriveTargetAgent(&resolved, agentName)
+	return agentDef, resolved, err
+}
+
+func (m *Manager) deriveTargetAgent(
+	workspace *workspacepkg.ResolvedWorkspace, agentName string,
+) (compozyconfig.AgentDef, error) {
+	artifacts, err := m.resolveWorkspaceAgentArtifactsForSession(agentName, SessionTypeUser, workspace)
 	if errors.Is(err, workspacepkg.ErrAgentNotAvailable) {
-		return compozyconfig.AgentDef{}, resolved, deriveErr(ErrDeriveAgentNotFound, "no agent named %q", agentName)
+		return compozyconfig.AgentDef{}, deriveErr(ErrDeriveAgentNotFound, "no agent named %q", agentName)
 	}
 	if err != nil {
-		return compozyconfig.AgentDef{}, resolved, err
+		return compozyconfig.AgentDef{}, err
 	}
-	return artifacts.Agent, resolved, nil
+	return artifacts.Agent, nil
 }

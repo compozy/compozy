@@ -1,6 +1,6 @@
 import Square from "lucide-react-native/icons/square";
 import SquareCheck from "lucide-react-native/icons/square-check";
-import { useMemo } from "react";
+import { memo, useState } from "react";
 import { View } from "react-native";
 
 import { cn } from "@/lib/cn";
@@ -8,7 +8,7 @@ import { cn } from "@/lib/cn";
 import { CodeBlock } from "./code-block";
 import { Icon } from "./icon";
 import { Inline } from "./markdown-inline";
-import { parseMarkdown, type MarkdownBlock, type MarkdownListItem } from "./markdown-model";
+import { growMarkdown, type MarkdownBlock, type MarkdownListItem } from "./markdown-model";
 import { MarkdownTable } from "./markdown-table";
 import { Text, type TextVariant } from "./text";
 
@@ -35,7 +35,8 @@ function Marker({ item, label }: { item: MarkdownListItem; label: string }) {
   );
 }
 
-function Block({ block }: { block: MarkdownBlock }) {
+/** A finished block of a reply that streams keeps its object, so it does not render again. */
+const Block = memo(function Block({ block }: { block: MarkdownBlock }) {
   switch (block.type) {
     case "heading":
       return (
@@ -84,7 +85,7 @@ function Block({ block }: { block: MarkdownBlock }) {
         </View>
       );
   }
-}
+});
 
 export interface MarkdownProps {
   /** Agent markdown text. */
@@ -94,10 +95,12 @@ export interface MarkdownProps {
 
 /** Renders agent markdown with app primitives. Links open in the browser; images show alt text. */
 export function Markdown({ children, className }: MarkdownProps) {
-  const blocks = useMemo(() => parseMarkdown(children), [children]);
+  const [last, setLast] = useState(() => growMarkdown(null, children));
+  const parsed = last.source === children ? last : growMarkdown(last, children);
+  if (parsed !== last) setLast(parsed);
   return (
     <View className={cn("gap-3", className)}>
-      {blocks.map((block, index) => (
+      {parsed.blocks.map((block, index) => (
         <Block key={index} block={block} />
       ))}
     </View>

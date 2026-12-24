@@ -82,6 +82,9 @@ type SessionDB struct {
 	drainTimeout time.Duration
 	now          func() time.Time
 
+	// outlinePreviews is safe for concurrent outline readers.
+	outlinePreviews outlinePreviewCache
+
 	// transcriptFolds is touched only by the writer goroutine.
 	transcriptFolds transcriptFoldCache
 	// projectionEncoder is touched only by the writer goroutine.

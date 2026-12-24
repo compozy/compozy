@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"time"
 )
 
@@ -93,7 +94,14 @@ func (f OpenedFile) Facts() FileFacts {
 }
 
 type ListOptions struct{ ShowIgnored, Refresh bool }
-type ReadOptions struct{ Reveal bool }
+
+// ReadOptions configures one read. Inspect receives the verified open file, its facts and the bytes
+// read, so a caller can identify that same file without a second read. It must not keep data, and it
+// does not run for a sensitive file without Reveal.
+type ReadOptions struct {
+	Reveal  bool
+	Inspect func(file *os.File, info os.FileInfo, data []byte) error
+}
 
 var (
 	ErrInvalidPath     = errors.New("projectfiles: invalid path")

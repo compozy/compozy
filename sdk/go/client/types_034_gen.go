@@ -4,6 +4,22 @@ package client
 
 import "time"
 
+// SubprocessHealthSessionPayload is a daemon API value.
+type SubprocessHealthSessionPayload struct {
+	SessionID           string     `json:"session_id"`
+	WorkspaceID         string     `json:"workspace_id"`
+	AgentName           string     `json:"agent_name"`
+	ConsecutiveFailures int        `json:"consecutive_failures"`
+	LastCheckedAt       *time.Time `json:"last_checked_at,omitempty"`
+	Reason              string     `json:"reason,omitempty"`
+}
+
+// SuggestionSource is a daemon API value.
+type SuggestionSource string
+
+// SuggestionStatus is a daemon API value.
+type SuggestionStatus string
+
 // Summary is a daemon API value.
 type Summary struct {
 	Days []Day `json:"days"`
@@ -84,9 +100,10 @@ type TabLife struct {
 
 // TabLoadError is a daemon API value.
 type TabLoadError struct {
-	Code     string `json:"code"`
-	URL      string `json:"url"`
-	RetryURL string `json:"retry_url,omitempty"`
+	Certificate *CertificateDetails `json:"certificate,omitempty"`
+	Code        string              `json:"code"`
+	URL         string              `json:"url"`
+	RetryURL    string              `json:"retry_url,omitempty"`
 }
 
 // TabOrigin is a daemon API value.
@@ -111,6 +128,8 @@ type TabPage struct {
 
 // TabSnapshot is a daemon API value.
 type TabSnapshot struct {
+	WaitingForServer    *ServerWait   `json:"waiting_for_server,omitempty"`
+	Stream              *StreamStats  `json:"stream,omitempty"`
 	AttachCause         string        `json:"attach_cause,omitempty"`
 	HomeSessionID       string        `json:"home_session_id"`
 	Group               TabGroup      `json:"group"`
@@ -419,22 +438,4 @@ type TerminalOwnerPayload struct {
 	SessionID     string            `json:"session_id"`
 	HomeSessionID string            `json:"home_session_id"`
 	OpenedBy      TerminalActorKind `json:"opened_by"`
-}
-
-// TerminalPendingInputRequest is a daemon API value.
-type TerminalPendingInputRequest struct {
-	ID            string                    `json:"id"`
-	TerminalID    TerminalID                `json:"terminal_id"`
-	WorkspaceID   string                    `json:"workspace_id,omitempty"`
-	ProfileID     string                    `json:"profile_id"`
-	ProfileName   string                    `json:"profile_name"`
-	Reason        string                    `json:"reason"`
-	PromptExcerpt string                    `json:"prompt_excerpt"`
-	Redacted      bool                      `json:"redacted"`
-	RequestedAt   time.Time                 `json:"requested_at"`
-	Requester     TerminalInputActorPayload `json:"requester"`
-	Source        TerminalInputSource       `json:"source,omitempty"`
-	ExpiresAt     *time.Time                `json:"expires_at,omitzero"`
-	SessionID     string                    `json:"session_id,omitempty"`
-	HomeSessionID string                    `json:"home_session_id,omitempty"`
 }

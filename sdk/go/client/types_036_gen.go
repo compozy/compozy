@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+// ToolPolicyDecisionPayload is a daemon API value.
+type ToolPolicyDecisionPayload struct {
+	VisibleToOperator    bool         `json:"visible_to_operator"`
+	VisibleToSession     bool         `json:"visible_to_session"`
+	Callable             bool         `json:"callable"`
+	ApprovalRequired     bool         `json:"approval_required"`
+	SystemPermissionMode string       `json:"system_permission_mode,omitempty"`
+	SessionPolicyResult  string       `json:"session_policy_result,omitempty"`
+	AgentPolicyResult    string       `json:"agent_policy_result,omitempty"`
+	RegistryPolicyResult string       `json:"registry_policy_result,omitempty"`
+	SourcePolicyResult   string       `json:"source_policy_result,omitempty"`
+	AvailabilityResult   string       `json:"availability_result,omitempty"`
+	HookResult           string       `json:"hook_result,omitempty"`
+	ReasonCodes          []ReasonCode `json:"reason_codes,omitempty"`
+}
+
 // ToolPresentationPart is a daemon API value.
 type ToolPresentationPart struct {
 	Source  string `json:"source"`
@@ -175,6 +191,19 @@ type TriggerResponse struct {
 type TriggersResponse struct {
 	Triggers []TriggerPayload         `json:"triggers"`
 	Page     CountedCursorPagePayload `json:"page"`
+}
+
+// TrustCertificateRequest is a daemon API value.
+type TrustCertificateRequest struct {
+	ChallengeID string `json:"challenge_id"`
+}
+
+// TrustedCertificate is a daemon API value.
+type TrustedCertificate struct {
+	TabID       string `json:"tab_id"`
+	Origin      string `json:"origin"`
+	Fingerprint string `json:"fingerprint"`
+	ErrorCode   string `json:"error_code"`
 }
 
 // TurnHistoryPayload is a daemon API value.
@@ -412,37 +441,4 @@ type UpdateTriggerRequest struct {
 	WebhookID           *string           `json:"webhook_id,omitempty"`
 	EndpointSlug        *string           `json:"endpoint_slug,omitempty"`
 	WebhookSecretValue  *string           `json:"webhook_secret_value,omitempty"`
-}
-
-// UpdateWorkspaceRequest is a daemon API value.
-type UpdateWorkspaceRequest struct {
-	Name         *string   `json:"name"`
-	AddDirs      *[]string `json:"add_dirs"`
-	DefaultAgent *string   `json:"default_agent"`
-}
-
-// UsageSignal is a daemon API value.
-type UsageSignal struct {
-	CommandID  CommandID `json:"command_id"`
-	Weight     float64   `json:"weight"`
-	LastUsedAt int64     `json:"last_used_at"`
-}
-
-// ValidateLoopRequest is a daemon API value.
-type ValidateLoopRequest struct {
-	Definition LoopDefinitionDocument `json:"definition"`
-}
-
-// Value is a daemon API value.
-type Value struct {
-	Value    json.RawMessage `json:"value,omitempty"`
-	VaultRef *string         `json:"vault_ref,omitzero"`
-}
-
-// VaultBrowserPolicy is a daemon API value.
-type VaultBrowserPolicy struct {
-	ProfileID      string   `json:"profile_id"`
-	WorkspaceID    string   `json:"workspace_id"`
-	Ref            string   `json:"ref"`
-	AllowedOrigins []string `json:"allowed_origins"`
 }

@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+// PanelSegment is a daemon API value.
+type PanelSegment struct {
+	Value     float64 `json:"value"`
+	Tone      string  `json:"tone"`
+	Label     string  `json:"label"`
+	ID        string  `json:"id,omitempty"`
+	Formatted string  `json:"formatted,omitempty"`
+	Secondary string  `json:"secondary,omitempty"`
+}
+
 // PanelSpan is a daemon API value.
 type PanelSpan struct {
 	Type       string   `json:"type,omitempty"`
@@ -436,9 +446,3 @@ type ProposalDisposition struct {
 
 // ProposalDispositionState is a daemon API value.
 type ProposalDispositionState string
-
-// ProtocolRange is a daemon API value.
-type ProtocolRange struct {
-	Min int `json:"min"`
-	Max int `json:"max"`
-}

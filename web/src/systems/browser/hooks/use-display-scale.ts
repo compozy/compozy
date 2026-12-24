@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 export interface BrowserDisplay {
   cssWidth: number;
@@ -8,19 +8,15 @@ export interface BrowserDisplay {
   dpr: number;
 }
 
-function measure(element: HTMLElement, entry?: ResizeObserverEntry): BrowserDisplay {
+/** `devicePixelContentBoxSize` ignores an emulated density, so it would halve the picture there. */
+function measure(element: HTMLElement): BrowserDisplay {
   const { width, height } = element.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
-  // A transformed device preview occupies fewer pixels than its layout box.
-  const pixels =
-    entry && entry.contentRect.width === width && entry.contentRect.height === height
-      ? entry.devicePixelContentBoxSize?.[0]
-      : undefined;
   return {
     cssWidth: width,
     cssHeight: height,
-    deviceWidth: pixels?.inlineSize ?? Math.round(width * dpr),
-    deviceHeight: pixels?.blockSize ?? Math.round(height * dpr),
+    deviceWidth: Math.round(width * dpr),
+    deviceHeight: Math.round(height * dpr),
     dpr,
   };
 }
@@ -35,14 +31,20 @@ function sameDisplay(a: BrowserDisplay | undefined, b: BrowserDisplay) {
   );
 }
 
-function subscribeToDisplay(element: HTMLElement, onDisplay: (display: BrowserDisplay) => void) {
+function subscribeToDisplay(
+  element: HTMLElement,
+  onDisplay: (display: BrowserDisplay) => void,
+  onMeasure: (display: BrowserDisplay) => void
+) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let media: MediaQueryList | undefined;
   let current: BrowserDisplay | undefined;
-  const update = (entry?: ResizeObserverEntry) => {
-    const next = measure(element, entry);
+  const update = () => {
+    const next = measure(element);
     clearTimeout(timer);
-    if (!next.deviceWidth || !next.deviceHeight || sameDisplay(current, next)) return;
+    if (!next.deviceWidth || !next.deviceHeight) return;
+    onMeasure(next);
+    if (sameDisplay(current, next)) return;
     const publish = () => {
       current = next;
       onDisplay(next);
@@ -56,24 +58,28 @@ function subscribeToDisplay(element: HTMLElement, onDisplay: (display: BrowserDi
     media?.addEventListener("change", resolutionChanged);
     update();
   };
-  const resized = () => update();
-  const observer = new ResizeObserver(entries => update(entries[0]));
+  const observer = new ResizeObserver(update);
   observer.observe(element);
-  window.addEventListener("resize", resized);
+  window.addEventListener("resize", update);
   resolutionChanged();
   return () => {
     clearTimeout(timer);
     observer.disconnect();
     media?.removeEventListener("change", resolutionChanged);
-    window.removeEventListener("resize", resized);
+    window.removeEventListener("resize", update);
   };
 }
 
-export function useDisplayScale(element: HTMLElement | null) {
+/** Returns the size after a change ends. `onMeasure` gets each size during the change. */
+export function useDisplayScale(
+  element: HTMLElement | null,
+  onMeasure?: (display: BrowserDisplay) => void
+) {
   const [display, setDisplay] = useState<BrowserDisplay>();
+  const measured = useEffectEvent((next: BrowserDisplay) => onMeasure?.(next));
   useEffect(() => {
     if (!element) return;
-    return subscribeToDisplay(element, setDisplay);
+    return subscribeToDisplay(element, setDisplay, next => measured(next));
   }, [element]);
   return display;
 }

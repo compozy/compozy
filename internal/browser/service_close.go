@@ -73,10 +73,12 @@ func openingCloseView(t *liveTab) TabSnapshot {
 }
 
 func (m *Manager) CloseLife(ctx context.Context, a Actor, id string, life int64) (CloseResult, error) {
-	return m.closeLife(ctx, a, id, life, nil)
+	return m.closeLife(ctx, a, id, life, nil, true)
 }
 
-func (m *Manager) closeLife(ctx context.Context, a Actor, id string, life int64, home *string) (CloseResult, error) {
+func (m *Manager) closeLife(
+	ctx context.Context, a Actor, id string, life int64, home *string, single bool,
+) (CloseResult, error) {
 	out := CloseResult{TabID: id}
 	if id == "" || life < 0 {
 		return out, invalidAction()
@@ -109,6 +111,11 @@ func (m *Manager) closeLife(ctx context.Context, a Actor, id string, life int64,
 	if home != nil && target.view.HomeSessionID != *home {
 		m.mu.Unlock()
 		return out, invalidAction()
+	}
+	if single {
+		if guest := target.interactiveGuest(a); guest != nil {
+			return m.requestCloseLocked(ctx, a, &target, guest)
+		}
 	}
 	reason := CloseByAgent
 	if a.Kind == ActorHuman {
@@ -178,7 +185,7 @@ func (m *Manager) commitCloseLocked(
 	release()
 	if err != nil || !stored {
 		if target.ready && m.tabs[id] == t {
-			t.ready, t.closing = true, false
+			m.recoverCloseLocked(ctx, t)
 		}
 		if err == nil {
 			current, readErr := m.closeTargetLocked(ctx, a, id)
@@ -275,6 +282,11 @@ func (m *Manager) storeClose(ctx context.Context, a Actor, target *closeTarget, 
 	if target.private {
 		return true, nil
 	}
+	if target.ready && target.tab != nil && !target.unloading {
+		if err := m.flushHistory(ctx, target.tab); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return false, err
+		}
+	}
 	db, _, err := m.storage(ctx, a)
 	if err != nil {
 		return false, err
@@ -291,6 +303,9 @@ func (m *Manager) storeClose(ctx context.Context, a Actor, target *closeTarget, 
 		}
 	} else {
 		row, err = db.CloseBrowserTabLife(ctx, a.ProfileID, target.view.TabID, max(1, target.view.Life), string(reason))
+		if target.ready && errors.Is(err, sql.ErrNoRows) {
+			return true, nil
+		}
 		if err != nil {
 			return false, err
 		}

@@ -289,7 +289,7 @@ func renderLabelEdit(cmd *cobra.Command, v store.SessionLabelResult) error {
 func newRootLabelsCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{Use: "labels", Short: "Read or change a root session's labels"}
 	for _, write := range []bool{false, true} {
-		op := "get"
+		op := cliGetKey
 		if write {
 			op = labelUpdateAction
 		}

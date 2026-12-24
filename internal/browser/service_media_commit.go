@@ -186,7 +186,7 @@ func (t *liveTab) captureAnnotation(
 	if _, err := crop.pixels(1); err != nil {
 		return AnnotationCapture{}, err
 	}
-	data, err := t.capture(ctx, 0)
+	data, err := t.capture(ctx, captureCrop)
 	if err != nil {
 		return AnnotationCapture{}, err
 	}
