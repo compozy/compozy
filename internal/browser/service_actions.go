@@ -165,7 +165,7 @@ func (t *liveTab) resolve(ctx context.Context, a Actor, ref, selector string) (N
 	return NodeRef{BackendNodeID: desc.Node.BackendNodeID}, nil
 }
 
-func (t *liveTab) point(ctx context.Context, node NodeRef, epoch uint64) (float64, float64, error) {
+func (t *liveTab) point(ctx context.Context, a Actor, node NodeRef, epoch uint64) (float64, float64, error) {
 	params := map[string]int64{fieldBackendNodeID: node.BackendNodeID}
 	call := func(method string, p, out any) error {
 		return t.driver.Call(ctx, node.CDPSessionID, epoch, method, p, out)
@@ -203,7 +203,7 @@ func (t *liveTab) point(ctx context.Context, node NodeRef, epoch uint64) (float6
 			continue
 		}
 		x, y := (quad[0]+quad[4])/2, (quad[1]+quad[5])/2
-		if err := t.checkHit(ctx, node, epoch, cursorPoint{x, y}); err != nil {
+		if err := t.checkHit(ctx, a, node, epoch, cursorPoint{x, y}); err != nil {
 			return 0, 0, err
 		}
 		return x, y, nil
@@ -251,22 +251,26 @@ func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (ou
 	ctx, stop := context.WithTimeout(ctx, time.Duration(min(r.TimeoutMS, 120000))*time.Millisecond)
 	defer stop()
 	mutate := t.mutatePage
-	if r.Action == actionDialog || display {
+	if r.Action == actionDialog {
+		return t.actDialog(ctx, a, r.Dialog)
+	}
+	if display {
 		mutate = t.control.Mutate
 	}
 	err = mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
-		if r.Action != actionDialog {
-			if err := t.waitDisplayReplay(ctx); err != nil {
-				return err
-			}
+		if err := t.waitDisplayReplay(ctx); err != nil {
+			return err
 		}
 		before := t.pendingPopup()
-		actionErr := t.act(ctx, a, epoch, r)
+		actionErr := t.actWithLease(ctx, a, epoch, r)
 		paused := errors.Is(actionErr, errInputOpenedDialog)
 		if actionErr != nil && !paused {
 			return driverError(actionErr)
 		}
 		out = t.actionResult(r.Action, epoch, paused)
+		if r.Action == actionPress {
+			out.Warning = keyWarning(r.Key)
+		}
 		if popup := t.pendingPopup(); popup != before {
 			out.HumanActionRequired = true
 			if !paused && t.snapshot().Runtime == RuntimeHeadless {
@@ -285,7 +289,7 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 	if r.SecretRef != "" {
 		return t.fillSecret(ctx, a, epoch, r)
 	}
-	if r.Action == actionUpload || r.Action == actionDialog {
+	if r.Action == actionUpload {
 		return t.actMedia(ctx, a, epoch, r)
 	}
 	if r.Action == actionResize {
@@ -312,35 +316,21 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 		return err
 	}}
 	for _, mod := range r.Modifiers {
-		target.modifiers |= map[string]int{"Alt": 1, "Control": 2, "Meta": 4, "Shift": 8}[mod]
+		target.modifiers |= map[string]int{
+			keyNameAlt: keyAlt, keyNameControl: keyCtrl, keyNameMeta: keyMeta, keyNameShift: keyShift,
+		}[mod]
 	}
 
 	if r.X != nil {
 		target.x, target.y = *r.X, *r.Y
 	}
 	if n.BackendNodeID > 0 {
-		target.x, target.y, err = t.point(ctx, n, epoch)
+		target.x, target.y, err = t.point(ctx, a, n, epoch)
 		if err != nil {
 			return err
 		}
 	}
 	return t.actOnTarget(ctx, a, epoch, r, target)
-}
-
-func pressKey(r ActRequest, modifiers int, call func(string, any) error) error {
-	for _, kind := range []string{cdpKeyDown, cdpKeyUp} {
-		params := map[string]any{fieldType: kind, fieldKey: r.Key, fieldModifiers: modifiers}
-		if r.Key == "Enter" {
-			params["windowsVirtualKeyCode"] = 13
-			if kind == cdpKeyDown {
-				params[fieldText] = "\r"
-			}
-		}
-		if err := call(cdpDispatchKeyEvent, params); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 type actionTarget struct {
@@ -385,7 +375,7 @@ func (t *liveTab) actOnTarget(ctx context.Context, a Actor, epoch uint64, r ActR
 		if r.Action == actionFill {
 			if err := call(
 				cdpDispatchKeyEvent,
-				map[string]any{fieldType: cdpRawKeyDown, "commands": []string{"selectAll"}},
+				map[string]any{fieldType: cdpRawKeyDown, "commands": []string{editSelectAll}},
 			); err != nil {
 				return err
 			}
@@ -431,7 +421,7 @@ func (t *liveTab) pointerAction(ctx context.Context, a Actor, epoch uint64, r Ac
 		if err != nil || target.CDPSessionID != input.node.CDPSessionID {
 			return staleRef()
 		}
-		dx, dy, err = t.point(ctx, target, epoch)
+		dx, dy, err = t.point(ctx, a, target, epoch)
 		if err != nil {
 			return err
 		}

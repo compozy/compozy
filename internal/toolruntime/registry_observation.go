@@ -13,6 +13,7 @@ const SweepInterval = 15 * time.Second
 type ProcessObservation struct {
 	Record     ProcessRecord
 	VerifiedAt time.Time
+	Detached   bool
 }
 
 // Observations returns evidence without renewing it. ACP agent processes are not tools.
@@ -37,7 +38,9 @@ func (r *Registry) observations(sessionID string, all bool) []ProcessObservation
 		}
 		record := active.record
 		record.Args = append([]string(nil), record.Args...)
-		result = append(result, ProcessObservation{Record: record, VerifiedAt: active.verifiedAt})
+		result = append(result, ProcessObservation{
+			Record: record, VerifiedAt: active.verifiedAt, Detached: active.detached,
+		})
 	}
 	return result
 }

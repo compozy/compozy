@@ -128,7 +128,7 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 			"Status Open List Get Close Update BulkClose Reopen ReopenLatest Navigate AttachTicket Stream Snapshot SaveScreenshot Artifact Act Wait Logs Profiles ProfilesForProfile Servers Uploads Download Pdf JournalList JournalExport",
 		)
 		denied := strings.Fields(
-			"CatalogStream LoginList Find JournalFacets RecentVisits Downloads DownloadDismiss " +
+			"TrustCertificate CatalogStream LoginList Find JournalFacets RecentVisits Downloads DownloadDismiss " +
 				"ListAll ServersAll JournalListAll JournalFacetsAll RecentVisitsForProfile " +
 				"ProfileCreateForProfile ProfileDeleteForProfile ProfileClearForProfile ProfileClearPreviewForProfile " +
 				"CookieBatchForProfile ProfileImportForProfile VaultPoliciesForProfile VaultPutForProfile VaultDeleteForProfile " +
@@ -163,7 +163,7 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 			t.Fatalf("Found %d browser operations", len(seen))
 		}
 		for op := range strings.FieldsSeq(
-			"find journal-facets recent-visits downloads download-dismiss " +
+			"certificate-trust find journal-facets recent-visits downloads download-dismiss " +
 				"control evaluate runtime request-login login-resolve vault-put vault-policies " +
 				"profile-create profile-delete cookie-batch import-sources relay-ticket desktop-relay annotation-start",
 		) {

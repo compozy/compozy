@@ -18,6 +18,7 @@ overlaps:
 
 Integrated Browser · S8 · US-006 · E2E-005 · UT-045
 Browser UX · S9 · US-019 · E2E-009, E2E-014, E2E-015
+Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
 
 1. Select the iPhone 14 Pro Max preset, rotate it and accept the fixture confirmation dialog.
 2. Choose a 5 MiB test file. Verify the fixture reports its expected name and size.
@@ -44,6 +45,8 @@ Browser UX · S9 · US-019 · E2E-009, E2E-014, E2E-015
 19. Repeat the dialog and chooser steps on this computer. Submit twice and check for one result.
 20. Widen the window around a fixed viewport. Open the fixture selector. Verify that the list stays beside the field.
 21. Check the current and disabled options. Select another option in one click. Verify one change on the page.
+    - On a streamed page, open the list again and let the page navigate. Verify that the list closes.
+      Wait for the new page. Verify that the old list does not return.
 22. Click a link that opens a new tab. Verify that Browser shows the new page without a question.
     - Use steps 40–43 for modified clicks and the middle mouse button on streamed pages.
     - With the current app and daemon, test a streamed page and **This computer**.
@@ -62,7 +65,33 @@ Browser UX · S9 · US-019 · E2E-009, E2E-014, E2E-015
 27. Repeat with **Cancel** and Escape on both runtimes. Verify one response per prompt and no visible session ID.
 28. Trigger an alert. Check for **OK** only. Trigger a navigation warning. Test **Stay** and **Leave** separately.
 29. Request HTTP authentication from another host. Check that the sign-in title names the host that requested credentials.
-30. On **This computer**, select **Open streamed**. Verify a new Incognito tab at the challenge URL with separate cookies.
+    - Sign in as `staging` on `staging.example.org`. Reopen the tab and verify the exact address.
+30. Repeat step 29 on **This computer**. Verify that the credentials form opens above the page.
+    - Verify that you can see and click each control of the form, and that the form dims its window only.
+    - Put the window in a split and resize it with the form open. Verify that the form stays on its window.
+    - Select another tab of the desktop. Verify that the form hides with its window and returns with it.
+    - Have an agent open the page. Select **Take control** with the form open. Verify that control changes at once.
+    - Enter a wrong password. Verify that an empty form opens again.
+    - Enter the correct password. Verify that the page loads in the same tab.
+      Search the daemon logs and the tab events for the username and the password. Expect no result.
+    - Open the find bar, then select **Leave** for a page with a leave question. Verify that you can see
+      the find bar and the notice above the page, and that the page accepts a click beside them.
+    - Request the page again without the saved credentials and select **Cancel**. Verify the 401 content of the site.
+    - Let the form expire after five minutes. Reload and sign in. Verify that the expired answer cannot affect the new form.
+    - Navigate away during sign-in. Return to the site and verify that a new form opens.
+    - Close the tab with the form open. Verify that the tab closes.
+    - Edit a form on a page with a `beforeunload` handler. Submit it and select **Leave**.
+      Verify that the server receives nothing and that the notice asks you to repeat the action.
+      Submit it again within 30 seconds. Verify one request with the original method and body, and no second question.
+    - Repeat with a typed address, **Back** and **Reload**. Verify that **Leave** continues each one without a notice.
+    - On **This computer**, select **Reload** on a page. Verify that only the page loads again. The windows and the other tabs of CompozyOS stay as they are.
+    - On **This computer**, submit a form with `POST` and select **Reload** on the result. Verify that the server receives one `GET` for that address and no second `POST`.
+    - On **This computer**, edit the form and close the tab with ×. Expect the tab to return with the **Leave this page?** question.
+      Select **Stay**. Verify that the tab keeps your text. Close it again and select **Leave**.
+      Verify that the tab closes one time and that **Reopen closed tab** finds it.
+    - Close the tab of a page without a `beforeunload` handler. Verify that it closes at once, without a question.
+    - Repeat the edit and select **Close all** on Start. Verify that the tab closes without a question.
+    - Accept the **Leave** question of the form and of the reload with the HTTP API. Expect `leave: "repeat_action"` for the form and `leave: "continued"` for the reload.
 31. Refuse a streamed answer and keep the same dialog ID. Verify the error, then retry without reloading the page.
 32. Select a file. Open the same chooser again and select **Cancel**. Verify that the previous file remains selected.
 33. Verify that cancellation sends one `cancel` event and no `input` or `change` events to the page.
@@ -71,6 +100,9 @@ Browser UX · S9 · US-019 · E2E-009, E2E-014, E2E-015
 36. Omit the dialog ID or document generation. Verify that Browser blocks answers until **Refresh** retrieves an identified request.
 37. Replace a streamed sign-in request while its answer is in transit. Verify that the replacement receives no credentials.
 38. On **This computer**, trigger a file chooser and a prompt separately. Verify both appear without a manual refresh.
+    - Answer a `prompt()` of the page with a text, then with an empty text, then with **Cancel**.
+      Verify that the page receives the text, an empty string and `null`.
+    - Repeat the first answer for a `prompt()` in an iframe of the same origin.
 39. Hide the window. Trigger another prompt and reopen the window. Verify that the prompt appears and control stays unchanged.
 
 **Links, selection and downloads on streamed pages**
@@ -97,6 +129,13 @@ Check its address and confirm that the source stays selected. Close the new tab 
 46. Triple-click the same paragraph. Copy the selection and verify that it contains the entire paragraph.
     - On **This computer**, right-click the selection and select **Copy**. Check the clipboard.
     - Right-click a text field and select **Paste**. Verify the text in the field.
+    - On **This computer**, click a button that opens a window with an opener. Let that window copy text without a click.
+      Verify that the clipboard stays unchanged. Then click the copy button in that window and check the clipboard.
 47. Click a download link. Verify that the tab stops showing the loading icon and the original page stays visible.
+
+**Agent input while you type**
+
+48. On **This computer**, type in the app while an agent starts a fill. Verify that a refused action sends no input to the page.
+49. Start to type during a fill. Verify that the app receives your first key and the page receives no more text.
 
 2026-12-19 · Local scope. Both dialog answers worked. A 5 MiB upload succeeded. Stale and oversized uploads failed. The PDF preview and both downloads matched. No remote upload.

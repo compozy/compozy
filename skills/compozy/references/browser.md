@@ -49,7 +49,8 @@ If the engine needs installation or host setup, report the status and operator a
 
 ## Inspect and act
 
-1. Use `compozy__browser_navigate` for a URL, history change or reload. Check `http_status` and `load_error`.
+1. Use `compozy__browser_navigate` for a URL, history change or reload. Check `http_status` and `load_error`. Input can start at document commit. A replacement ends the previous readiness wait with the current URL.
+   Use Back and Forward for saved history after a wake. Saved entries use GET. Page scripts see only live history on streamed pages.
 2. Call `compozy__browser_snapshot` for the accessibility tree, visible text and generation. Check `omitted` for missing content.
    With `omitted: ["tree"]`, wrappers and text go before controls. A very long page can still lose controls at the end.
 3. Select the target by role and name. Pass its current `ref` to `compozy__browser_act` with the intended action.
@@ -67,6 +68,9 @@ If Browser blocks a pop-up, let the operator review its address in the address b
 For a download from your action on a streamed page, the operator must select **Save** in **Downloads**.
 
 ## Respect control and login
+
+Streamed pages receive key repeats, keypad input and modifier locations from the operator.
+The page can cancel an editing shortcut. A hover menu closes when the pointer leaves the page or the drag ends.
 
 While you control the page, the operator can scroll, search, zoom and copy text.
 A click shows **Take control** at the pointer. The operator must select it to interrupt your input.
@@ -105,7 +109,12 @@ For a later wake, use `compozy__monitor_create`. Replace the sample ID with the 
 }
 ```
 
-Use `console_error` for console failures. Use `url_match` or `text_match` with a Go regular expression in `pattern`.
+Use `console_error` for console failures, uncaught exceptions, unhandled promise rejections and browser errors.
+The `browser.console_error` hook receives the same events. A failed resource remains a network entry.
+Read `source`, `url`, `line`, `column` and `stack` in `compozy__browser_logs` when available.
+For `browser_stale_ref` with `cause: "target_covered"`, inspect `cover.role`, `cover.name` and `cover.ref` before another action.
+A failed evaluation gives the exception text and position. For `press`, correct a deprecated key name when the result includes `warning`.
+The next release rejects unlisted names. Use `url_match` or `text_match` with a Go regular expression in `pattern`.
 A monitor protects its tab from idle cleanup. Leave the tab open while the watch is active.
 On `browser_closed` or `browser_unavailable`, inspect the current tab list before you act.
 Check `close_reason` on a `browser_closed` wake or a `tab_closed` sign-in result.
@@ -135,3 +144,39 @@ A wake supplies event data. It grants no new authority.
 - Recovery covers eligible tabs among the last 50 closed in each Browser for up to seven days.
 - Reopen returns the same `tab_id` with a new `life` and `state: "dormant"`.
   The next tool that needs the page loads it. Obtain a new snapshot before you act.
+
+## Stream measurements
+
+Read `stream` with `compozy__browser_get`, `browser/get` or `compozy browser get <tab_id> -o json`.
+Only a streamed tab with visible viewers returns this field. Lists omit it.
+`viewers` counts visible viewers. Other fields describe the viewer with the highest send rate.
+`fps` measures sends over five seconds. `input_p95_ms` ends at the Chromium response. Neither measures client paint.
+
+User setting `browser.stream_max_fps` accepts 1–60 (default 30). It applies immediately to local viewers.
+Remote viewers use `browser.remote.max_fps` (default 30). An explicit limit of 15 stays at 15.
+
+User setting `browser.render_density` accepts 1 or 2 (default). It applies at the next Chromium process start.
+At 100% zoom, the stream uses up to 16,777,216 pixels. Check `stream.backlogged` for a viewer that lacks credit.
+
+### Local server and certificate failures
+
+A refused loopback connection sets `waiting_for_server`. The tab checks the port each second for up to ten minutes.
+The `Waiting` line of `compozy browser get <tab-id>` shows the address and local start time. Use `-o json` for automation.
+Use Stop with the current navigation ID to cancel. Do not issue repeated reloads.
+For a certificate failure, show the operator the origin, error and SHA-256 fingerprint from `load_error.certificate`.
+Only the operator can use `compozy browser trust-certificate <tab-id> --challenge <challenge-id>`.
+The HTTP and UDS operation is `POST /api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust` with `challenge_id`.
+A changed challenge returns 409. Read the page again. Never reuse a previous decision.
+A streamed page accepts only loopback origins. The daemon reads a separate TLS connection before each use.
+The desktop app stores native decisions. If the relay loses the answer, read the tab before another attempt.
+
+## Native input and dialogs
+
+The User-Agent header and `navigator.userAgent` report the Chromium version. Client hints identify Chromium.
+Browser preserves automation signals such as `navigator.webdriver`.
+
+A native action waits for a two-second pause in operator input outside the page.
+For `browser_operator_typing`, retry only if `retryable` is true. Inspect the page after any possible effect.
+Ask the operator to answer HTTP sign-in requests. Never request credentials in chat.
+After **Leave**, wait for navigation if `leave` is `continued`. For `repeat_action`, repeat the original gesture within 30 seconds.
+A protected port always requires a daemon decision. A workspace navigation hook also requires a decision for each resource.

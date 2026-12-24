@@ -22,7 +22,9 @@ As abas fixadas aparecem antes das suas abas. Selecione o nome do grupo para ocu
 Use as setas para percorrer as abas. Pressione Enter para selecionar uma aba ou Shift+F10 para abrir o menu.
 
 Digite uma URL ou termos de busca em **Pesquise ou digite um endereço**.
-As sugestões incluem abas abertas, servidores de desenvolvimento e endereços recentes.
+Pressione Enter para abrir um endereço completo ou buscar o texto.
+Se você digitar o início de um site que já visitou, o campo completa o nome. Pressione Backspace para buscar o seu texto.
+Abas abertas, servidores de desenvolvimento e endereços recentes ficam abaixo da primeira sugestão.
 Escolha **Ir para a aba** para usar uma aba existente. Use as setas e Enter para selecionar uma sugestão.
 Pressione Escape para dispensar as sugestões.
 
@@ -87,6 +89,9 @@ Use Cmd+W no macOS ou Ctrl+W no Windows e no Linux para fechar a aba ativa.
 Na última aba, o atalho também fecha a janela.
 Quando um pop-up fecha sozinho ou você o fecha, o Navegador volta à página de origem.
 Se a página de origem já fechou, o Navegador seleciona uma aba vizinha.
+Em **Este computador**, uma página com alterações não salvas pode perguntar **Sair desta página?** quando você fecha a aba.
+Selecione **Ficar** para manter a aba ou **Sair** para fechá-la. As ações que fecham várias abas não perguntam.
+Se o DevTools estiver aberto nessa página, ele fecha primeiro.
 Se você fechar apenas a janela, as abas continuam abertas.
 Fechar a aba encerra os monitores dela, mesmo durante um login ou uma ação do agente.
 Se a ação falhar, a aba volta à posição anterior. Selecione **Tentar de novo** abaixo da barra de endereço.
@@ -106,6 +111,13 @@ Limpar ou excluir o perfil do navegador impede a recuperação das abas desse pe
 Você não pode reabrir uma aba enquanto a sessão de origem estiver arquivada ou após excluir essa sessão.
 
 ## Use o teclado
+
+Em uma página transmitida, mova o ponteiro para fora da página para fechar o menu que abriu ao passar o ponteiro.
+Se você arrastar um item, o menu fecha quando você solta o botão.
+
+A página recebe a repetição de teclas, as teclas do teclado numérico e o lado das teclas modificadoras.
+No Mac, use Cmd+A para selecionar todo o texto, mesmo quando o servidor usa Linux.
+Use Option+Esquerda para voltar uma palavra ou Option+Backspace para excluir a palavra anterior.
 
 Com a página em foco, os atalhos funcionam em **Este computador** e em páginas transmitidas.
 O Navegador usa os seus [atalhos](/docs/configuration/shortcuts/). Um atalho alterado vale imediatamente.
@@ -129,8 +141,24 @@ compozy browser servers
 compozy browser open http://localhost:5173 --reveal
 ```
 
-Se a página não carregar, leia a mensagem acima de **Tentar novamente**.
-Por exemplo, se o servidor recusou a conexão, inicie o servidor e selecione **Tentar novamente**.
+Se um servidor local ainda não estiver em execução, o Navegador mostra **Aguardando** e o endereço do servidor.
+Inicie o servidor, e a página abre. O Navegador aguarda por 10 minutos. Selecione **Parar** para encerrar a espera antes.
+
+Se uma página não carregar, a área da página mostra a causa. Corrija a causa e selecione **Tentar novamente**.
+Se uma regra ou um hook bloquear a página, selecione **Voltar**.
+
+### Confie em um certificado local
+
+Uma página com certificado autoassinado mostra **Este certificado não é confiável**, com o site, o emissor, a validade e a impressão digital.
+
+1. Compare a impressão digital com o certificado do seu servidor.
+2. Selecione **Confiar e abrir**.
+
+A página carrega, e a próxima visita não pergunta. O Navegador pergunta de novo quando o certificado muda ou depois que você limpa o perfil de navegador.
+Em uma aba anônima, a confiança termina com a aba.
+
+Uma página transmitida pode confiar apenas em endereços locais, como `localhost`. Para outro host, selecione **Abrir neste computador**, se estiver disponível.
+Somente o operador pode confiar em um certificado. Um agente recebe `browser_operator_only`.
 
 Use a **Barra de dispositivos** para girar uma predefinição ou definir uma área de visualização personalizada. Pressione Cmd+F ou Ctrl+F para localizar texto.
 Ao restaurar uma aba persistente, o Navegador recupera a última URL, a área de visualização, o zoom e o esquema de cores.
@@ -146,17 +174,25 @@ No Linux, execute `compozy browser setup` no host se o daemon informar `browser_
 ## Responda a uma solicitação de permissão
 
 No desktop, a solicitação identifica o site e a ação pretendida.
-Um site pode pedir permissão para copiar texto, ler a área de transferência, entrar em tela cheia ou bloquear o ponteiro.
-Também pode solicitar sua localização ou acesso à câmera e ao microfone.
+Um site pode pedir permissão para ler a área de transferência, obter sua localização ou usar a câmera e o microfone.
 Confira o site e a ação. Selecione **Permitir** ou **Negar**.
+
+Um site pode copiar texto, entrar em tela cheia ou bloquear o ponteiro logo após seu clique ou tecla na página.
+O Navegador não exibe uma solicitação para essas ações. Ele as nega quando um agente causou o pedido.
 
 ## Responda a uma solicitação da página
 
 Se um agente controla a aba, o Navegador transfere o controle para você antes de enviar sua resposta.
 Se o Navegador informar que a página mudou, selecione **Atualizar**. Confira a solicitação atual antes de responder.
 Na autenticação HTTP, confira o host no título da janela de login. Ele pode ser diferente do site no campo de endereço.
-Em **Este computador**, selecione **Abrir com transmissão** para abrir o endereço solicitado em uma nova aba anônima transmitida.
-Essa aba não compartilha cookies com a original. Para dispensar a solicitação, selecione **Cancelar**.
+Digite seu nome de usuário e sua senha e selecione **Entrar**. Se o site recusar os dados, a janela abre de novo.
+Selecione **Cancelar** para ver a página que o site mostra sem login.
+
+Em **Este computador**, um link, formulário ou script pode iniciar uma navegação que pergunta **Sair desta página?**. Se você selecionar **Sair**, a página pode continuar aberta.
+O Navegador então mostra "Agora você pode sair. Repita sua última ação na página." Repita a ação em até 30 segundos.
+O Navegador nunca reenvia um formulário por você.
+
+O login HTTP em **Este computador** exige um app para desktop atual. Com um app mais antigo, abra o endereço em uma aba transmitida.
 
 ## Salve ou dispense um download
 
@@ -233,7 +269,7 @@ Se você não puder recuperar a aba e o endereço estiver disponível, selecione
 Selecione a miniatura de uma captura de tela para ver a imagem inteira.
 
 Você também pode selecionar a aba no grupo do agente.
-A barra de controle indica quem controla a página.
+A barra de ferramentas indica quem controla a página. A página não se move quando o controle muda.
 Selecione **Assumir controle** para interromper as ações do agente. Selecione **Devolver ao agente** ao terminar.
 Você pode rolar a página, pesquisar, mudar o zoom e copiar texto enquanto um agente controla a página.
 Um clique nessa página mostra **Assumir controle** junto ao ponteiro.

@@ -1569,6 +1569,12 @@ func (failingGoalContextEvents) Events(context.Context, string, store.EventQuery
 	return nil, errors.New("query events: injected read outage")
 }
 
+func (failingGoalContextEvents) EventMetadata(
+	context.Context, string, store.EventQuery,
+) ([]store.EventMetadata, error) {
+	return nil, errors.New("query event metadata: injected read outage")
+}
+
 type interleaveGoalProjection struct {
 	loopGoalAPIPersistence
 	mutate     func(context.Context) error

@@ -10,6 +10,26 @@ import (
 	"strings"
 )
 
+// DeleteSettingsProvider Delete one settings-backed provider overlay
+func (c *Client) DeleteSettingsProvider(ctx context.Context, params DeleteSettingsProviderParams) (*SettingsApplyResponse, error) {
+	path := "/api/settings/providers/{name}"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	var out SettingsApplyResponse
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteSubagentParams carries the path, query, and header parameters.
+type DeleteSubagentParams struct {
+	WorkspaceID  string  `url:"workspace_id"`
+	SubagentID   string  `url:"subagent_id"`
+	Processes    *string `url:"processes"`
+	WithChildren *bool   `url:"with_children"`
+	Profile      *string `url:"profile"`
+}
+
 // DeleteSubagent Delete a delegated subagent and its child session
 func (c *Client) DeleteSubagent(ctx context.Context, params DeleteSubagentParams) error {
 	path := "/api/workspaces/{workspace_id}/subagents/{subagent_id}"
@@ -426,23 +446,4 @@ func (c *Client) DismissWorktree(ctx context.Context, params DismissWorktreePara
 // DownloadSupportBundleParams carries the path, query, and header parameters.
 type DownloadSupportBundleParams struct {
 	OperationID string `url:"operation_id"`
-}
-
-// DownloadSupportBundle Download a completed support bundle archive
-func (c *Client) DownloadSupportBundle(ctx context.Context, params DownloadSupportBundleParams) (*[]byte, error) {
-	path := "/api/support/bundles/{operation_id}/download"
-	path = strings.ReplaceAll(path, "{operation_id}", url.PathEscape(params.OperationID))
-	var out []byte
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "application/gzip"); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DownloadTerminalArtifactParams carries the path, query, and header parameters.
-type DownloadTerminalArtifactParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

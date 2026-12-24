@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"image/jpeg"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -27,21 +28,23 @@ type control struct {
 // FrameWindow has one writer. Producers can replace the pending JPEG while
 // the writer waits for an ACK. Control messages never consume frame credit.
 type FrameWindow struct {
-	mu                            sync.Mutex
-	pending                       []byte
-	controls                      []control
-	controlBytes                  int
-	sent                          []transmission
-	writerReady                   chan struct{}
-	probes, motionQuality         int
-	latency                       time.Duration
-	sampled, fast, paused, closed bool
-	contrary                      int
-	lastAck, stillAt              time.Time
-	crisp, last                   []byte
-	meta                          FrameMeta
-	version                       uint64
-	destroy                       func()
+	mu                    sync.Mutex
+	link                  linkState
+	pending               []byte
+	controls              []control
+	controlBytes          int
+	sent                  []transmission
+	writerReady           chan struct{}
+	probes, motionQuality int
+	roundTrips            roundTripWindow
+	wide, paused, closed  bool
+
+	stillAt                time.Time
+	crisp, last            []byte
+	meta                   FrameMeta
+	version                uint64
+	destroy                func()
+	pageInfo, warnedLegacy bool
 }
 
 func NewFrameWindow(destroy func()) *FrameWindow {
@@ -66,6 +69,7 @@ func (w *FrameWindow) DiscardFrames() {
 func (w *FrameWindow) clearFrames() {
 	w.pending, w.crisp, w.last = nil, nil, nil
 	w.version++
+	w.link = linkState{}
 	w.wakeWriter()
 }
 
@@ -84,6 +88,14 @@ func (w *FrameWindow) NeedsFrame() bool {
 	return w.last == nil
 }
 
+// HasGeneration survives a viewport reset. Only the first picture of a blank
+// document needs a screenshot after the two animation frames.
+func (w *FrameWindow) HasGeneration(generation uint64) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.meta.Generation == generation
+}
+
 func (w *FrameWindow) WriterReady() <-chan struct{} { return w.writerReady }
 
 func (w *FrameWindow) Probe() error {
@@ -92,7 +104,7 @@ func (w *FrameWindow) Probe() error {
 	if w.closed {
 		return ErrBackpressure
 	}
-	if w.probes+len(w.sent) < 2*spec.Limits.Fast {
+	if w.probes+len(w.sent) < w.ceiling() {
 		w.probes++
 		w.wakeWriter()
 	}
@@ -118,6 +130,38 @@ func (w *FrameWindow) CheckBuffer(buffered int) error {
 		w.destroy()
 	}
 	return ErrBackpressure
+}
+
+// SetPageInfo applies the capabilities of this viewer only.
+func (w *FrameWindow) SetPageInfo(enabled bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.pageInfo = enabled
+}
+
+// PageNotice preserves navigation for clients from before v0.8.18.
+// Remove the fallback and its warning in v0.8.19.
+func (w *FrameWindow) PageNotice(tabID string, logger *slog.Logger) error {
+	w.mu.Lock()
+	enabled := w.pageInfo
+	warn := !enabled && !w.warnedLegacy
+	w.warnedLegacy = w.warnedLegacy || warn
+	w.mu.Unlock()
+	if enabled {
+		return w.Control([]byte(`{"type":"page_info"}`))
+	}
+	if warn {
+		logger.Warn(
+			"browser.stream.legacy_client",
+			"tab_id",
+			tabID,
+			"missing_feature",
+			"page_info",
+			"replacement",
+			"display.features: page_info",
+		)
+	}
+	return w.Control([]byte(`{"type":"navigation"}`))
 }
 
 func (w *FrameWindow) Control(data []byte) error {
@@ -196,68 +240,60 @@ func (w *FrameWindow) OfferFrame(data []byte, allowMotion bool, now time.Time, m
 	if w.paused || version != w.version || meta == w.meta && bytes.Equal(data, w.last) {
 		return nil
 	}
-	motion := allowMotion && w.last != nil && w.meta == meta
+	motion := allowMotion && w.link.backlogged(now)
 	w.version++
 	w.meta = meta
 	w.last = bytes.Clone(data)
 	w.pending = w.last
 	w.crisp = nil
 	if motion {
-		w.stillAt = now.Add(time.Duration(spec.Limits.StillMS) * time.Millisecond)
+		w.stillAt = w.link.ack.Add(stillDelay())
 		w.crisp = w.pending
 	}
 	return nil
 }
 
-func (w *FrameWindow) limit(now time.Time) int {
-	if now.Sub(w.lastAck) > 2*time.Second {
-		w.fast = false
-		w.sampled = false
-		w.contrary = 0
-	}
-	if w.fast {
-		return spec.Limits.Fast
-	}
-	return 1
+func (w *FrameWindow) SetWideWindow(wide bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.wide = wide
+	w.wakeWriter()
 }
-
+func (w *FrameWindow) ceiling() int {
+	if w.wide {
+		return spec.Limits.Wide
+	}
+	return spec.Limits.Standard
+}
+func (w *FrameWindow) limit(now time.Time) int {
+	if len(w.sent) == 0 || now.Sub(w.sent[0].sent) < w.roundTrips.minimum(now)+100*time.Millisecond {
+		return w.ceiling()
+	}
+	return 2
+}
+func (w *FrameWindow) credit(now time.Time) bool {
+	return len(w.sent) < w.ceiling() && w.inFlight() < w.limit(now)
+}
 func (w *FrameWindow) Limit(now time.Time) int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.limit(now)
 }
-
 func (w *FrameWindow) Ack(now time.Time) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if len(w.sent) == 0 {
 		return
 	}
-	w.limit(now)
 	tx := w.sent[0]
 	w.sent = w.sent[1:]
-	w.lastAck = now
-	elapsed := now.Sub(tx.sent)
-	if tx.probe {
-		w.latency = elapsed
-		w.sampled = true
-		return
+	elapsed := max(0, now.Sub(tx.sent))
+	w.roundTrips.record(now, elapsed)
+	if !w.link.wait.IsZero() && w.credit(now) {
+		w.link.backlogged(now)
+		w.link.wait = time.Time{}
 	}
 	w.wakeWriter()
-	if !w.sampled {
-		return
-	}
-	// Subtract the probe RTT to isolate transfer time. Two consecutive
-	// measurements avoid changing the window on a single delayed ACK.
-	if (elapsed-w.latency <= 33*time.Millisecond) == w.fast {
-		w.contrary = 0
-	} else {
-		w.contrary++
-		if w.contrary >= 2 {
-			w.fast = !w.fast
-			w.contrary = 0
-		}
-	}
 }
 
 func (w *FrameWindow) inFlight() int {
@@ -273,7 +309,7 @@ func (w *FrameWindow) inFlight() int {
 func (w *FrameWindow) CanCapture(now time.Time) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return !w.closed && !w.paused && w.inFlight() < w.limit(now)
+	return !w.closed && !w.paused && w.credit(now)
 }
 
 // StillAt gives the writer its next wake deadline when motion stops.
@@ -281,7 +317,8 @@ func (w *FrameWindow) StillAt() (time.Time, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	// An ACK wakes the writer if the deadline expires without credit.
-	return w.stillAt, w.crisp != nil && w.inFlight() < w.limit(time.Now())
+	// A reduced cast has no local full frame. Wake the writer to restore the cast instead.
+	return w.stillAt, (w.crisp != nil || !w.link.late.IsZero()) && w.link.idle() && w.credit(time.Now())
 }
 
 // Next returns pending text messages followed by an optional empty binary
@@ -298,6 +335,8 @@ func (w *FrameWindow) Flush(now time.Time) ([]Message, error) {
 func (w *FrameWindow) next(now time.Time, frames bool) ([]Message, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	// Consume the idle deadline even when a dialog or a mask suspends cast negotiation.
+	w.link.backlogged(now)
 	if w.closed {
 		return nil, ErrBackpressure
 	}
@@ -307,14 +346,14 @@ func (w *FrameWindow) next(now time.Time, frames bool) ([]Message, error) {
 	}
 	w.controls = nil
 	w.controlBytes = 0
-	for range w.probes {
+	for range min(w.probes, max(0, w.ceiling()-len(w.sent))) {
 		out = w.appendProbe(out, now)
 	}
 	w.probes = 0
-	if !frames || w.paused || w.inFlight() >= w.limit(now) {
+	if !frames || w.paused || !w.credit(now) {
 		return out, nil
 	}
-	if w.crisp != nil && !now.Before(w.stillAt) {
+	if w.crisp != nil && w.link.idle() && !now.Before(w.stillAt) {
 		w.pending = w.crisp
 		w.crisp = nil
 	}
@@ -336,6 +375,8 @@ func (w *FrameWindow) next(now time.Time, frames bool) ([]Message, error) {
 			return out, err
 		}
 		data = scaled
+		// The socket cannot send the picture or its probe during the transcode.
+		now = time.Now()
 	}
 	if len(w.sent) == 0 {
 		out = w.appendProbe(out, now)
@@ -356,13 +397,21 @@ func (w *FrameWindow) appendProbe(out []Message, now time.Time) []Message {
 	return append(out, Message{Binary: true, Data: []byte{}})
 }
 
+// MotionWidth resolves the size against the full viewer target, before Chromium can shrink it.
+func MotionWidth(full, densityOne int) int {
+	if densityOne == 0 || densityOne*4 > full*3 {
+		return max(1, int(float64(full)*spec.Limits.Scale))
+	}
+	return densityOne
+}
+
 func motionJPEG(data []byte, quality, width int) ([]byte, error) {
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, ErrInvalidFrame
 	}
 	if width == 0 {
-		width = max(1, int(float64(cfg.Width)*spec.Limits.Scale))
+		width = MotionWidth(cfg.Width, 0)
 	}
 	if width >= cfg.Width {
 		return data, nil

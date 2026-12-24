@@ -225,6 +225,9 @@ func (a *mockAgent) runCommandCommand(
 	if err != nil {
 		return commandRunResult{ObservedError: err.Error()}
 	}
+	if step.LeaveRunning {
+		return commandRunResult{}
+	}
 
 	result := commandRunResult{}
 	waitResp, waitErr := a.conn.WaitForTerminalExit(ctx, acpsdk.WaitForTerminalExitRequest{

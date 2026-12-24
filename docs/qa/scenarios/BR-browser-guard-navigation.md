@@ -24,6 +24,10 @@ Integrated Browser · S10 · US-017 · IT-017
 4. Force a required timeout. Expect `browser_navigation_blocked`. Repeat with an optional timeout and confirm navigation continues.
 5. Trigger navigation, a console error, control takeover and a login request on the permitted fixture.
 6. Inspect the four observation events for correct ownership and absence of Vault values.
+   - After a denied link and a denied address, confirm that the tab shows "A rule blocked this page" without **Retry**.
+   - Reload the CompozyOS window. Confirm that the same card returns.
+   - Open two permitted pages in sequence. Select a denied link on the second page.
+   - Select **Back** once. Confirm that the second page returns and the error disappears.
 7. After each denial, navigate the original tab to a permitted page. Check for HTTP 200.
 8. Confirm each observer receives the correct workspace, tab and timestamp. Exclude query values and console text.
 
@@ -32,6 +36,11 @@ Integrated Browser · S10 · US-017 · IT-017
 11. Follow a link with a delayed title. Check the URL, title and history before the periodic refresh.
 12. Restart without resizing. Check the main URL and title. Verify Back and Forward at each history boundary.
 13. Stop a slow load. Start another load. Repeat the old Stop request and confirm the new load continues.
+   - Start a slow navigation while the previous page loads. Let the previous page finish. Confirm **Stop** remains available.
+   - Delay the first byte past the command deadline. Confirm **Stop** still cancels the request without a page error.
+   - Let the new document commit. Confirm that the next click reaches it immediately.
+   - Delay the metadata read after the document loads. Verify HTTP 504 and `effect_may_have_committed: true`.
+   - Keep one resource pending past the readiness deadline. Verify HTTP 504 and `effect_may_have_committed: true` over HTTP and UDS.
 14. Open an unreachable address with a query and fragment. Retry locally. Confirm both survive and success removes the error.
 15. Select text. Find a phrase across bold and plain text. Confirm the original selection stays intact.
 16. Find repeated text in both directions. Close Find. Confirm control and the journal did not change.
@@ -78,5 +87,15 @@ Integrated Browser · S10 · US-017 · IT-017
 50. Verify that the page still responds. Hide the window. Disconnect all viewers.
     After `idle_tab_timeout`, list the tabs. Verify that the same ID has state `dormant`.
     Check that the journal has no `close` entry for this tab.
+
+On both runtimes, compare the document User-Agent and client hints with `navigator.userAgent` and `navigator.userAgentData`.
+Verify the Chromium version and platform. Exclude Electron, the app name and HeadlessChrome.
+
+On a native page, count guard requests for one document with 500 resources on an unprotected port.
+
+1. Remove the workspace hook. Expect one document check. Add a hook in another workspace. Expect the same count.
+2. Add an optional hook in this workspace. Expect 501 checks. Repeat with a required hook.
+3. Block eight hooks. Request a protected origin and its blob URL. Verify denial before any hook returns.
+4. Change the policy. Release the hooks. Confirm that all old decisions fail.
 
 2026-12-19 · Local scope. Headless Chromium blocked the direct URL, link, form, redirect and popup. A required timeout blocked navigation. An optional timeout allowed it. No desktop hook or live login replay.

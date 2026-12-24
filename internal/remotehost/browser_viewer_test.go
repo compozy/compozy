@@ -71,7 +71,7 @@ func TestRemoteBrowserScopes(t *testing.T) {
 			t.Fatal("read grant admitted an operate ticket")
 		}
 		got, err := BindBrowserViewer(ctx, "read", local, limits, onClose)
-		if err != nil || got.MaxFPS != 15 || got.MaxQuality != 50 || got.MaxWidth != 1440 {
+		if err != nil || got.MaxFPS != 30 || got.MaxQuality != 50 || got.MaxWidth != 1440 {
 			t.Fatalf("remote viewer = %+v, error = %v", got, err)
 		}
 		snapshot.SecurityEpoch++

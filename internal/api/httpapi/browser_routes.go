@@ -25,6 +25,10 @@ func registerBrowserRoutes(api operatorRouteGroups, handlers *Handlers) {
 	r.GET("/browsers/catalog-stream", handlers.BrowserOperation("catalog-stream"))
 
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/navigate", handlers.BrowserOperation("navigate"))
+	w.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/certificate-trust",
+		handlers.BrowserOperation("certificate-trust"),
+	)
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/control", handlers.BrowserOperation("control"))
 	r.POST("/workspaces/:workspace_id/browsers/:tab_id/attach-ticket", handlers.BrowserOperation("attach-ticket"))
 	r.GET("/workspaces/:workspace_id/browsers/:tab_id/stream", handlers.StreamBrowser)

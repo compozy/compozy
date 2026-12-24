@@ -16,6 +16,7 @@ import (
 const targetAttached = "Target.attachedToTarget"
 
 type pageEvent struct {
+	LoaderID                                                                    string
 	SessionID, RequestID, FrameID, Type, Message, DefaultPrompt, ErrorText, URL string
 	Mode, ResourceType, RedirectedRequestID                                     string
 	BackendNodeID                                                               int64
@@ -30,10 +31,6 @@ type pageEvent struct {
 		URL             string
 		RemoteIPAddress string
 		Status          int
-	}
-	Args []struct {
-		Value       json.RawMessage
-		Description string
 	}
 }
 
@@ -119,21 +116,42 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 	for _, domain := range []struct {
 		method string
 		params any
-	}{{"Page.enable", nil}, {"Network.enable", networkMetadataOnly}, {"Runtime.enable", nil}} {
+	}{{"Page.enable", nil}, {"Network.enable", networkMetadataOnly}, {"Runtime.enable", nil}, {"Log.enable", nil}} {
 		if err := t.driver.Call(ctx, sid, 0, domain.method, domain.params, nil); err != nil {
 			return err
 		}
 	}
 	if sid == "" {
+		if t.snapshot().Runtime == RuntimeHeadless {
+			// Chromium refuses the certificate override until its Security domain is enabled.
+			for _, setup := range []struct {
+				method string
+				params any
+			}{
+				{"Page.setLifecycleEventsEnabled", map[string]bool{fieldEnabled: true}},
+				{"Security.enable", nil},
+				{"Security.setOverrideCertificateErrors", map[string]bool{"override": true}},
+			} {
+				if err := t.driver.Call(ctx, sid, 0, setup.method, setup.params, nil); err != nil {
+					return err
+				}
+			}
+		}
 		if err := t.installPageEvents(ctx); err != nil {
 			return err
 		}
 	}
-	return t.driver.Call(ctx, sid, 0, "Page.setInterceptFileChooserDialog", map[string]bool{"enabled": true}, nil)
+	return t.driver.Call(ctx, sid, 0, "Page.setInterceptFileChooserDialog", map[string]bool{fieldEnabled: true}, nil)
 }
 
 func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) error {
 	switch e.Method {
+	case "Page.lifecycleEvent":
+		return t.lifecycleEvent(e)
+	case "Security.certificateError":
+		return t.certificateEvent(ctx, e)
+	case "Runtime.exceptionThrown", "Log.entryAdded", "Runtime.consoleAPICalled":
+		return t.consoleEvent(e)
 	case "Page.windowOpen", "Page.frameRequestedNavigation":
 		t.handleWindowRequest(e)
 		return nil
@@ -164,7 +182,6 @@ func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) er
 		cdpTargetDetachedFromTarget,
 		cdpPageFrameNavigated,
 		cdpPageNavigatedWithinDocument,
-		"Runtime.consoleAPICalled",
 		cdpNetworkRequestWillBeSent,
 		cdpNetworkResponseReceived,
 		cdpNetworkLoadingFailed,
@@ -201,7 +218,9 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg *ServiceConfig, e CDP
 			t.blocked++
 			delete(t.requests, t.requestKeyLocked(e, p.RequestID))
 			t.mu.Unlock()
-			return t.driver.Call(ctx, sid, 0, "Page.stopLoading", nil, nil)
+			return t.withActivePage(ctx, 0, retrySameTab, func(work context.Context) error {
+				return t.driver.Call(work, sid, 0, "Page.stopLoading", nil, nil)
+			})
 		}
 	case targetAttached:
 		if p.TargetInfo.Type == targetPage && p.SessionID != "" && t.snapshot().Runtime == RuntimeHeadless {
@@ -217,21 +236,6 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg *ServiceConfig, e CDP
 			t.mu.Unlock()
 		}
 		return t.guard(ctx, p.SessionID, p.TargetInfo.Type)
-	case "Runtime.consoleAPICalled":
-		if p.Type == eventError {
-			t.observe("console_error", "", 0)
-		}
-		parts := make([]string, 0, len(p.Args))
-		for _, arg := range p.Args {
-			text := arg.Description
-			if len(arg.Value) > 0 {
-				if err := json.Unmarshal(arg.Value, &text); err != nil {
-					text = string(arg.Value)
-				}
-			}
-			parts = append(parts, text)
-		}
-		return t.logs.Append(LogEntry{Kind: logConsole, Level: p.Type, Text: strings.Join(parts, " ")})
 	}
 	t.observePageEvent(e, p)
 	return t.updatePageEvent(e, p)
@@ -249,7 +253,17 @@ func (t *liveTab) continueRequest(ctx context.Context, cfg *ServiceConfig, sid s
 	if err := t.checkNavigation(ctx, cfg, req); err != nil {
 		t.mu.Lock()
 		t.blocked++
+		main := req.TopLevel && sid == "" && p.FrameID != "" && p.FrameID == t.media.mainFrameID
+		if main {
+			t.nav.retryURL = t.values.Scrub(req.URL)
+			t.info.LoadError = &TabLoadError{Code: loadBlocked, URL: journalLocation(req.URL, t.values)}
+			t.info.Loading = false
+			t.settleLocked(t.nav.loader, true)
+		}
 		t.mu.Unlock()
+		if main {
+			t.notifyNavigation()
+		}
 		method = cdpFailRequest
 		args["errorReason"] = "BlockedByClient"
 	}
@@ -265,6 +279,9 @@ func (t *liveTab) observePageEvent(e CDPEvent, p pageEvent) {
 	switch e.Method {
 	case cdpPageFrameNavigated:
 		if sid == "" && p.Frame.ParentID == "" {
+			if t.logs != nil {
+				t.logs.newDocument()
+			}
 			t.observe("url_match", p.Frame.URL, 0)
 		}
 	case cdpPageNavigatedWithinDocument:
@@ -274,40 +291,6 @@ func (t *liveTab) observePageEvent(e CDPEvent, p pageEvent) {
 	case cdpNetworkResponseReceived:
 		if p.Response.Status >= 400 {
 			t.observe("http_error", "", p.Response.Status)
-		}
-	}
-}
-
-func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
-	if e.SessionID != "" {
-		return
-	}
-	switch e.Method {
-	case cdpPageFrameNavigated:
-		if p.Frame.ParentID == "" {
-			t.pageContext = 0
-			t.iconVersion++
-			t.info.FaviconURL = ""
-			t.nav.trackVisit(!strings.HasPrefix(p.Frame.URL, chromeErrorPrefix))
-			if t.nav.pendingVisit {
-				t.info.URL = t.values.Scrub(p.Frame.URL)
-				t.info.LoadError = nil
-				t.nav.retryURL = ""
-				t.info.Title = ""
-			}
-			t.queueMetadata()
-			t.media.mainFrameID = p.Frame.ID
-			t.media.capturedLoaderID = ""
-			t.info.PendingFileChoosers = []FileChooser{}
-			t.info.PendingDialog = nil
-		}
-	case cdpPageNavigatedWithinDocument:
-		if p.FrameID != "" && p.FrameID == t.media.mainFrameID {
-			t.info.URL = t.values.Scrub(p.URL)
-			t.nav.trackVisit(true)
-			t.info.LoadError = nil
-			t.nav.retryURL = ""
-			t.queueMetadata()
 		}
 	}
 }
@@ -340,15 +323,18 @@ func (t *liveTab) requestKeyLocked(e CDPEvent, id string) string {
 
 func (t *liveTab) startRequestLocked(sid, key string, p pageEvent) {
 	t.networkAt = time.Now()
-	entry := pendingRequest{
-		Kind:      logNetwork,
-		Method:    p.Request.Method,
-		URL:       p.Request.URL,
-		Timestamp: t.networkAt,
-	}
+	var entry pendingRequest
+	entry.Kind = logNetwork
+	entry.Method = p.Request.Method
+	entry.URL = p.Request.URL
+	entry.Timestamp = t.networkAt
 	if p.Type == resourceDocument && p.FrameID != "" {
 		entry.documentFrame = p.FrameID
 		if sid == "" && p.FrameID == t.media.mainFrameID {
+			t.nav.loader = p.LoaderID
+			if n := t.nav.attempt; n != nil && n.revision == t.info.NavigationID && !n.committed {
+				n.loader = p.LoaderID
+			}
 			t.nav.documentRequest = key
 		}
 	}
@@ -369,20 +355,37 @@ func (t *liveTab) detachFrameLocked(sid string) {
 	}
 }
 
+func (p pageEvent) restoredMainFrame(e CDPEvent) bool {
+	return e.SessionID == "" && p.Frame.ParentID == "" && p.Type == cacheRestore
+}
+
 func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	sid := e.SessionID
 	t.mu.Lock()
 	key := t.requestKeyLocked(e, p.RequestID)
 	switch e.Method {
-	case frameLoading, cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
-		defer t.notifyNavigation()
-	case frameStopped, cdpNetworkLoadingFailed:
-		if e.Method == cdpNetworkLoadingFailed && key != t.nav.documentRequest {
-			break
+	case cdpPageFrameNavigated:
+		// A cached document can return without firstPaint or frameStoppedLoading.
+		if p.restoredMainFrame(e) {
+			defer t.finishUnpainted()
 		}
 		defer t.notifyNavigation()
-		// Chromium can abort a document request when it becomes a download.
+	case frameLoading, cdpPageNavigatedWithinDocument:
+		defer t.notifyNavigation()
+	case frameStopped:
+		if t.pendingFrameStopLocked() {
+			t.mu.Unlock()
+			return nil
+		}
+		defer t.finishUnpainted()
+		defer t.notifyNavigation()
 		t.info.Loading = false
+	case cdpNetworkLoadingFailed:
+		if key == t.nav.documentRequest {
+			defer t.notifyNavigation()
+			// Chromium can abort a document request when it becomes a download.
+			t.info.Loading = false
+		}
 	}
 	defer t.mu.Unlock()
 	switch e.Method {
@@ -391,23 +394,14 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	case frameLoading:
 		t.startFrameLocked()
 	case frameStopped:
+		t.nav.awaitingStart = false
 		t.queueMetadata()
 	case cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
 		t.trackNavigationLocked(e, p)
 	case cdpNetworkRequestWillBeSent:
 		t.startRequestLocked(sid, key, p)
 	case cdpNetworkResponseReceived:
-		entry := t.requests[key]
-		entry.Kind = logNetwork
-		entry.Status = p.Response.Status
-		entry.URL = p.Response.URL
-		if p.Type == resourceDocument && p.FrameID != "" {
-			entry.documentFrame = p.FrameID
-		}
-		t.requests[key] = entry
-		if sid == "" && p.Type == resourceDocument {
-			t.status = entry.Status
-		}
+		t.receiveResponseLocked(sid, key, p)
 	case cdpNetworkLoadingFailed, "Network.loadingFinished":
 		t.networkAt = time.Now()
 		entry, ok := t.requests[key]
@@ -422,6 +416,23 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 		return t.logs.Append(entry.LogEntry)
 	}
 	return nil
+}
+
+func (t *liveTab) receiveResponseLocked(sid, key string, p pageEvent) {
+	entry := t.requests[key]
+	entry.Kind = logNetwork
+	entry.Status = p.Response.Status
+	entry.URL = p.Response.URL
+	if p.Type == resourceDocument && p.FrameID != "" {
+		entry.documentFrame = p.FrameID
+	}
+	t.requests[key] = entry
+	if sid == "" && p.Type == resourceDocument && key == t.nav.documentRequest {
+		if entry.Status == 204 {
+			t.settleLocked(p.LoaderID, true)
+		}
+		t.status = entry.Status
+	}
 }
 
 // Page errors can include URLs and script output. Log only known codes,

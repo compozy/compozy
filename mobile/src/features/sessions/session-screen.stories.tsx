@@ -37,7 +37,8 @@ import { STORY_COMPOSER, STORY_TURN } from "./composer/story-composer";
 import { sessionMenu } from "./list/session-menu";
 import { SessionScreen, type SessionScreenProps, type SessionScreenState } from "./session-screen";
 import { sessionStatus, staleStatus, type SessionSignal } from "./session-status";
-import { transcriptRows } from "./transcript/transcript-model";
+import { SessionTranscript } from "./transcript/session-transcript";
+import { transcriptRows, type TranscriptRow } from "./transcript/transcript-model";
 
 const noop = () => undefined;
 const COMPUTER = "Studio MacBook Pro";
@@ -79,7 +80,9 @@ const queued = (id: string, text: string, imageCount = 0): QueuedPrompt => ({
   actions: ["edit", "steer", "remove"],
 });
 
-type Ready = Extract<SessionScreenState, { status: "ready" }>;
+type Ready = Extract<SessionScreenState, { status: "ready" }> & {
+  rows: readonly TranscriptRow[];
+};
 /** The rows of an open session have text in the language of the gallery. */
 type StoryState = (locale: Locale) => Ready;
 
@@ -155,8 +158,11 @@ function EditableScreen({ composer: initial, ...props }: SessionScreenProps) {
   return <SessionScreen {...props} composer={editable} />;
 }
 
-interface StoryArgs extends Omit<SessionScreenProps, "header" | "asks" | "state"> {
-  state: Exclude<SessionScreenState, Ready> | StoryState;
+interface StoryArgs extends Omit<
+  SessionScreenProps,
+  "header" | "asks" | "state" | "renderTranscript"
+> {
+  state: Exclude<SessionScreenState, { status: "ready" }> | StoryState;
   title: string;
   agentName: string | null;
   /** Null before the session loads. */
@@ -166,9 +172,12 @@ interface StoryArgs extends Omit<SessionScreenProps, "header" | "asks" | "state"
 
 function StoryScreen({ title, agentName, signal, waitingOn, state, ...props }: StoryArgs) {
   const locale = useLocale();
+  const shown = typeof state === "function" ? state(locale) : state;
   const screen: SessionScreenProps = {
     ...props,
-    state: typeof state === "function" ? state(locale) : state,
+    state: shown,
+    renderTranscript: transcript =>
+      shown.status === "ready" ? <SessionTranscript {...transcript} rows={shown.rows} /> : null,
     header: {
       session: REF,
       title,

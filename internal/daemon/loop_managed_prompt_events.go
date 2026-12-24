@@ -21,7 +21,7 @@ func readManagedGoalPromptOutput(
 	entry *store.SessionInputQueueEntry,
 	result looppkg.ActionPromptResult,
 ) (string, json.RawMessage, error) {
-	events, err := reader.Events(ctx, entry.SessionID, store.EventQuery{TurnID: entry.PromptID})
+	events, err := readManagedGoalTurn(ctx, reader, entry.SessionID, entry.PromptID)
 	if err != nil {
 		return "", nil, fmt.Errorf("daemon: read managed Goal prompt events: %w", err)
 	}
@@ -97,7 +97,9 @@ func readManagedGoalCompaction(
 	entry *store.SessionInputQueueEntry,
 	result looppkg.ActionPromptResult,
 ) (*looppkg.ActionCompactionOutcome, error) {
-	rows, err := reader.Events(ctx, entry.SessionID, store.EventQuery{TurnID: entry.PromptID})
+	rows, err := reader.Events(ctx, entry.SessionID, store.EventQuery{
+		TurnID: entry.PromptID, Types: []string{acp.EventTypeCompaction},
+	})
 	if err != nil {
 		return nil, err
 	}

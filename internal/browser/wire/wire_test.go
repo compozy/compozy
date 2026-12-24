@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"image"
 	"image/jpeg"
+	"log/slog"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -18,7 +20,116 @@ func sampleJPEG(t *testing.T, width int) []byte {
 }
 
 func TestFrameWindow(t *testing.T) {
+	t.Run("Should adapt to a slower route only after the recent fast sample expires", func(t *testing.T) {
+		t.Parallel()
+		w := NewFrameWindow(nil)
+		now := time.Unix(10, 0)
+		for i := range 7 {
+			at := now.Add(time.Duration(i) * time.Second)
+			delay := 200 * time.Millisecond
+			if i == 0 {
+				delay = 20 * time.Millisecond
+			}
+			if err := w.Probe(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Flush(at); err != nil {
+				t.Fatal(err)
+			}
+			w.Ack(at.Add(delay))
+			next := at.Add(delay)
+			for j := range 2 {
+				if err := w.Offer(sampleJPEG(t, 20+j), false, next); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := w.Next(next); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := w.CanCapture(next.Add(180 * time.Millisecond)); got != (i >= 5) {
+				t.Fatalf("Second %d, credit = %t", i, got)
+			}
+			for range 3 {
+				w.Ack(next.Add(delay))
+			}
+		}
+	})
+	t.Run("Should fit an oversized JPEG in the transport window", func(t *testing.T) {
+		t.Parallel()
+		large := append(sampleJPEG(t, 64), make([]byte, spec.Limits.MaxBuffered)...)
+		data, err := FitJPEG(large, 64, 12, 85, false)
+		if err != nil || len(data) > spec.Limits.MaxBuffered {
+			t.Fatalf("Oversized frame: %d, %v", len(data), err)
+		}
+		if cfg, err := jpeg.DecodeConfig(bytes.NewReader(data)); err != nil || cfg.Width != 64 {
+			t.Fatalf("Invalid frame %v, %v", cfg, err)
+		}
+	})
+	t.Run("Should reduce quality only after a continuous wait for credit", func(t *testing.T) {
+		t.Parallel()
+		now := time.Now()
+		w := NewFrameWindow(nil)
+		w.sent = make([]transmission, 6)
+		for i := range w.sent {
+			w.sent[i].sent = now
+		}
+		w.Picture(now)
+		w.Picture(now.Add(100 * time.Millisecond))
+		if w.Backlogged(now.Add(149*time.Millisecond)) || !w.Backlogged(now.Add(150*time.Millisecond)) ||
+			!w.Backlogged(now.Add(270*time.Millisecond)) {
+			t.Fatal("Incorrect credit deadline.")
+		}
+		w.TakePicture(now.Add(270 * time.Millisecond))
+		if !w.Backlogged(now.Add(time.Second)) {
+			t.Fatal("A held ACK started the still clock.")
+		}
+		w.CastAck(now.Add(time.Second), false)
+		if w.Backlogged(now.Add(1200 * time.Millisecond)) {
+			t.Fatal("The still was not sharp.")
+		}
+		w.sent = nil
+		w.link.late = now
+		for i := range 11 {
+			at := now.Add(time.Duration(i) * 500 * time.Millisecond)
+			w.Picture(at)
+			w.TakePicture(at)
+			w.CastAck(at, false)
+		}
+		if w.Backlogged(now.Add(5 * time.Second)) {
+			t.Fatal("A blinking caret reduced quality.")
+		}
+	})
 	t.Parallel()
+	t.Run("Should send page changes per viewer and warn once for an older client", func(t *testing.T) {
+		t.Parallel()
+		var logs bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&logs, nil))
+		for _, enabled := range []bool{false, true} {
+			w := NewFrameWindow(nil)
+			w.SetPageInfo(enabled)
+			version := w.CaptureVersion()
+			want := `{"type":"navigation"}`
+			if enabled {
+				want = `{"type":"page_info"}`
+			}
+			for range 2 {
+				if err := w.PageNotice("tab", logger); err != nil {
+					t.Fatal(err)
+				}
+				out, err := w.Next(time.Now())
+				if err != nil || len(out) != 1 || string(out[0].Data) != want {
+					t.Fatalf("Page change = %+v, %v", out, err)
+				}
+			}
+			if (version == w.CaptureVersion()) != enabled {
+				t.Fatal("Unexpected page invalidation.")
+			}
+		}
+		if bytes.Count(logs.Bytes(), []byte("browser.stream.legacy_client")) != 1 ||
+			!bytes.Contains(logs.Bytes(), []byte("display.features: page_info")) {
+			t.Fatal(logs.String())
+		}
+	})
 	t.Run("Should pair metadata with the latest raster and discard stale or hidden frames", func(t *testing.T) {
 		t.Parallel()
 		w := NewFrameWindow(nil)
@@ -40,8 +151,8 @@ func TestFrameWindow(t *testing.T) {
 			t.Fatalf("unexpected frame order: %d, %v", len(out), err)
 		}
 		w.Ack(now)
-		if w.CanCapture(now) {
-			t.Fatal("probe ACK granted frame credit")
+		if w.inFlight() != 1 {
+			t.Fatal("probe ACK released the JPEG")
 		}
 		w.Ack(now)
 		if err := w.OfferFrame(sampleJPEG(t, 26), true, now, meta, w.CaptureVersion()); err != nil {
@@ -92,7 +203,7 @@ func TestFrameWindow(t *testing.T) {
 		if err := w.OfferFrame(first, true, now, FrameMeta{}, version); err != nil {
 			t.Fatal(err)
 		}
-		if !w.NeedsFrame() || w.CanCapture(now) {
+		if !w.NeedsFrame() || w.inFlight() != 1 {
 			t.Fatal("A stale frame survived navigation or the writer received extra credit.")
 		}
 		w.Ack(now)
@@ -109,52 +220,104 @@ func TestFrameWindow(t *testing.T) {
 			t.Fatal("The new page did not receive its first full-resolution frame.")
 		}
 	})
-	t.Run("Should measure transfer time and bound outstanding frames", func(t *testing.T) {
+	t.Run("Should use the minimum round trip and count probes in both windows", func(t *testing.T) {
 		t.Parallel()
-		w := NewFrameWindow(func() { t.Error("socket closed") })
-		now := time.Unix(0, 0)
-		width := 20
-		send := func(want int) {
-			t.Helper()
-			width++
-			if err := w.Offer(sampleJPEG(t, width), false, now); err != nil {
+		for _, wide := range []bool{false, true} {
+			w := NewFrameWindow(nil)
+			w.SetWideWindow(wide)
+			now := time.Now()
+			if err := w.Probe(); err != nil {
 				t.Fatal(err)
 			}
-			out, err := w.Next(now)
-			if err != nil || len(out) != want {
-				t.Fatalf("frames = %d, error = %v", len(out), err)
+			if _, err := w.Flush(now); err != nil {
+				t.Fatal(err)
 			}
-			if want == 2 && (!out[0].Binary || len(out[0].Data) > 0) {
-				t.Fatal("missing RTT probe")
+			now = now.Add(120 * time.Millisecond)
+			w.Ack(now)
+			for i := range 5 {
+				at := now.Add(time.Duration(i) * time.Second / 30)
+				if !w.CanCapture(at) {
+					t.Fatalf("No credit for frame %d", i)
+				}
+				if err := w.Offer(sampleJPEG(t, 20+i), false, at); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := w.Next(at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if w.CanCapture(now.Add(221 * time.Millisecond)) {
+				t.Fatal("The window exceeded the RTT allowance.")
+			}
+			for range 20 {
+				if err := w.Probe(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := w.Flush(now); err != nil {
+				t.Fatal(err)
+			}
+			want := 6
+			if wide {
+				want = 16
+			}
+			if len(w.sent) != want || w.inFlight() != 5 {
+				t.Fatalf("Unexpected transmissions: %d", len(w.sent))
+			}
+			for range want {
+				w.Ack(now.Add(300 * time.Millisecond))
+			}
+			if w.Limit(now.Add(time.Minute)) < 2 {
+				t.Fatal("Lost the minimum window.")
 			}
 		}
-		for range 2 {
-			send(2)
-			send(0)
-			w.Ack(now.Add(10 * time.Millisecond))
-			w.Ack(now.Add(20 * time.Millisecond))
-			now = now.Add(30 * time.Millisecond)
+	})
+	t.Run("Should preserve JPEG bytes at or below the requested motion width", func(t *testing.T) {
+		t.Parallel()
+		for _, width := range []int{12, 11} {
+			data := sampleJPEG(t, width)
+			got, err := motionJPEG(data, 60, 12)
+			if err != nil || !bytes.Equal(got, data) {
+				t.Fatalf("Changed a %d-pixel motion picture, err=%v", width, err)
+			}
 		}
-		if w.Limit(now) != 6 {
-			t.Fatal("fast window unavailable")
+		if MotionWidth(24, 24) != 12 || MotionWidth(24, 18) != 18 {
+			t.Fatal("The motion width did not use the full viewer size.")
 		}
-		send(2)
-		for range 5 {
-			send(1)
-		}
-		send(0)
-		w.Ack(now.Add(time.Millisecond))
-		w.Ack(now.Add(80 * time.Millisecond))
-		w.Ack(now.Add(90 * time.Millisecond))
-		if w.Limit(now.Add(95*time.Millisecond)) != 1 {
-			t.Fatal("slow window unavailable")
-		}
+	})
+	t.Run("Should exclude local reduction time from the network window", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			w := NewFrameWindow(nil)
+			start := time.Now()
+			w.link.late = start
+			w.roundTrips.record(start, 120*time.Millisecond)
+			for i := range 2 {
+				if err := w.Offer(sampleJPEG(t, 24+2*i), true, start); err != nil {
+					t.Fatal(err)
+				}
+				// The writer started this capture before the reduced JPEG was ready.
+				time.Sleep(80 * time.Millisecond)
+				if _, err := w.Next(start); err != nil {
+					t.Fatal(err)
+				}
+				start = time.Now()
+			}
+			if w.inFlight() != 2 || !w.CanCapture(start.Add(70*time.Millisecond)) {
+				t.Fatal("Local work closed the window before the round trip allowance expired.")
+			}
+			if w.CanCapture(start.Add(141 * time.Millisecond)) {
+				t.Fatal("The window ignored the oldest transmission.")
+			}
+		})
 	})
 	t.Run("Should shed stale frames and retain the latest control and crisp still", func(t *testing.T) {
 		t.Parallel()
 		w := NewFrameWindow(func() { t.Error("socket closed") })
 		now := time.Unix(10, 0)
 		data := sampleJPEG(t, 24)
+		w.link.late = now
+		w.CastAck(now, false)
 		if err := w.Offer(sampleJPEG(t, 12), false, now); err != nil {
 			t.Fatal(err)
 		}
@@ -201,11 +364,11 @@ func TestFrameWindow(t *testing.T) {
 		expect := func(elapsed time.Duration, width int) {
 			t.Helper()
 			out, err := w.Next(now.Add(elapsed))
-			if err != nil || width == 0 && len(out) != 0 || width != 0 && len(out) != 2 {
+			if err != nil || width == 0 && len(out) != 0 || width != 0 && len(out) == 0 {
 				t.Fatalf("at %s: %d messages, %v", elapsed, len(out), err)
 			}
 			if width > 0 {
-				cfg, err := jpeg.DecodeConfig(bytes.NewReader(out[1].Data))
+				cfg, err := jpeg.DecodeConfig(bytes.NewReader(out[len(out)-1].Data))
 				if err != nil || cfg.Width != width {
 					t.Fatalf("at %s: width = %d, want %d, %v", elapsed, cfg.Width, width, err)
 				}
@@ -217,13 +380,15 @@ func TestFrameWindow(t *testing.T) {
 		w.Ack(now)
 		offer(first, 50*time.Millisecond)
 		expect(50*time.Millisecond, 0)
+		w.link.late = now
+		w.CastAck(now.Add(100*time.Millisecond), false)
 		offer(changed, 100*time.Millisecond)
 		expect(100*time.Millisecond, 12)
 		offer(changed, 250*time.Millisecond)
-		expect(300*time.Millisecond, 0)
+		expect(300*time.Millisecond, 24)
 		w.Ack(now.Add(310 * time.Millisecond))
 		w.Ack(now.Add(310 * time.Millisecond))
-		expect(310*time.Millisecond, 24)
+		expect(310*time.Millisecond, 0)
 		w.Ack(now.Add(320 * time.Millisecond))
 		w.Ack(now.Add(320 * time.Millisecond))
 		offer(changed, time.Second)

@@ -244,10 +244,11 @@ func (state *ViewportState) fitBox(info *TabSnapshot, viewer *Viewer, resized bo
 		viewer.display.CSSWidth < 100 || viewer.display.CSSHeight < 100 {
 		return state.box, current
 	}
+	// A surface wider or taller than the pane forces a resize on every picture.
 	box := Viewport{
 		Mode:   viewportFill,
-		Width:  min(4096, int(math.Round(viewer.display.CSSWidth))),
-		Height: min(4096, int(math.Round(viewer.display.CSSHeight))),
+		Width:  min(4096, int(math.Floor(viewer.display.CSSWidth))),
+		Height: min(4096, int(math.Floor(viewer.display.CSSHeight))),
 	}
 	return box, zoomViewport(box, info.Zoom)
 }

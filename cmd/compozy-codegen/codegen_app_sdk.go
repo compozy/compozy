@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -35,7 +37,7 @@ func generateSDKTypeScript(ctx context.Context, document []byte) (files map[stri
 		}
 	}()
 	input := filepath.Join(staged, "openapi.json")
-	if err := os.WriteFile(input, document, 0o600); err != nil {
+	if err := writeSDKDocument(input, document); err != nil {
 		return nil, fmt.Errorf("stage TypeScript OpenAPI document: %w", err)
 	}
 	output := filepath.Join(staged, "generated")
@@ -53,12 +55,60 @@ func generateSDKTypeScript(ctx context.Context, document []byte) (files map[stri
 	return snapshot.files, nil
 }
 
-func checkSDKTypeScript(ctx context.Context, openapiPath string) error {
+// The operator can submit HTTP credentials. Apps cannot.
+func writeSDKDocument(path string, document []byte) error {
+	var spec struct {
+		Components struct {
+			Schemas map[string]json.RawMessage `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(document, &spec); err != nil {
+		return err
+	}
+	if raw := spec.Components.Schemas["DialogResponse"]; raw != nil {
+		var schema map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &schema); err != nil {
+			return err
+		}
+		var properties map[string]json.RawMessage
+		if err := json.Unmarshal(schema["properties"], &properties); err != nil {
+			return err
+		}
+		delete(properties, "username")
+		delete(properties, "password")
+		filtered, err := json.Marshal(properties)
+		if err != nil {
+			return err
+		}
+		document = bytes.Replace(document, raw, bytes.Replace(raw, schema["properties"], filtered, 1), 1)
+	}
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	return errors.Join(root.WriteFile(filepath.Base(path), document, 0o600), root.Close())
+}
+
+func checkSDKTypeScript(ctx context.Context, openapiPath string) (err error) {
+	document, err := os.ReadFile(openapiPath)
+	if err != nil {
+		return err
+	}
+	staged, err := os.MkdirTemp("", "compozy-app-sdk-")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(staged)) }()
+	input := filepath.Join(staged, "openapi.json")
+	if err := writeSDKDocument(input, document); err != nil {
+		return err
+	}
+
 	config, err := sdkTypeScriptConfigPath()
 	if err != nil {
 		return err
 	}
-	types, sdk := sdkTypeScriptArtifacts(openapiPath, sdkTypeScriptPathFor(openapiPath), config)
+	types, sdk := sdkTypeScriptArtifacts(input, sdkTypeScriptPathFor(openapiPath), config)
 	if err := openapits.Check(ctx, types); err != nil {
 		return sdkTypeScriptCheckError(err)
 	}

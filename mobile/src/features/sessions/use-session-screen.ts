@@ -1,7 +1,14 @@
 import * as m from "@compozy/i18n/messages/mobile_session";
 import { useLocale } from "@compozy/i18n/react";
 import * as Crypto from "expo-crypto";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  createElement,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { useDataSource } from "@/data/data-source-context";
 import type { SessionRef } from "@/data/sessions";
@@ -12,9 +19,12 @@ import { shareOpenSession } from "./details/open-sessions";
 import { forkSource } from "./details/session-details-model";
 import { useOpenSessionActions } from "./details/use-open-session-actions";
 import { useForkSession } from "./list/use-fork-session";
+import { openSessionViewReader } from "./open-session-view";
+import type { SessionScreenProps } from "./session-screen";
 import { sessionScreenModel } from "./session-screen-state";
 import { projectName, sessionStatus, sessionTitle, staleStatus } from "./session-status";
 import { SessionStore } from "./session-store";
+import { LiveTranscript } from "./transcript/live-transcript";
 
 const createId = () => Crypto.randomUUID();
 
@@ -28,7 +38,8 @@ export function useSessionScreen(
   const [store] = useState(
     () => new SessionStore(ref, { api: sessions, storage, createId, discardImage })
   );
-  const session = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const [readView] = useState(() => openSessionViewReader(store.getSnapshot));
+  const session = useSyncExternalStore(store.subscribe, readView);
   const [retrying, setRetrying] = useState(false);
   const fork = useForkSession();
   const { computerId, workspaceId, sessionId } = ref;
@@ -46,12 +57,9 @@ export function useSessionScreen(
     summary,
     onClosed,
   });
-  const model = useMemo(
-    () => sessionScreenModel(session, locale, computerName),
-    [computerName, locale, session]
-  );
+  const model = useMemo(() => sessionScreenModel(session), [session]);
   // The draft lives in this hook, so it stays while a request takes the place of the composer.
-  const composer = useSessionComposer({ session: ref, store, snapshot: session, computerName });
+  const composer = useSessionComposer({ session: ref, store, view: session, computerName });
 
   const canFork = verbs.some(group => group.some(({ action }) => action === "fork"));
 
@@ -64,6 +72,9 @@ export function useSessionScreen(
     (messageId: string) => void fork({ computerId, workspaceId, sessionId }, { messageId }),
     [computerId, fork, sessionId, workspaceId]
   );
+
+  const renderTranscript: SessionScreenProps["renderTranscript"] = props =>
+    createElement(LiveTranscript, { ...props, store, computerName });
 
   return {
     /** Null while there is no session to act on. */
@@ -93,6 +104,7 @@ export function useSessionScreen(
       onLoadOlder: () => void store.loadOlder(),
       onRetryPrompt: store.retryPrompt,
       loadAttachment: store.loadAttachment,
+      renderTranscript,
       asks: {
         session: ref,
         computerName,

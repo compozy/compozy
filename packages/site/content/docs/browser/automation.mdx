@@ -66,10 +66,24 @@ compozy browser get "$TAB_ID" -o json
 
 CLI calls with `COMPOZY_SESSION_ID` retain the agent's identity. Operator-only commands return `browser_operator_only` for these calls.
 
+The Browser accepts input when Chromium commits the document. The readiness setting controls when the command returns.
+A new navigation replaces an unfinished request. The previous command returns the current URL.
+An HTTP 204 response or a download keeps the current page.
+
+Stream clients can send `page_info` in `display.features` after the server offers `client_features`.
+In v0.8.18, older clients receive `navigation` for page changes. This fallback ends in v0.8.19.
+
+Persistent tabs keep up to 50 history entries and 64 KiB around the current entry.
+A tab saves its scroll position before sleep or a clean shutdown. After a crash, the page can start at the top.
+Back and Forward open saved addresses with GET. On streamed pages, scripts can access only the live part of the history.
+Incognito tabs close at the idle limit.
+
 ## Choose the account for an agent
 
 Omit `browser_profile` and `runtime` in `compozy__browser_open` for the usual account.
 Agent opens run headless, even with `reveal: true`.
+The HTTP User-Agent and `navigator.userAgent` report the running Chromium version.
+Client hints identify Chromium and the host platform. Browser leaves `navigator.webdriver` unchanged.
 The same rule applies to new opens by extensions, apps and the system.
 
 - With the local desktop app connected or running `default`, the first such persistent open creates **Agents** (`compozy_agents`).
@@ -163,7 +177,33 @@ Respect an operator close with reason `closed_by_user`. An ineligible tab return
 Use `control_available: true` as the only condition in `compozy__browser_wait`. The wait does not reserve control.
 Obtain a new snapshot after the wait or after a tab wakes. Previous references can expire.
 
+## Inspect a failed action
+
+For `browser_stale_ref` with `cause: "target_covered"`, read `cover.role`, `cover.name` and `cover.ref`.
+Use the reference to act on the cover. A removed target has no cover.
+A script error in `evaluate` includes the exception text, line and column.
+
+For `press`, supply one character or a key name.
+Use `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `Insert`, `Shift`, `Control`, `Alt`, `Meta` or `F1` through `F24`.
+Other names still reach the page with a `warning`. The next release rejects them.
+
+Uncaught exceptions, rejected promises and browser errors trigger `console_error` and `browser.console_error`.
+Console logs include the source and available script position. The stack contains at most ten frames and 2 KiB.
+The Browser combines duplicate errors in one document for one second. Failed resource requests stay in the network log.
+
+## Send input to a native page
+
+Browser waits for a two-second pause when you type elsewhere in the desktop app.
+If `browser_operator_typing` has `effect_may_have_committed: false`, retry after the pause.
+If the flag is true, inspect the page before you repeat the action.
+A five-second input limit can also stop an action with `browser_timeout`.
+
 ## Handle a dialog or popup
+
+Only the operator can answer HTTP sign-in requests.
+Use the current `dialog_id` and `document_gen` with `dialog.username` and `dialog.password` over HTTP or UDS.
+After **Leave**, `leave: "continued"` means navigation continues.
+For `leave: "repeat_action"`, repeat the original gesture within 30 seconds. Do not reconstruct a form submission from its URL.
 
 Check `ActResult.human_action_required` after each `compozy__browser_act` call, even when `ok` is true.
 If the flag is true, stop input and ask the operator to resolve the dialog or popup.
@@ -346,3 +386,22 @@ An app token cannot request login, change control or evaluate JavaScript.
 
 An app can update, close or reopen only its own tabs. The token identity determines which tabs belong to the app.
 App tokens cannot read the aggregate list, the catalog stream or sign-in requests.
+
+## Local servers and certificates
+
+A refused loopback connection starts a ten-minute wait. The tab checks the port each second and retries when the server accepts connections.
+The `Waiting` line in `compozy browser get <tab-id>` shows the address and local start time.
+Use `-o json` to read `waiting_for_server.address` and `waiting_for_server.since`.
+Select **Stop** to cancel the wait. A new navigation, sleep or closure also ends it.
+
+For a certificate failure, compare `load_error.certificate.fingerprint` with the SHA-256 fingerprint from the server owner.
+Only the operator can accept the current challenge.
+
+```sh
+compozy browser trust-certificate <tab-id> --challenge <challenge-id>
+```
+
+A streamed page supports only localhost, its subdomains, 127.0.0.0/8 and ::1.
+The daemon reads the certificate over a separate loopback connection. It cannot prove that Chromium saw the same certificate.
+A native page uses the desktop app's certificate. The exception applies only to this profile, browser profile, origin, fingerprint and error.
+Clear the browser profile to remove its exceptions. Close an Incognito tab to remove its exceptions.

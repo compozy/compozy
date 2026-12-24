@@ -63,6 +63,7 @@ func (s *HostedService) bindLaunch(
 		runID:           launch.runID,
 		generation:      launch.generation,
 		runTrace:        launch.runTrace,
+		runStarts:       new(changeSignal),
 	}
 	s.binds[bindID] = record
 	return record.clone(), nil

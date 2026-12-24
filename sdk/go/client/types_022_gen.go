@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// QueryHit is a daemon API value.
+type QueryHit struct {
+	Query     string    `json:"query"`
+	CommandID CommandID `json:"command_id"`
+	Weight    float64   `json:"weight"`
+}
+
 // QuietWarning is a daemon API value.
 type QuietWarning struct {
 	QuietSince time.Time  `json:"quiet_since"`
@@ -440,9 +447,4 @@ type ResolveSessionComponentRequest struct {
 	NodePath   string          `json:"node_path"`
 	Component  string          `json:"component"`
 	Props      json.RawMessage `json:"props"`
-}
-
-// ResolveSessionComponentResponse is a daemon API value.
-type ResolveSessionComponentResponse struct {
-	Record SessionComponentRecord `json:"record"`
 }

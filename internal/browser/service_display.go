@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -134,6 +135,9 @@ func (t *liveTab) applyTheme(ctx context.Context, epoch uint64, scheme string) e
 }
 
 func (t *liveTab) displayScale(v Viewport, zoom float64) float64 {
+	if d, ok := t.driver.(interface{ RenderDensity() int }); ok {
+		return pageScale(v, zoom, float64(d.RenderDensity()))
+	}
 	var densities []float64
 	for _, viewer := range t.hub.Viewers() {
 		if viewer.mode == AttachOperate {
@@ -159,7 +163,7 @@ func (t *liveTab) applyMetrics(ctx context.Context, epoch uint64, v Viewport, sc
 			"",
 			epoch,
 			"Emulation.setTouchEmulationEnabled",
-			map[string]bool{"enabled": device.touch},
+			map[string]bool{fieldEnabled: device.touch},
 			nil,
 		); err != nil {
 			return err
@@ -193,7 +197,7 @@ func (t *liveTab) publishDisplay(ctx context.Context, box, page Viewport, zoom, 
 		return err
 	}
 	if advance {
-		state.revision++
+		state.advance()
 	}
 	state.deferred.metrics, state.deferred.touch = false, false
 	state.box, state.current = box, page
@@ -285,16 +289,21 @@ func (s *Stream) handleDisplay(ctx context.Context, raw []byte) error {
 	// The client invalidates its painted frame before each display request.
 	// Even a rejected request needs a fresh frame at the last accepted settings.
 	defer s.resetCapture()
-	var next displayRequest
+	var next struct {
+		displayRequest
+		Features []string `json:"features"`
+	}
 	if err := json.Unmarshal(raw, &next); err != nil || !next.valid() {
 		return s.sendViewerError(ErrorCodeInvalidRequest, "The browser display settings are invalid.")
 	}
+	s.window.SetWideWindow(slices.Contains(next.Features, "wide_window"))
+	s.window.SetPageInfo(slices.Contains(next.Features, "page_info"))
 	if s.remote {
 		next.DPR = min(next.DPR, 2)
 	} else {
 		next.DPR = min(next.DPR, 3)
 	}
-	if err := s.setDisplay(ctx, next); err != nil {
+	if err := s.setDisplay(ctx, next.displayRequest); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

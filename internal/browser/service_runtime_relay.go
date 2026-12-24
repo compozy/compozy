@@ -98,6 +98,7 @@ func (m *Manager) ServeDesktopRelay(ctx context.Context, a Actor, ticket string,
 	}
 	replace, ok := ctx.Value(relayReplacement{}).(bool)
 	return cfg.Desktop.Serve(ctx, DesktopConnection{
+		Guard:        m.cfg.Guard,
 		Capabilities: t.capabilities,
 		OperatorID:   a.ID, Restore: func(ctx context.Context) { m.restoreDesktop(ctx, a) },
 		ProfileID: t.profile, ClientID: t.client, ProductWCID: t.product, Replace: ok && replace,
@@ -146,6 +147,7 @@ func (m *Manager) desktopCapturedDocument(t *liveTab) func(string) bool {
 
 func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 	return DesktopTab{
+		Restores:    t.nav.history.restoring != nil,
 		Incarnation: t.incarnation,
 		Activity:    t.desktopActivity,
 		ProfileID:   p.ProfileID,
@@ -168,6 +170,11 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 				return nil
 			}
 			return t.nativeViewerSize(ctx, w, h)
+		},
+		CertificateError: func(e DesktopCertificate) {
+			if m.currentPage(t) {
+				t.desktopCertificate(e)
+			}
 		},
 		LoadFailed: func(raw string, code int) {
 			if m.currentPage(t) {
@@ -265,8 +272,12 @@ func (c *SessionControl) visibleDesktop() (Actor, bool) {
 // The caller owns the current tab. desktopDetachedLocked releases Manager.mu.
 func (m *Manager) desktopDetachedLocked(ctx context.Context, t *liveTab) error {
 	operator, visible := t.control.visibleDesktop()
-	info, failed := t.restoreState()
+	t.mu.Lock()
+	info, failed := t.restoreStateLocked()
+	position := t.positionLocked()
+	t.mu.Unlock()
 	req := OpenRequest{fromPage: t.incarnation,
+		position:       position,
 		placement:      placementOf(t.anchor, &info),
 		BrowserProfile: info.BrowserProfile,
 		URL:            info.URL,
@@ -343,9 +354,10 @@ func (m *Manager) restoreDesktop(ctx context.Context, operator Actor) {
 // Page.navigate reports the corresponding names.
 var desktopNetworkErrors = map[int]string{
 	-3:   "net::ERR_ABORTED",
+	-20:  loadBlocked,
 	-7:   "net::ERR_TIMED_OUT",
 	-101: "net::ERR_CONNECTION_RESET",
-	-102: "net::ERR_CONNECTION_REFUSED",
+	-102: loadConnectionRefused,
 	-105: "net::ERR_NAME_NOT_RESOLVED",
 	-106: "net::ERR_INTERNET_DISCONNECTED",
 	-107: "net::ERR_SSL_PROTOCOL_ERROR",
@@ -368,7 +380,7 @@ func (t *liveTab) desktopLoadFailed(raw string, code int) {
 		return
 	}
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+	if err != nil || (u.Scheme != schemeHTTPS && u.Scheme != "http") || u.Host == "" {
 		return
 	}
 	safe := t.values.Scrub(raw)

@@ -46,7 +46,10 @@ const guestFailures = {
   attach: m.browser_could_not_attach_the_desktop_tab,
 };
 
-function useDesktopGuest(bridge: BrowserDesktopBridge, tab: ElectronBrowserHostProps["tab"]) {
+function useDesktopGuest(
+  bridge: BrowserDesktopBridge,
+  { tab, covered }: Pick<ElectronBrowserHostProps, "tab" | "covered">
+) {
   const locale = useLocale();
   const host = useRef<HTMLDivElement>(null);
   const id = tab.tab_id;
@@ -63,8 +66,9 @@ function useDesktopGuest(bridge: BrowserDesktopBridge, tab: ElectronBrowserHostP
         ready: !tab.control.draining,
         preview: width && height ? { width, height } : undefined,
         zoom: tab.zoom ?? 1,
+        covered,
       });
-  }, [bridge, id, tab.control.draining, width, height, tab.zoom]);
+  }, [bridge, id, tab.control.draining, width, height, tab.zoom, covered]);
   return {
     host,
     failure: failure ? guestFailures[failure]({}, { locale }) : undefined,
@@ -77,13 +81,14 @@ export function useDesktopPage({
   scope,
   visible = true,
   tab,
+  covered,
   interactive,
   annotationSessionId,
   onPick,
   onDevTools,
   onPopup,
 }: ElectronBrowserHostProps & { bridge: BrowserDesktopBridge }) {
-  const guest = useDesktopGuest(bridge, tab);
+  const guest = useDesktopGuest(bridge, { tab, covered });
   const locked = !acceptsDesktopInput(tab, interactive, annotationSessionId);
   const id = tab.tab_id;
   const client = useQueryClient();

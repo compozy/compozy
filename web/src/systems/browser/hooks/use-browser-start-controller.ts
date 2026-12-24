@@ -33,7 +33,8 @@ export function useStartController(props: BrowserWindowAppProps & { visible?: bo
   const closeFailure = useBrowserCloseFailure(
     props,
     home,
-    props.visible !== false && !props.readOnly
+    props.visible !== false && !props.readOnly,
+    props.onOpenTab
   );
   const profiles = useBrowserProfiles(props, !props.readOnly);
   const servers = useBrowserDevServers(props, !props.readOnly);
@@ -113,7 +114,10 @@ export function useStartController(props: BrowserWindowAppProps & { visible?: bo
   function close(ids: string[]) {
     if (props.readOnly) return;
     const closing = new Set(ids);
-    closeTabs(tabs.tabs.filter(tab => closing.has(tab.tab_id)));
+    closeTabs(
+      tabs.tabs.filter(tab => closing.has(tab.tab_id)),
+      props.onOpenTab
+    );
     if (tabs.open.isError) tabs.open.reset();
   }
   return {

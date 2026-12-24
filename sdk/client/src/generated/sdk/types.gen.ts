@@ -221,12 +221,14 @@ export type ActResult = {
   epoch: number;
   error_code?: string;
   human_action_required?: boolean;
+  leave?: "continued" | "repeat_action";
   ok: boolean;
   outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
   popup_tab_id?: string;
   tab_id: string;
   title: string;
   url: string;
+  warning?: string;
 };
 
 export type Action = {
@@ -1629,6 +1631,7 @@ export type BrowserError = {
   cause?: string;
   clear_result?: BrowserClearedProfile | null;
   code: string;
+  cover?: TargetCover | null;
   effect_may_have_committed?: boolean | null;
   held_by?: string;
   limit?: number;
@@ -1784,6 +1787,15 @@ export type CatalogMeta = {
   category?: string;
   keywords?: Array<string>;
   use_when?: string;
+};
+
+export type CertificateDetails = {
+  challenge_id?: string;
+  expires_at: string;
+  fingerprint: string;
+  issuer: string;
+  subject: string;
+  trustable: boolean;
 };
 
 export type ChainLocation = {
@@ -5506,13 +5518,17 @@ export type LocalComputer = {
 };
 
 export type LogEntry = {
+  column?: number;
   duration_ms?: number;
   error_text?: string;
   failed?: boolean;
   kind: string;
   level?: string;
+  line?: number;
   method?: string;
   seq: number;
+  source?: string;
+  stack?: string;
   status?: number;
   text?: string;
   timestamp: string;
@@ -9972,6 +9988,11 @@ export type Server = {
   transport: string;
 };
 
+export type ServerWait = {
+  address: string;
+  since: string;
+};
+
 export type SessionActivityHealthPayload = {
   current_tool?: string;
   deadline_at?: string | null;
@@ -13926,6 +13947,22 @@ export type StopWhenSpec =
       on_eval_error?: "fail" | "exit";
     };
 
+export type StreamStats = {
+  backlogged: boolean;
+  capture_p95_ms: number;
+  density: number;
+  fps: number;
+  frames_dropped: number;
+  frames_sent: number;
+  height: number;
+  input_p95_ms: number;
+  max_fps: number;
+  screenshots: number;
+  send_p95_ms: number;
+  viewers: number;
+  width: number;
+};
+
 export type StuckLoopExecutionPayload = {
   age_ms: number;
   execution_id: string;
@@ -14114,6 +14151,7 @@ export type TabLife = {
 };
 
 export type TabLoadError = {
+  certificate?: CertificateDetails | null;
   /**
    * Both browser runtimes report the same network codes. Other failures use load_failed.
    */
@@ -14129,6 +14167,7 @@ export type TabLoadError = {
     | "net::ERR_CERT_DATE_INVALID"
     | "net::ERR_CERT_AUTHORITY_INVALID"
     | "net::ERR_TOO_MANY_REDIRECTS"
+    | "net::ERR_BLOCKED_BY_CLIENT"
     | "net::ERR_ABORTED"
     | "load_failed";
   retry_url?: string;
@@ -14193,6 +14232,7 @@ export type TabSnapshot = {
     | "runtime_switch";
   scale?: number;
   state?: "ready" | "attaching" | "switching" | "closing" | "dormant" | "closed";
+  stream?: StreamStats | null;
   tab_id: string;
   title: string;
   url: string;
@@ -14200,6 +14240,7 @@ export type TabSnapshot = {
   vault_tainted: boolean;
   viewer?: TabViewer | null;
   viewport: Viewport;
+  waiting_for_server?: ServerWait | null;
   workspace_id?: string;
   zoom?: number;
 };
@@ -14208,6 +14249,12 @@ export type TabViewer = {
   can_close: boolean;
   can_drive: boolean;
   driving: boolean;
+};
+
+export type TargetCover = {
+  name: string;
+  ref?: string;
+  role: string;
 };
 
 export type TerminalActivityPayload = {
@@ -15570,6 +15617,17 @@ export type TriggerResponse = {
 export type TriggersResponse = {
   page: CountedCursorPagePayload;
   triggers: Array<TriggerPayload>;
+};
+
+export type TrustCertificateRequest = {
+  challenge_id: string;
+};
+
+export type TrustedCertificate = {
+  error_code: string;
+  fingerprint: string;
+  origin: string;
+  tab_id: string;
 };
 
 export type TurnHistoryPayload = {
@@ -43756,7 +43814,7 @@ export type BrowserActErrors = {
    */
   404: BrowserError;
   /**
-   * Conflict. A stale prompt returns browser_stale_ref.
+   * Conflict. A stale prompt returns browser_stale_ref. Operator input can cause browser_operator_typing.
    */
   409: BrowserError;
   /**
@@ -44175,6 +44233,82 @@ export type BrowserAttachTicketResponses = {
 
 export type BrowserAttachTicketResponse =
   BrowserAttachTicketResponses[keyof BrowserAttachTicketResponses];
+
+export type BrowserTrustCertificateData = {
+  /**
+   * JSON request body
+   */
+  body: TrustCertificateRequest;
+  path: {
+    /**
+     * Browser resource identifier
+     */
+    workspace_id: string;
+    /**
+     * Browser resource identifier
+     */
+    tab_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust";
+};
+
+export type BrowserTrustCertificateErrors = {
+  /**
+   * Browser operation failed
+   */
+  400: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  403: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  404: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  409: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  413: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  422: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  500: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  503: BrowserError;
+  /**
+   * Browser operation failed
+   */
+  504: BrowserError;
+};
+
+export type BrowserTrustCertificateError =
+  BrowserTrustCertificateErrors[keyof BrowserTrustCertificateErrors];
+
+export type BrowserTrustCertificateResponses = {
+  /**
+   * OK
+   */
+  200: TrustedCertificate;
+};
+
+export type BrowserTrustCertificateResponse =
+  BrowserTrustCertificateResponses[keyof BrowserTrustCertificateResponses];
 
 export type BrowserControlData = {
   /**

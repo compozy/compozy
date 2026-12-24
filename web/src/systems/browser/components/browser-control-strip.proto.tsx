@@ -1,6 +1,7 @@
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
 import { Surface } from "@compozy/ui";
-import { stripFixtures, fixtureAction } from "../mocks/browser-window-fixtures";
+import { chipFixtures, stripFixtures, fixtureAction } from "../mocks/browser-window-fixtures";
+import { BrowserControlChip } from "./browser-control-chip";
 import { BrowserControlLayer } from "./browser-control-layer";
 import { BrowserControlStrip } from "./browser-control-strip";
 export const meta = definePrototype({
@@ -17,8 +18,8 @@ export const meta = definePrototype({
     { id: "login", label: "A subagent asks for a sign-in" },
     { id: "devtools", label: "DevTools is open" },
     { id: "viewer", label: "Read-only viewer" },
+    { id: "other-person", label: "Another person has control" },
     { id: "transfer", label: "Control moves" },
-    { id: "idle", label: "No agent used the page" },
   ],
 });
 export default function Prototype({ state }: PrototypeProps) {
@@ -32,12 +33,18 @@ export default function Prototype({ state }: PrototypeProps) {
         />
       </Surface>
     );
+  if (state === "login" || state === "devtools")
+    return (
+      <BrowserControlStrip
+        {...stripFixtures[state]}
+        agent="Checkout reviewer"
+        onAction={fixtureAction}
+        onCancel={fixtureAction}
+      />
+    );
   return (
-    <BrowserControlStrip
-      {...(stripFixtures[state as keyof typeof stripFixtures] ?? stripFixtures.idle)}
-      agent="Checkout reviewer"
-      onAction={fixtureAction}
-      onCancel={fixtureAction}
-    />
+    <div className="@container/browser-bar flex h-10 w-full items-center px-3">
+      <BrowserControlChip chip={chipFixtures[state as keyof typeof chipFixtures]} />
+    </div>
   );
 }
