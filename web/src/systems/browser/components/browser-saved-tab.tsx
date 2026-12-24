@@ -109,7 +109,6 @@ function SleepingTab({
   pending: boolean;
   onWake: () => void;
 }) {
-  const locale = useLocale();
   const shown = app.visible !== false && !app.readOnly;
   // How closely the operator looks at the page: not at all, on screen, or in the focused window.
   const attention = shown ? 1 + Number(Boolean(app.focused)) : 0;
@@ -125,18 +124,7 @@ function SleepingTab({
   useTopbarSlot({ toolbar: <InactivePageBar tab={tab} /> });
   const stage = useBrowserLoadStage(!error && (shown || pending), 0);
 
-  if (error) {
-    const limit = error instanceof BrowserApiError ? error.limit : undefined;
-    return (
-      <BrowserViewportState
-        state={limit ? "limit" : "unavailable"}
-        description={limit ? tabLimitText(limit, locale) : error.message}
-        onRetry={app.readOnly ? undefined : onWake}
-        pending={pending}
-        onBrowser={app.onOpenStart}
-      />
-    );
-  }
+  if (error) return <WakeFailure app={app} error={error} pending={pending} onRetry={onWake} />;
   if (!shown && !pending)
     return <BrowserViewportState state="dormant" onBrowser={app.onOpenStart} />;
   return (
@@ -144,6 +132,31 @@ function SleepingTab({
       <BrowserLoadProgress stage={stage} />
       <BrowserViewportState state="waking" />
     </>
+  );
+}
+
+/** Why a page did not wake. A viewer that only reads cannot try again. */
+function WakeFailure({
+  app,
+  error,
+  pending,
+  onRetry,
+}: {
+  app: BrowserWindowOptions;
+  error: Error;
+  pending: boolean;
+  onRetry: () => void;
+}) {
+  const locale = useLocale();
+  const limit = error instanceof BrowserApiError ? error.limit : undefined;
+  return (
+    <BrowserViewportState
+      state={limit ? "limit" : "unavailable"}
+      description={limit ? tabLimitText(limit, locale) : error.message}
+      onRetry={app.readOnly ? undefined : onRetry}
+      pending={pending}
+      onBrowser={app.onOpenStart}
+    />
   );
 }
 
