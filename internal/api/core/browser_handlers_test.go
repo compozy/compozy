@@ -3,7 +3,6 @@ package core
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -400,7 +399,7 @@ func TestBrowserStream(t *testing.T) {
 	t.Run("Should keep the owner and stream after a failed handover upgrade", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		m, owner, id := newProbeTab(t, &probePage{frame: probeJPEG(t, 8)})
+		m, owner, id := newProbeTab(t, &probePage{frame: probeJPEG(t, 8, 0)})
 		before, err := m.SetControl(ctx, owner, id, browser.ControlTake)
 		if err != nil {
 			t.Fatal(err)
@@ -452,7 +451,7 @@ func TestBrowserStream(t *testing.T) {
 	})
 	t.Run("Should tell the previous window why its WebSocket closed", func(t *testing.T) {
 		t.Parallel()
-		m, owner, id := newProbeTab(t, &probePage{frame: probeJPEG(t, 8)})
+		m, owner, id := newProbeTab(t, &probePage{frame: probeJPEG(t, 8, 0)})
 		connect := func(body string) *websocket.Conn {
 			t.Helper()
 			result, err := m.Execute(t.Context(), owner, "attach-ticket", id, []byte(body))
@@ -507,7 +506,7 @@ func TestBrowserStream(t *testing.T) {
 	t.Run("Should keep a moving picture sharp and stop the cast while hidden", func(t *testing.T) {
 		t.Parallel()
 		page := &probePage{
-			frame: probeJPEG(t, 8), events: make(chan browser.CDPEvent, 1), stopped: make(chan struct{}, 2),
+			frame: probeJPEG(t, 8, 0), events: make(chan browser.CDPEvent, 1), stopped: make(chan struct{}, 2),
 		}
 		conn := openProbeSocket(t, page)
 		if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
@@ -543,7 +542,7 @@ func TestBrowserStream(t *testing.T) {
 		read(8)
 		send(`{"type":"frame_cap","max_fps":1}`)
 		read(8)
-		page.events <- browser.CDPEvent{Method: "Page.screencastFrame", Params: probeJPEG(t, 24)}
+		page.events <- browser.CDPEvent{Method: "Page.screencastFrame", Params: probeJPEG(t, 24, 1)}
 		read(24)
 		if page.shots.Load() != 2 {
 			t.Fatal("A moving picture caused an extra screenshot.")
@@ -565,7 +564,7 @@ func TestBrowserStream(t *testing.T) {
 	})
 	t.Run("Should send empty probe frames with a JPEG in flight and keep the socket open", func(t *testing.T) {
 		t.Parallel()
-		page := &probePage{frame: probeJPEG(t, 8)}
+		page := &probePage{frame: probeJPEG(t, 8, 0)}
 		conn := openProbeSocket(t, page)
 		deadline := time.Now().Add(5 * time.Second)
 		if err := conn.SetReadDeadline(deadline); err != nil {
@@ -669,13 +668,20 @@ func (p *probePage) Call(_ context.Context, _ string, _ uint64, method string, p
 	return nil
 }
 
-func probeJPEG(t *testing.T, width int) []byte {
+func probeJPEG(t *testing.T, width, session int) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, width, 8)), nil); err != nil {
 		t.Fatal(err)
 	}
-	return []byte(`{"data":"` + base64.StdEncoding.EncodeToString(buf.Bytes()) + `"}`)
+	payload, err := json.Marshal(struct {
+		Data    []byte `json:"data"`
+		Session int    `json:"sessionId,omitempty"`
+	}{Data: buf.Bytes(), Session: session})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return payload
 }
 
 func newProbeTab(t *testing.T, page *probePage) (*browser.Manager, browser.Actor, string) {
