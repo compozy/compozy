@@ -220,7 +220,7 @@ var browserCommands = []browserCommandSpec{
 		"cursor limit mine session creator_session_id group state closed",
 	},
 	{
-		"get",
+		cliGetKey,
 		"get <tab_id>",
 		"Read tab state, pending dialogs and file choosers.",
 		http.MethodGet,

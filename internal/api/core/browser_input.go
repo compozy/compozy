@@ -12,6 +12,8 @@ import (
 	"github.com/compozy/compozy/internal/browser/wire"
 )
 
+const browserInputPause string = "pause"
+
 type queuedBrowserInput struct {
 	ctx                context.Context
 	received           time.Time
@@ -24,7 +26,9 @@ type queuedBrowserInput struct {
 
 func (i queuedBrowserInput) replaces(prev queuedBrowserInput) bool {
 	return i.move && prev.move && i.buttons == prev.buttons && i.modifiers == prev.modifiers &&
-		i.generation == prev.generation && (i.revision == nil && prev.revision == nil || i.revision != nil && prev.revision != nil && *i.revision == *prev.revision)
+		i.generation == prev.generation &&
+		(i.revision == nil && prev.revision == nil ||
+			i.revision != nil && prev.revision != nil && *i.revision == *prev.revision)
 }
 
 type browserInputQueue struct {
@@ -54,8 +58,8 @@ func (q *browserInputQueue) receive(s *browser.Stream, w *wire.FrameWindow, data
 		return nil
 	case "probe":
 		return w.Probe()
-	case "pause", "resume":
-		w.Pause(kind == "pause")
+	case browserInputPause, "resume":
+		w.Pause(kind == browserInputPause)
 		return nil
 	}
 	item := queuedBrowserInput{data: data, received: now, ctx: q.work}

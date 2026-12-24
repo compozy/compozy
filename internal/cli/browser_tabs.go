@@ -131,7 +131,7 @@ func compareBrowserTabs(a, b *browser.TabSnapshot) int {
 
 func browserOperationOutput(cmd *cobra.Command, op string, raw json.RawMessage) error {
 	switch op {
-	case "get":
+	case cliGetKey:
 		return writeCommandOutput(cmd, outputBundle{jsonValue: raw, human: func() (string, error) {
 			var fields map[string]json.RawMessage
 			if err := json.Unmarshal(raw, &fields); err != nil {

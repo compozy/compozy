@@ -175,7 +175,8 @@ var browserSpecs = []struct {
 		toolspkg.ToolIDBrowserLogs,
 		toolspkg.RiskRead,
 		"Browser Logs",
-		"Read console errors, exceptions, rejected promises and network events. If has_more is true, pass next_after_seq as after_seq.",
+		"Read console errors, exceptions, rejected promises and network events. " +
+			"If has_more is true, pass next_after_seq as after_seq.",
 		`{"type":"object","properties":{"tab_id":{"type":"string"},"kind":{"type":"string"},` +
 			`"level":{"type":"string"},"failed_only":{"type":"boolean"},"after_seq":{"type":"integer"},` +
 			`"limit":{"type":"integer"}},"additionalProperties":false,"required":["tab_id"]}`,

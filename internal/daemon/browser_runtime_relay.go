@@ -237,7 +237,7 @@ func (d *browserDesktop) connect(ctx context.Context, s *browserRelaySession) er
 			}
 			return ""
 		},
-		Preflight: func(ctx context.Context, e desktoprelay.Envelope) error {
+		Preflight: func(ctx context.Context, e *desktoprelay.Envelope) error {
 			if err := cfg.Guard.Check(
 				ctx,
 				browser.NavigationRequest{URL: e.URL, TopLevel: e.TopLevel},
@@ -338,7 +338,7 @@ func (s *browserRelaySession) binding(id string, generation uint64) *browserRela
 	return s.tabs[relayPage{id, generation}]
 }
 
-func (s *browserRelaySession) guard(ctx context.Context, e desktoprelay.Envelope) error {
+func (s *browserRelaySession) guard(ctx context.Context, e *desktoprelay.Envelope) error {
 	b := s.binding(e.TabID, e.DriverGen)
 	if b == nil {
 		return relayUnavailable()
@@ -346,7 +346,7 @@ func (s *browserRelaySession) guard(ctx context.Context, e desktoprelay.Envelope
 	return b.tab.Guard(ctx, e.URL, e.ResourceType, e.TopLevel)
 }
 
-func (s *browserRelaySession) notify(e desktoprelay.Envelope) {
+func (s *browserRelaySession) notify(e *desktoprelay.Envelope) {
 	switch e.Type {
 	case "attached":
 		if b := s.binding(e.TabID, e.DriverGen); b != nil {
@@ -468,7 +468,7 @@ func (s *browserRelaySession) attach(
 			}
 		}
 	}()
-	line, err := json.Marshal(s.openTab(b))
+	line, err := json.Marshal(s.openTab(b)) //nolint:gosec // G117: openTab sets only tab and workspace bindings.
 	if err != nil {
 		return nil, err
 	}

@@ -9,6 +9,8 @@ import (
 	"github.com/compozy/compozy/internal/browser"
 )
 
+const leaseCanceled = "cancelled" //nolint:misspell // The desktop wire protocol uses this spelling.
+
 type inputLease struct {
 	id      string
 	ready   chan struct{}
@@ -42,7 +44,7 @@ func (d *Driver) loseLeaseLocked(err error) {
 	}
 }
 
-func (d *Driver) leaseReplyLocked(e Envelope) error {
+func (d *Driver) leaseReplyLocked(e *Envelope) error {
 	l := d.lease
 	if l == nil || l.id != e.RequestID {
 		return ErrStaleGuest
@@ -58,7 +60,7 @@ func (d *Driver) leaseReplyLocked(e Envelope) error {
 	switch {
 	case e.Reason == "operator_typing":
 		l.cancel(typingFailure(l.granted))
-	case l.granted && (e.Reason == "timeout" || e.Reason == "cancelled"):
+	case l.granted && (e.Reason == "timeout" || e.Reason == leaseCanceled):
 		l.cancel(leaseTimeout())
 	default:
 		l.cancel(lost())
@@ -93,7 +95,7 @@ func (d *Driver) WithInputLease(ctx context.Context, epoch uint64, run func(cont
 		if !detached {
 			cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), browser.DrainTimeout)
 			defer stop()
-			err = errors.Join(err, d.send(cleanup, Envelope{Type: InputLeaseEnd, RequestID: lease.id}))
+			err = errors.Join(err, d.send(cleanup, &Envelope{Type: InputLeaseEnd, RequestID: lease.id}))
 		}
 	}()
 	deadline, ok := ctx.Deadline()
@@ -106,7 +108,7 @@ func (d *Driver) WithInputLease(ctx context.Context, epoch uint64, run func(cont
 		ExpectedEpoch:  epoch,
 		LeaseTimeoutMS: max(1, time.Until(deadline).Milliseconds()),
 	}
-	if err := d.send(context.WithoutCancel(ctx), request); err != nil {
+	if err := d.send(context.WithoutCancel(ctx), &request); err != nil {
 		return err
 	}
 	select {

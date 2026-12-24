@@ -362,13 +362,13 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			var stopped atomic.Int32
 			check := browser.NavGuard{Origins: []string{"http://localhost:7777"}}
 			cb := desktoprelay.Callbacks{
-				Preflight: func(work context.Context, e desktoprelay.Envelope) error {
+				Preflight: func(work context.Context, e *desktoprelay.Envelope) error {
 					if e.RequestID == "late" {
 						return context.DeadlineExceeded
 					}
 					return check.Check(work, browser.NavigationRequest{URL: e.URL}, nil)
 				},
-				Guard: func(work context.Context, e desktoprelay.Envelope) error {
+				Guard: func(work context.Context, e *desktoprelay.Envelope) error {
 					if e.RequestID == "fast" {
 						return nil
 					}
@@ -481,7 +481,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 				t.Fatal(err)
 			}
 			if stopped.Load() != 31 {
-				t.Fatalf("Cancelled hooks = %d", stopped.Load())
+				t.Fatalf("Canceled hooks = %d", stopped.Load())
 			}
 		})
 	})
@@ -605,7 +605,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			finished := make(chan struct{})
 			go func() { defer close(finished); s.handleNotices(ctx) }()
 			click := func(id string) {
-				s.notify(desktoprelay.Envelope{
+				s.notify(&desktoprelay.Envelope{
 					Type:      relayPageOpen,
 					TabID:     origin.tab.ID,
 					DriverGen: origin.generation,
@@ -620,8 +620,8 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			click("third")
 			click("fourth")
 			click("overflow")
-			s.notify(desktoprelay.Envelope{Type: "human_input", TabID: "other", DriverGen: 2})
-			s.notify(desktoprelay.Envelope{Type: "fence_drained", TabID: "other", DriverGen: 2})
+			s.notify(&desktoprelay.Envelope{Type: "human_input", TabID: "other", DriverGen: 2})
+			s.notify(&desktoprelay.Envelope{Type: "fence_drained", TabID: "other", DriverGen: 2})
 			synctest.Wait()
 			if !slices.Equal(accepted, []bool{true, false, true, false, true, true, false}) {
 				t.Fatalf("Page open admissions = %v", accepted)
@@ -655,11 +655,11 @@ func TestBrowserDesktopTransport(t *testing.T) {
 				frame.DriverGen != 5 || frame.Width != 0 || frame.Height != 0 {
 				t.Fatalf("Unexpected guest request: %+v", frame)
 			}
-			s.notify(desktoprelay.Envelope{Type: "attached", TabID: "page", DriverGen: 4})
+			s.notify(&desktoprelay.Envelope{Type: "attached", TabID: "page", DriverGen: 4})
 			if len(b.attached) != 0 {
 				t.Fatal("A retired guest completed the pending open.")
 			}
-			s.notify(desktoprelay.Envelope{Type: "attached", TabID: "page", DriverGen: 5})
+			s.notify(&desktoprelay.Envelope{Type: "attached", TabID: "page", DriverGen: 5})
 			select {
 			case <-b.attached:
 			default:

@@ -46,23 +46,7 @@ func registerBrowserRoutes(api gin.IRouter, handlers *Handlers) {
 		"/workspaces/:workspace_id/browser-profiles/:id/cookies/import-batch",
 		handlers.BrowserOperation("cookie-batch"),
 	)
-	api.POST(
-		"/workspaces/:workspace_id/browsers/:tab_id/annotations/start",
-		handlers.BrowserOperation("annotation-start"),
-	)
-	api.POST("/workspaces/:workspace_id/browsers/:tab_id/pick", handlers.BrowserOperation("pick"))
-	api.POST(
-		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/style-preview",
-		handlers.BrowserOperation("style-preview"),
-	)
-	api.POST(
-		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/commit",
-		handlers.BrowserOperation("annotation-commit"),
-	)
-	api.DELETE(
-		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid",
-		handlers.BrowserOperation("annotation-cancel"),
-	)
+	registerBrowserAnnotationRoutes(api, handlers)
 	api.GET("/workspaces/:workspace_id/browser-servers", handlers.BrowserOperation("servers"))
 	api.POST("/workspaces/:workspace_id/browsers/:tab_id/uploads", handlers.BrowserMedia("uploads"))
 	api.GET("/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id", handlers.BrowserMedia("download"))
@@ -91,6 +75,26 @@ func registerBrowserRoutes(api gin.IRouter, handlers *Handlers) {
 	)
 
 	registerProfileBrowserRoutes(api, handlers)
+}
+
+func registerBrowserAnnotationRoutes(api gin.IRouter, handlers *Handlers) {
+	api.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/annotations/start",
+		handlers.BrowserOperation("annotation-start"),
+	)
+	api.POST("/workspaces/:workspace_id/browsers/:tab_id/pick", handlers.BrowserOperation("pick"))
+	api.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/style-preview",
+		handlers.BrowserOperation("style-preview"),
+	)
+	api.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/commit",
+		handlers.BrowserOperation("annotation-commit"),
+	)
+	api.DELETE(
+		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid",
+		handlers.BrowserOperation("annotation-cancel"),
+	)
 }
 
 func registerProfileBrowserRoutes(api gin.IRouter, handlers *Handlers) {
