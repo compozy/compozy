@@ -72,6 +72,7 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
     - Select another tab of the desktop. Verify that the form hides with its window and returns with it.
     - Select **Reload** with the keyboard and send an incorrect password. Verify that an empty form opens and holds the focus.
       Press Tab and type the correct username and password. Verify that all the text goes into the form.
+      Send it. Verify that the focus returns to the **Reload** button.
     - Have an agent open the page. Select **Take control** with the form open. Verify that control changes at once.
     - Enter a wrong password. Verify that an empty form opens again.
     - Enter the correct password. Verify that the page loads in the same tab.

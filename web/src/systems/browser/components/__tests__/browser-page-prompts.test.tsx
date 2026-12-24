@@ -293,6 +293,8 @@ it("returns the focus to its opener, but not while another prompt replaces it", 
   show({ ...auth, dialog_id: "dialog-3", message: "https://other.example" });
   const next = await screen.findByRole("dialog", { name: "Sign in to other.example" });
   expect(next).toHaveFocus();
+  show(null);
+  await waitFor(() => expect(opener).toHaveFocus());
 });
 
 it("offers only OK for an alert", async () => {

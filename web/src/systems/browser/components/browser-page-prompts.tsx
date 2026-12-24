@@ -5,9 +5,11 @@ import type { BrowserWindowOptions, BrowserWindowState } from "../hooks/use-brow
 import {
   browserPromptKey,
   useBrowserPagePrompt,
+  useBrowserPromptOpener,
   type BrowserPagePromptOptions,
 } from "../hooks/use-browser-page-prompt";
 import { toast } from "@compozy/ui";
+import type { RefObject } from "react";
 import type { BrowserTab } from "../types";
 import { browserLocation } from "../lib/browser-address";
 import type { SelectMenu } from "./browser-page-prompt-views";
@@ -27,7 +29,8 @@ export function BrowserPagePrompts(props: PagePromptsProps) {
 
   const { tab, menu, send, onDismissMenu } = props;
   const key = browserPromptKey(tab);
-  if (key) return <PendingPrompt key={key} {...props} />;
+  const opener = useBrowserPromptOpener(key !== undefined);
+  if (key) return <PendingPrompt key={key} {...props} opener={opener} />;
   if (!menu?.options.length || !send || !onDismissMenu) return null;
   return (
     <BrowserPageOptions
@@ -49,12 +52,15 @@ export function BrowserPagePrompts(props: PagePromptsProps) {
   );
 }
 
-function PendingPrompt(props: PagePromptsProps) {
+function PendingPrompt({
+  opener,
+  ...props
+}: PagePromptsProps & { opener: RefObject<HTMLElement | null> }) {
   const { tab, onRefresh } = props;
-  const { auth, busy, error, isReplaced, answer, upload } = useBrowserPagePrompt(props);
+  const { auth, busy, error, returnFocus, answer, upload } = useBrowserPagePrompt(props, opener);
   const dialog = tab.pending_dialog;
   const chooser = tab.pending_file_choosers?.[0];
-  const view = { host: browserLocation(tab.url).host, busy, error, isReplaced, onRefresh };
+  const view = { host: browserLocation(tab.url).host, busy, error, returnFocus, onRefresh };
   if (dialog) {
     return <BrowserPageDialog {...view} dialog={dialog} auth={auth} answer={answer} />;
   }

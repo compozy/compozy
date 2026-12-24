@@ -1,6 +1,6 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError } from "../adapters/browser-http";
@@ -94,14 +94,24 @@ function useDialogTimeout() {
     });
 }
 
-export function useBrowserPagePrompt({
-  scope,
-  tab,
-  send,
-  onFirstPress,
-  onRepeatAction,
-  onRefresh,
-}: BrowserPagePromptOptions) {
+/**
+ * Holds the control that had the focus before the first prompt of a series. A prompt cannot find it
+ * after a replacement, because the previous prompt had the focus and is gone.
+ */
+export function useBrowserPromptOpener(open: boolean) {
+  const opener = useRef<HTMLElement>(null);
+  // The dialog mounts its popup in a later commit, so the opener still has the focus here.
+  useLayoutEffect(() => {
+    const active = open ? document.activeElement : null;
+    opener.current = active instanceof HTMLElement && active !== document.body ? active : null;
+  }, [open]);
+  return opener;
+}
+
+export function useBrowserPagePrompt(
+  { scope, tab, send, onFirstPress, onRepeatAction, onRefresh }: BrowserPagePromptOptions,
+  opener: RefObject<HTMLElement | null>
+) {
   const locale = useLocale();
 
   const client = useQueryClient();
@@ -196,15 +206,22 @@ export function useBrowserPagePrompt({
     return result.ok ? undefined : "filesRefused";
   }
 
-  function isReplaced() {
+  /**
+   * The next prompt opens in the same commit that removes this one, and the return of the focus
+   * runs after it. The focus would then leave the form that the operator must complete.
+   */
+  function returnFocus(popup: HTMLElement | null) {
     const current = client.getQueryData<BrowserTab>(queryKey);
     const next = current && browserPromptKey(current);
-    return next !== undefined && next !== browserPromptKey(tab);
+    if (next !== undefined && next !== browserPromptKey(tab)) return false;
+    const active = document.activeElement;
+    if (popup && active && active !== document.body && !popup.contains(active)) return false;
+    return opener.current?.isConnected ? opener.current : true;
   }
 
   return {
     auth,
-    isReplaced,
+    returnFocus,
     busy: busy || visibleFailure === "stale",
     error: visibleFailure ? failureMessages[visibleFailure]({}, { locale }) : undefined,
     answer: (form?: FormData) => void submit(() => respond(form)),

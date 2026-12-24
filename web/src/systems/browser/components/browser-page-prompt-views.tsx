@@ -29,20 +29,9 @@ interface PromptView {
   host: string;
   busy: boolean;
   error?: string;
-  /** Another prompt of the page takes the place of this one. */
-  isReplaced: () => boolean;
+  /** Names the focus target when the popup closes. `true` is the default, `false` is no target. */
+  returnFocus: (popup: HTMLElement | null) => HTMLElement | boolean;
   onRefresh: () => void;
-}
-
-/**
- * The next prompt opens in the same commit that removes this one, and the return of the focus runs
- * after it. The focus then leaves the form that the operator must complete.
- */
-function returnsFocus(popup: HTMLElement | null, isReplaced: () => boolean) {
-  if (isReplaced()) return false;
-  if (!popup) return true;
-  const { activeElement, body } = popup.ownerDocument;
-  return !activeElement || activeElement === body || popup.contains(activeElement);
 }
 
 function PromptError({ error, onRefresh }: Pick<PromptView, "error" | "onRefresh">) {
@@ -92,7 +81,7 @@ export function BrowserPageDialog({
   auth,
   busy,
   error,
-  isReplaced,
+  returnFocus,
   onRefresh,
   answer,
 }: PromptView & {
@@ -115,7 +104,7 @@ export function BrowserPageDialog({
     >
       <DialogContent
         ref={popup}
-        finalFocus={() => returnsFocus(popup.current, isReplaced)}
+        finalFocus={() => returnFocus(popup.current)}
         showCloseButton={false}
       >
         <DialogHeader>
@@ -184,7 +173,7 @@ export function BrowserFileChooser({
   chooser,
   busy,
   error,
-  isReplaced,
+  returnFocus,
   onRefresh,
   upload,
 }: PromptView & {
@@ -204,7 +193,7 @@ export function BrowserFileChooser({
         if (!open && !busy) upload([]);
       }}
     >
-      <DialogContent ref={popup} finalFocus={() => returnsFocus(popup.current, isReplaced)}>
+      <DialogContent ref={popup} finalFocus={() => returnFocus(popup.current)}>
         <DialogHeader>
           <DialogTitle className="wrap-anywhere">
             {host
