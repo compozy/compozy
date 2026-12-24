@@ -10,54 +10,18 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
-// HostedProjectionFallbackRefresh bounds how long a projection stream waits without a change
-// signal. Some native availability inputs (session and service state) carry no epoch, so streams
-// still re-list at this slow cadence; epoch advances rebuild immediately.
-const HostedProjectionFallbackRefresh = 3 * time.Second
-
-// hostedUnversionedStreamRefresh bounds how often a stream rebuilds a projection that has no
-// authoritative generation while the daemon epoch stays unchanged.
-const hostedUnversionedStreamRefresh = HostedProjectionFallbackRefresh
-
 type hostedUnversionedProjection struct {
 	fence       hostedProjectionFence
 	builtAt     time.Time
 	response    HostedProjectionResponse
 	observation *tools.ProjectionObservation
+	deferral    hostedObservationDeferral
 }
 
 type hostedProjectionFence struct {
 	registry  *tools.RuntimeRegistry
 	epoch     uint64
 	redaction [sha256.Size]byte
-}
-
-// HostedProjectionChanges carries signals closed when a bound projection may have changed.
-// A nil channel never fires.
-type HostedProjectionChanges struct {
-	Epoch    <-chan struct{}
-	Released <-chan struct{}
-}
-
-// StreamRefreshInterval returns the projection stream fallback re-read interval.
-func (s *HostedService) StreamRefreshInterval() time.Duration {
-	if s == nil || s.streamRefresh <= 0 {
-		return hostedUnversionedStreamRefresh
-	}
-	return s.streamRefresh
-}
-
-// ProjectionChanges captures the current change signals. Capture them before reading a
-// projection so a change racing that read still wakes the stream.
-func (s *HostedService) ProjectionChanges() HostedProjectionChanges {
-	if s == nil {
-		return HostedProjectionChanges{}
-	}
-	changes := HostedProjectionChanges{Released: s.bindReleases.wait()}
-	if s.projectionChanges != nil {
-		changes.Epoch = s.projectionChanges()
-	}
-	return changes
 }
 
 // StreamSnapshot returns the complete stream-cached catalog without changing bind readiness.
@@ -142,6 +106,9 @@ func (s *HostedService) streamProjection(
 	if cached, ok := s.projectionCache.loadUnversioned(record.bindID, fence, now, s.StreamRefreshInterval()); ok {
 		return cached, nil
 	}
+	if kept, ok := s.deferredProjection(record, fence, now); ok {
+		return kept, nil
+	}
 	registry := s.currentRegistry()
 	if registry == nil {
 		return HostedProjectionResponse{}, ErrHostedRegistryRequired
@@ -158,10 +125,19 @@ func (s *HostedService) streamProjection(
 	}
 	projectionCtx, _ := runtime.HostedProjectionContext(ctx)
 	listingCtx, builtAt := s.withProjectionListings(projectionCtx, fence.epoch)
-	observation, observationErr := runtime.ObserveProjection(listingCtx, record.scope())
+	observation, observationErr := s.observeProjection(listingCtx, runtime, record.scope())
 	if observationErr != nil {
 		RecordProjectionObservation(ctx, telemetry.MCPProjectionHostedStream, "", observationErr)
+		transient := transientObservationFailure(ctx, observationErr)
+		if transient {
+			if verified, ok := s.deferVerifiedProjection(record, fence, now); ok {
+				return s.checkStreamProjectionResult(ctx, record, verified, nil)
+			}
+		}
 		response, err := s.streamProjectionWithoutObservation(projectionCtx, listingCtx, runtime, record, fence)
+		if transient && err == nil {
+			s.deferProjection(record, &hostedUnversionedProjection{fence: fence, builtAt: builtAt, response: response})
+		}
 		return s.checkStreamProjectionResult(ctx, record, response, err)
 	}
 	cached := s.projectionCache.unversionedEntry(record.bindID)
@@ -176,6 +152,9 @@ func (s *HostedService) streamProjection(
 		)
 		if err != nil || admissionErr != nil {
 			RecordProjectionObservation(ctx, telemetry.MCPProjectionHostedStream, "", cmp.Or(admissionErr, err))
+			if err == nil && transientObservationFailure(ctx, admissionErr) {
+				s.deferProjection(record, &hostedUnversionedProjection{fence: fence, builtAt: builtAt, response: built})
+			}
 			return s.checkStreamProjectionResult(ctx, record, built, err)
 		}
 		response = built
@@ -183,7 +162,7 @@ func (s *HostedService) streamProjection(
 	if err := ctx.Err(); err != nil {
 		return HostedProjectionResponse{}, err
 	}
-	current, owned := s.storeObservedProjection(record, hostedUnversionedProjection{
+	current, owned := s.storeObservedProjection(record, &hostedUnversionedProjection{
 		fence: fence, builtAt: builtAt, response: response, observation: &observation,
 	})
 	if !owned {
@@ -237,7 +216,7 @@ func (s *HostedService) buildObservedStreamProjection(
 	if !observation.MatchesExternal(external) {
 		return response, tools.ErrProjectionObservationUnstable, nil
 	}
-	after, err := runtime.ObserveProjection(listingCtx, scope)
+	after, err := s.observeProjection(listingCtx, runtime, scope)
 	if err != nil {
 		return response, err, nil
 	}
@@ -303,7 +282,7 @@ func (s *HostedService) checkStreamProjectionResult(
 }
 
 func (s *HostedService) storeObservedProjection(
-	record *hostedBindRecord, snapshot hostedUnversionedProjection,
+	record *hostedBindRecord, snapshot *hostedUnversionedProjection,
 ) (current, owned bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -314,7 +293,7 @@ func (s *HostedService) storeObservedProjection(
 		return false, true
 	}
 	if previous := s.projectionCache.unversionedEntry(record.bindID); !previous.builtAt.After(snapshot.builtAt) {
-		s.projectionCache.storeUnversioned(record.bindID, snapshot)
+		s.projectionCache.storeUnversioned(record.bindID, *snapshot)
 	}
 	return true, true
 }
