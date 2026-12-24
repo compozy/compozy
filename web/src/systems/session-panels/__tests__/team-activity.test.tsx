@@ -306,6 +306,41 @@ describe("one clock over the loaded entries [UT-058]", () => {
   });
 });
 
+describe("held moment [UT-042]", () => {
+  it("Should name a turn from the messages until the moment", () => {
+    const activity = frame(
+      0,
+      12,
+      new Map([
+        [2, FIRST],
+        [10, FIRST],
+      ])
+    );
+    const turn: TeamSpan = {
+      id: "turn:long",
+      member: FIRST,
+      from: START,
+      to: timeOf(11),
+      kind: "work",
+    };
+    const { timeline } = activity;
+    renderTab({ ...activity, timeline: { ...timeline, spans: [turn, ...timeline.spans] } }, 12);
+    show("Timeline");
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${FIRST}, .*Talk 10`) }));
+    const title = () => within(screen.getByTestId("team-turn")).getByRole("heading", { level: 3 });
+    expect(title()).toHaveTextContent("Talk 10");
+
+    const slider = screen.getByRole("slider");
+    fireEvent.keyDown(slider, { key: "Home" });
+    expect(title()).not.toHaveTextContent("Talk");
+
+    // One press is a fortieth of the run, so the moment is after the first message.
+    for (let press = 0; press < 10; press += 1) fireEvent.keyDown(slider, { key: "ArrowRight" });
+    expect(title()).toHaveTextContent("Talk 2");
+    expect(screen.queryByRole("button", { name: /Talk 10/ })).not.toBeInTheDocument();
+  });
+});
+
 describe("replay clock [UT-042]", () => {
   // The run plays in 48 seconds, so one second of the replay is ten minutes of this run.
   const LENGTH = 480;

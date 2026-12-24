@@ -204,6 +204,8 @@ export interface TeamSpan {
   /** The turn ended with an error. The stop after it is an interval of the kind `failed`. */
   failed?: boolean;
   label?: string;
+  /** Time of the message that gave the label. A label of the program has none. */
+  labelFrom?: number;
   model?: string;
   tokens?: number;
 }
