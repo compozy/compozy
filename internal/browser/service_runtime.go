@@ -317,13 +317,11 @@ func (m *Manager) clearRuntimeProfile(ctx context.Context, a Actor, id string, r
 
 func (m *Manager) removeRuntimeData(ctx context.Context, p ProfileRecord) error {
 	s := m.cfg.Runtime.state
-	s.leases.mu.Lock()
-	defer s.leases.mu.Unlock()
-	if l := s.leases.profiles[p.ProcessKey]; l != nil {
+	if l := s.leases.lookup(p.ProcessKey); l != nil {
 		if _, _, tabs := l.State(); len(tabs) > 0 {
 			return failure(ErrorCodeProfileRuntimeConflict, "Close the active tabs before you clear this profile.")
 		}
-		delete(s.leases.profiles, p.ProcessKey)
+		s.leases.forget(p.ProcessKey)
 	}
 	s.mu.Lock()
 	delete(s.saved, p.ProcessKey)
