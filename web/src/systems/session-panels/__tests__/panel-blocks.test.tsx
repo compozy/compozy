@@ -1810,15 +1810,21 @@ describe("team presentation in the host", () => {
     expect(screen.getByTestId("team-tile-waiting")).toBeVisible();
     expect(screen.getByTestId("team-tile-work-time")).toBeVisible();
     expect(
-      within(screen.getByTestId("team-delivery")).getByRole("button", { name: "1 wake issue" })
+      within(screen.getByTestId("team-delivery")).getByRole("button", {
+        name: "1 notification had a problem",
+      })
     ).toBeVisible();
-    expect(screen.getByTestId("team-delivery")).toHaveTextContent("1 unconfirmed · 0 refused");
+    expect(screen.getByTestId("team-delivery")).toHaveTextContent(
+      "0 not delivered · 1 not confirmed"
+    );
   });
 
   it("Should keep the partial use and the lost notifications after the end", async () => {
     renderHost(sentRun({ finished: true }), "overview");
 
-    expect(await screen.findByTestId("team-delivery")).toHaveTextContent("1 wake issue");
+    expect(await screen.findByTestId("team-delivery")).toHaveTextContent(
+      "1 notification had a problem"
+    );
     expect(screen.getByRole("button", { name: /Details/ })).toHaveTextContent(
       "120 of 2K tokens · Partial"
     );
