@@ -1,9 +1,10 @@
+import { rootCertificates } from "node:tls";
 import { session, dialog } from "electron";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CdpRelay } from "../cdp-relay";
 import type { DesktopCapability } from "../uds-transport";
-import { electronFixture, grant, policy, relayPeer, site } from "./browser-fixture";
+import { certificateOf, electronFixture, grant, policy, relayPeer, site } from "./browser-fixture";
 
 vi.mock("electron", () => ({
   app: { getPath: () => "" },
@@ -1005,5 +1006,88 @@ describe("a page with a saved position", () => {
     expect(await f.next()).toMatchObject({ type: "detached" });
     expect(f.guest.debugger.sendCommand).not.toHaveBeenCalled();
     expect(f.guest.loadURL).not.toHaveBeenCalled();
+  });
+});
+
+// UT-064, the relay part.
+describe("trust of a certificate", () => {
+  const code = "net::ERR_CERT_AUTHORITY_INVALID";
+
+  async function refused(capabilities: DesktopCapability[] = ["certificate_trust"]) {
+    const f = await attached(capabilities);
+    const visit = () => {
+      f.guest.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+      return new Promise<boolean>(resolve => {
+        const certificate = certificateOf(rootCertificates[0]!);
+        const event = { preventDefault: vi.fn() };
+        f.guest.emit("certificate-error", event, site + "/", code, certificate, resolve, true);
+      });
+    };
+    async function decide(error: Record<string, unknown>, change: Record<string, unknown> = {}) {
+      const { request_id: challenge_id, origin, error_code, fingerprint } = error;
+      f.receive({
+        ...identity,
+        type: "certificate_trust_req",
+        request_id: "decision",
+        ...{ challenge_id, origin, error_code, fingerprint, ...change },
+      });
+      return f.next();
+    }
+    return { ...f, visit, decide };
+  }
+  const answer = (ok: boolean) => ({
+    ...identity,
+    type: "certificate_trust_res",
+    request_id: "decision",
+    ok,
+  });
+
+  it("reports the certificate and loads the site after the decision of the operator", async () => {
+    vi.mocked(dialog.showMessageBox).mockClear();
+    const f = await refused();
+    expect(await f.visit()).toBe(false);
+    const error = await f.next();
+    expect(error).toMatchObject({
+      ...identity,
+      type: "certificate_error",
+      request_id: expect.any(String),
+      url: site + "/",
+      origin: site,
+      error_code: code,
+      fingerprint: expect.stringMatching(/^.{95}$/),
+    });
+    for (const change of [
+      { challenge_id: "other" },
+      { challenge_id: undefined },
+      { origin: "https://b.invalid" },
+      { error_code: "net::ERR_CERT_DATE_INVALID" },
+      { fingerprint: "00" },
+    ])
+      expect(await f.decide(error, change)).toEqual(answer(false));
+    expect(await f.decide(error)).toEqual(answer(true));
+    expect(await f.decide(error)).toEqual(answer(false));
+    expect(await f.visit()).toBe(true);
+    expect(f.frames).toEqual([]);
+    expect(dialog.showMessageBox).not.toHaveBeenCalled();
+  });
+
+  it("refuses the decision for an earlier navigation", async () => {
+    const f = await refused();
+    expect(await f.visit()).toBe(false);
+    const earlier = await f.next();
+    expect(await f.visit()).toBe(false);
+    const current = await f.next();
+    expect(await f.decide(earlier)).toEqual(answer(false));
+    expect(await f.decide(current)).toEqual(answer(true));
+  });
+
+  it("asks in a message box with an older daemon", async () => {
+    vi.mocked(dialog.showMessageBox)
+      .mockClear()
+      .mockResolvedValue({ response: 1, checkboxChecked: false });
+    const f = await refused([]);
+    expect(await f.visit()).toBe(true);
+    expect(dialog.showMessageBox).toHaveBeenCalledOnce();
+    expect(f.frames).toEqual([]);
   });
 });
