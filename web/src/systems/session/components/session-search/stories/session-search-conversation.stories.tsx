@@ -46,11 +46,11 @@ const meta: Meta<typeof StabilityThreadHost> = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Opened from a search, at the message. */
+/** Opened from a search, at the first message that matches. */
 export const OpenedAtMessage: Story = {
-  loaders: [openAt(searchedSessionFixture, "gateway timeout", 48)],
+  loaders: [openAt(searchedSessionFixture, "gateway timeout", 12)],
   play: async ({ canvasElement }) => {
-    await matchIs(canvasElement, "2 of 3");
+    await matchIs(canvasElement, "1 of 3");
   },
 };
 
@@ -82,7 +82,7 @@ export const ExactText: Story = {
 export const FindClosed: Story = {
   ...OpenedAtMessage,
   play: async ({ canvasElement }) => {
-    const canvas = await matchIs(canvasElement, "2 of 3");
+    const canvas = await matchIs(canvasElement, "1 of 3");
     await userEvent.click(canvas.getByTestId("session-find-input"));
     await userEvent.keyboard("{Escape}");
     await waitFor(async () => {
@@ -99,6 +99,13 @@ export const FromAnotherSession: Story = {
   }),
   loaders: [openAt(messagedSessionFixture, "gateway timeout", 340)],
   play: async ({ canvasElement }) => {
-    await matchIs(canvasElement, "1 of 1");
+    const canvas = await matchIs(canvasElement, "1 of 1");
+    await waitFor(async () => {
+      await expect(canvas.getByTestId("session-find-match")).toHaveTextContent(
+        /^Staging merge gate/
+      );
+      // The label over the message has the title in full.
+      await expect(canvas.getByTitle("Staging merge gate")).toBeVisible();
+    });
   },
 };

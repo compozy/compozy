@@ -103,14 +103,15 @@ export function findMatchSpeaker(
   }
 }
 
-/** Who sent the message at `sequence` when it was another session; `null` for everyone else. */
+/** The session that sent the message at `sequence`, by its title; `null` for everyone else. */
 export function findMatchSender(
   entries: readonly SessionTranscriptOutlineEntry[] | undefined,
   sequence: number,
   locale: Locale
 ): string | null {
   const entry = entries?.find(candidate => candidate.sequence === sequence);
-  return entry?.origin?.kind === "session" ? trailMessageSource(entry, locale) : null;
+  if (entry?.origin?.kind !== "session") return null;
+  return sessionOriginName(entry.origin) ?? m.session_status_from_another_session({}, { locale });
 }
 
 /** Whether the entry that starts at `sequence` is in the loaded window. */
@@ -312,6 +313,15 @@ export function trailKeyTarget(key: string, index: number, count: number): numbe
   }
 }
 
+/** The recorded name of the session that sent a message. */
+function sessionOriginName(
+  origin: NonNullable<SessionTranscriptOutlineEntry["origin"]>
+): string | null {
+  return (
+    origin.title_at_send?.trim() || origin.agent_name?.trim() || origin.session_id?.trim() || null
+  );
+}
+
 /** Use the recorded identity without fetching session details for every tick in the history. */
 export function trailMessageSource(
   entry: SessionTranscriptOutlineEntry,
@@ -321,8 +331,7 @@ export function trailMessageSource(
   if (!origin) return null;
   switch (origin.kind) {
     case "session": {
-      const name =
-        origin.title_at_send?.trim() || origin.agent_name?.trim() || origin.session_id?.trim();
+      const name = sessionOriginName(origin);
       return name
         ? m.session_status_from_value({ value: name }, { locale })
         : m.session_status_from_another_session({}, { locale });
@@ -376,20 +385,22 @@ export function trailTickLabel(
 
 /**
  * When the navigation reads refetch: the durable fences (epoch/generation),
- * the entry count (a new ask or a landed page), the streaming edge settling,
- * and a slow tick while a turn streams — never a token delta.
+ * the newest entry (a new ask or answer), the streaming edge settling, and a
+ * slow tick while a turn streams — never a token delta. The daemon reads the
+ * full history, so an older page that lands here changes no answer.
  */
 export function navigationRefreshKey(input: {
   epoch: number | null;
   generation: number | null;
-  entryCount: number;
+  /** Start sequence of the newest loaded entry. */
+  newestSequence: number | null;
   streaming: boolean;
   streamTick: number;
 }): string {
   return [
     input.epoch ?? "-",
     input.generation ?? "-",
-    input.entryCount,
+    input.newestSequence ?? "-",
     input.streaming ? `live:${input.streamTick}` : "settled",
   ].join(":");
 }

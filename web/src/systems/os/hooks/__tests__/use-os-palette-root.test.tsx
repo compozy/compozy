@@ -925,6 +925,42 @@ describe("useOsPaletteRoot", () => {
     expect(paletteMocks.sessionsWorkspaceId).toHaveBeenLastCalledWith(null);
   });
 
+  it.each([
+    { scope: "global" as const, local: { all_workspaces: true } },
+    { scope: "user" as const, local: { workspace_id: "@user" } },
+  ])(
+    "Should search the sessions of this computer from two characters without rank signals in $scope scope",
+    async ({ scope, local }) => {
+      vi.useFakeTimers();
+      paletteMocks.scope = scope;
+      paletteMocks.activeWorkspaceId = null;
+      paletteMocks.sessions = [paletteSession({ id: "s-gateway", name: "Gateway timeout" })];
+      renderPalette();
+      const field = screen.getByPlaceholderText("Search apps, sessions, messages, and actions…");
+
+      fireEvent.change(field, { target: { value: "g" } });
+      await act(async () => vi.advanceTimersByTimeAsync(180));
+      expect(paletteMocks.searches).not.toHaveBeenCalledWith(
+        expect.objectContaining({ text: "g" })
+      );
+      expect(screen.queryByTestId("os-palette-session-s-gateway")).not.toBeInTheDocument();
+
+      fireEvent.change(field, { target: { value: "ga" } });
+      await act(async () => vi.advanceTimersByTimeAsync(180));
+      expect(paletteMocks.searches).toHaveBeenLastCalledWith({
+        text: "ga",
+        local: expect.objectContaining(local),
+      });
+      expect(screen.getByTestId("os-palette-session-s-gateway")).toHaveTextContent(
+        "Gateway timeout"
+      );
+      expect(
+        screen.getByRole("option", { name: /Show all results in Sessions/ })
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Search all projects")).not.toBeInTheDocument();
+    }
+  );
+
   it("Should search past the worktree and the shelves, then widen the same text to every project", async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();

@@ -166,9 +166,9 @@ export function useSessionNavigationHost({
   const head = transcript.data?.pages[0];
   const streamTick = useStreamTick(isSessionRunning);
   const refreshKey = navigationRefreshKey({
-    entryCount: index.entries.length,
     epoch: head?.epoch ?? null,
     generation: head?.generation ?? null,
+    newestSequence: index.range?.to ?? null,
     streamTick,
     streaming: isSessionRunning,
   });

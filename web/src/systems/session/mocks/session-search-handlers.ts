@@ -54,7 +54,7 @@ export function searchFixtureSegments(
 }
 
 /** The part of a message around its first word, so that the marks stay in a short row. */
-function snippet(text: string, words: readonly string[], lead = 18): string {
+export function searchFixtureSnippet(text: string, words: readonly string[], lead = 18): string {
   const line = text.replace(/[`*]/g, "").replace(/\s+/g, " ").trim();
   const folded = fold(line);
   const first = Math.min(
@@ -74,7 +74,7 @@ function messageResult(
 ): SessionSearchMessageResult {
   // The words of the operator stand for the session before those of anybody else.
   const best = matches.find(message => message.author === "operator") ?? matches[0]!;
-  const text = snippet(best.text, words);
+  const text = searchFixtureSnippet(best.text, words);
   return {
     session,
     match: {

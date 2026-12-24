@@ -15,7 +15,7 @@ import {
 import type { DataScope } from "@/systems/workspace";
 
 import type { CmdPaletteRankSignals } from "../lib/cmd-palette-types";
-import { paletteEntityQueryEnabled } from "../lib/palette-entity-query";
+import { paletteSessionSearchEnabled } from "../lib/palette-entity-query";
 import { mergeRemotePaletteSessions } from "../lib/palette-remote-sessions";
 import {
   projectPaletteMessageResults,
@@ -95,12 +95,17 @@ function paletteSearchScope(
   return searchAllProjects && query !== "" && dataScope !== null ? { kind: "all" } : dataScope;
 }
 
-/** Where a text goes: this computer, the linked ones, or nowhere. */
-function searchReach({ open, dataScope, destination, signals }: ReadOptions, query: string) {
-  const ranked = paletteEntityQueryEnabled(destination, query, signals);
-  // The remote catalog can search even when the controller has no local project for ranking.
-  const remote = open && dataScope !== null && (ranked || (signals === null && query !== ""));
-  return { local: open && ranked, remote, queried: query !== "" && (ranked || remote) };
+/** Whether a text searches the sessions of this computer and of the linked ones. */
+function searchesSessions(
+  { open, dataScope, destination, signals }: ReadOptions,
+  query: string
+): boolean {
+  return (
+    open &&
+    dataScope !== null &&
+    query !== "" &&
+    paletteSessionSearchEnabled(destination, query, signals)
+  );
 }
 
 const everyProject = () => ({ all_workspaces: true });
@@ -117,13 +122,13 @@ export function useOsPaletteSessionResults(
   const profile = useProfileReadScope();
   const lowWindow = useMediaQuery(LOW_WINDOW);
   const agentLabelOf = useSessionAgentLabelOf({ enabled: options.open });
-  const reach = searchReach(options, settledQuery);
+  const searching = searchesSessions(options, settledQuery);
   const scope = paletteSearchScope(dataScope, settledQuery, options.searchAllProjects);
   const search = useSessionSearch({
-    text: reach.queried ? settledQuery : "",
+    text: searching ? settledQuery : "",
     local:
-      reach.local && scope !== null ? sessionCatalogScopedFilters(scope, {}, profile.params) : null,
-    remote: reach.remote ? everyProject : null,
+      searching && scope !== null ? sessionCatalogScopedFilters(scope, {}, profile.params) : null,
+    remote: searching ? everyProject : null,
   });
   const projection: ProjectPaletteSessionsOptions = {
     agentLabelOf,
@@ -134,11 +139,10 @@ export function useOsPaletteSessionResults(
     workspaces: options.workspaces,
   };
   const listed = useListedSessions(options, scope, projection);
-  return reach.queried
+  return searching
     ? searchedSessions(options, search, projection, {
         messages: lowWindow ? ROOT_MESSAGES_LOW_WINDOW : ROOT_MESSAGES,
-        searchedHere: reach.local,
-        widenable: reach.local && scope?.kind === "project",
+        widenable: scope?.kind === "project",
       })
     : listed;
 }
@@ -187,18 +191,14 @@ function isWaiting({
 /** The first text is in the field, and its search starts when the operator stops typing. */
 function isStarting(options: UseOsPaletteSessionResultsOptions): boolean {
   const { destination, query } = options;
-  return isWaiting(options) && !destination && searchReach(options, query.trim()).queried;
+  return isWaiting(options) && !destination && searchesSessions(options, query.trim());
 }
 
 function searchedSessions(
   options: UseOsPaletteSessionResultsOptions,
   search: SessionSearchResults,
   projection: ProjectPaletteSessionsOptions,
-  {
-    messages: messageLimit,
-    searchedHere,
-    widenable,
-  }: { messages: number; searchedHere: boolean; widenable: boolean }
+  { messages: messageLimit, widenable }: { messages: number; widenable: boolean }
 ): PaletteSessionRead {
   const { destination, query, signals } = options;
   const waiting = isWaiting(options);
@@ -212,8 +212,7 @@ function searchedSessions(
   const pending = search.pending || (typing && total === 0);
   return {
     sessionSearch: {
-      // Before this computer searches, nobody can say that no session matches.
-      settled: searchedHere && !waiting && search.settled,
+      settled: !waiting && search.settled,
       pending,
       // Offered with the first answer, so that Enter on a fast query never widens it.
       canWiden: widenable && query.trim() !== "" && !destination && !pending,
