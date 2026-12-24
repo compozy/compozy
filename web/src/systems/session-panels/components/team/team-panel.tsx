@@ -14,6 +14,7 @@ import { MemberView } from "./member/member-view";
 import { OverviewTab } from "./overview/overview-tab";
 import { TabNotice } from "./parts/tab-notice";
 import { TeamTab } from "./team/team-tab";
+import { teamTabTitle } from "./team-tabs";
 
 const TAB_VIEW: Record<TeamTabId, ComponentType<TeamTabProps>> = {
   overview: OverviewTab,
@@ -40,10 +41,11 @@ function TabSkeleton({ title }: { title: string }) {
 
 /** The notice of the program stays with the content of its tab. Without that content, it is alone. */
 function TabContent({ tab, ...props }: TeamTabProps & { tab: TeamTabId }) {
+  const locale = useLocale();
   const host = usePanelBlockHost();
   const View = TAB_VIEW[tab];
   const info = props.run.tabs.find(entry => entry.id === tab);
-  if (info?.status === "loading") return <TabSkeleton title={info.title} />;
+  if (info?.status === "loading") return <TabSkeleton title={teamTabTitle(info, locale)} />;
   return (
     <PanelBlockHostContext
       value={{ ...host, actionsDisabled: host.actionsDisabled || info?.status === "stale" }}

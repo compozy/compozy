@@ -147,5 +147,9 @@
     "swarm_overview_tokens_open": "In progress",
     "swarm_overview_bring_lead_back_failed": "The lead session did not come back.",
     "swarm_overview_loading_tab": "Loading {title}",
-    "swarm_overview_new_messages": "New messages"
+    "swarm_overview_new_messages": "New messages",
+    "swarm_overview_tab_overview": "Overview",
+    "swarm_overview_tab_activity": "Activity",
+    "swarm_overview_tab_messages": "Conversation",
+    "swarm_overview_tab_members": "Team"
 }

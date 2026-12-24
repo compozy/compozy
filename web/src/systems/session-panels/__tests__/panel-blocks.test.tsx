@@ -1454,6 +1454,36 @@ describe("panel presentation hints [UT-044]", () => {
     }
   });
 
+  it("Should name the tabs of Swarm in the active language and keep the name of another program", async () => {
+    const previous = getLocalePreference();
+    const tree = teamTree();
+    tree.tabs?.push({ id: "checks", title: "Release checks", blocks: [] });
+    const names = () => screen.getAllByRole("tab").map(tab => tab.textContent);
+    try {
+      act(() => {
+        setLocalePreference("en");
+      });
+      const host = renderHost(tree, "overview");
+      await screen.findByTestId("team-overview");
+      expect(names()).toEqual(["Overview", "Activity", "Conversation", "Team", "Release checks"]);
+
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(names()).toEqual(["Visão geral", "Atividade", "Conversa", "Equipe", "Release checks"]);
+      host.unmount();
+
+      const members = tree.tabs?.find(tab => tab.id === "members");
+      if (members) members.title = "Release crew";
+      renderHost(tree, "overview");
+      expect(await screen.findByRole("tab", { name: "Release crew" })).toBeVisible();
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
+
   it("Should close with a rotated proof before reopening under the same desktop partition", async () => {
     const close = vi.mocked(closePanelViewSession);
     close.mockClear();
