@@ -91,3 +91,19 @@ CREATE TABLE browser_profile_retirements (
   last_generation INTEGER NOT NULL,
   PRIMARY KEY (profile_id, id)
 );
+
+CREATE TABLE browser_certificate_trusts (
+  profile_id TEXT NOT NULL,
+  browser_profile TEXT NOT NULL,
+  origin TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  error_code TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (profile_id, browser_profile, origin, fingerprint, error_code),
+  FOREIGN KEY (profile_id, browser_profile) REFERENCES browser_profiles(profile_id, id) ON DELETE CASCADE
+);
+
+CREATE TRIGGER browser_certificate_trusts_profile_owner_immutable
+BEFORE UPDATE OF profile_id ON browser_certificate_trusts
+WHEN NEW.profile_id <> OLD.profile_id
+BEGIN SELECT RAISE(ABORT, 'profile_owner_immutable'); END;

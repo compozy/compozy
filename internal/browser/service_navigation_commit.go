@@ -39,6 +39,22 @@ func (t *liveTab) reserveNavigation(ctx context.Context, a Actor, stream bool) (
 	work, cancel := context.WithCancelCause(ctx)
 	next := &navigationAttempt{cancel: cancel, done: make(chan struct{})}
 	t.mu.Lock()
+	if challenge, ok := ctx.Value(certificateRetry{}).(*certificateChallenge); ok &&
+		!challenge.currentLocked(t, challenge.details.ChallengeID) {
+		t.mu.Unlock()
+		cancel(nil)
+		return ctx, changedCertificate()
+	}
+	if w, ok := ctx.Value(retryKey{}).(*serverRetry); ok {
+		if !w.currentLocked(t) {
+			t.mu.Unlock()
+			cancel(nil)
+			return ctx, staleRef()
+		}
+
+	} else {
+		t.endServerWaitLocked("replaced")
+	}
 	old := t.nav.attempt
 	t.nav.attempt = next
 	if old != nil {
@@ -260,4 +276,60 @@ func (s *Stream) handleNavigation(ctx context.Context, raw []byte, msg streamInp
 		return nil
 	}
 	return err
+}
+
+// Stop cannot wait in the mutation queue behind the navigation that it must interrupt.
+func (t *liveTab) stopNavigation(ctx context.Context, a Actor, r NavigateRequest) (NavigateResult, error) {
+	var result NavigateResult
+	if r.NavigationID == 0 || r.URL != "" || r.Reload || r.Readiness != "" {
+		return result, invalidAction()
+	}
+	if err := t.nav.command.LockContext(ctx); err != nil {
+		return result, err
+	}
+	defer t.nav.command.Unlock()
+	c := t.control
+	c.mu.Lock()
+	allowed := (c.owns(a) || a.Kind == ActorHuman && c.state.Owner == Unclaimed) &&
+		!c.state.Draining && !c.state.DevTools && !c.state.Annotating
+	epoch := c.state.Epoch
+	c.mu.Unlock()
+	if !allowed {
+		return result, controlLost()
+	}
+	view := t.snapshot()
+	if view.NavigationID != r.NavigationID {
+		return result, staleRef()
+	}
+	result = NavigateResult{TabID: t.id, URL: view.URL, Title: view.Title}
+	if view.WaitingForServer != nil {
+		t.mu.Lock()
+		if t.info.NavigationID == r.NavigationID {
+			t.endServerWaitLocked("stopped")
+		}
+		t.mu.Unlock()
+		t.notifyNavigation()
+	}
+	if !view.Loading {
+		return result, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := t.driver.Call(ctx, "", epoch, "Page.stopLoading", nil, nil); err != nil {
+		return result, driverError(err)
+	}
+	t.mu.Lock()
+	if t.info.NavigationID == r.NavigationID {
+		if n := t.nav.attempt; n != nil {
+			n.cancel(errReplacedNavigation)
+			t.nav.attempt = nil
+		}
+		t.info.NavigationID++
+		t.nav.documentRequest = ""
+		t.info.Loading = false
+		t.nav.awaitingStart = false
+	}
+	t.mu.Unlock()
+	t.notifyNavigation()
+	return result, nil
 }

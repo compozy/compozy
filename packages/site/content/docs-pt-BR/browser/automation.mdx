@@ -362,3 +362,22 @@ O cliente TypeScript oferece `browserOpen` e `browserSnapshot` com o ID do works
 
 Um app só pode atualizar, fechar ou reabrir as próprias abas. A identidade do token determina quais abas pertencem ao app.
 O token não permite consultar o catálogo agregado, o stream do catálogo nem os pedidos de login.
+
+## Servidores locais e certificados
+
+Se o servidor local recusar a conexão, a aba aguarda por até dez minutos. Ela verifica a porta a cada segundo.
+Quando o servidor aceita conexões, a aba tenta abrir a página de novo.
+Consulte `waiting_for_server.address` e `since` com `compozy browser get <tab-id>`.
+Selecione **Parar** para cancelar a espera. Uma nova navegação, a suspensão ou o fechamento da aba também encerram a espera.
+
+Em caso de erro de certificado, compare `load_error.certificate.fingerprint` com a impressão digital SHA-256 fornecida pelo responsável pelo servidor.
+Só o operador pode aceitar o desafio atual.
+
+```sh
+compozy browser trust-certificate <tab-id> --challenge <challenge-id>
+```
+
+Uma página transmitida aceita apenas localhost, seus subdomínios, 127.0.0.0/8 e ::1.
+O daemon lê o certificado em outra conexão local. Ele não pode confirmar se o Chromium recebeu o mesmo certificado.
+Uma página nativa usa o certificado do app desktop. A exceção vale para o perfil, perfil de navegador, origem, impressão digital e erro atuais.
+Limpe o perfil de navegador para remover as exceções. Em uma aba anônima, feche a aba para removê-las.

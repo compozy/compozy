@@ -16,12 +16,16 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/compozy/compozy/internal/agentidentity"
+	"github.com/compozy/compozy/internal/remotehost"
 
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/httpapi"
@@ -592,6 +596,160 @@ func TestBrowserLoopbackIsolation(t *testing.T) {
 		)
 		if !errors.Is(err, &browser.Error{Code: browser.ErrorCodeNavigationBlocked}) || target.hits.Load() != 0 {
 			t.Fatalf("fetch = %v, hits = %d", err, target.hits.Load())
+		}
+	})
+}
+
+// Report a real TLS fixture through the same CDP exchange as a failed main document.
+type certificatePage struct {
+	delayedBrowserPage
+	events chan browser.CDPEvent
+	action chan string
+	calls  atomic.Int32
+}
+
+func (p *certificatePage) SubscribeEvents(context.Context) (<-chan browser.CDPEvent, error) {
+	return p.events, nil
+}
+
+func (p *certificatePage) Call(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
+	switch method {
+	case "Page.getFrameTree":
+		return json.Unmarshal([]byte(`{"frameTree":{"frame":{"id":"root"}}}`), out)
+	case "Security.handleCertificateError":
+		p.action <- params.(map[string]any)["action"].(string)
+		return nil
+	case "Page.navigate":
+		p.calls.Add(1)
+		target := params.(map[string]string)["url"]
+		for _, e := range []struct{ name, data string }{
+			{"Network.requestWillBeSent", fmt.Sprintf(`{"type":"Document","requestId":"doc","frameId":"root","request":{"url":%q}}`, target)},
+			{"Security.certificateError", fmt.Sprintf(`{"eventId":1,"requestURL":%q,"errorType":"net::ERR_CERT_AUTHORITY_INVALID"}`, target)},
+		} {
+			select {
+			case p.events <- browser.CDPEvent{Method: e.name, Params: []byte(e.data)}:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		select {
+		case answer := <-p.action:
+			if answer == "continue" {
+				return nil
+			}
+			return json.Unmarshal([]byte(`{"errorText":"net::ERR_CERT_AUTHORITY_INVALID"}`), out)
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return p.delayedBrowserPage.Call(ctx, sid, epoch, method, params, out)
+}
+
+func TestBrowserTrustCertificate(t *testing.T) {
+	t.Parallel()
+	for _, local := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should bind trust to one failure and workspace over UDS=%t", local), func(t *testing.T) {
+			t.Parallel()
+			site := httptest.NewTLSServer(http.NotFoundHandler())
+			defer site.Close()
+			other := httptest.NewTLSServer(http.NotFoundHandler())
+			defer other.Close()
+			p := &certificatePage{events: make(chan browser.CDPEvent), action: make(chan string, 1)}
+			m := browser.NewService(
+				&browser.ServiceConfig{
+					OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return p, nil },
+				},
+			)
+			defer func() { browserCheck(t, m.Shutdown(t.Context())) }()
+			host := browserHTTP(t, m)
+			socket := browserSocket(t, m)
+			send := browserTabRequests(t, host, socket, "/api/workspaces/")
+			var tab browser.TabSnapshot
+			send(local, "POST", "ws/browsers", `{"ephemeral":true,"runtime":"headless"}`, 200, &tab)
+			path := "ws/browsers/" + tab.TabID
+			route := path + "/certificate-trust"
+			navigate := func(target string) browser.TabSnapshot {
+				t.Helper()
+				var nav browser.NavigateResult
+				send(local, "POST", path+"/navigate", fmt.Sprintf(`{"url":%q,"readiness":"none"}`, target), 200, &nav)
+				var v browser.TabSnapshot
+				send(local, "GET", path, "", 200, &v)
+				if v.LoadError == nil || v.LoadError.Certificate == nil {
+					t.Fatalf("missing certificate for %s: %+v", target, v)
+				}
+				return v
+			}
+			challenge := func(target string) string {
+				t.Helper()
+				v := navigate(target)
+				if !v.LoadError.Certificate.Trustable {
+					t.Fatal(v.LoadError)
+				}
+				return fmt.Sprintf(`{"challenge_id":%q}`, v.LoadError.Certificate.ChallengeID)
+			}
+			var failure browser.Error
+			first := challenge(site.URL + "/")
+			send(local, "POST", "other/browsers/"+tab.TabID+"/certificate-trust", first, 404, &failure)
+			for _, target := range []string{site.URL + "/", other.URL + "/"} {
+				current := challenge(target)
+				before := p.calls.Load()
+				send(local, "POST", route, first, 409, &failure)
+				if failure.Code != browser.ErrorCodeControlLost || p.calls.Load() != before {
+					t.Fatal(failure)
+				}
+				first = current
+			}
+			navigate("https://example.org/")
+			send(local, "POST", route, first, 400, &failure)
+			body := challenge(site.URL + "/")
+			base, client := host, http.DefaultClient
+			if local {
+				base, client = "http://localhost", socket
+			}
+			req, err := http.NewRequestWithContext(
+				t.Context(),
+				"POST",
+				base+"/api/workspaces/"+route,
+				strings.NewReader(body),
+			)
+			browserCheck(t, err)
+			req.Header.Set(agentidentity.HeaderSessionID, "agent")
+			resp, err := client.Do(req)
+			browserCheck(t, err)
+			browserCheck(t, resp.Body.Close())
+			if resp.StatusCode != 403 {
+				t.Fatal(resp.Status)
+			}
+			var result browser.TrustedCertificate
+			send(local, "POST", route, body, 200, &result)
+			if result.TabID != tab.TabID || result.Origin != site.URL || result.Fingerprint == "" {
+				t.Fatal(result)
+			}
+			send(local, "POST", route, body, 409, &failure)
+		})
+	}
+	t.Run("Should deny an App before dispatch", func(t *testing.T) {
+		t.Parallel()
+		auth := browserAppAuth{remotehost.NewConnectionRegistry()}
+		host := browserHTTP(
+			t,
+			journalTransport{},
+			httpapi.WithAppTokenAuth(auth, func(_, _ string) bool { return false }),
+		)
+		req, err := http.NewRequestWithContext(
+			t.Context(),
+			"POST",
+			host+"/api/workspaces/ws/browsers/tab/certificate-trust",
+			strings.NewReader(`{"challenge_id":"crt"}`),
+		)
+		browserCheck(t, err)
+		req.Header.Set("Authorization", "Bearer cpz_app_fixture")
+		req.Header.Set("Origin", "https://client.example")
+		resp, err := http.DefaultClient.Do(req)
+		browserCheck(t, err)
+		browserCheck(t, resp.Body.Close())
+		if resp.StatusCode != 403 {
+			t.Fatal(resp.Status)
 		}
 	})
 }

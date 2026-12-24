@@ -322,7 +322,8 @@ func (d *browserDesktop) Serve(
 		}
 		if err := s.relay.Handle(ctx, line); err != nil {
 			if errors.Is(err, desktoprelay.ErrStaleGuest) ||
-				frame.Type == "cdp_reply" && errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
+				(frame.Type == "cdp_reply" || frame.Type == desktoprelay.CertificateTrustResponse) &&
+					errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
 				continue
 			}
 			return err
@@ -356,6 +357,10 @@ func (s *browserRelaySession) notify(e desktoprelay.Envelope) {
 		}
 	case relayInputActivity, relayDependentWindow, relayAudible, relayGesture, relayPageOpen:
 		if slices.Contains(s.cfg.Capabilities, activityCapability(e.Type)) {
+			s.queueNotice(e)
+		}
+	case desktoprelay.CertificateError:
+		if slices.Contains(s.cfg.Capabilities, desktoprelay.CapabilityCertificateTrust) {
 			s.queueNotice(e)
 		}
 	case "human_input", "devtools", "detached", relayViewerSize, "load_failed", "fence_drained":

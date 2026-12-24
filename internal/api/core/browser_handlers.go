@@ -219,6 +219,13 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 		}
 		value, err := h.browserRequest(c, actor, op, id, raw)
 		if err != nil {
+			if e, ok := errors.AsType[*browser.Error](
+				err,
+			); ok && op == "certificate-trust" &&
+				e.Code == browser.ErrorCodeDesktopUnavailable {
+				c.JSON(http.StatusServiceUnavailable, e)
+				return
+			}
 			if e, ok := errors.AsType[*browser.Error](err); ok && e.Code == browser.ErrorCodeEngineInstalling {
 				status, statusErr := h.Browser.Execute(ctx, actor, statusKey, "", nil)
 				if statusErr == nil {
