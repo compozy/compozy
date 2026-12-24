@@ -212,17 +212,36 @@ describe("one clock over the loaded entries [UT-058]", () => {
     expect(screen.queryByTestId("team-activity-from")).not.toBeInTheDocument();
   });
 
-  it("Should keep the start of the loaded part when the run has more than 5,000 entries", () => {
-    const tab = renderTab(frame(200, 5_200, new Map()), 5_200);
+  it("Should hold the newest 5,000 entries while pages and frames bring more", () => {
+    // 999 must leave with the last page. 1,000 and 1,009 must leave with the live frame.
+    const messages = new Map([
+      [999, FIRST],
+      [1_000, SECOND],
+      [1_009, SECOND],
+      [1_010, FIRST],
+      [5_900, FIRST],
+      [5_901, SECOND],
+    ]);
+    const tab = renderTab(frame(5_800, 6_000, messages), 6_000);
+    const bar = screen.getByTestId("team-activity-from");
 
     fireEvent.click(screen.getByRole("button", { name: "Play the run from the start" }));
+    for (let cursor = tab.wanted(); cursor !== undefined; cursor = tab.wanted()) {
+      tab.answer(page(Number(cursor), 190, messages));
+    }
 
-    expect(tab.wanted()).toBeUndefined();
-    const start = formatTeamClock(timeOf(200), "en");
-    const bar = screen.getByTestId("team-activity-from");
+    // The last page has 190 entries, and only 50 of them have room.
+    const start = formatTeamClock(timeOf(1_000), "en");
     expect(bar).toHaveTextContent(`From ${start}`);
     expect(within(bar).queryByRole("button")).not.toBeInTheDocument();
     expect(screen.getByTestId("team-activity-time")).toHaveTextContent(start);
+    show("Back to now");
+    expectTalk(2, 3);
+
+    tab.update(frame(5_810, 6_010, messages), 6_010);
+    expect(bar).toHaveTextContent(`From ${formatTeamClock(timeOf(1_010), "en")}`);
+    expect(tab.wanted()).toBeUndefined();
+    expectTalk(2, 1);
   });
 
   it("Should load the entries between two frames that do not overlap", () => {

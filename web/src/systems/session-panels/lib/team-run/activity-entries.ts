@@ -7,8 +7,10 @@ import type { TeamActivity, TeamLane, TeamMark, TeamSpan } from "./types";
 
 /** Entries that the tab asks for when it opens, and for each "Load the earlier part". */
 export const ENTRY_STEP = 500;
-/** The most entries that the tab asks for. */
+/** The most entries that the tab holds. The oldest ones leave when a frame or a page brings more. */
 export const ENTRY_LIMIT = 5_000;
+/** A frame brings this many of the last turns of each lane, also when they are older than its page. */
+const LANE_TURNS = 2;
 
 /** Pages between the newest entries and the older held ones, after a frame that did not reach them. */
 interface EntryGap {
@@ -27,8 +29,10 @@ export interface HeldEntries {
   lanes: readonly TeamLane[];
   /** Start of the oldest held page. */
   from: number;
-  /** Cursor of the page before `from`. Absent when `from` is the start of the run. */
+  /** Cursor of the page before `from`. Absent when `from` is the start of the run, or after a cut. */
   older?: string;
+  /** Entries before `from` left the tab, so it is not the start of the run. */
+  cut?: boolean;
   gap?: EntryGap;
 }
 
@@ -98,6 +102,44 @@ function reaches(held: Entries, incoming: Entries, from: number, end: number): b
   return incoming.marks.some(mark => known.has(mark.id));
 }
 
+/** The entries from `from`. An older turn stays when it reaches into them or when each frame has it. */
+function entriesFrom({ spans, marks, lanes }: Entries, from: number): Entries {
+  const turns = new Map<string, number>();
+  const kept: TeamSpan[] = [];
+  for (let index = spans.length - 1; index >= 0; index -= 1) {
+    const span = spans[index]!;
+    const later = span.kind === "work" ? (turns.get(span.member) ?? 0) : LANE_TURNS;
+    if (span.kind === "work") turns.set(span.member, later + 1);
+    if (span.from >= from || span.to === null || span.to > from || later < LANE_TURNS) {
+      kept.push(span);
+    }
+  }
+  return { lanes, spans: kept.reverse(), marks: marks.filter(mark => mark.at >= from) };
+}
+
+/**
+ * Keeps the newest entries of the limit. Entries with the same time leave together, so the start that
+ * the bar shows hides none of them.
+ */
+function bounded(held: HeldEntries): HeldEntries {
+  const extra = entryCount(held) - ENTRY_LIMIT;
+  if (extra <= 0) return held;
+  const times = [
+    ...held.spans.flatMap(span => (isEntry(span, held.from) ? [span.from] : [])),
+    ...held.marks.map(mark => mark.at),
+  ].sort((a, b) => a - b);
+  const last = times[extra - 1]!;
+  const from = times.find(time => time > last);
+  if (from === undefined) return held;
+  const { gap } = held;
+  // The older part is gone, so the hole after it is gone too.
+  if (gap && from > gap.until && from <= gap.from) {
+    return { ...entriesFrom(held, gap.from), from: gap.from, older: gap.cursor };
+  }
+  const open = gap && from <= gap.until ? gap : undefined;
+  return { ...entriesFrom(held, from), from, cut: true, gap: open };
+}
+
 export function holdActivity({ timeline, next }: TeamActivity): HeldEntries {
   return { ...merge(NONE, timeline), from: timeline.from, older: next };
 }
@@ -110,13 +152,14 @@ export function holdFrame(held: HeldEntries, activity: TeamActivity): HeldEntrie
   const end = newestAt(held);
   // Without an older page, the frame has the full run. The first entries have nothing to reach.
   if (next === undefined || end === Number.NEGATIVE_INFINITY) {
-    return { ...entries, from, older: next };
+    return bounded({ ...entries, from, older: next });
   }
   if (!reaches(held, timeline, from, end)) {
-    return { ...held, ...entries, gap: { from, until: held.gap?.until ?? end, cursor: next } };
+    const gap = { from, until: held.gap?.until ?? end, cursor: next };
+    return bounded({ ...held, ...entries, gap });
   }
-  if (!held.gap && from < held.from) return { ...entries, from, older: next };
-  return { ...held, ...entries };
+  if (!held.gap && from < held.from) return bounded({ ...entries, from, older: next });
+  return bounded({ ...held, ...entries });
 }
 
 /** Adds the answer to `cursor`. An answer that the tab no longer waits for is ignored. */
@@ -130,9 +173,13 @@ export function holdPage(
   if (cursor !== (gap ? gap.cursor : held.older)) return held;
   const entries = merge(held, page);
   const from = Math.min(page.from ?? oldestOf(page), gap ? gap.from : held.from);
-  if (!gap || next === undefined) return { ...entries, from, older: next };
+  if (!gap || next === undefined) return bounded({ ...entries, from, older: next });
   const closed = reaches(held, page, from, gap.until);
-  return { ...held, ...entries, gap: closed ? undefined : { ...gap, from, cursor: next } };
+  return bounded({
+    ...held,
+    ...entries,
+    gap: closed ? undefined : { ...gap, from, cursor: next },
+  });
 }
 
 function oldestOf({ spans, marks }: TeamActivityPage): number {
@@ -144,13 +191,18 @@ export function shownFrom(held: HeldEntries): number {
   return held.gap?.from ?? held.from;
 }
 
-export function entryCount(held: HeldEntries): number {
-  return held.spans.length + held.marks.length;
+/** The program counts turns and messages. An older turn of a lane is not in the loaded part. */
+function isEntry(span: TeamSpan, from: number): boolean {
+  return span.kind === "work" && span.from >= from;
+}
+
+export function entryCount({ spans, marks, from }: HeldEntries): number {
+  return spans.reduce((count, span) => (isEntry(span, from) ? count + 1 : count), marks.length);
 }
 
 /** The held entries begin at the start of the run. */
 export function isComplete(held: HeldEntries): boolean {
-  return held.gap === undefined && held.older === undefined;
+  return held.gap === undefined && held.older === undefined && !held.cut;
 }
 
 export function canLoadOlder(held: HeldEntries): boolean {
