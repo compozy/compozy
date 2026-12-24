@@ -1151,6 +1151,7 @@ describe("the keyboard during an agent action", () => {
     }
 
     return {
+      leases,
       openPage,
       press,
       product,
@@ -1196,6 +1197,21 @@ describe("the keyboard during an agent action", () => {
     void page.request("second", 10_000);
     await vi.advanceTimersByTimeAsync(10);
     expect(emit).toHaveBeenLastCalledWith(...granted("second"));
+  });
+
+  it("keeps nothing of a closed page or pop-up, and leaves the shell when the relay ends", () => {
+    const { leases, openPage, product } = typingApp();
+    const { contents } = openPage(2);
+    const popup = Object.assign(new EventEmitter(), { id: 3, isDestroyed: () => false });
+    contents.emit("did-create-window", { webContents: popup });
+    const closed: EventEmitter[] = [popup, contents];
+    const removals = closed.map(page => {
+      page.emit("destroyed");
+      return vi.spyOn(page, "removeListener");
+    });
+    leases.close();
+    for (const removal of removals) expect(removal).not.toHaveBeenCalled();
+    expect(product.eventNames()).toEqual([]);
   });
 
   it("refuses the lease when the operator types until the deadline", async () => {

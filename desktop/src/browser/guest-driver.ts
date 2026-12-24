@@ -209,6 +209,11 @@ export class GuestDriver {
     if (!this.#closed) this.#restore.start(position);
   }
 
+  /** Gives the debugger back to the daemon, which saves the sign-ins before it closes the page. */
+  async closeDevTools(): Promise<void> {
+    if (!this.#closed) await this.#tools.end();
+  }
+
   /**
    * Closes the page as the operator does, so the page can ask first. `close` of Electron never asks
    * in a webview, but a navigation does. An empty page then replaces the page before the close.

@@ -77,7 +77,8 @@ export class InputLeases {
   readonly #pages = new Map<number, LeasedPage>();
   /** The last key press in each web contents. */
   readonly #typed = new Map<number, number>();
-  readonly #stops: (() => void)[] = [];
+  /** Ends the watch of each web contents that is open. */
+  readonly #stops = new Set<() => void>();
   #queue: Promise<void> = Promise.resolve();
   #loan: Loan | undefined;
 
@@ -96,7 +97,7 @@ export class InputLeases {
   }
 
   close(): void {
-    for (const stop of this.#stops.splice(0)) stop();
+    for (const stop of this.#stops) stop();
   }
 
   async acquire(
@@ -254,11 +255,16 @@ export class InputLeases {
     const { id } = contents;
     const pressed = (event: Electron.Event, input: Electron.Input) =>
       this.#pressed(contents, event, input);
+    const stop = () => {
+      this.#stops.delete(stop);
+      this.#typed.delete(id);
+      contents.removeListener("before-input-event", pressed);
+      // The shell stays open when its relay connects again.
+      contents.removeListener("destroyed", stop);
+    };
     contents.on("before-input-event", pressed);
-    this.#stops.push(() => {
-      if (!contents.isDestroyed()) contents.removeListener("before-input-event", pressed);
-    });
-    contents.once("destroyed", () => this.#typed.delete(id));
+    contents.once("destroyed", stop);
+    this.#stops.add(stop);
   }
 
   #pressed(contents: WebContents, event: Electron.Event, input: Electron.Input): void {
