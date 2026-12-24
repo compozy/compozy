@@ -370,16 +370,20 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 		defer t.notifyNavigation()
 	case frameLoading, cdpPageNavigatedWithinDocument:
 		defer t.notifyNavigation()
-	case frameStopped, cdpNetworkLoadingFailed:
-		if e.Method == frameStopped {
-			defer t.finishUnpainted()
+	case frameStopped:
+		if t.pendingFrameStopLocked() {
+			t.mu.Unlock()
+			return nil
 		}
-		if e.Method == cdpNetworkLoadingFailed && key != t.nav.documentRequest {
-			break
-		}
+		defer t.finishUnpainted()
 		defer t.notifyNavigation()
-		// Chromium can abort a document request when it becomes a download.
 		t.info.Loading = false
+	case cdpNetworkLoadingFailed:
+		if key == t.nav.documentRequest {
+			defer t.notifyNavigation()
+			// Chromium can abort a document request when it becomes a download.
+			t.info.Loading = false
+		}
 	}
 	defer t.mu.Unlock()
 	switch e.Method {
