@@ -499,7 +499,7 @@ func TestBrowserServiceTaint(t *testing.T) {
 
 const (
 	signInAddress = "https://accounts.example.com/login"
-	signInSite    = "example.com"
+	signInDomain  = "example.com"
 	signInFrame   = "main"
 )
 
@@ -587,7 +587,7 @@ type signInBrowser struct {
 
 func (p *signInPage) driver() PageDriver {
 	base := &runtimeTestPage{runtime: RuntimeHeadless}
-	return &signInBrowser{testJarClient: p.jar.connect(), mockPage: mockPage{PageDriver: base, call: func(
+	return &signInBrowser{testJarClient: p.jar.connect(), PageDriver: base, call: func(
 		ctx context.Context, sid string, epoch uint64, method string, params, out any,
 	) error {
 		if method == "Page.reload" {
@@ -607,7 +607,7 @@ func (p *signInPage) driver() PageDriver {
 		var err error
 		reply.Result.Value, err = json.Marshal(value)
 		return err
-	}}}
+	}}
 }
 
 // reload commits a new document as Chromium does. After a failed request, that document is its error page.
@@ -703,12 +703,12 @@ func (p *signInPage) putLogin(
 		writes := browserdata.LoginWrites{
 			Generation: state.Profiles[browserProfile].Generation,
 			PutSites: []browserdata.LoginSite{{
-				BrowserProfile: browserProfile, Runtime: runtime, Site: signInSite, Status: status,
+				BrowserProfile: browserProfile, Runtime: runtime, Site: signInDomain, Status: status,
 			}},
 		}
 		if record {
 			writes.PutRecords = []browserdata.LoginRecordWrite{{
-				Site: signInSite, Revision: "r1", Sealed: []byte("sealed"), Fingerprint: []byte("state"),
+				Site: signInDomain, Revision: "r1", Sealed: []byte("sealed"), Fingerprint: []byte("state"),
 			}}
 		}
 		return browserdata.LoginUpdate{Profiles: map[string]browserdata.LoginWrites{browserProfile: writes}}, nil
@@ -733,7 +733,7 @@ func (p *signInPage) finish(t *testing.T) {
 func (p *signInPage) change(request, value string) LoginChange {
 	return LoginChange{
 		Targets: []string{p.profile}, Kind: LoginChangeImportNamed, SignIn: request,
-		Set: []LoginSiteCookies{chromeLogin(signInSite, value)},
+		Set: []LoginSiteCookies{chromeLogin(signInDomain, value)},
 	}
 }
 
@@ -758,7 +758,7 @@ func (p *signInPage) finishDuringImport(t *testing.T) {
 	done := make(chan error, 1)
 	var arrived bool
 	slow.duringWrite(func() {
-		arrived = page.logins()[signInSite] == chromeOne
+		arrived = page.logins()[signInDomain] == chromeOne
 		go func() {
 			_, err := p.m.ResolveLogin(ctx, p.window, p.tab, p.request.ID, LoginResolution{Outcome: loginCompleted})
 			done <- err
@@ -1093,7 +1093,7 @@ func TestSignInWithLoginImport(t *testing.T) {
 				if _, err := p.m.ApplyLogins(t.Context(), p.agent.ProfileID, change); !errors.Is(err, os.ErrClosed) {
 					t.Fatalf("import error = %v, want the error of the change", err)
 				}
-				p.jar.put(testLogin(signInSite, ownOne))
+				p.jar.put(testLogin(signInDomain, ownOne))
 			},
 			want: jarState{siteExcluded, ownOne}, by: LoginCompletedByOperator,
 		},
@@ -1119,7 +1119,7 @@ func TestSignInWithLoginImport(t *testing.T) {
 			name: "Should keep the sign-in of the operator after the browser refused the import",
 			before: func(t *testing.T, p *signInPage) {
 				p.refuseImport(t, chromeOne)
-				p.jar.put(testLogin(signInSite, ownOne))
+				p.jar.put(testLogin(signInDomain, ownOne))
 			},
 			want: jarState{siteExcluded, ownOne}, by: LoginCompletedByOperator,
 		},
@@ -1128,7 +1128,7 @@ func TestSignInWithLoginImport(t *testing.T) {
 			before: func(t *testing.T, p *signInPage) {
 				p.importLogin(t, "", chromeOne)
 				p.refuseImport(t, chromeTwo)
-				p.jar.put(testLogin(signInSite, ownOne))
+				p.jar.put(testLogin(signInDomain, ownOne))
 			},
 			want: jarState{siteExcluded, ownOne}, by: LoginCompletedByOperator,
 		},
@@ -1136,7 +1136,7 @@ func TestSignInWithLoginImport(t *testing.T) {
 			name: "Should take an imported site out of the import after a sign-in with no import",
 			before: func(t *testing.T, p *signInPage) {
 				p.importLogin(t, "", chromeOne)
-				p.jar.put(testLogin(signInSite, ownOne))
+				p.jar.put(testLogin(signInDomain, ownOne))
 			},
 			want: jarState{siteExcluded, ownOne}, by: LoginCompletedByOperator,
 		},
@@ -1148,7 +1148,7 @@ func TestSignInWithLoginImport(t *testing.T) {
 				var err error
 				p.request, err = p.m.RequestLogin(t.Context(), p.agent, p.tab, LoginRequest{Reason: "Sign in again"})
 				requireOK(t, err)
-				p.jar.put(testLogin(signInSite, ownOne))
+				p.jar.put(testLogin(signInDomain, ownOne))
 			},
 			want: jarState{siteExcluded, ownOne}, by: LoginCompletedByOperator,
 		},
@@ -1157,7 +1157,7 @@ func TestSignInWithLoginImport(t *testing.T) {
 			before: func(t *testing.T, p *signInPage) {
 				p.importWithoutReload(t)
 				p.putLogin(t, p.profile, browserdata.LoginRuntimeHeadless, browserdata.LoginSiteRemoving, false)
-				p.jar.put(testLogin(signInSite, ownOne))
+				p.jar.put(testLogin(signInDomain, ownOne))
 			},
 			want: jarState{siteExcluded, ownOne}, by: LoginCompletedByOperator,
 		},
@@ -1180,7 +1180,7 @@ func TestSignInWithLoginImport(t *testing.T) {
 			}
 			rows, err := p.logins.Logins(ctx, p.agent.ProfileID, p.profile)
 			requireOK(t, err)
-			got := jarState{loginSiteStatus(&rows, RuntimeHeadless, signInSite), p.jar.logins()[signInSite]}
+			got := jarState{loginSiteStatus(&rows, RuntimeHeadless, signInDomain), p.jar.logins()[signInDomain]}
 			if got != tc.want {
 				t.Fatalf("status = %q, want %q. The login is correct: %t.",
 					got.status, tc.want.status, got.login == tc.want.login)
