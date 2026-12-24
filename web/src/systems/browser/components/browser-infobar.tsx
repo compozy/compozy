@@ -5,6 +5,7 @@ import { Button, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import { X } from "@compozy/ui/icons";
 import { useState } from "react";
 import type { BrowserWindowState } from "../hooks/use-browser-window";
+import { canUseThisComputer } from "../lib/browser-page-status";
 import type { BrowserTab } from "../types";
 
 function streamReason(tab: BrowserTab, locale: Locale = getLocale()) {
@@ -44,12 +45,7 @@ export function BrowserWindowNotice({
   const text = streamReason(tab, locale);
   if (!text || dismissed || tab.vault_tainted) return null;
   const { chrome } = view;
-  const canSwitch =
-    chrome.canUseDesktop &&
-    !chrome.incognito &&
-    !chrome.remote &&
-    !chrome.viewer &&
-    tab.runtime_reason !== "remote";
+  const canSwitch = canUseThisComputer(chrome, tab.runtime_reason);
   return (
     <BrowserInfobar
       text={text}
