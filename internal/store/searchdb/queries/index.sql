@@ -39,12 +39,16 @@ SELECT
 	CAST(COALESCE(SUM(state = 'failed'), 0) AS INTEGER) AS failed
 FROM indexed_sessions;
 
--- name: CountIndexedSessionsByID :one
+-- name: ListIndexedSessionStates :one
 SELECT
-	CAST(COALESCE(SUM(state <> 'failed' AND checked_at > 0 AND format = sqlc.arg(format)), 0) AS INTEGER) AS searchable,
-	CAST(COALESCE(SUM(state = 'failed'), 0) AS INTEGER) AS failed
-FROM indexed_sessions
-WHERE session_id IN (SELECT value FROM json_each(sqlc.arg(session_ids)));
+	CAST(COALESCE(GROUP_CONCAT(
+		CASE WHEN state <> 'failed' AND checked_at > 0 AND format = sqlc.arg(format) THEN session_id END, char(10)
+	), '') AS TEXT) AS searchable,
+	CAST(COALESCE(GROUP_CONCAT(CASE WHEN state = 'failed' THEN session_id END, char(10)), '') AS TEXT) AS failed
+FROM indexed_sessions;
+
+-- name: GetLastMessageID :one
+SELECT CAST(COALESCE(MAX(id), 0) AS INTEGER) AS id FROM messages;
 
 -- name: DeleteIndexedSession :exec
 DELETE FROM indexed_sessions WHERE session_id = sqlc.arg(session_id);

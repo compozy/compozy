@@ -748,6 +748,7 @@ func BenchmarkSearch(b *testing.B) {
 	scope := fillBenchmarkIndex(b, x)
 	for _, tc := range []struct{ name, text string }{
 		{"common", "session"},
+		{"frequent", "release"},
 		{"rare", "zanzibar"},
 		{"two-words", "deploy zanzibar"},
 	} {
@@ -821,6 +822,9 @@ func fillBenchmarkIndex(b *testing.B, x *Indexer) fixedScope {
 
 func benchmarkText(message int) string {
 	text := fmt.Sprintf("The session %d changed the handler, the store and the tests of the search index. ", message)
+	if message%10 == 0 {
+		text += "Then read the release notes. "
+	}
 	if message%5_000 == 0 {
 		text += "Then deploy zanzibar to the staging computer. "
 	}

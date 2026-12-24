@@ -28,31 +28,6 @@ func (q *Queries) CountIndexedSessions(ctx context.Context, format int64) (Count
 	return i, err
 }
 
-const countIndexedSessionsByID = `-- name: CountIndexedSessionsByID :one
-SELECT
-	CAST(COALESCE(SUM(state <> 'failed' AND checked_at > 0 AND format = ?1), 0) AS INTEGER) AS searchable,
-	CAST(COALESCE(SUM(state = 'failed'), 0) AS INTEGER) AS failed
-FROM indexed_sessions
-WHERE session_id IN (SELECT value FROM json_each(?2))
-`
-
-type CountIndexedSessionsByIDParams struct {
-	Format     int64
-	SessionIds any
-}
-
-type CountIndexedSessionsByIDRow struct {
-	Searchable int64
-	Failed     int64
-}
-
-func (q *Queries) CountIndexedSessionsByID(ctx context.Context, arg CountIndexedSessionsByIDParams) (CountIndexedSessionsByIDRow, error) {
-	row := q.db.QueryRowContext(ctx, countIndexedSessionsByID, arg.Format, arg.SessionIds)
-	var i CountIndexedSessionsByIDRow
-	err := row.Scan(&i.Searchable, &i.Failed)
-	return i, err
-}
-
 const deleteEntryToolTargetUses = `-- name: DeleteEntryToolTargetUses :exec
 DELETE FROM tool_target_uses
 WHERE session_id = ?1 AND sequence = ?2
@@ -165,6 +140,17 @@ func (q *Queries) GetIndexedSession(ctx context.Context, sessionID string) (Inde
 	return i, err
 }
 
+const getLastMessageID = `-- name: GetLastMessageID :one
+SELECT CAST(COALESCE(MAX(id), 0) AS INTEGER) AS id FROM messages
+`
+
+func (q *Queries) GetLastMessageID(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getLastMessageID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const insertToolTargetUses = `-- name: InsertToolTargetUses :exec
 INSERT INTO tool_target_uses (target_id, session_id, sequence, uses, used_at)
 VALUES (
@@ -222,6 +208,27 @@ func (q *Queries) ListEntryToolTargetIDs(ctx context.Context, arg ListEntryToolT
 		return nil, err
 	}
 	return items, nil
+}
+
+const listIndexedSessionStates = `-- name: ListIndexedSessionStates :one
+SELECT
+	CAST(COALESCE(GROUP_CONCAT(
+		CASE WHEN state <> 'failed' AND checked_at > 0 AND format = ?1 THEN session_id END, char(10)
+	), '') AS TEXT) AS searchable,
+	CAST(COALESCE(GROUP_CONCAT(CASE WHEN state = 'failed' THEN session_id END, char(10)), '') AS TEXT) AS failed
+FROM indexed_sessions
+`
+
+type ListIndexedSessionStatesRow struct {
+	Searchable string
+	Failed     string
+}
+
+func (q *Queries) ListIndexedSessionStates(ctx context.Context, format int64) (ListIndexedSessionStatesRow, error) {
+	row := q.db.QueryRowContext(ctx, listIndexedSessionStates, format)
+	var i ListIndexedSessionStatesRow
+	err := row.Scan(&i.Searchable, &i.Failed)
+	return i, err
 }
 
 const listIndexedSessions = `-- name: ListIndexedSessions :many

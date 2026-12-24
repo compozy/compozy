@@ -22,7 +22,7 @@ CREATE TABLE messages (
 
 CREATE INDEX messages_by_session ON messages(session_id, sequence);
 
-CREATE INDEX messages_by_time ON messages(occurred_at DESC);
+CREATE INDEX messages_by_time ON messages(occurred_at);
 
 CREATE TABLE tool_targets (
 	id            INTEGER PRIMARY KEY,

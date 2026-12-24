@@ -3,6 +3,7 @@ package searchdb
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -102,7 +103,7 @@ func TestSearchDatabaseText(t *testing.T) {
 			var got []string
 			more, err := database.SearchMessages(t.Context(),
 				TextQuery{SessionIDs: []string{"sess-in"}, Phrases: tc.phrases, Limit: tc.limit},
-				func(found *Candidate) { got = append(got, found.Content) })
+				func(found *Candidate) { got = append(got, found.Key) })
 			if err != nil || more != tc.more || !reflect.DeepEqual(got, tc.want) {
 				t.Errorf(
 					"%s: candidates = %q, more = %t, error = %v, want %q, %t",
@@ -113,6 +114,69 @@ func TestSearchDatabaseText(t *testing.T) {
 					tc.want,
 					tc.more,
 				)
+			}
+		}
+	})
+
+	t.Run("Should give the candidates of the full-text index for a word of any frequency", func(t *testing.T) {
+		t.Parallel()
+		database, _ := openTestStore(t)
+		const stored = 1300
+		spellings := []string{
+			"session",
+			"\u017fe\u017f\u017fion",
+			"SESSI\u00d3N",
+			"ses\x00sion",
+			"\u00b5-meter",
+			"\u03bc-meter",
+		}
+		pages := make(map[string][]Entry)
+		for index := range stored {
+			content := "always " + spellings[index%len(spellings)]
+			for word, present := range map[string]bool{
+				"often": index%2 == 0, "seldom": index%97 == 0, "recent": index >= stored-600, "older": index < 600,
+			} {
+				if present {
+					content += " " + word
+				}
+			}
+			entry := message(fmt.Sprintf("entry-%d", index), int64(index+1), content)
+			// Three messages have the same time, so that a read must also keep the order of their IDs.
+			entry.OccurredAt = int64(index / 3)
+			if index%5 == 0 {
+				entry.Author = AuthorAgent
+			}
+			id := fmt.Sprintf("sess-%d", index%7)
+			pages[id] = append(pages[id], entry)
+		}
+		var every []string
+		for index := range 7 {
+			id := fmt.Sprintf("sess-%d", index)
+			every = append(every, id)
+			apply(t, database, id, pages[id]...)
+		}
+		for _, sessions := range [][]string{every, every[:1]} {
+			for _, authors := range [][]Author{everyAuthor, {AuthorOperator}} {
+				for _, phrases := range [][]string{
+					{"always"}, {"often"}, {"seldom"}, {"recent"}, {"older"}, {"always", "recent"}, {"absent"},
+					{"session"}, {"\u00b5-meter"}, {"\u03bc-meter"},
+				} {
+					for _, limit := range []int{5, 700, 5000} {
+						query := TextQuery{
+							SessionIDs: sessions, Phrases: phrases, Authors: authors, Limit: limit,
+							Period: Period{From: time.UnixMilli(10), Before: time.UnixMilli(430)},
+						}
+						var got []int64
+						more, err := database.SearchMessages(t.Context(), query, func(found *Candidate) {
+							got = append(got, found.ID)
+						})
+						want, wantMore := indexCandidates(t, database, &query)
+						if err != nil || more != wantMore || !slices.Equal(got, want) {
+							t.Fatalf("%q by %q in %d sessions, limit %d: %d candidates, more = %t, %v, want %d, %t",
+								phrases, authors, len(sessions), limit, len(got), more, err, len(want), wantMore)
+						}
+					}
+				}
 			}
 		}
 	})
@@ -142,7 +206,7 @@ func TestSearchDatabaseText(t *testing.T) {
 				var got []string
 				_, err := database.SearchMessages(t.Context(), TextQuery{
 					SessionIDs: []string{"sess-a"}, Phrases: phrases, Authors: tc.authors, Period: tc.period, Limit: 5,
-				}, func(found *Candidate) { got = append(got, found.Content) })
+				}, func(found *Candidate) { got = append(got, found.Key) })
 				if err != nil || !reflect.DeepEqual(got, tc.want) {
 					t.Errorf("%s with %q: candidates = %q, %v, want %q", tc.name, phrases, got, err, tc.want)
 				}
@@ -432,6 +496,36 @@ func assertMatches(t *testing.T, database *Store, messages, targets map[string]i
 			t.Errorf("%s has %d rows, want %d as in %s", table, got, want, source)
 		}
 	}
+}
+
+// indexCandidates asks only the full-text index, which knows each match before it applies the limit.
+func indexCandidates(t *testing.T, database *Store, query *TextQuery) (ids []int64, more bool) {
+	t.Helper()
+	sessions, err := jsonList(query.SessionIDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authors, err := jsonList(query.Authors)
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, before := query.Period.bounds()
+	err = readRows(t.Context(), database.readDB, `SELECT id FROM messages
+WHERE id IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?)
+	AND session_id IN (SELECT value FROM json_each(?)) AND author IN (SELECT value FROM json_each(?))
+	AND occurred_at >= ? AND occurred_at < ?
+ORDER BY occurred_at DESC, id DESC`,
+		[]any{matchExpression(query.Phrases, " AND "), sessions, authors, from, before},
+		func(rows *sql.Rows) error {
+			var id int64
+			err := rows.Scan(&id)
+			ids = append(ids, id)
+			return err
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ids[:min(query.Limit, len(ids))], len(ids) > query.Limit
 }
 
 func countMatches(t *testing.T, database *Store, table, term string) int {

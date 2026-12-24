@@ -13,33 +13,10 @@ import (
 	"github.com/compozy/compozy/internal/store/searchdb/sqlcgen"
 )
 
-// The full-text table leads this join, so a rare word costs its own rows and not the permitted
-// sessions. CROSS JOIN keeps the planner from another order.
-const selectPhraseMatches = `SELECT m.id
-FROM messages_fts CROSS JOIN messages AS m ON m.id = messages_fts.rowid
-WHERE messages_fts MATCH ? AND m.session_id IN (SELECT value FROM json_each(?))
-	AND m.author IN (SELECT value FROM json_each(?)) AND m.occurred_at >= ? AND m.occurred_at < ?
-ORDER BY m.occurred_at DESC, m.id DESC
-LIMIT ?`
-
-// The unary plus keeps the index on session_id out, so the time index supplies the order and the
-// read stops at the limit.
-const selectNewestMessages = `SELECT m.id
-FROM messages AS m
-WHERE +m.session_id IN (SELECT value FROM json_each(?))
-	AND m.author IN (SELECT value FROM json_each(?)) AND m.occurred_at >= ? AND m.occurred_at < ?
-ORDER BY m.occurred_at DESC, m.id DESC
-LIMIT ?`
-
-const selectPickedMessages = `SELECT m.id, m.session_id, m.sequence, m.author, m.occurred_at, m.content
-FROM json_each(?) AS pick CROSS JOIN messages AS m ON m.id = pick.value`
-
 const selectConversation = `SELECT entry_key, sequence, author, occurred_at, content, sender_title
 FROM messages
 WHERE session_id = ?
 ORDER BY sequence`
-
-var everyAuthor = []Author{AuthorOperator, AuthorAgent, AuthorSession, AuthorAutomation}
 
 // Period selects the times from From, and before Before. A zero time is no limit.
 type Period struct {
@@ -64,29 +41,6 @@ func (p Period) bounds() (from, before int64) {
 	return from, before
 }
 
-// TextQuery selects the messages that a search must read.
-type TextQuery struct {
-	// SessionIDs are the only sessions that can give a message or use a part of the limit.
-	SessionIDs []string
-	// Phrases are match keys of three or more characters. A message must have every phrase. Without
-	// a phrase, the query selects the newest messages.
-	Phrases []string
-	// Authors are the only authors that can give a message. Without one, every author can.
-	Authors []Author
-	Period  Period
-	Limit   int
-}
-
-// Candidate is one message that can match. Content is valid only during the visit.
-type Candidate struct {
-	ID         int64
-	SessionID  string
-	Sequence   int64
-	Author     Author
-	OccurredAt int64
-	Content    string
-}
-
 // FoundMessage is one stored message with its session.
 type FoundMessage struct {
 	ID        int64
@@ -94,58 +48,23 @@ type FoundMessage struct {
 	Message
 }
 
-// SearchMessages visits the newest candidates one at a time, because their text can be larger than
-// the memory that one search may use. It reports true when it left older candidates out.
-func (s *Store) SearchMessages(ctx context.Context, query TextQuery, visit func(*Candidate)) (more bool, err error) {
-	if len(query.SessionIDs) == 0 {
-		return false, nil
-	}
-	authors := query.Authors
-	if len(authors) == 0 {
-		authors = everyAuthor
-	}
-	permitted, err := jsonList(query.SessionIDs)
-	if err != nil {
-		return false, err
-	}
-	accepted, err := jsonList(authors)
-	if err != nil {
-		return false, err
-	}
-	from, before := query.Period.bounds()
-	statement, args := selectNewestMessages, []any{permitted, accepted, from, before}
-	if len(query.Phrases) > 0 {
-		statement, args = selectPhraseMatches, append([]any{matchExpression(query.Phrases, " AND ")}, args...)
-	}
-	return s.pick(ctx, statement, args, query.Limit, func(tx *sql.Tx, picked string) error {
-		// dynamic-sql: sqlc returns complete results, and this read must stream.
-		return readRows(ctx, tx, selectPickedMessages, []any{picked}, func(rows *sql.Rows) error {
-			var found Candidate
-			if err := rows.Scan(
-				&found.ID, &found.SessionID, &found.Sequence, &found.Author, &found.OccurredAt, &found.Content,
-			); err != nil {
-				return err
-			}
-			visit(&found)
-			return nil
-		})
-	})
-}
-
-// pick gives read the IDs of the first rows that a statement selects, and reads them in the same
-// snapshot. The last operand of the statement is its limit. It reports true when rows are left out.
-func (s *Store) pick(
-	ctx context.Context, statement string, args []any, limit int, read func(tx *sql.Tx, picked string) error,
-) (more bool, err error) {
+// snapshot runs every statement of read against the same state of the database.
+func (s *Store) snapshot(ctx context.Context, read func(tx *sql.Tx) error) (err error) {
 	tx, err := s.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return false, fmt.Errorf("store: begin search: %w", err)
+		return fmt.Errorf("store: begin search: %w", err)
 	}
 	defer func() {
 		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
 			err = errors.Join(err, fmt.Errorf("store: close search: %w", rollbackErr))
 		}
 	}()
+	return read(tx)
+}
+
+// pick returns the IDs of the first rows that a statement selects, as one operand for json_each. The last
+// operand of the statement is its limit. It reports true when rows are left out.
+func pick(ctx context.Context, tx *sql.Tx, statement string, args []any, limit int) (string, bool, error) {
 	ids := []int64{}
 	// dynamic-sql: sqlc cannot parse the MATCH operand of a table that it knows as a virtual table.
 	if err := readRows(ctx, tx, statement, append(args, limit+1), func(rows *sql.Rows) error {
@@ -156,16 +75,11 @@ func (s *Store) pick(
 		ids = append(ids, id)
 		return nil
 	}); err != nil {
-		return false, err
+		return "", false, err
 	}
-	if len(ids) > limit {
-		ids, more = ids[:limit], true
-	}
-	picked, err := jsonList(ids)
-	if err != nil {
-		return false, err
-	}
-	return more, read(tx, picked)
+	more := len(ids) > limit
+	picked, err := jsonList(ids[:min(limit, len(ids))])
+	return picked, more, err
 }
 
 // jsonList writes values as one operand for json_each.

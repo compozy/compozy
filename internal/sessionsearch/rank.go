@@ -75,7 +75,11 @@ func (m *matcher) score(content string, author searchdb.Author, age time.Duratio
 	if len(m.needles) == 0 {
 		return 0, false
 	}
-	key := searchtext.MatchKey(content)
+	return m.scoreKey(searchtext.MatchKey(content), author, age)
+}
+
+// scoreKey is score for a text that is folded already. The matcher must have a word.
+func (m *matcher) scoreKey(key string, author searchdb.Author, age time.Duration) (float64, bool) {
 	matches, whole := 0, true
 	for _, needle := range m.needles {
 		count, isWord := occurrences(key, needle)

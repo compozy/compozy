@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/compozy/compozy/internal/store/searchdb/sqlcgen"
 )
@@ -260,19 +261,32 @@ func (s *Store) Counts(ctx context.Context, format int64) (Counts, error) {
 	return Counts{Searchable: row.Searchable, Failed: row.Failed}, nil
 }
 
-// CountsOf reads the totals of some sessions, as Counts does for all of them.
+// CountsOf reads the totals of some sessions, as Counts does for all of them. The database gives its IDs in
+// two texts, because a row for each session costs much more than the comparison here.
 func (s *Store) CountsOf(ctx context.Context, format int64, sessionIDs []string) (Counts, error) {
-	encoded, err := jsonList(sessionIDs)
-	if err != nil {
-		return Counts{}, err
-	}
-	row, err := sqlcgen.New(s.readDB).CountIndexedSessionsByID(ctx, sqlcgen.CountIndexedSessionsByIDParams{
-		Format: format, SessionIds: encoded,
-	})
+	states, err := sqlcgen.New(s.readDB).ListIndexedSessionStates(ctx, format)
 	if err != nil {
 		return Counts{}, fmt.Errorf("store: count indexed sessions of a scope: %w", err)
 	}
-	return Counts{Searchable: row.Searchable, Failed: row.Failed}, nil
+	wanted := idSet(sessionIDs)
+	return Counts{Searchable: countIDs(states.Searchable, wanted), Failed: countIDs(states.Failed, wanted)}, nil
+}
+
+func countIDs(lines string, wanted map[string]struct{}) (count int64) {
+	for id := range strings.SplitSeq(lines, "\n") {
+		if _, ok := wanted[id]; ok {
+			count++
+		}
+	}
+	return count
+}
+
+func idSet(ids []string) map[string]struct{} {
+	set := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		set[id] = struct{}{}
+	}
+	return set
 }
 
 // Messages returns the indexed messages of one session in transcript order.

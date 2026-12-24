@@ -128,7 +128,7 @@ func (x *Indexer) findMessages(
 	more, err := database.SearchMessages(ctx, query, func(candidate *searchdb.Candidate) {
 		size.candidates++
 		age := now.Sub(time.UnixMilli(candidate.OccurredAt))
-		if score, ok := match.score(candidate.Content, candidate.Author, age); ok {
+		if score, ok := match.scoreKey(candidate.Key, candidate.Author, age); ok {
 			found = append(found, scoredMessage{
 				id: candidate.ID, sessionID: candidate.SessionID, occurredAt: candidate.OccurredAt, score: score,
 			})

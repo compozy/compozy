@@ -60,7 +60,9 @@ type FoundTarget struct {
 }
 
 // SearchTargets visits the candidates in no special order. It reports true when it left some out.
-func (s *Store) SearchTargets(ctx context.Context, query TargetQuery, visit func(*FoundTarget)) (bool, error) {
+func (s *Store) SearchTargets(
+	ctx context.Context, query TargetQuery, visit func(*FoundTarget),
+) (more bool, err error) {
 	if len(query.SessionIDs) == 0 {
 		return false, nil
 	}
@@ -72,7 +74,12 @@ func (s *Store) SearchTargets(ctx context.Context, query TargetQuery, visit func
 	if len(query.Phrases) > 0 {
 		statement = selectPhraseTargets
 	}
-	return s.pick(ctx, statement, args, query.Limit, func(tx *sql.Tx, picked string) error {
+	err = s.snapshot(ctx, func(tx *sql.Tx) error {
+		picked, left, err := pick(ctx, tx, statement, args, query.Limit)
+		if err != nil {
+			return err
+		}
+		more = left
 		from, before := query.Period.bounds()
 		// dynamic-sql: the statement shares its shape and its reader with the full-text reads.
 		return readRows(ctx, tx, selectPickedTargets, []any{picked, from, before}, func(rows *sql.Rows) error {
@@ -87,6 +94,7 @@ func (s *Store) SearchTargets(ctx context.Context, query TargetQuery, visit func
 			return nil
 		})
 	})
+	return more && err == nil, err
 }
 
 // TargetSessions returns every session with a matching target. It needs a phrase and ignores the
