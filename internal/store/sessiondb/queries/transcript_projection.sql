@@ -197,7 +197,7 @@ LIMIT sqlc.arg(row_limit);
 SELECT message_json, part_count FROM transcript_entries WHERE entry_key = sqlc.arg(entry_key);
 
 -- name: ListTranscriptEntryPartHeaders :many
--- Each step seeks the next part, so the walk does not visit the text chunks. A part without a header has empty text.
+-- Each step seeks the next part, so the walk does not visit the text chunks. A part without exactly one header has empty text.
 WITH RECURSIVE parts(part_index) AS (
   SELECT MIN(p.part_index) FROM transcript_entry_parts AS p WHERE p.entry_key = sqlc.arg(entry_key)
   UNION ALL
@@ -206,7 +206,7 @@ WITH RECURSIVE parts(part_index) AS (
   FROM parts WHERE parts.part_index IS NOT NULL
 )
 SELECT CAST(parts.part_index AS INTEGER) AS part_index,
-       CAST(COALESCE((SELECT h.content FROM transcript_entry_parts AS h
+       CAST(COALESCE((SELECT CASE COUNT(*) WHEN 1 THEN MAX(h.content) END FROM transcript_entry_parts AS h
                       WHERE h.entry_key = sqlc.arg(entry_key) AND h.part_index = parts.part_index
                         AND h.field = sqlc.arg(header_field)), '') AS TEXT) AS header
 FROM parts WHERE parts.part_index IS NOT NULL

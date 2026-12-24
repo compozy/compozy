@@ -207,15 +207,15 @@ func transcriptEntryBefore(
 	if err != nil || !partHeaders || row.PartCount == 0 {
 		return entry, err
 	}
-	entry.Message.Parts, err = projectedPartHeaders[transcript.UIMessagePart](ctx, queries, row.EntryKey, row.PartCount)
+	entry.Message.Parts, err = projectedPartHeaders(ctx, queries, row.EntryKey, row.PartCount)
 	return entry, err
 }
 
 // projectedPartHeaders decodes the parts of one entry without their payload rows. It proves that each
-// stored part has a header. T selects the header fields that the caller needs.
-func projectedPartHeaders[T transcript.UIMessagePart | replyPartHeader](
+// stored part has one valid header, as a complete read does.
+func projectedPartHeaders(
 	ctx context.Context, queries *sqlcgen.Queries, key string, count int64,
-) ([]T, error) {
+) ([]transcript.UIMessagePart, error) {
 	rows, err := queries.ListTranscriptEntryPartHeaders(ctx, sqlcgen.ListTranscriptEntryPartHeadersParams{
 		EntryKey: key, HeaderField: partHeaderField,
 	})
@@ -227,11 +227,11 @@ func projectedPartHeaders[T transcript.UIMessagePart | replyPartHeader](
 			"%w: message %q has %d parts, expected %d", transcript.ErrProjectionCorrupt, key, len(rows), count,
 		)
 	}
-	parts := make([]T, len(rows))
+	parts := make([]transcript.UIMessagePart, len(rows))
 	for index, row := range rows {
 		if row.PartIndex != int64(index) || row.Header == "" {
 			return nil, fmt.Errorf(
-				"%w: message %q has no header for part %d", transcript.ErrProjectionCorrupt, key, index,
+				"%w: message %q has no single header for part %d", transcript.ErrProjectionCorrupt, key, index,
 			)
 		}
 		if err := json.Unmarshal([]byte(row.Header), &parts[index]); err != nil {

@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"fmt"
-	"strings"
 	"sync/atomic"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/store/sessiondb/sqlcgen"
@@ -22,11 +22,6 @@ const (
 	outlineTextChunkPage = 64
 	uiTextPartType       = "text"
 )
-
-// replyPartHeader is the only header field that a preview needs.
-type replyPartHeader struct {
-	Type string `json:"type"`
-}
 
 // outlinePreview is the preview of one reply revision.
 type outlinePreview struct {
@@ -110,41 +105,41 @@ func readReplyPreview(ctx context.Context, queries *sqlcgen.Queries, key string)
 	if err := jsonv2.Unmarshal([]byte(row.MessageJson.String), &message, json.DefaultOptionsV1()); err != nil {
 		return "", fmt.Errorf("%w: decode message %q: %v", transcript.ErrProjectionCorrupt, key, err)
 	}
-	var parts []transcript.UIMessagePart
+	var preview replyPreviewText
 	if row.PartCount == 0 {
 		for _, part := range message.Parts {
 			if part.Type == uiTextPartType {
-				parts = append(parts, transcript.UIMessagePart{Type: part.Type, Text: part.Text})
+				preview.beginPart()
+				preview.add(part.Text)
+				preview.endPart()
 			}
 		}
-		return replyPreview(parts), nil
+		return preview.String(), nil
 	}
-	headers, err := projectedPartHeaders[replyPartHeader](ctx, queries, key, row.PartCount)
+	headers, err := projectedPartHeaders(ctx, queries, key, row.PartCount)
 	if err != nil {
 		return "", err
 	}
-	for index, header := range headers {
-		if header.Type != uiTextPartType {
+	for index := range headers {
+		if headers[index].Type != uiTextPartType {
 			continue
 		}
-		var settled bool
-		parts, settled, err = appendReplyText(ctx, queries, key, int64(index), parts)
-		if err != nil {
+		if err := addReplyText(ctx, queries, key, int64(index), &preview); err != nil {
 			return "", err
 		}
-		if settled {
+		if preview.settled() {
 			break
 		}
 	}
-	return replyPreview(parts), nil
+	return preview.String(), nil
 }
 
-// appendReplyText adds one text part and stops as soon as later text cannot change the preview.
-func appendReplyText(
-	ctx context.Context, queries *sqlcgen.Queries, key string, index int64, parts []transcript.UIMessagePart,
-) ([]transcript.UIMessagePart, bool, error) {
-	parts = append(parts, transcript.UIMessagePart{Type: uiTextPartType})
-	var text strings.Builder
+// addReplyText adds one text part and stops as soon as later text cannot change the preview.
+func addReplyText(
+	ctx context.Context, queries *sqlcgen.Queries, key string, index int64, preview *replyPreviewText,
+) error {
+	preview.beginPart()
+	defer preview.endPart()
 	var sequence int64
 	for {
 		rows, err := queries.ListTranscriptEntryTextChunks(ctx, sqlcgen.ListTranscriptEntryTextChunksParams{
@@ -152,35 +147,83 @@ func appendReplyText(
 			AfterSequence: sequence, RowLimit: outlineTextChunkPage,
 		})
 		if err != nil {
-			return nil, false, fmt.Errorf("store: read reply %q text: %w", key, err)
+			return fmt.Errorf("store: read reply %q text: %w", key, err)
 		}
 		for _, row := range rows {
-			text.WriteString(row.Content)
+			preview.add(row.Content)
 			sequence = row.Sequence
 		}
-		parts[len(parts)-1].Text = text.String()
-		if outlinePreviewSettled(parts) {
-			return parts, true, nil
-		}
-		if len(rows) < outlineTextChunkPage {
-			return parts, false, nil
+		if preview.settled() || len(rows) < outlineTextChunkPage {
+			return nil
 		}
 	}
 }
 
-func replyPreview(parts []transcript.UIMessagePart) string {
-	return navigationPreview(transcript.UIMessageText(transcript.UIMessage{Parts: parts}), outlinePreviewRunes)
+// replyPreviewText builds navigationPreview(UIMessageText) from text chunks. It visits each rune once
+// and keeps only the runes of the preview, so long whitespace does not cost a new scan for each page.
+type replyPreviewText struct {
+	text []byte
+	// runes counts the runes after the leading whitespace. visible and visibleBytes end at the last
+	// rune that is not whitespace.
+	runes, visible, visibleBytes int
+	// partial holds the bytes of a rune that continues in the next chunk.
+	partial string
+	// A blank part adds no text, so endPart returns to the state before the part.
+	partRunes, partBytes, partVisible int
 }
 
-// outlinePreviewSettled reports whether later text cannot change the preview. A rune can
-// span two chunks, so the incomplete bytes at the end do not count.
-func outlinePreviewSettled(parts []transcript.UIMessagePart) bool {
-	text := transcript.UIMessageText(transcript.UIMessage{Parts: parts})
-	for text != "" {
-		if r, size := utf8.DecodeLastRuneInString(text); r != utf8.RuneError || size != 1 {
-			break
+func (p *replyPreviewText) beginPart() {
+	p.partRunes, p.partBytes, p.partVisible = p.runes, len(p.text), p.visible
+	p.addRune('\n')
+}
+
+func (p *replyPreviewText) add(chunk string) {
+	text := p.partial + chunk
+	p.partial = ""
+	for text != "" && !p.settled() {
+		if !utf8.FullRuneInString(text) {
+			p.partial = text
+			return
 		}
-		text = text[:len(text)-1]
+		r, size := utf8.DecodeRuneInString(text)
+		p.addRune(r)
+		text = text[size:]
 	}
-	return utf8.RuneCountInString(strings.TrimSpace(text)) > outlinePreviewRunes
+}
+
+func (p *replyPreviewText) addRune(r rune) {
+	space := unicode.IsSpace(r)
+	if space && p.runes == 0 {
+		return
+	}
+	if p.runes < outlinePreviewRunes {
+		p.text = utf8.AppendRune(p.text, r)
+	}
+	p.runes++
+	if !space {
+		p.visible, p.visibleBytes = p.runes, len(p.text)
+	}
+}
+
+func (p *replyPreviewText) endPart() {
+	// The rune did not continue, so each of its bytes is invalid.
+	for range len(p.partial) {
+		p.addRune(utf8.RuneError)
+	}
+	p.partial = ""
+	if p.visible == p.partVisible {
+		p.runes, p.text = p.partRunes, p.text[:p.partBytes]
+	}
+}
+
+// settled reports whether later text cannot change the preview.
+func (p *replyPreviewText) settled() bool {
+	return p.visible > outlinePreviewRunes
+}
+
+func (p *replyPreviewText) String() string {
+	if p.settled() {
+		return string(p.text) + "…"
+	}
+	return string(p.text[:p.visibleBytes])
 }

@@ -805,7 +805,7 @@ WITH RECURSIVE parts(part_index) AS (
   FROM parts WHERE parts.part_index IS NOT NULL
 )
 SELECT CAST(parts.part_index AS INTEGER) AS part_index,
-       CAST(COALESCE((SELECT h.content FROM transcript_entry_parts AS h
+       CAST(COALESCE((SELECT CASE COUNT(*) WHEN 1 THEN MAX(h.content) END FROM transcript_entry_parts AS h
                       WHERE h.entry_key = ?1 AND h.part_index = parts.part_index
                         AND h.field = ?2), '') AS TEXT) AS header
 FROM parts WHERE parts.part_index IS NOT NULL
@@ -822,7 +822,7 @@ type ListTranscriptEntryPartHeadersRow struct {
 	Header    string `json:"header"`
 }
 
-// Each step seeks the next part, so the walk does not visit the text chunks. A part without a header has empty text.
+// Each step seeks the next part, so the walk does not visit the text chunks. A part without exactly one header has empty text.
 func (q *Queries) ListTranscriptEntryPartHeaders(ctx context.Context, arg ListTranscriptEntryPartHeadersParams) ([]ListTranscriptEntryPartHeadersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTranscriptEntryPartHeaders, arg.EntryKey, arg.HeaderField)
 	if err != nil {
