@@ -24625,6 +24625,29 @@ export interface components {
           /** @enum {string} */
           on_eval_error?: "fail" | "exit";
         };
+    StreamStats: {
+      backlogged: boolean;
+      /** Format: int64 */
+      capture_p95_ms: number;
+      /** Format: double */
+      density: number;
+      /** Format: double */
+      fps: number;
+      /** Format: uint64 */
+      frames_dropped: number;
+      /** Format: uint64 */
+      frames_sent: number;
+      height: number;
+      /** Format: int64 */
+      input_p95_ms: number;
+      max_fps: number;
+      /** Format: uint64 */
+      screenshots: number;
+      /** Format: int64 */
+      send_p95_ms: number;
+      viewers: number;
+      width: number;
+    };
     StuckLoopExecutionPayload: {
       /** Format: int64 */
       age_ms: number;
@@ -24913,6 +24936,7 @@ export interface components {
       scale?: number;
       /** @enum {string} */
       state?: "ready" | "attaching" | "switching" | "closing" | "dormant" | "closed";
+      stream?: components["schemas"]["StreamStats"] | null;
       tab_id: string;
       title: string;
       url: string;

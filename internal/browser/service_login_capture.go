@@ -193,8 +193,10 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		}
 	} else {
 		if s.canUseCast(latest, meta) {
+			now = latest.received
 			raw, err = t.castJPEG(ctx, &info, latest.data, width, height, quality)
 		} else {
+			s.metrics.stills.Add(1)
 			raw, err = t.captureStream(ctx, &info, width, height, quality)
 		}
 		if err != nil || raw == nil {
@@ -220,7 +222,8 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		}
 		// Only changed, unmasked captures can enter motion mode.
 		motion := len(raw) > 0 && (display.DPR == 0 || width > meta.MotionWidth)
-		return s.window.OfferFrame(data, motion, now, meta, version)
+		s.metrics.offered(now, info.pageViewport().Width)
+		return s.window.OfferFrame(data, motion, time.Now(), meta, version)
 	})
 }
 
