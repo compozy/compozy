@@ -282,6 +282,71 @@ func testFenceRecovery(t *testing.T) {
 			})
 		},
 	)
+	const popupDetach = `{"method":"Target.detachedFromTarget","params":{"sessionId":"popup"}}`
+	for _, tc := range []struct {
+		name string
+		late bool
+	}{
+		{"Should finish an opener transfer when the popup closes during its click", false},
+		{"Should retire a closed popup during termination and still wait for the opener", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				c, p := newPeer(t, MaxFrameSize)
+				ctx := t.Context()
+				c.Session = c.NewSession(sid)
+				click := async(func() error {
+					return c.Call(ctx, "popup", 1, mouse, release{Type: "mouseReleased", Button: "left"}, nil)
+				})
+				up := p.next(t, mouse)
+				title := async(func() error { return c.Call(ctx, sid, 0, scriptMethod, nil, nil) })
+				query := p.next(t, scriptMethod)
+				fence := async(func() error { return c.FenceTakeover(ctx, 2) })
+				synctest.Wait()
+				var wait *pendingFence
+				want := uint64(1)
+				if tc.late {
+					wait = requirePendingFence(t, <-fence)
+					want = 2
+					stop := p.next(t, terminate)
+					openerFirst := stop.SessionID == sid
+					if openerFirst {
+						p.ack(t, stop)
+						stop = p.next(t, terminate)
+					}
+					p.send(t, popupDetach)
+					if stop.SessionID != "popup" {
+						t.Fatalf("Unexpected termination on %s", stop.SessionID)
+					}
+					// A detached target cannot acknowledge termination.
+					if !openerFirst {
+						p.ack(t, p.next(t, terminate))
+					}
+					requireStillDraining(t, wait)
+				} else {
+					p.send(t, popupDetach)
+				}
+				if err := <-click; !errors.Is(err, ErrControlLost) {
+					t.Fatal(err)
+				}
+				p.ack(t, up)
+				p.ack(t, query)
+				err := <-title
+				if tc.late {
+					if TakeoverDone(err) != wait.done {
+						t.Fatalf("Title lost its fence: %v", err)
+					}
+				} else if err := <-fence; err != nil {
+					t.Fatal(err)
+				}
+				if gen, ok := WaitForTakeover(ctx, err); !ok || gen != want || gen != c.DriverGeneration() {
+					t.Fatalf("Retry = %t, generation = %d, want %d", ok, gen, want)
+				}
+				requireEmptyFence(t, c)
+			})
+		})
+	}
 	type commands struct{ down, up, stop message }
 	for _, tc := range []struct {
 		name string
@@ -290,6 +355,9 @@ func testFenceRecovery(t *testing.T) {
 		{"Should discard the late replies when the page closes", func(_ *testing.T, c *Client, _ *peer, _ commands) { c.EndTarget() }},
 		{"Should discard the wait when another target replaces the page", func(t *testing.T, _ *Client, p *peer, _ commands) {
 			p.send(t, `{"method":"Target.detachedFromTarget","params":{"sessionId":"page"}}`)
+		}},
+		{"Should reject the transfer when the renderer crashes", func(t *testing.T, _ *Client, p *peer, _ commands) {
+			p.send(t, `{"method":"Inspector.targetCrashed","sessionId":"page"}`)
 		}},
 		{"Should discard the wait when the connection closes", func(t *testing.T, c *Client, _ *peer, _ commands) {
 			if err := c.Close(); err != nil {
@@ -311,6 +379,7 @@ func testFenceRecovery(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				c, p := newPeer(t, MaxFrameSize)
+				c.Session = c.NewSession(sid)
 				press := async(func() error {
 					return c.Call(t.Context(), sid, 1, mouse, release{Type: "mousePressed", Button: "left"}, nil)
 				})
@@ -322,9 +391,16 @@ func testFenceRecovery(t *testing.T) {
 				if !errors.Is(<-press, ErrControlLost) {
 					t.Fatal("The old press survived the timeout.")
 				}
+				read := c.Call(t.Context(), sid, 0, scriptMethod, nil, nil)
+				if TakeoverDone(read) != wait.done {
+					t.Fatalf("The read did not retain the failed transfer: %v", read)
+				}
 				tc.end(t, c, p, commands{down, up, stop})
 				if wait.Wait() {
 					t.Fatal("The page admitted input without a confirmed release.")
+				}
+				if generation, ok := WaitForTakeover(t.Context(), read); ok || generation != 0 {
+					t.Fatalf("Failed transfer allowed a retry at generation %d", generation)
 				}
 				synctest.Wait()
 				requireEmptyFence(t, c)
@@ -338,7 +414,7 @@ func requireStillDraining(t *testing.T, f *pendingFence) {
 	synctest.Wait()
 	select {
 	case <-f.done:
-		t.Fatalf("The transfer ended before all commands stopped, success = %t", f.ok)
+		t.Fatalf("The transfer ended before all commands stopped, success = %t", f.generation != 0)
 	default:
 	}
 }
@@ -356,7 +432,7 @@ func requireEmptyFence(t *testing.T, c *Client) {
 	t.Helper()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.pending) != 0 || len(c.holders) != 0 || c.fence != nil || c.active != 0 {
+	if len(c.pending) != 0 || len(c.holders) != 0 || len(c.fences) != 0 || c.fence != nil || c.active != 0 {
 		t.Fatalf("Pending requests = %d, holders = %d, mutations = %d", len(c.pending), len(c.holders), c.active)
 	}
 }

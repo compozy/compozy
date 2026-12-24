@@ -42,7 +42,9 @@ import {
   sessionAcrossProfilesOptions,
   sessionCommandsOptions,
   sessionDescendantsOptions,
+  sessionClarificationsOptions,
   sessionDetailOptions,
+  sessionExpiredInteractionsOptions,
   sessionInputsOptions,
   sessionResolvedInteractionsOptions,
   sessionScopedDetailOptions,
@@ -336,6 +338,18 @@ describe("sessionScopedDetailOptions", () => {
   });
 });
 
+describe("User-scope clarification reads", () => {
+  it("Should read a User session's questions and interactions, whose workspace id is empty", () => {
+    expect(sessionClarificationsOptions("", "sess_1").enabled).toBe(true);
+    expect(sessionExpiredInteractionsOptions("", "sess_1").enabled).toBe(true);
+    expect(sessionResolvedInteractionsOptions("", "sess_1").enabled).toBe(true);
+    expect(sessionClarificationsOptions("", "").enabled).toBe(false);
+    expect(sessionClarificationsOptions("", "sess_1", false).enabled).toBe(false);
+    expect(sessionExpiredInteractionsOptions("", "").enabled).toBe(false);
+    expect(sessionExpiredInteractionsOptions("", "sess_1", { enabled: false }).enabled).toBe(false);
+  });
+});
+
 describe("sessionResolvedInteractionsOptions", () => {
   const previousRows: SessionInteractionRecord[] = [
     {
@@ -375,7 +389,7 @@ describe("sessionResolvedInteractionsOptions", () => {
       "resolved",
       ["a", "b"],
     ]);
-    expect(sessionResolvedInteractionsOptions("", "sess_1").enabled).toBe(false);
+    expect(sessionResolvedInteractionsOptions("", "").enabled).toBe(false);
     expect(
       sessionResolvedInteractionsOptions("ws_alpha", "sess_1", { enabled: false }).enabled
     ).toBe(false);

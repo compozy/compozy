@@ -61,6 +61,13 @@ type SessionsUsageSummaryParams struct {
 	WorkspaceID string                  `json:"workspace_id"`
 	Annotation  SessionAnnotationFilter `json:"annotation"`
 	Windows     []SessionUsageWindow    `json:"windows,omitempty"`
+	// Turns asks for the tokens of single turns. One call accepts at most 200 turn IDs.
+	Turns []SessionUsageTurns `json:"turns,omitempty"`
+}
+
+type SessionUsageTurns struct {
+	SessionID string   `json:"session_id"`
+	TurnIDs   []string `json:"turn_ids"`
 }
 
 // SessionUsageWindow selects completed usage receipts in [from, to).
@@ -78,6 +85,14 @@ type SessionUsageRow struct {
 type SessionsUsageSummaryResult struct {
 	Sessions []SessionUsageRow `json:"sessions"`
 	Complete bool              `json:"complete"`
+	// Turns has only the turns with a token report. A reported zero is a report.
+	Turns []SessionTurnUsage `json:"turns,omitempty"`
+}
+
+type SessionTurnUsage struct {
+	SessionID   string `json:"session_id"`
+	TurnID      string `json:"turn_id"`
+	TotalTokens int64  `json:"total_tokens"`
 }
 
 // SessionsVerdictResult is the completed verdict turn.

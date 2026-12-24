@@ -257,6 +257,54 @@ func (c *Client) GetGlobalSessionStatus(ctx context.Context, params GetGlobalSes
 	return &out, nil
 }
 
+// GetGlobalSessionTraceParams carries the path, query, and header parameters.
+type GetGlobalSessionTraceParams struct {
+	SessionID   string  `url:"session_id"`
+	Limit       *int    `url:"limit"`
+	Before      *string `url:"before"`
+	After       *string `url:"after"`
+	Since       *string `url:"since"`
+	Until       *string `url:"until"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// GetGlobalSessionTrace Read the turns and tool calls of a session without their input and output for a Global session
+func (c *Client) GetGlobalSessionTrace(ctx context.Context, params GetGlobalSessionTraceParams) (*TracePage, error) {
+	path := "/api/sessions/{session_id}/trace"
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Before != nil {
+		query.Set("before", *params.Before)
+	}
+	if params.After != nil {
+		query.Set("after", *params.After)
+	}
+	if params.Since != nil {
+		query.Set("since", *params.Since)
+	}
+	if params.Until != nil {
+		query.Set("until", *params.Until)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out TracePage
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetGlobalSessionTranscriptParams carries the path, query, and header parameters.
 type GetGlobalSessionTranscriptParams struct {
 	SessionID      string  `url:"session_id"`
@@ -393,50 +441,4 @@ type GetHookRunsParams struct {
 	Outcome     *string `url:"outcome"`
 	Since       *string `url:"since"`
 	Last        *int    `url:"last"`
-}
-
-// GetHookRuns List hook run history for one session
-func (c *Client) GetHookRuns(ctx context.Context, params GetHookRunsParams) (*HookRunsResponse, error) {
-	path := "/api/workspaces/{workspace_id}/hooks/runs"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	query := url.Values{}
-	query.Set("session", params.Session)
-	if params.Event != nil {
-		query.Set("event", *params.Event)
-	}
-	if params.Outcome != nil {
-		query.Set("outcome", *params.Outcome)
-	}
-	if params.Since != nil {
-		query.Set("since", *params.Since)
-	}
-	if params.Last != nil {
-		query.Set("last", strconv.Itoa(*params.Last))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out HookRunsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetHostResources Get the latest host resource sample
-func (c *Client) GetHostResources(ctx context.Context) (*HostResourcesResponse, error) {
-	path := "/api/host/resources"
-	var out HostResourcesResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetLoopParams carries the path, query, and header parameters.
-type GetLoopParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Name        string  `url:"name"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

@@ -9,7 +9,12 @@ import {
 } from "@/systems/workspace/lib/workspace-badge-identity";
 import { ownerDataScope } from "@/systems/workspace/lib/destination";
 
-import { sessionListShelfFilters, type SessionListShelf } from "./session-list-shelf";
+import {
+  sessionListSearchPopulation,
+  sessionListShelfFilters,
+  sessionListWorktree,
+  type SessionListShelf,
+} from "./session-list-shelf";
 import { sessionListSubagentsParam } from "./session-list-preferences";
 import { isComputerLinkDeniedError } from "./session-unlabeled-catalog-denial";
 import type { SessionListFilters, SessionPayload } from "../types";
@@ -25,12 +30,14 @@ export function buildComputerPopulationFilters(options: {
   excludePinned?: boolean;
 }): SessionListFilters {
   const search = options.search?.trim() ?? "";
+  const worktree = sessionListWorktree(options.worktreeId, search);
   return {
     subagents: sessionListSubagentsParam(search, options.shelf),
     ...(search ? { q: search, search_fields: "title_agent" as const } : {}),
     ...sessionListShelfFilters(options.shelf, options.showAutomation),
+    ...sessionListSearchPopulation(options.shelf, search),
     ...(options.excludePinned && options.shelf === "active" ? { pinned: "exclude" as const } : {}),
-    ...(options.worktreeId ? { worktree: options.worktreeId } : {}),
+    ...(worktree ? { worktree } : {}),
     ...options.filterParams,
   };
 }

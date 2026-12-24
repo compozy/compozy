@@ -930,10 +930,22 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID == "session-title" {
 			t.Fatalf("visible fallback page=%#v error=%v", page, err)
 		}
-		for _, match := range []struct{ query, id string }{{"árvore", "session-title"}, {"équipe", "session-agent"}, {"ος", "session-title"}, {"i̇", "session-agent"}, {"ΟΣ", "session-title"}, {"İ", "session-agent"}} {
+		query.Limit = 10
+		for _, match := range []struct {
+			query string
+			ids   []string
+		}{
+			{"árvore", []string{"session-title"}},
+			{"équipe", []string{"session-agent"}},
+			{"ος", []string{"session-title"}},
+			{"ΟΣ", []string{"session-title"}},
+			// A dotted i folds to i, which is also in the fallback title.
+			{"i̇", []string{"session-identity", "session-agent"}},
+			{"İ", []string{"session-identity", "session-agent"}},
+		} {
 			query.Search = match.query
 			page, err = globalDB.PageSessions(ctx, query)
-			if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != match.id {
+			if err != nil || !slices.Equal(sessionIDsForWorkspaceStateIndexTest(page.Sessions), match.ids) {
 				t.Fatalf("Unicode visible search %q page=%#v error=%v", match.query, page, err)
 			}
 		}
@@ -964,6 +976,116 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		facets, err = globalDB.SessionCatalogFacets(ctx, query)
 		if err != nil || facets.Facets.All != 0 {
 			t.Fatalf("foreign profile facets=%#v error=%v", facets, err)
+		}
+	})
+
+	// Invariant: each search word matches in any field, and no query loses a session that it matched as one string.
+	t.Run("Should match search words across fields and keep every earlier match", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		globalDB := openTestGlobalDB(t)
+		workspaceID := registerWorkspaceForGlobalTests(t, globalDB, "word-search", t.TempDir())
+		const repo = "example.com/owner/repo"
+		const agentName = "Opus"
+		titles := map[string]string{
+			"word-flaky":   "Playwright flaky no CI",
+			"word-accent":  "Migração do banco ΟΣ",
+			"word-marks":   `Deploy 100% of a_b *.go "merge queue" (fix: agent:maestro) C:\tmp\x`,
+			"word-similar": "Deploy 100 of aXb main.go merge a queue",
+		}
+		for id, title := range titles {
+			info := sessionInfoForWorkspaceStateIndexTest(
+				id, workspaceID, globalDBSessionStateStopped, time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC),
+			)
+			info.Name, info.AgentName = title, agentName
+			if err := globalDB.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := globalDB.SaveSessionWorkLink(ctx, store.SessionWorkLink{
+			SessionID: "word-accent", WorkspaceID: workspaceID, Repository: repo,
+			Branch: "feat/Índice", PRNumber: 731, Provenance: "user",
+		}, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := globalDB.db.ExecContext(
+			ctx, "UPDATE sessions SET branch='fix/own-branch' WHERE id='word-flaky'",
+		); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := globalDB.db.ExecContext(
+			ctx,
+			"INSERT INTO forge_pull_requests(workspace_id,repo_key,branch,pr_state,pr_number) VALUES (?,?,'fix/own-branch','open',902)",
+			workspaceID,
+			repo,
+		); err != nil {
+			t.Fatal(err)
+		}
+		search := func(text string) []string {
+			t.Helper()
+			page, err := globalDB.PageSessions(ctx, store.SessionCatalogPageQuery{
+				ReadScope:        store.ReadScope{AllProfiles: true},
+				WorkspaceID:      workspaceID,
+				Sort:             sessionCatalogSortRecent,
+				Limit:            10,
+				SearchTitleAgent: true,
+				Search:           text,
+				RepositoryKeys:   map[string]string{workspaceID: repo},
+			})
+			if err != nil {
+				t.Fatalf("PageSessions(%q) error = %v", text, err)
+			}
+			ids := sessionIDsForWorkspaceStateIndexTest(page.Sessions)
+			if page.Total != len(ids) {
+				t.Fatalf("PageSessions(%q) total = %d, want %d", text, page.Total, len(ids))
+			}
+			slices.Sort(ids)
+			return ids
+		}
+		for _, tc := range []struct {
+			search string
+			want   []string
+		}{
+			{"flaky playwright", []string{"word-flaky"}},
+			{"migracao", []string{"word-accent"}},
+			{"opus banco indice 731", []string{"word-accent"}},
+			{"#731 ος", []string{"word-accent"}},
+			{"own-branch #902 opus", []string{"word-flaky"}},
+			{"731 flaky", nil},
+			{"#", nil},
+			{`"flaky no ci"`, []string{"word-flaky"}},
+			{`"ci flaky"`, nil},
+			{`"merge queue"`, []string{"word-marks"}},
+			{"merge queue", []string{"word-marks", "word-similar"}},
+			{"100%", []string{"word-marks"}},
+			{"a_b", []string{"word-marks"}},
+			{"*.go", []string{"word-marks"}},
+			{"agent:opus", nil},
+			{strings.Repeat("deploy ", 2000) + "aXb", []string{"word-similar"}},
+		} {
+			if got := search(tc.search); !slices.Equal(got, tc.want) {
+				t.Errorf("search %q = %v, want %v", tc.search, got, tc.want)
+			}
+		}
+		for _, text := range []string{
+			"flaky no", "MIGRAÇÃO DO", "ς", "οσ", "100% of", "a_b *.go", `"merge queue"`, `go "merge`, `queue" (fix:`,
+			`"`, "fix: agent:maestro", "agent:maestro", `c:\TMP`, `\`, "%", "_", "*", "(", ")", "merge a queue", "op",
+		} {
+			var earlier []string
+			for id, title := range titles {
+				lowered := store.LowerSessionCatalogSearchText(text)
+				if slices.ContainsFunc([]string{title, agentName}, func(field string) bool {
+					return strings.Contains(store.LowerSessionCatalogSearchText(field), lowered)
+				}) {
+					earlier = append(earlier, id)
+				}
+			}
+			got := search(text)
+			for _, id := range earlier {
+				if !slices.Contains(got, id) {
+					t.Errorf("search %q = %v, lost earlier match %s", text, got, id)
+				}
+			}
 		}
 	})
 
@@ -2325,6 +2447,61 @@ func TestDeleteSessionRemovesDurableCatalogTruth(t *testing.T) {
 		}
 		if err := globalDB.DeleteSession(ctx, info.ID); !errors.Is(err, store.ErrSessionNotFound) {
 			t.Fatalf("DeleteSession(missing) error = %v, want ErrSessionNotFound", err)
+		}
+	})
+}
+
+// Invariant: a stopped session needs storage conversion until its final result for that format is
+// recorded, and the record goes with its session. Owner: session catalog.
+func TestSessionStorageConversionCatalog(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should list a stopped session until its result is recorded", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestGlobalDB(t)
+		workspaceID := registerWorkspaceForGlobalTests(t, db, "storage", filepath.Join(t.TempDir(), "storage"))
+		at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+		for id, state := range map[string]string{
+			"sess-a": globalDBSessionStateStopped, "sess-b": globalDBSessionStateStopped,
+			"sess-c": globalDBSessionStateStopped, "sess-live": "active",
+		} {
+			info := sessionInfoForWorkspaceStateIndexTest(id, workspaceID, state, at)
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatalf("RegisterSession(%q) error = %v", id, err)
+			}
+		}
+		expect := func(step string, format int64, want ...string) {
+			t.Helper()
+			got, err := db.ListUnconvertedSessions(ctx, format)
+			if err != nil || !slices.Equal(got, want) {
+				t.Fatalf("%s: unconverted sessions = %v, %v; want %v", step, got, err, want)
+			}
+		}
+		save := func(id string, format int64, outcome store.SessionStorageOutcome) {
+			t.Helper()
+			if err := db.RecordSessionStorageConversion(ctx, id, format, outcome); err != nil {
+				t.Fatalf("RecordSessionStorageConversion(%q) error = %v", id, err)
+			}
+		}
+		expect("new catalog", 1, "sess-a", "sess-b", "sess-c")
+		save("sess-a", 1, store.SessionStorageConverted)
+		save("sess-b", 1, store.SessionStorageFailed)
+		expect("recorded results", 1, "sess-c")
+		expect("later format", 2, "sess-a", "sess-b", "sess-c")
+		save("sess-a", 2, store.SessionStorageConverted)
+		expect("later result", 2, "sess-b", "sess-c")
+
+		if err := db.DeleteSession(ctx, "sess-a"); err != nil {
+			t.Fatalf("DeleteSession() error = %v", err)
+		}
+		save("sess-a", 2, store.SessionStorageConverted)
+		var rows int
+		if err := db.db.QueryRowContext(
+			ctx,
+			`SELECT count(*) FROM session_storage_conversions WHERE session_id = 'sess-a'`,
+		).Scan(&rows); err != nil || rows != 0 {
+			t.Fatalf("results of a deleted session = %d, %v; want 0", rows, err)
 		}
 	})
 }

@@ -81,6 +81,7 @@ func (p *provider) reconcileWorkspaceWithCatalog(
 			sweepFinishedSwarms(historyCtx, db, now),
 			backfillFinishedUsage(historyCtx, c, now),
 		)
+		readOlderSwarmTurns(ctx, c, swarms)
 	}
 	if id != "" {
 		return catalog, false, result
@@ -112,7 +113,10 @@ func observePushedStop(catalog map[string]contracts.AnnotatedSessionSummary, fra
 		return
 	}
 	row, ok := catalog[frame.SessionID]
-	if ok && row.Annotation == frame.Annotation && row.StopSeq >= frame.StopSeq {
+	// The lead facts can change between the frame and the catalog. They do not change the owner of the stop.
+	if ok && row.Annotation.Namespace == frame.Annotation.Namespace && row.Annotation.Key == frame.Annotation.Key &&
+		row.Annotation.Kind == frame.Annotation.Kind && row.Annotation.Name == frame.Annotation.Name &&
+		row.StopSeq >= frame.StopSeq {
 		row.StoppedBy = stopActorHuman
 		catalog[row.ID] = row
 	}
@@ -140,7 +144,7 @@ func (p *provider) reconcileSwarm(
 		return stateErr
 	}
 	if s.summary != nil {
-		_, err := finishSwarm(ctx, c, s.id, *s.summary)
+		_, err := finishSwarm(ctx, c, s.id, finishInput{Summary: *s.summary})
 		return err
 	}
 	var fenceErr error
@@ -288,7 +292,11 @@ func reconcileMember(
 		return errors.Join(catchUpTurnSpans(ctx, c, id, m, row.Turn), retireMissingMember(ctx, c, id, m))
 	}
 	// Preserve the current snapshot even when event history cannot be reached.
-	return errors.Join(saveMemberSnapshot(ctx, c.db, id, m.name, row), catchUpTurnSpans(ctx, c, id, m, row.Turn))
+	return errors.Join(
+		saveMemberSnapshot(ctx, c.db, id, m.name, row),
+		catchUpTurnSpans(ctx, c, id, m, row.Turn),
+		saveTurnRuntime(ctx, c.db, id, m, row),
+	)
 }
 
 func retireMissingMember(ctx context.Context, c call, id string, m memberCheck) error {
@@ -400,9 +408,11 @@ func writeMemberSnapshot(
 ) error {
 	_, err := tx.ExecContext(ctx, `UPDATE members SET activity = ?, pending_questions = ?, pending_approvals = ?,
 		last_provider_error = NULLIF(?, ''), operator_stopped = operator_stopped OR (? > last_stop_seq AND ?),
-		last_stop_seq = ?, latest_turn_id = NULLIF(?, '') WHERE swarm_id = ? AND name = ?`,
+		last_stop_seq = ?, latest_turn_id = NULLIF(?, ''),
+		stopped_by = CASE WHEN ? THEN NULL ELSE stopped_by END WHERE swarm_id = ? AND name = ?`,
 		activity(row), row.Pending.Questions, row.Pending.Approvals, row.LastProviderError,
-		row.StopSeq, row.StoppedBy == stopActorHuman, row.StopSeq, sessionTurnID(row), id, name)
+		row.StopSeq, row.StoppedBy == stopActorHuman, row.StopSeq, sessionTurnID(row),
+		row.Activity == activityWorking, id, name)
 	return err
 }
 

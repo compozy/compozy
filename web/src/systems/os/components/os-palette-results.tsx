@@ -1,6 +1,6 @@
 import { paletteSectionLabel } from "../lib/palette-section-label";
 import { useLocale } from "@compozy/i18n/react";
-import { CommandGroup, cn } from "@compozy/ui";
+import { CommandGroup } from "@compozy/ui";
 
 import {
   overflowNote,
@@ -8,12 +8,14 @@ import {
   type PaletteSection,
 } from "../lib/cmd-palette-sections";
 import type { ResolvedPaletteCommand } from "../lib/cmd-palette-types";
-import { paletteGroupClass, paletteGroupFollowClass } from "../lib/palette-view-inset";
+import { paletteRootGroupClass } from "../lib/palette-view-inset";
 import { OsPaletteCommandRow } from "./os-palette-command-row";
 import { OsPaletteFallbackRow } from "./os-palette-fallback-row";
 
 export interface OsPaletteResultsProps {
   sections: readonly PaletteSection[];
+  /** The groups come before the results of a session search. */
+  searching?: boolean;
   /** Command ids the daemon is currently running for this client. */
   pending: ReadonlySet<string>;
   onSelect: (command: ResolvedPaletteCommand) => void;
@@ -33,6 +35,7 @@ export interface OsPaletteResultsProps {
  */
 export function OsPaletteResults({
   sections,
+  searching = false,
   pending,
   onSelect,
   fallback,
@@ -46,7 +49,7 @@ export function OsPaletteResults({
         const note = overflowNote(section, locale);
         return (
           <CommandGroup
-            className={cn(paletteGroupClass, index > 0 && paletteGroupFollowClass)}
+            className={paletteRootGroupClass(searching, index > 0)}
             data-testid={`os-palette-section-${section.title.toLowerCase()}`}
             heading={paletteSectionLabel(section.title, locale)}
             key={section.title}

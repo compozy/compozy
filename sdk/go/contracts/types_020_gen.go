@@ -7,6 +7,36 @@ import (
 	"time"
 )
 
+type RemotePushObservationPatch struct{}
+
+type RemotePushPayload struct {
+	Event       HookEvent `json:"event"`
+	Timestamp   time.Time `json:"timestamp"`
+	EventID     string    `json:"event_id"`
+	Kind        string    `json:"kind"`
+	SessionID   string    `json:"session_id"`
+	DeviceCount int       `json:"device_count"`
+	State       string    `json:"state"`
+	Reason      string    `json:"reason,omitempty"`
+}
+
+type RemoteprotoScope string
+
+type ReplyWatchPayload struct {
+	ID              string    `json:"id"`
+	TargetSessionID string    `json:"target_session_id"`
+	MessageID       string    `json:"message_id"`
+	State           string    `json:"state"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
+type RequiredReadSpec struct {
+	ID              string            `json:"id"`
+	Tool            string            `json:"tool"`
+	ExpectedArgs    map[string]string `json:"expected_args,omitempty"`
+	RequireComplete *bool             `json:"require_complete,omitempty"`
+}
+
 type Resolution struct {
 	Requested Speed            `json:"requested"`
 	Status    ResolutionStatus `json:"status"`
@@ -99,43 +129,4 @@ type RetentionHealth struct {
 	DeletedTokenStats        int64      `json:"deleted_token_stats"`
 	DeletedTokenUsageDaily   int64      `json:"deleted_token_usage_daily"`
 	DeletedPermissionLogRows int64      `json:"deleted_permission_log_rows"`
-}
-
-type RetryConfig struct {
-	Strategy   RetryStrategy `json:"strategy"`
-	MaxRetries int           `json:"max_retries"`
-	BaseDelay  string        `json:"base_delay"`
-}
-
-type RetryStrategy string
-
-type RiskClass string
-
-type Row struct {
-	ID          string            `json:"id"`
-	Title       string            `json:"title"`
-	Subtitle    string            `json:"subtitle,omitempty"`
-	Icon        string            `json:"icon,omitempty"`
-	Badge       *ViewBadge        `json:"badge,omitempty"`
-	Keywords    []string          `json:"keywords,omitempty"`
-	Accessories []string          `json:"accessories,omitempty"`
-	Detail      *DetailBody       `json:"detail,omitempty"`
-	Actions     []RowAction       `json:"actions,omitempty"`
-	Requires    map[string]string `json:"requires,omitempty"`
-	Fallback    string            `json:"fallback,omitempty"`
-}
-
-type RowAction struct {
-	Title        string            `json:"title"`
-	Icon         string            `json:"icon,omitempty"`
-	Section      string            `json:"section,omitempty"`
-	Primary      bool              `json:"primary,omitempty"`
-	Destructive  bool              `json:"destructive,omitempty"`
-	Confirmation *Confirmation     `json:"confirmation,omitempty"`
-	Shortcut     string            `json:"shortcut,omitempty"`
-	Action       *Action           `json:"action,omitempty"`
-	Handler      string            `json:"handler,omitempty"`
-	SubmitForm   bool              `json:"submit_form,omitempty"`
-	Requires     map[string]string `json:"requires,omitempty"`
-	Fallback     string            `json:"fallback,omitempty"`
 }

@@ -21,6 +21,7 @@ import (
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/windowmanager"
 )
 
@@ -47,8 +48,21 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 			string(browser.ActorAgent), string(browser.ActorHuman), string(browser.ActorExtension),
 			string(browser.ActorApp), string(browser.ActorSystem),
 		},
-		reflect.TypeFor[browser.TabState]():      {"ready", "attaching", "switching", "closing", "dormant", "closed"},
-		reflect.TypeFor[browser.ActionOutcome](): {"ok", specFailedKey, "interrupted", "applied_unrecorded"},
+		reflect.TypeFor[extensionprotocol.PanelPresentation](): extensionprotocol.PanelPresentationValues(),
+		reflect.TypeFor[browser.TabState](): {
+			"ready",
+			"attaching",
+			"switching",
+			"closing",
+			"dormant",
+			"closed",
+		},
+		reflect.TypeFor[browser.ActionOutcome](): {
+			"ok",
+			specFailedKey,
+			"interrupted",
+			"applied_unrecorded",
+		},
 		reflect.TypeFor[browser.CloseReason](): {
 			string(browser.CloseByUser), string(browser.CloseByAgent), string(browser.CloseByPage),
 			string(browser.CloseBlocked), string(browser.CloseIdle),
@@ -66,6 +80,11 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 			"inactive",
 			"none",
 		},
+		reflect.TypeFor[contract.SessionSearchIndexState]():   contract.SessionSearchIndexStateValues(),
+		reflect.TypeFor[contract.SessionSearchFilterStatus](): contract.SessionSearchFilterStatusValues(),
+		reflect.TypeFor[contract.SessionSearchAuthor]():       contract.SessionSearchAuthorValues(),
+		reflect.TypeFor[contract.SessionSearchTargetKind]():   contract.SessionSearchTargetKindValues(),
+		reflect.TypeFor[contract.SessionSearchTargetAction](): contract.SessionSearchTargetActionValues(),
 		reflect.TypeFor[contract.SessionProcessAttribution](): {"env", "lineage"},
 		reflect.TypeFor[contract.SessionProcessPolicy]():      {"keep", "terminate"},
 		reflect.TypeFor[contract.SessionProcessKind]():        {"background", "tool", "terminal"},
@@ -103,6 +122,7 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 		reflect.TypeFor[session.Mergeable]():                       {"mergeable", "conflicting", specUnknownKey},
 		reflect.TypeFor[session.LookupState]():                     {"ok", specPendingKey, "error", "incomplete"},
 		reflect.TypeFor[session.WorkSignalKind]():                  session.WorkSignalKindValues(),
+		reflect.TypeFor[transcript.TraceStatus]():                  transcript.TraceStatusValues(),
 		reflect.TypeFor[contract.SessionInputStatus]():             contract.SessionInputStatusValues(),
 		reflect.TypeFor[contract.SessionFileKind]():                contract.SessionFileKindValues(),
 		reflect.TypeFor[contract.SessionMentionKind]():             contract.SessionMentionKindValues(),

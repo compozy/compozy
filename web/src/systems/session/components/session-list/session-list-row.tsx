@@ -152,11 +152,13 @@ export function SessionListRow({
     <SessionListRowView
       {...props}
       archiveShelf={props.archiveShelf ?? look.archive}
+      laterShelf={props.laterShelf ?? look.later}
       contextRow={contextRow}
       onRestoreAgent={onRestoreAgent}
       session={shown}
       modelAccessory={modelAccessory}
       modelView={modelView}
+      groupText={group?.text}
       preloadHandlers={preloadHandlers}
       rowActions={
         <span className="flex items-center">

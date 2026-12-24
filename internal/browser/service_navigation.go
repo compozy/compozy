@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/url"
 	"strings"
 	"time"
@@ -371,68 +370,6 @@ func (t *liveTab) finishNavigation(id uint64, complete bool) {
 	if t.info.NavigationID == id && complete {
 		t.info.Loading = false
 		t.nav.awaitingStart = false
-	}
-}
-
-func (t *liveTab) queueMetadata() {
-	select {
-	case t.nav.refresh <- struct{}{}:
-	default:
-	}
-}
-
-func (t *liveTab) watchMetadata(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.nav.refresh:
-			refresh, cancel := context.WithTimeout(ctx, 3*time.Second)
-			t.refreshCommittedPage(refresh)
-			cancel()
-		}
-	}
-}
-
-func (t *liveTab) refreshCommittedPage(ctx context.Context) {
-	m := t.manager
-	if m == nil {
-		return
-	}
-	t.mu.Lock()
-	version := t.pageVersionLocked()
-	blocked := t.info.LoadError != nil || t.info.PendingDialog != nil
-	t.mu.Unlock()
-	if blocked {
-		return
-	}
-	defer t.notifyNavigation()
-	t.refreshHistory(ctx, version.navigation)
-	var state struct{ URL, Title string }
-	if err := t.read(ctx, "({url:location.href,title:document.title.slice(0,1024)})", &state); err != nil {
-		return
-	}
-	t.mu.Lock()
-	url := t.values.Scrub(state.URL)
-	firstPopup := t.info.OpenerTabID != "" && t.info.URL == blankURL && !strings.HasPrefix(url, chromeErrorPrefix)
-	if version != t.pageVersionLocked() || t.info.LoadError != nil || (url != t.info.URL && !firstPopup) {
-		t.mu.Unlock()
-		return
-	}
-	if firstPopup && url != blankURL && !t.nav.pendingVisit {
-		t.nav.trackVisit(true)
-		version = t.pageVersionLocked()
-	}
-	t.info.Title = t.values.Scrub(state.Title)
-	t.info.URL = url
-	t.mu.Unlock()
-	m.mu.Lock()
-	current := m.tabs[t.id] == t && t.ready && !m.closed
-	m.mu.Unlock()
-	if current {
-		if err := m.persistPage(ctx, t, saveTitle, &version); err != nil && ctx.Err() == nil {
-			slog.WarnContext(ctx, "Cannot save the browser location.", fieldTabID, t.id)
-		}
 	}
 }
 

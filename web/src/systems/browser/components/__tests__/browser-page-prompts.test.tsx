@@ -270,6 +270,33 @@ it("asks again with an empty form after a native page refuses the credentials", 
   );
 });
 
+it("returns the focus to its opener, but not while another prompt replaces it", async () => {
+  render(
+    <>
+      <button type="button">Back</button>
+      <button type="button">Reload</button>
+    </>
+  );
+  const opener = screen.getByRole("button", { name: "Reload" });
+  const { client, current } = display(null);
+  const show = (pending_dialog: BrowserTab["pending_dialog"]) =>
+    act(() => {
+      client.setQueryData(browserKeys.tab(scope, tab.tab_id), { ...current, pending_dialog });
+    });
+  act(() => opener.focus());
+  show(auth);
+  await waitFor(() => expect(screen.getByRole("dialog")).toHaveFocus());
+  show(null);
+  await waitFor(() => expect(opener).toHaveFocus());
+  show(auth);
+  await waitFor(() => expect(screen.getByRole("dialog")).toHaveFocus());
+  show({ ...auth, dialog_id: "dialog-3", message: "https://other.example" });
+  const next = await screen.findByRole("dialog", { name: "Sign in to other.example" });
+  expect(next).toHaveFocus();
+  show(null);
+  await waitFor(() => expect(opener).toHaveFocus());
+});
+
 it("offers only OK for an alert", async () => {
   const { answer } = display({ ...promptFixtures.dialog, type: "alert" });
   expect(screen.getAllByRole("button")).toHaveLength(1);

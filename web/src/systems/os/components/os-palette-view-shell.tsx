@@ -1,15 +1,10 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import type { KeyboardEvent } from "react";
 
-import {
-  Command,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  resolveCommandSelection,
-} from "@compozy/ui";
+import { Command, CommandInput, CommandItem, CommandList } from "@compozy/ui";
 
 import { cn } from "@/lib/utils";
 
+import { useOsPaletteViewFrame } from "../hooks/use-os-palette-view-frame";
 import {
   paletteHeadClass,
   paletteInputRailClass,
@@ -34,10 +29,6 @@ export interface OsPaletteViewShellProps {
   loading?: boolean;
 }
 
-function sameRowOrder(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((value, index) => value === right[index]);
-}
-
 /**
  * Everything a palette view does not have to build: the query field, the
  * keyboard contract, the selection, the empty state and the footer.
@@ -57,45 +48,7 @@ export function OsPaletteViewShell({
   onPop,
   loading = false,
 }: OsPaletteViewShellProps) {
-  const frameRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => {
-    const frame = frameRef.current;
-    const input = inputRef.current;
-    if (!frame || !input) return;
-    const hiddenAncestor = () => frame.closest("[hidden]") !== null;
-    let wasHidden = hiddenAncestor();
-    const restore = () => {
-      const hidden = hiddenAncestor();
-      if (wasHidden && !hidden) input.focus();
-      if (!wasHidden && hidden && document.activeElement === input) input.blur();
-      wasHidden = hidden;
-    };
-    const observer = new MutationObserver(restore);
-    let node: HTMLElement | null = frame;
-    while (node) {
-      observer.observe(node, { attributes: true, attributeFilter: ["hidden"] });
-      node = node.parentElement;
-    }
-    return () => observer.disconnect();
-  }, []);
-  const values = content.rows.map(row => row.value);
-  const resetToken = `${query}\u0000${content.resetKey}`;
-  const [snapshot, setSnapshot] = useState<{ token: string; values: readonly string[] }>({
-    token: resetToken,
-    values,
-  });
-  const [selected, setSelected] = useState(() => values[0] ?? "");
-  // Narrowing the list is the operator's own action, so it lands on the first
-  // result; anything else is the catalog moving underneath them, and the
-  // selection has to survive it (US-029.EC-4, US-030.EC-2).
-  if (snapshot.token !== resetToken) {
-    setSnapshot({ token: resetToken, values });
-    setSelected(values[0] ?? "");
-  } else if (!sameRowOrder(snapshot.values, values)) {
-    setSnapshot({ token: resetToken, values });
-    setSelected(resolveCommandSelection(snapshot.values, values, selected));
-  }
+  const { frameRef, inputRef, selected, setSelected } = useOsPaletteViewFrame(content, query);
 
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Backspace" || query !== "") return;

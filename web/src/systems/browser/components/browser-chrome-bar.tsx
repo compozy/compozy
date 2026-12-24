@@ -264,26 +264,30 @@ function BrowserHistoryButtons(props: BrowserChromeBarProps) {
   const { shortcuts = fixedBrowserShortcuts } = props;
   const actions = [
     {
+      id: "back",
       label: m.browser_back({}, { locale }),
       key: shortcuts.back,
       icon: ArrowLeft,
       run: props.back,
     },
     {
+      id: "forward",
       label: m.browser_forward({}, { locale }),
       key: shortcuts.forward,
       icon: ArrowRight,
       run: props.forward,
     },
     {
+      // Reload and Stop are one button, so it keeps the focus when a load starts or ends.
+      id: "load",
       label: props.loading ? m.browser_stop({}, { locale }) : m.browser_reload({}, { locale }),
       key: props.loading ? undefined : shortcuts.reload,
       icon: props.loading ? X : RotateCw,
       run: props.loading ? props.stop : props.reload,
     },
   ];
-  return actions.map(({ label, key, icon: Icon, run }) => (
-    <Tooltip key={label}>
+  return actions.map(({ id, label, key, icon: Icon, run }) => (
+    <Tooltip key={id}>
       <TooltipTrigger
         render={
           <Button

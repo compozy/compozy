@@ -202,6 +202,7 @@ func displayMetrics(method string) bool {
 // The client mutex orders admission, replies and takeover within each page.
 type Session struct {
 	client                  *Client
+	root                    string
 	fencedEpoch, generation uint64
 	invalid                 bool
 	fence                   *pendingFence
@@ -256,8 +257,44 @@ func (s *Session) DriverGeneration() uint64 {
 	return s.generation
 }
 
-func (s *Session) reject(epoch uint64) bool {
-	return s.fence != nil || epoch > 0 && epoch < s.fencedEpoch
+// TakeoverDone lets a background reader watch the exact transfer that
+// interrupted it. Other errors return a nil channel.
+func TakeoverDone(err error) <-chan struct{} {
+	if f, ok := errors.AsType[*pendingFence](err); ok {
+		return f.done
+	}
+	return nil
+}
+
+// WaitForTakeover returns the interrupted driver's generation only after a successful takeover.
+func WaitForTakeover(ctx context.Context, err error) (uint64, bool) {
+	fence, ok := errors.AsType[*pendingFence](err)
+	if !ok {
+		return 0, false
+	}
+	select {
+	case <-ctx.Done():
+		return 0, false
+	case <-fence.done:
+		return fence.generation, fence.generation != 0 && ctx.Err() == nil
+	}
+}
+
+func (r *request) rejection() error {
+	s := r.scope
+	if s.invalid {
+		return ErrControlLost
+	}
+	if !r.fenced() {
+		return nil
+	}
+	if r.epoch == 0 && s.fence != nil {
+		return s.fence
+	}
+	if s.fence != nil || r.epoch > 0 && r.epoch < s.fencedEpoch {
+		return ErrControlLost
+	}
+	return nil
 }
 
 func (s *Session) startMutation() {
@@ -268,8 +305,8 @@ func (s *Session) startMutation() {
 }
 
 func (s *Session) complete(r *request, res *response) {
-	if s.invalid || s.reject(r.epoch) {
-		res.err = ErrControlLost
+	if err := r.rejection(); err != nil && (res.err == nil || r.epoch != 0) {
+		res.err = err
 	}
 	s.finishMutation()
 }
@@ -299,6 +336,7 @@ func (s *Session) FenceTakeover(ctx context.Context, newEpoch uint64) error {
 	work, stop := context.WithCancel(context.Background())
 	f := &pendingFence{session: s, ctx: work, cancel: stop, done: make(chan struct{})}
 	s.fence = f
+	c.fences[f] = struct{}{}
 	for _, r := range c.pending {
 		if r.scope == s && r.waitingForSignIn {
 			c.retireMutationLocked(r)

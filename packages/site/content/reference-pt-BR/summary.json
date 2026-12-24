@@ -282,6 +282,12 @@
     "Count session catalog facets": "Contar facetas do catálogo de sessões",
     "Count normally finished user sessions by day": "Contar sessões de usuário concluídas normalmente por dia",
     "Get the selected profile's running or most recent archived-history cleanup": "Obter a limpeza atual ou mais recente do histórico arquivado do perfil selecionado",
+    "Get the state of the text index of every session": "Consultar o estado do índice de texto de todas as sessões",
+    "Search retained transcript messages by literal text or by words": "Buscar mensagens retidas da transcrição por texto literal ou por palavras",
+    "Search retained transcript messages by literal text or by words for a Global session": "Buscar mensagens retidas da transcrição de uma sessão global por texto literal ou por palavras",
+    "Search sessions by title and by the text of their messages": "Buscar sessões pelo título e pelo texto das mensagens",
+    "Read the messages around one search match and a window of the matches of its session": "Consultar as mensagens próximas a um resultado da busca e uma janela dos resultados da mesma sessão",
+    "Delete the text index and build it again from the stored sessions": "Excluir o índice de texto e recriá-lo com base nas sessões armazenadas",
     "Preview (dry_run) or start the background deletion of archived sessions archived before a cutoff: whole threads, or only their child sessions or subagents": "Simular com dry_run ou iniciar a exclusão em segundo plano de sessões arquivadas antes de uma data limite. Incluir threads inteiras, somente sessões filhas ou subagentes",
     "Stop the selected profile's running cleanup; sessions already deleted stay deleted": "Parar a limpeza atual do perfil selecionado. As sessões já excluídas não serão recuperadas",
     "Get one session snapshot by id": "Obter o snapshot de uma sessão pelo ID",
@@ -304,7 +310,6 @@
     "Get a bounded materialized transcript page for a Global session": "Obter uma página limitada da transcrição materializada de uma sessão Global",
     "Get a bounded page of a derived session's source transcript through the derive cut for a Global session": "Obter, para uma sessão Global derivada, uma página limitada da transcrição de origem até o ponto de derivação",
     "Get the full retained sent-message trail with reply previews for a Global session": "Obter o histórico completo de mensagens enviadas e retidas com prévias das respostas de uma sessão Global",
-    "Search retained transcript messages with bounded literal matches for a Global session": "Pesquisar mensagens retidas da transcrição de uma sessão Global com limite de correspondências literais",
     "Trigger a daemon restart using the persisted relaunch helper flow": "Reiniciar o daemon pelo fluxo persistido do auxiliar de reinicialização",
     "Get the persisted status for one daemon restart operation": "Obter o estado persistido de uma operação de reinicialização do daemon",
     "List config apply records for desired and active generation reconciliation": "Listar registros de aplicação de configuração para reconciliar a geração desejada com a ativa",
@@ -623,7 +628,6 @@
     "Get a bounded materialized transcript page": "Obter uma página limitada da transcrição materializada",
     "Get a bounded page of a derived session's source transcript through the derive cut": "Obter uma página limitada da transcrição de origem até o ponto de derivação da sessão",
     "Get the full retained sent-message trail with reply previews": "Obter todo o histórico retido de mensagens enviadas com prévias das respostas",
-    "Search retained transcript messages with bounded literal matches": "Pesquisar mensagens retidas da transcrição com um limite de correspondências literais",
     "Restore an archived session": "Restaurar uma sessão arquivada",
     "Get aggregated token usage for a session": "Obter o uso agregado de tokens de uma sessão",
     "Get per-turn session usage and native compaction markers": "Obter o uso por turno e os marcadores de compactação nativa da sessão",
@@ -711,5 +715,7 @@
     "Get the stored outcome of one session interaction": "Consultar o resultado armazenado de uma interação da sessão",
     "Create or renew the isolated preview of a project HTML file": "Criar ou renovar a prévia isolada de um arquivo HTML do projeto",
     "Create or renew the isolated preview of a worktree HTML file": "Criar ou renovar a prévia isolada de um arquivo HTML da worktree",
-    "Serve one file of an isolated HTML preview; HEAD is also accepted": "Servir um arquivo de uma prévia isolada de HTML. HEAD também é aceito"
+    "Serve one file of an isolated HTML preview; HEAD is also accepted": "Servir um arquivo de uma prévia isolada de HTML. HEAD também é aceito",
+    "Read the turns and tool calls of a session without their input and output": "Consultar os turnos e as chamadas de tools de uma sessão sem a entrada e a saída",
+    "Read the turns and tool calls of a session without their input and output for a Global session": "Consultar os turnos e as chamadas de tools de uma sessão Global sem a entrada e a saída"
 }

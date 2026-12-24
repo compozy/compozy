@@ -4,6 +4,45 @@ package contracts
 
 import "time"
 
+type RetryConfig struct {
+	Strategy   RetryStrategy `json:"strategy"`
+	MaxRetries int           `json:"max_retries"`
+	BaseDelay  string        `json:"base_delay"`
+}
+
+type RetryStrategy string
+
+type RiskClass string
+
+type Row struct {
+	ID          string            `json:"id"`
+	Title       string            `json:"title"`
+	Subtitle    string            `json:"subtitle,omitempty"`
+	Icon        string            `json:"icon,omitempty"`
+	Badge       *ViewBadge        `json:"badge,omitempty"`
+	Keywords    []string          `json:"keywords,omitempty"`
+	Accessories []string          `json:"accessories,omitempty"`
+	Detail      *DetailBody       `json:"detail,omitempty"`
+	Actions     []RowAction       `json:"actions,omitempty"`
+	Requires    map[string]string `json:"requires,omitempty"`
+	Fallback    string            `json:"fallback,omitempty"`
+}
+
+type RowAction struct {
+	Title        string            `json:"title"`
+	Icon         string            `json:"icon,omitempty"`
+	Section      string            `json:"section,omitempty"`
+	Primary      bool              `json:"primary,omitempty"`
+	Destructive  bool              `json:"destructive,omitempty"`
+	Confirmation *Confirmation     `json:"confirmation,omitempty"`
+	Shortcut     string            `json:"shortcut,omitempty"`
+	Action       *Action           `json:"action,omitempty"`
+	Handler      string            `json:"handler,omitempty"`
+	SubmitForm   bool              `json:"submit_form,omitempty"`
+	Requires     map[string]string `json:"requires,omitempty"`
+	Fallback     string            `json:"fallback,omitempty"`
+}
+
 type Run struct {
 	WorkspaceID     *string        `json:"workspace_id,omitempty"`
 	Attribution     string         `json:"attribution"`
@@ -107,6 +146,8 @@ type SessionAnnotationPayload struct {
 	Kind      string `json:"kind"`
 	Name      string `json:"name"`
 	Fold      bool   `json:"fold"`
+	Outcome   string `json:"outcome,omitempty"`
+	Left      int    `json:"left,omitempty"`
 }
 
 type SessionAnnotationPending struct {
@@ -146,50 +187,3 @@ type SessionAttentionChangedPayload struct {
 }
 
 type SessionAttentionObservationPatch struct{}
-
-type SessionChangePending struct {
-	Questions int `json:"questions"`
-	Approvals int `json:"approvals"`
-}
-
-type SessionChangedNotification struct {
-	SessionID         string                   `json:"session_id"`
-	WorkspaceID       string                   `json:"workspace_id,omitempty"`
-	Revision          int64                    `json:"revision"`
-	Annotation        SessionAnnotationPayload `json:"annotation"`
-	Runtime           SessionRuntimePayload    `json:"runtime"`
-	Activity          string                   `json:"activity"`
-	Turn              *ExtensionSessionTurn    `json:"turn,omitempty"`
-	StoppedBy         string                   `json:"stopped_by,omitempty"`
-	StopSeq           int64                    `json:"stop_seq"`
-	Released          bool                     `json:"released"`
-	Archived          bool                     `json:"archived"`
-	Deleted           bool                     `json:"deleted"`
-	Pending           SessionChangePending     `json:"pending"`
-	LastProviderError string                   `json:"last_provider_error,omitempty"`
-}
-
-type SessionChildWorktree struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Branch string `json:"branch"`
-	Base   string `json:"base"`
-}
-
-type SessionChildWorktreeInfo struct {
-	ID         string `json:"id"`
-	Path       string `json:"path"`
-	Branch     string `json:"branch"`
-	BaseCommit string `json:"base_commit"`
-}
-
-type SessionConfigOptionPayload struct {
-	ID             string                            `json:"id"`
-	Label          string                            `json:"label,omitempty"`
-	Description    string                            `json:"description,omitempty"`
-	Category       string                            `json:"category,omitempty"`
-	Kind           string                            `json:"kind"`
-	CurrentValueID string                            `json:"current_value_id,omitempty"`
-	CurrentBool    *bool                             `json:"current_bool,omitempty"`
-	Values         []SessionConfigOptionValuePayload `json:"values,omitempty"`
-}

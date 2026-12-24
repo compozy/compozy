@@ -102,7 +102,7 @@ func providerAdapterBundle(record contract.ProviderAdapterResponse) outputBundle
 				{Label: "Last Check", Value: stringOrDash(humanTimePtr(adapter.LastCheckAt))},
 			}
 			if adapter.LastError != nil {
-				rows = append(rows, keyValue{Label: "Last Error", Value: adapter.LastError.Message})
+				rows = append(rows, keyValue{Label: cliLastErrorValue, Value: adapter.LastError.Message})
 			}
 			return renderHumanSection("Provider Adapter", rows), nil
 		},

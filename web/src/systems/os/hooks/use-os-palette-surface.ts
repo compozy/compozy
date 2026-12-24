@@ -38,9 +38,10 @@ interface PaletteSurfaceSelection {
   readonly value: string;
   /** True once the operator moved or acted on the highlight; false while it is automatic. */
   readonly chosen: boolean;
-  /** The overlay state and query the selection was made under. */
+  /** The overlay state, query and scope the selection was made under. */
   readonly open: boolean;
   readonly query: string;
+  readonly searchesAllProjects: boolean;
 }
 
 /**
@@ -68,18 +69,21 @@ export function useOsPaletteSurface({
     setPinned: (command, pinned) => void dispatch.setPinned(command, pinned),
   });
   const values = paletteSelectionValues(root);
+  const asked = { open, query: root.query, searchesAllProjects: root.searchesAllProjects };
   const [selection, setSelection] = useState<PaletteSurfaceSelection>(() => ({
     previous: values,
     value: values[0] ?? "",
     chosen: false,
-    open,
-    query: root.query,
+    ...asked,
   }));
-  // Opening the palette or changing the query starts over at the top result.
+  // Opening the palette, changing the query or widening it starts over at the top result.
   // The hook outlives the overlay, so without this a row picked while the
   // palette was closed (or before the query changed) stayed highlighted even
   // when it had scrolled far out of view.
-  const restart = selection.open !== open || selection.query !== root.query;
+  const restart =
+    selection.open !== open ||
+    selection.query !== root.query ||
+    selection.searchesAllProjects !== root.searchesAllProjects;
   const chosen = !restart && selection.chosen;
   // An automatic highlight follows the top row while ranking settles (recents
   // and rank signals arrive after the palette opens). A highlight the operator
@@ -95,7 +99,7 @@ export function useOsPaletteSurface({
     selection.previous.length !== values.length ||
     selection.previous.some((value, index) => value !== values[index])
   ) {
-    setSelection({ previous: values, value: selected, chosen, open, query: root.query });
+    setSelection({ previous: values, value: selected, chosen, ...asked });
   }
   const execution = useOsPaletteExecution({
     open,
@@ -106,7 +110,7 @@ export function useOsPaletteSurface({
     // Commit the operator's choice in the event, before a batched ranking update
     // can move the automatic highlight away from the panel's target.
     onPanelOpen: () => {
-      setSelection({ previous: values, value: selected, chosen: true, open, query: root.query });
+      setSelection({ previous: values, value: selected, chosen: true, ...asked });
     },
     runAction: root.runRowAction,
     runCommand: (command, options) => void dispatch.run(command, options),
@@ -123,7 +127,7 @@ export function useOsPaletteSurface({
     onSelectionChange: next => {
       // cmdk also reports the value it already holds; only a move is a choice.
       if (next === selected) return;
-      setSelection({ previous: values, value: next, chosen: true, open, query: root.query });
+      setSelection({ previous: values, value: next, chosen: true, ...asked });
     },
   };
 }

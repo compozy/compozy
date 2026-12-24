@@ -66,6 +66,7 @@ function DialogPreview({ state }: PreviewProps) {
   return (
     <BrowserPageDialog
       host={fixtures.host}
+      returnFocus={() => true}
       onRefresh={fixtureAction}
       busy={state === "pending" || state === "conflict"}
       error={
@@ -100,6 +101,7 @@ export default function Prototype({ state }: PrototypeProps) {
     return (
       <BrowserFileChooser
         host={fixtures.host}
+        returnFocus={() => true}
         onRefresh={fixtureAction}
         busy={state === "uploading"}
         error={state === "failure" ? "The page did not accept the files." : undefined}

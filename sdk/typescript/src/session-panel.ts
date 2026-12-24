@@ -21,6 +21,10 @@ export interface PanelReadRequest {
   tab: string;
   after: number;
   limit: number;
+  /** Set only when the input schema of the tool declares it. The host then omits tab, after and limit. */
+  part?: string;
+  /** Continues the part from its next value. */
+  cursor?: string;
 }
 
 export interface PanelOpenRequest {
@@ -41,9 +45,22 @@ export interface PanelEvent extends ViewEvent {
   updates: PanelSession;
 }
 
+/** Asks for one part of the tree. Publish the answer at panel.detail or panel.part through updates. */
+export interface PanelPartRequest extends ViewEvent {
+  /** The part value of a block, row or item. */
+  ref: string;
+  /** Continues a part from its next value. */
+  cursor?: string;
+  /** The operator closed the part. Remove it from the tree. */
+  close: boolean;
+  updates: PanelSession;
+}
+
 export interface PanelHandlers {
   open: (request: PanelOpenRequest, context: ExtensionContext) => Panel | Promise<Panel>;
   event?: (event: PanelEvent, context: ExtensionContext) => void | Promise<void>;
+  /** Answers the event "part". The event handler does not receive it. */
+  parts?: (request: PanelPartRequest, context: ExtensionContext) => void | Promise<void>;
   close?: (viewSession: string, context: ExtensionContext) => void | Promise<void>;
 }
 
@@ -72,6 +89,8 @@ const panelEvents = [
   "resync",
 ];
 
+const panelPartEvent = "part";
+
 export class ExtensionSessionPanels {
   private readonly handlers = new Map<string, PanelHandlers>();
   private readonly sessions = new Map<string, OpenPanel>();
@@ -93,14 +112,12 @@ export class ExtensionSessionPanels {
             throw new InvalidParamsError(`panel is not open: ${event.view_session}`);
           }
           panel.generation = Math.max(panel.generation, event.generation);
-          await panel.handlers.event?.(
-            {
-              ...event,
-              name: event.handler,
-              updates: panel.updates({ event, signal: context.signal }),
-            },
-            context
-          );
+          const updates = panel.updates({ event, signal: context.signal });
+          if (event.handler === panelPartEvent) {
+            await panel.handlers.parts?.({ ...event, ...partArguments(event), updates }, context);
+            return;
+          }
+          await panel.handlers.event?.({ ...event, name: event.handler, updates }, context);
         },
         close: async (context, request) => {
           const panel = this.sessions.get(request.view_session);
@@ -218,9 +235,29 @@ class OpenPanel {
       revision: String(revision),
       generation,
       ...(seq === undefined ? {} : { in_reply_to: seq }),
-      handlers: this.handlers.event ? [...panelEvents] : [],
+      handlers: [
+        ...(this.handlers.event ? panelEvents : []),
+        ...(this.handlers.parts ? [panelPartEvent] : []),
+      ],
     };
   }
+}
+
+function partArguments(event: ViewEvent): Pick<PanelPartRequest, "ref" | "cursor" | "close"> {
+  const args: unknown = event.args;
+  const value: unknown = Array.isArray(args) && args.length === 1 ? args[0] : undefined;
+  if (typeof value !== "object" || value === null || !("ref" in value)) {
+    throw new InvalidParamsError("the event part requires one argument with a ref");
+  }
+  if (typeof value.ref !== "string" || value.ref === "") {
+    throw new InvalidParamsError("the event part requires one argument with a ref");
+  }
+  const cursor = "cursor" in value && typeof value.cursor === "string" ? value.cursor : undefined;
+  return {
+    ref: value.ref,
+    ...(cursor ? { cursor } : {}),
+    close: "close" in value && value.close === true,
+  };
 }
 
 function collectionItems(items: (PanelItem | PanelRow)[]): ViewCollection["items"] {

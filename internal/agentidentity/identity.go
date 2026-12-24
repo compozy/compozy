@@ -23,6 +23,9 @@ const (
 	HeaderSessionID = "X-Compozy-Session-ID"
 	// HeaderAgent carries EnvAgent over the local UDS HTTP transport.
 	HeaderAgent = "X-Compozy-Agent"
+	// HeaderShellSession tells the daemon that a tool command runs in the shell of a managed session. It is
+	// not an identity: it only closes the tools that are for a person. It gives no right and changes no scope.
+	HeaderShellSession = "X-Compozy-Shell-Session"
 )
 
 // ResolveOptions configures agent caller resolution.

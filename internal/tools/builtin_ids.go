@@ -126,8 +126,12 @@ const (
 	ToolIDSessionEvents ToolID = "compozy__session_events"
 	// ToolIDSessionSearch searches retained projected messages.
 	ToolIDSessionSearch ToolID = "compozy__session_search"
+	// ToolIDSessionSearchAll searches the titles and the messages of every readable session.
+	ToolIDSessionSearchAll ToolID = "compozy__session_search_all"
 	// ToolIDSessionOutline reads the retained operator-message trail.
 	ToolIDSessionOutline ToolID = "compozy__session_outline"
+	// ToolIDSessionTrace reads the turns and tool calls without their bodies.
+	ToolIDSessionTrace ToolID = "compozy__session_trace"
 	// ToolIDSessionDescribe reads a composite read-only session description.
 	ToolIDSessionDescribe ToolID = "compozy__session_describe"
 	// ToolIDSessionWait waits for one bounded session badge transition.

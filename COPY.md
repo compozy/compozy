@@ -385,19 +385,23 @@ A session label classifies a top-level session thread within one owning profile 
 
 ### Swarm Terms
 
-| Term        | Use                                                  |
-| ----------- | ---------------------------------------------------- |
-| Swarm       | The lead, members, and shared feed for one objective |
-| Lead        | The session that started the swarm                   |
-| Member      | A session added to the swarm                         |
-| Helper      | A member added by another member                     |
-| Objective   | The outcome supplied with `/swarm`                   |
-| Assignment  | The member's title and brief                         |
-| Messages    | The numbered feed. Cite an entry as `#12`            |
-| Mention     | `@name`, `@group`, or `@all`                         |
-| Standing by | A live member with no running turn                   |
-| Retired     | A member that permanently left the swarm             |
-| Capture     | An image attached to a message                       |
+| Term                    | Use                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------- |
+| Swarm                   | The lead, members, and shared feed for one objective                                            |
+| Lead                    | The session that started the swarm                                                              |
+| Member                  | A session added to the swarm                                                                    |
+| Helper                  | A member added by another member                                                                |
+| Objective               | The outcome supplied with `/swarm`                                                              |
+| Task                    | The member's title and brief. Tool fields and agent text say `assignment`                       |
+| Conversation            | The numbered feed. Cite an entry as `#12`                                                       |
+| Team                    | The lead and the members, by group                                                              |
+| Mention                 | `@name`, `@group`, or `@all`                                                                    |
+| Outcome                 | How the swarm ended: Delivered, Partly delivered or Cancelled. Finished when the lead gave none |
+| Left for you            | What only the operator can do after the swarm ends. The action is Mark as handled               |
+| Ready                   | A live member with no running turn. Agent text says `standing by`                               |
+| Left the swarm          | A member that permanently left. The action and agent text say `retire`                          |
+| Closed without a report | The task of a member that left before it reported                                               |
+| Capture                 | An image attached to a message                                                                  |
 
 ### Session List Organization Terms
 
@@ -415,6 +419,23 @@ belong to one computer, project, and profile. Use the nouns `folder`, `project`,
 - For a folder move with a cross-computer selection, show "Sessions on different computers can't share a folder."
 - For an empty connected computer, show "No sessions on {computer} yet."
 - For Manual sort, show "Manual order applies inside one project and profile on one computer."
+
+### Session Search Terms
+
+**Search** finds a session by its title, its messages, or the files and commands that it used. **Find** stays for the text of one open session. Do not use "filter" for the text field, and do not name the index in the app.
+
+- Fields: palette root "Search apps, sessions, messages, and actions…"; Sessions view "Search titles and messages…"; session list "Search titles and messages" (aria "Search sessions").
+- Groups: "Sessions" · "Files and commands" · "In messages". A count that is not complete ends in "+".
+- Palette root rows: "Show all results in Sessions" · "Search all projects" · "Sessions that used {file}". List row on the Archived or Later view: "Search all sessions". Sessions view back button: "Back to commands".
+- Filters: "Written by" (Me · An agent) · "Project" · "Agent" · "Date" (Last 24 hours · Last 7 days · Last 30 days · Older than 30 days) · "Shelf" (Active · Later · Archived) · "File" · "Command". The typed keys (`from:`, `project:`, `agent:`, `before:`, `after:`, `is:`, `file:`, `cmd:`) stay English in every locale.
+- Authors: "You" · the agent name · "From {title}" · "From another session" · "Automation" · "{author} in {title}" for a child session.
+- Uses: "Read" · "Changed" · "Deleted" · "Moved" · "Ran", each with "once" or "{n} times".
+- Index notes: "Preparing message search · {n} of {total} sessions" · "Message search is missing some sessions · {n} of {total} sessions" · "Message search isn't available right now. These are title matches." · "{computer} shows title matches only. Update it to search messages."
+- Index notes of a linked computer: "{computer} is preparing message search · {n} of {total} sessions" · "Message search on {computer} is missing some sessions · {n} of {total} sessions" · "Message search isn't available on {computer} right now. It shows title matches only." · "{computer} didn't answer. These results don't include its sessions."
+- Limit note, also without results: "The search didn't read everything. Try a longer word or add a filter."
+- Filter problems name the value and the correction: "No project named “{name}”" · "No agent named “{name}”" · "“{value}” isn't a date. Use before:2026-12-31 or before:7d." · "“{value}” isn't an author. Use from:me or from:agent." · "“{value}” isn't a state. Use is:active, is:later or is:archived." · "Add a word to search, or use file: or cmd:."
+- No result: "No sessions match “{query}”" · "No archived sessions match “{query}”" · "No sessions in Later match “{query}”".
+- Preview: "{position} of {count}" · "No messages yet." · "This message is no longer in the session." · "The preview isn't available right now."
 
 ### Session Children in Archive and Delete
 

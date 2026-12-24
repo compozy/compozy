@@ -1,6 +1,7 @@
 package contract
 
 import (
+	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -27,5 +28,6 @@ func SDKEnumContracts() []SDKEnumContract {
 		{Value: ModelSourceOptionKind(""), Values: ModelSourceOptionKindValues()},
 		{Value: hooks.LoopGenerationOrigin(""), Values: hooks.LoopGenerationOriginValues()},
 		{Value: hooks.InputMentionKind(""), Values: hooks.InputMentionKindValues()},
+		{Value: extensionprotocol.PanelPresentation(""), Values: extensionprotocol.PanelPresentationValues()},
 	}
 }

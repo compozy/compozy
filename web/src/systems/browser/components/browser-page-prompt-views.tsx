@@ -17,6 +17,7 @@ import {
   SelectTrigger,
   useMeasure,
 } from "@compozy/ui";
+import { useRef } from "react";
 import type { BrowserTab } from "../types";
 import { browserLocation } from "../lib/browser-address";
 import { browserFrameRect } from "../lib/browser-input";
@@ -28,6 +29,8 @@ interface PromptView {
   host: string;
   busy: boolean;
   error?: string;
+  /** Names the focus target when the popup closes. `true` is the default, `false` is no target. */
+  returnFocus: (popup: HTMLElement | null) => HTMLElement | boolean;
   onRefresh: () => void;
 }
 
@@ -78,6 +81,7 @@ export function BrowserPageDialog({
   auth,
   busy,
   error,
+  returnFocus,
   onRefresh,
   answer,
 }: PromptView & {
@@ -87,6 +91,7 @@ export function BrowserPageDialog({
 }) {
   const locale = useLocale();
 
+  const popup = useRef<HTMLDivElement>(null);
   const leaving = dialog.type === "beforeunload";
   const alertOnly = dialog.type === "alert";
   const { title, description } = promptCopy(dialog, host, auth, locale);
@@ -97,7 +102,11 @@ export function BrowserPageDialog({
         if (!open && !busy) answer(alertOnly ? new FormData() : undefined);
       }}
     >
-      <DialogContent showCloseButton={false}>
+      <DialogContent
+        ref={popup}
+        finalFocus={() => returnFocus(popup.current)}
+        showCloseButton={false}
+      >
         <DialogHeader>
           <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
           <DialogDescription className="max-h-48 overflow-auto wrap-anywhere whitespace-pre-wrap">
@@ -164,6 +173,7 @@ export function BrowserFileChooser({
   chooser,
   busy,
   error,
+  returnFocus,
   onRefresh,
   upload,
 }: PromptView & {
@@ -172,6 +182,7 @@ export function BrowserFileChooser({
 }) {
   const locale = useLocale();
 
+  const popup = useRef<HTMLDivElement>(null);
   const label = chooser.multiple
     ? m.browser_choose_files({}, { locale })
     : m.browser_choose_a_file({}, { locale });
@@ -182,7 +193,7 @@ export function BrowserFileChooser({
         if (!open && !busy) upload([]);
       }}
     >
-      <DialogContent>
+      <DialogContent ref={popup} finalFocus={() => returnFocus(popup.current)}>
         <DialogHeader>
           <DialogTitle className="wrap-anywhere">
             {host

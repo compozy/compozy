@@ -64,6 +64,7 @@ The snapshot is independent of the user's Git history.
 
 Optional metadata owned by an extension. A session can have one annotation containing the
 extension namespace, group key, member kind, unique member name, and default fold preference.
+The lead of a group that ended also has the outcome and the number of items left for the operator.
 Names are unique within a workspace, namespace, and group key.
 
 ---
@@ -217,6 +218,28 @@ Enforcement is per call against the effective grant, which is the declared list 
 ### Extension Kit
 
 The static resources shipped by one extension: skills, agents and their sidecars, Loops, automation, layouts, and MCP sidecars. Marketplace and local installs leave the kit inert; enable publishes resources owned by that extension instance, and disable removes them. The bundled `spec-cycle` extension is enabled on a fresh CompozyOS home, while later boot and update paths preserve the operator's explicit enabled or disabled state. Use **extension kit**, never **Bundle**, for this product concept.
+
+### Session search
+
+The search over the titles and the messages of every session in a scope. It has three result groups: `sessions` (title, agent, branch, or pull request), `messages` (message text), and `targets` (files and commands). Do not confuse it with **Find in session**, which searches one open session, or with `compozy__session_search`, which reads one session by ID.
+
+**UI label:** "Search sessions" for the field in the list, "Sessions", "Files and commands", and "In messages" for the groups. Copy rules are in `COPY.md` §6 "Session Search Terms".
+
+---
+
+### Search index
+
+The derived SQLite file `<global db>.search.db` with the text that session search reads. It is a copy: the session databases own the messages. Its states are `ready`, `building`, `degraded`, and `unavailable`. The CLI noun is `search-index`. Do not call it a cache, a memory, or a vector index.
+
+**UI label:** none. The app says "message search", for example "Preparing message search".
+
+---
+
+### Search filter
+
+A `key:value` word in a session search: `from:`, `project:`, `agent:`, `before:`, `after:`, `is:`, `file:`, and `cmd:`. The keys are English in every locale. The finished form in the Sessions view is a **chip**.
+
+---
 
 ### Transcript component
 
@@ -400,13 +423,23 @@ A different concept from the agent kind: a boolean on a skill source preset mean
 
 A lead session, its member sessions, and their shared numbered feed for one
 objective. The lead owns the objective. A member owns one assignment,
-consisting of a title and a brief. A member can add a helper when helpers are
-enabled.
+consisting of a title and a brief. The web calls it a **task**. A member can add
+a helper when helpers are enabled.
+
+A task has one of three states. It is **finished** when the member reported a
+result, **closed** when the member left before it reported, and **open** in all
+other cases.
+
+The **outcome** is how the swarm ended: `delivered`, `partly` or `cancelled`. The
+lead gives it at finish. When the operator closes the swarm in the panel, Swarm
+derives it from the final task states. A swarm without an outcome reads
+"Finished". A **left item** is one thing that only the operator can do after the
+swarm ends. Only the operator marks it as handled.
 
 A mention addresses a member or group. A wake prompts an addressed session
-to read its messages. A live member with no running turn is **standing by**.
-A **retired** member has permanently left its swarm and keeps its reserved
-name. A **capture** is an image attached to a message. Cite a message by number,
+to read its messages. A live member with no running turn is **standing by**,
+and the web shows it as Ready. A **retired** member has permanently left its
+swarm and keeps its reserved name. The web shows Left the swarm. A **capture** is an image attached to a message. Cite a message by number,
 such as `#12`.
 
 ## Identity

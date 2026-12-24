@@ -1,15 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 
-// Deep imports avoid the session window's dependency on this panel host.
-import { useSessionDetails } from "@/systems/session/hooks/use-sessions";
-import { sessionBadgeOf } from "@/systems/session/lib/session-badge";
-
 import { panelMemberFocusArgs } from "../lib/panel-events";
 import {
-  groupStuckMembers,
   isRosterList,
   memberCells,
-  PREVIOUS_MEMBERS,
   rosterCounts,
   type PanelMemberCell,
 } from "../lib/panel-member-roster";
@@ -18,28 +12,12 @@ import { usePanelBlockHost } from "./use-panel-block-host";
 
 export type RosterMode = "list" | "grid";
 
-function useRosterLists(blocks: readonly PanelBlock[], workspaceId?: string) {
-  const lists = blocks.filter(isRosterList);
-  const ids = memberCells(lists).flatMap(({ row, group }) =>
-    row.session_id && group !== "Lead" && group !== PREVIOUS_MEMBERS ? [row.session_id] : []
-  );
-  const sessions = useSessionDetails(ids);
-  const hung = new Set(
-    sessions.flatMap(({ data }) =>
-      data && workspaceId && data.workspace_id === workspaceId && sessionBadgeOf(data) === "hung"
-        ? [data.id]
-        : []
-    )
-  );
-  return lists.map(block => groupStuckMembers(block, hung));
-}
-
 export function usePanelMemberRoster(blocks: readonly PanelBlock[]) {
-  const { renderBlocks, sendEvent, workspaceId, inspectMember, swarmId } = usePanelBlockHost();
+  const { renderBlocks, sendEvent } = usePanelBlockHost();
   const [mode, setMode] = useState<RosterMode>("list");
   const [filter, setFilter] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const lists = useRosterLists(blocks, workspaceId);
+  const lists = blocks.filter(isRosterList);
   const cells = memberCells(lists);
   const counts = rosterCounts(cells);
   const selected = cells.find(cell => cell.row.id === selectedId);
@@ -63,18 +41,14 @@ export function usePanelMemberRoster(blocks: readonly PanelBlock[]) {
   }, [detailOpen]);
 
   const inspect = (cell: PanelMemberCell) => {
-    if (inspectMember && cell.row.session_id) {
-      inspectMember(cell.row.session_id);
-      return;
-    }
     returnFocus.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSelectedId(cell.row.id);
-    sendEvent?.("focus", panelMemberFocusArgs(cell.blockId, cell.row.id, swarmId));
+    sendEvent?.("focus", panelMemberFocusArgs(cell.blockId, cell.row.id));
   };
 
   const back = () => {
-    if (selected) sendEvent?.("focus", panelMemberFocusArgs(selected.blockId, "", swarmId));
+    if (selected) sendEvent?.("focus", panelMemberFocusArgs(selected.blockId, ""));
     setSelectedId(null);
   };
 
@@ -92,9 +66,6 @@ export function usePanelMemberRoster(blocks: readonly PanelBlock[]) {
     back,
     toggleFilter: (group: string) => setFilter(current => (current === group ? null : group)),
     clearFilter: () => setFilter(null),
-    changeMode: (next: RosterMode) => {
-      if (next === "list" && filter === PREVIOUS_MEMBERS) setFilter(null);
-      setMode(next);
-    },
+    changeMode: setMode,
   };
 }

@@ -139,6 +139,9 @@ inside an event callback so the host can correlate it with the triggering event.
   with `more: true` when another page is available. For an open view, handle the host's `range`
   event and send the requested window. The event handler also receives `tab.select`, `filter`,
   `search`, `focus`, `replay`, `visibility` and `resync` events.
+- `tab.select` sends the tab ID. When the operator opens one message of a tab with `deferred: true`,
+  the event also has `{ref}` with the message number as text. Answer with the tab, the page of that
+  message and `focus: {tab, ref}`.
 - Declare the `view/patch` permission for live updates. The host validates frames before delivery.
   Keep each frame within 256 KiB and each feed or list window within 200 items. A panel can have
   up to 1,500 blocks and eight tabs. A view session delivers up to ten ordinary frames per second.
@@ -286,6 +289,117 @@ same revision and declared fields as any other form action.
 
 A text span of type `time` displays the ISO timestamp in its `text` field in the viewer's time
 zone. A span of type `tab` uses its `id` to link to a root tab when that tab is available.
+
+## Team presentation
+
+Use the team presentation for a panel that shows several sessions with one goal. The web then
+draws the same four tabs as the [Swarm panel](/docs/extensions/swarm#open-the-swarm-panel):
+**Overview**, **Activity**, **Conversation** and **Team**. Set `presentation` to `team` at the root
+of the tree.
+
+Each block has a `role` that names its purpose. The web finds a block by its role, not by its title
+or position. Every role uses a base block, so an older host draws the same tree with the standard
+blocks. Keep the visible text of each block.
+
+| Tab ID     | Role         | Block                    | Required | Fields that the team view reads                                                                                   |
+| ---------- | ------------ | ------------------------ | -------- | ----------------------------------------------------------------------------------------------------------------- |
+| `overview` | `tasks`      | `progress`               | Yes      | `total`, `segments` with the IDs `finished`, `open` and `closed`                                                  |
+| `overview` | `team`       | `list`                   | No       | Groups: `id`, `kind`, `title`. Rows: `id`, `status`, `code`, `group`, `headline`, `since`, `part`                 |
+| `overview` | `needs`      | `list`                   | No       | Rows: `id`, `code`, `cause`, `session_id`, `actions`                                                              |
+| `overview` | `tiles`      | `metric_grid`            | No       | Metrics with the IDs `waiting`, `work_time`, `tokens` and `images`                                                |
+| `overview` | `run`        | `timeline`               | No       | `lanes`, `spans`, `range`                                                                                         |
+| `overview` | `time_split` | `progress`               | No       | `segments` with the IDs `work`, `waiting` and `idle`, in milliseconds                                             |
+| `overview` | `tokens`     | `list`                   | No       | Rows of a finished run: `id`, `title` (member), `group`, `model`, `status`, `code`, `tokens`                      |
+| `overview` | `waits`      | `graph`                  | No       | `nodes`, `edges` with `from`, `to`, `since`, `ref`                                                                |
+| `overview` | `summary`    | `text`                   | No       | `text`, `truncated`, `part`                                                                                       |
+| `overview` | `left`       | `list`                   | No       | Rows: `id`, `title`, `subtitle`, `handled`, `actions`                                                             |
+| `overview` | `images`     | `media_strip`, `compare` | No       | The fields of the block. The first item of a series is the state before. Send it also when the window is partial  |
+| `overview` | `kept`       | `list`                   | No       | Rows: `title` (member), `subtitle` (reason), `headline` (path)                                                    |
+| `overview` | `limits`     | `form`                   | No       | The fields of the block                                                                                           |
+| `activity` | `entries`    | `timeline`               | Yes      | `lanes`, `range`, `part`, `next`, `spans` for turns and `marks` for messages                                      |
+| `activity` | `pairs`      | `graph`                  | No       | `nodes`, `edges` with `from`, `to`, `weight`, `part`                                                              |
+| `activity` | `tokens`     | `list`                   | No       | Rows: `id`, `title` (member), `group`, `model`, `status`, `code`, `tokens`                                        |
+| `messages` | `feed`       | `feed`                   | Yes      | `id`, `window`, items with `number`, `time`, `author`, `kind`, `to`, `reply_to`, `headline`, `receipts`, `status` |
+| `messages` | `composer`   | `composer`               | No       | The fields of the block                                                                                           |
+| `members`  | `team`       | `list`                   | Yes      | The fields of `team` in `overview`, and `subtitle`, `parent`, `waiting_for`, `cause`, `tokens`, `actions`         |
+| `members`  | `run`        | `timeline`               | No       | As in `overview`                                                                                                  |
+| `members`  | `waits`      | `graph`                  | No       | As in `overview`                                                                                                  |
+| Any tab    | `notice`     | `text`                   | No       | `text`. Without the required block, the tab shows only this text                                                  |
+
+The `header` block gives the title, `state.code`, `started_at`, `ended_at`, `outcome`, `proof`,
+`links` and the state sentence in `text`. The team view also reads two optional blocks in
+`header.blocks`:
+
+- `usage` is a `text` or `progress` block with the used tokens. Set `complete` to `false` when a member
+  has no token report. With a token limit, use `progress` and put the limit in `total`.
+- `delivery` is a `text` block for lost or refused notifications. The view reads the short text from
+  `spans` and the explanation from `hint`.
+
+Some values in the table have a fixed meaning:
+
+- `tiles`: the value of `work_time` is in milliseconds. Put the same time as text in `hint`. When a token
+  limit exists, send `tokens` also with the value 0.
+- `team`: set the `code` of a row to `left` for a member that left, and put the time when it left in `since`.
+  The view then shows the calls of its session only until that time.
+- `tokens`: a row can have the `code` `unassigned` or `unreported`. `unassigned` holds the tokens of a member
+  that no turn reported. `unreported` is a member without a token report, and its row has no `tokens`.
+- `entries`: set the `status` of a lane only for a member that left. Use `finished` when the member
+  reported its task, and `left` when it did not.
+- `feed`: set the `status` of an item to `open` for a question that waits for the operator. Send the item
+  without `status` when the question closes. The row of the question in `needs` has the same `id` as the `key` of
+  the item.
+
+A tab uses the team view when it has all its required blocks. Without one of them, that tab uses the
+standard blocks and the other tabs do not change. The team view ignores an unknown role.
+
+This is the smallest valid tree. It has no members yet:
+
+```go
+feed := panel.Feed("feed", contracts.PanelWindow{})
+feed.Role = "feed"
+
+tree := panel.New(
+    panel.Header(contracts.PanelBlock{
+        ID: "run-1", Title: "Nightly build",
+        State: &contracts.PanelState{Word: "Working", Tone: "info", Code: "open"},
+    }),
+    panel.Tabs(
+        panel.Tab("overview", "Overview", panel.Progress(contracts.PanelBlock{Role: "tasks", Total: 0})),
+        panel.Tab("activity", "Activity", panel.Timeline(contracts.PanelBlock{
+            ID: "entries", Role: "entries", Range: &contracts.PanelRange{From: 1, To: 2},
+        })),
+        panel.Tab("messages", "Conversation", feed),
+        panel.Tab("members", "Team", panel.List(contracts.PanelBlock{ID: "team", Role: "team"})),
+    ),
+)
+tree.Presentation = contracts.PanelPresentationTeam
+```
+
+### Send large content in parts
+
+A part is content that the host asks for only when the operator opens it, such as a full text or the
+view of one member. Put a `part` value on a block, row, item or graph edge. Your extension defines the value.
+
+- In a live panel, answer in `Parts` of the Go `PanelHandlers`, or in `parts` of the TypeScript
+  handlers. The request has the `part` value and an optional cursor. The answer can have blocks, text or
+  media. Set `next` when more content exists. The host sends that value back as the cursor.
+- An error stays in the part. The panel stays open.
+- In a headless read, the source tool gets `session_id`, `part` and `cursor`. Add `part` and `cursor`
+  to its input schema. Without `part` in the schema, the daemon returns `invalid_input` with the message
+  "This panel has no parts."
+
+```bash
+compozy session panel read <session-id> ext.<extension>.<panel> --part '<part>' --cursor '<cursor>'
+```
+
+### Send a tab only when it opens
+
+Set `deferred: true` on a tab to send it without blocks. When the operator selects the tab, the host
+sends `tab.select` and shows a loading state. Then send the blocks and remove `deferred`. A
+headless read gets the blocks of the tab that it selects.
+
+Set `warnings` at the root of the tree to tell a reader about a change, such as a value that you will
+remove. The text of a headless read prints these lines first.
 
 ## Visualization blocks
 

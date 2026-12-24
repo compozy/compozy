@@ -3908,7 +3908,7 @@
     "read_only": true,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "97265dbb4dffecc1a5f2300af81d688fd5d3736ee470f9407c566e7915c80e78",
+    "input_schema_digest": "2d2edd10396cc0e7b7d7cc9f336808f0971b3b0bc89f5d784e6876f4dcfabd85",
     "output_schema_digest": "95e8641d8a828f61129a894ad09a4993685cf282104e1e7e254768b8d9148618",
     "result_contract": "single",
     "single_result_reason": "caller_bounded"
@@ -4141,8 +4141,23 @@
     "read_only": true,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "ae8ddb735472a6a9d58b67a0d83e40ebe9bac6e2bf5f9bfa72fffee771f00296",
-    "output_schema_digest": "a263d7114b75e6d189dedea542363ced69e4855210a36c86308dab9b4ad9f63d",
+    "input_schema_digest": "1d755fd37ef7f7a7d29361e07ecdda7bd8ffc6b86c04a48bd1fde21295f0c366",
+    "output_schema_digest": "795211da96528b53e767db692d85273d0abb83665c67e5f0d802e890862017ad",
+    "result_contract": "single",
+    "single_result_reason": "content"
+  },
+  {
+    "tool_id": "compozy__session_search_all",
+    "native_name": "session_search_all",
+    "toolsets": [
+      "compozy__sessions"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "6cc020d8269baefbf8c7003e97e4ec10802476ff17660b34f6d38f37b0adb54a",
+    "output_schema_digest": "0013d286506e8f0405109cd8e3ab0181227c3be0f88410bc0e36500ec95a48e8",
     "result_contract": "single",
     "single_result_reason": "content"
   },
@@ -4276,6 +4291,21 @@
     "output_schema_digest": "07040b75b95fa452ae934e35cfbf3d5f3afc173d275abb73f51b0147ae5bb687",
     "result_contract": "single",
     "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__session_trace",
+    "native_name": "session_trace",
+    "toolsets": [
+      "compozy__sessions"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "c838c271232c36631be786ded03b423bed96dd879979f4ce67a39677162d4f5c",
+    "output_schema_digest": "ed161d9f098c5e38f1b7e662828c4d2d33a8b55b49f82f45ff8a9e6097918b0b",
+    "result_contract": "single",
+    "single_result_reason": "caller_bounded"
   },
   {
     "tool_id": "compozy__session_unarchive",

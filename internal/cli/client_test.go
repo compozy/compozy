@@ -3290,7 +3290,7 @@ func TestSessionWorkspaceRefUsesDirectLookup(t *testing.T) {
 		t.Run("Should read retained history for owner "+workspaceID, func(t *testing.T) {
 			t.Parallel()
 			for _, method := range []string{
-				"transcript", "transcript/search", "transcript/outline", "status", "events", "history", "stream",
+				"transcript", "transcript/search", "transcript/outline", "trace", "status", "events", "history", "stream",
 			} {
 				t.Run("Should load "+method, func(t *testing.T) {
 					t.Parallel()
@@ -3340,6 +3340,8 @@ func TestSessionWorkspaceRefUsesDirectLookup(t *testing.T) {
 						)
 					case "transcript/outline":
 						_, err = client.GetSessionOutline(t.Context(), "sess-target")
+					case "trace":
+						_, err = client.GetSessionTrace(t.Context(), "sess-target", transcript.TraceQuery{})
 					case "status":
 						_, err = client.GetSessionStatus(t.Context(), "sess-target")
 					case "events":
@@ -3364,6 +3366,32 @@ func TestSessionWorkspaceRefUsesDirectLookup(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should name the scope of a search across sessions", func(t *testing.T) {
+		t.Parallel()
+
+		for workspace, want := range map[string]string{
+			"":          "all_workspaces=true&limit=20&q=flaky",
+			"ws-target": "limit=20&q=flaky&workspace_id=ws-target",
+		} {
+			var got string
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					got = req.URL.Path + "?" + req.URL.RawQuery
+					return newHTTPResponse(http.StatusOK, `{"sessions":[],"messages":[],"targets":[]}`), nil
+				})},
+			}
+			if _, err := client.SearchSessions(
+				t.Context(), SessionSearchAllQuery{Text: "flaky", Workspace: workspace, Limit: 20},
+			); err != nil {
+				t.Fatalf("SearchSessions(%q) error = %v", workspace, err)
+			}
+			if want = "/api/sessions/search?" + want; got != want {
+				t.Fatalf("SearchSessions(%q) request = %q, want %q", workspace, got, want)
+			}
+		}
+	})
 
 	t.Run("Should never scan the paged session catalog", func(t *testing.T) {
 		t.Parallel()

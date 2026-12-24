@@ -19,6 +19,7 @@ import {
 } from "../adapters/session-navigation-api";
 import { isSessionUnavailable } from "../adapters/session-api-errors";
 import { normalizeTranscriptSearchQuery } from "./session-navigation";
+import type { SessionTranscriptSearchMode } from "../types";
 import { sessionKeys } from "./query-keys";
 import { isSessionStreamLive } from "./session-stream-liveness";
 import { pruneInactiveSessionTranscripts } from "./session-cache-bounds";
@@ -96,15 +97,16 @@ export function sessionTranscriptSearchOptions(
   id: string,
   query: string,
   limit = SESSION_TRANSCRIPT_SEARCH_LIMIT,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  mode: SessionTranscriptSearchMode = "literal"
 ) {
   const q = normalizeTranscriptSearchQuery(query);
+  const request = mode === "literal" ? { limit, q } : { limit, match: mode, q };
   const keys = sessionKeys.forComputer(computerId);
   const scope = keys.transcriptSearchRoot(workspace, id);
   return queryOptions({
-    queryKey: keys.transcriptSearch(workspace, id, q, limit),
-    queryFn: ({ signal }) =>
-      searchSessionTranscript(workspace, id, { limit, q }, signal, computerId),
+    queryKey: keys.transcriptSearch(workspace, id, q, limit, mode),
+    queryFn: ({ signal }) => searchSessionTranscript(workspace, id, request, signal, computerId),
     enabled: !!id && q.length > 0,
     placeholderData: (data, previous) =>
       previous && queryKeyHasScope(previous.queryKey, scope) ? data : undefined,

@@ -53,7 +53,7 @@ func openDriver(ctx context.Context, p *process, ephemeral bool) (_ *Driver, err
 	defer stop()
 	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	d := &Driver{
-		control: p.client.NewSession(), proc: p, cancel: cancel, eventsDone: make(chan struct{}),
+		proc: p, cancel: cancel, eventsDone: make(chan struct{}),
 		subscribers: make(map[chan cdp.Event]struct{}), documents: make(map[string]document),
 	}
 	defer func() {
@@ -99,6 +99,7 @@ func openDriver(ctx context.Context, p *process, ephemeral bool) (_ *Driver, err
 	if err != nil {
 		return nil, err
 	}
+	d.control = p.client.NewSession(d.root)
 	d.sessions = map[string]string{d.root: d.target}
 	go d.forward(life, events)
 	if err := d.control.SetAutoAttach(boot, d.root); err != nil {

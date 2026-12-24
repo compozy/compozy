@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"math"
 	"slices"
 	"sync"
 	"time"
 
-	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
@@ -150,12 +150,11 @@ func readFinishedUsage(ctx context.Context, c call, id string) (usageCheck, erro
 	if len(windows) == 0 {
 		return usageCheck{started: started}, errors.New("finished swarm is missing membership timestamps")
 	}
-	var summary contracts.SessionsUsageSummaryResult
-	err = c.host.Request(ctx, sdk.HostAPIMethodSessionsUsageSummary, contracts.SessionsUsageSummaryParams{
-		WorkspaceID: c.workspace,
-		Annotation:  contracts.SessionAnnotationFilter{Namespace: Name, Key: id},
-		Windows:     windows,
-	}, &summary)
+	turns, err := unreportedTurns(ctx, c.db, id)
+	if err != nil {
+		return usageCheck{started: started}, err
+	}
+	summary, err := requestUsage(ctx, c, id, windows, turns)
 	if err != nil {
 		return usageCheck{started: started}, err
 	}
@@ -174,6 +173,12 @@ func readFinishedUsage(ctx context.Context, c call, id string) (usageCheck, erro
 		}
 		result.reported[row.SessionID] = row.Usage
 		result.totalTokens += min(max(*row.Usage.TotalTokens, 0), math.MaxInt64-result.totalTokens)
+	}
+	// A complete total ends the checks of this swarm, so an error in an older page must keep it open.
+	cycle := turnCycle{swarm: id, final: result.complete}
+	if err := requestOlderTurns(ctx, c, cycle, windows, turns); err != nil {
+		slog.WarnContext(ctx, "Could not read the tokens of all Swarm turns", "swarm_id", id, "error", err)
+		result.complete = false
 	}
 	return result, nil
 }

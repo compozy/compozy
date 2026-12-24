@@ -9,17 +9,27 @@
  */
 import type { PaletteViewId } from "./palette-view-registry";
 
+/** The search that a view continues. It stays in memory with the open palette. */
+export interface PaletteViewSearch {
+  readonly query: string;
+  /** The text already goes to every project. */
+  readonly searchAllProjects: boolean;
+}
+
 export interface PaletteViewFrame {
   readonly viewId: PaletteViewId;
+  /** Absent when the view starts with an empty field. */
+  readonly search?: PaletteViewSearch;
 }
 
 export const PALETTE_VIEW_STACK_ROOT: readonly PaletteViewFrame[] = [];
 
 export function pushPaletteViewFrame(
   stack: readonly PaletteViewFrame[],
-  viewId: PaletteViewId
+  viewId: PaletteViewId,
+  search?: PaletteViewSearch
 ): readonly PaletteViewFrame[] {
-  return [...stack, { viewId }];
+  return [...stack, search === undefined ? { viewId } : { viewId, search }];
 }
 
 export function popPaletteViewFrame(

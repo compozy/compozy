@@ -8,6 +8,7 @@ import type {
   OsPaletteWorktreeResult,
 } from "../hooks/use-os-palette-entities";
 import type { PaletteRegistry, ResolvedPaletteCommand } from "./cmd-palette-types";
+import { paletteSessionRowValue } from "./palette-session-row-value";
 import { normalizeRankingText } from "./ranking/normalize";
 
 /**
@@ -198,7 +199,7 @@ function sessionModel(
   locale: Locale = getLocale()
 ): PaletteRowActionModel {
   return {
-    key: `session:${session.sessionId}`,
+    key: paletteSessionRowValue(session),
     title: session.title,
     available: !session.busy,
     reason: session.busy ? m.shell_commands_loading_sessions_2({}, { locale }) : "",
@@ -405,6 +406,8 @@ export function primaryRowAction(model: PaletteRowActionModel): PaletteRowAction
 export interface PaletteRowSources {
   readonly commands: readonly ResolvedPaletteCommand[];
   readonly sessions: readonly OsPaletteSessionResult[];
+  /** Sessions where a message has the text. */
+  readonly messages: readonly OsPaletteSessionResult[];
   readonly tabs: readonly OsPaletteTabResult[];
   readonly worktrees: readonly OsPaletteWorktreeResult[];
   readonly domainRows: readonly OsPaletteDomainRow[];
@@ -426,7 +429,9 @@ export function resolvePaletteRowSubject(
 ): PaletteRowSubject | null {
   const command = sources.commands.find(entry => entry.id === value);
   if (command !== undefined) return { kind: "command", command };
-  const session = sources.sessions.find(entry => `session:${entry.sessionId}` === value);
+  const session = [...sources.sessions, ...sources.messages].find(
+    entry => paletteSessionRowValue(entry) === value
+  );
   if (session !== undefined) return { kind: "session", session };
   const tab = sources.tabs.find(entry => `tab:${entry.windowId}` === value);
   if (tab !== undefined) return { kind: "tab", tab };

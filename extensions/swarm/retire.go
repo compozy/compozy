@@ -194,7 +194,7 @@ func retireNextHint(wt retirementWorktree, worktreeID string) string {
 				"Land or preserve those commits first. %s Then remove it with %s.",
 			location, noRetry, removeCmd,
 		)
-	case "worktree_session_active", "worktree_session_bound":
+	case worktreeActive, worktreeBound:
 		return fmt.Sprintf(
 			"Swarm kept %s (%s) because another session still uses it. "+
 				"Keep the working copy until that session finishes and unbinds or archives. "+
@@ -435,8 +435,8 @@ func completeFinish(ctx context.Context, db *swarmStore, id string) (finishResul
 	result := finishResult{State: stateFinished, Retired: []string{}, KeptWorktrees: []keptWorktree{}}
 	err := db.write(ctx, func(tx *sql.Tx) error {
 		var summary string
-		if err := tx.QueryRowContext(ctx, "SELECT final_summary FROM swarms WHERE id = ?", id).
-			Scan(&summary); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT final_summary, COALESCE(outcome, '') FROM swarms WHERE id = ?", id).
+			Scan(&summary, &result.Outcome); err != nil {
 			return err
 		}
 		if err := finishRoster(ctx, tx, id, &result); err != nil {
@@ -463,7 +463,10 @@ func completeFinish(ctx context.Context, db *swarmStore, id string) (finishResul
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE swarms SET state = 'finished', pause_cause = NULL,
 			finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`, id)
-		return err
+		if err != nil {
+			return err
+		}
+		return recordLeadFacts(ctx, tx, id)
 	})
 	return result, err
 }

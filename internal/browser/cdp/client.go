@@ -77,6 +77,7 @@ type Client struct {
 	pending     map[uint64]*request
 	dialogs     map[string]bool
 	holders     map[*Session]struct{}
+	fences      map[*pendingFence]struct{}
 	subscribers map[chan Event]eventFilter
 	eventOrder  uint64
 	err         error
@@ -93,17 +94,17 @@ func newClient(pipe PipeTransport, limit int) *Client {
 	c := &Client{
 		pipe: pipe, limit: limit, writes: make(chan *request), done: make(chan struct{}),
 		pending: make(map[uint64]*request), subscribers: make(map[chan Event]eventFilter),
-		holders: make(map[*Session]struct{}),
+		holders: make(map[*Session]struct{}), fences: make(map[*pendingFence]struct{}),
 	}
-	c.Session = c.NewSession()
+	c.Session = c.NewSession("")
 	c.workers.Go(c.read)
 	c.workers.Go(c.write)
 	return c
 }
 
 // NewSession gives a page and its child targets an independent control fence.
-func (c *Client) NewSession() *Session {
-	return &Session{client: c, held: make(map[inputKey]release), generation: 1}
+func (c *Client) NewSession(root string) *Session {
+	return &Session{client: c, root: root, held: make(map[inputKey]release), generation: 1}
 }
 
 func (c *Client) Done() <-chan struct{} { return c.done }
@@ -245,7 +246,7 @@ func (c *Client) observeReleaseLocked(e Event) {
 		return
 	case "Target.detachedFromTarget":
 		var detached struct{ SessionID string }
-		if json.Unmarshal(e.Params, &detached) != nil {
+		if json.Unmarshal(e.Params, &detached) != nil || detached.SessionID == "" {
 			return
 		}
 		sid = detached.SessionID
@@ -256,7 +257,7 @@ func (c *Client) observeReleaseLocked(e Event) {
 		return
 	}
 	if e.Method != pausedEvent {
-		c.retirePageLocked(sid)
+		c.retirePageLocked(sid, e.Method != "Inspector.targetCrashed")
 	}
 	if !release || sid == "" {
 		return
@@ -276,36 +277,6 @@ func (c *Client) observeReleaseLocked(e Event) {
 		if r.frame == nil {
 			c.finishReleaseLocked(r)
 		}
-	}
-}
-
-func (c *Client) retirePageLocked(sid string) {
-	delete(c.dialogs, sid)
-	c.retireHeldLocked(sid)
-	for id, r := range c.pending {
-		if r.session != sid {
-			continue
-		}
-		if r.scope != nil && r.scope.fence != nil {
-			r.scope.fence.cancel()
-		}
-		switch {
-		case r.fenceRelease != nil:
-			if r.mutation {
-				r.scope.finishMutation()
-			}
-			r.reply <- response{err: ErrInputInterrupted}
-		case r.stopLate != nil:
-			r.stopLate()
-		case r.waitingForSignIn || r.lateFence:
-			c.retireMutationLocked(r)
-			continue
-		case r.dialogPaused:
-			r.reply <- response{err: ErrControlLost}
-		default:
-			continue
-		}
-		delete(c.pending, id)
 	}
 }
 
@@ -353,8 +324,8 @@ func (c *Client) admit(r *request) error {
 	if err := r.ctx.Err(); err != nil {
 		return err
 	}
-	if r.scope.invalid || r.fenced() && r.scope.reject(r.epoch) {
-		return ErrControlLost
+	if err := r.rejection(); err != nil {
+		return err
 	}
 	if key := r.fenceRelease; key != nil {
 		p, held := r.scope.held[*key]
@@ -437,10 +408,10 @@ func (s *Session) enqueue(r *request, params any) error {
 	ctx := r.ctx
 	c := s.client
 	c.mu.Lock()
-	reject := s.invalid || r.fenced() && s.reject(r.epoch)
+	err := r.rejection()
 	c.mu.Unlock()
-	if reject {
-		return ErrControlLost
+	if err != nil {
+		return err
 	}
 	id := c.seq.Add(1)
 	data, err := json.Marshal(struct {

@@ -189,6 +189,8 @@ namespace and the exact group key. Each matching session in the acting profile
 returns `{ session_id, usage }` with the existing `sessions/usage` shape, including
 archived sessions. Check `complete` before treating the sum as final. It is false
 when any session has no reported total tokens.
+Add `turns: [{ session_id, turn_ids }]`, with at most 200 turn IDs, to get
+`{ session_id, turn_id, total_tokens }` for each turn that has a token report.
 
 Use `worktrees/get` with `session.read` to inspect a working copy your extension created.
 Use `worktrees/remove` with `session.write` for guarded removal, and pass
@@ -233,6 +235,10 @@ checkout, reuse the same worktree ID and pass `base: "caller_head"` to pin the c
 
 Use `sessions/annotate` with the invocation ID and `expect_key` to update the caller's annotation.
 Set `require_child_eligible: true` to apply the child-session eligibility checks before changing the annotation.
+When the group ends, set `outcome` on the annotation of kind `lead` to `delivered`, `partly`,
+`cancelled`, or `finished`. Use `finished` when the group reported no outcome. Set `left` to the number
+of open items for the operator. The session list and the board show both values. Other kinds
+cannot have them. Omit both fields to clear them when the lead starts a new group.
 Read your extension's annotations through `sessions/list` with `annotation: { namespace, key? }`
 in the matching workspace. Follow `next_cursor` until `complete` is true. Pass `archive: "include"`
 if the reader needs archived sessions.
@@ -284,6 +290,14 @@ observable; `reviews_unavailable` reports a read that failed this time. Create a
 never return credential values. A `rate_limited` capabilities or status result may carry `retry_after`;
 the daemon then calls that provider for no forge read until that time (one minute when absent), and
 reuses an available capabilities answer per remote set for ten minutes.
+
+## Tool Visibility
+
+`visibility` of a tool is `model` or `operator`. Use `operator` for an action that only a person can do. A tool that omits
+`visibility` has `operator`, so set `model` on each tool that an agent calls. An `operator` tool does not enter the tool list
+of a session. A person calls it from a session panel or with `compozy tool invoke`. A call from an agent, an app, an
+automation or the daemon returns `tool_denied` with the reason `visibility_denied`. The `compozy tool` commands in the
+shell of a managed session count as calls from an agent. Deny lists, source policy and approval still apply to the person.
 
 ## Contributed Commands
 

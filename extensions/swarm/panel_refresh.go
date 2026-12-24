@@ -87,6 +87,9 @@ func (r *panelRefresh) loadSource(ctx context.Context, c call, id string) (panel
 	if err != nil {
 		return panelRefreshSource{}, err
 	}
+	if status.run, err = loadRunFacts(ctx, c.db, &status, time.Now()); err != nil {
+		return panelRefreshSource{}, err
+	}
 	if status.State == stateFinished {
 		if status.memberUsage == nil && !status.ReadOnly {
 			// Older snapshots can have a frozen total without a member breakdown.
@@ -115,6 +118,12 @@ func (r *panelRefresh) loadSource(ctx context.Context, c call, id string) (panel
 	}
 	if err != nil && ctx.Err() != nil {
 		return panelRefreshSource{}, ctx.Err()
+	}
+	if err != nil {
+		// The last stored usage stays on the panel. It is a minimum, because the use does not decrease.
+		slog.WarnContext(ctx, "Could not read Swarm usage for the panel", "swarm_id", id, "error", err)
+		status.Usage.Complete, status.usageUnknown = false, true
+		return panelRefreshSource{status: status, catalog: catalog, usage: status.memberUsage}, nil
 	}
 	status.Usage = usageForStatus(usage, status.Members)
 	return panelRefreshSource{status: status, catalog: catalog, usage: usage.reported}, nil

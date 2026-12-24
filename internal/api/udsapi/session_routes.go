@@ -24,6 +24,7 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		sessions.GET("/attention-summary", handlers.SessionAttentionSummary)
 		sessions.GET("/finished-summary", handlers.SummarizeFinishedSessions)
 		registerSessionHistoryCleanupRoutes(sessions, handlers)
+		registerSessionSearchRoutes(sessions, handlers)
 		sessions.POST("/archive-stopped", handlers.ArchiveStoppedSessions)
 		sessions.GET("/:session_id", handlers.GetSessionByID)
 		sessions.POST("/:session_id/pull-request/refresh", handlers.RefreshSessionPullRequest)
@@ -118,6 +119,7 @@ func registerSessionReadRoutes(sessions gin.IRouter, handlers *Handlers) {
 	sessions.GET("/:session_id/transcript/inherited", handlers.SessionInheritedTranscript)
 	sessions.GET("/:session_id/transcript/search", handlers.SessionTranscriptSearch)
 	sessions.GET("/:session_id/transcript/outline", handlers.SessionTranscriptOutline)
+	sessions.GET("/:session_id/trace", handlers.SessionTrace)
 }
 
 func registerSessionLinkRoutes(sessions gin.IRouter, handlers *Handlers) {
@@ -191,6 +193,14 @@ func registerSessionLifecycleRoutes(sessions gin.IRouter, handlers *Handlers) {
 	sessions.DELETE("/:session_id/pin", handlers.UnpinSession)
 	sessions.POST("/:session_id/mark-seen", handlers.MarkSessionSeen)
 	sessions.POST("/:session_id/unarchive", handlers.UnarchiveSession)
+}
+
+// registerSessionSearchRoutes has only static paths, which come before the session ID parameter.
+func registerSessionSearchRoutes(sessions gin.IRouter, handlers *Handlers) {
+	sessions.GET("/search", handlers.SearchSessions)
+	sessions.GET("/search/preview", handlers.PreviewSessionSearch)
+	sessions.GET("/search/index", handlers.GetSessionSearchIndex)
+	sessions.POST("/search/index/rebuild", handlers.RebuildSessionSearchIndex)
 }
 
 // registerSessionHistoryCleanupRoutes keeps the archived-history cleanup plan, status and stop together.

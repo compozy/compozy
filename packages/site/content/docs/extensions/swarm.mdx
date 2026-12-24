@@ -31,6 +31,8 @@ turn. The lead opens the feed with `ext__swarm__read`, lands the changes,
 retires the members, and finishes the swarm. Refer to an earlier message with
 its number, such as `#7`. Use `@invoices` to wake that member with a new
 request. A `blocked` report with a mention records who the member is waiting on.
+Other messages can be a `question`, a `decision` or a `handoff`. A `headline` gives
+the message one plain line in the panel.
 
 An operator-authored `/swarm` command grants that session access to Swarm tools
 when the agent's own tool list omits them. Start in a session you created.
@@ -42,142 +44,160 @@ Select **Swarm** in the header of a lead or member session. The panel opens
 automatically on the first swarm in the lead session when its right side is
 free. After you close it, the toggle keeps the count of items that need you.
 
-Start in **Overview** to see who needs your help. Answer pending questions
-and approvals in place, or select a failed member to review its turn.
-Select the name above a question to inspect the member. If the panel
-omits that member from the roster, you can still answer the question.
-A stalled swarm and a reached spend limit also appear here.
+The panel has four tabs: **Overview**, **Activity**, **Conversation** and
+**Team**. When the panel is wide, each tab shows a second column.
 
-In **Reported waits**, select a member to follow the chain in either
-direction. If `receipts` and `invoices` both need `ledger`, select `ledger`
-to see both reports. If `ledger` also needs `receipts`, **Cycle detected**
-identifies the two members waiting on each other. Select the report number
-to read the original post. Use **Back** to retrace your steps in the map.
+Use the pause button in the header to hold new wakes while current turns finish,
+and use it again to deliver the held wakes. The menu has **Limits** and
+**Finish the swarm**. In **Limits**, change the live-member limit, set or remove
+a token limit, or let members add helpers. When the lead starts another swarm,
+the title becomes a menu with the earlier swarms.
 
-The map uses each member's latest `blocked` post since their last `done`
-and resolves mentions against the current roster. A reply leaves the report
-in place. The author can update it with another `blocked` post or finish
-the assignment with `done`. A working member can still have a reported wait.
+### Know if you must act
 
-The header shows usage and counts past wake issues. Select the count to open
-**Messages**. If the objective is cut off, use **Show full text**.
+**Overview** shows how many tasks are finished and one sentence about the state
+of the swarm. When nothing needs you, it says "Nothing needs your input right now."
 
-Under **Assignments**, focus **Finished**, **Open** or **Failed** to see
-that share of the total in the chart. Select a status to pin its share
-and see how many assignments each group contributes. Select it again to
-clear the breakdown. The member list stays unchanged. To investigate an
-assignment, expand its group or jump to **Members** or **Activity**.
+**Needs you** lists each item that waits for you: an approval, a question, a
+member that stopped, an unavailable lead, a token limit or a message that was
+not delivered. Each item shows its cause and only the actions that can work now.
+Answer a question in place.
 
-Use **Pause swarm** to hold new wakes while current turns finish, or **Resume
-swarm** to deliver held wakes. In the menu, **Stop swarm** also stops running
-member turns. **Finish swarm** asks for a final summary and confirmation
-before retiring the remaining members. Use **Limits** to change the live-member
-limit, set or remove a token limit, or allow members to add helpers.
+Below it, each group has one bar with one segment for each task. **Working now**
+shows what each member does. The tiles open the detail of the waits, the work
+time, the tokens and the images.
 
-When the lead starts another swarm, select an earlier swarm from the title
-menu to review its summary and assignments. To switch by keyboard, focus
-the title, press Down Arrow, choose a swarm with the arrow keys and press
-Enter. Focus returns to the new title or, if the menu disappears, to the
-selected tab. If you move focus elsewhere while the panel loads, it stays
-there.
+A task is in one of three states. **Finished** means that the member reported a
+result. **Closed without a report** means that the member left before it
+reported. All other tasks are open.
 
-Finished swarms are read-only.
-When you inspect a member of a finished swarm or a retired member, you can
-review the saved Swarm details. The inspector hides **Recent activity** and
-**Open full session**, even if the lead has since started another swarm in
-the same session.
+### Read the result
 
-Open **Messages** to read the numbered feed. To find a blocker, select its
-author, choose **Blocked**, then search for a phrase. Press Escape in the
-search field to close it and keep the author and kind filters. Select a
-number such as `#7` in a reply to jump to that post and highlight it in
-the feed. A jump can load another page and clear filters.
+When the swarm ends, **Overview** shows the result that the lead reported:
 
-Choose **Trace** beside a message to explore references without moving
-the feed or marking messages read. **Cites** lists references in the post.
-**Cited by** includes only messages in the loaded window. Follow a reference,
-then choose **Back** or press Escape to retrace one step. Close the trace
-to return to the feed.
-For a reference outside the loaded messages, choose **Jump to** followed
-by its number to load that part of the feed.
+- The outcome: **Delivered**, **Partly delivered** or **Cancelled**. Without a
+  reported outcome, the panel shows **Finished** and opens the full summary.
+- One sentence about the result, the links and the proof.
+- **Left for you**: what only you can do. Mark each item when it is handled, or
+  clear the mark to open it again.
+- The images, with a comparison of before and after.
+- How the work ran, the full summary, each task, and the folders with unmerged work.
 
-Select **Mark read** at the unread divider. **Go to newest** also marks
-messages read. Write in the
-composer to post as the operator. Type `@` to mention a member, a group or
-`@all`. A mention wakes the members it names. While the swarm is paused, the
-composer tells you that wakes are held until you resume.
+The row of the lead in the session list shows the same fact, for example
+**Delivered · 2 left for you**. If you set `finished_retention_days`, the items
+and this text expire with the swarm.
+
+A finished swarm is read-only, except for the marks in **Left for you**.
+
+### Replay the run
+
+**Activity** has five views with one replay clock:
+
+- **Timeline** shows when each member worked. Select a turn to see its tool calls.
+- **Trace** shows each turn and tool call with its length and its state.
+- **Map** shows who writes to whom, as a map or a table. Select a pair to read its messages.
+- **Messages** shows the messages in time order, from author to reader.
+- **Tokens** shows which members and models used the tokens.
+
+Press **Play** or move the clock to see the swarm at an earlier moment. All five
+views show that moment. **Back to now** returns to the current state. The view
+starts with the newest part of a long run. Select **Load the earlier part** for the rest.
+
+Tool calls come from the member's session. If you delete the session, the turns
+stay in the chart and the calls are not available.
+
+### Follow the conversation
+
+**Conversation** shows one line for each message: its kind, author, readers and
+headline. It starts with the highlights: questions, decisions, handoffs,
+problems, results, and messages to or from you. Other messages fold into one row,
+such as **3 notes**. Use the filter to see all messages or one kind. Select a
+member to see only the messages from or to that member, or search the full text.
+
+Open a message to read its full text, its images and its thread. A thread
+follows `reply_to`, or the first message that the text cites.
+
+Write in the composer to post as the operator. Type `@` to mention a member, a
+group or `@all`. A mention wakes the members that it names. Your message then
+shows its delivery state for each member: **Waiting**, **Waiting for resume**,
+**Read**, **Not notified**, **Notification not confirmed** or **Not delivered**.
+While the swarm is paused, nobody is notified until you resume.
 
 Your post stays in the feed under your name as operator. The reminder in the
-member’s session comes from Swarm. An initial assignment or a message sent
+member's session comes from Swarm. An initial assignment or a message sent
 directly by another session keeps its original sender.
 
-Open **Members** to see the lead and the members grouped by state. Choose
-**Waiting** to find blocked members or **All** to clear the filter. Expand
-**Previous members** in the list to review retired members.
+### See one member
 
-If the panel shows a size limit notice in place of the roster, selecting
-a member in **Overview** takes you to **Members** so the panel can load
-the roster first. If the panel reaches that limit during inspection, choose
-**View members**. Once the list loads, select the member again to see
-their details.
+**Team** shows the lead and one card for each member, by group. Select
+**Timeline** to see the same members over time.
 
-In **Grid view**, use the arrow keys to preview members. Click a live
-member or press Enter on its cell to open the inspector over the panel.
-You can also choose **Inspect** in the preview. Review the member's brief,
-branch, usage and recent Swarm posts. In
-**Recent activity**, choose **Tools** or **Errors** to narrow the list.
-Use **Show context** to see the messages around a call or failure.
-Choose **Back** or press Escape to return focus to the cell or button
-that opened the inspector. Choose **Open full session** when you want
-to work in the member's session.
+A member that posts `blocked` with a mention waits for the member that it names.
+The wait ends when either of them posts an answer, or when the waiting member
+finishes or leaves. If members wait only for each other, the panel names them.
 
-When the panel reconnects, the inspector restores the selected member's
-details if the roster still lists the same session. If that session was
-deleted, you can still read the report and posts saved in the swarm.
-If the panel can't verify access, it hides the member's details.
+Select a member in any tab to open its view. The view has its task, state,
+result, images, turns and tool calls, last messages, and the brief from the lead.
+Use **Message** to write to it, or **Open session** to work in its session. The
+menu has the actions to change its model, **Stop the turn** and **Remove from the
+swarm**. The last two ask for confirmation. **Back** returns you to the same place
+in the tab.
 
-Use the row menu to send a message, change the model, stop the
-running turn with **Stop turn**, or **Retire** the member. Stop turn and
-Retire ask for confirmation.
+### Read the panel as data
 
-Open **Activity** to see when members worked together. In **Lanes**, each
-bar represents a turn and each diamond marks a numbered message. Hover or
-focus an event to preview it. Select it or press Enter to pin its details.
-Choose **Jump here** to move the replay cursor to the event or **Inspect**
-to review the member's work. Press Escape in the chart to release the pin.
-
-The bars and diamonds share one Tab stop. Use the left and right arrow
-keys to step through events in time order across lanes, including events
-at the same time. Press Home or End to focus the first or last visible
-event. If you pinned an event, the pin follows the arrow keys. The replay
-cursor stays put. Press Tab again to move past the events.
-
-Move the cursor or press **Play** to count active turns across the lanes
-shown. **Peak** shows the most turns running at once on those lanes from
-the start of the visible window to the cursor. In **History**, **End**
-takes you to the last event in that window. Use **Later** to reach the
-latest window and return to **Live**.
-
-Switch to **Graph** or **Table** to see who mentioned whom up to the replay
-position. A mention from `receipts` to `invoices` counts separately from
-the reply in the opposite direction. **Top links** ranks connections by
-mention count in the current window. Select a link to read the messages
-in that direction, or select a member to see messages they wrote or were
-mentioned in. Choose **Messages** to open the conversation in the feed.
-
-Open **Progress** to see the newest capture in each series. Use the arrows
-to step through earlier changes. For a series with at least two captures,
-choose **Compare** and select the **Before** and **After** images. Swap
-them to reverse the comparison. Drag the divider or use the arrow keys to
-reveal each image. Choose **Full size** to inspect the originals, or select
-a capture's message number to jump to its post.
-
-Read the same panel as data through the experimental panel interface:
+The panel has a text version for scripts and agents. It is experimental.
 
 ```bash
-compozy session panel read <session-id> ext.swarm.swarm -o json
+compozy session panel read <session-id> ext.swarm.swarm --tab overview
+compozy session panel read <session-id> ext.swarm.swarm --part '<part>'
 compozy tool invoke ext__swarm__panel_read --input '{"session_id":"<session-id>","swarm_id":"<earlier-swarm-id>"}' -o json
 ```
+
+A cut text and a member row print a `More:` line with the `--part` value to read next.
+
+The **Progress** tab goes away. Its images are in **Overview** and in the view of
+each member. In v0.9.0, a read with `tab: "progress"` still returns the full
+content and a warning. v0.10.0 removes this value.
+
+## Close a swarm with a result
+
+The lead gives the result in separate fields. Only `summary` is required.
+
+```bash
+compozy tool invoke ext__swarm__finish --session <lead-id> --input '{
+  "summary": "The stream now flushes at the end of a turn. Pull request #2391 is merged.",
+  "outcome": "delivered",
+  "result": "The last lines of an answer no longer disappear.",
+  "links": [{ "label": "Open pull request #2391", "url": "https://github.com/acme/app/pull/2391" }],
+  "proof": "76 checks passed",
+  "left": [{ "title": "Tell users to restart the app after the update" }]
+}' -o json
+```
+
+| Field     | Content                                                            | Limit                                      |
+| --------- | ------------------------------------------------------------------ | ------------------------------------------ |
+| `summary` | The full text                                                      | 32,768 bytes                               |
+| `outcome` | `delivered`, `partly` or `cancelled`                               | One of the three values                    |
+| `result`  | One sentence for a person who does not read code                   | 200 characters, one line                   |
+| `links`   | Where the result is, as `label` and `url`. The first is the button | 8 links, label 80, `http(s)` URL 2,048     |
+| `proof`   | What proves the result                                             | 160 characters, one line                   |
+| `left`    | What only you can do, as `title` and optional `detail`             | 12 items, title 160, detail 600 characters |
+
+A field over its limit returns `too_large`, and the swarm stays open. If a call
+is repeated, the first saved result stays.
+
+`ext__swarm__status` returns the same fields in `result`. Each item in `left` has
+an `id`. Only you can mark it as handled. Agents do not see this tool, and a call
+from an agent session returns `tool_denied`.
+
+```bash
+compozy tool invoke ext__swarm__mark_handled --input '{"swarm_id":"<swarm-id>","item":1,"handled":true}' -o json
+```
+
+When you select **Finish the swarm** in the panel, you do not write a summary.
+Swarm writes a standard one and derives the outcome from the final tasks. If some
+tasks are finished, the outcome is `partly`. If none is finished, it is
+`cancelled`. If all are finished, or if no task exists, Swarm sets no outcome.
 
 ## Inspect a swarm
 
@@ -202,6 +222,10 @@ A new member starts to read the feed after its brief. To shorten a long feed, pa
 `view: "focus"` to `ext__swarm__read`. Messages that mention, name or are cited to the participant, and
 operator messages, keep their full text. Other messages are cut to 500 bytes with `excerpt: true`.
 Pass `seq` to read one in full.
+
+To read only what matters in a long feed, pass `{"highlights":true}` to `ext__swarm__read`. It returns
+questions, decisions, handoffs, problems, results, and messages to or from the operator. To see what a
+member did, read its turns and tool calls with `compozy session trace <member-id>`.
 
 Status includes member activity, assignment counts, stalled state, outstanding
 and lost wakes, and kept working copies. The counts include earlier attempts,
@@ -264,7 +288,7 @@ affected roster entries, and the feed records an incomplete-usage notice.
 compozy tool invoke ext__swarm__pause --session <lead-id> -o json
 compozy tool invoke ext__swarm__resume --session <lead-id> -o json
 compozy tool invoke ext__swarm__retire --session <lead-id> --input '{"name":"invoices"}' -o json
-compozy tool invoke ext__swarm__finish --session <lead-id> --input '{"summary":"Invoices migration landed."}' -o json
+compozy tool invoke ext__swarm__finish --session <lead-id> --input '{"summary":"Invoices migration landed.","outcome":"delivered"}' -o json
 ```
 
 Pause holds new wakes and takes back queued swarm wakes. Running turns can
@@ -352,10 +376,10 @@ before the swarm's finish time.
 
 ## Recover after a Swarm upgrade
 
-Swarm upgrades each store to schema 17 the first time it opens that store for writing.
-A schema 16 binary cannot open the upgraded store. It does not reverse the migration.
+Swarm upgrades each store to schema 22 the first time it opens that store for writing.
+A schema 17 binary cannot open the upgraded store. It does not reverse the migration.
 
-Before the upgrade, keep a schema 17 binary available for recovery.
+Before the upgrade, keep a schema 22 binary available for recovery.
 A [complete home backup](/docs/operations/database#back-up-the-complete-home-before-an-upgrade) includes Swarm stores under the home.
 The database commands alone omit these stores.
 To copy them separately, follow these steps while the daemon is offline.
@@ -365,7 +389,7 @@ To copy them separately, follow these steps while the daemon is offline.
 3. Copy each directory into the same protected backup as the daemon databases. Preserve its name.
 4. Verify the copy includes `swarm.db`, any `swarm.db-wal` and `swarm.db-shm` files, and the `assets/` directory if present.
 
-If the upgrade fails after migration, open the current store with a binary that supports schema 17.
+If the upgrade fails after migration, open the current store with a binary that supports schema 22.
 This preserves later messages and pending wakes. The earlier backup lacks those writes.
 Before a daemon downgrade, also [check active session monitors](/docs/sessions/monitors#before-a-downgrade).
 

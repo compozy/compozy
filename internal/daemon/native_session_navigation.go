@@ -14,6 +14,8 @@ type sessionSearchInput struct {
 	SessionID string `json:"session_id"`
 	Query     string `json:"q"`
 	Limit     int    `json:"limit,omitzero"`
+
+	Match transcript.SearchMatchMode `json:"match,omitempty"`
 }
 
 func (n *daemonNativeTools) sessionSearch(
@@ -25,7 +27,9 @@ func (n *daemonNativeTools) sessionSearch(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	query, err := (transcript.SearchQuery{Query: input.Query, Limit: input.Limit}).Normalize()
+	query, err := (transcript.SearchQuery{
+		Query: input.Query, Limit: input.Limit, Match: input.Match,
+	}).Normalize()
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 	}
@@ -73,9 +77,12 @@ func (n *daemonNativeTools) sessionOutline(
 
 func (n *daemonNativeTools) sessionNavigationToolBindings(
 	availability *toolspkg.NativeAvailabilityGroup,
+	catalogAvailability *toolspkg.NativeAvailabilityGroup,
 ) map[toolspkg.ToolID]nativeToolBinding {
 	return map[toolspkg.ToolID]nativeToolBinding{
-		toolspkg.ToolIDSessionSearch:  {call: n.sessionSearch, availability: availability},
-		toolspkg.ToolIDSessionOutline: {call: n.sessionOutline, availability: availability},
+		toolspkg.ToolIDSessionSearch:    {call: n.sessionSearch, availability: availability},
+		toolspkg.ToolIDSessionSearchAll: {call: n.sessionSearchAll, availability: catalogAvailability},
+		toolspkg.ToolIDSessionOutline:   {call: n.sessionOutline, availability: availability},
+		toolspkg.ToolIDSessionTrace:     {call: n.sessionTrace, availability: availability},
 	}
 }

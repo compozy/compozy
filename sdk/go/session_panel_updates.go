@@ -3,6 +3,7 @@ package compozysdk
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -137,6 +138,9 @@ func (s *panelSessionState) frame(revision, generation uint64, seq int64) contra
 	handlers := []string{}
 	if s.handlers.Event != nil {
 		handlers = panelEvents
+	}
+	if s.handlers.Parts != nil {
+		handlers = append(slices.Clone(handlers), panelPartEvent)
 	}
 	return contracts.ViewFrame{
 		ViewSession: s.request.ViewSession, Revision: strconv.FormatUint(revision, 10),

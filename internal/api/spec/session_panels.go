@@ -19,9 +19,11 @@ func sessionPanelOperations() []OperationSpec {
 		{httpMethodGet, "/{panel}", "readSessionPanel", "Read a session panel as data", []ParameterSpec{
 			queryParam("tab", "Select one panel tab", false),
 			{Name: "after", In: specParameterInQuery, Description: "Collection sequence cursor",
-				Kind: specIntegerKey, Format: "int64", Minimum: new(float64(0))},
+				Kind: specIntegerKey, Format: specFormatInt64, Minimum: new(float64(0))},
 			{Name: "limit", In: specParameterInQuery, Description: "Maximum collection items",
 				Kind: specIntegerKey, Format: "int32", Minimum: new(float64(1)), Maximum: new(float64(200))},
+			queryParam("part", "Read one part of the panel", false),
+			queryParam("cursor", "Continue the part from its next value", false),
 		}, nil, sessionpanel.PanelReadResponse{}, 200, []int{400, 404, 503}},
 		{
 			httpMethodPost,

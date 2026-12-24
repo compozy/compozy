@@ -1,8 +1,7 @@
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
-import { AgentAvatar, cn, Dock, Eyebrow, Skeleton, StateGlyph, Time } from "@compozy/ui";
-import { Lock, TriangleAlert } from "@compozy/ui/icons";
-import { use, useState } from "react";
+import { AgentAvatar, Dock, Skeleton, StateGlyph, Time } from "@compozy/ui";
+import { useState } from "react";
 
 // Deep import: the session barrel reaches this system through the window, so a barrel edge here
 // would close a cycle.
@@ -12,15 +11,14 @@ import { panelAttentionAsks, uniqueSessionIds } from "../../lib/panel-attention"
 import { panelBoundSession } from "../../lib/panel-bound-session";
 import { panelKeyedEntries } from "../../lib/panel-keys";
 import type { PanelBlock, PanelItem } from "../../types";
-import { WorkViewsContext } from "../overview/work-views";
 import { AttentionSessionAsk } from "./attention-session-ask";
+import { UnavailableSessions } from "./attention-unavailable";
 import { PanelActionButton } from "./panel-action-button";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { PanelSpanRun } from "./text-block";
 
 function ProgramItemOrigin({ item }: { item: PanelItem }) {
-  const { extensionName, inspectMember, memberSessionId } = usePanelBlockHost();
-  const target = item.author && memberSessionId?.(item.author);
+  const { extensionName } = usePanelBlockHost();
   return (
     <span className="inline-flex items-center gap-1.5 text-micro text-subtle">
       {item.author ? (
@@ -32,17 +30,7 @@ function ProgramItemOrigin({ item }: { item: PanelItem }) {
           state="idle"
         />
       ) : null}
-      {target && inspectMember ? (
-        <button
-          type="button"
-          className="truncate rounded-sm outline-none hover:underline focus-visible:shadow-focus-ring"
-          onClick={event => inspectMember(target, event.currentTarget)}
-        >
-          {item.author}
-        </button>
-      ) : (
-        <span className="truncate">{item.author || extensionName}</span>
-      )}
+      <span className="truncate">{item.author || extensionName}</span>
       {item.since ? (
         <>
           <span aria-hidden="true">·</span>
@@ -53,16 +41,11 @@ function ProgramItemOrigin({ item }: { item: PanelItem }) {
   );
 }
 
-function ProgramItemActions({ item, inline }: { item: PanelItem; inline: boolean }) {
+function ProgramItemActions({ item }: { item: PanelItem }) {
   const actions = item.actions ?? [];
   if (actions.length === 0 && !item.spans?.length) return null;
   return (
-    <Dock.Actions
-      className={cn(
-        "flex-wrap justify-end border-t border-line pt-2.5",
-        inline && "@min-[32rem]/work-panel:border-t-0 @min-[32rem]/work-panel:pt-0"
-      )}
-    >
+    <Dock.Actions className="flex-wrap justify-end border-t border-line pt-2.5">
       {item.spans?.length ? <PanelSpanRun spans={item.spans} /> : null}
       {actions.map(action => (
         <PanelActionButton action={action} key={action.id} size="sm" />
@@ -71,31 +54,13 @@ function ProgramItemActions({ item, inline }: { item: PanelItem; inline: boolean
   );
 }
 
-function isSessionShortcut(item: PanelItem) {
-  return !item.actions?.length && item.spans?.length === 1 && item.spans[0]?.type === "session";
-}
-
 /** A program item (a stall, a reached limit): text and actions that run the program's tools. */
 function AttentionProgramItem({ item, first }: { item: PanelItem; first: boolean }) {
-  const workViews = use(WorkViewsContext);
-  const inline = Boolean(workViews) && isSessionShortcut(item);
-  const failed = workViews && (item.kind === "failed" || item.kind === "failed_add");
   return (
-    <Dock
-      className={cn(
-        "gap-2.5 p-3",
-        inline && "@min-[32rem]/work-panel:flex-row @min-[32rem]/work-panel:items-center"
-      )}
-      data-testid={`panel-attention-item-${item.id ?? ""}`}
-    >
-      <Dock.Head
-        className={cn(
-          "flex-nowrap items-start gap-2",
-          inline && "min-w-0 @min-[32rem]/work-panel:flex-1"
-        )}
-      >
+    <Dock className="gap-2.5 p-3" data-testid={`panel-attention-item-${item.id ?? ""}`}>
+      <Dock.Head className="flex-nowrap items-start gap-2">
         <span className="mt-0.5 shrink-0">
-          <StateGlyph size="md" state={failed ? "failed" : first ? "attention" : "queued"} still />
+          <StateGlyph size="md" state={first ? "attention" : "queued"} still />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <Dock.Title className="text-small-body leading-snug" multiline>
@@ -104,24 +69,8 @@ function AttentionProgramItem({ item, first }: { item: PanelItem; first: boolean
           <ProgramItemOrigin item={item} />
         </span>
       </Dock.Head>
-      <ProgramItemActions item={item} inline={inline} />
+      <ProgramItemActions item={item} />
     </Dock>
-  );
-}
-
-function UnavailableSessions({ count }: { count: number }) {
-  const locale = useLocale();
-
-  return (
-    <p
-      className="m-0 flex items-center gap-2 rounded-md px-1 py-1 text-meta text-muted-foreground"
-      data-testid="panel-attention-unavailable"
-    >
-      <Lock aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-      {count === 1
-        ? m.panels_1_session_is_unavailable({}, { locale })
-        : m.panels_count_sessions_are_unavailable({ count }, { locale })}
-    </p>
   );
 }
 
@@ -134,7 +83,6 @@ export function AttentionBlock({ block }: { block: PanelBlock }) {
   const locale = useLocale();
 
   const { workspaceId } = usePanelBlockHost();
-  const workViews = use(WorkViewsContext);
   const ids = uniqueSessionIds(block.sessions);
   const reads = useSessionDetails(ids);
   const sessions = reads.map((read, index) => panelBoundSession(read, workspaceId, ids[index]));
@@ -165,18 +113,7 @@ export function AttentionBlock({ block }: { block: PanelBlock }) {
   const countLabel = (index: number) =>
     total > 1 ? m.panels_value_of_total({ value: index + 1, total }, { locale }) : null;
   return (
-    <div
-      className={cn("flex min-w-0 flex-col gap-2.5", workViews && "gap-2")}
-      data-slot="panel-attention-block"
-    >
-      {workViews && block.title && total > 0 ? (
-        <div className="flex items-center gap-2 text-warning">
-          <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
-          <Eyebrow className="text-warning">{block.title}</Eyebrow>
-          <span className="text-meta tabular-nums">{total.toLocaleString(locale)}</span>
-          <span aria-hidden="true" className="h-px flex-1 bg-warning/20" />
-        </div>
-      ) : null}
+    <div className="flex min-w-0 flex-col gap-2.5" data-slot="panel-attention-block">
       {asks.map((entry, index) => (
         <AttentionSessionAsk
           countLabel={countLabel(index)}

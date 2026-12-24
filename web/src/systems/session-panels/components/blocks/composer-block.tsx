@@ -11,11 +11,15 @@ import {
   Textarea,
 } from "@compozy/ui";
 import { ArrowUp, AtSign } from "@compozy/ui/icons";
+import { use } from "react";
 
+import { PanelDraftPlaceContext } from "../../contexts/panel-drafts-context";
+import { composerDraftKey } from "../../stores/panel-drafts-store";
 import type { PanelBlock } from "../../types";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 import { PanelActionNote } from "./panel-action-button";
 import { usePanelComposer } from "../../hooks/use-panel-composer";
+import { usePanelDrafts } from "../../hooks/use-panel-draft";
 
 function MentionMenu({
   mentions,
@@ -93,7 +97,13 @@ function MentionSuggestions({
 export function ComposerBlock({ block }: { block: PanelBlock }) {
   const locale = useLocale();
 
-  const composer = usePanelComposer(block);
+  const drafts = usePanelDrafts();
+  const place = use(PanelDraftPlaceContext);
+  const composer = usePanelComposer(block, {
+    drafts,
+    key: composerDraftKey(place, block.id, block.submit?.action.id),
+    start: block.text ?? "",
+  });
   const { disabled, sending } = composer;
   const placeholder = block.placeholder ?? m.panels_write_a_message({}, { locale });
   return (

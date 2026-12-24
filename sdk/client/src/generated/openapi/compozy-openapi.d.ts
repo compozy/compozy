@@ -4569,6 +4569,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Search sessions by title and by the text of their messages */
+    get: operations["searchSessions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/search/index": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get the state of the text index of every session */
+    get: operations["getSessionSearchIndex"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/search/index/rebuild": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Delete the text index and build it again from the stored sessions */
+    post: operations["rebuildSessionSearchIndex"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/sessions/search/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the messages around one search match and a window of the matches of its session */
+    get: operations["previewSessionSearch"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/{session_id}": {
     parameters: {
       query?: never;
@@ -4858,6 +4926,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/{session_id}/trace": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the turns and tool calls of a session without their input and output for a Global session */
+    get: operations["getGlobalSessionTrace"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/{session_id}/transcript": {
     parameters: {
       query?: never;
@@ -4916,7 +5001,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Search retained transcript messages with bounded literal matches for a Global session */
+    /** Search retained transcript messages by literal text or by words for a Global session */
     get: operations["searchGlobalSessionTranscript"];
     put?: never;
     post?: never;
@@ -9506,6 +9591,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/trace": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the turns and tool calls of a session without their input and output */
+    get: operations["getSessionTrace"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript": {
     parameters: {
       query?: never;
@@ -9564,7 +9666,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Search retained transcript messages with bounded literal matches */
+    /** Search retained transcript messages by literal text or by words */
     get: operations["searchSessionTranscript"];
     put?: never;
     post?: never;
@@ -18472,11 +18574,16 @@ export interface components {
     };
     Panel: {
       blocks?: components["schemas"]["PanelBlock"][];
+      detail?: components["schemas"]["PanelPart"];
       focus?: components["schemas"]["PanelFocus"] | null;
       header?: components["schemas"]["PanelBlock"];
+      part?: components["schemas"]["PanelPart"];
+      /** @enum {string} */
+      presentation?: "team";
       protocol_version?: number;
       requires?: string[];
       tabs?: components["schemas"]["PanelTab"][];
+      warnings?: string[];
     };
     PanelAction: {
       confirm?: components["schemas"]["PanelConfirmation"] | null;
@@ -18546,6 +18653,7 @@ export interface components {
       confirm?: components["schemas"]["PanelConfirmation"] | null;
       critical_only?: boolean;
       edges?: components["schemas"]["PanelEdge"][];
+      ended_at?: string;
       entries?: components["schemas"]["PanelLogEntry"][];
       fallback?: components["schemas"]["PanelBlock"];
       fields?: components["schemas"]["PanelField"][];
@@ -18568,6 +18676,7 @@ export interface components {
       /** Format: double */
       limit?: number | null;
       link?: components["schemas"]["PanelLink"] | null;
+      links?: components["schemas"]["PanelLink"][];
       live?: boolean;
       loops?: components["schemas"]["PanelLoop"][];
       marks?: components["schemas"]["PanelMark"][];
@@ -18577,16 +18686,21 @@ export interface components {
       metrics?: components["schemas"]["PanelMetric"][];
       milestones?: components["schemas"]["PanelMilestone"][];
       missing_sources?: string[];
+      next?: string;
       nodes?: components["schemas"]["PanelNode"][];
+      outcome?: string;
+      part?: string;
       placeholder?: string;
       /** Format: int64 */
       playhead?: number | null;
       primary?: components["schemas"]["PanelBlock"][];
       /** Format: double */
       progress?: number | null;
+      proof?: string;
       rail?: boolean;
       range?: components["schemas"]["PanelRange"] | null;
       replay?: boolean;
+      role?: string;
       roster?: boolean;
       search?: boolean;
       secondary?: components["schemas"]["PanelBlock"][];
@@ -18595,6 +18709,7 @@ export interface components {
       sessions?: string[];
       spans?: components["schemas"]["PanelSpan"][];
       stages?: components["schemas"]["PanelStage"][];
+      started_at?: string;
       state?: components["schemas"]["PanelState"] | null;
       status?: string;
       submit?: components["schemas"]["PanelSubmit"] | null;
@@ -18612,11 +18727,17 @@ export interface components {
       total?: number;
       /** Format: int64 */
       total_duration_ms?: number | null;
+      truncated?: boolean;
       type?: string;
       unit?: string;
       /** Format: int64 */
       unread_from?: number | null;
       window?: components["schemas"]["PanelWindow"] | null;
+    };
+    PanelCause: {
+      code: string;
+      detail?: string;
+      until?: string;
     };
     PanelCommit: {
       added?: number | null;
@@ -18657,6 +18778,9 @@ export interface components {
     PanelEdge: {
       critical?: boolean;
       from: string;
+      part?: string;
+      ref?: string;
+      since?: string;
       to: string;
       /** Format: double */
       weight: number;
@@ -18718,19 +18842,29 @@ export interface components {
     PanelItem: {
       actions?: components["schemas"]["PanelAction"][];
       author?: string;
+      count?: number;
       detail?: string;
       duration?: string;
       /** Format: int64 */
       duration_ms?: number | null;
       excerpt?: string;
+      /** Format: int64 */
+      first?: number;
+      headline?: string;
       id?: string;
       key?: string;
       kind?: string;
       label?: string;
+      /** Format: int64 */
+      last?: number;
       media?: components["schemas"]["PanelMedia"][];
       /** Format: int64 */
       number?: number | null;
+      part?: string;
+      receipts?: components["schemas"]["PanelReceipt"][];
       repair_note?: string;
+      /** Format: int64 */
+      reply_to?: number;
       since?: string;
       spans?: components["schemas"]["PanelSpan"][];
       /** Format: int64 */
@@ -18738,6 +18872,9 @@ export interface components {
       status?: string;
       text?: string;
       time?: string;
+      to?: string[];
+      truncated?: boolean;
+      via?: string;
     };
     PanelLaneArc: {
       /** Format: int64 */
@@ -18784,10 +18921,16 @@ export interface components {
     PanelMark: {
       /** Format: int64 */
       at: number;
+      headline?: string;
       id?: string;
+      kind?: string;
       label?: string;
       lane: string;
+      part?: string;
       ref: string;
+      /** Format: int64 */
+      reply_to?: number;
+      to?: string[];
       tone?: string;
     };
     PanelMedia: {
@@ -18805,6 +18948,7 @@ export interface components {
     };
     PanelMetric: {
       hint?: string;
+      id?: string;
       label: string;
       value: unknown;
     };
@@ -18848,6 +18992,22 @@ export interface components {
       stream_token: string;
       view_session: string;
     };
+    PanelPart: {
+      blocks?: components["schemas"]["PanelBlock"][];
+      cursor?: string;
+      error?: components["schemas"]["PanelPartError"] | null;
+      kind?: string;
+      media?: components["schemas"]["PanelMedia"][];
+      next?: string;
+      ref: string;
+      text?: string;
+      /** Format: int64 */
+      total?: number;
+    };
+    PanelPartError: {
+      code: string;
+      message: string;
+    };
     PanelRange: {
       /** Format: int64 */
       from: number;
@@ -18861,21 +19021,41 @@ export interface components {
       text: string;
       tree: components["schemas"]["Panel"];
     };
+    PanelReceipt: {
+      cause?: components["schemas"]["PanelCause"] | null;
+      name: string;
+      state: string;
+    };
     PanelRow: {
       actions?: components["schemas"]["PanelAction"][];
+      cause?: components["schemas"]["PanelCause"] | null;
       children?: components["schemas"]["PanelRow"][];
+      code?: string;
       detail?: components["schemas"]["PanelBlock"][];
+      group?: string;
+      handled?: boolean;
+      headline?: string;
       id: string;
+      model?: string;
+      parent?: string;
+      part?: string;
       secondary_state?: string;
       session?: components["schemas"]["PanelRowSession"] | null;
       session_id?: string;
+      since?: string;
+      status?: string;
       subtitle?: string;
       tags?: string[];
       title: string;
+      /** Format: int64 */
+      tokens?: number | null;
+      waiting_for?: string[];
     };
     PanelRowGroup: {
       collapsed?: boolean;
       count: number;
+      id?: string;
+      kind?: string;
       rows: components["schemas"]["PanelRow"][];
       title: string;
     };
@@ -18906,6 +19086,7 @@ export interface components {
       id?: string;
       label?: string;
       lane?: string;
+      model?: string;
       name?: string;
       owner?: string;
       ref?: string;
@@ -18915,6 +19096,8 @@ export interface components {
       text?: string;
       /** Format: int64 */
       to?: number;
+      /** Format: int64 */
+      tokens?: number | null;
       tone?: string;
       type?: string;
       url?: string;
@@ -18930,6 +19113,7 @@ export interface components {
       status: string;
     };
     PanelState: {
+      code?: string;
       tone: string;
       word: string;
     };
@@ -18944,8 +19128,10 @@ export interface components {
     PanelTab: {
       badge?: number | null;
       blocks: components["schemas"]["PanelBlock"][];
+      deferred?: boolean;
       id: string;
       title: string;
+      unread?: boolean;
     };
     PanelWindow: {
       /** Format: int64 */
@@ -20567,6 +20753,7 @@ export interface components {
       field?: string;
       part_index?: number | null;
       role: string;
+      segments?: components["schemas"]["SearchSegment"][];
       /** Format: int64 */
       sequence: number;
       snippet: string;
@@ -20575,6 +20762,10 @@ export interface components {
     SearchResult: {
       matches: components["schemas"]["SearchMatch"][];
       truncated: boolean;
+    };
+    SearchSegment: {
+      hit?: boolean;
+      text: string;
     };
     Section: {
       rows: components["schemas"]["Row"][];
@@ -20708,8 +20899,10 @@ export interface components {
       fold: boolean;
       key: string;
       kind: string;
+      left?: number;
       name: string;
       namespace: string;
+      outcome?: string;
     };
     SessionApprovalResponse: {
       decision: string;
@@ -22260,6 +22453,128 @@ export interface components {
       reason?: "runtime_exit" | "provider_auth";
       /** Format: date-time */
       started_at: string;
+    };
+    SessionSearchChild: {
+      agent_name: string;
+      session_id: string;
+      title_segments: components["schemas"]["SearchSegment"][];
+    };
+    SessionSearchFilter: {
+      key: string;
+      /** @enum {string} */
+      status: "applied" | "unknown_value" | "invalid_value";
+      value: string;
+    };
+    SessionSearchIndexStatus: {
+      /** Format: int64 */
+      failed_sessions: number;
+      /** Format: int64 */
+      indexed_sessions: number;
+      last_error_code: string;
+      /** Format: int64 */
+      size_bytes: number;
+      /** @enum {string} */
+      state: "ready" | "building" | "degraded" | "unavailable";
+      /** Format: int64 */
+      total_sessions: number;
+    };
+    SessionSearchIndexSummary: {
+      /** Format: int64 */
+      indexed_sessions: number;
+      /** @enum {string} */
+      state: "ready" | "building" | "degraded" | "unavailable";
+      /** Format: int64 */
+      total_sessions: number;
+    };
+    SessionSearchMatch: {
+      agent_name?: string;
+      /** Format: date-time */
+      at: string;
+      /** @enum {string} */
+      author: "operator" | "agent" | "session" | "automation";
+      segments: components["schemas"]["SearchSegment"][];
+      sender_title?: string;
+      /** Format: int64 */
+      sequence: number;
+      session_id: string;
+      session_title?: string;
+      snippet: string;
+    };
+    SessionSearchMessageResult: {
+      match: components["schemas"]["SessionSearchMatch"];
+      match_count: number;
+      /** Format: double */
+      score: number;
+      session: components["schemas"]["SessionPayload"];
+    };
+    SessionSearchPreviewMessage: {
+      /** Format: date-time */
+      at: string;
+      /** @enum {string} */
+      author: "operator" | "agent" | "session" | "automation";
+      segments: components["schemas"]["SearchSegment"][];
+      selected?: boolean;
+      sender_title?: string;
+      /** Format: int64 */
+      sequence: number;
+    };
+    SessionSearchPreviewResponse: {
+      match_count: number;
+      match_offset: number;
+      matches: components["schemas"]["SessionSearchPreviewMessage"][];
+      messages: components["schemas"]["SessionSearchPreviewMessage"][];
+      session_id: string;
+    };
+    SessionSearchQuery: {
+      filters: components["schemas"]["SessionSearchFilter"][];
+      terms: components["schemas"]["SessionSearchTerm"][];
+    };
+    SessionSearchResponse: {
+      index: components["schemas"]["SessionSearchIndexSummary"];
+      messages: components["schemas"]["SessionSearchMessageResult"][];
+      query: components["schemas"]["SessionSearchQuery"];
+      sessions: components["schemas"]["SessionSearchSessionResult"][];
+      targets: components["schemas"]["SessionSearchTargetResult"][];
+      truncated: components["schemas"]["SessionSearchTruncated"];
+    };
+    SessionSearchSessionResult: {
+      child?: components["schemas"]["SessionSearchChild"] | null;
+      match?: components["schemas"]["SessionSearchMatch"] | null;
+      match_count: number;
+      /** Format: double */
+      score: number;
+      session: components["schemas"]["SessionPayload"];
+      title_segments: components["schemas"]["SearchSegment"][];
+    };
+    SessionSearchTargetMatch: {
+      /** @enum {string} */
+      action: "read" | "edit" | "write" | "delete" | "move" | "execute";
+      agent_name?: string;
+      /** Format: date-time */
+      at: string;
+      /** @enum {string} */
+      kind: "file" | "command";
+      /** Format: int64 */
+      sequence: number;
+      session_id: string;
+      session_title?: string;
+      target: string;
+      uses: number;
+    };
+    SessionSearchTargetResult: {
+      match: components["schemas"]["SessionSearchTargetMatch"];
+      match_count: number;
+      /** Format: double */
+      score: number;
+      session: components["schemas"]["SessionPayload"];
+    };
+    SessionSearchTerm: {
+      text: string;
+    };
+    SessionSearchTruncated: {
+      messages: boolean;
+      sessions: boolean;
+      targets: boolean;
     };
     SessionSideCommandResult: {
       seed: string;
@@ -26310,6 +26625,46 @@ export interface components {
     };
     ToolsetsResponse: {
       toolsets: components["schemas"]["ToolsetPayload"][];
+    };
+    TraceCall: {
+      /** Format: int64 */
+      changed_sequence: number;
+      /** Format: date-time */
+      ended_at?: string | null;
+      error?: string;
+      id: string;
+      kind: string;
+      /** Format: int64 */
+      sequence: number;
+      /** Format: date-time */
+      started_at: string;
+      /** @enum {string} */
+      status: "running" | "done" | "failed" | "stopped" | "background" | "unknown";
+      target?: string;
+      tool: string;
+    };
+    TracePage: {
+      has_more: boolean;
+      next_after?: string;
+      next_before?: string;
+      reset?: boolean;
+      session_id: string;
+      turns: components["schemas"]["TraceTurn"][];
+    };
+    TraceTurn: {
+      calls: components["schemas"]["TraceCall"][];
+      /** Format: int64 */
+      changed_sequence: number;
+      end_reason?: string;
+      /** Format: date-time */
+      ended_at?: string | null;
+      /** Format: int64 */
+      sequence: number;
+      /** Format: date-time */
+      started_at: string;
+      /** Format: int64 */
+      tokens?: number | null;
+      turn_id: string;
     };
     TranscriptDeltaPayload: {
       /** Format: int64 */
@@ -54605,6 +54960,315 @@ export interface operations {
       };
     };
   };
+  searchSessions: {
+    parameters: {
+      query: {
+        /** @description Text to find, 1 to 512 bytes. Every word must match in one message or title. Supports "exact phrase", from:, project:, agent:, before:, after:, is:, file: and cmd: */
+        q: string;
+        /** @description Results in each group, 1 to 50; defaults to 20 */
+        limit?: number;
+        /** @description Archived sessions */
+        archive?: "include" | "only" | "exclude";
+        /** @description Later sessions */
+        later?: "include" | "only" | "exclude";
+        /** @description Workspace id or path */
+        workspace_id?: string;
+        /** @description Use the explicit all-workspaces aggregate */
+        all_workspaces?: boolean;
+        /** @description Project IDs or @user; repeatable, requires all_workspaces */
+        workspace_ids?: string[];
+        /** @description Project match mode; requires workspace_ids */
+        workspace_match?: "is" | "is_not";
+        /** @description Filter by exact agent definition name; cannot be combined with agents */
+        agent?: string;
+        /** @description Repeatable session kinds; any selected value matches */
+        kind?: ("root" | "child" | "subagent" | "always_on")[];
+        /** @description Session kind match mode */
+        kind_match?: "is" | "is_not";
+        /** @description Repeatable exact agent definition names; cannot be combined with agent */
+        agents?: string[];
+        /** @description Agent match mode */
+        agents_match?: "is" | "is_not";
+        /** @description Repeatable effective provider/model selectors; provider/* matches any model of that provider */
+        model?: string[];
+        /** @description Model match mode */
+        model_match?: "is" | "is_not";
+        /** @description Match any value per group and every selected group */
+        label?: string[];
+        /** @description Exclude any of these values */
+        exclude_label?: string[];
+        /** @description Only owners with no labels */
+        unlabeled?: boolean;
+        /** @description Require no value in these groups */
+        without_label_group?: string[];
+        /** @description Guard the source catalog revision */
+        label_catalog_revision?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionSearchResponse"];
+        };
+      };
+      /** @description session_search_query_required, session_search_query_too_long or session_search_parameter_invalid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Catalog access denied (session_label_forbidden for label queries) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Project or profile does not exist */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description A label of the filter changed or the label catalog revision is old */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace root is missing */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable - dependent service missing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getSessionSearchIndex: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionSearchIndexStatus"];
+        };
+      };
+      /** @description Operator surface */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable - dependent service missing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  rebuildSessionSearchIndex: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Accepted: the build runs in the background. During a build the request changes nothing. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionSearchIndexStatus"];
+        };
+      };
+      /** @description Operator surface */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable - dependent service missing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  previewSessionSearch: {
+    parameters: {
+      query: {
+        /** @description Session to read, as match.session_id names it */
+        session_id: string;
+        /** @description Message to select and center of the matches; without it, the answer has the last five messages and the first matches */
+        sequence?: number;
+        /** @description Search text of at most 512 bytes; its words mark the messages, its filters do not */
+        q?: string;
+        /** @description Repeatable author of the matches; without it, the matches of every author count */
+        from?: ("me" | "agent")[];
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionSearchPreviewResponse"];
+        };
+      };
+      /** @description session_search_query_too_long or session_search_parameter_invalid */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent identity is denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description session_search_match_gone */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service unavailable - dependent service missing */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getSessionByID: {
     parameters: {
       query?: {
@@ -55762,6 +56426,80 @@ export interface operations {
       };
     };
   };
+  getGlobalSessionTrace: {
+    parameters: {
+      query?: {
+        /** @description Maximum calls, and turns without a call */
+        limit?: number;
+        /** @description Opaque next_before cursor; returns older calls */
+        before?: string;
+        /** @description Opaque next_after cursor; returns calls that changed */
+        after?: string;
+        /** @description Return calls that started at or after this RFC 3339 time */
+        since?: string;
+        /** @description Return calls that started before this RFC 3339 time */
+        until?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TracePage"];
+        };
+      };
+      /** @description Invalid range, limit or cursor (invalid_input) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getGlobalSessionTranscript: {
     parameters: {
       query?: {
@@ -55965,8 +56703,10 @@ export interface operations {
   searchGlobalSessionTranscript: {
     parameters: {
       query: {
-        /** @description Literal case-insensitive text; 1 to 4096 bytes */
+        /** @description Case-insensitive text; 1 to 4096 bytes */
         q: string;
+        /** @description literal finds the text as typed in any field; words finds messages that have every word and "exact phrase", without accents, and adds segments */
+        match?: "literal" | "words";
         /** @description Maximum matches; defaults to 200, capped at 1000; truncated reports omitted matches */
         limit?: number;
         /** @description Read one profile's rows by name */
@@ -78487,6 +79227,10 @@ export interface operations {
         after?: number;
         /** @description Maximum collection items */
         limit?: number;
+        /** @description Read one part of the panel */
+        part?: string;
+        /** @description Continue the part from its next value */
+        cursor?: string;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -81347,6 +82091,82 @@ export interface operations {
       };
     };
   };
+  getSessionTrace: {
+    parameters: {
+      query?: {
+        /** @description Maximum calls, and turns without a call */
+        limit?: number;
+        /** @description Opaque next_before cursor; returns older calls */
+        before?: string;
+        /** @description Opaque next_after cursor; returns calls that changed */
+        after?: string;
+        /** @description Return calls that started at or after this RFC 3339 time */
+        since?: string;
+        /** @description Return calls that started before this RFC 3339 time */
+        until?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TracePage"];
+        };
+      };
+      /** @description Invalid range, limit or cursor (invalid_input) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getSessionTranscript: {
     parameters: {
       query?: {
@@ -81556,8 +82376,10 @@ export interface operations {
   searchSessionTranscript: {
     parameters: {
       query: {
-        /** @description Literal case-insensitive text; 1 to 4096 bytes */
+        /** @description Case-insensitive text; 1 to 4096 bytes */
         q: string;
+        /** @description literal finds the text as typed in any field; words finds messages that have every word and "exact phrase", without accents, and adds segments */
+        match?: "literal" | "words";
         /** @description Maximum matches; defaults to 200, capped at 1000; truncated reports omitted matches */
         limit?: number;
         /** @description Read one profile's rows by name */

@@ -50,6 +50,10 @@ func TestAdmitMobile(t *testing.T) {
 			{http.MethodGet, session + "/changes/bases"},
 			{http.MethodPost, session + "/worktree-fork"},
 			{http.MethodPost, "/api/session-labels/edits"},
+			{http.MethodGet, "/api/sessions/search"},
+			{http.MethodGet, "/api/sessions/search/preview"},
+			{http.MethodGet, "/api/sessions/search/index"},
+			{http.MethodPost, "/api/sessions/search/index/rebuild"},
 			{http.MethodGet, "/api/model-catalog/*catalog_path"},
 			{http.MethodPost, "/api/model-catalog/*catalog_path"},
 		}

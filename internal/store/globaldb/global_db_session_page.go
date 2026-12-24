@@ -73,7 +73,8 @@ const sessionInfoSelectQuery = `SELECT COALESCE(instance_id, ''), initiator_kind
 	soul_snapshot_id, soul_digest, parent_soul_digest,
 	parked_at, park_reason, park_until, later_returned_at, ` + sessionLaterPendingMessagesExpression + `,
 	failure_seen_at, pinned_at,
-	annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent,
+	annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold,
+	annotation_outcome, annotation_left, annotation_intent,
 	created_at, updated_at, ` + sessionCatalogVerdictOnlyExpression + `
 FROM sessions`
 

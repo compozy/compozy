@@ -4,7 +4,13 @@ import {
   LOCAL_COMPUTER_ID,
   type ComputerId,
 } from "@/lib/computer-scope";
-import type { FetchSessionEventsParams, SessionListFilters } from "../types";
+import type {
+  FetchSessionEventsParams,
+  SessionListFilters,
+  SessionSearchPreviewRequest,
+  SessionSearchRequest,
+  SessionTranscriptSearchMode,
+} from "../types";
 import { normalizeSessionListFilters } from "./session-list-query";
 
 function normalizedEventParams(params: FetchSessionEventsParams = {}): FetchSessionEventsParams {
@@ -31,6 +37,8 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
   const historyCleanup = () => [...all, "history-cleanup"] as const;
   const workspaceLayouts = () => [...all, "workspace-layout"] as const;
   const labelCatalogs = () => [...all, "label-catalog"] as const;
+  const searches = () => [...all, "search"] as const;
+  const searchPreviews = () => [...all, "search-preview"] as const;
   const labelCatalogForProfile = (profile: string) => [...labelCatalogs(), profile.trim()] as const;
   const workspace = (ws: string) => [...all, "workspace", ws] as const;
   const byIdAll = () => [...all, "by-id"] as const;
@@ -78,6 +86,14 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     workspaceLists,
     catalogPage: (filters: SessionListFilters) =>
       [...workspaceLists(filters.workspace_id ?? ""), "page", filters] as const,
+    /** Every search of this computer. An entry holds message text, so a removal clears them all. */
+    searches,
+    /** One search across this computer's sessions; each text and scope is its own entry. */
+    search: (request: SessionSearchRequest) => [...searches(), request] as const,
+    searchPreviews,
+    /** The part of one conversation that a search result previews. */
+    searchPreview: (request: SessionSearchPreviewRequest) =>
+      [...searchPreviews(), request] as const,
     launchPreview: (filters: SessionListFilters) => [...all, "launch-preview", filters] as const,
     /** One profile's session folders in a workspace; under the list family so catalog wakes reread it. */
     folders: (ws: string, profile: string) =>
@@ -128,8 +144,17 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
       [...detail(ws, id), "transcript-outline"] as const,
     /** Every committed full-history search of one session (S8). */
     transcriptSearchRoot,
-    transcriptSearch: (ws: string, id: string, query: string, limit: number) =>
-      [...transcriptSearchRoot(ws, id), { limit, q: query }] as const,
+    transcriptSearch: (
+      ws: string,
+      id: string,
+      query: string,
+      limit: number,
+      match: SessionTranscriptSearchMode = "literal"
+    ) =>
+      [
+        ...transcriptSearchRoot(ws, id),
+        match === "literal" ? { limit, q: query } : { limit, match, q: query },
+      ] as const,
     /** Mention-picker file search over the session's working directory; one entry per query. */
     fileSearchRoot,
     fileSearch: (ws: string, id: string, query: string, limit: number) =>

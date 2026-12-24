@@ -4,9 +4,9 @@ area: ET
 title: Navigate nested command palette views
 persona: Bruno
 journey: J-operate-desktop-shell
-expected: A root palette entry under Views pushes that view — the query clears, a breadcrumb names the path, and only the view's own results list. Backspace edits the query while it has text and pops exactly one level once it is empty. Escape closes the whole palette regardless of depth, and reopening starts at the root with no stale path. A pushed view with nothing to list says so in place instead of falling back to root results.
+expected: A root palette entry under Views pushes that view — the query clears, a breadcrumb names the path (the Sessions view has a back button instead), and only the view's own results list. Backspace edits the query while it has text and pops exactly one level once it is empty (in the Sessions view, it first removes the last filter chip). Escape closes the whole palette regardless of depth, and reopening starts at the root with no stale path. A pushed view with nothing to list says so in place instead of falling back to root results.
 entry_points: web desktop keyboard; command palette Views group; ⌘E; new-tab destination mode (new tab → ⌘K)
-qa_status: skipped
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -43,6 +43,8 @@ Walk (task_11 plan — stack semantics across all four kinds):
    view's results list; push a Detail from a row, then a Form — identical chrome at every level.
 2. ⌫ with text edits the query; ⌫ on empty pops exactly one level with the parent's query, chips,
    and selection intact; Esc closes the whole stack from any depth; reopen starts at root.
+   In the Sessions view, add two filters first: each ⌫ in the empty field removes one chip, and the next one pops.
+   The back button ("Back to commands") also pops. "Show all results in Sessions" at the root pushes the view with the text.
 3. Drive the stack past depth 3 — the breadcrumb keeps ≤ 3 slots, left-truncating.
 4. Open a Grid view — ←→↑↓ navigate tiles without breaking the Esc/⌫ ladder.
 5. Disable the owning extension while its view is open — the frame renders "This view isn't available"
@@ -71,6 +73,9 @@ registered client tokens even before a command channel opens. It still rejects a
 foreign client and isolates view sessions across extension restarts. This is
 backend ownership evidence, not a new visual keyboard walkthrough. See
 [PR 691 CI remediation](../reports/2026-10-05-pr-691-ci.md).
+
+QA impact 2026-12-23 (session search): step 2 has a new part for the Sessions view. It is not walked, so the status
+returns to `untested`.
 
 ### Narrow extension views
 

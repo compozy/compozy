@@ -120,6 +120,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"getGlobalSessionHistory",
 			"getGlobalSessionInheritedTranscript",
 			"getGlobalSessionStatus",
+			"getGlobalSessionTrace",
 			"getGlobalSessionTranscript",
 			"getGlobalSessionTranscriptOutline",
 			"getLoop",
@@ -148,6 +149,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"getSessionOwner",
 			"getSessionRecap",
 			"getSessionStatus",
+			"getSessionTrace",
 			"getSessionTranscript",
 			"getSessionTranscriptOutline",
 			"getSessionUsage",
@@ -410,6 +412,12 @@ func TestAppAccessPolicy(t *testing.T) {
 			"planSessionHistoryCleanup",
 			"getSessionHistoryCleanup",
 			"stopSessionHistoryCleanup",
+			// The text index covers every profile: operators and the CLI only.
+			"getSessionSearchIndex",
+			"rebuildSessionSearchIndex",
+			// A search reads the text of every session: a phone does not get it.
+			"searchSessions",
+			"previewSessionSearch",
 			// Archive stopped sessions in bulk: operators and the native tool only.
 			"archiveStoppedSessions",
 			// Skill review: drafts an agent proposed and the operator-only approve/reject/revert decision.

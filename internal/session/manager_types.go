@@ -188,6 +188,7 @@ type Manager struct {
 	branchSnapshots               BranchSnapshotReader
 	branchSnapshotSaver           BranchSnapshotSaver
 	replyWatches                  ReplyWatchService
+	searchIndex                   SearchIndexNotifier
 	laterMu                       sync.Mutex
 	laterOpMu                     sync.Mutex
 	laterProcesses                LaterProcessReleaser

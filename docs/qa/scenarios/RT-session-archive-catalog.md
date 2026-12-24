@@ -210,3 +210,16 @@ Search Archived for it with High selected. Verify one matching thread and its co
 permitted path. The active shelf excludes that grandchild. Archive High and confirm it
 remains visible and removable. Adding it to another root fails until restore.
 After permanent root deletion, verify that no orphan appears under No labels.
+
+## Search of archived sessions
+
+Use `alpha` with one active and one archived session. Both have "cobalt lighthouse" in the title and "amber harbor" in a message.
+
+1. `compozy session list --query "lighthouse cobalt"` returns only the active session. Add `--include-archived`: it returns both.
+2. `compozy session search --all "amber harbor" -o json` returns both sessions. `--archive exclude` leaves the archived one out and
+   `--archive only` returns only that one. `GET /api/sessions/search` and `compozy__session_search_all` with `archive` agree.
+3. In the active session list, type `amber harbor`. The archived session shows with its Archived mark. Open it: it is read-only at the message.
+4. In the Archived view, type the same text. Only the archived session shows, with "Search all sessions" below it.
+5. Unarchive the session and search again. The mark is gone and the message result stays.
+
+QA impact 2026-12-23 (session search): this section is new and is not walked. `ET-session-search-all` owns the search itself.

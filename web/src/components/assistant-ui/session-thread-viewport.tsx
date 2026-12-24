@@ -1,16 +1,17 @@
+import { useLocale } from "@compozy/i18n/react";
 import { type ComponentPropsWithoutRef, type ReactNode, useRef } from "react";
 
 import { cn } from "@/lib/utils";
 
 import { SessionNavigationTargetContext } from "./hooks/session-navigation-target-context";
-import { NAVIGATION_LANDING_OFFSET_PX } from "./hooks/use-session-navigation-host";
 import { useThreadViewport } from "./hooks/use-thread-viewport";
 import { ScrollToBottomPill } from "./scroll-to-bottom-pill";
+import { NAVIGATION_LANDING_OFFSET_PX } from "./session-navigation-jump";
 import { ThreadContentRail, type SessionThreadContentInset } from "./session-thread-content-rail";
 import { ThreadMessages } from "./session-thread-messages";
 import { SessionFindBar } from "@/systems/session/components/session-find-bar";
 import { SessionMessageTrail } from "@/systems/session/components/session-message-trail";
-import { TRAIL_MIN_ENTRIES } from "@/systems/session/lib/session-navigation";
+import { findMatchSender, TRAIL_MIN_ENTRIES } from "@/systems/session/lib/session-navigation";
 import { useSessionTranscriptOutline } from "@/systems/session/hooks/use-session-navigation";
 import type { SessionFailurePayload, SessionState } from "@/systems/session";
 
@@ -48,6 +49,7 @@ export function ThreadViewport({
   /** Optional empty-state content for zero-message sessions (e.g. always-on kickoff). */
   emptyState?: ReactNode;
 }) {
+  const locale = useLocale();
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const {
@@ -61,11 +63,12 @@ export function ThreadViewport({
   } = useThreadViewport({ contentRef, isSessionRunning, sessionId, viewportRef });
   const trailEnabled = messageTrail && Boolean(workspaceId) && navigation.trail.enabled;
   // Reads the trail's own cached outline: the gutter opens only when the trail
-  // actually renders, so short sessions keep a centred transcript.
+  // actually renders, so short sessions keep a centred transcript. Find names the
+  // sender of a message from it, also in a pane that is too narrow for the trail.
   const outline = useSessionTranscriptOutline({
     workspaceId: workspaceId ?? "",
     sessionId,
-    enabled: trailEnabled,
+    enabled: trailEnabled || (messageTrail && Boolean(workspaceId) && navigation.findOpen),
   });
   const trailVisible = trailEnabled && (outline.data?.entries.length ?? 0) >= TRAIL_MIN_ENTRIES;
 
@@ -78,6 +81,10 @@ export function ThreadViewport({
           focusKey={navigation.findFocusKey}
           isSequenceFolded={navigation.isSequenceFolded}
           onClose={navigation.closeFind}
+          resolveMatchSegments={navigation.resolveMatchSegments}
+          resolveMatchSender={match =>
+            findMatchSender(outline.data?.entries, match.sequence, locale)
+          }
           resolveMatchTime={navigation.resolveMatchTime}
         />
       ) : null}

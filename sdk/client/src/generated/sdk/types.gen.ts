@@ -7765,11 +7765,15 @@ export type Pagination = {
 
 export type Panel = {
   blocks?: Array<PanelBlock>;
+  detail?: PanelPart;
   focus?: PanelFocus | null;
   header?: PanelBlock;
+  part?: PanelPart;
+  presentation?: "team";
   protocol_version?: number;
   requires?: Array<string>;
   tabs?: Array<PanelTab>;
+  warnings?: Array<string>;
 };
 
 export type PanelAction = {
@@ -7849,6 +7853,7 @@ export type PanelBlock = {
   confirm?: PanelConfirmation | null;
   critical_only?: boolean;
   edges?: Array<PanelEdge>;
+  ended_at?: string;
   entries?: Array<PanelLogEntry>;
   fallback?: PanelBlock;
   fields?: Array<PanelField>;
@@ -7870,6 +7875,7 @@ export type PanelBlock = {
   lanes?: Array<PanelNode>;
   limit?: number | null;
   link?: PanelLink | null;
+  links?: Array<PanelLink>;
   live?: boolean;
   loops?: Array<PanelLoop>;
   marks?: Array<PanelMark>;
@@ -7879,14 +7885,19 @@ export type PanelBlock = {
   metrics?: Array<PanelMetric>;
   milestones?: Array<PanelMilestone>;
   missing_sources?: Array<string>;
+  next?: string;
   nodes?: Array<PanelNode>;
+  outcome?: string;
+  part?: string;
   placeholder?: string;
   playhead?: number | null;
   primary?: Array<PanelBlock>;
   progress?: number | null;
+  proof?: string;
   rail?: boolean;
   range?: PanelRange | null;
   replay?: boolean;
+  role?: string;
   roster?: boolean;
   search?: boolean;
   secondary?: Array<PanelBlock>;
@@ -7895,6 +7906,7 @@ export type PanelBlock = {
   sessions?: Array<string>;
   spans?: Array<PanelSpan>;
   stages?: Array<PanelStage>;
+  started_at?: string;
   state?: PanelState | null;
   status?: string;
   submit?: PanelSubmit | null;
@@ -7910,10 +7922,17 @@ export type PanelBlock = {
   tool?: string;
   total?: number;
   total_duration_ms?: number | null;
+  truncated?: boolean;
   type?: string;
   unit?: string;
   unread_from?: number | null;
   window?: PanelWindow | null;
+};
+
+export type PanelCause = {
+  code: string;
+  detail?: string;
+  until?: string;
 };
 
 export type PanelCommit = {
@@ -7957,6 +7976,9 @@ export type PanelDescriptor = {
 export type PanelEdge = {
   critical?: boolean;
   from: string;
+  part?: string;
+  ref?: string;
+  since?: string;
   to: string;
   weight: number;
 };
@@ -8025,23 +8047,33 @@ export type PanelHostCapabilities = {
 export type PanelItem = {
   actions?: Array<PanelAction>;
   author?: string;
+  count?: number;
   detail?: string;
   duration?: string;
   duration_ms?: number | null;
   excerpt?: string;
+  first?: number;
+  headline?: string;
   id?: string;
   key?: string;
   kind?: string;
   label?: string;
+  last?: number;
   media?: Array<PanelMedia>;
   number?: number | null;
+  part?: string;
+  receipts?: Array<PanelReceipt>;
   repair_note?: string;
+  reply_to?: number;
   since?: string;
   spans?: Array<PanelSpan>;
   start_ms?: number | null;
   status?: string;
   text?: string;
   time?: string;
+  to?: Array<string>;
+  truncated?: boolean;
+  via?: string;
 };
 
 export type PanelLaneArc = {
@@ -8091,10 +8123,15 @@ export type PanelLoop = {
 
 export type PanelMark = {
   at: number;
+  headline?: string;
   id?: string;
+  kind?: string;
   label?: string;
   lane: string;
+  part?: string;
   ref: string;
+  reply_to?: number;
+  to?: Array<string>;
   tone?: string;
 };
 
@@ -8115,6 +8152,7 @@ export type PanelMediaSeries = {
 
 export type PanelMetric = {
   hint?: string;
+  id?: string;
   label: string;
   value: unknown;
 };
@@ -8161,6 +8199,23 @@ export type PanelOpenResponse = {
   view_session: string;
 };
 
+export type PanelPart = {
+  blocks?: Array<PanelBlock>;
+  cursor?: string;
+  error?: PanelPartError | null;
+  kind?: string;
+  media?: Array<PanelMedia>;
+  next?: string;
+  ref: string;
+  text?: string;
+  total?: number;
+};
+
+export type PanelPartError = {
+  code: string;
+  message: string;
+};
+
 export type PanelRange = {
   from: number;
   to: number;
@@ -8174,22 +8229,42 @@ export type PanelReadResponse = {
   tree: Panel;
 };
 
+export type PanelReceipt = {
+  cause?: PanelCause | null;
+  name: string;
+  state: string;
+};
+
 export type PanelRow = {
   actions?: Array<PanelAction>;
+  cause?: PanelCause | null;
   children?: Array<PanelRow>;
+  code?: string;
   detail?: Array<PanelBlock>;
+  group?: string;
+  handled?: boolean;
+  headline?: string;
   id: string;
+  model?: string;
+  parent?: string;
+  part?: string;
   secondary_state?: string;
   session?: PanelRowSession | null;
   session_id?: string;
+  since?: string;
+  status?: string;
   subtitle?: string;
   tags?: Array<string>;
   title: string;
+  tokens?: number | null;
+  waiting_for?: Array<string>;
 };
 
 export type PanelRowGroup = {
   collapsed?: boolean;
   count: number;
+  id?: string;
+  kind?: string;
   rows: Array<PanelRow>;
   title: string;
 };
@@ -8220,6 +8295,7 @@ export type PanelSpan = {
   id?: string;
   label?: string;
   lane?: string;
+  model?: string;
   name?: string;
   owner?: string;
   ref?: string;
@@ -8228,6 +8304,7 @@ export type PanelSpan = {
   status?: string;
   text?: string;
   to?: number;
+  tokens?: number | null;
   tone?: string;
   type?: string;
   url?: string;
@@ -8244,6 +8321,7 @@ export type PanelStage = {
 };
 
 export type PanelState = {
+  code?: string;
   tone: string;
   word: string;
 };
@@ -8261,8 +8339,10 @@ export type PanelSubmit = {
 export type PanelTab = {
   badge?: number | null;
   blocks: Array<PanelBlock>;
+  deferred?: boolean;
   id: string;
   title: string;
+  unread?: boolean;
 };
 
 export type PanelWindow = {
@@ -9912,6 +9992,7 @@ export type SearchMatch = {
   field?: string;
   part_index?: number | null;
   role: string;
+  segments?: Array<SearchSegment>;
   sequence: number;
   snippet: string;
   turn_id: string;
@@ -9920,6 +10001,11 @@ export type SearchMatch = {
 export type SearchResult = {
   matches: Array<SearchMatch>;
   truncated: boolean;
+};
+
+export type SearchSegment = {
+  hit?: boolean;
+  text: string;
 };
 
 export type Section = {
@@ -10038,8 +10124,10 @@ export type SessionAnnotationPayload = {
   fold: boolean;
   key: string;
   kind: string;
+  left?: number;
   name: string;
   namespace: string;
+  outcome?: string;
 };
 
 export type SessionApprovalResponse = {
@@ -11526,6 +11614,121 @@ export type SessionRuntimeRecoveryPayload = {
   next_attempt_at?: string | null;
   reason?: "runtime_exit" | "provider_auth";
   started_at: string;
+};
+
+export type SessionSearchChild = {
+  agent_name: string;
+  session_id: string;
+  title_segments: Array<SearchSegment>;
+};
+
+export type SessionSearchFilter = {
+  key: string;
+  status: "applied" | "unknown_value" | "invalid_value";
+  value: string;
+};
+
+export type SessionSearchIndexStatus = {
+  failed_sessions: number;
+  indexed_sessions: number;
+  last_error_code: string;
+  size_bytes: number;
+  state: "ready" | "building" | "degraded" | "unavailable";
+  total_sessions: number;
+};
+
+export type SessionSearchIndexSummary = {
+  indexed_sessions: number;
+  state: "ready" | "building" | "degraded" | "unavailable";
+  total_sessions: number;
+};
+
+export type SessionSearchMatch = {
+  agent_name?: string;
+  at: string;
+  author: "operator" | "agent" | "session" | "automation";
+  segments: Array<SearchSegment>;
+  sender_title?: string;
+  sequence: number;
+  session_id: string;
+  session_title?: string;
+  snippet: string;
+};
+
+export type SessionSearchMessageResult = {
+  match: SessionSearchMatch;
+  match_count: number;
+  score: number;
+  session: SessionPayload;
+};
+
+export type SessionSearchPreviewMessage = {
+  at: string;
+  author: "operator" | "agent" | "session" | "automation";
+  segments: Array<SearchSegment>;
+  selected?: boolean;
+  sender_title?: string;
+  sequence: number;
+};
+
+export type SessionSearchPreviewResponse = {
+  match_count: number;
+  match_offset: number;
+  matches: Array<SessionSearchPreviewMessage>;
+  messages: Array<SessionSearchPreviewMessage>;
+  session_id: string;
+};
+
+export type SessionSearchQuery = {
+  filters: Array<SessionSearchFilter>;
+  terms: Array<SessionSearchTerm>;
+};
+
+export type SessionSearchResponse = {
+  index: SessionSearchIndexSummary;
+  messages: Array<SessionSearchMessageResult>;
+  query: SessionSearchQuery;
+  sessions: Array<SessionSearchSessionResult>;
+  targets: Array<SessionSearchTargetResult>;
+  truncated: SessionSearchTruncated;
+};
+
+export type SessionSearchSessionResult = {
+  child?: SessionSearchChild | null;
+  match?: SessionSearchMatch | null;
+  match_count: number;
+  score: number;
+  session: SessionPayload;
+  title_segments: Array<SearchSegment>;
+};
+
+export type SessionSearchTargetMatch = {
+  action: "read" | "edit" | "write" | "delete" | "move" | "execute";
+  agent_name?: string;
+  at: string;
+  kind: "file" | "command";
+  sequence: number;
+  session_id: string;
+  session_title?: string;
+  target: string;
+  uses: number;
+};
+
+export type SessionSearchTargetResult = {
+  match: SessionSearchTargetMatch;
+  match_count: number;
+  score: number;
+  session: SessionPayload;
+};
+
+export type SessionSearchTerm = {
+  text: string;
+};
+
+export type SessionSearchTruncated = {
+  messages: boolean;
+  sessions: boolean;
+  targets: boolean;
 };
 
 export type SessionSideCommandResult = {
@@ -15558,6 +15761,39 @@ export type ToolsetResponse = {
 
 export type ToolsetsResponse = {
   toolsets: Array<ToolsetPayload>;
+};
+
+export type TraceCall = {
+  changed_sequence: number;
+  ended_at?: string | null;
+  error?: string;
+  id: string;
+  kind: string;
+  sequence: number;
+  started_at: string;
+  status: "running" | "done" | "failed" | "stopped" | "background" | "unknown";
+  target?: string;
+  tool: string;
+};
+
+export type TracePage = {
+  has_more: boolean;
+  next_after?: string;
+  next_before?: string;
+  reset?: boolean;
+  session_id: string;
+  turns: Array<TraceTurn>;
+};
+
+export type TraceTurn = {
+  calls: Array<TraceCall>;
+  changed_sequence: number;
+  end_reason?: string;
+  ended_at?: string | null;
+  sequence: number;
+  started_at: string;
+  tokens?: number | null;
+  turn_id: string;
 };
 
 export type TranscriptMarkerPayload = {
@@ -35319,6 +35555,286 @@ export type StopSessionHistoryCleanupResponses = {
 export type StopSessionHistoryCleanupResponse =
   StopSessionHistoryCleanupResponses[keyof StopSessionHistoryCleanupResponses];
 
+export type SearchSessionsData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Text to find, 1 to 512 bytes. Every word must match in one message or title. Supports "exact phrase", from:, project:, agent:, before:, after:, is:, file: and cmd:
+     */
+    q: string;
+    /**
+     * Results in each group, 1 to 50; defaults to 20
+     */
+    limit?: number;
+    /**
+     * Archived sessions
+     */
+    archive?: "include" | "only" | "exclude";
+    /**
+     * Later sessions
+     */
+    later?: "include" | "only" | "exclude";
+    /**
+     * Workspace id or path
+     */
+    workspace_id?: string;
+    /**
+     * Use the explicit all-workspaces aggregate
+     */
+    all_workspaces?: boolean;
+    /**
+     * Project IDs or @user; repeatable, requires all_workspaces
+     */
+    workspace_ids?: Array<string>;
+    /**
+     * Project match mode; requires workspace_ids
+     */
+    workspace_match?: "is" | "is_not";
+    /**
+     * Filter by exact agent definition name; cannot be combined with agents
+     */
+    agent?: string;
+    /**
+     * Repeatable session kinds; any selected value matches
+     */
+    kind?: Array<"root" | "child" | "subagent" | "always_on">;
+    /**
+     * Session kind match mode
+     */
+    kind_match?: "is" | "is_not";
+    /**
+     * Repeatable exact agent definition names; cannot be combined with agent
+     */
+    agents?: Array<string>;
+    /**
+     * Agent match mode
+     */
+    agents_match?: "is" | "is_not";
+    /**
+     * Repeatable effective provider/model selectors; provider* matches any model of that provider
+     */
+    model?: Array<string>;
+    /**
+     * Model match mode
+     */
+    model_match?: "is" | "is_not";
+    /**
+     * Match any value per group and every selected group
+     */
+    label?: Array<string>;
+    /**
+     * Exclude any of these values
+     */
+    exclude_label?: Array<string>;
+    /**
+     * Only owners with no labels
+     */
+    unlabeled?: boolean;
+    /**
+     * Require no value in these groups
+     */
+    without_label_group?: Array<string>;
+    /**
+     * Guard the source catalog revision
+     */
+    label_catalog_revision?: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/sessions/search";
+};
+
+export type SearchSessionsErrors = {
+  /**
+   * session_search_query_required, session_search_query_too_long or session_search_parameter_invalid
+   */
+  400: ErrorPayload;
+  /**
+   * Catalog access denied (session_label_forbidden for label queries)
+   */
+  403: ErrorPayload;
+  /**
+   * Project or profile does not exist
+   */
+  404: ErrorPayload;
+  /**
+   * A label of the filter changed or the label catalog revision is old
+   */
+  409: ErrorPayload;
+  /**
+   * Workspace root is missing
+   */
+  410: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Service unavailable - dependent service missing
+   */
+  503: ErrorPayload;
+};
+
+export type SearchSessionsError = SearchSessionsErrors[keyof SearchSessionsErrors];
+
+export type SearchSessionsResponses = {
+  /**
+   * OK
+   */
+  200: SessionSearchResponse;
+};
+
+export type SearchSessionsResponse = SearchSessionsResponses[keyof SearchSessionsResponses];
+
+export type GetSessionSearchIndexData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/sessions/search/index";
+};
+
+export type GetSessionSearchIndexErrors = {
+  /**
+   * Operator surface
+   */
+  403: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Service unavailable - dependent service missing
+   */
+  503: ErrorPayload;
+};
+
+export type GetSessionSearchIndexError =
+  GetSessionSearchIndexErrors[keyof GetSessionSearchIndexErrors];
+
+export type GetSessionSearchIndexResponses = {
+  /**
+   * OK
+   */
+  200: SessionSearchIndexStatus;
+};
+
+export type GetSessionSearchIndexResponse =
+  GetSessionSearchIndexResponses[keyof GetSessionSearchIndexResponses];
+
+export type RebuildSessionSearchIndexData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/sessions/search/index/rebuild";
+};
+
+export type RebuildSessionSearchIndexErrors = {
+  /**
+   * Operator surface
+   */
+  403: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Service unavailable - dependent service missing
+   */
+  503: ErrorPayload;
+};
+
+export type RebuildSessionSearchIndexError =
+  RebuildSessionSearchIndexErrors[keyof RebuildSessionSearchIndexErrors];
+
+export type RebuildSessionSearchIndexResponses = {
+  /**
+   * Accepted: the build runs in the background. During a build the request changes nothing.
+   */
+  202: SessionSearchIndexStatus;
+};
+
+export type RebuildSessionSearchIndexResponse =
+  RebuildSessionSearchIndexResponses[keyof RebuildSessionSearchIndexResponses];
+
+export type PreviewSessionSearchData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Session to read, as match.session_id names it
+     */
+    session_id: string;
+    /**
+     * Message to select and center of the matches; without it, the answer has the last five messages and the first matches
+     */
+    sequence?: number;
+    /**
+     * Search text of at most 512 bytes; its words mark the messages, its filters do not
+     */
+    q?: string;
+    /**
+     * Repeatable author of the matches; without it, the matches of every author count
+     */
+    from?: Array<"me" | "agent">;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/sessions/search/preview";
+};
+
+export type PreviewSessionSearchErrors = {
+  /**
+   * session_search_query_too_long or session_search_parameter_invalid
+   */
+  400: ErrorPayload;
+  /**
+   * Agent identity is denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * session_search_match_gone
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Service unavailable - dependent service missing
+   */
+  503: ErrorPayload;
+};
+
+export type PreviewSessionSearchError =
+  PreviewSessionSearchErrors[keyof PreviewSessionSearchErrors];
+
+export type PreviewSessionSearchResponses = {
+  /**
+   * OK
+   */
+  200: SessionSearchPreviewResponse;
+};
+
+export type PreviewSessionSearchResponse =
+  PreviewSessionSearchResponses[keyof PreviewSessionSearchResponses];
+
 export type GetSessionByIDData = {
   body?: never;
   path: {
@@ -36178,6 +36694,79 @@ export type GetGlobalSessionStatusResponses = {
 export type GetGlobalSessionStatusResponse =
   GetGlobalSessionStatusResponses[keyof GetGlobalSessionStatusResponses];
 
+export type GetGlobalSessionTraceData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Maximum calls, and turns without a call
+     */
+    limit?: number;
+    /**
+     * Opaque next_before cursor; returns older calls
+     */
+    before?: string;
+    /**
+     * Opaque next_after cursor; returns calls that changed
+     */
+    after?: string;
+    /**
+     * Return calls that started at or after this RFC 3339 time
+     */
+    since?: string;
+    /**
+     * Return calls that started before this RFC 3339 time
+     */
+    until?: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/sessions/{session_id}/trace";
+};
+
+export type GetGlobalSessionTraceErrors = {
+  /**
+   * Invalid range, limit or cursor (invalid_input)
+   */
+  400: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Transcript projection is incompatible
+   */
+  503: ErrorPayload;
+};
+
+export type GetGlobalSessionTraceError =
+  GetGlobalSessionTraceErrors[keyof GetGlobalSessionTraceErrors];
+
+export type GetGlobalSessionTraceResponses = {
+  /**
+   * OK
+   */
+  200: TracePage;
+};
+
+export type GetGlobalSessionTraceResponse =
+  GetGlobalSessionTraceResponses[keyof GetGlobalSessionTraceResponses];
+
 export type GetGlobalSessionTranscriptData = {
   body?: never;
   path: {
@@ -36363,9 +36952,13 @@ export type SearchGlobalSessionTranscriptData = {
   };
   query: {
     /**
-     * Literal case-insensitive text; 1 to 4096 bytes
+     * Case-insensitive text; 1 to 4096 bytes
      */
     q: string;
+    /**
+     * literal finds the text as typed in any field; words finds messages that have every word and "exact phrase", without accents, and adds segments
+     */
+    match?: "literal" | "words";
     /**
      * Maximum matches; defaults to 200, capped at 1000; truncated reports omitted matches
      */
@@ -53453,6 +54046,14 @@ export type ReadSessionPanelData = {
      */
     limit?: number;
     /**
+     * Read one part of the panel
+     */
+    part?: string;
+    /**
+     * Continue the part from its next value
+     */
+    cursor?: string;
+    /**
      * Act as this profile by name
      */
     profile?: string;
@@ -55593,6 +56194,81 @@ export type SearchSessionToolsResponses = {
 export type SearchSessionToolsResponse =
   SearchSessionToolsResponses[keyof SearchSessionToolsResponses];
 
+export type GetSessionTraceData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Maximum calls, and turns without a call
+     */
+    limit?: number;
+    /**
+     * Opaque next_before cursor; returns older calls
+     */
+    before?: string;
+    /**
+     * Opaque next_after cursor; returns calls that changed
+     */
+    after?: string;
+    /**
+     * Return calls that started at or after this RFC 3339 time
+     */
+    since?: string;
+    /**
+     * Return calls that started before this RFC 3339 time
+     */
+    until?: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/trace";
+};
+
+export type GetSessionTraceErrors = {
+  /**
+   * Invalid range, limit or cursor (invalid_input)
+   */
+  400: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Transcript projection is incompatible
+   */
+  503: ErrorPayload;
+};
+
+export type GetSessionTraceError = GetSessionTraceErrors[keyof GetSessionTraceErrors];
+
+export type GetSessionTraceResponses = {
+  /**
+   * OK
+   */
+  200: TracePage;
+};
+
+export type GetSessionTraceResponse = GetSessionTraceResponses[keyof GetSessionTraceResponses];
+
 export type GetSessionTranscriptData = {
   body?: never;
   path: {
@@ -55794,9 +56470,13 @@ export type SearchSessionTranscriptData = {
   };
   query: {
     /**
-     * Literal case-insensitive text; 1 to 4096 bytes
+     * Case-insensitive text; 1 to 4096 bytes
      */
     q: string;
+    /**
+     * literal finds the text as typed in any field; words finds messages that have every word and "exact phrase", without accents, and adds segments
+     */
+    match?: "literal" | "words";
     /**
      * Maximum matches; defaults to 200, capped at 1000; truncated reports omitted matches
      */

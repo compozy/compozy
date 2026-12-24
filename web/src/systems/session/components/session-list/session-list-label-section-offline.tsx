@@ -70,6 +70,7 @@ export function SingleProfileOfflineBody(input: SingleProfileOfflineBodyProps) {
           {m.session_sidebar_access_to_sessions_in({}, { locale })} {sourceCatalog.profileName}{" "}
           {m.session_sidebar_was_denied({}, { locale })}
         </SessionListComputerNote>
+        {props.searchAll}
       </div>
     );
   }
