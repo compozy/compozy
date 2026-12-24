@@ -2012,7 +2012,9 @@ func TestPagePositionChromium(t *testing.T) {
 				direction = directionForward
 			}
 			got, err := m.Navigate(ctx, a, v.TabID, NavigateRequest{Direction: direction})
-			requireOK(t, err)
+			if err != nil {
+				t.Fatalf("History step %d (%s to %s): %v, position = %+v", i, direction, path, err, tab.savedPosition())
+			}
 			if got.URL != site.URL+path || posts.Load() != 1 {
 				t.Fatalf("History step %d = %+v", i, got)
 			}

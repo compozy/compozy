@@ -4773,6 +4773,70 @@ func TestSavedPagePosition(t *testing.T) {
 			t.Fatal("A new tab lost a real blank entry.")
 		}
 	})
+	t.Run("Should reset only after the controller commits a saved page", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			const one, two, three = "https://example.test/one", "https://example.test/two", "https://example.test/three"
+			tab := &liveTab{control: NewSessionControl(fenceDriver{})}
+			tab.info.URL = three
+			tab.nav.history.restore(&PagePosition{
+				Entries: []HistoryEntry{{URL: one}, {URL: two}, {URL: three}}, Index: 2,
+			})
+			type entry struct {
+				ID  int
+				URL string
+			}
+			live := []entry{{1, three}}
+			var pending entry
+			commit := func() {
+				if pending.ID != 0 {
+					live = append(live, pending)
+					pending = entry{}
+				}
+			}
+			tab.driver = mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, out any) error {
+				switch method {
+				case getHistory:
+					// The browser still reports the previous entry on the first read after frameNavigated.
+					raw, err := json.Marshal(map[string]any{"currentIndex": len(live) - 1, "entries": live})
+					requireOK(t, err)
+					commit()
+					return json.Unmarshal(raw, out)
+				case "Page.navigate":
+					pending = entry{live[len(live)-1].ID + 1, params.(map[string]string)[fieldURL]}
+					var frame pageEvent
+					frame.Frame.ID, frame.Frame.URL = "main", pending.URL
+					frame.Frame.LoaderID = fmt.Sprint(pending.ID)
+					requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, frame))
+					return json.Unmarshal([]byte(fmt.Sprintf(`{"loaderId":%q}`, frame.Frame.LoaderID)), out)
+				case "Page.resetNavigationHistory":
+					// A reset keeps the last committed entry, even if a new one is pending.
+					live = live[len(live)-1:]
+					commit()
+					return nil
+				default:
+					t.Fatalf("Unexpected history command %s with live entries %+v", method, live)
+					return nil
+				}
+			}}
+			for i, want := range []string{two, one, two, three} {
+				direction := "back"
+				if i >= 2 {
+					direction = directionForward
+				}
+				ctx, err := tab.reserveNavigation(t.Context(), Actor{Kind: ActorHuman, ID: "operator"}, false)
+				requireOK(t, err)
+				got, err := tab.navigate(ctx, 1, NavigateRequest{Direction: direction}, NavGuard{})
+				tab.completeAttempt(ctx)
+				requireOK(t, err)
+				tab.refreshHistory(t.Context(), tab.info.NavigationID)
+				position := tab.savedPosition()
+				if got.URL != want || position == nil || !position.current(want) || len(position.Entries) != 3 {
+					t.Fatalf("History step %d = %+v, position = %+v", i, got, position)
+				}
+			}
+		})
+	})
 	t.Run("Should restore both sides of a page and truncate the forward branch on a new address", func(t *testing.T) {
 		t.Parallel()
 		tab := &liveTab{}
