@@ -4,6 +4,25 @@ package contracts
 
 import "encoding/json"
 
+type PanelEdge struct {
+	From     string  `json:"from"`
+	To       string  `json:"to"`
+	Weight   float64 `json:"weight"`
+	Critical bool    `json:"critical,omitzero"`
+	Since    string  `json:"since,omitempty"`
+	Ref      string  `json:"ref,omitempty"`
+	Part     string  `json:"part,omitempty"`
+}
+
+type PanelField struct {
+	ID       string          `json:"id"`
+	Type     string          `json:"type"`
+	Label    string          `json:"label"`
+	Required bool            `json:"required,omitzero"`
+	Options  []string        `json:"options,omitempty"`
+	Default  json.RawMessage `json:"default,omitempty"`
+}
+
 type PanelFileEdit struct {
 	ColumnID string     `json:"column_id"`
 	Lines    PanelRange `json:"lines"`
@@ -213,38 +232,4 @@ type PanelReceipt struct {
 	Name  string      `json:"name"`
 	State string      `json:"state"`
 	Cause *PanelCause `json:"cause,omitempty"`
-}
-
-type PanelRow struct {
-	ID             string           `json:"id"`
-	Title          string           `json:"title"`
-	Subtitle       string           `json:"subtitle,omitempty"`
-	Tags           []string         `json:"tags,omitempty"`
-	SessionID      string           `json:"session_id,omitempty"`
-	SecondaryState string           `json:"secondary_state,omitempty"`
-	Children       []PanelRow       `json:"children,omitempty"`
-	Actions        []PanelAction    `json:"actions,omitempty"`
-	Detail         []PanelBlock     `json:"detail,omitempty"`
-	Session        *PanelRowSession `json:"session,omitempty"`
-	Status         string           `json:"status,omitempty"`
-	Group          string           `json:"group,omitempty"`
-	Since          string           `json:"since,omitempty"`
-	Headline       string           `json:"headline,omitempty"`
-	Cause          *PanelCause      `json:"cause,omitempty"`
-	WaitingFor     []string         `json:"waiting_for,omitempty"`
-	Model          string           `json:"model,omitempty"`
-	Tokens         *int64           `json:"tokens,omitempty"`
-	Parent         string           `json:"parent,omitempty"`
-	Handled        bool             `json:"handled,omitzero"`
-	Code           string           `json:"code,omitempty"`
-	Part           string           `json:"part,omitempty"`
-}
-
-type PanelRowGroup struct {
-	Title     string     `json:"title"`
-	Count     int        `json:"count"`
-	Collapsed bool       `json:"collapsed,omitzero"`
-	Rows      []PanelRow `json:"rows"`
-	ID        string     `json:"id,omitempty"`
-	Kind      string     `json:"kind,omitempty"`
 }

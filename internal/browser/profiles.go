@@ -1,12 +1,14 @@
 package browser
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -211,6 +213,40 @@ func (m *ProfileManager) agentProfile(ctx context.Context, a Actor, desktop bool
 		return profileDefault, nil
 	}
 	return profileAgents, m.Profiles.InsertProfile(ctx, newProfile(a, profileAgents, "Agents"))
+}
+
+// loginTargets returns the browser profiles of a login change in one fixed order. Nil selects all of them. An
+// import can name Default and Agents before their first use.
+func (m *ProfileManager) loginTargets(ctx context.Context, profileID string, ids []string) ([]ProfileRecord, error) {
+	a := Actor{ProfileID: profileID}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rows, err := m.records(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(rows, func(a, b ProfileRecord) int { return cmp.Compare(a.BrowserProfile, b.BrowserProfile) })
+	if ids == nil {
+		return rows, nil
+	}
+	ids = slices.Compact(slices.Sorted(slices.Values(ids)))
+	out := make([]ProfileRecord, 0, len(ids))
+	for _, id := range ids {
+		i := slices.IndexFunc(rows, func(p ProfileRecord) bool { return p.BrowserProfile == id })
+		switch {
+		case i >= 0:
+			out = append(out, rows[i])
+		case id == profileAgents:
+			p := newProfile(a, profileAgents, "Agents")
+			if err := m.Profiles.InsertProfile(ctx, p); err != nil {
+				return nil, err
+			}
+			out = append(out, p)
+		default:
+			return nil, failure(ErrorCodeInvalidRequest, "The browser profile does not exist.")
+		}
+	}
+	return out, nil
 }
 
 func (m *ProfileManager) OpenProfile(ctx context.Context, a Actor, r OpenRequest) (ProfileRecord, error) {

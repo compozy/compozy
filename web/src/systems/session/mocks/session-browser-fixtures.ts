@@ -84,15 +84,20 @@ const payments: SessionSignIn = {
   },
 };
 
-function ended(outcome: SessionSignIn["request"]["outcome"]): SessionSignIn {
-  return { ...staging, request: { ...staging.request, outcome } };
+function ended(
+  outcome: SessionSignIn["request"]["outcome"],
+  completedBy?: SessionSignIn["request"]["completedBy"]
+): SessionSignIn {
+  return { ...staging, request: { ...staging.request, outcome, completedBy } };
 }
 
 export const SESSION_SIGN_IN_STATES = {
   one: [staging],
   two: [staging, payments],
   expired: [ended("expired")],
-  elsewhere: [ended("completed")],
+  elsewhere: [ended("completed", "operator")],
+  imported: [ended("completed", "import")],
+  complete: [ended("completed")],
   closed: [ended("tab_closed")],
   ended: [ended("canceled"), payments],
 } satisfies Record<string, readonly SessionSignIn[]>;

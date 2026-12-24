@@ -3,11 +3,13 @@ import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
+import { browserKeys } from "@/systems/browser";
 import { useSettingsSaveBarState } from "@/systems/settings";
 import {
   browserConfigOptions,
   BrowserSettingsError,
   saveBrowserConfig,
+  type BrowserScope,
   type GeneralSettings,
 } from "../../-browser-settings-api";
 import { timesAreInvalid } from "../lib/browser-times";
@@ -98,7 +100,8 @@ interface Draft {
   reapply?: boolean;
 }
 
-export function useBrowserPreferences(computerId: string) {
+export function useBrowserPreferences(scope: BrowserScope) {
+  const { computerId } = scope;
   const locale = useLocale();
 
   const client = useQueryClient();
@@ -131,6 +134,8 @@ export function useBrowserPreferences(computerId: string) {
     },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: options.queryKey });
+      // The login import has an off state that follows these preferences.
+      void client.invalidateQueries({ queryKey: browserKeys.loginImport(scope) });
       setDraft(null);
     },
   });
@@ -162,7 +167,6 @@ export function useBrowserPreferences(computerId: string) {
   };
   return {
     query,
-    cookieImportEnabled: parsed.data?.cookie_import_enabled,
     fields: value && { value, saved: parsed.data, update, disabled: save.isPending },
     saveBar: {
       state,

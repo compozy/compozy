@@ -93,7 +93,7 @@ var browserCommands = []browserCommandSpec{
 	{
 		browserImportSourcesOp,
 		browserImportSourcesOp,
-		"List available browser import sources.",
+		"Deprecated: import logins in the Browser app; removed in v0.10.0",
 		http.MethodGet,
 		"/api/browser/import-sources",
 		"",
@@ -101,7 +101,7 @@ var browserCommands = []browserCommandSpec{
 	{
 		browserProfileImportOp,
 		"import",
-		"Confirm a browser cookie selection or redeem its consent.",
+		"Deprecated: import logins in the Browser app; removed in v0.10.0",
 		http.MethodPost,
 		"/api/browser-profiles/:id/cookies/import",
 		"browser_profile source source_profile host_filter confirm import_consent_id",
@@ -341,7 +341,7 @@ func newBrowserCommand(deps commandDeps) *cobra.Command {
 	root := &cobra.Command{Use: "browser", Short: "Manage integrated browser tabs"}
 	engine := &cobra.Command{Use: "engine", Short: "Manage Chromium"}
 	artifact := &cobra.Command{Use: browserArtifactOp, Short: "Retrieve saved browser artifacts"}
-	root.AddCommand(engine, artifact, newBrowserSetupCommand(deps))
+	root.AddCommand(engine, artifact, newBrowserSetupCommand(deps), newBrowserLoginsCommand(deps))
 	groups := map[string]*cobra.Command{}
 	for _, name := range []string{browserProfilesKey, "journal", "login", "vault-policy"} {
 		groups[name] = &cobra.Command{Use: name, Short: "Manage browser " + name}

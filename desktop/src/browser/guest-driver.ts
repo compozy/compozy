@@ -54,7 +54,13 @@ const waitsForServer = ({ method }: Command) => method === "Page.navigate";
 const blankPage = "about:blank";
 
 /** Commands that need no document: Stop, a new address, and the cookies of the profile. */
-const duringRestore = new Set(["Page.stopLoading", "Network.getAllCookies", ...rootNavigations]);
+const duringRestore = new Set([
+  "Page.stopLoading",
+  "Network.getAllCookies",
+  "Network.setCookies",
+  "Network.deleteCookies",
+  ...rootNavigations,
+]);
 
 /**
  * The answer to a refused command. While a page commits, Chromium refuses some commands of the main

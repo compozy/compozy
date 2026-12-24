@@ -40,12 +40,6 @@ func registerBrowserRoutes(api gin.IRouter, handlers *Handlers) {
 	api.GET("/workspaces/:workspace_id/browser-profiles/:id/clear-preview", handlers.BrowserOperation("profile-clear"))
 	api.POST("/workspaces/:workspace_id/browser-profiles/:id/clear", handlers.BrowserOperation("profile-clear"))
 	api.DELETE("/workspaces/:workspace_id/browser-profiles/:id", handlers.BrowserOperation("profile-delete"))
-	api.GET("/browser/import-sources", handlers.BrowserOperation("import-sources"))
-	api.POST("/workspaces/:workspace_id/browser-profiles/:id/import", handlers.BrowserOperation("profile-import"))
-	api.POST(
-		"/workspaces/:workspace_id/browser-profiles/:id/cookies/import-batch",
-		handlers.BrowserOperation("cookie-batch"),
-	)
 	registerBrowserAnnotationRoutes(api, handlers)
 	api.GET("/workspaces/:workspace_id/browser-servers", handlers.BrowserOperation("servers"))
 	api.POST("/workspaces/:workspace_id/browsers/:tab_id/uploads", handlers.BrowserMedia("uploads"))
@@ -75,6 +69,7 @@ func registerBrowserRoutes(api gin.IRouter, handlers *Handlers) {
 	)
 
 	registerProfileBrowserRoutes(api, handlers)
+	registerBrowserLoginRoutes(api, handlers)
 }
 
 func registerBrowserAnnotationRoutes(api gin.IRouter, handlers *Handlers) {
@@ -104,8 +99,6 @@ func registerProfileBrowserRoutes(api gin.IRouter, handlers *Handlers) {
 	api.GET("/browser-profiles/:id/clear-preview", handlers.BrowserOperation("profile-clear"))
 	api.POST("/browser-profiles/:id/clear", handlers.BrowserOperation("profile-clear"))
 	api.DELETE("/browser-profiles/:id", handlers.BrowserOperation("profile-delete"))
-	api.POST("/browser-profiles/:id/cookies/import", handlers.BrowserOperation("profile-import"))
-	api.POST("/browser-profiles/:id/cookies/import-batch", handlers.BrowserOperation("cookie-batch"))
 	api.GET("/browser-servers", handlers.BrowserOperation("all-servers"))
 	api.GET("/browser-vault-policies", handlers.BrowserOperation("vault-policies"))
 	api.PUT("/browser-vault-policies", handlers.BrowserOperation("vault-put"))

@@ -14,6 +14,8 @@ import {
   useBrowserLoginRequests,
   type BrowserLoginRequest,
 } from "@/systems/browser";
+import { browserLoginsApi } from "@/systems/browser/adapters/browser-logins-api";
+import { loginStatusFixture } from "@/systems/browser/mocks/browser-login-import";
 import {
   browserTabFixture,
   browserTabPageFixture,
@@ -420,6 +422,22 @@ describe("Session Browser controls", () => {
     );
   });
 
+  it("offers the Chrome login for the browser profile of the page that asks", async () => {
+    vi.spyOn(browserLoginsApi, "status").mockResolvedValue(loginStatusFixture());
+    vi.spyOn(browserApi, "pendingLogins").mockResolvedValue(
+      pendingLoginsFixture({
+        login: { ...login, login_import: "available" },
+        tab: { ...tab, url: "https://shop.example/login", browser_profile: "staging" },
+        agent: "Atlas",
+      })
+    );
+    renderInShell(<SessionBrowserNeedsYouBanner {...props} />);
+    expect(await screen.findByRole("button", { name: "Import from Chrome" })).toBeEnabled();
+    expect(screen.getByRole("region", { name: /^Atlas/ })).toHaveTextContent(
+      "Your Chrome login for shop.example goes to staging."
+    );
+  });
+
   it("shows the face of the agent that asks, for the session and for its subagent", async () => {
     vi.spyOn(browserApi, "pendingLogins").mockResolvedValue(
       pendingLoginsFixture(
@@ -447,22 +465,29 @@ describe("Session Browser controls", () => {
   });
 
   it.each([
-    ["timed_out", "The request expired. Atlas continued without this page."],
-    ["completed", "You signed in from another window. Atlas continues."],
-  ])("keeps a request that ended as %s until the operator dismisses it", async (status, text) => {
-    const pending = vi
-      .spyOn(browserApi, "pendingLogins")
-      .mockResolvedValue(pendingLoginsFixture({ login, tab, agent: "Atlas" }));
-    vi.spyOn(browserApi, "getLogin").mockResolvedValue({ ...login, status });
-    const { user, client } = renderInShell(<SessionBrowserNeedsYouBanner {...props} />);
-    await screen.findByRole("button", { name: "Decline" });
-    pending.mockResolvedValue(pendingLoginsFixture());
-    await client.invalidateQueries();
-    expect(await screen.findByText(text)).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Open tab" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Dismiss" }));
-    expect(screen.queryByText(text)).toBeNull();
-  });
+    [{ status: "timed_out" }, "The request expired. Atlas continued without this page."],
+    [
+      { status: "completed", completed_by: "operator" },
+      "You signed in from another window. Atlas continues.",
+    ],
+    [{ status: "completed", completed_by: "import" }, "Atlas continues with your Chrome login"],
+  ] as const)(
+    "keeps a request that ended as %o until the operator dismisses it",
+    async (end, text) => {
+      const pending = vi
+        .spyOn(browserApi, "pendingLogins")
+        .mockResolvedValue(pendingLoginsFixture({ login, tab, agent: "Atlas" }));
+      vi.spyOn(browserApi, "getLogin").mockResolvedValue({ ...login, ...end });
+      const { user, client } = renderInShell(<SessionBrowserNeedsYouBanner {...props} />);
+      await screen.findByRole("button", { name: "Decline" });
+      pending.mockResolvedValue(pendingLoginsFixture());
+      await client.invalidateQueries();
+      expect(await screen.findByText(text)).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Open tab" })).toBeNull();
+      await user.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByText(text)).toBeNull();
+    }
+  );
 
   it("removes a request that the operator finished on its page", async () => {
     const completed = { ...login, status: "completed" };
@@ -486,7 +511,7 @@ describe("Session Browser controls", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Open tab" })).toBeNull());
     await waitFor(() => expect(pending).toHaveBeenCalledTimes(2));
     await act(async () => {});
-    expect(screen.queryByText(/You signed in from another window/)).toBeNull();
+    expect(screen.queryByText(/Atlas continues/)).toBeNull();
   });
 
   // UT-031

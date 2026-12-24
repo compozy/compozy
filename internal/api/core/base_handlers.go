@@ -139,6 +139,7 @@ type BaseHandlerConfig struct {
 // BaseHandlers contains the shared transport-independent API handler logic.
 type BaseHandlers struct {
 	Browser                      BrowserService
+	BrowserLogins                BrowserLoginService
 	AgentInstances               *AgentInstanceAPI
 	TransportName                string
 	MaskInternalErrors           bool

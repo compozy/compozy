@@ -48,10 +48,16 @@ export function browserAgentRuntimeOptions(...agentNames: string[]) {
 /** The body of a page, or a file that the site offers as a download. */
 export type BrowserTestResponse = string | { file: string };
 
+/** The site holds the request until a promise settles. A function reads the cookies of the request. */
+type BrowserTestContent =
+  | BrowserTestResponse
+  | Promise<BrowserTestResponse>
+  | ((cookies: string) => BrowserTestResponse);
+
 export interface BrowserTestSite {
   url(pathname: string): string;
-  /** Gives an address its own content. The site holds the request until a promise settles. */
-  serve(pathname: string, response: BrowserTestResponse | Promise<BrowserTestResponse>): void;
+  /** Gives an address its own content. */
+  serve(pathname: string, content: BrowserTestContent): void;
   /** The addresses that a page asked for, in order. */
   requests(): readonly string[];
   close(): Promise<void>;
@@ -65,13 +71,16 @@ export async function startBrowserTestSite(tls?: {
   key: string;
   cert: string;
 }): Promise<BrowserTestSite> {
-  const responses = new Map<string, BrowserTestResponse | Promise<BrowserTestResponse>>();
+  const contents = new Map<string, BrowserTestContent>();
   const requests: string[] = [];
   const listener: RequestListener = (request, response) => {
     const pathname = request.url ?? "/";
     requests.push(pathname);
     const title = pathname.replace(/[^a-z]/g, "");
-    Promise.resolve(responses.get(pathname) ?? `<h1>${title}</h1>`).then(
+    const served = contents.get(pathname) ?? `<h1>${title}</h1>`;
+    Promise.resolve(
+      typeof served === "function" ? served(request.headers.cookie ?? "") : served
+    ).then(
       content => {
         if (typeof content !== "string") {
           response.writeHead(200, {
@@ -99,7 +108,7 @@ export async function startBrowserTestSite(tls?: {
   }
   return {
     url: pathname => `${tls ? "https" : "http"}://${loopback}:${address.port}${pathname}`,
-    serve: (pathname, response) => void responses.set(pathname, response),
+    serve: (pathname, content) => void contents.set(pathname, content),
     requests: () => requests,
     close: () =>
       new Promise((resolve, reject) => {

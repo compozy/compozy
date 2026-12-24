@@ -42,16 +42,16 @@ Isso exige uma aba persistente e o app de desktop local conectado ou executando 
 - Selecione a lixeira ao lado de um perfil com nome. Confirme com **Excluir perfil** para remover o perfil e os dados dos sites.
 - Na tela inicial do Navegador, selecione **Anônimo** para abrir uma aba temporária. Ela não salva registros no Histórico.
 
-### Importe cookies para os agentes
+### Use seus logins do Chrome
 
-Essa opção exige um host com adaptador de importação. O host integrado não importa cookies.
-A importação pode dar aos agentes acesso às contas selecionadas. O Navegador nunca copia seus logins para **Agentes** automaticamente.
+Em um Mac com o Google Chrome, você pode importar seus logins do Chrome para **Padrão** e **Agentes**.
+Encontre **Logins do Chrome** em **Perfis e logins**.
 
-1. Em **Perfis e logins**, marque **Ativar importação de cookies**. Selecione **Salvar alterações**.
-2. Selecione **Importar cookies de outro navegador…**. Em **Fonte**, escolha **Navegador e perfil**.
-3. Use **Filtro de hosts** para limitar o acesso a um site.
-4. Em **Destino**, confira o computador e o perfil. Selecione **Agentes** em **Perfil do navegador**.
-5. Selecione **Revisar importação**. Confira a fonte, o filtro de hosts e o destino antes de selecionar **Permitir e importar**.
+- Antes de uma importação, selecione **Importar do Chrome**.
+- Depois de uma importação, confira o perfil do Chrome, o número de sites e a última sincronização.
+- Use **Manter sincronizado**, **Escolher sites** ou **Remover logins importados** para mudar o que o CompozyOS guarda.
+
+Consulte [Logins do Chrome](/docs/browser/chrome-logins) para ver os requisitos e os limites da proteção.
 
 ### Autorize um site
 
@@ -130,19 +130,21 @@ Selecione **Devolver ao agente** para liberar o controle manualmente.
 
 Somente um operador pode definir estas chaves de `[browser]` no escopo do daemon. Configurações específicas do perfil e do workspace e gravações de agentes não podem alterá-las.
 
-| Chave                   | Padrão  | Comportamento                                                                                                      |
-| ----------------------- | ------- | ------------------------------------------------------------------------------------------------------------------ |
-| `executable_path`       | `""`    | Especifique um binário do Chromium para evitar o download automático.                                              |
-| `sandbox`               | `true`  | Executa o Chromium com a sandbox.                                                                                  |
-| `max_tabs_daemon`       | `32`    | Limita o total de abas de todos os workspaces a um valor entre 1 e 64.                                             |
-| `max_browser_processes` | `8`     | Permite de 1 a 16 processos persistentes do Chromium.                                                              |
-| `vault_allowed_origins` | `[]`    | Se necessário, restrinja as origens de cada [política do Vault](/docs/browser/automation#login-handoff-and-vault). |
-| `cookie_import_enabled` | `false` | Permite que o operador autorize a importação de cookies em hosts com um adaptador de importação.                   |
+| Chave                   | Padrão | Comportamento                                                                                                      |
+| ----------------------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
+| `executable_path`       | `""`   | Especifique um binário do Chromium para evitar o download automático.                                              |
+| `sandbox`               | `true` | Executa o Chromium com a sandbox.                                                                                  |
+| `max_tabs_daemon`       | `32`   | Limita o total de abas de todos os workspaces a um valor entre 1 e 64.                                             |
+| `max_browser_processes` | `8`    | Permite de 1 a 16 processos persistentes do Chromium.                                                              |
+| `vault_allowed_origins` | `[]`   | Se necessário, restrinja as origens de cada [política do Vault](/docs/browser/automation#login-handoff-and-vault). |
+| `cookie_import_enabled` | `true` | Permite que o operador importe e sincronize os logins do Chrome. `false` interrompe a sincronização.               |
 
 As alterações em `executable_path` e `sandbox` entram em vigor na próxima inicialização do Chromium. Uma lista `vault_allowed_origins` vazia não impõe restrições adicionais. Cada segredo ainda exige uma política de origem explícita.
 
-A opção **Ativar importação de cookies** em **Perfis e logins** vale para todo o computador.
-A importação de cookies vem desativada por padrão. Hosts com a importação desativada retornam `browser_cookie_import_disabled` (HTTP 403). O host incluído pode listar os metadados de origem, mas não pode importar cookies. Se você ativar a importação sem um adaptador, o host retornará `browser_import_unavailable` (HTTP 503) antes de solicitar consentimento.
+A opção **Importação de logins do Chrome** em **Perfis e logins** vale para todo o computador. Ela vem ativada por padrão.
+Se você a desativar, a sincronização para e as ações de importação somem. Os logins importados permanecem até você removê-los.
+Um pedido de importação passa a retornar `browser_cookie_import_disabled` (HTTP 403).
+Se o seu `config.toml` já tiver `cookie_import_enabled = false`, a atualização mantém esse valor.
 
 ## Computadores remotos
 

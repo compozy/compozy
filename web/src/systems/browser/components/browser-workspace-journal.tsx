@@ -8,6 +8,7 @@ import type { BrowserScope, BrowserSessionTarget, BrowserJournalEntry } from "..
 import { useJournalFilters } from "../hooks/use-journal-filters";
 import { useBrowserTabs } from "../hooks/use-browser-tabs";
 import { BrowserJournalArtifact, BrowserJournalThumbnail } from "./browser-journal-artifact";
+import { JOURNAL_LOGINS_TAB } from "./browser-journal-kind";
 import { BrowserJournalPage } from "./browser-journal-page";
 import { journalDay, journalTitle, tabLabel, type JournalItem } from "./browser-journal-rows";
 
@@ -73,7 +74,8 @@ function JournalController(props: BrowserWorkspaceJournalProps) {
       m.browser_previous_session({}, { locale }),
   }));
   const sessionNames = new Map(sessions.map(s => [s.value, s.label]));
-  const choices = (catalog?.tabs ?? []).map(f => {
+  const pages = (catalog?.tabs ?? []).filter(f => f.value !== JOURNAL_LOGINS_TAB);
+  const choices = pages.map(f => {
     const tab = live.get(f.value);
     return {
       ...f,
@@ -115,7 +117,10 @@ function JournalController(props: BrowserWorkspaceJournalProps) {
           m.browser_previous_session({}, { locale })
         : undefined,
       title: journalTitle(entry, locale),
-      tab: tabLabel(entry.url, entry.tab_title || tab?.title, locale),
+      tab:
+        entry.tab_id === JOURNAL_LOGINS_TAB
+          ? ""
+          : tabLabel(entry.url, entry.tab_title || tab?.title, locale),
       icon: tab?.favicon_url,
       open: tab ? true : tabsKnown ? false : undefined,
       duration: entry.duration_ms,

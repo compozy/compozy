@@ -159,7 +159,10 @@ export interface OsAutomationFailureAttentionRow {
 export interface OsOperatorNoticeAttentionRow {
   kind: "operator-notice";
   id: string;
+  /** Empty if the notice names no session. */
   sessionId: string;
+  /** What the notice is about, if it is not its session. */
+  resource?: string;
   title: string;
   workspaceId: string;
   workspaceLabel: string;

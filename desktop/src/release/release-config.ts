@@ -62,6 +62,8 @@ export function buildReleaseConfig(input: ReleaseConfigInput): Record<string, un
     },
     ...(input.platform === "mac"
       ? {
+          // Only the signed app can keep the Keychain key of its cookie store. Going back corrupts the store.
+          ...(input.notarize ? { electronFuses: { enableCookieEncryption: true } } : {}),
           dmg: { sign: true },
           mac: {
             detectUpdateChannel: false,

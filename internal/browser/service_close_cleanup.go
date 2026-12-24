@@ -55,14 +55,9 @@ func (m *Manager) reportCloseCleanup(ctx context.Context, t *liveTab, phase stri
 func (t *liveTab) stopLeasedDriver(ctx context.Context) error {
 	t.stopOnce.Do(func() {
 		t.driverCloseErr = t.closeDriver(ctx)
-		if t.lease == nil {
-			return
+		if t.lease != nil {
+			t.releaseLease(ctx, t.failedCloseProcess())
 		}
-		if done := t.failedCloseProcess(); done != nil {
-			t.lease.markClosing(t.pageKey(), done)
-			return
-		}
-		t.lease.Release(t.pageKey())
 	})
 	return t.driverCloseErr
 }

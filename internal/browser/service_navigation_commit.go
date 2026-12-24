@@ -303,6 +303,18 @@ func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRe
 	if !r.validNavigation() {
 		return NavigateResult{}, invalidAction()
 	}
+	out, _, err := m.navigatePage(ctx, a, t, r)
+	return out, err
+}
+
+// navigatePage also says if the page loaded a new document. A replaced or aborted navigation is not an error, but
+// it can leave the previous document.
+func (m *Manager) navigatePage(
+	ctx context.Context,
+	a Actor,
+	t *liveTab,
+	r NavigateRequest,
+) (out NavigateResult, committed bool, err error) {
 	if r.TimeoutMS == 0 {
 		r.TimeoutMS = defaultNavigationMS
 	}
@@ -310,25 +322,24 @@ func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRe
 	defer finish()
 	ctx, err = t.reserveNavigation(ctx, a, false)
 	if err != nil {
-		return NavigateResult{}, err
+		return NavigateResult{}, false, err
 	}
 	defer t.completeAttempt(ctx)
-	var out NavigateResult
 	err = t.mutatePage(ctx, a, func(work context.Context, epoch uint64) error {
 		var callErr error
 		out, callErr = t.navigate(work, epoch, r, m.cfg.Guard)
 		return callErr
 	})
 	n := attemptFor(ctx)
-	if errors.Is(context.Cause(ctx), errReplacedNavigation) || errors.Is(err, errReplacedNavigation) {
-		return t.currentNavigation(), nil
-	}
-	if err != nil {
-		return out, err
-	}
 	t.mu.Lock()
 	aborted, committed := n.aborted, n.committed
 	t.mu.Unlock()
+	if errors.Is(context.Cause(ctx), errReplacedNavigation) || errors.Is(err, errReplacedNavigation) {
+		return t.currentNavigation(), committed, nil
+	}
+	if err != nil {
+		return out, committed, err
+	}
 	if out.LoadError == "" && !aborted && r.Readiness != readinessNone {
 		out, err = t.waitReady(ctx, r, n.revision)
 		err = readinessError(driverError(err), committed)
@@ -337,7 +348,7 @@ func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRe
 		}
 	}
 	if errors.Is(context.Cause(ctx), errReplacedNavigation) || t.snapshot().NavigationID != n.revision {
-		return t.currentNavigation(), nil
+		return t.currentNavigation(), committed, nil
 	}
 	if err == nil && !aborted {
 		if r.Readiness == readinessNone {
@@ -345,7 +356,7 @@ func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRe
 		}
 		err = m.persist(ctx, t, saveNavigation)
 	}
-	return out, err
+	return out, committed, err
 }
 
 func (s *Stream) handleNavigation(ctx context.Context, raw []byte, msg streamInput) error {

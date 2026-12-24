@@ -193,7 +193,7 @@ func TestBrowserHandlers(t *testing.T) {
 		allowed := []string{"get", "list", "close", "bulk-close", "reopen", "reopen-latest", "update"}
 		operations := slices.Concat(allowed, []string{
 			"catalog-stream", "login-list", "find", "control", "evaluate", "install", "vault-put", "login-resolve",
-			"profile-import", "runtime", "annotation-start", "relay-ticket",
+			"runtime", "annotation-start", "relay-ticket",
 			"journal-facets", "recent-visits", "downloads", "download-dismiss",
 		})
 		for _, op := range operations {

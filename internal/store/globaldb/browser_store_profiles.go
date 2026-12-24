@@ -90,22 +90,39 @@ func (d *BrowserCatalog) SaveBrowserCheckpoint(
 	runtime string,
 ) error {
 	now := time.Now().UnixMilli()
+	params := sqlcgen.UpdateBrowserProfileParams{
+		ProfileID:      profile,
+		ID:             id,
+		ExpectedGen:    expected,
+		ProfileGen:     generation,
+		CookieSyncBlob: ciphertext,
+		CookieSyncedAt: sql.NullInt64{
+			Int64: now,
+			Valid: true,
+		},
+		UpdatedAt: now,
+		Runtime:   runtime,
+		ClearTime: int64(0),
+	}
+	if generation == expected {
+		return catalogError(
+			"save checkpoint",
+			requireBrowserProfileRow(sqlcgen.New(d.DB).UpdateBrowserProfile(ctx, params)),
+		)
+	}
+	// A runtime switch changes the generation. The login records must follow in the same transaction,
+	// or a stop between the two writes makes them look like the records of a cleared profile.
 	return catalogError(
 		"save checkpoint",
-		requireBrowserProfileRow(sqlcgen.New(d.DB).UpdateBrowserProfile(ctx, sqlcgen.UpdateBrowserProfileParams{
-			ProfileID:      profile,
-			ID:             id,
-			ExpectedGen:    expected,
-			ProfileGen:     generation,
-			CookieSyncBlob: ciphertext,
-			CookieSyncedAt: sql.NullInt64{
-				Int64: now,
-				Valid: true,
-			},
-			UpdatedAt: now,
-			Runtime:   runtime,
-			ClearTime: int64(0),
-		})),
+		store.ExecuteWrite(ctx, d.DB, func(ctx context.Context, tx *store.WriteTx) error {
+			q := sqlcgen.New(tx)
+			if err := requireBrowserProfileRow(q.UpdateBrowserProfile(ctx, params)); err != nil {
+				return err
+			}
+			return q.MoveBrowserLoginRecords(ctx, sqlcgen.MoveBrowserLoginRecordsParams{
+				ProfileGen: generation, ProfileID: profile, BrowserProfile: id, ExpectedGen: expected,
+			})
+		}),
 	)
 }
 
@@ -141,6 +158,9 @@ func (d *BrowserCatalog) ClearBrowserProfile(
 				ctx,
 				sqlcgen.ClearBrowserVisitsParams{ProfileID: p.ProfileID, BrowserProfile: p.ID},
 			); err != nil {
+				return err
+			}
+			if err := dropBrowserProfileLogins(ctx, q, p.ProfileID, p.ID, now); err != nil {
 				return err
 			}
 			// This marker must survive deletion of the profile itself.

@@ -144,12 +144,6 @@ export const browserQueries = {
       queryKey: keys.profiles(scope),
       queryFn: ({ signal }) => api.profiles(scope, signal),
     }),
-  importSources: (scope: BrowserProfileScope) =>
-    queryOptions({
-      queryKey: keys.importSources(scope),
-      queryFn: ({ signal }) => api.importSources(scope, signal),
-      retry: false,
-    }),
   servers: (scope: BrowserScope) =>
     queryOptions({
       queryKey: keys.servers(scope),
@@ -167,6 +161,14 @@ export const browserQueries = {
       queryKey: keys.login(scope, tab, id),
       queryFn: ({ signal }) => api.getLogin(scope, tab, id, signal),
       enabled: active(scope) && Boolean(tab && id),
+    }),
+  /** A sign-in request, read after an import for it ended. */
+  loginAfterImport: (scope: BrowserScope, tab: string, id: string) =>
+    queryOptions({
+      queryKey: keys.loginAfterImport(scope, tab, id),
+      queryFn: ({ signal }) => api.getLogin(scope, tab, id, signal),
+      enabled: active(scope) && Boolean(tab && id),
+      gcTime: 0,
     }),
   pendingLogins: (scope: BrowserScope, sessionId: string) =>
     queryOptions({

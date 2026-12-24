@@ -15,8 +15,8 @@ interface RuntimeModeLaunch {
 export type RuntimeMode = RuntimeModeAttach | RuntimeModeLaunch;
 
 export interface RuntimeConfigInput {
-  /** `[browser].executable_path`; the Chromium that renders the pages of Browser tabs. */
-  chromium?: { executablePath: string; sandbox: boolean };
+  /** The Chromium that renders the pages of Browser tabs. Without a path, CompozyOS manages it. */
+  chromium?: { executablePath?: string; sandbox: boolean };
   extensionsAllowUnverified?: boolean;
   extensionsGitHubBaseURL?: string;
   host: string;
@@ -93,7 +93,9 @@ export function renderRuntimeConfig(input: RuntimeConfigInput): string {
       ? []
       : [
           "[browser]",
-          `executable_path = ${tomlString(input.chromium.executablePath)}`,
+          ...(input.chromium.executablePath === undefined
+            ? []
+            : [`executable_path = ${tomlString(input.chromium.executablePath)}`]),
           `sandbox = ${input.chromium.sandbox ? "true" : "false"}`,
           "",
         ]),

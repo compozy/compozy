@@ -1,4 +1,5 @@
 import { useAgentIdentityResolverView } from "@/systems/agent/hooks/use-agent-identity-view";
+import { BrowserSignInCard } from "@/systems/browser";
 import { useProfileReadScopeParams } from "@/systems/profiles";
 
 import { useOpenSessionBrowser } from "../hooks/use-open-session-browser";
@@ -49,6 +50,7 @@ export function SessionBrowserNeedsYouBanner({
       items={items}
       readOnly={readOnly}
       appearanceOf={appearanceOf}
+      renderCard={({ tabId }, card) => <BrowserSignInCard scope={scope} tabId={tabId} {...card} />}
       onOpenTab={item => openBrowser(item.tabId)}
       onDecline={decline}
       onDismiss={dismiss}

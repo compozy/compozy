@@ -232,7 +232,7 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 		next.Browser.IdleTabTimeout = time.Minute
 		next.Browser.IdleBrowserTimeout = 2 * time.Minute
 		next.Browser.JournalRetentionDays = 7
-		next.Browser.CookieImportEnabled = true
+		next.Browser.CookieImportEnabled = false
 		if failures := applier.ApplyActiveConfig(t.Context(), &next); len(failures) != 0 {
 			t.Fatalf("ApplyActiveConfig failed: %v", failures)
 		}
@@ -248,7 +248,7 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 			launch.Installer != cfg.Installer || launch.Installer == before.Installer {
 			t.Fatalf("launch settings = %+v", launch)
 		}
-		if got := state.browserConfig(); got.JournalRetentionDays != 7 || !got.CookieImportEnabled {
+		if got := state.browserConfig(); got.JournalRetentionDays != 7 || got.CookieImportEnabled {
 			t.Fatal("the journal or importer retained its startup configuration")
 		}
 	})
@@ -676,7 +676,11 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		if err := client.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 			t.Fatal(err)
 		}
-		desktop := &browserDesktop{sessions: make(map[string]*browserRelaySession)}
+		protected := make(chan bool, 1)
+		desktop := &browserDesktop{
+			sessions:     make(map[string]*browserRelaySession),
+			appConnected: func(_ context.Context, encrypted bool) { protected <- encrypted },
+		}
 		var workers sync.WaitGroup
 		defer func() {
 			if err := errors.Join(client.Close(), desktop.Close()); err != nil {
@@ -687,7 +691,6 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		var revision atomic.Int64
 		revision.Store(1)
 		cfg := browser.DesktopConnection{
-			Capabilities: []string{desktoprelay.CapabilityHookWorkspaces},
 			Policy: func(profile, workspace string) (int64, browser.NavigationHook) {
 				version := revision.Load()
 				if profile == "alpha" && workspace == "team" {
@@ -696,6 +699,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 				return version, browser.NavigationHook{}
 			},
 			OperatorID: "operator", ClientID: "desktop", ProfileID: "alpha", ProductWCID: 17,
+			Capabilities: []string{desktoprelay.CapabilityCookieEncryption, desktoprelay.CapabilityHookWorkspaces},
 			Pending: func(context.Context) ([]browser.PartitionPurge, error) {
 				return []browser.PartitionPurge{
 					{ID: "p1", ProfileID: "alpha", Partition: "persist:pending"},
@@ -728,6 +732,9 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		if !desktop.Connected("alpha", "operator") || !desktop.Connected("alpha", "desktop") ||
 			desktop.Connected("beta", "desktop") {
 			t.Fatal("The relay used the wrong profile.")
+		}
+		if !<-protected {
+			t.Fatal("The daemon lost the cookie protection of the connected app.")
 		}
 		var closing atomic.Bool
 		var writer atomic.Pointer[browser.ActorKind]

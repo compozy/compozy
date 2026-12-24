@@ -27,6 +27,7 @@ type ServiceConfig struct {
 	Installer              *headless.Installer
 	Pool                   *headless.Pool
 	OpenPage               func(context.Context, headless.Profile) (PageDriver, error)
+	OpenIdleJar            func(headless.Profile) (IdleJar, bool)
 	Database               func(context.Context, string) (*workspacedb.DB, error)
 	Guard                  NavGuard
 	Hooks                  []NavigationHook
@@ -55,6 +56,10 @@ type Manager struct {
 	removing         map[string]string
 	tickets          *AttachTickets
 	closed           bool
+	// ending is done at the deadline of Shutdown, or when Shutdown returns. It ends each step that does not
+	// follow its caller.
+	ending context.Context
+	end    context.CancelFunc
 }
 
 type liveTab struct {
@@ -139,6 +144,9 @@ func NewService(options *ServiceConfig) *Manager {
 	if cfg.Installer == nil {
 		cfg.Installer = headless.NewInstaller("", "")
 	}
+	if cfg.OpenIdleJar == nil && cfg.Pool != nil {
+		cfg.OpenIdleJar = openIdleJar(cfg.Pool)
+	}
 	cfg.initRuntime()
 	m := &Manager{
 		cfg:              cfg,
@@ -151,6 +159,7 @@ func NewService(options *ServiceConfig) *Manager {
 		removing:         make(map[string]string),
 		tickets:          NewAttachTickets(),
 	}
+	m.ending, m.end = context.WithCancel(context.Background())
 	m.nextPage.Store(uint64(time.Now().UnixMilli()))
 	m.initLogin()
 	return m
@@ -452,8 +461,9 @@ func (m *Manager) finishRemoval(ctx context.Context, h RemovalHandle, commit boo
 }
 
 func (m *Manager) Sweep(ctx context.Context, now time.Time) error {
-	err := m.sweepPages(ctx, now, nil)
-	if m.cfg.Pool != nil {
+	err := errors.Join(m.sweepPages(ctx, now, nil), m.sweepIdleLogins(ctx))
+	// The end of the daemon stops the sweep of the logins early, and Shutdown repeats it with the same browsers.
+	if m.cfg.Pool != nil && ctx.Err() == nil {
 		err = errors.Join(err, m.cfg.Pool.ReapIdle(now))
 	}
 	return errors.Join(
@@ -462,25 +472,4 @@ func (m *Manager) Sweep(ctx context.Context, now time.Time) error {
 		m.checkpointRuntime(ctx, now),
 		m.pruneJournal(ctx, now),
 	)
-}
-
-func (m *Manager) Shutdown(ctx context.Context) error {
-	m.mu.Lock()
-	m.closed = true
-	for _, t := range m.tabs {
-		if t.opening && t.restore != nil {
-			t.restore.cancel()
-		}
-	}
-	m.mu.Unlock()
-	m.cleanup.Wait()
-	err := errors.Join(
-		m.checkpointRuntime(ctx, time.Now().Add(10*time.Second)),
-		m.closeRuntime(),
-		m.closeMatching(ctx, func(*liveTab) bool { return true }, false),
-	)
-	if m.cfg.Pool != nil {
-		err = errors.Join(err, m.cfg.Pool.Close())
-	}
-	return errors.Join(err, m.cfg.Installer.Close())
 }

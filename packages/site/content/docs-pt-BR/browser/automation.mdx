@@ -262,6 +262,7 @@ A ação pode já ter alterado a página. Confira a aba e o Histórico dela ante
 | `browser_result_too_large`                                                        | Reduza o tamanho do resultado. Para exportar o Histórico, selecione um período menor.                                      |
 | `browser_no_file_chooser`                                                         | Verifique se há um seletor de arquivos ativo na aba atual.                                                                 |
 | `browser_login_request_pending`                                                   | Aguarde a conclusão da solicitação de login em andamento.                                                                  |
+| `browser_login_removal_pending`                                                   | Pare. Peça ao operador que selecione **Tentar de novo** em **Configurações → Navegador**.                                  |
 | `browser_navigation_blocked`                                                      | Interrompa a navegação e informe qual destino foi bloqueado.                                                               |
 | `browser_secret_origin_mismatch`                                                  | Interrompa o preenchimento. Confira a origem de destino e a política do Vault.                                             |
 | `browser_tab_tainted_evaluate_denied`                                             | Interrompa a execução de JavaScript. A aba contém um segredo do Vault.                                                     |
@@ -316,6 +317,7 @@ Confira o campo `outcome` da operação antes de decidir o próximo passo.
 ## Transferência de login e Vault
 
 Chame `compozy__browser_request_login` com `tab_id` e `reason` para solicitar login, MFA ou CAPTCHA. O operador conclui a solicitação em **Precisa de você**. Cada aba aceita uma solicitação pendente. O tempo limite padrão é de 900 segundos. Somente `completed` indica que o operador confirmou a transferência.
+O operador também pode responder com uma [importação do login do Chrome](/docs/browser/chrome-logins#answer-a-sign-in-request). A página então carrega novamente, e o agente recebe o mesmo `completed`. Obtenha um novo snapshot e confira a página. Agentes não podem iniciar uma importação. Em `login_import`, `compozy__browser_status` retorna somente `supported` e `state`.
 
 Para preencher um campo com o Vault, armazene primeiro um segredo de teste em `vault:browser/`. Um operador precisa autorizar a origem do frame de destino no perfil atual do CompozyOS.
 

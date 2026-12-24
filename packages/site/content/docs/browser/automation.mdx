@@ -268,6 +268,7 @@ The page may already reflect the action. Check the tab and its Journal before yo
 | `browser_result_too_large`                                                        | Reduce the result size. For a Journal export, select a shorter time range.                           |
 | `browser_no_file_chooser`                                                         | Check the current tab for an active file chooser.                                                    |
 | `browser_login_request_pending`                                                   | Wait for the existing sign-in request.                                                               |
+| `browser_login_removal_pending`                                                   | Stop. Ask the operator to select **Try again** in **Settings → Browser**.                            |
 | `browser_navigation_blocked`                                                      | Stop navigation and report the denied destination.                                                   |
 | `browser_secret_origin_mismatch`                                                  | Stop the fill. Check the receiving origin and Vault policy.                                          |
 | `browser_tab_tainted_evaluate_denied`                                             | Stop JavaScript evaluation. The tab contains a Vault secret.                                         |
@@ -322,6 +323,9 @@ Check the operation's `outcome` before you decide what to do next.
 Call `compozy__browser_request_login` with `tab_id` and `reason` for sign-in, MFA or CAPTCHA.
 The operator completes the request in **Needs you**. A tab accepts one pending request.
 The default timeout is 900 seconds. Only `completed` indicates that the operator confirmed the handoff.
+The operator can also answer with an [import of the Chrome login](/docs/browser/chrome-logins#answer-a-sign-in-request).
+The page then loads again, and the agent receives the same `completed`. Obtain a new snapshot and check the page.
+Agents cannot start an import. `compozy__browser_status` returns only `supported` and `state` in `login_import`.
 
 For a Vault fill, first store a test secret under `vault:browser/`.
 An operator must authorize the receiving frame's origin in the current CompozyOS profile.

@@ -23,6 +23,7 @@ import {
   type OsAttentionSections,
   type OsTerminalInputAttentionRow,
 } from "../lib/attention-model";
+import { browserLoginNoticeText } from "../lib/browser-login-notice";
 import {
   useTerminalInputOwners,
   type TerminalInputAsk,
@@ -195,9 +196,11 @@ function notificationRow(
         kind: "operator-notice",
         id: item.id,
         sessionId: item.source_id,
+        resource: item.resource,
         reason: item.detail,
         occurredAt: item.occurred_at,
         stale,
+        ...browserLoginNoticeText(item, locale),
       };
     case "automation-job-failure":
     case "automation-trigger-failure":

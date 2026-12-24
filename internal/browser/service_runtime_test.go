@@ -21,7 +21,6 @@ import (
 
 	"github.com/compozy/compozy/internal/browser/browserdata"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
-	"github.com/compozy/compozy/internal/browser/importer"
 	"github.com/compozy/compozy/internal/browser/wire"
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/store"
@@ -146,6 +145,13 @@ func (p *runtimeTestPage) ImportCookies(_ context.Context, c []Cookie) (CookieIm
 	}
 	p.cookies = c
 	return CookieImportReport{ImportedCount: len(c)}, nil
+}
+func (p *runtimeTestPage) ReplaceCookies(_ context.Context, c []Cookie, _ []string) error {
+	if p.reject {
+		return errors.New("cannot import cookies")
+	}
+	p.cookies = c
+	return nil
 }
 
 type runtimeTestDesktop struct {
@@ -3578,6 +3584,7 @@ func TestServiceRuntime(t *testing.T) {
 			{"page_position", []string{"page_position"}}, {"certificate_trust", []string{"certificate_trust"}},
 			{"input_lease,page_dialogs,http_auth,hook_workspaces", []string{"input_lease", "page_dialogs", "http_auth", "hook_workspaces"}},
 			{"input_activity, dependent_window, input_activity, unknown", []string{"input_activity", "dependent_window"}},
+			{"audio_state,cookie-encryption", []string{"audio_state", "cookie-encryption"}},
 		} {
 			req := ctx
 			if tc.header != "" {
@@ -3586,8 +3593,20 @@ func TestServiceRuntime(t *testing.T) {
 			value, err := m.relayTicket(req, a, raw)
 			requireOK(t, err)
 			result := value.(RelayTicketResult)
-			want := []string{"input_activity", dependentWindow, "page_open", "gesture", "audio_state",
-				"input_lease", "page_dialogs", "http_auth", "hook_workspaces", "page_position", "certificate_trust"}
+			want := []string{
+				"input_activity",
+				dependentWindow,
+				"page_open",
+				"gesture",
+				"audio_state",
+				"cookie-encryption",
+				"input_lease",
+				"page_dialogs",
+				"http_auth",
+				"hook_workspaces",
+				"page_position",
+				"certificate_trust",
+			}
 			if tc.header == "" {
 				want = nil
 			}
@@ -3734,81 +3753,6 @@ func TestServiceRuntime(t *testing.T) {
 	})
 }
 
-type runtimeTestExport struct{ accepted int }
-
-func (e *runtimeTestExport) ListSources(context.Context) ([]importer.Source, error) {
-	return []importer.Source{
-		{ID: "sample", Status: importer.Ready, Profiles: []importer.SourceProfile{{ID: "one"}}},
-	}, nil
-}
-func (e *runtimeTestExport) Entries(context.Context, string, string) ([]importer.Entry, error) {
-	return []importer.Entry{{ID: "a", Host: "example.org"}}, nil
-}
-func (e *runtimeTestExport) AcceptSelection(_ context.Context, _ importer.Destination, entries []importer.Entry) error {
-	e.accepted += len(entries)
-	return nil
-}
-
-func TestRuntimeImportSelection(t *testing.T) {
-	t.Parallel()
-	t.Run("Should reject discovery and consent when the export adapter cannot import cookies", func(t *testing.T) {
-		t.Parallel()
-		m, a, _, _ := runtimeService(t)
-		ctx := t.Context()
-		enabled := false
-		m.cfg.Runtime.Importer = importer.New(&runtimeTestExport{}, nil, func() bool { return enabled })
-		_, err := m.ListImportSources(ctx, a)
-		requireCode(t, err, ErrorCodeCookieImportDisabled)
-		enabled = true
-		_, err = m.ListImportSources(ctx, a)
-		requireCode(t, err, ErrorCodeImportUnavailable)
-		raw := []byte(`{"source":"sample","source_profile":"one","confirm":true}`)
-		_, err = m.executeRuntime(ctx, a, opProfileImport, profileDefault, raw)
-		requireCode(t, err, ErrorCodeImportUnavailable)
-		if HTTPStatus(ErrorCodeImportUnavailable) != 503 {
-			t.Fatal("Cookie import must report service unavailability.")
-		}
-	})
-	t.Run("Should require admin authority and explicit consent for a single metadata batch", func(t *testing.T) {
-		t.Parallel()
-		m, a, _, _ := runtimeService(t)
-		ctx := t.Context()
-		export := &runtimeTestExport{}
-		m.cfg.Runtime.Importer = importer.New(export, export, func() bool { return true })
-		m.cfg.Runtime.Remote = func(context.Context) bool { return true }
-		a.IsOperator = false
-		raw := []byte(`{"source":"sample","source_profile":"one","confirm":true}`)
-		_, err := m.executeRuntime(ctx, a, opProfileImport, profileDefault, raw)
-		requireCode(t, err, ErrorCodeRemoteScopeDenied)
-		a.IsOperator = true
-		_, err = m.executeRuntime(ctx, a, opCookieBatch, profileDefault, raw)
-		requireCode(t, err, ErrorCodeInvalidRequest)
-		for i, op := range []string{opCookieBatch, opProfileImport} {
-			consent, err := m.executeRuntime(ctx, a, opProfileImport, profileDefault, raw)
-			requireOK(t, err)
-			receipt, ok := consent.(map[string]string)
-			if !ok || receipt[fieldImportConsentID] == "" || len(receipt) != 2 || export.accepted != i {
-				t.Fatal("The consent response must contain only the ID and expiration.")
-			}
-			_, err = time.Parse(time.RFC3339Nano, receipt["expires_at"])
-			requireOK(t, err)
-			batch := []byte(`{"source":"sample","source_profile":"one","import_consent_id":"` +
-				receipt[fieldImportConsentID] + `"}`)
-			completed, err := m.executeRuntime(ctx, a, op, profileDefault, batch)
-			requireOK(t, err)
-			report, ok := completed.(importer.Result)
-			if !ok || report.ImportedCount != 1 || report.SkippedCount != 0 || report.SkippedHosts == nil {
-				t.Fatalf("import summary = %+v", report)
-			}
-			_, err = m.executeRuntime(ctx, a, op, profileDefault, batch)
-			requireCode(t, err, ErrorCodeInvalidRequest)
-			if export.accepted != i+1 {
-				t.Fatal("The export adapter did not accept exactly one entry per consent.")
-			}
-		}
-	})
-}
-
 func requireCheckpointFailure(t *testing.T, journal *serviceJournal, tab *TabSnapshot) {
 	t.Helper()
 	if len(journal.operations) != 2 {
@@ -3867,7 +3811,13 @@ func openDesktopDuringStop(ctx context.Context, t *testing.T, old *liveTab) <-ch
 	waiting := make(chan struct{})
 	signal := sync.OnceFunc(func() { close(waiting) })
 	// Database reads can also consult Done. Only signal after lease registration.
+	// The open reads the database again while it holds the lease, so Done takes the lock only until the signal.
 	call := &wakeWaitContext{Context: ctx, joined: func() {
+		select {
+		case <-waiting:
+			return
+		default:
+		}
 		old.lease.mu.Lock()
 		defer old.lease.mu.Unlock()
 		if old.lease.runtimeChanged != nil {
