@@ -82,6 +82,8 @@ Incognito tabs close at the idle limit.
 
 Omit `browser_profile` and `runtime` in `compozy__browser_open` for the usual account.
 Agent opens run headless, even with `reveal: true`.
+The HTTP User-Agent and `navigator.userAgent` report the running Chromium version.
+Client hints identify Chromium and the host platform. Browser leaves `navigator.webdriver` unchanged.
 The same rule applies to new opens by extensions, apps and the system.
 
 - With the local desktop app connected or running `default`, the first such persistent open creates **Agents** (`compozy_agents`).

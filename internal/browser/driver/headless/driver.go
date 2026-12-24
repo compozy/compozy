@@ -18,6 +18,8 @@ const (
 )
 
 type Driver struct {
+	identity                map[string]any
+	pages                   map[string]bool
 	control                 *cdp.Session
 	proc                    *process
 	target, root, contextID string
@@ -87,6 +89,9 @@ func openDriver(ctx context.Context, p *process, ephemeral bool) (_ *Driver, err
 	if err != nil {
 		return nil, err
 	}
+	if err := d.configureIdentity(boot); err != nil {
+		return nil, err
+	}
 	// The process observer has already matched the paused page. Subscribe
 	// only when the driver can drain the pipe.
 	events, err := p.client.SubscribeEvents(life)
@@ -152,11 +157,18 @@ func (d *Driver) route(e cdp.Event) bool {
 		}
 		if e.Method == targetAttachedEvent {
 			d.sessions[a.Session] = a.Target.ID
+			if a.Target.Type == "page" || a.Target.Type == "iframe" {
+				if d.pages == nil {
+					d.pages = make(map[string]bool)
+				}
+				d.pages[a.Session] = true
+			}
 		} else {
 			if a.Session == d.root {
 				return false
 			}
 			delete(d.sessions, a.Session)
+			delete(d.pages, a.Session)
 		}
 	}
 	if !owned {
@@ -235,6 +247,12 @@ func (d *Driver) Call(ctx context.Context, id string, epoch uint64, method strin
 	session, err := d.session(id)
 	if err != nil {
 		return err
+	}
+	// A popup can send its first request before the resume reply arrives.
+	if method == resumeDebugger && d.pageSession(session) {
+		if err := d.control.Call(ctx, session, 0, overrideUserAgent, d.identity, nil); err != nil {
+			return err
+		}
 	}
 	return d.control.Call(ctx, session, epoch, method, params, result)
 }

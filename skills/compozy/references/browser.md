@@ -156,6 +156,8 @@ User setting `browser.render_density` accepts 1 or 2 (default). It applies at th
 At 100% zoom, the stream uses up to 16,777,216 pixels. Check `stream.backlogged` for a viewer that lacks credit.
 
 ## Native input and dialogs
+The User-Agent header and `navigator.userAgent` report the Chromium version. Client hints identify Chromium.
+Browser preserves automation signals such as `navigator.webdriver`.
 
 A native action waits for a two-second pause in operator input outside the page.
 For `browser_operator_typing`, retry only if `retryable` is true. Inspect the page after any possible effect.
