@@ -342,6 +342,7 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 	t.info.NavigationID++
 	if n := attemptFor(ctx); n != nil {
 		n.revision = t.info.NavigationID
+		n.previousLoader = t.nav.loader
 	}
 	t.nav.documentRequest = ""
 	t.info.Loading = true
@@ -355,7 +356,7 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 }
 
 func (t *liveTab) startFrameLocked() {
-	if !t.nav.awaitingStart {
+	if !t.nav.awaitingStart && t.pendingNavigationLocked() == nil {
 		t.nav.certificates.challenge = nil
 		t.nav.retrySince = time.Time{}
 		t.info.NavigationID++
@@ -443,11 +444,7 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 	switch e.Method {
 	case cdpPageFrameNavigated:
 		if p.Frame.ParentID == "" {
-			t.settleLocked(p.Frame.LoaderID, false)
-			t.commitStreamLocked(p)
-			if p.Type == cacheRestore {
-				t.info.Loading = false
-			}
+			t.commitNavigationLocked(p)
 			t.pageContext = 0
 			t.iconVersion++
 			t.info.FaviconURL = ""

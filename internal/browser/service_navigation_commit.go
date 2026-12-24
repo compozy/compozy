@@ -15,13 +15,17 @@ var errReplacedNavigation = errors.New("navigation superseded")
 
 // The reader reserves the command before it enters either queue.
 type navigationAttempt struct {
-	cancel     context.CancelCauseFunc
-	revision   uint64
-	loader     string
-	historyURL string
-	done       chan struct{}
-	committed  bool
-	aborted    bool
+	cancel         context.CancelCauseFunc
+	revision       uint64
+	loader         string
+	previousLoader string
+	awaitLoader    bool
+	earlyCommit    string
+	earlyStopped   bool
+	historyURL     string
+	done           chan struct{}
+	committed      bool
+	aborted        bool
 }
 
 func (t *liveTab) reserveNavigation(ctx context.Context, a Actor, stream bool) (context.Context, error) {
@@ -139,9 +143,57 @@ func (t *liveTab) currentNavigation() NavigateResult {
 	return NavigateResult{TabID: t.id, Title: t.info.Title, URL: t.info.URL, HTTPStatus: t.status}
 }
 
-func (t *liveTab) settleLocked(loader string, aborted bool) {
+func (t *liveTab) pendingNavigationLocked() *navigationAttempt {
 	n := t.nav.attempt
 	if n == nil || n.revision == 0 || n.revision != t.info.NavigationID || n.aborted || n.committed {
+		return nil
+	}
+	return n
+}
+
+// Every real commit changes the visible document. Only the matching loader
+// completes the command that owns the mutation queue.
+func (t *liveTab) commitNavigationLocked(p pageEvent) {
+	t.commitStreamLocked(p)
+	loader := p.Frame.LoaderID
+	if n := t.pendingNavigationLocked(); n != nil {
+		if loader != "" && (loader == n.previousLoader || n.loader != "" && loader != n.loader) {
+			return
+		}
+		// Page.navigate can reply after the commit, without a network event.
+		if n.awaitLoader && n.loader == "" && loader != "" {
+			n.earlyCommit = loader
+			n.earlyStopped = false
+			return
+		}
+	}
+	t.acceptCommitLocked(loader, p.Type == cacheRestore)
+}
+
+func (t *liveTab) acceptCommitLocked(loader string, stopped bool) {
+	t.settleLocked(loader, false)
+	t.nav.loader = loader
+	t.nav.committedID = t.info.NavigationID
+	t.nav.awaitingStart = false
+	if stopped {
+		t.info.Loading = false
+	}
+}
+
+// A stop has no loader ID. The previous page can finish while the next
+// document still waits for its first byte.
+func (t *liveTab) pendingFrameStopLocked() bool {
+	n := t.pendingNavigationLocked()
+	if n == nil {
+		return false
+	}
+	n.earlyStopped = n.earlyCommit != ""
+	return true
+}
+
+func (t *liveTab) settleLocked(loader string, aborted bool) {
+	n := t.pendingNavigationLocked()
+	if n == nil {
 		return
 	}
 	if n.loader != "" && loader != "" && n.loader != loader {
@@ -165,6 +217,11 @@ func (t *liveTab) waitCommit(ctx context.Context, loader string) error {
 	}
 	if loader != "" {
 		n.loader = loader
+		if n.earlyCommit == loader && t.pendingNavigationLocked() == n {
+			t.acceptCommitLocked(loader, n.earlyStopped)
+			defer t.finishUnpainted()
+			defer t.notifyNavigation()
+		}
 	}
 	t.mu.Unlock()
 	select {
@@ -184,6 +241,11 @@ func (t *liveTab) navigateURL(ctx context.Context, epoch uint64, url string) err
 			return nil
 		}
 		return err
+	}
+	if n := attemptFor(ctx); n != nil {
+		t.mu.Lock()
+		n.awaitLoader = true
+		t.mu.Unlock()
 	}
 	var reply struct {
 		LoaderID, ErrorText string
