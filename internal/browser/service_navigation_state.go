@@ -107,7 +107,7 @@ func (t *liveTab) notifyNavigation() {
 	next := navigationState{
 		waiting:  t.info.WaitingForServer,
 		document: t.nav.document, id: t.info.NavigationID, url: t.info.URL, title: t.info.Title,
-		loading: t.info.Loading, back: t.info.CanGoBack, forward: t.info.CanGoForward,
+		loading: t.info.Loading, back: t.canGoBackLocked(), forward: t.info.CanGoForward,
 		failure: t.info.LoadError,
 	}
 	committed := next.document != t.nav.published.document

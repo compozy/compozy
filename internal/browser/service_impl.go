@@ -227,6 +227,7 @@ func (t *liveTab) restoreStateLocked() (TabSnapshot, bool) {
 
 func (t *liveTab) snapshotLocked() TabSnapshot {
 	out := t.info
+	out.CanGoBack = t.canGoBackLocked()
 	if out.LoadError != nil {
 		out.URL = t.values.Scrub(out.URL)
 	}

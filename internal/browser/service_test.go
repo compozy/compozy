@@ -5306,6 +5306,62 @@ func TestBrowserCertificateEvents(t *testing.T) {
 			t.Fatal("unsafe or missing challenge")
 		}
 	})
+	t.Run("Should offer Back only while a blocked link hides the first page", func(t *testing.T) {
+		t.Parallel()
+		const source = "https://example.org/source"
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+			switch method {
+			case getHistory:
+				const history = `{"currentIndex":0,"entries":[{"id":5,"url":"https://example.org/source"}]}`
+				return json.Unmarshal([]byte(history), out)
+			case "Page.stopLoading", cdpFailRequest:
+				return nil
+			}
+			return invalidAction()
+		}}
+		tab := testInputStream(t, AttachOperate, page).tab
+		tab.media.mainFrameID = "main"
+		tab.info.URL = source
+		tab.refreshHistory(t.Context(), 0)
+		cfg := &ServiceConfig{
+			PreNavigate: func(context.Context, NavigationRequest, bool) error { return navigationBlocked() },
+		}
+		block := func() {
+			t.Helper()
+			req := pageEvent{ResourceType: resourceDocument, FrameID: "main"}
+			req.Request.URL = "https://example.org/blocked"
+			requireOK(t, tab.continueRequest(t.Context(), cfg, "", req))
+			if !tab.snapshotForViewer(true).CanGoBack || !tab.nav.published.back {
+				t.Fatal("The blocked link hid Back on the first page.")
+			}
+		}
+		checkSource := func() {
+			t.Helper()
+			view := tab.snapshot()
+			if view.CanGoBack || tab.nav.published.back || view.LoadError != nil || view.URL != source {
+				t.Fatalf("Unexpected first page state: %+v", view)
+			}
+		}
+		checkSource()
+		block()
+		got, err := tab.navigate(t.Context(), 1, NavigateRequest{Direction: "back"}, NavGuard{})
+		requireOK(t, err)
+		if got.URL != source || got.LoadError != "" {
+			t.Fatalf("Back left the source page: %+v", got)
+		}
+		checkSource()
+		block()
+		_, err = tab.beginNavigation(t.Context())
+		requireOK(t, err)
+		checkSource()
+		block()
+		var commit pageEvent
+		commit.Frame.ID, commit.Frame.URL = "main", "https://example.org/next"
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+		if view := tab.snapshot(); view.CanGoBack || tab.nav.published.back || view.LoadError != nil {
+			t.Fatalf("The commit kept the blocked link: %+v", view)
+		}
+	})
 	t.Run("Should dismiss a blocked link when Chromium kept the source entry", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -5350,6 +5406,7 @@ func TestBrowserCertificateEvents(t *testing.T) {
 		t.Parallel()
 		tab := &liveTab{values: &RedactedValues{}, driver: &servicePage{}, control: NewSessionControl(fenceDriver{})}
 		tab.media.mainFrameID = "main"
+		tab.info.URL = "https://example.org/main"
 		cfg := &ServiceConfig{
 			PreNavigate: func(context.Context, NavigationRequest, bool) error { return navigationBlocked() },
 		}
@@ -5360,6 +5417,9 @@ func TestBrowserCertificateEvents(t *testing.T) {
 		}
 		if f := tab.snapshot().LoadError; f == nil || f.Code != loadBlocked || f.URL != "https://example.org/main" {
 			t.Fatal(f)
+		}
+		if tab.snapshot().CanGoBack || tab.nav.published.back {
+			t.Fatal("The blocked first address has no source page.")
 		}
 	})
 }

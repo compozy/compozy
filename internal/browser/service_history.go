@@ -17,6 +17,18 @@ type historyTarget struct {
 	dismissed bool
 }
 
+// Back can dismiss a blocked link even when the source is the first entry.
+// Keep that action separate from the saved history of the tab.
+func (t *liveTab) canGoBackLocked() bool {
+	if t.info.CanGoBack {
+		return true
+	}
+	h := &t.nav.history
+	return t.info.LoadError != nil && t.info.LoadError.Code == loadBlocked &&
+		t.info.URL != "" && t.info.URL != blankURL && t.info.URL != t.nav.retryURL &&
+		h.restoring == nil && h.live.current(t.info.URL)
+}
+
 func (t *liveTab) historyEntry(
 	ctx context.Context,
 	epoch uint64,
