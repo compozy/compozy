@@ -586,7 +586,9 @@ test.describe("A page that the app hosts", () => {
 
   // Q-3. An agent can type in a page of the app only while the page has the keyboard, because
   // Chromium sends the keys of the debugger to the frame that has the focus in the window. This
-  // test uses no lease of the app. It proves that Chromium permits one.
+  // test uses the keyboard loan of the shell, because the shell takes the focus from an inert page
+  // without one. It does not use the lease of the app (`InputLeases`). It proves that Chromium
+  // permits one.
   test("gives the keyboard to a page for the agent and returns it with each key of the operator", async ({
     launchDesktop,
   }, testInfo) => {
@@ -623,15 +625,13 @@ test.describe("A page that the app hosts", () => {
           }
           return performance.now() - start;
         };
-        const give = async () => {
-          await shell.executeJavaScript(`{
-            window.operatorField = document.activeElement;
-            document.querySelector('[data-browser-guest="${tab}"] webview').focus();
-          }`);
+        // The shell remembers the element that has the focus now, and returns the keyboard to it.
+        const give = () => {
+          shell.send("browser:keyboard", { tab_id: tab, page: true });
           return keysGoTo("page");
         };
-        const giveBack = async () => {
-          await shell.executeJavaScript("window.operatorField.focus()");
+        const giveBack = () => {
+          shell.send("browser:keyboard", { tab_id: tab, page: false });
           return keysGoTo("shell");
         };
         const command = (method: string, params: object) =>
