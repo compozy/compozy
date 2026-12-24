@@ -18,6 +18,29 @@ export function useSharedValue<T>(value: T): T {
   return next;
 }
 
+function sameEntries(
+  held: ReadonlyMap<unknown, unknown> | ReadonlySet<unknown>,
+  next: ReadonlyMap<unknown, unknown> | ReadonlySet<unknown>
+): boolean {
+  if (held.size !== next.size) return false;
+  if (held instanceof Map && next instanceof Map) {
+    return [...next].every(
+      ([key, value]) => held.has(key) && replaceEqualDeep(held.get(key), value) === held.get(key)
+    );
+  }
+  return [...next.keys()].every(key => held.has(key));
+}
+
+/** `useSharedValue` for a Map or Set of plain data, which reaches every row through context. */
+export function useSharedEntries<
+  T extends ReadonlyMap<unknown, unknown> | ReadonlySet<unknown> | undefined,
+>(value: T): T {
+  const [shared, setShared] = useState(value);
+  const next = shared && value && sameEntries(shared, value) ? shared : value;
+  if (next !== shared) setShared(next);
+  return next;
+}
+
 function createHandlerRelay() {
   let handlers: ReadonlyMap<string, unknown> = new Map();
   let held: object | undefined;

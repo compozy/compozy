@@ -16,6 +16,7 @@ import {
   useStatusLaneMoveFocus,
   type BoardStatusLaneLabelMoves,
 } from "../../hooks/use-board-status-lane-label-moves";
+import { useSharedEntries } from "../../hooks/use-session-list-row-wiring";
 import { useSessionSidebarState } from "../../hooks/use-session-sidebar-state";
 import { useSessionsBoardStatusLabelLanes } from "../../hooks/use-sessions-board-status-label-lanes";
 import { useSessionsBoardStatusLane } from "../../hooks/use-together-board-columns";
@@ -219,7 +220,9 @@ function SessionsBoardStatusLabelLaneRow({
   const partial = (unavailableSpecs.size > 0 || boardPartial) && displayCount !== undefined;
   const ariaLabel = formatBoardStatusLaneAriaLabel(lane, displayCount, partial, locale);
   const testId = `sessions-board-label-lane-${lane.testIdSuffix}`;
-  const mergedComputerMap = mergeLaneComputerMap(parentComputerMap, computerBySessionId);
+  const mergedComputerMap = useSharedEntries(
+    mergeLaneComputerMap(parentComputerMap, computerBySessionId)
+  );
   const allLaneSessions = activeColumns.flatMap(col => col.sessions);
   const shownIds = computeStatusLaneShownIds({
     collapsed,

@@ -9,6 +9,7 @@ import { SessionLabelGroupsContext } from "../../contexts/session-label-groups-c
 import { SessionMenuOpenContext } from "../../contexts/session-menu-open-context-value";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
+import { useSharedEntries, useStableHandlers } from "../../hooks/use-session-list-row-wiring";
 import { useSessionBoardColumnFolds } from "../../hooks/use-session-window-view-state";
 import type { SessionsBoardView as SessionsBoardModel } from "../../hooks/use-sessions-board";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
@@ -236,7 +237,13 @@ function SessionsBoardLabelSwimlanesHost({
  * columns. Placement is the daemon's (`board_column`); there is no drag and drop.
  * This container binds the live cards and lanes to `SessionsBoardView`.
  */
-export function SessionsBoard(props: SessionsBoardProps) {
+export function SessionsBoard({ actions, onOpen, ...rest }: SessionsBoardProps) {
+  // Every card holds these, and their owners rebuild them on each catalog read. One identity while
+  // nothing changed lets the memoized cards sleep through the read.
+  const handlers = useStableHandlers({ onOpen });
+  const props = { ...rest, actions: useStableHandlers(actions), onOpen: handlers.onOpen };
+  const writableComputers = useSharedEntries(props.board.writableComputers);
+  const computerBySessionId = useSharedEntries(props.board.computerBySessionId);
   const folds = useSessionBoardColumnFolds();
   // A card's menu opens a rolled-up item's child session in the drawer, like a card click.
   const openTarget = (session: SessionListTarget) => props.onOpen(session as SessionBoardPayload);
@@ -284,8 +291,8 @@ export function SessionsBoard(props: SessionsBoardProps) {
 
   return (
     <SessionLabelGroupsContext value={labelGroupsLookup}>
-      <SessionWritableComputersContext value={props.board.writableComputers}>
-        <SessionListComputerContext value={props.board.computerBySessionId}>
+      <SessionWritableComputersContext value={writableComputers}>
+        <SessionListComputerContext value={computerBySessionId}>
           <SessionMenuOpenContext value={openTarget}>
             <SessionBoardCardSlot value={SessionBoardCard}>
               <SessionCatalogMetadataProvider sessions={boardSessions}>

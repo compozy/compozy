@@ -17,6 +17,8 @@ vi.mock("@/lib/user-feedback", () => ({ notifyUser: mockNotifyUser }));
 // Invariant: Only validated non-empty drafts survive browser rehydration; session-scoped operations
 // never affect another session; Goal feedback remains coherent; and a first prompt typed before its
 // session existed is delivered at most once and never persisted or destroyed by a refusal.
+// Typing reaches storage once per pause, and a hide or a discard writes at once, so a normal exit
+// loses no text and a sent draft never returns; another window's write never replaces newer text.
 // Boundary IN: Session-local drafts, first-prompt handoff (store transitions + `sendFirstPrompt`),
 // and Goal feedback transitions.
 // Boundary OUT: React subscriptions and prompt transport, owned by their consumer suites.
@@ -50,6 +52,7 @@ describe("session store", () => {
       },
     });
 
+    window.dispatchEvent(new Event("pagehide"));
     expect(JSON.parse(window.localStorage.getItem(SESSION_DRAFTS_STORAGE_KEY) ?? "{}")).toEqual({
       drafts: { "session-persisted": "Revisão 😊 antes   do lançamento" },
       version: 1,
@@ -81,6 +84,82 @@ describe("session store", () => {
     });
     expect(sessionStore.getSnapshot().context.firstPrompts.unsafe).toBeUndefined();
     expect(sessionStore.getSnapshot().context.goalFeedback.unsafe).toBeUndefined();
+  });
+
+  describe("draft writes", () => {
+    const type = (sessionId: string, text: string) =>
+      sessionStore.trigger.composerDraftChanged({ sessionId, text });
+    const storedDrafts = () =>
+      JSON.parse(window.localStorage.getItem(SESSION_DRAFTS_STORAGE_KEY) ?? '{"drafts":{}}').drafts;
+    const writeFromAnotherWindow = (drafts: Record<string, string>) => {
+      const newValue = JSON.stringify({ drafts, version: 1 });
+      window.localStorage.setItem(SESSION_DRAFTS_STORAGE_KEY, newValue);
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: SESSION_DRAFTS_STORAGE_KEY, newValue })
+      );
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      sessionStore.trigger.allDraftsDiscarded();
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    });
+
+    it("Should leave storage alone during a burst of typing and write after the pause", () => {
+      for (const text of ["f", "fi", "fix", "fix ", "fix it"]) {
+        type("session-a", text);
+        vi.advanceTimersByTime(100);
+        expect(storedDrafts()).toEqual({});
+      }
+
+      vi.advanceTimersByTime(300);
+      expect(storedDrafts()).toEqual({ "session-a": "fix it" });
+    });
+
+    it.each([
+      { exit: "a page hide", leave: () => window.dispatchEvent(new Event("pagehide")) },
+      {
+        exit: "a hidden document",
+        leave: () => {
+          vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+          document.dispatchEvent(new Event("visibilitychange"));
+        },
+      },
+    ])("Should write waiting text at once on $exit", ({ leave }) => {
+      type("session-a", "unsent words");
+      leave();
+      expect(storedDrafts()).toEqual({ "session-a": "unsent words" });
+    });
+
+    it("Should remove a discarded draft from storage at once and keep other waiting text", () => {
+      type("session-a", "sent message");
+      vi.advanceTimersByTime(300);
+      type("session-b", "still typing");
+      sessionStore.trigger.composerDraftDiscarded({ sessionId: "session-a" });
+      expect(storedDrafts()).toEqual({ "session-b": "still typing" });
+    });
+
+    it("Should keep newer local text over another window's write and still take its other drafts", () => {
+      type("session-a", "old text");
+      vi.advanceTimersByTime(300);
+      type("session-a", "newer text");
+      writeFromAnotherWindow({ "session-a": "old text", "session-b": "from the other window" });
+
+      const merged = { "session-a": "newer text", "session-b": "from the other window" };
+      expect(sessionStore.getSnapshot().context.drafts).toEqual(merged);
+      vi.advanceTimersByTime(300);
+      expect(storedDrafts()).toEqual(merged);
+
+      // Nothing waits here any more, so the other window's next write wins.
+      writeFromAnotherWindow({ "session-b": "from the other window" });
+      expect(sessionStore.getSnapshot().context.drafts).toEqual({
+        "session-b": "from the other window",
+      });
+    });
   });
 
   it("removes an empty composer draft and reports discard availability", () => {

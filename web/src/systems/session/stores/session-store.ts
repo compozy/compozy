@@ -84,17 +84,20 @@ function readPersistedDrafts(): Record<string, string> {
   }
 }
 
-function writePersistedDrafts(drafts: Record<string, string>): void {
-  if (typeof window === "undefined") return;
+/** Returns whether storage now holds `drafts`. */
+function writePersistedDrafts(drafts: Record<string, string>): boolean {
+  if (typeof window === "undefined") return true;
   try {
     if (Object.keys(drafts).length === 0) {
       window.localStorage.removeItem(SESSION_DRAFTS_STORAGE_KEY);
-      return;
+      return true;
     }
     const envelope: SessionDraftStorageEnvelope = { drafts, version: 1 };
     window.localStorage.setItem(SESSION_DRAFTS_STORAGE_KEY, JSON.stringify(envelope));
+    return true;
   } catch (error) {
     console.error("Failed to persist session drafts", error);
+    return false;
   }
 }
 
@@ -295,20 +298,67 @@ export const sessionStore = createStore({
   },
 });
 
+/** A write serializes every stored draft, so typing waits for this pause before it pays for one. */
+const DRAFT_WRITE_DELAY_MS = 300;
+
 let observedDrafts = sessionStore.getSnapshot().context.drafts;
+let draftWriteTimer: ReturnType<typeof setTimeout> | undefined;
+/** Sessions whose draft changed here and is not in storage yet. */
+const unwrittenDrafts = new Set<string>();
+
+function flushDraftWrite(): void {
+  clearTimeout(draftWriteTimer);
+  draftWriteTimer = undefined;
+  if (unwrittenDrafts.size === 0) return;
+  // A refused write stays pending, so another window's drafts never replace its text.
+  if (writePersistedDrafts(observedDrafts)) unwrittenDrafts.clear();
+}
+
+/** Another window's drafts, with the text this window has not written yet kept on top. */
+function withUnwrittenDrafts(persisted: Record<string, string>): Record<string, string> {
+  const drafts = { ...persisted };
+  for (const sessionId of unwrittenDrafts) {
+    const text = observedDrafts[sessionId];
+    if (text === undefined) delete drafts[sessionId];
+    else drafts[sessionId] = text;
+  }
+  return drafts;
+}
+
 sessionStore.subscribe(snapshot => {
-  if (snapshot.context.drafts === observedDrafts) return;
-  observedDrafts = snapshot.context.drafts;
-  writePersistedDrafts(observedDrafts);
+  const { drafts } = snapshot.context;
+  if (drafts === observedDrafts) return;
+  const previous = observedDrafts;
+  observedDrafts = drafts;
+  let discarded = false;
+  for (const sessionId of Object.keys(previous)) {
+    if (sessionId in drafts) continue;
+    unwrittenDrafts.add(sessionId);
+    discarded = true;
+  }
+  for (const [sessionId, text] of Object.entries(drafts)) {
+    if (previous[sessionId] !== text) unwrittenDrafts.add(sessionId);
+  }
+  // A sent or discarded draft must not come back after a reload.
+  if (discarded) {
+    flushDraftWrite();
+    return;
+  }
+  clearTimeout(draftWriteTimer);
+  draftWriteTimer = setTimeout(flushDraftWrite, DRAFT_WRITE_DELAY_MS);
 });
 
 if (typeof window !== "undefined") {
   window.addEventListener("storage", event => {
-    if (event.key === SESSION_DRAFTS_STORAGE_KEY) {
-      sessionStore.trigger.persistedDraftsHydrated({
-        drafts: draftsFromStorageValue(event.newValue),
-      });
-    }
+    if (event.key !== SESSION_DRAFTS_STORAGE_KEY) return;
+    const drafts = withUnwrittenDrafts(draftsFromStorageValue(event.newValue));
+    // Storage already holds what the other window wrote: observing it here schedules no write.
+    observedDrafts = drafts;
+    sessionStore.trigger.persistedDraftsHydrated({ drafts });
+  });
+  window.addEventListener("pagehide", flushDraftWrite);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushDraftWrite();
   });
 }
 
