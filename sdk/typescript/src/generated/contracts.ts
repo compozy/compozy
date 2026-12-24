@@ -1266,6 +1266,22 @@ export interface BrowserCloseParams {
   tab_id?: string;
 }
 
+export interface StreamStats {
+  viewers: number;
+  density: number;
+  width: number;
+  height: number;
+  fps: number;
+  max_fps: number;
+  frames_sent: number;
+  frames_dropped: number;
+  screenshots: number;
+  capture_p95_ms: number;
+  send_p95_ms: number;
+  input_p95_ms: number;
+  backlogged: boolean;
+}
+
 export interface TabGroup {
   key: string;
   label: string;
@@ -1333,6 +1349,7 @@ export interface Dialog {
 }
 
 export interface BrowserTabSnapshot {
+  stream?: StreamStats;
   attach_cause?: string;
   home_session_id: string;
   group: TabGroup;

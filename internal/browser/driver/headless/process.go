@@ -120,6 +120,9 @@ func (cfg Config) launch(ctx context.Context, path, dir string, disableSandbox b
 		"--remote-debugging-pipe", "--user-data-dir=" + dir, "--no-first-run",
 		"--disable-background-networking", "--disable-default-apps", "--no-startup-window",
 	}
+	if cfg.RenderDensity > 0 {
+		args = append(args, "--force-device-scale-factor="+strconv.Itoa(cfg.RenderDensity))
+	}
 	if disableSandbox {
 		args = append(args, "--no-sandbox")
 	}

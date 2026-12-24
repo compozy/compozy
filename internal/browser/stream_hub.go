@@ -31,6 +31,7 @@ type StreamHub struct {
 }
 
 type Viewer struct {
+	stream   *Stream
 	hub      *StreamHub
 	actor    Actor
 	mode     string
