@@ -1132,6 +1132,19 @@ describe("a page with a saved position", () => {
     expect(f.guest.loadURL).not.toHaveBeenCalled();
   });
 
+  it("restores the scroll position of the saved entry once", async () => {
+    const f = await restored();
+    const { executeJavaScript } = f.guest.mainFrame;
+    f.guest.emit("did-navigate");
+    expect(executeJavaScript).not.toHaveBeenCalled();
+    f.guest.emit("dom-ready");
+    f.guest.emit("dom-ready");
+    // A redirect to a sign-in page keeps the top of that page.
+    expect(executeJavaScript).toHaveBeenCalledExactlyOnceWith(
+      `location.href === "${site}/order" && scrollTo({"left":0,"top":800,"behavior":"instant"})`
+    );
+  });
+
   it("stops the load of a server that does not answer", async () => {
     const f = await restored();
     f.call("Page.stopLoading");
