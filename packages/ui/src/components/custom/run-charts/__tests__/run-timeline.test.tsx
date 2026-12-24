@@ -1,7 +1,8 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { RunCurve } from "../run-curve";
 import { RunTimeline, type RunTimelineLane, type RunTimelineSpan } from "../run-timeline";
 import { buildTimelineLayout } from "../run-timeline-model";
 
@@ -73,5 +74,61 @@ describe("RunTimeline", () => {
     expect(turn(/review-fable/)).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(onSelectSpan).toHaveBeenCalledExactlyOnceWith("t3");
+  });
+});
+
+describe("RunCurve", () => {
+  function renderCurve(position: number | null) {
+    const onSeek = vi.fn();
+    const onLive = vi.fn();
+    const onOuterKey = vi.fn();
+    render(
+      <div onKeyDown={onOuterKey} role="presentation">
+        <RunCurve
+          counts={[0, 2, 1]}
+          label="Members at work"
+          onLive={onLive}
+          onSeek={onSeek}
+          position={position}
+          range={RANGE}
+          valueText="14:00, 2 members at work"
+        />
+      </div>
+    );
+    const slider = screen.getByRole("slider", { name: "Members at work" });
+    return { slider, onSeek, onLive, onOuterKey };
+  }
+
+  it("Should move the moment with the keys and stay inside the range", () => {
+    const { slider, onSeek } = renderCurve(at(60));
+
+    expect(slider).toHaveAttribute("aria-valuetext", "14:00, 2 members at work");
+    for (const key of ["ArrowLeft", "ArrowRight", "Home", "End"]) {
+      fireEvent.keyDown(slider, { key });
+    }
+    expect(onSeek.mock.calls.flat()).toEqual([at(57), at(63), at(0), at(120)]);
+  });
+
+  it("Should not pass the newest moment", () => {
+    const { slider, onSeek } = renderCurve(null);
+
+    fireEvent.keyDown(slider, { key: "ArrowRight" });
+    expect(onSeek).toHaveBeenCalledExactlyOnceWith(at(120));
+  });
+
+  it("Should go back to the newest moment with Escape and close nothing around it", () => {
+    const { slider, onLive, onOuterKey } = renderCurve(at(60));
+
+    fireEvent.keyDown(slider, { key: "Escape" });
+    expect(onLive).toHaveBeenCalledOnce();
+    expect(onOuterKey).not.toHaveBeenCalled();
+  });
+
+  it("Should leave Escape to the view around it when it holds no moment", () => {
+    const { slider, onLive, onOuterKey } = renderCurve(null);
+
+    fireEvent.keyDown(slider, { key: "Escape" });
+    expect(onLive).not.toHaveBeenCalled();
+    expect(onOuterKey).toHaveBeenCalledOnce();
   });
 });

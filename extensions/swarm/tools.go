@@ -228,7 +228,7 @@ func registerInspectTools(ext *sdk.Extension, p *provider) error {
 				`"session_id":{"type":"string","description":"Lead or member session ID belonging to the `+
 				`swarm whose Swarm panel to read."},`+
 				`"tab":{"type":"string","description":"Optional panel tab to read or page, such as `+
-				`overview, messages, members, activity, or progress."},`+
+				`overview, activity, messages, or members. The value progress still works, and v0.10.0 removes it."},`+
 				`"after":{"type":"integer","minimum":0,"description":"Optional nonnegative message `+
 				`sequence cursor for paging the messages tab."},`+
 				`"limit":{"type":"integer"`+schemaBounds(1, panelFeedLimit)+`,"description":"Optional page size `+

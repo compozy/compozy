@@ -134,7 +134,13 @@ function ActivityCharts({ run, activity, nav, now, store, pages, morePairs }: Ac
             />
           </div>
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-4 px-5 pt-1 pb-6 @min-[56rem]/team-panel:px-8">
+        <div
+          className={cn(
+            "flex min-w-0 flex-1 flex-col gap-4 px-5 pt-1 pb-6 @min-[56rem]/team-panel:px-8",
+            // The clock covers the top of the panel, and the open turn covers the bottom of a narrow one.
+            "[&_[data-selected]]:scroll-mt-52 [&_[data-selected]]:scroll-mb-96 @min-[56rem]/team-panel:[&_[data-selected]]:scroll-mb-4"
+          )}
+        >
           {view === "timeline" ? (
             <TimelineView
               model={model}

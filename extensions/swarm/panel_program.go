@@ -61,8 +61,13 @@ func (p *provider) openScopedPanel(ctx context.Context, c call, req sdk.PanelOpe
 		return readOnlyPanel(req.Session.Annotation.Key, panelLanguage(req.Locale())), nil
 	}
 	view := &swarmPanelView{
-		scope:   c,
-		input:   panelReadInput{locale: panelLanguage(req.Locale()), SessionID: req.Session.ID, Tab: overviewTab},
+		scope: c,
+		input: panelReadInput{
+			locale:    panelLanguage(req.Locale()),
+			SessionID: req.Session.ID,
+			Tab:       overviewTab,
+			live:      true,
+		},
 		updates: req.Updates,
 	}
 	tree, _, err := renderSwarmPanel(ctx, c, view.input)
@@ -186,24 +191,19 @@ func (v *swarmPanelView) selectTab(ctx context.Context, event sdk.PanelEvent) er
 	if !ok {
 		return nil
 	}
-	// Record even a no-op selection before an earlier callback can acquire the view lock.
+	// Record even an unknown tab before an earlier callback can acquire the view lock.
 	v.tabSeq = event.Seq
-	input := v.input
-	input.Tab = tab
-	if input.selection.ref != 0 && tab != messagesTab {
-		input.selection.ref = 0
-		return v.updateInput(ctx, input, event.Updates)
+	if !slices.Contains([]string{overviewTab, activityTab, messagesTab, membersTab}, tab) {
+		return nil
 	}
-	if tab != v.input.Tab {
-		if tab == messagesTab {
-			input.messages = panelMessageQuery{}
-		}
-		if tab == messagesTab || panelTabWasReduced(v.tree, tab) {
-			return v.updateInput(ctx, input, event.Updates)
-		}
+	if tab != messagesTab {
+		v.input.selection.ref = 0
+	} else if v.input.Tab != messagesTab {
+		v.input.messages = panelMessageQuery{}
 	}
-	v.input = input
-	return nil
+	// Keep the latest tab for refresh even if rendering or publishing fails.
+	v.input.Tab = tab
+	return v.updateInput(ctx, v.input, event.Updates)
 }
 
 func (v *swarmPanelView) selectHistory(ctx context.Context, event sdk.PanelEvent) error {

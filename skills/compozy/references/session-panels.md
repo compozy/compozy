@@ -12,13 +12,21 @@ The same reads are available from the CLI.
 ```console
 compozy session panel list sess-… -o json
 compozy session panel read sess-… ext.example.activity --tab overview -o json
+compozy session panel read sess-… ext.example.activity --part '<part>' --cursor '<next>'
 ```
+
+A row, item, block or cut text can have a `part` value. Pass it as `part` to read
+that member, the rest of the text or an older page. The text rendering prints the
+next command after `More:`. Do not combine `part` with `tab`, `after` or `limit`.
+Use `cursor` only with `part`. A panel without parts returns `invalid_input`:
+"This panel has no parts."
 
 A manifest declares each contribution under `resources.session_panels`.
 Set `id`, `title`, `icon`, `activation.annotation.namespace`,
 `activation.annotation.kinds`, and `source.tool`. The source identifies a
 read-only tool published by the extension. The daemon sends the input
-`{session_id, tab, after, limit}` and the tool returns `{tree, more}`. The host
+`{session_id, tab, after, limit}` and the tool returns `{tree, more}`. For a part,
+the daemon sends `{session_id, part, cursor}`, only when the input schema of the tool has `part`. The host
 fills session facts for bound list rows in the same workspace and profile.
 For an `attention` block, the host includes pending question and approval summaries and
 choices for accessible sessions in the structured tree and the rendered text.
@@ -105,6 +113,30 @@ Declare `view/patch` when the program sends live frames. An ordinary publication
 can wait for the next slot under the ten-frames-per-second limit. Reply to
 `resync` with the full tree using the event's update handle. See the site extension
 guide, **Session Panels**, for a complete activity panel.
+
+## Team presentation
+
+Set `presentation: "team"` at the tree root to get the team views of the Web: Overview,
+Activity, Conversation and Team. Bundled Swarm uses it. The headless read and an older host
+ignore the value and draw the same blocks, so each block keeps its visible text.
+
+The Web finds each block by its `role`, not by its title or position. A tab uses the team
+view only when it has all its required blocks. Without one of them, that tab uses the standard blocks.
+
+| Tab ID     | Required `role` (block type) | Optional `role`                                                                                       |
+| ---------- | ---------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `overview` | `tasks` (`progress`)         | `team`, `needs`, `tiles`, `run`, `time_split`, `waits`, `summary`, `left`, `images`, `kept`, `limits` |
+| `activity` | `entries` (`timeline`)       | `pairs`, `tokens`                                                                                     |
+| `messages` | `feed` (`feed`)              | `composer`                                                                                            |
+| `members`  | `team` (`list`)              | `run`, `waits`                                                                                        |
+
+- The `header` block gives the title, `state.code`, `outcome`, `proof`, `links`, `started_at` and `ended_at`.
+- A tab with `deferred: true` has no blocks until the operator selects it. The host shows a loading state.
+- `warnings` at the tree root are lines that the text rendering prints first.
+- To answer parts in a live panel, set `Parts` in the Go `PanelHandlers` or `parts` in the TypeScript handlers.
+  The host puts the answer in the `part` of the tree. An error stays in the part and does not close the panel.
+
+The site extension guide, **Session Panels**, has the fields of each role and the smallest valid tree.
 
 ## Visualization blocks
 

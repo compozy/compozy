@@ -174,14 +174,15 @@ func (p *panelMessagePage) readItems(
 	return err
 }
 
+const panelUnreadWhere = "m.seq > s.operator_read_seq AND m.author_kind <> 'operator'"
+
 type panelMessageBounds struct{ first, last int64 }
 
 func readPanelMessageCounts(
 	ctx context.Context, db *swarmStore, tx *sql.Tx, id, search, where string, scope []any, p *panelMessagePage,
 ) (bounds panelMessageBounds, err error) {
-	const unread = "m.seq > s.operator_read_seq AND m.author_kind <> 'operator'"
 	countQuery := `SELECT COUNT(*), COALESCE(MIN(m.seq), 0),
-		COALESCE(MAX(m.seq), 0), MIN(m.seq) FILTER (WHERE ` + unread + `)
+		COALESCE(MAX(m.seq), 0), MIN(m.seq) FILTER (WHERE ` + panelUnreadWhere + `)
 		FROM messages m JOIN swarms s ON m.swarm_id = s.id WHERE ` + where
 	if search != "" && !usesTrigramSearch(search) {
 		bounds, err = db.panelSearch.count(ctx, tx, id, countQuery, scope, p)
@@ -192,13 +193,18 @@ func readPanelMessageCounts(
 	if err != nil {
 		return bounds, err
 	}
-	var unreadTotal int
-	err = tx.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(*) FILTER (
+	return bounds, readPanelUnread(ctx, tx, id, p)
+}
+
+// readPanelUnread counts the new messages of all views, so a filter does not change the badge.
+func readPanelUnread(ctx context.Context, q rowQuery, id string, p *panelMessagePage) error {
+	var total int
+	err := q.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(*) FILTER (
 			WHERE 'operator' IN (SELECT value FROM json_each(m.mentions_json)))
-		FROM messages m JOIN swarms s ON m.swarm_id = s.id WHERE m.swarm_id = ? AND `+unread, id).
-		Scan(&unreadTotal, &p.unread)
-	p.unreadOther = unreadTotal > p.unread
-	return bounds, err
+		FROM messages m JOIN swarms s ON m.swarm_id = s.id WHERE m.swarm_id = ? AND `+panelUnreadWhere, id).
+		Scan(&total, &p.unread)
+	p.unreadOther = total > p.unread
+	return err
 }
 
 type panelSearchKey struct {
