@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"math"
 	"slices"
@@ -157,10 +158,6 @@ func readFinishedUsage(ctx context.Context, c call, id string) (usageCheck, erro
 	if err != nil {
 		return usageCheck{started: started}, err
 	}
-	// A complete total ends the checks of this swarm, so an error in an older page must keep it open.
-	if err := requestOlderTurns(ctx, c, id, windows, pages); err != nil {
-		return usageCheck{started: started}, err
-	}
 	if len(summary.Sessions) == 0 {
 		return usageCheck{started: started}, errors.New("no historical usage receipts were available")
 	}
@@ -176,6 +173,11 @@ func readFinishedUsage(ctx context.Context, c call, id string) (usageCheck, erro
 		}
 		result.reported[row.SessionID] = row.Usage
 		result.totalTokens += min(max(*row.Usage.TotalTokens, 0), math.MaxInt64-result.totalTokens)
+	}
+	// A complete total ends the checks of this swarm, so an error in an older page must keep it open.
+	if err := requestOlderTurns(ctx, c, id, windows, pages); err != nil {
+		slog.WarnContext(ctx, "Could not read the tokens of all Swarm turns", "swarm_id", id, "error", err)
+		result.complete = false
 	}
 	return result, nil
 }

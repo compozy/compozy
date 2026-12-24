@@ -1,6 +1,7 @@
 package swarm
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -412,11 +413,34 @@ func testPanelTurnTokens(t *testing.T) {
 	}
 }
 
+// deadlineHost never answers the usage requests that it holds, so each one ends at its own time limit.
+type deadlineHost struct {
+	*testHost
+	hold func(asked []string) bool
+}
+
+func (h *deadlineHost) Request(ctx context.Context, method sdk.HostAPIMethod, params, result any) error {
+	if usage, ok := params.(contracts.SessionsUsageSummaryParams); ok && h.hold(askedTurns(usage)) {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return h.testHost.Request(ctx, method, params, result)
+}
+
+func askedTurns(params contracts.SessionsUsageSummaryParams) (asked []string) {
+	for _, turns := range params.Turns {
+		asked = append(asked, turns.TurnIDs...)
+	}
+	return asked
+}
+
 func testOldTurnTokens(t *testing.T) {
 	t.Parallel()
 	for _, state := range []string{stateOpen, stateFinished} {
-		_, c, id, host := reconciliationFixture(t)
-		applySQL(t, c.db, "UPDATE swarms SET created_at = '2026-12-09T20:00:00.000Z' WHERE id = ?", id)
+		p, c, id, host := reconciliationFixture(t)
+		setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, "working"))
+		applySQL(t, c.db, `UPDATE swarms SET created_at = '2026-12-09T20:00:00.000Z', limit_spend_tokens = 15
+			WHERE id = ?`, id)
 		applySQL(t, c.db, `WITH RECURSIVE n(i) AS (VALUES (0) UNION ALL SELECT i+1 FROM n WHERE i < 200)
 			INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, ended_at, end_reason)
 			SELECT ?, 'lead', printf('turn-%03d', i), '2026-12-09T20:00:00Z',
@@ -425,15 +449,16 @@ func testOldTurnTokens(t *testing.T) {
 			applySQL(t, c.db, `UPDATE swarms SET state = 'finished', finished_at = '2026-12-09T21:00:00.000Z'
 				WHERE id = ?`, id)
 		}
-		failOlder := true
+		holdOlder := true
+		c.host = &deadlineHost{testHost: host, hold: func(asked []string) bool {
+			return holdOlder && slices.Contains(asked, "turn-000")
+		}}
+		c.db.options.olderTurnsTimeout = 20 * time.Millisecond
 		host.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
 			if method != sdk.HostAPIMethodSessionsUsageSummary {
 				return false, nil
 			}
-			var asked []string
-			for _, turns := range in.(contracts.SessionsUsageSummaryParams).Turns {
-				asked = append(asked, turns.TurnIDs...)
-			}
+			asked := askedTurns(in.(contracts.SessionsUsageSummaryParams))
 			if len(asked) > usageTurnLimit {
 				t.Errorf("one call of the %s swarm has %d turns", state, len(asked))
 			}
@@ -443,9 +468,6 @@ func testOldTurnTokens(t *testing.T) {
 				{SessionID: "sess-lead", Usage: contracts.SessionUsage{TotalTokens: new(int64(15))}},
 			}
 			if slices.Contains(asked, "turn-000") {
-				if failOlder {
-					return true, errInterrupted
-				}
 				result.Turns = []contracts.SessionTurnUsage{
 					{SessionID: "sess-lead", TurnID: "turn-000", TotalTokens: 15},
 				}
@@ -459,16 +481,20 @@ func testOldTurnTokens(t *testing.T) {
 				}
 				return
 			}
-			if usage, err := readSwarmUsage(t.Context(), c, id); err != nil || usage.totalTokens != 15 {
-				t.Fatalf("usage of the open swarm = %+v, %v", usage, err)
-			}
+			// The first answer reaches the limit. A later page without an answer must not prevent the pause.
+			requireReconciliation(t, p, c, time.Now())
+			assertReconcileState(t, c.db, id, statePaused)
 		}
 		at := time.Unix(500, 0)
 		check(at)
 		if number(t, c.db, "SELECT usage_finalized FROM swarms WHERE id = ?", id) != 0 {
 			t.Fatal("a failed page of turns ended the checks of the usage")
 		}
-		failOlder = false
+		if number(t, c.db, "SELECT usage_snapshot ->> '$.total_tokens' FROM swarms WHERE id = ?", id) != 15 {
+			t.Fatalf("the %s swarm lost its known total", state)
+		}
+		holdOlder = false
+		c.db.options.olderTurnsTimeout = defaultRuntimeOptions().olderTurnsTimeout
 		check(at.Add(usageRetryCap))
 		if number(t, c.db, "SELECT COALESCE(SUM(total_tokens), 0) FROM turn_spans WHERE swarm_id = ?", id) != 15 {
 			t.Fatalf("the oldest turn of the %s swarm has no tokens", state)

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math"
 	"time"
 
@@ -121,6 +120,8 @@ func loadStoredUsage(ctx context.Context, q rowQuery, r *statusResult, readOnly 
 	return nil
 }
 
+// readSwarmUsage needs one answer of the host, which has the usage of all the sessions. The older turns do not
+// change the total, so readOlderTurns asks for them after the spend decision.
 func readSwarmUsage(ctx context.Context, c call, id string) (usageCheck, error) {
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, usageHostTimeout)
@@ -132,10 +133,6 @@ func readSwarmUsage(ctx context.Context, c call, id string) (usageCheck, error) 
 	summary, err := requestUsage(ctx, c, id, nil, pages[0])
 	if err != nil {
 		return usageCheck{started: started}, err
-	}
-	// The first answer has the usage of all the sessions. The spend limit does not depend on the older turns.
-	if err := requestOlderTurns(ctx, c, id, nil, pages); err != nil {
-		slog.WarnContext(ctx, "Could not read the tokens of all Swarm turns", "swarm_id", id, "error", err)
 	}
 	baselines, err := readUsageBaselines(ctx, c.db, id)
 	if err != nil {
