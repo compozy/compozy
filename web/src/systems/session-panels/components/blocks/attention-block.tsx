@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import { AgentAvatar, cn, Dock, Eyebrow, Skeleton, StateGlyph, Time } from "@compozy/ui";
-import { Lock, TriangleAlert } from "@compozy/ui/icons";
+import { TriangleAlert } from "@compozy/ui/icons";
 import { use, useState } from "react";
 
 // Deep import: the session barrel reaches this system through the window, so a barrel edge here
@@ -14,6 +14,7 @@ import { panelKeyedEntries } from "../../lib/panel-keys";
 import type { PanelBlock, PanelItem } from "../../types";
 import { WorkViewsContext } from "../overview/work-views";
 import { AttentionSessionAsk } from "./attention-session-ask";
+import { UnavailableSessions } from "./attention-unavailable";
 import { PanelActionButton } from "./panel-action-button";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { PanelSpanRun } from "./text-block";
@@ -106,22 +107,6 @@ function AttentionProgramItem({ item, first }: { item: PanelItem; first: boolean
       </Dock.Head>
       <ProgramItemActions item={item} inline={inline} />
     </Dock>
-  );
-}
-
-function UnavailableSessions({ count }: { count: number }) {
-  const locale = useLocale();
-
-  return (
-    <p
-      className="m-0 flex items-center gap-2 rounded-md px-1 py-1 text-meta text-muted-foreground"
-      data-testid="panel-attention-unavailable"
-    >
-      <Lock aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-      {count === 1
-        ? m.panels_1_session_is_unavailable({}, { locale })
-        : m.panels_count_sessions_are_unavailable({ count }, { locale })}
-    </p>
   );
 }
 

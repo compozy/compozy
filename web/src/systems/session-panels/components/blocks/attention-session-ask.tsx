@@ -74,10 +74,53 @@ function AttentionQuestion({ ask, workspaceId, countLabel, onResolved }: AskCont
 }
 
 /**
- * One pending question or approval of a bound session (ADR-007 decision 10). The control is the
- * session's native dock, so the answer goes to the session and request that asked, and a failed
- * answer keeps the ask with its cause while the controls stay live for a retry.
+ * The native control of one request. The answer goes to the session and request that asked, and a
+ * failed answer keeps the ask with its cause while the controls stay live for a retry.
  */
+export function AttentionAskControl({
+  entry,
+  countLabel,
+  onResolved,
+}: {
+  entry: PanelAttentionAsk;
+  countLabel: string | null;
+  onResolved: () => void;
+}) {
+  const { ask, session } = entry;
+  const workspaceId = session.workspace_id ?? "";
+  if (ask.kind === "permission") {
+    return (
+      <PermissionDock
+        countLabel={countLabel}
+        enabled={false}
+        onResolved={onResolved}
+        permission={pendingInteractionPermission(ask)}
+        sessionId={ask.session_id}
+        workspaceId={workspaceId}
+      />
+    );
+  }
+  if (isBrowserSignIn(ask)) {
+    return (
+      <AttentionSignIn
+        ask={ask}
+        countLabel={countLabel}
+        onResolved={onResolved}
+        session={session}
+      />
+    );
+  }
+  return (
+    <AttentionQuestion
+      ask={ask}
+      countLabel={countLabel}
+      onResolved={onResolved}
+      workspaceId={workspaceId}
+    />
+  );
+}
+
+/** One pending question or approval of a bound session, with its origin (ADR-007 decision 10). */
 export function AttentionSessionAsk({
   entry,
   first,
@@ -93,7 +136,6 @@ export function AttentionSessionAsk({
 
   const { inspectMember, canInspectActiveMember } = usePanelBlockHost();
   const { ask, session } = entry;
-  const workspaceId = session.workspace_id ?? "";
   const name = session.name?.trim() || session.agent_name;
   const origin = <AskOrigin first={first} name={name} since={ask.created_at} />;
   return (
@@ -114,30 +156,7 @@ export function AttentionSessionAsk({
       ) : (
         origin
       )}
-      {ask.kind === "permission" ? (
-        <PermissionDock
-          countLabel={countLabel}
-          enabled={false}
-          onResolved={onResolved}
-          permission={pendingInteractionPermission(ask)}
-          sessionId={ask.session_id}
-          workspaceId={workspaceId}
-        />
-      ) : isBrowserSignIn(ask) ? (
-        <AttentionSignIn
-          ask={ask}
-          countLabel={countLabel}
-          onResolved={onResolved}
-          session={session}
-        />
-      ) : (
-        <AttentionQuestion
-          ask={ask}
-          countLabel={countLabel}
-          onResolved={onResolved}
-          workspaceId={workspaceId}
-        />
-      )}
+      <AttentionAskControl countLabel={countLabel} entry={entry} onResolved={onResolved} />
     </div>
   );
 }

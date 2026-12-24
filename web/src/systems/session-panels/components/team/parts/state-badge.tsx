@@ -1,6 +1,6 @@
 import { useLocale } from "@compozy/i18n/react";
 import { cn, StateGlyph } from "@compozy/ui";
-import { Circle, CircleOff, Hand, Hourglass, OctagonX, type LucideIcon } from "@compozy/ui/icons";
+import { Circle, CircleMinus, Hand, Hourglass, OctagonX, type LucideIcon } from "@compozy/ui/icons";
 
 import type { WorkState } from "../../../lib/team-run/types";
 import { WORK_STATE_LOOK, workStateWord } from "../../../lib/team-run/work-state";
@@ -12,7 +12,7 @@ const STATE_ICON: Partial<Record<WorkState, LucideIcon>> = {
   waiting: Hourglass,
   idle: Circle,
   ready: Circle,
-  closed: CircleOff,
+  closed: CircleMinus,
 };
 
 export interface StateMarkProps {
