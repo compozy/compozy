@@ -131,6 +131,15 @@ func (m *Manager) scheduleWindowRetry(target string, retry func(context.Context)
 	}()
 }
 
+// joinDeleteCleanupFailure adds a close failure to the result of a cleanup. A new failure can
+// recover without an operator, so it removes the unavailable-only class and its rare retries.
+func joinDeleteCleanupFailure(err, closeErr error) error {
+	if closeErr != nil && errors.Is(err, ErrWindowPartitionsUnavailable) {
+		return fmt.Errorf("%s: %w", err.Error(), closeErr)
+	}
+	return errors.Join(err, closeErr)
+}
+
 func nextDeletedSessionWindowRetryDelay(delay time.Duration, err error) time.Duration {
 	ceiling := deletedSessionWindowRetryMaxDelay
 	if errors.Is(err, ErrWindowPartitionsUnavailable) {

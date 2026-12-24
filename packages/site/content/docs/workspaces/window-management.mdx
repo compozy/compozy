@@ -284,7 +284,7 @@ cannot read or cannot write (either case) is stored. Deleting a session succeeds
 selection in every usable layout, keeping the Sessions tab open. The daemon retries the remaining
 layouts in the background (logged as `session: retained deletion tombstone for window reconciliation retry`).
 While only such layouts remain, or the folder of a workspace is missing, the interval grows to 30 minutes.
-A daemon restart retries immediately.
+A daemon restart immediately retries every retained tombstone.
 Removing a workspace deletes its own layouts first, whatever their state, then cleans every other usable
 layout and fails with an internal error (HTTP 500) naming the unusable layout of another workspace,
 and completes when repeated once that layout is usable again.

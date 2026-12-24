@@ -2419,6 +2419,15 @@ func TestDeletedSessionWindowRetryPacing(t *testing.T) {
 			warnings:    1,
 		},
 		{
+			name: "Should keep frequent retries when a close failure joins unavailable partitions",
+			failure: func(time.Duration) error {
+				return joinDeleteCleanupFailure(unavailable, errors.New("close tombstone directory"))
+			},
+			minAttempts: 1000,
+			maxAttempts: 2000,
+			warnings:    1,
+		},
+		{
 			name: "Should resume frequent retries and report the new failure after partitions return",
 			failure: func(elapsed time.Duration) error {
 				if elapsed < time.Hour {
