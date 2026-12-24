@@ -52,7 +52,7 @@ export function ActivitySide({
           store={store}
         />
       ) : (
-        <MomentPanel model={model} nav={nav} onReadMessage={onReadMessage} />
+        <MomentPanel model={model} nav={nav} onReadMessage={onReadMessage} store={store} />
       );
     }
     case "map":

@@ -221,8 +221,12 @@ func (p *provider) panelPartEvent(ctx context.Context, req sdk.PanelPartRequest)
 		// The refusal is only in this frame. A saved member of another swarm keeps all tabs closed.
 		next, part := view.tree, failedPart(ctx, open, input.locale, err)
 		setPanelPart(&next, open, &part)
-		return view.publishInput(ctx, input, next, req.Updates)
+		return view.answerPart(ctx, input, next, req.Updates)
 	}
 	*slot = open
-	return view.updateInput(ctx, input, req.Updates)
+	next, _, err := renderSwarmPanel(ctx, view.scope, input)
+	if err != nil {
+		return err
+	}
+	return view.answerPart(ctx, input, next, req.Updates)
 }

@@ -1122,8 +1122,8 @@ test.describe("swarm panel journey", () => {
     await panelTab(slot, "Activity").click();
     const activity = slot.getByTestId("team-activity");
     const show = (view: string) => activity.getByRole("button", { name: view, exact: true });
-    // A turn that ended has its length in its name, and an open one has "so far".
-    const turn = activity.getByRole("button", { name: /^invoice, Working(?!.*so far$)/ });
+    // A turn that ended has its length in its name. An open one has only its start.
+    const turn = activity.getByRole("button", { name: /^invoice, Working.*, from [\d:]+ for / });
     await expect(turn).toBeVisible({ timeout: 60_000 });
 
     await test.step("play moves the clock from the start of the run", async () => {
@@ -1609,28 +1609,30 @@ test.describe("swarm panel journey", () => {
       await expect(header.getByText("Paused", { exact: true })).toHaveCount(0);
     });
 
-    await test.step("the member view: Stop turn on api, then Retire api", async () => {
+    await test.step("the member view: stop the turn of api, then remove api", async () => {
       await slot.getByTestId("team-now").getByRole("button", { name: "api", exact: true }).click();
       const member = slot.getByTestId("team-member");
       const more = member.getByRole("button", { name: "More actions for api" });
       await more.click();
-      await page.getByRole("menuitem", { name: "Stop turn" }).click();
+      await page.getByRole("menuitem", { name: "Stop the turn" }).click();
       const stop = page.getByRole("dialog", { name: "Stop api's turn?" });
-      await stop.getByRole("button", { name: "Stop turn" }).click();
+      await stop.getByRole("button", { name: "Stop the turn" }).click();
       await expect(stop).toHaveCount(0);
-      // The program offers "Stop turn" only while a turn runs.
+      // The program offers "Stop the turn" only while a turn runs.
       await expect(async () => {
         await more.click();
         const items = page.getByRole("menuitem");
-        await expect(items.filter({ hasText: "Retire" })).toBeVisible({ timeout: 5_000 });
-        const running = await items.filter({ hasText: "Stop turn" }).count();
+        await expect(items.filter({ hasText: "Remove from the swarm" })).toBeVisible({
+          timeout: 5_000,
+        });
+        const running = await items.filter({ hasText: "Stop the turn" }).count();
         if (running > 0) await page.keyboard.press("Escape");
         expect(running).toBe(0);
       }).toPass({ timeout: 60_000 });
 
-      await page.getByRole("menuitem", { name: "Retire" }).click();
-      const retire = page.getByRole("dialog", { name: "Retire api?" });
-      await retire.getByRole("button", { name: "Retire", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Remove from the swarm" }).click();
+      const retire = page.getByRole("dialog", { name: "Remove api from the swarm?" });
+      await retire.getByRole("button", { name: "Remove from the swarm", exact: true }).click();
       await expect(retire).toHaveCount(0);
       await expect(member).toContainText("This member left the swarm.", { timeout: 60_000 });
       await browserArtifacts.captureScreenshot("swarm-panel-previous-member", page);

@@ -16,7 +16,7 @@
     "ui_run_charts_timeline_plot": "{title}. Use as setas para navegar entre turnos e mensagens.",
     "ui_run_charts_timeline_empty": "Nada aconteceu ainda.",
     "ui_run_charts_span_name": "{lane}, {what}, a partir de {start}, por {length}",
-    "ui_run_charts_span_name_open": "{lane}, {what}, a partir de {start}, {length} até agora",
+    "ui_run_charts_span_name_open": "{lane}, {what}, desde {start}",
     "ui_run_charts_span_time": "{start} a {end} · {length}",
     "ui_run_charts_span_time_open": "Desde {start} · {length} até agora",
     "ui_run_charts_edge_name": "Mensagem de {source} para {target}, {time}",

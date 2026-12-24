@@ -304,6 +304,33 @@ func (v *swarmPanelView) patchTree(ctx context.Context, next contracts.Panel, up
 	if err != nil || len(ops) == 0 {
 		return err
 	}
+	return v.sendPatch(ctx, ops, next, updates)
+}
+
+// answerPart publishes the tree that answers a part request. The reader waits for a frame with the sequence
+// of its request, so a repeated request gets the complete tree when nothing changed.
+func (v *swarmPanelView) answerPart(
+	ctx context.Context, input panelReadInput, next contracts.Panel, updates sdk.PanelSession,
+) error {
+	ops, err := panel.Diff(v.tree, next)
+	if err != nil {
+		return err
+	}
+	if v.needsReset || len(ops) == 0 {
+		err = v.resetTree(ctx, next, updates)
+	} else {
+		err = v.sendPatch(ctx, ops, next, updates)
+	}
+	if err != nil {
+		return err
+	}
+	v.input = input.forSwarm(v.tree.Header.ID)
+	return nil
+}
+
+func (v *swarmPanelView) sendPatch(
+	ctx context.Context, ops []contracts.PatchOp, next contracts.Panel, updates sdk.PanelSession,
+) error {
 	fits, err := panelFitsBudget(ops, v.scope.db.limits().panelFrameBytes)
 	if err != nil {
 		return err

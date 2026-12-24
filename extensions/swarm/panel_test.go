@@ -1,6 +1,7 @@
 package swarm
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -12,7 +13,13 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/compozy/compozy/internal/cmdpalette"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
+	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionpanel"
+	hoststore "github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/tools"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 	"github.com/compozy/compozy/sdk/go/panel"
@@ -25,11 +32,13 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should show no cost and keep the stored amount [UT-018]", testPanelWithoutCost)
 	t.Run("Should send the short facts of a run and of its notifications", testPanelRunFacts)
 	t.Run("Should agree on operator attention across read, open, status and badge [UT-053]", testPanelAttention)
+	t.Run("Should give the host one ID for each action, for each valid member name", testPanelActionIDs)
 	t.Run("Should bound a large feed and fold retired members [UT-054]", testPanelMessagesAndMembers)
 	t.Run("Should draw the active waits from their blocked messages [UT-010]", testPanelWaits)
 	t.Run("Should keep the groups of the plan and nest the helpers of one group", testPanelRosterGroups)
 	t.Run("Should send one tab in each frame of a full team [IT-009]", testPanelLiveFrames)
 	t.Run("Should open a member from each tab and keep it after an error [IT-021]", testPanelMemberPart)
+	t.Run("Should answer a repeated part request when nothing changed [IT-021]", testPanelPartRetry)
 	t.Run("Should combine feed filters and persist the operator read cursor", testPanelMessageFilters)
 	t.Run("Should discard delayed feed actions after the lead starts another Swarm", testPanelFeedScope)
 	t.Run("Should select earlier swarms as read-only history [UT-067]", testPanelHistory)
@@ -542,6 +551,78 @@ func testPanelAttention(t *testing.T) {
 	assertPanelAttention(t, open, &status, badges[lead.ID])
 }
 
+// A question, a retry and a message to a member all call the post tool. A complete read has all of them.
+func testPanelActionIDs(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api", "retry-api")
+	question := requirePost(t, memberCall(c, "retry-api"), postInput{
+		Text: "@operator Which port?", Kind: kindQuestion, RequestID: "ask",
+	})
+	answer := "answer-" + strconv.Itoa(question.Seq)
+	applySQL(t, c.db, `INSERT INTO members (swarm_id, name, kind, state, session_id)
+		VALUES (?, ?, 'member', 'live', ?)`, id, answer, "sess-"+answer)
+	applySQL(t, c.db, "UPDATE members SET assignment_title = 'Check the API' WHERE name = 'api'")
+	setReconcileCatalog(t, host,
+		snapshot(id, "sess-lead", roleLead, roleLead, activityWorking),
+		snapshot(id, "sess-api", roleMember, "api", activityStopped),
+		snapshot(id, "sess-retry-api", roleMember, "retry-api", activityWorking),
+		snapshot(id, "sess-"+answer, roleMember, answer, activityWorking))
+
+	tree := readPanelTree(t, c, id)
+	needs := findSwarmPanelBlock(tree.Tabs, needsList)
+	if needs == nil || len(needs.Groups[0].Rows) != 2 || len(needs.Groups[0].Rows[0].Detail) != 1 ||
+		len(needs.Groups[0].Rows[1].Actions) != 1 {
+		t.Fatalf("the question and the stopped member = %+v", needs)
+	}
+	if err := hostPanelRead(t, tree); err != nil {
+		t.Fatalf("the host refused the panel: %v", err)
+	}
+}
+
+type panelSource struct {
+	tools.Registry
+	wire json.RawMessage
+}
+
+func (s panelSource) Call(context.Context, tools.Scope, tools.CallRequest) (tools.ToolResult, error) {
+	return tools.ToolResult{Structured: s.wire}, nil
+}
+
+// hostPanelRead reads the tree through the host, which validates each block and each action.
+func hostPanelRead(t *testing.T, tree *contracts.Panel) error {
+	t.Helper()
+	source, err := json.Marshal(contracts.PanelSourceResult{Tree: tree})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(swarmPanelManifest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest extensionprotocol.SessionPanelManifest
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	info := &session.Info{
+		ID: "sess-lead", ProfileID: hoststore.DefaultProfileID, WorkspaceID: "workspace",
+		Annotation: &hoststore.SessionAnnotation{Namespace: Name, Kind: roleLead},
+	}
+	service := sessionpanel.New(
+		func(context.Context, string) (*session.Info, error) { return info, nil },
+		func(string, cmdpalette.ProfileLens) ([]sessionpanel.Contribution, error) {
+			return []sessionpanel.Contribution{{Manifest: manifest, Extension: Name, Healthy: true}}, nil
+		},
+		nil, panelSource{wire: source}, nil,
+		func(context.Context, string, []string) ([]hoststore.PendingInteraction, error) { return nil, nil },
+	)
+	scope := sessionpanel.Scope{
+		Profile:   cmdpalette.ScopedProfileLens(cmdpalette.ProfileLensID(hoststore.DefaultProfileID), "default"),
+		Workspace: info.WorkspaceID, Session: info.ID,
+	}
+	_, err = service.Read(t.Context(), scope, "ext."+Name+"."+manifest.ID, sessionpanel.PanelReadQuery{})
+	return err
+}
+
 func assertPanelAttention(t *testing.T, tree contracts.Panel, status *statusResult, badge contracts.PanelsBadgeParams) {
 	t.Helper()
 	metrics := tree.Header.Metrics
@@ -805,6 +886,24 @@ func testPanelRosterGroups(t *testing.T) {
 	}; !slices.Equal(got, want) {
 		t.Fatalf("groups = %q, want %q", got, want)
 	}
+	for _, left := range []struct {
+		work *assignment
+		want string
+	}{
+		{want: "Left the swarm"},
+		{work: &assignment{State: taskFinished}, want: "Left the swarm"},
+		{work: &assignment{State: taskClosed}, want: "Closed without a report"},
+	} {
+		row := roster.teamRow(memberSummary{Name: "gone", Kind: roleMember, State: stateRetired, Assignment: left.work})
+		if row.SecondaryState != left.want {
+			t.Fatalf(
+				"words of a member that left with work %+v = %q, want %q",
+				left.work,
+				row.SecondaryState,
+				left.want,
+			)
+		}
+	}
 }
 
 const fullTeam = 26
@@ -944,6 +1043,54 @@ func testPanelMemberPart(t *testing.T) {
 	if row := read.Tree.Detail.Blocks[0].Groups[0].Rows[0]; read.Tree.Header.ID != id || row.ID != "m7" ||
 		row.Status != memberClosed {
 		t.Fatalf("member of the earlier Swarm %q = %+v", read.Tree.Header.ID, row)
+	}
+}
+
+func testPanelPartRetry(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	id := startTestSwarm(t, p, c).SwarmID
+	if _, err := finish(t.Context(), c, finishInput{Summary: "Billing migrated."}); err != nil {
+		t.Fatal(err)
+	}
+	view := openActivityView(t, p, c)
+	frames := func(updates *panelTestUpdates) int {
+		if updates.reset.Header != nil {
+			return updates.patchCalls + 1
+		}
+		return updates.patchCalls
+	}
+	seq := int64(0)
+	for _, tc := range []struct {
+		name, ref string
+		failed    bool
+	}{
+		{name: "text", ref: panelPartRef(partKindText, id, partSourceSummary)},
+		{name: "text that does not exist", ref: panelPartRef(partKindText, id, partSourceMessage, "999"), failed: true},
+		{name: "text of another Swarm", ref: panelPartRef(partKindText, "sw_other", partSourceSummary), failed: true},
+	} {
+		for _, attempt := range []string{"first", "repeated"} {
+			seq++
+			updates := &panelTestUpdates{}
+			err := p.panelPartEvent(t.Context(), sdk.PanelPartRequest{
+				ViewEvent: contracts.ViewEvent{ViewSession: "view", Seq: seq}, Ref: tc.ref, Updates: updates,
+			})
+			part := view.tree.Part
+			if err != nil || frames(updates) != 1 || part == nil || part.Ref != tc.ref ||
+				(part.Error != nil) != tc.failed {
+				t.Fatalf("%s request for a %s gave %d frames and %+v, %v", attempt, tc.name, frames(updates), part, err)
+			}
+			if attempt == "repeated" && (updates.reset.Part == nil || updates.reset.Part.Ref != tc.ref) {
+				t.Fatalf("the repeated request for a %s has no complete tree: %+v", tc.name, updates.reset.Part)
+			}
+		}
+	}
+	sendPanelPart(t, p, view, panelPartRef(partKindText, id, partSourceSummary), false)
+	updates := &panelTestUpdates{}
+	view.updates = updates
+	p.refreshPanelViews(t.Context(), c.workspace, nil)
+	if frames(updates) != 0 {
+		t.Fatalf("a background refresh without a change sent %d frames", frames(updates))
 	}
 }
 
@@ -1243,7 +1390,7 @@ func testPanelRunFacts(t *testing.T) {
 	}
 	if delivery := headerBlock(t, tree, roleDelivery); len(delivery.Spans) != 1 ||
 		delivery.Spans[0].Text != "1 notification had a problem" ||
-		!strings.HasPrefix(delivery.Hint, "0 not delivered · 1 not confirmed") {
+		!strings.HasPrefix(delivery.Hint, "1 not confirmed.") {
 		t.Errorf("lost notification = %+v", delivery)
 	}
 	if slices.ContainsFunc(

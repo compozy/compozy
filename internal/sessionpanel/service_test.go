@@ -356,6 +356,37 @@ func TestPanelProjection(t *testing.T) {
 			t.Fatalf("Read() text = %q, want %q", result.Text, expected)
 		}
 	})
+
+	t.Run("Should print each continuation of a part once", func(t *testing.T) {
+		t.Parallel()
+		page := protocol.PanelBlock{Type: "timeline", ID: "entries", Part: "activity:sw_1", Next: "10"}
+		nested := protocol.PanelBlock{Type: "text", Text: "Schema", Part: "text:sw_1:message:41", Truncated: true}
+		for _, tc := range []struct {
+			name string
+			part protocol.PanelPart
+			want []string
+		}{
+			{"the block has the same page as the part",
+				protocol.PanelPart{Ref: page.Part, Next: page.Next, Blocks: []protocol.PanelBlock{page, nested}},
+				[]string{"--part 'activity:sw_1' --cursor '10'", "--part 'text:sw_1:message:41'"}},
+			{"only the part has a next page",
+				protocol.PanelPart{Ref: "notes:sw_1:1:90", Next: "41", Blocks: []protocol.PanelBlock{nested}},
+				[]string{"--part 'text:sw_1:message:41'", "--part 'notes:sw_1:1:90' --cursor '41'"}},
+			{"the block and the part have different pages",
+				protocol.PanelPart{Ref: page.Part, Next: "20", Blocks: []protocol.PanelBlock{page}},
+				[]string{"--part 'activity:sw_1' --cursor '10'", "--part 'activity:sw_1' --cursor '20'"}},
+		} {
+			var got []string
+			for text := range strings.Lines(renderText(&protocol.Panel{Part: &tc.part})) {
+				if command, ok := strings.CutPrefix(strings.TrimSpace(text), "More: "); ok {
+					got = append(got, command)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("%s: continuations = %q, want %q", tc.name, got, tc.want)
+			}
+		}
+	})
 }
 
 func TestPanelActions(t *testing.T) {

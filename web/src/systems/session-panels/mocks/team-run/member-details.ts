@@ -50,11 +50,11 @@ const BRANCHES: Readonly<Record<string, { branch: string; pullRequest?: number }
 
 /** The turn ends, and the member stays. */
 export function stopTurn(name: string): PanelAction {
-  return teamAction(`stop-${name}`, "Stop turn", {
+  return teamAction(`stop-${name}`, "Stop the turn", {
     confirm: {
       title: `Stop ${name}'s turn?`,
       body: `${name} stops what it is doing and stands by. It stays in the swarm.`,
-      action_label: "Stop turn",
+      action_label: "Stop the turn",
     },
   });
 }
@@ -63,9 +63,9 @@ export function removeMember(name: string): PanelAction {
   return teamAction(`retire-${name}`, "Remove from the swarm", {
     tone: "destructive",
     confirm: {
-      title: `Remove ${name}?`,
+      title: `Remove ${name} from the swarm?`,
       body: "It stops now and leaves the swarm. Its messages stay, and its work stays in its own folder.",
-      action_label: "Remove",
+      action_label: "Remove from the swarm",
     },
   });
 }

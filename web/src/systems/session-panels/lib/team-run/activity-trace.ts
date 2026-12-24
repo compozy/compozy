@@ -60,6 +60,20 @@ export function toLaneTrace(read: LaneTraceRead, locale: Locale): LaneTrace {
   };
 }
 
+/** Each time at which a loaded call starts or ends, in order. */
+export function callMoments(traces: readonly (LaneTrace | undefined)[]): readonly number[] {
+  const moments = new Set<number>();
+  for (const trace of traces) {
+    for (const calls of trace?.calls.values() ?? []) {
+      for (const { start, end } of calls) {
+        moments.add(start);
+        if (end !== null) moments.add(end);
+      }
+    }
+  }
+  return [...moments].sort((a, b) => a - b);
+}
+
 export function callCount(trace: SessionTrace | undefined): number {
   return trace?.turns.reduce((sum, turn) => sum + turn.calls.length, 0) ?? 0;
 }
@@ -174,8 +188,9 @@ export function traceTurn(
     label: span.label || texts.name(span),
     state: turnState(span),
     start: span.from,
-    // A stopped member has no open work, so its bar ends at the shown moment.
-    end: span.to ?? (span.kind === "failed" ? moment.at : null),
+    end: span.to,
+    // A stopped member has no open work, but its stop continues until the shown moment.
+    holds: span.kind === "failed" && span.to === null,
     ...detailOf(span, trace, moment, texts),
   };
 }

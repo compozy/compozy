@@ -25,7 +25,8 @@ type timeSplit struct {
 }
 
 // summarizeRun joins the turns of each lane over a short gap, and increases the gap until at most
-// limit intervals remain. Each lane keeps its first start and its last end.
+// limit intervals remain. Each lane keeps its first start and its last end, so a run with more lanes
+// than limit has one interval for each lane.
 func summarizeRun(turns []runInterval, limit int) []runInterval {
 	merged := mergeIntervals(turns, runJoinGap.Milliseconds())
 	excess := len(merged) - limit

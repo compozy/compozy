@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -64,10 +65,7 @@ func panelHeader(r *statusResult, count int, history []contracts.PanelFilter) co
 			Spans: []contracts.PanelSpan{
 				{Type: panelSpanTab, ID: "messages", Text: wakeDeliveryLabel(issues, r.locale)},
 			},
-			Hint: r.locale.format(
-				"swarm_delivery_issues",
-				map[string]any{"lost": r.Wakes.Lost, "refused": r.Wakes.Refused},
-			),
+			Hint: wakeDeliveryHint(r),
 		}))
 	}
 	if r.State == stateFinished {
@@ -179,6 +177,24 @@ func wakeDeliveryLabel(count int, locale panelLanguage) string {
 	return locale.format("swarm_wake_issues", map[string]any{paramCount: count})
 }
 
+// wakeDeliveryHint names only the problems that exist.
+func wakeDeliveryHint(r *statusResult) string {
+	var parts []string
+	for _, part := range []struct {
+		key   string
+		count int
+	}{{"swarm_delivery_refused", r.Wakes.Refused}, {"swarm_delivery_lost", r.Wakes.Lost}} {
+		switch part.count {
+		case 0:
+		case 1:
+			parts = append(parts, r.locale.text(part.key+"_one"))
+		default:
+			parts = append(parts, r.locale.format(part.key+"_many", map[string]any{paramCount: part.count}))
+		}
+	}
+	return r.locale.format("swarm_delivery_issues", map[string]any{"parts": strings.Join(parts, " · ")})
+}
+
 func withPanelControls(header *contracts.PanelBlock, r *statusResult) {
 	if r.ReadOnly {
 		header.Subtitle = readOnlyPanelText(r.locale)
@@ -235,10 +251,10 @@ func finishPanelAction(r *statusResult) contracts.PanelAction {
 func limitsPanelForm(r *statusResult) contracts.PanelBlock {
 	const numberField = "number"
 	action := swarmAction(r, "limits", r.locale.text("swarm_save_limits"))
-	action.Fields = []string{"live_members", fieldSpendTokens, "helpers"}
+	action.Fields = []string{fieldLiveMembers, fieldSpendTokens, "helpers"}
 	fields := []contracts.PanelField{
 		{
-			ID:      "live_members",
+			ID:      fieldLiveMembers,
 			Label:   r.locale.text("swarm_live_members"),
 			Type:    numberField,
 			Default: panelJSON(r.Limits.LiveMembers),

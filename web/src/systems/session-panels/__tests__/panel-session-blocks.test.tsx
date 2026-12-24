@@ -1547,7 +1547,7 @@ describe("Swarm member inspection", () => {
         actions: [
           {
             id: "stop",
-            label: "Stop turn",
+            label: "Stop the turn",
             tool: "ext__swarm__stop_member",
             input: { name: "api" },
           },
@@ -1593,7 +1593,7 @@ describe("Swarm member inspection", () => {
     expect(panel.queryByRole("region", { name: "Recent activity" })).toBeNull();
     expect(panel.queryByRole("button", { name: "Open full session" })).toBeNull();
     expect(panel.queryByRole("button", { name: "More actions for api" })).toBeNull();
-    expect(panel.queryByRole("button", { name: "Stop turn" })).toBeNull();
+    expect(panel.queryByRole("button", { name: "Stop the turn" })).toBeNull();
     expect(panel.queryByRole("textbox")).toBeNull();
     expect(io.transcript).not.toHaveBeenCalled();
   });

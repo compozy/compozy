@@ -2,11 +2,12 @@ import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/swarm_activity";
 import { RunTimeline } from "@compozy/ui";
 
-import type { ActivityModel } from "../../../hooks/use-activity-model";
+import { useShownTime, type ActivityModel } from "../../../hooks/use-activity-model";
 import type { ShownEntries } from "../../../lib/team-run/activity-moment";
 import type { ActivityPerson } from "../../../lib/team-run/activity-people";
 import { chartSpans } from "../../../lib/team-run/chart-spans";
 import type { TeamNav, TeamRun } from "../../../lib/team-run/types";
+import type { TeamActivityStore } from "../../../stores/team-activity-store";
 import { GroupLegend } from "../parts/group-mark";
 import { ActivityMark } from "./activity-mark";
 
@@ -57,14 +58,23 @@ export interface TimelineViewProps {
   run: TeamRun;
   model: ActivityModel;
   nav: TeamNav;
+  store: TeamActivityStore;
   onPickTurn: (id: string) => void;
   onReadMessage: (number: number) => void;
 }
 
 /** Who did what, when it waited, and which message moved the work on. */
-export function TimelineView({ run, model, nav, onPickTurn, onReadMessage }: TimelineViewProps) {
+export function TimelineView({
+  run,
+  model,
+  nav,
+  store,
+  onPickTurn,
+  onReadMessage,
+}: TimelineViewProps) {
   const locale = useLocale();
   const { moment, over, people, range, shown, turn } = model;
+  const at = useShownTime(store, model);
   const room = moment.live && !over ? LIVE_ROOM : HELD_ROOM;
   return (
     <>
@@ -75,7 +85,7 @@ export function TimelineView({ run, model, nav, onPickTurn, onReadMessage }: Tim
         onOpenLane={nav.openMember}
         onSelectEdge={id => onReadMessage(Number.parseInt(id, 10))}
         onSelectSpan={onPickTurn}
-        position={moment.at}
+        position={at}
         range={{ from: range.from, to: range.from + (range.to - range.from) * room }}
         selectedId={turn}
         spans={chartSpans(shown.spans)}

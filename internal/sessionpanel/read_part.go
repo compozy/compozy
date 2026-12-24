@@ -112,9 +112,17 @@ func (f TextFormat) renderPart(part *extensionprotocol.PanelPart, line func(stri
 	if part.Error != nil {
 		line(part.Error.Message)
 	}
-	if part.Next != "" {
+	if part.Next != "" && !blockContinues(part) {
 		f.renderMore(part.Ref, part.Next, line)
 	}
+}
+
+// blockContinues is true when a block of the part already prints the continuation of the part.
+func blockContinues(part *extensionprotocol.PanelPart) bool {
+	walker := panelWalker{skipVisualizationFallbacks: true, visit: func(block *extensionprotocol.PanelBlock) bool {
+		return block.Part != part.Ref || block.Next != part.Next
+	}}
+	return !walker.blocks(part.Blocks)
 }
 
 // renderMore prints the arguments that read the rest of a cut text.

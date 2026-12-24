@@ -1735,7 +1735,7 @@ describe("team items that need the operator [UT-026]", () => {
 
   it("Should send the retry of a stopped member beside its session", async () => {
     const retry: PanelAction = {
-      id: "sw_1-post-retry-api",
+      id: "sw_1-post_retry-api",
       label: "Try again",
       tool: "ext__swarm__post",
       input: { swarm_id: "sw_1", text: "@api Your last turn stopped.", via: "panel" },
@@ -1763,7 +1763,7 @@ describe("team items that need the operator [UT-026]", () => {
 
   it("Should send the answer to the author of a question", async () => {
     const answer: PanelAction = {
-      id: "sw_1-post-answer-7",
+      id: "sw_1-post_answer-7",
       label: "Send",
       tool: "ext__swarm__post",
       input: { swarm_id: "sw_1", via: "panel", reply_to: 7 },
@@ -1814,9 +1814,7 @@ describe("team presentation in the host", () => {
         name: "1 notification had a problem",
       })
     ).toBeVisible();
-    expect(screen.getByTestId("team-delivery")).toHaveTextContent(
-      "0 not delivered · 1 not confirmed"
-    );
+    expect(screen.getByTestId("team-delivery")).toHaveTextContent("1 not confirmed");
   });
 
   it("Should keep the partial use and the lost notifications after the end", async () => {

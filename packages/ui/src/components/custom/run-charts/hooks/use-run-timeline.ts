@@ -1,11 +1,39 @@
 import { useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
 
+import { useMeasure } from "../../../../hooks/use-measure";
 import {
+  buildTimelineLayout,
   nextTimelineStop,
   timelineStops,
+  type RunTimelineEdge,
+  type RunTimelineLane,
+  type RunTimelineSpan,
   type TimelineLayout,
   type TimelineStop,
 } from "../run-timeline-model";
+import type { RunChartRange, TimeScale } from "../shared/time-scale";
+
+/** Used until the first measurement. */
+const FALLBACK_W = 480;
+
+export interface UseTimelineFrameOptions {
+  lanes: readonly RunTimelineLane[];
+  spans: readonly RunTimelineSpan[];
+  edges: readonly RunTimelineEdge[];
+  range: RunChartRange;
+}
+
+/**
+ * The places of the items and the scale. They come from a hook of their own, so the compiler keeps
+ * them while the clock moves.
+ */
+export function useTimelineFrame({ lanes, spans, edges, range }: UseTimelineFrameOptions) {
+  const [measureRef, bounds] = useMeasure<HTMLDivElement>();
+  const { from, to } = range;
+  const layout = buildTimelineLayout(lanes, spans, edges, { from, to });
+  const scale: TimeScale = { from, to, width: bounds.width || FALLBACK_W };
+  return { measureRef, layout, scale };
+}
 
 export interface UseRunTimelineOptions {
   layout: TimelineLayout;
