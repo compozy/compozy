@@ -43,9 +43,10 @@ func claimLeadFacts(ctx context.Context, tx *sql.Tx, id string) error {
 	return nil
 }
 
-// publishPendingLeadFacts sends the pending rows of one swarm, or of the workspace, and reports whether the
-// host has them all. Only the reconciliation goroutine calls it, so the sends for one session are in sequence.
-// A session that is archived or that this swarm does not own keeps its row until a later catalog shows it again.
+// publishPendingLeadFacts sends the pending rows of one swarm, or of the workspace, and reports whether a row
+// needs the normal retry delay. Only the reconciliation goroutine calls it, so the sends for one session are in
+// sequence. An archived lead keeps its row until it is active again, and that change starts a reconciliation.
+// A lead that this swarm does not own has no such change, so its row needs the retry.
 func (p *provider) publishPendingLeadFacts(
 	ctx context.Context, c call, id string, catalog map[string]contracts.AnnotatedSessionSummary,
 ) bool {
@@ -60,7 +61,11 @@ func (p *provider) publishPendingLeadFacts(
 	allPublished := true
 	for _, fact := range pending {
 		row, found := catalog[fact.leadSessionID]
-		if !found || row.Archived || !isSwarmLead(fact.swarmID, row.Annotation) {
+		if !found || !isSwarmLead(fact.swarmID, row.Annotation) {
+			allPublished = false
+			continue
+		}
+		if row.Archived {
 			continue
 		}
 		if err := publishLeadFacts(ctx, c, fact.leadSessionID); err != nil {

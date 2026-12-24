@@ -178,9 +178,10 @@ func (b *activityBuilder) add(entry *activityEntry, limit int) (bool, error) {
 }
 
 // addPage takes the entries from the newest one, and at least one. It returns the oldest entry of the page.
+// An entry that the block already has counts one time.
 func (b *activityBuilder) addPage(entries []activityEntry, limit int) (oldest activityKey, err error) {
 	for i := range entries {
-		if i == activityEntryLimit {
+		if !b.seen[entries[i].key] && len(b.seen) >= activityEntryLimit {
 			b.block.Next = oldest.cursor()
 			break
 		}
@@ -268,7 +269,8 @@ func (b *activityBuilder) finish(r *statusResult, oldest, to int64) contracts.Pa
 }
 
 // newestActivity has the newest page, all lanes, the last two turns of each lane, and the waits that reach
-// into the page. So an open turn that is older than the page gets its end.
+// into the page. So an open turn that is older than the page gets its end. These turns use at most half of the
+// limits. Their own page has them again, and the reader merges the entries by ID.
 func newestActivity(
 	ctx context.Context, q feedQuery, r *statusResult, limit int,
 ) (contracts.PanelBlock, error) {
@@ -287,7 +289,7 @@ func newestActivity(
 	if err != nil {
 		return contracts.PanelBlock{}, err
 	}
-	for i := range last {
+	for i := range last[:min(len(last), activityEntryLimit/2)] {
 		if added, err := b.add(&last[i], limit/2); err != nil {
 			return contracts.PanelBlock{}, err
 		} else if !added {

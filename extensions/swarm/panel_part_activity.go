@@ -17,6 +17,9 @@ func activityPart(ctx context.Context, c call, req *panelPartRequest) (contracts
 		if err != nil {
 			return contracts.PanelPart{}, err
 		}
+		if err := requireActivityKey(ctx, c.db, req.status.SwarmID, key); err != nil {
+			return contracts.PanelPart{}, err
+		}
 		before = &key
 	}
 	r := &req.status
