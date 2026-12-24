@@ -74,26 +74,29 @@ function frame(from: number, to: number, talk: ReadonlyMap<number, string>): Tea
   };
 }
 
-/** The answer of the program for the entries before `cursor`. */
-function page(cursor: number, size: number, talk: ReadonlyMap<number, string>): PanelPart {
-  const from = Math.max(0, cursor - size);
-  const { spans, marks } = entriesBetween(from, cursor, talk);
+/** One answer of the program. Without `next`, nothing is older. */
+function answer(
+  cursor: string,
+  from: number,
+  next: string | undefined,
+  entries: Entries
+): PanelPart {
   return {
     ref: PART,
-    cursor: String(cursor),
-    next: from === 0 ? undefined : String(from),
+    cursor,
+    next,
     blocks: [
       {
         type: "timeline",
-        range: { from: timeOf(from), to: timeOf(cursor) },
-        spans: spans.map(({ id, member, from: start, to, label }) => ({
+        range: { from: timeOf(from), to: timeOf(from + 1) },
+        spans: entries.spans.map(({ id, member, from: start, to, label }) => ({
           id,
           lane: member,
           from: start,
           to: to ?? undefined,
           label,
         })),
-        marks: marks.map(({ member, to, at, kind, number, headline }) => ({
+        marks: entries.marks.map(({ member, to, at, kind, number, headline }) => ({
           lane: member,
           to: [...to],
           at,
@@ -104,6 +107,13 @@ function page(cursor: number, size: number, talk: ReadonlyMap<number, string>): 
       },
     ],
   };
+}
+
+/** The answer of the program for the entries before `cursor`. */
+function page(cursor: number, size: number, talk: ReadonlyMap<number, string>): PanelPart {
+  const from = Math.max(0, cursor - size);
+  const next = from === 0 ? undefined : String(from);
+  return answer(String(cursor), from, next, entriesBetween(from, cursor, talk));
 }
 
 interface TabOptions {
@@ -207,17 +217,36 @@ describe("one clock over the loaded entries [UT-058]", () => {
     expect(screen.queryByTestId("team-activity-from")).not.toBeInTheDocument();
   });
 
-  it("Should keep the start of the loaded part when the run has more than 5,000 entries", () => {
-    const tab = renderTab(frame(200, 5_200, new Map()), 5_200);
+  it("Should hold the newest 5,000 entries while pages and frames bring more", () => {
+    // 999 must leave with the last page. 1,000 and 1,009 must leave with the live frame.
+    const messages = new Map([
+      [999, FIRST],
+      [1_000, SECOND],
+      [1_009, SECOND],
+      [1_010, FIRST],
+      [5_900, FIRST],
+      [5_901, SECOND],
+    ]);
+    const tab = renderTab(frame(5_800, 6_000, messages), 6_000);
+    const bar = screen.getByTestId("team-activity-from");
 
     fireEvent.click(screen.getByRole("button", { name: "Play the run from the start" }));
+    for (let cursor = tab.wanted(); cursor !== undefined; cursor = tab.wanted()) {
+      tab.answer(page(Number(cursor), 190, messages));
+    }
 
-    expect(tab.wanted()).toBeUndefined();
-    const start = formatTeamClock(timeOf(200), "en");
-    const bar = screen.getByTestId("team-activity-from");
+    // The last page has 190 entries, and only 50 of them have room.
+    const start = formatTeamClock(timeOf(1_000), "en");
     expect(bar).toHaveTextContent(`From ${start}`);
     expect(within(bar).queryByRole("button")).not.toBeInTheDocument();
     expect(screen.getByTestId("team-activity-time")).toHaveTextContent(start);
+    show("Back to now");
+    expectTalk(2, 3);
+
+    tab.update(frame(5_810, 6_010, messages), 6_010);
+    expect(bar).toHaveTextContent(`From ${formatTeamClock(timeOf(1_010), "en")}`);
+    expect(tab.wanted()).toBeUndefined();
+    expectTalk(2, 1);
   });
 
   it("Should load the entries between two frames that do not overlap", () => {
@@ -242,6 +271,94 @@ describe("one clock over the loaded entries [UT-058]", () => {
     expect(tab.wanted()).toBeUndefined();
     expect(screen.queryByTestId("team-activity-from")).not.toBeInTheDocument();
     expectTalk(2, 1);
+  });
+
+  it("Should load a message that a cut between two entries with the same time hides", () => {
+    // Three messages have the time of minute 99. The first frame ends at one of them, and the next
+    // frame starts at the last one. The last turn of the lead comes again in each frame.
+    const first = frame(0, 100, new Map([[99, FIRST]]));
+    const later = frame(100, 300, new Map());
+    const [known] = first.timeline.marks;
+    const sameTime = (number: number, member: string): TeamMark => ({
+      ...known!,
+      id: `message:${number}`,
+      member,
+      to: [member === FIRST ? SECOND : FIRST],
+      number,
+      headline: `Talk ${number}`,
+    });
+    const tab = renderTab(first, 100);
+
+    tab.update(
+      {
+        ...later,
+        timeline: {
+          ...later.timeline,
+          from: timeOf(99),
+          spans: [...first.timeline.spans.slice(-1), ...later.timeline.spans],
+          marks: [sameTime(1_001, FIRST)],
+        },
+        next: "tie",
+      },
+      300
+    );
+    expect(tab.wanted()).toBe("tie");
+
+    tab.answer(answer("tie", 99, "99", { spans: [], marks: [known!, sameTime(1_000, SECOND)] }));
+    expect(tab.wanted()).toBeUndefined();
+    expect(screen.queryByTestId("team-activity-from")).not.toBeInTheDocument();
+    expectTalk(2, 1);
+  });
+});
+
+describe("timeline of the run [US-007]", () => {
+  it("Should give a lane and its messages to a participant without a loaded turn", () => {
+    // Only the lead has turns. Each of the two members has a message, and one of them left.
+    const activity = frame(0, 12, new Map([[2, FIRST]]));
+    const lanes = LANES.map(lane => (lane.id === SECOND ? { ...lane, left: true } : lane));
+    renderTab({ ...activity, timeline: { ...activity.timeline, lanes } }, 12, { members: [] });
+    show("Timeline");
+
+    const chart = within(screen.getByRole("region", { name: "Who did what, and when" }));
+    for (const name of ["lead", FIRST, SECOND]) expect(chart.getByText(name)).toBeVisible();
+    expect(
+      chart.getByRole("button", { name: new RegExp(`${FIRST}.*${SECOND}.*Talk 2`) })
+    ).toBeVisible();
+  });
+});
+
+describe("held moment [UT-042]", () => {
+  it("Should name a turn from the messages until the moment", () => {
+    const activity = frame(
+      0,
+      12,
+      new Map([
+        [2, FIRST],
+        [10, FIRST],
+      ])
+    );
+    const turn: TeamSpan = {
+      id: "turn:long",
+      member: FIRST,
+      from: START,
+      to: timeOf(11),
+      kind: "work",
+    };
+    const { timeline } = activity;
+    renderTab({ ...activity, timeline: { ...timeline, spans: [turn, ...timeline.spans] } }, 12);
+    show("Timeline");
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${FIRST}, .*Talk 10`) }));
+    const title = () => within(screen.getByTestId("team-turn")).getByRole("heading", { level: 3 });
+    expect(title()).toHaveTextContent("Talk 10");
+
+    const slider = screen.getByRole("slider");
+    fireEvent.keyDown(slider, { key: "Home" });
+    expect(title()).not.toHaveTextContent("Talk");
+
+    // One press is a fortieth of the run, so the moment is after the first message.
+    for (let press = 0; press < 10; press += 1) fireEvent.keyDown(slider, { key: "ArrowRight" });
+    expect(title()).toHaveTextContent("Talk 2");
+    expect(screen.queryByRole("button", { name: /Talk 10/ })).not.toBeInTheDocument();
   });
 });
 

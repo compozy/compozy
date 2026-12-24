@@ -26,6 +26,8 @@ export interface RunTimelineSpan {
   /** `null` while the period is open. */
   to: number | null;
   label?: string;
+  /** The label is known from this time. An open period has no label before it. */
+  labelFrom?: number;
 }
 
 /** A message from one lane to another. A message with three readers has three edges. */
@@ -206,9 +208,10 @@ export function buildTimelineLayout(
   }
   const placedEdges = placeEdges(edges, placedLanes);
   const moments = new Set<number>();
-  for (const { from, to } of placedSpans) {
+  for (const { from, to, span } of placedSpans) {
     moments.add(from);
     if (to !== null) moments.add(to);
+    if (span.labelFrom !== undefined) moments.add(span.labelFrom);
   }
   for (const { edge } of placedEdges) moments.add(edge.at);
   return {
@@ -243,6 +246,13 @@ export function spanPhase(item: PlacedSpan, moment: number): SpanPhase {
   return item.to !== null && item.to <= moment ? "done" : "open";
 }
 
+/** The item without a label that nobody could know at the moment. */
+export function itemAt(item: PlacedSpan, moment: number): PlacedSpan {
+  const { labelFrom } = item.span;
+  if (labelFrom === undefined || labelFrom <= moment) return item;
+  return { ...item, span: { ...item.span, label: undefined } };
+}
+
 export interface LaneFacts {
   /** The period that is open at the moment. A period that needs a person comes first. */
   open: PlacedSpan | null;
@@ -256,7 +266,7 @@ export function laneFacts(layout: TimelineLayout, moment: number): readonly Lane
     const fact = facts[item.laneIndex];
     if (!fact) continue;
     const phase = spanPhase(item, moment);
-    if (phase === "open" && fact.open?.span.state !== "attention") fact.open = item;
+    if (phase === "open" && fact.open?.span.state !== "attention") fact.open = itemAt(item, moment);
     if (phase === "done" && item.span.state === "work") fact.worked += (item.to ?? 0) - item.from;
   }
   return facts;
