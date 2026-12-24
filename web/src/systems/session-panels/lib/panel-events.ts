@@ -18,7 +18,8 @@ export function swarmBlockArgs(swarmId: string, handler: string, args: readonly 
   if (args.length !== 1 || !SWARM_BLOCK_HANDLERS.has(handler)) return args;
   const payload = args[0];
   if (!payload || typeof payload !== "object" || !("block" in payload)) return args;
-  if (typeof payload.block !== "string") return args;
+  // A delayed event keeps the Swarm that it names.
+  if (typeof payload.block !== "string" || "swarm_id" in payload) return args;
   return [{ ...payload, swarm_id: swarmId }];
 }
 
