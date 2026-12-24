@@ -97,7 +97,7 @@ func messageToolLiteral(pointer jsontext.Pointer) bool {
 		return false
 	}
 	switch fields[3] {
-	case "input", "rawInput", "output", "data":
+	case "input", "rawInput", sessionEventPayloadOutputKey, "data":
 		return true
 	default:
 		return false

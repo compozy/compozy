@@ -1,6 +1,7 @@
 package sessiondb
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -103,7 +104,7 @@ func decodeContentBlob(blob sqlcgen.ContentBlob) (string, error) {
 	default:
 		return "", fmt.Errorf("%w: unknown encoding %d", errContentBlobDamaged, blob.Encoding)
 	}
-	if hash := sha256.Sum256(literal); int64(len(literal)) != blob.Size || string(hash[:]) != string(blob.Hash) {
+	if hash := sha256.Sum256(literal); int64(len(literal)) != blob.Size || !bytes.Equal(hash[:], blob.Hash) {
 		return "", fmt.Errorf("%w: content does not match its hash", errContentBlobDamaged)
 	}
 	return string(literal), nil
