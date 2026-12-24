@@ -991,7 +991,7 @@ test.describe("Streamed browser scale", () => {
     );
     type Size = { width: number; height: number };
     let requested: Size | undefined;
-    let painted: Size | undefined;
+    let received: Size | undefined;
     await appPage.routeWebSocket(/\/browsers\/brw_stream\/stream\?/, socket => {
       const sent: (Size | undefined)[] = [];
       const frame = () => {
@@ -1010,7 +1010,7 @@ test.describe("Streamed browser scale", () => {
           x: number;
           y: number;
         };
-        if (message.type === "ack") painted = sent.shift();
+        if (message.type === "ack") received = sent.shift();
         if (message.type === "display") {
           requested = { width: message.css_width, height: message.css_height };
           firstDisplay.resolve(message);
@@ -1042,6 +1042,8 @@ test.describe("Streamed browser scale", () => {
           const parent = element.parentElement?.getBoundingClientRect();
           return (
             element instanceof HTMLCanvasElement &&
+            // An acknowledgment comes before the paint. The page takes input after it.
+            element.tabIndex === 0 &&
             element.width === Math.round(width * window.devicePixelRatio) &&
             element.height === Math.round(height * window.devicePixelRatio) &&
             parent && { width: parent.width, height: parent.height }
@@ -1049,10 +1051,10 @@ test.describe("Streamed browser scale", () => {
         });
         return (
           !!area &&
-          !!painted &&
-          painted === requested &&
-          Math.abs(painted.width - area.width) < 1 &&
-          Math.abs(painted.height - area.height) < 1
+          !!received &&
+          received === requested &&
+          Math.abs(received.width - area.width) < 1 &&
+          Math.abs(received.height - area.height) < 1
         );
       })
       .toBe(true);
