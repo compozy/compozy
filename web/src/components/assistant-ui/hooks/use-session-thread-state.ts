@@ -1,8 +1,4 @@
-import {
-  useSessionFirstPrompt,
-  type SessionFailurePayload,
-  type SessionState,
-} from "@/systems/session";
+import type { SessionFailurePayload, SessionState } from "@/systems/session";
 
 import { useSessionComposerState } from "./use-session-composer-state";
 import { usePrefersReducedMotion } from "./use-prefers-reduced-motion";
@@ -42,7 +38,6 @@ export function useSessionThreadState({
     !acpSessionId?.trim().length;
   const lifecycleCanPrompt =
     !readOnly && canPrompt && sessionState !== "starting" && !startupFailed;
-  useSessionFirstPrompt({ canPrompt: lifecycleCanPrompt, sessionId });
 
   return {
     composer,
