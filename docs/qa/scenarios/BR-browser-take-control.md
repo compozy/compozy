@@ -21,11 +21,12 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 ## Inspect the page and interrupt input
 
 1. Open a streamed fixture. Watch an agent move the cursor and start a drag.
-   Keep the annotation panel closed. Verify that the control strip and cursor show the same session title.
+   Keep the annotation panel closed. Verify that the toolbar and cursor show the same session title.
 2. Click during the drag. Verify that **Take control** appears at the pointer. Type a character.
    Check that the agent still controls the page. The fixture must receive neither the click nor the character.
 3. Select **Take control**. Verify the drag stops and the agent receives `browser_control_lost`.
-   Check that the strip shows **You have control** and **Return to agent**.
+   Check that the toolbar shows **You have control** and **Return to agent**.
+   Record the size and position of the page before step 1. Verify that they are the same after steps 1, 3, 4 and 11.
    Verify a second session can read the page but cannot send input.
 4. Select **Return to agent**. Confirm the owner becomes unclaimed.
 5. Have the agent obtain fresh references and perform one new action. Verify only that action reaches the page.
@@ -42,6 +43,27 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 14. Verify the tab remains unclaimed and the search creates no journal entry.
 15. While the agent controls a streamed page, scroll with the wheel, use Find, change zoom and copy selected text.
     Verify that each action works. Check that the agent retains control and its next action succeeds.
+
+## Read the control state in the toolbar
+
+1. Let an agent take control. Move the pointer over its name in the toolbar.
+   Verify that the tooltip says **You can scroll, find, zoom and copy.**
+2. Make the window narrow. Verify that the name becomes shorter, then an icon. **Take control** keeps its label.
+3. Take control while a second agent waits. Verify that the toolbar shows the number of agents that wait.
+4. Connect a viewer with read access. Verify that it shows **You can view this page only** and no action.
+5. Start a sign-in request, then open DevTools. Verify that each one shows a strip above the page.
+6. With a screen reader, change control one time. Verify that it reads the change one time.
+
+## Load a slow page and search from the address field
+
+1. Open a page with an image that never answers. Verify that the page is visible and accepts clicks.
+2. After 10 seconds, verify that the toolbar shows **Still loading** with the host and **Stop**. The page must not move.
+3. Select **Stop**. Verify that the page keeps its content and that the bar goes away.
+4. Load a page that answers in less than 200 ms. Verify that no bar appears.
+5. Open a tab with the title "React docs". In a different tab, type `react` and press Enter. Verify that the browser searches.
+6. Visit `github.com`. Type `git`. Verify that the field shows the rest of the host as selected text.
+   Press Backspace. Verify that the search is the first suggestion.
+7. Type with an IME. Press Enter to end the composition. Verify that no page opens.
 
 ## Wait for control
 
@@ -85,7 +107,7 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 15. On a free native tab, press a key as the agent claims control, before its first command.
 16. When the agent wins, verify that the key does not transfer control back to the operator.
 17. With an empty session cache, delay the agent name response. Take control before the response arrives.
-18. Deliver the response. Verify that the control strip still shows the correct owner.
+18. Deliver the response. Verify that the toolbar still shows the correct owner.
 19. Repeat and select **Return to agent** before the response arrives. Verify that the late response cannot change ownership.
 20. Have the agent press a button that opens an alert as the button goes down. Leave the alert open.
     Select **Take control** and verify that you own the tab. Answer the alert.

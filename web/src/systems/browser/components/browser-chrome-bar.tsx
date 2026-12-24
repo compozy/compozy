@@ -29,11 +29,14 @@ import {
   Smartphone,
   X,
 } from "@compozy/ui/icons";
+import type { BrowserChipProps } from "../hooks/use-browser-control-state";
 import type { AddressSources } from "../lib/browser-address-suggestions";
 import { fixedBrowserShortcuts, type BrowserShortcutLabels } from "../lib/browser-shortcut-labels";
 import type { BlockedPopup } from "./browser-blocked-popups";
 import { BrowserChromeAddress } from "./browser-chrome-address";
 import { BrowserChromeMenuItems } from "./browser-chrome-menu";
+import { BrowserControlChip } from "./browser-control-chip";
+import { BrowserLoadStatus, type BrowserLoadStatusProps } from "./browser-load-progress";
 
 export interface BrowserChromeBarProps {
   canUseDesktop: boolean;
@@ -78,6 +81,9 @@ export interface BrowserChromeBarProps {
   onOpenPopup?: (popup: BlockedPopup) => void;
   shortcuts?: BrowserShortcutLabels;
   downloads?: ReactNode;
+  /** Who has control of the page. Absent on a page that no agent used. */
+  control?: BrowserChipProps;
+  load?: BrowserLoadStatusProps;
   onClose?: () => void;
   onRelease?: () => void;
 }
@@ -118,12 +124,23 @@ function pageActions(p: BrowserChromeBarProps, locale: Locale = getLocale()) {
   ];
 }
 
+/** The part of the bar that the chip and a slow load take. The page actions give their space first. */
+function statusWidth({ control, load }: BrowserChromeBarProps, width: number) {
+  const chip = control ? (width >= 576 ? 120 : 32) + (control.onAction ? 100 : 0) : 0;
+  const stall = load?.stage === "stalled" ? (width >= 672 ? 200 : 0) + 56 : 0;
+  return chip + stall;
+}
+
 export function BrowserChromeBar(props: BrowserChromeBarProps) {
   const locale = useLocale();
 
   const [row, { width }] = useMeasure<HTMLDivElement>();
   const named = props.profile && props.profile !== "default";
-  const space = width - (named && width >= 540 ? 96 : 0) - (props.downloads ? 60 : 0);
+  const space =
+    width -
+    (named && width >= 540 ? 96 : 0) -
+    (props.downloads ? 60 : 0) -
+    statusWidth(props, width);
   const actions = pageActions(props, locale);
   const visible: typeof actions = [];
   const overflow: typeof actions = [];
@@ -134,7 +151,7 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
   // The conversation action goes after Screenshot, or first when Screenshot is in the bar.
   const afterScreenshot = overflow.findIndex(item => item.id === "screenshot") + 1;
   return (
-    <div ref={row} className="flex h-10 min-w-0 flex-1 items-center gap-1">
+    <div ref={row} className="@container/browser-bar flex h-10 min-w-0 flex-1 items-center gap-1">
       <BrowserHistoryButtons {...props} />
       {named && width >= 540 && (
         <Pill form="hollow" className="max-w-24 truncate">
@@ -142,6 +159,8 @@ export function BrowserChromeBar(props: BrowserChromeBarProps) {
         </Pill>
       )}
       <BrowserChromeAddress {...props} />
+      <BrowserControlChip chip={props.control} />
+      {props.load && <BrowserLoadStatus {...props.load} />}
       {visible.map(item => (
         <Tooltip key={item.id}>
           <TooltipTrigger

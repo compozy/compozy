@@ -269,7 +269,7 @@ it("shows the page again after Reopen and takes it off the closed tabs", async (
 });
 
 function WindowToolbar() {
-  return useTopbarSlotValue()?.toolbar ?? null;
+  return <div data-testid="toolbar">{useTopbarSlotValue()?.toolbar}</div>;
 }
 
 function WindowTabLabel() {
@@ -831,11 +831,15 @@ it("confirms a streamed takeover before enabling Return to agent without a secon
     .mockReturnValue(snapshot.promise);
   const take = vi.spyOn(browserApi, "control");
   vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
-  const { rerender } = render(
+  const view = (tabSessions: BrowserWindowAppProps["sessions"]) => (
     <QueryClientProvider client={client}>
-      <BrowserWindowApp {...app} tabSessions={[{ id: "review", title: "Review changes" }]} />
+      <TopbarSlotProvider>
+        <WindowToolbar />
+        <BrowserWindowApp {...app} tabSessions={tabSessions} />
+      </TopbarSlotProvider>
     </QueryClientProvider>
   );
+  const { rerender } = render(view([{ id: "review", title: "Review changes" }]));
   await screen.findByRole("button", { name: "Take control" });
   expect(screen.getByText("Review changes uses this page.")).toBeInTheDocument();
   act(() => {
@@ -850,14 +854,10 @@ it("confirms a streamed takeover before enabling Return to agent without a secon
     use: { waiting: [{ session_id: "review", label: "" }] },
   });
   expect(await screen.findByRole("button", { name: "Return to agent" })).toBeEnabled();
-  rerender(
-    <QueryClientProvider client={client}>
-      <BrowserWindowApp {...app} tabSessions={[]} />
-    </QueryClientProvider>
-  );
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "You have control. Review changes is waiting."
-  );
+  rerender(view([]));
+  expect(
+    screen.getByRole("img", { name: "You have control. Review changes is waiting." })
+  ).toBeInTheDocument();
   expect(get).toHaveBeenCalledTimes(2);
   expect(take).not.toHaveBeenCalled();
 });
@@ -1033,6 +1033,110 @@ it("shows the generic failure for unknown codes from older browsers", () => {
   expect(screen.getByText("load_failed")).toBeInTheDocument();
   expect(screen.queryByText(/token=private/)).toBeNull();
 });
+
+it("delays the bar of a load, and offers Stop after ten seconds without a second message (UT-023)", async () => {
+  vi.useFakeTimers();
+  try {
+    let current: BrowserTab = tab;
+    const navigate = vi.spyOn(browserApi, "navigate").mockImplementation((_, __, { direction }) => {
+      if (direction !== "stop") return new Promise(() => {});
+      current = tab;
+      return Promise.resolve({
+        tab_id: tab.tab_id,
+        title: tab.title,
+        url: tab.url,
+        http_status: 0,
+        load_error: "",
+      });
+    });
+    displayTab(tab);
+    vi.mocked(browserApi.get).mockImplementation(async () => current);
+    const advance = (time: number) => act(() => vi.advanceTimersByTimeAsync(time));
+    await advance(10);
+    fireEvent.keyDown(screen.getByLabelText("Page"), { key: "r", metaKey: true });
+    await advance(0);
+    expect(navigate).toHaveBeenCalledOnce();
+    expect(navigate.mock.calls[0]?.[2]).toMatchObject({ readiness: "none", reload: true });
+    await advance(199);
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    await advance(2);
+    expect(screen.getByRole("progressbar", { name: "Loading page" })).toBeInTheDocument();
+    const announced = () =>
+      screen.getAllByRole("status").filter(item => /Still loading/.test(item.textContent ?? ""));
+    await advance(9_700);
+    expect(announced()).toEqual([]);
+    expect(screen.getAllByRole("button", { name: "Stop" })).toHaveLength(1);
+    await advance(100);
+    expect(announced().map(item => item.textContent)).toEqual(["Still loading shop.example"]);
+    expect(screen.queryByText("This page could not load")).toBeNull();
+    const messages: MutationRecord[] = [];
+    const observer = new MutationObserver(records => messages.push(...records));
+    observer.observe(announced()[0]!, { childList: true, characterData: true, subtree: true });
+    await advance(20_000);
+    observer.disconnect();
+    expect(messages).toEqual([]);
+
+    current = { ...tab, loading: true, navigation_id: 7 };
+    fireEvent.click(screen.getAllByRole("button", { name: "Stop" }).at(-1)!);
+    await advance(500);
+    expect(navigate.mock.calls.at(-1)?.[2]).toMatchObject({ direction: "stop", navigation_id: 7 });
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(announced()).toEqual([]);
+    expect(screen.getByLabelText("Page")).toHaveAttribute("data-interactive", "true");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("shows a command timeout above the page and keeps the page usable (UT-024)", async () => {
+  const message = "The page did not answer in time.";
+  vi.spyOn(browserApi, "navigate").mockRejectedValue(
+    new BrowserApiError(message, 504, "browser_timeout")
+  );
+  displayTab(tab);
+  const page = await screen.findByLabelText("Page");
+  fireEvent.keyDown(page, { key: "r", metaKey: true });
+  await screen.findByText(message);
+  expect(screen.queryByText("This page could not load")).toBeNull();
+  expect(page).toHaveAttribute("data-interactive", "true");
+  expect(page.closest("[inert]")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Dismiss notice" }));
+  expect(screen.queryByText(message)).toBeNull();
+  expect(screen.getByLabelText("Page")).toBe(page);
+});
+
+it.each<[string, Partial<BrowserTab>, string]>([
+  ["agent", { control: { ...tab.control, owner: "agent:review" } }, "Agent uses this page."],
+  [
+    "you",
+    { use: { waiting: [{ session_id: "review", label: "Atlas" }] } },
+    "You have control. Atlas is waiting.",
+  ],
+  ["transfer", { control: { ...tab.control, draining: true } }, "Transferring control…"],
+  [
+    "viewer",
+    {
+      control: { ...tab.control, owner: "unclaimed" },
+      viewer: { can_close: false, can_drive: false, driving: false },
+    },
+    "You can view this page only.",
+  ],
+  [
+    "another person",
+    { viewer: { can_close: false, can_drive: false, driving: false } },
+    "You can view this page only. Another person is driving.",
+  ],
+])(
+  "shows the control of %s in the toolbar and puts nothing above the page (UT-026)",
+  async (_, change, sentence) => {
+    vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
+    displayTab({ ...tab, ...change });
+    await screen.findByLabelText("Page");
+    const toolbar = screen.getByTestId("toolbar");
+    expect(toolbar).toContainElement(screen.getByRole("img", { name: sentence }));
+    for (const status of screen.getAllByRole("status")) expect(toolbar).toContainElement(status);
+  }
+);
 
 it("refreshes the navigated tab without invalidating binary files or another tab", async () => {
   const client = new QueryClient();
@@ -1814,7 +1918,7 @@ it("keeps a page popup and the download list in the current window", async () =>
   displayTab({ ...tab, viewer: { can_drive: true, can_close: true, driving: true } });
   const page = await screen.findByLabelText("Page");
   fireEvent.doubleClick(page);
-  expect(screen.getByRole("status")).toHaveTextContent("payment.example");
+  expect(screen.getByText(/payment\.example/)).toHaveAttribute("role", "status");
   await userEvent.click(screen.getByRole("button", { name: "Block" }));
   expect(screen.queryByText(/payment.example/)).toBeNull();
   expect(close).not.toHaveBeenCalled();
