@@ -1881,8 +1881,12 @@ async function showFreePage(features = ["display", "resize_keys"]) {
       // Query observers render in the next timer task.
       await new Promise(resolve => setTimeout(resolve));
     });
-  const control = (event: { owner: string; epoch: number; driving?: boolean }) =>
-    receive({ type: "control", ...tab.control, ...event });
+  const control = (event: {
+    owner: string;
+    epoch: number;
+    driving?: boolean;
+    annotating?: boolean;
+  }) => receive({ type: "control", ...tab.control, ...event });
   const input = () =>
     socket.sent.flatMap(({ type, action }) => (type === "mouse" || type === "key" ? [action] : []));
   return { free, client, get, canvas, socket, sockets, receive, control, input };
@@ -2081,6 +2085,32 @@ it("reads the tab again when control changes during an older read", async () => 
   expect(get).toHaveBeenCalledTimes(2);
   expect(canvas).toHaveAttribute("tabindex", "0");
 });
+it.each([
+  { change: "starts", annotating: true },
+  { change: "ends", annotating: false },
+])(
+  "reads the tab again when an annotation $change during an older read",
+  async ({ annotating }) => {
+    const { free, client, get, control } = await showFreePage();
+    const operator = { owner: "human:operator", epoch: 2 };
+    const read = (value: boolean): BrowserTab => ({
+      ...free,
+      control: { ...free.control, ...operator, annotating: value },
+      viewer: { can_close: true, can_drive: !value, driving: true },
+    });
+    await control({ ...operator, driving: true, annotating: !annotating });
+    const older = createDeferred<BrowserTab>();
+    get.mockReturnValueOnce(older.promise).mockResolvedValue(read(annotating));
+    const key = browserKeys.tab(app, tab.tab_id);
+    act(() => void client.invalidateQueries({ queryKey: key }));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    // The annotation keeps the epoch and the driver.
+    await control({ ...operator, driving: true, annotating });
+    await act(async () => older.resolve(read(!annotating)));
+    await waitFor(() => expect(client.getQueryData(key)).toEqual(read(annotating)));
+    expect(get).toHaveBeenCalledTimes(2);
+  }
+);
 it("refreshes only the visible native tab from a paused read viewer and preserves control", async () => {
   const client = new QueryClient();
   const key = browserKeys.tab(app, tab.tab_id);

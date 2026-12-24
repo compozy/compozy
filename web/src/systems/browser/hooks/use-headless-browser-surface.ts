@@ -169,6 +169,7 @@ export function useHeadlessBrowserSurface({
           client.setQueryData(queryKey, next);
           const changed =
             next?.control.epoch !== old?.control.epoch ||
+            next?.control.annotating !== old?.control.annotating ||
             next?.viewer?.driving !== old?.viewer?.driving;
           // A snapshot in progress can be older than this change, so it starts again.
           if (
