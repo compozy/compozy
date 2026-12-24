@@ -97,11 +97,11 @@ function mapAll<Wire, View>(
 /** The two directions of a pair arrive as two edges. */
 export function toTeamPairs(edges: readonly PanelEdge[] | undefined): readonly TeamPair[] {
   const pairs = new Map<string, TeamPair>();
-  for (const { from, to, weight } of edges ?? []) {
+  for (const { from, to, weight, part } of edges ?? []) {
     const forward = from < to;
     const [a, b] = forward ? [from, to] : [to, from];
     const key = `${a}|${b}`;
-    const pair = pairs.get(key) ?? { a, b, ab: 0, ba: 0 };
+    const pair = pairs.get(key) ?? { a, b, ab: 0, ba: 0, part };
     pairs.set(key, forward ? { ...pair, ab: pair.ab + weight } : { ...pair, ba: pair.ba + weight });
   }
   return [...pairs.values()];

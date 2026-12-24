@@ -1,9 +1,9 @@
-import type { TalkMessage, TalkPair } from "@compozy/ui";
+import type { TalkMessage } from "@compozy/ui";
 
 import type { ActivityModel } from "../../../hooks/use-activity-model";
 import type { ActivityPages } from "../../../hooks/use-activity-pages";
 import type { ActivityPairs } from "../../../hooks/use-activity-pairs";
-import type { TeamNav, TeamRun, TeamTokenRow } from "../../../lib/team-run/types";
+import type { TeamNav, TeamPair, TeamRun, TeamTokenRow } from "../../../lib/team-run/types";
 import type { TeamActivityStore } from "../../../stores/team-activity-store";
 import { MessageDetail } from "./message-detail";
 import { MomentPanel } from "./moment-panel";
@@ -20,7 +20,7 @@ export interface ActivitySideProps {
   pages: ActivityPages;
   morePairs: ActivityPairs;
   messages: readonly TalkMessage[];
-  pairs: readonly TalkPair[] | undefined;
+  pairs: readonly TeamPair[] | undefined;
   tokens: readonly TeamTokenRow[];
   onReadMessage: (number: number) => void;
 }

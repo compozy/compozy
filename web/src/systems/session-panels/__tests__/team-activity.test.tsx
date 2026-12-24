@@ -366,6 +366,97 @@ describe("pairs of the map [US-009]", () => {
     show("Bars");
     expect(pairs.queryByRole("button", { expanded: true })).not.toBeInTheDocument();
   });
+
+  /** One page of the messages between the pair, one message for each minute of `from` to `to`. */
+  function talkPage(cursor: string, from: number, to: number, next?: string): PanelPart {
+    return {
+      ref: "talk:pair",
+      cursor,
+      next,
+      blocks: [
+        {
+          type: "feed",
+          items: entriesBetween(
+            from,
+            to,
+            new Map(Array.from({ length: to - from }, (_, index) => [from + index, FIRST]))
+          ).marks.map(({ number, at, member, to: readers, headline }) => ({
+            number,
+            time: new Date(at).toISOString(),
+            author: member,
+            to: [...readers],
+            kind: "note",
+            headline,
+            text: headline,
+          })),
+        },
+      ],
+    };
+  }
+
+  it("Should load the messages of a pair that are older than the loaded part, only at the newest moment", () => {
+    const activity: TeamActivity = {
+      ...frame(0, 100, talk),
+      pairs: [{ a: FIRST, b: SECOND, ab: 5, ba: 1, part: "talk:pair" }],
+    };
+    const tab = renderTab(activity, 100);
+    const pairs = within(screen.getByTestId("team-pairs"));
+    const texts = () =>
+      within(screen.getByTestId("team-pair-messages"))
+        .getAllByText(/^Talk /)
+        .map(element => element.textContent);
+
+    expect(tab.wanted()).toBeUndefined();
+    fireEvent.click(pairs.getByRole("button", { expanded: false }));
+    expect(tab.wanted()).toBe("");
+    expect(texts()).toEqual(["Talk 10", "Talk 20"]);
+
+    // The first page has one message that the tab holds already.
+    tab.answer(talkPage("", 8, 11, "7"));
+    expect(texts()).toEqual(["Talk 8", "Talk 9", "Talk 10", "Talk 20"]);
+    expect(tab.wanted()).toBeUndefined();
+    fireEvent.click(pairs.getByRole("button", { name: "Load the earlier part" }));
+    expect(tab.wanted()).toBe("7");
+    tab.answer(talkPage("7", 6, 8));
+    expect(texts()).toEqual(["Talk 6", "Talk 7", "Talk 8", "Talk 9", "Talk 10", "Talk 20"]);
+    expect(pairs.queryByRole("button", { name: "Load the earlier part" })).not.toBeInTheDocument();
+
+    holdEarlierMoment();
+    expect(texts()).toEqual(["Talk 10", "Talk 20"]);
+    expect(tab.wanted()).toBeUndefined();
+  });
+
+  it("Should keep the loaded pairs and count a new message when a frame arrives", () => {
+    const withPairs = (to: number, next: string, messages: ReadonlyMap<number, string>) => ({
+      ...frame(0, to, messages),
+      pairs: [{ a: "lead", b: FIRST, ab: 9, ba: 0 }],
+      pairsPart: "pairs:sw_browser",
+      pairsNext: next,
+    });
+    const tab = renderTab(withPairs(100, "first", talk), 100);
+    show("Table");
+    show("Load more pairs");
+    expect(tab.wanted()).toBe("first");
+    tab.answer({
+      ref: "pairs:sw_browser",
+      cursor: "first",
+      blocks: [
+        {
+          type: "graph",
+          edges: [
+            { from: FIRST, to: SECOND, weight: 4 },
+            { from: SECOND, to: FIRST, weight: 1 },
+          ],
+        },
+      ],
+    });
+    screen.getByRole("button", { name: `${FIRST} to ${SECOND}, 4 messages` });
+
+    tab.update(withPairs(101, "second", new Map([...talk, [100, FIRST]])), 101);
+    screen.getByRole("button", { name: `${FIRST} to ${SECOND}, 5 messages` });
+    screen.getByRole("button", { name: `${SECOND} to ${FIRST}, 1 message` });
+    expect(tab.wanted()).toBeUndefined();
+  });
 });
 
 describe("timeline of the run [US-007]", () => {

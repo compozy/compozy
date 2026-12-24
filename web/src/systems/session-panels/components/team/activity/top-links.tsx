@@ -19,6 +19,7 @@ import type { ActivityPairs } from "../../../hooks/use-activity-pairs";
 import { talkNodes } from "../../../lib/team-run/activity-nodes";
 import { personById } from "../../../lib/team-run/activity-people";
 import { pairCount, pairMessages, rankedPairs } from "../../../lib/team-run/activity-talk";
+import type { TeamPair } from "../../../lib/team-run/types";
 import type { TeamActivityStore } from "../../../stores/team-activity-store";
 import { MemberMark } from "../parts/member-mark";
 import { SectionHead } from "../parts/section-head";
@@ -131,7 +132,7 @@ export interface TopLinksProps {
   /** Talk between the members until the moment. */
   messages: readonly TalkMessage[];
   /** Counts of the program. Without them the list counts `messages`. */
-  pairs: readonly TalkPair[] | undefined;
+  pairs: readonly TeamPair[] | undefined;
   more: ActivityPairs;
   pages: ActivityPages;
   onReadMessage: (number: number) => void;
@@ -159,12 +160,12 @@ export function TopLinks({
   // A pair from the map or from the bars has no direction, so the table marks one that has messages.
   const from = open && (selected?.from ?? (open.ab > 0 ? open.a : open.b));
   const title = m.swarm_activity_pairs_title({}, { locale });
-  const talk = (pair: TalkPair) => (
+  const talk = (pair: TeamPair) => (
     <PairMessages
-      count={pairCount(pair)}
       messages={pairMessages(messages, pair)}
       onReadMessage={onReadMessage}
       pages={pages}
+      pair={pair}
       people={people}
     />
   );

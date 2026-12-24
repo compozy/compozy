@@ -22,6 +22,8 @@ export interface TeamPartContent {
   activity: TeamActivityPage;
   pairs: readonly TeamPair[];
   notes: readonly TeamMessage[];
+  /** The messages between two members, oldest first. */
+  talk: readonly TeamMessage[];
 }
 
 export type TeamPartKind = keyof TeamPartContent;

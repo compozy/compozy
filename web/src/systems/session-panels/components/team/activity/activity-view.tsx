@@ -119,9 +119,12 @@ function ActivityCharts({ run, activity, nav, now, store, pages, morePairs }: Ac
     ref.current?.querySelector("[data-selected]")?.scrollIntoView({ block: "nearest" });
   }, [turn, turnShows]);
 
-  // A wide panel reads the message beside the chart. A narrow one has no room for both.
+  // A wide panel reads the message beside the chart. A narrow one has no room for both, and the chart
+  // does not have a message that is older than the loaded part.
   const readMessage = (message: number) => {
-    if ((ref.current?.clientWidth ?? 0) < WIDE_PX) nav.openMessage(message);
+    const narrow = (ref.current?.clientWidth ?? 0) < WIDE_PX;
+    const loaded = moment.marks.some(mark => mark.number === message);
+    if (narrow || !loaded) nav.openMessage(message);
     else store.trigger.messagePicked({ message });
   };
   const pickTurn = (id: string) => store.trigger.turnPicked({ turn: id });
