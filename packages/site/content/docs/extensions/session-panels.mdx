@@ -301,30 +301,30 @@ Each block has a `role` that names its purpose. The web finds a block by its rol
 or position. Every role uses a base block, so an older host draws the same tree with the standard
 blocks. Keep the visible text of each block.
 
-| Tab ID     | Role         | Block                    | Required | Fields that the team view reads                                                                           |
-| ---------- | ------------ | ------------------------ | -------- | --------------------------------------------------------------------------------------------------------- |
-| `overview` | `tasks`      | `progress`               | Yes      | `total`, `segments` with the IDs `finished`, `open` and `closed`                                          |
-| `overview` | `team`       | `list`                   | No       | Groups: `id`, `kind`, `title`. Rows: `id`, `status`, `group`, `headline`, `since`, `part`                 |
-| `overview` | `needs`      | `list`                   | No       | Rows: `id`, `code`, `cause`, `session_id`, `actions`                                                      |
-| `overview` | `tiles`      | `metric_grid`            | No       | Metrics with the IDs `waiting`, `work_time`, `tokens` and `images`                                        |
-| `overview` | `run`        | `timeline`               | No       | `lanes`, `spans`, `range`                                                                                 |
-| `overview` | `time_split` | `progress`               | No       | `segments` with the IDs `work`, `waiting` and `idle`, in milliseconds                                     |
-| `overview` | `tokens`     | `list`                   | No       | Rows of a finished run: `id`, `title` (member), `group`, `model`, `status`, `code`, `tokens`              |
-| `overview` | `waits`      | `graph`                  | No       | `nodes`, `edges` with `from`, `to`, `since`, `ref`                                                        |
-| `overview` | `summary`    | `text`                   | No       | `text`, `truncated`, `part`                                                                               |
-| `overview` | `left`       | `list`                   | No       | Rows: `id`, `title`, `subtitle`, `handled`, `actions`                                                     |
-| `overview` | `images`     | `media_strip`, `compare` | No       | The fields of the block                                                                                   |
-| `overview` | `kept`       | `list`                   | No       | Rows: `title` (member), `subtitle` (reason), `headline` (path)                                            |
-| `overview` | `limits`     | `form`                   | No       | The fields of the block                                                                                   |
-| `activity` | `entries`    | `timeline`               | Yes      | `lanes`, `range`, `part`, `next`, `spans` for turns and `marks` for messages                              |
-| `activity` | `pairs`      | `graph`                  | No       | `nodes`, `edges` with `from`, `to`, `weight`, `part`                                                      |
-| `activity` | `tokens`     | `list`                   | No       | Rows: `id`, `title` (member), `group`, `model`, `status`, `code`, `tokens`                                |
-| `messages` | `feed`       | `feed`                   | Yes      | `id`, `window`, items with `number`, `time`, `author`, `kind`, `to`, `reply_to`, `headline`, `receipts`   |
-| `messages` | `composer`   | `composer`               | No       | The fields of the block                                                                                   |
-| `members`  | `team`       | `list`                   | Yes      | The fields of `team` in `overview`, and `subtitle`, `parent`, `waiting_for`, `cause`, `tokens`, `actions` |
-| `members`  | `run`        | `timeline`               | No       | As in `overview`                                                                                          |
-| `members`  | `waits`      | `graph`                  | No       | As in `overview`                                                                                          |
-| Any tab    | `notice`     | `text`                   | No       | `text`. Without the required block, the tab shows only this text                                          |
+| Tab ID     | Role         | Block                    | Required | Fields that the team view reads                                                                                  |
+| ---------- | ------------ | ------------------------ | -------- | ---------------------------------------------------------------------------------------------------------------- |
+| `overview` | `tasks`      | `progress`               | Yes      | `total`, `segments` with the IDs `finished`, `open` and `closed`                                                 |
+| `overview` | `team`       | `list`                   | No       | Groups: `id`, `kind`, `title`. Rows: `id`, `status`, `group`, `headline`, `since`, `part`                        |
+| `overview` | `needs`      | `list`                   | No       | Rows: `id`, `code`, `cause`, `session_id`, `actions`                                                             |
+| `overview` | `tiles`      | `metric_grid`            | No       | Metrics with the IDs `waiting`, `work_time`, `tokens` and `images`                                               |
+| `overview` | `run`        | `timeline`               | No       | `lanes`, `spans`, `range`                                                                                        |
+| `overview` | `time_split` | `progress`               | No       | `segments` with the IDs `work`, `waiting` and `idle`, in milliseconds                                            |
+| `overview` | `tokens`     | `list`                   | No       | Rows of a finished run: `id`, `title` (member), `group`, `model`, `status`, `code`, `tokens`                     |
+| `overview` | `waits`      | `graph`                  | No       | `nodes`, `edges` with `from`, `to`, `since`, `ref`                                                               |
+| `overview` | `summary`    | `text`                   | No       | `text`, `truncated`, `part`                                                                                      |
+| `overview` | `left`       | `list`                   | No       | Rows: `id`, `title`, `subtitle`, `handled`, `actions`                                                            |
+| `overview` | `images`     | `media_strip`, `compare` | No       | The fields of the block. The first item of a series is the state before. Send it also when the window is partial |
+| `overview` | `kept`       | `list`                   | No       | Rows: `title` (member), `subtitle` (reason), `headline` (path)                                                   |
+| `overview` | `limits`     | `form`                   | No       | The fields of the block                                                                                          |
+| `activity` | `entries`    | `timeline`               | Yes      | `lanes`, `range`, `part`, `next`, `spans` for turns and `marks` for messages                                     |
+| `activity` | `pairs`      | `graph`                  | No       | `nodes`, `edges` with `from`, `to`, `weight`, `part`                                                             |
+| `activity` | `tokens`     | `list`                   | No       | Rows: `id`, `title` (member), `group`, `model`, `status`, `code`, `tokens`                                       |
+| `messages` | `feed`       | `feed`                   | Yes      | `id`, `window`, items with `number`, `time`, `author`, `kind`, `to`, `reply_to`, `headline`, `receipts`          |
+| `messages` | `composer`   | `composer`               | No       | The fields of the block                                                                                          |
+| `members`  | `team`       | `list`                   | Yes      | The fields of `team` in `overview`, and `subtitle`, `parent`, `waiting_for`, `cause`, `tokens`, `actions`        |
+| `members`  | `run`        | `timeline`               | No       | As in `overview`                                                                                                 |
+| `members`  | `waits`      | `graph`                  | No       | As in `overview`                                                                                                 |
+| Any tab    | `notice`     | `text`                   | No       | `text`. Without the required block, the tab shows only this text                                                 |
 
 The `header` block gives the title, `state.code`, `started_at`, `ended_at`, `outcome`, `proof`,
 `links` and the state sentence in `text`. The team view also reads two optional blocks in
