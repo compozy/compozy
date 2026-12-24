@@ -45,7 +45,11 @@ export function useTeamNav({
       selectTab("activity");
     },
     openMessage: message => {
-      store.trigger.messageRequested({ message });
+      store.trigger.messagesRequested({ message });
+      selectTab("messages");
+    },
+    writeTo: to => {
+      store.trigger.messagesRequested({ to });
       selectTab("messages");
     },
     openMember: name => {

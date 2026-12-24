@@ -7,25 +7,28 @@ interface TeamPanelContext {
   member: string | null;
   /** The last request of one surface to another tab. */
   focus: TeamFocus | null;
+  /** Number of requests so far, so each one has its own key. */
+  requests: number;
   /** The form of the limits is open, or it opens when Overview has it. */
   limits: boolean;
 }
 
-function nextKey(context: TeamPanelContext): number {
-  return (context.focus?.key ?? 0) + 1;
-}
-
 /** The navigation of one open team panel. The selected tab stays in the right region. */
 export const teamPanelLogic = createStoreLogic({
-  context: (): TeamPanelContext => ({ member: null, focus: null, limits: false }),
+  context: (): TeamPanelContext => ({
+    member: null,
+    focus: null,
+    requests: 0,
+    limits: false,
+  }),
   on: {
     memberOpened: (context, { name }: { name: string }) => ({ ...context, member: name }),
     memberClosed: context => (context.member === null ? undefined : { ...context, member: null }),
-    /** The tabs show again. */
+    /** The tabs show again. A tab that the operator selects has no request of another surface. */
     tabRequested: context =>
-      context.member === null && !context.limits
+      context.member === null && !context.limits && context.focus === null
         ? undefined
-        : { ...context, member: null, limits: false },
+        : { ...context, member: null, limits: false, focus: null },
     limitsRequested: context => ({ ...context, member: null, limits: true }),
     limitsClosed: context => (context.limits ? { ...context, limits: false } : undefined),
     activityRequested: (
@@ -34,18 +37,20 @@ export const teamPanelLogic = createStoreLogic({
     ) => ({
       member: null,
       limits: false,
+      requests: context.requests + 1,
       focus: {
         tab: "activity" as const,
-        key: nextKey(context),
+        key: context.requests + 1,
         view: target.view,
         at: target.at,
         turn: target.turn,
       },
     }),
-    messageRequested: (context, { message }: { message: number }) => ({
+    messagesRequested: (context, target: { message?: number; to?: string }) => ({
       member: null,
       limits: false,
-      focus: { tab: "messages" as const, key: nextKey(context), message },
+      requests: context.requests + 1,
+      focus: { tab: "messages" as const, key: context.requests + 1, ...target },
     }),
   },
 });
