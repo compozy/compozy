@@ -148,6 +148,7 @@ function ActivityCharts({ run, activity, nav, now, store, pages, morePairs }: Ac
               onPickTurn={pickTurn}
               onReadMessage={readMessage}
               run={run}
+              store={store}
             />
           ) : null}
           {view === "trace" ? <TraceView model={model} nav={nav} run={run} store={store} /> : null}

@@ -1122,8 +1122,8 @@ test.describe("swarm panel journey", () => {
     await panelTab(slot, "Activity").click();
     const activity = slot.getByTestId("team-activity");
     const show = (view: string) => activity.getByRole("button", { name: view, exact: true });
-    // A turn that ended has its length in its name, and an open one has "so far".
-    const turn = activity.getByRole("button", { name: /^invoice, Working(?!.*so far$)/ });
+    // A turn that ended has its length in its name. An open one has only its start.
+    const turn = activity.getByRole("button", { name: /^invoice, Working.*, from [\d:]+ for / });
     await expect(turn).toBeVisible({ timeout: 60_000 });
 
     await test.step("play moves the clock from the start of the run", async () => {

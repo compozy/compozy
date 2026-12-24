@@ -1,12 +1,10 @@
-/** Pure model of the trace axis: a range that snaps to round lengths, with ticks on round clock times. */
+/** Pure model of the trace axis: a range that grows in steps, with ticks on round clock times. */
 import { clockTicks, timeTickStep } from "./shared/time-scale";
 
 const SECOND = 1_000;
-const RANGES = [
-  5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600, 900, 1_200, 1_800, 2_700, 3_600,
-  5_400, 7_200,
-].map(seconds => seconds * SECOND);
 const MIN_RANGE_MS = 5 * SECOND;
+/** The range grows by this factor, so the bars keep their places between two steps. */
+const GROWTH = 1.1;
 /** Free part after the last bar, so its length has a place. */
 const HEADROOM = 1.16;
 const TICK_WIDTH = 80;
@@ -23,14 +21,14 @@ export interface TraceAxis {
   step: number;
 }
 
-function snapRange(length: number): number {
-  const want = Math.max(MIN_RANGE_MS, length);
-  return RANGES.find(range => range >= want && range <= want * 1.3) ?? want;
+/** Length of the axis for bars that end at `latest`. It changes only when they leave no free part. */
+export function traceRange(start: number, latest: number): number {
+  const want = Math.max(MIN_RANGE_MS, (latest - start) * HEADROOM);
+  return MIN_RANGE_MS * GROWTH ** Math.ceil(Math.log(want / MIN_RANGE_MS) / Math.log(GROWTH));
 }
 
 /** `width` is the width of the bars in px. `0` means not measured yet. */
-export function traceAxis(start: number, latest: number, width: number): TraceAxis {
-  const range = snapRange((latest - start) * HEADROOM);
+export function traceAxis(start: number, range: number, width: number): TraceAxis {
   const scale = { from: start, to: start + range, width: width || FALLBACK_WIDTH };
   const ticks = clockTicks(scale, TICK_WIDTH).filter(tick => tick < scale.to);
   return { start, range, ticks, step: timeTickStep(scale, TICK_WIDTH) };

@@ -1,7 +1,7 @@
 import { useLocale } from "@compozy/i18n/react";
 import { TalkMap, type TalkPair } from "@compozy/ui";
 
-import type { ActivityModel } from "../../../hooks/use-activity-model";
+import { useShownTime, type ActivityModel } from "../../../hooks/use-activity-model";
 import { talkNodes } from "../../../lib/team-run/activity-nodes";
 import { personById } from "../../../lib/team-run/activity-people";
 import { memberTalk, talkMessages } from "../../../lib/team-run/activity-talk";
@@ -27,6 +27,7 @@ export interface MapViewProps {
 export function MapView({ run, model, pairs, nav, store }: MapViewProps) {
   const locale = useLocale();
   const { moment, pair, people, range, shown } = model;
+  const now = useShownTime(store, model);
   // All the held talk: the map shows it up to `now`, and its places do not move with the clock.
   const talk = memberTalk(talkMessages(shown.marks));
   return (
@@ -36,7 +37,7 @@ export function MapView({ run, model, pairs, nav, store }: MapViewProps) {
         height={HEIGHT_PX}
         messages={talk}
         nodes={talkNodes(people, moment, shown.spans, locale)}
-        now={moment.at}
+        now={now}
         onOpenNode={id => {
           if (personById(people, id)?.canOpen) nav.openMember(id);
         }}

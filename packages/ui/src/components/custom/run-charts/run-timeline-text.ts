@@ -15,18 +15,20 @@ export function spanStateWord(state: RunSpanState, locale: Locale): string {
   return STATE_WORD[state]({}, { locale });
 }
 
-/** The accessible name of a period: lane, state, label, start and length. */
-export function describeSpan(item: PlacedSpan, end: number, open: boolean, locale: Locale): string {
+/**
+ * The accessible name of a period: lane, state, label, start and length. An open period has no length
+ * here, so its name stays the same while the clock moves. Its card tells the length until now.
+ */
+export function describeSpan(item: PlacedSpan, open: boolean, locale: Locale): string {
   const word = spanStateWord(item.span.state, locale);
   const input = {
     lane: item.lane.title,
     what: item.span.label ? `${word}, ${item.span.label}` : word,
     start: formatChartClock(item.from, locale),
-    length: formatChartLength(end - item.from, locale),
   };
-  return open
-    ? m.ui_run_charts_span_name_open(input, { locale })
-    : m.ui_run_charts_span_name(input, { locale });
+  if (open) return m.ui_run_charts_span_name_open(input, { locale });
+  const length = formatChartLength((item.to ?? item.from) - item.from, locale);
+  return m.ui_run_charts_span_name({ ...input, length }, { locale });
 }
 
 export function describeSpanTime(

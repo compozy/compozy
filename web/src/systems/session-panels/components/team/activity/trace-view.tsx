@@ -1,9 +1,9 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/swarm_activity";
 import { Button, TraceWaterfall, type TraceTarget } from "@compozy/ui";
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 
-import type { ActivityModel } from "../../../hooks/use-activity-model";
+import { useCallMoment, useShownTime, type ActivityModel } from "../../../hooks/use-activity-model";
 import { useShownRows } from "../../../hooks/use-shown-rows";
 import { personById } from "../../../lib/team-run/activity-people";
 import { turnTexts } from "../../../lib/team-run/activity-texts";
@@ -19,18 +19,24 @@ export interface TraceViewProps {
   store: TeamActivityStore;
 }
 
-/** The run, its members, their turns and their tool calls on one clock. */
-export function TraceView({ run, model, nav, store }: TraceViewProps) {
+interface TraceChartProps extends TraceViewProps {
+  /** The marks of the members. They keep their identity, so a new call draws only its own line. */
+  faces: ReadonlyMap<string, ReactNode>;
+}
+
+function TraceChart({ run, model, nav, store, faces }: TraceChartProps) {
   const locale = useLocale();
   const ref = useRef<HTMLDivElement>(null);
-  const { filter, moment, over, people, traces } = model;
+  const { filter, over, people, traces } = model;
+  const now = useShownTime(store, model);
+  const moment = useCallMoment(store, model, Object.values(traces));
   useShownRows(ref, lanes => store.trigger.lanesShown({ lanes }));
   const rows = traceRows({
     people,
     moment,
     traces,
     texts: turnTexts(locale),
-    markOf: person => <ActivityMark id={person.id} people={people} size={18} />,
+    markOf: person => faces.get(person.id),
   });
   const earlier = people.flatMap(({ id }) => {
     const trace = traces[id];
@@ -62,7 +68,7 @@ export function TraceView({ run, model, nav, store }: TraceViewProps) {
     <div className="flex min-w-0 flex-col gap-3" ref={ref}>
       <TraceWaterfall
         filter={filter}
-        now={moment.at}
+        now={now}
         onFilterChange={next => store.trigger.filterChanged({ filter: next })}
         renderActions={renderActions}
         root={{ label: run.title, state: over && moment.live ? "done" : "running" }}
@@ -85,4 +91,13 @@ export function TraceView({ run, model, nav, store }: TraceViewProps) {
       ) : null}
     </div>
   );
+}
+
+/** The run, its members, their turns and their tool calls on one clock. */
+export function TraceView(props: TraceViewProps) {
+  const { people } = props.model;
+  const faces = new Map(
+    people.map(({ id }) => [id, <ActivityMark id={id} key={id} people={people} size={18} />])
+  );
+  return <TraceChart {...props} faces={faces} />;
 }

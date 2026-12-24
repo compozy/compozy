@@ -4,7 +4,7 @@ import * as m from "@compozy/i18n/messages/swarm_activity";
 import { Button, TraceFlame, type TraceTurn } from "@compozy/ui";
 import { ChevronLeft, ChevronRight, X } from "@compozy/ui/icons";
 
-import type { ActivityModel } from "../../../hooks/use-activity-model";
+import { useCallMoment, useShownTime, type ActivityModel } from "../../../hooks/use-activity-model";
 import { marksDuring } from "../../../lib/team-run/activity-moment";
 import { personById, type ActivityPerson } from "../../../lib/team-run/activity-people";
 import {
@@ -234,10 +234,12 @@ export interface TurnInspectorProps {
 /** One turn: its tool calls, its messages, and the way to the next turn. */
 export function TurnInspector({ run, model, span, nav, store, onReadMessage }: TurnInspectorProps) {
   const locale = useLocale();
-  const { moment, people, traces } = model;
+  const { people, traces } = model;
+  const at = useShownTime(store, model);
   const person = personById(people, span.member);
   const name = person?.name ?? span.member;
   const trace = laneTraceOf(traces, person);
+  const moment = useCallMoment(store, model, [trace]);
   const turn = traceTurn(span, trace, moment, turnTexts(locale));
   const index = moment.spans.findIndex(item => item.id === span.id);
   // Calls of this turn that are older than the loaded ones.
@@ -265,13 +267,13 @@ export function TurnInspector({ run, model, span, nav, store, onReadMessage }: T
             <h3 className="m-0 text-body font-medium break-words text-fg-strong">{turn.label}</h3>
             <p className="m-0 text-meta text-muted-foreground tabular-nums">
               <span className="font-medium text-fg-2">{name}</span>
-              <TurnFacts at={moment.at} span={span} />
+              <TurnFacts at={at} span={span} />
             </p>
           </div>
           <TurnSteps index={index} onClose={close} onStep={step} total={moment.spans.length} />
         </header>
         {span.kind === "work" ? (
-          <TurnCalls at={moment.at} person={person} turn={turn} />
+          <TurnCalls at={at} person={person} turn={turn} />
         ) : (
           <p className="m-0 text-small-body text-muted-foreground">
             {stillText(span, run, person, locale)}
