@@ -90,8 +90,8 @@ function attachedSession(grants = new PartitionGrants("", "incognito-0123456789a
     open: vi.fn(),
     dependent: vi.fn(() => true),
     dependents: vi.fn(),
-    pressed: vi.fn(),
-    operatorActed: () => gestures.operatorActed,
+    pressed: vi.fn(() => gestures.dependentPressed()),
+    operatorActed: (pressedAt?: number) => gestures.operatorActed(pressedAt),
     download: vi.fn(() => true),
   };
   session.attach(electron.contents, guestPolicy);
@@ -170,6 +170,41 @@ describe("Electron partition handlers", () => {
       expect(grants.permits(JSON.stringify([a, permission]))).toBe(false);
     }
   );
+
+  it("permits a copy only in the window that the operator pressed", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const { check, childWindow, contents, gestures, guestPolicy, request } = attachedSession();
+    const { contents: child, navigate, press } = childWindow();
+    const copies = async (wc: typeof contents) => {
+      const permission = "clipboard-sanitized-write";
+      const answers = [check(permission, {}, wc), await request(permission, {}, wc)];
+      expect(answers[0]).toBe(answers[1]);
+      return answers[0];
+    };
+    const windows = async () => ({ page: await copies(contents), child: await copies(child) });
+
+    gestures.operatorPressed(true);
+    expect(await windows()).toEqual({ page: true, child: false });
+    vi.advanceTimersByTime(5000);
+    press();
+    expect(guestPolicy.pressed).toHaveBeenCalledOnce();
+    expect(await windows()).toEqual({ page: false, child: true });
+    navigate();
+    expect(await windows()).toEqual({ page: false, child: false });
+
+    // The agent can reach the other window through the page.
+    press();
+    vi.advanceTimersByTime(1);
+    gestures.agentActed();
+    gestures.documentChanged("next");
+    expect(await windows()).toEqual({ page: false, child: false });
+    vi.advanceTimersByTime(1);
+    press();
+    expect(await windows()).toEqual({ page: false, child: true });
+    vi.advanceTimersByTime(5000);
+    expect(await windows()).toEqual({ page: false, child: false });
+  });
 
   // UT-041, the desktop part.
   it("names neither the app nor Electron and keeps the true Chromium version", () => {
