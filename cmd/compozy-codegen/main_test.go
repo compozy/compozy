@@ -709,7 +709,8 @@ func TestAppSDKArtifacts(t *testing.T) {
 				t.Fatal(err)
 			}
 			fields := api.Components.Schemas["DialogResponse"].Properties
-			if fields["accept"] == nil || (fields["username"] != nil) != (i == 0) || (fields["password"] != nil) != (i == 0) {
+			if fields["accept"] == nil || (fields["username"] != nil) != (i == 0) ||
+				(fields["password"] != nil) != (i == 0) {
 				t.Fatalf("unexpected dialog schema in document %d", i)
 			}
 		}

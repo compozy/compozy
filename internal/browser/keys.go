@@ -14,14 +14,29 @@ type browserKey struct {
 
 var namedKeys = func() map[string]browserKey {
 	keys := map[string]browserKey{
-		"Enter": {"Enter", "Enter", 13}, "Tab": {"Tab", "Tab", 9}, "Escape": {"Escape", "Escape", 27},
-		"Backspace": {"Backspace", "Backspace", 8}, "Delete": {"Delete", "Delete", 46},
-		"Space": {" ", "Space", 32}, "ArrowLeft": {"ArrowLeft", "ArrowLeft", 37},
-		"ArrowUp": {"ArrowUp", "ArrowUp", 38}, "ArrowRight": {"ArrowRight", "ArrowRight", 39},
-		"ArrowDown": {"ArrowDown", "ArrowDown", 40}, "Home": {"Home", "Home", 36}, "End": {"End", "End", 35},
-		"PageUp": {"PageUp", "PageUp", 33}, "PageDown": {"PageDown", "PageDown", 34}, "Insert": {"Insert", "Insert", 45},
-		"Shift": {"Shift", "ShiftLeft", 16}, "Control": {"Control", "ControlLeft", 17}, "Alt": {"Alt", "AltLeft", 18},
-		"Meta": {"Meta", "MetaLeft", 91},
+		"Enter":      {"Enter", "Enter", 13},
+		"Tab":        {"Tab", "Tab", 9},
+		"Escape":     {"Escape", "Escape", 27},
+		"Backspace":  {"Backspace", "Backspace", 8},
+		"Delete":     {"Delete", "Delete", 46},
+		"Space":      {" ", "Space", 32},
+		"ArrowLeft":  {"ArrowLeft", "ArrowLeft", 37},
+		"ArrowUp":    {"ArrowUp", "ArrowUp", 38},
+		"ArrowRight": {"ArrowRight", "ArrowRight", 39},
+		"ArrowDown":  {"ArrowDown", "ArrowDown", 40},
+		"Home":       {"Home", "Home", 36},
+		"End":        {"End", "End", 35},
+		"PageUp": {
+			"PageUp",
+			"PageUp",
+			33,
+		},
+		"PageDown": {"PageDown", "PageDown", 34},
+		"Insert":   {"Insert", "Insert", 45},
+		"Shift":    {"Shift", "ShiftLeft", 16},
+		"Control":  {"Control", "ControlLeft", 17},
+		"Alt":      {"Alt", "AltLeft", 18},
+		"Meta":     {"Meta", "MetaLeft", 91},
 	}
 	for i := 1; i <= 24; i++ {
 		name := "F" + strconv.Itoa(i)
@@ -74,8 +89,11 @@ func keyWarning(name string) string {
 	if _, ok := lookupKey(name); ok {
 		return ""
 	}
-	return fmt.Sprintf("The key name %q is deprecated. Use one character or Enter, Tab, Escape, Backspace, Delete, Space, "+
-		"ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Insert, Shift, Control, Alt, Meta or F1 to F24.", capChars(name, 80))
+	return fmt.Sprintf(
+		"The key name %q is deprecated. Use one character or Enter, Tab, Escape, Backspace, Delete, Space, "+
+			"ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Insert, Shift, Control, Alt, Meta or F1 to F24.",
+		capChars(name, 80),
+	)
 }
 
 func pressKey(r ActRequest, modifiers int, call func(string, any) error) error {

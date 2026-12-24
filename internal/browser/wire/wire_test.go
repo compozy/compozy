@@ -45,7 +45,8 @@ func TestFrameWindow(t *testing.T) {
 				t.Fatal("Unexpected page invalidation.")
 			}
 		}
-		if bytes.Count(logs.Bytes(), []byte("browser.stream.legacy_client")) != 1 || !bytes.Contains(logs.Bytes(), []byte("display.features: page_info")) {
+		if bytes.Count(logs.Bytes(), []byte("browser.stream.legacy_client")) != 1 ||
+			!bytes.Contains(logs.Bytes(), []byte("display.features: page_info")) {
 			t.Fatal(logs.String())
 		}
 	})

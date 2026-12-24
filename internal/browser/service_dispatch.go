@@ -277,7 +277,8 @@ func (m *Manager) executeInteraction(ctx context.Context, a Actor, op, id string
 		if err := decodeInput(raw, &r); err != nil {
 			return nil, err
 		}
-		if r.Dialog != nil && (r.Dialog.Password != "" || r.Dialog.Username != "") && (a.Kind != ActorHuman || !a.IsOperator) {
+		if r.Dialog != nil && (r.Dialog.Password != "" || r.Dialog.Username != "") &&
+			(a.Kind != ActorHuman || !a.IsOperator) {
 			return nil, failure(ErrorCodeOperatorOnly, "Only the operator can submit HTTP credentials.")
 		}
 		return m.Act(ctx, a, id, r)

@@ -268,8 +268,8 @@ type SaveScreenshotResult struct {
 	ScreenshotPath string `json:"screenshot_path"`
 }
 type DialogResponse struct {
-	Username    string `json:"username,omitempty" sdk:"-"`
-	Password    string `json:"password,omitempty" sdk:"-"`
+	Username    string `json:"username,omitempty"     sdk:"-"`
+	Password    string `json:"password,omitempty"     sdk:"-"`
 	DialogID    string `json:"dialog_id,omitempty"`
 	DocumentGen uint64 `json:"document_gen,omitempty"`
 	Accept      bool   `json:"accept"`

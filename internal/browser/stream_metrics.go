@@ -123,7 +123,24 @@ func (s *Stream) logStats(ctx context.Context) {
 		return
 	}
 	v := s.stats(time.Now())
-	slog.InfoContext(ctx, "browser.stream.closed", fieldTabID, s.tab.id, "duration_ms", time.Since(s.metrics.start).Milliseconds(),
-		"frames_sent", v.FramesSent, "frames_dropped", v.FramesDropped, "stills", v.Screenshots,
-		"capture_p95_ms", v.CaptureP95MS, "send_p95_ms", v.SendP95MS, "input_p95_ms", v.InputP95MS)
+	slog.InfoContext(
+		ctx,
+		"browser.stream.closed",
+		fieldTabID,
+		s.tab.id,
+		"duration_ms",
+		time.Since(s.metrics.start).Milliseconds(),
+		"frames_sent",
+		v.FramesSent,
+		"frames_dropped",
+		v.FramesDropped,
+		"stills",
+		v.Screenshots,
+		"capture_p95_ms",
+		v.CaptureP95MS,
+		"send_p95_ms",
+		v.SendP95MS,
+		"input_p95_ms",
+		v.InputP95MS,
+	)
 }

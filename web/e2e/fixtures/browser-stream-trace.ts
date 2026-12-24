@@ -193,7 +193,9 @@ function recordStream({ trace, conditions, cells, stepPx, steps, durationMs }: T
       Object.defineProperties(socket, {
         onmessage: {
           get: () => handler,
-          set: (next: WebSocket["onmessage"]) => (handler = next),
+          set: (next: WebSocket["onmessage"]) => {
+            handler = next;
+          },
         },
         send: {
           value: (data: string) =>
