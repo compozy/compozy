@@ -553,10 +553,11 @@ func testPanelLargeResult(t *testing.T) {
 						short.Part,
 					)
 				}
-				for i, row := range rows {
+				for i := range rows {
+					row := &rows[i]
 					if row.Title != tc.title || len(row.Actions) != 1 || row.Subtitle == "" ||
 						row.Part != panelPartRef(partKindText, id, partSourceLeft, strconv.Itoa(i+1)) {
-						t.Fatalf("open item %d in a tree of %d bytes = %+v", i+1, limit, row)
+						t.Fatalf("open item %d in a tree of %d bytes = %+v", i+1, limit, *row)
 					}
 				}
 			}
@@ -578,12 +579,12 @@ func testPanelLargeResult(t *testing.T) {
 
 func leftRowsAndSummary(tree contracts.Panel) (rows []contracts.PanelRow, summary contracts.PanelBlock) {
 	for _, tab := range tree.Tabs {
-		for _, block := range tab.Blocks {
-			switch block.Role {
+		for i := range tab.Blocks {
+			switch block := &tab.Blocks[i]; block.Role {
 			case roleLeft:
 				rows = block.Groups[0].Rows
 			case roleSummary:
-				summary = block
+				summary = *block
 			}
 		}
 	}
