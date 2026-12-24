@@ -10852,6 +10852,7 @@ export interface components {
       tab_id: string;
       title: string;
       url: string;
+      warning?: string;
     };
     Action: {
       app?: string;
@@ -12229,6 +12230,7 @@ export interface components {
       cause?: string;
       clear_result?: components["schemas"]["BrowserClearedProfile"] | null;
       code: string;
+      cover?: components["schemas"]["TargetCover"] | null;
       effect_may_have_committed?: boolean | null;
       held_by?: string;
       limit?: number;
@@ -16090,15 +16092,19 @@ export interface components {
       run_agents: boolean;
     };
     LogEntry: {
+      column?: number;
       /** Format: int64 */
       duration_ms?: number;
       error_text?: string;
       failed?: boolean;
       kind: string;
       level?: string;
+      line?: number;
       method?: string;
       /** Format: uint64 */
       seq: number;
+      source?: string;
+      stack?: string;
       status?: number;
       text?: string;
       /** Format: date-time */
@@ -24954,6 +24960,11 @@ export interface components {
       can_close: boolean;
       can_drive: boolean;
       driving: boolean;
+    };
+    TargetCover: {
+      name: string;
+      ref?: string;
+      role: string;
     };
     TerminalActivityPayload: {
       command?: string;

@@ -30,10 +30,7 @@ func ValidateEvaluateRequest(req EvaluateRequest, tainted bool) error {
 
 type evaluateReply struct {
 	Result           struct{ Value json.RawMessage }
-	ExceptionDetails *struct {
-		Text      string
-		Exception struct{ ClassName, Description string }
-	}
+	ExceptionDetails *exceptionDetails
 }
 
 func (e evaluateReply) awaitSyntaxError() bool {
@@ -93,7 +90,7 @@ func Evaluate(
 		return nil, err
 	}
 	if reply.ExceptionDetails != nil {
-		return nil, failure(ErrorCodeInvalidRequest, "The browser could not evaluate the expression.")
+		return nil, failure(ErrorCodeInvalidRequest, reply.ExceptionDetails.message(values))
 	}
 	return ScrubEvaluateResult(reply.Result.Value, values)
 }

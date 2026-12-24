@@ -105,14 +105,21 @@ func HTTPStatus(code ErrorCode) int {
 	}
 }
 
+type TargetCover struct {
+	Ref  string `json:"ref,omitempty"`
+	Role string `json:"role"`
+	Name string `json:"name"`
+}
+
 type Error struct {
-	Limit               int      `json:"limit,omitempty"`
-	Scope               string   `json:"scope,omitempty"`
-	Awake               *int     `json:"awake,omitempty"`
-	OwnTabIDs           []string `json:"own_tab_ids,omitzero"`
-	ReleaseAfterSeconds int      `json:"release_after_seconds,omitempty"`
-	HeldBy              string   `json:"held_by,omitempty"`
-	Cause               string   `json:"cause,omitempty"`
+	Cover               *TargetCover `json:"cover,omitempty"`
+	Limit               int          `json:"limit,omitempty"`
+	Scope               string       `json:"scope,omitempty"`
+	Awake               *int         `json:"awake,omitempty"`
+	OwnTabIDs           []string     `json:"own_tab_ids,omitzero"`
+	ReleaseAfterSeconds int          `json:"release_after_seconds,omitempty"`
+	HeldBy              string       `json:"held_by,omitempty"`
+	Cause               string       `json:"cause,omitempty"`
 
 	ActiveRuntime          RuntimeKind         `json:"active_runtime,omitempty"`
 	ClearResult            *ProfileClearResult `json:"clear_result,omitempty"`

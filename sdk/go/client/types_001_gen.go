@@ -246,6 +246,7 @@ type ActRequest = json.RawMessage
 
 // ActResult is a daemon API value.
 type ActResult struct {
+	Warning             string        `json:"warning,omitempty"`
 	Leave               string        `json:"leave,omitempty"`
 	PopupTabID          string        `json:"popup_tab_id,omitempty"`
 	Outcome             ActionOutcome `json:"outcome,omitempty"`

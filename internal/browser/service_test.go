@@ -351,6 +351,37 @@ func testPopupAlert(t *testing.T, interrupt string) {
 
 func TestBrowserService(t *testing.T) {
 	t.Parallel()
+	t.Run("Should redact an exception and notify the monitor and hook once", func(t *testing.T) {
+		t.Parallel()
+		values := new(RedactedValues)
+		values.Register("private")
+		hooks := 0
+		m := new(Manager)
+		m.cfg.Observe = func(_ context.Context, _ NavigationRequest, _ bool, kind string) error {
+			if kind == monitor.UntilConsoleError {
+				hooks++
+			}
+			return nil
+		}
+		tab := &liveTab{manager: m, logs: NewLogBuffers("tab", values), values: values, control: NewSessionControl(fenceDriver{})}
+		events, stop, err := tab.subscribeBrowser(t.Context(), monitor.Spec{Until: monitor.UntilConsoleError})
+		requireOK(t, err)
+		defer stop()
+		frame := `{"functionName":"private","url":"https://example.org/private","lineNumber":2,"columnNumber":4}`
+		raw := `{"exceptionDetails":{"exception":{"description":"Error: private"},"stackTrace":{"callFrames":[` + strings.Repeat(frame+",", 29) + frame + `]}}}`
+		for range 2 {
+			requireOK(t, tab.handle(t.Context(), &m.cfg, CDPEvent{Method: "Runtime.exceptionThrown", Params: []byte(raw)}))
+		}
+		result, err := tab.logs.Read(LogsRequest{})
+		requireOK(t, err)
+		if len(events) != 1 || hooks != 1 || len(result.Entries) != 1 {
+			t.Fatal(len(events), hooks, result.NextAfterSeq)
+		}
+		e := result.Entries[0]
+		if e.Source != "exception" || e.Line != 3 || e.Column != 5 || strings.Count(e.Stack, "at ") != 10 || strings.Contains(e.Text+e.Stack+e.URL, "private") {
+			t.Fatal(e)
+		}
+	})
 
 	t.Run("Should close the victim during its final cookie export without a second export", func(t *testing.T) {
 		t.Parallel()
@@ -1954,7 +1985,7 @@ func TestBrowserService(t *testing.T) {
 				return nil
 			}}
 			tab := &liveTab{driver: page}
-			x, y, err := tab.point(t.Context(), node, 1)
+			x, y, err := tab.point(t.Context(), Actor{}, node, 1)
 			if reads != len(tc.positions) || frames != reads-1 {
 				t.Fatalf("Got %d box reads and %d frame waits", reads, frames)
 			}

@@ -87,7 +87,7 @@ func (t *liveTab) fillSecret(ctx context.Context, a Actor, epoch uint64, r ActRe
 	if err != nil {
 		return err
 	}
-	if _, _, err = t.point(ctx, n, epoch); err != nil {
+	if _, _, err = t.point(ctx, a, n, epoch); err != nil {
 		return err
 	}
 	f, err := t.loginDocument(ctx, n.CDPSessionID, n.FrameID)
