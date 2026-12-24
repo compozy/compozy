@@ -4,8 +4,10 @@ Everything lives in ROOT and CHROME_DIR. Nothing here opens the Chrome profile, 
 of the operator.
 """
 
+import html
 import http.client
 import http.server
+import itertools
 import json
 import os
 import pathlib
@@ -25,27 +27,46 @@ BUILDS = ROOT / "builds"
 CHROME_APP = pathlib.Path("/Applications/Google Chrome.app")
 # The folder is beside the real one, so the same parent folders apply.
 CHROME_DIR = pathlib.Path.home() / "Library/Application Support/Google/CompozyOS Login Proof"
+AGENTS = "compozy_agents"
+BROWSERS = "/api/workspaces/@user/browsers"
 
 
 class ProofError(Exception):
-    """A step cannot continue."""
+    """The run stops here."""
+
+    step = None
+
+
+class KitError(ProofError):
+    """The kit could not do its work. It says nothing about CompozyOS."""
+
+
+class ProofFailed(ProofError):
+    """CompozyOS did not do what the proof expects."""
 
 
 def run(*command, check=True, **options):
     result = subprocess.run([str(part) for part in command], capture_output=True, text=True, **options)
     if check and result.returncode != 0:
-        raise ProofError(f"{command[0]} failed with status {result.returncode}: {result.stderr.strip()[-400:]}")
+        raise KitError(f"{command[0]} failed with status {result.returncode}: {result.stderr.strip()[-400:]}")
     return result
 
 
-def wait_for(description, probe, timeout):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        value = probe()
-        if value:
-            return value
-        time.sleep(1)
-    raise ProofError(f"timed out after {timeout} s: {description}")
+def wait_for(description, probe, timeout, error=KitError, show=False):
+    """Repeats the probe until it returns a true value. With show, the operator sees the seconds."""
+    start = time.monotonic()
+    try:
+        while time.monotonic() - start < timeout:
+            value = probe()
+            if value:
+                return value
+            if show:
+                print(f"\r  Waiting: {int(time.monotonic() - start)} s of {timeout} s ", end="", flush=True)
+            time.sleep(1)
+    finally:
+        if show:
+            print(flush=True)
+    raise error(f"timed out after {timeout} s: {description}")
 
 
 def say(text):
@@ -54,6 +75,12 @@ def say(text):
 
 def click(text):
     print(f"\n🔴 YOUR ATTENTION IS REQUIRED\n{text}", flush=True)
+
+
+def act(text):
+    """Asks for an action of the operator, and waits until it is done."""
+    click(text)
+    input("Press Enter after you did this. ")
 
 
 def ask(question, valid):
@@ -95,7 +122,8 @@ class Site:
                     self.cookie("proof_keep", query["value"], "; Max-Age=2592000")
                 if url.path == "/login":
                     self.cookie("proof_session", query["value"], "")
-                body = b"<!doctype html><title>CompozyOS login proof</title><p>Recorded. You can continue."
+                title = html.escape(query.get("tab", "CompozyOS login proof"))
+                body = f"<!doctype html><title>{title}</title><p>Recorded. You can continue.".encode()
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", str(len(body)))
@@ -161,7 +189,10 @@ class PromptLog:
 
     def require_alive(self):
         if self.process.poll() is not None:
-            raise ProofError("the system log stream stopped, so prompts cannot be counted")
+            raise KitError("the system log stream stopped, so prompts cannot be counted")
+
+    def stop(self):
+        self.process.terminate()
 
     def read(self):
         for line in self.process.stdout:
@@ -212,6 +243,9 @@ class Home:
     def __init__(self, name):
         self.path = ROOT / name
         self.socket = self.path / "d.sock"
+        self.tabs = {}  # One app tab for each browser profile.
+        self.selections = 0
+        self.tags = itertools.count(1)
         if self.path.exists():
             return
         self.path.mkdir(mode=0o700)
@@ -230,12 +264,12 @@ class Home:
             response = connection.getresponse()
             data = response.read()
         except http.client.HTTPException as error:
-            raise ProofError(f"{method} {path.split('?')[0]}: no valid answer") from error
+            raise KitError(f"{method} {path.split('?')[0]}: no valid answer") from error
         finally:
             connection.close()
         if response.status >= 300:
             code = re.search(rb'"code":\s*"([a-z_]+)"', data)
-            raise ProofError(f"{method} {path.split('?')[0]}: HTTP {response.status} {code and code[1].decode()}")
+            raise KitError(f"{method} {path.split('?')[0]}: HTTP {response.status} {code and code[1].decode()}")
         return json.loads(data) if data else {}
 
     def ready(self, version):
@@ -274,27 +308,80 @@ class Home:
     def supported(self):
         """The daemon waits for the first connection of the app before it supports the import."""
         try:
-            wait_for("the import is supported", lambda: self.logins()["supported"], 60)
-        except ProofError as error:
-            raise ProofError(f"not supported: {self.logins().get('unsupported_reason')}") from error
+            wait_for("the import is supported", lambda: self.logins()["supported"], 60, ProofFailed)
+        except ProofFailed as error:
+            raise ProofFailed(f"not supported: {self.logins().get('unsupported_reason')}") from error
 
     def sync(self, on):
         self.call("PATCH", "/api/browser/logins", {"keep_in_sync": on})
 
-    def visit(self, site, url, tag, profile="default", runtime="desktop"):
-        """Opens a page, waits for its request, and returns its cookies and its tab."""
-        site.visits.pop(tag, None)
-        body = {"url": url, "browser_profile": profile, "runtime": runtime, "reveal": runtime == "desktop"}
-        tab = self.call("POST", "/api/workspaces/@user/browsers", body)["tab_id"]
-        try:
-            wait_for("the page loads", lambda: tag in site.visits, 45)
-        except ProofError:
-            click(f"The page did not open on its own. Open the Browser app and select its tab ({profile}).")
-            wait_for("the page loads", lambda: tag in site.visits, 300)
-        return site.visits[tag], tab
+    def install_chromium(self, limit=600):
+        """The request answers after 45 seconds, also if the download continues. A daemon stop would cancel it."""
+        deadline, problem = time.monotonic() + limit, ""
+        while time.monotonic() < deadline:
+            try:
+                self.call("POST", "/api/browser/engine/install", {}, timeout=90)
+            except KitError as error:
+                problem = f" Last error: {error}."
+            engine = self.call("GET", "/api/browser/engine")["engine"]
+            if engine["state"] == "installed":
+                return
+            loaded, total = (engine[key] // 1_000_000 for key in ("bytes_downloaded", "bytes_total"))
+            print(f"  Chromium: {engine['state']}, {loaded} of {total} MB", flush=True)
+            time.sleep(2)
+        raise KitError(f"Chromium is not installed after {limit} s. Check the network connection.{problem}")
+
+    def awake(self, tab):
+        """Says if a window shows the tab. The list does not wake a sleeping tab, but a request for the tab does."""
+        tabs = self.call("GET", f"{BROWSERS}?limit=100")["tabs"]
+        return any(entry["tab_id"] == tab and entry.get("state") == "ready" for entry in tabs)
+
+    def tab(self, site, profile):
+        """Returns the one app tab of a browser profile. A page in the app loads only after a window shows its tab."""
+        name = f"proof-tab-{profile}"
+        if profile in self.tabs:
+            # After a start, the window opens its last tab again.
+            try:
+                wait_for(f"the app shows {name}", lambda: self.awake(self.tabs[profile]), 20)
+                return self.tabs[profile]
+            except KitError:
+                pass
+        else:
+            wait_for("the app connects", lambda: self.call("GET", "/api/browser/engine")["desktop_bridge"], 60)
+            url = site.url(f"{name}.localhost", "show", tag=name, tab=name)
+            body = {"url": url, "browser_profile": profile, "runtime": "desktop", "background": True}
+            self.tabs[profile] = self.call("POST", BROWSERS, body)["tab_id"]
+        self.selections += 1
+        click(
+            f"Tab selection {self.selections}. In CompozyOS, open the Browser app and select the tab {name}.\n"
+            "Do not click in the page. The script continues when the page is open."
+        )
+        wait_for(f"the operator selects {name}", lambda: self.awake(self.tabs[profile]), 300, show=True)
+        return self.tabs[profile]
+
+    def page(self, site, host, path="show", profile="default", **query):
+        """Loads a page in the app tab of a browser profile, and returns the cookies that the site received."""
+        tab, tag = self.tab(site, profile), f"page-{next(self.tags)}"
+        url = site.url(host, path, tag=tag, tab=f"proof-tab-{profile}", **query)
+        self.call("POST", f"{BROWSERS}/{tab}/navigate", {"url": url})
+        wait_for("the page loads", lambda: tag in site.visits, 30)
+        return site.visits[tag]
+
+    def close_tab(self, profile):
+        self.close(self.tabs.pop(profile))
+
+    def background_page(self, site, host, path="show", **query):
+        """Opens a page of the Agents profile without a window. Returns its cookies and its tab."""
+        tag = f"page-{next(self.tags)}"
+        body = {"url": site.url(host, path, tag=tag, **query), "browser_profile": AGENTS, "runtime": "headless"}
+        answer = self.call("POST", BROWSERS, body, timeout=120)
+        if "tab_id" not in answer:
+            raise KitError(f"no background page opened: {answer.get('code')}")
+        wait_for("the background page loads", lambda: tag in site.visits, 30)
+        return site.visits[tag], answer["tab_id"]
 
     def close(self, tab):
-        self.call("DELETE", f"/api/workspaces/@user/browsers/{tab}")
+        self.call("DELETE", f"{BROWSERS}/{tab}")
 
     def headless_rows(self, name):
         """Counts the rows of one synthetic cookie in all headless cookie files of this home."""
