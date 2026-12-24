@@ -1894,8 +1894,7 @@ func reportStreamPhase(t *testing.T, ctx context.Context, s *Stream, phase strin
 
 func TestStreamFirstPaint(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	m, scope, _ := chromiumService(t)
 	human := Actor{
 		Kind:        ActorHuman,
@@ -1905,10 +1904,27 @@ func TestStreamFirstPaint(t *testing.T) {
 		WorkspaceID: scope.WorkspaceID,
 	}
 	blocked := make(chan struct{}, 2)
+	pending := make(chan struct{}, 1)
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/initial":
-			fmt.Fprint(w, `<!doctype html><style>body{background:red}</style>Old`)
+			fmt.Fprint(w, `<!doctype html><style>body{background:red}</style>Old
+				<script>onwheel=()=>document.body.style.background="blue"</script>`)
+		case "/pending":
+			select {
+			case pending <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+			select {
+			case <-r.Context().Done():
+			case <-ctx.Done():
+			}
+		case "/a":
+			w.Header().Set("Cache-Control", "public, max-age=600")
+			fmt.Fprint(w, `<!doctype html><body style="background:red" onclick="document.title='clicked'">A`)
+		case "/b":
+			fmt.Fprint(w, `<!doctype html><body style="background:blue">B`)
 		case "/green", "/stop":
 			fmt.Fprintf(w, `<!doctype html><link rel="stylesheet" href="/slow.css?from=%s"><body>New`, r.URL.Path)
 		case "/slow.css":
@@ -1926,6 +1942,7 @@ func TestStreamFirstPaint(t *testing.T) {
 		}
 	}))
 	defer site.Close()
+	defer cancel()
 	v, err := m.Open(ctx, human, OpenRequest{URL: site.URL + "/initial", Runtime: RuntimeHeadless})
 	requireOK(t, err)
 	ticket, err := m.MintAttachTicket(
@@ -1938,6 +1955,9 @@ func TestStreamFirstPaint(t *testing.T) {
 	requireOK(t, err)
 	defer func() { requireOK(t, s.Close(ctx)) }()
 	s.window.SetPageInfo(true)
+	requireOK(t, s.Handle(ctx, []byte(`{"type":"take_control"}`)))
+	stopTrace := traceHistoryEvents(t, ctx, s.tab)
+	defer stopTrace()
 	nextPicture := func(wantNavigation bool) []byte {
 		t.Helper()
 		var data []byte
@@ -1969,6 +1989,8 @@ func TestStreamFirstPaint(t *testing.T) {
 		return data
 	}
 	nextPicture(false)
+	exercisePendingDocument(t, ctx, m, s, human, pending, nextPicture)
+	exercisePaintHistory(t, ctx, m, s, human, site.URL, nextPicture)
 	old, _ := s.tab.streamStamp()
 	revision := func() uint64 { _, r := s.tab.media.viewport.Current(); return r }()
 	for _, path := range []string{"/green", "/blank", "/stop"} {
@@ -2011,5 +2033,119 @@ func TestStreamFirstPaint(t *testing.T) {
 		} else {
 			old = gen
 		}
+	}
+}
+
+// Record the navigation events because cache eligibility depends on the Chromium build.
+func traceHistoryEvents(t *testing.T, ctx context.Context, tab *liveTab) func() {
+	t.Helper()
+	trace, cancel := context.WithCancel(ctx)
+	events, err := tab.driver.SubscribeEvents(trace)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for e := range events {
+			if e.SessionID != "" {
+				continue
+			}
+			switch e.Method {
+			case cdpPageFrameNavigated, cdpPageNavigatedWithinDocument, frameLoading, frameStopped,
+				"Page.lifecycleEvent", "Page.backForwardCacheNotUsed":
+				var p struct {
+					Type, Name, NavigationType, LoaderID, URL string
+					Frame                                     struct{ URL, LoaderID string }
+				}
+				if json.Unmarshal(e.Params, &p) == nil {
+					t.Logf("IT-023 %s %s %s %s %s %s", e.Method, p.Type+p.NavigationType, p.Name,
+						p.LoaderID+p.Frame.LoaderID, p.URL, p.Frame.URL)
+				}
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
+func exercisePendingDocument(
+	t *testing.T, ctx context.Context, m *Manager, s *Stream, human Actor,
+	pending <-chan struct{}, picture func(bool) []byte,
+) {
+	t.Helper()
+	old, _ := s.tab.streamStamp()
+	var started bool
+	requireOK(t, s.tab.read(ctx, `(setTimeout(()=>location.assign('/pending'),0),true)`, &started))
+	select {
+	case <-pending:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	requireOK(t, s.tab.until(ctx, func() (bool, error) { return s.tab.snapshot().Loading, nil }))
+	_, rev := s.tab.media.viewport.Current()
+	wheel := fmt.Appendf(nil, `{"type":"wheel","x":5,"y":10,"deltaY":12,"revision":%d,"generation":%d}`, rev, old)
+	requireOK(t, s.Handle(ctx, wheel))
+	requireOK(t, s.tab.until(ctx, func() (bool, error) {
+		img, err := jpeg.Decode(bytes.NewReader(picture(false)))
+		if err != nil {
+			return false, err
+		}
+		r, g, b, _ := img.At(img.Bounds().Dx()/2, img.Bounds().Dy()/2).RGBA()
+		return b > 50000 && r < 10000 && g < 10000, nil
+	}))
+	state := s.tab.snapshot()
+	if gen, ready := s.tab.streamStamp(); gen != old || !ready || !state.Loading {
+		t.Fatalf("The source document changed before the response: %+v", state)
+	}
+	_, err := m.Navigate(ctx, human, s.tab.id, NavigateRequest{Direction: "stop", NavigationID: state.NavigationID})
+	requireOK(t, err)
+}
+
+func exercisePaintHistory(
+	t *testing.T, ctx context.Context, m *Manager, s *Stream, human Actor, base string, picture func(bool) []byte,
+) {
+	t.Helper()
+	for _, path := range []string{"/a", "/b"} {
+		_, err := m.Navigate(ctx, human, s.tab.id, NavigateRequest{URL: base + path})
+		requireOK(t, err)
+		picture(true)
+	}
+	back := NavigateRequest{Direction: "back", Readiness: readinessNone}
+	_, err := m.Navigate(ctx, human, s.tab.id, back)
+	requireOK(t, err)
+	img, err := jpeg.Decode(bytes.NewReader(picture(true)))
+	requireOK(t, err)
+	r, g, b, _ := img.At(img.Bounds().Dx()/2, img.Bounds().Dy()/2).RGBA()
+	if r < 50000 || g > 10000 || b > 10000 || s.tab.snapshot().URL != base+"/a" {
+		t.Fatalf("Back did not show A: %d %d %d", r, g, b)
+	}
+	gen, _ := s.tab.streamStamp()
+	_, rev := s.tab.media.viewport.Current()
+	for _, action := range []string{cdpMousePressed, cdpMouseReleased} {
+		buttons := 0
+		if action == cdpMousePressed {
+			buttons = 1
+		}
+		click := fmt.Appendf(nil, `{"type":"mouse","action":"%s","x":10,"y":10,"button":"left",
+			"buttons":%d,"clickCount":1,"revision":%d,"generation":%d}`, action, buttons, rev, gen)
+		requireOK(t, s.Handle(ctx, click))
+	}
+	requireOK(t, s.tab.until(ctx, func() (bool, error) {
+		var clicked bool
+		err := s.tab.read(ctx, `document.title === "clicked"`, &clicked)
+		return clicked, err
+	}))
+	var pushed bool
+	requireOK(t, s.tab.read(ctx, `(history.pushState({}, "", "#entry"),true)`, &pushed))
+	requireOK(t, s.tab.until(ctx, func() (bool, error) { return s.tab.snapshot().URL == base+"/a#entry", nil }))
+	_, err = m.Navigate(ctx, human, s.tab.id, back)
+	requireOK(t, err)
+	state := s.tab.snapshot()
+	if current, ready := s.tab.streamStamp(); current != gen || !ready || state.Loading || state.URL != base+"/a" {
+		t.Fatalf("Back within A changed the document or kept the loading state: %+v", state)
 	}
 }

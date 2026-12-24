@@ -149,6 +149,11 @@ func (s *Stream) CaptureDelay(ctx context.Context) (time.Duration, bool, error) 
 	if s.latest.Load() != nil || native && !tainted {
 		return delay, true, nil
 	}
+	// A screenshot holds the metrics lock that navigation needs. Keep
+	// consuming cast frames during the load without scheduling a still.
+	if info.Loading && !native && !tainted {
+		return 0, false, nil
+	}
 	if s.window.NeedsFrame() {
 		if tainted || generation == 0 {
 			return delay, true, nil

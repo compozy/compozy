@@ -3,6 +3,8 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"time"
 )
 
@@ -21,7 +23,7 @@ func (t *liveTab) streamStamp() (generation uint64, ready bool) {
 }
 
 func (t *liveTab) streamStampLocked() (generation uint64, ready bool) {
-	return t.nav.document, t.info.Runtime == RuntimeDesktop || t.nav.paint == nil && !t.nav.awaitingStart
+	return t.nav.document, t.nav.paint == nil
 }
 
 func (t *liveTab) commitStreamLocked(p pageEvent) {
@@ -121,36 +123,23 @@ func (t *liveTab) finishUnpainted() {
 	t.mu.Unlock()
 	t.workers.Go(func() {
 		defer cancel()
-		var world struct{ ExecutionContextID int }
-		params := map[string]string{fieldFrameID: fence.frame, fieldWorldName: pageWorld}
-		if err := t.driver.Call(
-			ctx,
-			"",
-			0,
-			cdpCreateWorld,
-			params,
-			&world,
-		); err != nil ||
-			world.ExecutionContextID == 0 {
-			return
-		}
-		var reply evaluateReply
-		input := map[string]any{
-			"contextId":        world.ExecutionContextID,
-			"awaitPromise":     true,
-			fieldReturnByValue: true,
-			fieldSilent:        true,
-			fieldExpression:    "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))",
-		}
-		if err := t.driver.Call(
-			ctx,
-			"",
-			0,
-			cdpEvaluate,
-			input,
-			&reply,
-		); err != nil || reply.ExceptionDetails != nil ||
-			string(reply.Result.Value) != "true" {
+		if err := t.waitAnimationFrames(ctx, fence.frame); err != nil {
+			t.mu.Lock()
+			current := t.nav.paint == fence
+			if current {
+				fence.cancel = nil
+			}
+			t.mu.Unlock()
+			if current {
+				slog.DebugContext(
+					ctx,
+					"Cannot confirm the first browser paint.",
+					fieldTabID,
+					t.id,
+					"error",
+					pageFailure(err),
+				)
+			}
 			return
 		}
 		t.mu.Lock()
@@ -160,4 +149,30 @@ func (t *liveTab) finishUnpainted() {
 		t.mu.Unlock()
 		t.releasePaint(fence, true)
 	})
+}
+
+func (t *liveTab) waitAnimationFrames(ctx context.Context, frame string) error {
+	var world struct{ ExecutionContextID int }
+	params := map[string]string{fieldFrameID: frame, fieldWorldName: pageWorld}
+	if err := t.driver.Call(ctx, "", 0, cdpCreateWorld, params, &world); err != nil {
+		return err
+	}
+	if world.ExecutionContextID == 0 {
+		return errors.New("missing browser execution context")
+	}
+	var reply evaluateReply
+	input := map[string]any{
+		"contextId":        world.ExecutionContextID,
+		"awaitPromise":     true,
+		fieldReturnByValue: true,
+		fieldSilent:        true,
+		fieldExpression:    "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))",
+	}
+	if err := t.driver.Call(ctx, "", 0, cdpEvaluate, input, &reply); err != nil {
+		return err
+	}
+	if reply.ExceptionDetails != nil || string(reply.Result.Value) != "true" {
+		return errors.New("the browser did not confirm two animation frames")
+	}
+	return nil
 }

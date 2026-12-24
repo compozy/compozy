@@ -249,6 +249,7 @@ const (
 	chromeErrorPrefix = "chrome-error:"
 	frameLoading      = "Page.frameStartedLoading"
 	frameStopped      = "Page.frameStoppedLoading"
+	cacheRestore      = "BackForwardCacheRestore"
 	getHistory        = "Page.getNavigationHistory"
 )
 
@@ -443,6 +444,9 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 		if p.Frame.ParentID == "" {
 			t.settleLocked(p.Frame.LoaderID, false)
 			t.commitStreamLocked(p)
+			if p.Type == cacheRestore {
+				t.info.Loading = false
+			}
 			t.pageContext = 0
 			t.iconVersion++
 			t.info.FaviconURL = ""
@@ -464,6 +468,8 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 		if p.FrameID != "" && p.FrameID == t.media.mainFrameID {
 			if n := t.nav.attempt; n != nil && n.loader == "" && n.historyURL != "" && n.historyURL == p.URL {
 				t.settleLocked("", false)
+				t.info.Loading = false
+				t.nav.awaitingStart = false
 			}
 			t.info.URL = t.values.Scrub(p.URL)
 			t.nav.trackVisit(true)

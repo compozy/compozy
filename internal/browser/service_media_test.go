@@ -1447,6 +1447,90 @@ func TestBrowserMediaEvents(t *testing.T) {
 
 func TestStreamDocumentPaint(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep the source frame usable until the commit", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachOperate, &servicePage{})
+		s.tab.info.Runtime = RuntimeHeadless
+		s.tab.nav.document = 3
+		_, err := s.tab.beginNavigation(t.Context())
+		requireOK(t, err)
+		if generation, ready := s.tab.streamStamp(); !ready || generation != 3 {
+			t.Fatalf("The request froze the source document: %d, %t", generation, ready)
+		}
+		_, revision := s.tab.media.viewport.Current()
+		for _, kind := range []string{inputMouse, inputWheel, fieldKey, fieldText} {
+			requireOK(t, s.validateFrame(kind, &streamInput{Revision: &revision, Generation: 3}))
+		}
+	})
+	t.Run("Should finish Back within a document without a stop event", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachOperate, &servicePage{})
+		tab := s.tab
+		tab.media.mainFrameID = "main"
+		tab.info.URL = "https://example.org/#entry"
+		tab.nav.document = 1
+		ctx, err := tab.reserveNavigation(t.Context(), s.viewer.actor, false)
+		requireOK(t, err)
+		defer tab.completeAttempt(ctx)
+		_, err = tab.beginNavigation(ctx)
+		requireOK(t, err)
+		n := attemptFor(ctx)
+		n.historyURL = "https://example.org/"
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageNavigatedWithinDocument},
+			pageEvent{FrameID: "main", URL: n.historyURL}))
+		if !n.committed || tab.info.Loading || tab.nav.awaitingStart || tab.nav.document != 1 {
+			t.Fatal("Back did not finish within the same document.")
+		}
+	})
+	for _, failure := range []string{cdpCreateWorld, cdpEvaluate} {
+		t.Run("Should retry the cached document proof after a failed "+failure, func(t *testing.T) {
+			t.Parallel()
+			attempts := 0
+			s := testInputStream(t, AttachOperate, mockPage{
+				call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+					if method == cdpCreateWorld {
+						attempts++
+					}
+					if attempts == 1 && method == failure {
+						return errors.New("the context is unavailable")
+					}
+					switch method {
+					case cdpCreateWorld:
+						return json.Unmarshal([]byte(`{"executionContextId":4}`), out)
+					case cdpEvaluate:
+						return json.Unmarshal([]byte(`{"result":{"value":true}}`), out)
+					}
+					return invalidAction()
+				},
+			})
+			tab := s.tab
+			tab.info.Runtime = RuntimeHeadless
+			tab.info.Loading = true
+			tab.info.NavigationID = 2
+			var commit pageEvent
+			commit.Type = cacheRestore
+			commit.Frame.ID, commit.Frame.LoaderID, commit.Frame.URL = "root", "A", "https://example.org/"
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+			tab.workers.Wait()
+			if _, ready := tab.streamStamp(); ready || attempts != 1 || tab.snapshot().Loading {
+				t.Fatalf("The failed proof changed the fence: attempts=%d ready=%t", attempts, ready)
+			}
+			if failure == cdpCreateWorld {
+				requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameStopped}, pageEvent{FrameID: "root"}))
+			} else {
+				_, err := tab.stopNavigation(
+					t.Context(),
+					s.viewer.actor,
+					NavigateRequest{Direction: "stop", NavigationID: 2},
+				)
+				requireOK(t, err)
+			}
+			tab.workers.Wait()
+			if gen, ready := tab.streamStamp(); !ready || gen != 1 || attempts != 2 {
+				t.Fatalf("The second proof failed: attempts=%d generation=%d ready=%t", attempts, gen, ready)
+			}
+		})
+	}
 	for _, masked := range []bool{false, true} {
 		for _, oldFirst := range []bool{false, true} {
 			t.Run(
