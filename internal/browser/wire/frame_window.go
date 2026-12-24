@@ -88,6 +88,14 @@ func (w *FrameWindow) NeedsFrame() bool {
 	return w.last == nil
 }
 
+// HasGeneration survives a viewport reset. Only the first picture of a blank
+// document needs a screenshot after the two animation frames.
+func (w *FrameWindow) HasGeneration(generation uint64) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.meta.Generation == generation
+}
+
 func (w *FrameWindow) WriterReady() <-chan struct{} { return w.writerReady }
 
 func (w *FrameWindow) Probe() error {
