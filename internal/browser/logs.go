@@ -40,6 +40,7 @@ type LogBuffers struct {
 	mu                 sync.Mutex
 	seq, documentStart uint64
 	console, network   logRing
+	consoleTimes       [logCapacity]float64
 	tabID              string
 	values             *RedactedValues
 }
@@ -69,7 +70,7 @@ func (l *LogBuffers) scrub(e LogEntry) LogEntry {
 }
 
 func (l *LogBuffers) Append(e LogEntry) error {
-	_, err := l.appendEntry(e)
+	_, err := l.appendEntry(e, 0)
 	return err
 }
 
@@ -79,22 +80,31 @@ func (l *LogBuffers) newDocument() {
 	l.mu.Unlock()
 }
 
-func (l *LogBuffers) duplicate(e LogEntry) bool {
+// Chromium replays stored events when DevTools returns the debugger. Keep the
+// original CDP time with each ring slot, independent of the time of receipt.
+func (l *LogBuffers) duplicate(e LogEntry, stamp float64) bool {
 	ring := &l.console
 	for i := range ring.size {
-		prev := &ring.entries[(ring.next+logCapacity-i-1)%logCapacity]
-		if prev.Seq <= l.documentStart || e.Timestamp.Sub(prev.Timestamp) >= time.Second {
+		index := (ring.next + logCapacity - i - 1) % logCapacity
+		prev := &ring.entries[index]
+		if prev.Seq <= l.documentStart {
 			break
 		}
-		if prev.Level == eventError && prev.Text == e.Text && prev.URL == e.URL && prev.Line == e.Line &&
-			prev.Column == e.Column {
+		if stamp == 0 && e.Timestamp.Sub(prev.Timestamp) >= time.Second {
+			break
+		}
+		if stamp != 0 && (l.consoleTimes[index] != stamp || prev.Source != e.Source) {
+			continue
+		}
+		if prev.Level == e.Level && prev.Text == e.Text && prev.URL == e.URL && prev.Line == e.Line &&
+			prev.Column == e.Column && prev.Stack == e.Stack {
 			return true
 		}
 	}
 	return false
 }
 
-func (l *LogBuffers) appendEntry(e LogEntry) (bool, error) {
+func (l *LogBuffers) appendEntry(e LogEntry, stamp float64) (bool, error) {
 	if e.Kind != logConsole && e.Kind != logNetwork {
 		return false, failure(ErrorCodeInvalidRequest, "Select console or network.")
 	}
@@ -108,13 +118,14 @@ func (l *LogBuffers) appendEntry(e LogEntry) (bool, error) {
 		if e.Source == "" {
 			e.Source = logConsole
 		}
-		if e.Level == eventError && l.duplicate(e) {
+		if (stamp != 0 || e.Level == eventError) && l.duplicate(e, stamp) {
 			return false, nil
 		}
 	}
 	l.seq++
 	e.Seq = l.seq
 	if e.Kind == logConsole {
+		l.consoleTimes[l.console.next] = stamp
 		l.console.append(e)
 	} else {
 		l.network.append(e)
