@@ -42,6 +42,13 @@ right after the new session is committed. Read it with
 If the daemon stops between the commit and this write, the event is written from the recorded outcome on
 the next daemon start, still exactly once.
 
+### Daemon log events for the search index
+
+The [search index](/docs/sessions/search#the-search-index) records two events in the daemon log.
+`session.search.index_ready` records the end of a build that added sessions. Its payload carries `sessions`, `failed`,
+and `duration_ms`. `session.search.index_reset` records that CompozyOS deleted the index to build it
+again. Its `reason` is `rebuild_requested`, `damaged`, or `newer_schema`. No event carries message text or a search.
+
 ## Prompt identity and safe retries
 
 Every prompt and steer request requires two caller-provided values:

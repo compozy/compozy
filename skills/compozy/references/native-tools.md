@@ -167,6 +167,9 @@ Session tools: `compozy__session_list`, `compozy__session_create`, `compozy__ses
 `compozy__session_spawn`, `compozy__session_stop`, `compozy__session_approve`,
 `compozy__session_clarify_answer`, `compozy__session_prompt_cancel`, `compozy__session_changes`.
 
+`compozy__session_search` reads one session that you know. `compozy__session_search_all` finds the session.
+Read **Find a past conversation** in `references/runtime-operations.md` for the query language and the limits.
+
 Session reads are paged. `compozy__session_events` returns the newest 50 events and
 `compozy__session_history` the newest 10 turns when `limit` is omitted or 0; an explicit `limit` is
 honored. Every page returns `page` with `limit`, `has_more`, and a continuation cursor: pass

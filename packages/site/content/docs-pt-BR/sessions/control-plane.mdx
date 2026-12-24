@@ -110,11 +110,35 @@ compozy session search --all "flaky playwright"
 compozy session search --all '"merge queue"' --all-workspaces -o json
 ```
 
-Todas as palavras precisam estar na mesma mensagem ou no mesmo título, em qualquer ordem. A busca ignora maiúsculas e acentos, e as aspas mantêm uma frase exata. O comando busca no projeto atual. Use `--workspace` para outro projeto ou `--all-workspaces` para todos.
+As palavras, as frases e os filtros são os mesmos do app. Leia [Busca de sessões](/docs/sessions/search) para ver a linguagem, a ordem dos resultados, os limites e o índice.
 
-HTTP e UDS oferecem `GET /api/sessions/search?q=flaky%20playwright`. A resposta tem uma linha para cada sessão de nível superior: `sessions` correspondem pelo título e `messages` correspondem pelo texto. `match.session_id` identifica a sessão que contém a mensagem, que pode ser um subagente da linha. `truncated` informa quais grupos têm mais resultados. `GET /api/sessions/search/preview` retorna as mensagens ao redor de um resultado. Os agentes usam `compozy__session_search_all`, que omite a própria sessão, exceto quando `include_self` é verdadeiro.
+O comando busca no projeto atual. `--workspace` seleciona outro projeto, `--all-workspaces` seleciona todos e `--all-profiles` lê todos os perfis. `--archive` aceita `include`, `only` ou `exclude`. `--later` limita os resultados às sessões em Mais tarde ou as omite. `--limit` define as linhas de cada grupo, de 1 a 50. O padrão é 20.
 
-O CompozyOS cria o índice de texto em segundo plano. Enquanto `index.state` não é `ready`, algumas mensagens podem faltar nos resultados. Os resultados por título são completos. Acompanhe o progresso com `compozy session search-index status`.
+HTTP e UDS oferecem a mesma busca:
+
+| Requisição                                      | Resultado                                                                                  |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `GET /api/sessions/search?q=flaky%20playwright` | Os grupos de resultados, como cada filtro foi lido e o estado do índice.                   |
+| `GET /api/sessions/search/preview`              | Até cinco mensagens ao redor de um resultado e os primeiros 50 resultados de uma sessão.   |
+| `GET /api/sessions/search/index`                | O estado, a contagem de sessões e o tamanho do índice.                                     |
+| `POST /api/sessions/search/index/rebuild`       | `202`. A criação ocorre em segundo plano. A requisição não tem efeito durante uma criação. |
+
+A resposta tem uma linha para cada sessão de nível superior, em três grupos. `sessions` correspondem pelo título, `messages` correspondem pelo texto e `targets` usaram um arquivo ou executaram um comando. `targets` só tem linhas quando a busca tem `file:` ou `cmd:` e nenhuma palavra. `match.session_id` identifica a sessão que contém a mensagem, que pode ser um subagente da linha. `truncated` informa quais grupos têm mais resultados.
+
+Cada item de `query.filters` tem um `status`. Quando um deles não é `applied`, todos os grupos ficam vazios.
+
+| Erro                                   | Causa                                                                      |
+| -------------------------------------- | -------------------------------------------------------------------------- |
+| `400 session_search_query_required`    | `q` não tem nenhuma palavra nem um filtro `file:` ou `cmd:`.               |
+| `400 session_search_query_too_long`    | `q` tem mais de 512 bytes.                                                 |
+| `400 session_search_parameter_invalid` | Um parâmetro é desconhecido ou tem um valor errado. O erro informa qual é. |
+| `409 session_search_match_gone`        | A mensagem da prévia não está mais na sessão.                              |
+
+Para ver um resultado, envie à prévia o `match.session_id` como `session_id` e o `match.sequence` como `sequence`. Sem `sequence`, a prévia traz as últimas cinco mensagens.
+
+Os agentes usam `compozy__session_search_all`. A ferramenta busca no projeto da sessão que a chama, e `workspace` seleciona outro. Ela omite essa sessão e as filhas dela, exceto quando `include_self` é verdadeiro. O padrão é de 10 linhas em cada grupo.
+
+Enquanto `index.state` não é `ready`, algumas mensagens podem faltar nos resultados. Os resultados por título não dependem do índice.
 
 ## Encontre uma mensagem no histórico preservado
 

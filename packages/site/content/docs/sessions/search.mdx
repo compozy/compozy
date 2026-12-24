@@ -1,0 +1,184 @@
+---
+title: Search sessions
+description: Find a past session by its title, its messages, or the files and commands that it used.
+---
+
+You remember a sentence, a file name, or an error, but not the session. Search reads the titles and
+the messages of your sessions, and it also finds archived sessions and sessions in Later.
+
+## Search from the app
+
+There are three places to search. All of them use the same words.
+
+| Place                            | What it shows                                                                                       |
+| -------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Command palette (⌘K)             | Up to three sessions by title and up to three sessions by message, beside apps, tabs, and commands. |
+| **Sessions** in the palette (⌘E) | Every result group, a filter menu, and a preview of the conversation.                               |
+| **Search sessions** in the list  | Title matches in their usual groups, then **In messages**, inside the current scope of the list.    |
+
+A row under **In messages** shows the part of the message that has your words, who wrote it, and how
+many messages match. Open the row to go to that message. Find in session opens with the same words, so
+you can go to the next match.
+
+One session has one row. When a child session or a subagent has the match, the row shows the top-level
+session and names the child. A session that matches by its title does not show again under **In messages**.
+
+### Command palette
+
+**Show all results in Sessions** opens the Sessions view with the same text. When one project is in
+scope, **Search all projects** makes the search wider. When the text looks like a file name,
+**Sessions that used** that file is one more row.
+
+### Sessions view
+
+- The filter button beside the field adds **Written by**, **Project**, **Agent**, **Date**, **Shelf**,
+  **File**, or **Command**. Each filter becomes a chip. Backspace in an empty field removes the last chip.
+- The up and down arrows move through the results. The preview shows the selected conversation around the match.
+- With the caret at the end of the text, the right arrow goes to the next match in the preview. The left
+  arrow goes to the previous one.
+- Enter opens the session at the match that the preview shows.
+
+A narrow palette has no preview.
+
+### Session list
+
+The search uses the scope and the filters of the list, but it reads every worktree. On the
+**Archived** and **Later** views, it stays in that view. **Search all sessions** repeats the text over
+the active list, which also finds archived sessions and sessions in Later. The **Pinned** view searches titles only.
+
+## Write a search
+
+| You type           | You find                                                          |
+| ------------------ | ----------------------------------------------------------------- |
+| `flaky playwright` | Messages that have both words, in any order.                      |
+| `"merge queue"`    | Messages that have this exact phrase.                             |
+| `migra`            | Messages with a word that has these letters, such as `migration`. |
+| `sessao`           | Messages with `sessão`. Case and accents make no difference.      |
+
+All the words must be in the same message. For a title result, each word can be in the title, the agent
+name, the branch, or the pull request number.
+
+Messages with the exact phrase come first, then messages with the whole words, then messages with
+parts of words. Inside each level, your own messages get more weight than agent messages. Recent
+messages and sessions with more matches also rank higher. Messages from other sessions and from
+automations rank lower.
+
+Search ranks the 10,000 most recent messages that match. A very common word can have more, and a **+** beside a
+count says that there are more results. With only one- or two-letter words, search reads the 20,000 most recent messages
+in scope. With only one-letter words, it reads titles only.
+
+## Narrow a search
+
+Type a filter in the same field. The keys are English in every language.
+
+| Filter                                 | What it keeps                                                                              |
+| -------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `from:me`, `from:agent`                | Messages that you or an agent wrote. Title results are empty with this filter.             |
+| `project:compozy`                      | Sessions of projects with this text in the name. `project:user` is work outside a project. |
+| `agent:reviewer`                       | Sessions of agents with this text in the name.                                             |
+| `after:2026-12-01`, `before:7d`        | Messages in a period. Use a date, a number of days (`7d`), or a number of weeks (`2w`).    |
+| `is:active`, `is:later`, `is:archived` | Sessions in this state.                                                                    |
+| `file:package.json`                    | Sessions that read, changed, deleted, or moved a file with this text in its path.          |
+| `cmd:"go test"`                        | Sessions that ran a command with this text.                                                |
+
+- Use quotes when a value has spaces, such as `project:"My app"`.
+- Two values of one key mean one or the other. Different keys must all be true.
+- `after:` includes its day, and `before:` leaves its day out. `before:7d` means older than seven days.
+- Dates use the time zone of the computer that runs CompozyOS. They apply to the time of the message.
+  For a title result, they apply to the last activity of the session.
+- A search needs a word, `file:`, or `cmd:`. The other filters cannot be alone.
+- Text such as `http:` is not a filter. CompozyOS searches for it as text.
+
+With `file:` or `cmd:` and no word, the Sessions view shows **Files and commands**: which sessions used the
+file, what they did with it, and when. Sessions that changed the file come before sessions that only read it.
+With a word, `file:` and `cmd:` keep only the sessions that used the file or ran the command. The
+session list has no **Files and commands** group.
+
+When a filter names nothing, the results are empty and the search tells you why, for example
+**No project named “compzy”**.
+
+## What search leaves out
+
+- **Side chats.** They are not in the results until you promote them to a session.
+- **Tool output, tool input, and reasoning.** Search reads messages, file paths, and commands. To find text in the
+  tool output of one session, use Find in that session.
+- **A file that only a shell command changed.** `file:` knows the files that an agent used through its
+  file tools. Search for the command with `cmd:`.
+- **A reply that still streams.** It becomes searchable after it is complete.
+- **History from before a fork.** That text belongs to the original session.
+
+## Search several computers
+
+The app searches this computer and each connected computer that you can see, and joins the results.
+Each computer searches its own messages. The index stays on that computer.
+A computer with an older version of CompozyOS answers with titles only, and a note names it. The phone app does
+not have this search.
+
+## Search from a terminal
+
+```sh
+compozy session search --all "flaky playwright"
+compozy session search --all 'file:package.json after:30d' --all-workspaces
+```
+
+The command searches the current project. Read
+[Find a past conversation](/docs/sessions/control-plane#find-a-past-conversation) for its options, the
+HTTP routes, and the tool that agents use.
+
+## The search index
+
+CompozyOS keeps the searchable text in a separate local file. It is a copy that CompozyOS makes from your session
+history, and it is never the only place where a message exists.
+
+| Fact         | Value                                                                                   |
+| ------------ | --------------------------------------------------------------------------------------- |
+| Location     | `$COMPOZY_HOME/compozy.db.search.db`, with SQLite `-wal` and `-shm` files beside it     |
+| Permissions  | Mode `0600`: only your operating-system user can read it                                |
+| Content      | The text of finished messages, the title of a sending session, file paths, and commands |
+| Not included | Tool output, tool input, and reasoning                                                  |
+| Encryption   | None. The file has the same protection as the session history beside it                 |
+
+The index has text from every session on the computer, side chats included. Search
+gives only the sessions that the caller can read.
+
+When you delete a session, clear a conversation, or rewind it, CompozyOS removes that text from the index
+before the action reports success. It also overwrites the removed text in the file. If the index refuses the
+change, that session leaves the search results until CompozyOS repairs the index. The file
+`compozy.db.search.db.hidden.json` keeps the IDs of those sessions during the repair.
+Backups that you made earlier keep their own copy.
+
+### Check the index
+
+CompozyOS builds the index in the background after the first start, the newest sessions first. You can
+work and search during that time.
+
+```sh
+compozy session search-index status
+```
+
+| State         | Meaning                                                                | What you see in the app                         |
+| ------------- | ---------------------------------------------------------------------- | ----------------------------------------------- |
+| `ready`       | Every session is searchable.                                           | No note                                         |
+| `building`    | Some sessions are not in the index yet.                                | **Preparing message search**, with the progress |
+| `degraded`    | CompozyOS could not read or update some sessions.                      | **Message search is missing some sessions**     |
+| `unavailable` | The index did not open. CompozyOS tries again. Title results continue. | **Message search isn't available right now.**   |
+
+A problem with the index never stops a session, a prompt, or a delete.
+
+### Build the index again
+
+```sh
+compozy session search-index rebuild
+```
+
+The command deletes only the index and returns before the new build ends. Your sessions do not change. It has no
+effect while a build runs. CompozyOS also does this by itself when the file is damaged or
+comes from a newer version.
+
+You can leave the index out of a backup. CompozyOS builds it again at the next start.
+
+## Related pages
+
+- [Session control plane](/docs/sessions/control-plane#find-a-message-in-retained-history) has the search inside one session.
+- [Side chats](/docs/sessions/side-chats) explains how to promote a side chat.
+- [Database operations](/docs/operations/database) lists every CompozyOS database.

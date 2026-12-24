@@ -30,6 +30,10 @@ Os fluxos brutos recuperam do histórico persistente as lacunas causadas pela pu
 
 Uma sessão criada por `compozy session continue` registra um único evento `session.derived` no log do daemon logo após a confirmação da criação. Leia-o com `compozy logs --session <new-session-id> --type session.derived -o json`. Ele contém `kind`, `source_session_id`, `origin_message_id`, `origin_agent_name`, `through_turn_id`, `seed`, `native_state`, `replay_message_count`, `replay_bytes`, `truncated`, `omitted_count`, `native_fork_error`, `first_prompt` e `idempotency_key`. Nada é gravado na sessão de origem. Se o daemon parar entre a confirmação e a gravação do evento, na próxima inicialização ele usa o resultado salvo para gravar o evento uma única vez.
 
+### Eventos do log do daemon para o índice da busca
+
+O [índice da busca](/docs/sessions/search#the-search-index) registra dois eventos no log do daemon. `session.search.index_ready` registra o fim de uma criação que adicionou sessões. Ele contém `sessions`, `failed` e `duration_ms`. `session.search.index_reset` registra que o CompozyOS excluiu o índice para recriá-lo. O campo `reason` é `rebuild_requested`, `damaged` ou `newer_schema`. Nenhum evento contém texto de mensagens nem de buscas.
+
 ## Identidade de prompts e novas tentativas seguras
 
 Cada requisição de prompt ou orientação exige dois valores fornecidos pelo solicitante.

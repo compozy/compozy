@@ -4,16 +4,16 @@ area: ET
 title: Switch sessions from the palette Sessions view
 persona: Bruno
 journey: J-operate-desktop-shell
-expected: ⌘E opens the palette already inside the Sessions view, and the root Views entry pushes the same view. Sessions list attention-first with their exact state word; typing narrows by title or agent; the needs-you / working / finished / idle chips narrow by state class with truthful counts, and a chip that matches nothing names its filter and clears with one Backspace. The globe toggle widens the list through the operator's persisted session-list breadth — the sessions sidebar follows, and `compozy config get shell.sessions.scope` reports the same value. Enter focuses the session window, restoring it when it was closed and switching workspace first when the session is foreign; landing on a done session clears its finished marker.
-entry_points: web desktop keyboard; ⌘E; command palette Views group; sessions sidebar globe; compozy config get/set shell.sessions.scope
-qa_status: skipped
+expected: ⌘E opens the palette already inside the Sessions view, and the root Views entry pushes the same view. Without a text, sessions list attention-first with their exact state word, and the state filters (All, Needs you, Working, Finished, Idle) show only for states that sessions have, when there are two or more, with truthful counts. A text searches titles, messages, files and commands, archived sessions and Later included. The scope is the project or All projects of the top bar globe, and the view has no globe of its own. Enter focuses the session window, restoring it when it was closed and switching workspace first when the session is foreign; landing on a done session clears its finished marker.
+entry_points: web desktop keyboard; ⌘E; command palette Views group; top bar All projects globe
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
 fix_commits:
 evidence: docs/qa/reports/2026-08-16-herdr-parity.md; .compozy/tasks/herdr-parity/evidence/visual/task_06
 last_report: docs/qa/reports/2026-10-02-untested.md
-overlaps: ET-web-command-palette-shortcuts; ET-web-sessions-catalog-modal; ET-keyboard-navigation-actions
+overlaps: ET-session-search-all; ET-web-command-palette-shortcuts; ET-web-sessions-catalog-modal; ET-keyboard-navigation-actions
 ---
 
 story: As an operator with sessions spread across workspaces, I can filter to the ones that need me and land on one in two keystrokes, from wherever I already am.
@@ -60,20 +60,22 @@ Walk (task_11 plan):
 
 1. ⌘E opens the palette already inside the Sessions view; the root Views entry pushes the same
    view.
-2. Sessions list attention-first with exact state words; type to narrow by title or agent; the
-   needs-you / working / finished / idle chips narrow with truthful counts; a zero-match chip names
-   its filter and clears with one ⌫.
-3. Toggle the globe — the list widens through the persisted session-list breadth; the sessions
-   sidebar follows; `compozy config get shell.sessions.scope` reports the same value; the
-   preference survives reopening in another tab.
+2. With an empty field, sessions list attention-first with exact state words. Have one session that needs
+   you, one working and two idle: the filters All, Needs you, Working and Idle show with truthful counts, and
+   Finished is absent. Select Working: only that session stays. ⌫ in the empty field returns to All.
+   With every session idle, no state filter shows. Turn on Archived: only archived sessions show.
+3. Press the All projects globe of the top bar and open the view again — the list has every project. The view
+   has a back button ("Back to commands") and no breadcrumb and no globe.
 4. ⏎ on a local session — the window focuses, restoring it if closed; ⏎ on a foreign session —
    the workspace switches first, then the session lands; landing on a done session clears its
    finished marker (BR-20 single-path landing).
-5. Confirm the "showing N of M" note appears only when matches exceed the bound.
+5. With more sessions than one page and an empty field, the last row loads more sessions and the note gives the number
+   loaded.
+6. Type a word of a title. The state filters and Archived leave, and the results come from the search: titles,
+   files and commands, and messages, with a preview beside them. `ET-session-search-all` owns the search itself.
 
 Expected evidence: screenshots of the attention-first list, chip states with counts, the globe
-round-trip beside the sidebar and CLI value, and the foreign-session landing (workspace switch
-named); the config-get transcript.
+round-trip, and the foreign-session landing (workspace switch named).
 
 2026-09-28 qa-impact (ui-normie-pass/os-shell): the breadth globe's accessible name is now "All projects" (tooltips "Showing every project" / "Showing this project"), session rows show the plain state label (e.g. "Needs your answer") with the exact token in `data-session-state`, and the cross-project confirmation reads "Switch project?" / "Switch project". Reset to untested.
 
@@ -90,3 +92,7 @@ report's session matrix in a future QA cycle.
 2. Remove `sessions:operate` from one computer. Confirm that its title and link disappear before the next page read.
 3. Take both computers offline. Only the authorized session must remain in the results.
 4. Restore access. Verify a fresh result, then repeat with a revoked device.
+
+QA impact 2026-12-23 (session search): steps 2, 3 and 5 are changed and step 6 is new. The view lost its breadcrumb, its
+globe, the "showing N of M" note and the filters of absent states, and its text now searches messages. The dated notes above
+describe the earlier view. No changed step is walked, so the status returns to `untested`.

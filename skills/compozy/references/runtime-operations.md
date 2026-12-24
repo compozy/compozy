@@ -2008,33 +2008,74 @@ remains available explicitly. Log resume positions now use stable monotonic sequ
 
 ### Find a past conversation
 
-Use `compozy__session_search_all` when you do not know which session has the text. It reads the
-titles and the messages of every session of one project, archived sessions included. Input: `q`
-(1–512 bytes, words and `"exact phrases"`), optional `workspace`, `archive`
-(`include`, `only`, `exclude`), `include_self` and `limit` (results in each group, default 10,
-maximum 50). The calling session is absent unless `include_self` is true.
+Select the search by what you know:
 
-Each row is one top-level session. `sessions` match by title, `messages` match by their text, and a
-session is in one group only. `match.session_id` can name a session under the row: use that ID and
-`match.sequence` to read around the match. Then call `compozy__session_search` with `match: "words"`
-and the same `q`, or `compozy__session_history`. `truncated` names the groups with more results.
+| You know                                               | Use                                                         |
+| ------------------------------------------------------ | ----------------------------------------------------------- |
+| A text, but not the session                            | `compozy__session_search_all`                               |
+| The session, and words of a message                    | `compozy__session_search` with `match: "words"`             |
+| The session, and text of a tool title, input or output | `compozy__session_search` with `match: "literal"` (default) |
+| A file or a command, but not the session               | `compozy__session_search_all` with `file:` or `cmd:`        |
+| A state, an agent or a parent, and no text             | `compozy__session_list`                                     |
 
-Filters narrow the results: `from:me` or `from:agent`, `project:` and `agent:` (a part of the name,
-`project:user` for work outside a project), `before:` and `after:` (`2026-12-01`, `7d`, `2w`),
-`is:archived`, `is:later` or `is:active`, `file:` and `cmd:`. The values of one key are alternatives,
-and different keys must all be true. With `file:` or `cmd:` and no other word, `targets` lists the
-sessions that used the file or ran the command, changed files before read files. With other words,
-they narrow `sessions` and `messages`.
+`compozy__session_search_all` reads the titles and the messages of one project. It includes archived
+sessions and sessions in Later. It is read-only. Input:
 
-Read `query.filters` when a result is empty: a filter with a status other than `applied` gives empty
-groups. When `index.state` is not `ready`, some messages can be missing. Title results stay complete.
-`compozy session search-index status -o json` shows the progress, and
-`compozy session search-index rebuild` deletes only the text index and reads the sessions again.
+- `q` (required, 1–512 bytes): words, `"exact phrases"` and filters. Every word must match, in any order.
+  Case and accents make no difference.
+- `workspace`: the project to search. The default is the project of the calling session.
+- `archive`: `include` (default), `only` or `exclude`. There is no `later` input. Use `is:later` in `q`.
+- `include_self`: `true` adds the calling session and its children. The default is `false`.
+- `limit`: rows in each group, 1–50. The default is 10.
 
-The CLI twin is `compozy session search --all "<query>" -o json`. It searches the current project;
-`--workspace <ref>` selects another one and `--all-workspaces` selects all. HTTP and UDS use
+Each row is one top-level session. `sessions` match by title, agent, branch or pull request number.
+`messages` match by their text, and all the words must be in one message. A session is in only one of these two groups.
+
+To read around a match:
+
+1. Take `match.session_id`. It can name a child of the session in the row.
+2. Call `compozy__session_search` with this ID, `match: "words"` and the words of `q` without the filters.
+3. Or call `compozy__session_history` with this ID and use `match.sequence` to find the position.
+
+Filters narrow the results. Put a value with spaces in quotes.
+
+| Filter                                 | Result                                                                               |
+| -------------------------------------- | ------------------------------------------------------------------------------------ |
+| `from:me`, `from:agent`                | Messages of the operator or of agents. `sessions` is empty.                          |
+| `project:<text>`, `agent:<text>`       | A part of the name. `project:user` is work outside a project.                        |
+| `after:<date>`, `before:<date>`        | `2026-12-01`, `7d` or `2w`. `after:` includes its day. `before:` leaves its day out. |
+| `is:active`, `is:later`, `is:archived` | The state of the session.                                                            |
+| `file:<text>`, `cmd:<text>`            | Sessions that used the file or ran the command.                                      |
+
+The values of one key are alternatives. Different keys must all be true. A query must have a word, `file:` or
+`cmd:`. Without them, the daemon returns `session_search_query_required`. When the query has `file:` or
+`cmd:` and no word, `targets` lists the sessions, and changes come before reads. With a word, these filters narrow
+`sessions` and `messages`.
+
+Read these fields before you report that a text does not exist:
+
+- `query.filters`: a filter with a status other than `applied` makes every group empty. Correct the value.
+- `truncated`: names the groups with more results. Add a word or a filter.
+- `index.state`: when it is not `ready`, some messages can be missing. Title results do not depend on the index.
+
+Search has these limits:
+
+- Messages of other sessions and automations have less weight in the order.
+- Side chats are not in the results.
+- `file:` does not find a file that only a shell command changed. Use `cmd:` for the command.
+- The index has no tool output, tool input or reasoning. Search one session with `match: "literal"` for them.
+- A message is searchable after it is complete. A fork has only its own messages, not the messages of its source.
+
+The CLI twin is `compozy session search --all "<query>" -o json`. It searches the current project.
+`--workspace <ref>` selects another project, `--all-workspaces` selects all projects, and `--all-profiles` reads all
+profiles. `--archive` and `--later` take `include`, `only` or `exclude`. Do not use `--match` with `--all`. HTTP and UDS use
 `GET /api/sessions/search` and `GET /api/sessions/search/preview?session_id=<id>&sequence=<n>&q=<query>`.
 A connected phone cannot use these routes.
+
+The index is a derived file, `<global db>.search.db`, with mode `0600`. Do not edit it.
+`compozy session search-index status -o json` shows its state, its session counts and its size.
+`compozy session search-index rebuild` deletes only the index and reads the sessions again. The command returns
+when the daemon accepts it. Rebuild only when the operator asks or when the state stays `degraded`.
 
 ### Navigate a session's retained history
 

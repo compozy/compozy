@@ -1,0 +1,147 @@
+---
+title: Busca de sessões
+description: Encontre uma sessão antiga pelo título, pelas mensagens ou pelos arquivos e comandos que ela usou.
+---
+
+Você lembra de uma frase, de um arquivo ou de um erro, mas não da sessão. A busca lê os títulos e as mensagens das suas sessões e também encontra sessões arquivadas e sessões em Mais tarde.
+
+## Busque pelo app
+
+Há três lugares para buscar. Todos usam as mesmas palavras.
+
+| Lugar                       | O que mostra                                                                                            |
+| --------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Paleta de comandos (⌘K)     | Até três sessões pelo título e até três sessões pelas mensagens, junto de apps, abas e comandos.        |
+| **Sessões** na paleta (⌘E)  | Todos os grupos de resultados, um menu de filtros e uma prévia da conversa.                             |
+| **Buscar sessões** na lista | Resultados por título nos grupos habituais e depois **Nas mensagens**, dentro do escopo atual da lista. |
+
+Uma linha em **Nas mensagens** mostra o trecho da mensagem com as suas palavras, quem a escreveu e quantas mensagens correspondem. Abra a linha para ir até essa mensagem. A busca dentro da sessão abre com as mesmas palavras, para você avançar ao próximo resultado.
+
+Cada sessão tem uma linha. Quando o resultado está em uma sessão filha ou em um subagente, a linha mostra a sessão de nível superior e informa o nome da filha. Uma sessão encontrada pelo título não se repete em **Nas mensagens**.
+
+### Paleta de comandos
+
+**Mostrar todos os resultados em Sessões** abre a tela Sessões com o mesmo texto. Quando há um projeto no escopo, **Buscar em todos os projetos** amplia a busca. Quando o texto parece um nome de arquivo, há mais uma linha, **Sessões que usaram** esse arquivo.
+
+### Tela Sessões
+
+- O botão de filtros ao lado do campo adiciona **Escrito por**, **Projeto**, **Agente**, **Data**, **Lista**, **Arquivo** ou **Comando**. Cada filtro vira uma etiqueta no campo. Backspace no campo vazio remove a última.
+- As setas para cima e para baixo percorrem os resultados. A prévia mostra a conversa selecionada em torno do resultado.
+- Com o cursor no fim do texto, a seta para a direita vai ao próximo resultado na prévia. A seta para a esquerda volta ao anterior.
+- Enter abre a sessão no resultado que a prévia mostra.
+
+Uma paleta estreita não tem prévia.
+
+### Lista de sessões
+
+A busca usa o escopo e os filtros da lista, mas lê todas as worktrees. Nas visualizações **Arquivado** e **Mais tarde**, ela permanece na visualização. **Buscar em todas as sessões** repete o texto na lista ativa, que também encontra sessões arquivadas e sessões em Mais tarde. A visualização **Fixadas** busca apenas nos títulos.
+
+## Escreva uma busca
+
+| Você digita        | Você encontra                                                        |
+| ------------------ | -------------------------------------------------------------------- |
+| `flaky playwright` | Mensagens que têm as duas palavras, em qualquer ordem.               |
+| `"merge queue"`    | Mensagens que têm essa frase exata.                                  |
+| `migra`            | Mensagens com uma palavra que contém essas letras, como `migration`. |
+| `sessao`           | Mensagens com `sessão`. Maiúsculas e acentos não fazem diferença.    |
+
+Todas as palavras precisam estar na mesma mensagem. Em um resultado por título, cada palavra pode estar no título, no nome do agente, na branch ou no número do pull request.
+
+As mensagens com a frase exata aparecem primeiro. Depois vêm as mensagens com as palavras inteiras e, por fim, as que têm partes de palavras. Em cada nível, as suas mensagens têm mais peso que as dos agentes. Mensagens recentes e sessões com mais resultados também sobem. Mensagens de outras sessões e de automações têm menos peso.
+
+A busca classifica as 10.000 mensagens correspondentes mais recentes. Uma palavra muito comum pode ter mais, e um **+** ao lado da contagem indica que há mais resultados. Só com palavras de uma ou duas letras, a busca lê as 20.000 mensagens mais recentes do escopo. Só com palavras de uma letra, ela lê apenas os títulos.
+
+## Restrinja a busca
+
+Digite o filtro no mesmo campo. As chaves ficam em inglês em todos os idiomas.
+
+| Filtro                                 | O que mantém                                                                                    |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `from:me`, `from:agent`                | Mensagens escritas por você ou por um agente. Com este filtro, não há resultados por título.    |
+| `project:compozy`                      | Sessões de projetos com esse texto no nome. `project:user` é o trabalho fora de um projeto.     |
+| `agent:reviewer`                       | Sessões de agentes com esse texto no nome.                                                      |
+| `after:2026-12-01`, `before:7d`        | Mensagens de um período. Use uma data, um número de dias (`7d`) ou um número de semanas (`2w`). |
+| `is:active`, `is:later`, `is:archived` | Sessões nesse estado.                                                                           |
+| `file:package.json`                    | Sessões que leram, alteraram, excluíram ou moveram um arquivo com esse texto no caminho.        |
+| `cmd:"go test"`                        | Sessões que executaram um comando com esse texto.                                               |
+
+- Use aspas quando o valor tem espaços, como em `project:"Meu app"`.
+- Dois valores da mesma chave significam um ou outro. Chaves diferentes precisam ser todas verdadeiras.
+- `after:` inclui o próprio dia, e `before:` o exclui. `before:7d` significa há mais de sete dias.
+- As datas usam o fuso horário do computador que executa o CompozyOS e se aplicam à hora da mensagem. Em um resultado por título, elas se aplicam à última atividade da sessão.
+- Uma busca precisa de uma palavra, de `file:` ou de `cmd:`. Os outros filtros não podem ficar sozinhos.
+- Um texto como `http:` não é um filtro. O CompozyOS o busca como texto.
+
+Com `file:` ou `cmd:` e nenhuma palavra, a tela Sessões mostra **Arquivos e comandos**, com as sessões que usaram o arquivo, o que fizeram com ele e quando. As sessões que alteraram o arquivo vêm antes das que apenas o leram. Com uma palavra, `file:` e `cmd:` mantêm apenas as sessões que usaram o arquivo ou executaram o comando. A lista de sessões não tem o grupo **Arquivos e comandos**.
+
+Quando um filtro não corresponde a nada, os resultados ficam vazios e a busca informa o motivo, por exemplo **Nenhum projeto com o nome “compzy”**.
+
+## O que a busca não inclui
+
+- **Conversas laterais.** Elas só aparecem nos resultados depois que você as promove a sessão.
+- **Saída de ferramentas, entrada de ferramentas e raciocínio.** A busca lê mensagens, caminhos de arquivos e comandos. Para encontrar texto na saída de ferramentas de uma sessão, use a busca dentro dessa sessão.
+- **Um arquivo que só um comando de shell alterou.** `file:` conhece os arquivos que um agente usou pelas ferramentas de arquivo. Busque o comando com `cmd:`.
+- **Uma resposta ainda em andamento.** Ela entra na busca depois de concluída.
+- **O histórico anterior a uma bifurcação.** Esse texto pertence à sessão original.
+
+## Busque em vários computadores
+
+O app busca neste computador e em cada computador conectado que você pode ver, e junta os resultados. Cada computador busca nas próprias mensagens. O índice permanece nesse computador. Um computador com uma versão mais antiga do CompozyOS responde só com títulos, e um aviso informa o nome dele. O app para celular não tem essa busca.
+
+## Busque pelo terminal
+
+```sh
+compozy session search --all "flaky playwright"
+compozy session search --all 'file:package.json after:30d' --all-workspaces
+```
+
+O comando busca no projeto atual. Leia [Encontre uma conversa anterior](/docs/sessions/control-plane#find-a-past-conversation) para ver as opções, as rotas HTTP e a ferramenta usada pelos agentes.
+
+## O índice da busca
+
+O CompozyOS mantém o texto pesquisável em um arquivo local separado. Ele é uma cópia que o CompozyOS cria a partir do histórico das sessões e nunca é o único lugar onde uma mensagem existe.
+
+| Item         | Valor                                                                                                 |
+| ------------ | ----------------------------------------------------------------------------------------------------- |
+| Local        | `$COMPOZY_HOME/compozy.db.search.db`, com os arquivos `-wal` e `-shm` do SQLite ao lado               |
+| Permissões   | Modo `0600`. Só o seu usuário do sistema operacional pode ler o arquivo                               |
+| Conteúdo     | O texto das mensagens concluídas, o título da sessão remetente, os caminhos de arquivos e os comandos |
+| Não inclui   | Saída de ferramentas, entrada de ferramentas e raciocínio                                             |
+| Criptografia | Nenhuma. O arquivo tem a mesma proteção que o histórico das sessões ao lado dele                      |
+
+O índice tem o texto de todas as sessões do computador, inclusive das conversas laterais. A busca só devolve as sessões que o solicitante pode ler.
+
+Quando você exclui uma sessão, limpa uma conversa ou a retrocede, o CompozyOS remove esse texto do índice antes de informar o sucesso da ação. Ele também sobrescreve o texto removido no arquivo. Se o índice recusar a alteração, a sessão sai dos resultados até que o CompozyOS repare o índice. O arquivo `compozy.db.search.db.hidden.json` guarda os IDs dessas sessões durante o reparo. Os backups que você já fez mantêm a própria cópia.
+
+### Verifique o índice
+
+O CompozyOS cria o índice em segundo plano após a primeira inicialização, começando pelas sessões mais novas. Você pode trabalhar e buscar durante esse tempo.
+
+```sh
+compozy session search-index status
+```
+
+| Estado        | Significado                                                                        | O que você vê no app                                  |
+| ------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `ready`       | A busca cobre todas as sessões.                                                    | Nenhum aviso                                          |
+| `building`    | Algumas sessões ainda não estão no índice.                                         | **Preparando a busca nas mensagens**, com o progresso |
+| `degraded`    | O CompozyOS não conseguiu ler ou atualizar algumas sessões.                        | **A busca nas mensagens não inclui algumas sessões**  |
+| `unavailable` | O índice não abriu. O CompozyOS tenta de novo. Os resultados por título continuam. | **A busca nas mensagens não está disponível agora.**  |
+
+Um problema no índice nunca impede uma sessão, um prompt ou uma exclusão.
+
+### Recrie o índice
+
+```sh
+compozy session search-index rebuild
+```
+
+O comando exclui apenas o índice e retorna antes do fim da nova criação. As suas sessões não mudam. Ele não tem efeito durante uma criação em andamento. O CompozyOS também faz isso sozinho quando o arquivo está danificado ou vem de uma versão mais nova.
+
+Você pode deixar o índice fora de um backup. O CompozyOS o recria na próxima inicialização.
+
+## Páginas relacionadas
+
+- [Plano de controle de sessões](/docs/sessions/control-plane#find-a-message-in-retained-history) traz a busca dentro de uma sessão.
+- [Conversas laterais](/docs/sessions/side-chats) explica como promover uma conversa lateral.
+- [Operações de banco de dados](/docs/operations/database) lista todos os bancos do CompozyOS.

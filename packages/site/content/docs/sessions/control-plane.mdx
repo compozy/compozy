@@ -196,20 +196,46 @@ compozy session search --all "flaky playwright"
 compozy session search --all '"merge queue"' --all-workspaces -o json
 ```
 
-Every word must be in the same message or title, in any order. The search ignores case and accents,
-and quotes keep a phrase together. The command searches the current project. Use `--workspace` for
-another project or `--all-workspaces` for all of them.
+The words, phrases, and filters are the same as in the app. Read [Search sessions](/docs/sessions/search)
+for the language, the order of the results, the limits, and the index.
 
-HTTP and UDS expose `GET /api/sessions/search?q=flaky%20playwright`. The answer has one row for each
-top-level session: `sessions` match by title and `messages` match by their text. `match.session_id`
-names the session that has the message, which can be a subagent of the row. `truncated` tells which
-groups have more results. `GET /api/sessions/search/preview` returns the messages around a match.
-Agents use `compozy__session_search_all`, which leaves out the calling session unless
-`include_self` is true.
+The command searches the current project. `--workspace` selects another project, `--all-workspaces`
+selects all of them, and `--all-profiles` reads every profile. `--archive` takes `include`, `only`, or
+`exclude`, and `--later` limits the results to sessions in Later or leaves them out. `--limit` sets the
+rows of each group, from 1 to 50. The default is 20.
 
-CompozyOS builds the text index in the background. While `index.state` is not `ready`, some messages
-can be missing from the results. Title results are complete. Check the progress with
-`compozy session search-index status`.
+HTTP and UDS expose the same search:
+
+| Request                                         | Result                                                                                 |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `GET /api/sessions/search?q=flaky%20playwright` | The result groups, how each filter was read, and the state of the index.               |
+| `GET /api/sessions/search/preview`              | Up to five messages around a match and the first 50 matches of one session.            |
+| `GET /api/sessions/search/index`                | The state, the session counts, and the size of the index.                              |
+| `POST /api/sessions/search/index/rebuild`       | `202`. The build runs in the background. The request has no effect while a build runs. |
+
+The answer has one row for each top-level session, in three groups. `sessions` match by title,
+`messages` match by their text, and `targets` used a file or ran a command. `targets` has rows only when
+the search has `file:` or `cmd:` and no word. `match.session_id` names the session that has the message,
+which can be a subagent of the row. `truncated` tells which groups have more results.
+
+Each entry of `query.filters` has a `status`. When one of them is not `applied`, every group is empty.
+
+| Error                                  | Cause                                                            |
+| -------------------------------------- | ---------------------------------------------------------------- |
+| `400 session_search_query_required`    | `q` has no word and no `file:` or `cmd:` filter.                 |
+| `400 session_search_query_too_long`    | `q` has more than 512 bytes.                                     |
+| `400 session_search_parameter_invalid` | A parameter is unknown or has a wrong value. The error names it. |
+| `409 session_search_match_gone`        | The message of the preview is no longer in the session.          |
+
+To see a match, send its `match.session_id` as `session_id` and its `match.sequence` as `sequence` to the
+preview. Without `sequence`, the preview has the last five messages.
+
+Agents use `compozy__session_search_all`. It searches the project of the calling session, and
+`workspace` selects another one. It leaves out the calling session and its children unless `include_self` is
+true. The default is 10 rows in each group.
+
+While `index.state` is not `ready`, some messages can be missing from the results. Title results do not
+depend on the index.
 
 ## Find a message in retained history
 

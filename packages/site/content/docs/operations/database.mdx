@@ -26,11 +26,16 @@ export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
 | `$COMPOZY_HOME/backups/`                        | Owner-only pre-upgrade SQLite backups (`compozy-<schema>-<timestamp>.db` + `.ok` + optional `.telemetry.db`), excluded from support bundles.                     |
 | `$COMPOZY_HOME/upgrade/`                        | Owner-only temporary copy-then-swap upgrade directory (`status.json` survives pre-commit failures), excluded from support bundles.                               |
 | `$COMPOZY_HOME/compozy.db.telemetry.db`         | Cross-session event summaries and their indexes, with an independent write lock.                                                                                 |
+| `$COMPOZY_HOME/compozy.db.search.db`            | Text index of the [session search](/docs/sessions/search#the-search-index). It is a copy of text from the session databases, so CompozyOS can build it again.    |
 | `$COMPOZY_HOME/sessions/<session-id>/events.db` | Full event store for one CompozyOS session.                                                                                                                      |
 | `$COMPOZY_HOME/sessions/<session-id>/meta.json` | Session metadata used for listing, status, resume, and boot reconciliation.                                                                                      |
 
 The global database is an index and catalog. The per-session `events.db` files hold the detailed
 session timeline.
+
+The search index is derived. You can leave it out of a backup or delete it while the daemon is stopped,
+and CompozyOS builds it again in the background. It contains message text, so protect a copy of it as
+private data.
 
 ## Event-summary relocation
 
@@ -209,10 +214,14 @@ CompozyOS versions each SQLite authority as an independent Goose migration strea
 | `telemetry` | `$COMPOZY_HOME/compozy.db.telemetry.db` event summaries | `goose_db_version_telemetry` |
 | `session`   | Per-session `events.db`                                 | `goose_db_version_session`   |
 | `workspace` | Workspace-local `.compozy/compozy.db`                   | `goose_db_version_workspace` |
+| `search`    | `$COMPOZY_HOME/compozy.db.search.db` session text index | `goose_db_version_search`    |
 
 Before CompozyOS runs pending SQL migrations, it rejects pre-Goose markers, validates the embedded
 `atlas.sum`, and refuses a recorded version newer than the binary. The runtime does not edit a
 version table to repair drift and does not read an incompatible database as a fallback.
+
+The `search` stream has a different rule, because its file is derived. If the file is damaged or newer
+than the binary, CompozyOS deletes it and builds it again.
 
 ### Upgrade from global schema 255 to 256
 
@@ -233,6 +242,9 @@ without opening SQLite directly:
 ```bash
 compozy status -o json | jq '.daemon.schema_streams'
 ```
+
+This output has the `global` and `telemetry` streams. For the `search` file, use
+`compozy session search-index status`.
 
 Contributors add schema changes as numbered SQL migrations, refresh `atlas.sum` through the codegen
 lane, and keep the declarative schema and package-owned sqlc queries in the same change. Existing
@@ -320,7 +332,8 @@ are skipped and logged, never deleted; see
 
 When CompozyOS classifies a SQLite database as corrupt, it stops the open and reports the database path.
 CompozyOS leaves the database and its `-wal` and `-shm` sidecars unchanged. It does not rename, remove,
-repair, or replace any member of the database family automatically.
+repair, or replace any member of the database family automatically. The derived search index is the only
+exception: CompozyOS replaces it.
 
 If this happens:
 

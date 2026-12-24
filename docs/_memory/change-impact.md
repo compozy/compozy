@@ -1,3 +1,34 @@
+## Session search: titles, messages, files and commands of every session — 2026-12-23
+
+- **Behavior.** One search reads the titles and the messages of the sessions in scope, archived sessions and Later included. Filters are
+  `from:`, `project:`, `agent:`, `before:`, `after:`, `is:`, `file:` and `cmd:`. The palette, its Sessions view and the session list use it. A
+  result opens the session at the message with Find active.
+- **Public surfaces, additive.** HTTP and UDS: `GET /api/sessions/search`, `GET /api/sessions/search/preview`, `GET /api/sessions/search/index`
+  and `POST /api/sessions/search/index/rebuild`. The transcript search route gets `match=literal|words`. CLI: `session search --all`,
+  `session search --match` and `session search-index status|rebuild`. OpenAPI and both SDK clients carry the routes.
+- **Changed match of an existing parameter.** `q` of `GET /api/sessions` and `session list --query` now need each word in any order, ignore
+  accents, and also match a branch and a pull request number. Filter words are plain text there. The archive and Later defaults do not change.
+- **User state (SD-013, L-040).** No migration of the global, telemetry or session databases. The new file `<global db>.search.db` has its own
+  `search` stream, mode `0600`, and `-wal` and `-shm` companions. `<global db>.search.db.hidden.json` exists only while a removal waits for a
+  repair and has session IDs only. Both are derived. A damaged or newer file is deleted and built again, so a downgrade loses no user data.
+  The upgrade backup and a computer move do not copy them.
+- **Stored text.** The index has finished messages, sender titles, file paths and commands of every session of the computer, side chats included.
+  It has no tool output, tool input or reasoning. Delete, clear and rewind remove the text before they report success. `secure_delete` and a WAL
+  scrub also remove it from the file.
+- **Native tools.** New read tool `compozy__session_search_all` in `compozy__sessions`. It leaves out the calling session and its children by default.
+  `compozy__session_search` gets `match`.
+- **Events and logs.** `session.search.index_ready` (`sessions`, `failed`, `duration_ms`) and `session.search.index_reset` (`reason`). No event
+  or log line has query text or message text.
+- **Extensibility, hooks and config.** No new hook, permission, Host API method or config key. `compozy mcp serve` does not change.
+- **Isolation.** The catalog gives the sessions that the caller can read before the text search runs. A filter value outside that scope is equal to a
+  value that does not exist. Side chats and internal check sessions are not in the results. Message text stays on its computer.
+- **Remote and phone.** The app asks each connected computer and joins the answers. An older computer answers with titles only. The mobile
+  gate refuses the new routes. Pairing and grants do not change.
+- **Web and docs.** Both app locales. The site gets `sessions/search`, and `sessions/control-plane`, `sessions/events`, `operations/database` and
+  `configuration/file-locations` change in both locales. The official skill updates `SKILL.md`, `runtime-operations.md` and `native-tools.md`.
+- **QA.** New `ET-session-search-all` and `RT-session-search-index`. `ET-palette-sessions-view-switch`, `ET-palette-nested-views`,
+  `ET-palette-registry-driven-root` and `RT-session-archive-catalog` get new or changed steps. No new step is walked.
+
 ## Files app: live HTML, tabs, one file menu and Add to chat — 2026-12-23
 
 - **Behavior.** Files keeps files in tabs with a history and a start view. The tree filter also finds files in folders that were never
