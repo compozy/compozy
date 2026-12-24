@@ -12,7 +12,11 @@ func Assemble(snapshot *Snapshot) Case {
 	c := newCase(snapshot)
 	attempts := slices.Clone(snapshot.Attempts)
 	slices.SortFunc(attempts, func(a, b AttemptRecord) int {
-		return cmp.Or(cmp.Compare(a.StartedAt, b.StartedAt), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(
+			cmp.Compare(a.StartedAt, b.StartedAt),
+			cmp.Compare(messageRank(&a), messageRank(&b)),
+			cmp.Compare(a.ID, b.ID),
+		)
 	})
 	periodSnapshot := *snapshot
 	periodSnapshot.Outcomes = currentOutcomes(snapshot.Outcomes)
@@ -29,8 +33,9 @@ func Assemble(snapshot *Snapshot) Case {
 	)
 	end, pathKind := pathEnd(current, outcomes)
 	c.PathKind = pathKind
-	path := readingPath(end, attempts, byID)
-	builder := newStepBuilder(&c, attempts, byID, attemptPeriods)
+	entries := sessionEntries(attempts, c.Links, attemptPeriods)
+	path := readingPath(end, attempts, byID, entries)
+	builder := newStepBuilder(&c, attempts, byID, attemptPeriods, entries)
 	builder.addAttempts()
 	builder.markMainPath(path)
 	attachGroups(&c, attempts, byID, builder.indexes)

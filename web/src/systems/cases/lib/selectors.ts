@@ -181,8 +181,14 @@ function entryOf(data: Case, step: Step, attempt: Attempt | null): CaseLink | nu
       stepOf(data, link.from)?.id !== step.id &&
       (link.kind !== "returned" || step.kind === "outcome")
   );
-  const relation = attempt?.relation;
-  const entry = relation?.kind === "resumed" ? relation.to : attempt?.id;
+  // A session can resume several times. Its entry is at the start of that chain.
+  let current = attempt;
+  let entry = attempt?.id;
+  while (current?.relation?.kind === "resumed") {
+    const prior: string = current.relation.to;
+    entry = prior;
+    current = step.attempts.find(item => item.id === prior) ?? null;
+  }
   const own = inbound.find(link => link.to === entry);
   return own ?? inbound[0] ?? null;
 }
