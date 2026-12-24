@@ -118,7 +118,7 @@ export class CdpRelay {
 
   async checkpoint(): Promise<void> {
     if (!this.#guests.size || !this.#capabilities.has("cookie_checkpoint")) return;
-    const reply = await this.#requests.send({ type: "cookie_checkpoint_req" }, 5000);
+    const reply = await this.#requests.sendShared("cookie_checkpoint_req", 5000);
     if (reply.type !== "cookie_checkpoint_res" || !reply.ok)
       throw new Error("Browser checkpoint failed.");
   }

@@ -41,10 +41,10 @@ function appConnects({ computerId }: BrowserScope, error: unknown) {
 }
 
 const active = (scope: BrowserScope) => Boolean(scope.workspaceId.trim());
+const onDesktop = (scope: BrowserProfileScope) =>
+  !isRemoteComputerId(scope.computerId) && Boolean(browserDesktopBridge());
 export function desktopDisconnected(scope: BrowserProfileScope, connected?: boolean) {
-  return (
-    connected === false && !isRemoteComputerId(scope.computerId) && Boolean(browserDesktopBridge())
-  );
+  return connected === false && onDesktop(scope);
 }
 
 export const browserQueries = {
@@ -103,7 +103,9 @@ export const browserQueries = {
       refetchInterval: query => {
         const status = query.state.data;
         if (status?.engine.state === "installing") return 1200;
-        return desktopDisconnected(scope, status?.desktop_bridge) ? 2000 : false;
+        if (!status || !onDesktop(scope)) return false;
+        // No event reports a lost connection, so a healthy one also needs a regular read.
+        return status.desktop_bridge ? 10_000 : 2000;
       },
     }),
   counts: (scope: BrowserScope) =>

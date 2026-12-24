@@ -7,7 +7,7 @@ import { browserKeys } from "../../lib/query-keys";
 import { browserTabViewStore } from "../../stores/browser-tab-view-store";
 import type { BrowserProfile, BrowserTab, BrowserWindowAppProps } from "../../types";
 import { BrowserStartView } from "../browser-start-view";
-import { act, fireEvent, waitFor, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -274,9 +274,17 @@ describe("Browser start controller", () => {
         await vi.advanceTimersByTimeAsync(0);
       });
       expect(screen.queryByText(outage)).not.toBeInTheDocument();
+      // The daemon reports the next loss only in a later status.
+      await act(() => vi.advanceTimersByTimeAsync(11_000));
+      await act(() => vi.advanceTimersByTimeAsync(6000));
+      expect(screen.getByText(outage)).toBeVisible();
     } finally {
-      vi.unstubAllGlobals();
+      // jsdom runs animation frames from one interval. A fake one that stays active stops the
+      // menus of the later cases, so the page leaves and the interval ends first.
+      cleanup();
+      vi.advanceTimersByTime(100);
       vi.useRealTimers();
+      vi.unstubAllGlobals();
     }
   });
   it.each<[string, Partial<BrowserTab>]>([
