@@ -66,7 +66,8 @@ export function SessionListSearchField({
 
 /**
  * Says that no session has the text, on the shelf the search reads. It waits for the messages: a
- * list without a title match can still have a session where somebody said the words.
+ * list without a title match can still have a session where somebody said the words. A text
+ * that the search refuses has its reason below the field.
  */
 export function SessionListNoMatch({
   shelf,
@@ -79,7 +80,7 @@ export function SessionListNoMatch({
 }) {
   const locale = useLocale();
   const messages = use(SessionListMessageStatusContext);
-  if (messages === "searching" || messages === "found") return null;
+  if (messages !== "off" && messages !== "none") return null;
   return (
     <p
       className={cn("px-2 py-2 text-small-body text-muted-foreground", className)}

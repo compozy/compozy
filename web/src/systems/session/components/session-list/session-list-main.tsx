@@ -88,13 +88,13 @@ function SessionListFilteredOut({
       className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto scroll-pt-10 px-2"
       data-session-list-scroll
     >
-      {messages === "searching" || messages === "found" ? null : (
+      {messages === "off" || messages === "none" ? (
         <SessionListFilterEmpty
           onClear={onClear}
           testIdPrefix={testIdPrefix}
           title={sessionListNoMatchMessage(shelf, search, locale)}
         />
-      )}
+      ) : null}
       {searchTail}
     </div>
   );

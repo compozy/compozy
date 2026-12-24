@@ -78,12 +78,15 @@ function SearchResult({
 function SearchGroup({
   title,
   rows,
-  search,
+  truncated,
+  busy,
   onSelectSession,
 }: {
   title: string;
   rows: readonly SessionListSearchRow[];
-  search: SessionListMessages;
+  /** The group has more rows than the search sent. */
+  truncated: boolean;
+  busy: boolean;
   onSelectSession: (session: SessionListTarget) => void;
 }) {
   const locale = useLocale();
@@ -91,7 +94,7 @@ function SearchGroup({
   const count = rows.length.toLocaleString(locale);
   return (
     <section
-      aria-busy={search.busy || undefined}
+      aria-busy={busy || undefined}
       aria-label={title}
       className="flex shrink-0 flex-col gap-0.5"
       data-slot="session-list-search-group"
@@ -99,7 +102,7 @@ function SearchGroup({
       <div className="flex min-h-7 min-w-0 items-center">
         <SessionListGroupToggle
           collapsed={collapsed}
-          count={search.truncated ? `${count}+` : count}
+          count={truncated ? `${count}+` : count}
           identity={<span className="truncate font-medium text-fg">{title}</span>}
           onToggle={() => setCollapsed(value => !value)}
         />
@@ -107,12 +110,7 @@ function SearchGroup({
       {collapsed ? null : (
         <div className="flex flex-col gap-0.5 pl-2.5">
           {rows.map(row => (
-            <SearchResult
-              busy={search.busy}
-              key={row.key}
-              onSelectSession={onSelectSession}
-              row={row}
-            />
+            <SearchResult busy={busy} key={row.key} onSelectSession={onSelectSession} row={row} />
           ))}
         </div>
       )}
@@ -135,25 +133,28 @@ export function SessionListSearchTail({
     <>
       {search.titles.length > 0 ? (
         <SearchGroup
+          busy={search.busy}
           onSelectSession={onSelectSession}
           rows={search.titles}
-          search={search}
+          truncated={search.truncatedGroups.sessions}
           title={sidebar.session_sidebar_sessions({}, { locale })}
         />
       ) : null}
       {search.targets.length > 0 ? (
         <SearchGroup
+          busy={search.busy}
           onSelectSession={onSelectSession}
           rows={search.targets}
-          search={search}
+          truncated={search.truncatedGroups.targets}
           title={m.session_list_search_files_and_commands({}, { locale })}
         />
       ) : null}
       {search.messages.length > 0 ? (
         <SearchGroup
+          busy={search.busy}
           onSelectSession={onSelectSession}
           rows={search.messages}
-          search={search}
+          truncated={search.truncatedGroups.messages}
           title={m.session_list_in_messages({}, { locale })}
         />
       ) : null}

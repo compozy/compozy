@@ -362,6 +362,7 @@
     "session_list_search_computer_unavailable": "A busca nas mensagens não está disponível em {computer} agora. Os resultados são só dos títulos.",
     "session_list_search_computer_no_answer": "{computer} não respondeu. Estes resultados não incluem as sessões desse computador.",
     "session_list_search_limited": "A busca não leu tudo. Use uma palavra mais longa ou adicione um filtro.",
+    "session_list_search_refused": "A busca não aceita este texto. Use um texto mais curto.",
     "session_list_search_files_and_commands": "Arquivos e comandos",
     "session_list_search_read_once": "Lido 1 vez",
     "session_list_search_read_times": "Lido {count} vezes",

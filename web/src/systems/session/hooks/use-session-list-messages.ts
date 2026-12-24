@@ -12,10 +12,13 @@ import {
   type SessionListRowNames,
   type SessionListSearchRow,
 } from "../lib/session-list-messages";
+import { firstFilterProblem, sessionListFilterNames } from "../lib/session-list-wordless-search";
+import { canSearchSessions } from "../lib/session-search-query";
 import type { SessionSearchIndexSummary } from "../types";
 import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
 import { useSessionAgentLabelOf } from "./use-session-display-title";
 import type { useSessionListComputers } from "./use-session-list-computers";
+import { useSessionListAgentOptions } from "./use-session-list-filter-sources";
 import type { SessionListViewModel } from "./session-list-view-types";
 import { useSessionListShownRowKeys } from "./use-session-list-shown-rows";
 import { useSessionSearch, type SessionSearchResults } from "./use-session-search";
@@ -23,8 +26,9 @@ import { useSessionSearch, type SessionSearchResults } from "./use-session-searc
 /**
  * What the search adds to the titles of the list. `off`: nothing is searched. `searching`: no row
  * yet, and an answer can still bring one. `none`: every answer is here, and there is no row.
+ * `refused`: the search does not take the text, so nothing can say that no session has it.
  */
-export type SessionListMessageStatus = "off" | "searching" | "found" | "none";
+export type SessionListMessageStatus = "off" | "searching" | "found" | "none" | "refused";
 
 export interface SessionListMessages {
   readonly status: SessionListMessageStatus;
@@ -34,8 +38,8 @@ export interface SessionListMessages {
   readonly targets: readonly SessionListSearchRow[];
   /** Sessions where only a message has the text, the best first. */
   readonly messages: readonly SessionListSearchRow[];
-  /** A computer had more rows than it sent. */
-  readonly truncated: boolean;
+  /** For each group, a computer had more rows than it sent. */
+  readonly truncatedGroups: SessionSearchResults["truncatedGroups"];
   /** The rows still answer an earlier text, so nothing opens from them. */
   readonly busy: boolean;
   /** Every result of the text, after the answers settle. `null` before that. */
@@ -45,7 +49,7 @@ export interface SessionListMessages {
   readonly incompleteComputers: SessionSearchResults["incompleteComputers"];
   /** A group that the search gives has more rows, or the search did not read everything for it. */
   readonly limited: boolean;
-  /** Why a filter word of the text gave no result. */
+  /** Why a filter word of the text gave no result, or why the search does not take the text. */
   readonly filterProblems: readonly string[];
 }
 
@@ -54,7 +58,7 @@ const OFF: SessionListMessages = {
   titles: [],
   targets: [],
   messages: [],
-  truncated: false,
+  truncatedGroups: { sessions: false, messages: false, targets: false },
   busy: false,
   settledCount: null,
   index: null,
@@ -62,13 +66,6 @@ const OFF: SessionListMessages = {
   incompleteComputers: [],
   limited: false,
   filterProblems: [],
-};
-
-/** The search did not answer, so the list has its title matches alone. */
-const NO_ANSWER: SessionSearchIndexSummary = {
-  state: "unavailable",
-  indexed_sessions: 0,
-  total_sessions: 0,
 };
 
 const NO_COMPUTERS: ReturnType<typeof remoteMessageScopes> = new Map();
@@ -108,25 +105,28 @@ function messageStatus(
   waiting: boolean
 ): SessionListMessageStatus {
   if (rows > 0) return "found";
-  return !waiting && (search.settled || search.failed) ? "none" : "searching";
+  if (waiting) return "searching";
+  if (search.refused) return "refused";
+  return search.settled || search.failed ? "none" : "searching";
 }
 
 /** What the list asks the search: its settled text, on this computer or on the other ones. */
 function listSearch(view: SessionListViewModel, multi: Computers | null) {
   const text = view.messageScopes ? (view.groupFilters.q?.trim() ?? "") : "";
   const scoped = multi?.scopedRemoteSource ?? null;
+  const listed = listedComputers(multi);
   return {
     text,
     scoped,
+    listed,
     local: scoped === null ? (view.messageScopes ?? []) : [],
     remote:
-      text === ""
-        ? NO_COMPUTERS
-        : remoteMessageScopes(listedComputers(multi), multi?.dataScope ?? null, view),
+      text === "" ? NO_COMPUTERS : remoteMessageScopes(listed, multi?.dataScope ?? null, view),
   };
 }
 
-function filterProblems({ query }: SessionSearchResults, locale: Locale): string[] {
+function filterProblems({ query, refused }: SessionSearchResults, locale: Locale): string[] {
+  if (refused) return [m.session_list_search_refused({}, { locale })];
   return query.filters.flatMap(filter => sessionSearchFilterProblem(filter, locale) ?? []);
 }
 
@@ -134,6 +134,22 @@ function filterProblems({ query }: SessionSearchResults, locale: Locale): string
 function isLimited({ query, truncatedGroups }: SessionSearchResults): boolean {
   const { sessions, messages, targets } = truncatedGroups;
   return messages || (query.filters.length > 0 && (sessions || targets));
+}
+
+/** A text without a word, a file or a command. The search refuses it, so the list answers itself. */
+function wordlessMessages(
+  text: string,
+  problem: string | null,
+  locale: Locale
+): SessionListMessages {
+  if (problem !== null) return { ...OFF, status: "none", filterProblems: [problem] };
+  // The field already has another text, and that one settles next.
+  if (text.trim() === "" || canSearchSessions(text)) return { ...OFF, status: "searching" };
+  return {
+    ...OFF,
+    status: "refused",
+    filterProblems: [m.session_list_search_add_a_word({}, { locale })],
+  };
 }
 
 /**
@@ -147,9 +163,11 @@ export function useSessionListMessages(
 ): SessionListMessages {
   const locale = useLocale();
   const agentLabelOf = useSessionAgentLabelOf();
-  const { text: settledText, scoped, local, remote } = listSearch(view, multi);
+  const agents = useSessionListAgentOptions();
+  const { text: settledText, scoped, listed, local, remote } = listSearch(view, multi);
+  const searchable = canSearchSessions(settledText);
   const search = useSessionSearch({
-    text: settledText,
+    text: searchable ? settledText : "",
     local,
     remote: remote.size > 0 ? computer => remote.get(computer.id) ?? null : null,
   });
@@ -159,6 +177,10 @@ export function useSessionListMessages(
   );
   // A label filter can leave no session to search, and then the titles decide alone.
   if (settledText === "" || local.length + remote.size === 0) return OFF;
+  if (!searchable) {
+    const known = sessionListFilterNames({ view, local, remote, listed }, agents);
+    return wordlessMessages(text, firstFilterProblem(text, known, agents, locale), locale);
+  }
 
   const names: SessionListRowNames = {
     locale,
@@ -177,10 +199,10 @@ export function useSessionListMessages(
     titles,
     targets,
     messages,
-    truncated: search.truncated,
+    truncatedGroups: search.truncatedGroups,
     busy: waiting || search.stale,
     settledCount: !waiting && search.settled ? search.sessions.length + matches : null,
-    index: search.failed ? NO_ANSWER : search.index,
+    index: search.refused ? null : search.index,
     olderComputers: search.olderComputers,
     incompleteComputers: search.incompleteComputers,
     limited: isLimited(search),

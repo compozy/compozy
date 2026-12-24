@@ -7001,6 +7001,7 @@ describe("SessionList search field", () => {
     it.each([
       {
         name: "with a filter that no title can pass",
+        count: "2+",
         search: "from:me stopped",
         listed: [],
         truncated: { sessions: false, messages: true, targets: false },
@@ -7008,6 +7009,7 @@ describe("SessionList search field", () => {
       },
       {
         name: "with more titles than the answer has",
+        count: "1",
         search: "stopped",
         listed: [sessions[1]!],
         truncated: { sessions: true, messages: false, targets: false },
@@ -7015,7 +7017,7 @@ describe("SessionList search field", () => {
       },
     ])(
       "Should keep each message row of a limited answer $name",
-      async ({ search, listed, truncated, rows }) => {
+      async ({ count, search, listed, truncated, rows }) => {
         const said = [{ ...corpus[1]!.messages[0]!, text: "The gateway stopped at night" }];
         const answered = searchSessionFixtures(
           [
@@ -7036,6 +7038,8 @@ describe("SessionList search field", () => {
         renderList({ sessions: listed, view: searching(search) });
 
         const group = await screen.findByRole("region", { name: "In messages" });
+        // Only a cut of this group makes its count open.
+        expect(within(group).getByText(count)).toBeVisible();
         const results = within(group).getAllByRole("button", { name: /Stopped (work|gateway)/ });
         expect(results).toHaveLength(rows.length);
         for (const [index, title] of rows.entries())
@@ -7079,6 +7083,21 @@ describe("SessionList search field", () => {
       });
     });
 
+    it("Should not blame the index when the search refuses a text", async () => {
+      fetcher.mockImplementation(async input =>
+        new URL((input as Request).url).pathname === "/api/sessions/search"
+          ? Response.json({ error: "use a search of 512 bytes or less" }, { status: 400 })
+          : Response.json({ error: "not found" }, { status: 404 })
+      );
+      renderList({ sessions: [], view: filteredOut("gateway ".repeat(80)) });
+
+      expect(
+        await screen.findByText("Search can't use this text. Try a shorter one.")
+      ).toBeVisible();
+      expect(screen.queryByText(/Message search isn't available/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/^No sessions match/)).not.toBeInTheDocument();
+    });
+
     it("Should say that a cut search without results did not read everything", async () => {
       truncated = { sessions: false, messages: true, targets: false };
       renderList({ sessions: [], view: filteredOut("ci") });
@@ -7090,6 +7109,51 @@ describe("SessionList search field", () => {
       expect(document.querySelector("[data-slot='session-list-search-count']")).toHaveTextContent(
         limit
       );
+    });
+
+    // Invariant: the route refuses a text that only has filters, so the list never sends one. It
+    // names the first bad value, or it asks for a word. The index has no part in it.
+    it.each([
+      { search: "project:nope ", says: "No project named “nope”", bad: true },
+      {
+        search: "before:yesterdayish project:nope ",
+        says: "“yesterdayish” isn't a date. Use before:2026-12-31 or before:7d.",
+        bad: true,
+      },
+      {
+        search: "project:alpha from:nobody ",
+        says: "“nobody” isn't an author. Use from:me or from:agent.",
+        bad: true,
+      },
+      {
+        search: "project:alpha is:archived ",
+        says: "Add a word to search, or use file: or cmd:.",
+        bad: false,
+      },
+      {
+        search: "project:alpha before:2026-1",
+        says: "Add a word to search, or use file: or cmd:.",
+        bad: false,
+      },
+    ])("Should answer $search without a search", async ({ search, says, bad }) => {
+      fetcher.mockImplementation(async input =>
+        new URL((input as Request).url).pathname === "/api/sessions/search"
+          ? Response.json({ error: "add a word to search" }, { status: 400 })
+          : Response.json({ error: "not found" }, { status: 404 })
+      );
+      renderList({
+        sessions: [],
+        view: { ...filteredOut(search), workspaces: [{ id: "ws_alpha", name: "Alpha" }] },
+      });
+
+      expect(await screen.findByText(says)).toBeVisible();
+      const paths = fetcher.mock.calls.map(([input]) => new URL((input as Request).url).pathname);
+      expect(paths).not.toContain("/api/sessions/search");
+      expect(screen.queryByText(/Message search isn't available/)).not.toBeInTheDocument();
+      expect(screen.queryAllByText(/^No project named/)).toHaveLength(
+        says.startsWith("No project") ? 1 : 0
+      );
+      expect(screen.queryAllByText(/^No sessions match/)).toHaveLength(bad ? 1 : 0);
     });
 
     it("Should wait for the messages before it says that nothing matches", async () => {

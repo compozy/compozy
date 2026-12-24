@@ -10,6 +10,7 @@ import { useContext, useState } from "react";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { useComputers, type ComputerPayload } from "@/systems/computers";
 
+import { SessionApiError } from "../adapters/session-api-errors";
 import { isRemoteSessionScopeDenied } from "../lib/session-list-computer-filter";
 import {
   sessionSearchOptions,
@@ -86,6 +87,8 @@ export interface SessionSearchResults {
   readonly settled: boolean;
   /** The computer whose answer leads the search could not answer. */
   readonly failed: boolean;
+  /** It failed because the search route does not take the request, so its index is not the reason. */
+  readonly refused: boolean;
 }
 
 /**
@@ -186,6 +189,10 @@ export function useSessionSearch({
   const failed = answers.some(
     entry => entry.failed && entry.computer.id === sources[0]?.computer.id
   );
+  const refused = sources.some(
+    ({ computer }, index) =>
+      computer.id === sources[0]?.computer.id && isRefusal(queries[index]?.error)
+  );
   const joined = joinAnswers(shown);
   const hasRows =
     joined.sessions.length > 0 || joined.messages.length > 0 || joined.targets.length > 0;
@@ -196,7 +203,12 @@ export function useSessionSearch({
     stale: !answered && hasRows,
     settled: ready.every(Boolean) && !failed,
     failed,
+    refused,
   };
+}
+
+function isRefusal(error: unknown): boolean {
+  return error instanceof SessionApiError && error.status === 400;
 }
 
 /** The new answers, or the last ones of the same sessions while the new ones come. */
@@ -327,7 +339,7 @@ function joinTruncation(
 
 export function joinAnswers(
   answers: readonly SourceAnswer[]
-): Omit<SessionSearchResults, "pending" | "stale" | "settled" | "failed"> {
+): Omit<SessionSearchResults, "pending" | "stale" | "settled" | "failed" | "refused"> {
   const sessions: SessionSearchSessionRow[] = [];
   const messages: SessionSearchMessageRow[] = [];
   const targets: SessionSearchTargetRow[] = [];

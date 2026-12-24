@@ -362,6 +362,7 @@
     "session_list_search_computer_unavailable": "Message search isn't available on {computer} right now. It shows title matches only.",
     "session_list_search_computer_no_answer": "{computer} didn't answer. These results don't include its sessions.",
     "session_list_search_limited": "The search didn't read everything. Try a longer word or add a filter.",
+    "session_list_search_refused": "Search can't use this text. Try a shorter one.",
     "session_list_search_files_and_commands": "Files and commands",
     "session_list_search_read_once": "Read once",
     "session_list_search_read_times": "Read {count} times",
