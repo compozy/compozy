@@ -87,6 +87,28 @@ func requireBlockedPopups(t *testing.T, window *wire.FrameWindow, opener string,
 }
 
 func TestBrowserMediaEvents(t *testing.T) {
+	t.Run("Should report the last five seconds of sent pictures", func(t *testing.T) {
+		t.Parallel()
+		v := &Viewer{}
+		s := &Stream{viewer: v, window: wire.NewFrameWindow(nil)}
+		v.stream = s
+		h := &StreamHub{viewers: map[*Viewer]struct{}{v: {}}}
+		now := time.Now()
+		data := testStreamJPEG(t)
+		s.metrics.cssWidth = 4
+		for i := range 150 {
+			s.RecordSent(data, now.Add(-time.Duration(i)*time.Second/30))
+		}
+		s.metrics.dropped.Add(3)
+		got := h.stats(now)
+		if got == nil || got.FPS != 30 || got.FramesDropped != 3 || got.Density != 2 || got.Viewers != 1 {
+			t.Fatalf("stats = %+v", got)
+		}
+		s.window.Pause(true)
+		if h.stats(now) != nil {
+			t.Fatal("A paused viewer contributed metrics.")
+		}
+	})
 	t.Parallel()
 	t.Run("Should bind a context action to one visible viewer and the current page", func(t *testing.T) {
 		t.Parallel()

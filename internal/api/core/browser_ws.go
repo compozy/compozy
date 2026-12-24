@@ -190,13 +190,13 @@ func writeBrowserFrames(ctx context.Context, conn *websocket.Conn, stream *brows
 			messages, err = stream.Next(frameCtx, time.Now())
 			stop()
 		}
-		if err != nil || writeBrowserMessages(conn, messages) != nil {
+		if err != nil || writeBrowserMessages(conn, messages, stream) != nil {
 			return
 		}
 	}
 }
 
-func writeBrowserMessages(conn *websocket.Conn, messages []wire.Message) error {
+func writeBrowserMessages(conn *websocket.Conn, messages []wire.Message, stream *browser.Stream) error {
 	for _, msg := range messages {
 		kind := websocket.TextMessage
 		if msg.Binary {
@@ -207,6 +207,9 @@ func writeBrowserMessages(conn *websocket.Conn, messages []wire.Message) error {
 		}
 		if err := conn.WriteMessage(kind, msg.Data); err != nil {
 			return err
+		}
+		if msg.Binary && len(msg.Data) > 0 {
+			stream.RecordSent(msg.Data, time.Now())
 		}
 	}
 	return nil

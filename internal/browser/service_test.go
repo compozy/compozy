@@ -4215,3 +4215,141 @@ func (p *sleepDriver) Close(ctx context.Context) error {
 		return ctx.Err()
 	}
 }
+
+func TestNavigationQueue(t *testing.T) {
+	t.Parallel()
+	for _, req := range []NavigateRequest{{URL: "https://first.test"}, {Reload: true}, {Direction: "back"}, {Direction: directionForward}} {
+		t.Run("Should release a pending "+req.Direction+req.URL+" navigation on replacement", func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			m, _, a, _ := loginService(t)
+			started, stopped := make(chan struct{}), make(chan struct{})
+			m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+				return mockPage{PageDriver: &servicePage{}, call: func(ctx context.Context, _ string, _ uint64, method string, params, out any) error {
+					switch method {
+					case getHistory:
+						return json.Unmarshal([]byte(`{"currentIndex":1,"entries":[{"url":"https://back.test"},{},{"url":"https://forward.test"}]}`), out)
+					case "Page.navigate":
+						if params.(map[string]string)[fieldURL] == "https://second.test" {
+							return json.Unmarshal([]byte(`{"isDownload":true}`), out)
+						}
+						fallthrough
+					case "Page.reload", "Page.navigateToHistoryEntry":
+						close(started)
+						<-ctx.Done()
+						return ctx.Err()
+					case "Page.stopLoading":
+						close(stopped)
+					}
+					return nil
+				}}, nil
+			}
+			v, err := m.Open(ctx, a, OpenRequest{})
+			requireOK(t, err)
+			done := make(chan error, 1)
+			go func() { _, err := m.Navigate(ctx, a, v.TabID, req); done <- err }()
+			select {
+			case <-started:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{URL: "https://second.test"})
+			requireOK(t, err)
+			requireOK(t, <-done)
+			select {
+			case <-stopped:
+			default:
+				t.Fatal("The replacement did not stop the pending request.")
+			}
+			got, err := m.Get(ctx, a, v.TabID)
+			requireOK(t, err)
+			if got.Loading || got.LoadError != nil || got.URL != v.URL {
+				t.Fatalf("Download changed the document: %+v", got)
+			}
+		})
+	}
+	for _, replace := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should release the queue at commit before readiness with replacement %t", replace), func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			m, _, a, _ := loginService(t)
+			waiting, loaded := make(chan struct{}), make(chan struct{})
+			var tab *liveTab
+			m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+				return mockPage{PageDriver: &servicePage{}, call: func(ctx context.Context, _ string, _ uint64, method string, params, out any) error {
+					switch method {
+					case "Page.navigate":
+						var p pageEvent
+						if params.(map[string]string)[fieldURL] == "https://second.test" {
+							return json.Unmarshal([]byte(`{"isDownload":true}`), out)
+						}
+						p.Frame.ID, p.Frame.URL, p.Frame.LoaderID = "main", "https://first.test", "loader"
+						if err := tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, p); err != nil {
+							return err
+						}
+						return json.Unmarshal([]byte(`{"loaderId":"loader"}`), out)
+					case cdpEvaluate:
+						if params.(map[string]any)[fieldExpression] == "document.readyState" {
+							close(waiting)
+							select {
+							case <-loaded:
+							case <-ctx.Done():
+								return ctx.Err()
+							}
+							return json.Unmarshal([]byte(`{"result":{"value":"complete"}}`), out)
+						}
+						if out != nil {
+							return json.Unmarshal([]byte(`{"result":{"value":{"url":"https://first.test"}}}`), out)
+						}
+					}
+					return nil
+				}}, nil
+			}
+			view, err := m.Open(ctx, a, OpenRequest{})
+			requireOK(t, err)
+			tab, err = m.lookup(ctx, a, view.TabID)
+			requireOK(t, err)
+			done := make(chan error, 1)
+			go func() {
+				_, err := m.Navigate(ctx, a, tab.id, NavigateRequest{URL: "https://first.test", Readiness: "load"})
+				done <- err
+			}()
+			select {
+			case <-waiting:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			requireOK(t, tab.mutatePage(ctx, a, func(context.Context, uint64) error { return nil }))
+			select {
+			case err := <-done:
+				t.Fatalf("Premature readiness: %v", err)
+			default:
+			}
+			if replace {
+				_, err = m.Navigate(ctx, a, tab.id, NavigateRequest{URL: "https://second.test"})
+				requireOK(t, err)
+			} else {
+				close(loaded)
+			}
+			requireOK(t, <-done)
+		})
+	}
+	t.Run("Should cancel a socket navigation before queued input reaches the worker", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s := testInputStream(t, AttachOperate, &servicePage{})
+		requireOK(t, s.tab.control.Take(ctx, s.viewer.actor))
+		raw := []byte(`{"type":"navigate","url":"https://first.test"}`)
+		first, err := s.PrepareNavigation(ctx, raw)
+		requireOK(t, err)
+		next, err := s.PrepareNavigation(ctx, []byte(`{"type":"navigate","reload":true}`))
+		requireOK(t, err)
+		defer s.tab.completeAttempt(next)
+		if !errors.Is(context.Cause(first), errReplacedNavigation) {
+			t.Fatal("The socket reader did not supersede its pending command.")
+		}
+		requireOK(t, s.Handle(first, raw))
+	})
+}

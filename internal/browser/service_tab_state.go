@@ -188,6 +188,9 @@ func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, err
 		if !t.opening {
 			view := t.viewLocked(ctx, a)
 			m.mu.Unlock()
+			if view.Runtime == RuntimeHeadless {
+				view.Stream = t.hub.stats(time.Now())
+			}
 			return m.labelTab(ctx, a, &view), nil
 		}
 	}

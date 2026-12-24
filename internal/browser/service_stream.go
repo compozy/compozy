@@ -15,6 +15,7 @@ import (
 )
 
 type Stream struct {
+	metrics         streamMetrics
 	ceiling, limits captureLimits
 	lastCapture     time.Time
 	tab             *liveTab
@@ -62,6 +63,8 @@ func (m *Manager) PrepareStream(
 		return nil, err
 	}
 	s := &Stream{tab: t, viewer: viewer, window: window, guard: m.cfg.Guard}
+	viewer.stream = s
+	s.metrics.start = time.Now()
 	s.SetCaptureLimits(0, DefaultStreamQuality, DefaultStreamFPS)
 	return &PendingStream{stream: s, previous: previous}, nil
 }
@@ -117,6 +120,7 @@ func (s *Stream) Done() <-chan struct{} { return s.tab.media.life.Done() }
 func (s *Stream) Replaced() <-chan struct{} { return s.viewer.replaced }
 
 func (s *Stream) Close(ctx context.Context) error {
+	defer s.logStats(ctx)
 	if s.stopCursor != nil {
 		s.stopCursor()
 	}
@@ -138,6 +142,8 @@ const (
 )
 
 type streamInput struct {
+	received     time.Time
+	Reload       bool
 	inputSession string
 	menu         *menuRequest
 	resizeEpoch  uint64
@@ -182,7 +188,7 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if kind == "display" {
 		return s.handleDisplay(ctx, raw)
 	}
-	var msg streamInput
+	msg := streamInput{received: time.Now()}
 	if err := json.Unmarshal(raw, &msg); err != nil {
 		return err
 	}
@@ -210,6 +216,9 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 			msg.Action = inputWheel
 		}
 		return s.passiveAction(ctx, &msg)
+	}
+	if kind == opNavigate {
+		return s.handleNavigation(ctx, raw, msg)
 	}
 	err = s.handleInput(ctx, kind, msg)
 	if kind == actionDialog && errors.Is(err, &Error{Code: ErrorCodeStaleRef}) {
@@ -321,6 +330,7 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 			}
 			t.control.mu.Unlock()
 		}
+		defer s.metrics.inputSince(msg.received)
 		err := s.dispatchStreamInput(ctx, epoch, kind, method, p, &msg)
 		if errors.Is(err, errInputOpenedDialog) {
 			return nil
@@ -356,7 +366,7 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 		}
 		return err
 	case opNavigate:
-		_, err := t.navigate(ctx, epoch, NavigateRequest{URL: msg.URL}, s.guard)
+		_, err := t.navigate(ctx, epoch, msg.navigation(), s.guard)
 		return err
 	case actionDialog:
 		if msg.DialogID == "" || msg.DocumentGen == 0 {
@@ -414,11 +424,8 @@ func (msg streamInput) virtualKey() int {
 	if msg.WindowsKey > 0 && msg.WindowsKey <= 255 {
 		return msg.WindowsKey
 	}
-	if len(msg.Key) == 1 {
-		return int(strings.ToUpper(msg.Key)[0])
-	}
-	return map[string]int{"Tab": 9, "Enter": 13, "Escape": 27, "Backspace": 8, "Delete": 46,
-		"ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40}[msg.Key]
+	key, _ := lookupKey(msg.Key)
+	return key.virtual
 }
 
 type cursorPoint struct{ x, y float64 }

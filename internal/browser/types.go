@@ -162,7 +162,24 @@ type TabLoadError struct {
 	URL      string `json:"url"`
 	RetryURL string `json:"retry_url,omitempty"`
 }
+type StreamStats struct {
+	Viewers       int     `json:"viewers"`
+	Density       float64 `json:"density"`
+	Width         int     `json:"width"`
+	Height        int     `json:"height"`
+	FPS           float64 `json:"fps"`
+	MaxFPS        int     `json:"max_fps"`
+	FramesSent    uint64  `json:"frames_sent"`
+	FramesDropped uint64  `json:"frames_dropped"`
+	Screenshots   uint64  `json:"screenshots"`
+	CaptureP95MS  int64   `json:"capture_p95_ms"`
+	SendP95MS     int64   `json:"send_p95_ms"`
+	InputP95MS    int64   `json:"input_p95_ms"`
+	Backlogged    bool    `json:"backlogged"`
+}
+
 type TabSnapshot struct {
+	Stream              *StreamStats  `json:"stream,omitempty"`
 	AttachCause         string        `json:"attach_cause,omitempty"`
 	HomeSessionID       string        `json:"home_session_id"`
 	Group               TabGroup      `json:"group"`
@@ -250,6 +267,8 @@ type SaveScreenshotResult struct {
 	ScreenshotPath string `json:"screenshot_path"`
 }
 type DialogResponse struct {
+	Username    string `json:"username,omitempty" sdk:"-"`
+	Password    string `json:"password,omitempty" sdk:"-"`
 	DialogID    string `json:"dialog_id,omitempty"`
 	DocumentGen uint64 `json:"document_gen,omitempty"`
 	Accept      bool   `json:"accept"`
@@ -279,6 +298,7 @@ type ActRequest struct {
 	TimeoutMS   int             `json:"timeout_ms,omitempty"`
 }
 type ActResult struct {
+	Leave               string        `json:"leave,omitempty"`
 	PopupTabID          string        `json:"popup_tab_id,omitempty"`
 	Outcome             ActionOutcome `json:"outcome,omitempty"`
 	ErrorCode           ErrorCode     `json:"error_code,omitempty"`

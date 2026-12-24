@@ -24,6 +24,7 @@ type Profile struct {
 }
 
 type Config struct {
+	RenderDensity       int
 	LaunchConfig        func() LaunchConfig
 	Installer           *Installer
 	ProfileRoot         string

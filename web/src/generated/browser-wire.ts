@@ -13,6 +13,7 @@ export const BROWSER_WIRE = {
     "file_chooser",
     "annotation_ended",
     "navigation",
+    "page_info",
     "select_menu",
     "context_menu",
     "key_report",
@@ -46,6 +47,7 @@ export const BROWSER_WIRE = {
     "probe",
   ],
   read: ["ack", "pause", "resume", "frame_cap", "display", "on_screen", "passive_action", "probe"],
+  display: { features: ["wide_window", "page_info"] },
   limits: { max_buffered_bytes: 8388608, max_in_flight: 6, still_delay_ms: 200, motion_scale: 0.5 },
 } as const;
 

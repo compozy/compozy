@@ -221,6 +221,7 @@ export type ActResult = {
   epoch: number;
   error_code?: string;
   human_action_required?: boolean;
+  leave?: "continued" | "repeat_action";
   ok: boolean;
   outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
   popup_tab_id?: string;
@@ -13926,6 +13927,22 @@ export type StopWhenSpec =
       on_eval_error?: "fail" | "exit";
     };
 
+export type StreamStats = {
+  backlogged: boolean;
+  capture_p95_ms: number;
+  density: number;
+  fps: number;
+  frames_dropped: number;
+  frames_sent: number;
+  height: number;
+  input_p95_ms: number;
+  max_fps: number;
+  screenshots: number;
+  send_p95_ms: number;
+  viewers: number;
+  width: number;
+};
+
 export type StuckLoopExecutionPayload = {
   age_ms: number;
   execution_id: string;
@@ -14193,6 +14210,7 @@ export type TabSnapshot = {
     | "runtime_switch";
   scale?: number;
   state?: "ready" | "attaching" | "switching" | "closing" | "dormant" | "closed";
+  stream?: StreamStats | null;
   tab_id: string;
   title: string;
   url: string;
@@ -43756,7 +43774,7 @@ export type BrowserActErrors = {
    */
   404: BrowserError;
   /**
-   * Conflict. A stale prompt returns browser_stale_ref.
+   * Conflict. A stale prompt returns browser_stale_ref. Operator input can cause browser_operator_typing.
    */
   409: BrowserError;
   /**

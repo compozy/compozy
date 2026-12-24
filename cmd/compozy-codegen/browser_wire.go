@@ -46,9 +46,12 @@ type browserWireManifest struct {
 		Server string `json:"server"`
 		Empty  string `json:"empty"`
 	} `json:"binary"`
-	Server []string `json:"server"`
-	Client []string `json:"client"`
-	Read   []string `json:"read"`
+	Server  []string `json:"server"`
+	Client  []string `json:"client"`
+	Read    []string `json:"read"`
+	Display struct {
+		Features []string `json:"features"`
+	} `json:"display"`
 	Limits struct {
 		MaxBufferedBytes int     `json:"max_buffered_bytes"`
 		MaxInFlight      int     `json:"max_in_flight"`
