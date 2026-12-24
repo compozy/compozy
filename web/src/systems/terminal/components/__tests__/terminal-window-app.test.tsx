@@ -546,6 +546,8 @@ describe("TerminalWindowApp — S1 states", () => {
     await userEvent.click(screen.getByTestId("terminal-new"));
     await userEvent.click(await screen.findByTestId("terminal-new-worktree-wt-feature"));
     expect(actions.onOpenTerminalTabIn).toHaveBeenCalledExactlyOnceWith("wt-feature");
+    // A menu that closes takes no pointer, so the next click waits for its removal.
+    await waitFor(() => expect(screen.queryByTestId("terminal-new-root")).not.toBeInTheDocument());
 
     await userEvent.click(screen.getByTestId("terminal-new"));
     await userEvent.click(await screen.findByTestId("terminal-new-root"));

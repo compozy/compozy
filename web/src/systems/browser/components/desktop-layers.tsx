@@ -111,7 +111,13 @@ export function WindowSeamLayer({
   const row = axis === "horizontal";
   return (
     <>
-      <div ref={setLine} className="shrink-0" style={row ? { width: gap } : { height: gap }} />
+      {/* Without a key, React can keep the element of the line here, and its focus too. */}
+      <div
+        key="place"
+        ref={setLine}
+        className="shrink-0"
+        style={row ? { width: gap } : { height: gap }}
+      />
       {createPortal(
         <div
           ref={setLayer}
