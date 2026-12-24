@@ -37,6 +37,7 @@ export function TokensView({ run, model, rows, cut = false }: TokensViewProps) {
     <RunTokens
       cut={live && cut}
       height={HEIGHT_PX}
+      held={!live}
       live={live && run.state === "open"}
       rows={rows}
       run={run}

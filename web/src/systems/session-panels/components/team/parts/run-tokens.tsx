@@ -31,10 +31,11 @@ function modelOf(row: TeamTokenRow): string | null {
   return row.unassigned ? UNASSIGNED_ID : (row.model ?? null);
 }
 
-function outcomeOf(run: TeamRun, row: TeamTokenRow): TokenOutcome {
+/** The end of the run finishes the work of each member. Before the end, the state of the row decides. */
+function outcomeOf(row: TeamTokenRow, ended: boolean): TokenOutcome {
   if (row.state === "finished") return "finished";
   if (row.state === "closed") return "closed";
-  return run.state === "finished" ? "finished" : "open";
+  return ended ? "finished" : "open";
 }
 
 export interface RunTokensProps {
@@ -42,13 +43,23 @@ export interface RunTokensProps {
   rows: readonly TeamTokenRow[];
   /** The run has more rows than these. */
   cut?: boolean;
+  /** The rows are from an earlier moment of the run. */
+  held?: boolean;
   live?: boolean;
   height?: number;
 }
 
 /** Where the tokens went: from the group, through the model, to the work they paid for. */
-export function RunTokens({ run, rows, cut = false, live = false, height }: RunTokensProps) {
+export function RunTokens({
+  run,
+  rows,
+  cut = false,
+  held = false,
+  live = false,
+  height,
+}: RunTokensProps) {
   const locale = useLocale();
+  const ended = run.state === "finished" && !held;
   const providers = new Map<string, string | undefined>();
   for (const row of rows) {
     if (row.model && !providers.has(row.model)) {
@@ -61,7 +72,7 @@ export function RunTokens({ run, rows, cut = false, live = false, height }: RunT
         id: row.member,
         label: row.member,
         source: sourceOf(run, row),
-        outcome: outcomeOf(run, row),
+        outcome: outcomeOf(row, ended),
         uses: row.tokens === undefined ? null : [{ model: modelOf(row), tokens: row.tokens }],
       }))}
       height={height}

@@ -109,12 +109,17 @@ function page(cursor: number, size: number, talk: ReadonlyMap<number, string>): 
 interface TabOptions {
   reducedMotion?: boolean;
   members?: TeamRun["members"];
+  state?: TeamRun["state"];
 }
 
 function renderTab(
   activity: TeamActivity,
   minutes: number,
-  { reducedMotion = false, members = WORKING_RUN.members }: TabOptions = {}
+  {
+    reducedMotion = false,
+    members = WORKING_RUN.members,
+    state = WORKING_RUN.state,
+  }: TabOptions = {}
 ) {
   const parts = teamPartsLogic.createStore(undefined);
   parts.trigger.connected({ view: "view-1" });
@@ -125,7 +130,7 @@ function renderTab(
           focus={{ tab: "activity", view: "map", key: 1 }}
           nav={FIXTURE_NAV}
           now={timeOf(now)}
-          run={{ ...WORKING_RUN, members, activity: next }}
+          run={{ ...WORKING_RUN, members, state, activity: next }}
         />
       </TeamPartsContext>
     </MotionConfig>
@@ -334,6 +339,32 @@ describe("replay clock [UT-042]", () => {
     expect(time()).toBe(formatTeamClock(timeOf(10), "en"));
     wait(1);
     expect(time()).toBe(formatTeamClock(timeOf(20), "en"));
+  });
+
+  it("Should count the tokens of a member that works at the held moment as work in progress", () => {
+    const span = { member: FIRST, kind: "work", model: "model-a" } as const;
+    const activity: TeamActivity = {
+      ...frame(0, 0, new Map()),
+      timeline: {
+        from: START,
+        to: timeOf(LENGTH),
+        lanes: LANES,
+        spans: [
+          { ...span, id: "turn-1", from: START, to: timeOf(100), tokens: 700 },
+          { ...span, id: "turn-2", from: timeOf(200), to: timeOf(LENGTH), tokens: 300 },
+        ],
+        marks: [],
+      },
+      tokens: [{ member: FIRST, model: "model-a", state: "ready", tokens: 1_000 }],
+    };
+    renderTab(activity, LENGTH, { reducedMotion: true, state: "finished" });
+    show("Tokens");
+    expect(screen.getByRole("button", { name: /^Finished work, / })).toBeInTheDocument();
+
+    play();
+    wait(30_000);
+    expect(screen.getByRole("button", { name: /^In progress, 700 tokens/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Finished work, / })).toBeNull();
   });
 
   /** Elements that change when the clock moves and no turn starts or ends. */
