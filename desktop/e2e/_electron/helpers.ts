@@ -1,7 +1,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { expect, type Page } from "@playwright/test";
+import { expect, type ElectronApplication, type Page, type TestInfo } from "@playwright/test";
 
 import type { DesktopInstance } from "./fixtures";
 
@@ -22,6 +22,54 @@ export async function readDiagnosticFile(path: string): Promise<string> {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return "(missing)";
     throw error;
   }
+}
+
+/**
+ * Records which part of the app still answers after a failure. A screenshot cannot tell a blocked
+ * main process from a blocked page.
+ */
+export async function attachAppState(
+  app: ElectronApplication,
+  testInfo: TestInfo,
+  files: Readonly<Record<string, string>>
+): Promise<void> {
+  const state = app.evaluate(async ({ app: main, webContents }) => {
+    const wait = (time: number) => new Promise<string>(done => setTimeout(done, time, "no answer"));
+    // The first call starts the CPU measurement.
+    main.getAppMetrics();
+    const pages = await Promise.all(
+      webContents.getAllWebContents().map(async page => ({
+        id: page.id,
+        type: page.getType(),
+        pid: page.getOSProcessId(),
+        url: page.getURL().split(/[?#]/u, 1)[0],
+        crashed: page.isCrashed(),
+        focused: page.isFocused(),
+        script: await Promise.race([
+          page.executeJavaScript("document.readyState").catch(String),
+          wait(2_000),
+        ]),
+        frame: await Promise.race([
+          page.executeJavaScript("new Promise(done => requestAnimationFrame(done))").catch(String),
+          wait(2_000),
+        ]),
+      }))
+    );
+    const processes = main
+      .getAppMetrics()
+      .map(({ pid, type, cpu }) => ({ pid, type, cpu: cpu.percentCPUUsage }));
+    return { pages, processes };
+  });
+  const answer = await Promise.race([
+    state.catch(String),
+    new Promise<string>(done => setTimeout(done, 10_000, "The main process did not answer.")),
+  ]);
+  await testInfo.attach("app-state.json", {
+    body: JSON.stringify(answer, null, 2),
+    contentType: "application/json",
+  });
+  for (const [name, body] of Object.entries(files))
+    await testInfo.attach(name, { body, contentType: "text/plain" });
 }
 
 export async function ensureProjectWorkspaceID(
