@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/apptoken"
@@ -235,6 +236,14 @@ func TestBrowserHandlers(t *testing.T) {
 }
 
 func TestBrowserStream(t *testing.T) {
+	t.Run("Should answer HTTP sign-in while a wheel waits for navigation", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) { testQueuedSignIn(t, false) })
+	})
+	t.Run("Should take control and answer HTTP sign-in while a wheel waits for agent navigation", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) { testQueuedSignIn(t, true) })
+	})
 	t.Run("Should send a pointer exit only after the drag ends", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -700,7 +709,127 @@ func TestBrowserStream(t *testing.T) {
 	})
 }
 
+func testQueuedSignIn(t *testing.T, takeover bool) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	page := &probePage{pageEvents: make(chan browser.CDPEvent, 2), auth: make(chan string)}
+	m, operator, id := newProbeTab(t, page)
+	operator.IsOperator = true
+	owner := operator
+	if takeover {
+		owner.Kind, owner.ID, owner.IsOperator = browser.ActorAgent, "agent", false
+		owner.RunID, owner.RunGeneration = "run", 1
+	}
+	if _, err := m.SetControl(ctx, owner, id, browser.ControlTake); err != nil {
+		t.Fatal(err)
+	}
+	ticket, err := m.MintAttachTicket(ctx, operator, browser.AttachBinding{
+		ProfileID: operator.ProfileID, WorkspaceID: operator.WorkspaceID, TabID: id, Mode: browser.AttachOperate,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := wire.NewFrameWindow(nil)
+	s, err := m.Attach(ctx, operator, id, ticket.Token, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := s.Close(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
+	q := newBrowserInputQueue(ctx)
+	stop := q.start(ctx, s, cancel)
+	defer stop()
+	navigation := make(chan error, 1)
+	go func() {
+		_, err := m.Navigate(ctx, owner, id, browser.NavigateRequest{Reload: true, Readiness: "none"})
+		navigation <- err
+	}()
+	synctest.Wait()
+	page.pageEvents <- browser.CDPEvent{Method: "Fetch.authRequired", Params: []byte(`{"requestId":"challenge"}`)}
+	synctest.Wait()
+	tab, err := m.Get(ctx, operator, id)
+	if err != nil || !tab.Loading || tab.PendingDialog == nil {
+		t.Fatal("Expected sign-in during navigation.", err)
+	}
+	send := func(raw string) {
+		t.Helper()
+		if err := q.receive(s, w, []byte(raw), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(`{"type":"wheel","deltaY":100}`)
+	synctest.Wait()
+	if !q.active || len(q.items) != 0 {
+		t.Fatal("The wheel did not wait for navigation.")
+	}
+	if takeover {
+		send(`{"type":"take_control"}`)
+	}
+	dialog := tab.PendingDialog
+	const answer = `{"type":"dialog","dialog_id":%q,"document_gen":%d,"accept":true,"username":"user","password":"pass"}`
+	send(fmt.Sprintf(answer, dialog.DialogID, dialog.DocumentGen))
+	synctest.Wait()
+	checkBlockedSignIn(t, w, send, page.auth)
+	page.pageEvents <- browser.CDPEvent{
+		Method: "Page.frameNavigated",
+		Params: []byte(`{"frame":{"id":"main","loaderId":"next","url":"https://example.test/"}}`),
+	}
+	synctest.Wait()
+	select {
+	case err := <-navigation:
+		if takeover && !errors.Is(err, &browser.Error{Code: browser.ErrorCodeControlLost}) || !takeover && err != nil {
+			t.Fatal("Unexpected navigation result.", err)
+		}
+	default:
+		t.Fatal("Navigation did not finish after sign-in.")
+	}
+	if ctx.Err() != nil || q.active || q.answering {
+		t.Fatal("The input workers did not resume.", ctx.Err())
+	}
+}
+
+func checkBlockedSignIn(t *testing.T, w *wire.FrameWindow, send func(string), auth <-chan string) {
+	t.Helper()
+	for range 6 {
+		send(`{"type":"probe"}`)
+	}
+	now := time.Now()
+	if _, err := w.Flush(now); err != nil || w.CanCapture(now) {
+		t.Fatal("Expected a full frame window.", err)
+	}
+	send(`{"type":"dialog","dialog_id":"old","document_gen":1,"accept":false}`)
+	send(`{"type":"ack"}`)
+	synctest.Wait()
+	if !w.CanCapture(now) {
+		t.Fatal("The pending sign-in blocked the acknowledgment.")
+	}
+	if notices, err := w.Flush(now); err != nil || len(notices) != 0 {
+		t.Fatal("The stale answer overtook the first answer.", err)
+	}
+	select {
+	case request := <-auth:
+		if request != "challenge" {
+			t.Fatal("Wrong sign-in request.", request)
+		}
+	default:
+		t.Fatal("The sign-in answer waited behind the wheel.")
+	}
+	synctest.Wait()
+	notices, err := w.Flush(now)
+	if err != nil || !slices.ContainsFunc(notices, func(m wire.Message) bool {
+		return bytes.Contains(m.Data, []byte(browser.ErrorCodeStaleRef))
+	}) {
+		t.Fatal("The stream did not reject the stale answer after sign-in.", err)
+	}
+}
+
 type probePage struct {
+	pageEvents          chan browser.CDPEvent
+	auth                chan string
 	held                atomic.Bool
 	mouse               func(map[string]any)
 	shots, starts, acks atomic.Int32
@@ -716,13 +845,19 @@ func (p *probePage) FenceTakeover(context.Context, uint64) error { p.held.Store(
 func (p *probePage) SubscribeEvents(context.Context) (<-chan browser.CDPEvent, error) {
 	p.subscriptions++
 	if p.subscriptions == 1 {
-		return nil, nil
+		return p.pageEvents, nil
 	}
 	return p.events, nil
 }
 func (*probePage) Close(context.Context) error { return nil }
-func (p *probePage) Call(_ context.Context, _ string, _ uint64, method string, params any, result any) error {
+func (p *probePage) Call(ctx context.Context, _ string, _ uint64, method string, params any, result any) error {
 	switch method {
+	case "Fetch.continueWithAuth":
+		select {
+		case p.auth <- params.(map[string]any)["requestId"].(string):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	case "Input.dispatchMouseEvent":
 		switch params.(map[string]any)["type"] {
 		case "mousePressed":

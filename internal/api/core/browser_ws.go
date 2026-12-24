@@ -144,9 +144,8 @@ func readBrowserInput(
 	cancel context.CancelFunc,
 ) {
 	q := newBrowserInputQueue(ctx)
-	done := make(chan struct{})
-	go func() { defer close(done); defer cancel(); q.run(ctx, stream) }()
-	defer func() { cancel(); q.stop(); <-done }()
+	stop := q.start(ctx, stream, cancel)
+	defer stop()
 	for {
 		kind, data, err := conn.ReadMessage()
 		if err != nil || kind != websocket.TextMessage {
