@@ -204,7 +204,7 @@ class PromptLog:
         item = ("-s", name, "-a", name)  # No other item can have this service and account.
         run("/usr/bin/security", "add-generic-password", *item, "-w", "synthetic", "-T", "")
         try:
-            click(f"A macOS dialog for \"{name}\" opens now. Select DENY.")
+            click(f"A macOS dialog for \"{name}\" opens now. Select DENY.\nDo not count this dialog in any step.")
             start = time.monotonic()
             run("/usr/bin/security", "find-generic-password", *item, "-w", check=False)
             time.sleep(2)
@@ -271,7 +271,7 @@ class Home:
 
     def __init__(self, name):
         self.path = ROOT / name
-        self.socket = self.path / "d.sock"
+        self.socket = self.path / "daemon.sock"  # Release 0.8.16 finds the daemon only at this name.
         self.tabs = {}  # One app tab for each browser profile.
         self.selections = 0
         self.tags = itertools.count(1)
@@ -460,11 +460,7 @@ def stop_programs(path):
     """Stops the programs whose command line is this text, or starts with this text and a space."""
     pattern = "^" + re.sub(r"([^\w/ =-])", r"\\\1", str(path)) + "( |$)"
     run("/usr/bin/pkill", "-TERM", "-f", pattern, check=False)
-    wait_for(
-        "the program stops",
-        lambda: run("/usr/bin/pgrep", "-f", pattern, check=False).returncode != 0,
-        90,
-    )
+    wait_for("the program stops", lambda: run("/usr/bin/pgrep", "-f", pattern, check=False).returncode != 0, 90)
 
 
 def install(build):
@@ -479,7 +475,9 @@ def chrome_login(site, value):
     tag, started = f"chrome-{value}", time.time()
     run(
         "/usr/bin/open", "-n", "-a", CHROME_APP, "--args", f"--user-data-dir={CHROME_DIR}", "--no-first-run",
-        "--no-default-browser-check", site.url(Site.CHROME, "login", value=value, tag=tag),
+        # Without this flag, Chrome 159 uses a different cookie format in a folder that is not its default one.
+        "--no-default-browser-check", "--disable-features=KeychainKeyProviderUserDataDirProtection",
+        site.url(Site.CHROME, "login", value=value, tag=tag),
     )
     wait_for("Chrome signs in to the synthetic site", lambda: tag in site.visits, 90)
     time.sleep(3)
@@ -495,3 +493,7 @@ def chrome_login(site, value):
 
     # A visit does not prove that Chrome saved the cookies. A helper of Chrome can write after the main program stops.
     wait_for("Chrome saves the two new synthetic cookies", saved, 15)
+    query = "SELECT DISTINCT CAST(substr(encrypted_value, 1, 3) AS TEXT) FROM cookies WHERE host_key = ?"
+    with sqlite3.connect(ROOT / "copy" / "Cookies") as database:  # The copy that the last check made.
+        if (formats := database.execute(query, (Site.CHROME,)).fetchall()) != [("v10",)]:
+            raise KitError(f"the cookies of the disposable Chrome folder have the format {formats}, not v10")

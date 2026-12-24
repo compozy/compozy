@@ -22,6 +22,9 @@ from lab import (
 
 RECORD_KEY_SERVICE = "CompozyOS browser logins"
 SYNC_WAIT = 90  # The sync checks Chrome every 30 seconds.
+# macOS checks the access list of the item, then the team that signed the program. Allow gets one dialog for each check.
+# Always Allow adds the team, and Keychain Access cannot remove it. So a repeat in the same account can get one dialog.
+ALLOW_PROMPTS = (1, 2)
 RESULTS = ROOT / "results.md"
 GRANT = ROOT / "chrome-key-access"  # One of the two texts below. Without this file, the proof gave no access.
 REMOVE_ACCESS = """This proof gave compozy access to the Chrome key. Remove compozy from the access list of the key,
@@ -83,7 +86,11 @@ class Proof:
         home.launch(self.version[build], None if build == "current" else ROOT / "web" / "dist")
 
     def step(self, number, name, expected, action):
-        """Runs one step. The step passes if its checks pass and both prompt counts are as expected."""
+        """Runs one step. The step passes if its checks pass and both prompt counts are as expected.
+
+        The expected count is a number, or the lowest and the highest number.
+        """
+        low, high = expected if isinstance(expected, tuple) else (expected, expected)
         say(f"=== Step {number}. {name}")
         start, problem, kit = self.counted, "", False
         try:
@@ -100,6 +107,8 @@ class Proof:
         if self.prompts.unknown(start):
             say("The system log shows a Keychain dialog of a program that ended before the script could see its name.")
             print(f"Count it in the next answer only if the dialog named {names}.", flush=True)
+        if number == 1:
+            print("The control dialog before this step does not count.", flush=True)
         seen = int(ask(f"How many Keychain dialogs that name {names} did you see in this step?", str.isdigit))
         other = confirmed(f"Did macOS show a different dialog that names {names}, for example for files?")
         self.counted = time.monotonic()
@@ -111,19 +120,20 @@ class Proof:
         finding = ""
         if other:
             finding = "macOS asked for more than the key"
-        elif seen > expected and self.prompts.works and (logged, unknown) == (expected, 0):
+        elif self.prompts.works and seen > logged and low <= logged <= high and unknown == 0:
             # The log has each dialog of the proof, so the additional one is from a different program.
             if not problem:
                 problem, kit = "a program outside the proof opened a dialog. Close the CompozyOS app, then repeat", True
-        elif seen > expected or self.prompts.works and logged > expected:
+        elif seen > high or self.prompts.works and logged > high:
             finding = "macOS showed too many prompts"
-        elif not problem and (seen < expected or self.prompts.works and logged + unknown < expected):
+        elif not problem and (seen < low or self.prompts.works and logged + unknown < low):
             finding = "macOS showed too few prompts"
         if finding:
             problem, kit = f"{finding}. {problem}".removesuffix(". "), False
         kind = "KIT ERROR" if kit else "PROOF FAILED"
         result = f"{kind}: {problem}" if problem else "PASS"
-        self.rows.append((f"{number}. {name}", expected, logged, unknown, seen, ("no", "yes")[other], privacy, result))
+        shown = f"{low} to {high}" if low < high else low
+        self.rows.append((f"{number}. {name}", shown, logged, unknown, seen, ("no", "yes")[other], privacy, result))
         self.write()
         if problem:
             failure = (KitError if kit else ProofFailed)(problem)
@@ -231,7 +241,7 @@ class Proof:
         act(
             "1. In CompozyOS, open Settings, Browser. In the row Chrome logins, select Import from Chrome.\n"
             "   Keep the selection Keep in sync.\n"
-            "2. In the macOS dialog, type your password and select ALLOW. Do NOT select Always Allow.\n"
+            "2. macOS can ask two times. Each time, type your password and select ALLOW. Do NOT select Always Allow.\n"
             "3. Remember the program name that the dialog shows."
         )
         ended = ("active", "paused", "imported")
@@ -378,7 +388,7 @@ class Proof:
                 ("Current release with two synthetic logins", 0, self.current_release),
                 ("Update from the current release, old logins, status and site list", 0, self.update),
                 ("Relaunch", 0, self.relaunch),
-                ("Import with Allow, then a silent read without access", 1, self.allow_once),
+                ("Import with Allow, then a silent read without access", ALLOW_PROMPTS, self.allow_once),
                 ("Allow sync, other work during the open prompt, Always Allow", 1, self.open_prompt),
                 ("Sync with the access", 0, self.always_allow),
                 ("Locked keychain", 0, self.locked_keychain),
