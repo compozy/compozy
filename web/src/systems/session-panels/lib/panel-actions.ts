@@ -1,6 +1,6 @@
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
-import { SessionPanelApiError } from "../adapters/session-panels-api";
+import { SessionPanelApiError } from "./panel-api-error";
 import type { PanelAction, PanelActionRequest, PanelBlock } from "../types";
 
 /**
