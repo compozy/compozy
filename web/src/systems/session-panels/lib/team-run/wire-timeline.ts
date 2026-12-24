@@ -3,14 +3,16 @@ import type { PanelBlock, PanelSpan } from "../../types";
 import type { TeamMember, TeamSpan, TeamTimeline, TeamTimeSplit, TeamWait } from "./types";
 import { blockOf, spanKindOf, timeOf } from "./wire";
 
+const OPEN_TONES: ReadonlySet<string> = new Set(["working", "running"]);
+
 function spanOf(span: PanelSpan): TeamSpan | undefined {
   if (!span.lane || span.from === undefined) return undefined;
   return {
     id: span.id || `${span.lane}:${span.from}`,
     member: span.lane,
     from: span.from,
-    // An open interval has no end, or the tone that the lane chart uses for one.
-    to: !span.to || span.tone === "running" ? null : span.to,
+    // An open interval has no end, or it has the tone of a member that works now.
+    to: !span.to || OPEN_TONES.has(span.tone ?? "") ? null : span.to,
     kind: spanKindOf(span.status),
     label: span.label || span.text || undefined,
     model: span.model || undefined,

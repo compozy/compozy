@@ -25,7 +25,7 @@ func panelProgressTab(
 		return contracts.PanelTab{}, err
 	}
 	window := historyWindow(total, requested, progressWindowSize)
-	series, err := panelCaptureSeries(ctx, db, id, window)
+	series, err := panelCaptureSeries(ctx, db, id, "", window)
 	if err != nil {
 		return contracts.PanelTab{}, err
 	}
@@ -39,10 +39,11 @@ func panelProgressTab(
 	return panel.Tab(progressTab, locale.text("swarm_progress"), block), nil
 }
 
+// panelCaptureSeries reads the captures of one author, or of all authors when author is empty.
 func panelCaptureSeries(
 	ctx context.Context,
 	db *swarmStore,
-	id string,
+	id, author string,
 	window *contracts.PanelWindow,
 ) (series []contracts.PanelMediaSeries, err error) {
 	if window == nil {
@@ -50,8 +51,9 @@ func panelCaptureSeries(
 	}
 	rows, err := db.QueryContext(ctx, `SELECT series, seq, substr(caption, 1, 280), author_name,
 		created_at, thumb_asset_id, asset_id
-		FROM captures WHERE swarm_id = ? ORDER BY julianday(created_at), seq, rowid LIMIT ? OFFSET ?`,
-		id, window.Last-window.First+1, window.First-1)
+		FROM captures WHERE swarm_id = ?1 AND (?2 = '' OR author_name = ?2)
+		ORDER BY julianday(created_at), seq, rowid LIMIT ?3 OFFSET ?4`,
+		id, author, window.Last-window.First+1, window.First-1)
 	if err != nil {
 		return nil, err
 	}

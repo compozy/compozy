@@ -1,5 +1,6 @@
 /** What each member did at one moment of the run. */
-import type { TeamMember, TeamSpan, TeamSpanKind, TeamTimeline, WorkState } from "./types";
+import { spansOf } from "./run-facts";
+import type { TeamMember, TeamRun, TeamSpan, TeamSpanKind, TeamTimeline, WorkState } from "./types";
 import { isOver } from "./work-state";
 
 const KIND_STATE: Record<TeamSpanKind, WorkState> = {
@@ -8,6 +9,31 @@ const KIND_STATE: Record<TeamSpanKind, WorkState> = {
   needs_you: "needs_you",
   failed: "failed",
 };
+
+/** The states that stop the work of a member until something changes. */
+const HELD_KIND: Partial<Record<WorkState, TeamSpanKind>> = {
+  waiting: "wait",
+  needs_you: "needs_you",
+  failed: "failed",
+};
+
+/**
+ * The intervals of one member. The summary of the run has only its work, so the state of the member
+ * adds the wait or the stop that is open now.
+ */
+export function memberIntervals(
+  run: TeamRun,
+  timeline: TeamTimeline | undefined,
+  member: TeamMember
+): readonly TeamSpan[] {
+  const spans = spansOf(timeline, member.name);
+  const kind = HELD_KIND[member.state];
+  if (!kind || member.since === undefined || run.state === "finished") return spans;
+  if (spans.some(span => span.kind === kind && span.to === null)) return spans;
+  const worked = spans.map(span => span.to ?? span.from);
+  const from = Math.max(member.since, ...worked);
+  return [...spans, { id: `${member.name}:${kind}`, member: member.name, from, to: null, kind }];
+}
 
 export interface TeamMoment {
   state: WorkState;

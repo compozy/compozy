@@ -30,6 +30,8 @@ type panelMessageQuery struct {
 	// flat shows each message, for example around a citation. notesOnly has the messages of a fold row.
 	flat, notesOnly bool
 	budget          int
+	// textLimit is for the encoded text of one message. Zero selects panelMessageBytes.
+	textLimit int
 }
 
 type panelMessagePage struct {
@@ -338,7 +340,7 @@ func collectPanelMessageItems(
 			return nil, false, err
 		}
 		message.Text = visibleMessageText(&message, q.locale)
-		item, err := panelMessageItem(&message, id, q.locale)
+		item, err := panelMessageItem(&message, id, q.locale, cmp.Or(q.textLimit, panelMessageBytes))
 		if err != nil {
 			return nil, false, err
 		}

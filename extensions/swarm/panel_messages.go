@@ -105,7 +105,9 @@ func messageComposer(r *statusResult, target string, mentions []string) contract
 // panelMessageBytes limits the encoded text of one message in a list. The part has the full text.
 const panelMessageBytes = 8 << 10
 
-func panelMessageItem(message *feedMessage, id string, locale panelLanguage) (contracts.PanelItem, error) {
+func panelMessageItem(
+	message *feedMessage, id string, locale panelLanguage, textLimit int,
+) (contracts.PanelItem, error) {
 	number := strconv.Itoa(message.Seq)
 	item := contracts.PanelItem{
 		Number: new(int64(message.Seq)), Key: number, Author: message.Author.Name,
@@ -113,7 +115,7 @@ func panelMessageItem(message *feedMessage, id string, locale panelLanguage) (co
 		Headline: messageHeadline(message.Headline, message.Kind, message.Text, locale),
 		ReplyTo:  int64(message.parent()),
 	}
-	text, next, err := textChunk(message.Text, "", panelMessageBytes)
+	text, next, err := textChunk(message.Text, "", textLimit)
 	if err != nil {
 		return item, err
 	}

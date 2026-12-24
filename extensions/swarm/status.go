@@ -142,6 +142,7 @@ type memberSummary struct {
 	addStartedMS    int64
 	retiredAt       *string
 	briefSeq        int64
+	reportSeq       int64 // The report of a finished task.
 	worktreeID      string
 	branch          string
 	LastMessageSeq  int64  `json:"last_message_seq,omitempty"`
