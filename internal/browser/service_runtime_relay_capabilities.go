@@ -37,6 +37,7 @@ func desktopCapabilities(ctx context.Context) (advertised, negotiated []string) 
 		"hook_workspaces",
 		"page_position",
 		certificateCapability,
+		"cookie_checkpoint",
 	}
 	for value := range strings.SplitSeq(header, ",") {
 		name := strings.TrimSpace(value)

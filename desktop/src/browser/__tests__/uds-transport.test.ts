@@ -203,6 +203,7 @@ it.skipIf(process.platform === "win32").each([
         "hook_workspaces",
         "page_position",
         "certificate_trust",
+        "cookie_checkpoint",
         ...facts,
       ]);
       expect(connection.capabilities).toEqual(["input_activity", "page_open"]);

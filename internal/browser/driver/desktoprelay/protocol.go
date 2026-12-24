@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
+	"time"
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver"
@@ -184,6 +186,8 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 	}
 	r.mu.Unlock()
 	switch e.Type {
+	case "cookie_checkpoint_req":
+		return r.checkpoint(ctx, e.RequestID)
 	case "authorize_tab_req":
 		response, err := r.authorize(&e)
 		if err != nil {
@@ -223,6 +227,30 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 	default:
 		return reject(browser.ErrorCodeInvalidRequest)
 	}
+}
+
+// The reader must continue to process CDP replies while the daemon saves the cookies.
+func (r *Relay) checkpoint(ctx context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed || r.checkpointing || !r.supports("cookie_checkpoint") ||
+		r.callbacks.Checkpoint == nil || id == "" || len(id) > 128 {
+		return denied()
+	}
+	r.checkpointing = true
+	r.workers.Go(func() {
+		work, cancel := context.WithTimeout(ctx, 4*time.Second)
+		defer cancel()
+		ok := r.callbacks.Checkpoint(work) == nil
+		r.mu.Lock()
+		r.checkpointing = false
+		r.mu.Unlock()
+		reply := &Envelope{Type: "cookie_checkpoint_res", RequestID: id, OK: &ok}
+		if err := r.send(ctx, reply); err != nil {
+			slog.WarnContext(ctx, "Cannot confirm the browser checkpoint.")
+		}
+	})
+	return nil
 }
 
 func (r *Relay) guestLocked(e *Envelope) (*Driver, error) {

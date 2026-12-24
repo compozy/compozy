@@ -232,6 +232,7 @@ func (d *browserDesktop) connect(ctx context.Context, s *browserRelaySession) er
 		return err
 	}
 	cb := desktoprelay.Callbacks{
+		Checkpoint:   cfg.Checkpoint,
 		Capabilities: cfg.Capabilities,
 		Workspace: func(id string, gen uint64) string {
 			if b := s.binding(id, gen); b != nil {

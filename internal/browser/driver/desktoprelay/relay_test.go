@@ -90,6 +90,27 @@ func attach(t *testing.T, r *Relay, s *testSocket) *Driver {
 
 func TestRelay(t *testing.T) {
 	t.Parallel()
+	t.Run("Should bound a desktop checkpoint and keep the relay reader available", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r, s := connect(t, &Hub{})
+			r.callbacks.Checkpoint = func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+			req := Envelope{Type: "cookie_checkpoint_req", RequestID: "quit"}
+			if send(t, r, &req) == nil {
+				t.Fatal("An old connection requested a checkpoint.")
+			}
+			r.callbacks.Capabilities = []string{"cookie_checkpoint"}
+			must(t, send(t, r, &req))
+			synctest.Wait()
+			if len(s.frames) != 0 {
+				t.Fatal("The relay answered before the deadline.")
+			}
+			reply := <-s.frames
+			if reply.Type != "cookie_checkpoint_res" || reply.RequestID != req.RequestID || reply.OK == nil || *reply.OK {
+				t.Fatal("The app did not receive a checkpoint failure.")
+			}
+		})
+	})
 	t.Run("Should wait for the guest debugger before the cookie export", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

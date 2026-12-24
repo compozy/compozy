@@ -65,6 +65,16 @@ async function attached(
   return f;
 }
 
+it("keeps the guest available until the daemon confirms the checkpoint", async () => {
+  const f = await attached(["cookie_checkpoint"]);
+  const save = f.relay.checkpoint();
+  const request = await f.next();
+  expect(request.type).toBe("cookie_checkpoint_req");
+  expect(f.guest.close).not.toHaveBeenCalled();
+  f.receive({ type: "cookie_checkpoint_res", request_id: request.request_id, ok: true });
+  await expect(save).resolves.toBeUndefined();
+});
+
 it.each([
   { type: "nav_guard_res" },
   { tab_id: "other" },

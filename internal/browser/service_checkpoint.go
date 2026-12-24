@@ -7,6 +7,8 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/browserdata"
@@ -247,4 +249,62 @@ func (m *Manager) holdLastCheckpoint(ctx context.Context, t *liveTab) (func(), e
 		return nil, err
 	}
 	return release, nil
+}
+
+// The sweep clock can precede the last export by a few milliseconds. Keep one
+// deadline per lease even when a later sweep visits another tab of the same jar.
+func (m *Manager) delayCheckpoint(l *ProfileLease, due time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	timers := m.cfg.Runtime.state.delayed
+	if m.closed || timers[l] != nil {
+		return
+	}
+	timers[l] = time.AfterFunc(time.Until(due), func() {
+		m.mu.Lock()
+		delete(timers, l)
+		defer m.mu.Unlock()
+		if m.closed {
+			return
+		}
+		for _, t := range m.tabs {
+			if t.ready && t.lease == l && m.removing[t.owner.WorkspaceID] == "" {
+				m.cleanup.Go(func() {
+					ctx, cancel := context.WithTimeout(m.ending, 5*time.Second)
+					defer cancel()
+					if err := m.saveRuntime(ctx, t, time.Now()); err != nil {
+						slog.WarnContext(ctx, "Cannot save the browser checkpoint.", fieldTabID, t.id)
+					}
+				})
+				return
+			}
+		}
+	})
+}
+
+// Only the profile of this relay can request a final desktop checkpoint.
+func (m *Manager) checkpointDesktop(ctx context.Context, profile string) error {
+	m.mu.Lock()
+	pages := make(map[*ProfileLease]*liveTab)
+	for _, t := range m.tabs {
+		if t.ready && t.lease != nil && t.owner.ProfileID == profile &&
+			t.driver.Runtime() == RuntimeDesktop && m.removing[t.owner.WorkspaceID] == "" {
+			pages[t.lease] = t
+		}
+	}
+	m.mu.Unlock()
+	var workers sync.WaitGroup
+	var failed atomic.Bool
+	for _, t := range pages {
+		workers.Go(func() {
+			if err := m.saveRuntime(ctx, t, time.Time{}); err != nil {
+				failed.Store(true)
+			}
+		})
+	}
+	workers.Wait()
+	if failed.Load() {
+		return errors.New("cannot save the desktop browser checkpoint")
+	}
+	return ctx.Err()
 }

@@ -98,6 +98,7 @@ func (m *Manager) ServeDesktopRelay(ctx context.Context, a Actor, ticket string,
 	}
 	replace, ok := ctx.Value(relayReplacement{}).(bool)
 	return cfg.Desktop.Serve(ctx, DesktopConnection{
+		Checkpoint:   func(ctx context.Context) error { return m.checkpointDesktop(ctx, t.profile) },
 		Guard:        m.cfg.Guard,
 		Capabilities: t.capabilities,
 		OperatorID:   a.ID, Restore: func(ctx context.Context) { m.restoreDesktop(ctx, a) },

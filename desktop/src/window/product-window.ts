@@ -6,7 +6,7 @@ import { productDeepLink, productNavigationURL, type DeepLinkQueue } from "../de
 import { writeWindowState, readWindowState, type StoredWindowState } from "./window-state-store";
 import { showCrashLoopDialog } from "./crash-loop-dialog";
 import { CrashRecoveryBudget } from "./crash-recovery-policy";
-import { installWebviewGate, keepPageZoom } from "../browser/webview-gate";
+import { checkpointBrowser, installWebviewGate, keepPageZoom } from "../browser/webview-gate";
 import { guardWindowNavigation } from "./security";
 import { linuxWindowIcon, productWindowChrome } from "./product-window-chrome";
 import { ShellRoutes } from "./shell-routes";
@@ -124,7 +124,7 @@ export class ProductWindow {
         backgroundThrottling: true,
       },
     });
-    installWebviewGate(window, this.#origin, this.#preloadPath);
+    installWebviewGate(window, this.#origin, this.#preloadPath, () => this.#closeAnswer !== null);
     this.#window = window;
     if (this.#spellcheck) {
       const session = window.webContents.session;
@@ -257,7 +257,9 @@ export class ProductWindow {
    * Leave, or a Quit reached its deadline. Updates defer if the page does not answer.
    */
   async requestClose(reason: "quit" | "update" = "quit"): Promise<boolean> {
-    if (!this.current()) return true;
+    const target = this.current();
+    if (!target) return true;
+    await checkpointBrowser(target.window.webContents).catch(this.#onError);
     let saveFailure: unknown;
     try {
       await this.flushState();
@@ -286,6 +288,8 @@ export class ProductWindow {
    * so the shutdown is not marked clean.
    */
   async close(): Promise<void> {
+    const target = this.current();
+    if (target) await checkpointBrowser(target.window.webContents).catch(this.#onError);
     const earlierFailure = this.#closeFailure;
     this.#closeFailure = undefined;
     await this.flushState();

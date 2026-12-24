@@ -20,6 +20,10 @@ const (
 func (m *Manager) Shutdown(ctx context.Context) error {
 	m.mu.Lock()
 	m.closed = true
+	for lease, timer := range m.cfg.Runtime.state.delayed {
+		timer.Stop()
+		delete(m.cfg.Runtime.state.delayed, lease)
+	}
 	for _, t := range m.tabs {
 		if t.opening && t.restore != nil {
 			t.restore.cancel()
@@ -34,7 +38,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	defer context.AfterFunc(ctx, m.end)()
 	err := errors.Join(
 		m.waitCleanup(ctx),
-		m.checkpointRuntime(ctx, time.Now().Add(10*time.Second)),
+		m.checkpointRuntime(ctx, time.Time{}),
 		m.closeRuntime(ctx),
 		m.closeMatching(ctx, func(*liveTab) bool { return true }, false),
 		m.sweepIdleLogins(ctx),

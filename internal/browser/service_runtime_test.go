@@ -391,6 +391,64 @@ func (p *closingGuest) answer(t *testing.T, a Actor, answer *DialogResponse) (Ac
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
 	testBlockedOpeningRedirect(t)
+	for _, tc := range []struct{ name, action string }{
+		{"Should save the new desktop cookie at the deadline without another sweep", "deadline"},
+		{"Should save the new desktop cookie before the app quits", "app"},
+		{"Should save the new desktop cookie before the last tab closes", "tab"},
+		{"Should save the new desktop cookie before the daemon stops", "daemon"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m, a, desktop, _ := runtimeService(t)
+			ctx := t.Context()
+			tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+			requireOK(t, err)
+			page := desktop.pages[0]
+			page.cookies = []Cookie{{Name: "old", Session: true}}
+			requireOK(t, m.CheckpointTab(ctx, a, tab.TabID))
+			key := ProcessKey{ProfileID: a.ProfileID, BrowserProfile: profileDefault}
+			state := m.cfg.Runtime.state
+			page.cookies = []Cookie{{Name: "latest", Session: true}}
+			now := time.Now()
+			if tc.action == "deadline" {
+				// Leave a short interval on the real timer. The export must not depend on a second event.
+				state.mu.Lock()
+				state.saved[key] = now.Add(-9900 * time.Millisecond)
+				state.mu.Unlock()
+			}
+			exported := make(chan struct{}, 1)
+			page.onExport = func(context.Context) {
+				select {
+				case exported <- struct{}{}:
+				default:
+				}
+			}
+			requireOK(t, m.checkpointRuntime(ctx, now))
+			switch tc.action {
+			case "deadline":
+				select {
+				case <-exported:
+					m.cleanup.Wait()
+				case <-time.After(5 * time.Second):
+					t.Fatal("The deferred checkpoint did not run.")
+				}
+			case "app":
+				requireOK(t, m.checkpointDesktop(ctx, a.ProfileID))
+			case "tab":
+				requireOK(t, m.Close(ctx, a, tab.TabID))
+				m.cleanup.Wait()
+			case "daemon":
+				requireOK(t, m.Shutdown(ctx))
+			}
+			row, err := state.store.checkpoint(ctx, key)
+			requireOK(t, err)
+			cookies, err := state.cookies.Open(key, 1, row.CookieSyncBlob)
+			requireOK(t, err)
+			if len(cookies) != 1 || cookies[0].Name != "latest" {
+				t.Fatal("The checkpoint lost the latest sign-in.")
+			}
+		})
+	}
 	t.Run("Should save cookies after DevTools closes and before the page asks to leave", func(t *testing.T) {
 		t.Parallel()
 		m, a, desktop, _ := runtimeService(t)
@@ -3582,6 +3640,7 @@ func TestServiceRuntime(t *testing.T) {
 		}{
 			{"", nil},
 			{"future_only", nil},
+			{"cookie_checkpoint", []string{"cookie_checkpoint"}},
 			{"page_position", []string{"page_position"}}, {"certificate_trust", []string{"certificate_trust"}},
 			{"input_lease,page_dialogs,http_auth,hook_workspaces", []string{"input_lease", "page_dialogs", "http_auth", "hook_workspaces"}},
 			{"input_activity, dependent_window, input_activity, unknown", []string{"input_activity", "dependent_window"}},
@@ -3607,6 +3666,7 @@ func TestServiceRuntime(t *testing.T) {
 				"hook_workspaces",
 				"page_position",
 				"certificate_trust",
+				"cookie_checkpoint",
 			}
 			if tc.header == "" {
 				want = nil

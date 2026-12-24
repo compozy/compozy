@@ -27,6 +27,7 @@ type DesktopNavigationError struct {
 func (*DesktopNavigationError) Error() string { return "Chromium could not load the page." }
 
 type DesktopConnection struct {
+	Checkpoint          func(context.Context) error
 	Guard               NavGuard
 	Capabilities        []string
 	OperatorID          string
@@ -95,6 +96,7 @@ type runtimeState struct {
 	mu       sync.Mutex
 	tickets  map[[32]byte]relayTicket
 	saved    map[ProcessKey]time.Time
+	delayed  map[*ProfileLease]*time.Timer // Manager.mu protects timers and shutdown.
 	opening  map[ProcessKey]chan struct{}
 }
 
@@ -114,6 +116,7 @@ func (cfg *ServiceConfig) initRuntime() {
 			map[[32]byte]relayTicket,
 		),
 		saved:   make(map[ProcessKey]time.Time),
+		delayed: make(map[*ProfileLease]*time.Timer),
 		opening: make(map[ProcessKey]chan struct{}),
 	}
 }
@@ -408,9 +411,10 @@ func (m *Manager) saveRuntime(ctx context.Context, t *liveTab, now time.Time) er
 		return nil
 	}
 	s.mu.Lock()
-	due := now.IsZero() || now.Sub(s.saved[l.key]) >= 10*time.Second
+	due := s.saved[l.key].Add(10 * time.Second)
 	s.mu.Unlock()
-	if !due {
+	if !now.IsZero() && now.Before(due) {
+		m.delayCheckpoint(l, due)
 		return nil
 	}
 	m.mu.Lock()
