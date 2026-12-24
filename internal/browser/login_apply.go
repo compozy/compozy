@@ -67,8 +67,15 @@ func (m *Manager) ApplyLogins(ctx context.Context, profileID string, c LoginChan
 	return result, nil
 }
 
+// keyState asks for the record key with a short limit. If the Keychain does not answer, a page must still open.
+func (c *LoginImportConfig) keyState(ctx context.Context) LoginKeyState {
+	ctx, cancel := context.WithTimeout(ctx, loginKeyTimeout)
+	defer cancel()
+	return c.Cipher.State(ctx)
+}
+
 func (c *LoginImportConfig) keyError(ctx context.Context) error {
-	switch c.Cipher.State(ctx) {
+	switch c.keyState(ctx) {
 	case LoginKeyReady:
 		return nil
 	case LoginKeyLost:

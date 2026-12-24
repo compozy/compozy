@@ -11,7 +11,10 @@ import (
 	"github.com/compozy/compozy/internal/browser/browserdata"
 )
 
-const loginStepTimeout = 30 * time.Second
+const (
+	loginStepTimeout = 30 * time.Second
+	loginKeyTimeout  = 5 * time.Second
+)
 
 // loginJar is what a lease knows about the imported logins of its jar. The lease lock protects it. It stays
 // after the last page closes, because an idle browser still has the cookies.
@@ -140,7 +143,7 @@ func (s *runtimeState) loadLogins(ctx context.Context, l *ProfileLease, j *login
 		if !j.protected || !usesRecord {
 			return records, nil
 		}
-		state := s.logins.Cipher.State(ctx)
+		state := s.logins.keyState(ctx)
 		if state == LoginKeyLost && !lost {
 			continue
 		}
@@ -415,7 +418,7 @@ func (s *runtimeState) refreshLogins(ctx context.Context, l *ProfileLease, jar C
 		return
 	}
 	due := j.retry || s.logins.protected(ctx, j.runtime) != j.protected ||
-		j.waitsForKey && s.logins.Cipher.State(ctx) != LoginKeyLocked
+		j.waitsForKey && s.logins.keyState(ctx) != LoginKeyLocked
 	if !due {
 		return
 	}
