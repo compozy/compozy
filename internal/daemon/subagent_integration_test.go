@@ -752,9 +752,10 @@ func newSubagentDaemonWithSetup(
 						Match: acpmock.TurnMatch{UserText: "background terminal"},
 						Steps: []acpmock.Step{
 							{
+								// The shell wait guard refuses a sleep. The daemon holds stdin open,
+								// so cat runs until the terminal is released.
 								Kind:         acpmock.StepKindCommand,
-								Command:      "sh",
-								Args:         []string{"-c", "sleep 300"},
+								Command:      "cat",
 								LeaveRunning: true,
 							},
 							{Kind: acpmock.StepKindAssistant, Text: "terminal started"},
