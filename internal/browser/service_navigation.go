@@ -12,39 +12,6 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
-func (t *liveTab) checkNavigation(ctx context.Context, cfg *ServiceConfig, req NavigationRequest) error {
-	req.TabID = t.id
-	t.mu.Lock()
-	req.HomeSessionID = t.info.HomeSessionID
-	t.mu.Unlock()
-	req.Actor = t.owner
-	// The desktop relay can request a guard before the tab has a controller.
-	ready := true
-	if m := t.manager; m != nil {
-		m.mu.Lock()
-		ready = t.ready
-		m.mu.Unlock()
-	}
-	if ready {
-		t.mu.Lock()
-		req.FromURL = t.info.URL
-		t.mu.Unlock()
-		c := t.control
-		c.mu.Lock()
-		if c.state.Owner != Unclaimed {
-			req.Actor = c.owner
-		}
-		c.mu.Unlock()
-	}
-	if err := cfg.Guard.Check(ctx, req, cfg.Hooks); err != nil || cfg.PreNavigate == nil {
-		return err
-	}
-	t.mu.Lock()
-	tainted := t.info.VaultTainted
-	t.mu.Unlock()
-	return cfg.PreNavigate(ctx, req, tainted)
-}
-
 func (t *liveTab) blockedCount() uint64 { t.mu.Lock(); defer t.mu.Unlock(); return t.blocked }
 
 func (t *liveTab) read(ctx context.Context, expression string, out any) error {

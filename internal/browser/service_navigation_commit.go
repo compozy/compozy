@@ -15,6 +15,7 @@ var errReplacedNavigation = errors.New("navigation superseded")
 
 // The reader reserves the command before it enters either queue.
 type navigationAttempt struct {
+	actor          Actor
 	cancel         context.CancelCauseFunc
 	revision       uint64
 	loader         string
@@ -41,7 +42,7 @@ func (t *liveTab) reserveNavigation(ctx context.Context, a Actor, stream bool) (
 	epoch := c.state.Epoch
 	c.mu.Unlock()
 	work, cancel := context.WithCancelCause(ctx)
-	next := &navigationAttempt{cancel: cancel, done: make(chan struct{})}
+	next := &navigationAttempt{actor: a, cancel: cancel, done: make(chan struct{})}
 	t.mu.Lock()
 	if !t.certificateRetryValidLocked(ctx) {
 		t.mu.Unlock()
@@ -329,7 +330,7 @@ func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRe
 	t.mu.Unlock()
 	if out.LoadError == "" && !aborted && r.Readiness != readinessNone {
 		out, err = t.waitReady(ctx, r, n.revision)
-		err = readinessError(err, committed)
+		err = readinessError(driverError(err), committed)
 		if err == nil && r.Readiness != "domcontentloaded" {
 			t.finishNavigation(n.revision, true)
 		}

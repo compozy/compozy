@@ -38,6 +38,7 @@ Browser Quality · S12 · US-015, US-022 · E2E-013
 17. Start two servers in the same session. Verify its name on both rows. Switch projects and verify isolation.
 18. Open the address of a local server that does not run. Verify **Waiting for** with that address and **Stop**.
     - Enter the address without a trailing slash. Check that the retry address matches the original input.
+    - Release agent control. Verify that the navigation hook reports the system actor during the automatic retry and its redirects.
     - Read the tab as JSON. Verify the address and the start time in `waiting_for_server`.
     - Compare the `Waiting` line of `compozy browser get <tab-id>` with the JSON timestamp in local time.
     - Repeat with `COMPOZY_LANG=pt-BR` and verify the `Aguardando` line.
@@ -51,10 +52,12 @@ Browser Quality · S12 · US-015, US-022 · E2E-013
     - Start with a new Incognito tab. Verify that the first request shows the certificate error.
     - Compare the fingerprint with the certificate file. Select **Trust and open**. Verify that the page loads.
     - Repeat after the agent that opened the tab releases control. Verify that the agent does not regain control.
+    - Check the navigation hook. Verify that the operator initiated the retry and that the agent session ID is absent.
     - Open the address again. Verify that Browser does not ask.
     - Replace the certificate and reload. Verify that Browser asks again.
     - Keep the card open and replace the certificate again. Select **Trust and open**.
       Verify that nothing is trusted and that the card asks for a new review.
+    - Repeat on **This computer** with the CLI. Expect HTTP 409 and no `browser.certificate.trusted` log entry.
     - On the streamed page, verify the replacement fingerprint. Restore the first certificate and resubmit the old ID. Expect a conflict.
     - Change the port and submit the previous challenge with the CLI. Expect a conflict and no page load.
     - Clear the browser profile. Verify that Browser asks again.

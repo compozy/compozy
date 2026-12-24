@@ -18,7 +18,10 @@ import (
 	"github.com/compozy/compozy/internal/browser/browserdata"
 )
 
-const certificateCapability = "certificate_trust"
+const (
+	certificateCapability  = "certificate_trust"
+	certificateErrorPrefix = "net::ERR_CERT_"
+)
 
 type certificateStore interface {
 	HasBrowserCertificateTrust(context.Context, browserdata.CertificateKey) (bool, error)
@@ -170,7 +173,7 @@ func (t *liveTab) certificateEvent(ctx context.Context, e CDPEvent) error {
 
 func (t *liveTab) inspectCertificate(ctx context.Context, raw, code, request string, nav uint64, life int64) bool {
 	u, err := url.Parse(raw)
-	if err != nil || certificateOrigin(u) == "" || !strings.HasPrefix(code, "net::ERR_CERT_") ||
+	if err != nil || certificateOrigin(u) == "" || !strings.HasPrefix(code, certificateErrorPrefix) ||
 		networkCode(code) != code {
 		return false
 	}
@@ -344,6 +347,9 @@ func (m *Manager) trustCertificate(ctx context.Context, a Actor, id string, raw 
 			return nil, err
 		}
 	}
+	if err := t.retryCertificate(ctx, a, certificateRetry{challenge: c}); err != nil {
+		return nil, err
+	}
 	slog.InfoContext(
 		ctx,
 		"browser.certificate.trusted",
@@ -354,9 +360,6 @@ func (m *Manager) trustCertificate(ctx context.Context, a Actor, id string, raw 
 		"fingerprint",
 		result.Fingerprint,
 	)
-	if err := t.retryCertificate(ctx, a, certificateRetry{challenge: c}); err != nil {
-		return nil, err
-	}
 	return result, nil
 }
 
@@ -368,7 +371,15 @@ func (t *liveTab) retryCertificate(ctx context.Context, a Actor, retry certifica
 	work := context.WithValue(ctx, certificateRetryKey{}, retry)
 	req := NavigateRequest{URL: retry.challenge.url, Readiness: readinessNone}
 	_, err := t.manager.Navigate(work, retryActor, t.id, req)
-	return err
+	if err != nil || retry.challenge.nativeID == "" {
+		return err
+	}
+	// The native reply accepts the decision. Only the retry can save the grant.
+	failure := t.snapshot().LoadError
+	if failure != nil && (failure.Certificate != nil || strings.HasPrefix(failure.Code, certificateErrorPrefix)) {
+		return changedCertificate()
+	}
+	return nil
 }
 
 func (t *liveTab) saveCertificate(ctx context.Context, c *certificateChallenge) error {

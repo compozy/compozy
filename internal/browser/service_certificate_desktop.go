@@ -21,7 +21,7 @@ func (t *liveTab) desktopCertificate(e DesktopCertificate) {
 	u, err := url.Parse(e.URL)
 	if err != nil || e.RequestID == "" || e.Origin == "" || certificateOrigin(u) != e.Origin ||
 		e.Details.Fingerprint == "" ||
-		!strings.HasPrefix(e.ErrorCode, "net::ERR_CERT_") ||
+		!strings.HasPrefix(e.ErrorCode, certificateErrorPrefix) ||
 		networkCode(e.ErrorCode) != e.ErrorCode {
 		return
 	}
