@@ -2,11 +2,12 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rootCertificates } from "node:tls";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { BrowserSession, PartitionGrants, tlsKey } from "../browser-session";
+import { BrowserSession, browserUserAgent, PartitionGrants, tlsKey } from "../browser-session";
+import { GuestGestures } from "../guest-gestures";
 import { NavigationGuard } from "../navigation";
-import { electronFixture, origin, policy } from "./browser-fixture";
+import { electronFixture, origin, policy, userAgent } from "./browser-fixture";
 
 const a = "https://a.invalid";
 const b = "https://b.invalid";
@@ -79,6 +80,7 @@ function attachedSession() {
   const session = new BrowserSession(electron.session, grants);
   const guard = new NavigationGuard([origin]);
   guard.update(policy);
+  const gestures = new GuestGestures(() => {});
   const guestPolicy = {
     guard,
     window: electron.browserWindow,
@@ -88,6 +90,7 @@ function attachedSession() {
     dependent: vi.fn(() => true),
     dependents: vi.fn(),
     pressed: vi.fn(),
+    operatorActed: () => gestures.operatorActed,
     download: vi.fn(() => true),
   };
   session.attach(electron.contents, guestPolicy);
@@ -99,14 +102,11 @@ function attachedSession() {
     expect(event.preventDefault).toHaveBeenCalledOnce();
     return result;
   }
-  return { ...electron, session, grants, guestPolicy, certificate };
+  return { ...electron, session, grants, gestures, guestPolicy, certificate };
 }
 
 describe("Electron partition handlers", () => {
   it.each([
-    ["clipboard-sanitized-write", "copy text"],
-    ["fullscreen", "enter full screen"],
-    ["pointerLock", "use pointer lock"],
     ["media", "use your camera and microphone"],
     ["geolocation", "access your location"],
     ["clipboard-read", "read the clipboard"],
@@ -123,6 +123,57 @@ describe("Electron partition handlers", () => {
     }
   );
 
+  // UT-039
+  it.each(["clipboard-sanitized-write", "fullscreen", "pointerLock"])(
+    "gives %s to a recent press of the operator only, without a prompt or a stored grant",
+    async permission => {
+      vi.useFakeTimers();
+      onTestFinished(() => void vi.useRealTimers());
+      const { check, gestures, grants, guest, guestPolicy, request } = attachedSession();
+      const answers = async (options = {}) => [
+        check(permission, options),
+        await request(permission, options),
+      ];
+      const denied = [false, false];
+      const allowed = [true, true];
+      expect(await answers()).toEqual(denied);
+
+      gestures.operatorPressed(true);
+      expect(await answers()).toEqual(allowed);
+      expect(await answers({ isMainFrame: false, requestingUrl: b })).toEqual(allowed);
+      expect(await request(permission, { requestingUrl: "about:blank" })).toBe(false);
+      guest.isFocused.mockReturnValue(false);
+      expect(await answers()).toEqual(denied);
+      guest.isFocused.mockReturnValue(true);
+
+      gestures.agentActed();
+      expect(await answers()).toEqual(denied);
+      vi.advanceTimersByTime(1);
+      gestures.operatorPressed(true);
+      expect(await answers()).toEqual(allowed);
+      vi.advanceTimersByTime(5000);
+      expect(await answers()).toEqual(denied);
+
+      gestures.operatorPressed(true);
+      gestures.documentChanged("next");
+      expect(await answers()).toEqual(denied);
+      expect(guestPolicy.prompt).not.toHaveBeenCalled();
+      expect(grants.permits(JSON.stringify([a, permission]))).toBe(false);
+    }
+  );
+
+  // UT-041, the desktop part.
+  it("names neither the app nor Electron and keeps the true Chromium version", () => {
+    const { partition } = attachedSession();
+    const identity =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.97 Safari/537.36";
+    expect(partition.setUserAgent).toHaveBeenCalledExactlyOnceWith(identity);
+    expect(browserUserAgent(identity)).toBe(identity);
+    expect(browserUserAgent(userAgent.replace("CompozyOS/0.9.0", "Compozy OS/0.9.0"))).toBe(
+      identity
+    );
+  });
+
   it.each(["notifications", "local-fonts", "hid", "usb", "serial"])(
     "denies %s without a prompt",
     async permission => {
@@ -136,20 +187,18 @@ describe("Electron partition handlers", () => {
   it("isolates device access and only caches visible, same-origin main-frame grants", async () => {
     const { partition, check, request, guestPolicy, window, guest, productContents } =
       attachedSession();
+    const top = { embeddingOrigin: a, securityOrigin: a };
     expect(partition.setDevicePermissionHandler.mock.calls[0]![0]()).toBe(false);
-    expect(check("fullscreen", {}, null)).toBe(false);
-    expect(check("fullscreen", {}, productContents)).toBe(false);
-    expect(check("fullscreen", { embeddingOrigin: b })).toBe(false);
-    expect(check("fullscreen", { securityOrigin: b })).toBe(false);
-    expect(check("fullscreen", { embeddingOrigin: a, securityOrigin: a })).toBe(false);
-    expect(check("geolocation")).toBe(false);
-    guest.isFocused.mockReturnValue(false);
-    expect(await request("fullscreen")).toBe(false);
-    guest.isFocused.mockReturnValue(true);
-    expect(await request("fullscreen")).toBe(true);
+    expect(check("media", top)).toBe(false);
+    expect(await request("media")).toBe(true);
     expect(guestPolicy.prompt).toHaveBeenCalledOnce();
     guestPolicy.prompt.mockClear();
-    expect(check("fullscreen", { embeddingOrigin: a, securityOrigin: a })).toBe(true);
+    expect(check("media", top)).toBe(true);
+    expect(check("media", {}, null)).toBe(false);
+    expect(check("media", {}, productContents)).toBe(false);
+    expect(check("media", { embeddingOrigin: b })).toBe(false);
+    expect(check("media", { securityOrigin: b })).toBe(false);
+    expect(check("geolocation")).toBe(false);
     expect(await request("geolocation", { requestingUrl: b })).toBe(false);
     expect(await request("geolocation", { isMainFrame: false })).toBe(false);
     expect(guestPolicy.prompt).not.toHaveBeenCalled();
@@ -164,8 +213,9 @@ describe("Electron partition handlers", () => {
     window.isDestroyed.mockReturnValue(true);
     expect(check("geolocation")).toBe(false);
     expect(await request("media")).toBe(false);
+    window.isDestroyed.mockReturnValue(false);
     guest.close();
-    expect(await request("fullscreen")).toBe(false);
+    expect(await request("media")).toBe(false);
   });
 
   it("rejects permission replies after navigation, destruction or a failed prompt", async () => {
