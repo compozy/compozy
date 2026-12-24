@@ -187,6 +187,18 @@ describe("browserApi", () => {
       clearResult,
     });
   });
+  it("tells the operator, not an agent, how to finish a removal that keeps a page closed", async () => {
+    respond(
+      { code: "browser_login_removal_pending", message: "Ask the operator to retry it." },
+      409
+    );
+    await expect(browserApi.get(scope, "asleep")).rejects.toMatchObject({
+      status: 409,
+      code: "browser_login_removal_pending",
+      message:
+        "This page cannot open, because the browser did not remove imported logins. Retry the removal in Settings, Browser.",
+    });
+  });
   it("submits a dialog answer for the original document", async () => {
     const request = respond({ ok: true });
     const dialog = { dialog_id: "prompt", document_gen: 9, accept: false };

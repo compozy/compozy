@@ -332,6 +332,23 @@ describe("Browser start controller", () => {
       })
     );
   });
+  it("offers the settings and a retry when an open removal keeps a page closed", async () => {
+    const user = userEvent.setup();
+    const { props, open } = start();
+    open.mockRejectedValue(
+      new BrowserApiError("The removal is open", 409, "browser_login_removal_pending")
+    );
+    await user.type(
+      await screen.findByRole("combobox", { name: "Address" }),
+      "https://example.org{Enter}"
+    );
+    expect(await screen.findByText("The removal is open")).toBeVisible();
+    expect(screen.queryByText(/Check the address/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Open settings" }));
+    expect(props.onOpenSettings).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+  });
   it("names the agents' profile by its id and opens a page of the operator in it", async () => {
     const user = userEvent.setup();
     const previous = getLocalePreference();

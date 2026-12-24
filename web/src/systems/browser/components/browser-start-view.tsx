@@ -16,7 +16,7 @@ import { useBrowserLoginImport } from "../hooks/use-browser-login-import";
 import { useStartController } from "../hooks/use-browser-start-controller";
 import { browserLocation, browserPageTitle } from "../lib/browser-address";
 import { browserProfileName } from "../lib/browser-profile-name";
-import { BrowserApiError } from "../adapters/browser-http";
+import { BrowserApiError, LOGIN_REMOVAL_PENDING } from "../adapters/browser-http";
 import { browserGroupName, browserPageTab } from "../lib/browser-tab-groups";
 import { browserKeys } from "../lib/query-keys";
 import type {
@@ -164,6 +164,7 @@ function startErrors({ tabs, engine, status, send }: Controller, locale: Locale 
       "browser_tab_limit_reached",
       "browser_disabled",
       "browser_unsupported_platform",
+      LOGIN_REMOVAL_PENDING,
     ].includes(code ?? "")
       ? code === "browser_navigation_blocked"
         ? m.browser_this_address_is_blocked_enter_another_address({}, { locale })
