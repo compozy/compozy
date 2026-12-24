@@ -809,14 +809,17 @@ test.describe("A page that the app hosts", () => {
         const guest = webContents.fromId(contentsId);
         const shell = guest?.hostWebContents;
         if (!guest || !shell) throw new Error("The page has no contents.");
-        const start = async (_event: Electron.Event, mouse: Electron.MouseInputEvent) => {
-          if (mouse.type !== "mouseDown") return;
-          guest.removeListener("before-mouse-event", start);
+        const typeText = async () => {
           for (const keyCode of text) {
             await new Promise(resolve => setTimeout(resolve, 10));
             for (const type of ["keyDown", "char", "keyUp"] as const)
               (guest.focusedFrame ? guest : shell).sendInputEvent({ type, keyCode });
           }
+        };
+        const start = (_event: Electron.Event, mouse: Electron.MouseInputEvent) => {
+          if (mouse.type !== "mouseDown") return;
+          guest.removeListener("before-mouse-event", start);
+          void typeText();
         };
         guest.on("before-mouse-event", start);
       },
@@ -875,14 +878,17 @@ test.describe("A page that the app hosts", () => {
   }) => {
     const requests: string[] = [];
     const server = await startPageServer(
-      createServer(async (request, response) => {
+      createServer((request, response) => {
         let body = "";
-        for await (const part of request) body += String(part);
-        requests.push([request.method, request.url, body].join(" ").trim());
-        response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-        response.end(
-          request.url === "/notes"
-            ? `<!doctype html><title>notes</title>
+        request.on("data", part => {
+          body += String(part);
+        });
+        request.on("end", () => {
+          requests.push([request.method, request.url, body].join(" ").trim());
+          response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+          response.end(
+            request.url === "/notes"
+              ? `<!doctype html><title>notes</title>
               <button id="alert" onclick="alert('Draft saved'); document.title = 'read'">Alert</button>
               <button id="confirm" onclick="document.title = confirm('Delete the draft?')">Confirm</button>
               <button id="prompt" onclick="document.title = prompt('Name the draft', 'Draft 1')">Prompt</button>
@@ -890,8 +896,9 @@ test.describe("A page that the app hosts", () => {
                 <input name="note" value="Buy milk"><button id="save">Save</button>
               </form>
               <script>addEventListener("beforeunload", event => event.preventDefault());</script>`
-            : `<!doctype html><title>${request.url}</title>`
-        );
+              : `<!doctype html><title>${request.url}</title>`
+          );
+        });
       })
     );
     try {
@@ -1060,9 +1067,21 @@ test.describe("A page that the app hosts", () => {
     const keyFile = testInfo.outputPath("site.key");
     const certFile = testInfo.outputPath("site.crt");
     await promisify(execFile)("openssl", [
-      ...["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2"],
-      ...["-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"],
-      ...["-keyout", keyFile, "-out", certFile],
+      "req",
+      "-x509",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-days",
+      "2",
+      "-subj",
+      "/CN=127.0.0.1",
+      "-addext",
+      "subjectAltName=IP:127.0.0.1",
+      "-keyout",
+      keyFile,
+      "-out",
+      certFile,
     ]);
     const cert = await readFile(certFile, "utf8");
     const secure = await startBrowserTestSite({ key: await readFile(keyFile, "utf8"), cert });
