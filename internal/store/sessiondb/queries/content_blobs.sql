@@ -1,8 +1,12 @@
 -- name: InsertContentBlob :exec
--- The hash identifies the bytes, so an existing row is already correct and never changes.
+-- The hash identifies the literal, so an equal row does not change. A write of the same output
+-- replaces a damaged row.
 INSERT INTO content_blobs (hash, encoding, size, data)
 VALUES (sqlc.arg(hash), sqlc.arg(encoding), sqlc.arg(size), sqlc.arg(data))
-ON CONFLICT(hash) DO NOTHING;
+ON CONFLICT(hash) DO UPDATE SET encoding = excluded.encoding, size = excluded.size, data = excluded.data
+WHERE content_blobs.encoding <> excluded.encoding
+   OR content_blobs.size <> excluded.size
+   OR content_blobs.data <> excluded.data;
 
 -- name: ListContentBlobs :many
 SELECT hash, encoding, size, data FROM content_blobs

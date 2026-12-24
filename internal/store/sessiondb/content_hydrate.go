@@ -111,7 +111,7 @@ func loadContentLiterals(
 func unreadableContentNotice(ctx context.Context, hash contentHash, err error) string {
 	id := hex.EncodeToString(hash[:])
 	slog.Default().ErrorContext(ctx, "store: stored tool content is unreadable", "content_blob", id, "error", err)
-	return unreadableContentStart + id + unreadableContentEnd
+	return "[CompozyOS cannot read this tool content. The stored content blob " + id + " is missing or damaged.]"
 }
 
 // referencedSequences names the events of one page that hold references.
