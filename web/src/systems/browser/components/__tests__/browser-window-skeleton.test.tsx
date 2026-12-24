@@ -1630,9 +1630,9 @@ it("puts the modals and the notices of a native page in layers on the place of t
       width: "600px",
       height: "500px",
     });
-    surface.inert = true;
+    surface.toggleAttribute("inert", true);
     await waitFor(() => expect(modals.inert && notices.inert).toBe(true));
-    surface.inert = false;
+    surface.toggleAttribute("inert", false);
     // Another tab of the desktop is on the screen.
     surface.hidden = true;
     await waitFor(() => expect(modals).toHaveStyle({ visibility: "hidden" }));
