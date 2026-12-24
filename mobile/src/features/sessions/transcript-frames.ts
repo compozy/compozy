@@ -15,6 +15,8 @@ import { shareLoadedEntries } from "./share-equal";
 export interface AppliedFrames {
   pages: TranscriptPages<TranscriptMessage> | undefined;
   stream: TranscriptStreamState;
+  /** The user messages of the applied frames, also when a later frame replaced their rows. */
+  received: ReadonlySet<string>;
   /** A frame belongs to another history, such as after a rewind. It and the later ones are out. */
   otherHistory: boolean;
 }
@@ -30,17 +32,23 @@ export function applyTranscriptFrames(
 ): AppliedFrames {
   let pages = loaded;
   let stream = current;
+  const received = new Set<string>();
   for (const frame of frames) {
     const payload = frame.kind === "snapshot" ? frame.snapshot : frame.delta;
-    if (!transcriptFrameCanApply(pages, payload)) return { pages, stream, otherHistory: true };
+    if (!transcriptFrameCanApply(pages, payload)) {
+      return { pages, stream, received, otherHistory: true };
+    }
     const entries = shareLoadedEntries(pages, payload.entries);
     pages =
       frame.kind === "snapshot"
         ? applyTranscriptSnapshot(pages, { ...frame.snapshot, entries }, frame.cursor)
         : applyTranscriptDelta(pages, { ...frame.delta, entries }, frame.cursor);
+    for (const { message } of payload.entries) {
+      if (message.role === "user") received.add(message.id);
+    }
     const moveEvents = entriesSessionMoveEvents(payload.entries);
     stream = reduceTranscriptStream(stream, { type: "event", moveEvents });
     if (stream.availability.kind !== "available") break;
   }
-  return { pages, stream, otherHistory: false };
+  return { pages, stream, received, otherHistory: false };
 }

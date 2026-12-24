@@ -200,6 +200,8 @@ export class SessionStore {
   }
 
   private stop() {
+    // A waiting frame can confirm a prompt, and the outbox stays after the screen closes.
+    this.frames.drain();
     this.running = false;
     this.stopPoll();
     this.stopListening?.();
@@ -322,6 +324,7 @@ export class SessionStore {
 
   private applyFrames(frames: readonly TranscriptFrame[]) {
     const applied = applyTranscriptFrames(this.pages, this.snapshot.stream, frames);
+    this.outbox.settle(applied.received);
     if (applied.pages && applied.pages !== this.pages) {
       this.reopenDelay = REOPEN_MIN_MS;
       this.setPages(applied.pages, { stream: applied.stream });

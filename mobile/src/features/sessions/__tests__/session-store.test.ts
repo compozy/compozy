@@ -608,8 +608,11 @@ describe("SessionStore prompts after the user leaves (US-014.EC-1)", () => {
     throw new ComputerApiError({ status: 0 });
   };
 
+  const confirmation = (messageId: string) =>
+    delta({ message: userMessage(messageId, "Continue"), sequence: 21, start_sequence: 21 });
+
   /** Sends a prompt and leaves the session before the computer answers. */
-  async function leaveInFlight() {
+  async function leaveInFlight(beforeLeaving?: (launch: ReturnType<typeof setup>) => void) {
     const launch = setup();
     await advance(0);
     let accept: (result: Partial<SendPromptResult>) => void = () => undefined;
@@ -621,6 +624,7 @@ describe("SessionStore prompts after the user leaves (US-014.EC-1)", () => {
       });
     launch.store.send(DRAFT, { takeBack: () => true });
     await advance(0);
+    beforeLeaving?.(launch);
     launch.stop();
     return {
       ...launch,
@@ -695,6 +699,48 @@ describe("SessionStore prompts after the user leaves (US-014.EC-1)", () => {
 
     setup(storage).stop();
     expect(createDraftStorage(storage, REF).read()).toBe("");
+  });
+
+  it("Should not bring back a prompt whose row came just before the user left", async () => {
+    const { open, refuse, discarded } = await leaveInFlight(({ streams, sent }) =>
+      streams[0]!.handlers.onEvent(confirmation(sent[0]!.messageId))
+    );
+    refuse(new ComputerApiError({ status: 0 }));
+    await advance(0);
+    expect(discarded).toEqual([PHOTO]);
+
+    const { store, stop } = open();
+    await advance(0);
+    expect(store.getSnapshot().outgoing).toEqual([]);
+    stop();
+  });
+
+  it("Should not bring back a prompt whose row a reset replaced before the next paint", async () => {
+    const { store, stop, computer, sent, streams, discarded } = setup();
+    await advance(0);
+    computer.send = offline;
+    store.send(DRAFT);
+    await advance(0);
+    expect(store.getSnapshot().outgoing).toMatchObject([{ status: "failed" }]);
+
+    streams[0]!.handlers.onEvent(confirmation(sent[0]!.messageId));
+    streams[0]!.handlers.onEvent({
+      kind: "snapshot",
+      cursor: 22,
+      snapshot: {
+        ...FENCE,
+        generation: 2,
+        entries: HISTORY,
+        has_older: false,
+        max_sequence: 20,
+        reset: true,
+        session_id: REF.sessionId,
+      },
+    });
+    await paint();
+    expect(store.getSnapshot().outgoing).toEqual([]);
+    expect(discarded).toEqual([PHOTO]);
+    stop();
   });
 
   it("Should deliver an interrupted prompt with no open screen", async () => {
