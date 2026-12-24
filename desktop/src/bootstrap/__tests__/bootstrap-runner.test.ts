@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync, writeFileSync } from "node:fs";
+import { appendFile, chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -139,4 +140,100 @@ describe("BootstrapRunner", () => {
       }
     }
   );
+
+  // Invariant: nothing runs the bundled binary before its integrity check passes, and every
+  // attempt checks the file again.
+  it.skipIf(process.platform === "win32")(
+    "Should report the verified bundle before the spawn and check it again on each attempt",
+    async () => {
+      const lab = await verifiedBundleLab();
+      try {
+        await expect(lab.runner.run(async () => undefined)).resolves.toMatchObject({ pid: 42 });
+        await expect(lab.runner.run(async () => undefined)).resolves.toMatchObject({ pid: 42 });
+        expect(lab.verified()).toBe(2);
+        expect(await lab.spawned()).toBe(2);
+
+        await appendFile(lab.bundle, "# tampered\n");
+        await expect(lab.runner.run(async () => undefined)).rejects.toThrow(/integrity check/u);
+        expect(lab.verified()).toBe(2);
+        expect(await lab.spawned()).toBe(2);
+      } finally {
+        await lab.dispose();
+      }
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "Should neither report nor spawn the bundle when the attempt is aborted during the check",
+    async () => {
+      const lab = await verifiedBundleLab();
+      const abort = new AbortController();
+      try {
+        const attempt = lab.runner.run(async () => undefined, abort.signal);
+        abort.abort();
+        await expect(attempt).rejects.toMatchObject({ name: "AbortError" });
+        expect(lab.verified()).toBe(0);
+        expect(await lab.spawned()).toBe(0);
+      } finally {
+        await lab.dispose();
+      }
+    }
+  );
 });
+
+/** Installs a stand-in runtime that records each spawn and starts only after `onVerified` ran. */
+async function verifiedBundleLab() {
+  const directory = await mkdtemp(join(tmpdir(), "compozy-desktop-bootstrap-runner-"));
+  const bundle = join(directory, "compozy");
+  const manifest = join(directory, "runtime-manifest.json");
+  const verifiedMarker = join(directory, "verified");
+  const spawns = join(directory, "spawns");
+  const ready = {
+    type: "bootstrap",
+    phase: "ready",
+    status: "completed",
+    message: "Ready",
+    resolution: "start",
+    daemon: { origin: "http://127.0.0.1:2123", version: "1.0.0", pid: 42, owned: true },
+  };
+  const script = [
+    "#!/bin/sh",
+    `echo spawned >> '${spawns}'`,
+    `[ -f '${verifiedMarker}' ] || exit 1`,
+    `rm '${verifiedMarker}'`,
+    `printf '%s\\n' '${JSON.stringify(ready)}'`,
+    "",
+  ].join("\n");
+  await writeFile(bundle, script);
+  await chmod(bundle, 0o700);
+  await writeFile(
+    manifest,
+    JSON.stringify({
+      schema_version: 1,
+      asset: "compozy",
+      sha256: createHash("sha256").update(script).digest("hex"),
+    })
+  );
+  let verified = 0;
+  const runner = new BootstrapRunner({
+    bundlePath: bundle,
+    manifestPath: manifest,
+    logPath: join(directory, "logs", "desktop-bootstrap.jsonl"),
+    minimumRuntime: ">=1.0.0",
+    appVersion: "1.0.0",
+    channel: "development",
+    bootId: "boot-runner",
+    onVerified: () => {
+      verified += 1;
+      writeFileSync(verifiedMarker, "");
+    },
+  });
+  return {
+    bundle,
+    runner,
+    verified: () => verified,
+    spawned: async () =>
+      existsSync(spawns) ? (await readFile(spawns, "utf8")).trim().split("\n").length : 0,
+    dispose: async () => await rm(directory, { recursive: true }),
+  };
+}
