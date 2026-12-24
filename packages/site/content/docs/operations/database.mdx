@@ -310,7 +310,8 @@ time. The daemon converts these databases in the background. There is no setting
   the database to you. A later pass continues. For a very large database, this can take a few seconds
   while the disk saves the compact copy.
 - After the conversion, the daemon writes a compact copy of the database, checks it and puts it in place
-  of the original. This returns the unused space to the disk.
+  of the original. This returns the unused space to the disk. If you resume the session before this
+  step, the file keeps the unused space until the session stops and a later pass completes the step.
 - The conversion of a database needs free disk space of the file size plus 256 MiB. Without that space,
   the daemon tries again later.
 - A restart does not repeat finished sessions. The `session_storage_conversions` table in `compozy.db`

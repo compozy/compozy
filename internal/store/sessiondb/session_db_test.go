@@ -1634,6 +1634,25 @@ func TestSessionDBContentBlobs(t *testing.T) {
 			t.Fatalf("Close() error = %v", err)
 		}
 	}
+	reclaimable := func(t *testing.T, db *SessionDB) bool {
+		t.Helper()
+		stats, err := loadSQLitePageStats(testutil.Context(t), db.db)
+		if err != nil {
+			t.Fatalf("loadSQLitePageStats() error = %v", err)
+		}
+		return shouldVacuumSessionSQLite(stats)
+	}
+	// freePages leaves enough free pages for the VACUUM of the next open.
+	freePages := func(t *testing.T, db *SessionDB) {
+		t.Helper()
+		if _, err := db.db.ExecContext(testutil.Context(t), `INSERT INTO content_blobs (hash, encoding, size, data)
+			VALUES (x'00', 0, 16777216, zeroblob(16777216)); DELETE FROM content_blobs WHERE hash = x'00'`); err != nil {
+			t.Fatalf("make free pages error = %v", err)
+		}
+		if !reclaimable(t, db) {
+			t.Fatal("fixture has too few free pages")
+		}
+	}
 	const longInline = `SELECT
 		(SELECT count(*) FROM events WHERE content_encoding = 0 AND length(content) > 1100) +
 		(SELECT count(*) FROM transcript_entries WHERE content_encoding = 0 AND length(message_json) > 1100) +
@@ -1817,6 +1836,80 @@ func TestSessionDBContentBlobs(t *testing.T) {
 		assertEvents(t, reopen(t, db), events)
 	})
 
+	// Invariant: between the conversion of rows and the compaction, an open for write leaves the free
+	// pages to the compaction. After the conversion, an open reclaims pages again.
+	for _, tc := range []struct {
+		name  string
+		pause func(t *testing.T, conversion *ContentConversion)
+	}{
+		{
+			"Should not compact on an open before the compaction",
+			func(t *testing.T, conversion *ContentConversion) {
+				for conversion.table < len(contentTables) {
+					if done, err := conversion.Step(testutil.Context(t)); done || err != nil {
+						t.Fatalf("Step() = %t, %v; want a compaction as the last step", done, err)
+					}
+				}
+			},
+		},
+		{
+			"Should not compact on an open that follows a canceled compaction",
+			func(t *testing.T, conversion *ContentConversion) {
+				ctx, cancel := context.WithCancel(testutil.Context(t))
+				defer cancel()
+				conversion.copied = cancel
+				var err error
+				for err == nil {
+					var done bool
+					if done, err = conversion.Step(ctx); done {
+						t.Fatal("conversion finished after its context ended")
+					}
+				}
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("Step() error = %v, want %v", err, context.Canceled)
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := openTestSessionDB(t, "sess-convert-open")
+			var events []SessionEvent
+			for i := range 24 {
+				content := strings.Repeat(fmt.Sprintf("line %d of \"tool\" output é\n", i), 8000)
+				events = append(events, record(t, db, result(fmt.Sprintf("old-%d", i), content))...)
+			}
+			storeContentInline(t, db)
+			closeDB(t, db)
+			conversion, err := NewContentConversion(db.owner, db.path)
+			if err != nil {
+				t.Fatalf("NewContentConversion() error = %v", err)
+			}
+			tc.pause(t, conversion)
+			for i := range 2 {
+				resumed := reopen(t, db)
+				if !reclaimable(t, resumed) {
+					t.Fatalf("open %d compacted the database", i)
+				}
+				events = append(events, record(t, resumed, result(fmt.Sprintf("resumed-%d", i), long))...)
+				closeDB(t, resumed)
+			}
+			convert(t, db)
+			converted := reopen(t, db)
+			if reclaimable(t, converted) {
+				t.Fatal("the conversion left its free pages")
+			}
+			assertEvents(t, converted, events)
+			freePages(t, converted)
+			closeDB(t, converted)
+			reclaimed := reopen(t, db)
+			if reclaimable(t, reclaimed) {
+				t.Fatal("an open after the conversion did not reclaim the free pages")
+			}
+			assertEvents(t, reclaimed, events)
+		})
+	}
+
 	// Invariant: a Step that another program disturbs fails, keeps the row of that program, and never
 	// reports its files through Ended.
 	for _, tc := range []struct {
@@ -1895,6 +1988,11 @@ func TestSessionDBContentBlobs(t *testing.T) {
 		ctx := testutil.Context(t)
 		db := openTestSessionDB(t, "sess-convert-mismatch")
 		events := oldEvents(t, db)
+		// An earlier batch left free pages for a compaction that does not come.
+		freePages(t, db)
+		if err := setCompactionPending(ctx, db.db, true); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := db.db.ExecContext(ctx, `CREATE TRIGGER damage_blob AFTER INSERT ON content_blobs
 			BEGIN UPDATE content_blobs SET data = x'00' WHERE hash = new.hash; END`); err != nil {
 			t.Fatalf("create trigger error = %v", err)
@@ -1908,6 +2006,9 @@ func TestSessionDBContentBlobs(t *testing.T) {
 			t.Fatalf("Step() error = %v, want %v", err, ErrContentConversionMismatch)
 		}
 		original := reopen(t, db)
+		if reclaimable(t, original) {
+			t.Fatal("the open after a failed conversion did not reclaim the free pages")
+		}
 		if blobs := count(t, original, `SELECT count(*) FROM content_blobs`); blobs != 0 {
 			t.Fatalf("content blobs after rollback = %d, want 0", blobs)
 		}

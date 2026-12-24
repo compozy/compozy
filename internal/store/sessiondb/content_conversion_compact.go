@@ -135,6 +135,10 @@ func checkCompactCopy(ctx context.Context, candidate string) (err error) {
 			err = errors.Join(err, fmt.Errorf("store: close compact session database: %w", closeErr))
 		}
 	}()
+	// The copy has no free pages. The rename replaces the pages and this state together.
+	if err := setCompactionPending(ctx, db, false); err != nil {
+		return err
+	}
 	if err := setJournalMode(ctx, db, "wal"); err != nil {
 		return err
 	}

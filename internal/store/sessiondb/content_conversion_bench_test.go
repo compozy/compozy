@@ -1,6 +1,7 @@
 package sessiondb
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -146,7 +147,7 @@ func BenchmarkSessionDBOpenDuringCompaction(b *testing.B) {
 		b.ReportMetric(float64(after), "converted-B")
 		b.ReportMetric(float64(written), "written-B")
 
-		// The open for write can compact the file in place, so each probe starts from the same file.
+		// Each probe starts from the same converted file.
 		for _, use := range []struct {
 			name string
 			open func() time.Duration
@@ -174,6 +175,16 @@ func BenchmarkSessionDBOpenDuringCompaction(b *testing.B) {
 			}
 			b.ReportMetric(ms(wait), "longest-"+use.name+"-open-ms")
 		}
+		// Without the pending state, the same open compacts the file in place.
+		copyBenchmarkFile(b, converted, path)
+		db, err := sql.Open("sqlite", path)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if err := errors.Join(setCompactionPending(b.Context(), db, false), db.Close()); err != nil {
+			b.Fatal(err)
+		}
+		b.ReportMetric(ms(openForWrite()), "vacuum-write-open-ms")
 		b.StartTimer()
 	}
 }

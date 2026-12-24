@@ -77,8 +77,21 @@ func (c *ContentConversion) convertBatch(ctx context.Context, db *sql.DB, table 
 			}
 			next = row.key
 		}
+		if len(converted) == 0 {
+			return nil
+		}
+		if err := setCompactionPending(ctx, tx, true); err != nil {
+			return err
+		}
 		return checkConvertedRows(ctx, queries, table, converted)
 	})
+	if errors.Is(err, ErrContentConversionMismatch) {
+		// No conversion returns to this database, so a later open must reclaim its pages. If this
+		// write fails, its error replaces the mismatch, and a later conversion finds it again.
+		if err := setCompactionPending(ctx, db, false); err != nil {
+			return err
+		}
+	}
 	if err != nil {
 		return err
 	}

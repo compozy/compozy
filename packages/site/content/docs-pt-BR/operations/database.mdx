@@ -273,7 +273,8 @@ configuração nem comando para isso.
   banco para você. Uma passagem posterior continua o trabalho. Em um banco muito grande, isso pode levar
   alguns segundos enquanto o disco salva a cópia compacta.
 - Depois da conversão, o daemon grava uma cópia compacta do banco, verifica essa cópia e a coloca no
-  lugar do original. Isso devolve ao disco o espaço sem uso.
+  lugar do original. Isso devolve ao disco o espaço sem uso. Se você retomar a sessão antes dessa etapa,
+  o arquivo mantém o espaço sem uso até a sessão parar e uma passagem posterior concluir a etapa.
 - A conversão de um banco precisa de espaço livre em disco igual ao tamanho do arquivo mais 256 MiB. Sem
   esse espaço, o daemon tenta de novo mais tarde.
 - Uma reinicialização não repete as sessões concluídas. A tabela `session_storage_conversions` em

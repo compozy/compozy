@@ -190,6 +190,12 @@ func (c *ContentConversion) convert(ctx context.Context, lease *FamilyLease) (do
 			break
 		}
 	}
+	complete, compact := c.table == len(contentTables), false
+	if complete {
+		if compact, err = requireCompaction(ctx, db); err != nil {
+			return false, err
+		}
+	}
 	c.written += c.walBytes()
 	if err := truncateConversionWAL(ctx, db); err != nil {
 		return false, err
@@ -202,14 +208,17 @@ func (c *ContentConversion) convert(ctx context.Context, lease *FamilyLease) (do
 		// The converted rows are correct, but another program also wrote during this Step.
 		return false, ErrSessionDBInUse
 	}
-	if c.table < len(contentTables) {
-		return false, nil
-	}
+	return complete && !compact, nil
+}
+
+// requireCompaction reports whether the converted database has enough free pages for a compaction.
+// If not, a later open can reclaim pages again.
+func requireCompaction(ctx context.Context, db *sql.DB) (bool, error) {
 	stats, err := loadSQLitePageStats(ctx, db)
-	if err != nil {
-		return false, err
+	if err != nil || shouldCompactConverted(stats) {
+		return err == nil, err
 	}
-	return !shouldCompactConverted(stats), nil
+	return false, setCompactionPending(ctx, db, false)
 }
 
 // sessionDataVersion returns a number that changes only when another connection commits.
