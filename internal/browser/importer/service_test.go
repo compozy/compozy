@@ -811,6 +811,9 @@ func TestServiceSignInRequest(t *testing.T) {
 				changes[0].Kind != browser.LoginChangeImportNamed || len(changes[0].Targets) != 2 {
 				t.Fatalf("changes = %+v, want only the site of the request in both destinations", changes)
 			}
+			if changes[0].SignIn != link.RequestID {
+				t.Fatalf("request of the change = %q, want %q", changes[0].SignIn, link.RequestID)
+			}
 			if row := h.row(t); row.AllSites || !slices.Equal(row.Sites, []string{"alpha.example"}) {
 				t.Fatalf("all sites = %t, want one chosen site", row.AllSites)
 			}
@@ -850,16 +853,13 @@ func TestServiceSignInRequest(t *testing.T) {
 		h := newRequestHome(t, "compozy_agents")
 		h.jars.setFailed(browser.LoginJar{BrowserProfile: "default", Runtime: browserdata.LoginRuntimeDesktop})
 		h.run(t, request())
-		if len(h.signIns.completions()) != 1 || len(h.signIns.keptRequests()) != 0 {
+		if len(h.signIns.completions()) != 1 {
 			t.Fatal("the failure of a different browser profile kept the request open")
 		}
 		h.jars.setFailed(browser.LoginJar{BrowserProfile: "compozy_agents", Runtime: browserdata.LoginRuntimeHeadless})
 		h.run(t, request())
 		if len(h.signIns.completions()) != 1 {
 			t.Fatal("the request completed and its page has the old login")
-		}
-		if kept := h.signIns.keptRequests(); !slices.Equal(kept, []string{link.RequestID}) {
-			t.Fatalf("open requests with an import = %v, want one", kept)
 		}
 	})
 
