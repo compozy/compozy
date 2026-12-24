@@ -29,7 +29,7 @@ func Assemble(snapshot *Snapshot) Case {
 	outcomes := setCaseOutcomes(&c, stated, currentPeriod)
 	current := slices.DeleteFunc(
 		slices.Clone(attempts),
-		func(a *AttemptRecord) bool { return attemptPeriods[a.ID] != currentPeriod.Index },
+		func(a AttemptRecord) bool { return attemptPeriods[a.ID] != currentPeriod.Index },
 	)
 	end, pathKind := pathEnd(current, outcomes)
 	c.PathKind = pathKind
