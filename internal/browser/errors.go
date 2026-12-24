@@ -90,6 +90,7 @@ func HTTPStatus(code ErrorCode) int {
 		ErrorCodeLoginImportNeedsApp,
 		ErrorCodeLoginImportBusy,
 		ErrorCodeLoginImportPromptRequired,
+		ErrorCodeLoginRemovalPending,
 		ErrorCodeDesktopUnavailable:
 		return 409
 	case ErrorCodeEngineInstalling:

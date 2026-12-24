@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -183,8 +184,20 @@ func (s *runtimeState) removeLogins(
 			(!j.protected || records[site.Site] == nil)
 	})
 	if len(remove) > 0 {
-		if err := jar.MergeCookies(ctx, nil, remove); err != nil {
+		// The browser can refuse the deletion, and the operator can retry only a removal that the rows name.
+		if err := s.moveLogins(ctx, l, j, func(site browserdata.LoginSite) []loginEvent {
+			if site.Status == browserdata.LoginSiteRemoving || !slices.Contains(remove, site.Site) {
+				return nil
+			}
+			return []loginEvent{loginUnsupported}
+		}); err != nil {
 			return err
+		}
+		if err := jar.MergeCookies(ctx, nil, remove); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			return loginRemovalPending(err)
 		}
 	}
 	changed := make(map[string][]loginEvent, len(remove))
@@ -199,6 +212,17 @@ func (s *runtimeState) removeLogins(
 		delete(j.held, site)
 	}
 	return s.moveLogins(ctx, l, j, func(site browserdata.LoginSite) []loginEvent { return changed[site.Site] })
+}
+
+// loginRemovalPending answers the operator and agents, because both can open a page. Settings reaches the browser
+// only through an open page, so the first page of a browser profile is its own retry.
+func loginRemovalPending(cause error) error {
+	return fmt.Errorf("%w: %w", failure(
+		ErrorCodeLoginRemovalPending,
+		"The browser did not remove the imported logins, so its pages cannot open. "+
+			"The operator can open the page again, or try the removal again in Settings > Browser. "+
+			"If you are an agent, ask the operator.",
+	), cause)
 }
 
 // moveLogins runs events of the status table for sites of this jar in one transaction.

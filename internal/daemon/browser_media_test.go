@@ -81,6 +81,7 @@ func TestBrowserMediaAttachments(t *testing.T) {
 			{browser.ErrorCodeTabLimitReached, "execute", true, false, false},
 			{browser.ErrorCodeNoFileChooser, "execute", true, false, false},
 			{browser.ErrorCodeProfileRuntimeConflict, "execute", true, false, false},
+			{browser.ErrorCodeLoginRemovalPending, "execute", true, false, false},
 			{browser.ErrorCodeSecretOriginMismatch, "execute", true, false, false},
 			{browser.ErrorCodeTimeout, "execute", true, true, false},
 			{browser.ErrorCodeTimeout, "execute", false, false, true},

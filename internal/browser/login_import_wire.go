@@ -11,6 +11,7 @@ const (
 	ErrorCodeLoginImportUnprotected    ErrorCode = "browser_login_import_unprotected"
 	ErrorCodeLoginImportCustomBrowser  ErrorCode = "browser_login_import_custom_browser"
 	ErrorCodeLoginImportPromptRequired ErrorCode = "browser_login_import_prompt_required"
+	ErrorCodeLoginRemovalPending       ErrorCode = "browser_login_removal_pending"
 	ErrorCodeImportFileAccess          ErrorCode = "browser_import_file_access"
 	ErrorCodeImportFormatUnknown       ErrorCode = "browser_import_format_unknown"
 	ErrorCodeImportEmpty               ErrorCode = "browser_import_empty"

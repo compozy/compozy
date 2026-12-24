@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1733,6 +1734,40 @@ func TestImportedLogins(t *testing.T) {
 		}
 		l.require("repeat", profileDefault, jarDesktop, alphaSite, jarState{})
 		l.require("repeat", profileDefault, jarDesktop, betaSite, jarState{login: ownOne})
+	})
+	t.Run("Should keep a page closed while its browser refuses a removal", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			runtime LoginRuntime
+			remove  func(*loginLab)
+			done    jarState
+		}{
+			{jarDesktop, func(l *loginLab) { l.apply(LoginChange{RemoveAll: true}) }, jarState{}},
+			// Nobody removed this login. The browser lost its protection and cannot keep it.
+			{jarHeadless, func(l *loginLab) { l.expose(jarHeadless, true) }, jarState{status: siteWaiting}},
+		} {
+			l := newLoginLab(t)
+			tab := l.open(profileDefault, tc.runtime)
+			l.importAll(profileDefault, chromeLogin(alphaSite, chromeOne))
+			l.close(tab)
+			tc.remove(l)
+			jar := l.jar(profileDefault, tc.runtime)
+			jar.refuse(0)
+			_, err := l.m.Open(l.ctx, l.actor, OpenRequest{
+				BrowserProfile: profileDefault, Runtime: RuntimeKind(tc.runtime),
+			})
+			requireCode(t, err, ErrorCodeLoginRemovalPending)
+			if strings.Contains(err.Error(), alphaSite) {
+				t.Error("The error names a site.")
+			}
+			if page := l.pages[len(l.pages)-1]; page.loadedLogins() != nil {
+				t.Error("The page sent a request.")
+			}
+			l.require("refusal", profileDefault, tc.runtime, alphaSite, jarState{siteRemoving, chromeOne})
+			jar.refuse(-1)
+			l.requireLoaded("next open", l.open(profileDefault, tc.runtime), map[string]string{})
+			l.require("next open", profileDefault, tc.runtime, alphaSite, tc.done)
+		}
 	})
 	t.Run("Should give a new page the changes that came while the last page was closing", func(t *testing.T) {
 		t.Parallel()

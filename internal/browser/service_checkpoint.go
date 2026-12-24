@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"slices"
 	"time"
@@ -27,6 +28,10 @@ func (s *runtimeState) joinJar(ctx context.Context, l *ProfileLease, tab pageKey
 		err = s.prepareJar(ctx, l, page)
 	} else if j.retry {
 		err = s.repairJar(ctx, l, page, j)
+	}
+	if errors.Is(err, &Error{Code: ErrorCodeLoginRemovalPending}) {
+		// The caller gets only the code.
+		slog.WarnContext(ctx, "A page cannot open, because its browser kept removed logins.", "error", err)
 	}
 	if err != nil {
 		return err
