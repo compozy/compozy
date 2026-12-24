@@ -90,6 +90,44 @@ func attach(t *testing.T, r *Relay, s *testSocket) *Driver {
 
 func TestRelay(t *testing.T) {
 	t.Parallel()
+	t.Run("Should wait for the guest debugger before the cookie export", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r, s := connect(t, &Hub{})
+			d := attach(t, r, s)
+			event := Envelope{Type: "devtools", TabID: "tab", DriverGen: 1, Open: new(true)}
+			must(t, send(t, r, &event))
+			if err := d.CloseDevTools(t.Context()); err == nil || len(s.frames) != 0 {
+				t.Fatal("The old app received close_devtools")
+			}
+			r.callbacks.Capabilities = []string{CapabilityPageDialogs}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			if err := d.CloseDevTools(ctx); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatal(err)
+			}
+			if e := <-s.frames; e.Type != "close_devtools" || e.TabID != "tab" || e.DriverGen != 1 {
+				t.Fatal(e)
+			}
+			done := make(chan error, 1)
+			go func() { done <- d.CloseDevTools(t.Context()) }()
+			<-s.frames
+			must(t, send(t, r, &event))
+			synctest.Wait()
+			select {
+			case err := <-done:
+				t.Fatalf("The wait ended while DevTools was open: %v", err)
+			default:
+			}
+			event.Open = new(false)
+			must(t, send(t, r, &event))
+			must(t, <-done)
+			must(t, d.CloseDevTools(t.Context()))
+			if len(s.frames) != 0 {
+				t.Fatal("The app received another request after the debugger returned")
+			}
+		})
+	})
 	t.Run("Should await the matching native close only with page dialogs", func(t *testing.T) {
 		t.Parallel()
 		r, s := connect(t, &Hub{})

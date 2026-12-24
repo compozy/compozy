@@ -2,6 +2,8 @@ package browser
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"time"
 )
 
@@ -9,6 +11,7 @@ const pageCloseTimeout = 2 * time.Second
 
 type closeGuest interface {
 	Supports(string) bool
+	CloseDevTools(context.Context) error
 	RequestPageClose(context.Context, chan<- struct{}) error
 	CancelPageClose()
 	PageClosed() bool
@@ -44,7 +47,29 @@ func (m *Manager) recoverCloseLocked(ctx context.Context, t *liveTab) {
 	t.ready = true
 }
 
-// The page can disappear as soon as the app receives close_page. Save its state first.
+// The app can destroy the guest as soon as it receives close_page.
+func (t *liveTab) saveBeforePageClose(ctx context.Context, guest closeGuest) error {
+	wait, cancel := context.WithTimeout(ctx, pageCloseTimeout)
+	defer cancel()
+	if err := guest.CloseDevTools(wait); err != nil {
+		if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+			return err
+		}
+		slog.WarnContext(
+			ctx,
+			"The debugger did not return in time. The browser will close the page without saving its latest cookies.",
+			fieldTabID,
+			t.id,
+		)
+		return nil
+	}
+	t.saveScroll(ctx)
+	if err := t.manager.persist(ctx, t, saveDisplay); err != nil {
+		return err
+	}
+	return t.manager.saveRuntime(ctx, t, time.Time{})
+}
+
 func (m *Manager) requestCloseLocked(
 	ctx context.Context, a Actor, target *closeTarget, guest closeGuest,
 ) (CloseResult, error) {
@@ -57,15 +82,8 @@ func (m *Manager) requestCloseLocked(
 		m.mu.Unlock()
 	}()
 	out := CloseResult{TabID: t.id}
-	// DevTools owns the debugger. The app can still close the page without CDP.
-	if !target.view.Control.DevTools {
-		t.saveScroll(ctx)
-		if err := m.persist(ctx, t, saveDisplay); err != nil {
-			return out, err
-		}
-		if err := m.saveRuntime(ctx, t, time.Time{}); err != nil {
-			return out, err
-		}
+	if err := t.saveBeforePageClose(ctx, guest); err != nil {
+		return out, err
 	}
 	intent := &pageClose{actor: a, guest: guest, prompt: make(chan struct{}), closed: make(chan struct{})}
 	if err := m.lockIndexed(ctx, a); err != nil {

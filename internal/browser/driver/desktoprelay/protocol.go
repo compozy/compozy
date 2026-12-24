@@ -326,9 +326,13 @@ func (d *Driver) handleLocked(e *Envelope) error {
 		if e.Open == nil {
 			return denied()
 		}
-		d.devtools = *e.Open
-		if d.devtools {
+		if *e.Open {
+			if d.devtools == nil {
+				d.devtools = make(chan struct{})
+			}
 			d.abortLocked(reject(browser.ErrorCodeDevToolsOpen), false)
+		} else {
+			d.endDevToolsLocked()
 		}
 	case envelopeFenceDrained:
 		if d.fence == nil || d.epoch != e.Epoch {

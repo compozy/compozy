@@ -37,7 +37,8 @@ type Driver struct {
 	binding                          TabBinding
 	guest                            int64
 	generation, epoch, inputSeq, seq uint64
-	detached, devtools, agentActive  bool
+	detached, agentActive            bool
+	devtools                         chan struct{}
 	droppedTelemetry                 uint64
 	fence                            *drain
 	requests                         map[string]*request
@@ -93,6 +94,7 @@ func (d *Driver) invalidateLocked() {
 		return
 	}
 	d.detached = true
+	d.endDevToolsLocked()
 	d.generation++
 	delete(d.relay.drivers, d.binding.key())
 	d.abortLocked(lost(), false)
@@ -215,7 +217,7 @@ func (d *Driver) call(ctx context.Context, frame *Envelope, params, result any) 
 		r.mu.Unlock()
 		return lost()
 	}
-	if d.devtools {
+	if d.devtools != nil {
 		r.mu.Unlock()
 		return reject(browser.ErrorCodeDevToolsOpen)
 	}
