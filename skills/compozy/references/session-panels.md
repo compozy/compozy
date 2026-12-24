@@ -122,7 +122,7 @@ ignore the value and draw the same blocks, so each block keeps its visible text.
 
 The Web finds each block by its `role`, not by its title or position. A tab uses the team
 view only when it has all its required blocks. Without one of them, that tab uses the standard blocks.
-Each tab can also have a `text` block with the role `notice`. Without the required block, the tab shows only this text.
+Each tab can also have a `text` block with the role `notice`. Without the required block, the tab shows only this text. The first item of a series in the role `images` is the state before. Send it also when the window is partial.
 
 | Tab ID     | Required `role` (block type) | Optional `role`                                                                                                 |
 | ---------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------- |

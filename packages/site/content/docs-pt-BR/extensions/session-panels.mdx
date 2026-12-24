@@ -243,30 +243,30 @@ Use a apresentação de equipe em um painel que mostra várias sessões com um m
 
 Cada bloco tem um `role` que indica a finalidade dele. O host web encontra o bloco pelo `role`, não pelo título nem pela posição. Todos usam blocos básicos, então um host mais antigo exibe a mesma árvore com os blocos padrão. Mantenha o texto visível de cada bloco.
 
-| ID da aba  | `role`       | Bloco                    | Obrigatório | Campos que a visualização de equipe lê                                                                       |
-| ---------- | ------------ | ------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------ |
-| `overview` | `tasks`      | `progress`               | Sim         | `total`, `segments` com os IDs `finished`, `open` e `closed`                                                 |
-| `overview` | `team`       | `list`                   | Não         | Grupos: `id`, `kind`, `title`. Linhas: `id`, `status`, `group`, `headline`, `since`, `part`                  |
-| `overview` | `needs`      | `list`                   | Não         | Linhas: `id`, `code`, `cause`, `session_id`, `actions`                                                       |
-| `overview` | `tiles`      | `metric_grid`            | Não         | Métricas com os IDs `waiting`, `work_time`, `tokens` e `images`                                              |
-| `overview` | `run`        | `timeline`               | Não         | `lanes`, `spans`, `range`                                                                                    |
-| `overview` | `time_split` | `progress`               | Não         | `segments` com os IDs `work`, `waiting` e `idle`, em milissegundos                                           |
-| `overview` | `tokens`     | `list`                   | Não         | Linhas de uma execução finalizada: `id`, `title` (membro), `group`, `model`, `status`, `code`, `tokens`      |
-| `overview` | `waits`      | `graph`                  | Não         | `nodes`, `edges` com `from`, `to`, `since`, `ref`                                                            |
-| `overview` | `summary`    | `text`                   | Não         | `text`, `truncated`, `part`                                                                                  |
-| `overview` | `left`       | `list`                   | Não         | Linhas: `id`, `title`, `subtitle`, `handled`, `actions`                                                      |
-| `overview` | `images`     | `media_strip`, `compare` | Não         | Os campos do bloco                                                                                           |
-| `overview` | `kept`       | `list`                   | Não         | Linhas: `title` (membro), `subtitle` (motivo), `headline` (caminho)                                          |
-| `overview` | `limits`     | `form`                   | Não         | Os campos do bloco                                                                                           |
-| `activity` | `entries`    | `timeline`               | Sim         | `lanes`, `range`, `part`, `next`, `spans` para os turnos e `marks` para as mensagens                         |
-| `activity` | `pairs`      | `graph`                  | Não         | `nodes`, `edges` com `from`, `to`, `weight`, `part`                                                          |
-| `activity` | `tokens`     | `list`                   | Não         | Linhas: `id`, `title` (membro), `group`, `model`, `status`, `code`, `tokens`                                 |
-| `messages` | `feed`       | `feed`                   | Sim         | `id`, `window`, itens com `number`, `time`, `author`, `kind`, `to`, `reply_to`, `headline`, `receipts`       |
-| `messages` | `composer`   | `composer`               | Não         | Os campos do bloco                                                                                           |
-| `members`  | `team`       | `list`                   | Sim         | Os campos de `team` em `overview`, além de `subtitle`, `parent`, `waiting_for`, `cause`, `tokens`, `actions` |
-| `members`  | `run`        | `timeline`               | Não         | Como em `overview`                                                                                           |
-| `members`  | `waits`      | `graph`                  | Não         | Como em `overview`                                                                                           |
-| Toda aba   | `notice`     | `text`                   | Não         | `text`. Sem o bloco obrigatório, a aba mostra só este texto                                                  |
+| ID da aba  | `role`       | Bloco                    | Obrigatório | Campos que a visualização de equipe lê                                                                                 |
+| ---------- | ------------ | ------------------------ | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `overview` | `tasks`      | `progress`               | Sim         | `total`, `segments` com os IDs `finished`, `open` e `closed`                                                           |
+| `overview` | `team`       | `list`                   | Não         | Grupos: `id`, `kind`, `title`. Linhas: `id`, `status`, `group`, `headline`, `since`, `part`                            |
+| `overview` | `needs`      | `list`                   | Não         | Linhas: `id`, `code`, `cause`, `session_id`, `actions`                                                                 |
+| `overview` | `tiles`      | `metric_grid`            | Não         | Métricas com os IDs `waiting`, `work_time`, `tokens` e `images`                                                        |
+| `overview` | `run`        | `timeline`               | Não         | `lanes`, `spans`, `range`                                                                                              |
+| `overview` | `time_split` | `progress`               | Não         | `segments` com os IDs `work`, `waiting` e `idle`, em milissegundos                                                     |
+| `overview` | `tokens`     | `list`                   | Não         | Linhas de uma execução finalizada: `id`, `title` (membro), `group`, `model`, `status`, `code`, `tokens`                |
+| `overview` | `waits`      | `graph`                  | Não         | `nodes`, `edges` com `from`, `to`, `since`, `ref`                                                                      |
+| `overview` | `summary`    | `text`                   | Não         | `text`, `truncated`, `part`                                                                                            |
+| `overview` | `left`       | `list`                   | Não         | Linhas: `id`, `title`, `subtitle`, `handled`, `actions`                                                                |
+| `overview` | `images`     | `media_strip`, `compare` | Não         | Os campos do bloco. O primeiro item de uma série é o estado anterior. Envie esse item também quando a janela é parcial |
+| `overview` | `kept`       | `list`                   | Não         | Linhas: `title` (membro), `subtitle` (motivo), `headline` (caminho)                                                    |
+| `overview` | `limits`     | `form`                   | Não         | Os campos do bloco                                                                                                     |
+| `activity` | `entries`    | `timeline`               | Sim         | `lanes`, `range`, `part`, `next`, `spans` para os turnos e `marks` para as mensagens                                   |
+| `activity` | `pairs`      | `graph`                  | Não         | `nodes`, `edges` com `from`, `to`, `weight`, `part`                                                                    |
+| `activity` | `tokens`     | `list`                   | Não         | Linhas: `id`, `title` (membro), `group`, `model`, `status`, `code`, `tokens`                                           |
+| `messages` | `feed`       | `feed`                   | Sim         | `id`, `window`, itens com `number`, `time`, `author`, `kind`, `to`, `reply_to`, `headline`, `receipts`                 |
+| `messages` | `composer`   | `composer`               | Não         | Os campos do bloco                                                                                                     |
+| `members`  | `team`       | `list`                   | Sim         | Os campos de `team` em `overview`, além de `subtitle`, `parent`, `waiting_for`, `cause`, `tokens`, `actions`           |
+| `members`  | `run`        | `timeline`               | Não         | Como em `overview`                                                                                                     |
+| `members`  | `waits`      | `graph`                  | Não         | Como em `overview`                                                                                                     |
+| Toda aba   | `notice`     | `text`                   | Não         | `text`. Sem o bloco obrigatório, a aba mostra só este texto                                                            |
 
 O bloco `header` fornece o título, `state.code`, `started_at`, `ended_at`, `outcome`, `proof`, `links` e a frase de estado em `text`. A visualização de equipe também lê dois blocos opcionais em `header.blocks`:
 
