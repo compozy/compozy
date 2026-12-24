@@ -14,6 +14,7 @@ stream can use more network traffic. To return to that limit, run
 You can use a page as soon as it appears. Browser no longer covers it until every image loads:
 
 - **Slow pages.** After 10 seconds, the toolbar shows **Still loading** and **Stop**.
+- **New tab.** A new tab opens immediately and shows its address, also when the server is slow.
 - **New address.** An address that you enter during a load replaces the load.
 - **Control.** The toolbar now shows who has control, so the page does not move when control changes.
 - **Address field.** Enter opens a complete address or searches for your text. The field completes
@@ -74,6 +75,10 @@ console log with its position. A covered target names the element that covers it
 - **Agent actions while you type.** An action on a page of **This computer** can now fail with
   `browser_operator_typing`. If `retryable` is true, try again after the pause. If not, inspect the
   page first.
+- **Open a slow page.** `compozy browser open` and `compozy__browser_open` still wait for the page to
+  load. If the wait reaches 30 seconds, they now return the open tab with `loading: true`. Before,
+  they failed and removed the tab. The new `readiness` option sets the end of the wait, and `none`
+  returns the tab before the server answers. An older remote computer refuses this option.
 - **Console watches.** A `console_error` watch and the `browser.console_error` hook now also start for
   uncaught exceptions, rejected promises and browser errors. A watch can end earlier than before.
 - **Key names.** A `press` action with a key name that is not in the documentation still works in
