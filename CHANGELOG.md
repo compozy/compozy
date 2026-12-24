@@ -5,6 +5,72 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.17 - 2026-12-24
+
+### Bug Fixes
+
+- Build the documentation site without the Go toolchain (#2491)
+- Start the live demo without a provider sign-in (#2495)
+- Read the Android bridge sources as UTF-8 on EAS (#2496)
+- Show an end date for complimentary Pro in the phone app (#2502)
+- Open the card of a notification after Android ended the app (#2503)
+- Open the queue from a group of Android notifications (#2501)
+- Keep a busy browser page open and its links in the snapshot (#2507)
+- Stop retrying deleted-session windows every five seconds (#2512)
+- Render the browser control prototype without raw markup (#2534)
+- Answer clarification questions in User-scope sessions (#2403)
+- Repair the main checks that failed after the always-on placement change (#2541)
+- Keep the focus in repeated browser prompts and update the page after a sign-in pop-up (#2535)
+- Correct the browser defects from the manual QA walk (#2539)
+- Keep the images of an open swarm message and the cursors of a session trace
+- Correct the browser findings from the review and the QA walk (#2548)
+- Retry the saved scroll position of a browser tab after a failed attempt
+- Keep the keyboard focus on the line of a split beside a native page
+- Correct the seven open browser bugs from the QA walk (#2550)
+- Keep the failed page in the history when a new address opens
+- Open the phone app after a purchase and show the plans after a subscription ends (#2552)
+
+### Features
+
+- Make the integrated terminal usable beside agents (#2505)
+- Overhaul the Files app (#2504)
+- Sharpen the integrated browser and complete its navigation and dialogs (#2511)
+- Choose how always-on agents appear in the CompozyOS Session List (#2474)
+- Search every session by what was said in it (#2509)
+- Redesign the Swarm panel around the result, the open items and the run (#2510)
+- Import Chrome logins into the integrated browser (#2508)
+- Follow one alert through every agent that worked on it (#2506)
+
+### Performance Improvements
+
+- Check the bundled runtime once per desktop start (#2513)
+- Apply the live transcript once per paint on the phone (#2516)
+- Parse only the open block of a streaming reply on the phone (#2520)
+- Stop repainting live status text on every frame (#2522)
+- Highlight only the new text of a streaming code block (#2519)
+- Write drafts once per pause and render only changed board cards (#2514)
+- Halve the telemetry index that orders events by time (#2517)
+- Poll hosted tool lists less and stop their fallback bursts (#2526)
+- Start fewer Git processes for a changes summary (#2530)
+- Load only the payloads that a resume or side chat can carry (#2525)
+- Read Goal results and the newest usage without the full ledger (#2523)
+- Release an idle agent while its terminal keeps running (#2518)
+- Read message trail previews without tool output (#2515)
+- Keep composer text out of the thread root (#2524)
+- Label event pages from part headers and send transcripts without a copy (#2529)
+- Store tool output once per session database (#2521)
+- Shrink old session databases in the background (#2527)
+
+### Refactoring
+
+- Split the metadata step of a committed browser page
+- Keep the browser login queries with the other browser queries
+
+### Testing
+
+- Run the push seal test before the synctest bubbles (#2494)
+- Give the certificate test page the stream hub of a real page
+
 ## 0.8.16 - 2026-12-23
 
 ### Bug Fixes
@@ -2377,6 +2443,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - _(repo)_ Many improvements
 - _(repo)_ Add cy prefix for skills and memory system
 
+[0.8.17]: https://github.com/compozy/compozy/compare/v0.8.16...v0.8.17
 [0.8.16]: https://github.com/compozy/compozy/compare/v0.8.15...v0.8.16
 [0.8.15]: https://github.com/compozy/compozy/compare/v0.8.14...v0.8.15
 [0.8.14]: https://github.com/compozy/compozy/compare/v0.8.13...v0.8.14
