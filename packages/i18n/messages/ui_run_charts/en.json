@@ -44,6 +44,7 @@
     "ui_run_charts_steps_label": "Steps",
     "ui_run_charts_step_name": "{label}, {length}",
     "ui_run_charts_step_name_failed": "{label}, failed, {length}",
+    "ui_run_charts_step_name_unknown": "{label}, no result recorded",
     "ui_run_charts_strip_span": "{label}, {start} to {end}",
     "ui_run_charts_strip_span_open": "{label}, since {start}",
     "ui_run_charts_curve_now": "Now"

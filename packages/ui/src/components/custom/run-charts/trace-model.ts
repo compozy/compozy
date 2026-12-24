@@ -398,6 +398,18 @@ export function traceCounts(rows: readonly TraceRow[]): TraceCounts {
   return counts;
 }
 
+/**
+ * What the rows know about their calls. `partial` has a turn whose calls are absent, so the rows
+ * cannot tell that no call failed.
+ */
+export function callCoverage(rows: readonly TraceRow[]): "complete" | "loading" | "partial" {
+  const turns = rows.flatMap(row => row.turns);
+  if (turns.some(turn => turn.details === "loading")) return "loading";
+  return turns.some(turn => turn.details === "unavailable" || turn.partial)
+    ? "partial"
+    : "complete";
+}
+
 export function countCalls(node: TraceNode): number {
   return node.children.reduce(
     (sum, child) => sum + (child.kind === "call" ? 1 : countCalls(child)),

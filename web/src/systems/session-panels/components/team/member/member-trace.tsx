@@ -69,7 +69,13 @@ function TraceContent({ run, member, nav, now, view }: MemberTraceProps) {
       renderActions={({ turnId }) =>
         turnId ? (
           <Button
-            onClick={() => nav.openActivity({ view: "trace", turn: turnId })}
+            onClick={() =>
+              nav.openActivity({
+                view: "trace",
+                turn: turnId,
+                turnFrom: row.turns.find(turn => turn.id === turnId)?.start,
+              })
+            }
             size="sm"
             type="button"
             variant="secondary"
@@ -98,7 +104,7 @@ export function MemberTrace(props: MemberTraceProps) {
           view.hasOlder ? (
             <Button
               disabled={view.loadingOlder}
-              onClick={view.loadOlder}
+              onClick={() => view.loadOlder()}
               size="sm"
               type="button"
               variant="quiet"

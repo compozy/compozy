@@ -17,6 +17,12 @@ const CITATION_LEAD = 10;
 /** The page around a message has no filter. */
 const ALL_MESSAGES: ConversationFilter = { ...DEFAULT_FILTER, view: "all" };
 
+export interface ConversationTarget {
+  number: number;
+  /** The first message of the page that the program must send. Absent before the request. */
+  from?: number;
+}
+
 export interface ConversationState {
   filter: ConversationFilter;
   searching: boolean;
@@ -24,8 +30,8 @@ export interface ConversationState {
   opened: number | null;
   /** Its content, for a message that is in no loaded page, such as a note of a closed row. */
   held: TeamMessage | null;
-  /** The message that the list must show. `asked` is true after the program got the request. */
-  target: { number: number; asked: boolean } | null;
+  /** The message that the list must show. */
+  target: ConversationTarget | null;
   /** The message that flashes one time. */
   marked: number | null;
   /** The first messages of the open note rows. */
@@ -55,8 +61,8 @@ type ConversationEvents = {
   messageRequested: { number: number };
   /** Shows a message in the list. */
   jumped: { number: number };
-  /** The message of the jump is not in the list, so the program must send its page. */
-  targetMissing: NoPayload;
+  /** The message of the jump is not in the list. The payload is the page that the list has. */
+  targetMissing: { first: number; last: number; newer: boolean };
   targetReached: NoPayload;
   markEnded: NoPayload;
   notesToggled: { first: number };
@@ -105,6 +111,26 @@ function filtered(
   return { ...state, filter, target: null, marked: null, unfolded: [], epoch: state.epoch + 1 };
 }
 
+/** The program answers with all messages from this one, without a filter, until its page is full. */
+function pageAsked(
+  state: ConversationState,
+  target: ConversationTarget,
+  from: number,
+  enqueue: Enqueue
+): ConversationState {
+  enqueue.emit.sent({
+    handler: FEED_EVENT.range,
+    payload: { first: from, last: from + FEED_RANGE_PAGE - 1, citation: true },
+  });
+  return {
+    ...state,
+    filter: ALL_MESSAGES,
+    searching: false,
+    unfolded: [],
+    target: { ...target, from },
+  };
+}
+
 /** The view state of one Conversation tab. The program keeps the messages and applies the filter. */
 export const teamConversationLogic = createStoreLogic<
   ConversationState,
@@ -141,30 +167,25 @@ export const teamConversationLogic = createStoreLogic<
       unfolded: [],
       opened: number,
       held: null,
-      target: { number, asked: true },
+      target: { number, from: number },
       marked: number,
     }),
     jumped: (state, { number }) => ({
       ...state,
-      target: { number, asked: false },
+      target: { number },
       marked: number,
     }),
-    targetMissing: (state, _event, enqueue) => {
+    targetMissing: (state, { first, last, newer }, enqueue) => {
       const { target } = state;
-      if (!target || target.asked) return undefined;
-      const first = Math.max(1, target.number - CITATION_LEAD);
-      enqueue.emit.sent({
-        handler: FEED_EVENT.range,
-        payload: { first, last: first + FEED_RANGE_PAGE - 1, citation: true },
-      });
-      // The program answers with all messages around it, without a filter.
-      return {
-        ...state,
-        filter: ALL_MESSAGES,
-        searching: false,
-        unfolded: [],
-        target: { ...target, asked: true },
-      };
+      if (!target) return undefined;
+      const { number, from } = target;
+      if (from === undefined) {
+        return pageAsked(state, target, Math.max(1, number - CITATION_LEAD), enqueue);
+      }
+      // The page did not come yet, or the swarm has no message with this number.
+      if (first !== from || last >= number || !newer) return undefined;
+      // Long messages fill a page before the target, so the target then starts its own page.
+      return pageAsked(state, target, number, enqueue);
     },
     targetReached: state => (state.target === null ? undefined : { ...state, target: null }),
     markEnded: state => (state.marked === null ? undefined : { ...state, marked: null }),

@@ -148,6 +148,7 @@ export function toTeamActivity(tab: PanelTab): TeamActivity | undefined {
     pairsPart: pairs?.part,
     pairsNext: pairs?.next,
     tokens: (tokens?.groups ?? []).flatMap(group => (group.rows ?? []).map(toTokenRow)),
+    tokensCut: tokens?.truncated || undefined,
   };
 }
 

@@ -3,8 +3,6 @@
  * rest of a long text, older pages. A request is an event, and its answer is in a later tree. The
  * tree has one place for a member (`detail`) and one for a text or a page (`part`).
  */
-import type { EnqueueObject } from "@xstate/store";
-
 import type { PanelPart } from "../../types";
 import type { TeamPartKind } from "./part-types";
 
@@ -42,12 +40,16 @@ export interface PartsState {
   active: Partial<Record<PartSlot, PartRequest>>;
   /** What the tree has now. */
   shown: Partial<Record<PartSlot, PanelPart>>;
+  /** It stays until the program has the close, or until another member opens. */
+  release?: PartRelease;
   lastId: number;
 }
 
-/** No view shows this member any more. The program must stop its refresh. */
-export interface PartReleased {
-  type: "released";
+/**
+ * No view shows this member any more. While the program holds a member, it sends the content of no
+ * tab. The identity of the object names one close.
+ */
+export interface PartRelease {
   ref: string;
 }
 
@@ -152,6 +154,10 @@ function received(state: PartsState, slot: PartSlot, part: PanelPart): PartsStat
   return next;
 }
 
+function opensMember(state: PartsState): boolean {
+  return Object.values(state.entries).some(entry => entry.kind === "member" && entry.users > 0);
+}
+
 /** A tree without the open member ended its refresh, so the member asks again. */
 function withLiveMember(state: PartsState): PartsState {
   for (const [key, entry] of Object.entries(state.entries)) {
@@ -182,7 +188,8 @@ export const teamPartsTransitions = {
       entries[key] = complete ? entry : { ...entry, status: "loading" };
       if (!complete) queue.push(key);
     }
-    return dispatched({ ...NO_PARTS, view, entries, queue, lastId: state.lastId });
+    const { release, lastId } = state;
+    return dispatched({ ...NO_PARTS, view, entries, queue, release, lastId });
   },
 
   opened: (
@@ -203,7 +210,9 @@ export const teamPartsTransitions = {
       pages: [],
       wanted: first,
     };
-    const open = withEntry(state, key, entry);
+    // The new member takes the place of the one that waits for its close.
+    const release = kind === "member" ? undefined : state.release;
+    const open = withEntry({ ...state, release }, key, entry);
     const shown = state.shown[slotOf(kind)];
     // The program can still show this answer. The same request then changes nothing in the tree.
     if (shown && !shown.error && matches(entry, shown)) {
@@ -212,18 +221,29 @@ export const teamPartsTransitions = {
     return requested(open, key, first);
   },
 
-  closed: (
-    state: PartsState,
-    { key }: { key: string },
-    enqueue: EnqueueObject<PartsState, PartReleased>
-  ): PartsState | undefined => {
+  closed: (state: PartsState, { key }: { key: string }): PartsState | undefined => {
     const entry = state.entries[key];
     if (!entry) return undefined;
     if (entry.users > 1) return withEntry(state, key, { ...entry, users: entry.users - 1 });
     if (keepsContent(entry)) return withEntry(state, key, { ...entry, users: 0 });
     const { [key]: _closed, ...entries } = state.entries;
-    if (entry.kind === "member") enqueue.emit.released({ ref: entry.ref });
-    return dispatched({ ...withoutRequest(state, key), entries });
+    const next = dispatched({ ...withoutRequest(state, key), entries });
+    return entry.kind === "member" && !opensMember(next)
+      ? { ...next, release: { ref: entry.ref } }
+      : next;
+  },
+
+  /** The program has the close. It can still hold an earlier member, when the last one never came. */
+  releaseAdmitted: (
+    state: PartsState,
+    { release }: { release: PartRelease }
+  ): PartsState | undefined => {
+    if (state.release !== release) return undefined;
+    const held = state.shown.detail?.ref;
+    return {
+      ...state,
+      release: held !== undefined && held !== release.ref ? { ref: held } : undefined,
+    };
   },
 
   /** A new tree. An object that did not change is no new answer. */

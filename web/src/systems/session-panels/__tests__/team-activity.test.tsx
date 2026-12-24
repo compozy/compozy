@@ -8,10 +8,18 @@ import { MotionConfig } from "motion/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ActivityTab } from "../components/team/activity/activity-tab";
+import { ActivityView } from "../components/team/activity/activity-view";
 import { TeamPartsContext } from "../contexts/team-parts-context";
 import { useTeamNow } from "../hooks/use-team-now";
 import { formatTeamClock } from "../lib/team-run/format";
-import type { TeamActivity, TeamMark, TeamRun, TeamSpan } from "../lib/team-run/types";
+import type {
+  ActivityTarget,
+  TeamActivity,
+  TeamMark,
+  TeamRun,
+  TeamSpan,
+} from "../lib/team-run/types";
+import { activityScene, NO_MORE_PAIRS, type ActivitySetup } from "../mocks/team-run/activity-scene";
 import { FIXTURE_NAV } from "../mocks/team-run/host";
 import { MINUTE } from "../mocks/team-run/members";
 import { WORKING_RUN } from "../mocks/team-run/runs";
@@ -120,12 +128,19 @@ function page(cursor: number, size: number, talk: ReadonlyMap<number, string>): 
 interface TabOptions {
   reducedMotion?: boolean;
   members?: TeamRun["members"];
+  state?: TeamRun["state"];
+  focus?: ActivityTarget;
 }
 
 function renderTab(
   activity: TeamActivity,
   minutes: number,
-  { reducedMotion = false, members = WORKING_RUN.members }: TabOptions = {}
+  {
+    reducedMotion = false,
+    members = WORKING_RUN.members,
+    state = WORKING_RUN.state,
+    focus = { view: "map" },
+  }: TabOptions = {}
 ) {
   const parts = teamPartsLogic.createStore(undefined);
   parts.trigger.connected({ view: "view-1" });
@@ -133,10 +148,10 @@ function renderTab(
     <MotionConfig reducedMotion={reducedMotion ? "always" : "never"}>
       <TeamPartsContext value={parts}>
         <ActivityTab
-          focus={{ tab: "activity", view: "map", key: 1 }}
+          focus={{ ...focus, tab: "activity", key: 1 }}
           nav={FIXTURE_NAV}
           now={timeOf(now)}
-          run={{ ...WORKING_RUN, members, activity: next }}
+          run={{ ...WORKING_RUN, members, state, activity: next }}
         />
       </TeamPartsContext>
     </MotionConfig>
@@ -182,6 +197,21 @@ function expectTalk(sent: number, answered: number) {
   expect(
     within(screen.getByRole("region", { name: "Messages in order" })).getAllByText(/^Talk /)
   ).toHaveLength(total);
+}
+
+/** The charts with the calls of each lane, as the readers of the traces left them. */
+function renderScene(run: TeamRun, setup: ActivitySetup) {
+  const scene = activityScene(run, setup);
+  render(
+    <TeamPartsContext value={teamPartsLogic.createStore(undefined)}>
+      <ActivityView
+        {...scene}
+        morePairs={NO_MORE_PAIRS}
+        nav={FIXTURE_NAV}
+        now={scene.activity.timeline.to}
+      />
+    </TeamPartsContext>
+  );
 }
 
 describe("one clock over the loaded entries [UT-058]", () => {
@@ -416,6 +446,38 @@ describe("held moment [UT-042]", () => {
   });
 });
 
+describe("a turn that another surface asks for [UT-058]", () => {
+  const talk = new Map<number, string>();
+  const turnAt = (minute: number): TabOptions => ({
+    focus: { view: "timeline", turn: `turn:${minute}`, turnFrom: timeOf(minute) },
+  });
+
+  it("Should load the older pages until the turn is here, and select it", () => {
+    const tab = renderTab(frame(600, 1_100, talk), 1_100, turnAt(200));
+    expect(screen.queryByTestId("team-turn")).not.toBeInTheDocument();
+    expect(tab.wanted()).toBe("600");
+
+    tab.answer(page(600, 250, talk));
+    expect(tab.wanted()).toBe("350");
+    tab.answer(page(350, 250, talk));
+
+    expect(
+      within(screen.getByTestId("team-turn")).getByRole("heading", { name: "turn:200" })
+    ).toBeVisible();
+    expect(tab.wanted()).toBeUndefined();
+  });
+
+  it("Should tell that the turn is too old when no older page can come", () => {
+    const tab = renderTab({ ...frame(200, 260, talk), part: undefined }, 260, turnAt(100));
+
+    expect(tab.wanted()).toBeUndefined();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The selected turn is older than the part of the run that Activity can show."
+    );
+    expect(screen.queryByTestId("team-turn")).not.toBeInTheDocument();
+  });
+});
+
 describe("replay clock [UT-042]", () => {
   // The run plays in 48 seconds, so one second of the replay is ten minutes of this run.
   const LENGTH = 480;
@@ -512,6 +574,32 @@ describe("replay clock [UT-042]", () => {
     expect(time()).toBe(formatTeamClock(timeOf(20), "en"));
   });
 
+  it("Should count the tokens of a member that works at the held moment as work in progress", () => {
+    const span = { member: FIRST, kind: "work", model: "model-a" } as const;
+    const activity: TeamActivity = {
+      ...frame(0, 0, new Map()),
+      timeline: {
+        from: START,
+        to: timeOf(LENGTH),
+        lanes: LANES,
+        spans: [
+          { ...span, id: "turn-1", from: START, to: timeOf(100), tokens: 700 },
+          { ...span, id: "turn-2", from: timeOf(200), to: timeOf(LENGTH), tokens: 300 },
+        ],
+        marks: [],
+      },
+      tokens: [{ member: FIRST, model: "model-a", state: "ready", tokens: 1_000 }],
+    };
+    renderTab(activity, LENGTH, { reducedMotion: true, state: "finished" });
+    show("Tokens");
+    expect(screen.getByRole("button", { name: /^Finished work, / })).toBeInTheDocument();
+
+    play();
+    wait(30_000);
+    expect(screen.getByRole("button", { name: /^In progress, 700 tokens/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Finished work, / })).toBeNull();
+  });
+
   /** Elements that change when the clock moves and no turn starts or ends. */
   function changedByOneStep(view: string, chart: string, members: number): number {
     // One step is 15 seconds of this run, so the texts keep their minute.
@@ -571,4 +659,20 @@ describe("replay clock [UT-042]", () => {
       expect(changedByOneStep(view, chart, 12)).toBe(few);
     }
   );
+});
+
+describe("calls at a held moment [UT-042]", () => {
+  // The turn works from minute 58 to minute 131, and one of its commands has no result.
+  it.each([
+    { when: "running before the end of its turn", minute: 130, unknown: 0 },
+    { when: "without a result after the end of its turn", minute: 135, unknown: 1 },
+  ])("Should show a call that has no result as $when", ({ minute, unknown }) => {
+    renderScene(WORKING_RUN, { calls: "no-result", turn: "s1-stream:0", minute });
+
+    const turn = within(screen.getByTestId("team-turn"));
+    expect(turn.queryAllByRole("button", { name: /, No result recorded$/ })).toHaveLength(unknown);
+    const running = turn.queryAllByRole("button", { name: /, Running, / });
+    if (unknown > 0) expect(running).toHaveLength(0);
+    else expect(running.length).toBeGreaterThan(0);
+  });
 });

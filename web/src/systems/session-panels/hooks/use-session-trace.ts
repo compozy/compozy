@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useProfileReadScopeParams } from "@/systems/profiles";
@@ -23,11 +24,21 @@ export interface SessionTraceView {
   loading: boolean;
   /** The caller cannot read this session, or it does not exist. */
   unavailable: boolean;
+  /** The newest read failed. An older page that failed does not count. */
   error: boolean;
   hasOlder: boolean;
   loadingOlder: boolean;
-  loadOlder: () => void;
+  /** The request whose older page failed. The loaded turns and the cursor stay. */
+  failedRequest: number | undefined;
+  /** Reads the next older page. The number names the request, so a caller can tell a new one. */
+  loadOlder: (request?: number) => void;
   refresh: () => void;
+}
+
+interface OlderPage {
+  key: string;
+  request: number;
+  signal: AbortSignal;
 }
 
 function unavailable(error: unknown) {
@@ -51,10 +62,18 @@ export function useSessionTrace(
   const query = useQuery(options);
   const key = JSON.stringify(options.queryKey);
   const older = useMutation({
-    mutationFn: (_key: string) => loadOlderSessionTrace(client, session, scope, range),
+    mutationFn: ({ signal }: OlderPage) =>
+      loadOlderSessionTrace(client, session, scope, range, signal),
   });
+  const reader = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    reader.current = controller;
+    // The older page of a closed reader, or of another session or range, has no use any more.
+    return () => controller.abort();
+  }, [key]);
   // A page that loads for another session or range says nothing about this one.
-  const current = older.variables === key;
+  const current = older.variables?.key === key;
   const admitted = memberReadAdmitted(session, scope);
   const gone = !admitted || unavailable(query.error) || (current && unavailable(older.error));
   const trace = gone ? undefined : query.data?.trace;
@@ -64,11 +83,13 @@ export function useSessionTrace(
     trace,
     loading: !gone && query.isLoading,
     unavailable: gone,
-    error: query.isError || (current && older.isError),
+    error: query.isError,
     hasOlder: Boolean(trace?.nextBefore),
     loadingOlder,
-    loadOlder: () => {
-      if (!loadingOlder && trace?.nextBefore) older.mutate(key);
+    failedRequest: current && older.isError ? older.variables.request : undefined,
+    loadOlder: (request = 0) => {
+      const signal = reader.current?.signal;
+      if (!loadingOlder && trace?.nextBefore && signal) older.mutate({ key, request, signal });
     },
     refresh: () => {
       if (admitted) void query.refetch();

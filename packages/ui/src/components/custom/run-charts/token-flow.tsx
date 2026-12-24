@@ -35,6 +35,8 @@ export interface TokenFlowProps {
   /** What the tokens paid for, for example finished and open work. */
   outcomes: readonly TokenFlowNode[];
   entries: readonly TokenFlowEntry[];
+  /** The run has more entries than these, so the total is only their sum. */
+  incomplete?: boolean;
   /** Light runs along the bands while the run is live. */
   live?: boolean;
   /** Smallest height that the cards can use, in pixels. */
@@ -45,7 +47,15 @@ export interface TokenFlowProps {
 /** Used until the first measurement. */
 const FALLBACK_W = 640;
 
-function TokenFlowHead({ title, graph }: { title: string; graph: FlowGraph }) {
+function TokenFlowHead({
+  title,
+  graph,
+  incomplete,
+}: {
+  title: string;
+  graph: FlowGraph;
+  incomplete: boolean;
+}) {
   const locale = useLocale();
   const { total, missing } = graph;
   return (
@@ -64,7 +74,7 @@ function TokenFlowHead({ title, graph }: { title: string; graph: FlowGraph }) {
           {total === 1
             ? m.ui_run_charts_tokens_unit_one({}, { locale })
             : m.ui_run_charts_tokens_unit_many({}, { locale })}
-          {missing.length > 0 ? (
+          {incomplete || missing.length > 0 ? (
             <span className="ml-1.5 rounded-xs bg-attn-tint px-1.5 py-0.5 text-micro font-medium text-attn">
               {m.ui_run_charts_tokens_incomplete({}, { locale })}
             </span>
@@ -90,6 +100,7 @@ export function TokenFlow({
   models,
   outcomes,
   entries,
+  incomplete = false,
   live = false,
   height = 320,
   className,
@@ -115,7 +126,7 @@ export function TokenFlow({
       className={cn("flex min-w-0 flex-col gap-3 py-2", className)}
       data-slot="token-flow"
     >
-      <TokenFlowHead graph={graph} title={title} />
+      <TokenFlowHead graph={graph} incomplete={incomplete} title={title} />
       {layout ? (
         <div className="min-w-0" ref={measureRef}>
           <div
