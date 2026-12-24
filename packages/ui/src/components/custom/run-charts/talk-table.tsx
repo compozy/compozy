@@ -45,7 +45,7 @@ export function TalkTable({
   }
   return (
     <div
-      className={cn("min-w-0 overflow-x-auto rounded-lg bg-card shadow-card", className)}
+      className={cn("min-w-0 overflow-x-auto rounded-lg bg-card pb-2 shadow-card", className)}
       data-slot="talk-table"
       {...props}
     >

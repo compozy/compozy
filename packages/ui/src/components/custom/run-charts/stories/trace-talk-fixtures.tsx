@@ -29,7 +29,6 @@ export function renderMark(id: string, size: number) {
         label={id}
         quietIdle
         size={Math.max(16, size)}
-        still
       />
     </span>
   );
@@ -307,7 +306,8 @@ export const LARGE_NODES: readonly TalkNode[] = Array.from({ length: 26 }, (_, i
   const color = `var(--color-group-${(index % 8) + 1})`;
   if (index === 0) return NODES[0]!;
   const state = index % 5 === 0 ? "working" : index % 7 === 0 ? "attention" : "done";
-  return talkNode(`helper-${index}`, color, state, state === "done" ? "Finished" : "Working");
+  const text = { working: "Working", attention: "Needs you", done: "Finished" }[state];
+  return talkNode(`helper-${index}`, color, state, text);
 });
 
 export const LARGE_MESSAGES: readonly TalkMessage[] = LARGE_NODES.flatMap((node, first) =>

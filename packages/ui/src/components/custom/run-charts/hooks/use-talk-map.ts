@@ -23,6 +23,8 @@ import type { TalkNode, TalkPair } from "../talk-types";
 
 /** Width before the first measurement, so the first render has a real map. */
 const FALLBACK_WIDTH = 640;
+/** With fewer messages than this on the busiest link, no link gets the full width. */
+const FULL_WEIGHT = 4;
 
 const DIRECTION: Record<string, MapDirection> = {
   ArrowUp: "up",
@@ -63,9 +65,10 @@ export function useTalkMap({
 
   const all = pairsAt({ messages, pairs, now });
   const drawn = drawnPairs(all, nodes, MAX_MAP_PAIRS);
+  // Places come from all pairs, so a node keeps its place while the clock moves.
   const layout = layoutMap(
     nodes,
-    drawn,
+    drawnPairs(pairsAt({ messages, pairs, now: Infinity }), nodes, MAX_MAP_PAIRS),
     stage.width || FALLBACK_WIDTH,
     mapHeight(nodes.length, height)
   );
@@ -132,7 +135,7 @@ export function useTalkMap({
     routes,
     pairs: drawn,
     total: all.reduce((sum, pair) => sum + pairWeight(pair), 0),
-    most: Math.max(1, ...drawn.map(pairWeight)),
+    most: Math.max(FULL_WEIGHT, ...drawn.map(pairWeight)),
     centerId: (nodes.find(node => node.center) ?? nodes[0])?.id,
     fresh: freshMessages(messages, now, freshMs).flatMap(message =>
       [...new Set(message.to)].flatMap(to => {

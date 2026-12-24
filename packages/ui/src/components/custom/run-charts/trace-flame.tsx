@@ -88,7 +88,9 @@ export function TraceFlame({ turn, color, mark, now, className, ...props }: Trac
             aria-hidden="true"
             className="pointer-events-none absolute top-5 bottom-0 w-px bg-fg-strong/45 transition-[left] duration-slow ease-out"
             style={{ left: `${at}%` }}
-          />
+          >
+            <span className="absolute top-0 -left-0.5 size-1.25 rounded-pill bg-brand" />
+          </span>
         ) : null}
       </div>
       {zoomed ? (
