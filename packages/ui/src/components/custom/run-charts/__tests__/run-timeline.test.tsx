@@ -9,6 +9,7 @@ import { buildTimelineLayout } from "../run-timeline-model";
 import { RunTimelineStrip, type RunTimelineStripSpan } from "../run-timeline-strip";
 import { TimeSplit } from "../time-split";
 import { WaitsMap, type WaitsMapNode } from "../waits-map";
+import { buildWaitsLayout, measureWaits } from "../waits-map-model";
 
 const START = new Date(2026, 11, 9, 13, 0).getTime();
 const at = (minute: number) => START + minute * 60_000;
@@ -266,6 +267,34 @@ describe("WaitsMap", () => {
     expect(card(/^web/)).toHaveAttribute("data-blocked", "true");
     expect(card(/^api/)).toHaveAttribute("data-blocked", "true");
     expect(card(/^docs/)).not.toHaveAttribute("data-blocked");
+  });
+
+  it.each([
+    { name: "short names", long: false, width: 487, stacked: false, cardHeight: 76 },
+    { name: "a long name in wide cards", long: true, width: 772, stacked: false, cardHeight: 96 },
+    { name: "a long name in narrow cards", long: true, width: 487, stacked: true, cardHeight: 76 },
+    {
+      name: "a long name in a narrow panel",
+      long: true,
+      width: 287,
+      stacked: true,
+      cardHeight: 96,
+    },
+  ])("Should make room for the full name with $name", ({ long, width, stacked, cardHeight }) => {
+    const titles = [
+      "s6-home",
+      "s5-window",
+      long ? "s4-media-journal-moving-pictures" : "s1-stream",
+    ];
+    const layout = buildWaitsLayout(
+      titles.map(title => ({ id: title, title, text: "Task" })),
+      [
+        { from: titles[0]!, to: titles[1]! },
+        { from: titles[1]!, to: titles[2]! },
+      ]
+    );
+
+    expect(measureWaits(layout, width)).toMatchObject({ stacked, cardHeight });
   });
 
   it("Should show nothing when nobody waits", () => {

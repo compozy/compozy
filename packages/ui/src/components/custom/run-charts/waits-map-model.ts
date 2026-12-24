@@ -164,30 +164,59 @@ export function buildWaitsLayout(
   };
 }
 
-export const WAIT_CARD_H = 76;
-const ROW_H = WAIT_CARD_H + 14;
+const CARD_H = 76;
+/** Height of a card when a name of the map needs a second line. */
+const TALL_CARD_H = 96;
+const ROW_GAP = 14;
 const LINK_W = 56;
 const MAX_CARD_W = 220;
 const MIN_CARD_W = 112;
 const STACK_BELOW = 440;
 /** Room under the cards for a line that runs back to the left. */
 const RETURN_H = 22;
+/** Width of a usual letter of a name in the interface fonts. The letters m and w take half more. */
+const LETTER_W = 8;
+/** The padding and the mark beside a name. */
+const NAME_INSET = 52;
 
 export interface WaitsGeometry {
   stacked: boolean;
   cardWidth: number;
+  cardHeight: number;
   height: number;
   boxes: ReadonlyMap<string, { left: number; top: number }>;
   paths: readonly (PlacedLink & { d: string })[];
 }
 
-/** Pixel positions for a width. A map that is too narrow for its columns becomes a list. */
+/** All cards of a map have one height, so its rows and lines stay straight. */
+function cardHeightFor(titles: readonly string[], cardWidth: number): number {
+  const wraps = titles.some(title => title.length * LETTER_W > cardWidth - NAME_INSET);
+  return wraps ? TALL_CARD_H : CARD_H;
+}
+
+function fitsTwoLines(title: string, cardWidth: number): boolean {
+  const wide = title.match(/[mw]/gi)?.length ?? 0;
+  return (title.length + wide / 2) * LETTER_W <= 2 * (cardWidth - NAME_INSET);
+}
+
+/**
+ * Pixel positions for a width. A map that is too narrow for its columns, or for two lines of its
+ * longest name, becomes a list.
+ */
 export function measureWaits(layout: WaitsLayout, width: number): WaitsGeometry {
   const gaps = LINK_W * (layout.columns - 1);
   const cardWidth = Math.min(MAX_CARD_W, Math.floor((width - gaps) / layout.columns));
-  if (width < STACK_BELOW || cardWidth < MIN_CARD_W) {
-    return { stacked: true, cardWidth: width, height: 0, boxes: new Map(), paths: [] };
+  const titles = layout.nodes.map(({ node }) => node.title);
+  if (
+    width < STACK_BELOW ||
+    cardWidth < MIN_CARD_W ||
+    !titles.every(title => fitsTwoLines(title, cardWidth))
+  ) {
+    const cardHeight = cardHeightFor(titles, width);
+    return { stacked: true, cardWidth: width, cardHeight, height: 0, boxes: new Map(), paths: [] };
   }
+  const cardHeight = cardHeightFor(titles, cardWidth);
+  const rowHeight = cardHeight + ROW_GAP;
   const inColumn = new Map<number, number>();
   for (const { column } of layout.nodes) inColumn.set(column, (inColumn.get(column) ?? 0) + 1);
   const boxes = new Map(
@@ -195,7 +224,7 @@ export function measureWaits(layout: WaitsLayout, width: number): WaitsGeometry 
       const free = layout.rows - (inColumn.get(column) ?? 0);
       return [
         node.id,
-        { left: column * (cardWidth + LINK_W), top: (free * ROW_H) / 2 + row * ROW_H },
+        { left: column * (cardWidth + LINK_W), top: (free * rowHeight) / 2 + row * rowHeight },
       ];
     })
   );
@@ -208,18 +237,18 @@ export function measureWaits(layout: WaitsLayout, width: number): WaitsGeometry 
       returns = true;
       const x1 = from.left + cardWidth / 2;
       const x2 = to.left + cardWidth / 2;
-      const y1 = from.top + WAIT_CARD_H + 3;
-      const y2 = to.top + WAIT_CARD_H + 5;
+      const y1 = from.top + cardHeight + 3;
+      const y2 = to.top + cardHeight + 5;
       const low = Math.max(y1, y2) + RETURN_H;
       return [{ ...link, d: `M${x1},${y1}C${x1},${low} ${x2},${low} ${x2},${y2}` }];
     }
     const x1 = from.left + cardWidth + 4;
     const x2 = to.left - 5;
-    const y1 = from.top + WAIT_CARD_H / 2;
-    const y2 = to.top + WAIT_CARD_H / 2;
+    const y1 = from.top + cardHeight / 2;
+    const y2 = to.top + cardHeight / 2;
     const middle = (x1 + x2) / 2;
     return [{ ...link, d: `M${x1},${y1}C${middle},${y1} ${middle},${y2} ${x2},${y2}` }];
   });
-  const height = layout.rows * ROW_H - (ROW_H - WAIT_CARD_H) + (returns ? RETURN_H : 0);
-  return { stacked: false, cardWidth, height, boxes, paths };
+  const height = layout.rows * rowHeight - ROW_GAP + (returns ? RETURN_H : 0);
+  return { stacked: false, cardWidth, cardHeight, height, boxes, paths };
 }
