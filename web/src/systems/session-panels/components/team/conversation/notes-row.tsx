@@ -9,7 +9,7 @@ import { useTeamPart } from "../../../hooks/use-team-part";
 import { authorText, type ConversationTalk } from "../../../lib/team-run/conversation-talk";
 import { formatTeamList } from "../../../lib/team-run/format";
 import type { TeamPartState } from "../../../lib/team-run/part-types";
-import type { TeamMessage, TeamNotes } from "../../../lib/team-run/types";
+import type { TeamMessage, TeamNotes } from "../../../lib/team-run/conversation-types";
 import { MessageBubble, type ConversationMoves } from "./message-bubble";
 
 /** Authors in the name of an open row. More names say nothing in one line. */

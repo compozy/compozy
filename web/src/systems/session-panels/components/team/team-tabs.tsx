@@ -9,7 +9,8 @@ import {
   type LucideIcon,
 } from "@compozy/ui/icons";
 
-import type { TeamTabId, TeamTabInfo } from "../../lib/team-run/types";
+import type { TeamTabInfo } from "../../lib/team-run/tab-types";
+import type { TeamTabId } from "../../lib/team-run/types";
 
 const TAB_ICON: Record<TeamTabId, LucideIcon> = {
   overview: LayoutDashboard,

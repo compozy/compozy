@@ -17,7 +17,8 @@ import { teamTabItem } from "../components/team/team-tabs";
 import { PanelBlockHostContext } from "../contexts/panel-block-context";
 import { TeamPartsContext } from "../contexts/team-parts-context";
 import { toTeamRun } from "../lib/team-run/to-team-run";
-import type { TeamMessage, TeamMessageKind, TeamRun } from "../lib/team-run/types";
+import type { TeamMessage, TeamMessageKind } from "../lib/team-run/conversation-types";
+import type { TeamRun } from "../lib/team-run/types";
 import {
   conversationOf,
   DEFAULT_QUERY,
@@ -31,7 +32,7 @@ import { TEAM_NOW } from "../mocks/team-run/members";
 import { teamMessages } from "../mocks/team-run/messages";
 import { DELIVERED_RUN } from "../mocks/team-run/results";
 import { PAUSED_RUN, STARTING_RUN, WORKING_RUN } from "../mocks/team-run/runs";
-import { teamTree } from "../mocks/team-run/tree";
+import { SIZE_NOTICE, teamNotice, teamTree } from "../mocks/team-run/tree";
 import { teamPartsLogic } from "../stores/team-parts-store";
 import type { PanelTab } from "../types";
 
@@ -122,6 +123,16 @@ describe("states of the list [UT-050]", () => {
     expect(screen.getByText(/^No messages yet\. The lead writes here/)).toBeVisible();
     expect(screen.queryByRole("feed")).not.toBeInTheDocument();
     expect(textField()).toBeEnabled();
+  });
+
+  it("Should show only the notice when the messages are over the size limit of the panel", () => {
+    const run = toTeamRun(teamTree({ blocks: { messages: [teamNotice("messages")] } }));
+    if (!run) throw new Error("the tree has no team presentation");
+    renderConversation(run, []);
+
+    expect(screen.getByText(SIZE_NOTICE)).toBeVisible();
+    expect(screen.queryByText(/^No messages yet/)).not.toBeInTheDocument();
+    expect(textField()).not.toBeInTheDocument();
   });
 
   it("Should name the search that found nothing and show the messages again after it", async () => {

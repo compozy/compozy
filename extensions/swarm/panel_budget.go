@@ -15,6 +15,8 @@ const (
 	// Read responses also include rendered text and daemon-resolved session facts.
 	panelReadTreeBudget = 112 * 1024
 	panelSizeNoticeID   = "swarm-size-limit"
+	// roleNotice is the text that tells why a tab has less content or none. Each tab can have it.
+	roleNotice = "notice"
 	// summaryExcerpt is the text of the final summary in a tree without space for more.
 	summaryExcerpt = 512
 )
@@ -26,6 +28,7 @@ func limitSwarmPanel(tree contracts.Panel, limit int, selected string, locale pa
 	}
 	notice := panel.Text(contracts.PanelBlock{
 		ID:   panelSizeNoticeID,
+		Role: roleNotice,
 		Text: locale.text("swarm_size_limit"),
 	})
 	tree.Tabs = slices.Clone(tree.Tabs)

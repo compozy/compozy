@@ -9,7 +9,7 @@ import {
   type ConversationFilter,
   type ConversationView,
 } from "../lib/team-run/conversation";
-import type { TeamMessage } from "../lib/team-run/types";
+import type { TeamMessage } from "../lib/team-run/conversation-types";
 
 /** Messages before a cited one, so the reader sees what it answers. */
 const CITATION_LEAD = 10;

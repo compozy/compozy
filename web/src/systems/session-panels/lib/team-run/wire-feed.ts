@@ -5,11 +5,11 @@ import { toMessageKind } from "./activity";
 import type {
   TeamConversation,
   TeamFeedEntry,
-  TeamImage,
   TeamMessage,
   TeamReceipt,
   TeamReceiptState,
-} from "./types";
+} from "./conversation-types";
+import type { TeamImage } from "./types";
 import { blocksOf, partRef, textOf, timeOf, type WireContext } from "./wire";
 
 const IMAGE_BLOCKS: ReadonlySet<string> = new Set(["media_strip", "compare"]);

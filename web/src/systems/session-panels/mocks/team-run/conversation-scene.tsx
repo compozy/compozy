@@ -6,7 +6,8 @@ import { PanelBlockHostContext, type PanelBlockHost } from "../../contexts/panel
 import { TeamPartsContext } from "../../contexts/team-parts-context";
 import type { ConversationFilter } from "../../lib/team-run/conversation";
 import type { PartEntry } from "../../lib/team-run/parts";
-import type { TeamMessage, TeamRun } from "../../lib/team-run/types";
+import type { TeamMessage } from "../../lib/team-run/conversation-types";
+import type { TeamRun } from "../../lib/team-run/types";
 import {
   teamConversationLogic,
   type ConversationState,

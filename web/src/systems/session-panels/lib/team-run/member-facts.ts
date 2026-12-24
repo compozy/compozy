@@ -1,6 +1,7 @@
 /** What the member view reads from the roster, the part and the run. */
 import type { TeamMemberDetail } from "./part-types";
-import type { TeamAttention, TeamMember, TeamMessage, TeamRun, TeamWait } from "./types";
+import type { TeamMessage } from "./conversation-types";
+import type { TeamAttention, TeamMember, TeamRun, TeamWait } from "./types";
 import { isOver } from "./work-state";
 
 /** The messages in the side column. The Conversation tab has all of them. */

@@ -1,14 +1,8 @@
 /** The contract between the parts client and the views. */
 import type { TeamActivityPage } from "./activity-types";
 import type { PanelBlock } from "../../types";
-import type {
-  TeamAttention,
-  TeamImage,
-  TeamMember,
-  TeamMessage,
-  TeamPair,
-  TeamText,
-} from "./types";
+import type { TeamMessage } from "./conversation-types";
+import type { TeamAttention, TeamImage, TeamMember, TeamPair, TeamText } from "./types";
 
 /** The content of a member part. The row of the member is in `member`. */
 export interface TeamMemberDetail {
