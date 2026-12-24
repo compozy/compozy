@@ -7,7 +7,7 @@ import { teamCauseText } from "./cause";
 import { formatTeamDuration, formatTeamList } from "./format";
 import { runLength } from "./run-facts";
 import type { TeamMember, TeamRun, TeamWait, WorkState } from "./types";
-import { countWorkStates, WORK_STATE_ORDER, workStateLegend } from "./work-state";
+import { countWorkStates, WORK_STATE_ORDER, memberStateLegend } from "./work-state";
 
 /** The states that explain why a member does not work. */
 const TOLD_STATES: readonly WorkState[] = ["needs_you", "failed", "waiting"];
@@ -22,7 +22,7 @@ function countTexts(
   return states.flatMap(state => {
     const count = counts[state];
     return count > 0
-      ? [`${count.toLocaleString(locale)} ${workStateLegend(state, count, locale)}`]
+      ? [`${count.toLocaleString(locale)} ${memberStateLegend(state, count, locale)}`]
       : [];
   });
 }
