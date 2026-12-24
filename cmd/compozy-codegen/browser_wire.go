@@ -54,6 +54,7 @@ type browserWireManifest struct {
 	} `json:"display"`
 	Limits struct {
 		MaxBufferedBytes int     `json:"max_buffered_bytes"`
+		MaxInFlightWide  int     `json:"max_in_flight_wide"`
 		MaxInFlight      int     `json:"max_in_flight"`
 		StillDelayMS     int     `json:"still_delay_ms"`
 		MotionScale      float64 `json:"motion_scale"`
@@ -68,7 +69,7 @@ func (m browserWireManifest) validate() error {
 		return errors.New("browser wire requires uncompressed WebSocket transport, JPEG frames and empty RTT probes")
 	}
 	l := m.Limits
-	if l.MaxBufferedBytes <= 0 || l.MaxInFlight <= 0 || l.StillDelayMS <= 0 || l.MotionScale <= 0 || l.MotionScale > 1 {
+	if l.MaxBufferedBytes <= 0 || l.MaxInFlight <= 0 || l.MaxInFlightWide < l.MaxInFlight || l.StillDelayMS <= 0 || l.MotionScale <= 0 || l.MotionScale > 1 {
 		return errors.New("invalid browser wire frame limits")
 	}
 	for _, group := range []struct {
