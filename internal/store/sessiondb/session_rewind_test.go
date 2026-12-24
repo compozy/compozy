@@ -275,7 +275,15 @@ func testSteerRewind(t *testing.T) {
 	); err == nil || !strings.Contains(err.Error(), "archive range cuts an incomplete transcript entry") {
 		t.Fatalf("ordinary archive at a crossing tool entry = %v", err)
 	}
+	// A rewind while no blob is readable must keep the references, not the notices of the reader.
+	const toggleDamage = `UPDATE content_blobs SET encoding = -1 - encoding`
+	if _, err := db.db.ExecContext(ctx, toggleDamage); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.RewindConversation(ctx, rewindRequest(t, db, "steer")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.ExecContext(ctx, toggleDamage); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(ctx); err != nil {

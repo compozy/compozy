@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 )
 
 // The content_encoding column states how a row stores its JSON.
@@ -26,6 +27,10 @@ const (
 	// referenced row was written by this package.
 	contentMarkerPrefix = "compozy-blob:v"
 	contentMarkerV1     = contentMarkerPrefix + "1:"
+
+	// A reader shows these texts around the hash of a blob that it cannot read.
+	unreadableContentStart = "[CompozyOS cannot read this tool content. The stored content blob "
+	unreadableContentEnd   = " is missing or damaged.]"
 )
 
 var errContentMarker = errors.New("store: invalid content blob reference")
@@ -40,11 +45,50 @@ type contentLiteral struct {
 
 // longContentLiterals finds the selected string values that are long enough to
 // share. Offsets and hashes cover the encoded bytes, so escapes, key order and
-// spaces survive a round trip. Content that is not valid JSON has no literals.
+// spaces survive a round trip. Blank values stay inline, so code that reads a
+// marker gets the same answer to "is this empty".
 func longContentLiterals(content string, selects func(jsontext.Pointer) bool) []contentLiteral {
 	if len(content) < contentBlobMinBytes || strings.Contains(content, contentMarkerPrefix) {
 		return nil
 	}
+	return scanContentLiterals(content, contentBlobMinBytes, selects, func(value []byte) (contentHash, bool) {
+		if blankContentLiteral(value) {
+			return contentHash{}, false
+		}
+		return sha256.Sum256(value[1 : len(value)-1]), true
+	})
+}
+
+func blankContentLiteral(value []byte) bool {
+	// Most output starts with a visible ASCII character, which needs no copy of the text.
+	if first := value[1]; first > ' ' && first < utf8.RuneSelf && first != '\\' {
+		return false
+	}
+	text, err := jsontext.AppendUnquote(nil, value)
+	return err == nil && len(bytes.TrimSpace(text)) == 0
+}
+
+// unreadableContentLiterals finds the notices that hydration put in place of selected values.
+func unreadableContentLiterals(content string, selects func(jsontext.Pointer) bool) []contentLiteral {
+	if !strings.Contains(content, unreadableContentStart) || strings.Contains(content, contentMarkerPrefix) {
+		return nil
+	}
+	return scanContentLiterals(content, len(unreadableContentStart), selects, func(value []byte) (contentHash, bool) {
+		id, started := strings.CutPrefix(string(value[1:len(value)-1]), unreadableContentStart)
+		id, ended := strings.CutSuffix(id, unreadableContentEnd)
+		hash, err := hex.DecodeString(id)
+		if !started || !ended || err != nil || len(hash) != sha256.Size {
+			return contentHash{}, false
+		}
+		return contentHash(hash), true
+	})
+}
+
+// scanContentLiterals returns the selected string values of at least minBytes that identify
+// accepts. The value has its quotes. Content that is not valid JSON has no literals.
+func scanContentLiterals(
+	content string, minBytes int, selects func(jsontext.Pointer) bool, identify func(value []byte) (contentHash, bool),
+) []contentLiteral {
 	decoder := jsontext.NewDecoder(
 		bytes.NewBufferString(content),
 		jsontext.AllowDuplicateNames(true),
@@ -67,25 +111,24 @@ func longContentLiterals(content string, selects func(jsontext.Pointer) bool) []
 		if err != nil {
 			return nil
 		}
-		if isName || len(value)-2 < contentBlobMinBytes || !selects(decoder.StackPointer()) {
+		if isName || len(value)-2 < minBytes || !selects(decoder.StackPointer()) {
 			continue
 		}
-		end := int(decoder.InputOffset()) - 1
-		literals = append(literals, contentLiteral{
-			start: end - len(value) + 2,
-			end:   end,
-			hash:  sha256.Sum256(value[1 : len(value)-1]),
-		})
+		if hash, ok := identify(value); ok {
+			end := int(decoder.InputOffset()) - 1
+			literals = append(literals, contentLiteral{start: end - len(value) + 2, end: end, hash: hash})
+		}
 	}
 }
 
-// eventToolLiteral selects tool payloads. SQL reads the listed top-level fields.
+// eventToolLiteral selects tool payloads. All other top-level strings are the text, title, error
+// and identity of the event. They stay inline, and SQL reads some of them in any letter case.
 func eventToolLiteral(pointer jsontext.Pointer) bool {
 	switch pointer {
-	case "/schema", "/type", "/sessionUpdate", "/status", "/tool_call_id", "/toolCallId", "/parent_tool_call_id":
-		return false
-	default:
+	case "/tool_input", "/rawInput", "/rawOutput":
 		return true
+	default:
+		return strings.Count(string(pointer), "/") > 1
 	}
 }
 

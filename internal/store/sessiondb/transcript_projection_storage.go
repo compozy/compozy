@@ -213,8 +213,7 @@ func persistProjectionEntry(
 	queries := sqlcgen.New(db)
 	if identity.Kind == transcript.EntryKindAssistant {
 		var contents contentEncoder
-		stored, err := contents.encodeProjection(ctx, queries, params.MessageJson.String,
-			longContentLiterals(params.MessageJson.String, messageToolLiteral))
+		stored, err := contents.encodeProjection(ctx, queries, params.MessageJson.String, messageToolLiteral)
 		if err != nil {
 			return err
 		}

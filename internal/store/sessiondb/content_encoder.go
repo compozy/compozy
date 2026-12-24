@@ -1,7 +1,9 @@
 package sessiondb
 
 import (
+	"cmp"
 	"context"
+	"encoding/json/jsontext"
 	"fmt"
 	"slices"
 
@@ -31,11 +33,15 @@ func (e *contentEncoder) remember(hash contentHash) {
 	e.known[hash] = struct{}{}
 }
 
-func (e *contentEncoder) encodeEvent(eventType, content string) (storedContent, error) {
+func longEventLiterals(eventType, content string) []contentLiteral {
 	if eventType != acp.EventTypeToolCall && eventType != acp.EventTypeToolResult {
-		return storedContent{text: content}, nil
+		return nil
 	}
-	literals := longContentLiterals(content, eventToolLiteral)
+	return longContentLiterals(content, eventToolLiteral)
+}
+
+func (e *contentEncoder) encodeEvent(eventType, content string) (storedContent, error) {
+	literals := longEventLiterals(eventType, content)
 	if len(literals) == 0 {
 		return storedContent{text: content}, nil
 	}
@@ -55,8 +61,9 @@ func (e *contentEncoder) encodeEvent(eventType, content string) (storedContent, 
 
 // encodeProjection refers to the literals that a blob already holds and keeps the rest inline.
 func (e *contentEncoder) encodeProjection(
-	ctx context.Context, queries *sqlcgen.Queries, content string, literals []contentLiteral,
+	ctx context.Context, queries *sqlcgen.Queries, content string, selects func(jsontext.Pointer) bool,
 ) (storedContent, error) {
+	literals := longContentLiterals(content, selects)
 	var unknown [][]byte
 	for i := range literals {
 		if _, ok := e.known[literals[i].hash]; !ok {
@@ -78,10 +85,41 @@ func (e *contentEncoder) encodeProjection(
 		_, ok := e.known[literal.hash]
 		return !ok
 	})
+	unreadable, err := unreadableReferences(ctx, queries, content, selects)
+	if err != nil {
+		return storedContent{}, err
+	}
+	if len(unreadable) > 0 {
+		literals = append(literals, unreadable...)
+		slices.SortFunc(literals, func(a, b contentLiteral) int { return cmp.Compare(a.start, b.start) })
+	}
 	if len(literals) == 0 {
 		return storedContent{text: content}, nil
 	}
 	return storedContent{text: referenceContentLiterals(content, literals), encoding: contentReferenced}, nil
+}
+
+// unreadableReferences finds the notices of blobs that cannot be read now. A projection built from
+// such a notice keeps the reference, so it shows the original again after the blob is restored.
+func unreadableReferences(
+	ctx context.Context, queries *sqlcgen.Queries, content string, selects func(jsontext.Pointer) bool,
+) ([]contentLiteral, error) {
+	notices := unreadableContentLiterals(content, selects)
+	if len(notices) == 0 {
+		return nil, nil
+	}
+	hashes := make(map[contentHash]struct{}, len(notices))
+	for _, notice := range notices {
+		hashes[notice.hash] = struct{}{}
+	}
+	stored, err := loadContentLiterals(ctx, queries, hashes)
+	if err != nil {
+		return nil, err
+	}
+	// Output that only quotes a notice of a readable blob is ordinary text.
+	return slices.DeleteFunc(notices, func(notice contentLiteral) bool {
+		return stored[notice.hash] != content[notice.start:notice.end]
+	}), nil
 }
 
 func (e *contentEncoder) encodeParts(
@@ -92,7 +130,7 @@ func (e *contentEncoder) encodeParts(
 		if part.Field < partInputField || part.Field > partDataField {
 			continue
 		}
-		stored, err := e.encodeProjection(ctx, queries, part.Content, longContentLiterals(part.Content, anyLiteral))
+		stored, err := e.encodeProjection(ctx, queries, part.Content, anyLiteral)
 		if err != nil {
 			return err
 		}

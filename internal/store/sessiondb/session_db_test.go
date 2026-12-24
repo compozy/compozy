@@ -1411,6 +1411,18 @@ func TestSessionDBContentBlobs(t *testing.T) {
 		},
 		{name: "Should keep short output inline", content: result("call", output).Content, inline: true},
 		{
+			name: "Should keep the text, title and error of an event inline",
+			content: fmt.Sprintf(`{"tool_call_id":"call","text":%q,"title":%q,"error":%q,"tool_result":{"content":"done"}}`,
+				long, long, long),
+			inline: true,
+		},
+		{
+			name: "Should keep blank values inline",
+			content: fmt.Sprintf(`{"tool_call_id":"call","Parent_Tool_Call_Id":%q,"tool_input":%q,"tool_result":{"content":%q}}`,
+				strings.Repeat(" ", 2048), strings.Repeat("\n", 2048), strings.Repeat("\u00a0", 2048)),
+			inline: true,
+		},
+		{
 			name:    "Should keep content that is not JSON",
 			content: `{"tool_call_id":"call","tool_result":{"content":"` + strings.Repeat("cut ", 400),
 			inline:  true,
@@ -1466,6 +1478,29 @@ func TestSessionDBContentBlobs(t *testing.T) {
 		assertReplay(t, db, events)
 	})
 
+	t.Run("Should read a row with more references than one blob query", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-blob-many")
+		outputs := make([]string, 2*contentBlobQuerySize+1)
+		for i := range outputs {
+			outputs[i] = fmt.Sprintf("%d %s", i, long[:contentBlobMinBytes])
+		}
+		content, err := json.Marshal(map[string]any{
+			"tool_call_id": "call", "tool_result": map[string]any{"raw_output": outputs},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		event := result("call", "")
+		event.Content = string(content)
+		events := record(t, db, event)
+		if blobs := count(t, db, `SELECT count(*) FROM content_blobs`); blobs != len(outputs) {
+			t.Fatalf("content blobs = %d, want %d", blobs, len(outputs))
+		}
+		assertEvents(t, db, events)
+		assertReplay(t, db, events)
+	})
+
 	t.Run("Should recognize an identical retry of a referenced event", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
@@ -1502,6 +1537,14 @@ func TestSessionDBContentBlobs(t *testing.T) {
 			}
 			if got[1].Content != events[1].Content {
 				t.Fatalf("intact content = %q, want %q", got[1].Content, events[1].Content)
+			}
+			if _, inserted, err := db.AppendEventIfAbsent(ctx, events[0]); err != nil || inserted {
+				t.Fatalf("AppendEventIfAbsent(identical) = %t, %v; want the stored event", inserted, err)
+			}
+			changed := events[0]
+			changed.Content = result("lost", strings.Repeat("gone ", 300)).Content
+			if _, _, err := db.AppendEventIfAbsent(ctx, changed); !errors.Is(err, ErrEventIdentityCollision) {
+				t.Fatalf("AppendEventIfAbsent(changed) error = %v, want %v", err, ErrEventIdentityCollision)
 			}
 			page, err := db.TranscriptPage(ctx, transcript.PageQuery{})
 			if err != nil {
