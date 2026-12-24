@@ -365,7 +365,7 @@ func EnrichDisplayEventPage(
 				page, err := reader.TranscriptPage(
 					ctx,
 					sessionID,
-					transcript.PageQuery{AssignedSequence: event.Sequence, Limit: 1},
+					transcript.PageQuery{AssignedSequence: event.Sequence, PartHeaders: true, Limit: 1},
 				)
 				if err == nil && len(page.Entries) == 1 {
 					entry := page.Entries[0]

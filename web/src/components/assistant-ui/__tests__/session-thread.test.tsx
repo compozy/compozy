@@ -11,7 +11,7 @@ import {
   type SessionPromptRuntimeStore,
 } from "@/systems/session/stores/session-prompt-runtime-store";
 import { Profiler, StrictMode, useEffect, useLayoutEffect, type ComponentProps } from "react";
-import { useAui, type ThreadMessage } from "@assistant-ui/react";
+import { useAui, useAuiState, type ThreadMessage } from "@assistant-ui/react";
 import { createAtom } from "@xstate/store";
 import type { Virtualizer } from "@tanstack/react-virtual";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -59,6 +59,9 @@ import { MAX_RECORDING_MS } from "@/systems/session/lib/voice-dictation-support"
 import { MICROPHONE_STORAGE_KEY } from "@/systems/session/lib/voice-microphone";
 import { useThinkingGuardElapsed } from "../hooks/use-thinking-guard-elapsed";
 import { useSessionComposerState } from "../hooks/use-session-composer-state";
+import { SessionComposerSync } from "../session-composer-sync";
+import { useSessionBrowserComposer } from "@/systems/session/hooks/use-session-browser-composer";
+import { useSessionRewindMessageAction } from "@/systems/session/hooks/use-session-rewind-message-action";
 import {
   anchoredPromptIndex,
   threadScrollLogic,
@@ -162,6 +165,20 @@ beforeEach(() => {
 vi.mock("../session-composer-cursor-snapshot", async importOriginal => {
   const actual = await importOriginal<typeof import("../session-composer-cursor-snapshot")>();
   return { ...actual, readCursorSnapshot: vi.fn(actual.readCursorSnapshot) };
+});
+
+// Spied so a test can count renders of the thread root and of a message's Edit action.
+vi.mock("@/systems/session/hooks/use-session-browser-composer", async importOriginal => {
+  const actual =
+    await importOriginal<typeof import("@/systems/session/hooks/use-session-browser-composer")>();
+  return { ...actual, useSessionBrowserComposer: vi.fn(actual.useSessionBrowserComposer) };
+});
+vi.mock("@/systems/session/hooks/use-session-rewind-message-action", async importOriginal => {
+  const actual =
+    await importOriginal<
+      typeof import("@/systems/session/hooks/use-session-rewind-message-action")
+    >();
+  return { ...actual, useSessionRewindMessageAction: vi.fn(actual.useSessionRewindMessageAction) };
 });
 
 vi.mock("@tanstack/react-router", async importOriginal => {
@@ -3528,6 +3545,61 @@ describe("SessionThread transcript states", () => {
     view.unmount();
   });
 
+  // Invariant: composer text stays out of the thread root and the message actions, so typing costs
+  // the composer only. Owner: composer state placement; canonical suite: SessionThread.
+  it("Should render neither the thread root nor the message actions while the operator types", async () => {
+    onTestFinished(() => {
+      sessionStore.trigger.composerDraftDiscarded({ sessionId: primarySessionFixture.id });
+    });
+    const queryClient = createQueryClient();
+    renderThreadState(
+      {
+        status: "success",
+        messages: toReadonlyThreadMessages(sessionTranscriptFixture.slice(0, 2)),
+        durableMessageIds: ["transcript_user_001"],
+        contextControl: <ComposerAuiProbe />,
+      },
+      queryClient
+    );
+    expect(await screen.findByTestId("user-message-rewind")).toBeEnabled();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    vi.mocked(useSessionBrowserComposer).mockClear();
+    vi.mocked(useSessionRewindMessageAction).mockClear();
+
+    for (const text of ["R", "Re", "Ret"]) await setComposerText(text);
+
+    expect(composerText()).toBe("Ret");
+    expect(sessionStore.getSnapshot().context.drafts[primarySessionFixture.id]).toBe("Ret");
+    expect(useSessionBrowserComposer).not.toHaveBeenCalled();
+    expect(useSessionRewindMessageAction).not.toHaveBeenCalled();
+  });
+
+  // Invariant: an edit lasts while its composer has text, and an emptied composer cancels it.
+  // Owner: message edit state; canonical suite: SessionThread.
+  it("Should cancel Edit message when the operator empties the composer", async () => {
+    onTestFinished(() => {
+      sessionStore.trigger.composerDraftDiscarded({ sessionId: primarySessionFixture.id });
+    });
+    renderThreadState({
+      status: "success",
+      messages: toReadonlyThreadMessages(sessionTranscriptFixture.slice(0, 2)),
+      durableMessageIds: ["transcript_user_001"],
+      contextControl: <ComposerAuiProbe />,
+    });
+    const edit = await screen.findByTestId("user-message-rewind");
+    await waitFor(() => expect(edit).toBeEnabled());
+    fireEvent.click(edit);
+    await waitFor(() => expect(composerText()).not.toBe(""));
+
+    await setComposerText("shorter");
+    expect(screen.getByRole("button", { name: "Cancel edit" })).toBeInTheDocument();
+
+    await setComposerText("");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Cancel edit" })).not.toBeInTheDocument()
+    );
+  });
+
   // Invariant: user prose links permit only safe external protocols and leave
   // code literal. Owner: user-message rendering; canonical suite: SessionThread.
   it("renders safe user links while preserving code and unsafe link labels", async () => {
@@ -6825,11 +6897,22 @@ describe("SessionThread composer running semantics", () => {
     sessionStore.trigger.composerDraftChanged({ sessionId, text: "saved draft" });
     function EditingComposer() {
       const aui = useAui();
-      const { composerText: text } = useSessionComposerState(sessionId);
+      const composer = useSessionComposerState(sessionId);
+      const text = useAuiState(state => state.composer.text);
       useLayoutEffect(() => {
         aui.composer.setText("new edit during hydration");
       }, [aui]);
-      return <output data-testid="hydrating-composer">{text}</output>;
+      return (
+        <>
+          <output data-testid="hydrating-composer">{text}</output>
+          <SessionComposerSync
+            sessionId={sessionId}
+            composer={composer}
+            canPrompt
+            onEmptied={() => undefined}
+          />
+        </>
+      );
     }
     render(
       <QueryClientProvider client={createQueryClient()}>

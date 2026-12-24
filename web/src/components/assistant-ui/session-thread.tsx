@@ -11,6 +11,7 @@ import { SessionGoalHeaderContainer } from "@/systems/session/components/goal/se
 import { SessionGoalCommandErrorNotice } from "@/systems/session/components/goal/session-goal-command-error-notice";
 
 import { SessionComposer, type SessionComposerProps } from "./session-composer";
+import { SessionComposerSync } from "./session-composer-sync";
 import { SessionMessageEditContext } from "./session-message-edit-context";
 import { useSessionMessageEdit } from "./hooks/use-session-message-edit";
 import { SessionThreadLiveDataProvider } from "./session-thread-live-data-provider";
@@ -362,6 +363,12 @@ export function SessionThread({
                       promptEmbeddedContextCapability={promptEmbeddedContextCapability}
                     />
                   )}
+                  <SessionComposerSync
+                    sessionId={sessionId}
+                    composer={thread.composer}
+                    canPrompt={thread.lifecycleCanPrompt}
+                    onEmptied={messageEdit.composerEmptied}
+                  />
                 </SessionMessageEditContext>
               </SessionThreadLiveDataProvider>
             </SessionThreadReadOnlyProvider>
