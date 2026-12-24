@@ -1608,8 +1608,11 @@ func TestSessionDBContentBlobs(t *testing.T) {
 		}
 		convert(t, db)
 		after, err := os.Stat(db.path)
-		if err != nil || after.Size() > before.Size()/2 {
-			t.Fatalf("database = %d bytes after %d, %v; want less than half", after.Size(), before.Size(), err)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if after.Size() > before.Size()/2 {
+			t.Fatalf("database = %d bytes after %d; want less than half", after.Size(), before.Size())
 		}
 		converted := reopen(t, db)
 		if inline := count(t, converted, longInline); inline != 0 {

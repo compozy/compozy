@@ -283,13 +283,13 @@ func BenchmarkSessionDBAppendDuringConversion(b *testing.B) {
 		b.Run(fmt.Sprintf("converting=%t", converting), func(b *testing.B) {
 			ctx := b.Context()
 			db := openBenchmarkSessionDB(b, "sess-bench-prompt")
-			var before, after int64
+			var before, after, rewritten int64
 			stop, stopped := make(chan struct{}), make(chan struct{})
 			if converting {
 				owner, old := benchmarkInlineDatabase(b)
 				go func() {
 					defer close(stopped)
-					before, after = convertBenchmarkCopies(b, owner, old, stop)
+					before, after, rewritten = convertBenchmarkCopies(b, owner, old, stop)
 				}()
 			} else {
 				close(stopped)
@@ -315,6 +315,7 @@ func BenchmarkSessionDBAppendDuringConversion(b *testing.B) {
 			if converting {
 				b.ReportMetric(float64(before), "old-B")
 				b.ReportMetric(float64(after), "converted-B")
+				b.ReportMetric(float64(rewritten), "rewritten-B")
 			}
 		})
 	}
@@ -359,33 +360,33 @@ func benchmarkInlineDatabase(b *testing.B) (store.SessionDBOwner, []byte) {
 // convertBenchmarkCopies converts copies of old until stop closes, and returns the sizes of the last one.
 func convertBenchmarkCopies(
 	b *testing.B, owner store.SessionDBOwner, old []byte, stop <-chan struct{},
-) (before, after int64) {
+) (before, after, rewritten int64) {
 	path := filepath.Join(b.TempDir(), store.SessionDatabaseName)
 	for {
 		if err := os.WriteFile(path, old, 0o600); err != nil {
 			b.Errorf("copy old database: %v", err)
-			return before, after
+			return before, after, rewritten
 		}
 		conversion, err := NewContentConversion(owner, path)
 		if err != nil {
 			b.Errorf("NewContentConversion() error = %v", err)
-			return before, after
+			return before, after, rewritten
 		}
 		for done := false; !done; {
 			started := time.Now()
 			if done, err = conversion.Step(b.Context()); err != nil {
 				b.Errorf("Step() error = %v", err)
-				return before, after
+				return before, after, rewritten
 			}
 			select {
 			case <-stop:
 				if done {
-					before, after, _ = conversion.Sizes()
+					before, after, rewritten = conversion.Sizes()
 				}
-				return before, after
+				return before, after, rewritten
 			case <-time.After(3 * time.Since(started)):
 			}
 		}
-		before, after, _ = conversion.Sizes()
+		before, after, rewritten = conversion.Sizes()
 	}
 }

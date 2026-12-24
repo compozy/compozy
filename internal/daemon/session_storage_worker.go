@@ -126,7 +126,7 @@ func (w *sessionStorageWorker) pass(ctx context.Context) {
 		return
 	}
 	var converted int
-	var before, after int64
+	var before, after, rewritten int64
 	w.savedAt = time.Now()
 	for _, id := range pending {
 		conversion, err := w.convert(ctx, id)
@@ -134,8 +134,8 @@ func (w *sessionStorageWorker) pass(ctx context.Context) {
 			break
 		}
 		if w.finish(ctx, id, err) {
-			sizeBefore, sizeAfter, _ := conversion.Sizes()
-			converted, before, after = converted+1, before+sizeBefore, after+sizeAfter
+			sizeBefore, sizeAfter, rows := conversion.Sizes()
+			converted, before, after, rewritten = converted+1, before+sizeBefore, after+sizeAfter, rewritten+rows
 		}
 		if time.Since(w.savedAt) >= sessionStorageSaveEvery {
 			w.saveWatermarks()
@@ -143,7 +143,7 @@ func (w *sessionStorageWorker) pass(ctx context.Context) {
 	}
 	if converted > 0 {
 		w.logger.InfoContext(ctx, "daemon: session storage conversion pass complete",
-			"sessions", converted, "bytes_before", before, "bytes_after", after)
+			"sessions", converted, "bytes_before", before, "bytes_after", after, "bytes_rewritten", rewritten)
 	}
 	if len(w.rewrites) > 0 && pauseFor(ctx, w.settleDelay) {
 		w.saveWatermarks()
