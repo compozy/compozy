@@ -1,19 +1,32 @@
 /** What the charts show at one moment. Each view counts the same entries, from the same start. */
 import type { ActivityPerson } from "./activity-people";
 import { shownFrom, type HeldEntries } from "./activity-entries";
-import type { TeamMark, TeamSpan } from "./types";
+import type { TeamMark, TeamSpan, TeamSpanKind, WorkState } from "./types";
 
-export interface ActivityMoment {
-  /** Start of the time that every view covers. */
+/** The entries that every view counts, from the start that the bar shows. */
+export interface ShownEntries {
   from: number;
-  /** The shown moment. */
+  spans: readonly TeamSpan[];
+  /** Oldest first. */
+  marks: readonly TeamMark[];
+}
+
+export interface ActivityMoment extends ShownEntries {
+  /** The shown moment. The entries end here. An open turn has no end. */
   at: number;
   /** The clock follows the newest moment. */
   live: boolean;
-  /** Turns until the moment. An open turn has no end. */
-  spans: readonly TeamSpan[];
-  /** Messages until the moment, oldest first. */
-  marks: readonly TeamMark[];
+}
+
+/** Keep the result between two moves of the clock, so the charts keep their places. */
+export function shownEntries(held: HeldEntries): ShownEntries {
+  const from = shownFrom(held);
+  return {
+    from,
+    // The last turns of a lane can be older than the loaded part. Only some of them reach into it.
+    spans: held.spans.filter(span => span.from >= from || span.to === null || span.to > from),
+    marks: held.marks.filter(mark => mark.at >= from),
+  };
 }
 
 /** A turn as it was at `at`. Its tokens and its model are known only after its end. */
@@ -22,18 +35,14 @@ function spanAt(span: TeamSpan, at: number): TeamSpan {
   return { ...span, to: null, tokens: undefined };
 }
 
-export function momentOf(held: HeldEntries, at: number, live: boolean): ActivityMoment {
-  const from = shownFrom(held);
-  // The last turns of a lane can be older than the loaded part. Only the open ones reach into it.
-  const spans = held.spans.filter(span => span.from >= from || (span.to ?? at) > from);
-  const marks = held.marks.filter(mark => mark.at >= from);
-  if (live) return { from, at, live, spans, marks };
+export function momentOf(shown: ShownEntries, at: number, live: boolean): ActivityMoment {
+  if (live) return { ...shown, at, live };
   return {
-    from,
+    from: shown.from,
     at,
     live,
-    spans: spans.flatMap(span => (span.from <= at ? [spanAt(span, at)] : [])),
-    marks: marks.filter(mark => mark.at <= at),
+    spans: shown.spans.flatMap(span => (span.from <= at ? [spanAt(span, at)] : [])),
+    marks: shown.marks.filter(mark => mark.at <= at),
   };
 }
 
@@ -44,6 +53,52 @@ export function currentSpans(moment: ActivityMoment): ReadonlyMap<string, TeamSp
     if (span.to === null) current.set(span.member, span);
   }
   return current;
+}
+
+const SPAN_STATE: Record<TeamSpanKind, WorkState> = {
+  work: "working",
+  wait: "waiting",
+  needs_you: "needs_you",
+  failed: "failed",
+};
+
+/**
+ * What the member did at the moment. The newest moment has the state of the program. A member that
+ * left has no state now.
+ */
+export function stateAt(
+  person: ActivityPerson,
+  moment: ActivityMoment,
+  all: readonly TeamSpan[]
+): WorkState | undefined {
+  if (moment.live) return person.state;
+  const open = currentSpans(moment).get(person.id);
+  if (open) return SPAN_STATE[open.kind];
+  const later = all.some(span => span.member === person.id && span.from > moment.at);
+  const over = person.state === "finished" || person.state === "closed";
+  if (over && !later) return person.state;
+  return moment.spans.some(span => span.member === person.id) ? "idle" : "ready";
+}
+
+export interface Worker {
+  person: ActivityPerson;
+  label?: string;
+}
+
+/** Who worked at the moment, and on what. The lead is not a member. */
+export function workersAt(
+  people: readonly ActivityPerson[],
+  moment: ActivityMoment
+): readonly Worker[] {
+  const current = currentSpans(moment);
+  return people.flatMap(person => {
+    if (person.lead) return [];
+    const span = current.get(person.id);
+    const works = moment.live ? person.state === "working" : span?.kind === "work";
+    if (!works) return [];
+    const now = moment.live ? person.headline : undefined;
+    return [{ person, label: now ?? (span?.kind === "work" ? span.label : undefined) }];
+  });
 }
 
 export interface WorkCounts {

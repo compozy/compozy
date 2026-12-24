@@ -4,8 +4,7 @@ import { cn, RunTimelineStrip } from "@compozy/ui";
 import { chartSpans } from "../../../lib/team-run/chart-spans";
 import { formatTeamDuration } from "../../../lib/team-run/format";
 import { memberChartColor } from "../../../lib/team-run/identity";
-import { spansOf } from "../../../lib/team-run/run-facts";
-import { memberMoment, workLength } from "../../../lib/team-run/team-moment";
+import { memberIntervals, memberMoment, workLength } from "../../../lib/team-run/team-moment";
 import { doingText } from "../../../lib/team-run/team-sentence";
 import type { TeamMember, TeamNav, TeamRun, TeamTimeline } from "../../../lib/team-run/types";
 import { isOver, workStateWord } from "../../../lib/team-run/work-state";
@@ -34,7 +33,7 @@ export function TeamTimelineRow({
   moment,
 }: TeamTimelineRowProps) {
   const locale = useLocale();
-  const spans = spansOf(timeline, member.name);
+  const spans = memberIntervals(run, timeline, member);
   const then = moment === null ? null : memberMoment(member, spans, moment);
   const state = then?.state ?? member.state;
   const line = (then ? then.line : doingText(member, locale)) || member.task;

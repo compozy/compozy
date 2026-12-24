@@ -1,4 +1,8 @@
 {
     "title": "Alias",
-    "pages": ["index", "clear", "set"]
+    "pages": [
+        "index",
+        "clear",
+        "set"
+    ]
 }

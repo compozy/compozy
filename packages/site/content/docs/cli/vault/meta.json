@@ -1,4 +1,11 @@
 {
     "title": "Vault",
-    "pages": ["index", "delete", "get", "list", "put", "key"]
+    "pages": [
+        "index",
+        "delete",
+        "get",
+        "list",
+        "put",
+        "key"
+    ]
 }

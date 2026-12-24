@@ -1,4 +1,8 @@
 {
     "title": "Cloud Route",
-    "pages": ["index", "disable", "enable"]
+    "pages": [
+        "index",
+        "disable",
+        "enable"
+    ]
 }

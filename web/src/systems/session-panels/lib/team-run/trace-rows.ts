@@ -8,7 +8,9 @@ import type { SessionTrace, SessionTraceTurn } from "../session-trace";
 import { formatTeamClock } from "./format";
 import { spansOf } from "./run-facts";
 import { traceCalls } from "./trace-calls";
+import { memberIntervals } from "./team-moment";
 import type { TeamMember, TeamRun, TeamSpan } from "./types";
+import { workStateWord } from "./work-state";
 
 const STOPPED_REASONS: ReadonlySet<string> = new Set(["interrupted", "cancelled", "canceled"]);
 
@@ -30,11 +32,11 @@ export interface TraceRowInput {
 }
 
 function waitTurn(span: TeamSpan, now: number, locale: Locale): TraceTurn {
+  const asks = span.kind === "needs_you";
   return {
     id: `wait:${span.id}`,
-    kind: span.kind === "needs_you" ? "ask" : "wait",
-    label:
-      span.label || m.swarm_team_turn({ time: formatTeamClock(span.from, locale) }, { locale }),
+    kind: asks ? "ask" : "wait",
+    label: span.label || workStateWord(asks ? "needs_you" : "waiting", locale),
     state: span.to === null || span.to > now ? "running" : "done",
     start: span.from,
     end: span.to,
@@ -81,10 +83,10 @@ export function traceRow(
 }
 
 /** The work intervals of Activity have the ID of their turn. The other tabs know the waits. */
-export function memberSpans(run: TeamRun, name: string): readonly TeamSpan[] {
-  const team = run.team?.run ?? run.overview?.run;
+export function memberSpans(run: TeamRun, member: TeamMember): readonly TeamSpan[] {
+  const team = run.team?.run ?? run.overview?.run ?? run.activity?.timeline;
   return [
-    ...spansOf(run.activity?.timeline, name).filter(span => span.kind === "work"),
-    ...spansOf(team ?? run.activity?.timeline, name).filter(span => span.kind !== "work"),
+    ...spansOf(run.activity?.timeline, member.name).filter(span => span.kind === "work"),
+    ...memberIntervals(run, team, member).filter(span => span.kind !== "work"),
   ];
 }

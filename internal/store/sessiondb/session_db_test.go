@@ -43,7 +43,7 @@ type EventQuery = store.EventQuery
 const SessionDatabaseName = store.SessionDatabaseName
 
 const testSessionDBWorkspaceID = "ws-sessiondb-test"
-const testSessionMigrationHead = 16
+const testSessionMigrationHead = 17
 
 const testSessionDBOwnerTableDDL = `CREATE TABLE session_db_owner (
 	singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
@@ -4628,6 +4628,32 @@ func TestSessionDBTraceSkipsToolBodies(t *testing.T) {
 		if diff := max(small, large) - min(small, large); diff*10 >= small {
 			t.Fatalf("allocated bytes = %d with 1 KB bodies and %d with 100 KB bodies, want less than 10%% apart",
 				small, large)
+		}
+	})
+}
+
+// Invariant: a page of calls searches the tool index once for each call. A plan that searches by the
+// transcript entry only reads every result body of the turn, so its cost follows the turn.
+func TestSessionDBTraceSearchesCallsByIndex(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should search each wanted call through the tool index", func(t *testing.T) {
+		t.Parallel()
+
+		db := openTestSessionDB(t, "sess-trace-plan")
+		explain := &explainQueries{DBTX: db.db}
+		rows, err := explain.QueryContext(t.Context(), traceToolRows, `[["turn","call"]]`, 0, traceResultType)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+		plan := strings.Join(explain.plan, "; ")
+		want := "SEARCH e USING INDEX idx_events_tool_call " +
+			"(transcript_entry_key=? AND <expr>=? AND type=? AND sequence>?)"
+		if !strings.Contains(plan, want) {
+			t.Fatalf("trace call plan = %q, want %q", plan, want)
 		}
 	})
 }

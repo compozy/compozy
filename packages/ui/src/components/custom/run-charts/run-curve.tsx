@@ -29,7 +29,7 @@ export interface RunCurveProps {
   onPreview?: (at: number | null) => void;
   /** The range ends now, so its last label is a word. */
   live?: boolean;
-  /** A low curve without clock labels, for a bar. */
+  /** A low curve, for a bar. */
   compact?: boolean;
   className?: string;
 }
@@ -134,7 +134,7 @@ export function RunCurve({
           />
         )}
       </div>
-      {compact ? null : <CurveClock live={live} range={range} />}
+      <CurveClock live={live} range={range} />
     </div>
   );
 }

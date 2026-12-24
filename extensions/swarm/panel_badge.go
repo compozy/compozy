@@ -56,7 +56,13 @@ func (p *provider) refreshPanelsWithCatalogs(
 		}
 	}
 	p.refreshPanelViews(ctx, workspace, catalogs)
-	return allBadgesPublished
+	allFactsPublished := true
+	for id, catalog := range catalogs {
+		if catalog != nil && !p.publishPendingLeadFacts(ctx, c, id, catalog) {
+			allFactsPublished = false
+		}
+	}
+	return allBadgesPublished && allFactsPublished
 }
 
 func (p *provider) refreshPanelBadges(

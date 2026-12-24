@@ -7,9 +7,10 @@ import { useTeamPart } from "../../../hooks/use-team-part";
 import { canReach, memberNeeds, mergedMember } from "../../../lib/team-run/member-facts";
 import type { TeamMemberProps } from "../../../lib/team-run/types";
 import { needEntries } from "../overview/need-entries";
-import { LiveMemberMonitor, MemberMonitor } from "./member-monitor";
+import { LiveMemberMonitor, LiveMemberTrace } from "./member-live";
+import { MemberMonitor } from "./member-monitor";
 import { MemberScreen } from "./member-screen";
-import { LiveMemberTrace, MemberTrace, type MemberTraceView } from "./member-trace";
+import { MemberTrace, type MemberTraceView } from "./member-trace";
 
 const ignore = () => undefined;
 

@@ -13,14 +13,11 @@ import {
 import { createElement } from "react";
 
 import { getToolIcon } from "@/systems/session/lib/tool-labels";
-import type { SessionPayload } from "@/systems/session/types";
 
-import { useSessionTrace } from "../../../hooks/use-session-trace";
 import { runWaits } from "../../../lib/team-run/member-facts";
 import { spansOf } from "../../../lib/team-run/run-facts";
 import { workLength } from "../../../lib/team-run/team-moment";
 import { doingText, waitText } from "../../../lib/team-run/team-sentence";
-import { traceCalls } from "../../../lib/team-run/trace-calls";
 import type {
   TeamAttention,
   TeamMember,
@@ -153,15 +150,4 @@ export function MemberMonitor({
       title={m.swarm_team_does_now({ member: member.name }, { locale })}
     />
   );
-}
-
-/** The same card with the last turn of the session. */
-export function LiveMemberMonitor({
-  session,
-  ...props
-}: Omit<MemberMonitorProps, "calls"> & { session: SessionPayload }) {
-  const locale = useLocale();
-  const { trace } = useSessionTrace(session);
-  const turn = trace?.turns.at(-1);
-  return <MemberMonitor {...props} calls={turn ? traceCalls(turn, locale) : undefined} />;
 }

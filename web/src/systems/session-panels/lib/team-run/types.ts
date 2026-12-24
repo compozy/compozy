@@ -128,6 +128,8 @@ export interface TeamAttention {
   sessionId?: string;
   since?: number;
   cause?: TeamCause;
+  /** Sends the answer to a question. The text starts with `mention`, so the author gets it. */
+  answer?: { action: PanelAction; field: string; mention: string };
   /** Only actions that can work now. */
   actions: readonly PanelAction[];
 }

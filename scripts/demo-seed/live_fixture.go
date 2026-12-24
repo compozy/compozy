@@ -213,7 +213,7 @@ func scenarioTurnSteps(scenario liveScenario) []map[string]any {
 }
 
 func mockTurns(compozyPath string) []map[string]any {
-	turns := pixSwarmTurns(compozyPath)
+	turns := append(resultSwarmTurns(compozyPath), pixSwarmTurns(compozyPath)...)
 	for _, scenario := range liveScenarios {
 		if scenario.behavior == liveSwarm {
 			continue

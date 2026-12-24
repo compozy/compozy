@@ -240,5 +240,8 @@ func openSwarm(ctx context.Context, tx *sql.Tx, id, leadSession string, baseline
 	if err != nil {
 		return err
 	}
+	if err := claimLeadFacts(ctx, tx, id); err != nil {
+		return err
+	}
 	return appendSystemMessage(ctx, tx, id, "Swarm started.")
 }
