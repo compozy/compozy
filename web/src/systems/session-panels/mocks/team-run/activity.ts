@@ -38,7 +38,8 @@ const TALK: readonly (readonly [string, string, number, number])[] = [
   ["guide-sign-in", "guide-start", 1, 1],
 ];
 
-function toMark({ number, from, to, at, kind, headline, replyTo }: TeamMessage): TeamMark {
+function toMark(message: TeamMessage, at: number): TeamMark {
+  const { number, from, to, kind, headline, replyTo } = message;
   return { id: `message:${number}`, member: from, to, at, kind, number, headline, replyTo };
 }
 
@@ -91,9 +92,10 @@ export function withActivity(run: TeamRun): TeamRun & { activity: TeamActivity }
   if (!source) throw new Error("The fixture run has no timeline");
   const names = new Set(run.members.map(member => member.name));
   const messages = teamMessages(run);
-  const marks = messages.flatMap(message =>
-    message.at <= source.to && names.has(message.from) ? [toMark(message)] : []
-  );
+  const marks = messages.flatMap(message => {
+    const { at, from } = message;
+    return at !== undefined && at <= source.to && names.has(from) ? [toMark(message, at)] : [];
+  });
   return {
     ...run,
     conversation: {
