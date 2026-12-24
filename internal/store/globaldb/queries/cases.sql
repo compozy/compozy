@@ -124,7 +124,7 @@ ORDER BY workspace_id, repo_key, branch LIMIT sqlc.arg(batch_limit);
 UPDATE cases SET backfilled = 1 WHERE id = ?;
 
 -- name: ListCaseAdmitted :many
-SELECT c.* FROM cases c WHERE EXISTS (SELECT 1 FROM case_facts f WHERE f.case_id = c.id AND f.kind = 'signal_seen' AND f.request_key = ?);
+SELECT c.* FROM cases c WHERE EXISTS (SELECT 1 FROM case_facts f WHERE f.case_id = c.id AND f.kind IN ('signal_seen', 'signal_changed') AND f.request_key = ?);
 
 -- name: ListCasePullRequestAttempts :many
 SELECT DISTINCT a.*, CASE WHEN l.session_id IS NOT NULL THEN 'recorded' ELSE 'derived' END AS evidence

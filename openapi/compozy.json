@@ -1893,6 +1893,12 @@
       },
       "AgentInstanceCheckResponse": {
         "properties": {
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/SourceCase"
+            },
+            "type": "array"
+          },
           "digest": {
             "items": {
               "$ref": "#/components/schemas/AgentInstanceCheckDigest"
@@ -35178,7 +35184,13 @@
           "checks_enabled": {
             "type": "boolean"
           },
+          "profile_name": {
+            "type": "string"
+          },
           "state": {
+            "type": "string"
+          },
+          "workspace_id": {
             "type": "string"
           }
         },
@@ -35186,7 +35198,9 @@
           "agent_instance_id",
           "agent_name",
           "checks_enabled",
-          "state"
+          "profile_name",
+          "state",
+          "workspace_id"
         ],
         "type": "object"
       },
@@ -53093,6 +53107,27 @@
           "name",
           "profiles",
           "status"
+        ],
+        "type": "object"
+      },
+      "SourceCase": {
+        "properties": {
+          "case_id": {
+            "type": "string"
+          },
+          "case_key": {
+            "type": "string"
+          },
+          "item_key": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_key",
+          "source_id"
         ],
         "type": "object"
       },
@@ -82413,6 +82448,19 @@
             "explode": true,
             "in": "query",
             "name": "agent",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Match any selected workspace",
+            "explode": true,
+            "in": "query",
+            "name": "workspace",
             "schema": {
               "items": {
                 "type": "string"

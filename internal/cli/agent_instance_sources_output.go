@@ -98,7 +98,26 @@ func instanceCheckText(
 	for _, item := range result.Digest {
 		fmt.Fprintf(&b, "  %s  %s\n", item.Key, item.Summary)
 	}
+	if len(result.Cases) > 0 {
+		b.WriteString("\n" + sourceCasesTable(result.Cases))
+	}
 	return b.String()
+}
+
+// sourceCasesTable shows how the items of a dry run group into cases.
+func sourceCasesTable(items []heartbeat.SourceCase) string {
+	rows := make([][]string, 0, len(items))
+	for _, item := range items {
+		key, target := item.CaseKey, humanLabel("new")
+		if key == "" {
+			key = humanLabel("none")
+		}
+		if item.CaseID != "" {
+			target = item.CaseID + " (" + humanLabel("existing") + ")"
+		}
+		rows = append(rows, []string{item.SourceID, item.ItemKey, key, target})
+	}
+	return humanColumns([]string{"SOURCE", "ITEM", "CASE KEY", "CASE"}, rows)
 }
 
 // Only exact daemon code and detail pairs are localized. Script stderr stays intact.

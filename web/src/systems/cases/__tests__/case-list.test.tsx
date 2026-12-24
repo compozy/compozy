@@ -188,6 +188,8 @@ describe("cases list states (WT-005)", () => {
               {
                 agent_instance_id: "inst-1",
                 agent_name: "Watcher",
+                workspace_id: "",
+                profile_name: "default",
                 state: "paused",
                 checks_enabled: true,
               },

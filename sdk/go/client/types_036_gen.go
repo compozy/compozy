@@ -4,6 +4,15 @@ package client
 
 import "time"
 
+// SubagentRuntimePayload is a daemon API value.
+type SubagentRuntimePayload struct {
+	Agent           string `json:"agent"`
+	Provider        string `json:"provider"`
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoning_effort"`
+	Speed           string `json:"speed"`
+}
+
 // SubagentSummaryPayload is a daemon API value.
 type SubagentSummaryPayload struct {
 	Live       int    `json:"live"`
@@ -439,8 +448,3 @@ type TerminalInputAnswerResponse struct {
 
 // TerminalInputRejectOutcome is a daemon API value.
 type TerminalInputRejectOutcome string
-
-// TerminalInputRejectResponse is a daemon API value.
-type TerminalInputRejectResponse struct {
-	Outcome TerminalInputRejectOutcome `json:"outcome"`
-}

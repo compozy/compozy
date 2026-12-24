@@ -127,6 +127,14 @@ type SnapshotResult struct {
 	Image       []uint8  `json:"image,omitempty"`
 }
 
+// SourceCase is a daemon API value.
+type SourceCase struct {
+	SourceID string `json:"source_id"`
+	ItemKey  string `json:"item_key"`
+	CaseKey  string `json:"case_key,omitempty"`
+	CaseID   string `json:"case_id,omitempty"`
+}
+
 // SourceErrorCode is a daemon API value.
 type SourceErrorCode string
 
@@ -431,13 +439,4 @@ type SubagentRemovedEvent struct {
 // SubagentRenameRequest is a daemon API value.
 type SubagentRenameRequest struct {
 	Title string `json:"title"`
-}
-
-// SubagentRuntimePayload is a daemon API value.
-type SubagentRuntimePayload struct {
-	Agent           string `json:"agent"`
-	Provider        string `json:"provider"`
-	Model           string `json:"model"`
-	ReasoningEffort string `json:"reasoning_effort"`
-	Speed           string `json:"speed"`
 }

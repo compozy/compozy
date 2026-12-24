@@ -243,15 +243,15 @@ func nativeCaseError(id toolspkg.ToolID, err error) error {
 	var message string
 	switch {
 	case errors.Is(err, cases.ErrNotFound):
-		sentinel, status, message = cases.ErrNotFound, http.StatusNotFound, "This case isn't available."
+		sentinel, status, message = cases.ErrNotFound, http.StatusNotFound, cases.ErrorText(cases.ErrNotFound.Error())
 	case errors.Is(err, cases.ErrCursorInvalid):
 		sentinel, status = cases.ErrCursorInvalid, http.StatusUnprocessableEntity
-		message = "This cursor belongs to another filter. Start from the first page."
+		message = cases.ErrorText(cases.ErrCursorInvalid.Error())
 	case errors.Is(err, cases.ErrFilterInvalid):
 		sentinel, status, message = cases.ErrFilterInvalid, http.StatusUnprocessableEntity, err.Error()
 	case errors.Is(err, cases.ErrUnavailable):
 		sentinel, status = cases.ErrUnavailable, http.StatusServiceUnavailable
-		message = "Cases are unavailable. Try again."
+		message = cases.ErrorText(cases.ErrUnavailable.Error())
 	default:
 		return err
 	}

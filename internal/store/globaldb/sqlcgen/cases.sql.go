@@ -665,7 +665,7 @@ func (q *Queries) LinkCaseChild(ctx context.Context, arg LinkCaseChildParams) er
 }
 
 const listCaseAdmitted = `-- name: ListCaseAdmitted :many
-SELECT c.id, c.profile_id, c.workspace_id, c.origin_kind, c.origin_label, c.source_id, c.source_ref, c.instance_id, c.title, c.state, c.worked, c.needs_operator, c.sessions, c.attempts, c.failures, c.retries, c.again, c.stalls, c.waiting_operator, c.gaps, c.last_agent, c.last_agent_role, c.outcome_kind, c.opened_at, c.updated_at, c.observed_at, c.closed_at, c.revision, c.summarized_revision, c.backfilled FROM cases c WHERE EXISTS (SELECT 1 FROM case_facts f WHERE f.case_id = c.id AND f.kind = 'signal_seen' AND f.request_key = ?)
+SELECT c.id, c.profile_id, c.workspace_id, c.origin_kind, c.origin_label, c.source_id, c.source_ref, c.instance_id, c.title, c.state, c.worked, c.needs_operator, c.sessions, c.attempts, c.failures, c.retries, c.again, c.stalls, c.waiting_operator, c.gaps, c.last_agent, c.last_agent_role, c.outcome_kind, c.opened_at, c.updated_at, c.observed_at, c.closed_at, c.revision, c.summarized_revision, c.backfilled FROM cases c WHERE EXISTS (SELECT 1 FROM case_facts f WHERE f.case_id = c.id AND f.kind IN ('signal_seen', 'signal_changed') AND f.request_key = ?)
 `
 
 func (q *Queries) ListCaseAdmitted(ctx context.Context, requestKey sql.NullString) ([]Case, error) {

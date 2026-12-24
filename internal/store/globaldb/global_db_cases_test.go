@@ -361,21 +361,39 @@ func TestCaseLedgerSightings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error = %v, want nil", err)
 	}
+	preview, err := db.Instances().SourceCases(t.Context(), instance.ID, []heartbeat.PolledSource{{
+		Polled: true, Ref: poll.Ref,
+		Result: source.Result{Items: []source.Item{
+			{Key: "ISSUE-1"}, {Key: "ISSUE-2", CaseKey: "GROUP"}, {Key: "ISSUE-3", Status: "resolved"},
+		}},
+	}})
+	if err != nil {
+		t.Fatalf("db.Instances().SourceCases error = %v, want nil", err)
+	}
+	if want := []heartbeat.SourceCase{
+		{SourceID: "issues", ItemKey: "ISSUE-1", CaseID: id},
+		{SourceID: "issues", ItemKey: "ISSUE-2", CaseKey: "GROUP"},
+	}; !slices.Equal(preview, want) {
+		t.Fatalf("source cases = %#v, want %#v", preview, want)
+	}
 	poll.Result.Items[0].Title = "Changed alert"
 	write(poll, at.Add(6*time.Hour))
 	after, err := sqlcgen.New(db.readDB).GetCase(t.Context(), id)
 	if err != nil {
 		t.Fatalf("unexpected error = %v, want nil", err)
 	}
-	if actual := after.Revision; actual != before.Revision+1 {
-		t.Fatalf("after.Revision = %#v, want %#v", actual, before.Revision+1)
+	if actual := after.Revision; actual != before.Revision+2 {
+		t.Fatalf("after.Revision = %#v, want %#v", actual, before.Revision+2)
 	}
 	snapshot, err = db.Cases().Load(t.Context(), id)
 	if err != nil {
 		t.Fatalf("unexpected error = %v, want nil", err)
 	}
-	if actual := len(snapshot.Attempts); actual != 2 {
-		t.Fatalf("len(snapshot.Attempts) = %d, want %d", actual, 2)
+	if actual := len(snapshot.Attempts); actual != 3 {
+		t.Fatalf("len(snapshot.Attempts) = %d, want %d", actual, 3)
+	}
+	if actual := len(snapshot.Sightings); actual != 2 {
+		t.Fatalf("a changed item counted as a new occurrence: sightings = %d, want 2", actual)
 	}
 	_, err = db.InstanceReports().AppendReport(t.Context(), instance.ID, agentinstance.ReportInput{
 		SourceKey: "occ:proposed-again",
@@ -407,8 +425,8 @@ func TestCaseLedgerSightings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error = %v, want nil", err)
 	}
-	if actual := len(snapshot.Attempts); actual != 3 {
-		t.Fatalf("len(snapshot.Attempts) = %d, want %d", actual, 3)
+	if actual := len(snapshot.Attempts); actual != 4 {
+		t.Fatalf("len(snapshot.Attempts) = %d, want %d", actual, 4)
 	}
 	q := sqlcgen.New(db.readDB)
 	absenceQuery := sqlcgen.ListCaseSourceCasesParams{ProfileID: store.DefaultProfileID, WorkspaceID: workspace,

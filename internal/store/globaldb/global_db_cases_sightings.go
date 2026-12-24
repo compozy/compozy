@@ -63,20 +63,24 @@ func recordCaseSightings(
 	}
 }
 
-func (b *caseSightingBatch) record(ctx context.Context, poll *heartbeat.PolledSource) {
+func caseSourceOrigin(instance *sqlcgen.AgentInstance, poll *heartbeat.PolledSource) cases.Origin {
 	ref := poll.Ref.Kind
 	if ref == "" {
 		ref = "script:" + poll.Ref.Script
 	}
-	origin := cases.Origin{
+	return cases.Origin{
 		Kind:          caseOriginHeartbeatSource,
 		Label:         poll.Ref.ID,
-		ProfileID:     b.instance.ProfileID,
-		WorkspaceID:   b.instance.WorkspaceID,
+		ProfileID:     instance.ProfileID,
+		WorkspaceID:   instance.WorkspaceID,
 		SourceID:      poll.Ref.ID,
 		SourceRef:     ref,
-		AgentInstance: b.instanceID,
+		AgentInstance: instance.ID,
 	}
+}
+
+func (b *caseSightingBatch) record(ctx context.Context, poll *heartbeat.PolledSource) {
+	origin := caseSourceOrigin(&b.instance, poll)
 	keys := make([]string, 0, len(poll.Result.Items))
 	for index := range poll.Result.Items {
 		item := &poll.Result.Items[index]
@@ -364,16 +368,21 @@ func (s *caseSighting) upsertSignal(ctx context.Context, q *sqlcgen.Queries, occ
 	); err != nil {
 		return false, err
 	}
-	if !occurrence {
+	switch {
+	case occurrence:
+		return changed, s.insertSignalFact(ctx, q, caseFactSignalSeen, signalID, occurrenceID)
+	case changed && occurrenceID != "":
+		// The changed text starts a model check. This fact names the check without counting a new occurrence.
+		return changed, s.insertSignalFact(ctx, q, caseFactSignalChanged, signalID, occurrenceID)
+	default:
 		return changed, nil
 	}
-	return changed, s.insertSeenFact(ctx, q, signalID, occurrenceID)
 }
 
-func (s *caseSighting) insertSeenFact(
+func (s *caseSighting) insertSignalFact(
 	ctx context.Context,
 	q *sqlcgen.Queries,
-	signalID, occurrenceID string,
+	kind, signalID, occurrenceID string,
 ) error {
 	var requestKey sql.NullString
 	if occurrenceID != "" {
@@ -389,7 +398,7 @@ func (s *caseSighting) insertSeenFact(
 			ID:         id,
 			CaseID:     s.caseID,
 			SignalID:   sql.NullString{String: signalID, Valid: true},
-			Kind:       caseFactSignalSeen,
+			Kind:       kind,
 			RequestKey: requestKey,
 			At:         s.stamp,
 			Detail:     "{}",

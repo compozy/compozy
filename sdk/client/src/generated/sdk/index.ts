@@ -4885,6 +4885,7 @@ export type {
   SnoozeAgentInstanceProposalResponse,
   SnoozeAgentInstanceProposalResponses,
   Source,
+  SourceCase,
   SourceOutcome,
   SourceProfile,
   SourceStatus,

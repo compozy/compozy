@@ -18,7 +18,7 @@ func caseOperations() []OperationSpec {
 		queryParam("cursor", "Snapshot continuation", false),
 		intQueryParam("limit", "Page size, 1 to 100"),
 	}
-	for _, name := range []string{"state", "source", authoredContextAgentKey, "workspace_ids"} {
+	for _, name := range []string{"state", "source", authoredContextAgentKey, "workspace", "workspace_ids"} {
 		params = append(
 			params,
 			ParameterSpec{

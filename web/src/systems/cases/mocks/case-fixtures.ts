@@ -183,6 +183,8 @@ export function quietReadFixture(overrides: Partial<QuietRead> = {}): QuietRead 
       {
         agent_instance_id: "inst-1",
         agent_name: "triage",
+        workspace_id: "",
+        profile_name: "default",
         state: "active",
         checks_enabled: true,
       },

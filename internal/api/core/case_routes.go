@@ -104,6 +104,14 @@ func (h *BaseHandlers) ListCases(c *gin.Context) {
 			}
 		}
 	}
+	for _, ref := range c.QueryArray("workspace") {
+		workspace, err := h.Workspaces.Resolve(c.Request.Context(), ref)
+		if err != nil {
+			h.respondError(c, StatusForWorkspaceError(err), err)
+			return
+		}
+		q.WorkspaceIDs = append(q.WorkspaceIDs, workspace.ID)
+	}
 	page, err := h.caseService().List(c.Request.Context(), q, access)
 	if err != nil {
 		h.caseError(c, err)
@@ -141,7 +149,7 @@ func (h *BaseHandlers) caseError(c *gin.Context, err error) {
 			status, code = refused, refusedCode
 		}
 	}
-	payload := contract.ErrorPayload{Code: code, Error: code}
+	payload := contract.ErrorPayload{Code: code, Error: cases.ErrorText(code)}
 	if field, ok := errors.AsType[*cases.FilterError](err); ok {
 		payload.Field = field.Field
 	}

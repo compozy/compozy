@@ -16,6 +16,7 @@ const (
 	caseRepairCursorKey          = "cases.repair.cursor"
 	caseFactJournalCleared       = "journal_cleared"
 	caseFactRejected             = "attempt_rejected"
+	caseFactSignalChanged        = "signal_changed"
 	caseFactSignalSeen           = "signal_seen"
 	caseFactStallCleared         = "stall_cleared"
 	caseFactStallDetected        = "stall_detected"

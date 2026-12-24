@@ -23,6 +23,8 @@ import {
   CollapsibleTrigger,
 } from "@compozy/ui";
 
+import { agentInstanceBinding } from "@/systems/agent";
+
 import type { QuietScope } from "../adapters/quiet-api";
 import { plural } from "../lib/format";
 import { untilAfter } from "../lib/quiet-search";
@@ -141,6 +143,7 @@ export function QuietGroupRow({
               variant: "secondary",
             })}
             params={{ name: group.agent_name, page: "check-ins" }}
+            search={agent ? agentInstanceBinding(agent) : {}}
             to="/agents/$name/$page"
           >
             {m.cases_quiet_show_source({}, { locale })}

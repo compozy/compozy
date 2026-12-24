@@ -170,6 +170,7 @@ type AgentInstanceCheckResponse struct {
 	Gate         string                     `json:"gate,omitempty"`
 	OccurrenceID string                     `json:"occurrence_id,omitempty"`
 	Digest       []AgentInstanceCheckDigest `json:"digest"`
+	Cases        []SourceCase               `json:"cases,omitempty"`
 }
 
 // AgentInstanceCreateRequest is a daemon API value.

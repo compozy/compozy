@@ -11438,6 +11438,7 @@ export interface components {
       required_reads?: components["schemas"]["RequiredReadSpec"][];
     };
     AgentInstanceCheckResponse: {
+      cases?: components["schemas"]["SourceCase"][];
       digest: components["schemas"]["AgentInstanceCheckDigest"][];
       gate?: string;
       occurrence_id?: string;
@@ -20534,7 +20535,9 @@ export interface components {
       agent_instance_id: string;
       agent_name: string;
       checks_enabled: boolean;
+      profile_name: string;
       state: string;
+      workspace_id: string;
     };
     QuietCheckGroup: {
       agent_instance_id: string;
@@ -25589,6 +25592,12 @@ export interface components {
       name: string;
       profiles: components["schemas"]["SourceProfile"][];
       status: string;
+    };
+    SourceCase: {
+      case_id?: string;
+      case_key?: string;
+      item_key: string;
+      source_id: string;
     };
     SourceOutcome: {
       /** Format: int64 */
@@ -41984,6 +41993,8 @@ export interface operations {
         source?: string[];
         /** @description Match any selected agent */
         agent?: string[];
+        /** @description Match any selected workspace */
+        workspace?: string[];
         /** @description Match any selected workspace_ids */
         workspace_ids?: string[];
         /** @description Act as this profile by name */

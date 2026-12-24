@@ -22,6 +22,12 @@ type HeartbeatSourceRequest = contracts.HeartbeatSourceRequest
 type HeartbeatSourceItem = contracts.HeartbeatSourceItem
 type HeartbeatSourceResult = contracts.HeartbeatSourceResult
 
+// Status values of a HeartbeatSourceItem. An empty status means open.
+const (
+	HeartbeatSourceItemOpen     = "open"
+	HeartbeatSourceItemResolved = "resolved"
+)
+
 type registeredHeartbeatSource struct {
 	descriptor HeartbeatSourceKind
 	handler    func(context.Context, HeartbeatSourceRequest) (HeartbeatSourceResult, error)

@@ -59,6 +59,7 @@ type CheckResult struct {
 	Preview      bool            `json:"preview,omitempty"`
 	State        string          `json:"state,omitempty"`
 	Sources      []SourceOutcome `json:"sources,omitempty"`
+	Cases        []SourceCase    `json:"cases,omitempty"`
 	Gate         string          `json:"gate,omitempty"`
 	Digest       *CheckDigest    `json:"digest,omitempty"`
 	OccurrenceID string          `json:"occurrence_id,omitempty"`
@@ -328,7 +329,11 @@ func (s *CheckService) collectTarget(
 		return s.skipCollectedTarget(ctx, state, target, manual, dryRun, batch, gate)
 	}
 	if dryRun {
-		return CheckResult{Gate: "would_run", Digest: &digest, Sources: batch.Outcomes()}, nil
+		grouped, err := s.sourceCases(ctx, state.InstanceID, batch)
+		if err != nil {
+			return CheckResult{}, err
+		}
+		return CheckResult{Gate: "would_run", Digest: &digest, Sources: batch.Outcomes(), Cases: grouped}, nil
 	}
 	if batch.HasMore() {
 		cadence = s.config.MinInterval
@@ -458,7 +463,9 @@ func (s *CheckService) skipCollectedTarget(
 	cadence := s.checkInterval(&target.Policy)
 	result := CheckResult{Gate: reason, Sources: batch.Outcomes()}
 	if dryRun {
-		return result, nil
+		var err error
+		result.Cases, err = s.sourceCases(ctx, state.InstanceID, batch)
+		return result, err
 	}
 	if manual && len(batch.Sources) == 0 {
 		return result, nil

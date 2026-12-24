@@ -79,7 +79,13 @@ func (h *BaseHandlers) ReadQuietCheckIns(
 	if err != nil {
 		return contract.QuietCheckInsResponse{}, err
 	}
+	// Best effort, as in Payload: without the names a link opens the remembered profile.
+	owners, err := profileOwnerIdentities(ctx, h.AgentInstances.Profiles)
+	if err != nil {
+		owners = nil
+	}
 	for index, instance := range instances {
+		result.Agents[index].ProfileName = owners[instance.ProfileID].Name
 		hours, err := h.quietAgentHours(ctx, instance)
 		if err != nil {
 			return contract.QuietCheckInsResponse{}, err
@@ -191,6 +197,7 @@ func (api *AgentInstanceAPI) QuietCheckIns(
 			contract.QuietCheckAgent{
 				AgentInstanceID: instance.ID,
 				AgentName:       instance.AgentName,
+				WorkspaceID:     instance.WorkspaceID,
 				State:           instance.State,
 				ChecksEnabled:   instance.ChecksEnabled,
 			},

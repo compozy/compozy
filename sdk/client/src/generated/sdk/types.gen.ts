@@ -518,6 +518,7 @@ export type AgentInstanceCheckRequest = {
 };
 
 export type AgentInstanceCheckResponse = {
+  cases?: Array<SourceCase>;
   digest: Array<AgentInstanceCheckDigest>;
   gate?: string;
   occurrence_id?: string;
@@ -9568,7 +9569,9 @@ export type QuietCheckAgent = {
   agent_instance_id: string;
   agent_name: string;
   checks_enabled: boolean;
+  profile_name: string;
   state: string;
+  workspace_id: string;
 };
 
 export type QuietCheckGroup = {
@@ -14573,6 +14576,13 @@ export type Source = {
   name: string;
   profiles: Array<SourceProfile>;
   status: string;
+};
+
+export type SourceCase = {
+  case_id?: string;
+  case_key?: string;
+  item_key: string;
+  source_id: string;
 };
 
 export type SourceOutcome = {
@@ -26340,6 +26350,10 @@ export type ListCasesData = {
      * Match any selected agent
      */
     agent?: Array<string>;
+    /**
+     * Match any selected workspace
+     */
+    workspace?: Array<string>;
     /**
      * Match any selected workspace_ids
      */

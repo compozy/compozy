@@ -106,6 +106,31 @@ describe("quiet heartbeats", () => {
     expect(screen.getByRole("group", { name: "Times of these heartbeats" })).toHaveFocus();
   });
 
+  it("Should open the sources of a failed group in the profile of its agent", async () => {
+    answer = () =>
+      quietReadFixture({
+        agents: [
+          {
+            agent_instance_id: "inst-1",
+            agent_name: "triage",
+            workspace_id: "ws-1",
+            profile_name: "client",
+            state: "active",
+            checks_enabled: true,
+          },
+        ],
+        groups: [quietGroupFixture({ reason: "source_failed" })],
+      });
+    const user = userEvent.setup();
+    await renderCases("/quiet-heartbeats");
+
+    await user.click(await screen.findByRole("button", { name: /source failed/i }));
+    expect(await screen.findByRole("link", { name: "Open Heartbeat sources" })).toHaveAttribute(
+      "href",
+      "/agents/triage/check-ins?workspace=ws-1&profile=client"
+    );
+  });
+
   it("Should say what is not recorded and how each agent stands now", async () => {
     answer = () =>
       quietReadFixture({
@@ -113,12 +138,16 @@ describe("quiet heartbeats", () => {
           {
             agent_instance_id: "inst-1",
             agent_name: "triage",
+            workspace_id: "",
+            profile_name: "default",
             state: "paused",
             checks_enabled: true,
           },
           {
             agent_instance_id: "inst-2",
             agent_name: "review",
+            workspace_id: "",
+            profile_name: "default",
             state: "active",
             checks_enabled: false,
           },

@@ -100,6 +100,9 @@ func testQuietCheckInReads(t *testing.T) {
 			if agents[instances[0].ID].State != "paused" || agents[instances[1].ID].ChecksEnabled {
 				t.Fatalf("current agent state: %#v", result.Agents)
 			}
+			if name := agents[instances[0].ID].ProfileName; name != "default" {
+				t.Fatalf("owning profile = %q, want default", name)
+			}
 			response = httptest.NewRecorder()
 			fixture.Engine.ServeHTTP(
 				response,

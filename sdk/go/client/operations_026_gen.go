@@ -409,6 +409,7 @@ type ListCasesParams struct {
 	State        *[]string `url:"state"`
 	Source       *[]string `url:"source"`
 	Agent        *[]string `url:"agent"`
+	Workspace    *[]string `url:"workspace"`
 	WorkspaceIds *[]string `url:"workspace_ids"`
 	Profile      *string   `url:"profile"`
 }

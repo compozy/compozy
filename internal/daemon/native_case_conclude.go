@@ -48,28 +48,26 @@ func (n *daemonNativeTools) caseConclude(
 
 // caseConcludeRefusal answers a typed refusal and passes any other failure through.
 func caseConcludeRefusal(err error) (toolspkg.ToolResult, error) {
-	refusals := []struct {
-		cause   error
-		message string
-	}{
-		{cases.ErrOutcomeOperatorOnly, "Only the operator can state this result."},
-		{cases.ErrOutcomeNotParticipant, "This turn works on no case."},
-		{cases.ErrOutcomeInvalid, "The statement is not valid."},
-		{cases.ErrOutcomeTargetRequired, "This task has several signals. Name the ones this result covers."},
-		{cases.ErrOutcomeKeyConflict, "This call was already used with other content."},
-	}
-	for _, refusal := range refusals {
-		if !errors.Is(err, refusal.cause) {
+	for _, cause := range []error{
+		cases.ErrOutcomeOperatorOnly,
+		cases.ErrOutcomeNotParticipant,
+		cases.ErrOutcomeOriginDenied,
+		cases.ErrOutcomeInvalid,
+		cases.ErrOutcomeTargetRequired,
+		cases.ErrOutcomeKeyConflict,
+	} {
+		if !errors.Is(err, cause) {
 			continue
 		}
-		payload := map[string]any{watchEventsPayloadErrorKey: refusal.message, daemonCodeKey: refusal.cause.Error()}
+		message := cases.ErrorText(cause.Error())
+		payload := map[string]any{watchEventsPayloadErrorKey: message, daemonCodeKey: cause.Error()}
 		if target, ok := errors.AsType[*cases.OutcomeTargetError](err); ok {
 			payload["signal_keys"] = target.SignalKeys
 		}
 		if invalid, ok := errors.AsType[*cases.OutcomeInvalidError](err); ok {
 			payload["field"] = invalid.Field
 		}
-		return structuredResult(payload, refusal.message)
+		return structuredResult(payload, message)
 	}
 	return toolspkg.ToolResult{}, err
 }

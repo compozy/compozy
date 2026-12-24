@@ -49,6 +49,11 @@ func (c *Client) ListCases(ctx context.Context, params ListCasesParams) (*CasePa
 			query.Add("agent", value)
 		}
 	}
+	if params.Workspace != nil {
+		for _, value := range *params.Workspace {
+			query.Add("workspace", value)
+		}
+	}
 	if params.WorkspaceIds != nil {
 		for _, value := range *params.WorkspaceIds {
 			query.Add("workspace_ids", value)

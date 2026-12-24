@@ -10,6 +10,11 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
+// caseCheckMembership reports whether a fact of this kind puts a model check in the case.
+func caseCheckMembership(kind string) bool {
+	return kind == caseFactSignalSeen || kind == caseFactSignalChanged
+}
+
 func recordCaseChecks(
 	ctx context.Context,
 	exec globalSQLExecutor,
@@ -37,7 +42,7 @@ func recordCaseChecks(
 					return err
 				}
 				for _, fact := range facts {
-					if fact.Kind == caseFactSignalSeen && fact.RequestKey.String == req.OccurrenceID {
+					if caseCheckMembership(fact.Kind) && fact.RequestKey.String == req.OccurrenceID {
 						startedAt = fact.At
 						break
 					}
