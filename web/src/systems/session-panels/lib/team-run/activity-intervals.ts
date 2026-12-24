@@ -2,17 +2,11 @@
  * The intervals of each lane, from the entries of the program. The program sends the turns and the
  * waits. A stop and an open question come from the turns and from the state of the member.
  */
-import type { TeamMark, TeamMember, TeamRun, TeamSpan, TeamSpanKind, WorkState } from "./types";
+import { HELD_KIND } from "./team-moment";
+import type { TeamMark, TeamMember, TeamRun, TeamSpan } from "./types";
 
 /** A shorter hole between two turns is not a wait or a stop that a reader can use. */
 const SHORTEST_MS = 1_000;
-
-/** The states that hold a member until something changes. */
-const HELD_KIND: Partial<Record<WorkState, TeamSpanKind>> = {
-  waiting: "wait",
-  needs_you: "needs_you",
-  failed: "failed",
-};
 
 function byLane<T extends { member: string }>(items: readonly T[]): ReadonlyMap<string, T[]> {
   const lanes = new Map<string, T[]>();
