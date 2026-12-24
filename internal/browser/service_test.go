@@ -87,6 +87,16 @@ func (p *servicePage) failOn(method string) {
 	p.fail = method
 }
 
+type popupFencePage struct {
+	servicePage
+	fences int
+}
+
+func (p *popupFencePage) FenceTakeover(context.Context, uint64) error {
+	p.fences++
+	return nil
+}
+
 type observedJournalEntry struct {
 	JournalEntry
 	loopRunID string
@@ -2495,6 +2505,22 @@ func TestBrowserService(t *testing.T) {
 		base.CloseReason = ""
 		requireOK(t, c.eligibility(actor, base))
 		requireCode(t, c.eligibility(agent, base), ErrorCodeTabNotReopenable)
+	})
+	t.Run("Should fence live popup input without fencing the opener again after detach", func(t *testing.T) {
+		t.Parallel()
+		page := &popupFencePage{}
+		opener := &liveTab{driver: page, control: NewSessionControl(page)}
+		child := &popupPage{PageDriver: page, opener: opener, sid: "child"}
+		opener.popups = map[string]*popupPage{child.sid: child}
+		requireOK(t, child.FenceTakeover(t.Context(), 2))
+		if page.fences != 1 {
+			t.Fatal("The live popup did not fence its input.")
+		}
+		opener.detachPopup(child)
+		requireOK(t, child.FenceTakeover(t.Context(), 3))
+		if page.fences != 1 {
+			t.Fatal("Disconnecting the detached popup interrupted the opener.")
+		}
 	})
 	t.Run("Should keep a popup when its opener cannot close and identify a later page close", func(t *testing.T) {
 		t.Parallel()

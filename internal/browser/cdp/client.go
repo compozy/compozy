@@ -234,7 +234,7 @@ func (c *Client) observeReleaseLocked(e Event) {
 		return
 	case "Target.detachedFromTarget":
 		var detached struct{ SessionID string }
-		if json.Unmarshal(e.Params, &detached) != nil {
+		if json.Unmarshal(e.Params, &detached) != nil || detached.SessionID == "" {
 			return
 		}
 		sid = detached.SessionID
@@ -245,7 +245,7 @@ func (c *Client) observeReleaseLocked(e Event) {
 		return
 	}
 	if e.Method != pausedEvent {
-		c.retirePageLocked(sid)
+		c.retirePageLocked(sid, e.Method == "Target.detachedFromTarget")
 	}
 	if !release || sid == "" {
 		return
@@ -268,7 +268,7 @@ func (c *Client) observeReleaseLocked(e Event) {
 	}
 }
 
-func (c *Client) retirePageLocked(sid string) {
+func (c *Client) retirePageLocked(sid string, detached bool) {
 	delete(c.dialogs, sid)
 	c.retireHeldLocked(sid)
 	for id, r := range c.pending {
@@ -283,7 +283,9 @@ func (c *Client) retirePageLocked(sid string) {
 			r.reply <- response{err: ErrInputInterrupted}
 		case r.stopLate != nil:
 			r.stopLate()
-		case r.waitingForSignIn:
+		case r.waitingForSignIn || detached && r.mutation:
+			// A popup can close before the click reply. Its discarded commands
+			// must leave the shared fence before the opener receives the detach.
 			c.retireMutationLocked(r)
 			continue
 		case r.dialogPaused:
