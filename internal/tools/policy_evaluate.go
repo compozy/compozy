@@ -3,6 +3,9 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"strings"
+
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 type indexedPolicyEvaluator interface {
@@ -23,19 +26,20 @@ func (e *EffectivePolicyEvaluator) Evaluate(
 
 func (e *EffectivePolicyEvaluator) evaluateIndexed(
 	ctx context.Context,
-	_ Scope,
+	scope Scope,
 	d Descriptor,
 ) (EffectiveToolDecision, error) {
-	return e.evaluateCallContext(ctx, d, nil)
+	return e.evaluateCallContext(ctx, scope, d, nil)
 }
 
 // evaluateCall keeps all policy restrictions and only refines the approval ceiling.
 func (e *EffectivePolicyEvaluator) evaluateCall(d Descriptor, input json.RawMessage) (EffectiveToolDecision, error) {
-	return e.evaluateCallContext(context.Background(), d, input)
+	return e.evaluateCallContext(context.Background(), Scope{}, d, input)
 }
 
 func (e *EffectivePolicyEvaluator) evaluateCallContext(
 	ctx context.Context,
+	scope Scope,
 	d Descriptor,
 	input json.RawMessage,
 ) (EffectiveToolDecision, error) {
@@ -52,15 +56,16 @@ func (e *EffectivePolicyEvaluator) evaluateCallContext(
 		HookResult:           policyResultAllowed,
 	}
 
+	person := calledByPerson(ctx, scope)
 	if e.inputs.ToolsDisabled {
 		denyDecision(&decision, ReasonSourceDisabled)
 		// The restrictions below still apply when tools are disabled: their reasons let callers tell a
 		// plain disabled source apart from one that policy would also deny.
-		e.applyRestrictions(d, &decision)
+		e.applyRestrictions(d, &decision, person)
 		decision.RegistryPolicyResult = policyResultDisabled
 		return decision, nil
 	}
-	if e.applyRestrictions(d, &decision) || d.ID == ToolIDToolCall {
+	if e.applyRestrictions(d, &decision, person) || d.ID == ToolIDToolCall {
 		return decision, nil
 	}
 
@@ -90,8 +95,15 @@ func (e *EffectivePolicyEvaluator) evaluateCallContext(
 
 // applyRestrictions applies visibility, deny-list, session, and agent restrictions in order and
 // reports whether one denied the tool.
-func (e *EffectivePolicyEvaluator) applyRestrictions(d Descriptor, decision *EffectiveToolDecision) bool {
-	if !isSessionVisible(d.Visibility) {
+func (e *EffectivePolicyEvaluator) applyRestrictions(
+	d Descriptor, decision *EffectiveToolDecision, person bool,
+) bool {
+	switch {
+	case isSessionVisible(d.Visibility):
+	case d.Visibility == VisibilityOperator && person:
+		// A person can call the tool, but no session projection can list it.
+		decision.VisibleToSession = false
+	default:
 		denyDecision(decision, ReasonVisibilityDenied)
 		decision.RegistryPolicyResult = policyResultDenied
 		return true
@@ -135,6 +147,19 @@ func (e *EffectivePolicyEvaluator) applyRestrictions(d Descriptor, decision *Eff
 		decision.AgentPolicyResult = policyResultAllowed
 	}
 	return false
+}
+
+// calledByPerson is true only for a proven human caller. The operator scope alone is not a proof, because
+// each API request has it, also the request of an agent, an app or an automation. The request origin tells them apart.
+func calledByPerson(ctx context.Context, scope Scope) bool {
+	if !scope.Operator {
+		return false
+	}
+	kind := workspaceaccess.ActorKind(strings.TrimSpace(scope.ActorKind))
+	if kind == "" {
+		kind = workspaceaccess.OriginFromContext(ctx).Kind
+	}
+	return kind == workspaceaccess.ActorHuman
 }
 
 // evaluateIndexedDescriptor isolates custom evaluators from the registry's immutable descriptors.
