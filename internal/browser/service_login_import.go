@@ -77,6 +77,7 @@ func (m *Manager) CompleteLoginImport(ctx context.Context, a Actor, tabID, reque
 	if err != nil || r.Status != loginPending {
 		return err
 	}
+	m.markLoginImport(requestID)
 	h := &m.cfg.Login.state.handoff
 	if err := m.reloadForLogin(ctx, a, tabID, requestID); err != nil {
 		// The end of the request takes the control or the page away, so the reload can fail because of it.
@@ -88,6 +89,26 @@ func (m *Manager) CompleteLoginImport(ctx context.Context, a Actor, tabID, reque
 	}
 	_, err = h.CompleteImport(ctx, a, tabID, requestID)
 	return err
+}
+
+// KeepLoginImport tells an open request that an import stored the login of its site and that the browser of the
+// page did not take it. The browser tries again later, so the request stays open and the page does not reload.
+func (m *Manager) KeepLoginImport(ctx context.Context, a Actor, tabID, requestID string) error {
+	r, err := m.loginImportRequest(ctx, a, tabID, requestID)
+	if err == nil && r.Status == loginPending {
+		m.markLoginImport(requestID)
+	}
+	return err
+}
+
+func (m *Manager) markLoginImport(requestID string) {
+	st := m.cfg.Login.state
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if pending, ok := st.pending[requestID]; ok {
+		pending.imported = true
+		st.pending[requestID] = pending
+	}
 }
 
 func (m *Manager) loginImportRequest(ctx context.Context, a Actor, tab, id string) (LoginRequestRecord, error) {
@@ -135,40 +156,17 @@ func (m *Manager) loginImportPage(a Actor, tab, id string) (*liveTab, LoginImpor
 	return t, LoginImportTarget{BrowserProfile: t.profile.BrowserProfile, Site: site}, nil
 }
 
-// confirmLoginImport marks a request after the browser of its page has the imported login. The page can be on a
-// different site now, or fail to load again. Done signing in is then no manual sign-in to the imported site.
-func (m *Manager) confirmLoginImport(ctx context.Context, a Actor, tab, id string) error {
-	t := m.loginTab(a, tab)
-	if t == nil {
-		return missingTab()
-	}
-	rows, err := m.cfg.Runtime.Logins.Store.Logins(ctx, a.ProfileID, t.profile.BrowserProfile)
-	if err != nil {
-		return err
-	}
-	runtime := t.snapshot().Runtime
-	st := m.cfg.Login.state
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	pending, ok := st.pending[id]
-	if !ok {
-		return loginRequestEnded()
-	}
-	if loginSiteStatus(&rows, runtime, pending.site) != browserdata.LoginSiteImported {
-		return errors.New("the page of a sign-in request does not have the imported login yet")
-	}
-	pending.imported = true
-	st.pending[id] = pending
-	return nil
-}
-
 func (m *Manager) reloadForLogin(ctx context.Context, a Actor, tab, id string) error {
-	if err := m.confirmLoginImport(ctx, a, tab, id); err != nil {
-		return err
-	}
-	t, _, err := m.loginImportPage(a, tab, id)
+	t, target, err := m.loginImportPage(a, tab, id)
 	if err != nil {
 		return err
+	}
+	rows, err := m.cfg.Runtime.Logins.Store.Logins(ctx, a.ProfileID, target.BrowserProfile)
+	if err != nil {
+		return err
+	}
+	if loginSiteStatus(&rows, t.snapshot().Runtime, target.Site) != browserdata.LoginSiteImported {
+		return errors.New("the page of a sign-in request does not have the imported login yet")
 	}
 	_, loaded, err := m.navigatePage(
 		ctx,
