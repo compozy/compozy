@@ -48,6 +48,10 @@ can sign in without a streamed tab, so **Open streamed** is gone. If you select 
 link or a form, Browser can ask you to repeat your last action. It never sends a form again for you.
 When you close a tab with unsaved changes, its page can now ask first. **Stay** keeps the tab.
 
+**Reload** on a page of **This computer** now loads only that page. Before, it loaded the CompozyOS
+window again. On the result of a form, it opens the address and does not send the form again.
+`prompt()` also works on these pages.
+
 The find bar, notices, agent controls and annotation marks now show above a page of **This
 computer**. Before, the page covered them.
 

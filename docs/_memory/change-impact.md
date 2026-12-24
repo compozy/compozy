@@ -45,11 +45,13 @@
 - **Desktop.** A native page is on the document, above the desk. Page prompts, notices, the find bar, the agent layer, annotation marks and
   the load line are in layers above it that follow the window. An opaque failure or certificate card hides the page, which stays loaded.
   The narrow annotation panel stays below the page, as before.
+  Reload acts on the guest only. Before, Chromium loaded the CompozyOS window again. After a POST, the app gets the address and sends no form.
   Each guest has a white canvas and its own zoom. Copy, full screen and pointer lock need page focus and a recent press
   of the operator, without a prompt. Escape in the page ends select mode. The app and the daemon negotiate new relay capabilities:
   - `input_lease`: an agent action waits for a two-second pause while the operator types in the app. It stops when the operator types again.
   - `page_dialogs` and `http_auth`: page dialogs and HTTP sign-in use the Browser prompt, not an Electron message box. After **Leave**, a
     navigation that the page started needs the action again (`repeat_action`). While DevTools is open, Electron still shows its own box.
+    `prompt()` works again on a guest page, but not in an `about:blank` frame or in a dependent window.
   - `hook_workspaces`: the app asks the daemon for each resource only if a hook applies to the workspace of the tab. A protected port always
     needs a daemon decision. The relay runs at most 32 guard checks, and 8 for one tab.
   - `page_position`: the app restores the saved history of a page, and the daemon restores its scroll position.
