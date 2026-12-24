@@ -40,7 +40,8 @@ type servicePage struct {
 	closed  bool
 }
 
-func (p *servicePage) DriverGeneration() uint64 { return 1 }
+func (*servicePage) NotifyPointer(context.Context, PointerEvent) error { return nil }
+func (p *servicePage) DriverGeneration() uint64                        { return 1 }
 func (p *servicePage) Call(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -2196,7 +2197,7 @@ func TestBrowserService(t *testing.T) {
 				return nil
 			}}
 			tab := &liveTab{driver: page}
-			x, y, err := tab.point(t.Context(), Actor{}, node, 1)
+			local, viewer, err := tab.point(t.Context(), Actor{}, node, 1)
 			if reads != len(tc.positions) || frames != reads-1 {
 				t.Fatalf("Got %d box reads and %d frame waits", reads, frames)
 			}
@@ -2205,8 +2206,8 @@ func TestBrowserService(t *testing.T) {
 				return
 			}
 			requireOK(t, err)
-			if x != 25 || y != 4 || hits != 1 {
-				t.Fatalf("Got (%v, %v) and %d hit checks", x, y, hits)
+			if local.x != 25 || local.y != 4 || viewer != local || hits != 1 {
+				t.Fatalf("Got local %v, viewer %v and %d hit checks", local, viewer, hits)
 			}
 		})
 	}

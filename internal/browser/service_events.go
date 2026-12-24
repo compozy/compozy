@@ -55,6 +55,8 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 	t.workers.Go(func() { t.queueEvents(life, source, events) })
 	t.nav.refresh = make(chan struct{}, 1)
 	t.iconRequests = make(chan iconRequest, 1)
+	t.pointers = make(chan PointerEvent, 8)
+	t.workers.Go(func() { t.sendPointers(life) })
 	t.workers.Go(func() { t.watchIcons(life) })
 	t.workers.Go(func() { t.watchMetadata(life) })
 	t.workers.Go(func() {

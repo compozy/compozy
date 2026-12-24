@@ -100,7 +100,15 @@ export type BrowserWireEvent =
   | { type: "page_info" }
   | { type: "annotation_ended"; annotation_session_id: string; document_seq: number }
   | { type: "cursor"; css: string }
-  | { type: "pointer"; x?: number; y?: number; active?: boolean; owner?: string; action?: string }
+  | {
+      type: "pointer";
+      x?: number;
+      y?: number;
+      active?: boolean;
+      owner?: string;
+      epoch?: number;
+      action?: string;
+    }
   | { type: "dialog"; dialog: BrowserTab["pending_dialog"] }
   | ({ type: "file_chooser" } & BrowserTab["pending_file_choosers"][number])
   | {

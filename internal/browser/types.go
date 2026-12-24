@@ -17,9 +17,11 @@ type FocusedReceiverBinding struct {
 }
 
 type PointerEvent struct {
-	X, Y          float64
-	Action, Owner string
-	Epoch         uint64
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Action string  `json:"action"`
+	Owner  string  `json:"owner"`
+	Epoch  uint64  `json:"epoch"`
 }
 
 type Cookie = driver.Cookie

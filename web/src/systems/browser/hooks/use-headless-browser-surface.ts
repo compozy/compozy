@@ -15,7 +15,14 @@ import { toast } from "@compozy/ui";
 import { useBrowserPageEvents } from "./use-browser-page-events";
 import { useBrowserTabStream } from "./use-browser-tab-stream";
 import { useDisplayScale, type BrowserDisplay } from "./use-display-scale";
-import { browserCanvasSize, browserCursor, installBrowserInput } from "../lib/browser-input";
+import {
+  agentPointer,
+  currentPointer,
+  type AgentPointer,
+  browserCanvasSize,
+  browserCursor,
+  installBrowserInput,
+} from "../lib/browser-input";
 import { BrowserPageFirstKeys, BrowserShellContext } from "../lib/browser-shell-keys";
 import { browserKeys } from "../lib/query-keys";
 import { browserEventError } from "../lib/browser-stream-error";
@@ -23,7 +30,6 @@ import {
   PAGE_RESIZED,
   type BrowserFrameViewport,
   type BrowserWireEvent,
-  type BrowserPoint,
 } from "../lib/browser-wire-client";
 import type { BrowserScope, BrowserTab } from "../types";
 export interface BrowserSurfaceProps {
@@ -164,7 +170,7 @@ export function useHeadlessBrowserSurface({
   const client = useQueryClient();
   const tabId = tab.tab_id;
   const queryKey = browserKeys.tab(scope, tabId);
-  const [cursor, setCursor] = useState<BrowserPoint>();
+  const [cursor, setCursor] = useState<AgentPointer>();
   const [menu, setMenu] = useState<Extract<BrowserWireEvent, { type: "select_menu" }>>();
   const refresh = () => void client.invalidateQueries({ queryKey });
   const redacted = tab.vault_tainted;
@@ -219,13 +225,13 @@ export function useHeadlessBrowserSurface({
         break;
       case "pointer":
         if (event.active === false) setCursor(undefined);
-        else if (typeof event.x === "number" && typeof event.y === "number")
-          setCursor({ x: event.x, y: event.y });
+        else if (event.active === undefined) setCursor(agentPointer(event));
         break;
       case "key_report":
         pageFirst.report(event.shortcut_id, event.used);
         break;
       case "navigation":
+        setCursor(undefined);
         pageFirst.clear();
         setMenu(undefined);
         refresh();
@@ -326,7 +332,7 @@ export function useHeadlessBrowserSurface({
     keyboard,
     pageCursor,
     canvas,
-    cursor,
+    cursor: stream.attached ? currentPointer(cursor, tab) : undefined,
     menu,
     setMenu,
     pdf,

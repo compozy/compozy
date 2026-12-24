@@ -1007,6 +1007,18 @@ func TestRelay(t *testing.T) {
 			t.Fatal(out)
 		}
 	})
+	t.Run("Should send pointer coordinates to the desktop viewer", func(t *testing.T) {
+		t.Parallel()
+		r, s := connect(t, &Hub{})
+		d := attach(t, r, s)
+		must(t, d.NotifyPointer(t.Context(), browser.PointerEvent{X: 0, Y: 32, Owner: "agent:review", Epoch: 3}))
+		frame := <-s.frames
+		var point map[string]any
+		must(t, json.Unmarshal(frame.Params, &point))
+		if frame.Type != "pointer" || frame.TabID != "tab" || point["x"] != float64(0) || point["y"] != float64(32) || point["epoch"] != float64(3) || point["owner"] != "agent:review" {
+			t.Fatalf("Unexpected desktop pointer: %+v", frame)
+		}
+	})
 	t.Run("Should ignore a stale desktop press without fencing the active agent", func(t *testing.T) {
 		t.Parallel()
 		r, s := connect(t, &Hub{})

@@ -85,6 +85,7 @@ type liveTab struct {
 	createdAfter            int64
 	iconVersion             uint64
 	iconRequests            chan iconRequest
+	pointers                chan PointerEvent
 	findMu                  sync.Mutex
 	findOverlay             bool
 	nav                     tabNavigation

@@ -2,6 +2,7 @@ import type { RefObject } from "react";
 import { useDocumentVisible } from "@/hooks/use-document-visible";
 import { useBrowserLeaveNotice } from "../hooks/use-browser-page-prompt";
 import type { BrowserWindowOptions, BrowserWindowState } from "../hooks/use-browser-window";
+import { agentLabel } from "../lib/browser-agent-use";
 import type { BrowserTab } from "../types";
 import { BrowserAgentLayer } from "./browser-agent-layer";
 import { BrowserAnnotationOverlay } from "./browser-annotation-overlay";
@@ -107,7 +108,7 @@ function BrowserPageSurface({ app, tab, view, page, onTake, onRepeatAction }: Pa
           interactive={interactive}
           resolvedTheme={app.resolvedTheme}
           onFirstPress={view.onFirstPress}
-          agentName={view.agentName}
+          agentName={agentLabel(tab, tab.control.owner.slice("agent:".length)) || view.agentName}
           onPopup={view.openPopup}
           onDevTools={view.refresh}
           annotationSessionId={

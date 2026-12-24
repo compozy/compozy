@@ -8,6 +8,31 @@ import {
 } from "./browser-keyboard-input";
 import type { BrowserWireInput } from "./browser-wire-client";
 
+export interface AgentPointer {
+  x: number;
+  y: number;
+  owner: string;
+  epoch: number;
+}
+
+export function agentPointer(value: unknown): AgentPointer | undefined {
+  const point = value as Partial<AgentPointer> | undefined;
+  if (
+    typeof point?.x === "number" &&
+    typeof point.y === "number" &&
+    typeof point.owner === "string" &&
+    point.owner.startsWith("agent:") &&
+    typeof point.epoch === "number"
+  )
+    return { x: point.x, y: point.y, owner: point.owner, epoch: point.epoch };
+}
+
+export function currentPointer(point: AgentPointer | undefined, tab: BrowserTab) {
+  const { owner, epoch, draining } = tab.control;
+  if (!tab.vault_tainted && !draining && point?.owner === owner && point.epoch === epoch)
+    return point;
+}
+
 type BrowserBox = { width: number; height: number; zoom?: number };
 
 // Fill already reports page dimensions. Fixed previews keep their configured size.

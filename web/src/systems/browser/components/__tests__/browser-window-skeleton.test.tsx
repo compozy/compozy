@@ -2061,6 +2061,24 @@ async function showFreePage(features = ["display", "resize_keys"], Page = Querie
     socket.sent.flatMap(({ type, action }) => (type === "mouse" || type === "key" ? [action] : []));
   return { free, client, get, canvas, socket, sockets, receive, control, input };
 }
+it("shows the agent pointer only for the current control epoch", async () => {
+  const { receive, control } = await showFreePage();
+  const owner = "agent:review";
+  const pointer = { type: "pointer", x: 0, y: 35, owner, epoch: 2 };
+  await control({ owner, epoch: 2 });
+  await receive(pointer);
+  expect(screen.getByText("Review")).toBeVisible();
+  await control({ owner: "human:operator", epoch: 3 });
+  expect(screen.queryByText("Review")).toBeNull();
+  await control({ owner, epoch: 4 });
+  await receive(pointer);
+  expect(screen.queryByText("Review")).toBeNull();
+  await receive({ ...pointer, epoch: 4 });
+  expect(screen.getByText("Review")).toBeVisible();
+  await receive({ type: "navigation" });
+  expect(screen.queryByText("Review")).toBeNull();
+});
+
 function pressPage(canvas: HTMLElement) {
   fireEvent.pointerDown(canvas, { button: 0, buttons: 1, pointerType: "mouse", pointerId: 1 });
   fireEvent.mouseDown(canvas, { button: 0, buttons: 1, detail: 1 });

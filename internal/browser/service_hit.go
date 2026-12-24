@@ -54,18 +54,17 @@ func (t *liveTab) nodeAtPoint(ctx context.Context, sid string, epoch uint64, poi
 	return hit, nil
 }
 
-func (t *liveTab) checkHit(ctx context.Context, a Actor, node NodeRef, epoch uint64, point cursorPoint) error {
+func (t *liveTab) checkHit(ctx context.Context, a Actor, node NodeRef, epoch uint64, point cursorPoint) (cursorPoint, error) {
 	hit, err := t.nodeAtPoint(ctx, node.CDPSessionID, epoch, point)
 	if err != nil {
-		return err
+		return cursorPoint{}, err
 	}
 	if hit.BackendNodeID != node.BackendNodeID {
 		if err := t.checkDescendant(ctx, a, node, hit, epoch); err != nil {
-			return err
+			return cursorPoint{}, err
 		}
 	}
-	_, err = t.frameOffset(ctx, node.CDPSessionID, &point)
-	return err
+	return t.frameOffset(ctx, node.CDPSessionID, &point)
 }
 
 // Blink descends through same-process frames itself. At a process boundary
