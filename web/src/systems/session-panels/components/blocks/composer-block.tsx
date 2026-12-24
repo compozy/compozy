@@ -11,7 +11,10 @@ import {
   Textarea,
 } from "@compozy/ui";
 import { ArrowUp, AtSign } from "@compozy/ui/icons";
+import { use } from "react";
 
+import { PanelDraftPlaceContext } from "../../contexts/panel-drafts-context";
+import { composerDraftKey } from "../../stores/panel-drafts-store";
 import type { PanelBlock } from "../../types";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 import { PanelActionNote } from "./panel-action-button";
@@ -95,9 +98,10 @@ export function ComposerBlock({ block }: { block: PanelBlock }) {
   const locale = useLocale();
 
   const drafts = usePanelDrafts();
+  const place = use(PanelDraftPlaceContext);
   const composer = usePanelComposer(block, {
     drafts,
-    key: block.submit?.action.id ?? block.id ?? "",
+    key: composerDraftKey(place, block.id, block.submit?.action.id),
     start: block.text ?? "",
   });
   const { disabled, sending } = composer;

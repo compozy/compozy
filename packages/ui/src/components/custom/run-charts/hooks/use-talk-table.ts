@@ -83,7 +83,11 @@ export function useTalkTable({
     onSelect?.(key === selectedKey ? null : { from, to });
   };
 
-  const tabStop = activeKey && sent.has(activeKey) ? activeKey : (selectedKey ?? filled[0]);
+  // A replay can remove the cell of a key. The other direction of the selected pair is then nearest.
+  const otherKey = selected ? cellKey(selected.to, selected.from) : null;
+  const tabStop =
+    [activeKey, selectedKey, otherKey].find(key => key !== null && filled.includes(key)) ??
+    filled[0];
   return {
     people,
     most: Math.max(1, ...sent.values()),

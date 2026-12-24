@@ -6,11 +6,10 @@ import { extensionAssetUrl, type PanelScope } from "../adapters/session-panels-a
 import type { PanelBlockHost } from "../contexts/panel-block-context";
 import { swarmBlockArgs } from "../lib/panel-events";
 import { FEED_EVENT, FEED_RANGE_PAGE } from "../lib/panel-feed";
-import { PANEL_TAB_SELECT_HANDLER } from "../lib/panel-session";
 import type { PanelDescriptor, PanelTab, PanelTree } from "../types";
 import type { PanelAttachmentSource } from "./use-panel-connection";
 import { usePanelHostSession } from "./use-panel-host-session";
-import { usePanelTabSelection } from "./use-panel-tab-selection";
+import { tabSelectEvent, usePanelTabSelection } from "./use-panel-tab-selection";
 
 export interface PanelHostViewInput {
   scope: PanelScope;
@@ -99,6 +98,7 @@ export function usePanelHostView({
     connection,
     tab: currentTab?.id,
     firstTab: tabs[0]?.id,
+    swarmId,
     onSelectTab,
   });
 
@@ -106,12 +106,7 @@ export function usePanelHostView({
   // the same time, so a `range` after `tab.select` has no safe order.
   const selectTab = (tab: string, item?: number) => {
     setCitation(undefined);
-    const target = item === undefined ? undefined : { ref: String(item), swarm_id: swarmId };
-    select(tab, {
-      handler: PANEL_TAB_SELECT_HANDLER,
-      args: target ? [tab, target] : [tab],
-      item,
-    });
+    select(tab, tabSelectEvent(tab, item === undefined ? undefined : { number: item, swarmId }));
   };
 
   // A citation link opens the tab and asks the program for the page that holds the item.
@@ -134,7 +129,8 @@ export function usePanelHostView({
       select(id, {
         handler: FEED_EVENT.range,
         args: swarmId ? swarmBlockArgs(swarmId, FEED_EVENT.range, [range]) : [range],
-        item: number,
+        // The answer to a range can have no focus, so the item has no swarm and stays in this view.
+        item: { number },
       });
     };
   };
