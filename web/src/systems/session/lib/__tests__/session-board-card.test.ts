@@ -5,13 +5,15 @@
 // when the daemon reports it on current facts; the meta row names the PR, the
 // branch, or (All projects without a PR) the workspace; the child rollup counts
 // the daemon's per-column children and flags a child that needs you; the
-// lineage line names a child's parent but a fork's or continuation's source.
+// lineage line names a child's parent but a fork's or continuation's source; the
+// lead of an extension group names how the group ended, or its members while it runs.
 // Owning layer: unit (systems/session/lib). Rendering lives in sessions-board.test.tsx.
 import { describe, expect, it } from "vitest";
 
 import { primarySessionFixture } from "../../testing";
 import type { SessionPayload } from "../../types";
 import {
+  sessionBoardCardGroup,
   sessionBoardCardLineage,
   sessionBoardCardMeta,
   sessionBoardCardRollup,
@@ -231,6 +233,35 @@ describe("sessionBoardCardWaiting", () => {
       word: "Monitoring",
     });
     expect(sessionBoardCardWaiting(session({ badge: "running" }))).toBeNull();
+  });
+});
+
+// UT-060: the list row reads the same function. Its rendering lives in session-list.test.tsx.
+describe("sessionBoardCardGroup (UT-060)", () => {
+  const lead = { namespace: "swarm", key: "sw_1", kind: "lead", name: "lead", fold: false };
+  const annotated = { total: 0, needs_you: 0, waiting: 0, working: 0 };
+
+  it.each([
+    [{ outcome: "delivered", left: 2 }, "Delivered · 2 left for you", "Entregue · 2 para você"],
+    [
+      { outcome: "partly", left: 1 },
+      "Partly delivered · 1 left for you",
+      "Entregue em parte · 1 para você",
+    ],
+    [{ outcome: "cancelled" }, "Cancelled", "Cancelado"],
+    [{ outcome: "finished" }, "Finished", "Finalizado"],
+  ])("Should name the outcome and the open items of %o", (facts, en, pt) => {
+    const card = session({ annotation: { ...lead, ...facts }, annotated });
+    expect(sessionBoardCardGroup(card, "en")).toMatchObject({ text: en, ended: true });
+    expect(sessionBoardCardGroup(card, "pt-BR")).toMatchObject({ text: pt, ended: true });
+  });
+
+  it("Should keep the member counts while the group runs and stay absent on other rows", () => {
+    const running = { total: 3, needs_you: 1, waiting: 0, working: 2 };
+    expect(
+      sessionBoardCardGroup(session({ annotation: lead, annotated: running }), "en")
+    ).toMatchObject({ text: "3 members · 1 needs you · 2 working", ended: false });
+    expect(sessionBoardCardGroup(session(), "en")).toBeNull();
   });
 });
 

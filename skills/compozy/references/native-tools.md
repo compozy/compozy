@@ -182,6 +182,8 @@ returns `events_page` and `history_page`; page further through the dedicated too
 
 When a session carries extension-owned metadata, `compozy__session_describe` includes
 `session.annotation` with `namespace`, `key`, `kind`, `name`, and `fold` in both result views.
+The lead of a group that ended also has `outcome` (`delivered`, `partly`, `cancelled`, or `finished`)
+and, when the operator has open items, `left` with their number.
 
 For an agent's answer, call `compozy__session_history` with `session_id`,
 `type: "agent_message"`, and `limit: 1`; include `turn_id` when recovering a specific reply.

@@ -135,6 +135,8 @@ type SessionAnnotationPayload struct {
 	Kind      string `json:"kind"`
 	Name      string `json:"name"`
 	Fold      bool   `json:"fold"`
+	Outcome   string `json:"outcome,omitempty"`
+	Left      int    `json:"left,omitempty"`
 }
 
 type SessionAnnotationPending struct {

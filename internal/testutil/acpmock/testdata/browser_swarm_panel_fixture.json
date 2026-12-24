@@ -104,6 +104,53 @@
                     ]
                 },
                 {
+                    "name": "deliver-swarm",
+                    "match": {
+                        "raw_user_text_contains": "Deliver the billing export"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__start",
+                            "tool_call_id": "lead-start-export",
+                            "raw_input": {
+                                "objective": "Deliver the billing export",
+                                "request_id": "e2e-001-start"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__finish",
+                            "tool_call_id": "lead-finish-export",
+                            "raw_input": {
+                                "summary": "The billing export is ready for review.",
+                                "outcome": "delivered",
+                                "result": "The billing export writes one file for each month.",
+                                "links": [
+                                    {
+                                        "label": "Open the pull request",
+                                        "url": "https://example.com/compozy/pull/41"
+                                    }
+                                ],
+                                "proof": "12 of 12 checks passed",
+                                "left": [
+                                    {
+                                        "title": "Merge the pull request",
+                                        "detail": "The branch is up to date with main."
+                                    },
+                                    {
+                                        "title": "Tell the finance team"
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["The billing export is delivered."]
+                        }
+                    ]
+                },
+                {
                     "name": "check-in",
                     "match": {
                         "raw_user_text_contains": "Post the lead check-in"

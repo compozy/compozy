@@ -1354,6 +1354,49 @@ func assertSessionAnnotationCAS(t *testing.T, db *GlobalDB, workspace string, an
 	if err != nil || len(entries) != 1 || entries["candidate"].Annotation != *annotation {
 		t.Fatalf("annotations after clear and reassign = %+v, %v", entries, err)
 	}
+	assertSessionAnnotationOutcome(t, db, workspace, annotation.Namespace)
+}
+
+func assertSessionAnnotationOutcome(t *testing.T, db *GlobalDB, workspace, namespace string) {
+	t.Helper()
+	ctx := t.Context()
+	finished := store.SessionAnnotation{
+		Namespace: namespace, Key: "finished-group", Kind: store.SessionAnnotationKindLead, Name: "lead",
+		Outcome: store.SessionAnnotationOutcomePartly, Left: 2,
+	}
+	update := store.SessionAnnotationUpdate{
+		SessionID: "owner", WorkspaceID: workspace, ProfileID: store.DefaultProfileID, Namespace: namespace,
+	}
+	subordinate, negative, unknown := finished, finished, finished
+	subordinate.Kind, negative.Left, unknown.Outcome = "member", -1, "done"
+	for _, invalid := range []store.SessionAnnotation{subordinate, negative, unknown} {
+		update.Annotation = &invalid
+		if err := db.CompareAndSetSessionAnnotation(ctx, update); !errors.Is(err, store.ErrSessionAnnotationInvalid) {
+			t.Fatalf("annotation %+v error = %v", invalid, err)
+		}
+	}
+	next := finished
+	next.Key, next.Outcome, next.Left = "next-group", "", 0
+	for _, want := range []store.SessionAnnotation{finished, next} {
+		update.Annotation = &want
+		if err := db.CompareAndSetSessionAnnotation(ctx, update); err != nil {
+			t.Fatal(err)
+		}
+		update.ExpectedKey = want.Key
+		page, err := db.PageSessions(ctx, store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: workspace, Limit: 1,
+			AnnotationFilter: &store.SessionAnnotationFilter{Namespace: namespace, Key: want.Key},
+			Sort:             sessionCatalogSortRecent,
+		})
+		if err != nil || len(page.Sessions) != 1 || page.Sessions[0].Annotation == nil ||
+			*page.Sessions[0].Annotation != want {
+			t.Fatalf("catalog page = %+v, %v, want annotation %+v", page, err, want)
+		}
+		entries, err := db.SessionAnnotationsByIDs(ctx, []string{"owner"})
+		if err != nil || entries["owner"].Annotation != want {
+			t.Fatalf("annotation by ID = %+v, %v, want %+v", entries, err, want)
+		}
+	}
 }
 
 func TestGlobalDBRegisterSessionUpsertsProvider(t *testing.T) {
@@ -2823,6 +2866,8 @@ func TestGlobalDBRegisterAndListSessionsUseWorkspaceID(t *testing.T) {
 				"annotation_intent",
 				"stop_actor",
 				"stop_seq",
+				"annotation_outcome",
+				"annotation_left",
 			},
 		)
 	})

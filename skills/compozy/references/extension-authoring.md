@@ -233,6 +233,10 @@ checkout, reuse the same worktree ID and pass `base: "caller_head"` to pin the c
 
 Use `sessions/annotate` with the invocation ID and `expect_key` to update the caller's annotation.
 Set `require_child_eligible: true` to apply the child-session eligibility checks before changing the annotation.
+When the group ends, set `outcome` on the annotation of kind `lead` to `delivered`, `partly`,
+`cancelled`, or `finished`. Use `finished` when the group reported no outcome. Set `left` to the number
+of open items for the operator. The session list and the board show both values. Other kinds
+cannot have them. Omit both fields to clear them when the lead starts a new group.
 Read your extension's annotations through `sessions/list` with `annotation: { namespace, key? }`
 in the matching workspace. Follow `next_cursor` until `complete` is true. Pass `archive: "include"`
 if the reader needs archived sessions.

@@ -18,15 +18,17 @@ SET annotation_namespace = ?1,
     annotation_kind = ?3,
     annotation_name = ?4,
     annotation_fold = ?5,
+    annotation_outcome = ?6,
+    annotation_left = ?7,
     annotation_intent = CASE
         WHEN annotation_key IS ?2 AND annotation_name IS ?4 THEN annotation_intent
         ELSE NULL
     END
-WHERE id = ?6
-  AND workspace_id = ?7
-  AND profile_id = ?8
-  AND ((?9 IS NULL AND annotation_namespace IS NULL)
-       OR (annotation_namespace = ?10 AND annotation_key = ?9))
+WHERE id = ?8
+  AND workspace_id = ?9
+  AND profile_id = ?10
+  AND ((?11 IS NULL AND annotation_namespace IS NULL)
+       OR (annotation_namespace = ?12 AND annotation_key = ?11))
 `
 
 type CompareAndSetSessionAnnotationParams struct {
@@ -35,6 +37,8 @@ type CompareAndSetSessionAnnotationParams struct {
 	Kind           sql.NullString `json:"kind"`
 	Name           sql.NullString `json:"name"`
 	Fold           bool           `json:"fold"`
+	Outcome        sql.NullString `json:"outcome"`
+	LeftCount      int64          `json:"left_count"`
 	SessionID      string         `json:"session_id"`
 	WorkspaceID    string         `json:"workspace_id"`
 	ProfileID      string         `json:"profile_id"`
@@ -49,6 +53,8 @@ func (q *Queries) CompareAndSetSessionAnnotation(ctx context.Context, arg Compar
 		arg.Kind,
 		arg.Name,
 		arg.Fold,
+		arg.Outcome,
+		arg.LeftCount,
 		arg.SessionID,
 		arg.WorkspaceID,
 		arg.ProfileID,
@@ -63,7 +69,8 @@ func (q *Queries) CompareAndSetSessionAnnotation(ctx context.Context, arg Compar
 
 const listSessionAnnotationsByIDs = `-- name: ListSessionAnnotationsByIDs :many
 SELECT id, workspace_id, profile_id,
-       annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold
+       annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold,
+       annotation_outcome, annotation_left
 FROM sessions
 WHERE id IN (/*SLICE:session_ids*/?) AND annotation_namespace IS NOT NULL
 `
@@ -77,6 +84,8 @@ type ListSessionAnnotationsByIDsRow struct {
 	AnnotationKind      sql.NullString `json:"annotation_kind"`
 	AnnotationName      sql.NullString `json:"annotation_name"`
 	AnnotationFold      bool           `json:"annotation_fold"`
+	AnnotationOutcome   sql.NullString `json:"annotation_outcome"`
+	AnnotationLeft      int64          `json:"annotation_left"`
 }
 
 func (q *Queries) ListSessionAnnotationsByIDs(ctx context.Context, sessionIds []string) ([]ListSessionAnnotationsByIDsRow, error) {
@@ -107,6 +116,8 @@ func (q *Queries) ListSessionAnnotationsByIDs(ctx context.Context, sessionIds []
 			&i.AnnotationKind,
 			&i.AnnotationName,
 			&i.AnnotationFold,
+			&i.AnnotationOutcome,
+			&i.AnnotationLeft,
 		); err != nil {
 			return nil, err
 		}

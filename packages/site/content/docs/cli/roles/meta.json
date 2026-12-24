@@ -1,4 +1,8 @@
 {
     "title": "Roles",
-    "pages": ["index", "list", "show"]
+    "pages": [
+        "index",
+        "list",
+        "show"
+    ]
 }
