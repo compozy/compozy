@@ -286,7 +286,7 @@
     "Search retained transcript messages by literal text or by words": "Buscar mensagens retidas da transcrição por texto literal ou por palavras",
     "Search retained transcript messages by literal text or by words for a Global session": "Buscar mensagens retidas da transcrição de uma sessão global por texto literal ou por palavras",
     "Search sessions by title and by the text of their messages": "Buscar sessões pelo título e pelo texto das mensagens",
-    "Read the messages around one search match and the other matches of its session": "Consultar as mensagens próximas a um resultado da busca e os demais resultados da mesma sessão",
+    "Read the messages around one search match and a window of the matches of its session": "Consultar as mensagens próximas a um resultado da busca e uma janela dos resultados da mesma sessão",
     "Delete the text index and build it again from the stored sessions": "Excluir o índice de texto e recriá-lo com base nas sessões armazenadas",
     "Preview (dry_run) or start the background deletion of archived sessions archived before a cutoff: whole threads, or only their child sessions or subagents": "Simular com dry_run ou iniciar a exclusão em segundo plano de sessões arquivadas antes de uma data limite. Incluir threads inteiras, somente sessões filhas ou subagentes",
     "Stop the selected profile's running cleanup; sessions already deleted stay deleted": "Parar a limpeza atual do perfil selecionado. As sessões já excluídas não serão recuperadas",
