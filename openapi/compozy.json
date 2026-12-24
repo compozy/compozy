@@ -161,51 +161,6 @@
         ],
         "type": "object"
       },
-      "AccountChange": {
-        "properties": {
-          "approval": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ApprovalResult"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
-          "approval_id": {
-            "type": "string"
-          },
-          "computer_id": {
-            "type": "string"
-          },
-          "device_id": {
-            "type": "string"
-          },
-          "evict_remote": {
-            "type": "boolean"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "payment_issue": {
-            "nullable": true,
-            "type": "boolean"
-          },
-          "plan": {
-            "type": "string"
-          },
-          "security_epoch": {
-            "format": "uint64",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "type": "object"
-      },
       "AccountCheckoutRequest": {
         "properties": {
           "interval": {
@@ -355,25 +310,6 @@
         },
         "required": [
           "marketing_opt_in"
-        ],
-        "type": "object"
-      },
-      "AccountEvent": {
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/AccountChange"
-          },
-          "event": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "data",
-          "event",
-          "id"
         ],
         "type": "object"
       },
@@ -3791,6 +3727,21 @@
         ],
         "type": "object"
       },
+      "AgentRef": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "session_id"
+        ],
+        "type": "object"
+      },
       "AgentResponse": {
         "properties": {
           "agent": {
@@ -4845,13 +4796,13 @@
         "properties": {
           "acting": {
             "items": {
-              "$ref": "#/components/schemas/BrowserAgentRef"
+              "$ref": "#/components/schemas/AgentRef"
             },
             "type": "array"
           },
           "waiting": {
             "items": {
-              "$ref": "#/components/schemas/BrowserAgentRef"
+              "$ref": "#/components/schemas/AgentRef"
             },
             "type": "array"
           }
@@ -5214,21 +5165,6 @@
         ],
         "type": "object"
       },
-      "Artifact": {
-        "properties": {
-          "ref": {
-            "type": "string"
-          },
-          "state": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "ref",
-          "state"
-        ],
-        "type": "object"
-      },
       "ArtifactRef": {
         "properties": {
           "bytes": {
@@ -5263,173 +5199,6 @@
             "type": "integer"
           }
         },
-        "type": "object"
-      },
-      "Attempt": {
-        "properties": {
-          "asked": {
-            "type": "string"
-          },
-          "ended_at": {
-            "type": "string"
-          },
-          "error": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/AttemptError"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "idempotency_key": {
-            "type": "string"
-          },
-          "native_subagents": {
-            "type": "integer"
-          },
-          "relation": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Relation"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
-          "returned": {
-            "type": "string"
-          },
-          "session": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SessionRef"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
-          "shared_with_case_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "signal_evidence": {
-            "type": "string"
-          },
-          "signal_keys": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "started_at": {
-            "type": "string"
-          },
-          "stated": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Stated"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
-          "status": {
-            "type": "string"
-          },
-          "step_id": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "truncated": {
-            "type": "boolean"
-          },
-          "turn_id": {
-            "type": "string"
-          },
-          "waiting_for": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/WaitingFor"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
-          "waiting_on": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "session",
-          "status",
-          "step_id",
-          "title"
-        ],
-        "type": "object"
-      },
-      "AttemptError": {
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "detail": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "detail"
-        ],
-        "type": "object"
-      },
-      "AttemptsPage": {
-        "properties": {
-          "attempts": {
-            "items": {
-              "$ref": "#/components/schemas/Attempt"
-            },
-            "type": "array"
-          },
-          "next_cursor": {
-            "type": "string"
-          },
-          "total": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "attempts",
-          "next_cursor",
-          "total"
-        ],
         "type": "object"
       },
       "AttentionNotificationPayload": {
@@ -5943,43 +5712,6 @@
         ],
         "type": "object"
       },
-      "Batch": {
-        "properties": {
-          "cases": {
-            "items": {
-              "$ref": "#/components/schemas/BatchCase"
-            },
-            "type": "array"
-          },
-          "signal_count": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "cases",
-          "signal_count"
-        ],
-        "type": "object"
-      },
-      "BatchCase": {
-        "properties": {
-          "case_id": {
-            "type": "string"
-          },
-          "state": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "case_id",
-          "state",
-          "title"
-        ],
-        "type": "object"
-      },
       "BindSessionWorktreeRequest": {
         "properties": {
           "expected_worktree_id": {
@@ -6125,21 +5857,6 @@
           "status",
           "tone",
           "usage"
-        ],
-        "type": "object"
-      },
-      "BrowserAgentRef": {
-        "properties": {
-          "label": {
-            "type": "string"
-          },
-          "session_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "label",
-          "session_id"
         ],
         "type": "object"
       },
@@ -6815,7 +6532,7 @@
           "batch": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Batch"
+                "$ref": "#/components/schemas/CaseBatch"
               },
               {
                 "enum": [
@@ -6832,32 +6549,32 @@
             "type": "string"
           },
           "counts": {
-            "$ref": "#/components/schemas/Counts"
+            "$ref": "#/components/schemas/CaseCounts"
           },
           "current_step_id": {
             "type": "string"
           },
           "events": {
             "items": {
-              "$ref": "#/components/schemas/CasesEvent"
+              "$ref": "#/components/schemas/CaseEvent"
             },
             "type": "array"
           },
           "gaps": {
             "items": {
-              "$ref": "#/components/schemas/Gap"
+              "$ref": "#/components/schemas/CaseGap"
             },
             "type": "array"
           },
           "graph": {
-            "$ref": "#/components/schemas/CasesGraph"
+            "$ref": "#/components/schemas/CaseGraph"
           },
           "id": {
             "type": "string"
           },
           "idle": {
             "items": {
-              "$ref": "#/components/schemas/IdleStretch"
+              "$ref": "#/components/schemas/CaseIdleStretch"
             },
             "type": "array"
           },
@@ -6867,7 +6584,7 @@
           "last_agent": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/CasesAgentRef"
+                "$ref": "#/components/schemas/CaseAgentRef"
               },
               {
                 "enum": [
@@ -6879,7 +6596,7 @@
           },
           "links": {
             "items": {
-              "$ref": "#/components/schemas/Link"
+              "$ref": "#/components/schemas/CaseLink"
             },
             "type": "array"
           },
@@ -6892,7 +6609,7 @@
           "matched_signal": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/MatchedSignal"
+                "$ref": "#/components/schemas/CaseMatchedSignal"
               },
               {
                 "enum": [
@@ -6913,14 +6630,14 @@
           },
           "other_outcomes": {
             "items": {
-              "$ref": "#/components/schemas/Outcome"
+              "$ref": "#/components/schemas/CaseOutcome"
             },
             "type": "array"
           },
           "outcome": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Outcome"
+                "$ref": "#/components/schemas/CaseOutcome"
               },
               {
                 "enum": [
@@ -6935,14 +6652,14 @@
           },
           "periods": {
             "items": {
-              "$ref": "#/components/schemas/Period"
+              "$ref": "#/components/schemas/CasePeriod"
             },
             "type": "array"
           },
           "seen_again": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/SeenAgain"
+                "$ref": "#/components/schemas/CaseSeenAgain"
               },
               {
                 "enum": [
@@ -6960,7 +6677,7 @@
           },
           "steps": {
             "items": {
-              "$ref": "#/components/schemas/Step"
+              "$ref": "#/components/schemas/CaseStep"
             },
             "type": "array"
           },
@@ -7003,61 +6720,7 @@
         ],
         "type": "object"
       },
-      "CaseOrigin": {
-        "properties": {
-          "accessible": {
-            "type": "boolean"
-          },
-          "agent_instance_id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "signals": {
-            "items": {
-              "$ref": "#/components/schemas/Signal"
-            },
-            "type": "array"
-          },
-          "source_id": {
-            "type": "string"
-          },
-          "source_ref": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "accessible",
-          "kind",
-          "label",
-          "signals",
-          "source_id"
-        ],
-        "type": "object"
-      },
-      "CaseState": {
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "state": {
-            "type": "string"
-          },
-          "working_sessions": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "state"
-        ],
-        "type": "object"
-      },
-      "CasesAgentRef": {
+      "CaseAgentRef": {
         "properties": {
           "agent_name": {
             "type": "string"
@@ -7071,7 +6734,226 @@
         ],
         "type": "object"
       },
-      "CasesChange": {
+      "CaseArtifact": {
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "state"
+        ],
+        "type": "object"
+      },
+      "CaseAttempt": {
+        "properties": {
+          "asked": {
+            "type": "string"
+          },
+          "ended_at": {
+            "type": "string"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseAttemptError"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "native_subagents": {
+            "type": "integer"
+          },
+          "relation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseRelation"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "returned": {
+            "type": "string"
+          },
+          "session": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseSessionRef"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "shared_with_case_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "signal_evidence": {
+            "type": "string"
+          },
+          "signal_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "stated": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseStated"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "step_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "turn_id": {
+            "type": "string"
+          },
+          "waiting_for": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseWaitingFor"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "waiting_on": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "session",
+          "status",
+          "step_id",
+          "title"
+        ],
+        "type": "object"
+      },
+      "CaseAttemptError": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "type": "object"
+      },
+      "CaseAttemptsPage": {
+        "properties": {
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/CaseAttempt"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempts",
+          "next_cursor",
+          "total"
+        ],
+        "type": "object"
+      },
+      "CaseBatch": {
+        "properties": {
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/CaseBatchCase"
+            },
+            "type": "array"
+          },
+          "signal_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cases",
+          "signal_count"
+        ],
+        "type": "object"
+      },
+      "CaseBatchCase": {
+        "properties": {
+          "case_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "state",
+          "title"
+        ],
+        "type": "object"
+      },
+      "CaseChange": {
         "properties": {
           "case_id": {
             "type": "string"
@@ -7087,7 +6969,46 @@
         ],
         "type": "object"
       },
-      "CasesEvent": {
+      "CaseCounts": {
+        "properties": {
+          "again": {
+            "type": "integer"
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "failures": {
+            "type": "integer"
+          },
+          "gaps": {
+            "type": "integer"
+          },
+          "retries": {
+            "type": "integer"
+          },
+          "sessions": {
+            "type": "integer"
+          },
+          "stalls": {
+            "type": "integer"
+          },
+          "waiting_operator": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "again",
+          "attempts",
+          "failures",
+          "gaps",
+          "retries",
+          "sessions",
+          "stalls",
+          "waiting_operator"
+        ],
+        "type": "object"
+      },
+      "CaseEvent": {
         "properties": {
           "at": {
             "type": "string"
@@ -7107,7 +7028,7 @@
           "outcome": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Outcome"
+                "$ref": "#/components/schemas/CaseOutcome"
               },
               {
                 "enum": [
@@ -7137,17 +7058,73 @@
         ],
         "type": "object"
       },
-      "CasesGraph": {
+      "CaseEventsPage": {
+        "properties": {
+          "complete_from": {
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/CaseEvent"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "total_unfiltered": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "events",
+          "next_cursor",
+          "total",
+          "total_unfiltered"
+        ],
+        "type": "object"
+      },
+      "CaseGap": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "between": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CaseGraph": {
         "properties": {
           "edges": {
             "items": {
-              "$ref": "#/components/schemas/GraphEdge"
+              "$ref": "#/components/schemas/CaseGraphEdge"
             },
             "type": "array"
           },
           "nodes": {
             "items": {
-              "$ref": "#/components/schemas/GraphNode"
+              "$ref": "#/components/schemas/CaseGraphNode"
             },
             "type": "array"
           }
@@ -7158,14 +7135,339 @@
         ],
         "type": "object"
       },
-      "CasesPage": {
+      "CaseGraphEdge": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "evidence_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "on_main_path": {
+            "type": "boolean"
+          },
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "step_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "evidence",
+          "evidence_counts",
+          "from",
+          "id",
+          "kind",
+          "on_main_path",
+          "step_ids",
+          "to"
+        ],
+        "type": "object"
+      },
+      "CaseGraphNode": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "attempts_total": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "operator_requests": {
+            "type": "integer"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseOutcome"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "path_positions": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "role": {
+            "type": "string"
+          },
+          "self_requests": {
+            "type": "integer"
+          },
+          "status_totals": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "step_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unknown_callers": {
+            "type": "integer"
+          },
+          "waiting_operator": {
+            "type": "integer"
+          },
+          "workspace_id": {
+            "type": "string"
+          },
+          "worst_status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempts_total",
+          "id",
+          "kind",
+          "operator_requests",
+          "path_positions",
+          "self_requests",
+          "status_totals",
+          "step_ids",
+          "unknown_callers",
+          "waiting_operator"
+        ],
+        "type": "object"
+      },
+      "CaseIdleStretch": {
+        "properties": {
+          "complete": {
+            "type": "boolean"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "complete",
+          "from"
+        ],
+        "type": "object"
+      },
+      "CaseLink": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "sender": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseSender"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "source_field": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence",
+          "from",
+          "id",
+          "kind",
+          "to"
+        ],
+        "type": "object"
+      },
+      "CaseMatchedSignal": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title"
+        ],
+        "type": "object"
+      },
+      "CaseOrigin": {
+        "properties": {
+          "accessible": {
+            "type": "boolean"
+          },
+          "agent_instance_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "signals": {
+            "items": {
+              "$ref": "#/components/schemas/CaseSignal"
+            },
+            "type": "array"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "source_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accessible",
+          "kind",
+          "label",
+          "signals",
+          "source_id"
+        ],
+        "type": "object"
+      },
+      "CaseOutcome": {
+        "properties": {
+          "artifact": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseArtifact"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "at": {
+            "type": "string"
+          },
+          "attempt_id": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "stated_by": {
+            "type": "string"
+          },
+          "strength": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence",
+          "kind",
+          "stated_by",
+          "strength"
+        ],
+        "type": "object"
+      },
+      "CaseOutcomeRequest": {
+        "properties": {
+          "idempotency_key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CasePage": {
         "properties": {
           "backfill_pending": {
             "type": "boolean"
           },
           "cases": {
             "items": {
-              "$ref": "#/components/schemas/CasesSummary"
+              "$ref": "#/components/schemas/CaseSummary"
             },
             "type": "array"
           },
@@ -7195,12 +7497,328 @@
         ],
         "type": "object"
       },
-      "CasesSummary": {
+      "CasePeriod": {
+        "properties": {
+          "ended_at": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer"
+          },
+          "outcome_kind": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "started_at"
+        ],
+        "type": "object"
+      },
+      "CaseRelation": {
+        "properties": {
+          "evidence": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "evidence",
+          "kind",
+          "to"
+        ],
+        "type": "object"
+      },
+      "CaseSeenAgain": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "last_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "last_at"
+        ],
+        "type": "object"
+      },
+      "CaseSender": {
+        "properties": {
+          "session": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseSessionRef"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session",
+          "title"
+        ],
+        "type": "object"
+      },
+      "CaseSessionRef": {
+        "properties": {
+          "accessible": {
+            "type": "boolean"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accessible"
+        ],
+        "type": "object"
+      },
+      "CaseSignal": {
+        "properties": {
+          "attributes": {},
+          "first_seen_at": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "last_seen_at": {
+            "type": "string"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseOutcome"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "state_evidence": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "untrusted": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "first_seen_at",
+          "key",
+          "last_seen_at",
+          "title",
+          "untrusted"
+        ],
+        "type": "object"
+      },
+      "CaseState": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "working_sessions": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "state"
+        ],
+        "type": "object"
+      },
+      "CaseStated": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "by",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CaseStatedResult": {
+        "properties": {
+          "case": {
+            "$ref": "#/components/schemas/CaseState"
+          },
+          "created": {
+            "type": "boolean"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseOutcome"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          }
+        },
+        "required": [
+          "case",
+          "created",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "CaseStep": {
+        "properties": {
+          "accessible": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "attached_to": {
+            "nullable": true,
+            "type": "string"
+          },
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/CaseAttempt"
+            },
+            "type": "array"
+          },
+          "attempts_total": {
+            "type": "integer"
+          },
+          "chosen_attempt_id": {
+            "type": "string"
+          },
+          "first_started_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "last_ended_at": {
+            "type": "string"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "on_main_path": {
+            "type": "boolean"
+          },
+          "period": {
+            "type": "integer"
+          },
+          "relation_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "role": {
+            "type": "string"
+          },
+          "status_totals": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "waiting_operator": {
+            "type": "integer"
+          },
+          "worst_status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attached_to",
+          "attempts",
+          "attempts_total",
+          "id",
+          "kind",
+          "label",
+          "on_main_path",
+          "status_totals",
+          "waiting_operator",
+          "worst_status"
+        ],
+        "type": "object"
+      },
+      "CaseSummary": {
         "properties": {
           "batch": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Batch"
+                "$ref": "#/components/schemas/CaseBatch"
               },
               {
                 "enum": [
@@ -7217,7 +7835,7 @@
             "type": "string"
           },
           "counts": {
-            "$ref": "#/components/schemas/Counts"
+            "$ref": "#/components/schemas/CaseCounts"
           },
           "current_step_id": {
             "type": "string"
@@ -7231,7 +7849,7 @@
           "last_agent": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/CasesAgentRef"
+                "$ref": "#/components/schemas/CaseAgentRef"
               },
               {
                 "enum": [
@@ -7250,7 +7868,7 @@
           "matched_signal": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/MatchedSignal"
+                "$ref": "#/components/schemas/CaseMatchedSignal"
               },
               {
                 "enum": [
@@ -7271,14 +7889,14 @@
           },
           "other_outcomes": {
             "items": {
-              "$ref": "#/components/schemas/Outcome"
+              "$ref": "#/components/schemas/CaseOutcome"
             },
             "type": "array"
           },
           "outcome": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Outcome"
+                "$ref": "#/components/schemas/CaseOutcome"
               },
               {
                 "enum": [
@@ -7293,14 +7911,14 @@
           },
           "periods": {
             "items": {
-              "$ref": "#/components/schemas/Period"
+              "$ref": "#/components/schemas/CasePeriod"
             },
             "type": "array"
           },
           "seen_again": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/SeenAgain"
+                "$ref": "#/components/schemas/CaseSeenAgain"
               },
               {
                 "enum": [
@@ -7347,6 +7965,52 @@
           "updated_at",
           "worked",
           "workspace_ids"
+        ],
+        "type": "object"
+      },
+      "CaseWaitingFor": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "since"
+        ],
+        "type": "object"
+      },
+      "CaseWithdrawnResult": {
+        "properties": {
+          "case": {
+            "$ref": "#/components/schemas/CaseState"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CaseOutcome"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "withdrawn": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "case",
+          "withdrawn"
         ],
         "type": "object"
       },
@@ -7398,6 +8062,51 @@
                 "nullable": true
               }
             ]
+          }
+        },
+        "type": "object"
+      },
+      "Change": {
+        "properties": {
+          "approval": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalResult"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "approval_id": {
+            "type": "string"
+          },
+          "computer_id": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "evict_remote": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "payment_issue": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "security_epoch": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "type": "object"
@@ -11740,45 +12449,6 @@
         ],
         "type": "object"
       },
-      "Counts": {
-        "properties": {
-          "again": {
-            "type": "integer"
-          },
-          "attempts": {
-            "type": "integer"
-          },
-          "failures": {
-            "type": "integer"
-          },
-          "gaps": {
-            "type": "integer"
-          },
-          "retries": {
-            "type": "integer"
-          },
-          "sessions": {
-            "type": "integer"
-          },
-          "stalls": {
-            "type": "integer"
-          },
-          "waiting_operator": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "again",
-          "attempts",
-          "failures",
-          "gaps",
-          "retries",
-          "sessions",
-          "stalls",
-          "waiting_operator"
-        ],
-        "type": "object"
-      },
       "CreateAgentPayload": {
         "properties": {
           "acp_options": {
@@ -13207,987 +13877,6 @@
         ],
         "type": "object"
       },
-      "DslGraph": {
-        "additionalProperties": {},
-        "properties": {
-          "edges": {
-            "items": {
-              "additionalProperties": {},
-              "properties": {
-                "from": {
-                  "type": "string"
-                },
-                "to": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "from",
-                "to"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "nodes": {
-            "items": {
-              "additionalProperties": {},
-              "properties": {
-                "batch_size": {
-                  "type": "integer"
-                },
-                "bind_as": {
-                  "type": "string"
-                },
-                "body": {
-                  "additionalProperties": {},
-                  "type": "object"
-                },
-                "class": {
-                  "enum": [
-                    "action",
-                    "control",
-                    "source"
-                  ],
-                  "type": "string"
-                },
-                "collection": {
-                  "type": "string"
-                },
-                "condition": {
-                  "type": "string"
-                },
-                "contract": {
-                  "additionalProperties": {},
-                  "type": "object"
-                },
-                "criteria": {
-                  "items": {
-                    "additionalProperties": {},
-                    "properties": {
-                      "agent": {
-                        "type": "string"
-                      },
-                      "check": {
-                        "type": "string"
-                      },
-                      "contains": {
-                        "type": "string"
-                      },
-                      "expect": {
-                        "type": "string"
-                      },
-                      "id": {
-                        "type": "string"
-                      },
-                      "inputs": {
-                        "additionalProperties": {},
-                        "type": "object"
-                      },
-                      "metric": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "direction": {
-                            "enum": [
-                              "maximize",
-                              "minimize"
-                            ],
-                            "type": "string"
-                          },
-                          "min_delta": {
-                            "type": "number"
-                          }
-                        },
-                        "required": [
-                          "direction"
-                        ],
-                        "type": "object"
-                      },
-                      "prompt": {
-                        "type": "string"
-                      },
-                      "rubric": {
-                        "type": "string"
-                      },
-                      "tool": {
-                        "type": "string"
-                      },
-                      "type": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "type"
-                    ],
-                    "type": "object"
-                  },
-                  "type": "array"
-                },
-                "deadline": {
-                  "type": "string"
-                },
-                "default": {
-                  "type": "string"
-                },
-                "events": {
-                  "items": {
-                    "properties": {
-                      "filter": {
-                        "type": "string"
-                      },
-                      "kind": {
-                        "enum": [
-                          "loop.terminal",
-                          "loop.node.terminal",
-                          "loop.execution.completed",
-                          "loop.execution.failed",
-                          "automation.run.completed",
-                          "automation.run.failed",
-                          "event.post_record"
-                        ],
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "kind"
-                    ],
-                    "type": "object"
-                  },
-                  "type": "array"
-                },
-                "expires": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "after": {
-                      "type": "string"
-                    },
-                    "escalate": {
-                      "items": {
-                        "oneOf": [
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "emit": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "kind": {
-                                    "type": "string"
-                                  },
-                                  "payload": {
-                                    "additionalProperties": {},
-                                    "type": "object"
-                                  }
-                                },
-                                "required": [
-                                  "kind"
-                                ],
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "emit"
-                            ],
-                            "type": "object"
-                          },
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "tool": {
-                                "type": "string"
-                              },
-                              "with": {
-                                "additionalProperties": {},
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "tool"
-                            ],
-                            "type": "object"
-                          }
-                        ]
-                      },
-                      "type": "array"
-                    },
-                    "route": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "after"
-                  ],
-                  "type": "object"
-                },
-                "filter": {
-                  "type": "string"
-                },
-                "harvest": {
-                  "additionalProperties": {},
-                  "type": "object"
-                },
-                "id": {
-                  "type": "string"
-                },
-                "index_as": {
-                  "type": "string"
-                },
-                "input_ref": {
-                  "type": "string"
-                },
-                "kind": {
-                  "type": "string"
-                },
-                "max_fan_out": {
-                  "type": "integer"
-                },
-                "max_parallel": {
-                  "type": "integer"
-                },
-                "max_revisions": {
-                  "type": "integer"
-                },
-                "on_cancel": {
-                  "items": {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "emit": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "kind": {
-                                "type": "string"
-                              },
-                              "payload": {
-                                "additionalProperties": {},
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "kind"
-                            ],
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "emit"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "tool": {
-                            "type": "string"
-                          },
-                          "with": {
-                            "additionalProperties": {},
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "tool"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  "type": "array"
-                },
-                "on_error": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "allow_fail": {
-                      "type": "boolean"
-                    },
-                    "effects": {
-                      "items": {
-                        "oneOf": [
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "emit": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "kind": {
-                                    "type": "string"
-                                  },
-                                  "payload": {
-                                    "additionalProperties": {},
-                                    "type": "object"
-                                  }
-                                },
-                                "required": [
-                                  "kind"
-                                ],
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "emit"
-                            ],
-                            "type": "object"
-                          },
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "tool": {
-                                "type": "string"
-                              },
-                              "with": {
-                                "additionalProperties": {},
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "tool"
-                            ],
-                            "type": "object"
-                          }
-                        ]
-                      },
-                      "type": "array"
-                    },
-                    "route": {
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                },
-                "on_eval_error": {
-                  "enum": [
-                    "fail",
-                    "exit"
-                  ],
-                  "type": "string"
-                },
-                "on_parent_close": {
-                  "enum": [
-                    "terminate",
-                    "abandon"
-                  ],
-                  "type": "string"
-                },
-                "on_pause": {
-                  "items": {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "emit": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "kind": {
-                                "type": "string"
-                              },
-                              "payload": {
-                                "additionalProperties": {},
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "kind"
-                            ],
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "emit"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "tool": {
-                            "type": "string"
-                          },
-                          "with": {
-                            "additionalProperties": {},
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "tool"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  "type": "array"
-                },
-                "on_quarantine": {
-                  "items": {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "emit": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "kind": {
-                                "type": "string"
-                              },
-                              "payload": {
-                                "additionalProperties": {},
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "kind"
-                            ],
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "emit"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "tool": {
-                            "type": "string"
-                          },
-                          "with": {
-                            "additionalProperties": {},
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "tool"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  "type": "array"
-                },
-                "on_result": {
-                  "additionalProperties": {
-                    "oneOf": [
-                      {
-                        "enum": [
-                          "continue",
-                          "revise",
-                          "next_generation",
-                          "halt",
-                          "escalate"
-                        ],
-                        "type": "string"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "route": {
-                            "minLength": 1,
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "route"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "action": {
-                            "enum": [
-                              "continue",
-                              "revise",
-                              "next_generation",
-                              "escalate"
-                            ],
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "action"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "action": {
-                            "enum": [
-                              "halt"
-                            ],
-                            "type": "string"
-                          },
-                          "terminal_status": {
-                            "enum": [
-                              "done",
-                              "no-op",
-                              "blocked",
-                              "failed",
-                              "exhausted",
-                              "stalled",
-                              "canceled"
-                            ],
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "action"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  "type": "object"
-                },
-                "on_retry": {
-                  "items": {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "emit": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "kind": {
-                                "type": "string"
-                              },
-                              "payload": {
-                                "additionalProperties": {},
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "kind"
-                            ],
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "emit"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "tool": {
-                            "type": "string"
-                          },
-                          "with": {
-                            "additionalProperties": {},
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "tool"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  "type": "array"
-                },
-                "on_success": {
-                  "items": {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "emit": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "kind": {
-                                "type": "string"
-                              },
-                              "payload": {
-                                "additionalProperties": {},
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "kind"
-                            ],
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "emit"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "tool": {
-                            "type": "string"
-                          },
-                          "with": {
-                            "additionalProperties": {},
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "tool"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  "type": "array"
-                },
-                "on_timeout": {
-                  "items": {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "emit": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "kind": {
-                                "type": "string"
-                              },
-                              "payload": {
-                                "additionalProperties": {},
-                                "type": "object"
-                              }
-                            },
-                            "required": [
-                              "kind"
-                            ],
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "emit"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "tool": {
-                            "type": "string"
-                          },
-                          "with": {
-                            "additionalProperties": {},
-                            "type": "object"
-                          }
-                        },
-                        "required": [
-                          "tool"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  "type": "array"
-                },
-                "params": {
-                  "additionalProperties": {},
-                  "properties": {
-                    "environment": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "directory": {
-                          "type": "string"
-                        },
-                        "mode": {
-                          "enum": [
-                            "root",
-                            "worktree",
-                            "per_run",
-                            "directory"
-                          ],
-                          "type": "string"
-                        },
-                        "worktree_ref": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "mode"
-                      ],
-                      "type": "object"
-                    }
-                  },
-                  "type": "object"
-                },
-                "parse": {
-                  "type": "string"
-                },
-                "pattern": {
-                  "type": "string"
-                },
-                "produces": {
-                  "additionalProperties": {},
-                  "type": "object"
-                },
-                "result_contract": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "failure_field": {
-                      "type": "string"
-                    },
-                    "message_field": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "failure_field"
-                  ],
-                  "type": "object"
-                },
-                "retry": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "backoff": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "base": {
-                          "type": "string"
-                        },
-                        "max": {
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    },
-                    "max_attempts": {
-                      "type": "integer"
-                    },
-                    "non_retryable": {
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "on_failure": {
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                },
-                "review": {
-                  "additionalProperties": {},
-                  "properties": {
-                    "decisions": {
-                      "items": {
-                        "enum": [
-                          "approve",
-                          "edit",
-                          "reject",
-                          "respond"
-                        ],
-                        "type": "string"
-                      },
-                      "type": "array"
-                    },
-                    "expires": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "after": {
-                          "type": "string"
-                        },
-                        "escalate": {
-                          "items": {
-                            "oneOf": [
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "emit": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                      "kind": {
-                                        "type": "string"
-                                      },
-                                      "payload": {
-                                        "additionalProperties": {},
-                                        "type": "object"
-                                      }
-                                    },
-                                    "required": [
-                                      "kind"
-                                    ],
-                                    "type": "object"
-                                  }
-                                },
-                                "required": [
-                                  "emit"
-                                ],
-                                "type": "object"
-                              },
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "tool": {
-                                    "type": "string"
-                                  },
-                                  "with": {
-                                    "additionalProperties": {},
-                                    "type": "object"
-                                  }
-                                },
-                                "required": [
-                                  "tool"
-                                ],
-                                "type": "object"
-                              }
-                            ]
-                          },
-                          "type": "array"
-                        },
-                        "route": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "after"
-                      ],
-                      "type": "object"
-                    },
-                    "on_reject": {
-                      "additionalProperties": {},
-                      "properties": {
-                        "route": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "route"
-                      ],
-                      "type": "object"
-                    },
-                    "prompt": {
-                      "type": "string"
-                    },
-                    "responders": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "agents": {
-                          "enum": [
-                            "deny",
-                            "allow"
-                          ],
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    },
-                    "when": {
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                },
-                "routes": {
-                  "items": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "to": {
-                        "type": "string"
-                      },
-                      "when": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "to",
-                      "when"
-                    ],
-                    "type": "object"
-                  },
-                  "type": "array"
-                },
-                "session": {
-                  "additionalProperties": {},
-                  "type": "object"
-                },
-                "strategy": {
-                  "oneOf": [
-                    {
-                      "enum": [
-                        "wait_all",
-                        "fail_fast",
-                        "race"
-                      ],
-                      "type": "string"
-                    },
-                    {
-                      "additionalProperties": false,
-                      "properties": {
-                        "kind": {
-                          "enum": [
-                            "wait_all",
-                            "fail_fast",
-                            "best_effort",
-                            "race"
-                          ],
-                          "type": "string"
-                        },
-                        "missing": {
-                          "enum": [
-                            "acceptable"
-                          ],
-                          "type": "string"
-                        },
-                        "threshold": {
-                          "oneOf": [
-                            {
-                              "pattern": "^[0-9]+%$",
-                              "type": "string"
-                            },
-                            {
-                              "additionalProperties": false,
-                              "properties": {
-                                "count": {
-                                  "minimum": 1,
-                                  "type": "integer"
-                                }
-                              },
-                              "required": [
-                                "count"
-                              ],
-                              "type": "object"
-                            }
-                          ]
-                        }
-                      },
-                      "required": [
-                        "kind"
-                      ],
-                      "type": "object"
-                    }
-                  ]
-                },
-                "timeout": {
-                  "type": "string"
-                },
-                "verdict_policy": {
-                  "type": "string"
-                },
-                "watch": {
-                  "additionalProperties": {},
-                  "type": "object"
-                }
-              },
-              "required": [
-                "class",
-                "id",
-                "kind"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "edges",
-          "nodes"
-        ],
-        "type": "object"
-      },
       "DuplicateAgentOverrides": {
         "properties": {
           "acp_options": {
@@ -14753,32 +14442,22 @@
         ],
         "type": "object"
       },
-      "EventsPage": {
+      "Event": {
         "properties": {
-          "complete_from": {
+          "data": {
+            "$ref": "#/components/schemas/Change"
+          },
+          "event": {
             "type": "string"
           },
-          "events": {
-            "items": {
-              "$ref": "#/components/schemas/CasesEvent"
-            },
-            "type": "array"
-          },
-          "next_cursor": {
+          "id": {
             "type": "string"
-          },
-          "total": {
-            "type": "integer"
-          },
-          "total_unfiltered": {
-            "type": "integer"
           }
         },
         "required": [
-          "events",
-          "next_cursor",
-          "total",
-          "total_unfiltered"
+          "data",
+          "event",
+          "id"
         ],
         "type": "object"
       },
@@ -17466,33 +17145,6 @@
         ],
         "type": "object"
       },
-      "Gap": {
-        "properties": {
-          "at": {
-            "type": "string"
-          },
-          "between": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "detail": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "kind"
-        ],
-        "type": "object"
-      },
       "GapsConfig": {
         "properties": {
           "bottom": {
@@ -18350,142 +18002,984 @@
         ],
         "type": "object"
       },
-      "GraphEdge": {
+      "Graph": {
+        "additionalProperties": {},
         "properties": {
-          "count": {
-            "type": "integer"
-          },
-          "evidence": {
-            "type": "string"
-          },
-          "evidence_counts": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "type": "object"
-          },
-          "from": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "on_main_path": {
-            "type": "boolean"
-          },
-          "rules": {
+          "edges": {
             "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "step_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "to": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "count",
-          "evidence",
-          "evidence_counts",
-          "from",
-          "id",
-          "kind",
-          "on_main_path",
-          "step_ids",
-          "to"
-        ],
-        "type": "object"
-      },
-      "GraphNode": {
-        "properties": {
-          "agent_name": {
-            "type": "string"
-          },
-          "attempts_total": {
-            "type": "integer"
-          },
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "operator_requests": {
-            "type": "integer"
-          },
-          "outcome": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Outcome"
+              "additionalProperties": {},
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
               },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
-          "path_positions": {
-            "items": {
-              "type": "integer"
+              "required": [
+                "from",
+                "to"
+              ],
+              "type": "object"
             },
             "type": "array"
           },
-          "role": {
-            "type": "string"
-          },
-          "self_requests": {
-            "type": "integer"
-          },
-          "status_totals": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "type": "object"
-          },
-          "step_ids": {
+          "nodes": {
             "items": {
-              "type": "string"
+              "additionalProperties": {},
+              "properties": {
+                "batch_size": {
+                  "type": "integer"
+                },
+                "bind_as": {
+                  "type": "string"
+                },
+                "body": {
+                  "additionalProperties": {},
+                  "type": "object"
+                },
+                "class": {
+                  "enum": [
+                    "action",
+                    "control",
+                    "source"
+                  ],
+                  "type": "string"
+                },
+                "collection": {
+                  "type": "string"
+                },
+                "condition": {
+                  "type": "string"
+                },
+                "contract": {
+                  "additionalProperties": {},
+                  "type": "object"
+                },
+                "criteria": {
+                  "items": {
+                    "additionalProperties": {},
+                    "properties": {
+                      "agent": {
+                        "type": "string"
+                      },
+                      "check": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "type": "string"
+                      },
+                      "expect": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "inputs": {
+                        "additionalProperties": {},
+                        "type": "object"
+                      },
+                      "metric": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "direction": {
+                            "enum": [
+                              "maximize",
+                              "minimize"
+                            ],
+                            "type": "string"
+                          },
+                          "min_delta": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "direction"
+                        ],
+                        "type": "object"
+                      },
+                      "prompt": {
+                        "type": "string"
+                      },
+                      "rubric": {
+                        "type": "string"
+                      },
+                      "tool": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "deadline": {
+                  "type": "string"
+                },
+                "default": {
+                  "type": "string"
+                },
+                "events": {
+                  "items": {
+                    "properties": {
+                      "filter": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "loop.terminal",
+                          "loop.node.terminal",
+                          "loop.execution.completed",
+                          "loop.execution.failed",
+                          "automation.run.completed",
+                          "automation.run.failed",
+                          "event.post_record"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "expires": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "after": {
+                      "type": "string"
+                    },
+                    "escalate": {
+                      "items": {
+                        "oneOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "emit": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "type": "string"
+                                  },
+                                  "payload": {
+                                    "additionalProperties": {},
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "emit"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "tool": {
+                                "type": "string"
+                              },
+                              "with": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "tool"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "type": "array"
+                    },
+                    "route": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "after"
+                  ],
+                  "type": "object"
+                },
+                "filter": {
+                  "type": "string"
+                },
+                "harvest": {
+                  "additionalProperties": {},
+                  "type": "object"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "index_as": {
+                  "type": "string"
+                },
+                "input_ref": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "max_fan_out": {
+                  "type": "integer"
+                },
+                "max_parallel": {
+                  "type": "integer"
+                },
+                "max_revisions": {
+                  "type": "integer"
+                },
+                "on_cancel": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "emit": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "payload": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "emit"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "tool": {
+                            "type": "string"
+                          },
+                          "with": {
+                            "additionalProperties": {},
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "tool"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "on_error": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "allow_fail": {
+                      "type": "boolean"
+                    },
+                    "effects": {
+                      "items": {
+                        "oneOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "emit": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "type": "string"
+                                  },
+                                  "payload": {
+                                    "additionalProperties": {},
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "emit"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "tool": {
+                                "type": "string"
+                              },
+                              "with": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "tool"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "type": "array"
+                    },
+                    "route": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "on_eval_error": {
+                  "enum": [
+                    "fail",
+                    "exit"
+                  ],
+                  "type": "string"
+                },
+                "on_parent_close": {
+                  "enum": [
+                    "terminate",
+                    "abandon"
+                  ],
+                  "type": "string"
+                },
+                "on_pause": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "emit": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "payload": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "emit"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "tool": {
+                            "type": "string"
+                          },
+                          "with": {
+                            "additionalProperties": {},
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "tool"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "on_quarantine": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "emit": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "payload": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "emit"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "tool": {
+                            "type": "string"
+                          },
+                          "with": {
+                            "additionalProperties": {},
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "tool"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "on_result": {
+                  "additionalProperties": {
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "continue",
+                          "revise",
+                          "next_generation",
+                          "halt",
+                          "escalate"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "route": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "route"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "enum": [
+                              "continue",
+                              "revise",
+                              "next_generation",
+                              "escalate"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "enum": [
+                              "halt"
+                            ],
+                            "type": "string"
+                          },
+                          "terminal_status": {
+                            "enum": [
+                              "done",
+                              "no-op",
+                              "blocked",
+                              "failed",
+                              "exhausted",
+                              "stalled",
+                              "canceled"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "object"
+                },
+                "on_retry": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "emit": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "payload": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "emit"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "tool": {
+                            "type": "string"
+                          },
+                          "with": {
+                            "additionalProperties": {},
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "tool"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "on_success": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "emit": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "payload": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "emit"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "tool": {
+                            "type": "string"
+                          },
+                          "with": {
+                            "additionalProperties": {},
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "tool"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "on_timeout": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "emit": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "payload": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "emit"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "tool": {
+                            "type": "string"
+                          },
+                          "with": {
+                            "additionalProperties": {},
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "tool"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "params": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "environment": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "directory": {
+                          "type": "string"
+                        },
+                        "mode": {
+                          "enum": [
+                            "root",
+                            "worktree",
+                            "per_run",
+                            "directory"
+                          ],
+                          "type": "string"
+                        },
+                        "worktree_ref": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "mode"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "parse": {
+                  "type": "string"
+                },
+                "pattern": {
+                  "type": "string"
+                },
+                "produces": {
+                  "additionalProperties": {},
+                  "type": "object"
+                },
+                "result_contract": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "failure_field": {
+                      "type": "string"
+                    },
+                    "message_field": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "failure_field"
+                  ],
+                  "type": "object"
+                },
+                "retry": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "backoff": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "base": {
+                          "type": "string"
+                        },
+                        "max": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "max_attempts": {
+                      "type": "integer"
+                    },
+                    "non_retryable": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "on_failure": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "review": {
+                  "additionalProperties": {},
+                  "properties": {
+                    "decisions": {
+                      "items": {
+                        "enum": [
+                          "approve",
+                          "edit",
+                          "reject",
+                          "respond"
+                        ],
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "expires": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "after": {
+                          "type": "string"
+                        },
+                        "escalate": {
+                          "items": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "emit": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "type": "string"
+                                      },
+                                      "payload": {
+                                        "additionalProperties": {},
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "emit"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "tool": {
+                                    "type": "string"
+                                  },
+                                  "with": {
+                                    "additionalProperties": {},
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "tool"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "type": "array"
+                        },
+                        "route": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "after"
+                      ],
+                      "type": "object"
+                    },
+                    "on_reject": {
+                      "additionalProperties": {},
+                      "properties": {
+                        "route": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "route"
+                      ],
+                      "type": "object"
+                    },
+                    "prompt": {
+                      "type": "string"
+                    },
+                    "responders": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "agents": {
+                          "enum": [
+                            "deny",
+                            "allow"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "when": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "routes": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "to": {
+                        "type": "string"
+                      },
+                      "when": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "to",
+                      "when"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "session": {
+                  "additionalProperties": {},
+                  "type": "object"
+                },
+                "strategy": {
+                  "oneOf": [
+                    {
+                      "enum": [
+                        "wait_all",
+                        "fail_fast",
+                        "race"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "wait_all",
+                            "fail_fast",
+                            "best_effort",
+                            "race"
+                          ],
+                          "type": "string"
+                        },
+                        "missing": {
+                          "enum": [
+                            "acceptable"
+                          ],
+                          "type": "string"
+                        },
+                        "threshold": {
+                          "oneOf": [
+                            {
+                              "pattern": "^[0-9]+%$",
+                              "type": "string"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "count": {
+                                  "minimum": 1,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "count"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "timeout": {
+                  "type": "string"
+                },
+                "verdict_policy": {
+                  "type": "string"
+                },
+                "watch": {
+                  "additionalProperties": {},
+                  "type": "object"
+                }
+              },
+              "required": [
+                "class",
+                "id",
+                "kind"
+              ],
+              "type": "object"
             },
             "type": "array"
-          },
-          "unknown_callers": {
-            "type": "integer"
-          },
-          "waiting_operator": {
-            "type": "integer"
-          },
-          "workspace_id": {
-            "type": "string"
-          },
-          "worst_status": {
-            "type": "string"
           }
         },
         "required": [
-          "attempts_total",
-          "id",
-          "kind",
-          "operator_requests",
-          "path_positions",
-          "self_requests",
-          "status_totals",
-          "step_ids",
-          "unknown_callers",
-          "waiting_operator"
+          "edges",
+          "nodes"
         ],
         "type": "object"
       },
@@ -20105,24 +20599,6 @@
         ],
         "type": "object"
       },
-      "IdleStretch": {
-        "properties": {
-          "complete": {
-            "type": "boolean"
-          },
-          "from": {
-            "type": "string"
-          },
-          "to": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "complete",
-          "from"
-        ],
-        "type": "object"
-      },
       "Image": {
         "properties": {
           "emoji": {
@@ -20957,55 +21433,6 @@
           "extension",
           "kind",
           "title"
-        ],
-        "type": "object"
-      },
-      "Link": {
-        "properties": {
-          "at": {
-            "type": "string"
-          },
-          "evidence": {
-            "type": "string"
-          },
-          "from": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "rule": {
-            "type": "string"
-          },
-          "sender": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Sender"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
-          "source_field": {
-            "type": "string"
-          },
-          "to": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "evidence",
-          "from",
-          "id",
-          "kind",
-          "to"
         ],
         "type": "object"
       },
@@ -22202,7 +22629,7 @@
             "$ref": "#/components/schemas/Contract"
           },
           "graph": {
-            "$ref": "#/components/schemas/DslGraph"
+            "$ref": "#/components/schemas/Graph"
           },
           "inputs": {
             "additionalProperties": {
@@ -26567,21 +26994,6 @@
         ],
         "type": "object"
       },
-      "MatchedSignal": {
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "title"
-        ],
-        "type": "object"
-      },
       "MediaCommit": {
         "properties": {
           "annotation_session_id": {
@@ -28826,74 +29238,6 @@
           "type": "string"
         },
         "type": "array"
-      },
-      "Outcome": {
-        "properties": {
-          "artifact": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Artifact"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
-          "at": {
-            "type": "string"
-          },
-          "attempt_id": {
-            "type": "string"
-          },
-          "evidence": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "note": {
-            "type": "string"
-          },
-          "stated_by": {
-            "type": "string"
-          },
-          "strength": {
-            "type": "integer"
-          },
-          "url": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "evidence",
-          "kind",
-          "stated_by",
-          "strength"
-        ],
-        "type": "object"
-      },
-      "OutcomeRequest": {
-        "properties": {
-          "idempotency_key": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "note": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind"
-        ],
-        "type": "object"
       },
       "OutlineEntry": {
         "properties": {
@@ -31478,7 +31822,7 @@
       "PendingLogin": {
         "properties": {
           "agent": {
-            "$ref": "#/components/schemas/BrowserAgentRef"
+            "$ref": "#/components/schemas/AgentRef"
           },
           "close_reason": {
             "enum": [
@@ -31549,27 +31893,6 @@
           "tab",
           "tab_id",
           "timeout_seconds"
-        ],
-        "type": "object"
-      },
-      "Period": {
-        "properties": {
-          "ended_at": {
-            "type": "string"
-          },
-          "index": {
-            "type": "integer"
-          },
-          "outcome_kind": {
-            "type": "string"
-          },
-          "started_at": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "index",
-          "started_at"
         ],
         "type": "object"
       },
@@ -34501,28 +34824,6 @@
         ],
         "type": "object"
       },
-      "Relation": {
-        "properties": {
-          "evidence": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "rule": {
-            "type": "string"
-          },
-          "to": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "evidence",
-          "kind",
-          "to"
-        ],
-        "type": "object"
-      },
       "RelayTicketRequest": {
         "properties": {
           "desktop_client_id": {
@@ -37393,21 +37694,6 @@
         ],
         "type": "object"
       },
-      "SeenAgain": {
-        "properties": {
-          "count": {
-            "type": "integer"
-          },
-          "last_at": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "count",
-          "last_at"
-        ],
-        "type": "object"
-      },
       "Selection": {
         "properties": {
           "bool_value": {
@@ -37640,31 +37926,6 @@
         },
         "required": [
           "prompt"
-        ],
-        "type": "object"
-      },
-      "Sender": {
-        "properties": {
-          "session": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SessionRef"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
-          "title": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "session",
-          "title"
         ],
         "type": "object"
       },
@@ -43487,29 +43748,6 @@
         },
         "required": [
           "recap"
-        ],
-        "type": "object"
-      },
-      "SessionRef": {
-        "properties": {
-          "accessible": {
-            "type": "boolean"
-          },
-          "agent_name": {
-            "type": "string"
-          },
-          "session_id": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "workspace_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "accessible"
         ],
         "type": "object"
       },
@@ -50638,62 +50876,6 @@
         },
         "type": "object"
       },
-      "Signal": {
-        "properties": {
-          "attributes": {},
-          "first_seen_at": {
-            "type": "string"
-          },
-          "key": {
-            "type": "string"
-          },
-          "last_seen_at": {
-            "type": "string"
-          },
-          "outcome": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Outcome"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
-          "state": {
-            "type": "string"
-          },
-          "state_evidence": {
-            "type": "string"
-          },
-          "summary": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "truncated": {
-            "type": "boolean"
-          },
-          "untrusted": {
-            "type": "boolean"
-          },
-          "url": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "first_seen_at",
-          "key",
-          "last_seen_at",
-          "title",
-          "untrusted"
-        ],
-        "type": "object"
-      },
       "SignalSourceState": {
         "properties": {
           "error": {
@@ -51817,57 +51999,6 @@
         ],
         "type": "object"
       },
-      "Stated": {
-        "properties": {
-          "at": {
-            "type": "string"
-          },
-          "by": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "note": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "at",
-          "by",
-          "kind"
-        ],
-        "type": "object"
-      },
-      "StatedResult": {
-        "properties": {
-          "case": {
-            "$ref": "#/components/schemas/CaseState"
-          },
-          "created": {
-            "type": "boolean"
-          },
-          "outcome": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Outcome"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          }
-        },
-        "required": [
-          "case",
-          "created",
-          "outcome"
-        ],
-        "type": "object"
-      },
       "StatusPayload": {
         "properties": {
           "automation": {
@@ -52018,91 +52149,6 @@
           "idempotency_key",
           "message_id",
           "text"
-        ],
-        "type": "object"
-      },
-      "Step": {
-        "properties": {
-          "accessible": {
-            "nullable": true,
-            "type": "boolean"
-          },
-          "agent_name": {
-            "type": "string"
-          },
-          "attached_to": {
-            "nullable": true,
-            "type": "string"
-          },
-          "attempts": {
-            "items": {
-              "$ref": "#/components/schemas/Attempt"
-            },
-            "type": "array"
-          },
-          "attempts_total": {
-            "type": "integer"
-          },
-          "chosen_attempt_id": {
-            "type": "string"
-          },
-          "first_started_at": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "last_ended_at": {
-            "type": "string"
-          },
-          "next_cursor": {
-            "type": "string"
-          },
-          "on_main_path": {
-            "type": "boolean"
-          },
-          "period": {
-            "type": "integer"
-          },
-          "relation_counts": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "type": "object"
-          },
-          "role": {
-            "type": "string"
-          },
-          "status_totals": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "type": "object"
-          },
-          "waiting_operator": {
-            "type": "integer"
-          },
-          "worst_status": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "attached_to",
-          "attempts",
-          "attempts_total",
-          "id",
-          "kind",
-          "label",
-          "on_main_path",
-          "status_totals",
-          "waiting_operator",
-          "worst_status"
         ],
         "type": "object"
       },
@@ -58246,24 +58292,6 @@
         ],
         "type": "object"
       },
-      "WaitingFor": {
-        "properties": {
-          "kind": {
-            "type": "string"
-          },
-          "since": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "since"
-        ],
-        "type": "object"
-      },
       "WebhookDeliveryPayload": {
         "properties": {
           "matched": {
@@ -61592,34 +61620,6 @@
         ],
         "type": "object"
       },
-      "WithdrawnResult": {
-        "properties": {
-          "case": {
-            "$ref": "#/components/schemas/CaseState"
-          },
-          "outcome": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Outcome"
-              },
-              {
-                "enum": [
-                  null
-                ],
-                "nullable": true
-              }
-            ]
-          },
-          "withdrawn": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "case",
-          "withdrawn"
-        ],
-        "type": "object"
-      },
       "WorkCandidate": {
         "properties": {
           "branch": {
@@ -64615,7 +64615,7 @@
             "content": {
               "text/event-stream": {
                 "schema": {
-                  "$ref": "#/components/schemas/AccountEvent"
+                  "$ref": "#/components/schemas/Event"
                 }
               }
             },
@@ -79797,7 +79797,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CasesPage"
+                  "$ref": "#/components/schemas/CasePage"
                 }
               }
             },
@@ -79863,7 +79863,7 @@
             "content": {
               "text/event-stream": {
                 "schema": {
-                  "$ref": "#/components/schemas/CasesChange"
+                  "$ref": "#/components/schemas/CaseChange"
                 }
               }
             },
@@ -80055,7 +80055,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AttemptsPage"
+                  "$ref": "#/components/schemas/CaseAttemptsPage"
                 }
               }
             },
@@ -80172,7 +80172,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EventsPage"
+                  "$ref": "#/components/schemas/CaseEventsPage"
                 }
               }
             },
@@ -80247,7 +80247,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WithdrawnResult"
+                  "$ref": "#/components/schemas/CaseWithdrawnResult"
                 }
               }
             },
@@ -80339,7 +80339,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/OutcomeRequest"
+                "$ref": "#/components/schemas/CaseOutcomeRequest"
               }
             }
           },
@@ -80351,7 +80351,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StatedResult"
+                  "$ref": "#/components/schemas/CaseStatedResult"
                 }
               }
             },
@@ -80361,7 +80361,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StatedResult"
+                  "$ref": "#/components/schemas/CaseStatedResult"
                 }
               }
             },

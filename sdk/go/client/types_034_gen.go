@@ -7,6 +7,51 @@ import (
 	"time"
 )
 
+// SkillVerificationStatus is a daemon API value.
+type SkillVerificationStatus string
+
+// SkillVerificationWarningPayload is a daemon API value.
+type SkillVerificationWarningPayload struct {
+	Severity string `json:"severity"`
+	Pattern  string `json:"pattern,omitempty"`
+	Message  string `json:"message"`
+}
+
+// SkillsResponse is a daemon API value.
+type SkillsResponse struct {
+	Skills []SkillPayload `json:"skills"`
+}
+
+// SmallViewportPolicy is a daemon API value.
+type SmallViewportPolicy string
+
+// SnapConfig is a daemon API value.
+type SnapConfig struct {
+	EdgeBand     float64   `json:"edge_band"`
+	CornerReach  float64   `json:"corner_reach"`
+	ExitSlack    float64   `json:"exit_slack"`
+	RepeatRatios []float64 `json:"repeat_ratios"`
+}
+
+// Snapshot is a daemon API value.
+type Snapshot struct {
+	Runtime     string      `json:"runtime"`
+	DisplayName string      `json:"display_name"`
+	Installed   bool        `json:"installed"`
+	RuntimeMCP  RuntimeMode `json:"runtime_mcp"`
+	ReadState   string      `json:"read_state"`
+	ReadError   string      `json:"read_error,omitempty"`
+	ConfigFiles []string    `json:"config_files"`
+	Notes       []string    `json:"notes,omitempty"`
+	Servers     []Server    `json:"servers"`
+}
+
+// SnapshotRequest is a daemon API value.
+type SnapshotRequest struct {
+	IncludeImage bool `json:"include_image"`
+	MaxBytes     int  `json:"max_bytes"`
+}
+
 // SnapshotResult is a daemon API value.
 type SnapshotResult struct {
 	TabID       string   `json:"tab_id"`
@@ -146,21 +191,6 @@ type StartKind string
 // State is a daemon API value.
 type State string
 
-// Stated is a daemon API value.
-type Stated struct {
-	Kind string `json:"kind"`
-	By   string `json:"by"`
-	At   string `json:"at"`
-	Note string `json:"note,omitempty"`
-}
-
-// StatedResult is a daemon API value.
-type StatedResult struct {
-	Created bool      `json:"created"`
-	Outcome *Outcome  `json:"outcome"`
-	Case    CaseState `json:"case"`
-}
-
 // Status is a daemon API value.
 type Status string
 
@@ -216,29 +246,6 @@ type SteerPromptRequest struct {
 	MessageID          string                    `json:"message_id"`
 	IdempotencyKey     string                    `json:"idempotency_key"`
 	ExpectedTurnID     string                    `json:"expected_turn_id,omitempty"`
-}
-
-// Step is a daemon API value.
-type Step struct {
-	ID              string         `json:"id"`
-	Kind            string         `json:"kind"`
-	Label           string         `json:"label"`
-	Accessible      *bool          `json:"accessible,omitempty"`
-	AgentName       string         `json:"agent_name,omitempty"`
-	Role            string         `json:"role,omitempty"`
-	OnMainPath      bool           `json:"on_main_path"`
-	ChosenAttemptID string         `json:"chosen_attempt_id,omitempty"`
-	Period          int            `json:"period,omitempty"`
-	AttachedTo      *string        `json:"attached_to"`
-	Attempts        []Attempt      `json:"attempts"`
-	AttemptsTotal   int            `json:"attempts_total"`
-	NextCursor      string         `json:"next_cursor,omitempty"`
-	StatusTotals    map[string]int `json:"status_totals"`
-	WaitingOperator int            `json:"waiting_operator"`
-	FirstStartedAt  string         `json:"first_started_at,omitempty"`
-	LastEndedAt     string         `json:"last_ended_at,omitempty"`
-	RelationCounts  map[string]int `json:"relation_counts,omitempty"`
-	WorstStatus     string         `json:"worst_status"`
 }
 
 // StepProgress is a daemon API value.
@@ -437,8 +444,3 @@ type SuggestionSource string
 
 // SuggestionStatus is a daemon API value.
 type SuggestionStatus string
-
-// Summary is a daemon API value.
-type Summary struct {
-	Days []Day `json:"days"`
-}

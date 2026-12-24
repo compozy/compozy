@@ -10,6 +10,7 @@ import (
 
 	"github.com/dave/jennifer/jen"
 
+	"github.com/compozy/compozy/internal/cases"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 )
 
@@ -26,6 +27,8 @@ type typeGenerator struct {
 	stringTypes  map[reflect.Type]bool
 	allNamed     bool
 }
+
+var casePackagePath = reflect.TypeFor[cases.Case]().PkgPath()
 
 var dedicatedGeneratedTypes = map[string]struct{}{
 	"HookEvent":     {},
@@ -58,6 +61,14 @@ func (g *typeGenerator) addNamed(named extensioncontract.NamedType) error {
 		g.preferred[typeValue] = name
 	}
 	return nil
+}
+
+// fixedTypeName gives case types their names from the OpenAPI document, so they never take a released name.
+func fixedTypeName(value reflect.Type, name string) string {
+	if value.PkgPath() == casePackagePath && !strings.HasPrefix(name, "Case") {
+		return "Case" + name
+	}
+	return name
 }
 
 func declarationType(value reflect.Type) reflect.Type {
@@ -101,7 +112,7 @@ func (g *typeGenerator) ensureInternalNamed(value reflect.Type) string {
 		(!g.allNamed && !strings.HasPrefix(typeValue.PkgPath(), "github.com/compozy/compozy/internal/")) {
 		return ""
 	}
-	name := typeValue.Name()
+	name := fixedTypeName(typeValue, typeValue.Name())
 	if existing, ok := g.declarations[name]; ok && existing != typeValue {
 		name = g.uniqueGeneratedName(typeValue)
 	}

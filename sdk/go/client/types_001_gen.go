@@ -64,19 +64,6 @@ type AccountBillingResponse struct {
 	URL string `json:"url"`
 }
 
-// AccountChange is a daemon API value.
-type AccountChange struct {
-	Kind          string          `json:"kind,omitempty"`
-	Plan          string          `json:"plan,omitempty"`
-	PaymentIssue  *bool           `json:"payment_issue,omitempty"`
-	EvictRemote   bool            `json:"evict_remote,omitzero"`
-	Approval      *ApprovalResult `json:"approval,omitempty"`
-	ApprovalID    string          `json:"approval_id,omitempty"`
-	ComputerID    ComputerID      `json:"computer_id,omitempty"`
-	DeviceID      DeviceID        `json:"device_id,omitempty"`
-	SecurityEpoch uint64          `json:"security_epoch,omitzero"`
-}
-
 // AccountCheckoutRequest is a daemon API value.
 type AccountCheckoutRequest struct {
 	Interval string `json:"interval"`
@@ -442,4 +429,11 @@ type AgentCatalogResponse struct {
 	Page              CountedCursorPagePayload         `json:"page"`
 	Facets            AgentCatalogFacetsPayload        `json:"facets"`
 	SessionsAvailable bool                             `json:"sessions_available"`
+}
+
+// AgentClockPayload is a daemon API value.
+type AgentClockPayload struct {
+	Timezone  string `json:"timezone"`
+	UTCOffset string `json:"utc_offset"`
+	Now       string `json:"now"`
 }

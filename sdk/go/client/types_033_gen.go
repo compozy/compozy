@@ -2,10 +2,70 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// SettingsTerminalAppearancePayload is a daemon API value.
+type SettingsTerminalAppearancePayload struct {
+	CursorStyle          string  `json:"cursor_style"`
+	CursorBlink          bool    `json:"cursor_blink"`
+	ScrollbackLines      int     `json:"scrollback_lines"`
+	MinimumContrastRatio float64 `json:"minimum_contrast_ratio"`
+}
+
+// SettingsTerminalPayload is a daemon API value.
+type SettingsTerminalPayload struct {
+	Appearance             *SettingsTerminalAppearancePayload `json:"appearance,omitempty"`
+	DefaultShell           string                             `json:"default_shell"`
+	ShellIntegration       bool                               `json:"shell_integration"`
+	ScrollbackBytes        int                                `json:"scrollback_bytes"`
+	DetachedTTL            string                             `json:"detached_ttl"`
+	ExitRetention          string                             `json:"exit_retention"`
+	AgentIdleTTL           string                             `json:"agent_idle_ttl,omitempty"`
+	Recording              bool                               `json:"recording"`
+	RecordingRetentionDays int                                `json:"recording_retention_days"`
+	MaxPerWorkspace        int                                `json:"max_per_workspace"`
+	MaxPerDaemon           int                                `json:"max_per_daemon"`
+	MaxSubscribers         int                                `json:"max_subscribers"`
+}
+
+// SettingsTransportParityPayload is a daemon API value.
+type SettingsTransportParityPayload struct {
+	Known          bool `json:"known"`
+	SettingsHTTP   bool `json:"settings_http"`
+	SettingsUDS    bool `json:"settings_uds"`
+	ExtensionsHTTP bool `json:"extensions_http"`
+	ExtensionsUDS  bool `json:"extensions_uds"`
+}
+
+// SettingsUpdateActor is a daemon API value.
+type SettingsUpdateActor string
+
+// SettingsUpdateAppPayload is a daemon API value.
+type SettingsUpdateAppPayload struct {
+	Status         SettingsUpdateStatusKind `json:"status"`
+	Running        bool                     `json:"running"`
+	CurrentVersion string                   `json:"current_version"`
+	LatestVersion  string                   `json:"latest_version"`
+	ReleaseURL     string                   `json:"release_url"`
+	AttemptID      string                   `json:"attempt_id"`
+	LastError      string                   `json:"last_error"`
+	Message        string                   `json:"message"`
+}
+
+// SettingsUpdateApplyRequest is a daemon API value.
+type SettingsUpdateApplyRequest struct {
+	Targets []SettingsUpdateTarget `json:"targets"`
+}
+
+// SettingsUpdateApplyResponse is a daemon API value.
+type SettingsUpdateApplyResponse struct {
+	Targets            []SettingsUpdateTarget       `json:"targets"`
+	Status             SettingsUpdateApplyStatus    `json:"status"`
+	OperationID        string                       `json:"operation_id,omitempty"`
+	RestartOperationID string                       `json:"restart_operation_id,omitempty"`
+	Message            string                       `json:"message"`
+	Holder             *SettingsUpdateHolderPayload `json:"holder,omitzero"`
+}
 
 // SettingsUpdateApplyStatus is a daemon API value.
 type SettingsUpdateApplyStatus string
@@ -234,22 +294,6 @@ type SideRuntimeOverrideInput struct {
 	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
 }
 
-// Signal is a daemon API value.
-type Signal struct {
-	Untrusted     bool            `json:"untrusted"`
-	Truncated     bool            `json:"truncated,omitempty"`
-	Key           string          `json:"key"`
-	Title         string          `json:"title"`
-	Summary       string          `json:"summary,omitempty"`
-	URL           string          `json:"url,omitempty"`
-	Attributes    json.RawMessage `json:"attributes,omitempty"`
-	FirstSeenAt   string          `json:"first_seen_at"`
-	LastSeenAt    string          `json:"last_seen_at"`
-	State         string          `json:"state,omitempty"`
-	StateEvidence string          `json:"state_evidence,omitempty"`
-	Outcome       *Outcome        `json:"outcome,omitempty"`
-}
-
 // SignalSourceState is a daemon API value.
 type SignalSourceState struct {
 	Kind  WorkSignalKind `json:"kind"`
@@ -402,49 +446,4 @@ type SkillVerificationFailurePayload struct {
 	Message      string `json:"message"`
 	ExpectedHash string `json:"expected_hash,omitempty"`
 	ActualHash   string `json:"actual_hash,omitempty"`
-}
-
-// SkillVerificationStatus is a daemon API value.
-type SkillVerificationStatus string
-
-// SkillVerificationWarningPayload is a daemon API value.
-type SkillVerificationWarningPayload struct {
-	Severity string `json:"severity"`
-	Pattern  string `json:"pattern,omitempty"`
-	Message  string `json:"message"`
-}
-
-// SkillsResponse is a daemon API value.
-type SkillsResponse struct {
-	Skills []SkillPayload `json:"skills"`
-}
-
-// SmallViewportPolicy is a daemon API value.
-type SmallViewportPolicy string
-
-// SnapConfig is a daemon API value.
-type SnapConfig struct {
-	EdgeBand     float64   `json:"edge_band"`
-	CornerReach  float64   `json:"corner_reach"`
-	ExitSlack    float64   `json:"exit_slack"`
-	RepeatRatios []float64 `json:"repeat_ratios"`
-}
-
-// Snapshot is a daemon API value.
-type Snapshot struct {
-	Runtime     string      `json:"runtime"`
-	DisplayName string      `json:"display_name"`
-	Installed   bool        `json:"installed"`
-	RuntimeMCP  RuntimeMode `json:"runtime_mcp"`
-	ReadState   string      `json:"read_state"`
-	ReadError   string      `json:"read_error,omitempty"`
-	ConfigFiles []string    `json:"config_files"`
-	Notes       []string    `json:"notes,omitempty"`
-	Servers     []Server    `json:"servers"`
-}
-
-// SnapshotRequest is a daemon API value.
-type SnapshotRequest struct {
-	IncludeImage bool `json:"include_image"`
-	MaxBytes     int  `json:"max_bytes"`
 }

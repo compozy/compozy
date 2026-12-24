@@ -302,7 +302,7 @@ type WithdrawCaseOutcomeParams struct {
 }
 
 // WithdrawCaseOutcome Withdraw the result that you stated
-func (c *Client) WithdrawCaseOutcome(ctx context.Context, params WithdrawCaseOutcomeParams) (*WithdrawnResult, error) {
+func (c *Client) WithdrawCaseOutcome(ctx context.Context, params WithdrawCaseOutcomeParams) (*CaseWithdrawnResult, error) {
 	path := "/api/cases/{id}/outcome"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
@@ -312,7 +312,7 @@ func (c *Client) WithdrawCaseOutcome(ctx context.Context, params WithdrawCaseOut
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out WithdrawnResult
+	var out CaseWithdrawnResult
 	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}

@@ -4,6 +4,11 @@ package client
 
 import "time"
 
+// Summary is a daemon API value.
+type Summary struct {
+	Days []Day `json:"days"`
+}
+
 // SupervisionState is a daemon API value.
 type SupervisionState struct {
 	WorkSignals  []WorkSignal        `json:"work_signals"`
@@ -433,18 +438,3 @@ type TerminalPendingInputRequest struct {
 	SessionID     string                    `json:"session_id,omitempty"`
 	HomeSessionID string                    `json:"home_session_id,omitempty"`
 }
-
-// TerminalReadResponse is a daemon API value.
-type TerminalReadResponse struct {
-	ModePreamble string                `json:"mode_preamble,omitempty"`
-	Content      string                `json:"content"`
-	Seq          TerminalSequence      `json:"seq"`
-	Truncated    bool                  `json:"truncated"`
-	Busy         bool                  `json:"busy"`
-	Untrusted    bool                  `json:"untrusted"`
-	Spill        *TerminalSpillPayload `json:"spill,omitzero"`
-	InputPending bool                  `json:"input_pending,omitzero"`
-}
-
-// TerminalRecordingAction is a daemon API value.
-type TerminalRecordingAction string

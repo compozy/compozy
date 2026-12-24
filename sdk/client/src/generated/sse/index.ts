@@ -24,8 +24,6 @@ export {
   streamWorktreeCatalog,
 } from "./sdk.gen.js";
 export type {
-  AccountChange,
-  AccountEvent,
   AccountSignInProgress,
   AccountStatePayload,
   Action,
@@ -43,8 +41,9 @@ export type {
   BrowserCatalogStreamResponses,
   BrowserClearedProfile,
   BrowserError,
-  CasesChange,
+  CaseChange,
   CatalogCursor,
+  Change,
   Chip,
   ClientOptions,
   CmdPaletteCatalogChangedEvent,
@@ -66,6 +65,7 @@ export type {
   Entry,
   Error,
   ErrorPayload,
+  Event,
   FormBody,
   FormField,
   GoalPromptMeta,

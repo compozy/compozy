@@ -10785,18 +10785,6 @@ export interface components {
     AccountBillingResponse: {
       url: string;
     };
-    AccountChange: {
-      approval?: components["schemas"]["ApprovalResult"] | null;
-      approval_id?: string;
-      computer_id?: string;
-      device_id?: string;
-      evict_remote?: boolean;
-      kind?: string;
-      payment_issue?: boolean | null;
-      plan?: string;
-      /** Format: uint64 */
-      security_epoch?: number;
-    };
     AccountCheckoutRequest: {
       interval: string;
     };
@@ -10838,11 +10826,6 @@ export interface components {
     AccountEmailPatchRequest: {
       marketing_opt_in: boolean | null;
       source?: string;
-    };
-    AccountEvent: {
-      data: components["schemas"]["AccountChange"];
-      event: string;
-      id: string;
     };
     AccountGrace: {
       message: string;
@@ -11734,6 +11717,10 @@ export interface components {
       provider?: string;
       status: string;
     };
+    AgentRef: {
+      label: string;
+      session_id: string;
+    };
     AgentResponse: {
       agent: components["schemas"]["AgentPayload"];
       warnings?: string[];
@@ -12004,8 +11991,8 @@ export interface components {
       spawn: components["schemas"]["AgentSpawnPayload"];
     };
     AgentUse: {
-      acting?: components["schemas"]["BrowserAgentRef"][];
-      waiting?: components["schemas"]["BrowserAgentRef"][];
+      acting?: components["schemas"]["AgentRef"][];
+      waiting?: components["schemas"]["AgentRef"][];
     };
     AgentWorkspacePayload: {
       id?: string;
@@ -12102,10 +12089,6 @@ export interface components {
       required: boolean;
       type: string;
     };
-    Artifact: {
-      ref: string;
-      state: string;
-    };
     ArtifactRef: {
       /** Format: int64 */
       bytes?: number;
@@ -12117,38 +12100,6 @@ export interface components {
     AttachSessionRequest: {
       attached_to?: string;
       ttl_seconds?: number;
-    };
-    Attempt: {
-      asked?: string;
-      ended_at?: string;
-      error?: components["schemas"]["AttemptError"] | null;
-      id: string;
-      idempotency_key?: string;
-      native_subagents?: number;
-      relation?: components["schemas"]["Relation"] | null;
-      returned?: string;
-      session: components["schemas"]["SessionRef"] | null;
-      shared_with_case_ids?: string[];
-      signal_evidence?: string;
-      signal_keys?: string[];
-      started_at?: string;
-      stated?: components["schemas"]["Stated"] | null;
-      status: string;
-      step_id: string;
-      title: string;
-      truncated?: boolean;
-      turn_id?: string;
-      waiting_for?: components["schemas"]["WaitingFor"] | null;
-      waiting_on?: string;
-    };
-    AttemptError: {
-      code?: string;
-      detail: string;
-    };
-    AttemptsPage: {
-      attempts: components["schemas"]["Attempt"][];
-      next_cursor: string;
-      total: number;
     };
     AttentionNotificationPayload: {
       agent_name?: string;
@@ -12295,15 +12246,6 @@ export interface components {
     AvailableComputersResponse: {
       computers: components["schemas"]["AvailableComputer"][];
     };
-    Batch: {
-      cases: components["schemas"]["BatchCase"][];
-      signal_count: number;
-    };
-    BatchCase: {
-      case_id: string;
-      state: string;
-      title: string;
-    };
     BindSessionWorktreeRequest: {
       expected_worktree_id?: string | null;
       worktree: string;
@@ -12344,10 +12286,6 @@ export interface components {
       status: string;
       tone: string;
       usage: components["schemas"]["RunUsage"];
-    };
-    BrowserAgentRef: {
-      label: string;
-      session_id: string;
     };
     BrowserAnnotationElementDetail: {
       outer_html?: string;
@@ -12546,110 +12484,337 @@ export interface components {
       op_id: string;
     };
     Case: {
-      batch?: components["schemas"]["Batch"] | null;
+      batch?: components["schemas"]["CaseBatch"] | null;
       case_key: string;
       closed_at?: string;
-      counts: components["schemas"]["Counts"];
+      counts: components["schemas"]["CaseCounts"];
       current_step_id?: string;
-      events: components["schemas"]["CasesEvent"][];
-      gaps: components["schemas"]["Gap"][];
-      graph: components["schemas"]["CasesGraph"];
+      events: components["schemas"]["CaseEvent"][];
+      gaps: components["schemas"]["CaseGap"][];
+      graph: components["schemas"]["CaseGraph"];
       id: string;
-      idle?: components["schemas"]["IdleStretch"][];
+      idle?: components["schemas"]["CaseIdleStretch"][];
       key_evidence: string;
-      last_agent?: components["schemas"]["CasesAgentRef"] | null;
-      links: components["schemas"]["Link"][];
+      last_agent?: components["schemas"]["CaseAgentRef"] | null;
+      links: components["schemas"]["CaseLink"][];
       main_path: string[];
-      matched_signal?: components["schemas"]["MatchedSignal"] | null;
+      matched_signal?: components["schemas"]["CaseMatchedSignal"] | null;
       needs_operator: boolean;
       opened_at: string;
       origin: components["schemas"]["CaseOrigin"];
-      other_outcomes?: components["schemas"]["Outcome"][];
-      outcome?: components["schemas"]["Outcome"] | null;
+      other_outcomes?: components["schemas"]["CaseOutcome"][];
+      outcome?: components["schemas"]["CaseOutcome"] | null;
       path_kind: string;
-      periods?: components["schemas"]["Period"][];
-      seen_again?: components["schemas"]["SeenAgain"] | null;
+      periods?: components["schemas"]["CasePeriod"][];
+      seen_again?: components["schemas"]["CaseSeenAgain"] | null;
       signals_total?: number;
       state: string;
-      steps: components["schemas"]["Step"][];
+      steps: components["schemas"]["CaseStep"][];
       title: string;
       updated_at: string;
       worked: boolean;
       workspace_ids: string[];
+    };
+    CaseAgentRef: {
+      agent_name: string;
+      role?: string;
+    };
+    CaseArtifact: {
+      ref: string;
+      state: string;
+    };
+    CaseAttempt: {
+      asked?: string;
+      ended_at?: string;
+      error?: components["schemas"]["CaseAttemptError"] | null;
+      id: string;
+      idempotency_key?: string;
+      native_subagents?: number;
+      relation?: components["schemas"]["CaseRelation"] | null;
+      returned?: string;
+      session: components["schemas"]["CaseSessionRef"] | null;
+      shared_with_case_ids?: string[];
+      signal_evidence?: string;
+      signal_keys?: string[];
+      started_at?: string;
+      stated?: components["schemas"]["CaseStated"] | null;
+      status: string;
+      step_id: string;
+      title: string;
+      truncated?: boolean;
+      turn_id?: string;
+      waiting_for?: components["schemas"]["CaseWaitingFor"] | null;
+      waiting_on?: string;
+    };
+    CaseAttemptError: {
+      code?: string;
+      detail: string;
+    };
+    CaseAttemptsPage: {
+      attempts: components["schemas"]["CaseAttempt"][];
+      next_cursor: string;
+      total: number;
+    };
+    CaseBatch: {
+      cases: components["schemas"]["CaseBatchCase"][];
+      signal_count: number;
+    };
+    CaseBatchCase: {
+      case_id: string;
+      state: string;
+      title: string;
+    };
+    CaseChange: {
+      case_id: string;
+      /** Format: int64 */
+      revision: number;
+    };
+    CaseCounts: {
+      again: number;
+      attempts: number;
+      failures: number;
+      gaps: number;
+      retries: number;
+      sessions: number;
+      stalls: number;
+      waiting_operator: number;
+    };
+    CaseEvent: {
+      at?: string;
+      attempt_id?: string;
+      evidence: string;
+      id: string;
+      kind: string;
+      outcome?: components["schemas"]["CaseOutcome"] | null;
+      signal_key?: string;
+      stated_by?: string;
+      step_id?: string;
+      summary?: string;
+    };
+    CaseEventsPage: {
+      complete_from?: string;
+      events: components["schemas"]["CaseEvent"][];
+      next_cursor: string;
+      total: number;
+      total_unfiltered: number;
+    };
+    CaseGap: {
+      at?: string;
+      between?: string[];
+      detail?: string;
+      id: string;
+      kind: string;
+    };
+    CaseGraph: {
+      edges: components["schemas"]["CaseGraphEdge"][];
+      nodes: components["schemas"]["CaseGraphNode"][];
+    };
+    CaseGraphEdge: {
+      count: number;
+      evidence: string;
+      evidence_counts: {
+        [key: string]: number;
+      };
+      from: string;
+      id: string;
+      kind: string;
+      on_main_path: boolean;
+      rules?: string[];
+      step_ids: string[];
+      to: string;
+    };
+    CaseGraphNode: {
+      agent_name?: string;
+      attempts_total: number;
+      id: string;
+      kind: string;
+      label?: string;
+      operator_requests: number;
+      outcome?: components["schemas"]["CaseOutcome"] | null;
+      path_positions: number[];
+      role?: string;
+      self_requests: number;
+      status_totals: {
+        [key: string]: number;
+      };
+      step_ids: string[];
+      unknown_callers: number;
+      waiting_operator: number;
+      workspace_id?: string;
+      worst_status?: string;
+    };
+    CaseIdleStretch: {
+      complete: boolean;
+      from: string;
+      to?: string;
+    };
+    CaseLink: {
+      at?: string;
+      evidence: string;
+      from: string;
+      id: string;
+      kind: string;
+      rule?: string;
+      sender?: components["schemas"]["CaseSender"] | null;
+      source_field?: string;
+      to: string;
+    };
+    CaseMatchedSignal: {
+      key: string;
+      title: string;
     };
     CaseOrigin: {
       accessible: boolean;
       agent_instance_id?: string;
       kind: string;
       label: string;
-      signals: components["schemas"]["Signal"][];
+      signals: components["schemas"]["CaseSignal"][];
       source_id: string;
       source_ref?: string;
     };
-    CaseState: {
-      id: string;
-      state: string;
-      working_sessions?: number;
-    };
-    CasesAgentRef: {
-      agent_name: string;
-      role?: string;
-    };
-    CasesChange: {
-      case_id: string;
-      /** Format: int64 */
-      revision: number;
-    };
-    CasesEvent: {
+    CaseOutcome: {
+      artifact?: components["schemas"]["CaseArtifact"] | null;
       at?: string;
       attempt_id?: string;
       evidence: string;
-      id: string;
       kind: string;
-      outcome?: components["schemas"]["Outcome"] | null;
-      signal_key?: string;
-      stated_by?: string;
-      step_id?: string;
-      summary?: string;
+      label?: string;
+      note?: string;
+      stated_by: string;
+      strength: number;
+      url?: string;
     };
-    CasesGraph: {
-      edges: components["schemas"]["GraphEdge"][];
-      nodes: components["schemas"]["GraphNode"][];
+    CaseOutcomeRequest: {
+      idempotency_key?: string;
+      kind: string;
+      note?: string;
     };
-    CasesPage: {
+    CasePage: {
       backfill_pending?: boolean;
-      cases: components["schemas"]["CasesSummary"][];
+      cases: components["schemas"]["CaseSummary"][];
       changed_since: number;
       next_cursor: string;
       no_work_total: number;
       stage: string;
       total: number;
     };
-    CasesSummary: {
-      batch?: components["schemas"]["Batch"] | null;
+    CasePeriod: {
+      ended_at?: string;
+      index: number;
+      outcome_kind?: string;
+      started_at: string;
+    };
+    CaseRelation: {
+      evidence: string;
+      kind: string;
+      rule?: string;
+      to: string;
+    };
+    CaseSeenAgain: {
+      count: number;
+      last_at: string;
+    };
+    CaseSender: {
+      session: components["schemas"]["CaseSessionRef"] | null;
+      title: string;
+    };
+    CaseSessionRef: {
+      accessible: boolean;
+      agent_name?: string;
+      session_id?: string;
+      title?: string;
+      workspace_id?: string;
+    };
+    CaseSignal: {
+      attributes?: unknown;
+      first_seen_at: string;
+      key: string;
+      last_seen_at: string;
+      outcome?: components["schemas"]["CaseOutcome"] | null;
+      state?: string;
+      state_evidence?: string;
+      summary?: string;
+      title: string;
+      truncated?: boolean;
+      untrusted: boolean;
+      url?: string;
+    };
+    CaseState: {
+      id: string;
+      state: string;
+      working_sessions?: number;
+    };
+    CaseStated: {
+      at: string;
+      by: string;
+      kind: string;
+      note?: string;
+    };
+    CaseStatedResult: {
+      case: components["schemas"]["CaseState"];
+      created: boolean;
+      outcome: components["schemas"]["CaseOutcome"] | null;
+    };
+    CaseStep: {
+      accessible?: boolean | null;
+      agent_name?: string;
+      attached_to: string | null;
+      attempts: components["schemas"]["CaseAttempt"][];
+      attempts_total: number;
+      chosen_attempt_id?: string;
+      first_started_at?: string;
+      id: string;
+      kind: string;
+      label: string;
+      last_ended_at?: string;
+      next_cursor?: string;
+      on_main_path: boolean;
+      period?: number;
+      relation_counts?: {
+        [key: string]: number;
+      };
+      role?: string;
+      status_totals: {
+        [key: string]: number;
+      };
+      waiting_operator: number;
+      worst_status: string;
+    };
+    CaseSummary: {
+      batch?: components["schemas"]["CaseBatch"] | null;
       case_key: string;
       closed_at?: string;
-      counts: components["schemas"]["Counts"];
+      counts: components["schemas"]["CaseCounts"];
       current_step_id?: string;
       id: string;
       key_evidence: string;
-      last_agent?: components["schemas"]["CasesAgentRef"] | null;
+      last_agent?: components["schemas"]["CaseAgentRef"] | null;
       main_path: string[];
-      matched_signal?: components["schemas"]["MatchedSignal"] | null;
+      matched_signal?: components["schemas"]["CaseMatchedSignal"] | null;
       needs_operator: boolean;
       opened_at: string;
       origin: components["schemas"]["CaseOrigin"];
-      other_outcomes?: components["schemas"]["Outcome"][];
-      outcome?: components["schemas"]["Outcome"] | null;
+      other_outcomes?: components["schemas"]["CaseOutcome"][];
+      outcome?: components["schemas"]["CaseOutcome"] | null;
       path_kind: string;
-      periods?: components["schemas"]["Period"][];
-      seen_again?: components["schemas"]["SeenAgain"] | null;
+      periods?: components["schemas"]["CasePeriod"][];
+      seen_again?: components["schemas"]["CaseSeenAgain"] | null;
       signals_total?: number;
       state: string;
       title: string;
       updated_at: string;
       worked: boolean;
       workspace_ids: string[];
+    };
+    CaseWaitingFor: {
+      kind: string;
+      since: string;
+      title?: string;
+    };
+    CaseWithdrawnResult: {
+      case: components["schemas"]["CaseState"];
+      outcome?: components["schemas"]["CaseOutcome"] | null;
+      withdrawn: boolean;
     };
     CatalogCursor: {
       epoch: string;
@@ -12663,6 +12828,18 @@ export interface components {
     };
     ChainLocation: {
       next?: components["schemas"]["ComputerMoveParty"] | null;
+    };
+    Change: {
+      approval?: components["schemas"]["ApprovalResult"] | null;
+      approval_id?: string;
+      computer_id?: string;
+      device_id?: string;
+      evict_remote?: boolean;
+      kind?: string;
+      payment_issue?: boolean | null;
+      plan?: string;
+      /** Format: uint64 */
+      security_epoch?: number;
     };
     ChangeBasePayload: {
       merge_base_sha: string;
@@ -13771,16 +13948,6 @@ export interface components {
       next_cursor?: string;
       total: number;
     };
-    Counts: {
-      again: number;
-      attempts: number;
-      failures: number;
-      gaps: number;
-      retries: number;
-      sessions: number;
-      stalls: number;
-      waiting_operator: number;
-    };
     CreateAgentPayload: {
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
       appearance?: {
@@ -14143,331 +14310,6 @@ export interface components {
       /** @enum {string} */
       state: "active" | "draining";
     };
-    DslGraph: {
-      edges: ({
-        from: string;
-        to: string;
-      } & {
-        [key: string]: unknown;
-      })[];
-      nodes: ({
-        batch_size?: number;
-        bind_as?: string;
-        body?: {
-          [key: string]: unknown;
-        };
-        /** @enum {string} */
-        class: "action" | "control" | "source";
-        collection?: string;
-        condition?: string;
-        contract?: {
-          [key: string]: unknown;
-        };
-        criteria?: ({
-          agent?: string;
-          check?: string;
-          contains?: string;
-          expect?: string;
-          id: string;
-          inputs?: {
-            [key: string]: unknown;
-          };
-          metric?: {
-            /** @enum {string} */
-            direction: "maximize" | "minimize";
-            min_delta?: number;
-          };
-          prompt?: string;
-          rubric?: string;
-          tool?: string;
-          type: string;
-        } & {
-          [key: string]: unknown;
-        })[];
-        deadline?: string;
-        default?: string;
-        events?: {
-          filter?: string;
-          /** @enum {string} */
-          kind:
-            | "loop.terminal"
-            | "loop.node.terminal"
-            | "loop.execution.completed"
-            | "loop.execution.failed"
-            | "automation.run.completed"
-            | "automation.run.failed"
-            | "event.post_record";
-        }[];
-        expires?: {
-          after: string;
-          escalate?: (
-            | {
-                emit: {
-                  kind: string;
-                  payload?: {
-                    [key: string]: unknown;
-                  };
-                };
-              }
-            | {
-                tool: string;
-                with?: {
-                  [key: string]: unknown;
-                };
-              }
-          )[];
-          route?: string;
-        };
-        filter?: string;
-        harvest?: {
-          [key: string]: unknown;
-        };
-        id: string;
-        index_as?: string;
-        input_ref?: string;
-        kind: string;
-        max_fan_out?: number;
-        max_parallel?: number;
-        max_revisions?: number;
-        on_cancel?: (
-          | {
-              emit: {
-                kind: string;
-                payload?: {
-                  [key: string]: unknown;
-                };
-              };
-            }
-          | {
-              tool: string;
-              with?: {
-                [key: string]: unknown;
-              };
-            }
-        )[];
-        on_error?: {
-          allow_fail?: boolean;
-          effects?: (
-            | {
-                emit: {
-                  kind: string;
-                  payload?: {
-                    [key: string]: unknown;
-                  };
-                };
-              }
-            | {
-                tool: string;
-                with?: {
-                  [key: string]: unknown;
-                };
-              }
-          )[];
-          route?: string;
-        };
-        /** @enum {string} */
-        on_eval_error?: "fail" | "exit";
-        /** @enum {string} */
-        on_parent_close?: "terminate" | "abandon";
-        on_pause?: (
-          | {
-              emit: {
-                kind: string;
-                payload?: {
-                  [key: string]: unknown;
-                };
-              };
-            }
-          | {
-              tool: string;
-              with?: {
-                [key: string]: unknown;
-              };
-            }
-        )[];
-        on_quarantine?: (
-          | {
-              emit: {
-                kind: string;
-                payload?: {
-                  [key: string]: unknown;
-                };
-              };
-            }
-          | {
-              tool: string;
-              with?: {
-                [key: string]: unknown;
-              };
-            }
-        )[];
-        on_result?: {
-          [key: string]:
-            | ("continue" | "revise" | "next_generation" | "halt" | "escalate")
-            | {
-                route: string;
-              }
-            | {
-                /** @enum {string} */
-                action: "continue" | "revise" | "next_generation" | "escalate";
-              }
-            | {
-                /** @enum {string} */
-                action: "halt";
-                /** @enum {string} */
-                terminal_status?:
-                  | "done"
-                  | "no-op"
-                  | "blocked"
-                  | "failed"
-                  | "exhausted"
-                  | "stalled"
-                  | "canceled";
-              };
-        };
-        on_retry?: (
-          | {
-              emit: {
-                kind: string;
-                payload?: {
-                  [key: string]: unknown;
-                };
-              };
-            }
-          | {
-              tool: string;
-              with?: {
-                [key: string]: unknown;
-              };
-            }
-        )[];
-        on_success?: (
-          | {
-              emit: {
-                kind: string;
-                payload?: {
-                  [key: string]: unknown;
-                };
-              };
-            }
-          | {
-              tool: string;
-              with?: {
-                [key: string]: unknown;
-              };
-            }
-        )[];
-        on_timeout?: (
-          | {
-              emit: {
-                kind: string;
-                payload?: {
-                  [key: string]: unknown;
-                };
-              };
-            }
-          | {
-              tool: string;
-              with?: {
-                [key: string]: unknown;
-              };
-            }
-        )[];
-        params?: {
-          environment?: {
-            directory?: string;
-            /** @enum {string} */
-            mode: "root" | "worktree" | "per_run" | "directory";
-            worktree_ref?: string;
-          };
-        } & {
-          [key: string]: unknown;
-        };
-        parse?: string;
-        pattern?: string;
-        produces?: {
-          [key: string]: unknown;
-        };
-        result_contract?: {
-          failure_field: string;
-          message_field?: string;
-        };
-        retry?: {
-          backoff?: {
-            base?: string;
-            max?: string;
-          };
-          max_attempts?: number;
-          non_retryable?: string[];
-          on_failure?: string;
-        };
-        review?: {
-          decisions?: ("approve" | "edit" | "reject" | "respond")[];
-          expires?: {
-            after: string;
-            escalate?: (
-              | {
-                  emit: {
-                    kind: string;
-                    payload?: {
-                      [key: string]: unknown;
-                    };
-                  };
-                }
-              | {
-                  tool: string;
-                  with?: {
-                    [key: string]: unknown;
-                  };
-                }
-            )[];
-            route?: string;
-          };
-          on_reject?: {
-            route: string;
-          } & {
-            [key: string]: unknown;
-          };
-          prompt?: string;
-          responders?: {
-            /** @enum {string} */
-            agents?: "deny" | "allow";
-          };
-          when?: string;
-        } & {
-          [key: string]: unknown;
-        };
-        routes?: {
-          to: string;
-          when: string;
-        }[];
-        session?: {
-          [key: string]: unknown;
-        };
-        strategy?:
-          | ("wait_all" | "fail_fast" | "race")
-          | {
-              /** @enum {string} */
-              kind: "wait_all" | "fail_fast" | "best_effort" | "race";
-              /** @enum {string} */
-              missing?: "acceptable";
-              threshold?:
-                | string
-                | {
-                    count: number;
-                  };
-            };
-        timeout?: string;
-        verdict_policy?: string;
-        watch?: {
-          [key: string]: unknown;
-        };
-      } & {
-        [key: string]: unknown;
-      })[];
-    } & {
-      [key: string]: unknown;
-    };
     DuplicateAgentOverrides: {
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
       appearance?: {
@@ -14616,12 +14458,10 @@ export interface components {
       tab_id: string;
       value: unknown;
     };
-    EventsPage: {
-      complete_from?: string;
-      events: components["schemas"]["CasesEvent"][];
-      next_cursor: string;
-      total: number;
-      total_unfiltered: number;
+    Event: {
+      data: components["schemas"]["Change"];
+      event: string;
+      id: string;
     };
     ExecutionAttemptSummaryPayload: {
       /** Format: int64 */
@@ -15293,13 +15133,6 @@ export interface components {
       };
       type: string;
     };
-    Gap: {
-      at?: string;
-      between?: string[];
-      detail?: string;
-      id: string;
-      kind: string;
-    };
     GapsConfig: {
       /** Format: double */
       bottom: number;
@@ -15653,39 +15486,330 @@ export interface components {
         | "timeout"
         | "invalid_output";
     };
-    GraphEdge: {
-      count: number;
-      evidence: string;
-      evidence_counts: {
-        [key: string]: number;
-      };
-      from: string;
-      id: string;
-      kind: string;
-      on_main_path: boolean;
-      rules?: string[];
-      step_ids: string[];
-      to: string;
-    };
-    GraphNode: {
-      agent_name?: string;
-      attempts_total: number;
-      id: string;
-      kind: string;
-      label?: string;
-      operator_requests: number;
-      outcome?: components["schemas"]["Outcome"] | null;
-      path_positions: number[];
-      role?: string;
-      self_requests: number;
-      status_totals: {
-        [key: string]: number;
-      };
-      step_ids: string[];
-      unknown_callers: number;
-      waiting_operator: number;
-      workspace_id?: string;
-      worst_status?: string;
+    Graph: {
+      edges: ({
+        from: string;
+        to: string;
+      } & {
+        [key: string]: unknown;
+      })[];
+      nodes: ({
+        batch_size?: number;
+        bind_as?: string;
+        body?: {
+          [key: string]: unknown;
+        };
+        /** @enum {string} */
+        class: "action" | "control" | "source";
+        collection?: string;
+        condition?: string;
+        contract?: {
+          [key: string]: unknown;
+        };
+        criteria?: ({
+          agent?: string;
+          check?: string;
+          contains?: string;
+          expect?: string;
+          id: string;
+          inputs?: {
+            [key: string]: unknown;
+          };
+          metric?: {
+            /** @enum {string} */
+            direction: "maximize" | "minimize";
+            min_delta?: number;
+          };
+          prompt?: string;
+          rubric?: string;
+          tool?: string;
+          type: string;
+        } & {
+          [key: string]: unknown;
+        })[];
+        deadline?: string;
+        default?: string;
+        events?: {
+          filter?: string;
+          /** @enum {string} */
+          kind:
+            | "loop.terminal"
+            | "loop.node.terminal"
+            | "loop.execution.completed"
+            | "loop.execution.failed"
+            | "automation.run.completed"
+            | "automation.run.failed"
+            | "event.post_record";
+        }[];
+        expires?: {
+          after: string;
+          escalate?: (
+            | {
+                emit: {
+                  kind: string;
+                  payload?: {
+                    [key: string]: unknown;
+                  };
+                };
+              }
+            | {
+                tool: string;
+                with?: {
+                  [key: string]: unknown;
+                };
+              }
+          )[];
+          route?: string;
+        };
+        filter?: string;
+        harvest?: {
+          [key: string]: unknown;
+        };
+        id: string;
+        index_as?: string;
+        input_ref?: string;
+        kind: string;
+        max_fan_out?: number;
+        max_parallel?: number;
+        max_revisions?: number;
+        on_cancel?: (
+          | {
+              emit: {
+                kind: string;
+                payload?: {
+                  [key: string]: unknown;
+                };
+              };
+            }
+          | {
+              tool: string;
+              with?: {
+                [key: string]: unknown;
+              };
+            }
+        )[];
+        on_error?: {
+          allow_fail?: boolean;
+          effects?: (
+            | {
+                emit: {
+                  kind: string;
+                  payload?: {
+                    [key: string]: unknown;
+                  };
+                };
+              }
+            | {
+                tool: string;
+                with?: {
+                  [key: string]: unknown;
+                };
+              }
+          )[];
+          route?: string;
+        };
+        /** @enum {string} */
+        on_eval_error?: "fail" | "exit";
+        /** @enum {string} */
+        on_parent_close?: "terminate" | "abandon";
+        on_pause?: (
+          | {
+              emit: {
+                kind: string;
+                payload?: {
+                  [key: string]: unknown;
+                };
+              };
+            }
+          | {
+              tool: string;
+              with?: {
+                [key: string]: unknown;
+              };
+            }
+        )[];
+        on_quarantine?: (
+          | {
+              emit: {
+                kind: string;
+                payload?: {
+                  [key: string]: unknown;
+                };
+              };
+            }
+          | {
+              tool: string;
+              with?: {
+                [key: string]: unknown;
+              };
+            }
+        )[];
+        on_result?: {
+          [key: string]:
+            | ("continue" | "revise" | "next_generation" | "halt" | "escalate")
+            | {
+                route: string;
+              }
+            | {
+                /** @enum {string} */
+                action: "continue" | "revise" | "next_generation" | "escalate";
+              }
+            | {
+                /** @enum {string} */
+                action: "halt";
+                /** @enum {string} */
+                terminal_status?:
+                  | "done"
+                  | "no-op"
+                  | "blocked"
+                  | "failed"
+                  | "exhausted"
+                  | "stalled"
+                  | "canceled";
+              };
+        };
+        on_retry?: (
+          | {
+              emit: {
+                kind: string;
+                payload?: {
+                  [key: string]: unknown;
+                };
+              };
+            }
+          | {
+              tool: string;
+              with?: {
+                [key: string]: unknown;
+              };
+            }
+        )[];
+        on_success?: (
+          | {
+              emit: {
+                kind: string;
+                payload?: {
+                  [key: string]: unknown;
+                };
+              };
+            }
+          | {
+              tool: string;
+              with?: {
+                [key: string]: unknown;
+              };
+            }
+        )[];
+        on_timeout?: (
+          | {
+              emit: {
+                kind: string;
+                payload?: {
+                  [key: string]: unknown;
+                };
+              };
+            }
+          | {
+              tool: string;
+              with?: {
+                [key: string]: unknown;
+              };
+            }
+        )[];
+        params?: {
+          environment?: {
+            directory?: string;
+            /** @enum {string} */
+            mode: "root" | "worktree" | "per_run" | "directory";
+            worktree_ref?: string;
+          };
+        } & {
+          [key: string]: unknown;
+        };
+        parse?: string;
+        pattern?: string;
+        produces?: {
+          [key: string]: unknown;
+        };
+        result_contract?: {
+          failure_field: string;
+          message_field?: string;
+        };
+        retry?: {
+          backoff?: {
+            base?: string;
+            max?: string;
+          };
+          max_attempts?: number;
+          non_retryable?: string[];
+          on_failure?: string;
+        };
+        review?: {
+          decisions?: ("approve" | "edit" | "reject" | "respond")[];
+          expires?: {
+            after: string;
+            escalate?: (
+              | {
+                  emit: {
+                    kind: string;
+                    payload?: {
+                      [key: string]: unknown;
+                    };
+                  };
+                }
+              | {
+                  tool: string;
+                  with?: {
+                    [key: string]: unknown;
+                  };
+                }
+            )[];
+            route?: string;
+          };
+          on_reject?: {
+            route: string;
+          } & {
+            [key: string]: unknown;
+          };
+          prompt?: string;
+          responders?: {
+            /** @enum {string} */
+            agents?: "deny" | "allow";
+          };
+          when?: string;
+        } & {
+          [key: string]: unknown;
+        };
+        routes?: {
+          to: string;
+          when: string;
+        }[];
+        session?: {
+          [key: string]: unknown;
+        };
+        strategy?:
+          | ("wait_all" | "fail_fast" | "race")
+          | {
+              /** @enum {string} */
+              kind: "wait_all" | "fail_fast" | "best_effort" | "race";
+              /** @enum {string} */
+              missing?: "acceptable";
+              threshold?:
+                | string
+                | {
+                    count: number;
+                  };
+            };
+        timeout?: string;
+        verdict_policy?: string;
+        watch?: {
+          [key: string]: unknown;
+        };
+      } & {
+        [key: string]: unknown;
+      })[];
+    } & {
+      [key: string]: unknown;
     };
     GridBody: {
       sections: components["schemas"]["GridSection"][];
@@ -16209,11 +16333,6 @@ export interface components {
       hostname: string | null;
       state: string;
     };
-    IdleStretch: {
-      complete: boolean;
-      from: string;
-      to?: string;
-    };
     Image: {
       emoji?: string;
       token?: string;
@@ -16431,17 +16550,6 @@ export interface components {
       kind: string;
       params_schema?: unknown;
       title: string;
-    };
-    Link: {
-      at?: string;
-      evidence: string;
-      from: string;
-      id: string;
-      kind: string;
-      rule?: string;
-      sender?: components["schemas"]["Sender"] | null;
-      source_field?: string;
-      to: string;
     };
     LocalComputer: {
       load_balancing: boolean;
@@ -16779,7 +16887,7 @@ export interface components {
       apiVersion: string;
       concurrency?: string;
       contract: components["schemas"]["Contract"];
-      graph: components["schemas"]["DslGraph"];
+      graph: components["schemas"]["Graph"];
       inputs?: {
         [key: string]: components["schemas"]["Input"];
       };
@@ -18046,10 +18154,6 @@ export interface components {
     MarketplaceSourcesResponse: {
       sources: components["schemas"]["MarketplaceSourcePayload"][];
     };
-    MatchedSignal: {
-      key: string;
-      title: string;
-    };
     MediaCommit: {
       annotation_session_id?: string;
       comment: string;
@@ -18663,23 +18767,6 @@ export interface components {
       workspace_id: string;
     };
     OptionalStringList: string[];
-    Outcome: {
-      artifact?: components["schemas"]["Artifact"] | null;
-      at?: string;
-      attempt_id?: string;
-      evidence: string;
-      kind: string;
-      label?: string;
-      note?: string;
-      stated_by: string;
-      strength: number;
-      url?: string;
-    };
-    OutcomeRequest: {
-      idempotency_key?: string;
-      kind: string;
-      note?: string;
-    };
     OutlineEntry: {
       /** Format: date-time */
       at: string;
@@ -19350,7 +19437,7 @@ export interface components {
       turn_id?: string;
     };
     PendingLogin: {
-      agent: components["schemas"]["BrowserAgentRef"];
+      agent: components["schemas"]["AgentRef"];
       /** @enum {string} */
       close_reason?:
         | "closed_by_user"
@@ -19378,12 +19465,6 @@ export interface components {
       tab: components["schemas"]["TabSnapshot"];
       tab_id: string;
       timeout_seconds: number;
-    };
-    Period: {
-      ended_at?: string;
-      index: number;
-      outcome_kind?: string;
-      started_at: string;
     };
     PermissionDailyRollupPayload: {
       agent_name: string;
@@ -20215,12 +20296,6 @@ export interface components {
       script?: string;
       with?: unknown;
     };
-    Relation: {
-      evidence: string;
-      kind: string;
-      rule?: string;
-      to: string;
-    };
     RelayTicketRequest: {
       desktop_client_id: string;
       /** Format: int64 */
@@ -20991,10 +21066,6 @@ export interface components {
       rows: components["schemas"]["Row"][];
       title?: string;
     };
-    SeenAgain: {
-      count: number;
-      last_at: string;
-    };
     Selection: {
       bool_value?: boolean | null;
       id: string;
@@ -21051,10 +21122,6 @@ export interface components {
     };
     SendPromptResultResponse: {
       prompt: components["schemas"]["SendPromptResultPayload"];
-    };
-    Sender: {
-      session: components["schemas"]["SessionRef"] | null;
-      title: string;
     };
     Server: {
       also_in_compozy: boolean;
@@ -22544,13 +22611,6 @@ export interface components {
     };
     SessionRecapResponse: {
       recap: components["schemas"]["RecapPayload"];
-    };
-    SessionRef: {
-      accessible: boolean;
-      agent_name?: string;
-      session_id?: string;
-      title?: string;
-      workspace_id?: string;
     };
     SessionRepairActionPayload: {
       code: string;
@@ -24740,20 +24800,6 @@ export interface components {
       /** @enum {string} */
       speed?: "normal" | "fast";
     };
-    Signal: {
-      attributes?: unknown;
-      first_seen_at: string;
-      key: string;
-      last_seen_at: string;
-      outcome?: components["schemas"]["Outcome"] | null;
-      state?: string;
-      state_evidence?: string;
-      summary?: string;
-      title: string;
-      truncated?: boolean;
-      untrusted: boolean;
-      url?: string;
-    };
     SignalSourceState: {
       error?: string;
       /** @enum {string} */
@@ -25048,17 +25094,6 @@ export interface components {
       phase: string;
       status_url: string;
     };
-    Stated: {
-      at: string;
-      by: string;
-      kind: string;
-      note?: string;
-    };
-    StatedResult: {
-      case: components["schemas"]["CaseState"];
-      created: boolean;
-      outcome: components["schemas"]["Outcome"] | null;
-    };
     StatusPayload: {
       automation: components["schemas"]["AutomationHealthPayload"];
       config: components["schemas"]["ConfigRuntimeStatusPayload"];
@@ -25093,31 +25128,6 @@ export interface components {
       idempotency_key: string;
       message_id: string;
       text: string;
-    };
-    Step: {
-      accessible?: boolean | null;
-      agent_name?: string;
-      attached_to: string | null;
-      attempts: components["schemas"]["Attempt"][];
-      attempts_total: number;
-      chosen_attempt_id?: string;
-      first_started_at?: string;
-      id: string;
-      kind: string;
-      label: string;
-      last_ended_at?: string;
-      next_cursor?: string;
-      on_main_path: boolean;
-      period?: number;
-      relation_counts?: {
-        [key: string]: number;
-      };
-      role?: string;
-      status_totals: {
-        [key: string]: number;
-      };
-      waiting_operator: number;
-      worst_status: string;
     };
     StepProgress: {
       round: number;
@@ -27212,11 +27222,6 @@ export interface components {
       tab_id: string;
       url: string;
     };
-    WaitingFor: {
-      kind: string;
-      since: string;
-      title?: string;
-    };
     WebhookDeliveryPayload: {
       matched: number;
       runs?: components["schemas"]["RunPayload"][];
@@ -28061,11 +28066,6 @@ export interface components {
       search: {
         [key: string]: unknown;
       };
-    };
-    WithdrawnResult: {
-      case: components["schemas"]["CaseState"];
-      outcome?: components["schemas"]["Outcome"] | null;
-      withdrawn: boolean;
     };
     WorkCandidate: {
       branch: string;
@@ -29829,7 +29829,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "text/event-stream": components["schemas"]["AccountEvent"];
+          "text/event-stream": components["schemas"]["Event"];
         };
       };
       /** @description Invalid account request */
@@ -40596,7 +40596,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["CasesPage"];
+          "application/json": components["schemas"]["CasePage"];
         };
       };
       /** @description Case is absent or inaccessible */
@@ -40646,7 +40646,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "text/event-stream": components["schemas"]["CasesChange"];
+          "text/event-stream": components["schemas"]["CaseChange"];
         };
       };
       /** @description Case is absent or inaccessible */
@@ -40762,7 +40762,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["AttemptsPage"];
+          "application/json": components["schemas"]["CaseAttemptsPage"];
         };
       };
       /** @description Case is absent or inaccessible */
@@ -40823,7 +40823,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["EventsPage"];
+          "application/json": components["schemas"]["CaseEventsPage"];
         };
       };
       /** @description Case is absent or inaccessible */
@@ -40871,7 +40871,7 @@ export interface operations {
     /** @description JSON request body */
     requestBody: {
       content: {
-        "application/json": components["schemas"]["OutcomeRequest"];
+        "application/json": components["schemas"]["CaseOutcomeRequest"];
       };
     };
     responses: {
@@ -40881,7 +40881,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["StatedResult"];
+          "application/json": components["schemas"]["CaseStatedResult"];
         };
       };
       /** @description Statement recorded */
@@ -40890,7 +40890,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["StatedResult"];
+          "application/json": components["schemas"]["CaseStatedResult"];
         };
       };
       /** @description The caller cannot state a result for this case */
@@ -40961,7 +40961,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["WithdrawnResult"];
+          "application/json": components["schemas"]["CaseWithdrawnResult"];
         };
       };
       /** @description The caller cannot state a result for this case */

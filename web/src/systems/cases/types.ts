@@ -3,28 +3,28 @@ import type { components } from "@compozy/client";
 type Schemas = components["schemas"];
 
 export type Case = Schemas["Case"];
-export type CaseSummary = Schemas["CasesSummary"];
-export type CasesPage = Schemas["CasesPage"];
+export type CaseSummary = Schemas["CaseSummary"];
+export type CasesPage = Schemas["CasePage"];
 export type CaseOrigin = Schemas["CaseOrigin"];
-export type CaseCounts = Schemas["Counts"];
-export type Step = Schemas["Step"];
-export type Attempt = Schemas["Attempt"];
-export type CaseLink = Schemas["Link"];
-export type GraphNode = Schemas["GraphNode"];
-export type GraphEdge = Schemas["GraphEdge"];
-export type Gap = Schemas["Gap"];
-export type CaseOutcome = Schemas["Outcome"];
-export type StatedResult = Schemas["StatedResult"];
-export type WithdrawnResult = Schemas["WithdrawnResult"];
+export type CaseCounts = Schemas["CaseCounts"];
+export type Step = Schemas["CaseStep"];
+export type Attempt = Schemas["CaseAttempt"];
+export type CaseLink = Schemas["CaseLink"];
+export type GraphNode = Schemas["CaseGraphNode"];
+export type GraphEdge = Schemas["CaseGraphEdge"];
+export type Gap = Schemas["CaseGap"];
+export type CaseOutcome = Schemas["CaseOutcome"];
+export type StatedResult = Schemas["CaseStatedResult"];
+export type WithdrawnResult = Schemas["CaseWithdrawnResult"];
 /** What the operator can state about a case. */
 export type StatementKind = "resolved" | "no_action";
-export type Signal = Schemas["Signal"];
-export type SessionRef = Schemas["SessionRef"];
-export type AgentRef = Schemas["CasesAgentRef"];
-export type CaseEvent = Schemas["CasesEvent"];
-export type EventsPage = Schemas["EventsPage"];
-export type AttemptsPage = Schemas["AttemptsPage"];
-export type CaseChange = Schemas["CasesChange"];
+export type Signal = Schemas["CaseSignal"];
+export type SessionRef = Schemas["CaseSessionRef"];
+export type AgentRef = Schemas["CaseAgentRef"];
+export type CaseEvent = Schemas["CaseEvent"];
+export type EventsPage = Schemas["CaseEventsPage"];
+export type AttemptsPage = Schemas["CaseAttemptsPage"];
+export type CaseChange = Schemas["CaseChange"];
 
 /** The kinds that the events read accepts as a filter, in the order of the filter menu. */
 export const EVENT_KINDS = [

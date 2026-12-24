@@ -7,6 +7,128 @@ import (
 	"time"
 )
 
+// NodeUsage is a daemon API value.
+type NodeUsage struct {
+	Tokens int64 `json:"tokens"`
+}
+
+// OTelSignalStatusPayload is a daemon API value.
+type OTelSignalStatusPayload struct {
+	Enabled        bool      `json:"enabled"`
+	LastExportAt   time.Time `json:"last_export_at,omitzero"`
+	LastErrorClass string    `json:"last_error_class,omitempty"`
+	FailedExports  int64     `json:"failed_exports"`
+}
+
+// OTelStatusPayload is a daemon API value.
+type OTelStatusPayload struct {
+	State              string                  `json:"state"`
+	Protocol           string                  `json:"protocol,omitempty"`
+	EndpointHost       string                  `json:"endpoint_host,omitempty"`
+	SampleRatio        float64                 `json:"sample_ratio"`
+	ForwardToProviders bool                    `json:"forward_to_providers"`
+	Traces             OTelSignalStatusPayload `json:"traces"`
+	Metrics            OTelSignalStatusPayload `json:"metrics"`
+	DroppedSpans       int64                   `json:"dropped_spans"`
+}
+
+// ObserveFailureHealthPayload is a daemon API value.
+type ObserveFailureHealthPayload struct {
+	Status string                        `json:"status"`
+	Total  int                           `json:"total"`
+	ByKind map[FailureKind]int           `json:"by_kind,omitempty"`
+	Recent []SessionFailureHealthPayload `json:"recent,omitempty"`
+}
+
+// ObserveHealthPayload is a daemon API value.
+type ObserveHealthPayload struct {
+	Status             string                          `json:"status"`
+	UptimeSeconds      int64                           `json:"uptime_seconds"`
+	ActiveSessions     int                             `json:"active_sessions"`
+	ActiveAgents       int                             `json:"active_agents"`
+	GlobalDBSizeBytes  int64                           `json:"global_db_size_bytes"`
+	SessionDBSizeBytes int64                           `json:"session_db_size_bytes"`
+	Persistence        ObservePersistenceHealthPayload `json:"persistence"`
+	Retention          ObserveRetentionHealthPayload   `json:"retention"`
+	Failures           ObserveFailureHealthPayload     `json:"failures"`
+	AgentProbes        []AgentProbeHealthPayload       `json:"agent_probes,omitempty"`
+	Activities         []SessionActivityHealthPayload  `json:"activities,omitempty"`
+	Version            string                          `json:"version"`
+}
+
+// ObserveOverviewPayload is a daemon API value.
+type ObserveOverviewPayload struct {
+	SchemaVersion  string                      `json:"schema_version"`
+	GeneratedAt    time.Time                   `json:"generated_at"`
+	Attention      OverviewAttentionPayload    `json:"attention"`
+	Today          OverviewTodayPayload        `json:"today"`
+	Outcomes       OverviewOutcomesPayload     `json:"outcomes"`
+	Usage          OverviewUsagePayload        `json:"usage"`
+	Pulse          OverviewPulsePayload        `json:"pulse"`
+	System         OverviewSystemPayload       `json:"system"`
+	Freshness      OverviewFreshnessPayload    `json:"freshness"`
+	SchedulerPause SchedulerPauseHealthPayload `json:"scheduler_pause"`
+}
+
+// ObserveOverviewResponse is a daemon API value.
+type ObserveOverviewResponse struct {
+	Overview ObserveOverviewPayload `json:"overview"`
+}
+
+// ObservePersistenceHealthPayload is a daemon API value.
+type ObservePersistenceHealthPayload struct {
+	Status             string `json:"status"`
+	GlobalDBSizeBytes  int64  `json:"global_db_size_bytes"`
+	SessionDBSizeBytes int64  `json:"session_db_size_bytes"`
+}
+
+// ObserveRetentionHealthPayload is a daemon API value.
+type ObserveRetentionHealthPayload struct {
+	Enabled                  bool       `json:"enabled"`
+	RetentionDays            int        `json:"retention_days"`
+	SweepIntervalSeconds     int64      `json:"sweep_interval_seconds"`
+	LastSweepStatus          string     `json:"last_sweep_status"`
+	LastSweepAt              *time.Time `json:"last_sweep_at,omitempty"`
+	LastCutoffAt             *time.Time `json:"last_cutoff_at,omitempty"`
+	LastSweepError           string     `json:"last_sweep_error,omitempty"`
+	DeletedEventSummaries    int64      `json:"deleted_event_summaries"`
+	DeletedTokenStats        int64      `json:"deleted_token_stats"`
+	DeletedTokenUsageDaily   int64      `json:"deleted_token_usage_daily"`
+	DeletedPermissionLogRows int64      `json:"deleted_permission_log_rows"`
+}
+
+// OnboardingStatusPayload is a daemon API value.
+type OnboardingStatusPayload struct {
+	Completed   bool   `json:"completed"`
+	CompletedAt string `json:"completed_at,omitempty"`
+}
+
+// OnboardingStatusResponse is a daemon API value.
+type OnboardingStatusResponse struct {
+	Onboarding OnboardingStatusPayload `json:"onboarding"`
+}
+
+// OpenAIModelCompozyPayload is a daemon API value.
+type OpenAIModelCompozyPayload struct {
+	ProviderID             string                   `json:"provider_id"`
+	ModelID                string                   `json:"model_id"`
+	DisplayName            string                   `json:"display_name,omitempty"`
+	Sources                []string                 `json:"sources"`
+	Available              *bool                    `json:"available"`
+	AvailabilityState      string                   `json:"availability_state"`
+	Stale                  bool                     `json:"stale"`
+	RefreshedAt            string                   `json:"refreshed_at,omitempty"`
+	ContextWindow          *int64                   `json:"context_window,omitzero"`
+	MaxInputTokens         *int64                   `json:"max_input_tokens,omitzero"`
+	MaxOutputTokens        *int64                   `json:"max_output_tokens,omitzero"`
+	SupportsTools          *bool                    `json:"supports_tools,omitzero"`
+	SupportsReasoning      *bool                    `json:"supports_reasoning,omitzero"`
+	ReasoningEfforts       []Effort                 `json:"reasoning_efforts,omitempty"`
+	DefaultReasoningEffort *Effort                  `json:"default_reasoning_effort,omitzero"`
+	Cost                   *ModelCatalogCostPayload `json:"cost,omitzero"`
+	LastError              string                   `json:"last_error,omitempty"`
+}
+
 // OpenAIModelListResponse is a daemon API value.
 type OpenAIModelListResponse struct {
 	Object string               `json:"object"`
@@ -91,27 +213,6 @@ const (
 	OriginAgent   Origin = "agent"
 	OriginPreview Origin = "preview"
 )
-
-// Outcome is a daemon API value.
-type Outcome struct {
-	Kind      string    `json:"kind"`
-	Strength  int       `json:"strength"`
-	Label     string    `json:"label,omitempty"`
-	Artifact  *Artifact `json:"artifact,omitempty"`
-	URL       string    `json:"url,omitempty"`
-	At        string    `json:"at,omitempty"`
-	AttemptID string    `json:"attempt_id,omitempty"`
-	Note      string    `json:"note,omitempty"`
-	StatedBy  string    `json:"stated_by"`
-	Evidence  string    `json:"evidence"`
-}
-
-// OutcomeRequest is a daemon API value.
-type OutcomeRequest struct {
-	Kind           string `json:"kind"`
-	Note           string `json:"note,omitempty"`
-	IdempotencyKey string `json:"idempotency_key,omitempty"`
-}
 
 // OutlineEntry is a daemon API value.
 type OutlineEntry struct {
@@ -265,13 +366,10 @@ type OverviewUsagePayload struct {
 
 // Page is a daemon API value.
 type Page struct {
-	Cases           []CasesSummary `json:"cases"`
-	Stage           string         `json:"stage"`
-	Total           int            `json:"total"`
-	NoWorkTotal     int            `json:"no_work_total"`
-	ChangedSince    int            `json:"changed_since"`
-	NextCursor      string         `json:"next_cursor"`
-	BackfillPending bool           `json:"backfill_pending,omitempty"`
+	Total      int64  `json:"total"`
+	Limit      int    `json:"limit"`
+	HasMore    bool   `json:"has_more"`
+	NextCursor string `json:"next_cursor"`
 }
 
 // Pagination is a daemon API value.
@@ -347,88 +445,4 @@ type PanelBadge struct {
 	Count    int    `json:"count"`
 	Tone     string `json:"tone"`
 	OpenOnce bool   `json:"open_once,omitzero"`
-}
-
-// PanelBlock is a daemon API value.
-type PanelBlock struct {
-	Type            string                     `json:"type,omitempty"`
-	ID              string                     `json:"id,omitempty"`
-	Fallback        *PanelBlock                `json:"fallback,omitempty"`
-	Title           string                     `json:"title,omitempty"`
-	Subtitle        string                     `json:"subtitle,omitempty"`
-	State           *PanelState                `json:"state,omitempty"`
-	Actions         []PanelAction              `json:"actions,omitempty"`
-	Menu            []PanelAction              `json:"menu,omitempty"`
-	Tool            string                     `json:"tool,omitempty"`
-	Input           map[string]json.RawMessage `json:"input,omitempty"`
-	Confirm         *PanelConfirmation         `json:"confirm,omitempty"`
-	Action          *PanelAction               `json:"action,omitempty"`
-	Tabs            []PanelTab                 `json:"tabs,omitempty"`
-	Blocks          []PanelBlock               `json:"blocks,omitempty"`
-	Collapsed       bool                       `json:"collapsed,omitzero"`
-	Tone            string                     `json:"tone,omitempty"`
-	Text            string                     `json:"text,omitempty"`
-	Hint            string                     `json:"hint,omitempty"`
-	Primary         []PanelBlock               `json:"primary,omitempty"`
-	Secondary       []PanelBlock               `json:"secondary,omitempty"`
-	Metrics         []PanelMetric              `json:"metrics,omitempty"`
-	Segments        []PanelSegment             `json:"segments,omitempty"`
-	Total           float64                    `json:"total,omitzero"`
-	Label           string                     `json:"label,omitempty"`
-	Groups          []PanelRowGroup            `json:"groups,omitempty"`
-	Roster          bool                       `json:"roster,omitzero"`
-	Window          *PanelWindow               `json:"window,omitempty"`
-	Items           []PanelItem                `json:"items,omitempty"`
-	UnreadFrom      *int64                     `json:"unread_from,omitempty"`
-	Filters         []PanelFilter              `json:"filters,omitempty"`
-	Search          bool                       `json:"search,omitzero"`
-	Rail            bool                       `json:"rail,omitzero"`
-	Lanes           []PanelNode                `json:"lanes,omitempty"`
-	Spans           []PanelSpan                `json:"spans,omitempty"`
-	Marks           []PanelMark                `json:"marks,omitempty"`
-	Range           *PanelRange                `json:"range,omitempty"`
-	Replay          bool                       `json:"replay,omitzero"`
-	Playhead        *int64                     `json:"playhead,omitempty"`
-	Nodes           []PanelNode                `json:"nodes,omitempty"`
-	Edges           []PanelEdge                `json:"edges,omitempty"`
-	TableLabel      string                     `json:"table_label,omitempty"`
-	Series          []PanelMediaSeries         `json:"series,omitempty"`
-	Before          *PanelMedia                `json:"before,omitempty"`
-	After           *PanelMedia                `json:"after,omitempty"`
-	Fields          []PanelField               `json:"fields,omitempty"`
-	Submit          *PanelSubmit               `json:"submit,omitempty"`
-	Placeholder     string                     `json:"placeholder,omitempty"`
-	Mentions        []string                   `json:"mentions,omitempty"`
-	Sessions        []string                   `json:"sessions,omitempty"`
-	Attention       *PanelAttention            `json:"attention,omitempty"`
-	Stages          []PanelStage               `json:"stages,omitempty"`
-	Loops           []PanelLoop                `json:"loops,omitempty"`
-	Summary         string                     `json:"summary,omitempty"`
-	CriticalOnly    bool                       `json:"critical_only,omitzero"`
-	Unit            string                     `json:"unit,omitempty"`
-	Limit           *float64                   `json:"limit,omitempty"`
-	Complete        *bool                      `json:"complete,omitempty"`
-	MissingSources  []string                   `json:"missing_sources,omitempty"`
-	Live            bool                       `json:"live,omitzero"`
-	FormattedTotal  string                     `json:"formatted_total,omitempty"`
-	FormattedLimit  string                     `json:"formatted_limit,omitempty"`
-	TableFallback   bool                       `json:"table_fallback,omitzero"`
-	Entries         []PanelLogEntry            `json:"entries,omitempty"`
-	Arcs            []PanelLaneArc             `json:"arcs,omitempty"`
-	Milestones      []PanelMilestone           `json:"milestones,omitempty"`
-	Branch          string                     `json:"branch,omitempty"`
-	Head            string                     `json:"head,omitempty"`
-	Commits         []PanelCommit              `json:"commits,omitempty"`
-	Columns         []PanelNode                `json:"columns,omitempty"`
-	Files           []PanelFileEdits           `json:"files,omitempty"`
-	Actors          []PanelActor               `json:"actors,omitempty"`
-	Findings        []PanelFinding             `json:"findings,omitempty"`
-	TotalDurationMS *int64                     `json:"total_duration_ms,omitempty"`
-	From            *PanelStop                 `json:"from,omitempty"`
-	To              *PanelStop                 `json:"to,omitempty"`
-	Progress        *float64                   `json:"progress,omitempty"`
-	Status          string                     `json:"status,omitempty"`
-	Badge           string                     `json:"badge,omitempty"`
-	Meta            string                     `json:"meta,omitempty"`
-	Link            *PanelLink                 `json:"link,omitempty"`
 }

@@ -12,12 +12,15 @@ import (
 
 	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
 const schemaTimePackage = "time"
+
+var casePackagePath = reflect.TypeFor[cases.Case]().PkgPath()
 
 var operationComponentNames = sync.OnceValues(func() (map[reflect.Type]string, error) {
 	var roots []reflect.Type
@@ -47,7 +50,8 @@ func componentNamesForTypes(roots ...reflect.Type) (map[reflect.Type]string, err
 	}
 	counts := make(map[string]int)
 	for typeOf := range types {
-		if isComponentType(typeOf) {
+		// Case types have fixed names, so they never add a package prefix to a released name.
+		if isComponentType(typeOf) && typeOf.PkgPath() != casePackagePath {
 			counts[typeOf.Name()]++
 		}
 	}
@@ -203,6 +207,12 @@ func fixedSchemaComponentName(typeOf reflect.Type) string {
 			return "LoopExecution"
 		}
 		return "LoopExecution" + typeOf.Name()
+	}
+	if typeOf.PkgPath() == casePackagePath {
+		if strings.HasPrefix(typeOf.Name(), "Case") {
+			return typeOf.Name()
+		}
+		return "Case" + typeOf.Name()
 	}
 	switch typeOf {
 	case reflect.TypeFor[agentinstance.ProposalDisposition]():
