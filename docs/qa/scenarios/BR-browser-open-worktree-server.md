@@ -37,6 +37,7 @@ Browser Quality · S12 · US-015, US-022 · E2E-013
 16. Leave one tab asleep and one awake. Verify that **Close idle tabs** closes only the tab that is asleep.
 17. Start two servers in the same session. Verify its name on both rows. Switch projects and verify isolation.
 18. Open the address of a local server that does not run. Verify **Waiting for** with that address and **Stop**.
+    - Enter the address without a trailing slash. Check that the retry address matches the original input.
     - Read the tab as JSON. Verify the address and the start time in `waiting_for_server`.
     - Compare the `Waiting` line of `compozy browser get <tab-id>` with the JSON timestamp in local time.
     - Repeat with `COMPOZY_LANG=pt-BR` and verify the `Aguardando` line.
@@ -46,6 +47,7 @@ Browser Quality · S12 · US-015, US-022 · E2E-013
 19. Open a name that does not exist, a page without a network and an address that a hook blocks.
     Verify a different icon and title for each one. The blocked page shows **Go back** and no **Retry**.
 20. Open an HTTPS server on `localhost` with a self-signed certificate, on a streamed page and on **This computer**.
+    - Start with a new Incognito tab. Verify that the first request shows the certificate error.
     - Compare the fingerprint with the certificate file. Select **Trust and open**. Verify that the page loads.
     - Open the address again. Verify that Browser does not ask.
     - Replace the certificate and reload. Verify that Browser asks again.

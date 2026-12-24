@@ -4357,6 +4357,9 @@ func TestNavigationQueue(t *testing.T) {
 		tab := s.tab
 		tab.media.mainFrameID = "root"
 		tab.nav.loader = "A"
+		tab.info.NavigationID, tab.info.Loading = 1, true
+		_, err := tab.stopNavigation(t.Context(), s.viewer.actor, NavigateRequest{Direction: "stop", NavigationID: 1})
+		requireOK(t, err)
 		ctx, err := tab.reserveNavigation(t.Context(), s.viewer.actor, false)
 		requireOK(t, err)
 		defer tab.completeAttempt(ctx)
@@ -4584,6 +4587,37 @@ func TestSavedPagePosition(t *testing.T) {
 			t.Fatalf("Saved bytes = %d", len(got.encode()))
 		}
 	})
+	t.Run("Should skip only the initial blank entry of a restored target", func(t *testing.T) {
+		t.Parallel()
+		const history = `{"currentIndex":1,"entries":[{"id":1,"url":"about:blank"},{"id":2,"url":"https://b.test"}]}`
+		tab := &liveTab{
+			driver: mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+				if method != getHistory {
+					return errors.New("unexpected browser command")
+				}
+				return json.Unmarshal([]byte(history), out)
+			}},
+		}
+		tab.info.URL = "https://b.test"
+		tab.nav.history.restore(&PagePosition{
+			Entries: []HistoryEntry{{URL: "https://a.test"}, {URL: tab.info.URL}, {URL: "https://c.test"}},
+			Index:   1,
+		})
+		tab.refreshHistory(t.Context(), 0)
+		for direction, want := range map[string]string{"back": "https://a.test", directionForward: "https://c.test"} {
+			target, err := tab.historyEntry(t.Context(), 1, direction, NavGuard{})
+			requireOK(t, err)
+			if target.saved == nil || !target.saved.current(want) || len(target.saved.Entries) != 3 {
+				t.Fatalf("Restored %s = %+v", direction, target)
+			}
+		}
+		tab.nav.history = tabHistory{}
+		target, err := tab.historyEntry(t.Context(), 1, "back", NavGuard{})
+		requireOK(t, err)
+		if target.id != 1 || target.url != blankURL {
+			t.Fatal("A new tab lost a real blank entry.")
+		}
+	})
 	t.Run("Should restore both sides of a page and truncate the forward branch on a new address", func(t *testing.T) {
 		t.Parallel()
 		tab := &liveTab{}
@@ -4748,6 +4782,24 @@ func TestLocalPageRecovery(t *testing.T) {
 
 func TestBrowserCertificateEvents(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the certificate error when the denied request aborts", func(t *testing.T) {
+		t.Parallel()
+		const address = "https://untrusted.example.test/"
+		const code = "net::ERR_CERT_AUTHORITY_INVALID"
+		tab := &liveTab{values: &RedactedValues{}, requests: make(map[string]pendingRequest)}
+		tab.info.NavigationID, tab.info.Life, tab.info.Loading = 1, 1, true
+		tab.nav.documentRequest = "first"
+		tab.requests["first"] = pendingRequest{LogEntry: LogEntry{URL: address}}
+		if tab.inspectCertificate(t.Context(), address, code, "first", 1, 1) {
+			t.Fatal("An unknown certificate passed.")
+		}
+		tab.finishRequestLocked("first", LogEntry{URL: address, ErrorText: loadAborted})
+		failure := tab.info.LoadError
+		if tab.info.Loading || failure == nil || failure.Code != code || failure.URL != address ||
+			failure.Certificate == nil || failure.Certificate.Trustable {
+			t.Fatalf("Denied certificate = %+v", failure)
+		}
+	})
 	t.Run("Should process later events during a stalled TLS handshake", func(t *testing.T) {
 		t.Parallel()
 		listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp4", "127.0.0.1:0")

@@ -203,6 +203,15 @@ func (t *liveTab) inspectCertificate(ctx context.Context, raw, code, request str
 		life:       life,
 		navigation: nav,
 	}
+	// Chromium can report ERR_ABORTED for our cancel. Record the cause
+	// before that reply can be mistaken for a download or a 204.
+	t.nav.retryURL = t.values.Scrub(raw)
+	t.info.LoadError = &TabLoadError{
+		Code:        code,
+		URL:         journalLocation(raw, t.values),
+		Certificate: &t.nav.certificates.challenge.details,
+	}
+	t.info.Loading = false
 	return false
 }
 

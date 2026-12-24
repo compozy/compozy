@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/url"
 	"strings"
 	"time"
 
@@ -268,6 +269,13 @@ func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
 	}
 	if entry.ErrorText == "" || entry.ErrorText == loadAborted {
 		return
+	}
+	// Chromium adds a slash to a bare origin. Keep the address of a failed
+	// first load identical to the command reply and the persisted tab.
+	if entry.URL == t.info.URL+"/" && t.nav.certificates.challenge == nil {
+		if requested, err := url.Parse(t.info.URL); err == nil && requested.RequestURI() == "/" {
+			entry.URL = t.info.URL
+		}
 	}
 	t.info.Loading = false
 	t.info.LoadError = &TabLoadError{Code: networkCode(entry.ErrorText), URL: journalLocation(entry.URL, t.values)}
