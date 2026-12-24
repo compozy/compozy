@@ -136,18 +136,22 @@ func (s *runtimeState) sealTarget(ctx context.Context, t *loginTarget, c *LoginC
 		old := records[login.Site]
 		cookies := recordCookies(login.Cookies, now)
 		if c.Kind == LoginChangeSync {
-			if !c.updates(old, seen[login.Site], login) {
+			if !c.updates(t.id(), old, seen[login.Site], login) {
 				continue
 			}
-			if cookies, err = s.mergeRecord(t.lease.key, old, cookies, now); err != nil {
-				return err
+			// A record of another Chrome profile can have another account. The new cookies replace it.
+			if old != nil && old.SourceProfile == c.SourceProfile {
+				if cookies, err = s.mergeRecord(t.lease.key, old, cookies, now); err != nil {
+					return err
+				}
 			}
 		}
 		if len(cookies) == 0 {
 			continue
 		}
 		write := browserdata.LoginRecordWrite{
-			Site: login.Site, Revision: newLoginRevision(), Fingerprint: login.Fingerprint,
+			Site: login.Site, Revision: newLoginRevision(),
+			Fingerprint: login.Fingerprint, SourceProfile: c.SourceProfile,
 		}
 		if old != nil {
 			write.Expected = old.Revision
@@ -184,9 +188,18 @@ func (s *runtimeState) saveOpenLogins(ctx context.Context, l *ProfileLease) {
 
 // updates says if a sync writes a site in one destination. With an equal fingerprint, the source did not change
 // after the last write. The operator can have ended this login in CompozyOS since then, so it must not return.
-func (c *LoginChange) updates(old *browserdata.LoginRecord, seen bool, login LoginSiteCookies) bool {
-	if old == nil {
-		return c.AddSites && !seen
+//
+// A named browser profile has only the logins that the operator asked for there. So a sync adds no site to it, and
+// changes no login of another Chrome profile.
+func (c *LoginChange) updates(
+	browserProfile string, old *browserdata.LoginRecord, seen bool, login LoginSiteCookies,
+) bool {
+	named := browserProfile != profileDefault && browserProfile != profileAgents
+	switch {
+	case old == nil:
+		return c.AddSites && !seen && !named
+	case named && old.SourceProfile != c.SourceProfile:
+		return false
 	}
 	return !bytes.Equal(old.Fingerprint, login.Fingerprint)
 }
@@ -195,9 +208,6 @@ func (c *LoginChange) updates(old *browserdata.LoginRecord, seen bool, login Log
 func (s *runtimeState) mergeRecord(
 	key ProcessKey, old *browserdata.LoginRecord, cookies []Cookie, now time.Time,
 ) ([]Cookie, error) {
-	if old == nil {
-		return cookies, nil
-	}
 	stored, err := openLogin(s.logins.Cipher, key, old)
 	if loginKeyMissing(err) {
 		return nil, err
@@ -224,7 +234,7 @@ func (s *runtimeState) commitLogins(
 				if err != nil {
 					return browserdata.LoginUpdate{}, err
 				}
-				update.Import = &row
+				update.Import = row
 			}
 			for _, t := range targets {
 				rows := state.Profiles[t.id()]

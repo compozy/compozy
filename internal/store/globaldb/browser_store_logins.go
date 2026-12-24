@@ -252,11 +252,25 @@ func (d *BrowserLogins) Logins(
 			Sealed:         row.Sealed,
 			Revision:       row.Revision,
 			Fingerprint:    row.Fingerprint,
+			SourceProfile:  row.SourceProfile,
 			Generation:     row.ProfileGen,
 			UpdatedAt:      row.UpdatedAt,
 		}
 	}
 	return rows, nil
+}
+
+// LoginState returns the import and each browser profile that has a site row or a record, from one snapshot. The
+// records have no sealed value.
+func (d *BrowserLogins) LoginState(ctx context.Context, profile string) (state browserdata.LoginState, err error) {
+	const op = "read state"
+	tx, err := d.ReadDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return state, browserLoginError(op, err)
+	}
+	defer func() { joinCleanupError(&err, rollbackTx(tx, op)) }()
+	state, err = loadLoginState(ctx, sqlcgen.New(tx), profile, nil)
+	return state, browserLoginError(op, err)
 }
 
 // HasLoginRecords says if any CompozyOS profile has a record, so a missing key means a lost key.

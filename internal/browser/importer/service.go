@@ -21,7 +21,8 @@ type Records interface {
 	// ActiveLoginImports returns the import of each CompozyOS profile whose sync runs.
 	ActiveLoginImports(ctx context.Context) ([]browserdata.LoginImport, error)
 	LoginCounts(ctx context.Context, profileID string) (browserdata.LoginCounts, error)
-	Logins(ctx context.Context, profileID, browserProfile string) (browserdata.LoginRows, error)
+	// LoginState returns each browser profile that has an imported login.
+	LoginState(ctx context.Context, profileID string) (browserdata.LoginState, error)
 }
 
 // Destinations records a change of the logins and applies it to the open jars.

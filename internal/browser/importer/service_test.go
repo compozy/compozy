@@ -860,7 +860,7 @@ func TestServiceSignInRequest(t *testing.T) {
 		}
 	})
 
-	t.Run("Should give a named browser profile its login alone and keep the sync healthy [IT-004]", func(t *testing.T) {
+	t.Run("Should give a named browser profile its login alone and keep it in sync [IT-004]", func(t *testing.T) {
 		t.Parallel()
 		h := newRequestHome(t, "work")
 		h.run(t, request())
@@ -872,8 +872,56 @@ func TestServiceSignInRequest(t *testing.T) {
 		if status := h.status(t); status.State != StateActive {
 			t.Fatalf("status = %+v, details = %+v, want active", status, status.LoginImportDetails)
 		}
+		h.source.put("alpha.example", "renewed")
+		h.source.put("beta.example", "renewed")
+		h.tick(t)
+		want := map[string]map[string]string{"work": {"alpha.example": testSourceID + ": alpha.example=renewed;"}}
+		if got := h.records(t); !reflect.DeepEqual(got, want) {
+			t.Fatalf("records = %v, want %v", got, want)
+		}
+		// The first check after a restart finds a change only if a browser profile missed it.
+		h.stop(t, h.service)
+		h.start(t)
+		h.tick(t)
+		if changes := h.jars.changes(); len(changes) != 2 {
+			t.Fatalf("changes = %d, want one import and one sync", len(changes))
+		}
 		if strings.Contains(h.log.String(), "will try again") {
 			t.Fatalf("the sync failed: %s", h.log)
+		}
+	})
+
+	t.Run("Should keep the shared import if a named browser profile uses another source [IT-004]", func(t *testing.T) {
+		t.Parallel()
+		h := newRequestHome(t, "work")
+		h.importAll(t)
+		h.source.profiles = append(h.source.profiles, SourceProfile{ID: testOtherSource, Name: "Work person"})
+		h.source.putIn(testOtherSource, "alpha.example", "other")
+		before := h.row(t)
+		other := request()
+		other.SourceProfile = testOtherSource
+		if operation := h.run(t, other); operation.Result != OperationDone {
+			t.Fatalf("import = %+v, want done", operation)
+		}
+		if row := h.row(t); !reflect.DeepEqual(row, before) {
+			t.Fatalf("stored import = %+v, want %+v", row, before)
+		}
+		if events := h.reported(); len(events) != 2 || events[1].Kind != EventImported {
+			t.Fatalf("events = %+v, want two imports of an equal source", events)
+		}
+		h.source.put("alpha.example", "renewed")
+		h.source.putIn(testOtherSource, "alpha.example", "later")
+		h.tick(t)
+		shared := map[string]string{
+			"alpha.example": testSourceID + ": alpha.example=renewed;",
+			"beta.example":  testSourceID + ": beta.example=two;",
+		}
+		want := map[string]map[string]string{
+			"default": shared, "compozy_agents": shared,
+			"work": {"alpha.example": testOtherSource + ": alpha.example=other;"},
+		}
+		if got := h.records(t); !reflect.DeepEqual(got, want) {
+			t.Fatalf("records = %v, want %v", got, want)
 		}
 	})
 

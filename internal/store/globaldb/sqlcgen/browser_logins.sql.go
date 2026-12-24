@@ -333,7 +333,7 @@ func (q *Queries) ListBrowserLoginRecordOwners(ctx context.Context) ([]string, e
 }
 
 const listBrowserLoginRecords = `-- name: ListBrowserLoginRecords :many
-SELECT r.profile_id, r.browser_profile, r.site, r.sealed, r.revision, r.fingerprint, r.profile_gen, r.updated_at FROM browser_login_records AS r
+SELECT r.profile_id, r.browser_profile, r.site, r.sealed, r.revision, r.fingerprint, r.source_profile, r.profile_gen, r.updated_at FROM browser_login_records AS r
 JOIN browser_profiles AS p
   ON p.profile_id = r.profile_id AND p.id = r.browser_profile AND p.profile_gen = r.profile_gen
 WHERE r.profile_id = ?1 AND r.browser_profile = ?2
@@ -362,6 +362,7 @@ func (q *Queries) ListBrowserLoginRecords(ctx context.Context, arg ListBrowserLo
 			&i.Sealed,
 			&i.Revision,
 			&i.Fingerprint,
+			&i.SourceProfile,
 			&i.ProfileGen,
 			&i.UpdatedAt,
 		); err != nil {
@@ -379,7 +380,8 @@ func (q *Queries) ListBrowserLoginRecords(ctx context.Context, arg ListBrowserLo
 }
 
 const listBrowserLoginRevisions = `-- name: ListBrowserLoginRevisions :many
-SELECT r.site, r.revision, r.fingerprint, r.profile_gen, r.updated_at FROM browser_login_records AS r
+SELECT r.site, r.revision, r.fingerprint, r.source_profile, r.profile_gen, r.updated_at
+FROM browser_login_records AS r
 JOIN browser_profiles AS p
   ON p.profile_id = r.profile_id AND p.id = r.browser_profile AND p.profile_gen = r.profile_gen
 WHERE r.profile_id = ?1 AND r.browser_profile = ?2
@@ -392,11 +394,12 @@ type ListBrowserLoginRevisionsParams struct {
 }
 
 type ListBrowserLoginRevisionsRow struct {
-	Site        string `json:"site"`
-	Revision    string `json:"revision"`
-	Fingerprint []byte `json:"fingerprint"`
-	ProfileGen  int64  `json:"profile_gen"`
-	UpdatedAt   int64  `json:"updated_at"`
+	Site          string `json:"site"`
+	Revision      string `json:"revision"`
+	Fingerprint   []byte `json:"fingerprint"`
+	SourceProfile string `json:"source_profile"`
+	ProfileGen    int64  `json:"profile_gen"`
+	UpdatedAt     int64  `json:"updated_at"`
 }
 
 func (q *Queries) ListBrowserLoginRevisions(ctx context.Context, arg ListBrowserLoginRevisionsParams) ([]ListBrowserLoginRevisionsRow, error) {
@@ -412,6 +415,7 @@ func (q *Queries) ListBrowserLoginRevisions(ctx context.Context, arg ListBrowser
 			&i.Site,
 			&i.Revision,
 			&i.Fingerprint,
+			&i.SourceProfile,
 			&i.ProfileGen,
 			&i.UpdatedAt,
 		); err != nil {
@@ -681,14 +685,15 @@ func (q *Queries) UpdateBrowserLoginImport(ctx context.Context, arg UpdateBrowse
 
 const upsertBrowserLoginRecord = `-- name: UpsertBrowserLoginRecord :exec
 INSERT INTO browser_login_records (
-  profile_id, browser_profile, site, sealed, revision, fingerprint, profile_gen, updated_at
+  profile_id, browser_profile, site, sealed, revision, fingerprint, source_profile, profile_gen, updated_at
 ) VALUES (
   ?1, ?2, ?3, ?4,
-  ?5, ?6, ?7, ?8
+  ?5, ?6, ?7, ?8,
+  ?9
 )
 ON CONFLICT (profile_id, browser_profile, site) DO UPDATE SET
   sealed = excluded.sealed, revision = excluded.revision, fingerprint = excluded.fingerprint,
-  profile_gen = excluded.profile_gen, updated_at = excluded.updated_at
+  source_profile = excluded.source_profile, profile_gen = excluded.profile_gen, updated_at = excluded.updated_at
 `
 
 type UpsertBrowserLoginRecordParams struct {
@@ -698,6 +703,7 @@ type UpsertBrowserLoginRecordParams struct {
 	Sealed         []byte `json:"sealed"`
 	Revision       string `json:"revision"`
 	Fingerprint    []byte `json:"fingerprint"`
+	SourceProfile  string `json:"source_profile"`
 	ProfileGen     int64  `json:"profile_gen"`
 	UpdatedAt      int64  `json:"updated_at"`
 }
@@ -710,6 +716,7 @@ func (q *Queries) UpsertBrowserLoginRecord(ctx context.Context, arg UpsertBrowse
 		arg.Sealed,
 		arg.Revision,
 		arg.Fingerprint,
+		arg.SourceProfile,
 		arg.ProfileGen,
 		arg.UpdatedAt,
 	)

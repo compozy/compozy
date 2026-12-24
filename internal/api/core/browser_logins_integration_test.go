@@ -593,10 +593,11 @@ func (c *loginComputer) ApplyLogins(
 	if err != nil {
 		return browser.LoginApplyResult{}, err
 	}
-	if row, err = change.Import(row); err != nil {
+	next, err := change.Import(row)
+	if err != nil {
 		return browser.LoginApplyResult{}, err
 	}
-	if _, err := c.SaveLoginImport(ctx, row); err != nil {
+	if _, err := c.SaveLoginImport(ctx, *next); err != nil {
 		return browser.LoginApplyResult{}, err
 	}
 	return browser.LoginApplyResult{Sites: 1}, nil

@@ -92,6 +92,7 @@ func loadLoginState(
 				Site:           row.Site,
 				Revision:       row.Revision,
 				Fingerprint:    row.Fingerprint,
+				SourceProfile:  row.SourceProfile,
 				Generation:     row.ProfileGen,
 				UpdatedAt:      row.UpdatedAt,
 			}
@@ -199,9 +200,9 @@ func (w loginWriter) putRecords(ctx context.Context, records []browserdata.Login
 		if record.Expected != stored.Revision {
 			return browserdata.ErrLoginRevisionConflict
 		}
-		fingerprint := record.Fingerprint
+		fingerprint, source := record.Fingerprint, record.SourceProfile
 		if fingerprint == nil {
-			fingerprint = stored.Fingerprint
+			fingerprint, source = stored.Fingerprint, stored.SourceProfile
 		}
 		if record.Site == "" || record.Revision == "" || record.Revision == stored.Revision ||
 			len(record.Sealed) == 0 || fingerprint == nil {
@@ -214,6 +215,7 @@ func (w loginWriter) putRecords(ctx context.Context, records []browserdata.Login
 			Sealed:         record.Sealed,
 			Revision:       record.Revision,
 			Fingerprint:    fingerprint,
+			SourceProfile:  source,
 			ProfileGen:     w.rows.Generation,
 			UpdatedAt:      now,
 		}); err != nil {

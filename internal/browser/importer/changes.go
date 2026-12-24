@@ -145,7 +145,10 @@ func (s *Service) Remove(ctx context.Context, caller Caller) (LoginImportRemoval
 	}
 	result, err := s.Destinations.ApplyLogins(ctx, caller.ProfileID, browser.LoginChange{
 		RemoveAll: true,
-		Import:    func(row browserdata.LoginImport) (browserdata.LoginImport, error) { return removed(row), nil },
+		Import: func(row browserdata.LoginImport) (*browserdata.LoginImport, error) {
+			row = removed(row)
+			return &row, nil
+		},
 	})
 	if err != nil {
 		return LoginImportRemoval{}, fmt.Errorf("remove the imported logins: %w", err)

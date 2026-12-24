@@ -184,6 +184,23 @@ func (h *testHome) row(t *testing.T) browserdata.LoginImport {
 	return row
 }
 
+// records returns the source and the login of each stored record, by browser profile and site.
+func (h *testHome) records(t *testing.T) map[string]map[string]string {
+	t.Helper()
+	state, err := h.logins.LoginState(t.Context(), testProfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make(map[string]map[string]string)
+	for id, rows := range state.Profiles {
+		out[id] = make(map[string]string)
+		for _, record := range rows.Records {
+			out[id][record.Site] = record.SourceProfile + ": " + string(record.Fingerprint)
+		}
+	}
+	return out
+}
+
 func (h *testHome) status(t *testing.T) LoginImportStatus {
 	t.Helper()
 	status, err := h.service.Status(t.Context(), testWindow)
@@ -491,11 +508,10 @@ func (j *testJars) ApplyLogins(
 		clear(changed)
 		update := browserdata.LoginUpdate{Profiles: make(map[string]browserdata.LoginWrites)}
 		if change.Import != nil {
-			row, err := change.Import(state.Import)
-			if err != nil {
+			var err error
+			if update.Import, err = change.Import(state.Import); err != nil {
 				return browserdata.LoginUpdate{}, err
 			}
-			update.Import = &row
 		}
 		for id, rows := range state.Profiles {
 			update.Profiles[id] = planTestLogins(id, rows, change, failed, changed)
@@ -537,9 +553,9 @@ func planTestLogins(
 	changed map[string]bool,
 ) browserdata.LoginWrites {
 	writes := browserdata.LoginWrites{Generation: rows.Generation}
-	revisions := make(map[string]string)
+	records := make(map[string]browserdata.LoginRecord)
 	for _, record := range rows.Records {
-		revisions[record.Site] = record.Revision
+		records[record.Site] = record
 		if change.RemoveAll {
 			writes.DropRecords = append(writes.DropRecords, record.Site)
 		}
@@ -560,14 +576,17 @@ func planTestLogins(
 		writes.PutSites = append(writes.PutSites, site)
 	}
 	for _, login := range change.Set {
-		revision, known := revisions[login.Site]
-		if change.Kind == browser.LoginChangeSync && !known && !change.AddSites {
-			continue
+		old, known := records[login.Site]
+		if change.Kind == browser.LoginChangeSync {
+			named := !slices.Contains(destinationProfiles(), id)
+			if !known && (named || !change.AddSites) || known && named && old.SourceProfile != change.SourceProfile {
+				continue
+			}
 		}
 		changed[login.Site] = true
 		writes.PutRecords = append(writes.PutRecords, browserdata.LoginRecordWrite{
-			Site: login.Site, Expected: revision, Revision: rand.Text(),
-			Sealed: []byte("synthetic"), Fingerprint: login.Fingerprint,
+			Site: login.Site, Expected: old.Revision, Revision: rand.Text(), Sealed: []byte("synthetic"),
+			Fingerprint: login.Fingerprint, SourceProfile: change.SourceProfile,
 		})
 		writes.PutSites = append(writes.PutSites, browserdata.LoginSite{
 			BrowserProfile: id, Runtime: browserdata.LoginRuntimeHeadless,

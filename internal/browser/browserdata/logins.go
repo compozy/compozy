@@ -92,8 +92,10 @@ type LoginRecord struct {
 	Sealed         []byte
 	Revision       string
 	Fingerprint    []byte
-	Generation     int64
-	UpdatedAt      int64
+	// SourceProfile is the Chrome profile that gave the login.
+	SourceProfile string
+	Generation    int64
+	UpdatedAt     int64
 }
 
 // LoginJar names one cookie jar of a CompozyOS profile.
@@ -137,6 +139,7 @@ type LoginRecordWrite struct {
 	Expected string
 	Revision string
 	Sealed   []byte
-	// A nil fingerprint keeps the stored one. A new record needs a fingerprint.
-	Fingerprint []byte
+	// A nil fingerprint keeps the stored one and its source profile. A new record needs a fingerprint.
+	Fingerprint   []byte
+	SourceProfile string
 }

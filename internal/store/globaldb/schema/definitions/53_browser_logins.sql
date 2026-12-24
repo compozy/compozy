@@ -40,6 +40,7 @@ WHEN NEW.profile_id <> OLD.profile_id
 BEGIN SELECT RAISE(ABORT, 'profile_owner_immutable'); END;
 
 -- The Keychain record key seals each row. The associated data binds the owner, the site and the revision.
+-- source_profile is the Chrome profile of the fingerprint. A sync never mixes the cookies of two of them.
 CREATE TABLE browser_login_records (
   profile_id TEXT NOT NULL,
   browser_profile TEXT NOT NULL,
@@ -47,6 +48,7 @@ CREATE TABLE browser_login_records (
   sealed BLOB NOT NULL,
   revision TEXT NOT NULL CHECK (revision <> ''),
   fingerprint BLOB NOT NULL,
+  source_profile TEXT NOT NULL DEFAULT '',
   profile_gen INTEGER NOT NULL CHECK (profile_gen > 0),
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (profile_id, browser_profile, site)

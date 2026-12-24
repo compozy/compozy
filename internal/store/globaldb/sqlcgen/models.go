@@ -901,6 +901,7 @@ type BrowserLoginRecord struct {
 	Sealed         []byte `json:"sealed"`
 	Revision       string `json:"revision"`
 	Fingerprint    []byte `json:"fingerprint"`
+	SourceProfile  string `json:"source_profile"`
 	ProfileGen     int64  `json:"profile_gen"`
 	UpdatedAt      int64  `json:"updated_at"`
 }
