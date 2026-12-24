@@ -174,7 +174,7 @@ export function TraceWaterfall({
   ...props
 }: TraceWaterfallProps) {
   const locale = useLocale();
-  const trace = useTraceWaterfall({
+  const { trackRef, ...trace } = useTraceWaterfall({
     rows,
     root,
     start,
@@ -213,7 +213,7 @@ export function TraceWaterfall({
           <div className="relative pb-4">
             <WaterfallGrid
               axis={trace.axis}
-              layerRef={trace.trackRef}
+              layerRef={trackRef}
               live={live}
               locale={locale}
               now={now}

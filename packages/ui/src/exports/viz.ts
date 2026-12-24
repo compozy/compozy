@@ -127,6 +127,7 @@ export {
   type RunMonitorState,
   type RunMonitorStep,
 } from "../components/custom/run-charts/run-monitor";
+export { RunCurve, type RunCurveProps } from "../components/custom/run-charts/run-curve";
 export {
   TimeSplit,
   type TimeSplitPart,
