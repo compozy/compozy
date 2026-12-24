@@ -13,7 +13,7 @@ func CallOnActivePage(ctx context.Context, call func(context.Context) error, cur
 	if !errors.Is(err, ErrInactivePage) {
 		return err
 	}
-	work, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	work, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()

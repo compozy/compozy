@@ -277,7 +277,7 @@ func TestPipe(t *testing.T) {
 			call := func(context.Context) error { return ErrInactivePage }
 			start := time.Now()
 			err := CallOnActivePage(t.Context(), call, nil)
-			if !errors.Is(err, ErrInactivePage) || time.Since(start) > time.Second {
+			if !errors.Is(err, ErrInactivePage) || time.Since(start) != 2*time.Second {
 				t.Fatalf("Inactive page limit: %v after %v", err, time.Since(start))
 			}
 			refusal := &CommandError{method: "Page.stopLoading", code: -32000, inactivePage: true}

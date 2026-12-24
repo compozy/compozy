@@ -24,8 +24,8 @@ func (t *liveTab) historyEntry(
 	guard NavGuard,
 ) (historyTarget, error) {
 	t.mu.Lock()
-	blocked := direction == "back" && t.info.LoadError != nil && t.info.LoadError.Code == loadBlocked
-	version := t.pageVersionLocked()
+	failure := t.info.LoadError
+	blocked := direction == "back" && failure != nil && failure.Code == loadBlocked
 	t.mu.Unlock()
 	if blocked {
 		// The guard can report the error before Chromium commits its error page.
@@ -37,7 +37,7 @@ func (t *liveTab) historyEntry(
 	if err := t.callPage(ctx, "", epoch, getHistory, nil, &h); err != nil {
 		return historyTarget{}, err
 	}
-	if blocked && t.dismissBlockedLink(ctx, version, &h) {
+	if blocked && t.dismissBlockedLink(ctx, failure, &h) {
 		t.notifyNavigation()
 		return historyTarget{dismissed: true}, nil
 	}
@@ -72,11 +72,11 @@ func (t *liveTab) historyEntry(
 }
 
 // If Chromium kept the source entry, Back only dismisses the error.
-func (t *liveTab) dismissBlockedLink(ctx context.Context, version pageVersion, h *pageHistory) bool {
+// The error page commit changes the visit but retains the same blocked request.
+func (t *liveTab) dismissBlockedLink(ctx context.Context, failure *TabLoadError, h *pageHistory) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if ctx.Err() != nil || version != t.pageVersionLocked() || t.info.LoadError == nil ||
-		t.info.LoadError.Code != loadBlocked || h.CurrentIndex < 0 || h.CurrentIndex >= len(h.Entries) {
+	if ctx.Err() != nil || t.info.LoadError != failure || h.CurrentIndex < 0 || h.CurrentIndex >= len(h.Entries) {
 		return false
 	}
 	current := h.Entries[h.CurrentIndex]
