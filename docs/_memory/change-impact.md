@@ -1,3 +1,53 @@
+## Browser quality (PR #2511) — 2026-12-23
+
+- **Behavior.** Chromium renders streamed pages at density 2 and sends its own pictures. A screenshot is only a fallback. Only a viewer that
+  waits 150 ms for credit gets smaller pictures. Actions and input continue at the document commit, and a new address replaces a pending one.
+  The page stays visible during a load. Control and load state are in the toolbar.
+- **Public surfaces, additive.** `TabSnapshot` gets `stream` (single reads of a streamed tab with a viewer), `waiting_for_server` and
+  `load_error.certificate`. `act` returns `warning` and `leave`. Log entries get `source`, `line`, `column` and `stack`. `browser_stale_ref`
+  gets `cause: "target_covered"` and `cover`. `browser_operator_typing` is a new error code. OpenAPI and the SDKs carry them.
+- **New operation.** `browserTrustCertificate`, `POST /api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust`, over HTTP and UDS.
+  The CLI verb is `compozy browser trust-certificate <tab-id> --challenge`. Only the operator can use it. A changed page or certificate
+  returns `browser_control_lost`. `act` accepts `dialog.username` and `dialog.password` over HTTP and UDS, for the operator only.
+- **CLI output.** `compozy browser get` adds one `Stream` line to its human output. JSON output returns the same fields as HTTP.
+- **Stream wire.** `client_features` lets a client declare `wide_window` (16 pictures in flight, 6 without it) and `page_info`. A client can
+  acknowledge a picture on arrival or after the paint. `key_details` and `pointer_left` belong to an open slice.
+- **Config.** User config only: `browser.stream_max_fps` (30, 1–60, at once) and `browser.render_density` (2, `1` or `2`, at the next
+  Chromium start). Agents can set both with the config tools. The default of `browser.remote.max_fps` goes from 15 to 30. A fixed limit of
+  12 hid the old default, so a default remote viewer goes from 12 to 30 pictures each second. An explicit value stays and now takes effect.
+  `browser.remote.max_fps = 12` is the way back. `max_quality` and `max_width` do not change.
+- **User state (SD-013, L-040).** Workspace migration `00011` rebuilds `browser_tabs` with `position_json` (default `{}`) and copies each row.
+  Global migration `00266` adds `browser_certificate_trusts`. No user state is deleted. An older binary refuses the upgraded databases.
+- **Compatibility and removal.** Internal delete targets have no shim. Public fallbacks:
+  - `navigation` in place of `page_info` for a client without that feature: deprecated in v0.8.18, removed in v0.8.19. The daemon logs
+    `browser.stream.legacy_client` one time for each connection. A client then still gets pictures and sends input.
+  - A `press` key name outside the shared table: dispatched with `warning` in the release of this change, rejected in the next one.
+  - An older desktop app or daemon lacks the relay capabilities below and keeps its present behavior. This has no removal release.
+- **Native tools.** No ID or input is removed. `compozy__browser_get`, `_logs`, `_act`, `_evaluate` and `_navigate` return more data. The
+  `dialog` input of `_act` refuses unknown fields, so it cannot carry credentials. No tool trusts a certificate.
+- **Extensibility and hooks.** `browser.pre_navigate` keeps its payload and order. The `browser.console_error` hook and the `console_error`
+  monitor now also fire for uncaught exceptions, rejected promises and browser errors. Host API `browser/get` and `browser/logs` return the
+  new fields. Its dialog type has no credentials. Apps cannot trust a certificate. Manifests, consent scopes, the bridge SDK, the
+  marketplace and MCP sidecars do not change.
+- **Isolation.** Saved positions stay in the workspace database of the tab. A certificate exception belongs to one CompozyOS profile, one
+  browser profile, one origin, one fingerprint and one error code. Profile deletion and **Clear** delete it. An Incognito exception stays in
+  memory. A streamed page can trust only a loopback origin. Incognito tabs save no position.
+- **Desktop.** Each guest has a white canvas and its own zoom. Its user agent no longer names CompozyOS or Electron. Copy, full screen and
+  pointer lock need page focus and a recent press of the operator, without a prompt. Escape in the page ends select mode. New relay
+  capabilities, daemon side: `input_lease`, `page_dialogs`, `http_auth`, `hook_workspaces`, `page_position` and `certificate_trust`. The relay
+  runs at most 32 guard checks, and 8 for one tab.
+- **Logs.** `browser.stream.closed`, `browser.stream.legacy_client`, `browser.density.unavailable`, `browser.server_wait.ended` and
+  `browser.certificate.trusted`. None has a credential or a page address with a path.
+- **CI.** `go-integration.yml` gets a stream report on Linux, macOS and Windows. The web E2E lane keeps the browser stream trace.
+- **Web and docs.** The `browser` catalog has all new text in both locales, and three `desktop_dialog` messages are deleted. Both site locales
+  update `browser/index`, `browser/automation` and `browser/settings`, and add `cli/browser/trust-certificate`. The official skill updates
+  `browser.md` and `native-tools.md`. Release note: `.release-notes/browser-quality.md`.
+- **Open slices.** Update this entry when they land: the desktop side of the six relay capabilities (S8, S11, S12), the picture generation
+  that is independent of page metadata (S5), and the operator keys and hover end on the daemon (S10).
+- **QA.** `BR-browser-reconnect-remote-viewer`, `BR-browser-take-control`, `BR-browser-keyboard-shortcuts`, `BR-browser-wake-on-error`,
+  `BR-browser-guard-navigation`, `BR-browser-use-page-files`, `BR-browser-restore-window`, `BR-browser-open-worktree-server`,
+  `BR-browser-review-style-preview` and `BR-browser-switch-runtime` have new or changed steps. No new step is walked.
+
 ## Files app: live HTML, tabs, one file menu and Add to chat — 2026-12-23
 
 - **Behavior.** Files keeps files in tabs with a history and a start view. The tree filter also finds files in folders that were never
