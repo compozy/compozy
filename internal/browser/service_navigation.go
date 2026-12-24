@@ -146,24 +146,22 @@ func (t *liveTab) navigate(
 	default:
 		return result, invalidAction()
 	}
-	return t.navigationResult(ctx, r, result, before, revision, err)
-}
-
-func (t *liveTab) navigateURL(ctx context.Context, epoch uint64, url string) error {
-	page, ok := t.driver.(*headlessPage)
-	if !ok {
-		return t.driver.Call(ctx, "", epoch, "Page.navigate", map[string]string{fieldURL: url}, nil)
+	if err == nil && r.URL == "" && before == t.blockedCount() {
+		err = t.waitCommit(ctx, "")
 	}
-	err := page.Navigate(ctx, "", epoch, url)
-	// A captured document ends with a 204. Only its own loader can report this expected abort.
-	if abort, ok := errors.AsType[*headless.NavigationAborted](err); ok && abort.LoaderID != "" {
+	if errors.Is(context.Cause(ctx), errReplacedNavigation) || errors.Is(err, errReplacedNavigation) {
+		return t.currentNavigation(), nil
+	}
+	if n := attemptFor(ctx); n != nil && err == nil && before == t.blockedCount() {
 		t.mu.Lock()
-		defer t.mu.Unlock()
-		if abort.LoaderID == t.media.capturedLoaderID {
-			return nil
+		aborted := n.aborted
+		t.mu.Unlock()
+		if aborted {
+			t.finishNavigation(revision, true)
 		}
+		return t.currentNavigation(), nil
 	}
-	return err
+	return t.navigationResult(ctx, r, result, before, revision, err)
 }
 
 func navigationErrorCode(err error) string {
@@ -208,8 +206,15 @@ func (t *liveTab) navigationResult(
 		t.mu.Unlock()
 		return result, nil
 	}
+	return t.waitReady(ctx, r, revision)
+}
+func (t *liveTab) waitReady(ctx context.Context, r NavigateRequest, revision uint64) (NavigateResult, error) {
+	result := NavigateResult{TabID: t.id}
 	if r.Readiness != readinessNone {
 		if err := t.until(ctx, func() (bool, error) {
+			if t.snapshot().NavigationID != revision {
+				return true, nil
+			}
 			var state string
 			if err := t.read(ctx, "document.readyState", &state); err != nil {
 				return false, err
@@ -219,6 +224,9 @@ func (t *liveTab) navigationResult(
 		}); err != nil {
 			return result, err
 		}
+	}
+	if t.snapshot().NavigationID != revision {
+		return t.currentNavigation(), nil
 	}
 	page, err := t.metadata(ctx)
 	if err != nil {
@@ -233,46 +241,6 @@ func (t *liveTab) navigationResult(
 	return result, nil
 }
 
-func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRequest) (out NavigateResult, err error) {
-	t, err := m.lookup(ctx, a, id)
-	if err != nil {
-		return out, err
-	}
-	if r.Direction == "stop" {
-		return t.stopNavigation(ctx, a, r)
-	}
-	if r.NavigationID != 0 {
-		return out, invalidAction()
-	}
-	err = t.mutatePage(ctx, a, func(ctx context.Context, epoch uint64) error {
-		var err error
-		out, err = t.navigate(ctx, epoch, r, m.cfg.Guard)
-		if err != nil {
-			return err
-		}
-		return m.persist(ctx, t, saveNavigation)
-	})
-	return out, err
-}
-
-func (t *liveTab) historyEntry(ctx context.Context, epoch uint64, direction string, guard NavGuard) (int, error) {
-	var h pageHistory
-	if err := t.driver.Call(ctx, "", epoch, getHistory, nil, &h); err != nil {
-		return 0, err
-	}
-	index := h.CurrentIndex - 1
-	if direction == directionForward {
-		index += 2
-	}
-	if index < 0 || index >= len(h.Entries) {
-		return 0, invalidAction()
-	}
-	if err := guard.CheckURL(ctx, h.Entries[index].URL, true); err != nil {
-		return 0, err
-	}
-	return h.Entries[index].ID, nil
-}
-
 const (
 	directionForward  = "forward"
 	chromeErrorPrefix = "chrome-error:"
@@ -281,20 +249,15 @@ const (
 	getHistory        = "Page.getNavigationHistory"
 )
 
-type pageHistory struct {
-	CurrentIndex int
-	Entries      []struct {
-		ID  int
-		URL string
-	}
-}
-
 // A link click does not call Navigate. Only the active main document can set the page error.
 func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
 	if t.nav.documentRequest != key {
 		return
 	}
 	t.nav.documentRequest = ""
+	if entry.ErrorText != "" || entry.Status == 204 {
+		t.settleLocked(t.nav.loader, true)
+	}
 	if entry.ErrorText == "" || entry.ErrorText == loadAborted {
 		return
 	}
@@ -304,6 +267,10 @@ func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
 }
 
 type tabNavigation struct {
+	loader          string
+	attempt         *navigationAttempt
+	stopping        chan struct{}
+	document        uint64
 	retryURL        string
 	published       navigationState
 	documentRequest string
@@ -319,6 +286,16 @@ type tabNavigation struct {
 }
 
 func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
+	t.mu.Lock()
+	stop := t.nav.stopping
+	t.mu.Unlock()
+	if stop != nil {
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		case <-stop:
+		}
+	}
 	// Wait for any pending capture without blocking Stop. A timeout must
 	// leave the current navigation and its loading state unchanged.
 	metrics := &t.media.viewport.metricsMu
@@ -336,6 +313,9 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 		return 0, err
 	}
 	t.info.NavigationID++
+	if n := attemptFor(ctx); n != nil {
+		n.revision = t.info.NavigationID
+	}
 	t.nav.documentRequest = ""
 	t.info.Loading = true
 	t.info.LoadError = nil
@@ -399,6 +379,10 @@ func (t *liveTab) stopNavigation(ctx context.Context, a Actor, r NavigateRequest
 	}
 	t.mu.Lock()
 	if t.info.NavigationID == r.NavigationID {
+		if n := t.nav.attempt; n != nil {
+			n.cancel(errReplacedNavigation)
+			t.nav.attempt = nil
+		}
 		t.info.NavigationID++
 		t.nav.documentRequest = ""
 		t.info.Loading = false
@@ -407,20 +391,6 @@ func (t *liveTab) stopNavigation(ctx context.Context, a Actor, r NavigateRequest
 	t.mu.Unlock()
 	t.notifyNavigation()
 	return result, nil
-}
-
-func (t *liveTab) refreshHistory(ctx context.Context, id uint64) {
-	var h pageHistory
-	if err := t.driver.Call(ctx, "", 0, getHistory, nil, &h); err != nil {
-		return
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.info.NavigationID != id {
-		return
-	}
-	t.info.CanGoBack = h.CurrentIndex > 0 && h.CurrentIndex < len(h.Entries)
-	t.info.CanGoForward = h.CurrentIndex >= 0 && h.CurrentIndex+1 < len(h.Entries)
 }
 
 func (t *liveTab) queueMetadata() {
@@ -481,6 +451,43 @@ func (t *liveTab) refreshCommittedPage(ctx context.Context) {
 	if current {
 		if err := m.persistPage(ctx, t, saveTitle, &version); err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "Cannot save the browser location.", fieldTabID, t.id)
+		}
+	}
+}
+
+func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
+	if e.SessionID != "" {
+		return
+	}
+	switch e.Method {
+	case cdpPageFrameNavigated:
+		if p.Frame.ParentID == "" {
+			t.settleLocked(p.Frame.LoaderID, false)
+			t.nav.document++
+			t.pageContext = 0
+			t.iconVersion++
+			t.info.FaviconURL = ""
+			t.nav.trackVisit(!strings.HasPrefix(p.Frame.URL, chromeErrorPrefix))
+			if t.nav.pendingVisit {
+				t.info.URL = t.values.Scrub(p.Frame.URL)
+				t.info.LoadError = nil
+				t.nav.retryURL = ""
+				t.info.Title = ""
+			}
+			t.queueMetadata()
+			t.media.mainFrameID = p.Frame.ID
+			t.media.capturedLoaderID = ""
+			t.info.PendingFileChoosers = []FileChooser{}
+			t.info.PendingDialog = nil
+		}
+	case cdpPageNavigatedWithinDocument:
+		if p.FrameID != "" && p.FrameID == t.media.mainFrameID {
+			t.settleLocked("", false)
+			t.info.URL = t.values.Scrub(p.URL)
+			t.nav.trackVisit(true)
+			t.info.LoadError = nil
+			t.nav.retryURL = ""
+			t.queueMetadata()
 		}
 	}
 }

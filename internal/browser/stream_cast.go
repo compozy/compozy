@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
@@ -11,6 +12,7 @@ import (
 // All visible viewers share one Chromium subscription. Each viewer keeps at
 // most one pending image. The socket writer owns encoding and frame credit.
 type castFrame struct {
+	received             time.Time
 	data                 string
 	revision, generation uint64
 	scale                float64
@@ -106,7 +108,7 @@ func (t *liveTab) forwardCast(ctx context.Context, events <-chan CDPEvent, done 
 				continue
 			}
 			frame := &castFrame{
-				data:       data,
+				received: time.Now(), data: data,
 				revision:   rev,
 				generation: generation,
 				scale:      t.snapshot().Scale,
@@ -121,7 +123,9 @@ func (c *tabCast) publish(frame *castFrame) {
 	defer c.readers.RUnlock()
 	for stream := range c.subscribers {
 		if !stream.window.Paused() {
-			stream.latest.Store(frame)
+			if stream.latest.Swap(frame) != nil {
+				stream.metrics.dropped.Add(1)
+			}
 			stream.window.Wake()
 		}
 	}

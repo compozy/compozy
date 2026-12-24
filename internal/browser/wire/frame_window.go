@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"image/jpeg"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -42,6 +43,7 @@ type FrameWindow struct {
 	meta                          FrameMeta
 	version                       uint64
 	destroy                       func()
+	pageInfo, warnedLegacy        bool
 }
 
 func NewFrameWindow(destroy func()) *FrameWindow {
@@ -118,6 +120,30 @@ func (w *FrameWindow) CheckBuffer(buffered int) error {
 		w.destroy()
 	}
 	return ErrBackpressure
+}
+
+// SetPageInfo applies the capabilities of this viewer only.
+func (w *FrameWindow) SetPageInfo(enabled bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.pageInfo = enabled
+}
+
+// PageNotice preserves navigation for clients from before v0.8.18.
+// Remove the fallback and its warning in v0.8.19.
+func (w *FrameWindow) PageNotice(tabID string, logger *slog.Logger) error {
+	w.mu.Lock()
+	enabled := w.pageInfo
+	warn := !enabled && !w.warnedLegacy
+	w.warnedLegacy = w.warnedLegacy || warn
+	w.mu.Unlock()
+	if enabled {
+		return w.Control([]byte(`{"type":"page_info"}`))
+	}
+	if warn {
+		logger.Warn("browser.stream.legacy_client", "tab_id", tabID, "missing_feature", "page_info", "replacement", "display.features: page_info")
+	}
+	return w.Control([]byte(`{"type":"navigation"}`))
 }
 
 func (w *FrameWindow) Control(data []byte) error {

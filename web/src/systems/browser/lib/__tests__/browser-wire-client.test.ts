@@ -137,7 +137,7 @@ describe("BrowserWireClient", () => {
     for (const notice of notices) socket?.receive(JSON.stringify(notice));
     expect(onEvent.mock.calls).toEqual(notices.map(notice => [notice]));
   });
-  it("acknowledges probes and decoded frames in order, including decoder failures", async () => {
+  it("acknowledges probes and pictures on arrival, also while a decode is slow or fails (UT-011)", async () => {
     const gate = createDeferred<void>();
     const onFrame = vi
       .fn()
@@ -146,16 +146,56 @@ describe("BrowserWireClient", () => {
     const { socket, onStatus } = await connect({ onFrame });
     expect(socket?.url).toContain("/c/remote/api/workspaces/one/browsers/tab/stream?ticket=once");
     expect(socket?.binaryType).toBe("arraybuffer");
+    const ack = { type: "ack" };
     socket?.receive(new ArrayBuffer(0));
     socket?.receive(new ArrayBuffer(22));
     socket?.receive(new ArrayBuffer(19));
+    expect(socket?.messages).toEqual([ack, ack, ack]);
     await vi.advanceTimersByTimeAsync(0);
-    expect(socket?.messages).toEqual([{ type: "ack" }]);
     expect(onFrame).toHaveBeenCalledTimes(1);
+    // More pictures than the window of an older client had. The connection stays.
+    for (let i = 0; i < 16; i++) socket?.receive(new ArrayBuffer(20));
+    expect(socket?.messages).toHaveLength(19);
+    expect(TestSocket.sockets).toHaveLength(1);
     gate.resolve();
     await vi.advanceTimersByTimeAsync(0);
-    expect(socket?.messages).toEqual([{ type: "ack" }, { type: "ack" }, { type: "ack" }]);
-    expect(onStatus).toHaveBeenCalledWith("degraded", expect.any(String));
+    expect(socket?.messages).toHaveLength(19);
+    expect(onStatus).toHaveBeenLastCalledWith("degraded", expect.any(String));
+  });
+  it("shows the first and the newest picture of three that arrive during one decode (UT-014)", async () => {
+    const gate = createDeferred<void>();
+    const onFrame = vi.fn().mockReturnValueOnce(gate.promise);
+    const { socket } = await connect({ onFrame });
+    const pictures = [1, 2, 3].map(size => new ArrayBuffer(size));
+    for (const picture of pictures) socket?.receive(picture);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onFrame.mock.calls.map(([jpeg]) => jpeg)).toEqual([pictures[0]]);
+    gate.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onFrame.mock.calls.map(([jpeg]) => (jpeg as ArrayBuffer).byteLength)).toEqual([1, 3]);
+  });
+  it("names its features only to a daemon that asks for them (UT-012)", async () => {
+    const wake = wakeSources();
+    const { socket } = await connect({ wake });
+    client.setDisplay({ cssWidth: 320, cssHeight: 160, dpr: 2, deviceWidth: 640 });
+    const displays = (from?: TestSocket) =>
+      (from?.messages ?? []).filter(message => (message as { type: string }).type === "display");
+    const request = { type: "display", css_width: 320, css_height: 160, dpr: 2 };
+    socket?.receive(JSON.stringify({ type: "control", features: ["display", "client_features"] }));
+    expect(displays(socket)).toEqual([{ ...request, features: ["wide_window"] }]);
+
+    // The next connection can reach an older daemon.
+    socket?.close();
+    wake.events.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    const older = TestSocket.sockets[1];
+    older?.onopen?.();
+    older?.receive(JSON.stringify({ type: "control", features: ["display"] }));
+    expect(displays(older)).toEqual([request]);
+    for (let i = 0; i < 6; i++) older?.receive(new ArrayBuffer(8));
+    expect(
+      older?.messages.filter(message => (message as { type: string }).type === "ack")
+    ).toHaveLength(6);
   });
   it("negotiates display updates once per connection and respects legacy peers", async () => {
     const wake = wakeSources();
@@ -988,13 +1028,14 @@ describe("BrowserWireClient", () => {
   });
   it("drops frames that finish after disposal", async () => {
     const gate = createDeferred<void>();
-    const { socket } = await connect({ onFrame: () => gate.promise });
+    const { socket, onStatus } = await connect({ onFrame: () => gate.promise });
     socket?.receive(new ArrayBuffer(4));
     await vi.advanceTimersByTimeAsync(0);
     client.close();
     gate.resolve();
     await vi.advanceTimersByTimeAsync(16000);
-    expect(socket?.messages).toEqual([]);
+    expect(socket?.messages).toEqual([{ type: "ack" }]);
+    expect(onStatus).not.toHaveBeenCalledWith("live");
     expect(TestSocket.sockets).toHaveLength(1);
   });
 });

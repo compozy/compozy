@@ -51,14 +51,18 @@ export interface BrowserTestSite {
   url(pathname: string): string;
   /** Gives an address its own content. The site holds the request until a promise settles. */
   serve(pathname: string, response: BrowserTestResponse | Promise<BrowserTestResponse>): void;
+  /** The addresses that a page asked for, in order. */
+  requests(): readonly string[];
   close(): Promise<void>;
 }
 
 /** Real pages for the daemon's Chromium. The title of each page is its path. */
 export async function startBrowserTestSite(): Promise<BrowserTestSite> {
   const responses = new Map<string, BrowserTestResponse | Promise<BrowserTestResponse>>();
+  const requests: string[] = [];
   const server = createServer((request, response) => {
     const pathname = request.url ?? "/";
+    requests.push(pathname);
     const title = pathname.replace(/[^a-z]/g, "");
     Promise.resolve(responses.get(pathname) ?? `<h1>${title}</h1>`).then(
       content => {
@@ -88,6 +92,7 @@ export async function startBrowserTestSite(): Promise<BrowserTestSite> {
   return {
     url: pathname => `http://${loopback}:${address.port}${pathname}`,
     serve: (pathname, response) => void responses.set(pathname, response),
+    requests: () => requests,
     close: () =>
       new Promise((resolve, reject) => {
         server.close(error => (error ? reject(error) : resolve()));

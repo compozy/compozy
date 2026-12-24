@@ -56,6 +56,7 @@ type BrowserTabPage struct {
 }
 
 type BrowserTabSnapshot struct {
+	Stream              *StreamStats  `json:"stream,omitempty"`
 	AttachCause         string        `json:"attach_cause,omitempty"`
 	HomeSessionID       string        `json:"home_session_id"`
 	Group               TabGroup      `json:"group"`

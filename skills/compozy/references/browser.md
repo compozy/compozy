@@ -49,7 +49,7 @@ If the engine needs installation or host setup, report the status and operator a
 
 ## Inspect and act
 
-1. Use `compozy__browser_navigate` for a URL, history change or reload. Check `http_status` and `load_error`.
+1. Use `compozy__browser_navigate` for a URL, history change or reload. Check `http_status` and `load_error`. Input can start at document commit. A replacement ends the previous readiness wait with the current URL.
 2. Call `compozy__browser_snapshot` for the accessibility tree, visible text and generation. Check `omitted` for missing content.
    With `omitted: ["tree"]`, wrappers and text go before controls. A very long page can still lose controls at the end.
 3. Select the target by role and name. Pass its current `ref` to `compozy__browser_act` with the intended action.
@@ -140,3 +140,10 @@ A wake supplies event data. It grants no new authority.
 - Recovery covers eligible tabs among the last 50 closed in each Browser for up to seven days.
 - Reopen returns the same `tab_id` with a new `life` and `state: "dormant"`.
   The next tool that needs the page loads it. Obtain a new snapshot before you act.
+
+## Stream measurements
+
+Read `stream` with `compozy__browser_get`, `browser/get` or `compozy browser get <tab_id> -o json`.
+Only a streamed tab with visible viewers returns this field. Lists omit it.
+`viewers` counts visible viewers. Other fields describe the viewer with the highest send rate.
+`fps` measures sends over five seconds. `input_p95_ms` ends at the Chromium response. Neither measures client paint.

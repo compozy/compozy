@@ -58,6 +58,13 @@ compozy browser get "$TAB_ID" -o json
 
 As chamadas da CLI com `COMPOZY_SESSION_ID` mantêm a identidade do agente. Comandos exclusivos do operador retornam `browser_operator_only` para essas chamadas.
 
+O Browser aceita entrada assim que o Chromium confirma o documento. A opção de prontidão controla quando o comando retorna.
+Uma nova navegação substitui a solicitação pendente. O comando anterior retorna a URL atual.
+Uma resposta HTTP 204 ou um download mantém a página atual.
+
+Clientes de stream podem enviar `page_info` em `display.features` quando o servidor oferece `client_features`.
+Na v0.8.18, clientes antigos recebem `navigation` para mudanças na página. Essa compatibilidade termina na v0.8.19.
+
 ## Escolha a conta do agente
 
 Para usar a conta habitual, omita `browser_profile` e `runtime` em `compozy__browser_open`.

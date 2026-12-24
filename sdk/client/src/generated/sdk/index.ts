@@ -4769,6 +4769,7 @@ export type {
   StopSessionResponse,
   StopSessionResponses,
   StopWhenSpec,
+  StreamStats,
   StuckLoopExecutionPayload,
   SubagentCancelPayload,
   SubagentCancelRequest,
