@@ -193,6 +193,19 @@ type TriggersResponse struct {
 	Page     CountedCursorPagePayload `json:"page"`
 }
 
+// TrustCertificateRequest is a daemon API value.
+type TrustCertificateRequest struct {
+	ChallengeID string `json:"challenge_id"`
+}
+
+// TrustedCertificate is a daemon API value.
+type TrustedCertificate struct {
+	TabID       string `json:"tab_id"`
+	Origin      string `json:"origin"`
+	Fingerprint string `json:"fingerprint"`
+	ErrorCode   string `json:"error_code"`
+}
+
 // TurnHistoryPayload is a daemon API value.
 type TurnHistoryPayload struct {
 	TurnID string                `json:"turn_id"`
@@ -428,23 +441,4 @@ type UpdateTriggerRequest struct {
 	WebhookID           *string           `json:"webhook_id,omitempty"`
 	EndpointSlug        *string           `json:"endpoint_slug,omitempty"`
 	WebhookSecretValue  *string           `json:"webhook_secret_value,omitempty"`
-}
-
-// UpdateWorkspaceRequest is a daemon API value.
-type UpdateWorkspaceRequest struct {
-	Name         *string   `json:"name"`
-	AddDirs      *[]string `json:"add_dirs"`
-	DefaultAgent *string   `json:"default_agent"`
-}
-
-// UsageSignal is a daemon API value.
-type UsageSignal struct {
-	CommandID  CommandID `json:"command_id"`
-	Weight     float64   `json:"weight"`
-	LastUsedAt int64     `json:"last_used_at"`
-}
-
-// ValidateLoopRequest is a daemon API value.
-type ValidateLoopRequest struct {
-	Definition LoopDefinitionDocument `json:"definition"`
 }

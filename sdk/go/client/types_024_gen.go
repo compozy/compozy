@@ -333,6 +333,12 @@ type Server struct {
 	DefinitionDigest  string   `json:"definition_digest"`
 }
 
+// ServerWait is a daemon API value.
+type ServerWait struct {
+	Address string    `json:"address"`
+	Since   time.Time `json:"since"`
+}
+
 // SessionActivityHealthPayload is a daemon API value.
 type SessionActivityHealthPayload struct {
 	SessionID          string     `json:"session_id"`
@@ -437,12 +443,4 @@ type SessionArchiveStoppedThread struct {
 	Title       string   `json:"title"`
 	SessionIDs  []string `json:"session_ids"`
 	RestoreIDs  []string `json:"restore_ids"`
-}
-
-// SessionAttachPayload is a daemon API value.
-type SessionAttachPayload struct {
-	SessionID       string    `json:"session_id"`
-	AttachedTo      string    `json:"attached_to"`
-	AttachExpiresAt time.Time `json:"attach_expires_at"`
-	AttachedAt      time.Time `json:"attached_at"`
 }
