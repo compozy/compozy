@@ -1,4 +1,5 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { useSelector } from "@xstate/store-react";
 import { useState } from "react";
 
 import { useDebouncedValue } from "@/hooks/use-debounced-input";
@@ -8,6 +9,7 @@ import {
   isSessionSearchMatchGone,
   sessionSearchPreviewOptions,
 } from "../lib/session-search-preview-options";
+import { sessionSearchRemovalStore } from "../lib/session-search-removal";
 import { distinctNeedles } from "../lib/session-search-text";
 import type {
   SessionSearchMatch,
@@ -64,6 +66,8 @@ export interface UseSessionSearchPreviewOptions {
   readonly authors: readonly SessionSearchMatch["author"][] | null;
 }
 
+type PreviewRead = Pick<UseQueryResult<SessionSearchPreviewResponse>, "data" | "error">;
+
 const NOTHING: SessionSearchPreviewTarget = { sessionId: "", profile: "" };
 const NO_MESSAGES: readonly SessionSearchPreviewMessage[] = [];
 
@@ -107,6 +111,29 @@ function byAuthors(
   return matches.filter(match => wanted.has(match.author));
 }
 
+/**
+ * The messages of the last step stay until the next ones come, but only in the same conversation of
+ * the same computer, for the same words, and while no removal took a message from it.
+ */
+function useStepMessages(
+  { sessionId, computerId, profile }: SessionSearchPreviewTarget,
+  words: string,
+  sequence: number | undefined,
+  { data, error }: PreviewRead
+): readonly SessionSearchPreviewMessage[] | null {
+  const removals = useSelector(sessionSearchRemovalStore, state => state.context.count);
+  const conversation = JSON.stringify([removals, computerId, profile, sessionId, words]);
+  const [held, setHeld] = useState({ conversation: "", messages: NO_MESSAGES });
+  if (error !== null) return null;
+  if (data === undefined) return held.conversation === conversation ? held.messages : null;
+  // Without a sequence, the answer is the end of the conversation and not a step.
+  const isStep = sequence !== undefined;
+  if (isStep && (held.conversation !== conversation || held.messages !== data.messages)) {
+    setHeld({ conversation, messages: data.messages });
+  }
+  return data.messages;
+}
+
 /** Where the preview is in the matches. */
 function matchPlace(
   matches: readonly SessionSearchPreviewMessage[],
@@ -120,15 +147,12 @@ function matchPlace(
   };
 }
 
-function previewStatus({
-  data,
-  error,
-}: Pick<
-  UseQueryResult<SessionSearchPreviewResponse>,
-  "data" | "error"
->): SessionSearchPreviewStatus {
+function previewStatus(
+  { error }: PreviewRead,
+  messages: readonly SessionSearchPreviewMessage[] | null
+): SessionSearchPreviewStatus {
   if (error !== null) return isSessionSearchMatchGone(error) ? "gone" : "unavailable";
-  return data === undefined ? "loading" : "ready";
+  return messages === null ? "loading" : "ready";
 }
 
 /**
@@ -146,7 +170,14 @@ export function useSessionSearchPreview({
   const value = targetOf(rested) === undefined ? selected : rested;
   const target = targetOf(value);
   const shown = target ?? NOTHING;
-  const pickKey = JSON.stringify([value, shown.sessionId, shown.sequence, words]);
+  const pickKey = JSON.stringify([
+    value,
+    shown.computerId,
+    shown.profile,
+    shown.sessionId,
+    shown.sequence,
+    words,
+  ]);
   const [pick, setPick] = useState<{ key: string; sequence: number } | null>(null);
   const picked = pick?.key === pickKey ? pick.sequence : undefined;
 
@@ -157,18 +188,13 @@ export function useSessionSearchPreview({
   const found = base.data?.matches ?? NO_MESSAGES;
   const matches = byAuthors(found, authors);
   const sequence = picked ?? shown.sequence ?? matches[0]?.sequence;
-  const part = useQuery({
-    ...sessionSearchPreviewOptions(previewRequest(shown, words, sequence), shown.computerId),
-    // A step stays in one conversation, so its messages stay until the next ones come.
-    placeholderData: (previous, query) => {
-      const request = query?.queryKey.at(-1) as SessionSearchPreviewRequest | undefined;
-      const same = request?.session_id === shown.sessionId && request.sequence !== undefined;
-      return same ? previous : undefined;
-    },
-  });
+  const part = useQuery(
+    sessionSearchPreviewOptions(previewRequest(shown, words, sequence), shown.computerId)
+  );
+  const stepMessages = useStepMessages(shown, words, sequence, part);
   if (target === undefined) return null;
 
-  const messages = part.data?.messages ?? NO_MESSAGES;
+  const messages = stepMessages ?? NO_MESSAGES;
   const step = (delta: 1 | -1) => () => {
     const next = neighbour(matches, sequence ?? null, delta);
     if (next) setPick({ key: pickKey, sequence: next.sequence });
@@ -176,7 +202,7 @@ export function useSessionSearchPreview({
   const total = base.data?.match_count ?? 0;
   return {
     value,
-    status: previewStatus(part),
+    status: previewStatus(part, stepMessages),
     messages,
     needles: distinctNeedles(hitTexts([...found, ...messages])),
     ...matchPlace(matches, sequence ?? null),

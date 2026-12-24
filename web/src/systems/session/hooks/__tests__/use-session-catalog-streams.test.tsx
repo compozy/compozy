@@ -1552,6 +1552,60 @@ describe("useSessionCatalogStreams", () => {
     queryClient.clear();
   });
 
+  // Invariant: a rewind, a clear or a delete from another client arrives only as a catalog event.
+  // The search that shows the session rereads, and an answer that no screen shows is not kept.
+  it("Should reread the shown search of a changed session and forget the other ones", async () => {
+    const queryClient = createQueryClient();
+    const answerWith = (id: string) => ({
+      sessions: [],
+      messages: [{ session: { id: "root" }, match: { session_id: id } }],
+      targets: [],
+    });
+    const shownKey = sessionKeys.search({ q: "shown" });
+    const unseenKey = sessionKeys.search({ q: "unseen" });
+    const otherKey = sessionKeys.search({ q: "other" });
+    queryClient.setQueryData(unseenKey, answerWith(SESSION_ID));
+    queryClient.setQueryData(otherKey, answerWith("sess-other"));
+    const answers: Array<(value: ReturnType<typeof answerWith>) => void> = [];
+    const read = vi.fn(
+      () =>
+        new Promise<ReturnType<typeof answerWith>>(resolve => {
+          answers.push(resolve);
+        })
+    );
+    let source!: FakeCatalogEventSource;
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    const { unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        useQuery({ queryKey: shownKey, queryFn: read, staleTime: Infinity });
+      },
+      { wrapper: wrapper(queryClient) }
+    );
+    const change = (kind: "upserted" | "deleted") =>
+      source.emit("session_catalog_changed", {
+        kind,
+        workspace_id: WORKSPACE_ID,
+        session_id: SESSION_ID,
+      });
+
+    // The first answer started before the change, so it rereads once after it comes.
+    act(() => change("upserted"));
+    expect(queryClient.getQueryData(unseenKey)).toBeUndefined();
+    expect(queryClient.getQueryData(otherKey)).toBeDefined();
+    await act(async () => answers[0]?.(answerWith(SESSION_ID)));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await act(async () => answers[1]?.(answerWith(SESSION_ID)));
+    await waitFor(() => expect(queryClient.isFetching({ queryKey: shownKey })).toBe(0));
+
+    // A deleted session leaves the screen before the new answer.
+    act(() => change("deleted"));
+    await waitFor(() => expect(queryClient.getQueryData(shownKey)).toBeUndefined());
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    unmount();
+    queryClient.clear();
+  });
+
   it("Should preserve a final catalog wake after an in-flight snapshot finishes", async () => {
     vi.useFakeTimers();
     const queryClient = createQueryClient();

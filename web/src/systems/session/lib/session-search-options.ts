@@ -18,6 +18,7 @@ import type {
   SessionSearchTargetResult,
 } from "../types";
 import { sessionKeys } from "./query-keys";
+import { REMOTE_SESSION_REFETCH_MS } from "./session-catalog-options";
 import { getSessionDisplayTitle } from "./session-display-title";
 import { caseFoldForSearch } from "./session-find-text";
 import { normalizeSessionListFilters } from "./session-list-query";
@@ -186,8 +187,13 @@ export function sessionSearchOptions(
     },
     enabled: request.q !== "",
     staleTime: SESSION_SEARCH_STALE_TIME_MS,
-    refetchInterval: query =>
-      query.state.data?.index?.state === "building" ? SESSION_SEARCH_BUILDING_REFETCH_MS : false,
+    // Message text does not stay in memory after the screen that shows it.
+    gcTime: SESSION_SEARCH_STALE_TIME_MS,
+    refetchInterval: query => {
+      if (query.state.data?.index?.state === "building") return SESSION_SEARCH_BUILDING_REFETCH_MS;
+      // A linked computer sends no event when a rewind there removes a message.
+      return isRemoteComputerId(computerId) ? REMOTE_SESSION_REFETCH_MS : false;
+    },
     refetchOnWindowFocus: false,
     retry: false,
   });

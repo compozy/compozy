@@ -6,6 +6,7 @@ import { SessionApiError } from "../adapters/session-api-errors";
 import { fetchSessionSearchPreview } from "../adapters/session-search-api";
 import type { SessionSearchPreviewRequest } from "../types";
 import { sessionKeys } from "./query-keys";
+import { REMOTE_SESSION_REFETCH_MS } from "./session-catalog-options";
 
 const SESSION_SEARCH_PREVIEW_STALE_TIME_MS = 5_000;
 
@@ -30,6 +31,10 @@ export function sessionSearchPreviewOptions(
         : fetchSessionSearchPreview(request, signal),
     enabled: request.session_id !== "",
     staleTime: SESSION_SEARCH_PREVIEW_STALE_TIME_MS,
+    // Message text does not stay in memory after the screen that shows it.
+    gcTime: SESSION_SEARCH_PREVIEW_STALE_TIME_MS,
+    // A linked computer sends no event when a rewind there removes a message.
+    refetchInterval: isRemoteComputerId(computerId) ? REMOTE_SESSION_REFETCH_MS : false,
     refetchOnWindowFocus: false,
     retry: false,
   });

@@ -37,6 +37,8 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
   const historyCleanup = () => [...all, "history-cleanup"] as const;
   const workspaceLayouts = () => [...all, "workspace-layout"] as const;
   const labelCatalogs = () => [...all, "label-catalog"] as const;
+  const searches = () => [...all, "search"] as const;
+  const searchPreviews = () => [...all, "search-preview"] as const;
   const labelCatalogForProfile = (profile: string) => [...labelCatalogs(), profile.trim()] as const;
   const workspace = (ws: string) => [...all, "workspace", ws] as const;
   const byIdAll = () => [...all, "by-id"] as const;
@@ -84,11 +86,14 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     workspaceLists,
     catalogPage: (filters: SessionListFilters) =>
       [...workspaceLists(filters.workspace_id ?? ""), "page", filters] as const,
+    /** Every search of this computer. An entry holds message text, so a removal clears them all. */
+    searches,
     /** One search across this computer's sessions; each text and scope is its own entry. */
-    search: (request: SessionSearchRequest) => [...all, "search", request] as const,
+    search: (request: SessionSearchRequest) => [...searches(), request] as const,
+    searchPreviews,
     /** The part of one conversation that a search result previews. */
     searchPreview: (request: SessionSearchPreviewRequest) =>
-      [...all, "search-preview", request] as const,
+      [...searchPreviews(), request] as const,
     launchPreview: (filters: SessionListFilters) => [...all, "launch-preview", filters] as const,
     /** One profile's session folders in a workspace; under the list family so catalog wakes reread it. */
     folders: (ws: string, profile: string) =>

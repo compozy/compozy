@@ -61,6 +61,7 @@ Walk — Sessions view:
 16. Add the date filter "Last 30 days" and then "Last 7 days". One date chip stays, with the new value, and the results follow.
     Type `after:30d after:7d cobalt`: the results are the ones of 30 days, in both orders.
 17. Rewind A to before a match while the palette shows it. The preview reads "This message is no longer in the session.".
+    Repeat the same search at once in the palette and in the list: the removed message never shows, not even for a moment.
 18. Make the palette narrow. The preview is absent, and results and keys still work.
 
 Walk — session list:
@@ -83,6 +84,7 @@ Walk — scope, computers and language:
     an older version: its title matches show, with "{computer} shows title matches only. Update it to search messages.".
     In a project that the second computer does not have, its rows are absent from the palette root and from the Sessions view.
     "Search all projects" adds them.
+    Search in All projects and then select one project: no row of another project shows while the new results come.
 27. Change the language to Brazilian Portuguese. Repeat steps 1, 9, 13 and 19. All text is Portuguese and the filter keys stay English.
 28. Repeat step 9 with a screen reader. It announces the result count, and the marked words read as part of the sentence.
 

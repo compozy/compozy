@@ -4,6 +4,7 @@ import {
   useQueries,
   type UseQueryResult,
 } from "@tanstack/react-query";
+import { useSelector } from "@xstate/store-react";
 import { useContext, useState } from "react";
 
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
@@ -18,6 +19,7 @@ import {
   type OwnedSessionSearchTarget,
   type SessionSearchAnswer,
 } from "../lib/session-search-options";
+import { sessionSearchRemovalStore } from "../lib/session-search-removal";
 import type { SessionListFilters, SessionSearchIndexSummary, SessionSearchRequest } from "../types";
 import {
   useRemoteSessionEviction,
@@ -94,7 +96,14 @@ export interface SourceAnswer {
   readonly answer: SessionSearchAnswer | undefined;
 }
 
-const NOTHING_HELD: readonly SourceAnswer[] = [];
+/** The last complete answers, with the sessions that they searched. */
+interface HeldAnswers {
+  readonly population: string;
+  readonly answers: readonly SourceAnswer[];
+}
+
+const NOTHING_HELD: HeldAnswers = { population: "", answers: [] };
+const NO_ANSWERS: readonly SourceAnswer[] = [];
 const NO_QUERY: SessionSearchAnswer["query"] = { terms: [], filters: [] };
 const LOCAL_SOURCE: SessionSearchComputer = {
   id: LOCAL_COMPUTER_ID,
@@ -115,7 +124,8 @@ function scopeRequests(text: string, scope: SessionSearchScope): SessionSearchRe
  * Searches every connected computer and joins the answers by score.
  *
  * Each computer has its own query for each text, so a late answer to an earlier text stays in its
- * own cache entry. The rows on screen change only when the first computer answers the new text.
+ * own cache entry. The rows on screen change only when the first computer answers the new text, and
+ * they never stay for another project, profile or set of computers.
  */
 export function useSessionSearch({
   text,
@@ -148,10 +158,7 @@ export function useSessionSearch({
   }));
   const ready = sources.map((source, index) => isReady(source, queries[index]));
   const answered = isAnswered(sources, queries, ready);
-  const [held, setHeld] = useState(NOTHING_HELD);
-  if (answered && !sameAnswers(held, answers)) setHeld(answers);
-  const present = new Set(sources.map(source => source.computer.id));
-  const shown = answered ? answers : held.filter(entry => present.has(entry.computer.id));
+  const shown = useShownAnswers(sources, answers, answered);
   const failed = sources.some(
     (source, index) =>
       source.computer.id === sources[0]?.computer.id && queries[index]?.isError === true
@@ -167,6 +174,23 @@ export function useSessionSearch({
     settled: ready.every(Boolean) && !failed,
     failed,
   };
+}
+
+/** The new answers, or the last ones of the same sessions while the new ones come. */
+function useShownAnswers(
+  sources: readonly SearchSource[],
+  answers: readonly SourceAnswer[],
+  answered: boolean
+): readonly SourceAnswer[] {
+  const removals = useSelector(sessionSearchRemovalStore, state => state.context.count);
+  const population = searchedPopulation(sources, removals);
+  const [held, setHeld] = useState(NOTHING_HELD);
+  const same = held.population === population;
+  if (answered) {
+    if (!same || !sameAnswers(held.answers, answers)) setHeld({ population, answers });
+    return answers;
+  }
+  return same ? held.answers : NO_ANSWERS;
 }
 
 export function searchSources(
@@ -192,6 +216,17 @@ export function searchSources(
     }
   }
   return sources;
+}
+
+/**
+ * The sessions that the sources search, without the text. Earlier rows can stay only for the same
+ * ones, and only while no removal took a message from them.
+ */
+function searchedPopulation(sources: readonly SearchSource[], removals: number): string {
+  return JSON.stringify([
+    removals,
+    sources.map(({ computer, request }) => [computer.id, { ...request, q: undefined }]),
+  ]);
 }
 
 type SearchQuery = UseQueryResult<SessionSearchAnswer>;

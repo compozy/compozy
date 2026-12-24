@@ -2,6 +2,8 @@
 // Invariant: The rows of all computers join by score, a late answer to an earlier text never
 //            replaces the rows of the new one, the earlier rows stay until the new answer comes,
 //            and a computer without the search route gives titles and its name.
+//            Earlier rows and messages stay only for the same sessions, computer, profile and text,
+//            and never after a removal.
 //            A computer with several scopes answers when all of them do.
 //            The preview follows the selection when it rests and drops a late answer, and its steps
 //            change the match and never the selected session.
@@ -17,6 +19,7 @@ import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtu
 import { SessionApiError } from "../../adapters/session-api-errors";
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
 import { fetchSessionSearchPreview, searchSessions } from "../../adapters/session-search-api";
+import { withdrawSessionSearches } from "../../lib/session-search-removal";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type {
   SessionPayload,
@@ -76,10 +79,7 @@ function messageRow(id: string, score: number): SessionSearchResponse["messages"
   };
 }
 
-function setup(
-  remoteNames: readonly string[] = [],
-  local: SessionSearchScope = { all_workspaces: true }
-) {
+function searchHarness(remoteNames: readonly string[]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(computersListOptions(true).queryKey, {
     computers: remoteNames.map(name => ({
@@ -105,15 +105,23 @@ function setup(
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  return renderHook(
-    ({ text }: { text: string }) =>
-      useSessionSearch({
-        text,
-        local,
-        remote: () => ({ all_workspaces: true }),
-      }),
-    { initialProps: { text: "gateway" }, wrapper }
+  return { client, wrapper };
+}
+
+const everyProject = () => ({ all_workspaces: true });
+
+function setup(
+  remoteNames: readonly string[] = [],
+  local: SessionSearchScope = { all_workspaces: true }
+) {
+  const { client, wrapper } = searchHarness(remoteNames);
+  const initialProps: { text: string; scope?: SessionSearchScope } = { text: "gateway" };
+  const rendered = renderHook(
+    ({ text, scope = local }: typeof initialProps) =>
+      useSessionSearch({ text, local: scope, remote: everyProject }),
+    { initialProps, wrapper }
   );
+  return { ...rendered, client };
 }
 
 describe("useSessionSearch", () => {
@@ -227,6 +235,53 @@ describe("useSessionSearch", () => {
     await waitFor(() => expect(result.current.settled).toBe(true));
     expect(result.current.messages.map(row => row.session.id)).toEqual(["high", "low"]);
   });
+
+  it("Should drop the rows of another project while the new project has no answer", async () => {
+    let answerProject = (_answer: SessionSearchResponse) => {};
+    search.mockImplementation(request =>
+      request.workspace_id === undefined
+        ? Promise.resolve(response({ messages: [messageRow("elsewhere", 1)] }))
+        : new Promise(resolve => {
+            answerProject = resolve;
+          })
+    );
+    const { result, rerender } = setup();
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+
+    rerender({ text: "gateway", scope: { workspace_id: "ws_one" } });
+    expect(result.current).toMatchObject({ messages: [], pending: true, stale: false });
+
+    await act(async () => answerProject(response({ messages: [messageRow("inside", 1)] })));
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    expect(result.current.messages.map(row => row.session.id)).toEqual(["inside"]);
+  });
+
+  it("Should forget the rows on screen after a removal and repeat the same search", async () => {
+    search.mockResolvedValueOnce(response({ messages: [messageRow("rewound", 1)] }));
+    const { client, result } = setup();
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+
+    search.mockResolvedValue(response());
+    act(() => withdrawSessionSearches(client));
+
+    await waitFor(() => expect(result.current).toMatchObject({ messages: [], settled: true }));
+    expect(search).toHaveBeenCalledTimes(2);
+  });
+
+  it("Should forget the retained rows when a removal comes before the new answer", async () => {
+    search.mockImplementation(request =>
+      request.q === "gateway"
+        ? Promise.resolve(response({ messages: [messageRow("rewound", 1)] }))
+        : new Promise(() => {})
+    );
+    const { client, result, rerender } = setup();
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+    rerender({ text: "gateway time" });
+    expect(result.current).toMatchObject({ stale: true, messages: [{ score: 1 }] });
+
+    act(() => withdrawSessionSearches(client));
+    await waitFor(() => expect(result.current).toMatchObject({ messages: [], pending: true }));
+  });
 });
 
 function previewMessage(sequence: number, selected: boolean): SessionSearchPreviewMessage {
@@ -258,6 +313,8 @@ const PREVIEW_TARGETS = {
   first: { sessionId: "first", profile: "default", sequence: 10 },
   passed: { sessionId: "passed", profile: "default", sequence: 1 },
   studio: { sessionId: "studio", profile: "work", sequence: 5, computerId: "cmp_studio" },
+  /** The copy of the first session on a linked computer. */
+  twin: { sessionId: "first", profile: "default", sequence: 10, computerId: "cmp_studio" },
 } as const;
 
 function setupPreview() {
@@ -265,16 +322,20 @@ function setupPreview() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  return renderHook(
-    ({ selected }: { selected: keyof typeof PREVIEW_TARGETS }) =>
+  const initialProps: { selected: keyof typeof PREVIEW_TARGETS; words?: string } = {
+    selected: "first",
+  };
+  const rendered = renderHook(
+    ({ selected, words = "gateway" }: typeof initialProps) =>
       useSessionSearchPreview({
         selected,
         targetOf: value => PREVIEW_TARGETS[value as keyof typeof PREVIEW_TARGETS],
-        words: "gateway",
+        words,
         authors: null,
       }),
-    { initialProps: { selected: "first" as keyof typeof PREVIEW_TARGETS }, wrapper }
+    { initialProps, wrapper }
   );
+  return { ...rendered, client };
 }
 
 describe("useSessionSearchPreview", () => {
@@ -333,6 +394,45 @@ describe("useSessionSearchPreview", () => {
     expect(new Set(readPreview.mock.calls.map(([request]) => request.session_id))).toEqual(
       new Set(["first"])
     );
+  });
+
+  it.each([
+    ["the copy of the session on another computer", { selected: "twin" }],
+    ["another text", { selected: "first", words: "timeout" }],
+  ] as const)("Should not show the earlier messages for %s", async (_change, props) => {
+    readPreview.mockImplementation((request, _signal, computerId) =>
+      computerId === undefined && request.q === "gateway"
+        ? Promise.resolve(conversation(request.session_id, [10, 20], request.sequence))
+        : new Promise(() => {})
+    );
+    const { result, rerender } = setupPreview();
+    await waitFor(() => expect(result.current?.status).toBe("ready"));
+
+    rerender(props);
+    await waitFor(() => expect(result.current).toMatchObject({ status: "loading", messages: [] }));
+    expect(result.current?.value).toBe(props.selected);
+  });
+
+  it("Should forget the messages on screen after a removal, also during a step", async () => {
+    let removed = false;
+    readPreview.mockImplementation(request => {
+      if (removed) {
+        return Promise.reject(
+          new SessionApiError("Gone", 409, "first", { code: "session_search_match_gone" })
+        );
+      }
+      return request.sequence === 20
+        ? new Promise(() => {})
+        : Promise.resolve(conversation(request.session_id, [10, 20], request.sequence));
+    });
+    const { client, result } = setupPreview();
+    await waitFor(() => expect(result.current?.status).toBe("ready"));
+    act(() => result.current?.next?.());
+    expect(result.current).toMatchObject({ status: "ready", sequence: 20 });
+
+    removed = true;
+    act(() => withdrawSessionSearches(client));
+    await waitFor(() => expect(result.current).toMatchObject({ status: "gone", messages: [] }));
   });
 
   it("Should say that the message is gone only for that answer of the daemon", async () => {
