@@ -7,6 +7,7 @@ const (
 	shellSessionsSortPath      = "shell.sessions.sort"
 	shellSessionsScopePath     = "shell.sessions.scope"
 	shellSessionsComputersPath = "shell.sessions.computers"
+	shellSessionsAlwaysOnPath  = "shell.sessions.always_on"
 )
 
 // ShellSessionSort identifies the operator's preferred session ordering.
@@ -35,6 +36,15 @@ const (
 	ShellSessionComputersSeparate ShellSessionComputers = "separate"
 )
 
+// ShellSessionAlwaysOn identifies how always-on agents appear in the Session List.
+type ShellSessionAlwaysOn string
+
+const (
+	ShellSessionAlwaysOnInline ShellSessionAlwaysOn = "inline"
+	ShellSessionAlwaysOnStrip  ShellSessionAlwaysOn = "strip"
+	ShellSessionAlwaysOnDrawer ShellSessionAlwaysOn = "drawer"
+)
+
 // ShellConfig persists operator preferences owned by the web shell.
 type ShellConfig struct {
 	Sessions   ShellSessionsConfig   `toml:"sessions"`
@@ -47,6 +57,8 @@ type ShellSessionsConfig struct {
 	GroupByExplicit   bool                  `toml:"-"         json:"-"`
 	Computers         ShellSessionComputers `toml:"computers"`
 	ComputersExplicit bool                  `toml:"-"         json:"-"`
+	AlwaysOn          ShellSessionAlwaysOn  `toml:"always_on"`
+	AlwaysOnExplicit  bool                  `toml:"-"         json:"-"`
 	ScopeExplicit     bool                  `toml:"-"         json:"-"`
 	Sort              ShellSessionSort      `toml:"sort"`
 	Scope             ShellSessionScope     `toml:"scope"`
@@ -58,6 +70,7 @@ func DefaultShellConfig() ShellConfig {
 		Sort:      ShellSessionSortCreated,
 		GroupBy:   ShellSessionGroupByProject,
 		Computers: ShellSessionComputersSeparate,
+		AlwaysOn:  ShellSessionAlwaysOnInline,
 		Scope:     ShellSessionScopeWorkspace,
 	}}
 }
@@ -101,6 +114,15 @@ func (c ShellConfig) Validate() error {
 	case ShellSessionComputersTogether, ShellSessionComputersSeparate:
 	default:
 		return shellValidationError(shellSessionsComputersPath, "must be together or separate")
+	}
+	switch c.Sessions.AlwaysOn {
+	case "":
+		if c.Sessions.AlwaysOnExplicit {
+			return shellValidationError(shellSessionsAlwaysOnPath, "must be inline, strip or drawer")
+		}
+	case ShellSessionAlwaysOnInline, ShellSessionAlwaysOnStrip, ShellSessionAlwaysOnDrawer:
+	default:
+		return shellValidationError(shellSessionsAlwaysOnPath, "must be inline, strip or drawer")
 	}
 	switch c.Sessions.Scope {
 	case ShellSessionScopeWorkspace, ShellSessionScopeAllWorkspaces:

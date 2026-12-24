@@ -351,6 +351,7 @@ A subagent is a child agent session that another session's turn delegates one ta
 - Session list Pinned: the heading counts pins ("Pinned" with {n}, "100+" past that); a pin's carried child sessions nest under it uncounted. A pin's row menu reads "Move ▸" with "Move up" / "Move down" where it can move; a failed reorder toasts "Couldn't reorder the pinned sessions."
 - Session list Pinned location: a Pinned row's own line names where it lives as "{project folder} › {project} › {session folder}", leaving out what does not apply (no project in a project's own list); the row's tooltip and accessible name carry the same path ("in {path}").
 - Session list Pinned shelf: the toolbar toggle beside Archived and Later is named "Pinned" (with the pin count when known); its tooltip reads "Showing pinned sessions" when on and "Pinned" when off, and switching announces "Pinned sessions" / "Active sessions". An empty shelf reads "No pinned sessions in {profile} yet." (or "… in any profile yet.") with "Choose Pin to top on a session to keep it here."
+- Session list Always-on shelf (#2471): the fourth toolbar toggle, after Pinned, is named "Always-on agents" with the agent count when known and, while off, ", {n} needs you" or ", {n} working"; its tooltip reads "Showing always-on agents" when on and "Always-on agents" when off, and switching announces "Always-on agents" / "Active sessions". An empty shelf reads "No always-on agents in {profile} yet." with an "Add always-on agent" button; a filtered empty shelf reads "No matching always-on agents …". A remote computer that predates the shelf reads "{computer} runs an older CompozyOS. Its always-on agents show here after it updates."
 - Inspector: section "Subagents", "Subagents · {N} running", "Previous subagents ({N})", "Show {N} more", the action "Stop subagent", and the toast "Could not stop subagent".
 - Composer control: aria "Subagents, none yet", "Subagents, none running", "Subagents, couldn't load" (a failed read with nothing running), or "Subagents, {N} running" (plus ", {n} needs you"); the popover reuses the inspector's title and rows, and with no subagents reads "Nothing delegated yet." with "When the agent hands work to a subagent, it shows up here."; a failed read says "Couldn't load subagents." with "Try again".
 - Isolated subagents (own worktree): the card and inspector row show the branch, middle-truncated, and a PR link "#{n}" with aria "Pull request #{n}, {open|draft|merged|closed}". Hover labels: Worktree · Branch · Base · Commits · PR · Observed. Values: "{n} ahead", "clean" or "{n} changed", "#{n} {state}", "No pull request" when the forge answered there is none, "PR status unknown" when CompozyOS could not check (never "No PR"), and "{relative} ago". Facts not yet observed are absent, never zero.
@@ -1140,7 +1141,11 @@ vertical name and count without extra words.
 
 The List toolbar and the Kanban header share one sliders button named "View options". Its menu holds
 "Sort by", "Group by" (only where a grouping applies), "Show empty projects" (under Project), "Filter" with
-"Hide child sessions" (Kanban only, because the List has no such filter). Beside it the List toolbar has
+"Hide child sessions" (Kanban only, because the List has no such filter), and in the List only "Always-on
+agents" with "Inline" · "Avatar strip" · "Drawer" (window choice, seeded by `shell.sessions.always_on`).
+Under Drawer each project header carries a toggle (Bot glyph, agent count, `99+` past 99, chevron)
+named "Always-on agents, {count}, {collapsed|expanded}" plus ", {n} needs you" or ", {n} working"
+while closed; a list without project headers shows one "Always-on agents" line at its top. Beside it the List toolbar has
 a fold menu with three choices: "Expand groups" (folders and project groups open, child session lists
 folded), "Expand all" and "Collapse all". The chosen one is checked, and the button's name, tooltip and
 glyph read the current state: "Groups expanded", "All expanded", "All collapsed", or "Expand or collapse"

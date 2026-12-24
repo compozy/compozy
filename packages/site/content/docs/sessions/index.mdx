@@ -219,6 +219,11 @@ compozy session list --pinned exclude               # everything else
   place in Pinned when you unpin the outer one.
 - The Kanban board ignores pins.
 
+The toolbar's **Pinned** toggle shows only your pins. Beside it, **Always-on agents** (the Bot
+button) shows only the main sessions of your always-on agents in scope, on every computer in view,
+each with its location. While off it counts those agents and shows a dot when one needs you or is
+working. A remote computer older than v0.8.6 is left out with a note.
+
 HTTP clients use `POST` and `DELETE /api/workspaces/{workspace_id}/sessions/{session_id}/pin`.
 Use `PUT /api/workspaces/{workspace_id}/session-order/sessions` with `{"pinned": true, "session_ids": [...]}` to reorder the pins.
 Agents use `compozy__session_pin` and `compozy__session_unpin` with `session_id` and an optional `workspace`.

@@ -4,28 +4,27 @@ import { emptyForScope } from "@/systems/profiles";
 import type { SessionFolderDialogState } from "../../hooks/use-session-list-folder-layout";
 import type { WorkspaceFolderPayload } from "../../types";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
-import type { SessionListGroupSpec } from "../../lib/session-list-groups";
+import { sessionListGroupName, type SessionListGroupSpec } from "../../lib/session-list-groups";
 import { sessionListShelfNoun } from "../../lib/session-list-shelf";
 import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
+import {
+  useSessionListAlwaysOnDrawer,
+  type AlwaysOnDrawerState,
+} from "../../hooks/use-session-list-always-on-drawer";
+import { groupAlwaysOnDrawerTarget } from "../../lib/always-on-drawer-target";
+import { AlwaysOnScopeRow } from "../always-on/always-on-signals";
+import {
+  SessionListAlwaysOnDrawerBlock,
+  SessionListAlwaysOnReadFallback,
+} from "./session-list-always-on-placement";
+import { SessionListAlwaysOnDrawerToggle } from "./session-list-always-on-drawer-toggle";
 import { SessionListGroupBody, type GroupRowProps } from "./session-list-group-body";
-import { GroupLoadFailure } from "./session-list-group-note";
+import { AlwaysOnReadStatus, GroupLoadFailure } from "./session-list-group-note";
 import { SessionListGroupHeader, type SessionListGroupArrange } from "./session-list-group-header";
 import { SessionListProjectFolders } from "./session-list-project-folders";
 import { SessionGroupsSkeleton } from "./session-list-skeleton";
 
-/**
- * One collapsible group: its header (toggle and `+`) and, while open, its
- * body. A group that spans pairs renders its split subgroups through this same
- * section, one level in.
- */
-export function SessionListGroupSection({
-  group,
-  path,
-  nested = false,
-  arrange,
-  readOnly,
-  ...props
-}: GroupRowProps & {
+type GroupSectionProps = GroupRowProps & {
   group: SessionListGroupSpec;
   path: readonly number[];
   /** A split subgroup: its header and its parent's together name both axes. */
@@ -33,9 +32,46 @@ export function SessionListGroupSection({
   /** The header's part in project folders, where they apply. */
   arrange?: SessionListGroupArrange;
   readOnly?: boolean;
-}) {
+};
+
+/**
+ * One collapsible group: its header (toggle and `+`) and, while open, its
+ * body. A group that spans pairs renders its split subgroups through this same
+ * section, one level in. Only a Drawer group mounts the drawer's reads; a split
+ * subgroup sits inside its group's drawer and an offline group reads no rows.
+ */
+export function SessionListGroupSection(props: GroupSectionProps) {
+  const drawerShown =
+    props.view.alwaysOnPlacement === "drawer" && !props.nested && !props.group.offline;
+  return drawerShown ? (
+    <SessionListGroupWithDrawer {...props} />
+  ) : (
+    <SessionListGroupView {...props} drawer={null} drawerShown={false} />
+  );
+}
+
+function SessionListGroupWithDrawer(props: GroupSectionProps) {
+  const drawer = useSessionListAlwaysOnDrawer(
+    props.view,
+    groupAlwaysOnDrawerTarget(props.group),
+    props.currentSessionId
+  );
+  return <SessionListGroupView {...props} drawer={drawer} drawerShown />;
+}
+
+function SessionListGroupView({
+  group,
+  path,
+  nested = false,
+  arrange,
+  readOnly,
+  drawer,
+  drawerShown,
+  ...props
+}: GroupSectionProps & { drawer: AlwaysOnDrawerState | null; drawerShown: boolean }) {
   const { view, testIdPrefix } = props;
   const collapsed = view.collapsedGroupKeys.has(group.key);
+  const testId = `${testIdPrefix}-group-${group.key}-always-on-drawer`;
   return (
     <section data-collapsed={collapsed ? "true" : undefined} data-group-key={group.key}>
       <SessionListGroupHeader
@@ -46,30 +82,86 @@ export function SessionListGroupSection({
         testIdPrefix={testIdPrefix}
         arrange={arrange}
         readOnly={readOnly || view.readOnly || group.offline}
+        drawer={
+          drawer && !drawer.failure ? (
+            <SessionListAlwaysOnDrawerToggle {...drawer} testId={testId} />
+          ) : null
+        }
       />
+      {/* Mounted with the drawer placement, so a read failure only fills its status text. */}
+      {drawerShown ? (
+        <AlwaysOnReadStatus
+          failure={collapsed ? null : (drawer?.failure ?? drawer?.unread)}
+          testId={`${testId}-read`}
+        />
+      ) : null}
       {collapsed ? null : (
-        <SessionListBadgeContext
-          value={nested || group.kind === "project" ? undefined : view.badgeOf}
-        >
-          <SessionListGroupBody
-            {...props}
-            group={group}
-            path={path}
-            nested={nested}
-            renderSubgroup={(subgroup, subPath) => (
-              <SessionListGroupSection
-                key={subgroup.key}
-                {...props}
-                group={subgroup}
-                path={subPath}
-                nested
-                readOnly={readOnly}
-              />
-            )}
-          />
-        </SessionListBadgeContext>
+        <SessionListGroupOpenBody
+          {...props}
+          group={group}
+          path={path}
+          nested={nested}
+          readOnly={readOnly}
+          drawer={drawer}
+          testId={testId}
+        />
       )}
     </section>
+  );
+}
+
+/**
+ * An open group's rows: the always-on drawer block while the drawer is open, the scope's always-on
+ * row, and the group body with its split subgroups.
+ */
+function SessionListGroupOpenBody({
+  group,
+  path,
+  nested,
+  readOnly,
+  drawer,
+  testId,
+  ...props
+}: GroupSectionProps & { nested: boolean; drawer: AlwaysOnDrawerState | null; testId: string }) {
+  const { view } = props;
+  const target = groupAlwaysOnDrawerTarget(group);
+  return (
+    <SessionListBadgeContext value={nested || group.kind === "project" ? undefined : view.badgeOf}>
+      {drawer?.open && !drawer.failure ? (
+        <SessionListAlwaysOnDrawerBlock
+          {...props}
+          id={drawer.controlsId}
+          target={target}
+          testId={`${testId}-block`}
+        />
+      ) : null}
+      {nested || group.offline ? null : (
+        <AlwaysOnScopeRow
+          view={view}
+          target={target}
+          onOpenSession={props.onSelectSession}
+          currentSessionId={props.currentSessionId}
+          scopeName={sessionListGroupName(group)}
+          className="ps-2.5 pb-1"
+        />
+      )}
+      <SessionListGroupBody
+        {...props}
+        group={group}
+        path={path}
+        nested={nested}
+        renderSubgroup={(subgroup, subPath) => (
+          <SessionListGroupSection
+            key={subgroup.key}
+            {...props}
+            group={subgroup}
+            path={subPath}
+            nested
+            readOnly={readOnly}
+          />
+        )}
+      />
+    </SessionListBadgeContext>
   );
 }
 
@@ -83,11 +175,27 @@ export interface SessionListProjectFoldersHost {
  * needs-you or working dot come from server facets, so an off-page group is never
  * missing. Every expanded group reads and pages its own query; a failed group
  * retries in place. Inside a project group rows omit the project badge; inside a
- * profile group they omit the profile tag.
+ * profile group they omit the profile tag. Under Drawer or Strip, a read failure or unread
+ * profile no shown group reports gets one list-level read notice.
  */
-export function SessionListGroups(
-  props: GroupRowProps & SessionListProjectFoldersHost & { rankPrefix?: readonly number[] }
-) {
+export function SessionListGroups(props: SessionListGroupsProps) {
+  return (
+    <>
+      <SessionListAlwaysOnReadFallback
+        view={props.view}
+        groups={props.view.groups}
+        loading={props.view.groupsLoading}
+        testId={`${props.testIdPrefix}-always-on-read`}
+      />
+      <SessionListGroupsContent {...props} />
+    </>
+  );
+}
+
+type SessionListGroupsProps = GroupRowProps &
+  SessionListProjectFoldersHost & { rankPrefix?: readonly number[] };
+
+function SessionListGroupsContent(props: SessionListGroupsProps) {
   const locale = useLocale();
 
   const { view, testIdPrefix, rankPrefix = [] } = props;

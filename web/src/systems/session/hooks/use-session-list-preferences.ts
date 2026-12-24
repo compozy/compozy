@@ -4,6 +4,7 @@ import { useSettingsShell } from "@/systems/settings";
 import { observeLegacySessionsScope } from "@/systems/workspace";
 
 import {
+  toSessionListAlwaysOnPlacement,
   toSessionListComputerLayout,
   toSessionListGroupBy,
   toSessionListSort,
@@ -49,6 +50,7 @@ export function useSessionListPreferences(): SessionListPreferencesModel {
     sort: toSessionListSort(sessions?.sort),
     groupBy: toSessionListGroupBy(sessions?.group_by),
     computers: toSessionListComputerLayout(sessions?.computers),
+    alwaysOn: toSessionListAlwaysOnPlacement(sessions?.always_on),
     loading: query.isLoading,
   };
 }
