@@ -928,6 +928,31 @@ func testPanelHistory(t *testing.T) {
 	if badges[operator.subject].OpenOnce {
 		t.Fatal("starting a later swarm requested another auto-open")
 	}
+	assertNextSwarmBadge(t, p, c, badges)
+}
+
+// The next swarm of the lead has the same count, but the host hides the badge of the previous annotation.
+func assertNextSwarmBadge(t *testing.T, p *provider, c call, badges map[string]contracts.PanelsBadgeParams) {
+	t.Helper()
+	lead := c.caller.SessionID
+	for _, request := range []string{"second", "third"} {
+		requirePost(t, c, postInput{Text: "@operator Which port?", Kind: kindQuestion, RequestID: "ask-" + request})
+		delete(badges, lead)
+		catalog, err := annotatedSessions(t.Context(), c, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.refreshPanelBadges(t.Context(), c, catalog)
+		if badge := badges[lead]; badge.Count != 1 || badge.Tone != panelToneAttention || badge.OpenOnce {
+			t.Fatalf("badge of the %s swarm = %+v", request, badge)
+		}
+		if _, err := finish(t.Context(), c, finishInput{Summary: "Receipts reconciled."}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.start(t.Context(), c, startInput{RequestID: "after-" + request, Objective: "Next"}); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func assertPanelHistory(t *testing.T, header *contracts.PanelBlock, current, old string) {
