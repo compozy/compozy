@@ -128,8 +128,9 @@ func assertSwarmPanel(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarne
 	}
 	fromSource, fromProgram := read.Tree.Header, open.FirstFrame.Payload.Panel.Header
 	if fromSource.ID != swarmID || fromProgram.ID != swarmID || fromSource.Title != fromProgram.Title ||
-		len(fromProgram.Menu) != 1 || fromProgram.Menu[0].Tool != "ext__swarm__stop" ||
-		fromProgram.Menu[0].Confirm == nil {
+		len(fromProgram.Menu) != 2 || fromProgram.Menu[0].Tool != "ext__swarm__stop" ||
+		fromProgram.Menu[0].Confirm == nil || fromProgram.Menu[1].Tool != "ext__swarm__finish" ||
+		fromProgram.Menu[1].Confirm == nil {
 		t.Fatalf("Swarm panel headers: source = %+v; program = %+v", fromSource, fromProgram)
 	}
 }
