@@ -1594,6 +1594,15 @@ func TestSessionDBContentBlobs(t *testing.T) {
 			t.Fatal("fixture has no inline output")
 		}
 		events = append(events, record(t, db, result("new", long))...)
+		if _, err := db.db.ExecContext(testutil.Context(t), `INSERT INTO hook_runs
+			(id,hook_name,event,source,mode,duration_ns,outcome,dispatch_depth,recorded_at) VALUES
+			('d','removed','e','s','sync',1,'applied',0,'2026-12-24T09:00:00Z'),
+			('c','first','e','s','sync',1,'applied',0,'2026-12-24T09:00:00Z'),
+			('b','removed','e','s','sync',1,'applied',0,'2026-12-24T09:00:00Z'),
+			('a','second','e','s','sync',1,'applied',0,'2026-12-24T09:00:00Z');
+			DELETE FROM hook_runs WHERE hook_name = 'removed'`); err != nil {
+			t.Fatalf("insert hook runs error = %v", err)
+		}
 		conversion, err := NewContentConversion(db.owner, db.path)
 		if err != nil {
 			t.Fatalf("NewContentConversion() error = %v", err)
@@ -1618,17 +1627,35 @@ func TestSessionDBContentBlobs(t *testing.T) {
 		if inline := count(t, converted, longInline); inline != 0 {
 			t.Fatalf("rows with inline output = %d, want 0", inline)
 		}
+		// Hook runs of one instant keep their order, which depends on the implicit rowid.
+		if ordered := count(t, converted, `SELECT
+			(SELECT rowid FROM hook_runs WHERE id = 'c') < (SELECT rowid FROM hook_runs WHERE id = 'a')`); ordered != 1 {
+			t.Fatal("compaction changed the order of hook runs")
+		}
 		events = append(events, record(t, converted, result("later", long))...)
 		assertEvents(t, converted, events)
 		assertReplay(t, converted, events)
 	})
 
+	atTable := func(table int) func(*ContentConversion, func()) {
+		return func(conversion *ContentConversion, use func()) {
+			conversion.Began = func() {
+				if conversion.table == table {
+					use()
+				}
+			}
+		}
+	}
 	for _, tc := range []struct {
-		name  string
-		table int
+		name string
+		at   func(conversion *ContentConversion, use func())
 	}{
-		{"Should give way to a reader before it converts rows", 0},
-		{"Should give way to a reader before it replaces the file", len(contentTables)},
+		{"Should give way to a reader before it converts rows", atTable(0)},
+		{"Should give way to a reader before it copies the file", atTable(len(contentTables))},
+		{
+			"Should give way to a reader before it replaces the file",
+			func(conversion *ContentConversion, use func()) { conversion.copied = use },
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1649,10 +1676,7 @@ func TestSessionDBContentBlobs(t *testing.T) {
 				err    error
 			}
 			var pending chan opened
-			conversion.Began = func() {
-				if conversion.table != tc.table {
-					return
-				}
+			tc.at(conversion, func() {
 				pending = make(chan opened, 1)
 				go func() {
 					reader, err := OpenSessionDBReadOnly(ctx, db.owner, db.path)
@@ -1668,7 +1692,7 @@ func TestSessionDBContentBlobs(t *testing.T) {
 					}
 					time.Sleep(time.Millisecond)
 				}
-			}
+			})
 			for err = nil; err == nil; {
 				var done bool
 				if done, err = conversion.Step(ctx); done {
@@ -1699,6 +1723,49 @@ func TestSessionDBContentBlobs(t *testing.T) {
 			assertReplay(t, converted, events)
 		})
 	}
+
+	t.Run("Should keep a row that another process writes after the copy", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestSessionDB(t, "sess-convert-foreign-write")
+		events := oldEvents(t, db)
+		closeDB(t, db)
+		conversion, err := NewContentConversion(db.owner, db.path)
+		if err != nil {
+			t.Fatalf("NewContentConversion() error = %v", err)
+		}
+		var writes int
+		conversion.copied = func() {
+			writes++
+			// This connection is outside the family registry. Its close removes the WAL.
+			other, err := sql.Open("sqlite", db.path)
+			if err != nil {
+				t.Errorf("sql.Open() error = %v", err)
+				return
+			}
+			other.SetMaxOpenConns(1)
+			_, err = other.ExecContext(ctx, `PRAGMA journal_mode = WAL;
+				UPDATE events SET agent_name = 'other-process' WHERE sequence = 1`)
+			if err := errors.Join(err, other.Close()); err != nil {
+				t.Errorf("write from another process error = %v", err)
+			}
+		}
+		for err = nil; err == nil; {
+			var done bool
+			if done, err = conversion.Step(ctx); done {
+				t.Fatal("conversion replaced a database that another process changed")
+			}
+		}
+		if !errors.Is(err, ErrSessionDBInUse) || writes != 1 {
+			t.Fatalf("Step() error = %v after %d writes, want %v", err, writes, ErrSessionDBInUse)
+		}
+		convert(t, db)
+		converted := reopen(t, db)
+		if kept := count(t, converted, `SELECT count(*) FROM events WHERE agent_name = 'other-process'`); kept != 1 {
+			t.Fatalf("rows from the other process = %d, want 1", kept)
+		}
+		assertEvents(t, converted, events)
+	})
 
 	t.Run("Should keep the original rows when a converted row does not match", func(t *testing.T) {
 		t.Parallel()

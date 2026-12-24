@@ -25,6 +25,8 @@ const (
 	conversionBusyWait = 250 * time.Millisecond
 	// conversionCheckpointWait bounds the wait for a reader in another process.
 	conversionCheckpointWait = 5 * time.Second
+	// conversionRestoreWait bounds the time that a failed compaction adds to the wait of a user.
+	conversionRestoreWait = time.Second
 
 	compactMinBytes = 1 << 20
 	compactMinRatio = 10
@@ -45,6 +47,8 @@ type ContentConversion struct {
 	// Began and Ended, when set, run at the limits of each Step while no other work in this
 	// process can open the database and no handle is open.
 	Began, Ended func()
+	// copied runs after the compact copy is written and before it is checked. Only tests set it.
+	copied func()
 
 	owner   store.SessionDBOwner
 	path    string

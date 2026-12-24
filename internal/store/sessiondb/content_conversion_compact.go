@@ -20,16 +20,30 @@ const compactCopyName = ".events-compact.db"
 // SQLite only reads the database during the copy, so other work can cancel it at any time. An
 // in-place VACUUM cannot stop while it writes the result back.
 func (c *ContentConversion) compact(ctx context.Context, lease *FamilyLease) (err error) {
-	directory := filepath.Dir(c.path)
-	candidate := filepath.Join(directory, compactCopyName)
+	candidate := filepath.Join(filepath.Dir(c.path), compactCopyName)
 	// A stopped process can leave a copy.
 	if err := removeCompactCopy(candidate); err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, removeCompactCopy(candidate)) }()
-	if err := c.writeCompactCopy(ctx, lease, candidate); err != nil {
-		return err
+	source, err := c.writeCompactCopy(ctx, lease, candidate)
+	if err == nil {
+		if c.copied != nil {
+			c.copied()
+		}
+		err = c.replaceWithCopy(ctx, candidate, source)
 	}
+	if err != nil {
+		return errors.Join(err, c.restoreWAL(ctx, lease))
+	}
+	return nil
+}
+
+// replaceWithCopy checks the copy and renames it over the database. source describes the database
+// before the copy. The family lease keeps this process away, but no SQLite lock protects the file
+// after the copy, so a write by another process shows only as a changed file. A write between the
+// last comparison and the rename is still lost. That interval has no other work in it.
+func (c *ContentConversion) replaceWithCopy(ctx context.Context, candidate string, source os.FileInfo) error {
 	if err := checkCompactCopy(ctx, candidate); err != nil {
 		return err
 	}
@@ -42,49 +56,68 @@ func (c *ContentConversion) compact(ctx context.Context, lease *FamilyLease) (er
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if c.walBytes() > 0 {
+	current, err := os.Stat(c.path)
+	if err != nil {
+		return fmt.Errorf("store: inspect session database before its replacement: %w", err)
+	}
+	if c.walBytes() > 0 || !unchangedSessionDBFile(source, current) {
 		return ErrSessionDBInUse
 	}
 	if err := os.Rename(candidate, c.path); err != nil {
 		return fmt.Errorf("store: replace session database with its compact copy: %w", err)
 	}
-	if err := fileutil.SyncDir(directory); err != nil {
+	if err := fileutil.SyncDir(filepath.Dir(c.path)); err != nil {
 		return fmt.Errorf("store: sync session directory after compaction: %w", err)
 	}
 	return nil
 }
 
-func (c *ContentConversion) writeCompactCopy(ctx context.Context, lease *FamilyLease, candidate string) (err error) {
+// writeCompactCopy returns the state of the database file from before the copy.
+func (c *ContentConversion) writeCompactCopy(
+	ctx context.Context, lease *FamilyLease, candidate string,
+) (source os.FileInfo, err error) {
 	file, err := os.OpenFile(candidate, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return fmt.Errorf("store: create compact session database: %w", err)
+		return nil, fmt.Errorf("store: create compact session database: %w", err)
 	}
 	if err := file.Close(); err != nil {
-		return fmt.Errorf("store: close new compact session database: %w", err)
+		return nil, fmt.Errorf("store: close new compact session database: %w", err)
 	}
 	db, err := c.open(ctx, lease)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() {
-		if err != nil {
-			// The next writer also restores this mode. Readers get it sooner here.
-			err = errors.Join(err, setJournalMode(context.WithoutCancel(ctx), db, "wal"))
-		}
 		if closeErr := db.Close(); closeErr != nil {
 			err = errors.Join(err, fmt.Errorf("store: close session database after its copy: %w", closeErr))
 		}
 	}()
-	// Only a connection that is alone on the file can leave WAL mode. This finds a user of the
-	// file in another process, whose later writes the replacement would lose.
+	// Only a connection that is alone on the file can leave WAL mode. This finds a process that
+	// already has the file open.
 	if err := setJournalMode(ctx, db, "delete"); err != nil {
-		return err
+		return nil, err
+	}
+	source, err = os.Stat(c.path)
+	if err != nil {
+		return nil, fmt.Errorf("store: inspect session database before its copy: %w", err)
 	}
 	// dynamic-sql: VACUUM is maintenance outside sqlc's schema query model and cannot run in a transaction.
 	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", candidate); err != nil {
-		return fmt.Errorf("store: write compact session database: %w", err)
+		return nil, fmt.Errorf("store: write compact session database: %w", err)
 	}
-	return nil
+	return source, nil
+}
+
+// restoreWAL opens the database once, because each writable open sets WAL mode. If it fails, the
+// next writer sets the mode, and readers work in both modes.
+func (c *ContentConversion) restoreWAL(ctx context.Context, lease *FamilyLease) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), conversionRestoreWait)
+	defer cancel()
+	db, err := c.open(ctx, lease)
+	if err != nil {
+		return fmt.Errorf("store: restore session journal mode: %w", err)
+	}
+	return db.Close()
 }
 
 // checkCompactCopy reads all of the copy before it can replace the only history of a session.
