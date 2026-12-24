@@ -685,6 +685,45 @@ func TestAppSDKArtifacts(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should keep operator credentials out of both App clients", func(t *testing.T) {
+		t.Parallel()
+		raw, err := os.ReadFile("../../openapi/compozy.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "app.json")
+		if err := writeSDKDocument(path, raw); err != nil {
+			t.Fatal(err)
+		}
+		app, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, doc := range [][]byte{raw, app} {
+			var api struct {
+				Components struct {
+					Schemas map[string]struct{ Properties map[string]json.RawMessage }
+				}
+			}
+			if err := json.Unmarshal(doc, &api); err != nil {
+				t.Fatal(err)
+			}
+			fields := api.Components.Schemas["DialogResponse"].Properties
+			if fields["accept"] == nil || (fields["username"] != nil) != (i == 0) || (fields["password"] != nil) != (i == 0) {
+				t.Fatalf("unexpected dialog schema in document %d", i)
+			}
+		}
+		for _, file := range sharedSDKClient(t).Files {
+			if _, body, ok := strings.Cut(string(file), "type DialogResponse struct {"); ok {
+				fields, _, _ := strings.Cut(body, "}")
+				if strings.Contains(fields, "Password") || strings.Contains(fields, "Username") {
+					t.Fatal("operator fields in Go client")
+				}
+				return
+			}
+		}
+		t.Fatal("missing dialog response")
+	})
 	t.Run("Should type check every Go example against the public client signatures", func(t *testing.T) {
 		t.Parallel()
 		generated := sharedSDKClient(t)

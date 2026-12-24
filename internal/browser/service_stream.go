@@ -425,11 +425,8 @@ func (msg streamInput) virtualKey() int {
 	if msg.WindowsKey > 0 && msg.WindowsKey <= 255 {
 		return msg.WindowsKey
 	}
-	if len(msg.Key) == 1 {
-		return int(strings.ToUpper(msg.Key)[0])
-	}
-	return map[string]int{"Tab": 9, "Enter": 13, "Escape": 27, "Backspace": 8, "Delete": 46,
-		"ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40}[msg.Key]
+	key, _ := lookupKey(msg.Key)
+	return key.virtual
 }
 
 type cursorPoint struct{ x, y float64 }

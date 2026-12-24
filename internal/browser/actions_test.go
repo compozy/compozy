@@ -11,6 +11,34 @@ import (
 
 func TestValidateActRequest(t *testing.T) {
 	t.Parallel()
+	t.Run("Should send complete key pairs and warn about unknown names", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name, code string
+			virtual    int
+		}{
+			{"Tab", "Tab", 9}, {"Escape", "Escape", 27}, {"ArrowDown", "ArrowDown", 40}, {"Backspace", "Backspace", 8}, {"Delete", "Delete", 46}, {"F5", "F5", 116}, {"F13", "F13", 124}, {"Shift", "ShiftLeft", 16}, {"a", "KeyA", 65}, {"Esc", "", 0},
+		} {
+			var events []string
+			requireOK(t, pressKey(ActRequest{Key: tc.name}, 0, func(method string, raw any) error {
+				p := raw.(map[string]any)
+				if method != cdpDispatchKeyEvent || p[fieldKey] != tc.name {
+					t.Fatal(p)
+				}
+				if tc.virtual > 0 && (p["windowsVirtualKeyCode"] != tc.virtual || p["code"] != tc.code) {
+					t.Fatal(p)
+				}
+				events = append(events, p[fieldType].(string))
+				return nil
+			}))
+			if len(events) != 2 || events[0] != cdpKeyDown || events[1] != cdpKeyUp || (streamInput{Key: tc.name}).virtualKey() != tc.virtual {
+				t.Fatal(tc.name, events)
+			}
+			if warning := keyWarning(tc.name); (tc.name == "Esc") != strings.Contains(warning, "Escape") {
+				t.Fatal(tc.name, warning)
+			}
+		}
+	})
 	t.Run("Should accept only the fields for the selected action", func(t *testing.T) {
 		t.Parallel()
 		zero, one, minZoom, maxZoom, over := 0.0, 1.0, 0.25, 5.0, 5.01

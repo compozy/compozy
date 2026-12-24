@@ -327,22 +327,6 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 	return t.actOnTarget(ctx, a, epoch, r, target)
 }
 
-func pressKey(r ActRequest, modifiers int, call func(string, any) error) error {
-	for _, kind := range []string{cdpKeyDown, cdpKeyUp} {
-		params := map[string]any{fieldType: kind, fieldKey: r.Key, fieldModifiers: modifiers}
-		if r.Key == "Enter" {
-			params["windowsVirtualKeyCode"] = 13
-			if kind == cdpKeyDown {
-				params[fieldText] = "\r"
-			}
-		}
-		if err := call(cdpDispatchKeyEvent, params); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 type actionTarget struct {
 	node      NodeRef
 	x, y      float64

@@ -841,6 +841,13 @@
           "human_action_required": {
             "type": "boolean"
           },
+          "leave": {
+            "enum": [
+              "continued",
+              "repeat_action"
+            ],
+            "type": "string"
+          },
           "ok": {
             "type": "boolean"
           },
@@ -12062,7 +12069,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "password": {
+            "type": "string"
+          },
           "prompt_text": {
+            "type": "string"
+          },
+          "username": {
             "type": "string"
           }
         },
@@ -115313,7 +115326,7 @@
                 }
               }
             },
-            "description": "Conflict. A stale prompt returns browser_stale_ref."
+            "description": "Conflict. A stale prompt returns browser_stale_ref. Operator input can cause browser_operator_typing."
           },
           "413": {
             "content": {

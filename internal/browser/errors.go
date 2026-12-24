@@ -10,6 +10,7 @@ type ErrorCode string
 const (
 	ErrorCodeTabNotReopenable           ErrorCode = "browser_tab_not_reopenable"
 	ErrorCodeDisabled                   ErrorCode = "browser_disabled"
+	ErrorCodeOperatorTyping             ErrorCode = "browser_operator_typing"
 	ErrorCodeOperatorOnly               ErrorCode = "browser_operator_only"
 	ErrorCodeTabNotFound                ErrorCode = "browser_tab_not_found"
 	ErrorCodeTabShownElsewhere          ErrorCode = "browser_tab_shown_elsewhere"
@@ -71,6 +72,7 @@ func HTTPStatus(code ErrorCode) int {
 		ErrorCodeTabShownElsewhere,
 		ErrorCodeProcessLimitReached,
 		ErrorCodeStaleRef,
+		ErrorCodeOperatorTyping,
 		ErrorCodeControlHuman,
 		ErrorCodeControlLost,
 		ErrorCodeControlAgentConflict,

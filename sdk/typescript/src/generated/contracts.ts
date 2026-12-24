@@ -1235,6 +1235,7 @@ export type ActionOutcome = string;
 export type ErrorCode = string;
 
 export interface BrowserActResult {
+  leave?: string;
   popup_tab_id?: string;
   outcome?: ActionOutcome;
   error_code?: ErrorCode;
