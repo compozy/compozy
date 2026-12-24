@@ -1080,9 +1080,21 @@ test.describe("Browser of a session", () => {
         const keyFile = testInfo.outputPath("site.key");
         const certFile = testInfo.outputPath("site.crt");
         await run("openssl", [
-          ...["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2"],
-          ...["-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"],
-          ...["-keyout", keyFile, "-out", certFile],
+          "req",
+          "-x509",
+          "-newkey",
+          "rsa:2048",
+          "-nodes",
+          "-days",
+          "2",
+          "-subj",
+          "/CN=127.0.0.1",
+          "-addext",
+          "subjectAltName=IP:127.0.0.1",
+          "-keyout",
+          keyFile,
+          "-out",
+          certFile,
         ]);
         const cert = await readFile(certFile, "utf8");
         const secure = await startBrowserTestSite({ key: await readFile(keyFile, "utf8"), cert });
