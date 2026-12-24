@@ -282,6 +282,7 @@ type tabNavigation struct {
 	attempt         *navigationAttempt
 	stopping        chan struct{}
 	document        uint64
+	committedID     uint64
 	retryURL        string
 	published       navigationState
 	documentRequest string

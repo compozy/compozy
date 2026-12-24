@@ -26,11 +26,21 @@ func (t *liveTab) streamStampLocked() (generation uint64, ready bool) {
 	return t.nav.document, t.nav.paint == nil
 }
 
+// A still holds the metrics lock that navigation needs. Wait for the
+// document commit and its paint, not for the remaining page resources.
+func (t *liveTab) canCaptureStill(navigation uint64) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return navigation == t.info.NavigationID && t.nav.paint == nil &&
+		(!t.info.Loading || t.nav.committedID == navigation && t.nav.document != 0)
+}
+
 func (t *liveTab) commitStreamLocked(p pageEvent) {
 	if previous := t.nav.paint; previous != nil && previous.cancel != nil {
 		previous.cancel()
 	}
 	t.nav.document++
+	t.nav.committedID = t.info.NavigationID
 	t.nav.awaitingStart = false
 	t.nav.paint = nil
 	if t.info.Runtime == RuntimeHeadless {

@@ -143,31 +143,36 @@ func (s *Stream) CaptureDelay(ctx context.Context) (time.Duration, bool, error) 
 	if !s.window.CanCapture(now) {
 		return 0, false, nil
 	}
+	still := tainted || native || s.tab.canCaptureStill(info.NavigationID)
 	s.viewer.mu.Lock()
 	defer s.viewer.mu.Unlock()
 	delay := s.captureDelay(now)
 	if s.latest.Load() != nil || native && !tainted {
 		return delay, true, nil
 	}
-	// A screenshot holds the metrics lock that navigation needs. Keep
-	// consuming cast frames during the load without scheduling a still.
-	if info.Loading && !native && !tainted {
+	if !still {
 		return 0, false, nil
 	}
 	if s.window.NeedsFrame() {
 		if tainted || generation == 0 {
 			return delay, true, nil
 		}
-		if s.recovery.IsZero() {
-			s.recovery = now.Add(250 * time.Millisecond)
-		}
-		return max(delay, s.recovery.Sub(now)), true, nil
+		return max(delay, s.recoveryDelay(now, generation)), true, nil
 	}
 	if s.needsStill && !tainted {
 		at, ok := s.window.IdleDeadline()
 		return max(delay, at.Sub(now)), ok, nil
 	}
 	return 0, false, nil
+}
+
+// A replacement document cannot inherit the previous recovery deadline.
+func (s *Stream) recoveryDelay(now time.Time, generation uint64) time.Duration {
+	if s.recovery.IsZero() || s.recoveryGen != generation {
+		s.recoveryGen = generation
+		s.recovery = now.Add(250 * time.Millisecond)
+	}
+	return s.recovery.Sub(now)
 }
 
 func (s *Stream) Next(ctx context.Context, now time.Time) ([]wire.Message, error) {

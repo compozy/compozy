@@ -1462,6 +1462,72 @@ func TestStreamDocumentPaint(t *testing.T) {
 			requireOK(t, s.validateFrame(kind, &streamInput{Revision: &revision, Generation: 3}))
 		}
 	})
+	t.Run("Should recover a static picture after first paint during a pending load", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			frame := testStreamJPEG(t)
+			encoded := []byte(`{"data":"` + base64.StdEncoding.EncodeToString(frame) + `"}`)
+			shots := 0
+			s := testInputStream(t, AttachOperate, mockPage{
+				PageDriver: &servicePage{},
+				call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+					if method == "Page.captureScreenshot" {
+						shots++
+						return json.Unmarshal(encoded, out)
+					}
+					return nil
+				},
+			})
+			tab := s.tab
+			tab.hub.viewers[s.viewer] = struct{}{}
+			s.window.SetPageInfo(true)
+			tab.info.Runtime = RuntimeHeadless
+			tab.info.NavigationID = 1
+			tab.nav.document, tab.nav.committedID, tab.nav.published.document = 1, 1, 1
+			defer func() { requireOK(t, s.setCasting(ctx, false)) }()
+			_, err := tab.beginNavigation(ctx)
+			requireOK(t, err)
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameLoading}, pageEvent{FrameID: "root"}))
+			if _, active, err := s.CaptureDelay(ctx); err != nil || active {
+				t.Fatalf("Still scheduled before commit: active=%t err=%v", active, err)
+			}
+			_, err = s.Next(ctx, time.Now())
+			requireOK(t, err)
+			if shots != 0 {
+				t.Fatal("A pending timer captured the source document.")
+			}
+			var commit pageEvent
+			commit.Frame.ID, commit.Frame.LoaderID, commit.Frame.URL = "root", "next", "https://example.org/"
+			requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+			requireOK(t, tab.deliverCast(ctx, CDPEvent{Method: headless.ScreencastFrameEvent,
+				Params: []byte(`{"sessionId":2,"data":"before","metadata":{"deviceWidth":1280,"deviceHeight":800}}`)}))
+			if _, active, err := s.CaptureDelay(ctx); err != nil || active || s.latest.Load() != nil {
+				t.Fatalf("Picture before paint: active=%t err=%v", active, err)
+			}
+			requireOK(
+				t,
+				tab.lifecycleEvent(
+					CDPEvent{Params: []byte(`{"frameId":"root","loaderId":"next","name":"firstPaint"}`)},
+				),
+			)
+			delay, active, err := s.CaptureDelay(ctx)
+			requireOK(t, err)
+			if !active || delay != 250*time.Millisecond {
+				t.Fatalf("Recovery delay = %v, active = %t", delay, active)
+			}
+			time.Sleep(delay)
+			messages, err := s.Next(ctx, time.Now())
+			requireOK(t, err)
+			if shots != 1 || !tab.snapshot().Loading || len(messages) == 0 || !messages[len(messages)-1].Binary {
+				t.Fatalf("Missing recovery picture during load: shots=%d messages=%d", shots, len(messages))
+			}
+			s.window.Ack(time.Now())
+			if _, active, err := s.CaptureDelay(ctx); err != nil || active {
+				t.Fatalf("Repeated recovery: active=%t err=%v", active, err)
+			}
+		})
+	})
 	t.Run("Should finish Back within a document without a stop event", func(t *testing.T) {
 		t.Parallel()
 		s := testInputStream(t, AttachOperate, &servicePage{})
