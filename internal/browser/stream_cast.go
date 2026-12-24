@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"errors"
+	"image/jpeg"
 	"math"
 	"sync"
 	"time"
@@ -16,7 +17,8 @@ import (
 type castFrame struct {
 	received             time.Time
 	data                 string
-	quality              int
+	quality, maxWidth    int
+	initial              bool
 	revision, generation uint64
 	scale                float64
 }
@@ -55,16 +57,20 @@ func (s *Stream) castOptions() headless.ScreencastOptions {
 	display := s.viewer.display
 	info := s.tab.snapshot()
 	state.mu.Unlock()
-	width, height := s.frameSize(display, &info, limits.width, false, &wire.FrameMeta{})
+	var meta wire.FrameMeta
+	width, height := s.frameSize(display, &info, limits.width, false, &meta)
 	if width == 0 {
 		vp := info.pageViewport()
 		width, height = vp.Width, vp.Height
 	}
-	return headless.ScreencastOptions{
-		MaxWidth:  width,
-		MaxHeight: height,
-		Quality:   min(DefaultStreamQuality, limits.jpegQuality()),
+	quality := min(DefaultStreamQuality, limits.jpegQuality())
+	if width > 0 && s.window.Backlogged(time.Now()) {
+		motion := meta.MotionWidth
+		height = (height*motion + width - 1) / width
+		width = motion
+		quality = min(quality, jpeg.DefaultQuality)
 	}
+	return headless.ScreencastOptions{MaxWidth: width, MaxHeight: height, Quality: quality}
 }
 
 func (c *tabCast) target() headless.ScreencastOptions {
@@ -130,8 +136,12 @@ func (t *liveTab) restartCastLocked(next headless.ScreencastOptions) error {
 		c.cancel = nil
 		c.minimum = max(c.minimum, c.session) + 1
 		c.pending = nil
-		for stream := range c.subscribers {
+		for stream, demand := range c.subscribers {
+			stream.pictureMu.Lock()
 			stream.latest.Store(nil)
+			restore := demand.MaxWidth > c.options.MaxWidth || demand.Quality > c.options.Quality
+			stream.window.CastRestart(time.Now(), restore)
+			stream.pictureMu.Unlock()
 		}
 		if err := headless.StopScreencast(t.media.life, t.driver); err != nil {
 			t.hub.failCast(t.media.life)
@@ -201,6 +211,7 @@ func (t *liveTab) deliverCast(ctx context.Context, e CDPEvent) error {
 	if pic.Session < c.minimum || pic.Session < c.session {
 		return nil
 	}
+	initial := c.lastAck.IsZero() && c.minimum > 1
 	c.session = pic.Session
 	info := t.snapshot()
 	vp := info.pageViewport()
@@ -213,6 +224,8 @@ func (t *liveTab) deliverCast(ctx context.Context, e CDPEvent) error {
 			received:   received,
 			data:       pic.Data,
 			quality:    c.options.Quality,
+			maxWidth:   c.options.MaxWidth,
+			initial:    initial,
 			revision:   rev,
 			generation: gen,
 			scale:      info.Scale,
@@ -229,7 +242,7 @@ func (t *liveTab) deliverCast(ctx context.Context, e CDPEvent) error {
 	c.readers.RLock()
 	defer c.readers.RUnlock()
 	for s := range c.subscribers {
-		s.window.CastAck(time.Now())
+		s.window.CastAck(time.Now(), initial)
 	}
 	c.pending = nil
 	return nil
@@ -300,7 +313,9 @@ func (c *tabCast) publish(frame *castFrame) {
 	for stream := range c.subscribers {
 		if !stream.window.Paused() {
 			stream.pictureMu.Lock()
-			stream.window.Picture(frame.received)
+			if !frame.initial {
+				stream.window.Picture(frame.received)
+			}
 			if stream.latest.Swap(frame) != nil {
 				stream.metrics.dropped.Add(1)
 			}

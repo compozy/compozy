@@ -453,7 +453,7 @@ func TestViewport(t *testing.T) {
 						data:    base64.StdEncoding.EncodeToString(buf.Bytes()),
 						quality: DefaultStreamQuality,
 					}
-					got, err := s.castJPEG(info, frame, width, height, DefaultStreamQuality)
+					got, err := s.castJPEG(info, frame, width, height, DefaultStreamQuality, 0)
 					requireOK(t, err)
 					if !bytes.Equal(got, buf.Bytes()) {
 						t.Fatalf("The JPEG changed for %+v at zoom %v.", d, zoom)

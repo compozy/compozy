@@ -317,7 +317,8 @@ func (w *FrameWindow) StillAt() (time.Time, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	// An ACK wakes the writer if the deadline expires without credit.
-	return w.stillAt, w.crisp != nil && w.link.idle() && w.credit(time.Now())
+	// A reduced cast has no local full frame. Wake the writer to restore the cast instead.
+	return w.stillAt, (w.crisp != nil || !w.link.late.IsZero()) && w.link.idle() && w.credit(time.Now())
 }
 
 // Next returns pending text messages followed by an optional empty binary
@@ -394,13 +395,21 @@ func (w *FrameWindow) appendProbe(out []Message, now time.Time) []Message {
 	return append(out, Message{Binary: true, Data: []byte{}})
 }
 
+// MotionWidth resolves the size against the full viewer target, before Chromium can shrink it.
+func MotionWidth(full, densityOne int) int {
+	if densityOne == 0 || densityOne*4 > full*3 {
+		return max(1, int(float64(full)*spec.Limits.Scale))
+	}
+	return densityOne
+}
+
 func motionJPEG(data []byte, quality, width int) ([]byte, error) {
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, ErrInvalidFrame
 	}
-	if width == 0 || width*4 > cfg.Width*3 {
-		width = max(1, int(float64(cfg.Width)*spec.Limits.Scale))
+	if width == 0 {
+		width = MotionWidth(cfg.Width, 0)
 	}
 	if width >= cfg.Width {
 		return data, nil
