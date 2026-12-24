@@ -52,20 +52,66 @@ func (s *clearProfileStub) ProfileClear(
 
 func TestBrowserHandlers(t *testing.T) {
 	t.Parallel()
-	t.Run("Should return the covered target and explicit flags through the shared HTTP and UDS handler", func(t *testing.T) {
+
+	t.Run("Should keep the input lease flags on HTTP and UDS conflicts", func(t *testing.T) {
 		t.Parallel()
-		w := httptest.NewRecorder()
-		c, _ := gin.CreateTestContext(w)
-		cover := &browser.TargetCover{Ref: "2:5", Role: "dialog", Name: "Preferences"}
-		browserError(c, &browser.Error{Code: browser.ErrorCodeStaleRef, Phase: "execute", Cause: "target_covered", Cover: cover, Retryable: new(true), EffectMayHaveCommitted: new(false)})
-		var e browser.Error
-		if err := json.Unmarshal(w.Body.Bytes(), &e); err != nil {
-			t.Fatal(err)
-		}
-		if w.Code != 409 || e.Code != browser.ErrorCodeStaleRef || e.Phase != "execute" || e.Cause != "target_covered" || e.Cover == nil || *e.Cover != *cover || e.Retryable == nil || !*e.Retryable || e.EffectMayHaveCommitted == nil || *e.EffectMayHaveCommitted {
-			t.Fatal(e)
+		for _, effect := range []bool{false, true} {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			browserError(
+				c,
+				&browser.Error{
+					Code:                   browser.ErrorCodeOperatorTyping,
+					Retryable:              new(!effect),
+					EffectMayHaveCommitted: &effect,
+				},
+			)
+			var got browser.Error
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != 409 || got.Code != browser.ErrorCodeOperatorTyping || got.Retryable == nil ||
+				*got.Retryable == effect ||
+				got.EffectMayHaveCommitted == nil ||
+				*got.EffectMayHaveCommitted != effect {
+				t.Fatal(got)
+			}
 		}
 	})
+	t.Run(
+		"Should return the covered target and explicit flags through the shared HTTP and UDS handler",
+		func(t *testing.T) {
+			t.Parallel()
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			cover := &browser.TargetCover{Ref: "2:5", Role: "dialog", Name: "Preferences"}
+			browserError(
+				c,
+				&browser.Error{
+					Code:                   browser.ErrorCodeStaleRef,
+					Phase:                  "execute",
+					Cause:                  "target_covered",
+					Cover:                  cover,
+					Retryable:              new(true),
+					EffectMayHaveCommitted: new(false),
+				},
+			)
+			var e browser.Error
+			if err := json.Unmarshal(w.Body.Bytes(), &e); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != 409 || e.Code != browser.ErrorCodeStaleRef || e.Phase != "execute" ||
+				e.Cause != "target_covered" ||
+				e.Cover == nil ||
+				*e.Cover != *cover ||
+				e.Retryable == nil ||
+				!*e.Retryable ||
+				e.EffectMayHaveCommitted == nil ||
+				*e.EffectMayHaveCommitted {
+				t.Fatal(e)
+			}
+		},
+	)
 	t.Run("Should preview profile data on GET and clear it only on POST", func(t *testing.T) {
 		t.Parallel()
 		h := NewBaseHandlers(&BaseHandlerConfig{TransportName: "httpapi"})

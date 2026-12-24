@@ -334,8 +334,156 @@ func (d *browserProfileDesktop) Open(context.Context, browser.DesktopTab) (brows
 	return browserProfileGuest{}, nil
 }
 
+type guardTransport struct{ frames chan desktoprelay.Envelope }
+
+func (s guardTransport) Close() error { return nil }
+func (s guardTransport) Send(ctx context.Context, line []byte) error {
+	var frame desktoprelay.Envelope
+	if err := json.Unmarshal(line, &frame); err != nil {
+		return err
+	}
+	select {
+	case s.frames <- frame:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func TestBrowserDesktopTransport(t *testing.T) {
 	t.Parallel()
+	t.Run("Should isolate tab guards and check protected ports before hook admission", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			socket := guardTransport{frames: make(chan desktoprelay.Envelope, 64)}
+			started := make(chan string, 64)
+			unblock := make(chan struct{})
+			var stopped atomic.Int32
+			check := browser.NavGuard{Origins: []string{"http://localhost:7777"}}
+			cb := desktoprelay.Callbacks{
+				Preflight: func(work context.Context, e desktoprelay.Envelope) error {
+					if e.RequestID == "late" {
+						return context.DeadlineExceeded
+					}
+					return check.Check(work, browser.NavigationRequest{URL: e.URL}, nil)
+				},
+				Guard: func(work context.Context, e desktoprelay.Envelope) error {
+					if e.RequestID == "fast" {
+						return nil
+					}
+					started <- e.TabID
+					select {
+					case <-work.Done():
+						stopped.Add(1)
+						return work.Err()
+					case <-unblock:
+						return nil
+					}
+				},
+			}
+			hub := new(desktoprelay.Hub)
+			r, err := hub.Connect(ctx, "profile", "client", false, socket, cb, desktoprelay.Policy{Version: 1}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := r.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			<-socket.frames
+			send := func(e desktoprelay.Envelope) {
+				t.Helper()
+				data, err := json.Marshal(e)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := r.Handle(ctx, data); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i, tab := range []string{"a", "b", "c", "d", "e"} {
+				if err := r.Register(
+					desktoprelay.TabBinding{TabID: tab, Partition: "jar", ProductWCID: 1, DriverGen: 1},
+				); err != nil {
+					t.Fatal(err)
+				}
+				send(desktoprelay.Envelope{Type: "authorize_tab_req", TabID: tab, ProductWCID: 1})
+				grant := <-socket.frames
+				grant.Type, grant.GuestWCID = "attached", int64(i+10)
+				send(grant)
+			}
+			guard := func(tab, id, url string) {
+				send(
+					desktoprelay.Envelope{
+						Type:          "nav_guard_req",
+						TabID:         tab,
+						DriverGen:     1,
+						RequestID:     id,
+						PolicyVersion: 1,
+						URL:           url,
+					},
+				)
+			}
+			const safe = "https://example.org"
+			for i := range 9 {
+				guard("a", fmt.Sprint(i), safe)
+			}
+			guard("b", "fast", safe)
+			if f := <-socket.frames; f.RequestID != "fast" || f.Allow == nil || !*f.Allow {
+				t.Fatal(f)
+			}
+			for _, id := range []string{"blocked", "late"} {
+				guard("a", id, "blob:http://localhost:7777/test")
+				if f := <-socket.frames; f.RequestID != id || f.Allow == nil || *f.Allow {
+					t.Fatal(f)
+				}
+			}
+			d, err := r.Driver("a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- d.Call(ctx, "", 0, "Page.getFrameTree", nil, nil) }()
+			call := <-socket.frames
+			call.Type = "cdp_reply"
+			send(call)
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			for _, tab := range []string{"b", "c", "d", "e"} {
+				for i := range 8 {
+					guard(tab, tab+fmt.Sprint(i), safe)
+				}
+			}
+			synctest.Wait()
+			if len(started) != 32 {
+				t.Fatalf("Active hooks = %d", len(started))
+			}
+			counts := map[string]int{}
+			for range 32 {
+				counts[<-started]++
+			}
+			if counts["a"] != 8 || counts["e"] != 0 {
+				t.Fatal(counts)
+			}
+			if err := r.SetPolicy(ctx, desktoprelay.Policy{Version: 2}); err != nil {
+				t.Fatal(err)
+			}
+			<-socket.frames
+			unblock <- struct{}{}
+			if f := <-socket.frames; f.Allow == nil || *f.Allow || f.PolicyVersion != 2 {
+				t.Fatal(f)
+			}
+			if err := r.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if stopped.Load() != 31 {
+				t.Fatalf("Cancelled hooks = %d", stopped.Load())
+			}
+		})
+	})
 	t.Run("Should keep agent opens out of the connected desktop profile", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -537,6 +685,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		var revision atomic.Int64
 		revision.Store(1)
 		cfg := browser.DesktopConnection{
+			Capabilities: []string{desktoprelay.CapabilityHookWorkspaces},
 			Policy: func(profile, workspace string) (int64, browser.NavigationHook) {
 				version := revision.Load()
 				if profile == "alpha" && workspace == "team" {
@@ -568,6 +717,9 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			return e
 		}
 		initial := next("nav_guard_policy")
+		if initial.HookWorkspaces == nil || len(initial.HookWorkspaces) != 0 {
+			t.Fatal(initial.HookWorkspaces)
+		}
 		if p := next("pending_partition_purges"); len(p.Purges) != 1 || p.Purges[0].ID != "p1" {
 			t.Fatal("The relay sent a foreign purge.")
 		}
@@ -602,6 +754,9 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		result := make(chan opened, 1)
 		workers.Go(func() { driver, err := desktop.Open(ctx, tab); result <- opened{driver, err} })
 		strict := next("nav_guard_policy")
+		if !slices.Equal(strict.HookWorkspaces, []string{"team"}) {
+			t.Fatal(strict.HookWorkspaces)
+		}
 		if strict.Required == nil || !*strict.Required || strict.TimeoutMS != 8000 ||
 			strict.PolicyVersion <= initial.PolicyVersion {
 			t.Fatal("The relay did not apply the workspace policy before attachment.")
@@ -617,6 +772,9 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			t.Fatal(err)
 		}
 		grant := next("authorize_tab_res")
+		if grant.WorkspaceID != tab.WorkspaceID {
+			t.Fatal(grant.WorkspaceID)
+		}
 		if grant.AttachNonce == "" || grant.Partition != tab.Partition || grant.DriverGen != open.DriverGen {
 			t.Fatal("The relay returned an invalid grant.")
 		}
@@ -755,6 +913,9 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		updated := make(chan error, 1)
 		workers.Go(func() { updated <- desktop.RefreshPolicy(ctx) })
 		relaxed := next("nav_guard_policy")
+		if !slices.Equal(relaxed.HookWorkspaces, []string{"team"}) {
+			t.Fatal(relaxed.HookWorkspaces)
+		}
 		if err := <-updated; err != nil {
 			t.Fatal(err)
 		}

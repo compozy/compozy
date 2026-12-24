@@ -54,19 +54,24 @@ type Purge struct {
 }
 
 type Policy struct {
-	Version uint64
-	Hooks   []browser.NavigationHook
+	HookWorkspaces []string
+	Version        uint64
+	Hooks          []browser.NavigationHook
 }
 
 // Notify enqueues human input and visibility notifications. It must not wait
 // for a driver reply on the relay's reader. Ack persists a successful purge.
 type Callbacks struct {
-	Notify func(Envelope)
-	Guard  func(context.Context, Envelope) error
-	Ack    func(context.Context, Purge) error
+	Capabilities []string
+	Workspace    func(string, uint64) string
+	Preflight    func(context.Context, Envelope) error
+	Notify       func(Envelope)
+	Guard        func(context.Context, Envelope) error
+	Ack          func(context.Context, Purge) error
 }
 
 type Relay struct {
+	guards                  *guardQueue
 	mu                      sync.Mutex
 	hub                     *Hub
 	profile, client         string
@@ -79,7 +84,7 @@ type Relay struct {
 	purgeMu                 sync.Mutex
 	completed               map[string]struct{}
 	retries                 map[string]context.CancelFunc
-	retryWG                 sync.WaitGroup
+	workers                 sync.WaitGroup
 	retryDelay, sendTimeout time.Duration
 	bindings                map[pageKey]authorization
 	drivers                 map[pageKey]*Driver
@@ -142,7 +147,7 @@ func (h *Hub) Connect(
 	h.mu.Unlock()
 	if closeOld {
 		err := old.closeTransport()
-		old.retryWG.Wait()
+		old.workers.Wait()
 		if err != nil {
 			return nil, errors.Join(err, r.Close())
 		}
@@ -163,6 +168,9 @@ func (r *Relay) invalidate() bool {
 		return false
 	}
 	r.closed = true
+	if r.guards != nil {
+		r.guards.cancel()
+	}
 	for _, d := range r.drivers {
 		d.invalidateLocked()
 	}
@@ -176,7 +184,7 @@ func (r *Relay) invalidate() bool {
 
 func (r *Relay) Close() error {
 	err := r.disconnect()
-	r.retryWG.Wait()
+	r.workers.Wait()
 	return err
 }
 
@@ -269,7 +277,12 @@ func (r *Relay) authorize(e Envelope) (Envelope, error) {
 	a.nonce = hex.EncodeToString(token[:])
 	a.expires = time.Now().Add(30 * time.Second)
 	r.bindings[b.key()] = a
+	workspace := ""
+	if r.supports(CapabilityHookWorkspaces) && r.callbacks.Workspace != nil {
+		workspace = r.callbacks.Workspace(b.TabID, b.DriverGen)
+	}
 	return Envelope{
+		WorkspaceID: workspace,
 		Type:        "authorize_tab_res",
 		RequestID:   e.RequestID,
 		TabID:       b.TabID,
@@ -402,7 +415,7 @@ func (r *Relay) retryLocked(ctx context.Context, p Purge) {
 	// The relay owns this retry beyond the lifetime of the incoming frame.
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	r.retries[p.ID] = cancel
-	r.retryWG.Go(func() {
+	r.workers.Go(func() {
 		defer cancel()
 		timer := time.NewTimer(r.retryDelay)
 		defer timer.Stop()

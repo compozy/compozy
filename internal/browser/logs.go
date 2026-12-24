@@ -86,7 +86,8 @@ func (l *LogBuffers) duplicate(e LogEntry) bool {
 		if prev.Seq <= l.documentStart || e.Timestamp.Sub(prev.Timestamp) >= time.Second {
 			break
 		}
-		if prev.Level == eventError && prev.Text == e.Text && prev.URL == e.URL && prev.Line == e.Line && prev.Column == e.Column {
+		if prev.Level == eventError && prev.Text == e.Text && prev.URL == e.URL && prev.Line == e.Line &&
+			prev.Column == e.Column {
 			return true
 		}
 	}

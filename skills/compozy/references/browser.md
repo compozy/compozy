@@ -147,3 +147,11 @@ Read `stream` with `compozy__browser_get`, `browser/get` or `compozy browser get
 Only a streamed tab with visible viewers returns this field. Lists omit it.
 `viewers` counts visible viewers. Other fields describe the viewer with the highest send rate.
 `fps` measures sends over five seconds. `input_p95_ms` ends at the Chromium response. Neither measures client paint.
+
+## Native input and dialogs
+
+A native action waits for a two-second pause in operator input outside the page.
+For `browser_operator_typing`, retry only if `retryable` is true. Inspect the page after any possible effect.
+Ask the operator to answer HTTP sign-in requests. Never request credentials in chat.
+After **Leave**, wait for navigation if `leave` is `continued`. For `repeat_action`, repeat the original gesture within 30 seconds.
+A protected port always requires a daemon decision. A workspace navigation hook also requires a decision for each resource.

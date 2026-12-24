@@ -178,7 +178,19 @@ Exceções sem tratamento, promessas rejeitadas e erros do navegador disparam `c
 O log do console inclui a origem e a posição disponível no script. A pilha contém até dez frames e 2 KiB.
 O navegador agrupa erros repetidos no mesmo documento por um segundo. Falhas de recursos ficam no log de rede.
 
+## Envie comandos a uma página nativa
+
+Quando você digita em outra parte do app, o Browser espera uma pausa de dois segundos.
+Se `browser_operator_typing` indicar `effect_may_have_committed: false`, tente novamente após a pausa.
+Se o valor for `true`, inspecione a página antes de repetir a ação.
+O limite de cinco segundos também pode interromper a ação com `browser_timeout`.
+
 ## Lide com uma caixa de diálogo ou um pop-up
+
+Somente o operador pode responder a uma solicitação de autenticação HTTP.
+Envie `dialog.username` e `dialog.password` com `dialog_id` e `document_gen` atuais por HTTP ou UDS.
+Após **Sair**, `leave: "continued"` indica que a navegação continua.
+Para `leave: "repeat_action"`, repita o gesto original em até 30 segundos. Não reconstrua o envio do formulário pela URL.
 
 Confira `ActResult.human_action_required` após cada chamada de `compozy__browser_act`, mesmo quando `ok` for verdadeiro.
 Se a flag for verdadeira, pare de enviar comandos e peça ao operador que resolva a caixa de diálogo ou o pop-up.

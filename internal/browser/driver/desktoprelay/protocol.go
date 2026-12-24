@@ -114,6 +114,8 @@ func (r *Relay) send(ctx context.Context, e Envelope) error {
 	return nil
 }
 
+func (r *Relay) supports(name string) bool { return slices.Contains(r.callbacks.Capabilities, name) }
+
 func (r *Relay) SetPolicy(ctx context.Context, p Policy) error {
 	r.mu.Lock()
 	if p.Version <= r.policy.Version || r.closed {
@@ -121,6 +123,11 @@ func (r *Relay) SetPolicy(ctx context.Context, p Policy) error {
 		return denied()
 	}
 	p.Hooks = slices.Clone(p.Hooks)
+	if r.supports(CapabilityHookWorkspaces) {
+		p.HookWorkspaces = slices.Clone(p.HookWorkspaces)
+	} else {
+		p.HookWorkspaces = nil
+	}
 	r.policy = p
 	r.mu.Unlock()
 	required := false
@@ -130,40 +137,11 @@ func (r *Relay) SetPolicy(ctx context.Context, p Policy) error {
 	return r.send(
 		ctx,
 		Envelope{
-			Type:          "nav_guard_policy",
-			PolicyVersion: p.Version,
-			Required:      &required,
-			TimeoutMS:     browser.HookChainDeadline(p.Hooks).Milliseconds(),
-		},
-	)
-}
-
-func (r *Relay) guard(ctx context.Context, e Envelope) error {
-	r.mu.Lock()
-	p := r.policy
-	r.mu.Unlock()
-	guardCtx, cancel := context.WithTimeout(ctx, browser.HookChainDeadline(p.Hooks))
-	defer cancel()
-	allow := false
-	if e.PolicyVersion == p.Version && r.callbacks.Guard != nil {
-		err := r.callbacks.Guard(guardCtx, e)
-		allow = err == nil
-		if errors.Is(err, context.DeadlineExceeded) || err == nil && guardCtx.Err() != nil {
-			allow = !slices.ContainsFunc(p.Hooks, func(h browser.NavigationHook) bool { return h.Required })
-		}
-	}
-	r.mu.Lock()
-	allow = allow && r.policy.Version == p.Version
-	r.mu.Unlock()
-	return r.send(
-		ctx,
-		Envelope{
-			Type:          "nav_guard_res",
-			TabID:         e.TabID,
-			DriverGen:     e.DriverGen,
-			RequestID:     e.RequestID,
-			PolicyVersion: p.Version,
-			Allow:         &allow,
+			Type:           "nav_guard_policy",
+			HookWorkspaces: p.HookWorkspaces,
+			PolicyVersion:  p.Version,
+			Required:       &required,
+			TimeoutMS:      browser.HookChainDeadline(p.Hooks).Milliseconds(),
 		},
 	)
 }
@@ -203,9 +181,24 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 		return nil
 	case "purge_ack":
 		return r.ack(ctx, e)
-	case "nav_guard_req", envelopeHumanInput, "detached", envelopeCDPReply, envelopeCDPEvent, "devtools",
-		envelopeFenceDrained, "shown", "load_failed", "viewer_size",
-		"input_activity", "dependent_window", "audible", "gesture", "page_open":
+	case InputLeaseResponse,
+		InputLeaseLost,
+		HTTPAuthRequest,
+		"nav_guard_req",
+		envelopeHumanInput,
+		"detached",
+		envelopeCDPReply,
+		envelopeCDPEvent,
+		"devtools",
+		envelopeFenceDrained,
+		"shown",
+		"load_failed",
+		"viewer_size",
+		"input_activity",
+		"dependent_window",
+		"audible",
+		"gesture",
+		"page_open":
 		return r.handleGuest(ctx, e)
 	default:
 		return reject(browser.ErrorCodeInvalidRequest)
@@ -236,9 +229,17 @@ func (r *Relay) handleGuest(ctx context.Context, e Envelope) error {
 	}
 	e.DriverGen = d.generation
 	switch e.Type {
+	case InputLeaseResponse, InputLeaseLost:
+		defer r.mu.Unlock()
+		if !r.supports(CapabilityInputLease) {
+			return denied()
+		}
+		return d.leaseReplyLocked(e)
+	case HTTPAuthRequest:
+		return d.receiveAuthLocked(ctx, e)
 	case "nav_guard_req":
-		r.mu.Unlock()
-		return r.guard(ctx, e)
+		defer r.mu.Unlock()
+		return r.enqueueGuardLocked(ctx, e)
 	case envelopeHumanInput:
 		// A late physical press must not advance the agent's epoch or cancel its commands.
 		if d.agentActive {

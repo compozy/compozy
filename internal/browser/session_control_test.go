@@ -26,10 +26,50 @@ func (d fenceDriver) FenceTakeover(ctx context.Context, epoch uint64) error {
 	return nil
 }
 
+type waitingLeasePage struct {
+	*servicePage
+	waiting chan struct{}
+}
+
+func (p *waitingLeasePage) WithInputLease(ctx context.Context, _ uint64, _ func(context.Context) error) error {
+	close(p.waiting)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
 func TestSessionControl(t *testing.T) {
 	t.Parallel()
 	agent := Actor{Kind: ActorAgent, ID: "a", RunID: "r", RunGeneration: 1}
 	human := Actor{Kind: ActorHuman, ID: "h"}
+	t.Run("Should transfer control during a lease wait before target resolution", func(t *testing.T) {
+		t.Parallel()
+		for _, action := range []string{actionClick, actionDoubleClick, actionHover, actionDrag, actionPress, actionType, actionFill, actionSelect, actionScroll} {
+			t.Run(action, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					ctx := t.Context()
+					driver := &waitingLeasePage{servicePage: new(servicePage), waiting: make(chan struct{})}
+					c := NewSessionControl(driver)
+					defer c.Close()
+					tab := &liveTab{driver: driver, control: c}
+					finished := make(chan error, 1)
+					go func() {
+						finished <- c.Mutate(ctx, agent, func(work context.Context, epoch uint64) error {
+							return tab.actWithLease(work, agent, epoch, ActRequest{Action: action, Selector: "input"})
+						})
+					}()
+					<-driver.waiting
+					start := time.Now()
+					requireOK(t, c.Take(ctx, human))
+					requireCode(t, <-finished, ErrorCodeControlLost)
+					if state := c.Observe(); state.Owner != human.OwnerKey() || state.Draining ||
+						time.Since(start) > DrainTimeout ||
+						len(driver.recordedMethods()) != 0 {
+						t.Fatal(state)
+					}
+				})
+			})
+		}
+	})
 	t.Run("Should expire a paused desktop viewer after its last current input", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

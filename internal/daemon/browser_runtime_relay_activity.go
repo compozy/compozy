@@ -126,6 +126,16 @@ func (p *browserDesktopPage) Supports(capability string) bool {
 	return slices.Contains(p.session.cfg.Capabilities, capability)
 }
 
+func (p *browserDesktopPage) WithInputLease(ctx context.Context, epoch uint64, run func(context.Context) error) error {
+	if !p.Supports(desktoprelay.CapabilityInputLease) {
+		return run(ctx)
+	}
+	if _, err := p.binding.syncWriter(ctx, p.Driver); err != nil {
+		return err
+	}
+	return p.Driver.WithInputLease(ctx, epoch, run)
+}
+
 func (p *browserDesktopPage) SetMuted(ctx context.Context, muted bool) error {
 	if !p.Supports("audio_state") {
 		return &browser.Error{
