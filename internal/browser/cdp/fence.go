@@ -8,6 +8,8 @@ import (
 	"time"
 )
 
+const pageNavigate = "Page.navigate"
+
 // ErrOpenPublished ends only the wait for the first page. The tab now
 // observes the load through page events and can accept Stop or a takeover.
 var ErrOpenPublished = errors.New("the browser tab owns the first navigation")
@@ -100,7 +102,7 @@ func (c *Client) navigationSignInLocked(e Event) {
 	}
 	var navigation *request
 	for _, r := range c.pending {
-		if r.session == e.SessionID && r.method == "Page.navigate" && r.mutation &&
+		if r.session == e.SessionID && r.method == pageNavigate && r.mutation &&
 			(navigation == nil || r.id > navigation.id) {
 			navigation = r
 		}
@@ -157,7 +159,7 @@ func (c *Client) cancelRequest(r *request) {
 		return
 	}
 	cause := context.Cause(r.ctx)
-	if r.method == "Page.navigate" && errors.Is(cause, ErrOpenPublished) {
+	if r.method == pageNavigate && errors.Is(cause, ErrOpenPublished) {
 		c.retireMutationLocked(r)
 		return
 	}
@@ -236,7 +238,7 @@ func isMutation(method string) bool {
 	switch method {
 	case "Runtime.evaluate", "Runtime.callFunctionOn",
 		"DOM.focus", "DOM.scrollIntoViewIfNeeded", "DOM.setFileInputFiles",
-		"Page.navigate", "Page.navigateToHistoryEntry", "Page.reload",
+		pageNavigate, "Page.navigateToHistoryEntry", "Page.reload",
 		answerDialog, "Page.setWebLifecycleState",
 		"Emulation.setEmulatedMedia":
 		return true
