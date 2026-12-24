@@ -1,0 +1,105 @@
+import { useLocale } from "@compozy/i18n/react";
+import { useSelector } from "@xstate/store-react";
+import { useEffect } from "react";
+
+import { usePanelBlockHost } from "../../../hooks/use-panel-block-host";
+import { usePanelBoundSession } from "../../../hooks/use-panel-bound-session";
+import { useSessionTrace } from "../../../hooks/use-session-trace";
+import { activityPeople } from "../../../lib/team-run/activity-people";
+import {
+  callCount,
+  laneWithoutTrace,
+  toLaneTrace,
+  wantedLanes,
+} from "../../../lib/team-run/activity-trace";
+import type { TeamRun } from "../../../lib/team-run/types";
+import { CALL_STEP, type TeamActivityStore } from "../../../stores/team-activity-store";
+import type { SessionPayload } from "@/systems/session/types";
+
+interface LaneReaderProps {
+  store: TeamActivityStore;
+  lane: string;
+  since: string | undefined;
+  /** The calls of the lane show now. A hidden lane keeps its calls and does not read. */
+  visible: boolean;
+}
+
+/** Reads the newest calls, then older pages until the lane has the calls that it asks for. */
+function LaneTraceReader({
+  session,
+  store,
+  lane,
+  since,
+  visible,
+}: LaneReaderProps & { session: SessionPayload }) {
+  const locale = useLocale();
+  const target = useSelector(store, ({ context }) => context.callTargets[lane] ?? CALL_STEP);
+  const read = useSessionTrace(session, { since, visible });
+  const { trace, unavailable, error, hasOlder, loadingOlder, loadOlder } = read;
+  const wantsOlder = visible && hasOlder && !error && callCount(trace) < target;
+
+  useEffect(() => {
+    if (wantsOlder && !loadingOlder) loadOlder();
+  }, [wantsOlder, loadingOlder, loadOlder]);
+
+  useEffect(() => {
+    store.trigger.traceArrived({
+      lane,
+      trace: toLaneTrace(
+        { trace, unavailable, error, hasOlder, loadingOlder: loadingOlder || wantsOlder },
+        locale
+      ),
+    });
+  }, [store, lane, trace, unavailable, error, hasOlder, loadingOlder, wantsOlder, locale]);
+  return null;
+}
+
+/** Opens the session of a lane. A session that the reader cannot open has no calls. */
+function LaneReader({ sessionId, ...reader }: LaneReaderProps & { sessionId: string }) {
+  const { workspaceId } = usePanelBlockHost();
+  const bound = usePanelBoundSession(sessionId, workspaceId);
+  const { kind } = bound;
+  const { store, lane } = reader;
+  useEffect(() => {
+    if (kind === "live") return;
+    store.trigger.traceArrived({
+      lane,
+      trace: laneWithoutTrace(kind === "loading" ? "loading" : "unavailable"),
+    });
+  }, [store, lane, kind]);
+  return bound.kind === "live" ? <LaneTraceReader {...reader} session={bound.session} /> : null;
+}
+
+type ReaderContext = ReturnType<TeamActivityStore["getSnapshot"]>["context"];
+
+const READER_KEYS = ["held", "view", "filter", "shownLanes", "turn", "traces"] as const;
+
+/** A move of the clock changes no reader. */
+function sameReaders(before: ReaderContext | undefined, next: ReaderContext): boolean {
+  return before !== undefined && READER_KEYS.every(key => before[key] === next[key]);
+}
+
+export interface TraceReadersProps {
+  run: TeamRun;
+  store: TeamActivityStore;
+}
+
+/** One reader for each lane that showed its calls. It draws nothing. */
+export function TraceReaders({ run, store }: TraceReadersProps) {
+  const context = useSelector(store, snapshot => snapshot.context, sameReaders);
+  const people = activityPeople(run, context.held.lanes);
+  const wanted = wantedLanes({ ...context, people, spans: context.held.spans });
+  const since = run.startedAt === undefined ? undefined : new Date(run.startedAt).toISOString();
+  return people.map(({ id, sessionId }) =>
+    sessionId && (wanted.has(id) || context.traces[id]) ? (
+      <LaneReader
+        key={`${id} ${sessionId}`}
+        lane={id}
+        sessionId={sessionId}
+        since={since}
+        store={store}
+        visible={wanted.has(id)}
+      />
+    ) : null
+  );
+}

@@ -1,10 +1,20 @@
 /** The turns of the tab with their tool calls, in the shape of the trace charts. */
-import type { TraceCall, TraceRow, TraceTurn, TraceTurnKind, TraceTurnState } from "@compozy/ui";
+import type {
+  TraceCall,
+  TraceFilter,
+  TraceRow,
+  TraceTurn,
+  TraceTurnKind,
+  TraceTurnState,
+} from "@compozy/ui";
+import type { Locale } from "@compozy/i18n";
 import type { ReactNode } from "react";
 
+import type { SessionTrace } from "../session-trace";
 import type { ActivityMoment } from "./activity-moment";
 import type { ActivityPerson } from "./activity-people";
-import type { TeamSpan, TeamSpanKind } from "./types";
+import { traceCalls } from "./trace-calls";
+import type { TeamActivityView, TeamSpan, TeamSpanKind } from "./types";
 
 /** The calls of one lane. The trace of its session gives them. */
 export interface LaneTrace {
@@ -20,6 +30,69 @@ export interface LaneTrace {
 }
 
 export type LaneTraces = Readonly<Record<string, LaneTrace>>;
+
+const NO_CALLS: LaneTrace["calls"] = new Map();
+
+/** What the panel knows about a session before it has its trace. */
+export function laneWithoutTrace(status: Exclude<LaneTrace["status"], "ready">): LaneTrace {
+  return { status, calls: NO_CALLS, hasOlder: false, loadingOlder: false };
+}
+
+export interface LaneTraceRead {
+  trace: SessionTrace | undefined;
+  unavailable: boolean;
+  error: boolean;
+  hasOlder: boolean;
+  loadingOlder: boolean;
+}
+
+export function toLaneTrace(read: LaneTraceRead, locale: Locale): LaneTrace {
+  if (read.unavailable) return laneWithoutTrace("unavailable");
+  // Loaded calls stay when a later read fails.
+  if (!read.trace) return laneWithoutTrace(read.error ? "failed" : "loading");
+  const { turns } = read.trace;
+  return {
+    status: "ready",
+    calls: new Map(turns.map(turn => [turn.turn_id, traceCalls(turn, locale)])),
+    oldestTurn: turns[0]?.turn_id,
+    hasOlder: read.hasOlder,
+    loadingOlder: read.loadingOlder,
+  };
+}
+
+export function callCount(trace: SessionTrace | undefined): number {
+  return trace?.turns.reduce((sum, turn) => sum + turn.calls.length, 0) ?? 0;
+}
+
+/** A lane without a session has no calls to read. */
+export function laneTraceOf(
+  traces: LaneTraces,
+  person: ActivityPerson | undefined
+): LaneTrace | undefined {
+  if (!person) return undefined;
+  return traces[person.id] ?? (person.sessionId ? undefined : laneWithoutTrace("unavailable"));
+}
+
+export interface WantedLanesInput {
+  people: readonly ActivityPerson[];
+  spans: readonly TeamSpan[];
+  view: TeamActivityView;
+  filter: TraceFilter;
+  shownLanes: readonly string[] | null;
+  turn: string | null;
+}
+
+/** The lanes whose calls show: the ones on the screen, all of them for the errors, and the open turn. */
+export function wantedLanes(input: WantedLanesInput): ReadonlySet<string> {
+  const { people, spans, view, filter, shownLanes, turn } = input;
+  const wanted = new Set<string>();
+  const open = turn === null ? undefined : spans.find(span => span.id === turn);
+  if (open && (view === "timeline" || view === "trace")) wanted.add(open.member);
+  if (view !== "trace") return wanted;
+  const all = shownLanes === null || filter === "errors";
+  for (const id of all ? people.map(person => person.id) : shownLanes) wanted.add(id);
+  return wanted;
+}
 
 export interface TurnTexts {
   /** Under a turn whose session the reader cannot open. */
@@ -122,8 +195,9 @@ export function traceRows({
   markOf,
 }: TraceRowsInput): readonly TraceRow[] {
   const byMember = new Map<string, TraceTurn[]>();
+  const lanes = new Map(people.map(person => [person.id, laneTraceOf(traces, person)]));
   for (const span of moment.spans) {
-    const turn = traceTurn(span, traces[span.member], moment, texts);
+    const turn = traceTurn(span, lanes.get(span.member), moment, texts);
     const turns = byMember.get(span.member);
     if (turns) turns.push(turn);
     else byMember.set(span.member, [turn]);
