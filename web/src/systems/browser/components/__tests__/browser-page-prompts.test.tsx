@@ -58,7 +58,6 @@ function display(dialog: BrowserTab["pending_dialog"], agent = false, streamed =
   const get = vi.spyOn(browserApi, "get").mockResolvedValue(tab);
   const answer = vi.spyOn(browserApi, "answerDialog").mockResolvedValue(answered);
   const send = vi.fn(() => true);
-  const onOpenTab = vi.fn();
   const onFirstPress = vi.fn(async () => true);
   function Page() {
     const query = useBrowserTab(scope, tab.tab_id);
@@ -68,7 +67,6 @@ function display(dialog: BrowserTab["pending_dialog"], agent = false, streamed =
         scope={scope}
         tab={query.data}
         onFirstPress={onFirstPress}
-        onOpenTab={streamed ? undefined : onOpenTab}
         onRefresh={() => void query.refetch()}
         send={streamed ? send : undefined}
       />
@@ -79,7 +77,7 @@ function display(dialog: BrowserTab["pending_dialog"], agent = false, streamed =
       <Page />
     </QueryClientProvider>
   );
-  return { current, get, answer, send, onFirstPress, onOpenTab, client };
+  return { current, get, answer, send, onFirstPress, client };
 }
 
 it.each(["OK", "Cancel", "Escape"])("takes control before a prompt answer via %s", async action => {
@@ -238,43 +236,38 @@ it("allows a retry when the daemon keeps the same socket challenge", async () =>
   expect(answer).not.toHaveBeenCalled();
 });
 
-it("opens a separate streamed tab at the challenge URL and cancels the desktop request", async () => {
-  const open = vi.spyOn(browserApi, "open").mockResolvedValue({ ...tab, tab_id: "stream" });
-  const { onOpenTab, answer } = display(auth);
-  expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
-  expect(screen.queryByLabelText("Password")).toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: "Open streamed" }));
-  await waitFor(() => expect(onOpenTab).toHaveBeenCalledExactlyOnceWith("stream"));
-  expect(open).toHaveBeenCalledExactlyOnceWith(scope, {
-    url: auth.message,
-    runtime: "headless",
-    browser_profile: "incognito",
-    ephemeral: true,
-    reuse_existing: false,
-    reveal: true,
-    viewport: tab.viewport,
+// UT-040 of Browser Quality: a native page has no stream, so HTTP carries the credentials.
+it.each(["Sign in", "Cancel"])("binds %s to the challenge of a native page", async action => {
+  const { answer, send } = display(auth);
+  await userEvent.type(screen.getByLabelText("Username"), "alex");
+  await userEvent.type(screen.getByLabelText("Password"), "private");
+  await userEvent.click(screen.getByRole("button", { name: action }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(answer).toHaveBeenCalledExactlyOnceWith(scope, tab.tab_id, {
+    dialog_id: auth.dialog_id,
+    document_gen: auth.document_gen,
+    accept: action === "Sign in",
+    prompt_text: "",
+    ...(action === "Sign in" && { username: "alex", password: "private" }),
   });
-  expect(answer).toHaveBeenCalledExactlyOnceWith(
-    scope,
-    tab.tab_id,
-    expect.objectContaining({
-      accept: false,
-      dialog_id: auth.dialog_id,
-      document_gen: auth.document_gen,
-    })
-  );
+  expect(send).not.toHaveBeenCalled();
 });
 
-it("retains the original challenge if the streamed tab cannot open", async () => {
-  vi.spyOn(browserApi, "open").mockRejectedValue(new Error("agent:sess-private"));
-  const { onOpenTab, answer } = display(auth);
-  await userEvent.click(screen.getByRole("button", { name: "Open streamed" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not open a streamed tab");
-  expect(screen.queryByText(/sess-private/)).toBeNull();
-  expect(onOpenTab).not.toHaveBeenCalled();
-  expect(answer).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(answer).toHaveBeenCalledOnce());
+it("asks again with an empty form after a native page refuses the credentials", async () => {
+  const { current, get, answer } = display(auth);
+  get.mockResolvedValueOnce({ ...current, pending_dialog: { ...auth, dialog_id: "dialog-3" } });
+  await userEvent.type(screen.getByLabelText("Password"), "wrong");
+  await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(screen.getByLabelText("Password")).toHaveValue(""));
+  expect(screen.queryByRole("alert")).toBeNull();
+  await userEvent.type(screen.getByLabelText("Password"), "private");
+  await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(answer).toHaveBeenCalledTimes(2));
+  expect(answer).toHaveBeenLastCalledWith(
+    scope,
+    tab.tab_id,
+    expect.objectContaining({ dialog_id: "dialog-3", password: "private" })
+  );
 });
 
 it("offers only OK for an alert", async () => {
