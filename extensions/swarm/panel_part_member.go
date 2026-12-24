@@ -153,7 +153,7 @@ func memberHistory(
 		return blocks, err
 	}
 	window := historyWindow(total, contracts.PanelRange{}, progressWindowSize)
-	series, err := panelCaptureSeries(ctx, db, r.SwarmID, name, window)
+	series, err := panelCaptureSeries(ctx, db, r.SwarmID, name, window, true)
 	if err != nil {
 		return nil, err
 	}
