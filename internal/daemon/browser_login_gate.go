@@ -176,6 +176,14 @@ func newBrowserLogins(
 	}
 }
 
+// appFolder returns nil if the daemon has no database for the logins.
+func (l *browserLogins) appFolder() chrome.Folder {
+	if l == nil {
+		return nil
+	}
+	return l.folder
+}
+
 // config connects the browser to the rows, the key and the condition of each jar.
 func (l *browserLogins) config() browser.LoginImportConfig {
 	return browser.LoginImportConfig{Store: l.store, Cipher: l.key, Protected: l.gate.Protected}
