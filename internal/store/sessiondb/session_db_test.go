@@ -3391,11 +3391,19 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		// The euro sign is split between two stored chunks.
 		at := time.Date(2026, 12, 24, 12, 1, 0, 0, time.UTC)
 		input = append(input, canonicalStoreEvent(t, acp.AgentEvent{
-			Type: acp.EventTypeUserMessage, SessionID: sessionID, TurnID: "preview-runes", Text: "question", Timestamp: at,
+			Type:      acp.EventTypeUserMessage,
+			SessionID: sessionID,
+			TurnID:    "preview-runes",
+			Text:      "question",
+			Timestamp: at,
 		}, "coder"))
 		for _, content := range []string{strings.Repeat("a", 159), "\xe2\x82", "\xac", "\xff tail"} {
 			input = append(input, SessionEvent{
-				TurnID: "preview-runes", Type: acp.EventTypeAgentMessage, AgentName: "coder", Content: content, Timestamp: at,
+				TurnID:    "preview-runes",
+				Type:      acp.EventTypeAgentMessage,
+				AgentName: "coder",
+				Content:   content,
+				Timestamp: at,
 			})
 		}
 		for _, event := range input {
@@ -3451,7 +3459,10 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		if _, err := db.db.ExecContext(ctx, `DELETE FROM transcript_entry_parts`); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.db.ExecContext(ctx, `UPDATE transcript_projection_state SET generation=generation+1`); err != nil {
+		if _, err := db.db.ExecContext(
+			ctx,
+			`UPDATE transcript_projection_state SET generation=generation+1`,
+		); err != nil {
 			t.Fatal(err)
 		}
 		assertPreviews("inline rows")
@@ -3503,7 +3514,10 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		record("active", acp.EventTypeAgentMessage, "eamed")
 		assertReplies("settled reply", "streamed")
 
-		if _, err := db.db.ExecContext(ctx, `UPDATE transcript_projection_state SET generation=generation+1`); err != nil {
+		if _, err := db.db.ExecContext(
+			ctx,
+			`UPDATE transcript_projection_state SET generation=generation+1`,
+		); err != nil {
 			t.Fatal(err)
 		}
 		assertReplies("reread", "streamed")
