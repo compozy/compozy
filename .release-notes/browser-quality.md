@@ -7,8 +7,8 @@ Streamed Browser pages are now sharp on high-density displays, also while you sc
 stays in place during a resize, and only a viewer on a slow link gets a lower quality for a time.
 A slow viewer no longer slows the other viewers of the same page.
 
-**Remote viewers now get up to 30 pictures each second.** With the default settings, the limit was
-12. The stream then uses more network traffic. To return to the previous limit, run
+**Remote viewers now get up to 30 pictures each second.** The previous default limit was 12, so the
+stream can use more network traffic. To return to that limit, run
 `compozy config set browser.remote.max_fps 12`.
 
 You can use a page as soon as it appears. Browser no longer covers it until every image loads:
