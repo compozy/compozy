@@ -6,7 +6,7 @@ import { isOperator, personById, type ActivityPerson } from "./activity-people";
 import type { TurnTexts } from "./activity-trace";
 import { formatTeamClock } from "./format";
 import type { TeamSpan, WorkState } from "./types";
-import { workStateWord } from "./work-state";
+import { memberStateWord } from "./work-state";
 
 /** `You` for the operator, and the member name for a member. */
 export function authorName(id: string, people: readonly ActivityPerson[], locale: Locale): string {
@@ -82,5 +82,5 @@ export function personStateText(
   if (live && state === "waiting" && person.waitingFor) {
     return m.swarm_activity_waits_for({ member: person.waitingFor }, { locale });
   }
-  return workStateWord(state, locale, person.stateText);
+  return memberStateWord(state, locale, person.stateText);
 }

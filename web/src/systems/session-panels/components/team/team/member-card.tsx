@@ -9,7 +9,7 @@ import { memberIntervals } from "../../../lib/team-run/team-moment";
 import type { TeamBranch } from "../../../lib/team-run/team-order";
 import { doingText, waitText } from "../../../lib/team-run/team-sentence";
 import type { TeamMember, TeamNav, TeamRun, WorkState } from "../../../lib/team-run/types";
-import { workStateWord } from "../../../lib/team-run/work-state";
+import { memberStateWord } from "../../../lib/team-run/work-state";
 import { MemberLink } from "../parts/member-link";
 import { MemberMark } from "../parts/member-mark";
 import { StateBadge, StateMark } from "../parts/state-badge";
@@ -136,7 +136,7 @@ function HelperRow({ run, member, nav }: Pick<MemberCardProps, "run" | "member" 
         </span>
       </span>
       <StateMark
-        label={workStateWord(member.state, locale, member.stateText)}
+        label={memberStateWord(member.state, locale, member.stateText)}
         live={run.state === "open"}
         state={member.state}
       />
@@ -189,7 +189,7 @@ export function MemberChip({ member, nav }: Pick<MemberCardProps, "member" | "na
       <MemberMark className={cn(quiet && "opacity-60")} name={member.name} size={18} />
       <MemberLink member={member} onOpen={nav.openMember} />
       <StateMark
-        label={workStateWord(member.state, locale, member.stateText)}
+        label={memberStateWord(member.state, locale, member.stateText)}
         state={member.state}
       />
     </span>

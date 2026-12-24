@@ -12,8 +12,8 @@ import type { TeamMember, TeamNav, TeamRun } from "../../../lib/team-run/types";
 import {
   countWorkStates,
   WORK_STATE_ORDER,
-  workStateLegend,
-  workStateWord,
+  memberStateLegend,
+  memberStateWord,
 } from "../../../lib/team-run/work-state";
 import { CurrentLine } from "../parts/current-line";
 import { GroupMark } from "../parts/group-mark";
@@ -87,9 +87,9 @@ function GroupCounts({ members }: { members: readonly TeamMember[] }) {
           <span
             className="flex items-center gap-1.5"
             key={state}
-            title={`${counts[state]} ${workStateLegend(state, counts[state], locale)}`}
+            title={`${counts[state]} ${memberStateLegend(state, counts[state], locale)}`}
           >
-            <StateMark label={workStateWord(state, locale)} state={state} />
+            <StateMark label={memberStateWord(state, locale)} state={state} />
             {counts[state].toLocaleString(locale)}
           </span>
         ) : null

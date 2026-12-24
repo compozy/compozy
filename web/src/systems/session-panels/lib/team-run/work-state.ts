@@ -100,9 +100,16 @@ const STATE_WORD: Record<WorkState, (locale: Locale) => string> = {
   unknown: locale => m.swarm_overview_state_unknown({}, { locale }),
 };
 
-/** The state word after a member name. `text` has the words of the program for an unknown state. */
+/** The state word of a task. `text` has the words of the program for an unknown state. */
 export function workStateWord(state: WorkState, locale: Locale, text?: string): string {
   return (state === "unknown" && text) || STATE_WORD[state](locale);
+}
+
+/** The state word of a member. Some languages use another form for a member than for a task. */
+export function memberStateWord(state: WorkState, locale: Locale, text?: string): string {
+  if (state === "finished") return m.swarm_overview_member_state_finished({}, { locale });
+  if (state === "closed") return m.swarm_overview_member_state_closed({}, { locale });
+  return workStateWord(state, locale, text);
 }
 
 const STATE_LEGEND: Record<WorkState, (locale: Locale) => string> = {
@@ -117,12 +124,37 @@ const STATE_LEGEND: Record<WorkState, (locale: Locale) => string> = {
   unknown: locale => m.swarm_overview_legend_unknown({}, { locale }),
 };
 
-/** The words after a count, such as "3 working". */
+/** The words after a count of tasks, such as "3 working". */
 export function workStateLegend(state: WorkState, count: number, locale: Locale): string {
   if (state === "needs_you" && count === 1) {
     return m.swarm_overview_legend_needs_you({}, { locale });
   }
   return STATE_LEGEND[state](locale);
+}
+
+/** The words after a count of members, such as "1 finished". */
+export function memberStateLegend(state: WorkState, count: number, locale: Locale): string {
+  const one = count === 1;
+  switch (state) {
+    case "failed":
+      return one
+        ? m.swarm_overview_member_legend_failed_one({}, { locale })
+        : m.swarm_overview_member_legend_failed({}, { locale });
+    case "finished":
+      return one
+        ? m.swarm_overview_member_legend_finished_one({}, { locale })
+        : m.swarm_overview_member_legend_finished({}, { locale });
+    case "closed":
+      return one
+        ? m.swarm_overview_member_legend_closed_one({}, { locale })
+        : m.swarm_overview_member_legend_closed({}, { locale });
+    case "ready":
+      return one
+        ? m.swarm_overview_member_legend_ready_one({}, { locale })
+        : workStateLegend(state, count, locale);
+    default:
+      return workStateLegend(state, count, locale);
+  }
 }
 
 /** The task ended, with or without a report. */
