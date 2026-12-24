@@ -167,6 +167,8 @@ func messageLine(text string) string {
 
 func (r *panelRoster) secondaryState(m memberSummary) string {
 	switch {
+	case r.retired(m) && m.Assignment != nil && m.Assignment.State == taskClosed:
+		return r.taskWord(taskClosed)
 	case r.retired(m):
 		return r.locale.text("swarm_retired")
 	case rateLimitedMember(m):

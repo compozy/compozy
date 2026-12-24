@@ -155,10 +155,10 @@ that Swarm withdraws the original queued notice without sending it again.
     `compozy session trace <member-id>`. Use **Open session** and verify that only
     this action navigates away.
     Send a message with **Message** and verify that it wakes only that member.
-    Change the model and verify that the next turn uses it. Choose **Stop turn**,
+    Change the model and verify that the next turn uses it. Choose **Stop the turn**,
     cancel, and verify that the turn runs. Confirm it and verify that the member
-    stays in the team. Retire the member and verify that its actions disappear and
-    its report stays.
+    stays in the team. Choose **Remove from the swarm** and confirm it. Verify that
+    the actions disappear and the report stays.
     Delete the session of a test member. Verify that its report and turns stay and
     that the tool calls are not available. Switch profiles during a trace read
     and verify that no content of the old profile appears.
@@ -289,8 +289,9 @@ that Swarm withdraws the original queued notice without sending it again.
 
 The `swarm-ui` E2E tests in `web/e2e/__tests__/session-panels.spec.ts` cover the
 result, the replay, the member view, the widths and the keyboard. E2E-002 there covers automatic opening,
-question counts and answers, Pause, Resume, operator messages, Stop turn
-and Retire. Check themes, keyboard navigation and recovery in the live walk.
+question counts and answers, Pause, Resume, operator messages, Stop the turn
+and Remove from the swarm. Check themes, keyboard navigation and recovery in the
+live walk.
 
 ## Close a swarm with a result
 

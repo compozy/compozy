@@ -13,20 +13,20 @@ function memberActions({ name, badge }: Participant) {
   const actions: PanelAction[] = [];
   if (badge === "running")
     actions.push({
-      ...swarmAction("stop_member", "Stop turn", name),
+      ...swarmAction("stop_member", "Stop the turn", name),
       confirm: {
         title: `Stop ${name}'s turn?`,
         body: `${name} stops what it is doing and stands by. It stays in the swarm.`,
-        action_label: "Stop turn",
+        action_label: "Stop the turn",
       },
     });
   actions.push({
-    ...swarmAction("retire", "Retire", name),
+    ...swarmAction("retire", "Remove from the swarm", name),
     tone: "destructive",
     confirm: {
-      title: `Retire ${name}?`,
+      title: `Remove ${name} from the swarm?`,
       body: `${name} stops and leaves the swarm. Its session stays in your history and its name stays taken.`,
-      action_label: "Retire",
+      action_label: "Remove from the swarm",
     },
   });
   return actions;

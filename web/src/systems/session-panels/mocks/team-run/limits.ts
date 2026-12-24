@@ -12,7 +12,7 @@ const SAVE_LIMITS: PanelAction = {
 export const LIMITS_OUT_OF_RANGE = {
   members: 80,
   actionId: SAVE_LIMITS.id,
-  message: "Invalid live_members: use an integer from 1 to 64.",
+  message: "Live members: use a whole number from 1 to 64.",
 };
 
 export function limitsForm(run: TeamRun, members: number | undefined): PanelBlock {

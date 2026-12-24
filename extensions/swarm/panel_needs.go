@@ -74,9 +74,10 @@ func questionRow(r *statusResult, q feedQuestion) contracts.PanelRow {
 			row.SessionID = r.Members[i].SessionID
 		}
 	}
-	// The answer is a composer, because the host accepts fields only from a form or a composer.
+	// The answer is a composer, because the host accepts fields only from a form or a composer. The ID
+	// has a "_", because the composer of each member has the ID "<swarm>-post-<name>".
 	answer := messageComposer(r, q.Author, nil)
-	answer.ID = r.SwarmID + "-post-answer-" + number
+	answer.ID = r.SwarmID + "-post_answer-" + number
 	answer.Submit.Action.ID = answer.ID
 	answer.Submit.Action.Input[fieldReplyTo] = panelJSON(q.Seq)
 	row.Detail = []contracts.PanelBlock{answer}
@@ -119,7 +120,7 @@ func stoppedRow(r *statusResult, m *memberSummary) contracts.PanelRow {
 // retryPanelAction sends the operator message that starts the next turn of a member.
 func retryPanelAction(r *statusResult, name, cause string) contracts.PanelAction {
 	action := swarmAction(r, "post", r.locale.text("swarm_try_again"))
-	action.ID += "-retry-" + name
+	action.ID += "_retry-" + name // A name has no "_", so no composer of a member has this ID.
 	action.Input[fieldText] = panelJSON(
 		r.locale.format("swarm_try_again_message", map[string]any{paramMember: name}))
 	action.Input[fieldVia] = panelJSON(viaPanel)
