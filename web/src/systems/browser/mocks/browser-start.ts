@@ -1,3 +1,6 @@
+import { getLocale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/browser";
+
 import type { StartProps } from "../components/browser-start-page";
 import type { StartTab } from "../components/browser-start-tabs";
 import { origin, session } from "./browser-fixtures";
@@ -20,14 +23,15 @@ export function startFixture(state: string, readOnly = false): StartProps {
     session: tab.group.label || undefined,
     deadline: tab.need === "sign_in" ? new Date(Date.now() + 240000).toISOString() : undefined,
   }));
+  const locale = getLocale();
   return {
     tabs,
     readOnly,
     profile: "default",
     profiles: [
-      { id: "default", name: "Default" },
+      { id: "default", name: m.browser_default({}, { locale }) },
       { id: "work", name: "Work" },
-      { id: "incognito", name: "Incognito" },
+      { id: "incognito", name: m.browser_incognito({}, { locale }) },
     ],
     servers:
       tabs.length || state === "servers"
