@@ -48,11 +48,14 @@ func waitMentions(id, label string, names []string) contracts.PanelBlock {
 	return panel.Text(contracts.PanelBlock{ID: id, Spans: spans})
 }
 
+// waitCycles maps each member of a deadlock to all its members: they wait only for each other and none works.
 // Kosaraju's two passes exclude reporters who point into a cycle but cannot be reached from it.
 func waitCycles(members []memberSummary) map[string][]string {
+	working := make(map[string]bool)
 	targets := make(map[string][]string)
 	reporters := make(map[string][]string)
 	for _, m := range members {
+		working[m.Name] = m.Activity == activityWorking
 		if len(m.BlockedOn) == 0 {
 			continue
 		}
@@ -71,7 +74,11 @@ func waitCycles(members []memberSummary) map[string][]string {
 	for _, name := range slices.Backward(order) {
 		var component []string
 		visitWaits(reporters, seen, name, &component)
-		if len(component) > 1 {
+		if len(component) > 1 && !slices.ContainsFunc(component, func(name string) bool {
+			return working[name] || slices.ContainsFunc(targets[name], func(target string) bool {
+				return !slices.Contains(component, target)
+			})
+		}) {
 			slices.Sort(component)
 			for _, participant := range component {
 				cycles[participant] = component

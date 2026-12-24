@@ -32,6 +32,7 @@ type readInput struct {
 	Seq        *int   `json:"seq,omitempty"`
 	Author     string `json:"author,omitempty"`
 	Kind       string `json:"kind,omitempty"`
+	Highlights bool   `json:"highlights,omitempty"`
 	MentionsMe bool   `json:"mentions_me,omitempty"`
 	Advance    *bool  `json:"advance,omitempty"`
 	View       string `json:"view,omitempty"`
@@ -52,7 +53,10 @@ type feedMessage struct {
 	Time      string        `json:"time"`
 	Author    messageAuthor `json:"author"`
 	Kind      string        `json:"kind"`
+	Headline  string        `json:"headline,omitempty"`
 	Text      string        `json:"text"`
+	ReplyTo   int           `json:"reply_to,omitempty"`
+	Via       string        `json:"via,omitempty"`
 	Mentions  []string      `json:"mentions"`
 	Cites     []int         `json:"cites"`
 	Captures  []capture     `json:"captures,omitempty"`
@@ -112,12 +116,14 @@ func validateRead(in readInput) error {
 		return invalid("seq", "use a positive message number")
 	case in.View != "" && in.View != viewFull && in.View != viewFocus:
 		return invalid("view", "use full or focus")
+	case in.Highlights && (in.Kind != "" || in.Seq != nil):
+		return invalid("highlights", "do not combine it with kind or seq")
 	}
 	switch in.Kind {
-	case "", "brief", kindNote, kindBlocked, kindDone, kindError, system:
+	case "", kindBrief, kindNote, kindBlocked, kindDone, kindError, kindQuestion, kindDecision, kindHandoff, system:
 		return nil
 	default:
-		return invalid("kind", "use a feed message kind")
+		return invalid(fieldKind, "use brief, note, blocked, done, error, question, decision, handoff, or system")
 	}
 }
 
@@ -165,8 +171,7 @@ func readFeed(ctx context.Context, q feedQuery, a actor, in readInput, update bo
 	if in.Seq != nil && len(page.Messages) == 0 {
 		return readResult{}, failure("message_not_found", "Message not found.", details{"seq": *in.Seq})
 	}
-	unfiltered := in.After == nil && in.Author == "" && in.Kind == "" && !in.MentionsMe
-	if a.hasRoster() && unfiltered && len(page.Messages) == 0 {
+	if a.hasRoster() && in.After == nil && !in.filtered() && len(page.Messages) == 0 {
 		page.Next = emptyReadHint
 	}
 	if update && state != stateFinished && a.memberState == stateLive {
@@ -174,6 +179,15 @@ func readFeed(ctx context.Context, q feedQuery, a actor, in readInput, update bo
 	}
 	return page, err
 }
+
+// filtered reports a read that can skip messages. Such a read keeps the cursor unless the caller advances it.
+func (in *readInput) filtered() bool {
+	return in.Author != "" || in.Kind != "" || in.Highlights || in.MentionsMe
+}
+
+// highlightSQL selects the messages that a person reads first from row m.
+const highlightSQL = `(m.kind IN ('question', 'decision', 'handoff', 'blocked', 'error', 'done')
+	OR m.author_kind = 'operator' OR 'operator' IN (SELECT value FROM json_each(m.mentions_json)))`
 
 func loadReadPage(
 	ctx context.Context, q feedQuery, a actor, in readInput, result *readResult, after int,
@@ -193,12 +207,14 @@ func loadReadPage(
 		(SELECT json_group_array(json_object('id', c.id, 'series', c.series, 'caption', c.caption,
 			'bytes', c.bytes, 'width', c.width, 'height', c.height) ORDER BY c.rowid)
 		 FROM captures c WHERE c.swarm_id = m.swarm_id AND c.seq = m.seq),
-		COALESCE(json_extract(m.post_receipt, '$.reported_by'), '')
+		COALESCE(json_extract(m.post_receipt, '$.reported_by'), ''),
+		COALESCE(headline, ''), COALESCE(reply_to, 0), COALESCE(via, '')
 		FROM messages m WHERE swarm_id = ? AND seq > ? AND (? IS NULL OR seq = ?)
 			AND (? = '' OR author_name = ?) AND (? = '' OR kind = ?)
 			AND (NOT ? OR EXISTS (SELECT 1 FROM json_each(m.mentions_json) WHERE value = ?))
+			AND (NOT ? OR `+highlightSQL+`)
 		ORDER BY seq LIMIT ?`, a.swarmID, after, seq, seq, in.Author, in.Author, in.Kind, in.Kind,
-		in.MentionsMe, a.name, result.Limit+1)
+		in.MentionsMe, a.name, in.Highlights, result.Limit+1)
 	if err != nil {
 		return err
 	}
@@ -336,7 +352,8 @@ func scanFeedMessage(rows *sql.Rows) (feedMessage, error) {
 	var message feedMessage
 	var mentions, cites, captures string
 	if err := rows.Scan(&message.Seq, &message.Time, &message.Author.Name, &message.Author.Kind,
-		&message.Kind, &message.Text, &mentions, &cites, &captures, &message.ReportedBy); err != nil {
+		&message.Kind, &message.Text, &mentions, &cites, &captures, &message.ReportedBy,
+		&message.Headline, &message.ReplyTo, &message.Via); err != nil {
 		return feedMessage{}, err
 	}
 	return message, errors.Join(
@@ -347,8 +364,10 @@ func scanFeedMessage(rows *sql.Rows) (feedMessage, error) {
 }
 
 func applyRead(ctx context.Context, q feedQuery, a actor, in readInput, page *readResult) error {
-	filtered := in.Author != "" || in.Kind != "" || in.MentionsMe
-	advance := !filtered
+	if err := markReceiptsRead(ctx, q, a, page.Messages); err != nil {
+		return err
+	}
+	advance := !in.filtered()
 	if in.Advance != nil {
 		advance = *in.Advance
 	}

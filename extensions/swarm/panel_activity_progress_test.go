@@ -2,6 +2,8 @@ package swarm
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -391,4 +393,51 @@ func sendPanelFixtureEvent(t *testing.T, p *provider, name string, payload map[s
 	if err := p.panelEvent(t.Context(), event); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestRunSummary(t *testing.T) {
+	t.Parallel()
+	t.Run("Should join the turns of a long run and keep the limits of each lane [UT-009]", func(t *testing.T) {
+		t.Parallel()
+		const minute = int64(60_000)
+		var turns []runInterval
+		limits := make(map[string][2]int64)
+		for i := range 900 {
+			lane := fmt.Sprintf("m%02d", i%26)
+			from := int64(i) * minute
+			turn := runInterval{Lane: lane, From: from, To: from + int64(1+i%7)*minute}
+			turns = append(turns, turn)
+			bounds, found := limits[lane]
+			if !found {
+				bounds[0] = turn.From
+			}
+			limits[lane] = [2]int64{bounds[0], max(bounds[1], turn.To)}
+		}
+		got := summarizeRun(turns, runIntervalLimit)
+		if len(got) > runIntervalLimit {
+			t.Fatalf("run summary has %d intervals", len(got))
+		}
+		shown := make(map[string][2]int64)
+		for _, interval := range got {
+			bounds, found := shown[interval.Lane]
+			if !found {
+				bounds[0] = interval.From
+			}
+			shown[interval.Lane] = [2]int64{bounds[0], max(bounds[1], interval.To)}
+		}
+		if !maps.Equal(shown, limits) {
+			t.Fatalf("limits of the lanes = %v, want %v", shown, limits)
+		}
+	})
+	t.Run("Should divide the time of overlapping turns and a wait [UT-009]", func(t *testing.T) {
+		t.Parallel()
+		got := splitTime(
+			[]runInterval{{"a", 0, 100}, {"b", 0, 50}},
+			[]runInterval{{"a", 10, 30}, {"a", 20, 40}, {"b", 0, 60}},
+			[]runInterval{{"a", 35, 60}},
+		)
+		if want := (timeSplit{Work: 80, Waiting: 20, Idle: 50}); got != want {
+			t.Fatalf("time split = %+v, want %+v", got, want)
+		}
+	})
 }
