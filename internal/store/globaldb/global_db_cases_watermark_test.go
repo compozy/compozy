@@ -1,7 +1,6 @@
 package globaldb
 
 import (
-	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -18,25 +17,16 @@ func TestCaseSummaryWatermark(t *testing.T) {
 	t.Run("Should clear a superseded attempt write and let the case expire", func(t *testing.T) {
 		t.Parallel()
 		db, workspace, parent, at := subagentFixture(t)
-		caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, true)
-		reserveSubagent(t, db, workspace, parent, "delegate", at.Add(time.Minute))
-		registerSubagentSession(t, db, workspace, "child", parent, "", at)
-		if _, err := db.LinkChild(t.Context(), "delegate", "child", at.Add(time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		req := promptAdmissionRequest(workspace, "child", "resume", at.Add(2*time.Minute))
-		req.Origin = json.RawMessage(`{"kind":"operator"}`)
-		if _, created, err := db.ClaimSessionPromptAdmission(t.Context(), req); err != nil || !created {
-			t.Fatalf("created=%v err=%v", created, err)
-		}
+		caseID := seedSupersededCase(t, db, workspace, parent, "delegate", at)
 		service := cases.NewService(db.Cases())
 		refreshCases(t, service, 100)
+		assertDirtyCases(t, db, 0)
 		before := caseRow(t, db, caseID)
 
-		if _, changed, err := db.UpdateSubagentChildActivity(
-			t.Context(), "delegate", store.SubagentChildActivityWorking, at.Add(time.Hour),
-		); err != nil || !changed {
-			t.Fatalf("changed=%v err=%v", changed, err)
+		if _, err := db.DB().ExecContext(t.Context(),
+			`UPDATE session_subagents SET updated_at=? WHERE id='delegate'`,
+			store.FormatTimestamp(at.Add(time.Hour))); err != nil {
+			t.Fatal(err)
 		}
 		assertDirtyCases(t, db, 1)
 		refreshCases(t, service, 100)
@@ -79,7 +69,7 @@ func TestCaseSummaryWatermark(t *testing.T) {
 }
 
 // seedSupersededCase stores a delegated attempt that a later attempt of the same child session replaced.
-func seedSupersededCase(t *testing.T, db *GlobalDB, workspace, parent, key string, at time.Time) {
+func seedSupersededCase(t *testing.T, db *GlobalDB, workspace, parent, key string, at time.Time) string {
 	t.Helper()
 	caseID := seedBoundaryCase(t, db, workspace, key)
 	reserveSubagent(t, db, workspace, parent, key, at)
@@ -107,6 +97,7 @@ func seedSupersededCase(t *testing.T, db *GlobalDB, workspace, parent, key strin
 	); err != nil {
 		t.Fatal(err)
 	}
+	return caseID
 }
 
 func refreshCases(t *testing.T, service *cases.Service, limit int) {
