@@ -2090,7 +2090,7 @@ func TestLocalServerNavigation(t *testing.T) {
 		live, err := m.lookup(ctx, op, tab.TabID)
 		requireOK(t, err)
 		active.Store(&second)
-		if live.inspectCertificate(ctx, site.URL+"/", tab.LoadError.Code) {
+		if live.inspectCertificate(ctx, site.URL+"/", tab.LoadError.Code, "", 0, 0) {
 			t.Fatal("accepted a new leaf")
 		}
 		requireOK(t, m.Close(ctx, op, tab.TabID))

@@ -350,6 +350,7 @@ func (m *Manager) restoreDesktop(ctx context.Context, operator Actor) {
 // Page.navigate reports the corresponding names.
 var desktopNetworkErrors = map[int]string{
 	-3:   "net::ERR_ABORTED",
+	-20:  loadBlocked,
 	-7:   "net::ERR_TIMED_OUT",
 	-101: "net::ERR_CONNECTION_RESET",
 	-102: "net::ERR_CONNECTION_REFUSED",
