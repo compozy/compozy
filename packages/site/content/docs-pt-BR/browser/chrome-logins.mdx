@@ -42,6 +42,7 @@ Para importar mais tarde, abra **Configurações → Navegador → Perfis e logi
 A importação de sites escolhidos substitui as contas em uso nesses sites.
 A importação de todos os sites mantém cada conta que você ou seus agentes já usam no CompozyOS.
 Se você depois desmarcar um site e importar de novo, o login dele permanece no CompozyOS. A sincronização deixa de atualizá-lo.
+Se você escolher outro perfil do Chrome, a sincronização passa a usar esse perfil e cobre somente os sites escolhidos. Seus outros logins importados permanecem, mas não são mais atualizados.
 
 ## Veja para onde os logins vão
 
@@ -89,6 +90,7 @@ Quando um agente [solicita um login](/docs/browser/automation#login-handoff-and-
 3. Aguarde a página carregar novamente. O agente recebe `completed` e continua com seu login do Chrome.
 
 O login vai para **Padrão** e **Agentes**. Se a página usar um perfil do navegador com nome, o login vai somente para esse perfil.
+Se esta for sua primeira importação, a sincronização cobre somente esse site. Para sincronizar mais sites, use **Escolher sites**.
 
 A solicitação continua aberta se o Chrome não tiver login para o site ou se a página tiver mudado para outro site.
 Selecione **Abrir aba** e faça login manualmente.

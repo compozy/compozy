@@ -42,6 +42,7 @@ To import later, open **Settings → Browser → Profiles and sign-ins** and fin
 An import of chosen sites replaces the accounts in use on these sites.
 An import of all sites keeps each account that you or your agents already use in CompozyOS.
 If you later clear a site and import again, its login stays in CompozyOS. The sync no longer updates it.
+If you choose a different Chrome profile, the sync uses that profile and covers only the sites that you chose. Your other imported logins stay, but they no longer update.
 
 ## See where the logins go
 
@@ -89,6 +90,7 @@ When an agent [requests a sign-in](/docs/browser/automation#login-handoff-and-va
 3. Wait for the page to load again. The agent receives `completed` and continues with your Chrome login.
 
 The login goes to **Default** and **Agents**. If the page uses a named browser profile, the login goes only to that profile.
+If this is your first import, the sync covers only this site. To sync more sites, use **Choose sites**.
 
 The request stays open if Chrome has no login for the site or the page moved to a different site.
 Select **Open tab** and sign in by hand.
