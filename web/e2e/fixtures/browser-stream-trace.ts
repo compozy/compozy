@@ -36,11 +36,19 @@ const STEP_PX = 40;
 const SCROLL_STEPS = 240;
 const SCROLL_MS = 4_000;
 
+/** One drawn picture, in picture pixels. */
+export interface PaintedPicture {
+  /** The scroll step that the page shows in it. */
+  step: number;
+  width: number;
+  height: number;
+}
+
 interface PageTrace {
   scroll(): Promise<StreamTraceReport>;
   watch(url: string): Promise<void>;
   readonly watched: number;
-  readonly lastStep: number | null;
+  readonly lastPicture: PaintedPicture | null;
 }
 
 /**
@@ -106,9 +114,9 @@ export async function traceReferenceScroll(page: Page): Promise<StreamTraceRepor
   return page.evaluate(key => (Reflect.get(window, key) as PageTrace).scroll(), TRACE);
 }
 
-/** The scroll step in the last picture that the client drew. */
-export async function lastPaintedStep(page: Page): Promise<number | null> {
-  return page.evaluate(key => (Reflect.get(window, key) as PageTrace).lastStep, TRACE);
+/** The last picture that the client drew. */
+export async function lastPaintedPicture(page: Page): Promise<PaintedPicture | null> {
+  return page.evaluate(key => (Reflect.get(window, key) as PageTrace).lastPicture, TRACE);
 }
 
 /** Connects a second viewer that only acknowledges. It ends with the document of `page`. */
@@ -140,7 +148,7 @@ function recordStream({ trace, conditions, cells, stepPx, steps, durationMs }: T
     decodeMs = 0,
   } = JSON.parse(sessionStorage.getItem(conditions) ?? "{}") as StreamTraceConditions;
   type Picture = { arrived: number; bytes: number; decoding?: number };
-  type Paint = { at: number; step: number; width: number };
+  type Paint = PaintedPicture & { at: number };
   const pictures: Picture[] = [];
   const paints: Paint[] = [];
   // The same picture is a buffer, then a blob, then a bitmap.
@@ -251,7 +259,8 @@ function recordStream({ trace, conditions, cells, stepPx, steps, durationMs }: T
     Reflect.apply(draw, this, args);
     const [image] = args;
     if (!(image instanceof ImageBitmap) || !origins.has(image)) return;
-    paints.push({ at: performance.now(), step: pictureStep(image), width: image.width });
+    const { width, height } = image;
+    paints.push({ at: performance.now(), step: pictureStep(image), width, height });
   };
 
   const spread = (values: number[]) => {
@@ -339,8 +348,8 @@ function recordStream({ trace, conditions, cells, stepPx, steps, durationMs }: T
     get watched() {
       return watched;
     },
-    get lastStep() {
-      return paints.at(-1)?.step ?? null;
+    get lastPicture() {
+      return paints.at(-1) ?? null;
     },
   } satisfies PageTrace);
 }
