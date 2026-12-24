@@ -15,14 +15,8 @@ import { toast } from "@compozy/ui";
 import { useBrowserPageEvents } from "./use-browser-page-events";
 import { useBrowserTabStream } from "./use-browser-tab-stream";
 import { useDisplayScale, type BrowserDisplay } from "./use-display-scale";
-import {
-  agentPointer,
-  currentPointer,
-  type AgentPointer,
-  browserCanvasSize,
-  browserCursor,
-  installBrowserInput,
-} from "../lib/browser-input";
+import { usePageMarks } from "./use-page-marks";
+import { browserCanvasSize, browserCursor, installBrowserInput } from "../lib/browser-input";
 import { BrowserPageFirstKeys, BrowserShellContext } from "../lib/browser-shell-keys";
 import { browserKeys } from "../lib/query-keys";
 import { browserEventError } from "../lib/browser-stream-error";
@@ -174,8 +168,7 @@ export function useHeadlessBrowserSurface({
   const client = useQueryClient();
   const tabId = tab.tab_id;
   const queryKey = browserKeys.tab(scope, tabId);
-  const [position, setPosition] = useState<BrowserHighlight>();
-  const [cursor, setCursor] = useState<AgentPointer>();
+  const marks = usePageMarks(tab, highlight);
   const [menu, setMenu] = useState<Extract<BrowserWireEvent, { type: "select_menu" }>>();
   const refresh = () => void client.invalidateQueries({ queryKey });
   const redacted = tab.vault_tainted;
@@ -209,7 +202,7 @@ export function useHeadlessBrowserSurface({
         }
         if (event.features) pageFirst.setFeatures(event.features);
         if (owner?.startsWith("agent:")) pageFirst.clear();
-        else setCursor(undefined);
+        else marks.hidePointer();
         break;
       }
       case "viewport":
@@ -229,19 +222,15 @@ export function useHeadlessBrowserSurface({
         setPageCursor(browserCursor(event.css));
         break;
       case "pointer":
-        if (event.active === false) setCursor(undefined);
-        else if (event.active === undefined) setCursor(agentPointer(event));
+      case "find_result":
+        marks.onEvent(event);
         break;
       case "key_report":
         pageFirst.report(event.shortcut_id, event.used);
         break;
-      case "find_result":
-        if (event.highlight) setPosition(event.highlight);
-        break;
       case "navigation":
-        setPosition(undefined);
+        marks.clear();
         onNavigation?.();
-        setCursor(undefined);
         pageFirst.clear();
         setMenu(undefined);
         refresh();
@@ -336,15 +325,14 @@ export function useHeadlessBrowserSurface({
       dispose();
     };
   }, [canType, width, height, mode, send, paintSignal, pageFirst]);
-  const mark = position && position.id === highlight?.id ? position : highlight;
   return {
-    mark: pictureEnded ? undefined : mark,
+    mark: pictureEnded ? undefined : marks.highlight,
     stream,
     setSurface,
     keyboard,
     pageCursor,
     canvas,
-    cursor: stream.attached ? currentPointer(cursor, tab) : undefined,
+    cursor: stream.attached ? marks.pointer : undefined,
     menu,
     setMenu,
     pdf,
