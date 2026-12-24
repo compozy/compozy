@@ -8,9 +8,17 @@ import { MotionConfig } from "motion/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ActivityTab } from "../components/team/activity/activity-tab";
+import { ActivityView } from "../components/team/activity/activity-view";
 import { TeamPartsContext } from "../contexts/team-parts-context";
 import { formatTeamClock } from "../lib/team-run/format";
-import type { TeamActivity, TeamMark, TeamRun, TeamSpan } from "../lib/team-run/types";
+import type {
+  ActivityTarget,
+  TeamActivity,
+  TeamMark,
+  TeamRun,
+  TeamSpan,
+} from "../lib/team-run/types";
+import { activityScene, NO_MORE_PAIRS, type ActivitySetup } from "../mocks/team-run/activity-scene";
 import { FIXTURE_NAV } from "../mocks/team-run/host";
 import { MINUTE } from "../mocks/team-run/members";
 import { WORKING_RUN } from "../mocks/team-run/runs";
@@ -120,6 +128,7 @@ interface TabOptions {
   reducedMotion?: boolean;
   members?: TeamRun["members"];
   state?: TeamRun["state"];
+  focus?: ActivityTarget;
 }
 
 function renderTab(
@@ -129,6 +138,7 @@ function renderTab(
     reducedMotion = false,
     members = WORKING_RUN.members,
     state = WORKING_RUN.state,
+    focus = { view: "map" },
   }: TabOptions = {}
 ) {
   const parts = teamPartsLogic.createStore(undefined);
@@ -137,7 +147,7 @@ function renderTab(
     <MotionConfig reducedMotion={reducedMotion ? "always" : "never"}>
       <TeamPartsContext value={parts}>
         <ActivityTab
-          focus={{ tab: "activity", view: "map", key: 1 }}
+          focus={{ ...focus, tab: "activity", key: 1 }}
           nav={FIXTURE_NAV}
           now={timeOf(now)}
           run={{ ...WORKING_RUN, members, state, activity: next }}
@@ -186,6 +196,21 @@ function expectTalk(sent: number, answered: number) {
   expect(
     within(screen.getByRole("region", { name: "Messages in order" })).getAllByText(/^Talk /)
   ).toHaveLength(total);
+}
+
+/** The charts with the calls of each lane, as the readers of the traces left them. */
+function renderScene(run: TeamRun, setup: ActivitySetup) {
+  const scene = activityScene(run, setup);
+  render(
+    <TeamPartsContext value={teamPartsLogic.createStore(undefined)}>
+      <ActivityView
+        {...scene}
+        morePairs={NO_MORE_PAIRS}
+        nav={FIXTURE_NAV}
+        now={scene.activity.timeline.to}
+      />
+    </TeamPartsContext>
+  );
 }
 
 describe("one clock over the loaded entries [UT-058]", () => {
@@ -359,6 +384,38 @@ describe("held moment [UT-042]", () => {
     for (let press = 0; press < 10; press += 1) fireEvent.keyDown(slider, { key: "ArrowRight" });
     expect(title()).toHaveTextContent("Talk 2");
     expect(screen.queryByRole("button", { name: /Talk 10/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("a turn that another surface asks for [UT-058]", () => {
+  const talk = new Map<number, string>();
+  const turnAt = (minute: number): TabOptions => ({
+    focus: { view: "timeline", turn: `turn:${minute}`, turnFrom: timeOf(minute) },
+  });
+
+  it("Should load the older pages until the turn is here, and select it", () => {
+    const tab = renderTab(frame(600, 1_100, talk), 1_100, turnAt(200));
+    expect(screen.queryByTestId("team-turn")).not.toBeInTheDocument();
+    expect(tab.wanted()).toBe("600");
+
+    tab.answer(page(600, 250, talk));
+    expect(tab.wanted()).toBe("350");
+    tab.answer(page(350, 250, talk));
+
+    expect(
+      within(screen.getByTestId("team-turn")).getByRole("heading", { name: "turn:200" })
+    ).toBeVisible();
+    expect(tab.wanted()).toBeUndefined();
+  });
+
+  it("Should tell that the turn is too old when no older page can come", () => {
+    const tab = renderTab({ ...frame(200, 260, talk), part: undefined }, 260, turnAt(100));
+
+    expect(tab.wanted()).toBeUndefined();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The selected turn is older than the part of the run that Activity can show."
+    );
+    expect(screen.queryByTestId("team-turn")).not.toBeInTheDocument();
   });
 });
 
@@ -543,4 +600,20 @@ describe("replay clock [UT-042]", () => {
       expect(changedByOneStep(view, chart, 12)).toBe(few);
     }
   );
+});
+
+describe("calls at a held moment [UT-042]", () => {
+  // The turn works from minute 58 to minute 131, and one of its commands has no result.
+  it.each([
+    { when: "running before the end of its turn", minute: 130, unknown: 0 },
+    { when: "without a result after the end of its turn", minute: 135, unknown: 1 },
+  ])("Should show a call that has no result as $when", ({ minute, unknown }) => {
+    renderScene(WORKING_RUN, { calls: "no-result", turn: "s1-stream:0", minute });
+
+    const turn = within(screen.getByTestId("team-turn"));
+    expect(turn.queryAllByRole("button", { name: /, No result recorded$/ })).toHaveLength(unknown);
+    const running = turn.queryAllByRole("button", { name: /, Running, / });
+    if (unknown > 0) expect(running).toHaveLength(0);
+    else expect(running.length).toBeGreaterThan(0);
+  });
 });

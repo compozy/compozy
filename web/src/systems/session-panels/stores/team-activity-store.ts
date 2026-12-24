@@ -43,6 +43,8 @@ interface TeamActivityContext {
   clock: ReplayClock;
   view: TeamActivityView;
   turn: string | null;
+  /** Start of the turn that another surface asked for. The tab loads back to it. */
+  turnFrom: number | null;
   message: number | null;
   pair: TalkPairEnds | null;
   pairView: "bars" | "table";
@@ -73,6 +75,7 @@ function applyFocus(context: TeamActivityContext, focus: ActivityFocus): TeamAct
     ...context,
     view: focus.view ?? (focus.turn === undefined ? context.view : "timeline"),
     turn: focus.turn ?? null,
+    turnFrom: focus.turnFrom ?? null,
     clock: { ...context.clock, playing: false, waiting: false, cursor: focus.at ?? null },
     target: held ? ENTRY_LIMIT : context.target,
     focusKey: focus.key,
@@ -86,6 +89,7 @@ function start({ activity, focus }: TeamActivityInput): TeamActivityContext {
     clock: LIVE,
     view: "timeline",
     turn: null,
+    turnFrom: null,
     message: null,
     pair: null,
     pairView: "bars",
@@ -177,7 +181,11 @@ export const teamActivityLogic = createStoreLogic({
       clock: { ...context.clock, speed },
     }),
     viewChanged: (context, { view }: { view: TeamActivityView }) => ({ ...context, view }),
-    turnPicked: (context, { turn }: { turn: string | null }) => ({ ...context, turn }),
+    turnPicked: (context, { turn }: { turn: string | null }) => ({
+      ...context,
+      turn,
+      turnFrom: null,
+    }),
     /** The chart of the messages reads the message beside it. */
     messagePicked: (context, { message }: { message: number | null }) => ({
       ...context,

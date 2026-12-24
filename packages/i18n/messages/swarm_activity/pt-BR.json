@@ -60,6 +60,7 @@
     "swarm_activity_turn_does_nothing": "Ele não faz nada até você tentar de novo.",
     "swarm_activity_turn_waits_for": "Ele não faz nada até {member} responder.",
     "swarm_activity_turn_waits": "Ele esperou outro membro.",
+    "swarm_activity_turn_too_old": "O turno selecionado é anterior à parte da execução que a Atividade pode mostrar.",
     "swarm_activity_turn_no_calls": "Este turno não tem chamada de ferramenta.",
     "swarm_activity_turn_messages": "Mensagens neste turno",
     "swarm_activity_turn_calls_one": "1 chamada de ferramenta",

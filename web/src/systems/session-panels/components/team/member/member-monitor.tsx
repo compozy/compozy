@@ -9,6 +9,7 @@ import {
   type RunMonitorState,
   type RunMonitorStep,
   type TraceCall,
+  type TraceCallState,
 } from "@compozy/ui";
 import { createElement } from "react";
 
@@ -42,13 +43,20 @@ const MONITOR_STATE: Record<WorkState, RunMonitorState> = {
   closed: "idle",
 };
 
-function stepOf(call: TraceCall, now: number): RunMonitorStep {
-  return {
-    id: call.id,
-    label: call.label,
-    length: Math.max(0, (call.end ?? (call.state === "running" ? now : call.start)) - call.start),
-    state: call.state === "running" ? "open" : call.state === "failed" ? "failed" : "done",
-  };
+const STEP_STATE: Record<TraceCallState, RunMonitorStep["state"]> = {
+  running: "open",
+  done: "done",
+  failed: "failed",
+  stopped: "done",
+  background: "unknown",
+  unknown: "unknown",
+};
+
+function stepOf({ id, label, state, start, end }: TraceCall, now: number): RunMonitorStep {
+  const step = STEP_STATE[state];
+  if (step === "unknown") return { id, label, state: step };
+  const until = end ?? (step === "open" ? now : start);
+  return { id, label, length: Math.max(0, until - start), state: step };
 }
 
 function monitorLine(member: TeamMember, locale: Locale): string {
