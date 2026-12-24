@@ -4,6 +4,11 @@ package client
 
 import "time"
 
+// SessionSearchTerm is a daemon API value.
+type SessionSearchTerm struct {
+	Text string `json:"text"`
+}
+
 // SessionSearchTruncated is a daemon API value.
 type SessionSearchTruncated struct {
 	Sessions bool `json:"sessions"`

@@ -1,6 +1,17 @@
+import html from "@shikijs/langs/html";
+import typescript from "@shikijs/langs/typescript";
+import vitesseDark from "@shikijs/themes/vitesse-dark";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createHighlighterCore } from "shiki/core";
+import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { createCodeHighlightCache } from "../../../lib/code-highlight-cache";
+import {
+  highlightCompozyCode,
+  type CodeHighlightStream,
+  type HighlightedCodeLine,
+} from "../../../lib/shiki-highlighter";
 import { CodeBlock, CopyIconButton } from "../code-block";
 
 const toastMocks = vi.hoisted(() => ({
@@ -9,6 +20,12 @@ const toastMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("sonner", () => ({ toast: toastMocks }));
+
+vi.mock("../../../lib/shiki-highlighter", async importOriginal => {
+  const actual = await importOriginal<typeof import("../../../lib/shiki-highlighter")>();
+  // Wrapped so a test can count the passes a block runs.
+  return { ...actual, highlightCompozyCode: vi.fn(actual.highlightCompozyCode) };
+});
 
 function installClipboard() {
   const writeText = vi.fn<(value: string) => Promise<void>>().mockResolvedValue(undefined);
@@ -345,6 +362,111 @@ describe("CodeBlock", () => {
     expect(root).toHaveAttribute("data-highlight-state", "highlighted");
   });
 
+  it("Should not highlight again when streaming stops or when the block mounts again", async () => {
+    const block = (streaming: boolean) => (
+      <CodeBlock
+        code={"const settled = true;\nexport { settled };"}
+        language="typescript"
+        streaming={streaming}
+        themeMode="dark"
+      />
+    );
+    const { container, rerender, unmount } = render(block(true));
+    const state = (scope: HTMLElement) =>
+      scope.querySelector('[data-slot="code-block"]')?.getAttribute("data-highlight-state");
+    await waitFor(() => expect(state(container)).toBe("highlighted"), { timeout: 5_000 });
+    const passes = vi.mocked(highlightCompozyCode).mock.calls.length;
+
+    rerender(block(false));
+    unmount();
+    const returned = render(block(false));
+    // The first frame has the colors: no plain text while a pass runs.
+    expect(state(returned.container)).toBe("highlighted");
+    expect(
+      returned.container.querySelectorAll('[data-slot="code-block-token"]').length
+    ).toBeGreaterThan(0);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(highlightCompozyCode).toHaveBeenCalledTimes(passes);
+  });
+
+  it.each([
+    {
+      end: "failed",
+      lastPass: async () => {
+        throw new Error("no tokens");
+      },
+    },
+    {
+      end: "was cut by the time limit",
+      lastPass: async () => ({
+        cacheRevision: null,
+        language: "typescript" as const,
+        lines: [{ lineNumber: 1, tokens: [{ content: "partial" }] }],
+        themeName: "vitesse-dark" as const,
+      }),
+    },
+  ])("Should run one final pass when the last pass of a stream $end", async ({ end, lastPass }) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => {
+      vi.mocked(console.error).mockRestore();
+    });
+    const block = (streaming: boolean) => (
+      <CodeBlock
+        code={`const last = "${end}";`}
+        language="typescript"
+        streaming={streaming}
+        themeMode="dark"
+      />
+    );
+    vi.mocked(highlightCompozyCode).mockClear();
+    vi.mocked(highlightCompozyCode).mockImplementationOnce(lastPass);
+    const { container, rerender } = render(block(true));
+    const root = container.querySelector('[data-slot="code-block"]');
+    await waitFor(() => expect(root).not.toHaveAttribute("data-highlight-state", "loading"));
+
+    rerender(block(false));
+    await waitFor(
+      () =>
+        expect(container.querySelectorAll('[data-slot="code-block-token"]').length).toBeGreaterThan(
+          1
+        ),
+      { timeout: 5_000 }
+    );
+    expect(highlightCompozyCode).toHaveBeenCalledTimes(2);
+  });
+
+  it("Should stop after a final pass that also fails", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => errorLog.mockRestore());
+    const fail = async () => {
+      throw new Error("no tokens");
+    };
+    const block = (streaming: boolean) => (
+      <CodeBlock
+        code="const never = true;"
+        language="typescript"
+        streaming={streaming}
+        themeMode="dark"
+      />
+    );
+    // A third pass would run the real highlighter and leave the failed state.
+    vi.mocked(highlightCompozyCode).mockClear();
+    vi.mocked(highlightCompozyCode).mockImplementationOnce(fail).mockImplementationOnce(fail);
+    const { container, rerender } = render(block(true));
+    const root = container.querySelector('[data-slot="code-block"]');
+    await waitFor(() => expect(root).toHaveAttribute("data-highlight-state", "failed"));
+
+    rerender(block(false));
+    await waitFor(() => expect(highlightCompozyCode).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    });
+    expect(highlightCompozyCode).toHaveBeenCalledTimes(2);
+    expect(root).toHaveAttribute("data-highlight-state", "failed");
+  });
+
   it("Should export CopyIconButton as a standalone copy primitive", async () => {
     const { container } = render(<CopyIconButton value="copy me" />);
     const button = container.querySelector<HTMLButtonElement>('[data-slot="code-block-copy"]')!;
@@ -352,5 +474,208 @@ describe("CodeBlock", () => {
     await waitFor(() => {
       expect(clipboard.writeText).toHaveBeenCalledWith("copy me");
     });
+  });
+});
+
+// Invariant: a growing block gets the same tokens as a full pass at every length, and its completed
+// lines keep their identity, so a tick pays only for its new text.
+describe("incremental highlighting", () => {
+  const TYPESCRIPT = [
+    "/* a block comment",
+    "   with `ticks` and ${braces} */",
+    "const sql = `select *",
+    "  from ${tables.map(t => `'${t}'`).join()}",
+    "  -- not a comment`;",
+    "",
+    "// done",
+    "export type Row = { id: string };",
+  ].join("\n");
+  const HTML = [
+    "<!-- note",
+    "  still a note -->",
+    "<style>",
+    "  .a { color: red; /* x",
+    "  */ }",
+    "</style>",
+    "<script>",
+    "  const t = `a",
+    "  ${1 + 1}`;",
+    "</script>",
+    "<p>end</p>",
+  ].join("\r\n");
+
+  const highlight = async (
+    code: string,
+    language: string,
+    stream?: CodeHighlightStream,
+    theme: "dark" | "light" = "dark"
+  ): Promise<HighlightedCodeLine[]> => {
+    const result = await highlightCompozyCode({ code, language, stream, theme });
+    return result!.lines;
+  };
+
+  // One Shiki call on the whole text with its own highlighter: it shares no code with ours.
+  const oracle = createHighlighterCore({
+    engine: createJavaScriptRegexEngine(),
+    langs: [html, typescript],
+    themes: [vitesseDark],
+    warnings: false,
+  });
+  const expectShikiColors = async (
+    lines: readonly HighlightedCodeLine[],
+    code: string,
+    language: string
+  ) => {
+    const { tokens } = (await oracle).codeToTokens(code, {
+      lang: language,
+      theme: "vitesse-dark",
+      tokenizeMaxLineLength: 20_000,
+      tokenizeTimeLimit: 1_000,
+    });
+    expect(
+      lines.map(line => line.tokens.map(({ color, content }) => ({ color, content }))),
+      JSON.stringify(code.slice(0, 1_000))
+    ).toEqual(tokens.map(line => line.map(({ color, content }) => ({ color, content }))));
+  };
+
+  it.each([
+    { name: "template strings and block comments", language: "typescript", code: TYPESCRIPT },
+    { name: "embedded languages and CRLF line ends", language: "html", code: HTML },
+  ])("Should equal a full pass at every prefix with $name", async ({ code, language }) => {
+    const stream: CodeHighlightStream = { completed: null };
+    for (let end = 0; end <= code.length; end += 1) {
+      const prefix = code.slice(0, end);
+      const lines = await highlight(prefix, language, stream);
+      expect(lines, JSON.stringify(prefix)).toEqual(await highlight(prefix, language));
+      await expectShikiColors(lines, prefix, language);
+    }
+  });
+
+  it("Should keep completed lines and start over on an edit, a new language or a new theme", async () => {
+    const stream: CodeHighlightStream = { completed: null };
+    const first = await highlight("const a = `1\n2`;\nlet", "typescript", stream);
+    const grown = await highlight("const a = `1\n2`;\nlet b = 3;\n", "typescript", stream);
+    expect(grown[0]).toBe(first[0]);
+    expect(grown[1]).toBe(first[1]);
+
+    const edited = "const a = 1;\n2;\nlet b = 3;\n";
+    for (const [language, theme] of [
+      ["typescript", "dark"],
+      ["javascript", "dark"],
+      ["javascript", "light"],
+    ] as const) {
+      expect(await highlight(edited, language, stream, theme)).toEqual(
+        await highlight(edited, language, undefined, theme)
+      );
+    }
+  });
+
+  // Loading a language rebuilds the grammars that can embed it, which invalidates older states.
+  it("Should equal a full pass after an embedded language loads in the middle of a block", async () => {
+    const stream: CodeHighlightStream = { completed: null };
+    const opened = "# Title\n\n```python\ndef run():\n";
+    await highlight(opened, "markdown", stream);
+    await highlight("x = 1", "python");
+
+    const code = `${opened}    return """text\n    more"""\n\`\`\`\n\n**done**`;
+    expect(await highlight(code, "markdown", stream)).toEqual(await highlight(code, "markdown"));
+  });
+
+  it("Should color an embedded language that loads before the first result settles", async () => {
+    const code = "```go\nfunc run() {}\n```";
+    const pass = vi.mocked(highlightCompozyCode).getMockImplementation()!;
+    vi.mocked(highlightCompozyCode).mockImplementationOnce(async options => {
+      const result = await pass(options);
+      await highlight("package main", "go");
+      return result;
+    });
+    const mount = async () => {
+      const { container, unmount } = render(
+        <CodeBlock code={code} language="markdown" themeMode="dark" />
+      );
+      const root = container.querySelector('[data-slot="code-block"]');
+      await waitFor(() => expect(root).toHaveAttribute("data-highlight-state", "highlighted"), {
+        timeout: 5_000,
+      });
+      const tokens = container.querySelectorAll(
+        '[data-line-number="2"] [data-slot="code-block-token"]'
+      );
+      unmount();
+      return Array.from(tokens, token => token.textContent);
+    };
+    const beforeLoad = await mount();
+    const colored = (await highlight(code, "markdown"))[1]!.tokens.map(token => token.content);
+
+    expect(beforeLoad).not.toEqual(colored);
+    expect(await mount()).toEqual(colored);
+  });
+
+  it("Should color an embedded language that loads between the last pass and the end of a stream", async () => {
+    const code = "```sql\nselect 1;\n```";
+    const block = (streaming: boolean) => (
+      <CodeBlock code={code} language="markdown" streaming={streaming} themeMode="dark" />
+    );
+    const { container, rerender } = render(block(true));
+    const contents = () =>
+      Array.from(
+        container.querySelectorAll('[data-line-number="2"] [data-slot="code-block-token"]'),
+        token => token.textContent
+      );
+    await waitFor(() => expect(contents()).not.toEqual([]), { timeout: 5_000 });
+    await highlight("select 1;", "sql");
+    const colored = (await highlight(code, "markdown"))[1]!.tokens.map(token => token.content);
+    expect(contents()).not.toEqual(colored);
+
+    rerender(block(false));
+    await waitFor(() => expect(contents()).toEqual(colored), { timeout: 5_000 });
+  });
+
+  it("Should not keep a pass that the time limit may have cut", async () => {
+    const stream: CodeHighlightStream = { completed: null };
+    const code = "const a = `1\n2`;\n";
+    let now = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => (now += 2_000));
+    const cut = await highlightCompozyCode({ code, language: "typescript", stream, theme: "dark" });
+    clock.mockRestore();
+    expect(cut?.cacheRevision).toBeNull();
+
+    const grown = `${code}let b = 3;`;
+    expect(await highlight(grown, "typescript", stream)).toEqual(
+      await highlight(grown, "typescript")
+    );
+  });
+
+  it("Should equal a full pass after a line that is too long to highlight", async () => {
+    const stream: CodeHighlightStream = { completed: null };
+    const opened = "const a = `\n";
+    const long = `${opened}${"x".repeat(20_000)}\n`;
+    for (const code of [opened, long, `${long}end`, `${long}end\`;\nconst b = 1;\n`]) {
+      await expectShikiColors(await highlight(code, "typescript", stream), code, "typescript");
+    }
+  });
+
+  it("Should bound the settled results by entries and by bytes, oldest first", () => {
+    const key = (code: string) => ({ code, language: "typescript", theme: "dark" as const });
+    const lines = (content: string): HighlightedCodeLine[] => [
+      { lineNumber: 1, tokens: [{ content }] },
+    ];
+    const byEntries = createCodeHighlightCache({ maxBytes: 1_000_000, maxEntries: 2 });
+    byEntries.write(key("a"), lines("a"));
+    byEntries.write(key("b"), lines("b"));
+    byEntries.write(key("a"), lines("a"));
+    byEntries.write(key("c"), lines("c"));
+    expect(byEntries.read(key("a"))).toEqual(lines("a"));
+    expect(byEntries.read(key("b"))).toBeUndefined();
+    expect(byEntries.read(key("c"))).toEqual(lines("c"));
+
+    const byBytes = createCodeHighlightCache({ maxBytes: 10_000, maxEntries: 100 });
+    const [large, other, oversized] = ["l", "o", "x"].map(char => char.repeat(2_000));
+    byBytes.write(key(large!), lines(large!));
+    byBytes.write(key(other!), lines(other!));
+    expect(byBytes.read(key(large!))).toBeUndefined();
+    expect(byBytes.read(key(other!))).toBeDefined();
+    byBytes.write(key(oversized!.repeat(2)), lines(oversized!.repeat(2)));
+    expect(byBytes.read(key(oversized!.repeat(2)))).toBeUndefined();
+    expect(byBytes.read(key(other!))).toBeDefined();
   });
 });

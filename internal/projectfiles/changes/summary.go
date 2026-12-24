@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/projectfiles"
@@ -20,6 +21,8 @@ const (
 	FileLimit     = 3000
 	PatchLimit    = 1 << 20
 	metadataLimit = 64 << 20
+	// summaryAttempts bounds the snapshots of one summary in a tree that keeps changing.
+	summaryAttempts = 3
 )
 
 var errSummaryLeaderCanceled = errors.New("shared request leader canceled")
@@ -61,42 +64,86 @@ func (e *GitEngine) Summary(ctx context.Context, root projectfiles.Root, req Req
 		}
 	}
 }
+
+// summaryFacts holds the reads that one summary makes at most one time.
+type summaryFacts struct {
+	prefix func() (string, error)
+	base   func() (baseChoice, error)
+}
+
+// summary returns a snapshot of one tree state. The usual proof is an equal tree mark before and
+// after the snapshot. When a mark proves nothing, two snapshots with equal content are the proof.
 func (e *GitEngine) summary(ctx context.Context, root projectfiles.Root, req Request) (Summary, error) {
 	started := time.Now()
-	for range 2 {
-		before, err := e.snapshot(ctx, root, req)
+	facts := summaryFacts{
+		prefix: sync.OnceValues(func() (string, error) { return e.showPrefix(ctx, root) }),
+		base:   sync.OnceValues(func() (baseChoice, error) { return e.chooseBase(ctx, root, req) }),
+	}
+	var previous Summary
+	for attempt := 1; attempt <= summaryAttempts; attempt++ {
+		current, mark, err := e.snapshot(ctx, root, req, facts)
 		if err != nil {
 			return Summary{}, err
 		}
-		after, err := e.snapshot(ctx, root, req)
-		if err != nil {
-			return Summary{}, err
+		stable := attempt > 1 && stableSummary(previous, current)
+		if !stable {
+			prefix, err := facts.prefix()
+			if err != nil {
+				return Summary{}, err
+			}
+			stable, err = e.unchanged(ctx, root, prefix, &mark)
+			if err != nil {
+				return Summary{}, err
+			}
 		}
-		if stableSummary(before, after) {
+		if stable {
 			slog.DebugContext(
 				ctx,
 				"changes.summary",
 				"scope",
-				after.Scope,
+				current.Scope,
 				"base_source",
-				after.BaseSource,
+				current.BaseSource,
 				"files",
-				len(after.Files),
+				len(current.Files),
 				"truncated",
-				after.Truncated,
+				current.Truncated,
+				"snapshots",
+				attempt,
 				"duration_ms",
 				time.Since(started).Milliseconds(),
 			)
-			return after, nil
+			return current, nil
 		}
+		previous = current
 	}
 	return Summary{}, ErrStale
 }
-func (e *GitEngine) snapshot(ctx context.Context, root projectfiles.Root, req Request) (Summary, error) {
-	s, err := e.resolve(ctx, root, req)
+
+func (e *GitEngine) snapshot(
+	ctx context.Context,
+	root projectfiles.Root,
+	req Request,
+	facts summaryFacts,
+) (Summary, treeMark, error) {
+	s, err := e.resolveFrom(ctx, root, req, facts.base)
 	if err != nil {
-		return s, err
+		return s, treeMark{}, err
 	}
+	prefix, err := facts.prefix()
+	if err != nil {
+		return s, treeMark{}, err
+	}
+	// The mark comes before every read of file content, so a later write changes the next mark.
+	status, err := e.status(ctx, root, prefix)
+	if err != nil {
+		return s, treeMark{}, err
+	}
+	mark, err := e.mark(ctx, root, &status)
+	if err != nil {
+		return s, treeMark{}, err
+	}
+	mark.settled = mark.settled && status.head == s.HeadSHA
 	raw, err := e.git(
 		ctx,
 		root,
@@ -113,47 +160,29 @@ func (e *GitEngine) snapshot(ctx context.Context, root projectfiles.Root, req Re
 		".",
 	)
 	if err != nil {
-		return s, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		return s, treeMark{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	raw, num := splitRawNumstat(raw)
 	files := parseRaw(raw)
 	if _, err := worktree.ParseNumstat(num); err != nil {
-		return s, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		return s, treeMark{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	applyNumstat(files, num)
-	status, err := e.git(ctx, root, metadataLimit, "status", "--porcelain=v2", "--branch", "-z", "--", ".")
+	for _, name := range status.conflicted {
+		f := files[name]
+		f.Path = name
+		f.Status = Conflicted
+		files[name] = f
+	}
+	if err := e.coverUnlisted(ctx, root, &mark, &status, files); err != nil {
+		return s, treeMark{}, err
+	}
+	known, err := e.addUntracked(ctx, root, status.untracked, files, &s.Totals)
 	if err != nil {
-		return s, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		return s, treeMark{}, err
 	}
-	if _, err := worktree.ParseStatusV2(status); err != nil {
-		return s, fmt.Errorf("%w: %w", ErrUnavailable, err)
-	}
-	prefix, err := e.git(ctx, root, 4096, "rev-parse", "--show-prefix")
-	if err != nil {
-		return s, fmt.Errorf("%w: %w", ErrUnavailable, err)
-	}
-	for record := range bytes.SplitSeq(status, []byte{0}) {
-		if len(record) > 0 && record[0] == 'u' {
-			parts := strings.SplitN(string(record), " ", 11)
-			if len(parts) == 11 {
-				if name, ok := strings.CutPrefix(parts[10], strings.TrimSpace(string(prefix))); ok {
-					f := files[name]
-					f.Path = name
-					f.Status = Conflicted
-					files[name] = f
-				}
-			}
-		}
-	}
-	untracked, err := e.git(ctx, root, metadataLimit, "ls-files", "--others", "--exclude-standard", "-z", "--", ".")
-	if err != nil {
-		return s, fmt.Errorf("%w: %w", ErrUnavailable, err)
-	}
-	if err := e.addUntracked(ctx, root, untracked, files, &s.Totals); err != nil {
-		return s, err
-	}
-
-	return e.decorate(ctx, root, s, files)
+	s, err = e.decorate(ctx, root, s, files, known)
+	return s, mark, err
 }
 func parseRaw(raw []byte) map[string]FileChange {
 	fields := strings.Split(string(raw), "\x00")

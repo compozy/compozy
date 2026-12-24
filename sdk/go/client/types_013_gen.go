@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// InputRef is a daemon API value.
+type InputRef struct {
+	Kind InputRefKind `json:"kind"`
+}
+
+// InputRefKind is a daemon API value.
+type InputRefKind string
+
+// InputType is a daemon API value.
+type InputType string
+
 // InspectRequest is a daemon API value.
 type InspectRequest struct {
 	Protocol     string `json:"protocol"`
@@ -223,6 +234,10 @@ type LocalComputer struct {
 
 // LogEntry is a daemon API value.
 type LogEntry struct {
+	Source     string    `json:"source,omitempty"`
+	Line       int       `json:"line,omitempty"`
+	Column     int       `json:"column,omitempty"`
+	Stack      string    `json:"stack,omitempty"`
 	Seq        uint64    `json:"seq"`
 	Timestamp  time.Time `json:"timestamp"`
 	Kind       string    `json:"kind"`
@@ -417,27 +432,4 @@ type LoopCatalogBatchResponse struct {
 	Entries   []LoopCatalogAggregateEntryPayload `json:"entries"`
 	Errors    []LoopCatalogWorkspaceError        `json:"errors"`
 	Truncated bool                               `json:"truncated"`
-}
-
-// LoopCatalogEntryPayload is a daemon API value.
-type LoopCatalogEntryPayload struct {
-	WorkspaceID   string                      `json:"workspace_id,omitempty"`
-	Name          string                      `json:"name"`
-	Version       int                         `json:"version"`
-	Description   string                      `json:"description,omitempty"`
-	Source        LoopSource                  `json:"source"`
-	Catalog       LoopCatalogResourceSpec     `json:"catalog"`
-	Inputs        map[string]LoopInput        `json:"inputs,omitempty"`
-	Start         []LoopStartBinding          `json:"start,omitempty"`
-	Contract      LoopContract                `json:"contract"`
-	LastRun       *LoopCatalogLastRunPayload  `json:"last_run,omitzero"`
-	Aggregate30d  LoopCatalogAggregatePayload `json:"aggregate_30d"`
-	SuccessRate30 float64                     `json:"success_rate_30d"`
-}
-
-// LoopCatalogFacetsPayload is a daemon API value.
-type LoopCatalogFacetsPayload struct {
-	Kinds      map[string]int `json:"kinds"`
-	Categories map[string]int `json:"categories"`
-	Statuses   map[string]int `json:"statuses"`
 }

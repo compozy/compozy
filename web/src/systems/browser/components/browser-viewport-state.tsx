@@ -2,36 +2,113 @@ import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
 import { Button, Empty, Skeleton } from "@compozy/ui";
-import { AppWindow, Globe, Lock, WifiOff, type LucideIcon } from "@compozy/ui/icons";
+import {
+  AppWindow,
+  Ban,
+  Clock,
+  Globe,
+  Lock,
+  SearchX,
+  ServerIcon,
+  ShieldAlert,
+  WifiOff,
+  type LucideIcon,
+} from "@compozy/ui/icons";
 import type { BrowserTab } from "../types";
+import {
+  BrowserCertificateError,
+  type BrowserCertificateErrorProps,
+} from "./browser-certificate-error";
 
-const loadFailureMessages = {
-  "net::ERR_NAME_NOT_RESOLVED": m.browser_the_browser_could_not_find_this_site_check,
-  "net::ERR_CONNECTION_REFUSED": m.browser_the_server_refused_the_connection_check_that_the,
-  "net::ERR_CONNECTION_RESET": m.browser_the_connection_closed_before_the_page_loaded_try,
-  "net::ERR_INTERNET_DISCONNECTED": m.browser_the_browser_is_offline_check_the_network_connection,
-  "net::ERR_TIMED_OUT": m.browser_the_page_took_too_long_to_load_try,
-  "net::ERR_CONNECTION_TIMED_OUT": m.browser_the_server_took_too_long_to_accept_the,
-  "net::ERR_SSL_PROTOCOL_ERROR": m.browser_the_browser_could_not_establish_a_secure_connection,
-  "net::ERR_CERT_COMMON_NAME_INVALID": m.browser_the_certificate_does_not_match_this_site_s,
-  "net::ERR_CERT_DATE_INVALID": m.browser_the_certificate_is_not_valid_on_the_current,
-  "net::ERR_CERT_AUTHORITY_INVALID": m.browser_the_browser_does_not_trust_the_issuer_of,
-  "net::ERR_TOO_MANY_REDIRECTS": m.browser_the_site_redirected_the_browser_too_many_times,
-  "net::ERR_ABORTED": m.browser_the_browser_stopped_loading_the_page_before_it,
-  load_failed: m.browser_the_browser_could_not_open_this_address_check,
-} satisfies Record<
-  NonNullable<BrowserTab["load_error"]>["code"],
-  typeof m.browser_the_browser_could_not_find_this_site_check
->;
+type LoadCode = NonNullable<BrowserTab["load_error"]>["code"];
+interface LoadFailure {
+  icon: LucideIcon;
+  title: typeof m.browser_this_page_could_not_load;
+  description: typeof m.browser_this_page_could_not_load;
+  /** The certificate of the site is the cause. */
+  certificate?: boolean;
+  /** A retry gives the same result. */
+  final?: boolean;
+}
 
-function isKnownLoadCode(code: string): code is keyof typeof loadFailureMessages {
-  return Object.hasOwn(loadFailureMessages, code);
+const other = { icon: Globe, title: m.browser_this_page_could_not_load };
+const timeout = { icon: Clock, title: m.browser_the_site_took_too_long };
+const untrusted = {
+  icon: ShieldAlert,
+  title: m.browser_this_certificate_is_not_trusted,
+  certificate: true,
+};
+
+const loadFailures: Record<LoadCode, LoadFailure> = {
+  "net::ERR_NAME_NOT_RESOLVED": {
+    icon: SearchX,
+    title: m.browser_we_could_not_find_this_site,
+    description: m.browser_check_the_address,
+  },
+  "net::ERR_CONNECTION_REFUSED": {
+    icon: ServerIcon,
+    title: m.browser_the_server_refused_the_connection,
+    description: m.browser_check_that_the_server_is_running,
+  },
+  "net::ERR_CONNECTION_RESET": {
+    ...other,
+    description: m.browser_the_connection_closed_before_the_page_loaded_try,
+  },
+  "net::ERR_INTERNET_DISCONNECTED": {
+    icon: WifiOff,
+    title: m.browser_you_are_offline,
+    description: m.browser_check_the_network_connection,
+  },
+  "net::ERR_TIMED_OUT": { ...timeout, description: m.browser_the_page_took_too_long_to_load_try },
+  "net::ERR_CONNECTION_TIMED_OUT": {
+    ...timeout,
+    description: m.browser_the_server_took_too_long_to_accept_the,
+  },
+  "net::ERR_SSL_PROTOCOL_ERROR": {
+    ...other,
+    description: m.browser_the_browser_could_not_establish_a_secure_connection,
+  },
+  "net::ERR_CERT_COMMON_NAME_INVALID": {
+    ...untrusted,
+    description: m.browser_the_certificate_does_not_match_this_site_s,
+  },
+  "net::ERR_CERT_DATE_INVALID": {
+    ...untrusted,
+    description: m.browser_the_certificate_is_not_valid_on_the_current,
+  },
+  "net::ERR_CERT_AUTHORITY_INVALID": {
+    ...untrusted,
+    description: m.browser_the_browser_does_not_trust_the_issuer_of,
+  },
+  "net::ERR_TOO_MANY_REDIRECTS": {
+    ...other,
+    description: m.browser_the_site_redirected_the_browser_too_many_times,
+  },
+  "net::ERR_ABORTED": {
+    ...other,
+    description: m.browser_the_browser_stopped_loading_the_page_before_it,
+  },
+  "net::ERR_BLOCKED_BY_CLIENT": {
+    icon: Ban,
+    title: m.browser_a_rule_blocked_this_page,
+    description: m.browser_a_browser_rule_or_hook_does_not_permit_this,
+    final: true,
+  },
+  load_failed: {
+    ...other,
+    description: m.browser_the_browser_could_not_open_this_address_check,
+  },
+};
+
+function isKnownLoadCode(code: string): code is LoadCode {
+  return Object.hasOwn(loadFailures, code);
 }
 
 export type BrowserViewportStateName =
   | "dormant"
   | "closed"
   | "failed"
+  | "waiting"
   | "unavailable"
   | "protected"
   | "connecting"
@@ -46,7 +123,12 @@ export interface BrowserViewportStateProps {
   title?: string;
   description?: string;
   loadCode?: string;
+  /** The local server that a waiting page needs. */
+  address?: string;
+  certificate?: Omit<BrowserCertificateErrorProps, "onBack">;
   onRetry?: () => void;
+  onStop?: () => void;
+  onBack?: () => void;
   onBrowser?: () => void;
   pending?: boolean;
 }
@@ -63,7 +145,6 @@ const titles = {
 };
 
 const icons: Partial<Record<BrowserViewportStateName, LucideIcon>> = {
-  failed: WifiOff,
   protected: Lock,
   elsewhere: AppWindow,
 };
@@ -75,13 +156,85 @@ function actionLabel(state: BrowserViewportStateName, locale: Locale) {
     : m.browser_retry({}, { locale });
 }
 
+const surface = "size-full rounded-none bg-canvas px-6";
+
+/** A page that opens by itself when its local server starts. */
+function WaitingPage({
+  address = "",
+  onStop,
+  pending,
+}: Pick<BrowserViewportStateProps, "address" | "onStop" | "pending">) {
+  const locale = useLocale();
+  return (
+    <Empty
+      className={surface}
+      titleAs="h2"
+      icon={ServerIcon}
+      title={m.browser_waiting_for_address({ address }, { locale })}
+      description={m.browser_the_page_opens_when_the_server_starts({}, { locale })}
+      action={
+        onStop && (
+          <Button variant="secondary" disabled={pending} onClick={onStop}>
+            {m.browser_stop({}, { locale })}
+          </Button>
+        )
+      }
+    />
+  );
+}
+
+/** The cause of a load that failed, and the one action that can help. */
+function FailedPage({
+  loadCode,
+  certificate,
+  onRetry,
+  onBack,
+  pending,
+}: Pick<BrowserViewportStateProps, "certificate" | "onRetry" | "onBack" | "pending"> & {
+  loadCode: string;
+}) {
+  const locale = useLocale();
+  const code = isKnownLoadCode(loadCode) ? loadCode : "load_failed";
+  const failure: LoadFailure = loadFailures[code];
+  const description = failure.description({}, { locale });
+  if (failure.certificate)
+    return (
+      <BrowserCertificateError {...certificate} code={code} reason={description} onBack={onBack} />
+    );
+  const retry = onRetry && (
+    <Button disabled={pending} onClick={onRetry}>
+      {m.browser_retry({}, { locale })}
+    </Button>
+  );
+  const back = onBack && (
+    <Button variant="secondary" disabled={pending} onClick={onBack}>
+      {m.browser_go_back({}, { locale })}
+    </Button>
+  );
+  return (
+    <Empty
+      className={surface}
+      titleAs="h2"
+      icon={failure.icon}
+      title={failure.title({}, { locale })}
+      description={description}
+      hint={code}
+      action={failure.final ? back : retry}
+    />
+  );
+}
+
 /** What the page area shows when it cannot show the page. */
 export function BrowserViewportState({
   state,
   title,
   description,
   loadCode,
+  address,
+  certificate,
   onRetry,
+  onStop,
+  onBack,
   onBrowser,
   pending,
 }: BrowserViewportStateProps) {
@@ -104,17 +257,27 @@ export function BrowserViewportState({
         className="size-full bg-canvas"
       />
     );
-  const code = loadCode === undefined || isKnownLoadCode(loadCode) ? loadCode : "load_failed";
+  if (state === "waiting")
+    return <WaitingPage address={address} onStop={onStop} pending={pending} />;
+  if (loadCode !== undefined)
+    return (
+      <FailedPage
+        loadCode={loadCode}
+        certificate={certificate}
+        onRetry={onRetry}
+        onBack={onBack}
+        pending={pending}
+      />
+    );
   const fallback =
     state === "elsewhere" ? m.browser_a_page_can_show_in_one_window_at({}, { locale }) : undefined;
   return (
     <Empty
-      className="size-full rounded-none bg-canvas px-6"
+      className={surface}
       titleAs="h2"
       icon={icons[state] ?? Globe}
       title={title ?? titles[state]({}, { locale })}
-      description={code ? loadFailureMessages[code]({}, { locale }) : (description ?? fallback)}
-      hint={code}
+      description={description ?? fallback}
       action={
         onRetry || onBrowser ? (
           <div className="flex items-center gap-2">

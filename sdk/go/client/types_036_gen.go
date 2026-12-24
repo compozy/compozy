@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+// ToolBackendRefPayload is a daemon API value.
+type ToolBackendRefPayload struct {
+	Kind                 BackendKind `json:"kind"`
+	ExtensionID          string      `json:"extension_id,omitempty"`
+	Handler              string      `json:"handler,omitempty"`
+	MCPServer            string      `json:"mcp_server,omitempty"`
+	MCPTool              string      `json:"mcp_tool,omitempty"`
+	NativeName           string      `json:"native_name,omitempty"`
+	RequiresCapabilities []string    `json:"requires_capabilities,omitempty"`
+}
+
+// ToolCallEventKind is a daemon API value.
+type ToolCallEventKind string
+
 // ToolCallEventPayload is a daemon API value.
 type ToolCallEventPayload struct {
 	Kind                 ToolCallEventKind `json:"kind"`
@@ -319,6 +333,19 @@ type TriggersResponse struct {
 	Page     CountedCursorPagePayload `json:"page"`
 }
 
+// TrustCertificateRequest is a daemon API value.
+type TrustCertificateRequest struct {
+	ChallengeID string `json:"challenge_id"`
+}
+
+// TrustedCertificate is a daemon API value.
+type TrustedCertificate struct {
+	TabID       string `json:"tab_id"`
+	Origin      string `json:"origin"`
+	Fingerprint string `json:"fingerprint"`
+	ErrorCode   string `json:"error_code"`
+}
+
 // TurnHistoryPayload is a daemon API value.
 type TurnHistoryPayload struct {
 	TurnID string                `json:"turn_id"`
@@ -415,35 +442,4 @@ type UpdateExtensionsRequest struct {
 	Version         string           `json:"version,omitempty"`
 	CheckOnly       bool             `json:"check_only,omitzero"`
 	AllowUnverified bool             `json:"allow_unverified,omitzero"`
-}
-
-// UpdateJobRequest is a daemon API value.
-type UpdateJobRequest struct {
-	TargetInstanceScope *string             `json:"target_instance_scope,omitempty"`
-	ExpiresAt           *time.Time          `json:"expires_at,omitempty"`
-	ClearExpiresAt      bool                `json:"clear_expires_at,omitempty"`
-	DeliveryMode        *string             `json:"delivery_mode,omitempty"`
-	RequiredReads       *[]RequiredReadSpec `json:"required_reads,omitzero"`
-	RespectQuietWindow  *bool               `json:"respect_quiet_window,omitempty"`
-	Name                *string             `json:"name,omitempty"`
-	Prompt              *string             `json:"prompt,omitempty"`
-	Schedule            *ScheduleSpec       `json:"schedule,omitempty"`
-	Task                *JobTaskConfig      `json:"task,omitempty"`
-	LoopTarget          *LoopTarget         `json:"loop_target,omitempty"`
-	LoopInputCommand    *string             `json:"loop_input_command,omitempty"`
-	Enabled             *bool               `json:"enabled,omitempty"`
-	Retry               *RetryConfig        `json:"retry,omitempty"`
-	FireLimit           *FireLimitConfig    `json:"fire_limit,omitempty"`
-}
-
-// UpdateMarketplaceSourceRequest is a daemon API value.
-type UpdateMarketplaceSourceRequest struct {
-	Enabled *bool `json:"enabled"`
-}
-
-// UpdateProfileRequest is a daemon API value.
-type UpdateProfileRequest struct {
-	Color *string `json:"color,omitzero"`
-	Icon  *string `json:"icon,omitzero"`
-	Emoji *string `json:"emoji,omitzero"`
 }

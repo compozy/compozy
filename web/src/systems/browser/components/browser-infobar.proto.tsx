@@ -14,6 +14,8 @@ export const meta = definePrototype({
     { id: "streamed", label: "Streamed tab" },
     { id: "reconnecting", label: "Reconnecting" },
     { id: "error", label: "Error" },
+    { id: "command", label: "A command failed above a live page" },
+    { id: "leave", label: "Repeat the action after Leave" },
   ],
 });
 export default function Prototype({ state }: PrototypeProps) {

@@ -48,13 +48,21 @@ function bulkCloseMissing(scope: BrowserScope, error: unknown) {
   );
 }
 
-async function closeTab(scope: BrowserScope, tab: CloseOneTarget, signal?: AbortSignal) {
+/** Closes one tab. It returns the tab when its page asks the operator before it closes. */
+async function closeTab(
+  scope: BrowserScope,
+  tab: CloseOneTarget,
+  signal?: AbortSignal
+): Promise<BrowserTab | undefined> {
   try {
-    await json<OperationResponse<"browserClose", 200>>(scope, tabPath(tab.tab_id), {
+    const result = await json<OperationResponse<"browserClose", 200>>(scope, tabPath(tab.tab_id), {
       method: "DELETE",
       params: { life: tab.life },
       signal,
     });
+    // A tab with another life reopened after the operator saw it, so this close is settled.
+    if (!result.closed && result.tab && result.tab.life === tab.life)
+      return readBrowserTab(result.tab);
   } catch (error) {
     if (!(error instanceof BrowserApiError) || !closeSettled(error.code)) throw error;
   }

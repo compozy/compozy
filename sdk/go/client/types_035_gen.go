@@ -7,6 +7,18 @@ import (
 	"time"
 )
 
+// TerminalExecRequest is a daemon API value.
+type TerminalExecRequest struct {
+	Worktree string              `json:"worktree,omitempty"`
+	Command  string              `json:"command"`
+	Args     []string            `json:"args,omitempty"`
+	Cwd      string              `json:"cwd,omitempty"`
+	Env      map[string]string   `json:"env,omitempty"`
+	YieldMs  int                 `json:"yield_ms,omitzero"`
+	Visible  bool                `json:"visible,omitzero"`
+	Output   TerminalOutputShape `json:"output,omitzero"`
+}
+
 // TerminalExecResponse is a daemon API value.
 type TerminalExecResponse struct {
 	ExitCode     *int                  `json:"exit_code"`
@@ -434,17 +446,3 @@ type ToolAvailabilityPayload struct {
 	Conflicted  bool         `json:"conflicted"`
 	ReasonCodes []ReasonCode `json:"reason_codes,omitempty"`
 }
-
-// ToolBackendRefPayload is a daemon API value.
-type ToolBackendRefPayload struct {
-	Kind                 BackendKind `json:"kind"`
-	ExtensionID          string      `json:"extension_id,omitempty"`
-	Handler              string      `json:"handler,omitempty"`
-	MCPServer            string      `json:"mcp_server,omitempty"`
-	MCPTool              string      `json:"mcp_tool,omitempty"`
-	NativeName           string      `json:"native_name,omitempty"`
-	RequiresCapabilities []string    `json:"requires_capabilities,omitempty"`
-}
-
-// ToolCallEventKind is a daemon API value.
-type ToolCallEventKind string

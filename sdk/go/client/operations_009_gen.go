@@ -10,6 +10,39 @@ import (
 	"strings"
 )
 
+// CheckAgentInstance Run a check, inspect gates or preview read-only tools
+func (c *Client) CheckAgentInstance(ctx context.Context, params CheckAgentInstanceParams, body AgentInstanceCheckRequest) (*AgentInstanceCheckResponse, error) {
+	path := "/api/agent-instances/{id}/check"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceCheckResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CheckComputerMoveTarget Computer move peer operation. Required scopes: sessions:operate, files:write Experimental: pin the exact SDK version.
+func (c *Client) CheckComputerMoveTarget(ctx context.Context, body CheckTargetRequest) (*MoveTargetInspection, error) {
+	path := "/api/session-moves/peer/check-target"
+	var out MoveTargetInspection
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CheckProviderAdapterParams carries the path, query, and header parameters.
+type CheckProviderAdapterParams struct {
+	ProviderID string `url:"provider_id"`
+}
+
 // CheckProviderAdapter Read the npm registry for a newer adapter release without an install
 func (c *Client) CheckProviderAdapter(ctx context.Context, params CheckProviderAdapterParams) (*ProviderAdapterResponse, error) {
 	path := "/api/providers/{provider_id}/adapter/check"
@@ -409,38 +442,6 @@ func (c *Client) ControlTerminalRecording(ctx context.Context, params ControlTer
 		path += "?" + query.Encode()
 	}
 	var out TerminalRecordingResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateAccountToken Create an account token for local use
-func (c *Client) CreateAccountToken(ctx context.Context, body AccountTokenCreate) (*AccountTokenCreated, error) {
-	path := "/api/account/tokens"
-	var out AccountTokenCreated
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateAgentParams carries the path, query, and header parameters.
-type CreateAgentParams struct {
-	Profile *string `url:"profile"`
-}
-
-// CreateAgent Create a global or workspace-local AGENT.md definition
-func (c *Client) CreateAgent(ctx context.Context, params CreateAgentParams, body CreateAgentRequest) (*AgentResponse, error) {
-	path := "/api/agents"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}

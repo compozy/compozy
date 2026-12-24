@@ -187,6 +187,75 @@ export function parseMarkdown(source: string): MarkdownBlock[] {
   return toBlocks(lexer(source, { gfm: true }));
 }
 
+/** The parse of a text that can grow, such as a reply that streams. */
+export interface MarkdownParse {
+  source: string;
+  blocks: MarkdownBlock[];
+  /** More text cannot change this start of `source`, which gives the first `finishedBlocks`. */
+  finishedLength: number;
+  finishedBlocks: number;
+}
+
+/** An open `<a ` tag changes the links of later blocks. The lexer replaces each `\r`. */
+const CONNECTS_BLOCKS = /\r|<a /i;
+const ENDS_WITH_BLANK_LINE = /\n[ \t]*\n$/;
+/** The next line with text, up to its end. A part of a line can still become a list item. */
+const COMPLETE_LINE = /[ \t\n]*[^ \t\n][^\n]*\n/y;
+
+/**
+ * Counts the tokens that more text cannot change. A blank line ends the last one, and the line
+ * after it is complete, so that line does not continue a list. Raw HTML can hold blank lines, so
+ * nothing is finished from there on.
+ */
+function finishedTokens(tokens: readonly Token[], source: string) {
+  const finished = { count: 0, length: 0 };
+  let length = 0;
+  for (const [index, { type, raw }] of tokens.entries()) {
+    // The lexer can add a line end to a token that it joins, so the position must be proved.
+    if (type === "html" || !source.startsWith(raw, length)) break;
+    length += raw.length;
+    if (!ENDS_WITH_BLANK_LINE.test(raw)) continue;
+    COMPLETE_LINE.lastIndex = length;
+    if (!COMPLETE_LINE.test(source)) break;
+    finished.count = index + 1;
+    finished.length = length;
+  }
+  return finished;
+}
+
+/**
+ * Gives the same blocks as `parseMarkdown(source)`. When `source` extends the text of `previous`,
+ * the finished blocks stay the same objects and the lexer reads only the text after them.
+ */
+export function growMarkdown(previous: MarkdownParse | null, source: string): MarkdownParse {
+  const start = previous && source.startsWith(previous.source) ? previous.finishedLength : 0;
+  const tail = source.slice(start);
+  const whole = (blocks: MarkdownBlock[]) => ({
+    source,
+    blocks,
+    finishedLength: 0,
+    finishedBlocks: 0,
+  });
+  if (CONNECTS_BLOCKS.test(tail)) return whole(parseMarkdown(source));
+  const tokens = lexer(tail, { gfm: true });
+  // A definition gives an address to the references of every block.
+  if (Object.keys(tokens.links).length > 0) {
+    return whole(start === 0 ? toBlocks(tokens) : parseMarkdown(source));
+  }
+
+  const { count, length } = finishedTokens(tokens, tail);
+  const finished = [
+    ...(previous && start > 0 ? previous.blocks.slice(0, previous.finishedBlocks) : []),
+    ...toBlocks(tokens.slice(0, count)),
+  ];
+  return {
+    source,
+    blocks: [...finished, ...toBlocks(tokens.slice(count))],
+    finishedLength: start + length,
+    finishedBlocks: finished.length,
+  };
+}
+
 function blockText(block: MarkdownBlock): string {
   switch (block.type) {
     case "heading":

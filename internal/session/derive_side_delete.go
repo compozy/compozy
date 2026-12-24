@@ -302,7 +302,8 @@ func (m *Manager) publishDeletedSideMembers(members []*Info, staged []stagedSess
 			}
 			failures = errors.Join(failures, err)
 			if !present {
-				m.scheduleWindowRetry(member.ID, func(ctx context.Context) error {
+				// No tombstone repeats this cleanup after a restart.
+				m.scheduleWindowRetry(member.ID, deletedSessionWindowRetryMaxDelay, func(ctx context.Context) error {
 					return m.reconcileDeletedSessionWindows(ctx, member.ProfileID, member.WorkspaceID, member.ID)
 				})
 			}

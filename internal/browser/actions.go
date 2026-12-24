@@ -89,7 +89,7 @@ func ValidateActRequest(req ActRequest) error {
 		return err
 	}
 	for _, mod := range req.Modifiers {
-		if !slices.Contains([]string{"Alt", "Control", "Meta", "Shift"}, mod) {
+		if !slices.Contains([]string{keyNameAlt, keyNameControl, keyNameMeta, keyNameShift}, mod) {
 			return invalidAction()
 		}
 	}

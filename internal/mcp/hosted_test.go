@@ -1835,7 +1835,175 @@ func TestHostedServiceProjectionGenerationCache(t *testing.T) {
 		read("affected", 1, true)
 		now = now.Add(service.StreamRefreshInterval())
 		read("affected", 0, false)
+
+		// Invariant: a run start reads the inputs again, also inside the refresh window of the last read.
+		available = false
+		read("affected", 0, false)
+		if err := service.BindRun(t.Context(), "affected", "run-next", 1); err != nil {
+			t.Fatal(err)
+		}
+		read("affected", 0, true)
 	})
+	// Invariant: a declined observation keeps the verified catalog and retries at growing intervals, and a new
+	// epoch or run ends the wait. Owner: hosted projection cache; canonical suite: hosted projection generations.
+	t.Run("Should keep the verified catalog and back off while observations miss their budget", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHostedObservationFixture(t)
+		const sessionID = "sess-observation-backoff"
+		bind := hostedTestBind(t, fixture.service, sessionID, fixture.peer)
+		interval := fixture.service.StreamRefreshInterval()
+		read := func(label string, elapsed time.Duration, observations int32, wantBuild bool) {
+			t.Helper()
+			fixture.now = fixture.now.Add(elapsed)
+			fixture.observations.Store(0)
+			fixture.resolves.Store(0)
+			response, err := fixture.service.StreamSnapshot(t.Context(), bind.BindID, fixture.peer)
+			if err != nil || len(response.Tools) != 1 {
+				t.Fatalf("%s: tools = %v, error = %v", label, hostedToolIDs(response.Tools), err)
+			}
+			if got := fixture.observations.Load(); got != observations {
+				t.Fatalf("%s: observations = %d, want %d", label, got, observations)
+			}
+			if built := fixture.resolves.Load() != 0; built != wantBuild {
+				t.Fatalf("%s: built = %t, want %t", label, built, wantBuild)
+			}
+		}
+		read("verified build", interval, 2, true)
+
+		fixture.failure = context.DeadlineExceeded
+		for tick := 1; tick <= 15; tick++ {
+			var want int32
+			if slices.Contains([]int{1, 2, 4, 8}, tick) {
+				want = 1
+			}
+			read(fmt.Sprintf("declined tick %d", tick), interval, want, false)
+		}
+		read("expired verified catalog", 5*interval, 1, true)
+
+		fixture.epoch.Advance()
+		read("new epoch", 0, 1, true)
+		read("second failure", interval, 1, true)
+		read("backoff", interval, 0, false)
+		if err := fixture.service.BindRun(t.Context(), sessionID, "run-1", 1); err != nil {
+			t.Fatal(err)
+		}
+		read("new run", 0, 1, true)
+
+		fixture.failure = nil
+		read("recovered", interval, 2, true)
+		read("unchanged after recovery", interval, 1, false)
+	})
+
+	// Invariant: the verified catalog replaces a build only for a load failure of the same registry, run and
+	// generation. Owner: hosted projection cache; canonical suite: hosted projection generations.
+	t.Run("Should build at once when the verified catalog does not cover the failed observation", func(t *testing.T) {
+		t.Parallel()
+		const sessionID = "sess-observation-build"
+		bindRun := func(runID string, generation int64) func(*testing.T, *hostedObservationFixture) {
+			return func(t *testing.T, fixture *hostedObservationFixture) {
+				t.Helper()
+				if err := fixture.service.BindRun(t.Context(), sessionID, runID, generation); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		for _, tc := range []struct {
+			name    string
+			failure error
+			change  func(*testing.T, *hostedObservationFixture)
+			build   bool
+		}{
+			{name: "Should keep it for a load failure", failure: context.DeadlineExceeded},
+			{name: "Should build for another failure", failure: errors.New("unreadable policy"), build: true},
+			{
+				name: "Should build for a new registry", failure: context.DeadlineExceeded, build: true,
+				change: func(t *testing.T, fixture *hostedObservationFixture) {
+					t.Helper()
+					fixture.registry = fixture.newRegistry(t)
+				},
+			},
+			{
+				name: "Should build for a new run", failure: context.DeadlineExceeded, build: true,
+				change: bindRun("run-2", 1),
+			},
+			{
+				name: "Should build for a new generation", failure: context.DeadlineExceeded, build: true,
+				change: bindRun("run-1", 2),
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				fixture := newHostedObservationFixture(t)
+				bind := hostedTestBind(t, fixture.service, sessionID, fixture.peer)
+				bindRun("run-1", 1)(t, fixture)
+				read := func() {
+					t.Helper()
+					fixture.now = fixture.now.Add(fixture.service.StreamRefreshInterval())
+					fixture.resolves.Store(0)
+					response, err := fixture.service.StreamSnapshot(t.Context(), bind.BindID, fixture.peer)
+					if err != nil || len(response.Tools) != 1 {
+						t.Fatalf("tools = %v, error = %v", hostedToolIDs(response.Tools), err)
+					}
+				}
+				read()
+				if fixture.resolves.Load() == 0 {
+					t.Fatal("the first read did not build the catalog")
+				}
+				if tc.change != nil {
+					tc.change(t, fixture)
+				}
+				fixture.failure = tc.failure
+				read()
+				if built := fixture.resolves.Load() != 0; built != tc.build {
+					t.Fatalf("built = %t, want %t", built, tc.build)
+				}
+			})
+		}
+	})
+
+	// Invariant: streams that wake together cannot take every read connection for their observations.
+	// Owner: hosted projection streams; canonical suite: hosted projection generations.
+	t.Run("Should bound the observations that run at the same time", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHostedObservationFixture(t)
+		binds := make([]string, 3*hostedConcurrentObservations)
+		for i := range binds {
+			binds[i] = hostedTestBind(t, fixture.service, fmt.Sprintf("sess-concurrent-%d", i), fixture.peer).BindID
+		}
+		fixture.now = fixture.now.Add(fixture.service.StreamRefreshInterval())
+		release := make(chan struct{})
+		entered := make(chan struct{}, 4*len(binds))
+		fixture.block = func() {
+			entered <- struct{}{}
+			<-release
+		}
+		results := make(chan error, len(binds))
+		for _, bindID := range binds {
+			go func() {
+				_, err := fixture.service.StreamSnapshot(t.Context(), bindID, fixture.peer)
+				results <- err
+			}()
+		}
+		for range hostedConcurrentObservations {
+			select {
+			case <-entered:
+			case <-time.After(5 * time.Second):
+				t.Fatal("observations did not start")
+			}
+		}
+		select {
+		case <-entered:
+			t.Error("an observation started above the limit")
+		case <-time.After(50 * time.Millisecond):
+		}
+		close(release)
+		for range binds {
+			if err := <-results; err != nil {
+				t.Errorf("StreamSnapshot() error = %v", err)
+			}
+		}
+	})
+
 	// Invariant: secret changes preserve safe hosted reads without caching a projection built across revisions.
 	// Owner: hosted projection; canonical suite: hosted projection generations.
 	for _, tc := range []struct {
@@ -3197,7 +3365,7 @@ func TestHostedServiceProjectionGenerationCache(t *testing.T) {
 		peer := hostedTestPeer(executable)
 		bind := hostedTestBind(t, service, "sess-change-signal", peer)
 
-		changes := service.ProjectionChanges()
+		changes := service.ProjectionChanges(bind.BindID)
 		for range 3 {
 			if _, err := service.StreamProjection(t.Context(), bind.BindID, peer, ""); err != nil {
 				t.Fatalf("StreamProjection() error = %v", err)
@@ -3211,11 +3379,55 @@ func TestHostedServiceProjectionGenerationCache(t *testing.T) {
 			t.Fatalf("Advance() = %d, want %d", got, before+1)
 		}
 		requireHostedSignalClosed(t, changes.Epoch, "epoch after advance")
-		rearmed := service.ProjectionChanges()
+		rearmed := service.ProjectionChanges(bind.BindID)
 		requireHostedSignalOpen(t, rearmed.Epoch, "re-armed epoch")
 
 		service.ReleaseBind(bind.BindID)
 		requireHostedSignalClosed(t, rearmed.Released, "release after release")
+	})
+
+	// Invariant: only a stream with an active run re-reads at the short interval, and a run start wakes it.
+	// Owner: hosted projection streams; canonical suite: hosted projection generations.
+	t.Run("Should wait longer between runs and wake the stream when a run starts", func(t *testing.T) {
+		t.Parallel()
+
+		executable := hostedTestExecutable(t, "compozy")
+		registry := &hostedRegistryStub{views: []tools.ToolView{hostedToolView("compozy__alpha")}}
+		service := newHostedTestServiceWithProjectionGeneration(t, executable, registry, nil)
+		peer := hostedTestPeer(executable)
+		const sessionID = "sess-run-cadence"
+		bind := hostedTestBind(t, service, sessionID, peer)
+		sibling := hostedTestBind(t, service, "sess-run-cadence-sibling", peer)
+		active, idle := service.StreamRefreshInterval(), 10*service.StreamRefreshInterval()
+		read := func(label string, want time.Duration) HostedProjectionChanges {
+			t.Helper()
+			changes := service.ProjectionChanges(bind.BindID)
+			if changes.Refresh != want {
+				t.Fatalf("%s refresh = %s, want %s", label, changes.Refresh, want)
+			}
+			requireHostedSignalOpen(t, changes.RunStarted, label+" run start")
+			return changes
+		}
+
+		waiting := read("before the first run", idle)
+		other := service.ProjectionChanges(sibling.BindID)
+		if err := service.BindRun(t.Context(), sessionID, "run-1", 1); err != nil {
+			t.Fatal(err)
+		}
+		requireHostedSignalClosed(t, waiting.RunStarted, "first run start")
+		requireHostedSignalOpen(t, other.RunStarted, "sibling run start")
+
+		running := read("during the run", active)
+		if err := service.BindRun(t.Context(), sessionID, "run-1", 2); err != nil {
+			t.Fatal(err)
+		}
+		requireHostedSignalOpen(t, running.RunStarted, "same run with a new generation")
+		service.ReleaseRun(sessionID, "run-1", 2)
+		waiting = read("after the run", idle)
+		if err := service.BindRun(t.Context(), sessionID, "run-2", 3); err != nil {
+			t.Fatal(err)
+		}
+		requireHostedSignalClosed(t, waiting.RunStarted, "second run start")
 	})
 
 	t.Run("Should discard a released bind cache entry", func(t *testing.T) {
@@ -4119,6 +4331,7 @@ type hostedObservationPolicyResolver struct {
 	resolve                hostedPolicyResolver
 	identity               func(tools.Scope) any
 	observationUnavailable bool
+	observe                func() error
 }
 
 func (r hostedObservationPolicyResolver) Resolve(ctx context.Context, scope tools.Scope) (tools.PolicyInputs, error) {
@@ -4129,10 +4342,75 @@ func (r hostedObservationPolicyResolver) ProjectionPolicyIdentity(_ context.Cont
 	if r.observationUnavailable {
 		return nil, tools.ErrProjectionObservationUnavailable
 	}
+	if r.observe != nil {
+		if err := r.observe(); err != nil {
+			return nil, err
+		}
+	}
 	if r.identity == nil {
 		return nil, nil
 	}
 	return r.identity(scope), nil
+}
+
+// hostedObservationFixture serves one native tool and controls the policy observation of each stream.
+type hostedObservationFixture struct {
+	service      *HostedService
+	registry     *tools.RuntimeRegistry
+	epoch        *ProjectionEpoch
+	peer         PeerInfo
+	now          time.Time
+	block        func()
+	failure      error
+	observations atomic.Int32
+	resolves     atomic.Int32
+}
+
+func newHostedObservationFixture(t *testing.T) *hostedObservationFixture {
+	t.Helper()
+	executable := hostedTestExecutable(t, "compozy")
+	fixture := &hostedObservationFixture{
+		epoch: NewProjectionEpoch(), peer: hostedTestPeer(executable), now: time.Now(),
+	}
+	fixture.registry = fixture.newRegistry(t)
+	fixture.service = newHostedTestServiceWithProjectionGeneration(t, executable, fixture.registry, nil)
+	fixture.service.registry = func() tools.Registry { return fixture.registry }
+	fixture.service.now = func() time.Time { return fixture.now }
+	fixture.service.projectionEpoch = fixture.epoch.Current
+	return fixture
+}
+
+func (f *hostedObservationFixture) newRegistry(t *testing.T) *tools.RuntimeRegistry {
+	t.Helper()
+	provider, err := tools.NewNativeProvider(
+		tools.BuiltinSource(), hostedRuntimeNativeTool("compozy__observed_tool", tools.RiskRead, true),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver := hostedObservationPolicyResolver{
+		resolve: func(context.Context, tools.Scope) (tools.PolicyInputs, error) {
+			f.resolves.Add(1)
+			return tools.DefaultPolicyInputs(), nil
+		},
+		observe: func() error {
+			f.observations.Add(1)
+			if f.block != nil {
+				f.block()
+			}
+			if f.failure != nil {
+				return fmt.Errorf("read policy: %w", f.failure)
+			}
+			return nil
+		},
+	}
+	registry, err := tools.NewRegistry(
+		tools.WithProviders(provider), tools.WithPolicyInputResolver(resolver, tools.ToolsetCatalog{}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return registry
 }
 
 type hostedPolicyResolver func(context.Context, tools.Scope) (tools.PolicyInputs, error)

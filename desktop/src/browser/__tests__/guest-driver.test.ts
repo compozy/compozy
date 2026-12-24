@@ -4,6 +4,8 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { BrowserChord } from "../browser-keymap";
 import { type Command, GuestDriver, type GuestOptions } from "../guest-driver";
+import { InputLeases } from "../input-lease";
+import { PageLease } from "../page-lease";
 
 function makeGuest(
   sendCommand: (method: string, params: unknown) => Promise<unknown>,
@@ -69,6 +71,28 @@ it("releases held keys before fence acknowledgement and rejects stale commands",
   );
 });
 
+it.each([
+  { message: "Not attached to an active page", error: "browser_page_inactive" },
+  {
+    message: "Not attached to an active page: https://a.invalid",
+    error: "Browser command failed.",
+  },
+  { message: "No entry with passed id", error: "Browser command failed." },
+])("reports $message as $error", async ({ message, error }) => {
+  const { contents, driver, emit } = makeGuest(vi.fn().mockRejectedValue(new Error(message)));
+  const history = { ...command, method: "Page.getNavigationHistory", expected_epoch: 0 };
+  await driver.call(history);
+  expect(emit).toHaveBeenLastCalledWith("cdp_reply", { request_id: "r", error });
+
+  // DevTools has the debugger, so a new try cannot succeed.
+  contents.emit("devtools-opened");
+  await driver.call(history);
+  expect(emit).toHaveBeenLastCalledWith("cdp_reply", {
+    request_id: "r",
+    error: "browser_devtools_open",
+  });
+});
+
 it("keeps a stalled guest and acknowledges only after the last command settles", async () => {
   vi.useFakeTimers();
   try {
@@ -87,6 +111,13 @@ it("keeps a stalled guest and acknowledges only after the last command settles",
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("gives control to the operator while a navigation waits for its server", async () => {
+  const { driver, emit } = makeGuest(vi.fn().mockReturnValue(new Promise(() => {})));
+  void driver.call({ ...command, method: "Page.navigate", params: { url: "https://a.invalid" } });
+  await driver.drain(2, { human: true });
+  expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 2 });
 });
 
 it("pauses automation during DevTools and reattaches without a navigation", async () => {
@@ -144,6 +175,7 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
     ["Page.getFrameTree"],
     ["Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 }],
     ["Runtime.enable", {}],
+    ["Log.enable", {}],
     ["Runtime.addBinding", binding],
     [method, script],
     ["Page.setInterceptFileChooserDialog", { enabled: true }],
@@ -152,6 +184,43 @@ it("pauses automation during DevTools and reattaches without a navigation", asyn
   sendCommand.mockClear();
   await driver.call(command);
   expect(sendCommand).toHaveBeenCalledExactlyOnceWith(command.method, command.params, undefined);
+});
+
+it("reports browser errors and keeps the page settings after DevTools closes", async () => {
+  const sendCommand = vi.fn().mockResolvedValue({});
+  const { contents, emit, driver } = makeGuest(sendCommand);
+  await driver.setDisplay(false, 1);
+  const settings: [string, object][] = [
+    ["Emulation.setTouchEmulationEnabled", { enabled: true }],
+    ["Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] }],
+    ["DOM.enable", {}],
+    ["Overlay.enable", {}],
+    [
+      "Emulation.setDeviceMetricsOverride",
+      { width: 390, height: 844, mobile: true, deviceScaleFactor: 0 },
+    ],
+  ];
+  for (const [method, params] of settings)
+    await driver.call({ ...command, method, params: { ...params } });
+  contents.emit("devtools-opened");
+  sendCommand.mockClear();
+  const entry = { source: "security", level: "error", text: "Blocked a frame." };
+  sendCommand.mockImplementation(async name => {
+    if (name === "Log.enable") contents.debugger.emit("message", {}, "Log.entryAdded", { entry });
+    return {};
+  });
+  emit.mockClear();
+  const resumed = Promise.withResolvers<void>();
+  emit.mockImplementation((type, data) => {
+    if (type === "devtools" && !data.open) resumed.resolve();
+  });
+  contents.emit("devtools-closed");
+  await resumed.promise;
+  expect(emit.mock.calls).toEqual([
+    ["cdp_event", { method: "Log.entryAdded", params: { entry }, cdp_session_id: undefined }],
+    ["devtools", { open: false }],
+  ]);
+  expect(sendCommand.mock.calls.slice(-settings.length)).toEqual(settings);
 });
 
 it("keeps automation paused when the page observer cannot resume after DevTools", async () => {
@@ -1029,5 +1098,314 @@ describe("keys of the web shell (UT-023)", () => {
     expect(guest.type({ ...press("KeyL", row.modifiers), key: row.typed })).toBe(true);
     expect(guest.type({ ...press("KeyL", row.modifiers), key: row.command })).toBe(false);
     expect(guest.shortcuts()).toHaveLength(1);
+  });
+});
+
+// UT-034, UT-035, UT-036 and UT-061, the desktop part.
+describe("the keyboard during an agent action", () => {
+  const key = { ...command, method: "Input.dispatchKeyEvent" };
+  const text = { ...command, method: "Input.insertText", params: { text: "agent" } };
+  const mouse = { ...command, method: "Input.dispatchMouseEvent" };
+
+  function typingApp() {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const shellId = 1;
+    let keyboard = shellId;
+    const product = Object.assign(new EventEmitter(), {
+      id: shellId,
+      isDestroyed: () => false,
+      sendInputEvent: vi.fn(),
+      focusedFrame: null,
+    });
+    const leases = new InputLeases(product as unknown as WebContents);
+    onTestFinished(() => leases.close());
+
+    function openPage(id: number) {
+      const send = vi.fn(async (_method: string, _params: unknown) => ({}));
+      let lease: PageLease | undefined;
+      const { contents, driver, emit } = makeGuest(send, { lease: () => lease?.lease });
+      Object.defineProperties(contents, {
+        id: { value: id },
+        focusedFrame: { get: () => (keyboard === id ? {} : null) },
+      });
+      leases.add({
+        contents: contents as unknown as WebContents,
+        releaseInput: () => driver.interruptInput(),
+        moveKeyboard: toPage => {
+          keyboard = toPage ? id : shellId;
+        },
+      });
+      const page = new PageLease(leases, id, emit);
+      lease = page;
+      driver.setAgentActive(true);
+      return { contents, driver, emit, page, send };
+    }
+
+    /** The operator presses a key. It tells if the app stopped the key there. */
+    function press(contents: EventEmitter, name: string): boolean {
+      const event = { preventDefault: vi.fn() };
+      const none = { alt: false, control: false, meta: false, shift: false };
+      contents.emit("before-input-event", event, { type: "keyDown", key: name, ...none });
+      return event.preventDefault.mock.calls.length > 0;
+    }
+
+    return {
+      leases,
+      openPage,
+      press,
+      product,
+      keyboard: () => keyboard,
+      useShell: () => {
+        keyboard = shellId;
+      },
+    };
+  }
+
+  const granted = (request_id: string) => ["input_lease_res", { request_id, ok: true }];
+  const refused = (request_id: string, reason: string) => [
+    "input_lease_res",
+    { request_id, ok: false, reason },
+  ];
+
+  async function openedPage() {
+    const app = typingApp();
+    const opened = app.openPage(2);
+    void opened.page.request("action", 10_000);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(opened.emit).toHaveBeenCalledExactlyOnceWith(...granted("action"));
+    expect(app.keyboard()).toBe(2);
+    opened.emit.mockClear();
+    return { ...app, ...opened };
+  }
+
+  it("waits for two seconds without a key of the operator outside the page", async () => {
+    const { keyboard, openPage, press, product } = typingApp();
+    const { contents, emit, page } = openPage(2);
+    press(product, "a");
+    void page.request("first", 10_000);
+    await vi.advanceTimersByTimeAsync(1_990);
+    expect(emit).not.toHaveBeenCalled();
+    expect(keyboard()).toBe(product.id);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(emit).toHaveBeenLastCalledWith(...granted("first"));
+    page.end("first");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(keyboard()).toBe(product.id);
+
+    press(contents, "a");
+    void page.request("second", 10_000);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(emit).toHaveBeenLastCalledWith(...granted("second"));
+  });
+
+  it("keeps nothing of a closed page or pop-up, and leaves the shell when the relay ends", () => {
+    const { leases, openPage, product } = typingApp();
+    const { contents } = openPage(2);
+    const popup = Object.assign(new EventEmitter(), { id: 3, isDestroyed: () => false });
+    contents.emit("did-create-window", { webContents: popup });
+    const closed: EventEmitter[] = [popup, contents];
+    const removals = closed.map(page => {
+      page.emit("destroyed");
+      return vi.spyOn(page, "removeListener");
+    });
+    leases.close();
+    for (const removal of removals) expect(removal).not.toHaveBeenCalled();
+    expect(product.eventNames()).toEqual([]);
+  });
+
+  it("refuses the lease when the operator types until the deadline", async () => {
+    const { keyboard, openPage, press, product } = typingApp();
+    const { emit, page, send } = openPage(2);
+    press(product, "a");
+    void page.request("action", 3_000);
+    for (let second = 0; second < 3; second++) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      press(product, "a");
+    }
+    // The refusal is a new timer at the deadline.
+    await vi.advanceTimersByTimeAsync(10);
+    expect(emit).toHaveBeenCalledExactlyOnceWith(...refused("action", "operator_typing"));
+    expect(send).not.toHaveBeenCalled();
+    expect(keyboard()).toBe(product.id);
+  });
+
+  it("serves one page at a time, after the keyboard is back", async () => {
+    const { keyboard, openPage } = typingApp();
+    const first = openPage(2);
+    const second = openPage(3);
+    void first.page.request("first", 10_000);
+    void second.page.request("second", 10_000);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(first.emit).toHaveBeenLastCalledWith(...granted("first"));
+    expect(second.emit).not.toHaveBeenCalled();
+    expect(keyboard()).toBe(2);
+    first.page.end("first");
+    expect(keyboard()).toBe(1);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(second.emit).toHaveBeenLastCalledWith(...granted("second"));
+    expect(keyboard()).toBe(3);
+  });
+
+  it.each([
+    {
+      action: "fill",
+      before: { ...key, params: { type: "rawKeyDown", key: "a", commands: ["selectAll"] } },
+      release: { type: "keyUp", key: "a", modifiers: 0 },
+      after: text,
+    },
+    {
+      action: "press",
+      before: { ...key, params: { type: "keyDown", key: "Enter" } },
+      release: { type: "keyUp", key: "Enter", modifiers: 0 },
+      after: { ...key, params: { type: "keyDown", key: "b" } },
+    },
+  ])("gives the first key of the operator to the shell during a $action", async step => {
+    const { contents, driver, emit, keyboard, press, product, send } = await openedPage();
+    await driver.call(step.before);
+    send.mockClear();
+    emit.mockClear();
+
+    expect(press(contents, "x")).toBe(true);
+    // The page gets the release while it still has the keyboard.
+    expect(send).toHaveBeenCalledExactlyOnceWith(key.method, step.release);
+    expect(emit).toHaveBeenCalledExactlyOnceWith("input_lease_lost", {
+      request_id: "action",
+      reason: "operator_typing",
+    });
+    await driver.call(step.after);
+    expect(emit).toHaveBeenLastCalledWith("cdp_reply", {
+      request_id: "r",
+      error: "Browser command failed.",
+    });
+    await driver.call({ ...key, params: { type: "keyUp", key: "a" } });
+    expect(emit).toHaveBeenLastCalledWith("cdp_reply", { request_id: "r", result: {} });
+    expect(send).toHaveBeenCalledOnce();
+
+    await vi.advanceTimersByTimeAsync(10);
+    expect(keyboard()).toBe(product.id);
+    const event = { keyCode: "x", modifiers: [] };
+    expect(product.sendInputEvent.mock.calls).toEqual([
+      [{ ...event, type: "keyDown" }],
+      [{ ...event, type: "char" }],
+      [{ ...event, type: "keyUp" }],
+    ]);
+  });
+
+  it("keeps the order of the keys that arrive during the return", async () => {
+    const { contents, press, product } = await openedPage();
+    expect(press(contents, "a")).toBe(true);
+    expect(press(product, "b")).toBe(true);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(press(product, "c")).toBe(false);
+    const typed = product.sendInputEvent.mock.calls.filter(([event]) => event.type === "char");
+    expect(typed.map(([event]) => event.keyCode)).toEqual(["a", "b"]);
+  });
+
+  it("sends no text after a click of the operator moved the keyboard", async () => {
+    const { driver, emit, send, useShell } = await openedPage();
+    useShell();
+    await driver.call(text);
+    expect(send).not.toHaveBeenCalled();
+    expect(emit).toHaveBeenCalledWith("input_lease_lost", {
+      request_id: "action",
+      reason: "operator_typing",
+    });
+  });
+
+  it("sends no key or text of an agent without a lease", async () => {
+    const { openPage } = typingApp();
+    const { driver, send } = openPage(2);
+    await driver.call(text);
+    await driver.call({ ...key, params: { type: "keyDown", key: "a" } });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("ends a lease after five seconds and gives the keyboard back", async () => {
+    const { driver, emit, keyboard, product, send } = await openedPage();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(emit).toHaveBeenCalledExactlyOnceWith("input_lease_lost", {
+      request_id: "action",
+      reason: "cancelled",
+    });
+    expect(keyboard()).toBe(product.id);
+    await driver.call({ ...mouse, params: { type: "mousePressed", button: "left" } });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  describe("an action that ends during a press", () => {
+    const press = { type: "mousePressed", button: "left" };
+    const release = { type: "mouseReleased", button: "left", buttons: 0 };
+
+    it("releases the press one time before the keyboard goes back", async () => {
+      const { driver, keyboard, page, product, send } = await openedPage();
+      send.mockReturnValueOnce(new Promise(() => {}));
+      void driver.call({ ...mouse, params: press });
+      const holders: number[] = [];
+      send.mockImplementation(async () => {
+        holders.push(keyboard());
+        return {};
+      });
+      page.end("action");
+      expect(send).toHaveBeenLastCalledWith(mouse.method, release);
+      expect(holders).toEqual([2]);
+      expect(keyboard()).toBe(product.id);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it("sends nothing more when the action sent its release", async () => {
+      const { driver, page, send } = await openedPage();
+      await driver.call({ ...mouse, params: press });
+      await driver.call({ ...mouse, params: release });
+      page.end("action");
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it("releases the press once after the page dialog closes, also when the daemon ends it", async () => {
+      const { contents, driver, emit, page, send } = await openedPage();
+      send.mockReturnValueOnce(new Promise(() => {}));
+      void driver.call({ ...mouse, params: press });
+      const dialog = (method: string) =>
+        contents.debugger.emit("message", {}, method, { type: "alert" });
+      dialog("Page.javascriptDialogOpening");
+      page.end("action");
+      // The daemon can learn the answer before or after the dialog closes.
+      await driver.call({ ...mouse, params: release });
+      expect(send).toHaveBeenCalledOnce();
+      dialog("Page.javascriptDialogClosed");
+      await driver.call({ ...mouse, params: release });
+      expect(emit).toHaveBeenLastCalledWith("cdp_reply", { request_id: "r", result: {} });
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send).toHaveBeenLastCalledWith(mouse.method, release);
+    });
+
+    it("completes the release before the next writer starts", async () => {
+      const { driver, emit, page, send } = await openedPage();
+      await driver.call({ ...mouse, params: press });
+      const released = Promise.withResolvers<object>();
+      send.mockReturnValueOnce(released.promise);
+      page.cancel();
+      const drained = driver.drain(2, { human: true });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(emit).not.toHaveBeenCalledWith("fence_drained", expect.anything());
+      released.resolve({});
+      await drained;
+      expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 2 });
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("ends the wait at once when the call is cancelled", async () => {
+    const { openPage, press, product } = typingApp();
+    const { emit, page } = openPage(2);
+    press(product, "a");
+    void page.request("action", 10_000);
+    page.end("other");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(emit).not.toHaveBeenCalled();
+    page.end("action");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(emit).toHaveBeenCalledExactlyOnceWith(...refused("action", "cancelled"));
   });
 });

@@ -165,9 +165,8 @@ func (s *Store) deleteBatches(
 		}
 		total += deleted
 		if deleted < s.cleanupBatchSize {
-			if total > 0 {
-				s.reclaimFreelist(ctx)
-			}
+			// A migration can free index pages too, so reclaim them even when no row expired.
+			s.reclaimFreelist(ctx)
 			return total, nil
 		}
 	}

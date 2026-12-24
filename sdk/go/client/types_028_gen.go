@@ -4,6 +4,14 @@ package client
 
 import "time"
 
+// SessionPresenceResponse is a daemon API value.
+type SessionPresenceResponse struct {
+	LeaseID string `json:"lease_id"`
+}
+
+// SessionProcessAttribution is a daemon API value.
+type SessionProcessAttribution string
+
 // SessionProcessGroupPayload is a daemon API value.
 type SessionProcessGroupPayload struct {
 	SessionID   string                      `json:"session_id"`
@@ -437,9 +445,4 @@ type SessionSearchTargetResult struct {
 	Match      SessionSearchTargetMatch `json:"match"`
 	MatchCount int                      `json:"match_count"`
 	Score      float64                  `json:"score"`
-}
-
-// SessionSearchTerm is a daemon API value.
-type SessionSearchTerm struct {
-	Text string `json:"text"`
 }

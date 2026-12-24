@@ -86,6 +86,11 @@ func (r *FileReader) Read(ctx context.Context, root Root, path string, opts Read
 	if err := ctx.Err(); err != nil {
 		return Content{}, err
 	}
+	if opts.Inspect != nil {
+		if err := opts.Inspect(opened.file, opened.info, data); err != nil {
+			return Content{}, err
+		}
+	}
 	result, data = classifyContent(result, data, path)
 	result.Revision = contentRevision(result, data, opened.facts())
 	return result, nil

@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// ProtocolRange is a daemon API value.
+type ProtocolRange struct {
+	Min int `json:"min"`
+	Max int `json:"max"`
+}
+
 // ProvenancePayload is a daemon API value.
 type ProvenancePayload struct {
 	Slug                   string                    `json:"slug,omitempty"`
@@ -439,11 +445,4 @@ type PutVaultSecretRequest struct {
 type QuadraticSegment struct {
 	Control AnnotationPoint
 	End     AnnotationPoint
-}
-
-// QueryHit is a daemon API value.
-type QueryHit struct {
-	Query     string    `json:"query"`
-	CommandID CommandID `json:"command_id"`
-	Weight    float64   `json:"weight"`
 }

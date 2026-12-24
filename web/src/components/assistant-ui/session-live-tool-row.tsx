@@ -1,5 +1,6 @@
 import { useLocale } from "@compozy/i18n/react";
 import { Layers } from "@compozy/ui/icons";
+import { SessionShimmerLabel } from "@/systems/session/components/session-shimmer-label";
 import { TranscriptToolIcon } from "@/systems/session/components/tool-renderers/tool-icon";
 import { resolveToolDisplay, toolDisplaySentence } from "@/systems/session/lib/tool-display";
 import { mcpServerName } from "@/systems/session/lib/tool-identity";
@@ -55,11 +56,9 @@ function LiveToolLine({ part, still }: { part: SessionTimelineToolPart; still: b
         aria-label={label.text}
         title={part.toolTitle ?? label.text}
       >
-        <span
-          className={cn("shrink-0 whitespace-nowrap", still ? "text-subtle" : "session-shimmer")}
-        >
+        <SessionShimmerLabel className="shrink-0 whitespace-nowrap" still={still}>
           {label.verb}
-        </span>
+        </SessionShimmerLabel>
         {label.preview ? <span className={LIVE_TOOL_PREVIEW}>{label.preview}</span> : null}
       </span>
       {server ? (
@@ -133,12 +132,9 @@ export function SessionLiveToolRowView({
         expanded={row.expanded}
         icon={<Layers aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />}
         label={
-          <span
-            className={cn(still ? "text-subtle" : "session-shimmer")}
-            data-testid="live-tool-label"
-          >
+          <SessionShimmerLabel data-testid="live-tool-label" still={still}>
             {parallelToolLabel(row.entries.length, locale)}
-          </span>
+          </SessionShimmerLabel>
         }
         onToggle={onToggle}
       />

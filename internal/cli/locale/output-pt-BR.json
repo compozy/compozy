@@ -1,4 +1,6 @@
 {
+    "Trusted %s.": "Certificado de %s aceito.",
+    "Trusted %s for the browser profile %q.": "Certificado de %s aceito para o perfil de navegador %q.",
     ".env Diagnostics": "Diagnóstico do .env",
     ".env Path": "Caminho do .env",
     ".env Repaired": ".env reparado",
@@ -4308,6 +4310,8 @@
     "Specify tab IDs, --mine or --session.": "Indique os IDs das abas, --mine ou --session.",
     "Specify a tab ID or --session.": "Indique o ID de uma aba ou --session.",
     "Specify --muted, --pinned or --after.": "Indique --muted, --pinned ou --after.",
+    "Stream   density %s · %d×%d · %s of %d fps · %d dropped · input p95 %d ms": "Transmissão   densidade %s · %d×%d · %s de %d fps · %d descartados · entrada p95 %d ms",
+    "Waiting  %s since %s": "Aguardando  %s desde %s",
     "Reopened %s  %s": "Aba reaberta %s  %s",
     "The daemon could not close all selected tabs.": "O daemon não conseguiu fechar todas as abas selecionadas.",
     "No tabs to close.": "Nenhuma aba para fechar.",

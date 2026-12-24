@@ -57,8 +57,8 @@ func queryTranscriptFinished(
 		return transcript.FinishedPage{}, err
 	}
 	page := transcript.FinishedPage{Next: query.AfterUpdated}
-	err = readTranscriptProjection(ctx, db, func(state transcript.ProjectionState, queries *sqlcgen.Queries) error {
-		page.Generation = state.Generation
+	err = readTranscriptNavigation(ctx, db, func(queries *sqlcgen.Queries, generation int64) error {
+		page.Generation = generation
 		last, readErr := queries.LastTranscriptUpdate(ctx)
 		if readErr != nil {
 			return readErr
@@ -123,14 +123,14 @@ func readFinishedEntry(
 		}
 		entry.At = at
 	}
-	raw, err := queries.GetTranscriptEntryMessage(ctx, row.EntryKey)
+	stored, err := queries.GetTranscriptEntryMessage(ctx, row.EntryKey)
 	if err != nil {
 		return transcript.FinishedEntry{}, 0, err
 	}
-	if !raw.Valid {
+	if !stored.MessageJson.Valid {
 		return entry, 0, nil
 	}
-	message, err := (projectedMessage{row.EntryKey, raw, row.PartCount, true}).decode(ctx, queries)
+	message, err := (projectedMessage{row.EntryKey, stored.MessageJson, row.PartCount, true}).decode(ctx, queries)
 	if err != nil {
 		return transcript.FinishedEntry{}, 0, err
 	}

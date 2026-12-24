@@ -31,6 +31,7 @@ type DesktopNavigationError struct {
 func (*DesktopNavigationError) Error() string { return "Chromium could not load the page." }
 
 type DesktopConnection struct {
+	Guard               NavGuard
 	Capabilities        []string
 	OperatorID          string
 	Restore             func(context.Context)
@@ -44,6 +45,8 @@ type DesktopConnection struct {
 }
 
 type DesktopTab struct {
+	CertificateError                      func(DesktopCertificate)
+	Restores                              bool
 	Activity                              func(context.Context, DesktopActivity) error
 	Incarnation                           uint64
 	Writer                                func() ActorKind
@@ -469,7 +472,8 @@ func (m *Manager) holdLastCheckpoint(ctx context.Context, t *liveTab) (func(), e
 	}
 	l.mu.Lock()
 	// A driver that is still stopping cannot export the latest cookies.
-	if len(l.tabs)-len(l.closing) == 1 {
+	guest, native := t.driver.(closeGuest)
+	if len(l.tabs)-len(l.closing) == 1 && (!native || !guest.PageClosed()) {
 		err = s.saveCookies(ctx, t)
 		if err != nil && t.driverStopped() {
 			// A crashed driver cannot export cookies. Keep the last committed checkpoint.

@@ -22,9 +22,10 @@ func variadicArgSpec(kind completionKind) completionCommandSpec {
 
 var completionCommandTable = map[string]completionCommandSpec{
 	// Browser tab IDs
-	"browser close":  variadicArgSpec(kindBrowserTab),
-	"browser reopen": singleArgSpec(kindClosedBrowserTab),
-	"browser update": singleArgSpec(kindBrowserTab),
+	"browser close":             variadicArgSpec(kindBrowserTab),
+	"browser reopen":            singleArgSpec(kindClosedBrowserTab),
+	"browser update":            singleArgSpec(kindBrowserTab),
+	"browser trust-certificate": singleArgSpec(kindBrowserTab),
 
 	// Session labels
 	"session labels get":          singleArgSpec(kindSession),

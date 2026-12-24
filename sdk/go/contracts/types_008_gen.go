@@ -4,6 +4,14 @@ package contracts
 
 import "encoding/json"
 
+type CoordinatorSpawnPatch struct {
+	Deny       bool    `json:"deny,omitempty"`
+	DenyReason string  `json:"deny_reason,omitempty"`
+	AgentName  *string `json:"agent_name,omitempty"`
+	Provider   *string `json:"provider,omitempty"`
+	Model      *string `json:"model,omitempty"`
+}
+
 type CopyEffect struct {
 	Content string `json:"content"`
 }
@@ -170,5 +178,3 @@ type EmptyState struct {
 	Hint  string `json:"hint,omitempty"`
 	Icon  string `json:"icon,omitempty"`
 }
-
-type ErrorCode string

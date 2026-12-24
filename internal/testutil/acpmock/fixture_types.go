@@ -173,6 +173,10 @@ type Step struct {
 	ExpectErrorContains  string             `json:"expect_error_contains,omitempty"`
 	EmitOutput           bool               `json:"emit_output,omitzero"`
 	DriverControl        *DriverControlStep `json:"driver_control,omitzero"`
+
+	// LeaveRunning ends a command step when the client acknowledges the terminal. The turn continues
+	// and the terminal stays open.
+	LeaveRunning bool `json:"leave_running,omitzero"`
 }
 
 // DriverControlStep injects driver-level protocol or lifecycle faults.

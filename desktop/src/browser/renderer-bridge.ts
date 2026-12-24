@@ -17,6 +17,7 @@ const channels = [
   "pick_cancelled",
   "devtools",
   "context_menu",
+  "keyboard",
 ] as const;
 type BrowserEvent = (typeof channels)[number];
 
@@ -34,7 +35,9 @@ export function validBrowserID(value: unknown): value is string {
   return typeof value === "string" && /^[a-zA-Z0-9_-]{1,256}$/u.test(value);
 }
 
-export function browserOpenRequest(data: unknown) {
+export function browserOpenRequest(
+  data: unknown
+): { tab_id: string; product_wc_id: number; driver_gen: number; workspace_id?: string } | null {
   if (!data || typeof data !== "object") return null;
   const { tab_id, product_wc_id, driver_gen, workspace_id } = data as Record<string, unknown>;
   if (
@@ -116,6 +119,8 @@ function validEvent(
       return typeof value.exhausted === "boolean" && Number.isSafeInteger(value.delay);
     case "devtools":
       return typeof value.open === "boolean";
+    case "keyboard":
+      return typeof value.page === "boolean";
     case "turn":
       return typeof value.active === "boolean";
     case "pointer":
@@ -144,6 +149,8 @@ export function createBrowserBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | "re
     waiting.set(request.tab_id, { request, expires: now + 30_000 });
   });
   return {
+    /** The app sends `keyboard` when an agent needs the keyboard of the window for one action. */
+    lendsKeyboard: true,
     /** The id that this app uses as `desktop_client_id` in its relay ticket. */
     async clientId(): Promise<string> {
       const id: unknown = await ipc.invoke("browser:client-id");

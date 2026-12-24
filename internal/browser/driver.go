@@ -51,6 +51,7 @@ type CDPEvent struct {
 	SessionID string // empty for root page session; non-empty for flattened OOPIF child target
 	Method    string
 	Params    json.RawMessage
+	Order     uint64 `json:"-"`
 }
 
 // PageDriver abstracts one browser page across headless Chromium (--remote-debugging-pipe)

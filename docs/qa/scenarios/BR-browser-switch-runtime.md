@@ -29,6 +29,9 @@ Browser UX · S3 · S4 · US-001 · US-002 · US-009 · UT-011 · UT-018 · UT-0
 9. On a desktop tab, open DevTools, navigate, then close DevTools. Trigger a console message and a file chooser.
 10. Confirm that automation receives both events. Verify that a reference from the previous document fails.
     - Repeat the DevTools cycle. Change the title and favicon. Confirm that both update without a page reload.
+    - Set a phone size and the dark color scheme. Repeat the DevTools cycle. Confirm that the page keeps both settings.
+    - Load a frame that its server forbids. Confirm that `compozy browser logs` shows the browser error.
+    - Search the page with **Find**. Confirm that the match has a highlight.
 11. End one guest process. Confirm that only that page reconnects. Check both tab IDs and the desktop runtime.
 12. Open two desktop pages as the operator. Record both IDs, groups and positions. Select the second page.
 13. Focus the composer. Disconnect the desktop relay and reconnect it. Check the active page, focus and window count.
@@ -47,9 +50,10 @@ Browser UX · S3 · S4 · US-001 · US-002 · US-009 · UT-011 · UT-018 · UT-0
     - In an Incognito desktop tab, click a download link. Close the tab before you select **Save**.
     - Verify that the unsaved file expires and the saved copy remains.
 17. Open the sign-in popup. Confirm that it can send its result to the opener and cannot access protected origins.
-18. Request full screen. Confirm that the app window retains its bounds.
-19. On a fresh site, request clipboard access, full screen, pointer lock, camera and microphone access, and location access.
-20. Check each prompt for the site origin and a plain action. Distinguish “copy text” from “read the clipboard”.
+18. Click a page control that requests full screen. Confirm that no prompt appears and the app window retains its bounds.
+    Repeat with a **Copy** button and with pointer lock. Have an agent click each control and confirm that the request fails.
+19. On a fresh site, request clipboard read, camera and microphone access, and location access.
+20. Check each prompt for the site origin and a plain action.
 21. Open the same unused local port in separate desktop and headless profiles.
 22. Run `compozy browser get "$TAB_ID" -o json` for each tab. Confirm both report `net::ERR_CONNECTION_REFUSED` in `load_error.code`.
 23. Start a popup during a headless-to-desktop switch. Confirm that the switch completes and only the migrated tabs remain.

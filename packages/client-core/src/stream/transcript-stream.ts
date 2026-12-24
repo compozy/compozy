@@ -76,7 +76,15 @@ export function transcriptAvailabilityForRefusal(refusal: {
   return null;
 }
 
-/** The transcript stream state machine shared by every client (US-013). */
+/** Returns the same state when it already reports the lost connection. */
+function reconnecting(state: TranscriptStreamState): TranscriptStreamState {
+  return state.connection === "reconnecting" ? state : { ...state, connection: "reconnecting" };
+}
+
+/**
+ * The transcript stream state machine shared by every client (US-013). It returns the same state
+ * object when nothing changed, so a client can skip its update.
+ */
 export function reduceTranscriptStream(
   state: TranscriptStreamState,
   action: TranscriptStreamAction
@@ -85,24 +93,22 @@ export function reduceTranscriptStream(
   switch (action.type) {
     case "open":
       // Only the first open connects. Every later one resumes, and only an event proves it live.
-      return state.connection === "connecting" ? state : { ...state, connection: "reconnecting" };
+      return state.connection === "connecting" ? state : reconnecting(state);
     case "event": {
       const availability = transcriptAvailabilityAfterMoves(
         state.availability,
         action.moveEvents ?? []
       );
-      return {
-        connection: availability.kind === "available" ? "live" : "closed",
-        availability,
-      };
+      const connection = availability.kind === "available" ? "live" : "closed";
+      return connection === state.connection && availability === state.availability
+        ? state
+        : { connection, availability };
     }
     case "error":
-      return { ...state, connection: "reconnecting" };
+      return reconnecting(state);
     case "refused": {
       const availability = transcriptAvailabilityForRefusal(action);
-      return availability
-        ? { ...state, connection: "closed", availability }
-        : { ...state, connection: "reconnecting" };
+      return availability ? { ...state, connection: "closed", availability } : reconnecting(state);
     }
   }
 }

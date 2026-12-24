@@ -1151,7 +1151,10 @@ If another user controls the tab, wait for release.
 For sign-in, use `compozy__browser_request_login`. Wait for the result.
 If a reference is stale, use `compozy__browser_snapshot` to get a new reference.
 
-Use `compozy__browser_act` for page actions.
+For `browser_operator_typing`, retry only when `retryable` is true. Otherwise inspect the page first.
+For `leave: "repeat_action"`, repeat the original gesture within 30 seconds. For `continued`, wait for navigation.
+Use `compozy__browser_act` for page actions. Inspect `cover` for a covered target and `warning` for a deprecated key name.
+`compozy__browser_logs` includes exceptions, rejected promises and browser errors. They also trigger `console_error`.
 For a dialog answer, send the current `dialog_id` and `document_gen` in `dialog`.
 If `human_action_required` is true, ask the operator to resolve the popup or dialog.
 If `outcome` is `applied_unrecorded`, the action succeeded but the journal write failed.
