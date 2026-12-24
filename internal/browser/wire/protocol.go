@@ -15,6 +15,7 @@ var ProtocolManifest []byte
 
 type protocol struct {
 	Server, Client, Read []string
+	Control              struct{ Features []string }
 	Limits               struct {
 		MaxBuffered int     `json:"max_buffered_bytes"`
 		Wide        int     `json:"max_in_flight_wide"`
@@ -31,6 +32,8 @@ var spec = func() protocol {
 	}
 	return p
 }()
+
+func ControlFeatures() []string { return slices.Clone(spec.Control.Features) }
 
 var (
 	ErrInvalidFrame = errors.New("invalid browser stream frame")
