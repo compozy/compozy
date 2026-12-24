@@ -18,17 +18,20 @@ import type {
   SessionPendingInteraction,
 } from "@/systems/session/types";
 
-import { fetchSessionTrace } from "../adapters/session-trace-api";
+import { fetchSessionTrace, type SessionTracePage } from "../adapters/session-trace-api";
 import { TeamPanel } from "../components/team/team-panel";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { TeamPartsContext } from "../contexts/team-parts-context";
 import { useTeamNav } from "../hooks/use-team-nav";
+import type { SessionTraceCall, SessionTraceTurn } from "../lib/session-trace";
 import type { TeamRun, TeamTabId } from "../lib/team-run/types";
+import { withActivity } from "../mocks/team-run/activity";
 import { CLOSED_RUN } from "../mocks/team-run/closed-run";
 import { HELPERS_RUN } from "../mocks/team-run/helpers-run";
 import { fixtureHost } from "../mocks/team-run/host";
 import { memberActions, memberSession, removeMember } from "../mocks/team-run/member-details";
-import { TEAM_NOW } from "../mocks/team-run/members";
+import { MINUTE, TEAM_NOW } from "../mocks/team-run/members";
+import { DELIVERED_RUN } from "../mocks/team-run/results";
 import { STOPPED_RUN, WORKING_RUN } from "../mocks/team-run/runs";
 import { teamGroupOf, teamList } from "../mocks/team-run/tree";
 import { teamPartsLogic } from "../stores/team-parts-store";
@@ -78,10 +81,48 @@ function seedSession(run: TeamRun, name: string, asks: SessionPendingInteraction
   io.sessions.set(data.id, { data, error: undefined, fetchStatus: "idle" });
 }
 
+const isoOf = (at: number) => new Date(at).toISOString();
+
+/** A complete turn of one minute with one command. */
+function tracedTurn(
+  id: string,
+  at: number,
+  call: Partial<SessionTraceCall> = {}
+): SessionTraceTurn {
+  return {
+    turn_id: id,
+    sequence: at,
+    changed_sequence: at,
+    started_at: isoOf(at),
+    ended_at: isoOf(at + MINUTE),
+    end_reason: "completed",
+    calls: [
+      {
+        id: `${id}.call`,
+        sequence: at,
+        changed_sequence: at,
+        tool: "Bash",
+        kind: "run",
+        target: id,
+        status: "done",
+        started_at: isoOf(at + 1_000),
+        ended_at: isoOf(at + MINUTE / 2),
+        ...call,
+      },
+    ],
+  };
+}
+
 type SelectTab = (tab: TeamTabId, item?: number) => void;
 
-function Panel({ run, onSelectTab }: { run: TeamRun; onSelectTab: SelectTab }) {
-  const [tab, setTab] = useState<TeamTabId>("members");
+interface PanelProps {
+  run: TeamRun;
+  onSelectTab: SelectTab;
+  firstTab: TeamTabId;
+}
+
+function Panel({ run, onSelectTab, firstTab }: PanelProps) {
+  const [tab, setTab] = useState(firstTab);
   const { nav, member, focus, closeMember } = useTeamNav({
     selectTab: (next, item) => {
       setTab(next);
@@ -102,7 +143,7 @@ function Panel({ run, onSelectTab }: { run: TeamRun; onSelectTab: SelectTab }) {
   );
 }
 
-function renderTeam(run: TeamRun, overrides: Partial<PanelBlockHost> = {}) {
+function renderPanel(run: TeamRun, firstTab: TeamTabId, overrides: Partial<PanelBlockHost> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const parts = teamPartsLogic.createStore(undefined);
   const selectTab = vi.fn<SelectTab>();
@@ -113,14 +154,18 @@ function renderTeam(run: TeamRun, overrides: Partial<PanelBlockHost> = {}) {
           value={fixtureHost({ workspaceId: primarySessionFixture.workspace_id, ...overrides })}
         >
           <TeamPartsContext value={parts}>
-            <Panel onSelectTab={selectTab} run={run} />
+            <Panel firstTab={firstTab} onSelectTab={selectTab} run={run} />
           </TeamPartsContext>
         </PanelBlockHostContext>
       </UIProvider>
     </QueryClientProvider>
   );
-  const groups = within(screen.getByRole("list", { name: "Team by group" }));
-  return { user: userEvent.setup(), groups, parts, selectTab };
+  return { user: userEvent.setup(), parts, selectTab };
+}
+
+function renderTeam(run: TeamRun, overrides?: Partial<PanelBlockHost>) {
+  const panel = renderPanel(run, "members", overrides);
+  return { ...panel, groups: within(screen.getByRole("list", { name: "Team by group" })) };
 }
 
 /** The run with a conversation that has no message yet, and with the field that writes to it. */
@@ -225,6 +270,24 @@ describe("member view [UT-054]", () => {
       STOPPED_RUN.attention[0]?.actions[0],
       expect.anything()
     );
+  });
+
+  it("Should give no length to a step without a result", async () => {
+    seedSession(WORKING_RUN, "s1-stream");
+    const unknown = { status: "unknown", ended_at: undefined } as const;
+    const turn = tracedTurn("lost-command", TEAM_NOW - 10 * MINUTE, unknown);
+    vi.mocked(fetchSessionTrace).mockResolvedValue({
+      session_id: "sess-s1-stream",
+      turns: [turn],
+      has_more: false,
+      next_after: "after-1",
+    });
+    const { user, groups } = renderTeam(WORKING_RUN);
+    await user.click(groups.getByRole("button", { name: "s1-stream" }));
+
+    const card = within(screen.getByRole("region", { name: "What s1-stream does now" }));
+    const steps = within(await card.findByRole("list", { name: "Steps" }));
+    expect(steps.getByRole("listitem")).toHaveTextContent(/lost-command.*, no result recorded$/);
   });
 
   it("Should save the model with the form that the program sends for the member", async () => {
@@ -388,5 +451,66 @@ describe("member view [UT-054]", () => {
     expect(screen.queryByTestId("team-member")).not.toBeInTheDocument();
     expect(opener).toBeVisible();
     await waitFor(() => expect(opener).toHaveFocus());
+  });
+});
+
+describe("traces of the member sessions [UT-056]", () => {
+  function pageOf(
+    turns: SessionTraceTurn[],
+    fields: Partial<SessionTracePage> = {}
+  ): SessionTracePage {
+    return { session_id: "", turns, has_more: false, next_after: "after-1", ...fields };
+  }
+
+  it("Should load an earlier page again when the reader asks after a failure", async () => {
+    const run = withActivity(WORKING_RUN);
+    seedSession(run, "s1-stream");
+    const older = vi.fn(async (): Promise<SessionTracePage> => {
+      throw new TypeError("Network error");
+    });
+    vi.mocked(fetchSessionTrace).mockImplementation(async (_workspace, _session, query) =>
+      query?.before
+        ? older()
+        : pageOf([tracedTurn("s1-stream:1", TEAM_NOW - 10 * MINUTE)], { next_before: "before-1" })
+    );
+    const { user } = renderPanel(run, "activity");
+    await user.click(screen.getByRole("button", { name: "Trace" }));
+
+    const retry = await screen.findByRole("button", { name: "Load the earlier calls" });
+    expect(older).toHaveBeenCalledTimes(1);
+    older.mockResolvedValueOnce(pageOf([tracedTurn("s1-stream:0", TEAM_NOW - 100 * MINUTE)]));
+    await user.click(retry);
+
+    await waitFor(() => expect(older).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(retry).not.toBeInTheDocument());
+  });
+
+  it("Should show only the turns of the run when the lead has a later run", async () => {
+    const run = DELIVERED_RUN;
+    const { startedAt = 0, endedAt = 0 } = run;
+    seedSession(run, "lead");
+    const turns = [
+      tracedTurn("before-the-run", startedAt - 5 * MINUTE),
+      tracedTurn("in-the-run", endedAt - 5 * MINUTE),
+      tracedTurn("after-the-run", endedAt + 5 * MINUTE),
+    ];
+    // The daemon keeps the calls that start in the range.
+    vi.mocked(fetchSessionTrace).mockImplementation(async (_workspace, _session, query) => {
+      const since = Date.parse(query?.since ?? isoOf(0));
+      const until = Date.parse(query?.until ?? isoOf(TEAM_NOW * 2));
+      return pageOf(
+        turns.filter(({ calls: [call] }) => {
+          const at = Date.parse(call?.started_at ?? "");
+          return at >= since && at < until;
+        })
+      );
+    });
+    const { user, groups } = renderTeam(run);
+    await user.click(groups.getByRole("button", { name: "lead" }));
+
+    const card = within(screen.getByRole("region", { name: "What lead does now" }));
+    expect(await card.findByRole("listitem")).toHaveTextContent(/in-the-run/);
+    const trace = within(screen.getByTestId("team-member-trace"));
+    expect(trace.getAllByRole("treeitem", { name: /^Turn at / })).toHaveLength(1);
   });
 });

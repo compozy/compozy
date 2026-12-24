@@ -1,4 +1,5 @@
 /** What the member view reads from the roster, the part and the run. */
+import type { SessionTraceRange } from "../session-trace-options";
 import type { TeamMemberDetail } from "./part-types";
 import type { TeamMessage } from "./conversation-types";
 import type { TeamAttention, TeamMember, TeamRun, TeamWait } from "./types";
@@ -21,6 +22,21 @@ export function mergedMember(member: TeamMember, detail: TeamMemberDetail | unde
 export function canReach(run: TeamRun, member: TeamMember): boolean {
   if (run.state === "finished") return false;
   return member.role === "lead" || !isOver(member) || member.actions.length > 0;
+}
+
+/**
+ * The part of the session of a member that belongs to the run. A lead can use one session for many
+ * runs. A member that left while the run is open has the time when it left.
+ */
+export function traceRange(
+  run: Pick<TeamRun, "startedAt" | "endedAt">,
+  member: Pick<TeamMember, "state" | "since"> | undefined
+): SessionTraceRange {
+  const until = run.endedAt ?? (member?.state === "closed" ? member.since : undefined);
+  return {
+    since: run.startedAt === undefined ? undefined : new Date(run.startedAt).toISOString(),
+    until: until === undefined ? undefined : new Date(until).toISOString(),
+  };
 }
 
 export interface MemberNeeds {

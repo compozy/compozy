@@ -158,7 +158,8 @@ func assertSwarmResult(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarn
 			SessionID string `json:"session_id"`
 		}
 	}
-	invokeSwarmControl(t, ctx, h, lead, "status", `{"compact":true}`, &status)
+	// The end of the swarm retires its members, and a compact status omits them.
+	invokeSwarmControl(t, ctx, h, lead, "status", "{}", &status)
 	result := status.Result
 	if status.State != "finished" || result.Outcome != "delivered" ||
 		result.Sentence != "The last lines of an answer no longer disappear." || result.Proof != "76 checks passed" {

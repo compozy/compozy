@@ -878,7 +878,6 @@ func testPanelStopCause(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// A member whose session is not in the catalog has left.
 		catalog := map[string]contracts.AnnotatedSessionSummary{"sess-api": row}
 		r.applySessionActivity(catalog)
 		roster := panelRoster{statusResult: r, catalog: catalog}

@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { usePanelBlockHost } from "../../../hooks/use-panel-block-host";
 import { usePanelBoundSession } from "../../../hooks/use-panel-bound-session";
 import { useSessionTrace } from "../../../hooks/use-session-trace";
+import type { SessionTraceRange } from "../../../lib/session-trace-options";
 import { activityPeople } from "../../../lib/team-run/activity-people";
 import {
   callCount,
@@ -12,6 +13,8 @@ import {
   toLaneTrace,
   wantedLanes,
 } from "../../../lib/team-run/activity-trace";
+import { memberOf } from "../../../lib/team-run/identity";
+import { traceRange } from "../../../lib/team-run/member-facts";
 import type { TeamRun } from "../../../lib/team-run/types";
 import { CALL_STEP, type TeamActivityStore } from "../../../stores/team-activity-store";
 import type { SessionPayload } from "@/systems/session/types";
@@ -19,7 +22,8 @@ import type { SessionPayload } from "@/systems/session/types";
 interface LaneReaderProps {
   store: TeamActivityStore;
   lane: string;
-  since: string | undefined;
+  /** The part of the session that belongs to the run. */
+  range: SessionTraceRange;
   /** The calls of the lane show now. A hidden lane keeps its calls and does not read. */
   visible: boolean;
 }
@@ -29,18 +33,19 @@ function LaneTraceReader({
   session,
   store,
   lane,
-  since,
+  range,
   visible,
 }: LaneReaderProps & { session: SessionPayload }) {
   const locale = useLocale();
   const target = useSelector(store, ({ context }) => context.callTargets[lane] ?? CALL_STEP);
-  const read = useSessionTrace(session, { since, visible });
-  const { trace, unavailable, error, hasOlder, loadingOlder, loadOlder } = read;
-  const wantsOlder = visible && hasOlder && !error && callCount(trace) < target;
+  const read = useSessionTrace(session, { ...range, visible });
+  const { trace, unavailable, error, hasOlder, loadingOlder, failedRequest, loadOlder } = read;
+  // The target names the request. After a failure, only a new target asks for the page again.
+  const wantsOlder = visible && hasOlder && failedRequest !== target && callCount(trace) < target;
 
   useEffect(() => {
-    if (wantsOlder && !loadingOlder) loadOlder();
-  }, [wantsOlder, loadingOlder, loadOlder]);
+    if (wantsOlder && !loadingOlder) loadOlder(target);
+  }, [wantsOlder, loadingOlder, loadOlder, target]);
 
   useEffect(() => {
     store.trigger.traceArrived({
@@ -89,14 +94,13 @@ export function TraceReaders({ run, store }: TraceReadersProps) {
   const context = useSelector(store, snapshot => snapshot.context, sameReaders);
   const people = activityPeople(run, context.held.lanes);
   const wanted = wantedLanes({ ...context, people, spans: context.held.spans });
-  const since = run.startedAt === undefined ? undefined : new Date(run.startedAt).toISOString();
   return people.map(({ id, sessionId }) =>
     sessionId && (wanted.has(id) || context.traces[id]) ? (
       <LaneReader
         key={`${id} ${sessionId}`}
         lane={id}
+        range={traceRange(run, memberOf(run, id))}
         sessionId={sessionId}
-        since={since}
         store={store}
         visible={wanted.has(id)}
       />

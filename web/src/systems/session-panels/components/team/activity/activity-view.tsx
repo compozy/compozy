@@ -17,6 +17,7 @@ import { useActivityModel, type ActivityModel } from "../../../hooks/use-activit
 import type { ActivityPages } from "../../../hooks/use-activity-pages";
 import type { ActivityPairs } from "../../../hooks/use-activity-pairs";
 import { useReplayClock } from "../../../hooks/use-replay-clock";
+import { isOlderTurn } from "../../../lib/team-run/activity-moment";
 import { memberTalk, pairsOf, talkMessages } from "../../../lib/team-run/activity-talk";
 import { tokenRowsAt } from "../../../lib/team-run/activity-tokens";
 import type { TeamActivity, TeamActivityView, TeamNav, TeamRun } from "../../../lib/team-run/types";
@@ -76,6 +77,17 @@ function sideClass({ view, turn, moment }: ActivityModel): string {
   return picked ? "contents @min-[56rem]/team-panel:block" : "hidden @min-[56rem]/team-panel:block";
 }
 
+/** The bar above tells that an older part loads or failed. This one tells that no older part can come. */
+function TurnTooOld({ model, pages }: { model: ActivityModel; pages: ActivityPages }) {
+  const locale = useLocale();
+  if (pages.loading || pages.failed || !isOlderTurn(model.held, model)) return null;
+  return (
+    <p className="m-0 text-small-body text-muted-foreground" role="status">
+      {m.swarm_activity_turn_too_old({}, { locale })}
+    </p>
+  );
+}
+
 export interface ActivityViewProps {
   run: TeamRun;
   activity: TeamActivity;
@@ -99,11 +111,13 @@ function ActivityCharts({ run, activity, nav, now, store, pages, morePairs }: Ac
     ref,
     onTick: by => store.trigger.ticked({ by, end: range.to }),
   });
-  // On a narrow panel the turn covers the lower part, so the picked bar moves above it.
+  const turnShows = moment.spans.some(span => span.id === turn);
+  // On a narrow panel the turn covers the lower part, so the picked bar moves above it. The turn can
+  // come with an older page.
   useEffect(() => {
-    if (turn === null) return;
+    if (!turnShows) return;
     ref.current?.querySelector("[data-selected]")?.scrollIntoView({ block: "nearest" });
-  }, [turn]);
+  }, [turn, turnShows]);
 
   // A wide panel reads the message beside the chart. A narrow one has no room for both.
   const readMessage = (message: number) => {
@@ -141,6 +155,9 @@ function ActivityCharts({ run, activity, nav, now, store, pages, morePairs }: Ac
             "[&_[data-selected]]:scroll-mt-52 [&_[data-selected]]:scroll-mb-96 @min-[56rem]/team-panel:[&_[data-selected]]:scroll-mb-4"
           )}
         >
+          {view === "timeline" || view === "trace" ? (
+            <TurnTooOld model={model} pages={pages} />
+          ) : null}
           {view === "timeline" ? (
             <TimelineView
               model={model}

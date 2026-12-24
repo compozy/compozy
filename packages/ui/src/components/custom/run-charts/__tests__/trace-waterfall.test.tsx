@@ -106,4 +106,33 @@ describe("TraceWaterfall", () => {
       "Details are not available. The session was deleted.",
     ]);
   });
+
+  it.each([
+    { read: "complete", details: "ready", text: "No tool call failed." },
+    { read: "loading", details: "loading", text: "Loading the tool calls." },
+    {
+      read: "not available",
+      details: "unavailable",
+      text: "No failed tool call here, but some tool calls are not loaded.",
+    },
+  ] as const)(
+    "Should tell what Errors knows when the read of the calls is $read",
+    ({ details, text }) => {
+      const [build] = ROWS;
+      const [failed, fixed] = build!.turns;
+      const turns = [fixed!, { ...failed!, calls: [], details }];
+      render(
+        <TraceWaterfall
+          defaultFilter="errors"
+          now={second(130)}
+          rows={[{ ...build!, turns }]}
+          start={START}
+          title="Trace"
+        />
+      );
+
+      expect(screen.queryByRole("treeitem")).not.toBeInTheDocument();
+      expect(screen.getByText(text)).toBeVisible();
+    }
+  );
 });

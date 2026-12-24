@@ -4,6 +4,7 @@
  */
 "use client";
 
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/ui_run_charts";
 import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
@@ -16,9 +17,13 @@ export type RunMonitorState = "work" | "wait" | "attention" | "failed" | "done" 
 export interface RunMonitorStep {
   id: string;
   label: string;
-  /** Length in milliseconds. The open step gets its length from the clock of the caller. */
-  length: number;
-  state: "open" | "done" | "failed";
+  /**
+   * Length in milliseconds. The open step gets its length from the clock of the caller. An `unknown`
+   * step has none.
+   */
+  length?: number;
+  /** `unknown` has no recorded result, so nobody knows when it ended. */
+  state: "open" | "done" | "failed" | "unknown";
 }
 
 export interface RunMonitorProps {
@@ -53,7 +58,15 @@ function stepClass(step: RunMonitorStep, state: RunMonitorState): string {
   if (step.state === "open" && state === "work") {
     return "relative overflow-hidden bg-brand/40 progress-glint";
   }
-  return state === "done" ? "bg-success/40" : "bg-line-strong";
+  return state === "done" && step.state !== "unknown" ? "bg-success/40" : "bg-line-strong";
+}
+
+function stepText({ label, length = 0, state }: RunMonitorStep, locale: Locale): string {
+  if (state === "unknown") return m.ui_run_charts_step_name_unknown({ label }, { locale });
+  const facts = { label, length: formatChartLength(length, locale) };
+  return state === "failed"
+    ? m.ui_run_charts_step_name_failed(facts, { locale })
+    : m.ui_run_charts_step_name(facts, { locale });
 }
 
 /** One worker at a glance: its state, what it does now, and how long each step took. */
@@ -131,17 +144,13 @@ export function RunMonitor({
           className="m-0 my-0.5 flex h-1.5 list-none gap-0.5 p-0"
         >
           {steps.map(step => {
-            const length = formatChartLength(step.length, locale);
-            const text =
-              step.state === "failed"
-                ? m.ui_run_charts_step_name_failed({ label: step.label, length }, { locale })
-                : m.ui_run_charts_step_name({ label: step.label, length }, { locale });
+            const text = stepText(step, locale);
             return (
               <li
                 className={cn("min-w-0.5 basis-0 rounded-xxs", stepClass(step, state))}
                 data-state={step.state}
                 key={step.id}
-                style={{ flexGrow: Math.max(1, step.length) }}
+                style={{ flexGrow: Math.max(1, step.length ?? 0) }}
                 title={text}
               >
                 <span className="sr-only">{text}</span>
