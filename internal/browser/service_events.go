@@ -127,6 +127,16 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 				ctx,
 				sid,
 				0,
+				"Page.setLifecycleEventsEnabled",
+				map[string]bool{"enabled": true},
+				nil,
+			); err != nil {
+				return err
+			}
+			if err := t.driver.Call(
+				ctx,
+				sid,
+				0,
 				"Security.setOverrideCertificateErrors",
 				map[string]bool{"override": true},
 				nil,
@@ -143,6 +153,8 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 
 func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) error {
 	switch e.Method {
+	case "Page.lifecycleEvent":
+		return t.lifecycleEvent(e)
 	case "Security.certificateError":
 		return t.certificateEvent(ctx, e)
 	case "Runtime.exceptionThrown", "Log.entryAdded", "Runtime.consoleAPICalled":
@@ -316,12 +328,12 @@ func (t *liveTab) requestKeyLocked(e CDPEvent, id string) string {
 
 func (t *liveTab) startRequestLocked(sid, key string, p pageEvent) {
 	t.networkAt = time.Now()
-	entry := pendingRequest{
+	entry := pendingRequest{LogEntry: LogEntry{
 		Kind:      logNetwork,
 		Method:    p.Request.Method,
 		URL:       p.Request.URL,
 		Timestamp: t.networkAt,
-	}
+	}}
 	if p.Type == resourceDocument && p.FrameID != "" {
 		entry.documentFrame = p.FrameID
 		if sid == "" && p.FrameID == t.media.mainFrameID {
@@ -357,6 +369,9 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	case frameLoading, cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
 		defer t.notifyNavigation()
 	case frameStopped, cdpNetworkLoadingFailed:
+		if e.Method == frameStopped {
+			defer t.finishUnpainted()
+		}
 		if e.Method == cdpNetworkLoadingFailed && key != t.nav.documentRequest {
 			break
 		}
@@ -371,6 +386,7 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	case frameLoading:
 		t.startFrameLocked()
 	case frameStopped:
+		t.nav.awaitingStart = false
 		t.queueMetadata()
 	case cdpPageFrameNavigated, cdpPageNavigatedWithinDocument:
 		t.trackNavigationLocked(e, p)

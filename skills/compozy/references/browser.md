@@ -161,6 +161,7 @@ At 100% zoom, the stream uses up to 16,777,216 pixels. Check `stream.backlogged`
 ### Local server and certificate failures
 
 A refused loopback connection sets `waiting_for_server`. The tab checks the port each second for up to ten minutes.
+The `Waiting` line of `compozy browser get <tab-id>` shows the address and local start time. Use `-o json` for automation.
 Use Stop with the current navigation ID to cancel. Do not issue repeated reloads.
 For a certificate failure, show the operator the origin, error and SHA-256 fingerprint from `load_error.certificate`.
 Only the operator can use `compozy browser trust-certificate <tab-id> --challenge <challenge-id>`.

@@ -14167,6 +14167,7 @@ export type TabLoadError = {
     | "net::ERR_CERT_DATE_INVALID"
     | "net::ERR_CERT_AUTHORITY_INVALID"
     | "net::ERR_TOO_MANY_REDIRECTS"
+    | "net::ERR_BLOCKED_BY_CLIENT"
     | "net::ERR_ABORTED"
     | "load_failed";
   retry_url?: string;
