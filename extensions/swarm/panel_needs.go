@@ -103,16 +103,12 @@ func stoppedRow(m *memberSummary, locale panelLanguage) contracts.PanelRow {
 	if cause == nil {
 		cause = &stopCause{Code: causeUnknown}
 	}
-	row := contracts.PanelRow{
+	return contracts.PanelRow{
 		ID: "stopped-" + m.Name, Code: needStopped, SessionID: m.SessionID, Since: m.LastTurnAt,
 		Title:    locale.format("swarm_member_stopped", map[string]any{paramMember: m.Name}),
 		Subtitle: causeText(cause, locale),
-		Cause:    &contracts.PanelCause{Code: cause.Code, Detail: m.causeDetail},
+		Cause:    panelCause(m),
 	}
-	if cause.Until != nil {
-		row.Cause.Until = cause.Until.Format(time.RFC3339)
-	}
-	return row
 }
 
 func causeText(cause *stopCause, locale panelLanguage) string {
