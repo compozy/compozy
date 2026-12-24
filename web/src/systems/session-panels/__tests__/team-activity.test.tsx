@@ -306,6 +306,22 @@ describe("one clock over the loaded entries [UT-058]", () => {
   });
 });
 
+describe("timeline of the run [US-007]", () => {
+  it("Should give a lane and its messages to a participant without a loaded turn", () => {
+    // Only the lead has turns. Each of the two members has a message, and one of them left.
+    const activity = frame(0, 12, new Map([[2, FIRST]]));
+    const lanes = LANES.map(lane => (lane.id === SECOND ? { ...lane, left: true } : lane));
+    renderTab({ ...activity, timeline: { ...activity.timeline, lanes } }, 12, { members: [] });
+    show("Timeline");
+
+    const chart = within(screen.getByRole("region", { name: "Who did what, and when" }));
+    for (const name of ["lead", FIRST, SECOND]) expect(chart.getByText(name)).toBeVisible();
+    expect(
+      chart.getByRole("button", { name: new RegExp(`${FIRST}.*${SECOND}.*Talk 2`) })
+    ).toBeVisible();
+  });
+});
+
 describe("held moment [UT-042]", () => {
   it("Should name a turn from the messages until the moment", () => {
     const activity = frame(
