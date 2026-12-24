@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"time"
 )
 
 // Only a main document commit advances nav.document. References can change
@@ -69,11 +68,15 @@ func (t *liveTab) announceDocument(generation uint64) {
 	c := &t.hub.cast
 	c.mu.Lock()
 	if c.cancel != nil {
-		ctx, cancel := context.WithTimeout(t.media.life, 3*time.Second)
-		err := t.restartCastLocked(ctx, c.target())
-		cancel()
-		if err != nil {
-			t.hub.failCast(t.media.life)
+		if err := t.restartCastLocked(c.target()); err != nil {
+			slog.DebugContext(
+				t.media.life,
+				"Cannot restart the browser stream.",
+				fieldTabID,
+				t.id,
+				"error",
+				pageFailure(err),
+			)
 		}
 	}
 	c.mu.Unlock()

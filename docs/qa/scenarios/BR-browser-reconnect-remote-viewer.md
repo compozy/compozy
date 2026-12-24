@@ -61,6 +61,7 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 
 38. Set `browser.stream_max_fps` to 60 during an animation. Check the local limit without a reconnect.
 39. Keep the remote viewer open without acknowledgments. Check that local pictures continue.
+    - Connect a larger viewer and immediately close it. Check that the first viewer continues without a reconnect.
 40. Hide both viewers. Show one again and check that the animation resumes.
 41. Connect an older viewer. Delay acknowledgments and check that the connection stays open.
 

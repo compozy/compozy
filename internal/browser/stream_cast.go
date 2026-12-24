@@ -91,6 +91,9 @@ func (s *Stream) setCasting(ctx context.Context, active bool) error {
 	defer c.mu.Unlock()
 	var opts headless.ScreencastOptions
 	if active {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		opts = s.castOptions()
 	}
 	if prev, exists := c.subscribers[s]; exists == active && prev == opts {
@@ -115,10 +118,11 @@ func (s *Stream) setCasting(ctx context.Context, active bool) error {
 	if len(c.subscribers) > 0 && !c.needsStart(next) {
 		return nil
 	}
-	return t.restartCastLocked(ctx, next)
+	return t.restartCastLocked(next)
 }
 
-func (t *liveTab) restartCastLocked(ctx context.Context, next headless.ScreencastOptions) error {
+// The cast belongs to the tab. A viewer can leave while Chromium starts the replacement.
+func (t *liveTab) restartCastLocked(next headless.ScreencastOptions) error {
 	c := &t.hub.cast
 	if c.cancel != nil {
 		c.cancel()
@@ -129,7 +133,7 @@ func (t *liveTab) restartCastLocked(ctx context.Context, next headless.Screencas
 		for stream := range c.subscribers {
 			stream.latest.Store(nil)
 		}
-		if err := headless.StopScreencast(ctx, t.driver); err != nil {
+		if err := headless.StopScreencast(t.media.life, t.driver); err != nil {
 			t.hub.failCast(t.media.life)
 			return err
 		}
@@ -140,9 +144,11 @@ func (t *liveTab) restartCastLocked(ctx context.Context, next headless.Screencas
 	life, cancel := context.WithCancel(t.media.life)
 	events, err := subscribeCast(life, t.driver)
 	if err == nil {
+		ctx, stop := context.WithTimeout(t.media.life, 3*time.Second)
 		err = headless.StartScreencast(ctx, t.driver, next)
+		stop()
 		if err != nil {
-			err = errors.Join(err, headless.StopScreencast(ctx, t.driver))
+			err = errors.Join(err, headless.StopScreencast(t.media.life, t.driver))
 		}
 	}
 	if err != nil {
