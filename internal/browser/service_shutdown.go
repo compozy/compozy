@@ -28,8 +28,10 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	m.mu.Unlock()
 	ctx, cancel := context.WithDeadline(context.WithoutCancel(ctx), m.shutdownDeadline(ctx))
 	defer cancel()
-	// A page close has its own limit. This also ends the one that is active at the deadline.
-	context.AfterFunc(ctx, m.end)
+	// A page close has its own limit. The deadline also ends the one that is still active, and so does the return
+	// of this shutdown.
+	defer m.end()
+	defer context.AfterFunc(ctx, m.end)()
 	err := errors.Join(
 		m.waitCleanup(ctx),
 		m.checkpointRuntime(ctx, time.Now().Add(10*time.Second)),

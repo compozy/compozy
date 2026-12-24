@@ -56,7 +56,8 @@ type Manager struct {
 	removing         map[string]string
 	tickets          *AttachTickets
 	closed           bool
-	// ending is done at the deadline of the shutdown. It ends each step that does not follow its caller.
+	// ending is done at the deadline of Shutdown, or when Shutdown returns. It ends each step that does not
+	// follow its caller.
 	ending context.Context
 	end    context.CancelFunc
 }
