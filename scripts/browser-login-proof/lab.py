@@ -28,7 +28,8 @@ BUILDS = ROOT / "builds"
 CHROME_APP = pathlib.Path("/Applications/Google Chrome.app")
 # The folder is beside the real one, so the same parent folders apply.
 CHROME_DIR = pathlib.Path.home() / "Library/Application Support/Google/CompozyOS Login Proof"
-CHROME = f"{CHROME_APP}/Contents/MacOS/Google Chrome --user-data-dir={CHROME_DIR}"  # Only the disposable Chrome.
+# Only the disposable Chrome. The second argument ends the folder name, so a folder with a longer name does not match.
+CHROME = f"{CHROME_APP}/Contents/MacOS/Google Chrome --user-data-dir={CHROME_DIR} --no-first-run"
 AGENTS = "compozy_agents"
 BROWSERS = "/api/workspaces/@user/browsers"
 AWAY = ROOT / "chrome-away"  # The disposable folder is here for a moment, while the script tests the daemon.
@@ -456,7 +457,7 @@ def cookie_names(source, changed=None):
 
 
 def stop_programs(path):
-    """Stops the programs of one exact path. A longer path with the same start does not match."""
+    """Stops the programs whose command line is this text, or starts with this text and a space."""
     pattern = "^" + re.sub(r"([^\w/ =-])", r"\\\1", str(path)) + "( |$)"
     run("/usr/bin/pkill", "-TERM", "-f", pattern, check=False)
     wait_for(

@@ -25,12 +25,12 @@ TEAM = "B652LX5VLB"
 RECORD_KEY_SERVICE = "CompozyOS browser logins"
 SYNC_WAIT = 90  # The sync checks Chrome every 30 seconds.
 RESULTS = ROOT / "results.md"
-GRANT = ROOT / "chrome-key-access"  # Exists after macOS asked for the key. There was no access before the proof.
-REMOVE_ACCESS = """This proof asked for access to the Chrome key. Remove compozy from the access list of the key, if it
-is there. The runbook has the steps in After the proof."""
-LSREGISTER = (
-    "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-)
+GRANT = ROOT / "chrome-key-access"  # One of the two texts below. Without this file, the proof gave no access.
+REMOVE_ACCESS = """This proof gave compozy access to the Chrome key. Remove compozy from the access list of the key,
+if it is there. The runbook has the steps in After the proof."""
+UNKNOWN_ACCESS = """The script does not know if this proof gave compozy access to the Chrome key. Remove that access
+only if compozy asked for Chrome Safe Storage in this proof and you selected Always Allow. See After the proof."""
+LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
 
 def source_of_builds(options):
@@ -86,7 +86,8 @@ def prepare(options):
 def discard():
     """Deletes what the last run made: programs, homes, key entry and the Chrome folder. The downloads stay."""
     require_owned()
-    stop_programs(CHROME)
+    if CHROME_DIR.exists():
+        stop_programs(CHROME)
     for name in ("update", "clean"):
         if (ROOT / name).is_dir():
             home = Home(name)
@@ -138,10 +139,8 @@ class Proof:
         try:
             action(start)
             self.prompts.require_alive()
-        except ProofFailed as error:
-            problem = str(error)
-        except KitError as error:
-            problem, kit = str(error), True
+        except ProofError as error:
+            problem, kit = str(error), isinstance(error, KitError)
         except Exception as error:  # An error that nobody expected comes from the kit. It is never a result.
             traceback.print_exc()
             problem, kit = f"{type(error).__name__}: {error}", True
@@ -208,7 +207,6 @@ class Proof:
         return self.home.page(self.site, Site.CHROME).get("proof_keep") == value
 
     def expect_sync(self, value):
-        """A changed login of Chrome arrives without a click."""
         wait_for("the changed login arrives", lambda: self.has_login(value), SYNC_WAIT, ProofFailed)
 
     def change_chrome_login(self):
@@ -242,8 +240,7 @@ class Proof:
         for profile in ("dormant", "default"):
             self.own[profile] = self.value()
             self.home.page(self.site, Site.OWN, "login", profile, value=self.own[profile])
-            # The next start loads the last page of the tab again. This page only shows cookies, so it cannot
-            # sign in again and hide a lost login.
+            # The next start loads this page again. It only shows cookies, so it cannot hide a lost login.
             if self.home.page(self.site, Site.OWN, profile=profile).get("proof_keep") != self.own[profile]:
                 raise KitError(f"the current release has no synthetic login ({profile})")
         self.home.close_tab("dormant")
@@ -272,26 +269,24 @@ class Proof:
         self.expect_state("none")
         self.expect_site_list(self.home)
 
-    def allow_once(self, start):
-        try:
-            act(
-                "1. In CompozyOS, open Settings, Browser. In the row Chrome logins, select Import from Chrome.\n"
-                "   Keep the selection Keep in sync.\n"
-                "2. In the macOS dialog, type your password and select ALLOW. Do NOT select Always Allow.\n"
-                "3. Remember the program name that the dialog shows."
-            )
-        finally:
-            if self.prompts.ours(start):
-                GRANT.touch()
+    def allow_once(self, _):
+        act(
+            "1. In CompozyOS, open Settings, Browser. In the row Chrome logins, select Import from Chrome.\n"
+            "   Keep the selection Keep in sync.\n"
+            "2. In the macOS dialog, type your password and select ALLOW. Do NOT select Always Allow.\n"
+            "3. Remember the program name that the dialog shows."
+        )
         ended = ("active", "paused", "imported")
         wait_for("the import ends", lambda: self.home.logins()["state"] in ended, 120, ProofFailed)
         if self.home.logins()["state"] == "active":
-            if GRANT.exists() or confirmed("Did macOS show a dialog that names compozy?"):
-                GRANT.touch()
-                raise KitError("compozy has lasting access from this proof, but this step needs a key without it")
-            raise KitError("compozy had access to the Chrome key before this proof. Do not remove that access")
+            if not confirmed("Did macOS show a dialog in which compozy asks for Chrome Safe Storage?"):
+                GRANT.unlink()
+                raise KitError("compozy had access to the Chrome key before this proof. Do not remove that access")
+            GRANT.write_text(REMOVE_ACCESS)
+            if confirmed("Did you select Always Allow in that dialog?"):
+                raise KitError("this proof gave compozy lasting access, but this step needs a key without it")
+            raise ProofFailed("Allow gave compozy lasting access")
         self.expect_state("paused", "key_access")
-        GRANT.touch()
         self.program = ask("Which program name did the dialog show?", bool)
         cookies = self.home.page(self.site, Site.CHROME)
         self.expect(cookies.get("proof_keep") == self.chrome, "the imported login does not work in Default")
@@ -314,6 +309,11 @@ class Proof:
             raise ProofFailed("the operation ended while its dialog was open")
         raise KitError("the dialog got an answer before the script asked for it")
 
+    def confirm_dialog(self):
+        """The log does not name the item of a dialog, so only the operator can say that it is the correct one."""
+        if not confirmed("Is the macOS dialog in which compozy asks for Chrome Safe Storage open now?"):
+            raise KitError("the dialog for the Chrome key is not open, so this step proves nothing")
+
     def open_prompt(self, start):
         self.change_chrome_login()
         click(
@@ -324,8 +324,8 @@ class Proof:
         if self.prompts.works:
             shown = lambda: self.prompts.ours(start) or self.prompts.unknown(start)
             wait_for("macOS shows the dialog", shown, 60, ProofFailed)
-        else:
-            input("Press Enter when the macOS dialog is open. ")
+        say("Wait until you see the macOS dialog. Leave it open. Then answer this question.")
+        self.confirm_dialog()
         self.expect_open_dialog()
         say("The dialog is open. A status, a site list and a background page must not open a second one. Wait.")
         self.expect_site_list(self.home)
@@ -334,9 +334,11 @@ class Proof:
         for _ in range(40):
             self.expect_open_dialog()
             time.sleep(1)
+        self.confirm_dialog()
         self.expect(len(self.prompts.ours(start)) < 2, "a second dialog opened")
         act("Now type your password in the macOS dialog, and select ALWAYS ALLOW.")
         wait_for("the sync is active", lambda: self.home.logins()["state"] == "active", 120, ProofFailed)
+        GRANT.write_text(REMOVE_ACCESS)
         self.expect_sync(self.chrome)
 
     def always_allow(self, _):
@@ -395,10 +397,7 @@ class Proof:
         wait_for("Chromium writes the renewed cookie", lambda: self.home.headless_rows("proof_keep") == 1, 60)
         self.home.close(tab)
         self.home.close(second)
-        wait_for(
-            "the renewed cookie leaves the live rows",
-            lambda: self.home.headless_rows("proof_keep") == 0, 90, ProofFailed,
-        )
+        wait_for("the renewed cookie leaves", lambda: self.home.headless_rows("proof_keep") == 0, 90, ProofFailed)
         self.expect(self.home.headless_rows("proof_session") == 0, "proof_session is in a headless file at the end")
         cookies, tab = self.home.background_page(self.site, Site.CHROME)
         self.home.close(tab)
@@ -410,6 +409,7 @@ class Proof:
             if not self.prompts.works:
                 say("The system log does not show prompts on this macOS version. Your own count decides each step.")
             self.counted = time.monotonic()
+            GRANT.write_text(UNKNOWN_ACCESS)  # From here, a stop at any time leaves the correct text for cleanup.
             self.chrome = self.value()
             chrome_login(self.site, self.chrome)
             steps = (
@@ -441,9 +441,10 @@ def prove():
     discard()
     claim(CHROME_DIR, owner(ROOT))
     if GRANT.exists():
-        click(REMOVE_ACCESS)
-        if not confirmed("Is the Chrome key now without access for compozy?"):
-            raise KitError("the proof needs a Chrome key without access for compozy")
+        click(GRANT.read_text())
+        if not confirmed("Is the Chrome key now without access from this proof?"):
+            raise KitError("the proof needs a Chrome key without access from an earlier run")
+        GRANT.unlink()
     Proof().run()
 
 
@@ -452,14 +453,13 @@ def cleanup():
     discard()
     if not ROOT.exists():
         raise KitError("the proof folder and its record of the access do not exist. See After the proof in the runbook")
-    access = GRANT.exists()
+    text = GRANT.read_text() if GRANT.exists() else "The proof got no access to the Chrome key. Do not change it."
     if RESULTS.exists():
         name = time.strftime("compozy-login-proof-results-%Y-%m-%d-%H%M%S.md")
         with open(pathlib.Path.home() / "Desktop" / name, "x") as kept:  # This never replaces a file.
             kept.write(RESULTS.read_text())
         say(f"The results are in {kept.name}")
     shutil.rmtree(ROOT)
-    text = REMOVE_ACCESS if access else "The proof got no access to the Chrome key. Do not change that item."
     click(f"{text}\nThen revoke the account token. The runbook has the command.")
 
 
