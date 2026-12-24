@@ -894,6 +894,33 @@ it("holds the size of a page only in Fill, also when the daemon sets its size", 
   expect(sizes()).toEqual([590, 390]);
 });
 
+it("holds no size after DevTools closes, also when the move ends during the recovery", async () => {
+  const send = vi.fn().mockResolvedValue({});
+  const { contents, driver, emit } = makeGuest(send);
+  await driver.call({
+    ...command,
+    method: "Emulation.setDeviceMetricsOverride",
+    params: { width: 1280, height: 800, mobile: false },
+  });
+  driver.holdSize({ width: 590, height: 555 });
+  contents.emit("devtools-opened");
+  const sizes: unknown[] = [];
+  send.mockImplementation(async (method: string, params?: { width?: number }) => {
+    if (method.includes("DeviceMetricsOverride")) {
+      sizes.push(params?.width);
+      driver.freeSize();
+    }
+    return {};
+  });
+  const resumed = Promise.withResolvers<void>();
+  emit.mockImplementation((type, data) => {
+    if (type === "devtools" && !data.open) resumed.resolve();
+  });
+  contents.emit("devtools-closed");
+  await resumed.promise;
+  expect(sizes).toEqual([undefined]);
+});
+
 it("reports the first input and the first text of a document at once, then once per second", async () => {
   vi.useFakeTimers();
   onTestFinished(() => {

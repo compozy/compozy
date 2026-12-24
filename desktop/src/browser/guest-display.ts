@@ -83,8 +83,9 @@ export class GuestDisplay {
     else this.report();
   }
 
-  /** Sets the size again in a new debugger session. */
+  /** Sets the size again in a new debugger session. A held size ended with the earlier session. */
   async restore() {
+    this.#held = undefined;
     if (this.#lastMetrics) await this.setMetrics(this.#lastMetrics);
   }
 
