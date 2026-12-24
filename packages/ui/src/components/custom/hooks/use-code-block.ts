@@ -29,6 +29,8 @@ interface CodeHighlightResult {
   cacheRevision: number | null;
   code: string;
   codeLines: string[];
+  /** The pass ran after the stream ended, so no other pass follows it. */
+  final: boolean;
   language: string;
   lines: HighlightedCodeLine[] | null;
   state: Exclude<CodeBlockHighlightState, "loading">;
@@ -114,6 +116,7 @@ function readCachedHighlight(
     cacheRevision: codeHighlightCache.revision(language),
     code,
     codeLines: code.split("\n"),
+    final: true,
     language,
     lines,
     state: "highlighted",
@@ -125,11 +128,13 @@ async function loadCodeHighlight(
   code: string,
   language: string,
   theme: CodeBlockResolvedTheme,
-  stream: CodeHighlightStream
+  stream: CodeHighlightStream,
+  final: boolean
 ): Promise<CodeHighlightResult> {
   const cached = readCachedHighlight(code, language, theme);
   if (cached) return cached;
-  const block = { cacheRevision: null, code, codeLines: code.split("\n"), language, theme };
+  const codeLines = code.split("\n");
+  const block = { cacheRevision: null, code, codeLines, final, language, theme };
   try {
     const { highlightCompozyCode } = await import("../../../lib/shiki-highlighter");
     const result = await highlightCompozyCode({ code, language, stream, theme });
@@ -189,14 +194,23 @@ export function useCodeBlock({
   });
 
   React.useEffect(() => {
-    if (prerendered || !normalizedLanguage || isCurrent) return undefined;
+    if (prerendered || !normalizedLanguage) return undefined;
+    // The last pass of a stream can fail, hit the time limit or use a grammar that was rebuilt
+    // since. The text does not change again, so such a block gets one final pass.
+    const isSettled =
+      streaming ||
+      highlightResult?.final ||
+      highlightResult?.cacheRevision === codeHighlightCache.revision(normalizedLanguage);
+    if (isCurrent && isSettled) return undefined;
     let cancelled = false;
     const runHighlight = () => {
       lastHighlightStartRef.current = Date.now();
       const stream = highlightStreamRef.current;
-      void loadCodeHighlight(code, normalizedLanguage, resolvedTheme, stream).then(next => {
-        if (!cancelled) setHighlightResult(next);
-      });
+      void loadCodeHighlight(code, normalizedLanguage, resolvedTheme, stream, !streaming).then(
+        next => {
+          if (!cancelled) setHighlightResult(next);
+        }
+      );
     };
     if (!streaming) {
       runHighlight();
@@ -211,7 +225,7 @@ export function useCodeBlock({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [code, isCurrent, normalizedLanguage, prerendered, resolvedTheme, streaming]);
+  }, [code, highlightResult, isCurrent, normalizedLanguage, prerendered, resolvedTheme, streaming]);
 
   React.useEffect(() => {
     if (!settledResult?.lines) return;

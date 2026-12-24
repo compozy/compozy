@@ -1,5 +1,10 @@
+import html from "@shikijs/langs/html";
+import typescript from "@shikijs/langs/typescript";
+import vitesseDark from "@shikijs/themes/vitesse-dark";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createHighlighterCore } from "shiki/core";
+import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { createCodeHighlightCache } from "../../../lib/code-highlight-cache";
 import {
@@ -386,6 +391,52 @@ describe("CodeBlock", () => {
     expect(highlightCompozyCode).toHaveBeenCalledTimes(passes);
   });
 
+  it.each([
+    {
+      end: "failed",
+      lastPass: async () => {
+        throw new Error("no tokens");
+      },
+    },
+    {
+      end: "was cut by the time limit",
+      lastPass: async () => ({
+        cacheRevision: null,
+        language: "typescript" as const,
+        lines: [{ lineNumber: 1, tokens: [{ content: "partial" }] }],
+        themeName: "vitesse-dark" as const,
+      }),
+    },
+  ])("Should run one final pass when the last pass of a stream $end", async ({ end, lastPass }) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => {
+      vi.mocked(console.error).mockRestore();
+    });
+    const block = (streaming: boolean) => (
+      <CodeBlock
+        code={`const last = "${end}";`}
+        language="typescript"
+        streaming={streaming}
+        themeMode="dark"
+      />
+    );
+    vi.mocked(highlightCompozyCode).mockClear();
+    vi.mocked(highlightCompozyCode).mockImplementationOnce(lastPass);
+    const { container, rerender } = render(block(true));
+    const root = container.querySelector('[data-slot="code-block"]');
+    await waitFor(() => expect(root).not.toHaveAttribute("data-highlight-state", "loading"));
+
+    rerender(block(false));
+    await waitFor(
+      () =>
+        expect(container.querySelectorAll('[data-slot="code-block-token"]').length).toBeGreaterThan(
+          1
+        ),
+      { timeout: 5_000 }
+    );
+    expect(highlightCompozyCode).toHaveBeenCalledTimes(2);
+  });
+
   it("Should export CopyIconButton as a standalone copy primitive", async () => {
     const { container } = render(<CopyIconButton value="copy me" />);
     const button = container.querySelector<HTMLButtonElement>('[data-slot="code-block-copy"]')!;
@@ -433,6 +484,30 @@ describe("incremental highlighting", () => {
     return result!.lines;
   };
 
+  // One Shiki call on the whole text with its own highlighter: it shares no code with ours.
+  const oracle = createHighlighterCore({
+    engine: createJavaScriptRegexEngine(),
+    langs: [html, typescript],
+    themes: [vitesseDark],
+    warnings: false,
+  });
+  const expectShikiColors = async (
+    lines: readonly HighlightedCodeLine[],
+    code: string,
+    language: string
+  ) => {
+    const { tokens } = (await oracle).codeToTokens(code, {
+      lang: language,
+      theme: "vitesse-dark",
+      tokenizeMaxLineLength: 20_000,
+      tokenizeTimeLimit: 1_000,
+    });
+    expect(
+      lines.map(line => line.tokens.map(({ color, content }) => ({ color, content }))),
+      JSON.stringify(code.slice(0, 1_000))
+    ).toEqual(tokens.map(line => line.map(({ color, content }) => ({ color, content }))));
+  };
+
   it.each([
     { name: "template strings and block comments", language: "typescript", code: TYPESCRIPT },
     { name: "embedded languages and CRLF line ends", language: "html", code: HTML },
@@ -440,9 +515,9 @@ describe("incremental highlighting", () => {
     const stream: CodeHighlightStream = { completed: null };
     for (let end = 0; end <= code.length; end += 1) {
       const prefix = code.slice(0, end);
-      expect(await highlight(prefix, language, stream), JSON.stringify(prefix)).toEqual(
-        await highlight(prefix, language)
-      );
+      const lines = await highlight(prefix, language, stream);
+      expect(lines, JSON.stringify(prefix)).toEqual(await highlight(prefix, language));
+      await expectShikiColors(lines, prefix, language);
     }
   });
 
@@ -525,9 +600,7 @@ describe("incremental highlighting", () => {
     const opened = "const a = `\n";
     const long = `${opened}${"x".repeat(20_000)}\n`;
     for (const code of [opened, long, `${long}end`, `${long}end\`;\nconst b = 1;\n`]) {
-      expect(await highlight(code, "typescript", stream)).toEqual(
-        await highlight(code, "typescript")
-      );
+      await expectShikiColors(await highlight(code, "typescript", stream), code, "typescript");
     }
   });
 
