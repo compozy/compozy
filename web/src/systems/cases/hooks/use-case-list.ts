@@ -14,6 +14,7 @@ import type { CaseSummary } from "../types";
 
 const TYPING_MS = 300;
 
+const withoutProfile = ({ profile: _profile, ...rest }: CaseListSearch) => rest;
 const withoutQ = ({ q: _q, ...rest }: CaseListSearch) => rest;
 
 export interface CaseListModel {
@@ -45,7 +46,7 @@ export interface CaseListModel {
 }
 
 export function useCaseList(
-  search: CaseListSearch,
+  address: CaseListSearch,
   onSearch: (next: CaseListSearch) => void,
   /** The stream reported a change or a new connection since the list opened. */
   changed = false
@@ -53,6 +54,8 @@ export function useCaseList(
   // A period counts back from when the list opened, so the query, and its pages, hold still.
   const [openedAt] = useState(() => Date.now());
   const scope = useProfileReadScope();
+  // One profile on screen is already the answer, so a profile in the address says nothing more.
+  const search = scope.aggregate ? address : withoutProfile(address);
   const read = casesQuery(search, openedAt, scope.params);
   const query = useInfiniteQuery(casesListOptions(read));
   const [text, setTextState] = useState(search.q ?? "");

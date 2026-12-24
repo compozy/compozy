@@ -31,6 +31,7 @@ export function useCasesPage(search: CaseListSearch) {
   const locale = useLocale();
   const navigate = useNavigate();
   const now = useMinuteNow();
+  const { aggregate } = useProfileReadScope();
   const windowId = useWorktreeScopeId();
   const online = useDaemonConnectionStatus() === "connected";
   const workspaces = useWorkspaces();
@@ -49,6 +50,7 @@ export function useCasesPage(search: CaseListSearch) {
     {
       projects: (workspaces.data ?? []).map(({ id, name }) => ({ id, name })),
       rows: model.rows,
+      aggregate,
     },
     locale
   );

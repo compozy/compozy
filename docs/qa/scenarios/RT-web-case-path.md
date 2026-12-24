@@ -33,7 +33,8 @@ is in a project you cannot access: it reads "Origin not accessible". Open the ca
 from the always-on agent page.
 
 With cases in two profiles, switch the profile: the list, its counts and an open case follow it, and the change of a
-case in the active profile arrives without a reload. In All profiles each row names its profile. Read the same cases
+case in the active profile arrives without a reload. In All profiles each row names its profile, and the Profile filter
+keeps one. The cases link of an agent opened from All profiles opens the list at the profile of the agent. Read the same cases
 with `compozy case list --profile <name>` and `--all-profiles`. Repeat the main steps at 360 px and in pt-BR.
 
 2026-12-24 isolated-lab walk (synthetic provider): every step except the first use text of an empty home, the

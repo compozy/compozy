@@ -14,6 +14,8 @@ export interface CaseListSearch {
   stage?: CaseStage;
   /** Cases that one session worked on, from the session inspector. */
   session?: string;
+  /** One profile of the All profiles view. A window that shows one profile ignores it. */
+  profile?: string;
 }
 
 /** The views of one case, in the order of the switch. */
@@ -62,6 +64,8 @@ export function validateCaseListSearch(search: Record<string, unknown>): CaseLis
   // every signal.
   if (stage && (stage !== "worked" || q || session)) result.stage = stage;
   if (session) result.session = session;
+  const profile = text(search.profile);
+  if (profile) result.profile = profile;
   return result;
 }
 
@@ -96,7 +100,8 @@ export const hasQuery = (search: CaseListSearch) =>
     search.agent ||
     search.project ||
     search.period ||
-    search.session
+    search.session ||
+    search.profile
   );
 
 /** A search or a session also covers signals with no work started (US-001). */

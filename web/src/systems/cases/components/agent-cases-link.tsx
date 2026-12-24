@@ -7,7 +7,7 @@ import { ArrowUpRight } from "@compozy/ui/icons";
 
 import { buttonVariants } from "@compozy/ui";
 
-import { useProfileReadScope } from "@/systems/profiles";
+import { usePinnedProfile, useProfileReadScope } from "@/systems/profiles";
 
 import { plural } from "../lib/format";
 import { casesCountOptions } from "../lib/query-options";
@@ -15,13 +15,15 @@ import { casesCountOptions } from "../lib/query-options";
 export function AgentCasesLink({ agentName }: { agentName: string }) {
   const locale = useLocale();
   const { params } = useProfileReadScope();
+  // The list opens outside the pin of this window, so the address carries the counted profile.
+  const pinned = usePinnedProfile();
   const { data } = useQuery(casesCountOptions({ ...params, agent: [agentName], stage: "worked" }));
   if (!data || data.total === 0) return null;
   return (
     <Link
       className={buttonVariants({ size: "sm", variant: "secondary", className: "self-start" })}
       data-testid="agent-cases-link"
-      search={{ agent: [agentName] }}
+      search={{ agent: [agentName], ...(pinned ? { profile: pinned } : {}) }}
       to="/cases"
     >
       {plural(data.total, m.cases_list_total_one, m.cases_list_total_other, locale)}

@@ -6,8 +6,10 @@ import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { handlers as profileHandlers } from "@/systems/profiles/mocks";
+import { ProfilePinContext } from "@/systems/profiles/lib/profile-pin-context";
 import { profileViewStore } from "@/systems/profiles/stores/profile-view-store";
 
+import { AgentCasesLink } from "../components/agent-cases-link";
 import { caseSummaryFixture, casesPageFixture, quietReadFixture } from "../mocks/case-fixtures";
 import type { CasesPage } from "../types";
 import { installListLayout, removeListLayout } from "./list-layout";
@@ -101,6 +103,34 @@ const lastRead = () => reads.at(-1);
 
 describe("profile scope", () => {
   afterEach(() => act(() => profileViewStore.trigger.viewCleared()));
+
+  it("Should open the list at the profile that an agent window counted", async () => {
+    profileViewStore.trigger.viewChanged({ view: { kind: "aggregate" } });
+    const user = userEvent.setup();
+    const { router } = await renderCases("/", {
+      ui: (
+        <ProfilePinContext value="marketing">
+          <AgentCasesLink agentName="triage" />
+        </ProfilePinContext>
+      ),
+    });
+
+    await user.click(await screen.findByTestId("agent-cases-link"));
+    expect(await screen.findByText("Nightly build fails on the test job")).toBeInTheDocument();
+    expect(reads.map(read => read.get("profile"))).toEqual(["marketing", "marketing"]);
+
+    await user.click(screen.getAllByRole("button", { name: /remove/i })[1]!);
+    await waitFor(() => expect(router.state.location.search).toEqual({ agent: ["triage"] }));
+    await waitFor(() => expect(lastRead()?.get("all_profiles")).toBe("true"));
+  });
+
+  it("Should ignore a profile in the address while one profile is on screen", async () => {
+    profileViewStore.trigger.viewChanged({ view: { kind: "profile", profile: "marketing" } });
+    await renderCases("/cases?profile=consulting");
+
+    expect(await screen.findByText("Nightly build fails on the test job")).toBeInTheDocument();
+    expect(lastRead()?.get("profile")).toBe("marketing");
+  });
 
   it("Should read and stream the active profile, and follow a switch", async () => {
     profileViewStore.trigger.viewChanged({ view: { kind: "profile", profile: "marketing" } });

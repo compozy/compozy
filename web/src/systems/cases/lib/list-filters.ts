@@ -12,6 +12,8 @@ export interface FilterChoices {
   projects: ReadonlyArray<{ id: string; name: string }>;
   /** Rows read so far: the daemon has no list of sources or agents for a filter yet. */
   rows: readonly CaseSummary[];
+  /** Every profile is on screen, so one of them can be chosen. */
+  aggregate: boolean;
 }
 
 type MultiKey = "state" | "source" | "agent" | "project";
@@ -36,7 +38,7 @@ function seen(
 
 export function caseFilterFields(
   search: CaseListSearch,
-  { projects, rows }: FilterChoices,
+  { projects, rows, aggregate }: FilterChoices,
   locale: Locale
 ): FilterFieldsConfig<string> {
   const multi = {
@@ -104,6 +106,21 @@ export function caseFilterFields(
         { value: "month", label: m.cases_time_month({}, { locale }) },
       ],
     },
+    ...(aggregate
+      ? [
+          {
+            key: "profile",
+            label: m.cases_field_profile({}, { locale }),
+            type: "select" as const,
+            operators: is(locale),
+            defaultOperator: "is",
+            options: seen(
+              rows.flatMap(({ profile_name: name }) => (name ? [[name, name] as const] : [])),
+              search.profile ? [search.profile] : undefined
+            ),
+          },
+        ]
+      : []),
     ...(search.session
       ? [
           {
@@ -132,6 +149,9 @@ export function caseFilterChips(search: CaseListSearch): Filter<string>[] {
     ...(search.session
       ? [{ id: "session", field: "session", operator: "is", values: [search.session] }]
       : []),
+    ...(search.profile
+      ? [{ id: "profile", field: "profile", operator: "is", values: [search.profile] }]
+      : []),
   ];
 }
 
@@ -156,6 +176,8 @@ export function searchFromChips(
       if (period) next.period = period;
     } else if (filter.field === "session") {
       next.session = values[0];
+    } else if (filter.field === "profile") {
+      next.profile = values[0];
     }
   }
   return next;

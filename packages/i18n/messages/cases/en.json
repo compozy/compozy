@@ -203,6 +203,7 @@
     "cases_field_source": "Source",
     "cases_field_agent": "Agent",
     "cases_field_project": "Project",
+    "cases_field_profile": "Profile",
     "cases_field_time": "Updated",
     "cases_time_day": "Last 24 hours",
     "cases_time_week": "Last 7 days",

@@ -39,10 +39,10 @@ export const caseKeys = {
     [...caseKeys.quiet(), "rows", instanceId, query] as const,
 };
 
-/** The read query of a list address. `now` is the minute that a period counts back from. */
+/** The read query of a list address. A chosen profile narrows the scope of every profile. `now` is the minute that a period counts back from. */
 export function casesQuery(search: CaseListSearch, now: number, scope: CaseScope): CasesRead {
   return {
-    ...scope,
+    ...(search.profile ? { profile: search.profile } : scope),
     ...(search.q ? { q: search.q } : {}),
     ...(search.state ? { state: search.state } : {}),
     ...(search.source ? { source: search.source } : {}),
