@@ -41,6 +41,11 @@ func (t *liveTab) captureScreenshot(
 	if scale <= 0 {
 		scale = 1
 	}
+	// Saved PNGs and annotation crops retain device emulation and zoom.
+	// The compositor density applies only to the stream.
+	if targetScale == 0 && streamNavigation == nil && info.Runtime == RuntimeHeadless {
+		targetScale = pageScale(info.pageViewport(), info.Zoom)
+	}
 	if targetScale > 0 && scale != targetScale {
 		// Chromium positions a clip in the document. Read the origin for
 		// this frame because the page can scroll without a metrics change.

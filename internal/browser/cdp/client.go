@@ -28,6 +28,7 @@ type Event struct {
 	SessionID string          `json:"sessionId,omitempty"`
 	Method    string          `json:"method"`
 	Params    json.RawMessage `json:"params,omitempty"`
+	Order     uint64          `json:"-"`
 }
 
 type message struct {
@@ -74,6 +75,7 @@ type Client struct {
 	dialogs     map[string]bool
 	holders     map[*Session]struct{}
 	subscribers map[chan Event]eventFilter
+	eventOrder  uint64
 	err         error
 	closeErr    error
 	once        sync.Once

@@ -206,6 +206,8 @@ func (d *Driver) publishLocked(e cdp.Event) bool {
 	return true
 }
 
+func (d *Driver) EventOrder() uint64 { return d.proc.client.EventOrder() }
+
 func (d *Driver) SubscribeEvents(ctx context.Context) (<-chan cdp.Event, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
