@@ -51,6 +51,18 @@ const CALM: FixtureRun = {
 
 export const CALM_RUN = buildTeamRun(CALM);
 
+/** Facts that arrived only in part: one member has no token report, and two notifications failed. */
+export const PARTIAL_RUN = buildTeamRun({
+  ...CALM,
+  members: patchMembers(CALM.members, { "s5-window": { tokens: undefined } }),
+  tokens: 224_300_000,
+  partial: true,
+  delivery: {
+    text: "2 wake issues",
+    detail: "1 unconfirmed · 1 refused. Messages remain in the feed.",
+  },
+});
+
 export const STOPPED_RUN = buildTeamRun({
   ...CALM,
   members: patchMembers(CALM.members, {
