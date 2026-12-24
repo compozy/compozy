@@ -12,8 +12,12 @@ import (
 )
 
 const (
-	loginStepTimeout = 30 * time.Second
-	loginKeyTimeout  = 5 * time.Second
+	// loginJoinTimeout limits the time that an open waits for its jar.
+	loginJoinTimeout = 30 * time.Second
+	// loginApplyTimeout limits each step of an import, a sync or a removal in an open jar. It is shorter,
+	// because the operator waits for the result and a step that is not complete runs again.
+	loginApplyTimeout = 10 * time.Second
+	loginKeyTimeout   = 5 * time.Second
 )
 
 // loginJar is what a lease knows about the imported logins of its jar. The lease lock protects it. It stays
@@ -422,7 +426,7 @@ func (s *runtimeState) refreshLogins(ctx context.Context, l *ProfileLease, jar C
 	if !due {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, loginStepTimeout)
+	ctx, cancel := context.WithTimeout(ctx, loginApplyTimeout)
 	defer cancel()
 	if err := s.settleLogins(ctx, l, jar, j); err != nil {
 		slog.WarnContext(ctx, "Cannot apply the imported logins to an open browser.", "error", err)

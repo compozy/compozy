@@ -172,7 +172,7 @@ func (s *runtimeState) saveOpenLogins(ctx context.Context, l *ProfileLease) {
 	if j == nil || !j.prepared || len(j.held) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, loginStepTimeout)
+	ctx, cancel := context.WithTimeout(ctx, loginApplyTimeout)
 	defer cancel()
 	if _, err := l.withPageLocked(func(page CookieJar) error {
 		cookies, err := page.ExportCookies(ctx)
@@ -329,7 +329,7 @@ func (s *runtimeState) applyTarget(ctx context.Context, t *loginTarget, result *
 	var open bool
 	var err error
 	if j != nil && j.prepared {
-		step, cancel := context.WithTimeout(ctx, loginStepTimeout)
+		step, cancel := context.WithTimeout(ctx, loginApplyTimeout)
 		defer cancel()
 		open, err = l.withPageLocked(func(page CookieJar) error { return s.settleLogins(step, l, page, j) })
 		if !open {
