@@ -7,6 +7,8 @@ import { teamPanelLogic } from "../stores/team-panel-store";
 export interface UseTeamNavInput {
   selectTab: (tab: TeamTabId) => void;
   openSession?: (sessionId: string) => void;
+  /** The program has a form of the limits. */
+  hasLimits?: boolean;
 }
 
 export interface UseTeamNavResult {
@@ -14,20 +16,28 @@ export interface UseTeamNavResult {
   /** The open member, by name. */
   member: string | null;
   focus: TeamFocus | null;
+  /** The form of the limits must show. Only Overview has it. */
+  limitsOpen: boolean;
+  closeLimits: () => void;
   /** Returns to the tab, and gives the focus back to the control that opened the member. */
   closeMember: () => void;
 }
 
 /** The moves of one team panel. Mount it again for another swarm. */
-export function useTeamNav({ selectTab, openSession }: UseTeamNavInput): UseTeamNavResult {
+export function useTeamNav({
+  selectTab,
+  openSession,
+  hasLimits = false,
+}: UseTeamNavInput): UseTeamNavResult {
   const store = useStore(teamPanelLogic);
   const member = useSelector(store, snapshot => snapshot.context.member);
   const focus = useSelector(store, snapshot => snapshot.context.focus);
+  const limitsOpen = useSelector(store, snapshot => snapshot.context.limits);
   const opener = useRef<HTMLElement | null>(null);
 
   const nav: TeamNav = {
     openTab: tab => {
-      store.trigger.memberClosed();
+      store.trigger.tabRequested();
       selectTab(tab);
     },
     openActivity: (target = {}) => {
@@ -47,12 +57,20 @@ export function useTeamNav({ selectTab, openSession }: UseTeamNavInput): UseTeam
       store.trigger.memberOpened({ name });
     },
     openSession,
+    openLimits: hasLimits
+      ? () => {
+          store.trigger.limitsRequested();
+          selectTab("overview");
+        }
+      : undefined,
   };
 
   return {
     nav,
     member,
     focus,
+    limitsOpen,
+    closeLimits: () => store.trigger.limitsClosed(),
     closeMember: () => {
       store.trigger.memberClosed();
       const target = opener.current;

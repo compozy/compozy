@@ -1,5 +1,10 @@
+import * as m from "@compozy/i18n/messages/swarm_overview";
+import { useLocale } from "@compozy/i18n/react";
+import { Skeleton, SkeletonRegion, SkeletonText } from "@compozy/ui";
 import { Activity, type ComponentType } from "react";
 
+import { PanelBlockHostContext } from "../../contexts/panel-block-context";
+import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import type { UseTeamNavResult } from "../../hooks/use-team-nav";
 import { memberOf } from "../../lib/team-run/identity";
 import type { TeamRun, TeamTabId, TeamTabProps } from "../../lib/team-run/types";
@@ -16,7 +21,26 @@ const TAB_VIEW: Record<TeamTabId, ComponentType<TeamTabProps>> = {
   members: TeamTab,
 };
 
-export interface TeamPanelProps extends UseTeamNavResult {
+/** A tab before its first content. */
+function TabSkeleton({ title }: { title: string }) {
+  const locale = useLocale();
+  return (
+    <SkeletonRegion
+      className="flex flex-col gap-4 px-4 py-4"
+      data-testid="team-tab-loading"
+      label={m.swarm_overview_loading_tab({ title }, { locale })}
+    >
+      <Skeleton className="h-24 w-full rounded-md" />
+      <SkeletonText className="w-2/5 text-body" />
+      <Skeleton className="h-40 w-full rounded-md" />
+    </SkeletonRegion>
+  );
+}
+
+export interface TeamPanelProps extends Pick<
+  UseTeamNavResult,
+  "nav" | "member" | "focus" | "closeMember"
+> {
   run: TeamRun;
   tab: TeamTabId;
   now: number;
@@ -28,7 +52,9 @@ export interface TeamPanelProps extends UseTeamNavResult {
  * filters and its selection are still there after Back.
  */
 export function TeamPanel({ run, tab, now, nav, member, focus, closeMember }: TeamPanelProps) {
+  const host = usePanelBlockHost();
   const View = TAB_VIEW[tab];
+  const info = run.tabs.find(entry => entry.id === tab);
   const open = member === null ? undefined : memberOf(run, member);
   return (
     <div className="@container/team-panel flex min-h-full min-w-0 flex-[1_0_auto] flex-col">
@@ -44,7 +70,15 @@ export function TeamPanel({ run, tab, now, nav, member, focus, closeMember }: Te
         />
       ) : null}
       <Activity mode={open ? "hidden" : "visible"}>
-        <View focus={focus?.tab === tab ? focus : undefined} nav={nav} now={now} run={run} />
+        {info?.status === "loading" ? (
+          <TabSkeleton title={info.title} />
+        ) : (
+          <PanelBlockHostContext
+            value={{ ...host, actionsDisabled: host.actionsDisabled || info?.status === "stale" }}
+          >
+            <View focus={focus?.tab === tab ? focus : undefined} nav={nav} now={now} run={run} />
+          </PanelBlockHostContext>
+        )}
       </Activity>
     </div>
   );
