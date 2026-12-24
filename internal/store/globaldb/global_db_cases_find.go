@@ -319,6 +319,9 @@ func (b *casePredicateBuilder) filters(q cases.Query) error {
 		}
 		b.where = append(b.where, filter.column+" IN "+list)
 	}
+	if len(q.States) > 0 {
+		b.where = append(b.where, b.stateDisclosure())
+	}
 	if len(q.Sources) > 0 {
 		b.where = append(b.where, "("+b.origin+")")
 	}
@@ -345,6 +348,15 @@ func (b *casePredicateBuilder) filters(q cases.Query) error {
 		)
 	}
 	return nil
+}
+
+// stateDisclosure keeps a state filter from revealing what the reader cannot see. The stored state is computed
+// with full access. A reader of only part of a case matches it by the states that come from live attempts alone,
+// which every reader shares. A stall does not qualify: a hidden result can cover it.
+func (b *casePredicateBuilder) stateDisclosure() string {
+	return "(c.state IN ('needs_operator','in_progress') OR ((" + b.origin + ") AND NOT EXISTS (" +
+		"SELECT 1 FROM case_attempts a LEFT JOIN sessions s ON s.id=a.session_id " +
+		"WHERE a.case_id=c.id AND NOT (" + b.session + "))))"
 }
 
 func (b *casePredicateBuilder) window(q cases.Query) {

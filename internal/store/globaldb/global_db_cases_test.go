@@ -1102,6 +1102,43 @@ func TestCaseLedgerPageChanges(t *testing.T) {
 	})
 }
 
+func TestCaseLedgerStateFilterDisclosure(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name, origin, attempt, state string
+		want                         int
+	}{
+		{"Should not match a source result without access to the source", "hidden", "reader", "resolved", 0},
+		{"Should not match the result of a hidden session", "reader", "hidden", "no_action", 0},
+		{"Should not match a stall that a hidden result could cover", "hidden", "reader", "stalled", 0},
+		{"Should match a live state of a partly readable case", "hidden", "reader", "needs_operator", 1},
+		{"Should match a result of a case read in full", "reader", "reader", "resolved", 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			db := openTestGlobalDB(t)
+			id := seedBoundaryCase(t, db, test.origin, "disclosure")
+			if _, err := db.DB().ExecContext(t.Context(),
+				`INSERT INTO case_attempts(id,case_id,kind,profile_id,workspace_id) VALUES ('seen',?,'pick',?,'reader'),
+				 ('other',?,'pick',?,?)`,
+				id, store.DefaultProfileID, id, store.DefaultProfileID, test.attempt,
+			); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.DB().
+				ExecContext(t.Context(), `UPDATE cases SET state=? WHERE id=?`, test.state, id); err != nil {
+				t.Fatal(err)
+			}
+			page, err := cases.NewService(db.Cases()).List(t.Context(),
+				cases.Query{Stage: "all", States: []string{test.state}},
+				cases.AccessFilter{ProfileID: store.DefaultProfileID, WorkspaceIDs: []string{"reader"}})
+			if err != nil || page.Total != test.want || len(page.Cases) != test.want {
+				t.Fatalf("total=%d rows=%d err=%v, want %d", page.Total, len(page.Cases), err, test.want)
+			}
+		})
+	}
+}
+
 func TestCaseLedgerStreamChanges(t *testing.T) {
 	t.Parallel()
 	t.Run("Should return each committed change once, also after the latest case is removed", func(t *testing.T) {
