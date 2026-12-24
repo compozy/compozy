@@ -25,7 +25,7 @@ func (m *Manager) KeepSignIn(ctx context.Context, r LoginReceipt) (bool, error) 
 	if l == nil {
 		return false, nil
 	}
-	sites, imported := m.signInSites(r.ID, loginSite(t.snapshot().URL))
+	sites := m.signInSites(r.ID, loginSite(t.snapshot().URL))
 	ctx, cancel := context.WithTimeout(ctx, loginApplyTimeout)
 	defer cancel()
 	if err := s.gate.RLock(ctx); err != nil {
@@ -39,6 +39,8 @@ func (m *Manager) KeepSignIn(ctx context.Context, r LoginReceipt) (bool, error) 
 	if _, ok := l.tabs[t.pageKey()]; !ok {
 		return false, missingTab()
 	}
+	// An import marks its request under this lease, so the answer cannot change before the update.
+	imported := m.importedSite(r.ID)
 	runtime := loginRuntime(l.runtime)
 	var edit *loginEdit
 	var byImport bool
@@ -79,24 +81,32 @@ func (j *loginJar) holdsRecord(rows *browserdata.LoginRows, site string) bool {
 }
 
 // signInSites names the site of the request and the site of each page on which the operator selected Done signing
-// in. The page can move to a different site between a failed attempt and its repeat. imported is the site of the
-// request after an import of this request.
-func (m *Manager) signInSites(request, page string) (sites []string, imported string) {
+// in. The page can move to a different site between a failed attempt and its repeat.
+func (m *Manager) signInSites(request, page string) []string {
 	st := m.cfg.Login.state
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	pending, ok := st.pending[request]
 	if !ok {
-		return []string{page}, ""
+		return []string{page}
 	}
 	if !slices.Contains(pending.signedIn, page) {
 		pending.signedIn = append(pending.signedIn, page)
 		st.pending[request] = pending
 	}
-	if pending.imported {
-		imported = pending.site
+	return append([]string{pending.site}, pending.signedIn...)
+}
+
+// importedSite is the site of an open request after an import of this request stored its login. The caller holds
+// the lease of the page.
+func (m *Manager) importedSite(request string) string {
+	st := m.cfg.Login.state
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if pending := st.pending[request]; pending.imported {
+		return pending.site
 	}
-	return append([]string{pending.site}, pending.signedIn...), imported
+	return ""
 }
 
 func planSignIns(

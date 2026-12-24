@@ -43,6 +43,9 @@ type LoginChange struct {
 	Set     []LoginSiteCookies
 	// SourceProfile is the Chrome profile of Set. Each record keeps it, so a sync never mixes two accounts.
 	SourceProfile string
+	// SignIn is the open sign-in request that this import answers. The request learns of the import at its commit,
+	// so Done signing in never takes a login for a manual one while the import still runs.
+	SignIn string
 	// AddSites lets a sync add a site that no jar of the browser profile has seen. A sync never adds a site to a
 	// named browser profile.
 	AddSites bool

@@ -178,12 +178,8 @@ func (s *Service) runImport(ctx context.Context, plan importPlan) error {
 	s.Report(ctx, Event{
 		Kind: kind, ProfileID: plan.caller.ProfileID, CallerID: plan.caller.ID, Sites: len(outcome.logins),
 	})
-	if link := plan.signIn; link != nil {
-		answer := s.SignIns.CompleteLoginImport
-		if outcome.missed(plan.signInProfile) {
-			answer = s.SignIns.KeepLoginImport
-		}
-		if err := answer(ctx, plan.actor(), link.TabID, link.RequestID); err != nil {
+	if link := plan.signIn; link != nil && !outcome.missed(plan.signInProfile) {
+		if err := s.SignIns.CompleteLoginImport(ctx, plan.actor(), link.TabID, link.RequestID); err != nil {
 			// The logins are in CompozyOS, so the import is done.
 			s.Logger.WarnContext(ctx, "Cannot complete the sign-in request after the import.", "error", err)
 		}
@@ -226,12 +222,15 @@ func (s *Service) importLogins(ctx context.Context, plan importPlan) (importOutc
 	if err := s.available(ctx); err != nil {
 		return outcome, err
 	}
-	kind := browser.LoginChangeImportNamed
+	kind, signIn := browser.LoginChangeImportNamed, ""
 	if plan.sites == nil {
 		kind = browser.LoginChangeImportAll
 	}
+	if link := plan.signIn; link != nil {
+		signIn = link.RequestID
+	}
 	result, err := s.Destinations.ApplyLogins(ctx, plan.caller.ProfileID, browser.LoginChange{
-		Targets: plan.targets, Kind: kind, Set: logins, SourceProfile: source.ID,
+		Targets: plan.targets, Kind: kind, Set: logins, SourceProfile: source.ID, SignIn: signIn,
 		Import: func(row browserdata.LoginImport) (*browserdata.LoginImport, error) {
 			if !s.Enabled() {
 				return nil, errDisabled()

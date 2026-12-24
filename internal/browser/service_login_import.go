@@ -77,7 +77,6 @@ func (m *Manager) CompleteLoginImport(ctx context.Context, a Actor, tabID, reque
 	if err != nil || r.Status != loginPending {
 		return err
 	}
-	m.markLoginImport(requestID)
 	h := &m.cfg.Login.state.handoff
 	if err := m.reloadForLogin(ctx, a, tabID, requestID); err != nil {
 		// The end of the request takes the control or the page away, so the reload can fail because of it.
@@ -91,16 +90,12 @@ func (m *Manager) CompleteLoginImport(ctx context.Context, a Actor, tabID, reque
 	return err
 }
 
-// KeepLoginImport tells an open request that an import stored the login of its site and that the browser of the
-// page did not take it. The browser tries again later, so the request stays open and the page does not reload.
-func (m *Manager) KeepLoginImport(ctx context.Context, a Actor, tabID, requestID string) error {
-	r, err := m.loginImportRequest(ctx, a, tabID, requestID)
-	if err == nil && r.Status == loginPending {
-		m.markLoginImport(requestID)
-	}
-	return err
-}
-
+// markLoginImport tells an open request that an import stored the login of its site. The caller holds the lease of
+// each browser that gets the login.
+//
+// The lock order is the sign-in handoff, the runtime gate, the leases, and then the state of the open requests.
+// A step that holds this state never waits for one of the first three. ReconcileWorkspace is the one exception to
+// the order. It recovers the requests under the shared gate, so a handoff step waits for the gate with a time limit.
 func (m *Manager) markLoginImport(requestID string) {
 	st := m.cfg.Login.state
 	st.mu.Lock()

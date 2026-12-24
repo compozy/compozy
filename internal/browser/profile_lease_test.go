@@ -236,6 +236,8 @@ type testJar struct {
 	process chan struct{}
 	// accept is the count of cookies that each write sets before it fails. A negative count never fails.
 	accept int
+	// onWrite runs one time, before the next write of the browser.
+	onWrite func()
 	// deaf pages do not see the end of their browser process.
 	deaf bool
 	// hold keeps the driver of each new page in its close until the test closes the channel.
@@ -266,6 +268,12 @@ func (j *testJar) refuse(accept int) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.accept = accept
+}
+
+func (j *testJar) duringWrite(run func()) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.onWrite = run
 }
 
 func (j *testJar) put(cookies ...Cookie) {
@@ -360,6 +368,13 @@ func (c testJarClient) read(_ context.Context, list *driver.CookieList) error {
 func (c testJarClient) set(_ context.Context, params []driver.CookieParam) error {
 	if err := c.alive(); err != nil {
 		return err
+	}
+	c.jar.mu.Lock()
+	onWrite := c.jar.onWrite
+	c.jar.onWrite = nil
+	c.jar.mu.Unlock()
+	if onWrite != nil {
+		onWrite()
 	}
 	c.jar.mu.Lock()
 	defer c.jar.mu.Unlock()
