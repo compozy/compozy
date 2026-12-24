@@ -1234,7 +1234,7 @@ it("delays the bar of a load, and offers Stop after ten seconds without a second
 });
 
 it("gives each load its own time, and keeps the time of a load that started here (UT-023)", async () => {
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  fakeTimeouts();
   try {
     vi.spyOn(browserApi, "navigate").mockReturnValue(new Promise(() => {}));
     const { client } = displayTab({ ...tab, navigation_id: 1 });

@@ -26,7 +26,9 @@ interface BrowserCloseFailure {
 export function useBrowserCloseFailure(
   scope: BrowserScope,
   home: BrowserHomeId | undefined,
-  shown: boolean
+  shown: boolean,
+  /** Shows a tab that asks the operator before it closes. */
+  onAsk?: (tabId: string, ownerWorkspaceId?: string) => void
 ): BrowserCloseFailure | undefined {
   const list = useBrowserTabPages(scope, home, shown);
   const { closeTabs } = useBrowserTabCommands(scope);
@@ -43,7 +45,7 @@ export function useBrowserCloseFailure(
   if (!shown || !tabs.length) return;
   return {
     tabs,
-    retry: () => closeTabs(tabs),
+    retry: () => closeTabs(tabs, onAsk),
     dismiss: () =>
       browserTabViewStore.trigger.failuresDismissed({
         keys: tabs.map(tab => browserTabKey(scope, tab.tab_id)),
