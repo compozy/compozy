@@ -155,6 +155,17 @@ Remote viewers use `browser.remote.max_fps` (default 30). An explicit limit of 1
 User setting `browser.render_density` accepts 1 or 2 (default). It applies at the next Chromium process start.
 At 100% zoom, the stream uses up to 16,777,216 pixels. Check `stream.backlogged` for a viewer that lacks credit.
 
+### Local server and certificate failures
+
+A refused loopback connection sets `waiting_for_server`. The tab checks the port each second for up to ten minutes.
+Use Stop with the current navigation ID to cancel. Do not issue repeated reloads.
+For a certificate failure, show the operator the origin, error and SHA-256 fingerprint from `load_error.certificate`.
+Only the operator can use `compozy browser trust-certificate <tab-id> --challenge <challenge-id>`.
+The HTTP and UDS operation is `POST /api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust` with `challenge_id`.
+A changed challenge returns 409. Read the page again. Never reuse a previous decision.
+A streamed page accepts only loopback origins. The daemon reads a separate TLS connection before each use.
+The desktop app stores native decisions. If the relay loses the answer, read the tab before another attempt.
+
 ## Native input and dialogs
 The User-Agent header and `navigator.userAgent` report the Chromium version. Client hints identify Chromium.
 Browser preserves automation signals such as `navigator.webdriver`.

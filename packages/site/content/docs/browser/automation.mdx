@@ -386,3 +386,21 @@ An app token cannot request login, change control or evaluate JavaScript.
 
 An app can update, close or reopen only its own tabs. The token identity determines which tabs belong to the app.
 App tokens cannot read the aggregate list, the catalog stream or sign-in requests.
+
+## Local servers and certificates
+
+A refused loopback connection starts a ten-minute wait. The tab checks the port each second and retries when the server accepts connections.
+Read `waiting_for_server.address` and `since` with `compozy browser get <tab-id>`.
+Select **Stop** to cancel the wait. A new navigation, sleep or closure also ends it.
+
+For a certificate failure, compare `load_error.certificate.fingerprint` with the SHA-256 fingerprint from the server owner.
+Only the operator can accept the current challenge.
+
+```sh
+compozy browser trust-certificate <tab-id> --challenge <challenge-id>
+```
+
+A streamed page supports only localhost, its subdomains, 127.0.0.0/8 and ::1.
+The daemon reads the certificate over a separate loopback connection. It cannot prove that Chromium saw the same certificate.
+A native page uses the desktop app's certificate. The exception applies only to this profile, browser profile, origin, fingerprint and error.
+Clear the browser profile to remove its exceptions. Close an Incognito tab to remove its exceptions.

@@ -312,6 +312,28 @@ func (s *browserRelaySession) applyNotice(ctx context.Context, b *browserRelayBi
 			return b.tab.ViewerSize(ctx, e.Width, e.Height)
 		}
 		return nil
+	case desktoprelay.CertificateError:
+		expires, err := time.Parse(time.RFC3339, e.ExpiresAt)
+		if err != nil {
+			return err
+		}
+		if b.tab.CertificateError != nil {
+			b.tab.CertificateError(
+				browser.DesktopCertificate{
+					RequestID: e.RequestID,
+					URL:       e.URL,
+					Origin:    e.Origin,
+					ErrorCode: e.ErrorCode,
+					Details: browser.CertificateDetails{
+						Subject:     e.Subject,
+						Issuer:      e.Issuer,
+						Fingerprint: e.Fingerprint,
+						ExpiresAt:   expires,
+					},
+				},
+			)
+		}
+		return nil
 	case "load_failed":
 		if b.tab.LoadFailed != nil {
 			b.tab.LoadFailed(e.URL, e.Code)

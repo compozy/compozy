@@ -10,6 +10,41 @@ import (
 	"database/sql"
 )
 
+const addBrowserCertificateTrust = `-- name: AddBrowserCertificateTrust :execrows
+INSERT INTO browser_certificate_trusts (profile_id, browser_profile, origin, fingerprint, error_code, created_at)
+SELECT p.profile_id, p.id, CAST(?1 AS TEXT), CAST(?2 AS TEXT),
+       CAST(?3 AS TEXT), CAST(?4 AS INTEGER)
+FROM browser_profiles AS p WHERE p.profile_id = ?5 AND p.id = ?6
+AND p.profile_gen = ?7
+ON CONFLICT (profile_id, browser_profile, origin, fingerprint, error_code) DO UPDATE SET created_at = excluded.created_at
+`
+
+type AddBrowserCertificateTrustParams struct {
+	Origin         string `json:"origin"`
+	Fingerprint    string `json:"fingerprint"`
+	ErrorCode      string `json:"error_code"`
+	CreatedAt      int64  `json:"created_at"`
+	ProfileID      string `json:"profile_id"`
+	BrowserProfile string `json:"browser_profile"`
+	ProfileGen     int64  `json:"profile_gen"`
+}
+
+func (q *Queries) AddBrowserCertificateTrust(ctx context.Context, arg AddBrowserCertificateTrustParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, addBrowserCertificateTrust,
+		arg.Origin,
+		arg.Fingerprint,
+		arg.ErrorCode,
+		arg.CreatedAt,
+		arg.ProfileID,
+		arg.BrowserProfile,
+		arg.ProfileGen,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const browserResetDone = `-- name: BrowserResetDone :one
 SELECT EXISTS (SELECT 1 FROM browser_profile_resets WHERE profile_id = ? AND storage_id = ?)
 `
@@ -24,6 +59,20 @@ func (q *Queries) BrowserResetDone(ctx context.Context, arg BrowserResetDonePara
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const clearBrowserCertificateTrusts = `-- name: ClearBrowserCertificateTrusts :exec
+DELETE FROM browser_certificate_trusts WHERE profile_id = ? AND browser_profile = ?
+`
+
+type ClearBrowserCertificateTrustsParams struct {
+	ProfileID      string `json:"profile_id"`
+	BrowserProfile string `json:"browser_profile"`
+}
+
+func (q *Queries) ClearBrowserCertificateTrusts(ctx context.Context, arg ClearBrowserCertificateTrustsParams) error {
+	_, err := q.db.ExecContext(ctx, clearBrowserCertificateTrusts, arg.ProfileID, arg.BrowserProfile)
+	return err
 }
 
 const clearBrowserVisits = `-- name: ClearBrowserVisits :exec
@@ -114,6 +163,32 @@ func (q *Queries) GetBrowserProfile(ctx context.Context, arg GetBrowserProfilePa
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const hasBrowserCertificateTrust = `-- name: HasBrowserCertificateTrust :one
+SELECT EXISTS (SELECT 1 FROM browser_certificate_trusts
+ WHERE profile_id = ? AND browser_profile = ? AND origin = ? AND fingerprint = ? AND error_code = ?)
+`
+
+type HasBrowserCertificateTrustParams struct {
+	ProfileID      string `json:"profile_id"`
+	BrowserProfile string `json:"browser_profile"`
+	Origin         string `json:"origin"`
+	Fingerprint    string `json:"fingerprint"`
+	ErrorCode      string `json:"error_code"`
+}
+
+func (q *Queries) HasBrowserCertificateTrust(ctx context.Context, arg HasBrowserCertificateTrustParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasBrowserCertificateTrust,
+		arg.ProfileID,
+		arg.BrowserProfile,
+		arg.Origin,
+		arg.Fingerprint,
+		arg.ErrorCode,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const hasHeadlessPurge = `-- name: HasHeadlessPurge :one

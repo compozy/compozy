@@ -193,7 +193,7 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 		return nil
 	case "purge_ack":
 		return r.ack(ctx, e)
-	case InputLeaseResponse,
+	case CertificateError, CertificateTrustResponse, InputLeaseResponse,
 		InputLeaseLost,
 		HTTPAuthRequest,
 		"nav_guard_req",
@@ -296,7 +296,8 @@ func (r *Relay) handleGuest(ctx context.Context, e Envelope) error {
 	if err != nil {
 		return err
 	}
-	if r.callbacks.Notify != nil && e.Type != envelopeCDPReply && e.Type != envelopeCDPEvent {
+	if r.callbacks.Notify != nil && e.Type != envelopeCDPReply && e.Type != envelopeCDPEvent &&
+		e.Type != CertificateTrustResponse {
 		r.callbacks.Notify(e)
 	}
 	return nil
@@ -316,9 +317,16 @@ func (d *Driver) handleLocked(e Envelope) error {
 			return nil
 		}
 		d.invalidateLocked()
-	case envelopeCDPReply:
+	case CertificateError:
+		if e.RequestID == "" || len(e.RequestID) > 256 || len(e.URL) > 8192 || len(e.Fingerprint) != 95 ||
+			len(e.Subject) > 4096 ||
+			len(e.Issuer) > 4096 {
+			return denied()
+		}
+	case envelopeCDPReply, CertificateTrustResponse:
 		pending := d.requests[e.RequestID]
-		if pending == nil {
+		if pending == nil || pending.certificate != (e.Type == CertificateTrustResponse) ||
+			pending.certificate && e.OK == nil {
 			return denied()
 		}
 		delete(d.requests, e.RequestID)

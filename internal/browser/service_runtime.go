@@ -45,6 +45,7 @@ type DesktopConnection struct {
 }
 
 type DesktopTab struct {
+	CertificateError                      func(DesktopCertificate)
 	Position                              *PagePosition
 	Activity                              func(context.Context, DesktopActivity) error
 	Incarnation                           uint64

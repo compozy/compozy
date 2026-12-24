@@ -171,6 +171,11 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 			}
 			return t.nativeViewerSize(ctx, w, h)
 		},
+		CertificateError: func(e DesktopCertificate) {
+			if m.currentPage(t) {
+				t.desktopCertificate(e)
+			}
+		},
 		LoadFailed: func(raw string, code int) {
 			if m.currentPage(t) {
 				t.desktopLoadFailed(raw, code)
