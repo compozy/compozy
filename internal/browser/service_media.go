@@ -360,7 +360,6 @@ func (t *liveTab) submitDialog(
 			"username":    answer.Username,
 			"password":    answer.Password,
 		}
-		t.values.Register(answer.Username)
 		t.values.Register(answer.Password)
 	}
 	if err := t.driver.Call(
