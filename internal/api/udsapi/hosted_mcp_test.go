@@ -212,6 +212,56 @@ func TestHostedMCPProjectionStreamPush(t *testing.T) {
 		}
 	})
 
+	t.Run("Should read the projection at once when an idle session starts a run", func(t *testing.T) {
+		t.Parallel()
+
+		base, err := toolspkg.NewRegistry()
+		if err != nil {
+			t.Fatalf("NewRegistry() error = %v", err)
+		}
+		registry := &switchingHostedMCPRegistry{Registry: base}
+		registry.setTool("compozy__alpha")
+		done := make(chan struct{})
+		router, service, peer := newHostedMCPRouteTestHarnessWithConfig(t, &mcppkg.HostedConfig{
+			Registry: func() toolspkg.Registry { return registry },
+			ProjectionGeneration: func(context.Context, toolspkg.Scope) (string, bool) {
+				return registry.tool.Load().String(), true
+			},
+			StreamRefresh: time.Hour,
+		}, &core.BaseHandlerConfig{PollInterval: time.Millisecond, StreamDone: done})
+		const sessionID = "sess-stream-run-start"
+		bind := launchAndBindHostedMCP(t, service, peer, sessionID)
+		service.ReleaseRun(sessionID, "run-"+sessionID, 1)
+
+		recorder := &flushSignalRecorder{ResponseRecorder: httptest.NewRecorder(), flushed: make(chan struct{}, 8)}
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+			"/api/internal/hosted-mcp/projection/stream?bind_id="+bind.BindID+"&last_digest="+bind.Digest, http.NoBody)
+		request = request.WithContext(mcppkg.ContextWithPeerInfo(request.Context(), peer, nil))
+		served := make(chan struct{})
+		go func() {
+			defer close(served)
+			router.ServeHTTP(recorder, request)
+		}()
+		recorder.awaitFlush(t, "SSE headers")
+
+		registry.setTool("compozy__beta")
+		if err := service.BindRun(t.Context(), sessionID, "run-next", 2); err != nil {
+			t.Fatalf("BindRun() error = %v", err)
+		}
+		recorder.awaitFlush(t, "projection after the run start")
+		close(done)
+		<-served
+		records := parseSSE(t, recorder.Body.String())
+		if len(records) != 1 || records[0].Event != "projection" {
+			t.Fatalf("stream records = %#v, want one pushed projection event", records)
+		}
+		var pushed mcppkg.HostedProjectionResponse
+		decodeSSEData(t, records[0], &pushed)
+		if len(pushed.Tools) != 1 || pushed.Tools[0].Descriptor.ID != "compozy__beta" {
+			t.Fatalf("pushed projection = %#v, want the tool set at the run start", pushed)
+		}
+	})
+
 	t.Run("Should push a projection on epoch advance and not rebuild while the epoch is unchanged", func(t *testing.T) {
 		t.Parallel()
 
