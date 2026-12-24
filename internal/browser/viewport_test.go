@@ -2,9 +2,13 @@ package browser
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"io"
 	"math"
 	"net"
@@ -416,6 +420,48 @@ func TestViewport(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should pass each fractional Fill picture through at its surface size", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachOperate, &servicePage{})
+		for _, pane := range []struct{ width, height float64 }{
+			{609.5, 535.5}, {1218.4, 727.8}, {800.9, 481.4},
+		} {
+			for _, zoom := range []float64{1, 1.1, 0.9, 1.25} {
+				for _, density := range []float64{1, 2} {
+					d := displayRequest{CSSWidth: pane.width, CSSHeight: pane.height, DPR: density}
+					s.viewer.display = d
+					info := &TabSnapshot{
+						Runtime: RuntimeHeadless, Viewport: Viewport{Mode: viewportFill}, Zoom: zoom,
+						Control: ControlState{Owner: Unclaimed},
+					}
+					box, v := s.tab.media.viewport.fitBox(info, s.viewer, true)
+					if box.Width != int(pane.width) || box.Height != int(pane.height) ||
+						v.Width != int(float64(box.Width)/zoom) || v.Height != int(float64(box.Height)/zoom) {
+						t.Fatalf("Fill for %+v at zoom %v = %+v, page %+v", d, zoom, box, v)
+					}
+					info.Viewport = v
+					info.Scale = pageScale(v, zoom, density)
+					surface := image.Pt(int(math.Round(float64(v.Width)*info.Scale)),
+						int(math.Round(float64(v.Height)*info.Scale)))
+					width, height := d.frameSize(v, int(math.Round(pane.width*density)), zoom)
+					if image.Pt(width, height) != surface {
+						t.Fatalf("Frame for %+v at zoom %v = %dx%d, surface %v", d, zoom, width, height, surface)
+					}
+					var buf bytes.Buffer
+					requireOK(t, jpeg.Encode(&buf, image.NewGray(image.Rectangle{Max: surface}), nil))
+					frame := &castFrame{
+						data:    base64.StdEncoding.EncodeToString(buf.Bytes()),
+						quality: DefaultStreamQuality,
+					}
+					got, err := s.castJPEG(info, frame, width, height, DefaultStreamQuality)
+					requireOK(t, err)
+					if !bytes.Equal(got, buf.Bytes()) {
+						t.Fatalf("The JPEG changed for %+v at zoom %v.", d, zoom)
+					}
+				}
+			}
+		}
+	})
 	t.Run("Should negotiate density separately from CSS size and page zoom", func(t *testing.T) {
 		t.Parallel()
 		box := Viewport{Mode: viewportFill, Width: 1000, Height: 600}
@@ -748,6 +794,7 @@ func TestViewport(t *testing.T) {
 			{Viewport{Mode: viewportFreeform, Width: 1000, Height: 600}, 1.25, 2.5, 800, 480},
 			{Viewport{Mode: viewportFreeform, Width: 200, Height: 100}, 2, 4, 100, 50},
 			{Viewport{Mode: viewportPreset, PresetID: "nest-hub", Width: 1024, Height: 600}, 2, 4, 512, 300},
+			{Viewport{Mode: viewportPreset, PresetID: "nest-hub", Width: 1024, Height: 600}, 1.1, 2.2, 931, 545},
 			{Viewport{Mode: viewportPreset, PresetID: "iphone-12-pro", Width: 390, Height: 844}, 2, 6, 195, 422},
 		} {
 			var metrics map[string]any

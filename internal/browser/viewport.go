@@ -254,12 +254,12 @@ func traits(v Viewport) deviceTraits {
 func zoomViewport(box Viewport, zoom float64) Viewport {
 	if zoom > 0 && zoom != 1 {
 		// Only Fill persists the zoomed dimensions as a viewport setting.
-		minimum := 1
+		minimum, round := 1, math.Round
 		if box.Mode == viewportFill {
-			minimum = 100
+			minimum, round = 100, math.Floor
 		}
-		box.Width = min(4096, max(minimum, int(math.Round(float64(box.Width)/zoom))))
-		box.Height = min(4096, max(minimum, int(math.Round(float64(box.Height)/zoom))))
+		box.Width = min(4096, max(minimum, int(round(float64(box.Width)/zoom))))
+		box.Height = min(4096, max(minimum, int(round(float64(box.Height)/zoom))))
 	}
 	return box
 }
