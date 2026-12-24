@@ -390,6 +390,7 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
           store,
           sessionRef,
           seqRef,
+          latestRef,
           attachmentToken,
           computerId,
           recoverEvent: (error, identity, proof) => onEventRefusal(error, identity, proof),
