@@ -965,12 +965,8 @@ test.describe("swarm panel journey", () => {
     return slot.locator('[data-slot="panel-list-group"]', { hasText: new RegExp(`^${title}`) });
   }
 
-  test("E2E-002: a scripted swarm runs from the Swarm panel: needs-you answer, operator message, pause, stop turn and retire", async ({
-    page,
-    browserArtifacts,
-    runtime,
-  }) => {
-    test.setTimeout(600_000);
+  /** A lead session in its window, on a daemon whose Swarm extension is active. */
+  async function openSwarmLead(page: Page, runtime: BrowserRuntime, windowId: string) {
     const workspace = await resolveWorkspace(runtime);
     const leadId = await createLiveSession(runtime, workspace.id, leadAgent, "Swarm lead");
     await expect
@@ -984,14 +980,64 @@ test.describe("swarm panel journey", () => {
 
     await reloadDaemonServedPage(page, runtime, "/", { readyTestId: "os-desktop" });
     await ensureProjectWorkspace(page, runtime);
-    const lead = await openSessionWindow(
-      page,
-      runtime,
-      workspace.id,
-      leadId,
-      "e2e-swarm-lead",
-      leadAgent
-    );
+    const lead = await openSessionWindow(page, runtime, workspace.id, leadId, windowId, leadAgent);
+    return { workspace, leadId, lead };
+  }
+
+  // The lead row and Overview read the same stored result, and the row keeps it after a reload.
+  test("swarm-ui E2E-001: the row of a delivered swarm shows its open items, and a mark in Overview changes it", async ({
+    page,
+    browserArtifacts,
+    runtime,
+  }) => {
+    test.setTimeout(300_000);
+    const windowId = "e2e-swarm-delivered";
+    const { workspace, leadId, lead } = await openSwarmLead(page, runtime, windowId);
+    const leadRow = (surface: Locator) =>
+      surface.getByTestId("session-sidebar").getByTestId(`session-sidebar-thread-${leadId}`);
+    const slot = lead.getByTestId("session-extension-panel-slot");
+
+    await test.step("the row names the outcome and the items left for the operator", async () => {
+      await promptSession(runtime, workspace.id, leadId, "Deliver the billing export");
+      await expect(leadRow(lead)).toContainText("Delivered · 2 left for you", { timeout: 60_000 });
+    });
+
+    await test.step("Overview shows the result", async () => {
+      // The panel can open itself while the swarm runs. The operator opens it when it did not.
+      await expect(async () => {
+        if ((await slot.count()) === 0) await togglePanel(lead, swarmPanelId);
+        await expect(slot).toHaveAttribute("data-panel", swarmPanelId, { timeout: 10_000 });
+      }).toPass({ timeout: 60_000 });
+      const outcome = slot.getByTestId("team-outcome");
+      await expect(outcome).toHaveAttribute("data-outcome", "delivered", { timeout: 60_000 });
+      await expect(outcome).toContainText("The billing export writes one file for each month.");
+      await expect(outcome.getByRole("link", { name: "Open the pull request" })).toHaveAttribute(
+        "href",
+        "https://example.com/compozy/pull/41"
+      );
+      await browserArtifacts.captureScreenshot("swarm-panel-delivered", page);
+    });
+
+    await test.step("a mark and a reload leave one item on the row", async () => {
+      const item = slot.getByRole("checkbox", { name: "Mark as handled: Merge the pull request" });
+      await item.click();
+      await expect(item).toBeChecked({ timeout: 30_000 });
+      await expect(leadRow(lead)).toContainText("Delivered · 1 left for you", { timeout: 60_000 });
+      await page.reload({ waitUntil: "domcontentloaded" });
+      const reloaded = await activateWindow(page, windowId);
+      await expect(leadRow(reloaded)).toContainText("Delivered · 1 left for you", {
+        timeout: 60_000,
+      });
+    });
+  });
+
+  test("E2E-002: a scripted swarm runs from the Swarm panel: needs-you answer, operator message, pause, stop turn and retire", async ({
+    page,
+    browserArtifacts,
+    runtime,
+  }) => {
+    test.setTimeout(600_000);
+    const { workspace, leadId, lead } = await openSwarmLead(page, runtime, "e2e-swarm-lead");
     const toggle = panelsMenu(lead);
     const slot = lead.getByTestId("session-extension-panel-slot");
     const leadThread = lead

@@ -37,13 +37,17 @@ func addSwarmSessionSchemaFields(t *testing.T, baseline, components map[string]a
 	if addSwarmSessionPayloadFields(baseline) == 0 {
 		t.Fatal("approved Swarm fields: no historical session payloads found")
 	}
-	components["SessionAnnotationPayload"] = swarmObjectSchema(map[string]any{
+	annotation := swarmObjectSchema(map[string]any{
 		"fold":      map[string]any{"type": "boolean"},
 		"key":       map[string]any{"type": "string"},
 		"kind":      map[string]any{"type": "string"},
 		"name":      map[string]any{"type": "string"},
 		"namespace": map[string]any{"type": "string"},
 	})
+	// Only the lead of a finished group has these fields, so they are optional.
+	optional := annotation["properties"].(map[string]any)
+	optional["left"], optional["outcome"] = map[string]any{"type": "integer"}, map[string]any{"type": "string"}
+	components["SessionAnnotationPayload"] = annotation
 	components["SessionAnnotatedPayload"] = swarmObjectSchema(map[string]any{
 		"needs_you": map[string]any{"type": "integer"},
 		"total":     map[string]any{"type": "integer"},

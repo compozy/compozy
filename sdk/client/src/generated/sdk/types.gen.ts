@@ -10093,8 +10093,10 @@ export type SessionAnnotationPayload = {
   fold: boolean;
   key: string;
   kind: string;
+  left?: number;
   name: string;
   namespace: string;
+  outcome?: string;
 };
 
 export type SessionApprovalResponse = {

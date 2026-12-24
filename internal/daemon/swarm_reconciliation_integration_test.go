@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -49,6 +50,8 @@ func TestDaemonSwarmReconciliation(t *testing.T) {
 	t.Run("Should fence lead stops, pause on archive and repair a start [IT-013]", testSwarmLeadRecovery)
 	t.Run("Should recover an open swarm after disable and enable [IT-021]", testSwarmDisableRecovery)
 	t.Run("Should reconcile a stored non-default profile before making any profile request", testSwarmProfileRecovery)
+	t.Run("Should show the outcome and open items of the lead in the catalog [swarm-ui IT-013, IT-014]",
+		testSwarmLeadOutcome)
 }
 
 func testSwarmAgyRecovery(t *testing.T) {
@@ -319,6 +322,69 @@ func assertSwarmRecoveryFeed(
 		}
 	}
 	t.Fatal("missing recovered wake identity")
+}
+
+func testSwarmLeadOutcome(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
+	defer cancel()
+	driver := acpmock.RequireDriver(t)
+	h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+		ConfigSeed: e2etest.ConfigSeedOptions{
+			DefaultProvider: acpmock.ProviderName, PermissionMode: config.PermissionModeApproveAll,
+			Providers: map[string]config.ProviderConfig{acpmock.ProviderName: acpmock.ProviderConfig(driver)},
+		},
+	})
+	configureSwarmFixture(t, ctx, h, driver, acpmock.TurnFixture{
+		Name: "next-swarm", Match: acpmock.TurnMatch{UserTextContains: "Audit the receipts"},
+		Steps: []acpmock.Step{
+			billingTool("start", "start-next", `{"objective":"Audit the receipts","request_id":"next"}`),
+			{Kind: acpmock.StepKindAssistant, Text: "The next swarm is open."},
+		},
+	})
+	lead, _ := startIntegrationSwarm(t, ctx, h)
+	id, _ := assertSwarmFeed(t, ctx, h, lead)
+	want := contract.SessionAnnotationPayload{Namespace: swarm.Name, Key: id, Kind: "lead", Name: "lead"}
+	awaitCatalogAnnotation(t, ctx, h, lead, want)
+	invokeSwarmControl(t, ctx, h, lead, "finish", `{"summary":"The billing audit is complete.","outcome":"delivered",
+		"left":[{"title":"Merge the pull request"},{"title":"Tell the finance team"}]}`, &struct{}{})
+	want.Outcome, want.Left = store.SessionAnnotationOutcomeDelivered, 2
+	awaitCatalogAnnotation(t, ctx, h, lead, want)
+	invokeSwarmControl(t, ctx, h, lead, "mark_handled", `{"item":1,"handled":true}`, &struct{}{})
+	want.Left = 1
+	awaitCatalogAnnotation(t, ctx, h, lead, want)
+
+	runSwarmCLI(t, ctx, h, "extension", "disable", swarm.Name)
+	awaitCatalogAnnotation(t, ctx, h, lead, want)
+	runSwarmCLI(t, ctx, h, "extension", "enable", swarm.Name)
+	assertSwarmCommand(t, ctx, h, lead)
+
+	sendSwarmFixturePrompt(t, ctx, h, lead, "Audit the receipts")
+	db := openSwarmIntegrationDB(t, h)
+	var next string
+	if err := db.QueryRowContext(ctx, "SELECT id FROM swarms WHERE lead_session_id = ? AND state = 'open'", lead).
+		Scan(&next); err != nil {
+		t.Fatal(err)
+	}
+	awaitCatalogAnnotation(t, ctx, h, lead, contract.SessionAnnotationPayload{
+		Namespace: swarm.Name, Key: next, Kind: "lead", Name: "lead",
+	})
+}
+
+func awaitCatalogAnnotation(
+	t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, id string, want contract.SessionAnnotationPayload,
+) {
+	t.Helper()
+	path := "/api/sessions?workspace_id=" + url.QueryEscape(h.WorkspaceID)
+	testutil.Eventually(t, fmt.Sprintf("catalog shows %+v", want), 40*time.Second, func() bool {
+		var catalog contract.SessionCatalogResponse
+		if err := h.HTTPJSON(ctx, http.MethodGet, path, nil, &catalog); err != nil {
+			return false
+		}
+		return slices.ContainsFunc(catalog.Sessions, func(item contract.SessionPayload) bool {
+			return item.ID == id && item.Annotation != nil && *item.Annotation == want
+		})
+	})
 }
 
 func testSwarmDisableRecovery(t *testing.T) {

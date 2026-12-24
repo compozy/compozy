@@ -16,8 +16,9 @@ const sessionAnnotationBatchSize = 1000
 var _ store.SessionAnnotationReader = (*SessionRepo)(nil)
 
 type sessionAnnotationColumns struct {
-	namespace, key, kind, name sql.NullString
-	fold                       bool
+	namespace, key, kind, name, outcome sql.NullString
+	fold                                bool
+	left                                int64
 }
 
 func annotationColumns(a *store.SessionAnnotation) sessionAnnotationColumns {
@@ -30,6 +31,8 @@ func annotationColumns(a *store.SessionAnnotation) sessionAnnotationColumns {
 		kind:      sql.NullString{String: a.Kind, Valid: true},
 		name:      sql.NullString{String: a.Name, Valid: true},
 		fold:      a.Fold,
+		outcome:   nullableSessionString(a.Outcome),
+		left:      int64(a.Left),
 	}
 }
 
@@ -39,6 +42,7 @@ func (c sessionAnnotationColumns) value() *store.SessionAnnotation {
 	}
 	return &store.SessionAnnotation{
 		Namespace: c.namespace.String, Key: c.key.String, Kind: c.kind.String, Name: c.name.String, Fold: c.fold,
+		Outcome: c.outcome.String, Left: int(c.left),
 	}
 }
 
@@ -55,6 +59,8 @@ func applySessionRegistrationAnnotation(params *sqlcgen.UpsertSessionParams, inf
 	params.AnnotationKind = columns.kind
 	params.AnnotationName = columns.name
 	params.AnnotationFold = columns.fold
+	params.AnnotationOutcome = columns.outcome
+	params.AnnotationLeft = columns.left
 	params.AnnotationIntent = nullableSessionString(info.AnnotationIntent)
 	return nil
 }
@@ -72,6 +78,7 @@ func (g *SessionRepo) CompareAndSetSessionAnnotation(ctx context.Context, update
 		OwnerNamespace: sql.NullString{String: update.Namespace, Valid: true},
 		ExpectedKey:    sql.NullString{String: update.ExpectedKey, Valid: update.ExpectedKey != ""},
 		Namespace:      columns.namespace, Key: columns.key, Kind: columns.kind, Name: columns.name, Fold: columns.fold,
+		Outcome: columns.outcome, LeftCount: columns.left,
 	}
 	affected, err := executeWriteQueryResult(
 		ctx, g.repoBase, "globaldb.CompareAndSetSessionAnnotation",
@@ -105,6 +112,7 @@ func (g *SessionRepo) SessionAnnotationsByIDs(
 			value := store.SessionAnnotation{
 				Namespace: row.AnnotationNamespace.String, Key: row.AnnotationKey.String,
 				Kind: row.AnnotationKind.String, Name: row.AnnotationName.String, Fold: row.AnnotationFold,
+				Outcome: row.AnnotationOutcome.String, Left: int(row.AnnotationLeft),
 			}
 			result[row.ID] = store.SessionAnnotationEntry{
 				WorkspaceID: row.WorkspaceID, ProfileID: row.ProfileID, Annotation: value,

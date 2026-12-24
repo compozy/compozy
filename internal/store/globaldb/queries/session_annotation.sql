@@ -5,6 +5,8 @@ SET annotation_namespace = sqlc.narg(namespace),
     annotation_kind = sqlc.narg(kind),
     annotation_name = sqlc.narg(name),
     annotation_fold = sqlc.arg(fold),
+    annotation_outcome = sqlc.narg(outcome),
+    annotation_left = sqlc.arg(left_count),
     annotation_intent = CASE
         WHEN annotation_key IS sqlc.narg(key) AND annotation_name IS sqlc.narg(name) THEN annotation_intent
         ELSE NULL
@@ -17,6 +19,7 @@ WHERE id = sqlc.arg(session_id)
 
 -- name: ListSessionAnnotationsByIDs :many
 SELECT id, workspace_id, profile_id,
-       annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold
+       annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold,
+       annotation_outcome, annotation_left
 FROM sessions
 WHERE id IN (sqlc.slice(session_ids)) AND annotation_namespace IS NOT NULL;
