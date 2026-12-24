@@ -96,7 +96,7 @@ Use a synthetic Chrome folder and fixture sites. Follow the safety rules of **BR
 11. Import from a request, and stop the fixture site before the page loads again. Verify that the request stays open.
     Verify "Your Chrome login is imported, but the page did not load" on the card, with no second import.
     Start the site, select **Open tab**, load the page and select **Done signing in**. Verify `completed` once.
-    Change that login in the folder. Verify that the sync still brings the change to this browser profile.
+    After that, change the login in the folder. Verify that this browser profile receives the change.
 12. Request sign-in again on the site of step 11. Verify that the card does not show the text about the page.
 
 ## Profile and All Projects coverage
