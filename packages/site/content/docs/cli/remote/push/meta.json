@@ -1,7 +1,4 @@
 {
     "title": "Push",
-    "pages": [
-        "index",
-        "test"
-    ]
+    "pages": ["index", "test"]
 }

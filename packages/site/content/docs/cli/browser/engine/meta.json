@@ -1,7 +1,4 @@
 {
     "title": "Engine",
-    "pages": [
-        "index",
-        "install"
-    ]
+    "pages": ["index", "install"]
 }

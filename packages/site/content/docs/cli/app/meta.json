@@ -1,10 +1,4 @@
 {
     "title": "App",
-    "pages": [
-        "index",
-        "diagnose",
-        "open",
-        "retry",
-        "status"
-    ]
+    "pages": ["index", "diagnose", "open", "retry", "status"]
 }

@@ -1,9 +1,4 @@
 {
     "title": "Approvals",
-    "pages": [
-        "index",
-        "cancel",
-        "resolve",
-        "show"
-    ]
+    "pages": ["index", "cancel", "resolve", "show"]
 }
