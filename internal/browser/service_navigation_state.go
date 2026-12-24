@@ -151,3 +151,35 @@ func (t *liveTab) snapshotForViewer(localOperator bool) TabSnapshot {
 	}
 	return view
 }
+
+func (t *liveTab) checkNavigation(ctx context.Context, cfg *ServiceConfig, req NavigationRequest) error {
+	// The desktop relay can request a guard before the tab has a controller.
+	ready := true
+	if m := t.manager; m != nil {
+		m.mu.Lock()
+		ready = t.ready
+		m.mu.Unlock()
+	}
+	req.TabID = t.id
+	req.Actor = t.owner
+	if ready {
+		req.Actor = t.navigationActor(t.owner)
+	}
+	t.mu.Lock()
+	req.HomeSessionID = t.info.HomeSessionID
+	if ready {
+		req.FromURL = t.info.URL
+		// A retry can run on a free tab. Redirects belong to the same caller.
+		if n := t.pendingNavigationLocked(); req.TopLevel && n != nil {
+			req.Actor = n.actor
+		}
+	}
+	t.mu.Unlock()
+	if err := cfg.Guard.Check(ctx, req, cfg.Hooks); err != nil || cfg.PreNavigate == nil {
+		return err
+	}
+	t.mu.Lock()
+	tainted := t.info.VaultTainted
+	t.mu.Unlock()
+	return cfg.PreNavigate(ctx, req, tainted)
+}

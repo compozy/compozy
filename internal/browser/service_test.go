@@ -4602,7 +4602,7 @@ func TestNavigationQueue(t *testing.T) {
 			}
 		})
 	}
-	for _, outcome := range []string{"load", "replacement", "timeout"} {
+	for _, outcome := range []string{"load", "replacement", "timeout", "metadata timeout"} {
 		t.Run(
 			"Should release the queue at commit before "+outcome,
 			func(t *testing.T) {
@@ -4639,6 +4639,9 @@ func TestNavigationQueue(t *testing.T) {
 										return ctx.Err()
 									}
 									return json.Unmarshal([]byte(`{"result":{"value":"complete"}}`), out)
+								}
+								if outcome == "metadata timeout" && attemptFor(ctx) != nil {
+									return context.DeadlineExceeded
 								}
 								if out != nil {
 									return json.Unmarshal(
@@ -4678,7 +4681,7 @@ func TestNavigationQueue(t *testing.T) {
 					close(loaded)
 				}
 				err = <-done
-				if outcome != "timeout" {
+				if outcome == "load" || outcome == "replacement" {
 					requireOK(t, err)
 					return
 				}
@@ -4839,13 +4842,39 @@ func TestLocalPageRecovery(t *testing.T) {
 				defer func() { requireOK(t, m.Shutdown(t.Context())) }()
 				a := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "profile", WorkspaceID: "ws", IsOperator: true}
 				opener := a
+				var tab *liveTab
+				guards := make(chan NavigationRequest, 2)
 				if end == "unclaimed" {
+					m.cfg.PreNavigate = func(_ context.Context, req NavigationRequest, _ bool) error {
+						guards <- req
+						return nil
+					}
+					m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+						return mockPage{
+							PageDriver: page,
+							call: func(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
+								if method == "Page.navigate" {
+									req := pageEvent{RequestID: "first", ResourceType: resourceDocument}
+									req.Request.URL = "http://localhost:3000/"
+									if err := tab.continueRequest(ctx, &m.cfg, "", req); err != nil {
+										return err
+									}
+									req.RequestID, req.RedirectedRequestID = "second", "first"
+									req.Request.URL += "welcome"
+									if err := tab.continueRequest(ctx, &m.cfg, "", req); err != nil {
+										return err
+									}
+								}
+								return page.Call(ctx, sid, epoch, method, params, out)
+							},
+						}, nil
+					}
 					opener.Kind, opener.ID, opener.IsOperator = ActorAgent, "session", false
 					opener.RunID, opener.RunGeneration = "run", 1
 				}
 				v, err := m.Open(ctx, opener, OpenRequest{Ephemeral: true, Runtime: RuntimeHeadless})
 				requireOK(t, err)
-				tab, err := m.lookup(ctx, a, v.TabID)
+				tab, err = m.lookup(ctx, a, v.TabID)
 				requireOK(t, err)
 				if end == "unclaimed" {
 					requireOK(t, tab.control.Take(ctx, opener))
@@ -4925,6 +4954,14 @@ func TestLocalPageRecovery(t *testing.T) {
 						tab.control.Observe().Owner != Unclaimed || tab.snapshot().WaitingForServer != nil {
 						t.Fatal("The server retry failed or claimed the free tab.")
 					}
+					if len(guards) != 2 {
+						t.Fatalf("Server retry guard count = %d", len(guards))
+					}
+					first, redirect := <-guards, <-guards
+					if first.Actor != tab.systemActor() || first.IsRedirect || !redirect.IsRedirect ||
+						redirect.Actor != first.Actor {
+						t.Fatalf("Server retry hooks = %+v, %+v", first, redirect)
+					}
 					return
 				case "transfer":
 					if tab.snapshot().WaitingForServer == nil ||
@@ -4951,8 +4988,85 @@ func TestLocalPageRecovery(t *testing.T) {
 	}
 }
 
+type certificateRetryPage struct{ mockPage }
+
+func (certificateRetryPage) Supports(name string) bool { return name == certificateCapability }
+func (certificateRetryPage) TrustCertificate(_ context.Context, id string, key TrustedCertificate) error {
+	if id != "initial" || key.Fingerprint != "first" {
+		return changedCertificate()
+	}
+	return nil
+}
+
 func TestBrowserCertificateEvents(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct{ name, fingerprint, code string }{
+		{"a replacement certificate", "second", loadAborted},
+		{"a failed grant write", "first", loadAborted},
+		{"a certificate error before the notice", "", "net::ERR_CERT_AUTHORITY_INVALID"},
+		{"an unrelated network error", "", "net::ERR_CONNECTION_RESET"},
+	} {
+		t.Run("Should report the native trust result after "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			m, creator, operator, _ := loginService(t)
+			const address = "https://example.org/"
+			tab := m.newLiveTab(creator, "brw_test", OpenRequest{
+				Runtime: RuntimeDesktop, BrowserProfile: profileIncognito, URL: address,
+			})
+			tab.ready, tab.opening = true, false
+			tab.info.NavigationID = 1
+			m.tabs[tab.id] = tab
+			var actors []Actor
+			m.cfg.PreNavigate = func(_ context.Context, req NavigationRequest, _ bool) error {
+				actors = append(actors, req.Actor)
+				return nil
+			}
+			challenge := DesktopCertificate{
+				RequestID: "initial", Origin: "https://example.org", URL: address,
+				ErrorCode: "net::ERR_CERT_AUTHORITY_INVALID", Details: CertificateDetails{Fingerprint: "first"},
+			}
+			guard := m.desktopGuard(tab)
+			tab.driver = certificateRetryPage{mockPage{
+				PageDriver: &servicePage{},
+				call: func(ctx context.Context, _ string, _ uint64, method string, _, _ any) error {
+					if method != "Page.navigate" {
+						return nil
+					}
+					if err := guard(ctx, address, resourceDocument, true); err != nil {
+						return err
+					}
+					if tc.fingerprint != "" {
+						challenge.RequestID = "next"
+						challenge.Details.Fingerprint = tc.fingerprint
+						tab.desktopCertificate(challenge)
+					}
+					return &DesktopNavigationError{Code: tc.code}
+				},
+			}}
+			tab.control = NewSessionControl(tab.driver)
+			tab.desktopCertificate(challenge)
+			id := tab.snapshot().LoadError.Certificate.ChallengeID
+			body, err := json.Marshal(TrustCertificateRequest{ChallengeID: id})
+			requireOK(t, err)
+			result, err := m.Execute(ctx, operator, "certificate-trust", tab.id, body)
+			if tc.code == "net::ERR_CONNECTION_RESET" {
+				requireOK(t, err)
+				if result == nil {
+					t.Fatal("The unrelated network failure lost the grant.")
+				}
+			} else {
+				requireCode(t, err, ErrorCodeControlLost)
+				if result != nil {
+					t.Fatal("The failed certificate retry reported a grant.")
+				}
+			}
+			requireOK(t, guard(ctx, address, resourceDocument, true))
+			if !slices.Equal(actors, []Actor{operator, creator}) || tab.control.Observe().Owner != Unclaimed {
+				t.Fatalf("Native guard actors = %+v", actors)
+			}
+		})
+	}
 	t.Run("Should preserve the certificate error when the denied request aborts", func(t *testing.T) {
 		t.Parallel()
 		const address = "https://untrusted.example.test/"
