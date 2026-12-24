@@ -205,6 +205,7 @@ func (x *Indexer) hold(sessionID string) (*searchdb.Store, bool) {
 	defer x.mu.Unlock()
 	x.held[sessionID] = struct{}{}
 	x.marks.forget(sessionID)
+	delete(x.attempts, sessionID)
 	if x.current == sessionID {
 		x.stale = true
 	}

@@ -9,7 +9,9 @@ import (
 
 // build is the list of sessions that a start or a new file must read.
 type build struct {
-	queue   []string
+	queue []string
+	// waiting has the sessions that refused a read and get another one later.
+	waiting map[string]struct{}
 	started time.Time
 	// announce is false when the list only checks sessions that the index has already.
 	announce bool
@@ -81,7 +83,9 @@ func (x *Indexer) compare(ctx context.Context, store *searchdb.Store) error {
 	defer x.mu.Unlock()
 	x.unverified, x.compared = plan.unverified, true
 	if len(plan.queue) > 0 {
-		x.build = &build{queue: plan.queue, started: time.Now(), announce: plan.missing > 0}
+		x.build = &build{
+			queue: plan.queue, waiting: make(map[string]struct{}), started: time.Now(), announce: plan.missing > 0,
+		}
 	}
 	return nil
 }
@@ -89,28 +93,47 @@ func (x *Indexer) compare(ctx context.Context, store *searchdb.Store) error {
 func (x *Indexer) nextBuild() (string, bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if x.build == nil {
+	if x.build == nil || len(x.build.queue) == 0 {
 		return "", false
 	}
 	return x.build.queue[0], true
 }
 
-// finishBuild removes a completed session from the list and records the end of the build.
-func (x *Indexer) finishBuild(ctx context.Context, store *searchdb.Store, sessionID string) {
+// finishBuildItem removes a session from the list. A session that waits for another read stays a
+// part of the build.
+func (x *Indexer) finishBuildItem(sessionID string) {
 	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.build == nil || len(x.build.queue) == 0 || x.build.queue[0] != sessionID {
+		return
+	}
+	x.build.queue = x.build.queue[1:]
+	if x.attempts[sessionID] > 0 {
+		x.build.waiting[sessionID] = struct{}{}
+	}
+}
+
+// takeEndedBuild returns the build after its last session was read, failed or went away.
+func (x *Indexer) takeEndedBuild() *build {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.build == nil || len(x.build.queue) > 0 {
+		return nil
+	}
+	for id := range x.build.waiting {
+		if x.attempts[id] > 0 {
+			return nil
+		}
+	}
 	ended := x.build
-	if ended == nil || ended.queue[0] != sessionID {
-		x.mu.Unlock()
-		return
-	}
-	ended.queue = ended.queue[1:]
-	if len(ended.queue) > 0 {
-		x.mu.Unlock()
-		return
-	}
 	x.build = nil
-	x.mu.Unlock()
-	if !ended.announce {
+	return ended
+}
+
+// endBuild records the end of a build.
+func (x *Indexer) endBuild(ctx context.Context, store *searchdb.Store) {
+	ended := x.takeEndedBuild()
+	if ended == nil || !ended.announce {
 		return
 	}
 	result := BuildResult{Duration: time.Since(ended.started)}

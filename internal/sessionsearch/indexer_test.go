@@ -182,6 +182,42 @@ func TestIndexerBuild(t *testing.T) {
 		assertIndexed(t, path, "sess-bad", "text that cannot be read")
 	})
 
+	t.Run("Should not end a build before a session that timed out is read", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-a", "text that comes late")
+		library.fail("sess-a", context.DeadlineExceeded)
+		x := newTestIndexer(searchPath(t), library)
+		x.step(t.Context())
+		status, err := x.Status(t.Context())
+		if _, ready := library.events(); err != nil || status.State != StateBuilding || len(ready) != 0 {
+			t.Fatalf("Status() = %#v, %v with ready events %v, want a build that continues", status, err, ready)
+		}
+		library.fail("sess-a", nil)
+		x.Start(t.Context())
+		t.Cleanup(func() { closeIndexer(t, x) })
+		waitForState(t, x, StateReady)
+		assertFinds(t, x, library, "text that comes late", "sess-a")
+		closeIndexer(t, x)
+		if _, ready := library.events(); len(ready) != 1 || ready[0].Sessions != 1 || ready[0].Failed != 0 {
+			t.Fatalf("ready events = %#v, want one complete build", ready)
+		}
+	})
+
+	t.Run("Should end a build when the session that it waits for is removed", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-a", "text that goes away")
+		library.fail("sess-a", context.DeadlineExceeded)
+		x := newTestIndexer(searchPath(t), library)
+		x.step(t.Context())
+		removeText(t, x, "sess-a")
+		library.remove("sess-a")
+		x.Start(t.Context())
+		t.Cleanup(func() { closeIndexer(t, x) })
+		waitForState(t, x, StateReady)
+	})
+
 	t.Run("Should accept a rebuild and read every session again", func(t *testing.T) {
 		t.Parallel()
 		library := newLibrary()

@@ -188,9 +188,11 @@ func (x *Indexer) work(ctx context.Context, store *searchdb.Store) (time.Duratio
 		if err := x.index(ctx, store, id); err != nil {
 			return 0, err
 		}
-		x.finishBuild(ctx, store, id)
+		x.finishBuildItem(id)
+		x.endBuild(ctx, store)
 		return x.timing.pause, nil
 	}
+	x.endBuild(ctx, store)
 	return x.nextDelay(), nil
 }
 

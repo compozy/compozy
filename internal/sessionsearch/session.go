@@ -211,12 +211,14 @@ func (x *Indexer) readAgain(sessionID string) {
 func (x *Indexer) tryLater(sessionID string) bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	if _, held := x.held[sessionID]; held {
+		// The next mark plans the read.
+		return true
+	}
 	x.attempts[sessionID]++
 	if x.attempts[sessionID] >= transientAttempts {
 		return false
 	}
-	if _, held := x.held[sessionID]; !held {
-		x.marks.again(sessionID, time.Now())
-	}
+	x.marks.again(sessionID, time.Now())
 	return true
 }
