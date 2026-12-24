@@ -11,9 +11,10 @@ type pageHistory struct {
 }
 
 type historyTarget struct {
-	id    int
-	url   string
-	saved *PagePosition
+	id        int
+	url       string
+	saved     *PagePosition
+	dismissed bool
 }
 
 func (t *liveTab) historyEntry(
@@ -22,9 +23,23 @@ func (t *liveTab) historyEntry(
 	direction string,
 	guard NavGuard,
 ) (historyTarget, error) {
+	t.mu.Lock()
+	blocked := direction == "back" && t.info.LoadError != nil && t.info.LoadError.Code == loadBlocked
+	version := t.pageVersionLocked()
+	t.mu.Unlock()
+	if blocked {
+		// The guard can report the error before Chromium commits its error page.
+		if err := t.driver.Call(ctx, "", epoch, "Page.stopLoading", nil, nil); err != nil {
+			return historyTarget{}, err
+		}
+	}
 	var h pageHistory
 	if err := t.driver.Call(ctx, "", epoch, getHistory, nil, &h); err != nil {
 		return historyTarget{}, err
+	}
+	if blocked && t.dismissBlockedLink(ctx, version, &h) {
+		t.notifyNavigation()
+		return historyTarget{dismissed: true}, nil
 	}
 	delta := -1
 	if direction == directionForward {
@@ -51,6 +66,31 @@ func (t *liveTab) historyEntry(
 	}
 	p.ScrollX, p.ScrollY = 0, 0
 	return historyTarget{saved: &p}, guard.CheckURL(ctx, p.Entries[p.Index].URL, true)
+}
+
+// If Chromium kept the source entry, Back only dismisses the error.
+func (t *liveTab) dismissBlockedLink(ctx context.Context, version pageVersion, h *pageHistory) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if ctx.Err() != nil || version != t.pageVersionLocked() || t.info.LoadError == nil ||
+		t.info.LoadError.Code != loadBlocked || h.CurrentIndex < 0 || h.CurrentIndex >= len(h.Entries) {
+		return false
+	}
+	current := h.Entries[h.CurrentIndex]
+	if t.values.Scrub(current.URL) != t.info.URL ||
+		(t.nav.history.live.current(t.info.URL) && t.nav.history.lastID != 0 && t.nav.history.lastID != current.ID) {
+		return false
+	}
+	t.info.LoadError = nil
+	t.info.Loading = false
+	t.nav.retryURL = ""
+	t.nav.documentRequest = ""
+	t.nav.awaitingStart = false
+	if n := attemptFor(ctx); n != nil && n == t.nav.attempt {
+		n.revision = t.info.NavigationID
+		t.settleLocked("", true)
+	}
+	return true
 }
 
 func (t *liveTab) navigateHistory(ctx context.Context, epoch uint64, target historyTarget) error {
