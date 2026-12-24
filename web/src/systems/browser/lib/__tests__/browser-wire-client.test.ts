@@ -182,7 +182,7 @@ describe("BrowserWireClient", () => {
       (from?.messages ?? []).filter(message => (message as { type: string }).type === "display");
     const request = { type: "display", css_width: 320, css_height: 160, dpr: 2 };
     socket?.receive(JSON.stringify({ type: "control", features: ["display", "client_features"] }));
-    expect(displays(socket)).toEqual([{ ...request, features: ["wide_window"] }]);
+    expect(displays(socket)).toEqual([{ ...request, features: ["wide_window", "page_info"] }]);
 
     // The next connection can reach an older daemon.
     socket?.close();
@@ -693,6 +693,44 @@ describe("BrowserWireClient", () => {
     // Another document has other targets, so nothing goes to it before its picture.
     socket?.receive(JSON.stringify({ type: "navigation" }));
     for (const input of [move, wheel, passive]) expect(client.send(input)).toBe(false);
+  });
+  it("ends the picture and its input for a new document, not for a new title or a load (UT-025)", async () => {
+    const { socket, onEvent, onFrame } = await connect();
+    const text = { type: "text" as const, text: "a" };
+    const drag = {
+      type: "mouse" as const,
+      action: "mouseMoved" as const,
+      button: "left",
+      buttons: 1,
+      clickCount: 0,
+      modifiers: 0,
+      x: 1,
+      y: 1,
+    };
+    const picture = async (generation: number) => {
+      socket?.receive(JSON.stringify({ type: "frame_meta", revision: 1, generation }));
+      socket?.receive(new ArrayBuffer(8));
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    const features = ["display", "resize_keys", "client_features"];
+    socket?.receive(JSON.stringify({ type: "control", features }));
+    await picture(7);
+    const paint = onFrame.mock.calls[0]?.[1] as AbortSignal;
+    for (const loading of [true, false]) {
+      client.setLoading(loading);
+      socket?.receive(JSON.stringify({ type: "page_info" }));
+      expect(onEvent).toHaveBeenLastCalledWith({ type: "page_info" });
+      expect(paint.aborted).toBe(false);
+      expect(client.send(drag)).toBe(true);
+      expect(client.send(text)).toBe(true);
+    }
+    socket?.receive(JSON.stringify({ type: "navigation" }));
+    expect(paint.aborted).toBe(true);
+    expect(client.send(drag)).toBe(false);
+    expect(client.send(text)).toBe(false);
+    await picture(8);
+    expect(client.send(text)).toBe(true);
+    expect(socket?.messages.at(-1)).toEqual({ ...text, revision: 1, generation: 8 });
   });
   it("keeps the painted viewport interactive when a display error arrives after repaint", async () => {
     const { socket, onStatus, onEvent, onFrame } = await connect();

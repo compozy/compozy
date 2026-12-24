@@ -60,9 +60,10 @@ export interface BrowserWireOptions {
 
 /**
  * `wide_window` needs an acknowledgment on arrival and a client that skips old pictures. The frame
- * queue and the message handler below do both.
+ * queue and the message handler below do both. With `page_info`, `navigation` names a new document
+ * only, so a new title does not end the picture and its input.
  */
-const clientFeatures: BrowserClientFeature[] = ["wide_window"];
+const clientFeatures: BrowserClientFeature[] = ["wide_window", "page_info"];
 
 export class BrowserWireClient {
   private socket?: WebSocket;
@@ -231,7 +232,7 @@ export class BrowserWireClient {
     this.releaseButton();
     if (paused || !this.awaitingControl) this.send({ type: paused ? "pause" : "resume" });
   }
-  /** The daemon sends no picture while the page loads. The end of the load starts the wait for it. */
+  /** A page can load for a long time before its first picture. The end of the load starts the wait. */
   setLoading(loading: boolean) {
     if (loading === this.loading) return;
     this.loading = loading;

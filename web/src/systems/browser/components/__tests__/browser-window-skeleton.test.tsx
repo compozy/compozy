@@ -1484,6 +1484,34 @@ it("keeps the keyboard on the page during a size change, until the page changes"
   type("b");
   expect(input()).toEqual(sent);
 });
+it("keeps a drag and a held key for a new title, and ends them for a new document (UT-025)", async () => {
+  const { free, get, canvas, receive, control, input } = await showFreePage([
+    "display",
+    "resize_keys",
+    "client_features",
+  ]);
+  const operator = { owner: "human:operator", epoch: 2 };
+  pressPage(canvas);
+  await control({ ...operator, driving: true });
+  fireEvent.keyDown(screen.getByLabelText("Browser keyboard input"), {
+    key: "Shift",
+    code: "ShiftLeft",
+  });
+  get.mockResolvedValue({
+    ...free,
+    title: "Shop (1)",
+    loading: true,
+    control: { ...free.control, ...operator },
+    viewer: { can_close: true, can_drive: true, driving: true },
+  });
+  await receive({ type: "page_info" });
+  expect(get).toHaveBeenCalledOnce();
+  fireEvent.pointerMove(canvas, { buttons: 1, clientX: 60, pointerId: 1 });
+  await waitFor(() => expect(input()).toEqual(["mousePressed", "rawKeyDown", "mouseMoved"]));
+  await receive({ type: "navigation" });
+  expect(input().slice(3)).toEqual(["mouseReleased", "keyUp"]);
+  expect(canvas).toHaveAttribute("tabindex", "-1");
+});
 it("scales the last picture with the pane and scrolls it until the new picture (UT-016)", async () => {
   const { canvas, socket, receive } = await showFreePage([
     "display",
@@ -1505,9 +1533,9 @@ it("scales the last picture with the pane and scrolls it until the new picture (
   fireEvent.pointerMove(canvas, { clientX: 40, clientY: 40 });
   fireEvent.wheel(canvas, { clientX: 40, clientY: 40, deltaY: 10 });
   const pointer = () =>
-    socket.sent
-      .map(({ type, action }) => action ?? type)
-      .filter(kind => ["mousePressed", "mouseMoved", "wheel"].includes(kind));
+    socket.sent.flatMap(({ type, action }) =>
+      type === "mouse" || type === "wheel" ? [action ?? type] : []
+    );
   await waitFor(() => expect(pointer()).toEqual(["mouseMoved", "wheel"]));
 });
 it("keeps a page dialog answerable without a picture and finds one that opened during a reconnect", async () => {

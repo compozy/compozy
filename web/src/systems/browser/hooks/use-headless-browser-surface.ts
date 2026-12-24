@@ -203,6 +203,7 @@ export function useHeadlessBrowserSurface({
         pageFirst.clear();
         refresh();
         break;
+      case "page_info":
       case "file_chooser":
       case "dialog":
       case "login_request":
