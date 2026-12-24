@@ -12,7 +12,8 @@ import type { ComponentProps } from "react";
 import { Clock, Network, TriangleAlert } from "../../../icons";
 import { cn } from "../../../lib/utils";
 import { Pill } from "../pill";
-import { type PairEnds, useTalkMap } from "./hooks/use-talk-map";
+import { useTalkMap } from "./hooks/use-talk-map";
+import type { PairEnds } from "./hooks/use-talk-map-focus";
 import { TalkMapCounts, TalkMapLines, TalkMapTravel } from "./talk-map-links";
 import { TalkMapNode } from "./talk-map-node";
 import type { TalkData } from "./talk-model";
@@ -118,7 +119,7 @@ export function TalkMap({
   ...props
 }: TalkMapProps) {
   const locale = useLocale();
-  const map = useTalkMap({
+  const { stageRef, map } = useTalkMap({
     nodes,
     messages,
     pairs,
@@ -148,7 +149,7 @@ export function TalkMap({
       <div className="@container/map min-w-0 overflow-hidden rounded-lg bg-card shadow-card">
         <div
           className="relative w-full bg-[radial-gradient(circle_at_50%_50%,color-mix(in_srgb,var(--color-brand)_14%,transparent),transparent_36%)]"
-          ref={map.stageRef}
+          ref={stageRef}
           style={{ height: map.layout.height }}
         >
           <TalkMapLines map={map} nodes={byId} />

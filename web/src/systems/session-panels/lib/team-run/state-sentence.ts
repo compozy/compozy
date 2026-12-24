@@ -79,6 +79,8 @@ export function stateSentence(run: TeamRun, needs: PendingNeeds, locale: Locale)
     return { text: run.result?.sentence || m.swarm_overview_result_no_sentence({}, { locale }) };
   }
   if (run.state === "paused") return { text: pauseSentence(run, locale) };
+  // A state that this Web does not know has only the words of the program.
+  if (run.sentence) return { text: run.sentence };
   if (needs.count > 0) {
     const sentence = needsSentence(needs, locale);
     return { ...sentence, text: `${sentence.text}${othersWork(run, locale)}` };

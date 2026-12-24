@@ -30,7 +30,7 @@ export interface TraceFlameProps extends Omit<ComponentProps<"section">, "childr
 /** The calls of one turn. A block opens its own time range, and Escape shows the full turn again. */
 export function TraceFlame({ turn, color, mark, now, className, ...props }: TraceFlameProps) {
   const locale = useLocale();
-  const flame = useTraceFlame({ turn, color, now });
+  const { measureRef, ...flame } = useTraceFlame({ turn, color, now });
   const details = turn.details ?? "ready";
   if (details !== "ready") {
     return (
@@ -51,7 +51,7 @@ export function TraceFlame({ turn, color, mark, now, className, ...props }: Trac
       data-slot="trace-flame"
       {...props}
     >
-      <div className="relative min-w-0 overflow-hidden" ref={flame.measureRef}>
+      <div className="relative min-w-0 overflow-hidden" ref={measureRef}>
         <div aria-hidden="true" className="pointer-events-none absolute inset-0">
           {flame.ticks.map(tick => (
             <span

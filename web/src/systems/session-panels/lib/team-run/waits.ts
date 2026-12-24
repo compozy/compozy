@@ -1,23 +1,32 @@
 /** Facts of the wait edges (R8). A wait is not an error. */
 import type { TeamWait } from "./types";
 
-/** Follows the waits from a member until one that waits for nobody, or until a member repeats. */
-function followWaits(waits: readonly TeamWait[], first: string): readonly string[] {
-  const chain = [first];
-  let next = waits.find(wait => wait.from === first)?.to;
-  while (next !== undefined && !chain.includes(next)) {
-    chain.push(next);
-    const from: string = next;
-    next = waits.find(wait => wait.from === from)?.to;
+/** Who each member waits for. A member with two waits keeps the first one. */
+function waitTargets(waits: readonly TeamWait[]): ReadonlyMap<string, string> {
+  const targets = new Map<string, string>();
+  for (const { from, to } of waits) {
+    if (!targets.has(from)) targets.set(from, to);
   }
-  return chain;
+  return targets;
+}
+
+/** Follows the waits from a member until one that waits for nobody, or until a member repeats. */
+function followWaits(targets: ReadonlyMap<string, string>, first: string): readonly string[] {
+  const chain = new Set([first]);
+  let next = targets.get(first);
+  while (next !== undefined && !chain.has(next)) {
+    chain.add(next);
+    next = targets.get(next);
+  }
+  return [...chain];
 }
 
 /** The longest line of waits. The last member goes first. */
 export function longestWait(waits: readonly TeamWait[]): readonly string[] {
+  const targets = waitTargets(waits);
   let longest: readonly string[] = [];
-  for (const wait of waits) {
-    const chain = followWaits(waits, wait.from);
+  for (const member of targets.keys()) {
+    const chain = followWaits(targets, member);
     if (chain.length > longest.length) longest = chain;
   }
   return longest;
@@ -40,9 +49,9 @@ export function waitCycle(waits: readonly TeamWait[]): readonly string[] {
   const [first] = held;
   if (first === undefined) return [];
   // The line enters the circle, so the circle starts at the member that the last one waits for.
-  const chain = followWaits(waits, first);
-  const last = chain.at(-1);
-  const start = waits.find(wait => wait.from === last)?.to;
+  const targets = waitTargets(waits);
+  const chain = followWaits(targets, first);
+  const start = targets.get(chain.at(-1) ?? first);
   return start === undefined ? [] : chain.slice(chain.indexOf(start));
 }
 
