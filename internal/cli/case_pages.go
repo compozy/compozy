@@ -54,16 +54,12 @@ func newCaseAttemptsCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			page, err := client.GetCaseAttempts(
-				cmd.Context(),
-				args[0],
-				url.Values{
-					"step_id":       {step},
-					cliAttemptIDKey: {selected},
-					cliCursorKey:    {cursor},
-					listLimitField:  {strconv.Itoa(limit)},
-				},
-			)
+			page, err := client.GetCaseAttempts(cmd.Context(), args[0], url.Values{
+				"step_id":       {step},
+				cliAttemptIDKey: {selected},
+				cliCursorKey:    {cursor},
+				listLimitField:  {strconv.Itoa(limit)},
+			})
 			if err != nil {
 				return err
 			}

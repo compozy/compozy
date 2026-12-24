@@ -100,7 +100,7 @@ func TestCaseCommands(t *testing.T) {
 				stubClient: &stubClient{listProfilesFn: caseProfiles},
 				list: func(url.Values) (cases.Page, error) {
 					return cases.Page{Total: 1, Cases: []cases.Summary{{
-						ID: "case-example", State: "failed", Worked: true, Owner: cases.Owner{ProfileName: "marketing"},
+						ID: "case-example", State: "failed", Worked: true, ProfileName: "marketing",
 					}}}, nil
 				},
 			}
