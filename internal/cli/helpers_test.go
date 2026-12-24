@@ -66,6 +66,7 @@ type stubClient struct {
 	getSessionUsageTurnsFn        func(context.Context, string) (contract.SessionUsageTurnsResponse, error)
 	searchSessionTranscriptFn     func(context.Context, string, transcript.SearchQuery) (contract.SessionTranscriptSearchResponse, error)
 	getSessionOutlineFn           func(context.Context, string) (contract.SessionTranscriptOutlineResponse, error)
+	getSessionTraceFn             func(context.Context, string, transcript.TraceQuery) (contract.SessionTraceResponse, error)
 	statusFn                      func(context.Context) (StatusRecord, error)
 	observeOverviewFn             func(context.Context, ObserveOverviewQuery) (contract.ObserveOverviewResponse, error)
 	doctorFn                      func(context.Context, DoctorQuery) (DoctorRecord, error)
@@ -3374,6 +3375,17 @@ func (s *stubClient) GetSessionOutline(
 		return s.getSessionOutlineFn(ctx, id)
 	}
 	return contract.SessionTranscriptOutlineResponse{}, errors.New("unexpected GetSessionOutline call")
+}
+
+func (s *stubClient) GetSessionTrace(
+	ctx context.Context,
+	id string,
+	query transcript.TraceQuery,
+) (contract.SessionTraceResponse, error) {
+	if s.getSessionTraceFn != nil {
+		return s.getSessionTraceFn(ctx, id, query)
+	}
+	return contract.SessionTraceResponse{}, errors.New("unexpected GetSessionTrace call")
 }
 
 func (s *stubClient) ListMarketplaceSources(ctx context.Context) (contract.MarketplaceSourcesResponse, error) {

@@ -21,6 +21,7 @@ import (
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/windowmanager"
 )
 
@@ -116,6 +117,7 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 		reflect.TypeFor[session.Mergeable]():                       {"mergeable", "conflicting", specUnknownKey},
 		reflect.TypeFor[session.LookupState]():                     {"ok", specPendingKey, "error", "incomplete"},
 		reflect.TypeFor[session.WorkSignalKind]():                  session.WorkSignalKindValues(),
+		reflect.TypeFor[transcript.TraceStatus]():                  transcript.TraceStatusValues(),
 		reflect.TypeFor[contract.SessionInputStatus]():             contract.SessionInputStatusValues(),
 		reflect.TypeFor[contract.SessionFileKind]():                contract.SessionFileKindValues(),
 		reflect.TypeFor[contract.SessionMentionKind]():             contract.SessionMentionKindValues(),

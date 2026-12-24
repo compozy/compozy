@@ -104,6 +104,7 @@
     "session_api_couldnt_dismiss_the_move_request": "Não foi possível dispensar a solicitação de transferência",
     "session_api_failed_to_search_session_id": "Falha ao buscar na sessão “{id}”",
     "session_api_failed_to_read_the_outline_of_session_id": "Falha ao ler a estrutura da sessão “{id}”",
+    "session_api_failed_to_read_the_trace_of_session_id": "Falha ao ler o rastro da sessão “{id}”",
     "session_api_failed_to_fetch_session_owner_session_id": "Falha ao obter o responsável pela sessão “{session_id}”",
     "session_api_failed_to_fetch_session_session_id_across_profiles": "Falha ao obter a sessão “{session_id}” entre perfis",
     "session_api_failed_to_pin_session_id": "Falha ao fixar a sessão “{id}”",

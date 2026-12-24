@@ -84,6 +84,7 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"session release-checkout":   singleArgSpec(kindSession),
 	"session search":             singleArgSpec(kindSession),
 	"session outline":            singleArgSpec(kindSession),
+	"session trace":              singleArgSpec(kindSession),
 	"session pr":                 singleArgSpec(kindSession),
 	"session processes":          singleArgSpec(kindSession),
 	"session processes stop":     singleArgSpec(kindSession),

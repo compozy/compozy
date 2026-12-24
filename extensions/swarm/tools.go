@@ -186,7 +186,8 @@ func registerFeedTools(ext *sdk.Extension, p *provider) error {
 func registerInspectTools(ext *sdk.Extension, p *provider) error {
 	return errors.Join(
 		register(ext, p, "status",
-			"Read the swarm roster, assignment progress, wake counts, token usage, kept working copies, and limits. "+
+			"Read the swarm roster, assignment progress, wake counts, token usage, kept working copies, limits, and "+
+				"the result of a finished swarm. "+
 				"Each member reports its activity, last turn, last message, unread messages, and provider error.",
 			json.RawMessage(schemaObjectStart+`"properties":{`+
 				`"compact":{"type":"boolean","description":"Set true to omit the objective text and members in state `+
@@ -287,11 +288,36 @@ func registerLifecycleTools(ext *sdk.Extension, p *provider) error {
 			"Pause the swarm, hold wakes, and stop all running member turns.",
 			control, false, stop),
 		register(ext, p, "finish",
-			"Close the swarm, retire remaining members, record the final summary, and leave the feed read-only.",
-			json.RawMessage(schemaObjectStart+`"required":["summary"],"properties":{`+
+			"Close the swarm, retire remaining members, record the result, and leave the feed read-only. "+
+				"Give outcome, result, links, proof and left, so the operator sees what the swarm delivered.",
+			json.RawMessage(schemaObjectStart+`"properties":{`+
 				operatorSwarmID+`,"summary":{"type":"string"`+schemaMaxLength(maxMessageBytes)+`,"description":"Final summary recorded in `+
-				`the feed and panel, up to 32,768 bytes."}}}`),
+				`the feed and panel, up to 32,768 bytes. Required, unless the operator sets derive_outcome."},`+
+				`"outcome":{"type":"string","description":"End state: delivered, partly or cancelled. Omit it when `+
+				`none of them is correct."},`+
+				`"result":{"type":"string","description":"One sentence for a person without technical knowledge: what `+
+				`the swarm achieved. One line, up to 200 characters."},`+
+				`"links":{"type":"array","description":"Where the result is, up to 8 links. Put the most important `+
+				`link first.","items":{"type":"object","additionalProperties":false,"required":["label","url"],`+
+				`"properties":{"label":{"type":"string","description":"Button text, up to 80 characters."},`+
+				`"url":{"type":"string","description":"An http or https URL, up to 2,048 characters."}}}},`+
+				`"proof":{"type":"string","description":"What proves the result, such as the checks that passed. One `+
+				`line, up to 160 characters."},`+
+				`"left":{"type":"array","description":"Work that only the operator can do, up to 12 items.",`+
+				`"items":{"type":"object","additionalProperties":false,"required":["title"],"properties":{`+
+				`"title":{"type":"string","description":"The action for the operator, up to 160 characters."},`+
+				`"detail":{"type":"string","description":"Optional detail, up to 600 characters."}}}},`+
+				`"derive_outcome":{"type":"boolean","description":"Operator only. Write a standard summary and derive `+
+				`the outcome from the final task states. Do not combine it with outcome."}}}`),
 			false, finish),
+		register(ext, p, "mark_handled",
+			"Operator only. Mark an item that a finished swarm left for the operator as handled, or open it again.",
+			json.RawMessage(schemaObjectStart+`"required":["item","handled"],"properties":{`+
+				operatorSwarmID+`,"item":{"type":"integer","minimum":1,"description":"ID of the item in result.left of `+
+				`ext__swarm__status."},`+
+				`"handled":{"type":"boolean","description":"Set true to mark the item as handled, or false to open it `+
+				`again."}}}`),
+			false, markHandled),
 		register(ext, p, "limits",
 			"Read or change live-member, token-spend, or helper limits for this open or paused swarm.",
 			json.RawMessage(schemaObjectStart+`"properties":{`+operatorSwarmID+`,`+

@@ -98,6 +98,7 @@ var sessionTools = sync.OnceValue(func() []toolspkg.Descriptor {
 		sessionEventsDescriptor(),
 		sessionSearchDescriptor(),
 		sessionOutlineDescriptor(),
+		sessionTraceDescriptor(),
 		withResultViews(nativeDescriptor(
 			toolspkg.ToolIDSessionDescribe,
 			"session_describe",

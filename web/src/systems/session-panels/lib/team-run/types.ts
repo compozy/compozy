@@ -221,8 +221,13 @@ export interface TeamMark {
   /** The message number. */
   number: number;
   headline: string;
+  /** The message that this one answers. */
+  replyTo?: number;
+  /** Opaque reference of the complete text, for `useTeamPart("text", part)`. */
+  part?: string;
 }
 
+/** `from` is the time of the oldest entry, or the start of the run when nothing is older. */
 export interface TeamTimeline {
   from: number;
   to: number;
@@ -271,11 +276,14 @@ export interface TeamOverview {
   askSessions: readonly string[];
 }
 
-/** One pair of members, with both directions added. */
+/** The messages between two members. `a` sorts before `b`. */
 export interface TeamPair {
   a: string;
   b: string;
-  count: number;
+  /** Messages from `a` to `b`. */
+  ab: number;
+  /** Messages from `b` to `a`. */
+  ba: number;
 }
 
 /** Tokens of one member. */
@@ -492,6 +500,8 @@ export interface TeamMemberProps extends Omit<TeamTabProps, "focus"> {
 
 /** One page of older entries. */
 export interface TeamActivityPage {
+  /** Time of the oldest entry of the page, or the start of the run when nothing is older. */
+  from?: number;
   spans: readonly TeamSpan[];
   marks: readonly TeamMark[];
   lanes: readonly TeamLane[];
