@@ -12,7 +12,7 @@ import {
   type Page,
 } from "@playwright/test";
 
-import { attachAppState, readDiagnosticFile } from "./helpers";
+import { attachAppExit, attachAppState, readDiagnosticFile } from "./helpers";
 
 const repositoryRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..");
 
@@ -348,6 +348,8 @@ export const test = base.extend<DesktopFixtures>({
       const paths = packagePaths(executablePath);
       const environment = compactEnvironment({ ...process.env, ...options.environment });
       environment.COMPOZY_DESKTOP_E2E = "1";
+      // A native crash prints its stack in the process output. The signal alone names no cause.
+      environment.ELECTRON_ENABLE_STACK_DUMPING = "1";
       const productReadyPath = join(home, "e2e-product-ready");
       await rm(productReadyPath, { force: true });
       environment.COMPOZY_DESKTOP_E2E_READY_FILE = productReadyPath;
@@ -359,6 +361,7 @@ export const test = base.extend<DesktopFixtures>({
       const context: LaunchContext = { ...paths, environment, home };
       await options.prepare?.(context);
       await access(executablePath);
+      const launchedAt = Date.now();
       const app = await electron.launch({
         executablePath,
         args: [...(options.argv ?? [])],
@@ -394,11 +397,13 @@ export const test = base.extend<DesktopFixtures>({
         throw error;
       }
       let closed = false;
+      let closing = false;
       app.on("close", () => {
         closed = true;
       });
       reports.push(async () => {
-        if (closed) return;
+        if (closing) return;
+        await attachAppExit(launchedProcess, testInfo, { executablePath, launchedAt });
         await attachAppState(app, testInfo, {
           "desktop.log": await readDiagnosticFile(join(home, "logs", "desktop.log")),
           "process-output.txt": processOutput.join("").slice(-16_384),
@@ -453,6 +458,7 @@ export const test = base.extend<DesktopFixtures>({
           }
         },
         async closeShell() {
+          closing = true;
           if (closed) return;
           const closeResult = app
             .close()

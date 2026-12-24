@@ -16,7 +16,12 @@ import { saveBrowserDownload } from "./native-download";
 import { NavigationGuard, type NavigationPolicy } from "./navigation";
 import { type CertificateDecision, PageCertificates } from "./page-certificates";
 import { PageLease } from "./page-lease";
-import { dropAttachEntry, type PagePosition, validPagePosition } from "./page-restore";
+import {
+  connectEmptyPage,
+  dropAttachEntry,
+  type PagePosition,
+  validPagePosition,
+} from "./page-restore";
 import { ownSignIn, type SignInAnswer, signInLimit } from "./page-sign-in";
 import { partitionSession, purgePartition } from "./partitions";
 import { RelayRequests } from "./relay-requests";
@@ -217,6 +222,8 @@ export class CdpRelay {
       },
     });
     try {
+      // Before the debugger and each listener, because the daemon must not see this navigation.
+      if (grant.restores) connectEmptyPage(contents);
       partitionSession(partition).attach(
         contents,
         {

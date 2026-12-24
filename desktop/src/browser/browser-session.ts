@@ -355,8 +355,13 @@ export class BrowserSession {
       policy.open(url, disposition !== "background-tab");
       return { action: "deny" };
     });
-    wc.on("certificate-error", (event, url, error, cert, reply, main) => {
+    wc.on("certificate-error", (event, url, error, cert, answer, main) => {
       event.preventDefault();
+      // Electron emits this event again on the app, with the same address. The answer deletes that
+      // address, so an answer during the event makes the main process read freed memory.
+      const reply = (trusted: boolean) => {
+        setImmediate(answer, trusted);
+      };
       if (this.#purging || policy.window.isDestroyed()) return reply(false);
       try {
         const origin = site(url);
