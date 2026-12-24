@@ -29,12 +29,12 @@ func (t *liveTab) historyEntry(
 	t.mu.Unlock()
 	if blocked {
 		// The guard can report the error before Chromium commits its error page.
-		if err := t.driver.Call(ctx, "", epoch, "Page.stopLoading", nil, nil); err != nil {
+		if err := t.callPage(ctx, "", epoch, "Page.stopLoading", nil, nil); err != nil {
 			return historyTarget{}, err
 		}
 	}
 	var h pageHistory
-	if err := t.driver.Call(ctx, "", epoch, getHistory, nil, &h); err != nil {
+	if err := t.callPage(ctx, "", epoch, getHistory, nil, &h); err != nil {
 		return historyTarget{}, err
 	}
 	if blocked && t.dismissBlockedLink(ctx, version, &h) {
@@ -103,7 +103,7 @@ func (t *liveTab) navigateHistory(ctx context.Context, epoch uint64, target hist
 			n.historyURL = target.url
 		}
 		t.mu.Unlock()
-		return t.driver.Call(ctx, "", epoch, "Page.navigateToHistoryEntry", map[string]int{"entryId": target.id}, nil)
+		return t.callPage(ctx, "", epoch, "Page.navigateToHistoryEntry", map[string]int{"entryId": target.id}, nil)
 	}
 	t.mu.Lock()
 	t.nav.history.crossing = true
@@ -133,7 +133,7 @@ func (t *liveTab) navigateHistory(ctx context.Context, epoch uint64, target hist
 	var entryID int
 	if err := t.until(ctx, func() (bool, error) {
 		var h pageHistory
-		if err := t.driver.Call(ctx, "", epoch, getHistory, nil, &h); err != nil {
+		if err := t.callPage(ctx, "", epoch, getHistory, nil, &h); err != nil {
 			return false, err
 		}
 		t.mu.Lock()
@@ -151,7 +151,7 @@ func (t *liveTab) navigateHistory(ctx context.Context, epoch uint64, target hist
 	}); err != nil {
 		return err
 	}
-	if err := t.driver.Call(ctx, "", epoch, "Page.resetNavigationHistory", nil, nil); err != nil {
+	if err := t.callPage(ctx, "", epoch, "Page.resetNavigationHistory", nil, nil); err != nil {
 		return err
 	}
 	t.mu.Lock()
@@ -177,7 +177,7 @@ func (t *liveTab) refreshHistory(ctx context.Context, id uint64) {
 	}
 	version := t.pageVersionLocked()
 	t.mu.Unlock()
-	if err := t.driver.Call(ctx, "", 0, getHistory, nil, &h); err != nil {
+	if err := t.callPage(ctx, "", 0, getHistory, nil, &h); err != nil {
 		return
 	}
 	t.mu.Lock()

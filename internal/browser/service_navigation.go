@@ -97,7 +97,7 @@ func (t *liveTab) navigate(
 	}
 	switch {
 	case r.Reload:
-		err = t.driver.Call(ctx, "", epoch, "Page.reload", nil, nil)
+		err = t.callPage(ctx, "", epoch, "Page.reload", nil, nil)
 	case r.Direction != "":
 		err = t.navigateHistory(ctx, epoch, target)
 	default:

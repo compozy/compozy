@@ -2015,7 +2015,7 @@ func TestPagePositionChromium(t *testing.T) {
 			if err != nil {
 				t.Fatalf("History step %d (%s to %s): %v, position = %+v", i, direction, path, err, tab.savedPosition())
 			}
-			if got.URL != site.URL+path || posts.Load() != 1 {
+			if got.LoadError != "" || got.URL != site.URL+path || posts.Load() != 1 {
 				t.Fatalf("History step %d = %+v", i, got)
 			}
 		}

@@ -207,6 +207,7 @@ func (c *Client) receive(m message) error {
 		res.err = &CommandError{
 			method: r.method, code: m.Error.Code,
 			interceptionGone: m.Error.Code == invalidParams && m.Error.Message == "Invalid InterceptionId.",
+			inactivePage:     m.Error.Code == -32000 && m.Error.Message == "Not attached to an active page",
 		}
 	}
 	if r.dialogPaused {
@@ -338,7 +339,7 @@ func (c *Client) admit(r *request) error {
 	if err := r.ctx.Err(); err != nil {
 		return err
 	}
-	if r.scope.invalid {
+	if r.scope.invalid || r.fenced() && r.scope.reject(r.epoch) {
 		return ErrControlLost
 	}
 	if key := r.fenceRelease; key != nil {
@@ -351,9 +352,6 @@ func (c *Client) admit(r *request) error {
 		}
 	}
 	if r.mutation {
-		if r.scope.reject(r.epoch) {
-			return ErrControlLost
-		}
 		blocked := c.dialogs[r.session] && blocksOnDialog(r.method)
 		r.scope.recordInput(r, blocked)
 		if blocked {
@@ -425,7 +423,7 @@ func (s *Session) enqueue(r *request, params any) error {
 	ctx := r.ctx
 	c := s.client
 	c.mu.Lock()
-	reject := s.invalid || r.mutation && s.reject(r.epoch)
+	reject := s.invalid || r.fenced() && s.reject(r.epoch)
 	c.mu.Unlock()
 	if reject {
 		return ErrControlLost

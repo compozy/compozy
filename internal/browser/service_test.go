@@ -4450,6 +4450,36 @@ func (p *sleepDriver) Close(ctx context.Context) error {
 
 func TestNavigationQueue(t *testing.T) {
 	t.Parallel()
+	for _, change := range []string{"attempt", "page", "epoch"} {
+		t.Run("Should not repeat Stop after a change of "+change, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				tab := &liveTab{control: NewSessionControl(fenceDriver{})}
+				calls := 0
+				tab.driver = mockPage{call: func(context.Context, string, uint64, string, any, any) error {
+					calls++
+					switch change {
+					case "attempt":
+						tab.nav.attempt = &navigationAttempt{}
+					case "page":
+						tab.nav.trackVisit(true)
+					case "epoch":
+						tab.control.state.Epoch++
+					}
+					return cdp.ErrInactivePage
+				}}
+				err := tab.callPage(t.Context(), "", 1, "Page.stopLoading", nil, nil)
+				if change == "epoch" {
+					requireCode(t, err, ErrorCodeControlLost)
+				} else if !errors.Is(err, errReplacedNavigation) {
+					t.Fatal(err)
+				}
+				if calls != 1 {
+					t.Fatalf("Stop calls = %d", calls)
+				}
+			})
+		})
+	}
 	t.Run("Should let Stop interrupt a request after the navigation deadline", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -4788,6 +4818,7 @@ func TestSavedPagePosition(t *testing.T) {
 			}
 			live := []entry{{1, three}}
 			var pending entry
+			var inactive bool
 			commit := func() {
 				if pending.ID != 0 {
 					live = append(live, pending)
@@ -4798,12 +4829,17 @@ func TestSavedPagePosition(t *testing.T) {
 				call: func(_ context.Context, _ string, _ uint64, method string, params, out any) error {
 					switch method {
 					case getHistory:
+						if inactive {
+							inactive = false
+							return cdp.ErrInactivePage
+						}
 						// The browser still reports the previous entry on the first read after frameNavigated.
 						raw, err := json.Marshal(map[string]any{"currentIndex": len(live) - 1, "entries": live})
 						requireOK(t, err)
 						commit()
 						return json.Unmarshal(raw, out)
 					case "Page.navigate":
+						inactive = true
 						pending = entry{live[len(live)-1].ID + 1, params.(map[string]string)[fieldURL]}
 						var frame pageEvent
 						frame.Frame.ID, frame.Frame.URL = "main", pending.URL
@@ -4833,7 +4869,8 @@ func TestSavedPagePosition(t *testing.T) {
 				requireOK(t, err)
 				tab.refreshHistory(t.Context(), tab.info.NavigationID)
 				position := tab.savedPosition()
-				if got.URL != want || position == nil || !position.current(want) || len(position.Entries) != 3 {
+				if got.LoadError != "" || got.URL != want || position == nil ||
+					!position.current(want) || len(position.Entries) != 3 {
 					t.Fatalf("History step %d = %+v, position = %+v", i, got, position)
 				}
 			}
@@ -5232,9 +5269,14 @@ func TestBrowserCertificateEvents(t *testing.T) {
 	})
 	t.Run("Should dismiss a blocked link when Chromium kept the source entry", func(t *testing.T) {
 		t.Parallel()
+		stops := 0
 		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
 			switch method {
 			case "Page.stopLoading":
+				stops++
+				if stops == 1 {
+					return cdp.ErrInactivePage
+				}
 				return nil
 			case getHistory:
 				return json.Unmarshal([]byte(`{"currentIndex":1,"entries":[
@@ -5255,7 +5297,7 @@ func TestBrowserCertificateEvents(t *testing.T) {
 		defer tab.completeAttempt(ctx)
 		got, err := tab.navigate(ctx, 1, NavigateRequest{Direction: "back"}, NavGuard{})
 		requireOK(t, err)
-		if got.URL != "https://example.org/source" || tab.snapshot().LoadError != nil ||
+		if stops != 2 || got.URL != "https://example.org/source" || tab.snapshot().LoadError != nil ||
 			tab.nav.retryURL != "" || attemptFor(ctx).revision != 7 {
 			t.Fatalf("Back did not keep the source page: %+v", got)
 		}

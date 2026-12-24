@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
 type reply struct {
@@ -252,6 +253,9 @@ func (d *Driver) call(ctx context.Context, frame *Envelope, params, result any) 
 func (resp *reply) decode(method string, result any) error {
 	if resp.err != nil {
 		return resp.err
+	}
+	if string(resp.frame.Error) == `"browser_page_inactive"` {
+		return cdp.ErrInactivePage
 	}
 	if len(resp.frame.Error) > 0 && string(resp.frame.Error) != "null" {
 		return errors.New("desktop CDP call failed")

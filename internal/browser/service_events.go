@@ -218,7 +218,11 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg *ServiceConfig, e CDP
 			t.blocked++
 			delete(t.requests, t.requestKeyLocked(e, p.RequestID))
 			t.mu.Unlock()
-			return t.driver.Call(ctx, sid, 0, "Page.stopLoading", nil, nil)
+			err := t.callPage(ctx, sid, 0, "Page.stopLoading", nil, nil)
+			if errors.Is(err, errReplacedNavigation) {
+				return nil
+			}
+			return err
 		}
 	case targetAttached:
 		if p.TargetInfo.Type == targetPage && p.SessionID != "" && t.snapshot().Runtime == RuntimeHeadless {
