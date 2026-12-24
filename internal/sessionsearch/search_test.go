@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -438,6 +439,125 @@ func TestSearchPreview(t *testing.T) {
 				t.Fatalf("Preview() = %+v, %v, want the last five messages", last.Messages, err)
 			}
 		})
+	}
+}
+
+// Invariant: an answer never has the text that a clear or a rewind removed while the answer was read.
+// Owner: the search engine.
+func TestSearchDuringRemoval(t *testing.T) {
+	t.Parallel()
+	const kept, removed = "remaining sentence", "zebra crossing"
+
+	for _, tc := range []struct {
+		name   string
+		change func(*library)
+		want   []int64
+	}{
+		{"Should read a preview again after a clear", func(l *library) { l.clear("sess-a") }, []int64{}},
+		{"Should read a preview again after a rewind", func(l *library) { l.rewind("sess-a", 1) }, []int64{1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			library := newLibrary()
+			library.say("sess-a", kept, removed)
+			x := newTestIndexer(searchPath(t), library)
+			var once sync.Once
+			library.afterRead = func(id string) {
+				once.Do(func() {
+					removeText(t, x, id)
+					tc.change(library)
+					x.MarkPending(context.Background(), id)
+				})
+			}
+			preview, err := x.Preview(t.Context(), PreviewRequest{SessionID: "sess-a", Text: removed})
+			if err != nil || preview.MatchCount != 0 || !slices.Equal(previewSequences(preview.Messages), tc.want) {
+				t.Fatalf("Preview() = %+v, %v, want only the messages %v", preview, err, tc.want)
+			}
+		})
+	}
+
+	t.Run("Should give no message when a session changes during each read", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-a", removed)
+		x := newTestIndexer(searchPath(t), library)
+		library.afterRead = func(id string) { removeText(t, x, id) }
+		preview, err := x.Preview(t.Context(), PreviewRequest{SessionID: "sess-a", Text: removed})
+		if err != nil || preview.MatchCount != 0 || len(preview.Messages) != 0 {
+			t.Fatalf("Preview() = %+v, %v, want an empty preview", preview, err)
+		}
+		selected := int64(1)
+		_, err = x.Preview(t.Context(), PreviewRequest{SessionID: "sess-a", Sequence: &selected})
+		if !errors.Is(err, ErrMatchGone) {
+			t.Fatalf("Preview() error = %v, want %v", err, ErrMatchGone)
+		}
+	})
+
+	t.Run("Should drop the rows that were read before a removal", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		for _, id := range []string{"sess-a", "sess-b"} {
+			library.post(id, transcript.EntryKindAssistant, time.Now(), removed)
+			library.change(id, func(c *conversation) {
+				c.entries[0].Message.Parts = append(c.entries[0].Message.Parts, toolPart("execute", "make gate"))
+			})
+		}
+		x := startIndexer(t, searchPath(t), library)
+		waitForState(t, x, StateReady)
+		scope := topLevel("sess-a", "sess-b")
+		revision := x.currentRevision()
+		var results []Result
+		for _, text := range []string{removed, `cmd:"make gate"`} {
+			result, err := x.Search(t.Context(), Request{Text: text, Limit: DefaultLimit, Scope: scope})
+			if err != nil || len(result.Messages)+len(result.Targets) != 2 {
+				t.Fatalf("Search(%q) = %+v, %v, want both sessions", text, result, err)
+			}
+			results = append(results, result)
+		}
+		removeText(t, x, "sess-a")
+		for index := range results {
+			x.dropRemoved(revision, scope, &results[index])
+		}
+		messages, targets := results[0].Messages, results[1].Targets
+		if len(messages) != 1 || messages[0].SessionID != "sess-b" ||
+			len(targets) != 1 || targets[0].SessionID != "sess-b" {
+			t.Fatalf("rows after the removal = %+v and %+v, want only sess-b", messages, targets)
+		}
+	})
+
+	t.Run("Should leave out a session that lost its text during the search", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-a", removed)
+		x := startIndexer(t, searchPath(t), library)
+		waitForState(t, x, StateReady)
+		scope := topLevel("sess-a", "sess-b")
+		scope[0].TitleMatch, scope[1].TitleMatch = true, true
+		result, err := x.Search(t.Context(), Request{
+			Text: "session", Limit: DefaultLimit, Scope: removingScope{fixedScope: scope, t: t, index: x},
+		})
+		if err != nil || len(result.Sessions) != 1 || result.Sessions[0].SessionID != "sess-b" {
+			t.Fatalf("Search() = %+v, %v, want only sess-b", result.Sessions, err)
+		}
+	})
+}
+
+// removingScope removes the text of sess-a after the search started.
+type removingScope struct {
+	fixedScope
+	t     *testing.T
+	index *Indexer
+}
+
+func (s removingScope) SearchableSessions(ctx context.Context, words string) (Population, error) {
+	removeText(s.t, s.index, "sess-a")
+	return s.fixedScope.SearchableSessions(ctx, words)
+}
+
+func removeText(t *testing.T, x *Indexer, sessionID string) {
+	t.Helper()
+	if err := x.Remove(context.Background(), sessionID); err != nil {
+		t.Errorf("Remove() error = %v", err)
 	}
 }
 

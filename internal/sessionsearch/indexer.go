@@ -76,17 +76,20 @@ type Indexer struct {
 	hidden map[string]struct{}
 	// unverified sessions changed while no indexer watched them.
 	unverified map[string]struct{}
-	attempts   map[string]int
-	current    string
-	stale      bool
-	compared   bool
-	build      *build
-	reset      string
-	lastReset  time.Time
-	retryAt    time.Time
-	scrubAt    time.Time
-	failing    bool
-	lastError  string
+	// revision counts the removals, and removals has the last one of each session.
+	revision  uint64
+	removals  map[string]uint64
+	attempts  map[string]int
+	current   string
+	stale     bool
+	compared  bool
+	build     *build
+	reset     string
+	lastReset time.Time
+	retryAt   time.Time
+	scrubAt   time.Time
+	failing   bool
+	lastError string
 }
 
 // New prepares an indexer for the database at path. It reads the hidden session file, so that Remove
@@ -99,7 +102,7 @@ func New(path string, catalog Catalog, transcripts Transcripts, events Events, o
 			retry: retryDelay, removeTimeout: removeTimeout,
 		},
 		wake: make(chan struct{}, 1), held: make(map[string]struct{}),
-		unverified: make(map[string]struct{}), attempts: make(map[string]int),
+		unverified: make(map[string]struct{}), removals: make(map[string]uint64), attempts: make(map[string]int),
 	}
 	for _, option := range options {
 		if option != nil {
@@ -153,7 +156,11 @@ func (x *Indexer) MarkPending(_ context.Context, sessionID string) {
 		return
 	}
 	x.mu.Lock()
-	delete(x.held, sessionID)
+	if _, held := x.held[sessionID]; held {
+		// The source text went away between the removal and this mark.
+		delete(x.held, sessionID)
+		x.removedLocked(sessionID)
+	}
 	x.marks.mark(sessionID, time.Now())
 	x.mu.Unlock()
 	x.signal()
@@ -176,10 +183,12 @@ func (x *Indexer) Remove(_ context.Context, sessionID string) error {
 		cancel()
 	}
 	if err == nil {
+		x.removed(sessionID)
 		x.requestScrub()
 		return nil
 	}
 	hideErr := x.hide(sessionID)
+	x.removed(sessionID)
 	x.noteDamage(err)
 	x.signal()
 	x.logger.Warn("session search: removal waits for repair", "session_id", sessionID, "error", err)

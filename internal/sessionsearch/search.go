@@ -30,7 +30,7 @@ type searchSize struct {
 // Search finds the sessions of a scope by their titles, their messages, and the files and commands of
 // their tools. A search database that cannot answer gives an index state, and not an error.
 func (x *Indexer) Search(ctx context.Context, request Request) (Result, error) {
-	started := time.Now()
+	started, revision := time.Now(), x.currentRevision()
 	query, err := request.validate()
 	if err != nil {
 		return Result{}, err
@@ -59,6 +59,7 @@ func (x *Indexer) Search(ctx context.Context, request Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	x.dropRemoved(revision, refs, &result)
 	if elapsed := time.Since(started); elapsed > slowSearch {
 		x.logger.Warn("session search: slow search", "duration", elapsed,
 			"sessions", size.permitted, "candidates", size.candidates,

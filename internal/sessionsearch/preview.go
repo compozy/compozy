@@ -55,21 +55,46 @@ func (x *Indexer) Preview(ctx context.Context, request PreviewRequest) (Preview,
 	if err != nil {
 		return Preview{}, err
 	}
-	builder, served := x.indexedPreview(ctx, &request, query.Terms)
-	if err := ctx.Err(); err != nil {
-		return Preview{}, fmt.Errorf("sessionsearch: read preview: %w", err)
-	}
-	// A message can be newer than the index.
-	if !served || !builder.complete() {
-		builder, err = x.transcriptPreview(ctx, &request, query.Terms)
-		if err != nil {
-			return Preview{}, err
-		}
+	builder, err := x.currentPreview(ctx, &request, query.Terms)
+	if err != nil {
+		return Preview{}, err
 	}
 	if !builder.complete() {
 		return Preview{}, ErrMatchGone
 	}
 	return builder.preview(request.SessionID), nil
+}
+
+// currentPreview reads again when a clear or a rewind removes text during the read. After a second
+// change it gives an empty conversation, and never the older text.
+func (x *Indexer) currentPreview(
+	ctx context.Context, request *PreviewRequest, terms []searchtext.Term,
+) (*previewBuilder, error) {
+	for range previewReads {
+		revision := x.currentRevision()
+		builder, err := x.readPreview(ctx, request, terms)
+		if err != nil {
+			return nil, err
+		}
+		if !x.removedSince(revision, request.SessionID) {
+			return builder, nil
+		}
+	}
+	return newPreviewBuilder(request.Sequence, terms), nil
+}
+
+func (x *Indexer) readPreview(
+	ctx context.Context, request *PreviewRequest, terms []searchtext.Term,
+) (*previewBuilder, error) {
+	builder, served := x.indexedPreview(ctx, request, terms)
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("sessionsearch: read preview: %w", err)
+	}
+	// A message can be newer than the index.
+	if served && builder.complete() {
+		return builder, nil
+	}
+	return x.transcriptPreview(ctx, request, terms)
 }
 
 // indexedPreview returns false when the index does not have the complete session.
@@ -95,8 +120,7 @@ func (x *Indexer) indexedPreview(
 		x.logger.Warn("session search: preview reads the session", "code", codeReadFailed)
 		return nil, false
 	}
-	// A clear or a rewind can hide the session during the read.
-	return builder, x.Serves(request.SessionID)
+	return builder, true
 }
 
 func (x *Indexer) transcriptPreview(

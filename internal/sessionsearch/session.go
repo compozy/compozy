@@ -45,6 +45,7 @@ func (x *Indexer) index(ctx context.Context, store *searchdb.Store, sessionID st
 		if err := store.Remove(ctx, sessionID); err != nil {
 			return databaseError(codeWriteFailed, err)
 		}
+		x.removed(sessionID)
 		x.requestScrub()
 		x.settle(sessionID)
 		return nil
