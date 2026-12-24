@@ -182,6 +182,40 @@ describe("team run selector", () => {
     ]);
   });
 
+  it("Should offer the complete detail of a left item only to a host that can load it", () => {
+    const tree = teamTree({
+      header: { state: { code: "finished", word: "Finished", tone: "success" } },
+      blocks: {
+        overview: [
+          {
+            type: "list",
+            id: "result-left",
+            role: "left",
+            groups: [
+              {
+                title: "Left for you",
+                count: 1,
+                rows: [
+                  {
+                    id: "left-1",
+                    title: "Approve",
+                    subtitle: "The start",
+                    part: "text:sw_1:left:1",
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    expect(runOf(tree, { handlers: ["part"] }).result?.left).toEqual([
+      expect.objectContaining({ detail: "The start", part: "text:sw_1:left:1", handled: false }),
+    ]);
+    expect(runOf(tree).result?.left[0]?.part).toBeUndefined();
+  });
+
   it("Should not show a member that left as a member that stands still [UT-062]", () => {
     const run = runOf(
       teamTree({

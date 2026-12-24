@@ -47,6 +47,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should preserve the selected tab when a capture jump crosses Swarms", testPanelCaptureRollover)
 	t.Run("Should navigate history beyond the panel wire cap [UT-055]", testPanelHistoryWindows)
 	t.Run("Should keep selected and overview details within the overall byte budget", testPanelBudget)
+	t.Run("Should keep the open items of a result that fills the frame", testPanelLargeResult)
 	t.Run("Should keep the latest tab after late and failed selections [UT-029]", testPanelTabSequence)
 	t.Run("Should order roster focus and clear independently per view", testPanelMemberSequence)
 	t.Run("Should isolate member focus when following or selecting Swarm history", testPanelMemberHistory)
@@ -409,6 +410,93 @@ func testPanelBudget(t *testing.T) {
 			t.Fatal("the reduced tree must prioritize the selected tab and keep the overview")
 		}
 	}
+}
+
+func testPanelLargeResult(t *testing.T) {
+	t.Parallel()
+	const page = "https://example.org/?"
+	for _, tc := range []struct {
+		name, label, url, title string
+		// links is the number of links that a live tree and a headless tree must keep.
+		links int
+	}{
+		{"short titles", "Report", page + strings.Repeat("&", 2000), "Approve the invoice", maxResultLinks - 1},
+		{
+			"the longest titles and links", strings.Repeat("<", maxLinkLabel),
+			page + strings.Repeat("&", maxLinkURL-len(page)), strings.Repeat("<", maxLeftTitle), 1,
+		},
+	} {
+		t.Run("Should keep them with "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			p, c, _ := newTestSwarm(t)
+			id := startTestSwarm(t, p, c).SwarmID
+			detail, summary := strings.Repeat("<", maxLeftDetail), strings.Repeat("<", panelTextLimit)
+			_, err := finish(t.Context(), c, finishInput{
+				Summary: summary,
+				Links:   slices.Repeat([]resultLink{{Label: tc.label, URL: tc.url}}, maxResultLinks),
+				Left:    slices.Repeat([]leftInput{{Title: tc.title, Detail: detail}}, maxLeftItems),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			read, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{SessionID: "sess-lead"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for limit, tree := range map[int]contracts.Panel{
+				panelLiveTreeBudget: openActivityView(t, p, c).tree, panelReadTreeBudget: *read.Tree,
+			} {
+				if fits, err := panelFitsBudget(tree, limit); !fits || err != nil {
+					t.Fatalf("the tree is over %d bytes: %v", limit, err)
+				}
+				if len(tree.Header.Links) < tc.links {
+					t.Fatalf("a tree of %d bytes has %d links, want %d", limit, len(tree.Header.Links), tc.links)
+				}
+				rows, short := leftRowsAndSummary(tree)
+				if len(rows) != maxLeftItems || !short.Truncated ||
+					short.Part != panelPartRef(partKindText, id, partSourceSummary) {
+					t.Fatalf(
+						"a tree of %d bytes has %d open items and the summary part %q",
+						limit,
+						len(rows),
+						short.Part,
+					)
+				}
+				for i, row := range rows {
+					if row.Title != tc.title || len(row.Actions) != 1 || row.Subtitle == "" ||
+						row.Part != panelPartRef(partKindText, id, partSourceLeft, strconv.Itoa(i+1)) {
+						t.Fatalf("open item %d in a tree of %d bytes = %+v", i+1, limit, row)
+					}
+				}
+			}
+			for ref, want := range map[string]string{
+				panelPartRef(partKindText, id, partSourceLeft, "1"): detail,
+				panelPartRef(partKindText, id, partSourceSummary):   summary,
+			} {
+				var joined strings.Builder
+				for _, chunk := range readPartChunks(t, c, ref) {
+					joined.WriteString(chunk.Text)
+				}
+				if joined.String() != want {
+					t.Fatalf("the part %q has %d bytes, want %d", ref, joined.Len(), len(want))
+				}
+			}
+		})
+	}
+}
+
+func leftRowsAndSummary(tree contracts.Panel) (rows []contracts.PanelRow, summary contracts.PanelBlock) {
+	for _, tab := range tree.Tabs {
+		for _, block := range tab.Blocks {
+			switch block.Role {
+			case roleLeft:
+				rows = block.Groups[0].Rows
+			case roleSummary:
+				summary = block
+			}
+		}
+	}
+	return rows, summary
 }
 
 func panelTabWasReduced(tree contracts.Panel, tab string) bool {
@@ -972,7 +1060,7 @@ func testPanelPartRetry(t *testing.T) {
 			seq++
 			updates := &panelTestUpdates{}
 			err := p.panelPartEvent(t.Context(), sdk.PanelPartRequest{
-				ViewEvent: contracts.ViewEvent{ViewSession: "view", Seq: seq}, Ref: tc.ref, Updates: updates,
+				ViewSession: "view", Seq: seq, Ref: tc.ref, Updates: updates,
 			})
 			part := view.tree.Part
 			if err != nil || frames(updates) != 1 || part == nil || part.Ref != tc.ref ||
