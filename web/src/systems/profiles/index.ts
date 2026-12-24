@@ -130,7 +130,7 @@ export {
 } from "./stores/profile-dialog-store";
 
 // Hooks
-export { usePinnedProfile } from "./hooks/use-pinned-profile";
+export { usePinIsForeign, usePinnedProfile } from "./hooks/use-pinned-profile";
 export { useProfile, useProfileOperations, useProfiles } from "./hooks/use-profiles";
 export {
   useActiveProfileView,

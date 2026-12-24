@@ -124,6 +124,21 @@ describe("profile scope", () => {
     await waitFor(() => expect(lastRead()?.get("all_profiles")).toBe("true"));
   });
 
+  it("Should count without a link while the shell shows another profile", async () => {
+    profileViewStore.trigger.viewChanged({ view: { kind: "profile", profile: "consulting" } });
+    await renderCases("/", {
+      ui: (
+        <ProfilePinContext value="marketing">
+          <AgentCasesLink agentName="triage" />
+        </ProfilePinContext>
+      ),
+    });
+
+    expect(await screen.findByTestId("agent-cases-count")).toHaveTextContent("1 case");
+    expect(screen.queryByTestId("agent-cases-link")).toBeNull();
+    expect(lastRead()?.get("profile")).toBe("marketing");
+  });
+
   it("Should ignore a profile in the address while one profile is on screen", async () => {
     profileViewStore.trigger.viewChanged({ view: { kind: "profile", profile: "marketing" } });
     await renderCases("/cases?profile=consulting");
