@@ -70,6 +70,7 @@ func testCertificateNavigation(t *testing.T) {
 				},
 			}
 			tab.control = NewSessionControl(tab.driver)
+			tab.hub = tab.newHub()
 			m.tabs[tab.id] = tab
 			requireOK(t, tab.control.Take(ctx, actor))
 			got, loaded, err := m.navigatePage(ctx, actor, tab, req)
