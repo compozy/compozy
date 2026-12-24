@@ -73,14 +73,16 @@ func (s *Service) Attempts(ctx context.Context, id string, q AttemptsQuery, acce
 			continue
 		}
 		next := AttemptCursor{CaseID: id, StepID: q.StepID, Revision: revision}
-		return stepAttemptsPage(&value.Steps[i], q, position, next, fingerprint)
+		return stepAttemptsPage(&value.Steps[i], resultAttempts(&value), q, position, next, fingerprint)
 	}
 	return AttemptsPage{}, ErrNotFound
 }
 
-// stepAttemptsPage cuts one page of a step. The first page also carries the chosen, selected and waiting attempts.
+// stepAttemptsPage cuts one page of a step. The first page also carries the chosen, selected and waiting attempts
+// and the ones that gave a result.
 func stepAttemptsPage(
 	step *Step,
+	results map[string]bool,
 	q AttemptsQuery,
 	position, next AttemptCursor,
 	fingerprint string,
@@ -91,7 +93,7 @@ func stepAttemptsPage(
 	}
 	page := AttemptsPage{Attempts: []Attempt{}, Total: step.AttemptsTotal}
 	extra := func(a Attempt) bool {
-		return a.ID == step.ChosenAttemptID || a.ID == q.AttemptID || a.WaitingOn == actorOperator
+		return a.ID == step.ChosenAttemptID || a.ID == q.AttemptID || a.WaitingOn == actorOperator || results[a.ID]
 	}
 	candidates := slices.DeleteFunc(slices.Clone(step.Attempts), func(a Attempt) bool {
 		if q.Cursor == "" {

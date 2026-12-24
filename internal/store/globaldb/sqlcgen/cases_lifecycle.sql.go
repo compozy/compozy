@@ -15,7 +15,10 @@ SELECT EXISTS (
  SELECT 1 FROM case_attempts a WHERE a.session_id = ?1 AND a.session_id <> ''
  AND (a.whole_session = 1 OR a.ended_at = '' OR a.last_status = 'unknown')
  AND (
- (a.whole_session = 1 AND NOT EXISTS (SELECT 1 FROM case_attempts newer WHERE newer.case_id = a.case_id AND newer.session_id = a.session_id AND (newer.started_at > a.started_at OR (newer.started_at = a.started_at AND newer.id > a.id))))
+ (a.whole_session = 1 AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = a.admission_id OR w.prompt_admission_id = a.admission_id) AND w.status <> 'sent')
+ AND NOT EXISTS (SELECT 1 FROM case_attempts newer WHERE newer.case_id = a.case_id AND newer.session_id = a.session_id AND (newer.started_at > a.started_at OR (newer.started_at = a.started_at AND newer.id > a.id))
+ AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = newer.admission_id OR w.prompt_admission_id = newer.admission_id) AND w.status <> 'sent'))
+ AND NOT EXISTS (SELECT 1 FROM case_attempt_turns own JOIN case_attempts owner ON owner.id = own.attempt_id WHERE own.session_id = a.session_id AND own.turn_id = ?2 AND owner.case_id = a.case_id AND owner.id <> a.id))
  OR EXISTS (SELECT 1 FROM case_attempt_turns t WHERE t.attempt_id = a.id AND t.turn_id = ?2)
  OR EXISTS (SELECT 1 FROM session_input_queue q WHERE (q.id = a.admission_id OR q.prompt_admission_id = a.admission_id) AND q.turn_id = ?2 AND q.turn_id <> '')
  OR EXISTS (SELECT 1 FROM session_prompt_admissions p WHERE p.id = a.admission_id AND p.turn_id = ?2 AND p.turn_id <> '')
@@ -132,6 +135,85 @@ func (q *Queries) GetCaseAdmission(ctx context.Context, id string) (SessionPromp
 		&i.MentionsJson,
 		&i.HumanIngress,
 		&i.AppIngress,
+		&i.BrowserAnnotationsJson,
+	)
+	return i, err
+}
+
+const getCaseAdmissionQueueEntry = `-- name: GetCaseAdmissionQueueEntry :one
+SELECT goal_input_batch_max_rowid, id, session_id, prompt_admission_id, message_id, idempotency_key, turn_id, target_turn_id, event_id, status, mode, delivery, superseded_by, steer_delivery, text, synthetic_prompt_json, skill_invocations_json, attachments_json, origin_json, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, runtime_acp_options_json, session_generation, execution_id, run_generation, attempt_count, enqueued_at, dispatch_started_at, sent_at, failed_at, failure_summary, canceled_at, updated_at, loop_run_id, owner_kind, owner_epoch, binding_epoch, prompt_id, prompt_kind, operation_usage_base_tokens, prompt_attempt, dispatchable, activated_at, dispatch_token_hash, fence_kind, fence_disposition, fence_reason_code, fenced_at, terminal_event_start_seq, terminal_event_end_seq, terminal_kind, terminal_stop_reason, terminal_disposition, terminal_reason_code, terminal_tokens_reported, terminal_tokens_used, terminal_at, priority, origin_class, origin_session_id, mentions_json, human_ingress, app_ingress, unattended_counted, browser_annotations_json FROM session_input_queue WHERE prompt_admission_id = ?1
+`
+
+func (q *Queries) GetCaseAdmissionQueueEntry(ctx context.Context, admissionID sql.NullString) (SessionInputQueue, error) {
+	row := q.db.QueryRowContext(ctx, getCaseAdmissionQueueEntry, admissionID)
+	var i SessionInputQueue
+	err := row.Scan(
+		&i.GoalInputBatchMaxRowid,
+		&i.ID,
+		&i.SessionID,
+		&i.PromptAdmissionID,
+		&i.MessageID,
+		&i.IdempotencyKey,
+		&i.TurnID,
+		&i.TargetTurnID,
+		&i.EventID,
+		&i.Status,
+		&i.Mode,
+		&i.Delivery,
+		&i.SupersededBy,
+		&i.SteerDelivery,
+		&i.Text,
+		&i.SyntheticPromptJson,
+		&i.SkillInvocationsJson,
+		&i.AttachmentsJson,
+		&i.OriginJson,
+		&i.RuntimeProvider,
+		&i.RuntimeModel,
+		&i.RuntimeReasoningEffort,
+		&i.RuntimeSpeed,
+		&i.RuntimeAcpOptionsJson,
+		&i.SessionGeneration,
+		&i.ExecutionID,
+		&i.RunGeneration,
+		&i.AttemptCount,
+		&i.EnqueuedAt,
+		&i.DispatchStartedAt,
+		&i.SentAt,
+		&i.FailedAt,
+		&i.FailureSummary,
+		&i.CanceledAt,
+		&i.UpdatedAt,
+		&i.LoopRunID,
+		&i.OwnerKind,
+		&i.OwnerEpoch,
+		&i.BindingEpoch,
+		&i.PromptID,
+		&i.PromptKind,
+		&i.OperationUsageBaseTokens,
+		&i.PromptAttempt,
+		&i.Dispatchable,
+		&i.ActivatedAt,
+		&i.DispatchTokenHash,
+		&i.FenceKind,
+		&i.FenceDisposition,
+		&i.FenceReasonCode,
+		&i.FencedAt,
+		&i.TerminalEventStartSeq,
+		&i.TerminalEventEndSeq,
+		&i.TerminalKind,
+		&i.TerminalStopReason,
+		&i.TerminalDisposition,
+		&i.TerminalReasonCode,
+		&i.TerminalTokensReported,
+		&i.TerminalTokensUsed,
+		&i.TerminalAt,
+		&i.Priority,
+		&i.OriginClass,
+		&i.OriginSessionID,
+		&i.MentionsJson,
+		&i.HumanIngress,
+		&i.AppIngress,
+		&i.UnattendedCounted,
 		&i.BrowserAnnotationsJson,
 	)
 	return i, err
@@ -486,6 +568,66 @@ SELECT id, case_id, kind, caller_attempt_id, caller_session_id, caller_title, ca
 
 func (q *Queries) ListCaseSessionAttempts(ctx context.Context, sessionID string) ([]CaseAttempt, error) {
 	rows, err := q.db.QueryContext(ctx, listCaseSessionAttempts, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CaseAttempt{}
+	for rows.Next() {
+		var i CaseAttempt
+		if err := rows.Scan(
+			&i.ID,
+			&i.CaseID,
+			&i.Kind,
+			&i.CallerAttemptID,
+			&i.CallerSessionID,
+			&i.CallerTitle,
+			&i.CallerAgentName,
+			&i.SessionID,
+			&i.WorkspaceID,
+			&i.ProfileID,
+			&i.WholeSession,
+			&i.SubagentID,
+			&i.ReportID,
+			&i.ProposalIndex,
+			&i.AdmissionID,
+			&i.AgentName,
+			&i.Role,
+			&i.Title,
+			&i.PriorAttemptID,
+			&i.Shared,
+			&i.LastStatus,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.Error,
+			&i.SessionDeletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCaseStartedAttempts = `-- name: ListCaseStartedAttempts :many
+SELECT a.id, a.case_id, a.kind, a.caller_attempt_id, a.caller_session_id, a.caller_title, a.caller_agent_name, a.session_id, a.workspace_id, a.profile_id, a.whole_session, a.subagent_id, a.report_id, a.proposal_index, a.admission_id, a.agent_name, a.role, a.title, a.prior_attempt_id, a.shared, a.last_status, a.started_at, a.ended_at, a.error, a.session_deleted_at FROM case_attempts a WHERE a.session_id = ?1 AND a.session_id <> '' AND a.case_id = ?2
+AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = a.admission_id OR w.prompt_admission_id = a.admission_id) AND w.status <> 'sent') ORDER BY a.started_at, a.id
+`
+
+type ListCaseStartedAttemptsParams struct {
+	SessionID string `json:"session_id"`
+	CaseID    string `json:"case_id"`
+}
+
+// Leaves out the attempts that still wait in the queue or never left it.
+func (q *Queries) ListCaseStartedAttempts(ctx context.Context, arg ListCaseStartedAttemptsParams) ([]CaseAttempt, error) {
+	rows, err := q.db.QueryContext(ctx, listCaseStartedAttempts, arg.SessionID, arg.CaseID)
 	if err != nil {
 		return nil, err
 	}

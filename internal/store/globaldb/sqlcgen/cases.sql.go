@@ -1086,7 +1086,10 @@ func (q *Queries) ListCaseBatch(ctx context.Context, caseID string) ([]ListCaseB
 
 const listCaseCallerAttempts = `-- name: ListCaseCallerAttempts :many
 SELECT DISTINCT a.id, a.case_id, a.kind, a.caller_attempt_id, a.caller_session_id, a.caller_title, a.caller_agent_name, a.session_id, a.workspace_id, a.profile_id, a.whole_session, a.subagent_id, a.report_id, a.proposal_index, a.admission_id, a.agent_name, a.role, a.title, a.prior_attempt_id, a.shared, a.last_status, a.started_at, a.ended_at, a.error, a.session_deleted_at FROM case_attempts a WHERE a.session_id = ?1 AND a.session_id <> '' AND (
- (a.whole_session = 1 AND NOT EXISTS (SELECT 1 FROM case_attempts newer WHERE newer.case_id = a.case_id AND newer.session_id = a.session_id AND (newer.started_at > a.started_at OR (newer.started_at = a.started_at AND newer.id > a.id)))) OR EXISTS (
+ (a.whole_session = 1 AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = a.admission_id OR w.prompt_admission_id = a.admission_id) AND w.status <> 'sent')
+ AND NOT EXISTS (SELECT 1 FROM case_attempts newer WHERE newer.case_id = a.case_id AND newer.session_id = a.session_id AND (newer.started_at > a.started_at OR (newer.started_at = a.started_at AND newer.id > a.id))
+ AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = newer.admission_id OR w.prompt_admission_id = newer.admission_id) AND w.status <> 'sent'))
+ AND NOT EXISTS (SELECT 1 FROM case_attempt_turns own JOIN case_attempts owner ON owner.id = own.attempt_id WHERE own.session_id = a.session_id AND own.turn_id = ?2 AND owner.case_id = a.case_id AND owner.id <> a.id)) OR EXISTS (
  SELECT 1 FROM case_attempt_turns t WHERE t.attempt_id = a.id AND t.turn_id = ?2
  ) OR EXISTS (
  SELECT 1 FROM session_input_queue q WHERE (q.id = a.admission_id OR q.prompt_admission_id = a.admission_id) AND q.turn_id = ?2 AND q.turn_id <> ''
@@ -1101,6 +1104,8 @@ type ListCaseCallerAttemptsParams struct {
 	TurnID    string `json:"turn_id"`
 }
 
+// A whole session answers for a turn through its newest attempt that started, unless the turn has an owner.
+// An attempt that still waits in the queue, or never left it, did not start.
 func (q *Queries) ListCaseCallerAttempts(ctx context.Context, arg ListCaseCallerAttemptsParams) ([]CaseAttempt, error) {
 	rows, err := q.db.QueryContext(ctx, listCaseCallerAttempts, arg.SessionID, arg.TurnID)
 	if err != nil {

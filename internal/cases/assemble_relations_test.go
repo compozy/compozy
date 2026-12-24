@@ -46,6 +46,35 @@ func TestAttemptRelations(t *testing.T) {
 }
 
 // Invariant: a message never moves a session in the path. Its entry keeps the caller and the position (BR-02).
+func TestWaitingAttempts(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name, laterStatus, wantState string
+		notStarted                   bool
+	}{
+		{"Should keep running work current while a later pick waits", "queued", "needs_operator", true},
+		{"Should keep running work current after a later pick is canceled", "canceled", "needs_operator", true},
+		{"Should let a later pick replace the work once it starts", "completed", "settled", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			s := flowSnapshot(t, "waiting")
+			s.Attempts[1].WaitingOn, s.Attempts[1].EndedAt = actorOperator, ""
+			later := AttemptRecord{
+				ID: "later", Kind: "pick", AgentName: "Investigator", SessionID: "session-investigator",
+				Status: test.laterStatus, StartedAt: "2026-01-01T02:10:00Z", NotStarted: test.notStarted,
+			}
+			if test.laterStatus != "queued" {
+				later.EndedAt = "2026-01-01T02:20:00Z"
+			}
+			s.Attempts = append(s.Attempts, later)
+			if got := Assemble(&s); got.State != test.wantState {
+				t.Fatalf("got.State = %q, want %q", got.State, test.wantState)
+			}
+		})
+	}
+}
+
 func TestSessionEntry(t *testing.T) {
 	t.Parallel()
 	entry := func() []AttemptRecord {

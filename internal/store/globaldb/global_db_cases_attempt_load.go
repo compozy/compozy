@@ -23,8 +23,8 @@ type caseAttemptLoader struct {
 	queue     map[string]*sqlcgen.SessionInputQueue
 	links     []sqlcgen.CaseAttemptSignal
 	turns     []sqlcgen.CaseAttemptTurn
-	// latest is the last attempt of each session. Earlier ones are superseded.
-	latest map[string]string
+	// work holds the start of each row and whether later work of its session replaced it.
+	work []cases.AttemptRecord
 }
 
 func loadCaseAttempts(
@@ -38,7 +38,7 @@ func loadCaseAttempts(
 		return err
 	}
 	for index := range l.rows {
-		if err := l.add(ctx, &l.rows[index]); err != nil {
+		if err := l.add(ctx, index); err != nil {
 			return err
 		}
 	}
@@ -50,20 +50,39 @@ func (l *caseAttemptLoader) read(ctx context.Context) (err error) {
 	if l.rows, err = l.q.ListCaseAttempts(ctx, id); err != nil {
 		return err
 	}
-	l.latest = map[string]string{}
-	for index := range l.rows {
-		if row := &l.rows[index]; row.SessionID != "" {
-			l.latest[row.SessionID] = row.ID
-		}
-	}
 	if err := l.readLive(ctx, id); err != nil {
 		return err
 	}
 	if l.links, err = l.q.ListCaseAttemptSignals(ctx, id); err != nil {
 		return err
 	}
-	l.turns, err = l.q.ListCaseAttemptTurns(ctx, id)
-	return err
+	if l.turns, err = l.q.ListCaseAttemptTurns(ctx, id); err != nil {
+		return err
+	}
+	l.rankWork()
+	return nil
+}
+
+func (l *caseAttemptLoader) rankWork() {
+	l.work = make([]cases.AttemptRecord, len(l.rows))
+	for index := range l.rows {
+		row, work := &l.rows[index], &l.work[index]
+		work.ID, work.SessionID, work.StartedAt = row.ID, row.SessionID, row.StartedAt
+		work.WorkedAt = row.StartedAt
+		if row.Kind != caseKindPick && row.Kind != caseKindPrompted {
+			continue
+		}
+		queued, ok := l.queue[row.AdmissionID]
+		work.NotStarted = ok && queued.Status != store.SessionInputQueueStatusSent
+		first := ""
+		for turnIndex := range l.turns {
+			if turn := &l.turns[turnIndex]; turn.AttemptID == row.ID && (first == "" || turn.StartedAt < first) {
+				first = turn.StartedAt
+			}
+		}
+		work.WorkedAt = cmp.Or(first, row.StartedAt)
+	}
+	cases.MarkSuperseded(l.work)
 }
 
 func (l *caseAttemptLoader) readLive(ctx context.Context, id string) error {
@@ -103,8 +122,11 @@ func (l *caseAttemptLoader) readLive(ctx context.Context, id string) error {
 	return nil
 }
 
-func (l *caseAttemptLoader) add(ctx context.Context, row *sqlcgen.CaseAttempt) error {
+func (l *caseAttemptLoader) add(ctx context.Context, index int) error {
+	row := &l.rows[index]
 	a := l.record(row)
+	work := &l.work[index]
+	a.WorkedAt, a.NotStarted, a.Superseded = work.WorkedAt, work.NotStarted, work.Superseded
 	sender, err := loadCaseMessage(ctx, l.q, l.rows, *row, &a)
 	if err != nil {
 		return err
@@ -153,7 +175,6 @@ func (l *caseAttemptLoader) record(row *sqlcgen.CaseAttempt) cases.AttemptRecord
 		ReportID:        row.ReportID,
 		Shared:          row.Shared != 0,
 		DeletedAt:       row.SessionDeletedAt.String,
-		Superseded:      row.SessionID != "" && l.latest[row.SessionID] != row.ID,
 	}
 	if row.Error != "" {
 		a.Error = &cases.AttemptError{Detail: row.Error}
@@ -276,7 +297,7 @@ func applyCaseSessionStatus(
 	turn string,
 ) {
 	activity := caseActivity(session.ActivityJson)
-	active := !a.Superseded && session.State == globalDBSessionStateActive && a.EndedAt == "" &&
+	active := !a.Superseded && !a.NotStarted && session.State == globalDBSessionStateActive && a.EndedAt == "" &&
 		(row.WholeSession != 0 || (a.TurnID != "" && turn == a.TurnID))
 	if !active && a.EndedAt == "" && a.Status == goalJudgeStatusRunning && row.Kind != caseKindDelegated {
 		a.Status = goalContextStateUnknown

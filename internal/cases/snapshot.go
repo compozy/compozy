@@ -36,8 +36,12 @@ type AttemptRecord struct {
 	Deleted         bool
 	StallSince      string
 	Superseded      bool
-	DeletedAt       string
-	EndEvidence     string
+	// NotStarted marks a pick or a message that still waits in the queue or never left it. It replaces no work.
+	NotStarted bool
+	// WorkedAt is when the work began, when that is not StartedAt. The queue can send a later message first.
+	WorkedAt    string
+	DeletedAt   string
+	EndEvidence string
 	// SenderSessionID is the session that wrote a message. Sender is set only when that writer is outside
 	// the case: an empty SenderSessionID then means the operator.
 	SenderSessionID string

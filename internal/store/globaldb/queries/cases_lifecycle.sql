@@ -7,6 +7,14 @@ SELECT * FROM session_prompt_admissions WHERE id = ?;
 -- name: ListCaseSessionAttempts :many
 SELECT * FROM case_attempts WHERE session_id = ? AND session_id <> '' ORDER BY started_at, id;
 
+-- name: ListCaseStartedAttempts :many
+-- Leaves out the attempts that still wait in the queue or never left it.
+SELECT a.* FROM case_attempts a WHERE a.session_id = sqlc.arg(session_id) AND a.session_id <> '' AND a.case_id = sqlc.arg(case_id)
+AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = a.admission_id OR w.prompt_admission_id = a.admission_id) AND w.status <> 'sent') ORDER BY a.started_at, a.id;
+
+-- name: GetCaseAdmissionQueueEntry :one
+SELECT * FROM session_input_queue WHERE prompt_admission_id = sqlc.arg(admission_id);
+
 -- name: SetCaseAttemptCaller :exec
 UPDATE case_attempts SET caller_title = ?, caller_agent_name = ? WHERE id = ?;
 
@@ -46,7 +54,10 @@ SELECT EXISTS (
  SELECT 1 FROM case_attempts a WHERE a.session_id = sqlc.arg(session_id) AND a.session_id <> ''
  AND (a.whole_session = 1 OR a.ended_at = '' OR a.last_status = 'unknown')
  AND (
- (a.whole_session = 1 AND NOT EXISTS (SELECT 1 FROM case_attempts newer WHERE newer.case_id = a.case_id AND newer.session_id = a.session_id AND (newer.started_at > a.started_at OR (newer.started_at = a.started_at AND newer.id > a.id))))
+ (a.whole_session = 1 AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = a.admission_id OR w.prompt_admission_id = a.admission_id) AND w.status <> 'sent')
+ AND NOT EXISTS (SELECT 1 FROM case_attempts newer WHERE newer.case_id = a.case_id AND newer.session_id = a.session_id AND (newer.started_at > a.started_at OR (newer.started_at = a.started_at AND newer.id > a.id))
+ AND NOT EXISTS (SELECT 1 FROM session_input_queue w WHERE (w.id = newer.admission_id OR w.prompt_admission_id = newer.admission_id) AND w.status <> 'sent'))
+ AND NOT EXISTS (SELECT 1 FROM case_attempt_turns own JOIN case_attempts owner ON owner.id = own.attempt_id WHERE own.session_id = a.session_id AND own.turn_id = sqlc.arg(turn_id) AND owner.case_id = a.case_id AND owner.id <> a.id))
  OR EXISTS (SELECT 1 FROM case_attempt_turns t WHERE t.attempt_id = a.id AND t.turn_id = sqlc.arg(turn_id))
  OR EXISTS (SELECT 1 FROM session_input_queue q WHERE (q.id = a.admission_id OR q.prompt_admission_id = a.admission_id) AND q.turn_id = sqlc.arg(turn_id) AND q.turn_id <> '')
  OR EXISTS (SELECT 1 FROM session_prompt_admissions p WHERE p.id = a.admission_id AND p.turn_id = sqlc.arg(turn_id) AND p.turn_id <> '')

@@ -139,7 +139,7 @@ func (m *caseMessage) write(ctx context.Context, q *sqlcgen.Queries, callerID, c
 	if err := m.insertAttempt(ctx, q, id, callerID, caseID, prior); err != nil {
 		return err
 	}
-	if err := m.insertTurn(ctx, q, id, prior.whole != 0); err != nil {
+	if err := m.start(ctx, q, id, caseID, prior.whole != 0); err != nil {
 		return err
 	}
 	if err := copyCaseMessageSignals(ctx, q, caseID, callerID, id); err != nil {
@@ -209,7 +209,7 @@ func endUndeliveredCaseMessage(
 	return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: a.CaseID, UpdatedAt: row.UpdatedAt})
 }
 
-// prior reads the receiving session's earlier work and closes a stalled attempt it replaces.
+// prior reads the receiving session's earlier work.
 func (m *caseMessage) prior(
 	ctx context.Context,
 	q *sqlcgen.Queries,
@@ -234,13 +234,26 @@ func (m *caseMessage) prior(
 			role:       a.Role,
 			subagentID: a.SubagentID,
 		}
-		if a.EndedAt == "" && a.LastStatus == caseStatusStalled {
-			if err := closeStalledCaseAttempt(ctx, q, a.ID); err != nil {
-				return prior, false, err
-			}
-		}
 	}
 	return prior, false, nil
+}
+
+// closeStalledCaseAttempts ends the stalled attempts of a session once other work of the case starts in it.
+func closeStalledCaseAttempts(ctx context.Context, q *sqlcgen.Queries, caseID, sessionID, startedID string) error {
+	attempts, err := q.ListCaseSessionAttempts(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	for index := range attempts {
+		a := &attempts[index]
+		if a.CaseID != caseID || a.ID == startedID || a.EndedAt != "" || a.LastStatus != caseStatusStalled {
+			continue
+		}
+		if err := closeStalledCaseAttempt(ctx, q, a.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func closeStalledCaseAttempt(ctx context.Context, q *sqlcgen.Queries, attemptID string) error {
@@ -288,9 +301,22 @@ func (m *caseMessage) insertAttempt(
 	)
 }
 
-func (m *caseMessage) insertTurn(ctx context.Context, q *sqlcgen.Queries, id string, whole bool) error {
-	if m.row.TurnID == "" {
-		return nil
+// start records the turn of a delivered message. A message in the queue has no turn until the queue sends it,
+// and it replaces nothing before that.
+func (m *caseMessage) start(ctx context.Context, q *sqlcgen.Queries, id, caseID string, whole bool) error {
+	turnID, at := m.row.TurnID, m.row.CreatedAt
+	entry, err := q.GetCaseAdmissionQueueEntry(ctx, sql.NullString{String: m.row.ID, Valid: true})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err == nil {
+		if entry.Status != store.SessionInputQueueStatusSent {
+			return nil
+		}
+		turnID, at = entry.TurnID, entry.SentAt.String
+	}
+	if err := closeStalledCaseAttempts(ctx, q, caseID, m.row.SessionID, id); err != nil || turnID == "" {
+		return err
 	}
 	rule := caseRuleMessageTurn
 	if whole {
@@ -300,10 +326,10 @@ func (m *caseMessage) insertTurn(ctx context.Context, q *sqlcgen.Queries, id str
 		ctx,
 		sqlcgen.InsertCaseAttemptTurnParams{
 			SessionID: m.row.SessionID,
-			TurnID:    m.row.TurnID,
+			TurnID:    turnID,
 			AttemptID: id,
 			Rule:      rule,
-			StartedAt: m.row.CreatedAt,
+			StartedAt: at,
 		},
 	)
 }
@@ -412,6 +438,11 @@ func recordCaseTurnStart(
 			},
 		); err != nil {
 			return err
+		}
+		if a.LastStatus == goalCheckpointPhaseQueued && (a.Kind == caseKindPick || a.Kind == caseKindPrompted) {
+			if err := closeStalledCaseAttempts(ctx, q, a.CaseID, a.SessionID, a.ID); err != nil {
+				return err
+			}
 		}
 		if a.Kind != caseKindDelegated {
 			if _, err := q.SetCaseAttemptStatus(

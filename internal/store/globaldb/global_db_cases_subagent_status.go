@@ -44,13 +44,15 @@ func settleCaseSubagent(
 	}
 	targets := []string{latest.ID}
 	if sub.SettledAt.String != "" && latest.SessionID != "" {
-		attempts, err := q.ListCaseSessionAttempts(ctx, latest.SessionID)
+		attempts, err := q.ListCaseStartedAttempts(
+			ctx, sqlcgen.ListCaseStartedAttemptsParams{SessionID: latest.SessionID, CaseID: caseID},
+		)
 		if err != nil {
 			return err
 		}
 		for index := range attempts {
 			a := &attempts[index]
-			if a.CaseID == caseID && a.SubagentID == sub.ID && a.ID != latest.ID &&
+			if a.SubagentID == sub.ID && a.ID != latest.ID &&
 				a.EndedAt == "" && a.LastStatus != caseStatusStalled {
 				targets = append(targets, a.ID)
 			}
@@ -87,12 +89,14 @@ func caseSubagentStatusAttempt(
 	if err != nil || a.SessionID == "" {
 		return a, err
 	}
-	attempts, err := q.ListCaseSessionAttempts(ctx, a.SessionID)
+	attempts, err := q.ListCaseStartedAttempts(
+		ctx, sqlcgen.ListCaseStartedAttemptsParams{SessionID: a.SessionID, CaseID: caseID},
+	)
 	if err != nil {
 		return a, err
 	}
 	for _, later := range attempts {
-		if later.CaseID == caseID && later.StartedAt >= a.StartedAt &&
+		if later.StartedAt >= a.StartedAt &&
 			(sub.SettledAt.String == "" || later.StartedAt <= sub.SettledAt.String) {
 			a = later
 		}

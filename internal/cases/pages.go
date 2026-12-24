@@ -23,6 +23,7 @@ func pageCase(value *Case, revision int64, access AccessFilter, selected string)
 	if err != nil {
 		return Case{}, err
 	}
+	results := resultAttempts(value)
 	for i := range value.Steps {
 		step := &value.Steps[i]
 		if len(step.Attempts) <= 20 {
@@ -47,11 +48,22 @@ func pageCase(value *Case, revision int64, access AccessFilter, selected string)
 		}
 		page := slices.Clone(step.Attempts[:20])
 		for _, a := range step.Attempts[20:] {
-			if a.ID == step.ChosenAttemptID || a.ID == selected || a.WaitingOn == actorOperator {
+			if a.ID == step.ChosenAttemptID || a.ID == selected || a.WaitingOn == actorOperator || results[a.ID] {
 				page = append(page, a)
 			}
 		}
 		step.Attempts = page
 	}
 	return *value, nil
+}
+
+// resultAttempts lists the attempts that a result connection of the graph names, so each one can open its attempt.
+func resultAttempts(value *Case) map[string]bool {
+	ids := map[string]bool{}
+	for i := range value.Graph.Nodes {
+		if outcome := value.Graph.Nodes[i].Outcome; outcome != nil && outcome.AttemptID != "" {
+			ids[outcome.AttemptID] = true
+		}
+	}
+	return ids
 }

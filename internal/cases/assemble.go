@@ -23,7 +23,7 @@ func Assemble(snapshot *Snapshot) Case {
 	periods, attemptPeriods, seenAgain := casePeriods(&periodSnapshot, attempts)
 	c.Periods, c.SeenAgain = periods, seenAgain
 	currentPeriod := periods[len(periods)-1]
-	byID := markSuperseded(attempts)
+	byID := MarkSuperseded(attempts)
 	signals, stated := assembleSignals(snapshot, attempts, attemptPeriods, currentPeriod)
 	c.Origin.Signals = signals
 	outcomes := setCaseOutcomes(&c, stated, currentPeriod)
@@ -98,18 +98,27 @@ func compareOutcomes(a, b OutcomeRecord) int {
 	return cmp.Or(cmp.Compare(b.Strength, a.Strength), cmp.Compare(b.At, a.At), cmp.Compare(a.ID, b.ID))
 }
 
-// markSuperseded marks the attempts that a later attempt of the same session replaced, and indexes all by ID.
-func markSuperseded(attempts []AttemptRecord) map[string]int {
+// MarkSuperseded marks the attempts that later work of the same session replaced, and indexes all by ID.
+func MarkSuperseded(attempts []AttemptRecord) map[string]int {
 	byID := make(map[string]int, len(attempts))
 	for i := range attempts {
 		byID[attempts[i].ID] = i
 		for j := range i {
-			if attempts[i].SessionID != "" && attempts[i].SessionID == attempts[j].SessionID {
-				attempts[j].Superseded = true
+			earlier, later := &attempts[j], &attempts[i]
+			if later.SessionID == "" || later.SessionID != earlier.SessionID || later.NotStarted || earlier.NotStarted {
+				continue
 			}
+			if workStart(later) < workStart(earlier) {
+				earlier, later = later, earlier
+			}
+			earlier.Superseded = true
 		}
 	}
 	return byID
+}
+
+func workStart(a *AttemptRecord) string {
+	return cmp.Or(a.WorkedAt, a.StartedAt)
 }
 
 func setCaseState(c *Case, attempts, current []AttemptRecord, outcomes []OutcomeRecord, end string) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -155,6 +156,16 @@ func TestCaseAttemptPages(t *testing.T) {
 	}
 	snapshot.Attempts[120].WaitingOn = "operator"
 	snapshot.Attempts[120].Status = "waiting"
+	snapshot.Outcomes = []OutcomeRecord{
+		{
+			ID:        "result",
+			Kind:      "resolved",
+			AttemptID: "a-150",
+			Strength:  3,
+			At:        "2026-01-01T02:00:00Z",
+			Evidence:  "recorded",
+		},
+	}
 	value := Assemble(&snapshot)
 	page, err := pageCase(&value, 1, AccessFilter{}, "a-199")
 	if err != nil {
@@ -170,8 +181,12 @@ func TestCaseAttemptPages(t *testing.T) {
 	if actual := step.WaitingOperator; actual != 1 {
 		t.Fatalf("step.WaitingOperator = %#v, want %#v", actual, 1)
 	}
-	if actual := len(step.Attempts); actual != 22 {
-		t.Fatalf("len(step.Attempts) = %d, want %d", actual, 22)
+	// The page adds the waiting, the selected and the result attempt to its first 20.
+	if actual := len(step.Attempts); actual != 23 {
+		t.Fatalf("len(step.Attempts) = %d, want %d", actual, 23)
+	}
+	if !slices.ContainsFunc(step.Attempts, func(a Attempt) bool { return a.ID == "a-150" }) {
+		t.Fatal("the attempt that gave the result is not on the first page")
 	}
 	if actual := len(step.NextCursor); actual == 0 {
 		t.Fatalf("len(step.NextCursor) = %d, want nonzero", actual)
