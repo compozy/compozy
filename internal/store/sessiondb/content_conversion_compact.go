@@ -135,7 +135,8 @@ func checkCompactCopy(ctx context.Context, candidate string) (err error) {
 			err = errors.Join(err, fmt.Errorf("store: close compact session database: %w", closeErr))
 		}
 	}()
-	// The copy has no free pages. The rename replaces the pages and this state together.
+	// The copy has no free pages, and the rename replaces the pages and this state together. This
+	// write comes before WAL mode, so it is in the file itself and not in a WAL that is removed.
 	if err := setCompactionPending(ctx, db, false); err != nil {
 		return err
 	}
