@@ -52,7 +52,7 @@ func currentPause(f pauseFacts) pauseState {
 	switch f.storedCause {
 	case pauseOperatorStopped:
 		text = "swarm_pause_lead_stopped"
-	case "stop":
+	case pauseStopped:
 		text = "swarm_pause_stopped"
 	}
 	return pauseState{pauseReady, text, []recoveryAction{recoverResume}}

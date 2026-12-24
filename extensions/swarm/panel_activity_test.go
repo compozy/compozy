@@ -78,7 +78,7 @@ func testPanelActivityPages(t *testing.T) {
 	}
 
 	result, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
-		PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Tab: activityTab},
+		SessionID: "sess-lead", Tab: activityTab,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func testPanelActivityPages(t *testing.T) {
 func readActivityPart(t *testing.T, c call, ref, cursor string) contracts.PanelPart {
 	t.Helper()
 	result, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
-		PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Part: ref, Cursor: cursor},
+		SessionID: "sess-lead", Part: ref, Cursor: cursor,
 	})
 	if err != nil {
 		t.Fatalf("read part %q at %q: %v", ref, cursor, err)

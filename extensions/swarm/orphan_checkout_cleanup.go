@@ -16,6 +16,8 @@ const (
 	worktreeUnmerged     = "worktree_unmerged"
 	worktreeUnpushed     = "worktree_unpushed_requires_force"
 	worktreeSafetyFailed = "worktree_safety_check_failed"
+	worktreeActive       = "worktree_session_active"
+	worktreeBound        = "worktree_session_bound"
 )
 
 func reconcileOrphanCheckout(ctx context.Context, c call, row, parent contracts.AnnotatedSessionSummary) error {
@@ -70,7 +72,7 @@ func reconcileOrphanCheckout(ctx context.Context, c call, row, parent contracts.
 	code, _ := hostError(err)
 	switch code {
 	case worktreeDirty, worktreeUnmerged, worktreeUnpushed,
-		"worktree_session_active", "worktree_session_bound", worktreeSafetyFailed:
+		worktreeActive, worktreeBound, worktreeSafetyFailed:
 		return settleOrphanCheckout(ctx, c, row.ID, code)
 	}
 	if err == nil {

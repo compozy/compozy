@@ -15,6 +15,7 @@ const (
 	panelSpanTab           = "tab"
 	panelToneNeutral       = "neutral"
 	panelToneDestructive   = "destructive"
+	panelToneSuccess       = "success"
 	panelToneIdle          = "idle"
 	panelCollectionPrepend = "prepend"
 	panelText              = "text"
@@ -99,9 +100,9 @@ func panelSwarmState(r *statusResult) *contracts.PanelState {
 	state := &contracts.PanelState{Code: r.State}
 	switch {
 	case r.ReadOnly:
-		state.Code, state.Word, state.Tone = "read_only", r.locale.text("swarm_read_only"), panelToneAttention
+		state.Code, state.Word, state.Tone = stateReadOnly, r.locale.text("swarm_read_only"), panelToneAttention
 	case r.State == stateFinished:
-		state.Word, state.Tone = r.locale.text(outcomeText(r.Result)), "success"
+		state.Word, state.Tone = r.locale.text(outcomeText(r.Result)), panelToneSuccess
 		if r.Result != nil && r.Result.Outcome == outcomeCancelled {
 			state.Tone = panelToneIdle
 		}

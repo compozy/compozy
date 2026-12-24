@@ -49,13 +49,7 @@ func recordPost(
 	report := isReport(a, draft.kind)
 	refs := parseReferences(draft.body, a, roster, report)
 	draft.cites = refs.cites
-	draft.mentions = make([]string, 0, len(refs.targets))
-	for _, target := range refs.targets {
-		draft.mentions = append(draft.mentions, target.name)
-	}
-	if refs.operator {
-		draft.mentions = append(draft.mentions, roleOperator)
-	}
+	draft.mentions = refs.names()
 	seq, err := appendMessage(ctx, tx, a.swarmID, draft)
 	if err != nil {
 		return postReceipt{}, nil, err

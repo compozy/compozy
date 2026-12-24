@@ -180,7 +180,7 @@ func assertProgressRead(t *testing.T, c call, want []contracts.PanelMediaSeries)
 	read := func(tab string) *contracts.Panel {
 		t.Helper()
 		source, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
-			PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Tab: tab},
+			SessionID: "sess-lead", Tab: tab,
 		})
 		if err != nil {
 			t.Fatal(err)

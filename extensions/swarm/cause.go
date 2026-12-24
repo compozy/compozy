@@ -49,7 +49,7 @@ func memberStopCause(f stopFacts) (*stopCause, string) {
 	stopped := f.activity == activityStopped
 	switch {
 	case f.activity != activityStopped && f.activity != activityFailed && f.activity != activityStandingBy &&
-		f.activity != "idle":
+		f.activity != activityIdle:
 		return nil, ""
 	case f.activity != activityFailed && f.operatorStopped, stopped && f.stoppedBy == roleOperator:
 		return &stopCause{Code: causeStoppedByYou}, details

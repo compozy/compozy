@@ -194,7 +194,7 @@ func retireNextHint(wt retirementWorktree, worktreeID string) string {
 				"Land or preserve those commits first. %s Then remove it with %s.",
 			location, noRetry, removeCmd,
 		)
-	case "worktree_session_active", "worktree_session_bound":
+	case worktreeActive, worktreeBound:
 		return fmt.Sprintf(
 			"Swarm kept %s (%s) because another session still uses it. "+
 				"Keep the working copy until that session finishes and unbinds or archives. "+

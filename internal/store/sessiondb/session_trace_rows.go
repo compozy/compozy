@@ -125,7 +125,7 @@ FROM (
 WHERE COALESCE(parent, '') = ''
 ORDER BY sequence`
 
-const traceTurnTokens = `SELECT turn_id, total_tokens FROM token_usage
+const traceTurnTotals = `SELECT turn_id, total_tokens FROM token_usage
 WHERE turn_id IN (SELECT value FROM json_each(?)) AND total_tokens IS NOT NULL`
 
 // traceKey identifies one call by the turn that announced it. A turn without a call has no call ID.
@@ -324,7 +324,7 @@ func (r *traceReader) turnFacts(
 		return nil, err
 	}
 	stored := make(map[string]*int64, len(turns))
-	err = r.eachTurn(ctx, "trace turn tokens", traceTurnTokens, turns, func(rows *sql.Rows) error {
+	err = r.eachTurn(ctx, "trace turn tokens", traceTurnTotals, turns, func(rows *sql.Rows) error {
 		var turn string
 		var total int64
 		if err := rows.Scan(&turn, &total); err != nil {
