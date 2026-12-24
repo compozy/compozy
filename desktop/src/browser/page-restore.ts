@@ -63,52 +63,81 @@ function restoreScroll(guest: WebContents, position: PagePosition): void {
   });
 }
 
-export interface PageRestore {
-  /** Settles when the page has a document. */
-  ready: Promise<void>;
-  /** A new address takes the place of the saved entry, so its end must not change the page. */
-  replace: () => void;
-}
-
 /**
  * Gives an empty page its saved history and loads the current entry with GET. The page then has a
  * document: the entry, the error page of Chromium, or a blank page after an entry without a
  * document, such as a download.
  */
-export function restorePage(guest: WebContents, position: PagePosition): PageRestore {
-  let replaced = false;
-  const load = async () => {
+export class PageRestore {
+  /** Set until the page has a document. */
+  ready: Promise<void> | undefined;
+  readonly #guest: WebContents;
+  /** The step that makes or ends the navigation of Chromium to the saved entry. */
+  #step: "restore" | "reload" | undefined;
+
+  constructor(guest: WebContents) {
+    this.#guest = guest;
+  }
+
+  start(position: PagePosition): void {
+    const ready = this.#load(position).finally(() => {
+      this.ready = undefined;
+    });
+    this.ready = ready;
+  }
+
+  /**
+   * Tells if an event of the main session belongs to the navigation that the reload replaces. The
+   * daemon must see one navigation: the end of its request would remove **Stop** from the toolbar.
+   */
+  hides(method: string): boolean {
+    if (this.#step === "restore") return method.startsWith("Network.");
+    return this.#step === "reload" && method === "Network.loadingFailed";
+  }
+
+  async #load(position: PagePosition): Promise<void> {
+    const guest = this.#guest;
     const loaded = Promise.withResolvers<boolean>();
     const navigated = () => loaded.resolve(true);
     const failed = (_event: unknown, _code: number, _text: string, _url: string, main: boolean) => {
       if (main) loaded.resolve(true);
     };
     // Chromium reports this only after the last navigation, not when one replaces another.
-    const stopped = () => {
-      if (replaced) loaded.resolve(false);
-    };
+    const ended = () => loaded.resolve(false);
     restoreScroll(guest, position);
     guest.on("did-navigate", navigated);
     guest.on("did-fail-provisional-load", failed);
-    guest.on("did-stop-loading", stopped);
+    guest.on("did-stop-loading", ended);
+    guest.on("destroyed", ended);
     try {
-      // A page state would restore form data, so Chromium gets the address and the title only.
-      const entries = position.entries.map(({ url, title }) => ({ url, title }));
-      guest.navigationHistory.restore({ entries, index: position.index }).then(navigated, () => {
-        if (!replaced) loaded.resolve(false);
+      this.#navigate(position).then(navigated, error => {
+        // Another navigation took the place of this one, and its end decides.
+        if (error?.code !== "ERR_ABORTED") ended();
       });
       if (await loaded.promise) return;
     } finally {
       guest.off("did-navigate", navigated);
       guest.off("did-fail-provisional-load", failed);
-      guest.off("did-stop-loading", stopped);
+      guest.off("did-stop-loading", ended);
+      guest.off("destroyed", ended);
     }
     if (!guest.isDestroyed()) await guest.loadURL("about:blank").catch(() => undefined);
-  };
-  return {
-    ready: load(),
-    replace: () => {
-      replaced = true;
-    },
-  };
+  }
+
+  #navigate({ entries: saved, index }: PagePosition): Promise<void> {
+    const guest = this.#guest;
+    // A page state would restore form data, so Chromium gets the address and the title only.
+    const entries = saved.map(({ url, title }) => ({ url, title }));
+    try {
+      this.#step = "restore";
+      const restored = guest.navigationHistory.restore({ entries, index });
+      // Chromium loads a restored entry and its files from the cache, also when they are old. A
+      // reload in the same tick replaces that load before its request, and asks the server.
+      this.#step = "reload";
+      if (/^https?:/iu.test(entries[index]?.url ?? "")) guest.reload();
+      return restored;
+    } finally {
+      this.#step = undefined;
+    }
+  }
 }

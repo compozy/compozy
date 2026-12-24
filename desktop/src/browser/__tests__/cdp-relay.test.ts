@@ -1169,6 +1169,8 @@ describe("a page with a saved position", () => {
     index: 1,
     scroll_y: 800,
   };
+  // Electron reports this for a navigation that another one replaces.
+  const replaced = Object.assign(new Error("ERR_ABORTED"), { code: "ERR_ABORTED" });
 
   async function empty() {
     const load = Promise.withResolvers<void>();
@@ -1237,6 +1239,39 @@ describe("a page with a saved position", () => {
     expect(f.guest.loadURL).not.toHaveBeenCalled();
   });
 
+  it("asks the server for the saved entry, and shows the daemon one navigation", async () => {
+    const f = await empty();
+    const message = (method: string, requestId: string) =>
+      f.guest.debugger.emit("message", {}, method, { requestId }, "");
+    f.guest.navigationHistory.restore.mockImplementationOnce(() => {
+      message("Network.requestWillBeSent", "cached");
+      return f.load.promise;
+    });
+    f.guest.reload.mockImplementationOnce(() => {
+      message("Network.loadingFailed", "cached");
+      message("Network.requestWillBeSent", "validated");
+    });
+    f.restore();
+    expect(f.guest.reload).toHaveBeenCalledOnce();
+    f.call("DOM.getDocument");
+    f.load.reject(replaced);
+    await expect(f.load.promise).rejects.toThrow("ERR_ABORTED");
+    message("Network.loadingFailed", "validated");
+    for (const method of ["Network.requestWillBeSent", "Network.loadingFailed"])
+      expect(await f.next()).toMatchObject({ method, params: { requestId: "validated" } });
+    expect(f.frames).toEqual([]);
+    f.guest.emit("did-navigate");
+    expect(await f.next()).toEqual(reply("DOM.getDocument"));
+    expect(f.guest.loadURL).not.toHaveBeenCalled();
+  });
+
+  it("does not reload a saved entry that no server sent", async () => {
+    const f = await empty();
+    f.restore({ entries: [{ url: "about:blank", title: "" }], index: 0 });
+    expect(f.guest.navigationHistory.restore).toHaveBeenCalledOnce();
+    expect(f.guest.reload).not.toHaveBeenCalled();
+  });
+
   it("restores the scroll position of the saved entry once", async () => {
     const f = await restored();
     const { executeJavaScript } = f.guest.mainFrame;
@@ -1255,7 +1290,8 @@ describe("a page with a saved position", () => {
     f.call("Page.stopLoading");
     expect(await f.next()).toEqual(reply("Page.stopLoading"));
     expect(f.frames).toEqual([]);
-    f.load.reject(new Error("ERR_ABORTED"));
+    f.load.reject(replaced);
+    f.guest.emit("did-stop-loading");
     expect(await f.next()).toEqual(reply("DOM.getDocument"));
   });
 
@@ -1285,7 +1321,7 @@ describe("a page with a saved position", () => {
       expected_epoch: 1,
     });
     expect(await f.next()).toEqual(reply(method, result));
-    f.load.reject(new Error("ERR_ABORTED"));
+    f.load.reject(replaced);
     await expect(f.load.promise).rejects.toThrow("ERR_ABORTED");
     expect(f.guest.loadURL).not.toHaveBeenCalled();
     expect(f.frames).toEqual([]);
@@ -1315,7 +1351,17 @@ describe("a page with a saved position", () => {
 
   it("opens a blank page for an entry without a document", async () => {
     const f = await restored();
-    f.load.reject(new Error("ERR_ABORTED"));
+    f.load.reject(replaced);
+    await expect(f.load.promise).rejects.toThrow("ERR_ABORTED");
+    expect(f.guest.loadURL).not.toHaveBeenCalled();
+    f.guest.emit("did-stop-loading");
+    expect(await f.next()).toEqual(reply("DOM.getDocument"));
+    expect(f.guest.loadURL).toHaveBeenCalledExactlyOnceWith("about:blank");
+  });
+
+  it("opens a blank page when Electron refuses the saved history", async () => {
+    const f = await restored();
+    f.load.reject(new Error("Failed to restore navigation history"));
     expect(await f.next()).toEqual(reply("DOM.getDocument"));
     expect(f.guest.loadURL).toHaveBeenCalledExactlyOnceWith("about:blank");
   });
