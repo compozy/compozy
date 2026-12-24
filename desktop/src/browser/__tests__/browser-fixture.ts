@@ -12,6 +12,8 @@ export const grant = {
   partition: "incognito-0123456789abcdef",
   attach_nonce: "a".repeat(48),
 };
+export const userAgent =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) CompozyOS/0.9.0 Chrome/148.0.7778.97 Electron/45.6.2 Safari/537.36";
 export const policy = {
   type: "nav_guard_policy",
   policy_version: 1,
@@ -48,6 +50,8 @@ type Intercept = (details: Request, reply: (decision: { cancel: boolean }) => vo
 
 export function electronFixture() {
   const partition = Object.assign(new EventEmitter(), {
+    getUserAgent: vi.fn(() => userAgent),
+    setUserAgent: vi.fn(),
     setDevicePermissionHandler: vi.fn<(handler: () => boolean) => void>(),
     setPermissionCheckHandler: vi.fn<(handler: Check) => void>(),
     setPermissionRequestHandler: vi.fn<(handler: Ask) => void>(),

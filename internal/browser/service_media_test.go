@@ -2,11 +2,13 @@ package browser
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/jpeg"
 	"io"
 	"net"
 	"os"
@@ -86,7 +88,99 @@ func requireBlockedPopups(t *testing.T, window *wire.FrameWindow, opener string,
 	}
 }
 
+type densityPage struct{ servicePage }
+
+func (*densityPage) RenderDensity() int { return 2 }
+
 func TestBrowserMediaEvents(t *testing.T) {
+	t.Run("Should reduce only the viewer without credit at each rate", func(t *testing.T) {
+		t.Parallel()
+		for _, fps := range []int{5, 30} {
+			fast, slow := wire.NewFrameWindow(nil), wire.NewFrameWindow(nil)
+			slow.ResetCapture(60)
+			now := time.Now()
+			data := testStreamJPEG(t)
+			for i := range 6 {
+				requireOK(t, slow.Offer(append(bytes.Clone(data), byte(i)), false, now))
+				_, err := slow.Next(now)
+				requireOK(t, err)
+			}
+			slow.DiscardFrames()
+			for _, w := range []*wire.FrameWindow{fast, slow} {
+				w.Picture(now)
+				at := now.Add(max(160*time.Millisecond, time.Second/time.Duration(fps)))
+				w.TakePicture(at)
+				w.CastAck(at)
+				for range 6 {
+					w.Ack(at)
+				}
+				requireOK(t, w.Offer(data, true, at))
+				out, err := w.Next(at)
+				requireOK(t, err)
+				cfg, err := jpeg.DecodeConfig(bytes.NewReader(out[len(out)-1].Data))
+				requireOK(t, err)
+				if w == slow && cfg.Width != 4 || w == fast && cfg.Width != 8 {
+					t.Fatalf("Unexpected width %d at %d fps", cfg.Width, fps)
+				}
+			}
+		}
+	})
+	t.Run("Should use launch density before and after the first viewer", func(t *testing.T) {
+		t.Parallel()
+		p := &densityPage{}
+		s := testInputStream(t, AttachOperate, p)
+		s.tab.info.Viewport = Viewport{Mode: viewportFill, Width: 1440, Height: 860}
+		s.SetCaptureLimits(0, DefaultStreamQuality, 30)
+		if s.tab.displayScale(s.tab.info.Viewport, 1) != 2 {
+			t.Fatal("The page started at the wrong density.")
+		}
+		s.viewer.display = displayRequest{CSSWidth: 1440, CSSHeight: 860, DPR: 2}
+		s.tab.hub.viewers[s.viewer] = struct{}{}
+		if s.tab.displayScale(s.tab.info.Viewport, 1) != 2 || s.castOptions().MaxWidth != 2880 ||
+			len(p.recordedMethods()) != 0 {
+			t.Fatal("The viewer changed page metrics.")
+		}
+	})
+	t.Run("Should share the highest quality without a restart on a quality decrease", func(t *testing.T) {
+		t.Parallel()
+		for _, first := range []int{60, 85} {
+			a, b := &Stream{}, &Stream{}
+			c := tabCast{subscribers: map[*Stream]headless.ScreencastOptions{a: {MaxWidth: 1440, Quality: first}}}
+			c.options = c.target()
+			c.cancel = func() {}
+			c.subscribers[b] = headless.ScreencastOptions{MaxWidth: 1440, Quality: 145 - first}
+			if c.target().Quality != 85 || c.needsStart(c.target()) != (first == 60) {
+				t.Fatal("Wrong cast quality.")
+			}
+			c.options = c.target()
+			delete(c.subscribers, b)
+			if c.needsStart(c.target()) {
+				t.Fatal("Lower quality restarted the cast.")
+			}
+		}
+	})
+	t.Run("Should report the last five seconds of sent pictures", func(t *testing.T) {
+		t.Parallel()
+		v := &Viewer{}
+		s := &Stream{viewer: v, window: wire.NewFrameWindow(nil)}
+		v.stream = s
+		h := &StreamHub{viewers: map[*Viewer]struct{}{v: {}}}
+		now := time.Now()
+		data := testStreamJPEG(t)
+		s.metrics.cssWidth = 4
+		for i := range 150 {
+			s.RecordSent(data, now.Add(-time.Duration(i)*time.Second/30))
+		}
+		s.metrics.dropped.Add(3)
+		got := h.stats(now)
+		if got == nil || got.FPS != 30 || got.FramesDropped != 3 || got.Density != 2 || got.Viewers != 1 {
+			t.Fatalf("stats = %+v", got)
+		}
+		s.window.Pause(true)
+		if h.stats(now) != nil {
+			t.Fatal("A paused viewer contributed metrics.")
+		}
+	})
 	t.Parallel()
 	t.Run("Should bind a context action to one visible viewer and the current page", func(t *testing.T) {
 		t.Parallel()

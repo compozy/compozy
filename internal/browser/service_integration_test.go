@@ -26,6 +26,7 @@ import (
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/wire"
+	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
@@ -35,6 +36,10 @@ func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 }
 
 func chromiumServiceWithSiteIsolation(t *testing.T, sitePerProcess bool) (*Manager, Actor, *workspacedb.DB) {
+	t.Helper()
+	return chromiumServiceAtDensity(t, sitePerProcess, 0)
+}
+func chromiumServiceAtDensity(t *testing.T, sitePerProcess bool, density int) (*Manager, Actor, *workspacedb.DB) {
 	t.Helper()
 	ctx := t.Context()
 	actor := Actor{
@@ -61,7 +66,7 @@ func chromiumServiceWithSiteIsolation(t *testing.T, sitePerProcess bool) (*Manag
 		Installer:      installer,
 		ProfileRoot:    t.TempDir(),
 		DisableSandbox: os.Getenv("GITHUB_ACTIONS") == "true",
-		SitePerProcess: sitePerProcess,
+		SitePerProcess: sitePerProcess, RenderDensity: density,
 	})
 	m := NewService(
 		&ServiceConfig{
@@ -84,6 +89,36 @@ func chromiumServiceWithSiteIsolation(t *testing.T, sitePerProcess bool) (*Manag
 }
 
 func TestBrowserPersistence(t *testing.T) {
+	t.Run("Should preserve a live document after a 204 and report a refused connection", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx := t.Context()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/empty" {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			fmt.Fprint(w, "<title>Original</title>")
+		}))
+		defer site.Close()
+		v, err := m.Open(ctx, a, OpenRequest{URL: site.URL + "/original"})
+		requireOK(t, err)
+		result, err := m.Navigate(ctx, a, v.TabID, NavigateRequest{URL: site.URL + "/empty"})
+		requireOK(t, err)
+		got, err := m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		if result.LoadError != "" || got.LoadError != nil || got.URL != v.URL {
+			t.Fatalf("204 replaced the page: %+v", got)
+		}
+		site.Close()
+		_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{URL: site.URL + "/refused"})
+		requireOK(t, err)
+		got, err = m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		if got.LoadError == nil || got.LoadError.Code != "net::ERR_CONNECTION_REFUSED" {
+			t.Fatalf("Refusal = %+v", got)
+		}
+	})
 	t.Run("Should retain the position of a page and its children across a Manager restart", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -445,6 +480,9 @@ func TestBrowserPersistence(t *testing.T) {
 			return got.CanGoBack && !got.CanGoForward && !got.Loading && got.URL == site.URL+"/last" &&
 				got.Title == "Final" && row.Title == got.Title && row.LastURL == got.URL, err
 		}))
+		tab.mu.Lock()
+		generation := tab.nav.document
+		tab.mu.Unlock()
 		_, err = m.Navigate(ctx, actor, tab.id, NavigateRequest{Direction: "back"})
 		requireOK(t, err)
 		requireOK(t, tab.until(ctx, func() (bool, error) { return tab.snapshot().CanGoForward, nil }))
@@ -454,6 +492,12 @@ func TestBrowserPersistence(t *testing.T) {
 			row, err := db.GetBrowserTab(ctx, actor.ProfileID, tab.id)
 			return row.LastURL == site.URL+"/last" && !tab.snapshot().CanGoForward, err
 		}))
+		tab.mu.Lock()
+		after := tab.nav.document
+		tab.mu.Unlock()
+		if after != generation {
+			t.Fatalf("History changed the document from %d to %d", generation, after)
+		}
 		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
 		requireOK(t, m.RestoreWorkspace(ctx, actor, map[string]bool{tab.id: true}, nil))
 		restored, err := m.Get(ctx, actor, tab.id)
@@ -690,6 +734,116 @@ func TestBrowserMenuSelection(t *testing.T) {
 }
 
 func TestBrowserInteractions(t *testing.T) {
+	t.Run(
+		"Should report exceptions and blocked CORS once and keep a missing image in network logs",
+		func(t *testing.T) {
+			t.Parallel()
+			m, a, _ := chromiumService(t)
+			remote := httptest.NewServer(
+				http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "ok") }),
+			)
+			defer remote.Close()
+			site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/" {
+					http.NotFound(w, r)
+					return
+				}
+				fmt.Fprint(w, "<title>Evidence</title>")
+			}))
+			defer site.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+			requireOK(t, err)
+			events, stop, err := m.SubscribeBrowser(
+				ctx,
+				monitor.Spec{
+					SessionID:    a.ID,
+					WorkspaceID:  a.WorkspaceID,
+					ProfileID:    a.ProfileID,
+					BrowserTabID: tab.TabID,
+					Until:        monitor.UntilConsoleError,
+				},
+			)
+			requireOK(t, err)
+			defer stop()
+			_, err = m.Evaluate(
+				ctx,
+				a,
+				tab.TabID,
+				EvaluateRequest{Expression: `setTimeout(()=>{throw Error("timer")},0)`},
+			)
+			requireOK(t, err)
+			select {
+			case event := <-events:
+				if event.Condition != monitor.UntilConsoleError {
+					t.Fatal(event)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			stop()
+			_, err = m.Evaluate(
+				ctx,
+				a,
+				tab.TabID,
+				EvaluateRequest{
+					Expression: fmt.Sprintf(
+						`void (Promise.reject(Error("rejected")),fetch(%q).catch(()=>{}),new Image().src="/missing")`,
+						remote.URL,
+					),
+				},
+			)
+			requireOK(t, err)
+			live, err := m.lookup(ctx, a, tab.TabID)
+			requireOK(t, err)
+			requireOK(t, live.until(ctx, func() (bool, error) {
+				logs, err := m.Logs(ctx, a, tab.TabID, LogsRequest{})
+				if err != nil {
+					return false, err
+				}
+				counts := map[string]int{}
+				for _, e := range logs.Entries {
+					if e.Level == eventError {
+						counts[e.Source]++
+					}
+					if e.Kind == logNetwork && e.Status == 404 && strings.HasSuffix(e.URL, "/missing") {
+						counts["missing"]++
+					}
+				}
+				return counts["exception"] == 1 && counts["rejection"] == 1 && counts["security"] == 1 &&
+					counts["missing"] == 1 &&
+					len(counts) == 4, nil
+			}))
+		},
+	)
+	t.Run("Should return an actionable dialog reference only for a covered target", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(
+				w,
+				`<button id="buy">Buy</button><div role="dialog" aria-label="Preferences" style="position:fixed;inset:0;background:white" onclick="this.remove()">Settings</div>`,
+			)
+		}))
+		defer site.Close()
+		ctx := t.Context()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: actionClick, Selector: "#buy"})
+		e, ok := errors.AsType[*Error](err)
+		if !ok || e.Code != ErrorCodeStaleRef || e.Cause != "target_covered" || e.Cover == nil ||
+			e.Cover.Role != "dialog" ||
+			e.Cover.Name != "Preferences" {
+			t.Fatal(err)
+		}
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: actionClick, Ref: e.Cover.Ref})
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, tab.TabID, ActRequest{Action: actionClick, Selector: "[role=dialog]"})
+		if stale, ok := errors.AsType[*Error](err); !ok || stale.Code != ErrorCodeStaleRef || stale.Cover != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("Should open one background tab next to the source of each modified link click", func(t *testing.T) {
 		t.Parallel()
 		m, owner, _ := chromiumService(t)
@@ -1658,4 +1812,73 @@ func requireResolvedHomes(t *testing.T, m *Manager, s SessionScope) {
 	if len(unresolved) != 0 {
 		t.Fatal(unresolved)
 	}
+}
+
+func TestPagePositionChromium(t *testing.T) {
+	t.Parallel()
+	t.Run("Should restore scroll and navigate both saved ranges without a form submission", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+		defer cancel()
+		var posts atomic.Int32
+		var short atomic.Bool
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				posts.Add(1)
+			}
+			if !short.Load() {
+				fmt.Fprint(w, "<style>body{height:3000px}</style>")
+			}
+			fmt.Fprint(w, `<form method="post" action="/three"><button>Submit</button></form>`)
+		}))
+		defer site.Close()
+		v, err := m.Open(ctx, a, OpenRequest{URL: site.URL + "/one"})
+		requireOK(t, err)
+		_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{URL: site.URL + "/two"})
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, v.TabID, ActRequest{Action: actionClick, Selector: "button"})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, a, v.TabID)
+		requireOK(t, err)
+		requireOK(t, tab.until(ctx, func() (bool, error) { got := tab.snapshot(); return got.URL == site.URL+"/three" && !got.Loading, nil }))
+		var y int
+		requireOK(t, tab.read(ctx, "(scrollTo(0,800),scrollY)", &y))
+		_, err = m.SetControl(ctx, a, v.TabID, ControlRelease)
+		requireOK(t, err)
+		requireOK(t, m.Sleep(ctx, a, v.TabID))
+		requireSleepingPage(t, m, a, v.TabID)
+		_, err = m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		tab, err = m.lookup(ctx, a, v.TabID)
+		requireOK(t, err)
+		requireOK(t, tab.read(ctx, "scrollY", &y))
+		if y < 795 || y > 805 || posts.Load() != 1 {
+			t.Fatalf("Scroll=%d, submissions=%d", y, posts.Load())
+		}
+		for i, path := range []string{"/two", "/one", "/two", "/three"} {
+			direction := "back"
+			if i >= 2 {
+				direction = directionForward
+			}
+			got, err := m.Navigate(ctx, a, v.TabID, NavigateRequest{Direction: direction})
+			requireOK(t, err)
+			if got.URL != site.URL+path || posts.Load() != 1 {
+				t.Fatalf("History step %d = %+v", i, got)
+			}
+		}
+		requireOK(t, tab.read(ctx, "(scrollTo(0,800),scrollY)", &y))
+		_, err = m.SetControl(ctx, a, v.TabID, ControlRelease)
+		requireOK(t, err)
+		requireOK(t, m.Sleep(ctx, a, v.TabID))
+		short.Store(true)
+		_, err = m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		tab, err = m.lookup(ctx, a, v.TabID)
+		requireOK(t, err)
+		requireOK(t, tab.read(ctx, "scrollY", &y))
+		if y != 0 {
+			t.Fatalf("Short page scroll = %d", y)
+		}
+	})
 }

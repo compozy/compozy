@@ -1466,7 +1466,7 @@ function QueriedPage() {
   ) : null;
 }
 /** A free page on a live stream, with the tab query that the window reads. */
-async function showFreePage() {
+async function showFreePage(features = ["display", "resize_keys"]) {
   const free = browserTabFixture({
     ...tab,
     control: { ...tab.control, owner: "unclaimed", epoch: 1 },
@@ -1517,7 +1517,6 @@ async function showFreePage() {
   Object.defineProperty(canvas, "setPointerCapture", { value: vi.fn() });
   act(() => {
     socket.onopen?.();
-    const features = ["display", "resize_keys"];
     socket.onmessage?.({
       data: JSON.stringify({ type: "control", ...free.control, driving: false, features }),
     });
@@ -1588,6 +1587,60 @@ it("keeps the keyboard on the page during a size change, until the page changes"
   await receive({ type: "navigation" });
   type("b");
   expect(input()).toEqual(sent);
+});
+it("keeps a drag and a held key for a new title, and ends them for a new document (UT-025)", async () => {
+  const { free, get, canvas, receive, control, input } = await showFreePage([
+    "display",
+    "resize_keys",
+    "client_features",
+  ]);
+  const operator = { owner: "human:operator", epoch: 2 };
+  pressPage(canvas);
+  await control({ ...operator, driving: true });
+  fireEvent.keyDown(screen.getByLabelText("Browser keyboard input"), {
+    key: "Shift",
+    code: "ShiftLeft",
+  });
+  get.mockResolvedValue({
+    ...free,
+    title: "Shop (1)",
+    loading: true,
+    control: { ...free.control, ...operator },
+    viewer: { can_close: true, can_drive: true, driving: true },
+  });
+  await receive({ type: "page_info" });
+  expect(get).toHaveBeenCalledOnce();
+  fireEvent.pointerMove(canvas, { buttons: 1, clientX: 60, pointerId: 1 });
+  await waitFor(() => expect(input()).toEqual(["mousePressed", "rawKeyDown", "mouseMoved"]));
+  await receive({ type: "navigation" });
+  expect(input().slice(3)).toEqual(["mouseReleased", "keyUp"]);
+  expect(canvas).toHaveAttribute("tabindex", "-1");
+});
+it("scales the last picture with the pane and scrolls it until the new picture (UT-016)", async () => {
+  const { canvas, socket, receive } = await showFreePage([
+    "display",
+    "resize_keys",
+    "client_features",
+  ]);
+  expect(canvas).toHaveStyle({ width: "800px", height: "600px" });
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(
+    new DOMRect(0, 0, 400, 400)
+  );
+  fireEvent(window, new Event("resize"));
+  // The picture follows the pane at once and keeps its shape. The page gets the last size later.
+  expect(canvas).toHaveStyle({ width: "400px", height: "300px" });
+  expect(socket.sent).not.toContainEqual(expect.objectContaining({ css_height: 400 }));
+  const viewport = { mode: "fill", width: 400, height: 400 };
+  await receive({ type: "viewport", viewport, revision: 2 });
+  expect(canvas).toHaveStyle({ width: "400px", height: "300px" });
+  pressPage(canvas);
+  fireEvent.pointerMove(canvas, { clientX: 40, clientY: 40 });
+  fireEvent.wheel(canvas, { clientX: 40, clientY: 40, deltaY: 10 });
+  const pointer = () =>
+    socket.sent.flatMap(({ type, action }) =>
+      type === "mouse" || type === "wheel" ? [action ?? type] : []
+    );
+  await waitFor(() => expect(pointer()).toEqual(["mouseMoved", "wheel"]));
 });
 it("keeps a page dialog answerable without a picture and finds one that opened during a reconnect", async () => {
   const { free, get, canvas, sockets } = await showFreePage();

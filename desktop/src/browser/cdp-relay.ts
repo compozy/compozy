@@ -211,6 +211,11 @@ export class CdpRelay {
     await guest.driver.setDisplay(fill, zoom);
   }
 
+  keepPageZoom(): void {
+    for (const { contents, driver } of this.#guests.values())
+      if (!contents.isDestroyed()) driver.keepZoom();
+  }
+
   permits(grant: AttachGrant): boolean {
     return (
       !this.#closed &&
@@ -289,6 +294,7 @@ export class CdpRelay {
           dependent: effects.dependent,
           dependents: effects.dependents,
           pressed: effects.pressed,
+          operatorActed: () => effects.gestures.operatorActed,
           prompt: async message => {
             if (window.isDestroyed() || !window.isVisible()) return false;
             const answer = await dialog.showMessageBox(window, {

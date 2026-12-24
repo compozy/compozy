@@ -130,6 +130,41 @@ func compareBrowserTabs(a, b *browser.TabSnapshot) int {
 
 func browserOperationOutput(cmd *cobra.Command, op string, raw json.RawMessage) error {
 	switch op {
+	case "get":
+		return writeCommandOutput(cmd, outputBundle{jsonValue: raw, human: func() (string, error) {
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				return "", err
+			}
+			var stream *browser.StreamStats
+			if b := fields["stream"]; b != nil {
+				if err := json.Unmarshal(b, &stream); err != nil {
+					return "", err
+				}
+				delete(fields, "stream")
+			}
+			data, err := json.MarshalIndent(fields, "", "  ")
+			if err != nil || stream == nil {
+				return string(data), err
+			}
+			density, fps := fmt.Sprintf("%.3g", stream.Density), fmt.Sprintf("%.1f", stream.FPS)
+			if usePortuguese() {
+				density = strings.ReplaceAll(density, ".", ",")
+				fps = strings.ReplaceAll(fps, ".", ",")
+			}
+			return string(
+				data,
+			) + "\n" + fmt.Sprintf(
+				humanLabel("Stream   density %s · %d×%d · %s of %d fps · %d dropped · input p95 %d ms"),
+				density,
+				stream.Width,
+				stream.Height,
+				fps,
+				stream.MaxFPS,
+				stream.FramesDropped,
+				stream.InputP95MS,
+			), nil
+		}})
 	case browserReopenOp:
 		return writeCommandOutput(cmd, outputBundle{jsonValue: raw, human: func() (string, error) {
 			var tab browser.TabSnapshot

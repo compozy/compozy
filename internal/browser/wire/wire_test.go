@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/jpeg"
+	"log/slog"
 	"testing"
 	"time"
 )
@@ -18,7 +19,82 @@ func sampleJPEG(t *testing.T, width int) []byte {
 }
 
 func TestFrameWindow(t *testing.T) {
+	t.Run("Should fit an oversized JPEG in the transport window", func(t *testing.T) {
+		t.Parallel()
+		large := append(sampleJPEG(t, 64), make([]byte, spec.Limits.MaxBuffered)...)
+		data, err := FitJPEG(large, 64, 12, 85, false)
+		if err != nil || len(data) > spec.Limits.MaxBuffered {
+			t.Fatalf("Oversized frame: %d, %v", len(data), err)
+		}
+		if cfg, err := jpeg.DecodeConfig(bytes.NewReader(data)); err != nil || cfg.Width != 64 {
+			t.Fatalf("Invalid frame %v, %v", cfg, err)
+		}
+	})
+	t.Run("Should reduce quality only after a continuous wait for credit", func(t *testing.T) {
+		t.Parallel()
+		now := time.Now()
+		w := NewFrameWindow(nil)
+		w.sent = make([]transmission, 6)
+		for i := range w.sent {
+			w.sent[i].sent = now
+		}
+		w.Picture(now)
+		w.Picture(now.Add(100 * time.Millisecond))
+		if w.Backlogged(now.Add(149*time.Millisecond)) || !w.Backlogged(now.Add(150*time.Millisecond)) ||
+			!w.Backlogged(now.Add(270*time.Millisecond)) {
+			t.Fatal("Incorrect credit deadline.")
+		}
+		w.TakePicture(now.Add(270 * time.Millisecond))
+		if !w.Backlogged(now.Add(time.Second)) {
+			t.Fatal("A held ACK started the still clock.")
+		}
+		w.CastAck(now.Add(time.Second))
+		if w.Backlogged(now.Add(1200 * time.Millisecond)) {
+			t.Fatal("The still was not sharp.")
+		}
+		w.sent = nil
+		w.link.late = now
+		for i := range 11 {
+			at := now.Add(time.Duration(i) * 500 * time.Millisecond)
+			w.Picture(at)
+			w.TakePicture(at)
+			w.CastAck(at)
+		}
+		if w.Backlogged(now.Add(5 * time.Second)) {
+			t.Fatal("A blinking caret reduced quality.")
+		}
+	})
 	t.Parallel()
+	t.Run("Should send page changes per viewer and warn once for an older client", func(t *testing.T) {
+		t.Parallel()
+		var logs bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&logs, nil))
+		for _, enabled := range []bool{false, true} {
+			w := NewFrameWindow(nil)
+			w.SetPageInfo(enabled)
+			version := w.CaptureVersion()
+			want := `{"type":"navigation"}`
+			if enabled {
+				want = `{"type":"page_info"}`
+			}
+			for range 2 {
+				if err := w.PageNotice("tab", logger); err != nil {
+					t.Fatal(err)
+				}
+				out, err := w.Next(time.Now())
+				if err != nil || len(out) != 1 || string(out[0].Data) != want {
+					t.Fatalf("Page change = %+v, %v", out, err)
+				}
+			}
+			if (version == w.CaptureVersion()) != enabled {
+				t.Fatal("Unexpected page invalidation.")
+			}
+		}
+		if bytes.Count(logs.Bytes(), []byte("browser.stream.legacy_client")) != 1 ||
+			!bytes.Contains(logs.Bytes(), []byte("display.features: page_info")) {
+			t.Fatal(logs.String())
+		}
+	})
 	t.Run("Should pair metadata with the latest raster and discard stale or hidden frames", func(t *testing.T) {
 		t.Parallel()
 		w := NewFrameWindow(nil)
@@ -155,6 +231,8 @@ func TestFrameWindow(t *testing.T) {
 		w := NewFrameWindow(func() { t.Error("socket closed") })
 		now := time.Unix(10, 0)
 		data := sampleJPEG(t, 24)
+		w.link.late = now
+		w.CastAck(now)
 		if err := w.Offer(sampleJPEG(t, 12), false, now); err != nil {
 			t.Fatal(err)
 		}
@@ -217,6 +295,8 @@ func TestFrameWindow(t *testing.T) {
 		w.Ack(now)
 		offer(first, 50*time.Millisecond)
 		expect(50*time.Millisecond, 0)
+		w.link.late = now
+		w.CastAck(now.Add(100 * time.Millisecond))
 		offer(changed, 100*time.Millisecond)
 		expect(100*time.Millisecond, 12)
 		offer(changed, 250*time.Millisecond)

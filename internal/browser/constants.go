@@ -104,7 +104,7 @@ const (
 )
 
 const (
-	DefaultStreamQuality = 80
+	DefaultStreamQuality = 85
 	DefaultStreamFPS     = 12
 )
 

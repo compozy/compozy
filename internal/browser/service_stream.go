@@ -5,9 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -15,8 +13,12 @@ import (
 )
 
 type Stream struct {
+	metrics         streamMetrics
 	ceiling, limits captureLimits
 	lastCapture     time.Time
+	recovery        time.Time
+	lastCast        string
+	needsStill      bool
 	tab             *liveTab
 	viewer          *Viewer
 	window          *wire.FrameWindow
@@ -62,6 +64,8 @@ func (m *Manager) PrepareStream(
 		return nil, err
 	}
 	s := &Stream{tab: t, viewer: viewer, window: window, guard: m.cfg.Guard}
+	viewer.stream = s
+	s.metrics.start = time.Now()
 	s.SetCaptureLimits(0, DefaultStreamQuality, DefaultStreamFPS)
 	return &PendingStream{stream: s, previous: previous}, nil
 }
@@ -102,6 +106,7 @@ func (p *PendingStream) Start(ctx context.Context) (*Stream, error) {
 // Automatic releases have no input handler to notify the viewers. Publish
 // the owner before Fill waits for any outstanding screenshot.
 func (t *liveTab) controlTransferred(ctx context.Context, epoch uint64) {
+	t.hub.still.release()
 	if err := t.hub.BroadcastControl(); err != nil {
 		slog.WarnContext(ctx, "Cannot send the browser control change.", fieldTabID, t.id, "error", err)
 	}
@@ -117,6 +122,7 @@ func (s *Stream) Done() <-chan struct{} { return s.tab.media.life.Done() }
 func (s *Stream) Replaced() <-chan struct{} { return s.viewer.replaced }
 
 func (s *Stream) Close(ctx context.Context) error {
+	defer s.logStats(ctx)
 	if s.stopCursor != nil {
 		s.stopCursor()
 	}
@@ -138,6 +144,8 @@ const (
 )
 
 type streamInput struct {
+	received     time.Time
+	Reload       bool
 	inputSession string
 	menu         *menuRequest
 	resizeEpoch  uint64
@@ -182,7 +190,7 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 	if kind == "display" {
 		return s.handleDisplay(ctx, raw)
 	}
-	var msg streamInput
+	msg := streamInput{received: time.Now()}
 	if err := json.Unmarshal(raw, &msg); err != nil {
 		return err
 	}
@@ -210,6 +218,9 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 			msg.Action = inputWheel
 		}
 		return s.passiveAction(ctx, &msg)
+	}
+	if kind == opNavigate {
+		return s.handleNavigation(ctx, raw, msg)
 	}
 	err = s.handleInput(ctx, kind, msg)
 	if kind == actionDialog && errors.Is(err, &Error{Code: ErrorCodeStaleRef}) {
@@ -321,6 +332,10 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 			}
 			t.control.mu.Unlock()
 		}
+		if err := t.hub.still.beforeInput(ctx, kind, msg); err != nil {
+			return err
+		}
+		defer s.metrics.inputSince(msg.received)
 		err := s.dispatchStreamInput(ctx, epoch, kind, method, p, &msg)
 		if errors.Is(err, errInputOpenedDialog) {
 			return nil
@@ -356,7 +371,7 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 		}
 		return err
 	case opNavigate:
-		_, err := t.navigate(ctx, epoch, NavigateRequest{URL: msg.URL}, s.guard)
+		_, err := t.navigate(ctx, epoch, msg.navigation(), s.guard)
 		return err
 	case actionDialog:
 		if msg.DialogID == "" || msg.DocumentGen == 0 {
@@ -414,78 +429,6 @@ func (msg streamInput) virtualKey() int {
 	if msg.WindowsKey > 0 && msg.WindowsKey <= 255 {
 		return msg.WindowsKey
 	}
-	if len(msg.Key) == 1 {
-		return int(strings.ToUpper(msg.Key)[0])
-	}
-	return map[string]int{"Tab": 9, "Enter": 13, "Escape": 27, "Backspace": 8, "Delete": 46,
-		"ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40}[msg.Key]
-}
-
-type cursorPoint struct{ x, y float64 }
-
-// Keep only the latest position while the page is busy or the next lookup is not due.
-func (s *Stream) queueCursor(point cursorPoint) {
-	select {
-	case <-s.cursorMoves:
-	default:
-	}
-	select {
-	case s.cursorMoves <- point:
-	default:
-	}
-}
-
-// A dialog can block Runtime.evaluate. The socket reader must remain free to answer it.
-func (s *Stream) startCursor(ctx context.Context) {
-	ctx, cancel := context.WithCancel(ctx)
-	s.cursorMoves = make(chan cursorPoint, 1)
-	done := make(chan struct{})
-	s.stopCursor = func() {
-		cancel()
-		<-done
-	}
-	go func() {
-		defer close(done)
-		timer := time.NewTimer(0)
-		defer timer.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-timer.C:
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case point := <-s.cursorMoves:
-				timer.Reset(100 * time.Millisecond)
-				s.sendCursor(ctx, point)
-			}
-		}
-	}()
-}
-
-func (s *Stream) sendCursor(ctx context.Context, point cursorPoint) {
-	if ctx.Err() != nil || s.tab.vault.Tainted(s.tab.id) || s.window.Paused() {
-		return
-	}
-	var css string
-	// At an iframe boundary, elementFromPoint returns the frame element.
-	const query = `(()=>{
-  const element=document.elementFromPoint(%f,%f)
-  return element ? getComputedStyle(element).cursor : "default"
-})()`
-	expr := fmt.Sprintf(query, point.x, point.y)
-	work, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
-	defer cancel()
-	if err := s.tab.read(work, expr, &css); err != nil || len(css) > 32 || strings.ContainsAny(css, "(,") {
-		return
-	}
-	if work.Err() != nil || css == s.cursor || s.tab.vault.Tainted(s.tab.id) {
-		return
-	}
-	data, err := json.Marshal(map[string]string{fieldType: "cursor", "css": css})
-	if err == nil && s.window.Control(data) == nil {
-		s.cursor = css
-	}
+	key, _ := lookupKey(msg.Key)
+	return key.virtual
 }

@@ -221,12 +221,14 @@ export type ActResult = {
   epoch: number;
   error_code?: string;
   human_action_required?: boolean;
+  leave?: "continued" | "repeat_action";
   ok: boolean;
   outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
   popup_tab_id?: string;
   tab_id: string;
   title: string;
   url: string;
+  warning?: string;
 };
 
 export type Action = {
@@ -1629,6 +1631,7 @@ export type BrowserError = {
   cause?: string;
   clear_result?: BrowserClearedProfile | null;
   code: string;
+  cover?: TargetCover | null;
   effect_may_have_committed?: boolean | null;
   held_by?: string;
   limit?: number;
@@ -5506,13 +5509,17 @@ export type LocalComputer = {
 };
 
 export type LogEntry = {
+  column?: number;
   duration_ms?: number;
   error_text?: string;
   failed?: boolean;
   kind: string;
   level?: string;
+  line?: number;
   method?: string;
   seq: number;
+  source?: string;
+  stack?: string;
   status?: number;
   text?: string;
   timestamp: string;
@@ -13926,6 +13933,22 @@ export type StopWhenSpec =
       on_eval_error?: "fail" | "exit";
     };
 
+export type StreamStats = {
+  backlogged: boolean;
+  capture_p95_ms: number;
+  density: number;
+  fps: number;
+  frames_dropped: number;
+  frames_sent: number;
+  height: number;
+  input_p95_ms: number;
+  max_fps: number;
+  screenshots: number;
+  send_p95_ms: number;
+  viewers: number;
+  width: number;
+};
+
 export type StuckLoopExecutionPayload = {
   age_ms: number;
   execution_id: string;
@@ -14193,6 +14216,7 @@ export type TabSnapshot = {
     | "runtime_switch";
   scale?: number;
   state?: "ready" | "attaching" | "switching" | "closing" | "dormant" | "closed";
+  stream?: StreamStats | null;
   tab_id: string;
   title: string;
   url: string;
@@ -14208,6 +14232,12 @@ export type TabViewer = {
   can_close: boolean;
   can_drive: boolean;
   driving: boolean;
+};
+
+export type TargetCover = {
+  name: string;
+  ref?: string;
+  role: string;
 };
 
 export type TerminalActivityPayload = {
@@ -43756,7 +43786,7 @@ export type BrowserActErrors = {
    */
   404: BrowserError;
   /**
-   * Conflict. A stale prompt returns browser_stale_ref.
+   * Conflict. A stale prompt returns browser_stale_ref. Operator input can cause browser_operator_typing.
    */
   409: BrowserError;
   /**

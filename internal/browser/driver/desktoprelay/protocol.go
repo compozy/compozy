@@ -15,6 +15,18 @@ const MaxFrameBytes = 64 << 20
 
 // Envelope types used in more than one relay path.
 const (
+	CapabilityInputLease     = "input_lease"
+	CapabilityPageDialogs    = "page_dialogs"
+	CapabilityHTTPAuth       = "http_auth"
+	CapabilityHookWorkspaces = "hook_workspaces"
+
+	InputLeaseRequest  = "input_lease_req"
+	InputLeaseResponse = "input_lease_res"
+	InputLeaseEnd      = "input_lease_end"
+	InputLeaseLost     = "input_lease_lost"
+	HTTPAuthRequest    = "http_auth_req"
+	HTTPAuthResponse   = "http_auth_res"
+
 	envelopeRelease      = "release"
 	envelopeCDPEvent     = "cdp_event"
 	envelopeFenceDrained = "fence_drained"
@@ -37,7 +49,15 @@ type Activity struct {
 }
 
 type Envelope struct {
+	Position *browser.PagePosition `json:"position,omitempty"`
 	*Activity
+	LeaseTimeoutMS  int64                           `json:"timeout_ms,omitempty"`
+	HookWorkspaces  []string                        `json:"hook_workspaces,omitzero"`
+	Realm           string                          `json:"realm,omitempty"`
+	Proxy           bool                            `json:"proxy,omitempty"`
+	Accept          *bool                           `json:"accept,omitempty"`
+	Username        string                          `json:"username,omitempty"`
+	Password        string                          `json:"password,omitempty"`
 	Reason          string                          `json:"reason,omitempty"`
 	Human           bool                            `json:"human,omitempty"`
 	Width           int                             `json:"width,omitempty"`

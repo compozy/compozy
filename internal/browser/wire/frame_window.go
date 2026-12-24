@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"image/jpeg"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -28,6 +29,7 @@ type control struct {
 // the writer waits for an ACK. Control messages never consume frame credit.
 type FrameWindow struct {
 	mu                            sync.Mutex
+	link                          linkState
 	pending                       []byte
 	controls                      []control
 	controlBytes                  int
@@ -42,6 +44,7 @@ type FrameWindow struct {
 	meta                          FrameMeta
 	version                       uint64
 	destroy                       func()
+	pageInfo, warnedLegacy        bool
 }
 
 func NewFrameWindow(destroy func()) *FrameWindow {
@@ -66,6 +69,7 @@ func (w *FrameWindow) DiscardFrames() {
 func (w *FrameWindow) clearFrames() {
 	w.pending, w.crisp, w.last = nil, nil, nil
 	w.version++
+	w.link = linkState{}
 	w.wakeWriter()
 }
 
@@ -118,6 +122,38 @@ func (w *FrameWindow) CheckBuffer(buffered int) error {
 		w.destroy()
 	}
 	return ErrBackpressure
+}
+
+// SetPageInfo applies the capabilities of this viewer only.
+func (w *FrameWindow) SetPageInfo(enabled bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.pageInfo = enabled
+}
+
+// PageNotice preserves navigation for clients from before v0.8.18.
+// Remove the fallback and its warning in v0.8.19.
+func (w *FrameWindow) PageNotice(tabID string, logger *slog.Logger) error {
+	w.mu.Lock()
+	enabled := w.pageInfo
+	warn := !enabled && !w.warnedLegacy
+	w.warnedLegacy = w.warnedLegacy || warn
+	w.mu.Unlock()
+	if enabled {
+		return w.Control([]byte(`{"type":"page_info"}`))
+	}
+	if warn {
+		logger.Warn(
+			"browser.stream.legacy_client",
+			"tab_id",
+			tabID,
+			"missing_feature",
+			"page_info",
+			"replacement",
+			"display.features: page_info",
+		)
+	}
+	return w.Control([]byte(`{"type":"navigation"}`))
 }
 
 func (w *FrameWindow) Control(data []byte) error {
@@ -196,14 +232,14 @@ func (w *FrameWindow) OfferFrame(data []byte, allowMotion bool, now time.Time, m
 	if w.paused || version != w.version || meta == w.meta && bytes.Equal(data, w.last) {
 		return nil
 	}
-	motion := allowMotion && w.last != nil && w.meta == meta
+	motion := allowMotion && w.link.backlogged(now)
 	w.version++
 	w.meta = meta
 	w.last = bytes.Clone(data)
 	w.pending = w.last
 	w.crisp = nil
 	if motion {
-		w.stillAt = now.Add(time.Duration(spec.Limits.StillMS) * time.Millisecond)
+		w.stillAt = w.link.ack.Add(stillDelay())
 		w.crisp = w.pending
 	}
 	return nil
@@ -281,7 +317,7 @@ func (w *FrameWindow) StillAt() (time.Time, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	// An ACK wakes the writer if the deadline expires without credit.
-	return w.stillAt, w.crisp != nil && w.inFlight() < w.limit(time.Now())
+	return w.stillAt, w.crisp != nil && w.link.idle() && w.inFlight() < w.limit(time.Now())
 }
 
 // Next returns pending text messages followed by an optional empty binary
@@ -314,7 +350,7 @@ func (w *FrameWindow) next(now time.Time, frames bool) ([]Message, error) {
 	if !frames || w.paused || w.inFlight() >= w.limit(now) {
 		return out, nil
 	}
-	if w.crisp != nil && !now.Before(w.stillAt) {
+	if w.crisp != nil && w.link.idle() && !now.Before(w.stillAt) {
 		w.pending = w.crisp
 		w.crisp = nil
 	}
@@ -361,7 +397,7 @@ func motionJPEG(data []byte, quality, width int) ([]byte, error) {
 	if err != nil {
 		return nil, ErrInvalidFrame
 	}
-	if width == 0 {
+	if width == 0 || width*4 > cfg.Width*3 {
 		width = max(1, int(float64(cfg.Width)*spec.Limits.Scale))
 	}
 	if width >= cfg.Width {
