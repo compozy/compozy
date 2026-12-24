@@ -17,6 +17,7 @@ import { BrowserWindowApp } from "../browser-window-app";
 import { HeadlessBrowserSurface } from "../headless-browser-surface";
 import { BrowserPagePrompts } from "../browser-page-prompts";
 import { useBrowserRecentlyClosed } from "../../hooks/use-browser-home";
+import { useBrowserWindow } from "../../hooks/use-browser-window";
 import { useBrowserCatalogStream } from "../../hooks/use-browser-catalog-stream";
 import { useDesktopPage } from "../../hooks/use-desktop-page";
 import { promptFixtures, viewportFixtures } from "../../mocks/browser-window-fixtures";
@@ -1817,8 +1818,33 @@ function QueriedPage() {
     />
   ) : null;
 }
+/** The queried page with the annotation editor of its window. */
+function AnnotatedPage() {
+  const { data } = useQuery({ ...browserQueries.tab(app, tab.tab_id), staleTime: Infinity });
+  return data ? <AnnotationEditor current={data} /> : null;
+}
+function AnnotationEditor({ current }: { current: BrowserTab }) {
+  const { editor, pageEvents } = useBrowserWindow(app, current);
+  const held = current.control.annotating ? "held" : "free";
+  return (
+    <BrowserPageContext value={pageEvents}>
+      <button type="button" onClick={editor.start}>
+        Annotate
+      </button>
+      <output>{editor.session ? `Annotation on a ${held} page` : "No annotation"}</output>
+      <HeadlessBrowserSurface
+        scope={app}
+        tab={current}
+        agentName="Review"
+        interactive
+        readOnly={false}
+        onPopup={vi.fn()}
+      />
+    </BrowserPageContext>
+  );
+}
 /** A free page on a live stream, with the tab query that the window reads. */
-async function showFreePage(features = ["display", "resize_keys"]) {
+async function showFreePage(features = ["display", "resize_keys"], Page = QueriedPage) {
   const free = browserTabFixture({
     ...tab,
     control: { ...tab.control, owner: "unclaimed", epoch: 1 },
@@ -1861,7 +1887,7 @@ async function showFreePage(features = ["display", "resize_keys"]) {
   client.setQueryData(browserKeys.tab(app, tab.tab_id), free);
   render(
     <QueryClientProvider client={client}>
-      <QueriedPage />
+      <Page />
     </QueryClientProvider>
   );
   const socket = await opened.promise;
@@ -2111,6 +2137,62 @@ it.each([
     expect(get).toHaveBeenCalledTimes(2);
   }
 );
+describe("The annotation of a streamed page", () => {
+  const operator = { owner: "human:operator", epoch: 2 };
+  async function annotate() {
+    const page = await showFreePage(undefined, AnnotatedPage);
+    const read = (annotating: boolean): BrowserTab => ({
+      ...page.free,
+      control: { ...page.free.control, ...operator, annotating },
+      viewer: { can_close: true, can_drive: !annotating, driving: true },
+    });
+    vi.spyOn(browserApi, "startAnnotation").mockResolvedValue({
+      annotation_session_id: "edit",
+      document_seq: 42,
+      expires_at: "2026-12-24T14:00:00Z",
+      tab_id: tab.tab_id,
+    });
+    const cancel = vi.spyOn(browserApi, "cancelAnnotation").mockResolvedValue({ ok: true });
+    await page.control({ ...operator, driving: true });
+    page.get.mockResolvedValue(read(true));
+    fireEvent.click(screen.getByRole("button", { name: "Annotate" }));
+    await screen.findByText("Annotation on a held page");
+    page.get.mockClear();
+    return { ...page, read, cancel };
+  }
+  it("continues after a late control event from before its start, until its own end", async () => {
+    const { get, control, receive, cancel } = await annotate();
+    await control({ ...operator, driving: true, annotating: false });
+    await waitFor(() => expect(get).toHaveBeenCalledOnce());
+    // The answer of the read renders in the next timer task.
+    await act(() => new Promise(resolve => setTimeout(resolve)));
+    expect(screen.getByText("Annotation on a held page")).toBeInTheDocument();
+    await receive({ type: "annotation_ended", annotation_session_id: "edit", document_seq: 42 });
+    expect(await screen.findByText("No annotation")).toBeInTheDocument();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+  it("ends when the stream returns after the end of the session", async () => {
+    const { get, read, sockets, cancel } = await annotate();
+    get.mockResolvedValue(read(false));
+    act(() => sockets[0]?.onclose?.({ reason: "" }));
+    await waitFor(() => expect(sockets).toHaveLength(2));
+    expect(screen.getByText("Annotation on a held page")).toBeInTheDocument();
+    act(() => {
+      sockets[1]?.onopen?.();
+      sockets[1]?.onmessage?.({
+        data: JSON.stringify({ type: "control", ...read(false).control, driving: true }),
+      });
+    });
+    expect(await screen.findByText("No annotation")).toBeInTheDocument();
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+  it("ends when another controller takes the page", async () => {
+    const { control, cancel } = await annotate();
+    await control({ owner: "agent:review", epoch: 3, driving: false, annotating: false });
+    expect(await screen.findByText("No annotation")).toBeInTheDocument();
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+});
 it("refreshes only the visible native tab from a paused read viewer and preserves control", async () => {
   const client = new QueryClient();
   const key = browserKeys.tab(app, tab.tab_id);

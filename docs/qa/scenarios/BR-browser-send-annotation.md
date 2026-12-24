@@ -34,6 +34,8 @@ Browser Quality · S7
 12. Pick an element just before the initial timeout. Verify the renewed annotation remains active after the original deadline.
 13. Let the renewed session expire. Verify styles return to their original values and the unsent comment remains available.
 14. Start another annotation. Verify a delayed end event for the previous session cannot dismiss the new panel.
+    - On a slow link, scroll a streamed page, click it and select **Annotate** at once. Verify that the panel stays open until you close it.
+    - Interrupt the connection until the session ends. Verify that the panel closes after the reconnection and keeps the unsent comment.
 15. Open two tabs. Verify only the visible annotation panel requests session destinations. Close it and check that pagination stops.
 16. On **This computer**, open a page dialog that closes on Escape. Select **Annotate**, move the pointer over the page and press Escape.
     Verify that select mode ends and the page dialog stays open. Press Escape again. Verify that the page dialog closes.
