@@ -101,6 +101,8 @@ export interface TurnTexts {
   notLoaded: string;
   /** Under a turn after a failed read. */
   failed: string;
+  /** Beside the name of the lead, which has no task. */
+  lead: string;
   /** Name of a turn that has no label. */
   turn: string;
 }
@@ -210,12 +212,13 @@ export function traceRows({
       {
         id: person.id,
         name: person.name,
-        detail: person.task,
+        detail: person.lead ? texts.lead : person.task,
         mark: markOf(person),
         color: person.color,
         state: last?.state ?? "done",
         turns,
-        startsClosed: true,
+        // The turns of the members say more than the ones of the lead.
+        startsClosed: person.lead,
       },
     ];
   });

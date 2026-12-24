@@ -247,59 +247,61 @@ export function TurnInspector({ run, model, span, nav, store, onReadMessage }: T
   };
   const close = () => store.trigger.turnPicked({ turn: null });
   return (
-    <section
-      aria-label={m.swarm_activity_turn_of({ member: name }, { locale })}
-      className="flex max-h-[26rem] flex-col gap-3 overflow-y-auto rounded-lg bg-card p-3.5 shadow-overlay @min-[56rem]/team-panel:max-h-none @min-[56rem]/team-panel:gap-5 @min-[56rem]/team-panel:overflow-visible @min-[56rem]/team-panel:bg-transparent @min-[56rem]/team-panel:p-0 @min-[56rem]/team-panel:shadow-none"
-      data-testid="team-turn"
-      onKeyDown={event => {
-        if (event.key === "Escape") close();
-        if (event.key === "ArrowLeft" && event.altKey) step(-1);
-        if (event.key === "ArrowRight" && event.altKey) step(1);
-      }}
-    >
-      <header className="flex items-start gap-3 @min-[56rem]/team-panel:flex-wrap">
-        <MemberMark name={span.member} provider={person?.provider} size={32} />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h3 className="m-0 text-body font-medium break-words text-fg-strong">{turn.label}</h3>
-          <p className="m-0 text-meta text-muted-foreground tabular-nums">
-            <span className="font-medium text-fg-2">{name}</span>
-            <TurnFacts at={moment.at} span={span} />
+    <div className="sticky bottom-0 z-20 px-3 pb-3 @min-[56rem]/team-panel:static @min-[56rem]/team-panel:p-0">
+      <section
+        aria-label={m.swarm_activity_turn_of({ member: name }, { locale })}
+        className="flex max-h-[26rem] flex-col gap-3 overflow-y-auto rounded-lg bg-card p-3.5 shadow-overlay @min-[56rem]/team-panel:max-h-none @min-[56rem]/team-panel:gap-5 @min-[56rem]/team-panel:overflow-visible @min-[56rem]/team-panel:bg-transparent @min-[56rem]/team-panel:p-0 @min-[56rem]/team-panel:shadow-none"
+        data-testid="team-turn"
+        onKeyDown={event => {
+          if (event.key === "Escape") close();
+          if (event.key === "ArrowLeft" && event.altKey) step(-1);
+          if (event.key === "ArrowRight" && event.altKey) step(1);
+        }}
+      >
+        <header className="flex items-start gap-3 @min-[56rem]/team-panel:flex-wrap">
+          <MemberMark name={span.member} provider={person?.provider} size={32} />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <h3 className="m-0 text-body font-medium break-words text-fg-strong">{turn.label}</h3>
+            <p className="m-0 text-meta text-muted-foreground tabular-nums">
+              <span className="font-medium text-fg-2">{name}</span>
+              <TurnFacts at={moment.at} span={span} />
+            </p>
+          </div>
+          <TurnSteps index={index} onClose={close} onStep={step} total={moment.spans.length} />
+        </header>
+        {span.kind === "work" ? (
+          <TurnCalls at={moment.at} person={person} turn={turn} />
+        ) : (
+          <p className="m-0 text-small-body text-muted-foreground">
+            {stillText(span, run, person, locale)}
           </p>
-        </div>
-        <TurnSteps index={index} onClose={close} onStep={step} total={moment.spans.length} />
-      </header>
-      {span.kind === "work" ? (
-        <TurnCalls at={moment.at} person={person} turn={turn} />
-      ) : (
-        <p className="m-0 text-small-body text-muted-foreground">
-          {stillText(span, run, person, locale)}
-        </p>
-      )}
-      {cut && span.kind === "work" ? (
-        <Button
-          className="self-start"
-          onClick={() => store.trigger.earlierCallsRequested({ lanes: [span.member] })}
-          size="sm"
-          type="button"
-          variant="secondary"
-        >
-          {m.swarm_activity_load_earlier_calls({}, { locale })}
-        </Button>
-      ) : null}
-      <TurnMessages model={model} onReadMessage={onReadMessage} span={span} />
-      <footer className="flex items-center gap-3">
-        <TurnTotals span={span} turn={turn} />
-        {person?.canOpen ? (
+        )}
+        {cut && span.kind === "work" ? (
           <Button
-            onClick={() => nav.openMember(person.id)}
+            className="self-start"
+            onClick={() => store.trigger.earlierCallsRequested({ lanes: [span.member] })}
             size="sm"
             type="button"
             variant="secondary"
           >
-            {m.swarm_activity_open_member({ member: name }, { locale })}
+            {m.swarm_activity_load_earlier_calls({}, { locale })}
           </Button>
         ) : null}
-      </footer>
-    </section>
+        <TurnMessages model={model} onReadMessage={onReadMessage} span={span} />
+        <footer className="flex items-center gap-3">
+          <TurnTotals span={span} turn={turn} />
+          {person?.canOpen ? (
+            <Button
+              onClick={() => nav.openMember(person.id)}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              {m.swarm_activity_open_member({ member: name }, { locale })}
+            </Button>
+          ) : null}
+        </footer>
+      </section>
+    </div>
   );
 }
