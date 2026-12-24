@@ -1,6 +1,10 @@
 package sessionsearch
 
-import "github.com/compozy/compozy/internal/store/searchdb"
+import (
+	"slices"
+
+	"github.com/compozy/compozy/internal/store/searchdb"
+)
 
 // previewMatches bounds the window of matches in one preview.
 const previewMatches = 50
@@ -10,8 +14,8 @@ const previewMatches = 50
 type matchWindow struct {
 	// sequence is the center. Without it, the window has the first matches.
 	sequence *int64
-	// author is empty for every author. The other authors are not in the window and not in the count.
-	author searchdb.Author
+	// authors is empty for every author. The other authors are not in the window and not in the count.
+	authors []searchdb.Author
 	// before has the last matches before the center, and after starts with the first match at the center
 	// or behind it.
 	before []searchdb.Message
@@ -22,7 +26,7 @@ type matchWindow struct {
 }
 
 func (w *matchWindow) add(message *searchdb.Message) {
-	if w.author != "" && message.Author != w.author {
+	if len(w.authors) > 0 && !slices.Contains(w.authors, message.Author) {
 		return
 	}
 	w.count++

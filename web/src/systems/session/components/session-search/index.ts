@@ -38,7 +38,7 @@ export {
   fileSearchText,
   openSearchFilter,
   replaceSearchDate,
-  searchFilterAuthor,
+  searchFilterAuthors,
   searchedWords,
   sessionSearchText,
   takeFinishedFilters,

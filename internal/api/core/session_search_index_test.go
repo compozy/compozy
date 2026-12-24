@@ -449,14 +449,15 @@ func TestBaseHandlersPreviewSessionSearch(t *testing.T) {
 		}})
 	}
 
-	t.Run("Should give the engine the message, the text and the author", func(t *testing.T) {
+	t.Run("Should give the engine the message, the text and every author", func(t *testing.T) {
 		t.Parallel()
 		service := &searchIndexStub{
 			preview: sessionsearch.Preview{SessionID: "sess-a", MatchOffset: 25, MatchCount: 93},
 		}
 		f := newFixture(t, service, newInfo(func(*session.Info) {}))
 		recorder := performRequest(
-			t, f.Engine, http.MethodGet, "/search/preview?session_id=sess-a&sequence=7&q=needle&from=agent", nil,
+			t, f.Engine, http.MethodGet,
+			"/search/preview?session_id=sess-a&sequence=7&q=needle&from=me&from=agent", nil,
 		)
 		var body contract.SessionSearchPreviewResponse
 		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
@@ -467,7 +468,7 @@ func TestBaseHandlersPreviewSessionSearch(t *testing.T) {
 			t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body)
 		}
 		if len(service.previews) != 1 || service.previews[0].Text != "needle" ||
-			service.previews[0].Author != "agent" ||
+			fmt.Sprint(service.previews[0].Authors) != "[operator agent]" ||
 			service.previews[0].Sequence == nil || *service.previews[0].Sequence != 7 {
 			t.Fatalf("previews = %+v", service.previews)
 		}
@@ -598,7 +599,7 @@ func TestBaseHandlersPreviewSessionSearch(t *testing.T) {
 			status: http.StatusBadRequest, code: contract.SessionSearchParameterInvalidCode, field: "sequence",
 		},
 		{
-			name: "an author that the search does not know", query: "session_id=sess-a&q=needle&from=bob",
+			name: "an author that the search does not know", query: "session_id=sess-a&q=needle&from=me&from=bob",
 			status: http.StatusBadRequest, code: contract.SessionSearchParameterInvalidCode, field: "from",
 		},
 	} {

@@ -35586,9 +35586,9 @@ export type PreviewSessionSearchData = {
      */
     q?: string;
     /**
-     * Author of the matches; without it, the matches of every author count
+     * Repeatable author of the matches; without it, the matches of every author count
      */
-    from?: "me" | "agent";
+    from?: Array<"me" | "agent">;
     /**
      * Read one profile's rows by name
      */

@@ -2,6 +2,7 @@ package sessionsearch
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -617,7 +618,7 @@ func removeText(t *testing.T, x *Indexer, sessionID string) {
 }
 
 // Invariant: a reader can step through every match of a long conversation, one window after another, and
-// the matches of another author are not in the way. Owner: the search engine.
+// the matches of the other authors are not in the way. Owner: the search engine.
 func TestSearchPreviewMatchWindow(t *testing.T) {
 	t.Parallel()
 	const exchanges = 130
@@ -627,9 +628,14 @@ func TestSearchPreviewMatchWindow(t *testing.T) {
 		library.post("sess-a", transcript.EntryKindUser, at, "a needle from the operator")
 		library.post("sess-a", transcript.EntryKindAssistant, at, "a needle from the agent")
 	}
+	said := 2 * exchanges
+	library.post("sess-a", transcript.EntryKindUser, time.Unix(exchanges, 0), "a needle from an automation")
+	library.change("sess-a", func(session *conversation) {
+		session.entries[said].Message.Metadata = json.RawMessage(`{"synthetic":{"reason":"goal"}}`)
+	})
 	x := startIndexer(t, searchPath(t), library)
 	waitForState(t, x, StateReady)
-	all := make([]int64, 2*exchanges)
+	all := make([]int64, said+1)
 	for index := range all {
 		all[index] = int64(index) + 1
 	}
@@ -638,16 +644,23 @@ func TestSearchPreviewMatchWindow(t *testing.T) {
 		operator = append(operator, all[2*index])
 	}
 	for _, tc := range []struct {
-		name   string
-		author searchdb.Author
-		want   []int64
+		name    string
+		authors []searchdb.Author
+		want    []int64
 	}{
 		{name: "Should reach every match", want: all},
-		{name: "Should reach every match of one author", author: searchdb.AuthorOperator, want: operator},
+		{
+			name: "Should reach every match of one author", want: operator,
+			authors: []searchdb.Author{searchdb.AuthorOperator},
+		},
+		{
+			name: "Should reach only the matches of two authors", want: all[:said],
+			authors: []searchdb.Author{searchdb.AuthorOperator, searchdb.AuthorAgent},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			request := PreviewRequest{SessionID: "sess-a", Text: "needle", Author: tc.author}
+			request := PreviewRequest{SessionID: "sess-a", Text: "needle", Authors: tc.authors}
 			for reached := 0; reached < len(tc.want); {
 				preview, err := x.Preview(t.Context(), request)
 				if err != nil {
@@ -671,7 +684,8 @@ func TestSearchPreviewMatchWindow(t *testing.T) {
 		// Message 100 is from the agent, so it is between two matches of the operator.
 		selected := int64(100)
 		preview, err := x.Preview(t.Context(), PreviewRequest{
-			SessionID: "sess-a", Text: "needle", Sequence: &selected, Author: searchdb.AuthorOperator,
+			SessionID: "sess-a", Text: "needle", Sequence: &selected,
+			Authors: []searchdb.Author{searchdb.AuthorOperator},
 		})
 		if err != nil || preview.MatchOffset != 25 ||
 			!slices.Equal(previewSequences(preview.Matches), operator[25:75]) {

@@ -2073,7 +2073,8 @@ The CLI twin is `compozy session search --all "<query>" -o json`. It searches th
 profiles. `--archive` and `--later` take `include`, `only` or `exclude`. Do not use `--match` with `--all`. HTTP and UDS use
 `GET /api/sessions/search` and `GET /api/sessions/search/preview?session_id=<id>&sequence=<n>&q=<query>`.
 The preview has at most 50 `matches` around `sequence`, and `match_offset` counts the matches before them. Send the
-sequence of the last match to get the next ones. `from=me` or `from=agent` keeps the matches of one author.
+sequence of the last match to get the next ones. `from=me` or `from=agent` keeps the matches of one author. Repeat `from` to
+keep both.
 A connected phone cannot use these routes.
 
 The index is a derived file, `<global db>.search.db`, with mode `0600`. Do not edit it.

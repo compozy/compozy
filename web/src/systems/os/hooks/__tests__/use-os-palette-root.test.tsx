@@ -181,7 +181,7 @@ const paletteMocks = vi.hoisted(() => {
     /** How the answer of a search read its filters. */
     searchFilters: [] as SessionSearchQueryFilter[],
     previewStepped: false,
-    previewAuthor: vi.fn<(from: string | null) => void>(),
+    previewAuthor: vi.fn<(from: readonly string[]) => void>(),
     previewTarget: vi.fn<(target: unknown) => void>(),
     /** The best message of each session whose title matches. */
     titleMatch: null as null | Record<string, unknown>,
@@ -371,7 +371,7 @@ vi.mock("@/systems/session", async importOriginal => ({
   }: {
     selected: string;
     targetOf: (value: string) => unknown;
-    from: string | null;
+    from: readonly string[];
   }) => {
     paletteMocks.previewAuthor(from);
     paletteMocks.previewTarget(targetOf(selected));
@@ -2369,9 +2369,9 @@ describe("palette nested views", () => {
   );
 
   it.each([
-    { values: ["ME"], from: "me" },
-    { values: ["Agent"], from: "agent" },
-    { values: ["Me", "AGENT"], from: null },
+    { values: ["ME"], from: ["me"] },
+    { values: ["Agent"], from: ["agent"] },
+    { values: ["AGENT", "Me", "ME"], from: ["me", "agent"] },
   ])("Should preview the matches of from: $values in any letter case", async options => {
     const user = userEvent.setup();
     paletteMocks.previewSequence = 1;

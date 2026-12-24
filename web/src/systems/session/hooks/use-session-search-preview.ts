@@ -67,8 +67,8 @@ export interface SessionSearchPreviewModel {
 interface PreviewQuery {
   /** The words to mark, without filters. Empty shows the last messages. */
   readonly words: string;
-  /** Only the matches of this author. `null`: everybody. */
-  readonly from: NonNullable<SessionSearchPreviewRequest["from"]> | null;
+  /** Only the matches of these authors. Empty: everybody. */
+  readonly from: NonNullable<SessionSearchPreviewRequest["from"]>;
 }
 
 export interface UseSessionSearchPreviewOptions extends PreviewQuery {
@@ -93,7 +93,7 @@ function previewRead(
     session_id: sessionId,
     ...(profile === "" ? {} : { profile }),
     ...(words === "" ? {} : { q: words }),
-    ...(words === "" || from === null ? {} : { from }),
+    ...(words === "" || from.length === 0 ? {} : { from }),
     ...(sequence === undefined ? {} : { sequence }),
   };
   return sessionSearchPreviewOptions(request, computerId);
@@ -153,7 +153,7 @@ const NOTHING_HELD: HeldPreview = { conversation: "", messages: null, window: un
 
 /**
  * The messages and the matches of the last step stay until the next ones come, but only in the same
- * conversation of the same computer, for the same words and author, and while no removal took a
+ * conversation of the same computer, for the same words and authors, and while no removal took a
  * message from it.
  */
 function useHeldPreview(

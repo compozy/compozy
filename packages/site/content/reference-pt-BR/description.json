@@ -735,7 +735,7 @@
     "Accepted: the build runs in the background. During a build the request changes nothing.": "Aceito. A criação do índice ocorre em segundo plano. Durante uma criação, a solicitação não altera nada.",
     "A label of the filter changed or the label catalog revision is old": "Uma label do filtro mudou ou a revisão do catálogo de labels está desatualizada",
     "Archived sessions": "Sessões arquivadas",
-    "Author of the matches; without it, the matches of every author count": "Autor dos resultados. Sem este valor, a contagem inclui os resultados de todos os autores",
+    "Repeatable author of the matches; without it, the matches of every author count": "Autor dos resultados, que pode se repetir. Sem este valor, a contagem inclui os resultados de todos os autores",
     "Case-insensitive text; 1 to 4096 bytes": "Texto sem distinção entre maiúsculas e minúsculas. De 1 a 4096 bytes",
     "Later sessions": "Sessões em Mais tarde",
     "Message to select and center of the matches; without it, the answer has the last five messages and the first matches": "Mensagem a selecionar e centro dos resultados. Sem este valor, a resposta traz as cinco últimas mensagens e os primeiros resultados",

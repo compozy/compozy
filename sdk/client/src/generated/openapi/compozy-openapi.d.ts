@@ -54921,8 +54921,8 @@ export interface operations {
         sequence?: number;
         /** @description Search text of at most 512 bytes; its words mark the messages, its filters do not */
         q?: string;
-        /** @description Author of the matches; without it, the matches of every author count */
-        from?: "me" | "agent";
+        /** @description Repeatable author of the matches; without it, the matches of every author count */
+        from?: ("me" | "agent")[];
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */

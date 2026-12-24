@@ -231,8 +231,8 @@ To see a match, send its `match.session_id` as `session_id` and its `match.seque
 preview. Without `sequence`, the preview has the last five messages and the first matches.
 
 `match_offset` is the number of matches before the first one in `matches`. To read the next ones, send the
-`sequence` of the last match. `from=me` or `from=agent` keeps the matches of one author, and `match_count` then
-counts only those.
+`sequence` of the last match. `from=me` or `from=agent` keeps the matches of one author. Repeat
+`from` to keep the matches of both. `match_count` then counts only those.
 
 Agents use `compozy__session_search_all`. It searches the project of the calling session, and
 `workspace` selects another one. It leaves out the calling session and its children unless `include_self` is

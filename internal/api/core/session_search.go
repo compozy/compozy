@@ -404,12 +404,16 @@ func parseSessionSearchPreview(c *gin.Context) (sessionsearch.PreviewRequest, er
 		}
 		request.Sequence = &sequence
 	}
-	if raw := strings.TrimSpace(c.Query(sessionSearchFromParam)); raw != "" {
-		author, err := sessionsearch.ParseAuthor(raw)
+	for _, raw := range c.QueryArray(sessionSearchFromParam) {
+		name := strings.TrimSpace(raw)
+		if name == "" {
+			continue
+		}
+		author, err := sessionsearch.ParseAuthor(name)
 		if err != nil {
 			return request, err
 		}
-		request.Author = author
+		request.Authors = append(request.Authors, author)
 	}
 	return request, nil
 }

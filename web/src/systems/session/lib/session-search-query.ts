@@ -258,15 +258,16 @@ export function fileSearchText(file: string): string {
   return filterWord("file", file) ?? "";
 }
 
-/** The only author that the applied `from:` filters keep. `null`: everybody, also with both. */
-export function searchFilterAuthor(
+const SEARCH_AUTHORS = ["me", "agent"] as const;
+
+/** The authors that the applied `from:` filters keep, one time each. Empty: everybody. */
+export function searchFilterAuthors(
   filters: readonly SessionSearchQueryFilter[]
-): NonNullable<SessionSearchPreviewRequest["from"]> | null {
-  const authors = new Set(
+): NonNullable<SessionSearchPreviewRequest["from"]> {
+  const named = new Set(
     filters.flatMap(({ key, value, status }) =>
       key === "from" && status === "applied" ? [searchFilterKey(value)] : []
     )
   );
-  if (authors.size !== 1) return null;
-  return authors.has("me") ? "me" : "agent";
+  return SEARCH_AUTHORS.filter(author => named.has(author));
 }

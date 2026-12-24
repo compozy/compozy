@@ -136,7 +136,7 @@ Cada item de `query.filters` tem um `status`. Quando um deles não é `applied`,
 
 Para ver um resultado, envie à prévia o `match.session_id` como `session_id` e o `match.sequence` como `sequence`. Sem `sequence`, a prévia traz as últimas cinco mensagens e os primeiros resultados.
 
-`match_offset` é o número de resultados antes do primeiro item de `matches`. Para ler os próximos, envie o `sequence` do último resultado. `from=me` ou `from=agent` mantém os resultados de um só autor, e `match_count` passa a contar apenas esses.
+`match_offset` é o número de resultados antes do primeiro item de `matches`. Para ler os próximos, envie o `sequence` do último resultado. `from=me` ou `from=agent` mantém os resultados de um só autor. Repita `from` para manter os resultados dos dois. Assim, `match_count` conta apenas esses.
 
 Os agentes usam `compozy__session_search_all`. A ferramenta busca no projeto da sessão que a chama, e `workspace` seleciona outro. Ela omite essa sessão e as filhas dela, exceto quando `include_self` é verdadeiro. O padrão é de 10 linhas em cada grupo.
 

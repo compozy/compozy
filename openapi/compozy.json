@@ -99535,16 +99535,21 @@
             }
           },
           {
-            "description": "Author of the matches; without it, the matches of every author count",
+            "description": "Repeatable author of the matches; without it, the matches of every author count",
+            "explode": true,
             "in": "query",
             "name": "from",
             "schema": {
-              "enum": [
-                "me",
-                "agent"
-              ],
-              "type": "string"
-            }
+              "items": {
+                "enum": [
+                  "me",
+                  "agent"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
           },
           {
             "description": "Read one profile's rows by name",

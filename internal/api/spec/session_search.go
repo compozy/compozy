@@ -53,11 +53,10 @@ func sessionSearchOperations() []OperationSpec {
 					"Search text of at most 512 bytes; its words mark the messages, its filters do not",
 					false,
 				),
-				enumQueryParam(
-					"from",
-					"Author of the matches; without it, the matches of every author count",
-					[]string{"me", specAgentKey},
-				),
+				ParameterSpec{
+					Name: "from", In: specParameterInQuery, Kind: specArrayKind, Enum: []string{"me", specAgentKey},
+					Description: "Repeatable author of the matches; without it, the matches of every author count",
+				},
 			),
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.SessionSearchPreviewResponse{}},

@@ -14,7 +14,7 @@ import { searchFixtureHasWords, searchFixtureSegments } from "./session-search-h
 const PREVIEW_MESSAGES = 5;
 const PREVIEW_MATCHES = 50;
 
-type PreviewAuthor = NonNullable<SessionSearchPreviewRequest["from"]>;
+type PreviewAuthor = NonNullable<SessionSearchPreviewRequest["from"]>[number];
 const AUTHORS: Readonly<Record<PreviewAuthor, SearchableMessage["author"]>> = {
   me: "operator",
   agent: "agent",
@@ -60,14 +60,14 @@ export interface SearchFixturePreviewRequest {
   readonly sessionId: string;
   readonly sequence: number | null;
   readonly text: string;
-  /** Only the matches of this author. */
-  readonly from?: PreviewAuthor | null;
+  /** Only the matches of these authors. Empty: everybody. */
+  readonly from?: readonly PreviewAuthor[];
 }
 
 /** The part of a conversation that the daemon sends for one result. */
 export function searchFixturePreview(
   sessions: readonly SearchableSession[],
-  { sessionId, sequence, text, from = null }: SearchFixturePreviewRequest
+  { sessionId, sequence, text, from = [] }: SearchFixturePreviewRequest
 ): SessionSearchPreviewResponse {
   const words = searchWords(text);
   const messages = conversationOf(sessions, sessionId);
@@ -81,7 +81,7 @@ export function searchFixturePreview(
   });
   const matches = messages.filter(
     message =>
-      (from === null || message.author === AUTHORS[from]) &&
+      (from.length === 0 || from.some(author => message.author === AUTHORS[author])) &&
       searchFixtureHasWords(message.text, words)
   );
   const { offset, window } = matchesAround(matches, sequence);
@@ -122,7 +122,7 @@ export function sessionSearchPreviewHandler({
         sessionId: params.get("session_id") ?? "",
         sequence: sequence === null ? null : Number(sequence),
         text: params.get("q") ?? "",
-        from: params.get("from") as PreviewAuthor | null,
+        from: params.getAll("from") as PreviewAuthor[],
       })
     );
   });

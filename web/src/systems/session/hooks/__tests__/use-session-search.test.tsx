@@ -479,7 +479,7 @@ function readLongConversation() {
       sessionId: request.session_id,
       sequence: request.sequence ?? null,
       text: request.q ?? "",
-      from: request.from ?? null,
+      from: request.from,
     })
   );
 }
@@ -487,7 +487,7 @@ function readLongConversation() {
 interface PreviewProps {
   selected: keyof typeof PREVIEW_TARGETS;
   words?: string;
-  from?: "me" | "agent" | null;
+  from?: ("me" | "agent")[];
 }
 
 function setupPreview(props: Partial<PreviewProps> = {}) {
@@ -497,7 +497,7 @@ function setupPreview(props: Partial<PreviewProps> = {}) {
   );
   const initialProps: PreviewProps = { selected: "first", ...props };
   const rendered = renderHook(
-    ({ selected, words = "gateway", from = null }: PreviewProps) =>
+    ({ selected, words = "gateway", from = [] }: PreviewProps) =>
       useSessionSearchPreview({
         selected,
         targetOf: value => PREVIEW_TARGETS[value as keyof typeof PREVIEW_TARGETS],
@@ -604,7 +604,7 @@ describe("useSessionSearchPreview", () => {
 
   it("Should count and step only the matches of one author", async () => {
     readLongConversation();
-    const { result } = setupPreview({ selected: "start", from: "me" });
+    const { result } = setupPreview({ selected: "start", from: ["me"] });
     await waitFor(() => expect(result.current?.status).toBe("ready"));
     expect(result.current).toMatchObject({ position: 1, matchCount: 60 });
 
@@ -614,9 +614,31 @@ describe("useSessionSearchPreview", () => {
     act(() => result.current?.previous?.());
     await waitFor(() => expect(result.current?.position).toBe(60));
     expect(result.current?.sequence).toBe(1_190);
-    expect(new Set(readPreview.mock.calls.map(([request]) => request.from))).toEqual(
-      new Set(["me"])
+    for (const [request] of readPreview.mock.calls) expect(request.from).toEqual(["me"]);
+  });
+
+  it("Should keep the matches of other authors out of a search with two authors", async () => {
+    const authors = ["operator", "agent", "automation"] as const;
+    const said = authors.map((author, index) => ({
+      sequence: (index + 1) * 10,
+      author,
+      at: "2026-12-20T12:00:00Z",
+      text: "The gateway stops",
+    }));
+    readPreview.mockImplementation(async request =>
+      searchFixturePreview([{ session: session("first", "First"), messages: said }], {
+        sessionId: request.session_id,
+        sequence: request.sequence ?? null,
+        text: request.q ?? "",
+        from: request.from,
+      })
     );
+    const { result } = setupPreview({ from: ["me", "agent"] });
+    await waitFor(() => expect(result.current?.status).toBe("ready"));
+    expect(result.current).toMatchObject({ position: 1, matchCount: 2 });
+
+    act(() => result.current?.previous?.());
+    await waitFor(() => expect(result.current?.sequence).toBe(20));
   });
 
   it("Should keep the count and the steps when the read of one step fails", async () => {

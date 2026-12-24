@@ -26,9 +26,9 @@ type PreviewRequest struct {
 	Sequence *int64
 	// Text is a search text. Its words mark the messages, and its filters have no effect.
 	Text string
-	// Author keeps the matches of one author, and does not change the messages. It is empty for every
-	// author.
-	Author searchdb.Author
+	// Authors keep only the matches of these authors, and do not change the messages. Without one, the
+	// matches of every author stay.
+	Authors []searchdb.Author
 }
 
 // PreviewMessage is one message, cut around its first match. The joined segments are source text.
@@ -215,7 +215,7 @@ type previewBuilder struct {
 func newPreviewBuilder(request *PreviewRequest, terms []searchtext.Term) *previewBuilder {
 	builder := &previewBuilder{
 		sequence: request.Sequence, terms: terms, match: newMatcher(terms),
-		matches: matchWindow{sequence: request.Sequence, author: request.Author},
+		matches: matchWindow{sequence: request.Sequence, authors: request.Authors},
 	}
 	if builder.match.longest < textCharacters {
 		// A search never looks for one character inside messages, so a preview does not mark it.

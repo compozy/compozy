@@ -9,6 +9,13 @@ import (
 	"strings"
 )
 
+// PutLoopInputDefaultParams carries the path, query, and header parameters.
+type PutLoopInputDefaultParams struct {
+	WorkspaceID string `url:"workspace_id"`
+	Name        string `url:"name"`
+	Key         string `url:"key"`
+}
+
 // PutLoopInputDefault Set one scoped Loop input default
 func (c *Client) PutLoopInputDefault(ctx context.Context, params PutLoopInputDefaultParams, body PutLoopInputDefaultRequest) (*LoopInputDefaultResponse, error) {
 	path := "/api/workspaces/{workspace_id}/loops/{name}/input-defaults/{key}"

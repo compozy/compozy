@@ -48,7 +48,7 @@ export function useOsPaletteSessionsPreview(
       return entry && previewTarget(entry.result);
     },
     words: source?.words ?? "",
-    from: source?.from ?? null,
+    from: source?.from ?? [],
   });
   const result = preview === null ? undefined : previews.get(preview.value)?.result;
   // The arrows can be on the next row before the preview is.

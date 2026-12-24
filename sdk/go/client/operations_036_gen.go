@@ -181,12 +181,12 @@ func (c *Client) PreviewSessionRewind(ctx context.Context, params PreviewSession
 
 // PreviewSessionSearchParams carries the path, query, and header parameters.
 type PreviewSessionSearchParams struct {
-	SessionID   string  `url:"session_id"`
-	Sequence    *int64  `url:"sequence"`
-	Q           *string `url:"q"`
-	From        *string `url:"from"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
+	SessionID   string    `url:"session_id"`
+	Sequence    *int64    `url:"sequence"`
+	Q           *string   `url:"q"`
+	From        *[]string `url:"from"`
+	Profile     *string   `url:"profile"`
+	AllProfiles *bool     `url:"all_profiles"`
 }
 
 // PreviewSessionSearch Read the messages around one search match and a window of the matches of its session
@@ -201,7 +201,9 @@ func (c *Client) PreviewSessionSearch(ctx context.Context, params PreviewSession
 		query.Set("q", *params.Q)
 	}
 	if params.From != nil {
-		query.Set("from", *params.From)
+		for _, value := range *params.From {
+			query.Add("from", value)
+		}
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -439,11 +441,4 @@ func (c *Client) PutLoopConfig(ctx context.Context, params PutLoopConfigParams, 
 		return nil, err
 	}
 	return &out, nil
-}
-
-// PutLoopInputDefaultParams carries the path, query, and header parameters.
-type PutLoopInputDefaultParams struct {
-	WorkspaceID string `url:"workspace_id"`
-	Name        string `url:"name"`
-	Key         string `url:"key"`
 }
