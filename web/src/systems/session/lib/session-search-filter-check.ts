@@ -1,6 +1,6 @@
 /** Checks the filters of a search on this side, with the rules of the daemon. */
 import type { SessionSearchQueryFilter } from "../types";
-import { searchFilterKey, takeFinishedFilters } from "./session-search-query";
+import { searchFilterKey, searchFilterWords } from "./session-search-query";
 
 /** The names that a filter can have. `null`: they are not here yet, so no name is wrong. */
 export interface SessionSearchFilterNames {
@@ -60,13 +60,13 @@ function valueStatus(key: string, value: string, names: SessionSearchFilterNames
 /**
  * How the daemon reads each filter of a text. The search route refuses a text without a word, a
  * file or a command, so only this check can name a bad value there. A filter without a value is
- * not finished, and it is absent here.
+ * absent.
  */
 export function checkSearchFilters(
   text: string,
   names: SessionSearchFilterNames
 ): SessionSearchQueryFilter[] {
-  return takeFinishedFilters(text, { last: true }).filters.map(({ key, value }) => ({
+  return searchFilterWords(text).map(({ key, value }) => ({
     key,
     value,
     status: valueStatus(key, searchFilterKey(value), names),

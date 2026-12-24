@@ -53,6 +53,7 @@ import { OsCommandPalette } from "../../components/os-command-palette";
 import type { CmdPaletteRunOptions } from "../use-cmd-palette-dispatch";
 import { useOsPaletteSurface } from "../use-os-palette-surface";
 import { useOsPaletteRoot } from "../use-os-palette-root";
+import { useOsPaletteSessionsField } from "../use-os-palette-sessions-field";
 import {
   cmdPaletteExecutionStore,
   requestPaletteArgs,
@@ -2084,6 +2085,46 @@ describe("palette nested views", () => {
     expect(screen.getByTestId("os-palette-back")).toBeInTheDocument();
     await user.keyboard("{Backspace}");
     expect(screen.queryByTestId("os-palette-back")).not.toBeInTheDocument();
+  });
+
+  it("Should make one chip of a quoted value with spaces, and keep a quote without its pair", async () => {
+    const user = userEvent.setup();
+    renderPalette();
+    const input = await pushSessionsView(user);
+
+    await user.type(input, 'cmd:"make gate from:me');
+    expect(input).toHaveValue('cmd:"make gate from:me');
+    expect(screen.queryByTestId("session-search-filter-clear")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("os-palette-filter-suggestion-from-me")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(paletteMocks.searches).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'cmd:"make gate from:me' })
+      )
+    );
+
+    await user.clear(input);
+    await user.type(input, 'cmd:"make gate"');
+    expect(input).toHaveValue('cmd:"make gate"');
+    await user.type(input, " lint");
+    expect(input).toHaveValue("lint");
+    expect(screen.getByTestId("session-search-filter-clear")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(paletteMocks.searches).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'cmd:"make gate" lint' })
+      )
+    );
+  });
+
+  it("Should open the Sessions view with a quote without its pair as text", () => {
+    const { result } = renderHook(() =>
+      useOsPaletteSessionsField({
+        query: 'from:me cmd:"make gate',
+        searchAllProjects: false,
+      })
+    );
+
+    expect(result.current.text).toBe('cmd:"make gate');
+    expect(result.current.query).toBe('from:me cmd:"make gate');
   });
 
   it.each([

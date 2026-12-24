@@ -29,6 +29,8 @@ interface SearchToken {
   readonly value: string;
   readonly start: number;
   readonly end: number;
+  /** It starts with a quote that has no pair yet. */
+  readonly open: boolean;
 }
 
 function isFilterKey(key: string): key is SessionSearchFilterKey {
@@ -36,15 +38,14 @@ function isFilterKey(key: string): key is SessionSearchFilterKey {
 }
 
 /** The end of a word or of a quoted phrase, and its value. A quote without its pair is text. */
-function readValue(text: string, start: number): { value: string; end: number } {
-  if (text[start] === '"') {
-    const close = text.indexOf('"', start + 1);
-    const inner = close < 0 ? "" : text.slice(start + 1, close);
-    if (inner.trim() !== "") return { value: inner, end: close + 1 };
-  }
+function readValue(text: string, start: number): Pick<SearchToken, "value" | "end" | "open"> {
+  const quoted = text[start] === '"';
+  const close = quoted ? text.indexOf('"', start + 1) : -1;
+  const inner = close < 0 ? "" : text.slice(start + 1, close);
+  if (inner.trim() !== "") return { value: inner, end: close + 1, open: false };
   const space = text.slice(start).search(/\s/);
   const end = space < 0 ? text.length : start + space;
-  return { value: text.slice(start, end), end };
+  return { value: text.slice(start, end), end, open: quoted && close < 0 };
 }
 
 function searchTokens(text: string): SearchToken[] {
@@ -58,21 +59,28 @@ function searchTokens(text: string): SearchToken[] {
     const named = /^([a-z]+):/i.exec(text.slice(start))?.[1] ?? "";
     const key = named.toLowerCase();
     const filter = isFilterKey(key);
-    const { value, end } = readValue(text, filter ? start + key.length + 1 : start);
+    const { value, end, open } = readValue(text, filter ? start + key.length + 1 : start);
     tokens.push({
       ...(filter ? { key } : {}),
       value: filter && value === '""' ? "" : value,
       start,
       end,
+      open,
     });
     start = end;
   }
   return tokens;
 }
 
+/** A chip can not hold a quote without its pair, so that filter stays in the text. */
+function isFinishedFilter(token: SearchToken): token is SearchToken & SessionSearchFilterWord {
+  return token.key !== undefined && token.value !== "" && !token.open;
+}
+
 /**
  * Moves the finished filters out of a text. A filter is finished when something follows it, so a
- * value that the operator still types stays in the field.
+ * value that the operator still types stays in the field. After an open quote, the rest of the text
+ * can be a part of the value.
  */
 export function takeFinishedFilters(
   text: string,
@@ -81,13 +89,21 @@ export function takeFinishedFilters(
   const filters: SessionSearchFilterWord[] = [];
   let rest = "";
   let kept = 0;
-  for (const { key, value, start, end } of searchTokens(text)) {
-    if (key === undefined || value === "" || (end === text.length && !last)) continue;
-    filters.push({ key, value });
-    rest += text.slice(kept, start);
-    kept = end + (/^\s*/.exec(text.slice(end))?.[0].length ?? 0);
+  for (const token of searchTokens(text)) {
+    if (!last && (token.open || token.end === text.length)) break;
+    if (!isFinishedFilter(token)) continue;
+    filters.push({ key: token.key, value: token.value });
+    rest += text.slice(kept, token.start);
+    kept = token.end + (/^\s*/.exec(text.slice(token.end))?.[0].length ?? 0);
   }
   return filters.length === 0 ? { filters, text } : { filters, text: rest + text.slice(kept) };
+}
+
+/** Every filter of a text that has a value, as the daemon reads it. */
+export function searchFilterWords(text: string): SessionSearchFilterWord[] {
+  return searchTokens(text).flatMap(({ key, value }) =>
+    key === undefined || value === "" ? [] : [{ key, value }]
+  );
 }
 
 /**
@@ -107,8 +123,11 @@ export function searchedWords(text: string): string {
   return takeFinishedFilters(text, { last: true }).text.trim() || text;
 }
 
+/** A quote inside a word is text. A value with spaces needs quotes, so it can not have its own. */
 function filterWord(key: string, value: string): string | null {
-  const plain = value.replaceAll('"', " ").trim();
+  const word = value.trim();
+  if (/^[^\s"]\S*$/.test(word)) return `${key}:${word}`;
+  const plain = word.replaceAll('"', " ").trim();
   if (plain === "") return null;
   return `${key}:${/\s/.test(plain) ? `"${plain}"` : plain}`;
 }
@@ -205,10 +224,13 @@ export interface OpenSessionSearchFilter {
 export function openSearchFilter(text: string): OpenSessionSearchFilter | null {
   const open = /(?:^|\s)(project|agent|from|is):(?:"([^"]*)|([^\s"]*))$/i.exec(text);
   if (open === null) return null;
+  const before = text.slice(0, open.index);
+  // Inside an open quote it is a part of that value.
+  if (searchTokens(before).some(token => token.open)) return null;
   return {
     key: (open[1] ?? "").toLowerCase() as SessionSearchListKey,
     typed: open[2] ?? open[3] ?? "",
-    before: text.slice(0, open.index),
+    before,
   };
 }
 
