@@ -54,7 +54,7 @@ SELECT * FROM case_attempts WHERE admission_id = ?;
 -- name: ListCaseWakeAttempts :many
 SELECT DISTINCT a.* FROM case_attempts child
 JOIN case_attempts a ON a.id = child.caller_attempt_id
-JOIN session_subagents sub ON sub.id = child.subagent_id
+JOIN session_subagents sub ON sub.id = child.subagent_id AND child.kind = 'delegated'
 WHERE sub.wake_message_id = ?;
 
 -- name: GetLatestCaseStall :one

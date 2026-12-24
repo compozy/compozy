@@ -63,7 +63,7 @@ SELECT DISTINCT a.* FROM case_attempts a WHERE a.session_id = sqlc.arg(session_i
 );
 
 -- name: LinkCaseChild :exec
-UPDATE case_attempts SET session_id = ?, whole_session = 1 WHERE subagent_id = ? AND case_id = ?;
+UPDATE case_attempts SET session_id = ?, whole_session = 1 WHERE subagent_id = ? AND case_id = ? AND kind = 'delegated';
 
 -- name: ListCasesBySubagent :many
 SELECT DISTINCT case_id FROM case_attempts WHERE subagent_id = ?;

@@ -563,7 +563,7 @@ func (q *Queries) InsertCaseFact(ctx context.Context, arg InsertCaseFactParams) 
 }
 
 const linkCaseChild = `-- name: LinkCaseChild :exec
-UPDATE case_attempts SET session_id = ?, whole_session = 1 WHERE subagent_id = ? AND case_id = ?
+UPDATE case_attempts SET session_id = ?, whole_session = 1 WHERE subagent_id = ? AND case_id = ? AND kind = 'delegated'
 `
 
 type LinkCaseChildParams struct {

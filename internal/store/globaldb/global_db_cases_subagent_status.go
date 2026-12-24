@@ -23,25 +23,55 @@ func recordCaseSubagentStatus(ctx context.Context, exec globalSQLExecutor, id st
 	}
 	for _, caseID := range ids {
 		caseSavepoint(ctx, exec, caseTransitionSubagentStatus, &caseID, id, at, func() error {
-			a, err := caseSubagentStatusAttempt(ctx, q, &sub, caseID)
-			if err != nil {
-				return err
-			}
-			changed, err := q.SetCaseAttemptStatus(
-				ctx,
-				sqlcgen.SetCaseAttemptStatusParams{
-					ID:         a.ID,
-					LastStatus: sub.Status,
-					EndedAt:    sub.SettledAt.String,
-					Error:      diagnostics.RedactAndBound(sub.Error.String, 2000),
-				},
-			)
-			if err != nil || changed == 0 {
-				return err
-			}
-			return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: store.FormatTimestamp(at)})
+			return settleCaseSubagent(ctx, q, &sub, caseID, at)
 		})
 	}
+}
+
+// settleCaseSubagent gives the status of a subagent to the latest attempt of its run. Once the run has
+// settled, an earlier attempt that is still open takes the same end; a stalled one keeps its stall.
+func settleCaseSubagent(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	sub *sqlcgen.SessionSubagent,
+	caseID string,
+	at time.Time,
+) error {
+	latest, err := caseSubagentStatusAttempt(ctx, q, sub, caseID)
+	if err != nil {
+		return err
+	}
+	targets := []string{latest.ID}
+	if sub.SettledAt.String != "" && latest.SessionID != "" {
+		attempts, err := q.ListCaseSessionAttempts(ctx, latest.SessionID)
+		if err != nil {
+			return err
+		}
+		for index := range attempts {
+			a := &attempts[index]
+			if a.CaseID == caseID && a.SubagentID == sub.ID && a.ID != latest.ID &&
+				a.EndedAt == "" && a.LastStatus != caseStatusStalled {
+				targets = append(targets, a.ID)
+			}
+		}
+	}
+	var changed int64
+	for _, id := range targets {
+		rows, err := q.SetCaseAttemptStatus(ctx, sqlcgen.SetCaseAttemptStatusParams{
+			ID:         id,
+			LastStatus: sub.Status,
+			EndedAt:    sub.SettledAt.String,
+			Error:      diagnostics.RedactAndBound(sub.Error.String, 2000),
+		})
+		if err != nil {
+			return err
+		}
+		changed += rows
+	}
+	if changed == 0 {
+		return nil
+	}
+	return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: caseID, UpdatedAt: store.FormatTimestamp(at)})
 }
 
 func caseSubagentStatusAttempt(

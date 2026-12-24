@@ -577,7 +577,7 @@ func (q *Queries) ListCaseTurnAttempts(ctx context.Context, arg ListCaseTurnAtte
 const listCaseWakeAttempts = `-- name: ListCaseWakeAttempts :many
 SELECT DISTINCT a.id, a.case_id, a.kind, a.caller_attempt_id, a.caller_session_id, a.caller_title, a.caller_agent_name, a.session_id, a.workspace_id, a.profile_id, a.whole_session, a.subagent_id, a.report_id, a.proposal_index, a.admission_id, a.agent_name, a.role, a.title, a.prior_attempt_id, a.shared, a.last_status, a.started_at, a.ended_at, a.error, a.session_deleted_at FROM case_attempts child
 JOIN case_attempts a ON a.id = child.caller_attempt_id
-JOIN session_subagents sub ON sub.id = child.subagent_id
+JOIN session_subagents sub ON sub.id = child.subagent_id AND child.kind = 'delegated'
 WHERE sub.wake_message_id = ?
 `
 

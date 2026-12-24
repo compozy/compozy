@@ -111,7 +111,7 @@ CREATE TABLE case_attempts (
     error TEXT NOT NULL DEFAULT '',
     session_deleted_at TEXT
 );
-CREATE UNIQUE INDEX idx_case_attempts_subagent ON case_attempts(case_id, subagent_id) WHERE subagent_id <> '';
+CREATE UNIQUE INDEX idx_case_attempts_subagent ON case_attempts(case_id, subagent_id) WHERE subagent_id <> '' AND kind = 'delegated';
 CREATE UNIQUE INDEX idx_case_attempts_proposal ON case_attempts(case_id, report_id, proposal_index) WHERE report_id <> '' AND proposal_index <> '';
 CREATE INDEX idx_case_attempts_session ON case_attempts(session_id);
 CREATE INDEX idx_case_attempts_time ON case_attempts(case_id, started_at);
