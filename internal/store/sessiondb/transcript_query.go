@@ -207,15 +207,15 @@ func transcriptEntryBefore(
 	if err != nil || !partHeaders || row.PartCount == 0 {
 		return entry, err
 	}
-	entry.Message.Parts, err = projectedPartHeaders(ctx, queries, row.EntryKey, row.PartCount)
+	entry.Message.Parts, err = projectedPartHeaders[transcript.UIMessagePart](ctx, queries, row.EntryKey, row.PartCount)
 	return entry, err
 }
 
 // projectedPartHeaders decodes the parts of one entry without their payload rows. It proves that each
-// stored part has a header.
-func projectedPartHeaders(
+// stored part has a header. T selects the header fields that the caller needs.
+func projectedPartHeaders[T transcript.UIMessagePart | replyPartHeader](
 	ctx context.Context, queries *sqlcgen.Queries, key string, count int64,
-) ([]transcript.UIMessagePart, error) {
+) ([]T, error) {
 	rows, err := queries.ListTranscriptEntryPartHeaders(ctx, sqlcgen.ListTranscriptEntryPartHeadersParams{
 		EntryKey: key, HeaderField: partHeaderField,
 	})
@@ -227,7 +227,7 @@ func projectedPartHeaders(
 			"%w: message %q has %d parts, expected %d", transcript.ErrProjectionCorrupt, key, len(rows), count,
 		)
 	}
-	parts := make([]transcript.UIMessagePart, len(rows))
+	parts := make([]T, len(rows))
 	for index, row := range rows {
 		if row.PartIndex != int64(index) || row.Header == "" {
 			return nil, fmt.Errorf(

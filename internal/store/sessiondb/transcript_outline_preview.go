@@ -23,6 +23,11 @@ const (
 	uiTextPartType       = "text"
 )
 
+// replyPartHeader is the only header field that a preview needs.
+type replyPartHeader struct {
+	Type string `json:"type"`
+}
+
 // outlinePreview is the preview of one reply revision.
 type outlinePreview struct {
 	updatedSequence int64
@@ -114,7 +119,7 @@ func readReplyPreview(ctx context.Context, queries *sqlcgen.Queries, key string)
 		}
 		return replyPreview(parts), nil
 	}
-	headers, err := projectedPartHeaders(ctx, queries, key, row.PartCount)
+	headers, err := projectedPartHeaders[replyPartHeader](ctx, queries, key, row.PartCount)
 	if err != nil {
 		return "", err
 	}
