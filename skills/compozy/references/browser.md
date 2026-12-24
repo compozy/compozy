@@ -69,6 +69,9 @@ For a download from your action on a streamed page, the operator must select **S
 
 ## Respect control and login
 
+Streamed pages receive key repeats, keypad input and modifier locations from the operator.
+The page can cancel an editing shortcut. A hover menu closes when the pointer leaves the page or the drag ends.
+
 While you control the page, the operator can scroll, search, zoom and copy text.
 A click shows **Take control** at the pointer. The operator must select it to interrupt your input.
 When no agent controls the page, a click or keystroke gives the operator control.

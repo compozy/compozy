@@ -351,6 +351,58 @@ func testPopupAlert(t *testing.T, interrupt string) {
 
 func TestBrowserService(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve repeated keys, side and keypad in Chromium", func(t *testing.T) {
+		t.Parallel()
+		var events []map[string]any
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+			if method == cdpDispatchKeyEvent {
+				events = append(events, params.(map[string]any))
+			}
+			return nil
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		ctx := t.Context()
+		requireOK(t, s.tab.control.Take(ctx, s.viewer.actor))
+		for _, raw := range []string{
+			`{"type":"key","action":"rawKeyDown","key":"ArrowDown","repeat":true}`,
+			`{"type":"key","action":"rawKeyDown","key":"Shift","code":"ShiftRight","location":2}`,
+			`{"type":"key","action":"rawKeyDown","key":"5","code":"Numpad5","location":3,"keypad":true}`,
+			`{"type":"key","action":"keyUp","key":"ArrowDown","repeat":true}`,
+		} {
+			requireOK(t, s.Handle(ctx, []byte(raw)))
+		}
+		if len(events) != 4 || events[0]["autoRepeat"] != true || events[0]["windowsVirtualKeyCode"] != 40 || events[1]["location"] != 2 ||
+			events[2]["isKeypad"] != true || events[2]["location"] != nil ||
+			events[3]["autoRepeat"] != nil {
+			t.Fatal(events)
+		}
+	})
+	t.Run("Should translate editing shortcuts at the host and leave key releases free of commands", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			code    string
+			mods    int
+			command string
+		}{
+			{"KeyA", 4, "selectAll"}, {"KeyZ", 4, "undo"}, {"KeyZ", 12, "redo"}, {"ArrowLeft", 1, "moveWordLeft"}, {"ArrowLeft", 4, "moveToBeginningOfLine"}, {"Backspace", 1, "deleteWordBackward"},
+		} {
+			msg := streamInput{Action: cdpRawKeyDown, Platform: "mac", Code: tc.code, Modifiers: tc.mods}
+			args := msg.keyParams("darwin")
+			commands, _ := args["commands"].([]string)
+			if !slices.Equal(commands, []string{tc.command}) {
+				t.Fatal(tc.code, args)
+			}
+			msg.Action = cdpKeyUp
+			if msg.keyParams("darwin")["commands"] != nil {
+				t.Fatal("A key release applied the edit twice.")
+			}
+		}
+		msg := streamInput{Action: cdpRawKeyDown, Key: "a", Code: "KeyA", Modifiers: 4, Platform: "mac"}
+		if args := msg.keyParams("linux"); args["modifiers"] != 2 || args["commands"] != nil {
+			t.Fatal(args)
+		}
+	})
+
 	t.Run("Should map a hover and a wheel across a resize of the same document", func(t *testing.T) {
 		t.Parallel()
 		var events []string

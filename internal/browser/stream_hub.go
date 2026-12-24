@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/wire"
 )
 
 // ViewerWindow is the per-socket flow controller implemented by wire.FrameWindow.
@@ -311,10 +313,7 @@ func (h *StreamHub) sendControl(attaching *Viewer) error {
 	}{
 		Type:         opControl,
 		ControlState: state,
-		Features: []string{
-			"display", "frame_meta", "on_screen", inputPassive, eventContextMenu, "opener_tab_id", eventKeyReport,
-			"resize_keys", "client_features",
-		},
+		Features:     wire.ControlFeatures(),
 	}
 	var first error
 	for _, v := range viewers {

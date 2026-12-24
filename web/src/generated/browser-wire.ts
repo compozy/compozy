@@ -48,6 +48,26 @@ export const BROWSER_WIRE = {
   ],
   read: ["ack", "pause", "resume", "frame_cap", "display", "on_screen", "passive_action", "probe"],
   display: { features: ["wide_window", "page_info"] },
+  control: {
+    features: [
+      "display",
+      "frame_meta",
+      "on_screen",
+      "passive_action",
+      "context_menu",
+      "opener_tab_id",
+      "key_report",
+      "resize_keys",
+      "client_features",
+      "key_details",
+      "pointer_left",
+    ],
+  },
+  key: {
+    optional: ["repeat", "location", "keypad", "platform"],
+    platforms: ["mac", "windows", "linux"],
+  },
+  mouse: { optional: ["left"] },
   limits: {
     max_buffered_bytes: 8388608,
     max_in_flight_wide: 16,
