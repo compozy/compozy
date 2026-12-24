@@ -24,6 +24,8 @@ Integrated Browser · S10 · US-017 · IT-017
 4. Force a required timeout. Expect `browser_navigation_blocked`. Repeat with an optional timeout and confirm navigation continues.
 5. Trigger navigation, a console error, control takeover and a login request on the permitted fixture.
 6. Inspect the four observation events for correct ownership and absence of Vault values.
+   - After a denied link and a denied address, confirm that the tab shows "A rule blocked this page" without **Retry**.
+   - Reload the CompozyOS window. Confirm that the same card returns.
 7. After each denial, navigate the original tab to a permitted page. Check for HTTP 200.
 8. Confirm each observer receives the correct workspace, tab and timestamp. Exclude query values and console text.
 
@@ -78,6 +80,9 @@ Integrated Browser · S10 · US-017 · IT-017
 50. Verify that the page still responds. Hide the window. Disconnect all viewers.
     After `idle_tab_timeout`, list the tabs. Verify that the same ID has state `dormant`.
     Check that the journal has no `close` entry for this tab.
+
+On both runtimes, compare the document User-Agent and client hints with `navigator.userAgent` and `navigator.userAgentData`.
+Verify the Chromium version and platform. Exclude Electron, the app name and HeadlessChrome.
 
 On a native page, count guard requests for one document with 500 resources on an unprotected port.
 

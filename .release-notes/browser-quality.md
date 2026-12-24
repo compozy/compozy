@@ -1,0 +1,63 @@
+---
+title: Browser pages stay sharp and usable while they move and load
+type: feature
+---
+
+Streamed Browser pages are now sharp on high-density displays, also while you scroll. The picture
+stays in place during a resize, and only a viewer on a slow link gets a lower quality for a time.
+A slow viewer no longer slows the other viewers of the same page.
+
+**Remote viewers now get up to 30 pictures each second.** With the default settings, the limit was
+12. The stream then uses more network traffic. To return to the previous limit, run
+`compozy config set browser.remote.max_fps 12`.
+
+You can use a page as soon as it appears. Browser no longer covers it until every image loads:
+
+- **Slow pages.** After 10 seconds, the toolbar shows **Still loading** and **Stop**.
+- **New address.** An address that you enter during a load replaces the load.
+- **Control.** The toolbar now shows who has control, so the page does not move when control changes.
+- **Address field.** Enter opens a complete address or searches for your text. The field completes
+  the name of a site that you visited. An open tab with a similar title is no longer the first choice.
+
+Keys in a streamed page now work as on your computer. A key that you hold repeats, the numeric keypad
+works, and shortcuts such as Option+Left on a Mac follow your system, also when the page runs on
+Linux. A hover menu closes when the pointer leaves the page.
+
+A page that does not load now shows the cause:
+
+- **Local server.** Browser shows **Waiting for** and the address, then opens the page when the
+  server starts. It waits for 10 minutes or until you select **Stop**.
+- **Local certificate.** A streamed page on `localhost` with a self-signed certificate shows its
+  fingerprint and **Trust and open**. Browser asks again when the certificate changes or after you
+  clear the browser profile. Agents cannot trust a certificate.
+
+A streamed tab now keeps up to 50 history entries and its scroll position when it sleeps or when the
+daemon restarts. **Back** and **Forward** open saved addresses again. They never send a form again.
+
+In the desktop app, two tabs of the same site keep their own zoom. A page without a background is
+white. A site can copy text, enter full screen or lock the pointer immediately after your click or
+key press, without a prompt. An agent cannot cause these actions.
+
+Agents get more precise answers. An uncaught exception or a rejected promise now appears in the
+console log with its position. A covered target names the element that covers it.
+
+## Migration notes
+
+- **New settings.** In `[browser]` of the user `config.toml`, `stream_max_fps` sets the limit for
+  viewers on this computer, from 1 to 60. The default is 30. `render_density` accepts 1 or 2. The
+  default is 2. Set it to 1 to use less memory and CPU. It applies when Chromium starts next.
+- **Remote limit.** An explicit `browser.remote.max_fps` stays, and it now takes effect up to 30.
+  Previously, no value above 12 had an effect. Quality and width limits do not change.
+- **Pixel ratio.** Streamed pages now report `devicePixelRatio` 2 and can load larger images.
+- **User agent.** Pages in Browser now see a Chromium user agent without `HeadlessChrome`, CompozyOS or
+  Electron. Update a page or server rule that finds Browser by one of these names.
+- **Console watches.** A `console_error` watch and the `browser.console_error` hook now also start for
+  uncaught exceptions, rejected promises and browser errors. A watch can end earlier than before.
+- **Key names.** A `press` action with a key name that is not in the documentation still works in
+  this release and returns a `warning`. The next release refuses it.
+- **Stream clients.** If you wrote a client for the Browser stream, send `page_info` in
+  `display.features` and read `page_info` messages. Older clients get `navigation` messages for title
+  and address changes until v0.8.19 removes them.
+- **Database.** The upgrade adds one column and one table. Open tabs and browser profiles stay. An
+  older release refuses the upgraded databases. Restore a complete pre-upgrade backup before you run
+  an older release.

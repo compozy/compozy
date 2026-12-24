@@ -74,6 +74,8 @@ Abas anônimas fecham ao atingir o limite de inatividade.
 
 Para usar a conta habitual, omita `browser_profile` e `runtime` em `compozy__browser_open`.
 Os agentes abrem páginas em modo headless, inclusive com `reveal: true`.
+O User-Agent HTTP e `navigator.userAgent` informam a versão do Chromium em execução.
+Os client hints identificam o Chromium e a plataforma do host. O Navegador preserva `navigator.webdriver`.
 A mesma regra vale quando extensões, apps e o sistema abrem novas páginas.
 
 - Com o app local de desktop conectado ou executando `default`, a primeira abertura persistente nessas condições cria **Agentes** (`compozy_agents`).

@@ -17,6 +17,7 @@ overlaps:
 ---
 
 Integrated Browser · S6 · US-012 · E2E-008
+Browser Quality · S7
 
 1. Open the fixture beside a session. Repeat the walk on Electron and a streamed page.
 2. Select **Annotate** and pick an element. Check its role and name.
@@ -33,6 +34,8 @@ Integrated Browser · S6 · US-012 · E2E-008
 13. Let the renewed session expire. Verify styles return to their original values and the unsent comment remains available.
 14. Start another annotation. Verify a delayed end event for the previous session cannot dismiss the new panel.
 15. Open two tabs. Verify only the visible annotation panel requests session destinations. Close it and check that pagination stops.
+16. On **This computer**, open a page dialog that closes on Escape. Select **Annotate**, move the pointer over the page and press Escape.
+    Verify that select mode ends and the page dialog stays open. Press Escape again. Verify that the page dialog closes.
 
 ## Profile and All Projects coverage
 
