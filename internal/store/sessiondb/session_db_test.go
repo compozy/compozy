@@ -2981,17 +2981,11 @@ func writeInlineTranscriptFixture(t *testing.T, db *SessionDB, events []SessionE
 				affected[completed] = struct{}{}
 			}
 		}
-		if err := sqlcgen.New(db.db).InsertEvent(ctx, sqlcgen.InsertEventParams{
-			ID:                 event.ID,
-			Sequence:           event.Sequence,
-			TurnID:             event.TurnID,
-			Type:               event.Type,
-			AgentName:          event.AgentName,
-			Content:            event.Content,
-			Archived:           boolToSQLite(event.Archived),
-			Timestamp:          store.FormatTimestamp(event.Timestamp),
-			TranscriptEntryKey: key,
-		}); err != nil {
+		if _, err := db.db.ExecContext(ctx, `INSERT INTO events
+			(id,sequence,turn_id,type,agent_name,content,archived,timestamp,transcript_entry_key)
+			VALUES (?,?,?,?,?,?,?,?,?)`,
+			event.ID, event.Sequence, event.TurnID, event.Type, event.AgentName, event.Content,
+			boolToSQLite(event.Archived), store.FormatTimestamp(event.Timestamp), key); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -3000,10 +2994,7 @@ func writeInlineTranscriptFixture(t *testing.T, db *SessionDB, events []SessionE
 		if !found {
 			t.Fatalf("missing fixture identity %q", key)
 		}
-		assigned, err := loadAssignedEvents(ctx, db.db, db.owner.SessionID, key)
-		if err != nil {
-			t.Fatal(err)
-		}
+		assigned := readInlineAssignedEvents(t, db, key)
 		entry, err := transcript.ProjectAssignedEntry(assigned, identity)
 		if err != nil {
 			t.Fatal(err)
@@ -3042,6 +3033,37 @@ func writeInlineTranscriptFixture(t *testing.T, db *SessionDB, events []SessionE
 	}
 	if err := persistProjectionState(ctx, db.db, projector.State()); err != nil {
 		t.Fatal(err)
+	}
+	return events
+}
+
+func readInlineAssignedEvents(t *testing.T, db *SessionDB, key string) (events []SessionEvent) {
+	t.Helper()
+	rows, err := db.db.QueryContext(t.Context(), `SELECT id,sequence,turn_id,type,agent_name,content,archived,timestamp
+		FROM events WHERE transcript_entry_key = ? AND archived = 0 ORDER BY sequence`, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Error(err)
+		}
+	}()
+	for rows.Next() {
+		var id, turnID, eventType, agentName, content, timestamp string
+		var sequence, archived int64
+		if err := rows.Scan(
+			&id, &sequence, &turnID, &eventType, &agentName, &content, &archived, &timestamp,
+		); err != nil {
+			t.Fatal(err)
+		}
+		event, err := sessionEventFromSQLC(
+			id, sequence, turnID, eventType, agentName, content, archived, timestamp, db.owner.SessionID,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		events = append(events, event)
 	}
 	return events
 }
