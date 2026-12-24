@@ -759,7 +759,7 @@ func testFinishQueuedNotices(t *testing.T) {
 		t.Fatalf("interrupted finish = %v", err)
 	}
 	assertReconcileState(t, db, id, statePaused)
-	if _, err := finishSwarm(ctx, c, id, "Complete"); err != nil {
+	if _, err := finishSwarm(ctx, c, id, finishInput{Summary: "Complete"}); err != nil {
 		t.Fatal(err)
 	}
 	want := contracts.SessionInputTargetParams{

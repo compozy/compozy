@@ -140,7 +140,7 @@ func (p *provider) reconcileSwarm(
 		return stateErr
 	}
 	if s.summary != nil {
-		_, err := finishSwarm(ctx, c, s.id, *s.summary)
+		_, err := finishSwarm(ctx, c, s.id, finishInput{Summary: *s.summary})
 		return err
 	}
 	var fenceErr error

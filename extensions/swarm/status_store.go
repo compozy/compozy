@@ -28,7 +28,8 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 	}()
 	err = tx.QueryRowContext(ctx, `SELECT title, state, lead_session_id, objective, objective_line,
 		limit_live_members, limit_spend_tokens, helpers_enabled, state = 'open' AND stalled_since IS NOT NULL,
-		COALESCE(pause_cause, ''), created_at, COALESCE(final_summary, ''), COALESCE(stalled_since, ''),
+		COALESCE(pause_cause, ''), created_at, COALESCE(final_summary, ''), COALESCE(finished_at, ''),
+		COALESCE(stalled_since, ''),
 		COALESCE((SELECT time FROM messages WHERE swarm_id = swarms.id ORDER BY seq DESC LIMIT 1), ''),
 		COALESCE((SELECT time FROM messages WHERE swarm_id = swarms.id AND kind = 'system'
 			AND text = ?
@@ -36,7 +37,7 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 		FROM swarms WHERE id = ? AND state <> 'starting'`, spendLimitMessage, id).
 		Scan(&r.Title, &r.State, &r.LeadSessionID, r.Objective, &r.ObjectiveLine,
 			&r.Limits.LiveMembers, &r.Limits.SpendTokens, &r.Limits.Helpers, &r.Stalled, &r.PauseCause,
-			&r.createdAt, &r.finalSummary, &r.stalledSince, &r.lastMessageAt, &r.spendSince)
+			&r.createdAt, &r.finalSummary, &r.finishedAt, &r.stalledSince, &r.lastMessageAt, &r.spendSince)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, swarmNotFound()
 	}
@@ -49,6 +50,11 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 	}
 	if err := loadMemberSummaries(ctx, tx, &r); err != nil {
 		return r, err
+	}
+	if r.State == stateFinished {
+		if r.Result, err = loadRunResult(ctx, tx, id); err != nil {
+			return r, err
+		}
 	}
 	if err := loadStoredUsage(ctx, tx, &r, db.readOnly); err != nil {
 		return r, err
@@ -86,7 +92,8 @@ func loadGroups(ctx context.Context, tx *sql.Tx, id string) (groups []group, err
 
 func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err error) {
 	rows, err := tx.QueryContext(ctx, `SELECT m.name, m.kind, m.state, m.group_name, COALESCE(m.session_id, ''),
-		m.assignment_title, m.assignment_state, COALESCE(m.worktree_path, ''), COALESCE(m.worktree_kept_reason, ''),
+		m.assignment_title, m.assignment_state, COALESCE(m.done_summary_seq, 0),
+		COALESCE(m.worktree_path, ''), COALESCE(m.worktree_kept_reason, ''),
 		json_extract(report.post_receipt, '$.worktree.uncommitted'), COALESCE(m.added_by, ''),
 		COALESCE(m.runtime_json, 'null'), COALESCE(m.worktree_id, ''), m.activity, m.operator_stopped,
 		COALESCE(blocked.text, ''), COALESCE(blocked.seq, 0), COALESCE(blocked.time, ''),
@@ -107,7 +114,7 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 				AND COALESCE(o.turn_id, '') = ''
 			THEN 'queued' ELSE o.state END FROM outbox o WHERE o.id = m.outstanding_wake_id), '')
 		FROM members m LEFT JOIN messages report ON report.swarm_id = m.swarm_id
-			AND report.seq = m.done_summary_seq AND m.assignment_state = 'finished'
+			AND report.seq = m.done_summary_seq
 		LEFT JOIN provider_notice_events rate ON rate.swarm_id = m.swarm_id
 			AND rate.event_key = 'rate-limit:' || m.name || ':' || m.latest_turn_id AND m.state = 'live'
 		LEFT JOIN messages blocked ON blocked.swarm_id = m.swarm_id AND blocked.seq = (
@@ -126,12 +133,14 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		var member memberSummary
 		var worktree keptWorktree
 		var work assignment
+		var record memberRecord
 		var runtime string
 		var requested []byte
 		var mentions string
 		var ownsWorktree bool
 		if err := rows.Scan(&member.Name, &member.Kind, &member.State, &member.Group, &member.SessionID,
-			&work.Title, &work.State, &worktree.Path, &worktree.Reason, &member.Uncommitted, &member.AddedBy,
+			&work.Title, &record.assignmentState, &record.doneSummarySeq, &worktree.Path, &worktree.Reason,
+			&member.Uncommitted, &member.AddedBy,
 			&runtime, &worktree.worktreeID, &member.Activity, &member.OperatorStopped, &member.blockedText,
 			&member.blockedSeq, &member.blockedAt, &member.pending, &member.ProviderError,
 			&member.addStartedMS, &member.LastTurnAt,
@@ -149,6 +158,12 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		}
 		if len(requested) != 0 && member.Runtime != nil && member.State == stateLive {
 			r.projectGroupTitle(member.Group, requested, member.Runtime)
+		}
+		record.name, record.kind, record.state = member.Name, member.Kind, member.State
+		work.State = taskState(record, r.State == stateFinished)
+		if work.State == taskOpen {
+			// The last report does not describe the work that a later mention asked for.
+			work.ReportedBy, member.Uncommitted, member.reportedAhead = "", nil, nil
 		}
 		if member.Kind != roleLead {
 			r.countMember(&member, &work)
@@ -233,8 +248,11 @@ func (r *statusResult) countMember(m *memberSummary, work *assignment) {
 	}
 	if m.State != stateAdding && m.State != stateAddFailed {
 		r.Assignments.Total++
-		if work.State == stateFinished {
+		switch work.State {
+		case taskFinished:
 			r.Assignments.Finished++
+		case taskClosed:
+			r.Assignments.Closed++
 		}
 	}
 }

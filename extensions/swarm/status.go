@@ -54,11 +54,13 @@ type statusResult struct {
 	Limits        limits           `json:"limits"`
 	Members       []memberSummary  `json:"members"`
 	Assignments   assignmentCounts `json:"assignments"`
+	Result        *runResult       `json:"result,omitempty"`
 	Wakes         wakeCounts       `json:"wakes"`
 	Usage         usage            `json:"usage"`
 	KeptWorktrees []keptWorktree   `json:"kept_worktrees"`
 	locale        panelLanguage    // Set only on a view-local copy of the status.
 	createdAt     string
+	finishedAt    string
 	finalSummary  string
 	memberUsage   map[string]contracts.SessionUsage
 	stalledSince  string
@@ -73,8 +75,8 @@ type listResult struct {
 }
 
 type assignment struct {
-	Title string `json:"title"`
-	State string `json:"state"`
+	Title string     `json:"title"`
+	State taskStatus `json:"state"`
 	// ReportedBy is "operator" when the CLI filed the report that finished the assignment.
 	ReportedBy string `json:"reported_by,omitempty"`
 }
@@ -82,6 +84,8 @@ type assignment struct {
 type assignmentCounts struct {
 	Total    int `json:"total"`
 	Finished int `json:"finished"`
+	// Closed counts the tasks that ended without a report.
+	Closed int `json:"closed"`
 }
 
 type wakeCounts struct {

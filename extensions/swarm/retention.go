@@ -82,6 +82,8 @@ func removeFinishedSwarm(ctx context.Context, db *swarmStore, id string, now tim
 			"DELETE FROM outbox WHERE swarm_id = ?",
 			"DELETE FROM turn_spans WHERE swarm_id = ?",
 			"DELETE FROM captures WHERE swarm_id = ?",
+			"DELETE FROM swarm_links WHERE swarm_id = ?",
+			"DELETE FROM swarm_left WHERE swarm_id = ?",
 			"DELETE FROM messages WHERE swarm_id = ?",
 			"DELETE FROM panel_activity_counts WHERE swarm_id = ?",
 			"DELETE FROM panel_activity_checkpoints WHERE swarm_id = ?",

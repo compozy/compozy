@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -68,21 +67,27 @@ func pause(ctx context.Context, c call, in controlInput) (pauseResult, error) {
 		return pauseResult{}, err
 	}
 	defer unlock()
-	if err := pauseSwarm(ctx, c, a.swarmID, "manual", nil); err != nil {
+	if err := pauseSwarm(ctx, c, a.swarmID, "manual"); err != nil {
 		return pauseResult{}, err
 	}
 	return wakeCount(ctx, c.db, a.swarmID, statePaused)
 }
 
 // pauseSwarm runs under the lifecycle gate shared with wake delivery.
-func pauseSwarm(ctx context.Context, c call, id, cause string, summary *string) error {
-	if err := recordSwarmPause(ctx, c.db, id, cause, summary); err != nil {
+func pauseSwarm(ctx context.Context, c call, id, cause string) error {
+	if err := recordSwarmPause(ctx, c.db, id, cause, nil); err != nil {
 		return err
 	}
 	return takeBackQueuedWakes(ctx, c, id)
 }
 
-func recordSwarmPause(ctx context.Context, db *swarmStore, id, cause string, summary *string) error {
+// recordSwarmPause starts a finish when it gets an end. The result is then in the same transaction,
+// before the first member leaves.
+func recordSwarmPause(ctx context.Context, db *swarmStore, id, cause string, end *finishInput) error {
+	var summary *string
+	if end != nil {
+		summary = &end.Summary
+	}
 	return db.write(ctx, func(tx *sql.Tx) error {
 		if err := requireMutableSwarm(ctx, tx, id); err != nil {
 			return err
@@ -99,12 +104,21 @@ func recordSwarmPause(ctx context.Context, db *swarmStore, id, cause string, sum
 		if err := recordPause(ctx, tx, id, cause, update); err != nil {
 			return err
 		}
-		if summary != nil {
+		if end != nil {
 			_, err := tx.ExecContext(ctx, `UPDATE members SET finish_member = 1, state = 'retiring'
 				WHERE swarm_id = ? AND kind <> 'lead' AND
 					(state IN ('live', 'retiring') OR (state = 'adding' AND session_id IS NOT NULL))`, id)
 			if err != nil {
 				return err
+			}
+			started, err := update.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if started > 0 {
+				if err := recordResult(ctx, tx, id, end); err != nil {
+					return err
+				}
 			}
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE outbox SET state = 'held' WHERE swarm_id = ? AND state = 'pending'
@@ -397,75 +411,4 @@ func stopWorkingMember(
 		r.Stopped, r.Activity = true, activityStopped
 	}
 	return r, err
-}
-
-type finishInput struct {
-	controlInput
-	Summary string `json:"summary"`
-}
-
-type finishResult struct {
-	State         string         `json:"state"`
-	Retired       []string       `json:"retired"`
-	KeptWorktrees []keptWorktree `json:"kept_worktrees"`
-}
-
-func finish(ctx context.Context, c call, in finishInput) (finishResult, error) {
-	a, err := controlActor(ctx, c, in.controlInput, false)
-	if err != nil {
-		return finishResult{}, err
-	}
-	if strings.TrimSpace(in.Summary) == "" {
-		return finishResult{}, invalid(fieldSummary, "provide a summary")
-	}
-	if len(in.Summary) > maxMessageBytes {
-		return finishResult{}, tooLarge(fieldSummary, "bytes", maxMessageBytes, len(in.Summary))
-	}
-	return finishSwarm(ctx, c, a.swarmID, in.Summary)
-}
-
-func finishSwarm(ctx context.Context, c call, id, summary string) (finishResult, error) {
-	release, err := c.db.controls.lock(ctx, id)
-	if err != nil {
-		return finishResult{}, err
-	}
-	defer release()
-	unlock, err := c.db.lockLifecycle(ctx, id)
-	if err != nil {
-		return finishResult{}, err
-	}
-	err = recordSwarmPause(ctx, c.db, id, "finish", &summary)
-	unlock()
-	if err != nil {
-		return finishResult{}, err
-	}
-	fenceErr := errors.Join(takeBackQueuedWakes(ctx, c, id), cancelFinishedNotices(ctx, c, id))
-	members, err := lifecycleMembers(ctx, c.db, id, "", stateRetiring, stateRetiring)
-	if err != nil {
-		return finishResult{}, err
-	}
-	var stopErr error
-	ready := members[:0]
-	stopMember := func(ctx context.Context, m lifecycleMember) (lifecycleMember, error) {
-		return stopMemberForFinish(ctx, c, id, m)
-	}
-	for _, outcome := range stopMemberBatch(ctx, c.db.limits(), members, stopMember) {
-		if outcome.err != nil {
-			stopErr = errors.Join(stopErr, outcome.err)
-			continue
-		}
-		ready = append(ready, outcome.value)
-	}
-	if err := errors.Join(fenceErr, stopErr, retireRoster(ctx, c, id, ready)); err != nil {
-		return finishResult{}, err
-	}
-	usage, sampleErr := readSwarmUsage(ctx, c, id)
-	// Keep the latest provisional amount visible. Only the bounded history
-	// check can finalize it after completeFinish records the end time.
-	usage.costEstimate = usage.complete && usage.costCurrency != ""
-	usage.complete = false
-	if err := storeUsageSample(ctx, c.db, id, usage, sampleErr, false); err != nil {
-		return finishResult{}, err
-	}
-	return completeFinish(ctx, c.db, id)
 }

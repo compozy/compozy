@@ -1,0 +1,276 @@
+package swarm
+
+import (
+	"cmp"
+	"slices"
+	"strconv"
+
+	"github.com/compozy/compozy/sdk/go/contracts"
+	"github.com/compozy/compozy/sdk/go/panel"
+)
+
+// The team presentation finds a block by its role. Each role uses a v1 block type, so an older host still draws it.
+const (
+	roleTasks   = "tasks"
+	roleTeam    = "team"
+	roleTiles   = "tiles"
+	roleSummary = "summary"
+	roleLeft    = "left"
+	roleKept    = "kept"
+	roleLimits  = "limits"
+)
+
+// Status words of a row in the team presentation. internal/extensionprotocol has the contract text.
+const (
+	memberNeedsYou = "needs_you"
+	memberFailed   = "failed"
+	memberWorking  = "working"
+	memberWaiting  = "waiting"
+	memberIdle     = "idle"
+	memberReady    = "ready"
+	memberFinished = "finished"
+	memberClosed   = "closed"
+)
+
+// panelTextLimit is the longest text of a list. A reader gets the rest as a part.
+const panelTextLimit = 8 << 10
+
+func (r *panelRoster) overview(attention swarmAttention, images int64) []contracts.PanelBlock {
+	blocks := panelOverview(&r.statusResult, attention)
+	if r.State == stateFinished {
+		blocks = append(blocks, r.resultBlocks()...)
+	}
+	blocks = append(blocks, taskProgress(&r.statusResult))
+	blocks = append(blocks, r.overviewTeam()...)
+	if tiles := overviewTiles(&r.statusResult, images); len(tiles) > 0 {
+		blocks = append(blocks, panel.MetricGrid(contracts.PanelBlock{
+			ID: "overview-tiles", Role: roleTiles, Metrics: tiles,
+		}))
+	}
+	if r.State != stateFinished && r.finalSummary == "" {
+		blocks = append(blocks, limitsPanelForm(&r.statusResult))
+	}
+	return blocks
+}
+
+func taskProgress(r *statusResult) contracts.PanelBlock {
+	block := contracts.PanelBlock{
+		ID: "overview-tasks", Role: roleTasks, Title: r.locale.text("swarm_tasks"), Total: float64(r.Assignments.Total),
+	}
+	if r.Assignments.Total == 0 {
+		block.Label = r.locale.text("swarm_preparing_assignments")
+		if r.State == stateFinished {
+			block.Label = r.locale.text("swarm_no_assignments")
+		}
+		return panel.Progress(block)
+	}
+	counts := r.Assignments
+	block.Label = r.locale.format(
+		"swarm_finished_count",
+		map[string]any{"finished": counts.Finished, "total": counts.Total},
+	)
+	block.Segments = []contracts.PanelSegment{
+		{
+			ID: string(taskFinished), Value: float64(counts.Finished), Tone: "success",
+			Label: r.locale.text("swarm_finished"),
+		},
+		{
+			ID: string(taskOpen), Value: float64(counts.Total - counts.Finished - counts.Closed), Tone: panelToneIdle,
+			Label: r.locale.text("swarm_task_open"),
+		},
+		{
+			ID: string(taskClosed), Value: float64(counts.Closed), Tone: panelToneNeutral,
+			Label: r.locale.text("swarm_task_closed"),
+		},
+	}
+	return panel.Progress(block)
+}
+
+// overviewTeam lists the lead, the groups in the order of the plan, and the members without a group.
+func (r *panelRoster) overviewTeam() []contracts.PanelBlock {
+	groups := []contracts.PanelRowGroup{teamGroup(roleLead, r.locale.text("swarm_lead"))}
+	for _, g := range r.Groups {
+		groups = append(groups, teamGroup(g.Name, g.Title))
+	}
+	groups = append(groups, teamGroup("", r.locale.text("swarm_ungrouped")))
+	last := len(groups) - 1
+	for _, m := range r.Members {
+		if !rosterVisible(m) {
+			continue
+		}
+		index := slices.IndexFunc(r.Groups, func(g group) bool { return g.Name == m.Group }) + 1
+		switch {
+		case m.Kind == roleLead:
+			index = 0
+		case index == 0:
+			index = last
+		}
+		row := r.teamRow(m)
+		if m.Assignment != nil && m.Assignment.State != taskOpen {
+			row.SecondaryState = r.taskWord(m.Assignment.State)
+		}
+		groups[index].Rows = append(groups[index].Rows, row)
+	}
+	fold := r.Assignments.Total >= assignmentFoldThreshold
+	groups = slices.DeleteFunc(groups, func(g contracts.PanelRowGroup) bool { return len(g.Rows) == 0 && g.ID == "" })
+	for i := range groups {
+		groups[i].Count, groups[i].Collapsed = len(groups[i].Rows), fold && i > 0
+	}
+	var blocks []contracts.PanelBlock
+	for i, window := range rowWindows(groups) {
+		id := "overview-team"
+		if i > 0 {
+			id += "-" + strconv.Itoa(i)
+		}
+		blocks = append(blocks, panel.List(contracts.PanelBlock{ID: id, Role: roleTeam, Groups: window}))
+	}
+	return blocks
+}
+
+func teamGroup(id, title string) contracts.PanelRowGroup {
+	return contracts.PanelRowGroup{ID: id, Title: title, Rows: []contracts.PanelRow{}}
+}
+
+func (r *panelRoster) taskWord(state taskStatus) string {
+	if state == taskClosed {
+		return r.locale.text("swarm_task_closed")
+	}
+	return r.locale.text("swarm_finished")
+}
+
+// teamRow holds the facts of a member that Overview and Members share.
+func (r *panelRoster) teamRow(m memberSummary) contracts.PanelRow {
+	row := contracts.PanelRow{
+		ID: m.Name, Title: m.Name, SessionID: m.SessionID, SecondaryState: r.secondaryState(m),
+		Status: r.memberStatus(m), Group: m.Group, Since: m.LastTurnAt, Headline: messageLine(m.lastMessage),
+		Tokens: r.usage[m.SessionID].TotalTokens,
+	}
+	if m.Assignment != nil {
+		row.Subtitle = m.Assignment.Title
+	}
+	if m.Kind == roleHelper {
+		row.Parent = m.AddedBy
+	}
+	if runtime := cmp.Or(m.Runtime, effectiveSelection(r.catalog[m.SessionID].Runtime)); runtime != nil {
+		row.Model = runtime.Model
+	}
+	switch row.Status {
+	case memberWaiting:
+		row.Since, row.WaitingFor = m.blockedAt, m.BlockedOn
+	case memberFinished, memberClosed:
+		if m.retiredAt != nil {
+			row.Since = *m.retiredAt
+		}
+	}
+	return row
+}
+
+func (r *panelRoster) memberStatus(m memberSummary) string {
+	reported := m.Assignment != nil && m.Assignment.State == taskFinished
+	switch {
+	case r.State == stateFinished || r.retired(m):
+		if reported || m.Kind == roleLead && r.State == stateFinished {
+			return memberFinished
+		}
+		return memberClosed
+	case m.pending > 0 || m.Activity == "needs_operator":
+		return memberNeedsYou
+	case m.Activity == activityFailed, rateLimitedMember(m), m.Activity == activityStopped && m.OperatorStopped:
+		return memberFailed
+	case m.Activity == activityWorking, m.Activity == "starting":
+		return memberWorking
+	case len(m.BlockedOn) > 0:
+		return memberWaiting
+	case reported:
+		return memberFinished
+	case m.LastTurnAt == "":
+		return memberReady
+	default:
+		return memberIdle
+	}
+}
+
+func overviewTiles(r *statusResult, images int64) []contracts.PanelMetric {
+	var tiles []contracts.PanelMetric
+	if r.Usage.TotalTokens > 0 {
+		tile := panelMetric(r.locale.text("swarm_tokens_label"), r.Usage.TotalTokens)
+		tile.ID = "tokens"
+		tiles = append(tiles, tile)
+	}
+	if images > 0 {
+		tile := panelMetric(r.locale.text("swarm_images"), images)
+		tile.ID = "images"
+		tiles = append(tiles, tile)
+	}
+	return tiles
+}
+
+func (r *statusResult) resultBlocks() []contracts.PanelBlock {
+	var blocks []contracts.PanelBlock
+	if r.Result != nil && len(r.Result.Left) > 0 {
+		blocks = append(blocks, leftBlock(r))
+	}
+	if r.finalSummary != "" {
+		summary := contracts.PanelBlock{
+			ID: "result-summary", Role: roleSummary, Title: r.locale.text("swarm_full_summary"),
+			Text: feedExcerpt(r.finalSummary, panelTextLimit),
+		}
+		if len(summary.Text) < len(r.finalSummary) {
+			summary.Truncated, summary.Part = true, panelPartRef(partKindText, r.SwarmID, roleSummary)
+		}
+		blocks = append(blocks, panel.Text(summary))
+	}
+	if len(r.KeptWorktrees) > 0 {
+		blocks = append(blocks, keptBlock(r))
+	}
+	return blocks
+}
+
+func leftBlock(r *statusResult) contracts.PanelBlock {
+	rows := make([]contracts.PanelRow, 0, len(r.Result.Left))
+	for _, item := range r.Result.Left {
+		label := "swarm_mark_handled"
+		if item.Handled {
+			label = "swarm_mark_open"
+		}
+		id := strconv.Itoa(item.ID)
+		mark := swarmAction(r, "mark_handled", r.locale.text(label))
+		mark.ID += "-" + id
+		mark.Input[fieldItem], mark.Input["handled"] = panelJSON(item.ID), panelJSON(!item.Handled)
+		rows = append(rows, contracts.PanelRow{
+			ID: "left-" + id, Title: item.Title, Subtitle: item.Detail, Handled: item.Handled,
+			Actions: []contracts.PanelAction{mark},
+		})
+	}
+	return panel.List(contracts.PanelBlock{ID: "result-left", Role: roleLeft, Groups: []contracts.PanelRowGroup{{
+		Title: r.locale.text("swarm_left"), Count: len(rows), Rows: rows,
+	}}})
+}
+
+func keptBlock(r *statusResult) contracts.PanelBlock {
+	rows := make([]contracts.PanelRow, 0, len(r.KeptWorktrees))
+	for _, kept := range r.KeptWorktrees {
+		rows = append(rows, contracts.PanelRow{
+			ID: "kept-" + kept.Name, Title: kept.Name, Subtitle: r.locale.text(keptReasonText(kept.Reason)),
+			Headline: kept.Path,
+		})
+	}
+	return panel.List(contracts.PanelBlock{ID: "result-kept", Role: roleKept, Groups: []contracts.PanelRowGroup{{
+		Title: r.locale.text("swarm_kept"), Count: len(rows), Rows: rows,
+	}}})
+}
+
+func keptReasonText(reason string) string {
+	switch reason {
+	case worktreeUnmerged:
+		return "swarm_kept_unmerged"
+	case worktreeDirty:
+		return "swarm_kept_dirty"
+	case worktreeUnpushed:
+		return "swarm_kept_unpushed"
+	case "worktree_session_active", "worktree_session_bound":
+		return "swarm_kept_in_use"
+	default:
+		return "swarm_kept_unchecked"
+	}
+}

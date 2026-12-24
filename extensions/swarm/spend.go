@@ -263,7 +263,7 @@ func allowSpendResume(ctx context.Context, c call, id, state string, limit *int6
 		return err
 	}
 	if state == stateOpen {
-		if err := pauseSwarm(ctx, c, id, spendLimitCause, nil); err != nil {
+		if err := pauseSwarm(ctx, c, id, spendLimitCause); err != nil {
 			return err
 		}
 	}
