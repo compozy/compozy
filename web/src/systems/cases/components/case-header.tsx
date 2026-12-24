@@ -193,7 +193,7 @@ export function CaseHeader({
         <CaseSource data={data} />
       </div>
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        {/* A barra da janela já é o h1 da página. */}
+        {/* The window bar already holds the h1 of the page. */}
         <h2 className="m-0 min-w-0 flex-[1_1_min(24rem,100%)] text-detail-h1 font-semibold text-fg-strong">
           {data.origin.accessible ? (
             <UntrustedText>{data.title}</UntrustedText>
