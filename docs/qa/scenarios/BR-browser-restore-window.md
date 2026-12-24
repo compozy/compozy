@@ -101,6 +101,8 @@ Browser UX · S5 · US-005 · US-026 · E2E-011
 3. Open a new page that requires HTTP authentication. Answer the prompt while the page loads.
 4. Restart the app. Wake that page with an empty authentication cache. Cancel the prompt and check the 401 response.
 5. Wake a saved page whose server never replies. Select **Stop**. Verify that loading ends.
+6. Wake that page again. Enter another address before the server replies. Verify that the new page opens and stays.
+7. Wake that page again and close its tab. Verify that the tab closes.
 
 ## Remove a workspace
 

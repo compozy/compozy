@@ -1324,16 +1324,20 @@ describe("the keyboard during an agent action", () => {
       expect(send).toHaveBeenCalledTimes(2);
     });
 
-    it("releases the press after the page dialog closes", async () => {
-      const { contents, driver, page, send } = await openedPage();
+    it("releases the press once after the page dialog closes, also when the daemon ends it", async () => {
+      const { contents, driver, emit, page, send } = await openedPage();
       send.mockReturnValueOnce(new Promise(() => {}));
       void driver.call({ ...mouse, params: press });
       const dialog = (method: string) =>
         contents.debugger.emit("message", {}, method, { type: "alert" });
       dialog("Page.javascriptDialogOpening");
       page.end("action");
+      // The daemon can learn the answer before or after the dialog closes.
+      await driver.call({ ...mouse, params: release });
       expect(send).toHaveBeenCalledOnce();
       dialog("Page.javascriptDialogClosed");
+      await driver.call({ ...mouse, params: release });
+      expect(emit).toHaveBeenLastCalledWith("cdp_reply", { request_id: "r", result: {} });
       expect(send).toHaveBeenCalledTimes(2);
       expect(send).toHaveBeenLastCalledWith(mouse.method, release);
     });
