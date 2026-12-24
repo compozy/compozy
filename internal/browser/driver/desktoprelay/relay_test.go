@@ -192,22 +192,30 @@ func TestRelay(t *testing.T) {
 			must(t, r.Close())
 		})
 	})
-	t.Run("Should send saved entries only in a negotiated attach grant", func(t *testing.T) {
+	t.Run("Should send saved entries only in a negotiated restore after attach", func(t *testing.T) {
 		t.Parallel()
 		r, s := connect(t, &Hub{})
 		p := &browser.PagePosition{Entries: []browser.HistoryEntry{{URL: "https://example.test"}}, ScrollY: 800}
-		for i, position := range []*browser.PagePosition{nil, p} {
-			tab := []string{"old", "new"}[i]
-			must(
-				t,
-				r.RegisterPosition(TabBinding{TabID: tab, Partition: "jar", ProductWCID: 7, DriverGen: 1}, position),
-			)
-			must(t, send(t, r, &Envelope{Type: "authorize_tab_req", TabID: tab, ProductWCID: 7}))
-			grant := <-s.frames
-			if (grant.Position == nil) != (position == nil) ||
-				position != nil && (grant.Position.ScrollY != 800 || len(grant.Position.Entries) != 1) {
-				t.Fatal(grant)
-			}
+		d := attach(t, r, s)
+		if err := d.RestorePage(t.Context(), p); err == nil || len(s.frames) != 0 {
+			t.Fatal("Restore requires page_position")
+		}
+		r.callbacks.Capabilities = []string{CapabilityPagePosition}
+		must(t, r.Register(TabBinding{TabID: "new", Partition: "jar", ProductWCID: 7, DriverGen: 2}))
+		must(t, send(t, r, &Envelope{Type: "authorize_tab_req", TabID: "new", ProductWCID: 7}))
+		grant := <-s.frames
+		if grant.Position != nil {
+			t.Fatal("The grant must not start navigation")
+		}
+		grant.Type, grant.GuestWCID = "attached", 9
+		must(t, send(t, r, &grant))
+		current, err := r.Driver("new")
+		must(t, err)
+		must(t, current.RestorePage(t.Context(), p))
+		frame := <-s.frames
+		if frame.Type != RestorePageRequest || frame.TabID != "new" || frame.DriverGen != 2 ||
+			!reflect.DeepEqual(frame.Position, p) {
+			t.Fatal(frame)
 		}
 	})
 
