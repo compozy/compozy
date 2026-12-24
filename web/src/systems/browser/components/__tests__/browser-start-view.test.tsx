@@ -259,17 +259,24 @@ afterEach(() => {
 });
 describe("Browser start controller", () => {
   it("explains a disconnected local desktop and removes the notice after recovery", async () => {
+    vi.useFakeTimers();
     vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+    const outage = /no connection to the daemon socket/;
     try {
       const { client, props, status } = start();
-      const notice = await screen.findByText(/no connection to the daemon socket/);
-      expect(notice).toBeVisible();
-      act(() => {
+      // The app needs a moment to connect after the page loads.
+      await act(() => vi.advanceTimersByTimeAsync(4000));
+      expect(screen.queryByText(outage)).not.toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(2000));
+      expect(screen.getByText(outage)).toBeVisible();
+      await act(async () => {
         client.setQueryData(browserKeys.engine(props), { ...status, desktop_bridge: true });
+        await vi.advanceTimersByTimeAsync(0);
       });
-      await waitFor(() => expect(notice).not.toBeInTheDocument());
+      expect(screen.queryByText(outage)).not.toBeInTheDocument();
     } finally {
       vi.unstubAllGlobals();
+      vi.useRealTimers();
     }
   });
   it.each<[string, Partial<BrowserTab>]>([

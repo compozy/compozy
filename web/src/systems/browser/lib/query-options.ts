@@ -103,7 +103,7 @@ export const browserQueries = {
       refetchInterval: query => {
         const status = query.state.data;
         if (status?.engine.state === "installing") return 1200;
-        return desktopDisconnected(scope, status?.desktop_bridge) ? 5000 : false;
+        return desktopDisconnected(scope, status?.desktop_bridge) ? 2000 : false;
       },
     }),
   counts: (scope: BrowserScope) =>

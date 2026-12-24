@@ -14,6 +14,7 @@ import {
 import { Globe, History, Settings } from "@compozy/ui/icons";
 import { useBrowserLoginImport } from "../hooks/use-browser-login-import";
 import { useStartController } from "../hooks/use-browser-start-controller";
+import { useDesktopOutage } from "../hooks/use-desktop-outage";
 import { browserLocation, browserPageTitle } from "../lib/browser-address";
 import { browserProfileName } from "../lib/browser-profile-name";
 import { BrowserApiError, LOGIN_REMOVAL_PENDING } from "../adapters/browser-http";
@@ -234,6 +235,9 @@ export function BrowserStartView(
     queued,
   } = controller;
   const { links, visits } = startLinks(controller, props, locale);
+  const outage = useDesktopOutage(
+    desktopDisconnected(props, controller.engine.data?.desktop_bridge)
+  );
   return (
     <BrowserStartPage
       tabs={tabs.tabs.map(tab =>
@@ -267,7 +271,7 @@ export function BrowserStartView(
       noProject={!props.workspaceId}
       onChoose={props.onChooseProject}
       {...startErrors(controller, locale)}
-      desktopDisconnected={desktopDisconnected(props, controller.engine.data?.desktop_bridge)}
+      desktopDisconnected={outage}
       profileAction={props.readOnly && <ProfileAction />}
       loginImport={
         !props.readOnly && (
