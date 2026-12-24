@@ -1262,17 +1262,31 @@ test.describe("swarm panel journey", () => {
     test.setTimeout(300_000);
     const { workspace, leadId, lead } = await openSwarmLead(page, runtime, "e2e-swarm-archived");
     await promptSession(runtime, workspace.id, leadId, "Watch the release");
-    const slot = await ensureSwarmPanel(lead);
-    const pause = slot.getByRole("button", { name: "Pause the swarm" });
-    const resume = slot.getByRole("button", { name: "Resume the swarm" });
-    await expect(slot.getByTestId("team-now")).toContainText("watcher", { timeout: 60_000 });
-    await expect(pause).toBeVisible();
+    const working = await ensureSwarmPanel(lead);
+    await expect(working.getByTestId("team-now")).toContainText("watcher", { timeout: 60_000 });
+    await expect(working.getByRole("button", { name: "Pause the swarm" })).toBeVisible();
 
-    await test.step("the archived lead shows the cause and no Resume", async () => {
+    // An archive closes the open window of the session. An archived session that the operator opens stays open.
+    const archived = await test.step("the archive closes the window of the lead", async () => {
       await runtime.requestJSON(
         `/api/workspaces/${encodeURIComponent(workspace.id)}/sessions/${encodeURIComponent(leadId)}/archive?stop=true`,
         { method: "POST" }
       );
+      await expect(lead).toHaveCount(0, { timeout: 60_000 });
+      return openSessionWindow(
+        page,
+        runtime,
+        workspace.id,
+        leadId,
+        "e2e-swarm-archived-again",
+        leadAgent
+      );
+    });
+    const slot = await ensureSwarmPanel(archived);
+    const pause = slot.getByRole("button", { name: "Pause the swarm" });
+    const resume = slot.getByRole("button", { name: "Resume the swarm" });
+
+    await test.step("the archived lead shows the cause and no Resume", async () => {
       await expect(slot.getByTestId("team-sentence")).toHaveText("The lead session is archived.", {
         timeout: 60_000,
       });
