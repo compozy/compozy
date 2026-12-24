@@ -42,7 +42,6 @@
     "ui_run_charts_waits_title": "Who waits for whom",
     "ui_run_charts_waits_for": "Waits for {names}",
     "ui_run_charts_steps_label": "Steps",
-    "ui_run_charts_step_failed": "Failed",
     "ui_run_charts_step_name": "{label}, {length}",
     "ui_run_charts_step_name_failed": "{label}, failed, {length}",
     "ui_run_charts_strip_span": "{label}, {start} to {end}",

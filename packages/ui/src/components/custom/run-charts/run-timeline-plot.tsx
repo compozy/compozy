@@ -156,10 +156,10 @@ function TimelineSpan({
         {width > LABEL_MIN_W ? (
           <span
             className={cn(
-              "absolute top-1.5 right-1.5 left-1.5 truncate text-micro/4",
+              "absolute right-1.5 left-1.5 truncate",
               span.state === "wait"
-                ? "text-muted-foreground"
-                : "font-medium text-[color-mix(in_srgb,var(--span)_72%,var(--color-fg-strong))]"
+                ? "top-[3px] text-micro/3.5 text-muted-foreground"
+                : "top-1.5 text-micro/4 font-medium text-[color-mix(in_srgb,var(--span)_72%,var(--color-fg-strong))]"
             )}
           >
             {text}

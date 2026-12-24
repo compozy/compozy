@@ -64,16 +64,13 @@ export function TimeSplit({
   return (
     <section
       aria-label={title}
-      className={cn(
-        "@container/time-split min-w-0 rounded-lg border border-line bg-surface-2 p-0.5",
-        className
-      )}
+      className={cn("@container/time-split min-w-0 rounded-lg border border-line p-0.5", className)}
       data-slot="time-split"
     >
       <header className="flex h-12 min-w-0 items-center gap-2.5 px-3">
         <span
           aria-hidden="true"
-          className="grid size-7 shrink-0 place-items-center rounded-md bg-card text-brand shadow-card [&>svg]:size-4"
+          className="grid size-7 shrink-0 place-items-center rounded-md bg-card text-fg-2 shadow-card [&>svg]:size-4"
         >
           {icon ?? <Timer />}
         </span>
@@ -98,7 +95,7 @@ export function TimeSplit({
                   key={part.id}
                 >
                   <span
-                    className="size-2 rounded-xxs"
+                    className="size-2 rounded-[2px]"
                     style={{ background: colorOf.get(part.id) }}
                   />
                   {part.label}
@@ -115,7 +112,7 @@ export function TimeSplit({
           {slots.map(slot => (
             <span
               className={cn(
-                "origin-bottom rounded-xxs bg-line transition-[opacity,scale] duration-slow ease-out motion-safe:starting:scale-y-20 motion-safe:starting:opacity-0",
+                "origin-bottom rounded-[1.5px] bg-line transition-[opacity,scale] duration-slow ease-out motion-safe:starting:scale-y-20 motion-safe:starting:opacity-0",
                 faded(slot.segmentId) && "opacity-20",
                 slot.key === liveKey && "animate-pulse motion-reduce:animate-none"
               )}
@@ -129,7 +126,7 @@ export function TimeSplit({
         <ul
           {...rovingProps}
           aria-label={m.ui_run_charts_split_total({ title, total }, { locale })}
-          className="m-0 grid list-none auto-cols-[minmax(0,1fr)] grid-flow-col gap-1.5 p-0 @min-[26.25rem]/time-split:gap-3"
+          className="m-0 grid list-none grid-cols-2 gap-x-3 gap-y-2 p-0 @min-[26.25rem]/time-split:auto-cols-[minmax(0,1fr)] @min-[26.25rem]/time-split:grid-flow-col @min-[26.25rem]/time-split:grid-cols-none"
         >
           {parts.map((part, index) => {
             const share = formatChartShare(part.value, usedTotal, locale);
@@ -141,7 +138,7 @@ export function TimeSplit({
                   { locale }
                 )}
                 className={cn(
-                  "flex min-w-0 cursor-default flex-col rounded-xs border-l-[1.5px] pl-2 transition-opacity duration-base ease-out outline-none focus-visible:shadow-focus-ring @min-[26.25rem]/time-split:pl-2.5",
+                  "relative flex min-w-0 cursor-default flex-col rounded-xs pl-2 transition-opacity duration-base ease-out outline-none focus-visible:shadow-focus-ring @min-[26.25rem]/time-split:pl-2.5",
                   faded(part.id) && "opacity-40"
                 )}
                 data-rove={index}
@@ -150,14 +147,18 @@ export function TimeSplit({
                 onFocus={() => setPicked(part.id)}
                 onMouseEnter={() => setPicked(part.id)}
                 onMouseLeave={() => setPicked(null)}
-                style={{ borderColor: colorOf.get(part.id) }}
                 tabIndex={tabIndexFor(index)}
               >
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-y-0.5 left-0 w-[1.5px] rounded-pill"
+                  style={{ background: colorOf.get(part.id) }}
+                />
                 <span className="truncate text-small-body font-medium text-fg tabular-nums">
                   {length}
                 </span>
                 <span
-                  className="truncate text-micro/4 text-muted-foreground tabular-nums"
+                  className="line-clamp-2 text-micro/4 text-muted-foreground tabular-nums"
                   title={part.label}
                 >
                   {share}

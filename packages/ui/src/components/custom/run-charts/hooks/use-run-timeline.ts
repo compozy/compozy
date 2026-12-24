@@ -37,7 +37,10 @@ export function useRunTimeline({
   const focusStop = (plot: HTMLElement, stop: TimelineStop | undefined) => {
     if (!stop) return;
     setFocused(stop.id);
-    plot.querySelector<HTMLElement>(`[data-stop="${CSS.escape(stop.id)}"]`)?.focus();
+    const items = plot.querySelectorAll<HTMLElement>("[data-stop]");
+    Array.from(items)
+      .find(item => item.dataset.stop === stop.id)
+      ?.focus();
   };
 
   return {
