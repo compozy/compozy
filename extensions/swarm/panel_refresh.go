@@ -87,6 +87,9 @@ func (r *panelRefresh) loadSource(ctx context.Context, c call, id string) (panel
 	if err != nil {
 		return panelRefreshSource{}, err
 	}
+	if status.run, err = loadRunFacts(ctx, c.db, &status, time.Now()); err != nil {
+		return panelRefreshSource{}, err
+	}
 	if status.State == stateFinished {
 		if status.memberUsage == nil && !status.ReadOnly {
 			// Older snapshots can have a frozen total without a member breakdown.
