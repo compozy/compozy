@@ -145,6 +145,8 @@ function renderTab(
 ) {
   const parts = teamPartsLogic.createStore(undefined);
   parts.trigger.connected({ view: "view-1" });
+  // The calls of a turn come from its session, and the suite of the session trace owns that read.
+  const roster = members.map(member => ({ ...member, sessionId: undefined }));
   const tab = (next: TeamActivity, now: number) => (
     <MotionConfig reducedMotion={reducedMotion ? "always" : "never"}>
       <TeamPartsContext value={parts}>
@@ -152,7 +154,7 @@ function renderTab(
           focus={{ ...focus, tab: "activity", key: 1 }}
           nav={FIXTURE_NAV}
           now={timeOf(now)}
-          run={{ ...WORKING_RUN, members, state, activity: next }}
+          run={{ ...WORKING_RUN, members: roster, state, activity: next }}
         />
       </TeamPartsContext>
     </MotionConfig>
