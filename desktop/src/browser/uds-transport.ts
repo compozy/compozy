@@ -23,6 +23,7 @@ const desktopCapabilities = [
   "page_dialogs",
   "http_auth",
   "hook_workspaces",
+  "page_position",
 ] as const;
 export type DesktopCapability = (typeof desktopCapabilities)[number];
 

@@ -91,3 +91,4 @@ Browser UX · S5 · US-005 · US-026 · E2E-011
 5. Select **Back** once. Restart the daemon. Verify that both directions still work.
 6. Visit another address. Confirm that **Forward** is unavailable.
 7. Repeat with an Incognito tab. Verify that it closes at the idle limit and stays closed after restart.
+8. Repeat steps 1 to 6 in the desktop app with a page on **This computer**. Restart the app and the daemon in step 5.
