@@ -163,7 +163,7 @@ func (t *liveTab) applyMetrics(ctx context.Context, epoch uint64, v Viewport, sc
 			"",
 			epoch,
 			"Emulation.setTouchEmulationEnabled",
-			map[string]bool{"enabled": device.touch},
+			map[string]bool{fieldEnabled: device.touch},
 			nil,
 		); err != nil {
 			return err

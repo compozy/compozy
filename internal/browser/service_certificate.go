@@ -41,7 +41,7 @@ type tabCertificates struct {
 }
 
 func certificateOrigin(u *url.URL) string {
-	if u == nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+	if u == nil || u.Scheme != schemeHTTPS || u.Hostname() == "" || u.User != nil {
 		return ""
 	}
 	host := strings.ToLower(u.Hostname())
@@ -259,15 +259,18 @@ func (m *Manager) trustCertificate(ctx context.Context, a Actor, id string, raw 
 	t.mu.Lock()
 	c := t.nav.certificates.challenge
 	native := t.info.Runtime == RuntimeDesktop
-	target, _ := url.Parse(t.nav.retryURL)
+	target, parseErr := url.Parse(t.nav.retryURL)
 	current := c.currentLocked(t, req.ChallengeID)
 	t.mu.Unlock()
 	guest, ok := t.driver.(certificateGuest)
 	if native && (!ok || !guest.Supports(certificateCapability)) {
 		return nil, DesktopUnavailable("certificate_trust_unsupported")
 	}
+	if parseErr != nil {
+		return nil, changedCertificate()
+	}
 	endpoint, local := loopbackEndpoint(target)
-	if !native && target != nil && target.Host != "" && !local {
+	if !native && target.Host != "" && !local {
 		return nil, failure(ErrorCodeInvalidRequest, "A streamed page can trust only a certificate of this computer.")
 	}
 	if !current || certificateOrigin(target) != c.key.Origin {

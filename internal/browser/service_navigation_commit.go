@@ -77,7 +77,10 @@ func (t *liveTab) reserveNavigation(ctx context.Context, a Actor, stream bool) (
 }
 
 func attemptFor(ctx context.Context) *navigationAttempt {
-	n, _ := ctx.Value(navigationKey{}).(*navigationAttempt)
+	n, ok := ctx.Value(navigationKey{}).(*navigationAttempt)
+	if !ok {
+		return nil
+	}
 	return n
 }
 

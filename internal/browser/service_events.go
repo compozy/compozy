@@ -128,7 +128,7 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 				method string
 				params any
 			}{
-				{"Page.setLifecycleEventsEnabled", map[string]bool{"enabled": true}},
+				{"Page.setLifecycleEventsEnabled", map[string]bool{fieldEnabled: true}},
 				{"Security.enable", nil},
 				{"Security.setOverrideCertificateErrors", map[string]bool{"override": true}},
 			} {
@@ -141,7 +141,7 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 			return err
 		}
 	}
-	return t.driver.Call(ctx, sid, 0, "Page.setInterceptFileChooserDialog", map[string]bool{"enabled": true}, nil)
+	return t.driver.Call(ctx, sid, 0, "Page.setInterceptFileChooserDialog", map[string]bool{fieldEnabled: true}, nil)
 }
 
 func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) error {
@@ -321,12 +321,11 @@ func (t *liveTab) requestKeyLocked(e CDPEvent, id string) string {
 
 func (t *liveTab) startRequestLocked(sid, key string, p pageEvent) {
 	t.networkAt = time.Now()
-	entry := pendingRequest{LogEntry: LogEntry{
-		Kind:      logNetwork,
-		Method:    p.Request.Method,
-		URL:       p.Request.URL,
-		Timestamp: t.networkAt,
-	}}
+	var entry pendingRequest
+	entry.Kind = logNetwork
+	entry.Method = p.Request.Method
+	entry.URL = p.Request.URL
+	entry.Timestamp = t.networkAt
 	if p.Type == resourceDocument && p.FrameID != "" {
 		entry.documentFrame = p.FrameID
 		if sid == "" && p.FrameID == t.media.mainFrameID {

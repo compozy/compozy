@@ -4724,7 +4724,7 @@ func TestBrowserCertificateEvents(t *testing.T) {
 	t.Parallel()
 	t.Run("Should process later events during a stalled TLS handshake", func(t *testing.T) {
 		t.Parallel()
-		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp4", "127.0.0.1:0")
 		requireOK(t, err)
 		defer listener.Close()
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)

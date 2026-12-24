@@ -142,15 +142,16 @@ func (e *Error) Is(target error) bool { t, ok := target.(*Error); return ok && t
 func failure(code ErrorCode, message string) *Error { return &Error{Code: code, Message: message} }
 
 const (
-	loadBlocked = "net::ERR_BLOCKED_BY_CLIENT"
-	loadFailed  = "load_failed"
-	loadAborted = "net::ERR_ABORTED"
+	loadConnectionRefused = "net::ERR_CONNECTION_REFUSED"
+	loadBlocked           = "net::ERR_BLOCKED_BY_CLIENT"
+	loadFailed            = "load_failed"
+	loadAborted           = "net::ERR_ABORTED"
 )
 
 // NavigationErrorCodes lists the only network failures that tab snapshots can expose.
 func NavigationErrorCodes() []string {
 	return []string{
-		"net::ERR_NAME_NOT_RESOLVED", "net::ERR_CONNECTION_REFUSED", "net::ERR_CONNECTION_RESET",
+		"net::ERR_NAME_NOT_RESOLVED", loadConnectionRefused, "net::ERR_CONNECTION_RESET",
 		"net::ERR_INTERNET_DISCONNECTED", "net::ERR_TIMED_OUT", "net::ERR_CONNECTION_TIMED_OUT",
 		"net::ERR_SSL_PROTOCOL_ERROR", "net::ERR_CERT_COMMON_NAME_INVALID", "net::ERR_CERT_DATE_INVALID",
 		"net::ERR_CERT_AUTHORITY_INVALID", "net::ERR_TOO_MANY_REDIRECTS", loadBlocked, loadAborted, loadFailed,
