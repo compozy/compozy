@@ -176,6 +176,7 @@ export function paletteFilterSuggestionsContent(
     note: null,
     backHint: m.shell_commands_back({}, { locale }),
     resetKey: "suggestions",
+    startsAtFirst: true,
     onEmptyQueryBackspace: () => false,
   };
 }

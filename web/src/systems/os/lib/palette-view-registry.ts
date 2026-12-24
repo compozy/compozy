@@ -154,6 +154,11 @@ export interface PaletteViewContent {
    */
   readonly resetKey: string;
   /**
+   * The rows load in parts and their first one is the offer, so the highlight stays on the first
+   * row until the operator moves it.
+   */
+  readonly startsAtFirst?: boolean;
+  /**
    * Runs before the stack pops. Returning `true` means the view consumed the
    * keystroke (it had a filter to clear); `false` pops one level.
    */

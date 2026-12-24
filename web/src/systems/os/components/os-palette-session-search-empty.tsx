@@ -7,6 +7,7 @@ import { Button, CommandGroup, Empty } from "@compozy/ui";
 import { SearchX } from "@compozy/ui/icons";
 
 import {
+  searchedWords,
   sessionSearchFilterProblem,
   SessionSearchSkeleton,
   type SessionSearchResults,
@@ -76,7 +77,7 @@ export function OsPaletteSessionSearchEmpty({
       className="pb-16"
       icon={SearchX}
       role="status"
-      title={problem ?? shell.shell_no_sessions_match({ query }, { locale })}
+      title={problem ?? shell.shell_no_sessions_match({ query: searchedWords(query) }, { locale })}
     />
   );
 }

@@ -37,26 +37,38 @@ function useFrameFocus() {
 
 /** The state that every palette view has, whatever its frame: the field focus and the highlight. */
 export function useOsPaletteViewFrame(
-  content: Pick<PaletteViewContent, "rows" | "resetKey">,
+  content: Pick<PaletteViewContent, "rows" | "resetKey" | "startsAtFirst">,
   query: string
 ) {
   const refs = useFrameFocus();
   const values = content.rows.map(row => row.value);
   const resetToken = `${query}\u0000${content.resetKey}`;
-  const [snapshot, setSnapshot] = useState<{ token: string; values: readonly string[] }>({
-    token: resetToken,
-    values,
-  });
+  const [snapshot, setSnapshot] = useState<{
+    token: string;
+    values: readonly string[];
+    /** True after the operator moved the highlight. */
+    moved: boolean;
+  }>({ token: resetToken, values, moved: false });
   const [selected, setSelected] = useState(() => values[0] ?? "");
   // Narrowing the list is the operator's own action, so it lands on the first
   // result; anything else is the catalog moving underneath them, and the
   // selection has to survive it (US-029.EC-4, US-030.EC-2).
   if (snapshot.token !== resetToken) {
-    setSnapshot({ token: resetToken, values });
+    setSnapshot({ token: resetToken, values, moved: false });
     setSelected(values[0] ?? "");
   } else if (!sameRowOrder(snapshot.values, values)) {
-    setSnapshot({ token: resetToken, values });
-    setSelected(resolveCommandSelection(snapshot.values, values, selected));
+    setSnapshot({ ...snapshot, values });
+    setSelected(
+      content.startsAtFirst && !snapshot.moved
+        ? (values[0] ?? "")
+        : resolveCommandSelection(snapshot.values, values, selected)
+    );
   }
-  return { ...refs, selected, setSelected };
+  const select = (next: string) => {
+    // cmdk also reports the row that it already holds. Only another row is a move.
+    if (next === selected) return;
+    setSelected(next);
+    setSnapshot(current => ({ ...current, moved: true }));
+  };
+  return { ...refs, selected, setSelected: select };
 }

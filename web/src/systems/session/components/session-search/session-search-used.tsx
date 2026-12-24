@@ -16,7 +16,7 @@ export function SessionSearchUsedLine({ used }: { used: SessionSearchUsed }) {
   return (
     <span className="flex min-w-0 items-center gap-2 text-fg-2">
       <UsedIcon className="shrink-0 text-subtle" kind={used.kind} />
-      <span className="min-w-0 truncate font-mono text-eyebrow leading-5">
+      <span className="min-w-0 truncate font-mono text-eyebrow">
         <SearchSegments segments={used.segments} />
       </span>
     </span>

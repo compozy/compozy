@@ -89,6 +89,11 @@ export function takeFinishedFilters(
   return filters.length === 0 ? { filters, text } : { filters, text: rest + text.slice(kept) };
 }
 
+/** What a message quotes from a search: its words, or the whole text when it has only filters. */
+export function searchedWords(text: string): string {
+  return takeFinishedFilters(text, { last: true }).text.trim() || text;
+}
+
 function filterWord(key: string, value: string): string | null {
   const plain = value.replaceAll('"', " ").trim();
   if (plain === "") return null;

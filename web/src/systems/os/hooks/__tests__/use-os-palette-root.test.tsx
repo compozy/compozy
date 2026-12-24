@@ -187,6 +187,7 @@ const paletteMocks = vi.hoisted(() => {
       { id: "workspace:alpha", name: "Alpha" },
       { id: "workspace:beta", name: "Beta" },
     ],
+    agentOptions: [] as Array<{ name: string; label: string }>,
     readViewStack: () => viewStack,
     subscribeViewStack: (listener: () => void) => {
       listeners.add(listener);
@@ -333,7 +334,7 @@ vi.mock("@/systems/session", async importOriginal => ({
           previous: paletteMocks.previousMatch,
         },
   useSessionSearchCounts: () => new Map(),
-  useSessionListAgentOptions: () => [],
+  useSessionListAgentOptions: () => paletteMocks.agentOptions,
   useSessions: (
     workspaceId: string | null,
     options?: { filters?: Record<string, unknown>; enabled?: boolean }
@@ -807,6 +808,8 @@ function renderPalette(onOpenChange = vi.fn()) {
   );
 }
 
+const REGISTERED_WORKSPACES = paletteMocks.registeredWorkspaces;
+
 function resetPaletteHarness() {
   paletteQueryClient.clear();
   resetPaletteExecutionEntry();
@@ -834,6 +837,8 @@ function resetPaletteHarness() {
   paletteMocks.runFallback.mockClear();
   paletteMocks.domainWorkspaceNames.mockClear();
   paletteMocks.domainSections = [];
+  paletteMocks.registeredWorkspaces = REGISTERED_WORKSPACES;
+  paletteMocks.agentOptions = [];
   paletteMocks.sessions = [];
   paletteMocks.messages = [];
   paletteMocks.previewSequence = null;
@@ -2047,6 +2052,8 @@ describe("palette nested views", () => {
         expect.objectContaining({ text: "from:me webhook" })
       )
     );
+    // The chips show the filters, so the message quotes only the words.
+    expect(await screen.findByText("No sessions match “webhook”")).toBeVisible();
 
     await user.type(input, "project:");
     expect(screen.getByTestId("os-palette-filter-suggestion-project-Alpha")).toBeInTheDocument();
@@ -2071,6 +2078,57 @@ describe("palette nested views", () => {
     await user.keyboard("{Backspace}");
     expect(screen.queryByTestId("os-palette-back")).not.toBeInTheDocument();
   });
+
+  it.each([
+    {
+      key: "project",
+      values: ["Alpha", "Beta", "Home", "user"],
+      load: (names: readonly string[]) => {
+        paletteMocks.registeredWorkspaces = names
+          .filter(name => name !== "user")
+          .map(name => ({ id: `workspace:${name}`, name }));
+      },
+      early: ["user"],
+    },
+    {
+      key: "agent",
+      values: ["claude", "codex", "reviewer", "writer"],
+      load: (names: readonly string[]) => {
+        paletteMocks.agentOptions = names.map(name => ({ name, label: name }));
+      },
+      early: ["writer"],
+    },
+  ])(
+    "Should keep the first value of $key: selected while the values load, and the chosen one after a move",
+    async ({ key, values, load, early }) => {
+      const user = userEvent.setup();
+      paletteMocks.scope = "global";
+      load(early);
+      const rendered = renderPalette();
+      const show = (names: readonly string[]) => {
+        load(names);
+        rendered.rerender(
+          <PaletteHarness>
+            <OsCommandPalette open dispatch={paletteDispatch} onOpenChange={vi.fn()} />
+          </PaletteHarness>
+        );
+      };
+      const suggestion = (value: string | undefined) =>
+        screen.getByTestId(`os-palette-filter-suggestion-${key}-${value}`);
+      const [first, second, third, last] = values;
+
+      await user.type(await pushSessionsView(user), `${key}:`);
+      expect(suggestion(last)).toHaveAttribute("aria-selected", "true");
+      show(values.slice(1));
+      expect(suggestion(second)).toHaveAttribute("aria-selected", "true");
+
+      await user.keyboard("{ArrowDown}");
+      expect(suggestion(third)).toHaveAttribute("aria-selected", "true");
+      show(values);
+      expect(suggestion(first)).toHaveAttribute("aria-selected", "false");
+      expect(suggestion(third)).toHaveAttribute("aria-selected", "true");
+    }
+  );
 
   it("Should step the matches from the end of the text and open the session at the match on screen", async () => {
     const user = userEvent.setup();

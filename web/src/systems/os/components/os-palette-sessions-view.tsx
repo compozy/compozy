@@ -4,6 +4,7 @@ import { Empty } from "@compozy/ui";
 import { SearchX } from "@compozy/ui/icons";
 
 import {
+  searchedWords,
   SessionSearchFilterButton,
   SessionSearchFilterChips,
   SessionSearchPreview,
@@ -59,7 +60,7 @@ function SessionsAside({
     <Empty
       className="h-full pb-16"
       icon={SearchX}
-      title={m.shell_no_sessions_match({ query: suggestion.text }, { locale })}
+      title={m.shell_no_sessions_match({ query: searchedWords(suggestion.text) }, { locale })}
     />
   );
 }

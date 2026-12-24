@@ -74,11 +74,14 @@ export function OsPaletteSessionChips({
         })}
       </div>
       {onArchivedChange ? (
-        <SessionArchivedToggle
-          archived={archived}
-          onArchivedChange={onArchivedChange}
-          testId="os-palette-session-archived"
-        />
+        // The toggle is taller than a pill. The margin keeps the row at the height of its pills.
+        <div className="-my-0.5 flex shrink-0">
+          <SessionArchivedToggle
+            archived={archived}
+            onArchivedChange={onArchivedChange}
+            testId="os-palette-session-archived"
+          />
+        </div>
       ) : null}
     </div>
   );

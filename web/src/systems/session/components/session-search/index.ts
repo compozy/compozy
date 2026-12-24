@@ -37,6 +37,7 @@ export {
   fileOfSearchText,
   openSearchFilter,
   searchFilterAuthors,
+  searchedWords,
   sessionSearchText,
   takeFinishedFilters,
   type SessionSearchChip,

@@ -201,7 +201,7 @@ export function SessionSearchPreview({ result, place, preview }: SessionSearchPr
     >
       <PreviewHeader place={place} preview={preview} result={result} />
       {result.used ? (
-        <div className="mx-8 shrink-0 pb-6">
+        <div className="mx-8 shrink-0 pt-1 pb-6">
           <div className="mx-auto max-w-3xl">
             <SessionSearchUsedCard at={result.at} used={result.used} />
           </div>
