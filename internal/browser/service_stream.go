@@ -237,12 +237,19 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 }
 
 func (s *Stream) validateFrame(kind string, msg *streamInput) error {
+	generation, ready := s.tab.streamStamp()
+	if !ready {
+		switch kind {
+		case inputMouse, inputWheel, inputPassive, fieldKey, fieldText, "select_menu":
+			return denied()
+		}
+	}
 	// Older clients can omit the frame stamp. A popup can start at revision zero.
 	if msg.Revision == nil && msg.Generation == 0 {
 		return nil
 	}
 	_, current := s.tab.media.viewport.Current()
-	if msg.Revision != nil && msg.Generation == s.tab.control.Refs().annotationSequence() {
+	if msg.Revision != nil && msg.Generation == generation {
 		revision := *msg.Revision
 		older := revision < current
 		if revision == current || older && kind == inputMouse && msg.Action == cdpMouseReleased {

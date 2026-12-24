@@ -377,7 +377,7 @@ func TestBrowserService(t *testing.T) {
 		requireOK(t, s.Handle(ctx, move))
 		requireOK(t, s.Handle(ctx, wheel))
 		requireCode(t, s.Handle(ctx, press), ErrorCodePermissionDenied)
-		s.tab.control.Refs().Invalidate()
+		s.tab.commitStreamLocked(pageEvent{})
 		for _, raw := range [][]byte{move, wheel, press} {
 			requireCode(t, s.Handle(ctx, raw), ErrorCodePermissionDenied)
 		}
@@ -1658,9 +1658,10 @@ func TestBrowserService(t *testing.T) {
 			if current, revision := p.tab.media.viewport.Current(); current != box || revision != 0 {
 				t.Fatalf("Initial popup viewport = %+v, revision = %d", current, revision)
 			}
+			generation, _ := p.tab.streamStamp()
 			click := fmt.Sprintf(
 				`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"revision":0,"generation":%d}`,
-				p.tab.control.Refs().annotationSequence(),
+				generation,
 			)
 			requireOK(t, stream.Handle(ctx, []byte(click)))
 			if clicked != p.sid {

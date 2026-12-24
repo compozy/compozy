@@ -16,7 +16,6 @@ func DiscardTelemetry(method string, queued, capacity int) bool {
 		"Network.dataReceived",
 		"Network.requestWillBeSentExtraInfo",
 		"Network.responseReceivedExtraInfo",
-		"Page.lifecycleEvent",
 		"Network.resourceChangedPriority":
 		return true
 	}

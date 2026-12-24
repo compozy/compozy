@@ -1891,3 +1891,125 @@ func reportStreamPhase(t *testing.T, ctx context.Context, s *Stream, phase strin
 		}
 	}
 }
+
+func TestStreamFirstPaint(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	m, scope, _ := chromiumService(t)
+	human := Actor{
+		Kind:        ActorHuman,
+		ID:          "operator",
+		IsOperator:  true,
+		ProfileID:   scope.ProfileID,
+		WorkspaceID: scope.WorkspaceID,
+	}
+	blocked := make(chan struct{}, 2)
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/initial":
+			fmt.Fprint(w, `<!doctype html><style>body{background:red}</style>Old`)
+		case "/green", "/stop":
+			fmt.Fprintf(w, `<!doctype html><link rel="stylesheet" href="/slow.css?from=%s"><body>New`, r.URL.Path)
+		case "/slow.css":
+			w.Header().Set("Content-Type", "text/css")
+			w.Header().Set("Cache-Control", "no-store")
+			blocked <- struct{}{}
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
+			fmt.Fprint(w, "body{background:lime}")
+		default:
+			fmt.Fprint(w, "<!doctype html><body></body>")
+		}
+	}))
+	defer site.Close()
+	v, err := m.Open(ctx, human, OpenRequest{URL: site.URL + "/initial", Runtime: RuntimeHeadless})
+	requireOK(t, err)
+	ticket, err := m.MintAttachTicket(
+		ctx,
+		human,
+		AttachBinding{human.ProfileID, human.WorkspaceID, v.TabID, AttachOperate},
+	)
+	requireOK(t, err)
+	s, err := m.Attach(ctx, human, v.TabID, ticket.Token, wire.NewFrameWindow(nil))
+	requireOK(t, err)
+	defer func() { requireOK(t, s.Close(ctx)) }()
+	s.window.SetPageInfo(true)
+	nextPicture := func(wantNavigation bool) []byte {
+		t.Helper()
+		var data []byte
+		navigation := false
+		requireOK(t, s.tab.until(ctx, func() (bool, error) {
+			_, _, err := s.CaptureDelay(ctx)
+			if err != nil {
+				return false, err
+			}
+			messages, err := s.Next(ctx, time.Now())
+			for _, message := range messages {
+				if !message.Binary {
+					if string(message.Data) == `{"type":"navigation"}` {
+						navigation = true
+					}
+					continue
+				}
+				s.window.Ack(time.Now())
+				if len(message.Data) == 0 {
+					continue
+				}
+				if wantNavigation && !navigation {
+					t.Fatal("picture preceded navigation")
+				}
+				data = message.Data
+			}
+			return data != nil, err
+		}))
+		return data
+	}
+	nextPicture(false)
+	old, _ := s.tab.streamStamp()
+	revision := func() uint64 { _, r := s.tab.media.viewport.Current(); return r }()
+	for _, path := range []string{"/green", "/blank", "/stop"} {
+		_, err = m.Navigate(ctx, human, v.TabID, NavigateRequest{URL: site.URL + path, Readiness: readinessNone})
+		requireOK(t, err)
+		if path != "/blank" {
+			select {
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			case <-blocked:
+			}
+			if _, active, err := s.CaptureDelay(ctx); err != nil || active {
+				t.Fatalf("capture before paint = %v, %v", active, err)
+			}
+			requireCode(
+				t,
+				s.validateFrame(inputMouse, &streamInput{Revision: &revision, Generation: old}),
+				ErrorCodePermissionDenied,
+			)
+			if path == "/stop" {
+				state := s.tab.snapshot()
+				_, err = m.Navigate(
+					ctx,
+					human,
+					v.TabID,
+					NavigateRequest{Direction: "stop", NavigationID: state.NavigationID},
+				)
+				requireOK(t, err)
+			}
+		}
+		data := nextPicture(true)
+		img, err := jpeg.Decode(bytes.NewReader(data))
+		requireOK(t, err)
+		red, green, blue, _ := img.At(img.Bounds().Dx()/2, img.Bounds().Dy()/2).RGBA()
+		if path == "/green" && (green < 50000 || red > 10000 || blue > 10000) {
+			t.Fatalf("first picture = %d %d %d", red, green, blue)
+		}
+		if gen, ready := s.tab.streamStamp(); !ready || gen <= old {
+			t.Fatalf("generation=%d ready=%t", gen, ready)
+		} else {
+			old = gen
+		}
+	}
+}
