@@ -343,8 +343,11 @@ func testMessageStoreUpgrade(t *testing.T) {
 	if _, err := migrator.UpTo(t.Context(), 16); err != nil {
 		t.Fatal(err)
 	}
-	applySQL(t, old, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, end_reason)
-		VALUES ('old', 'lead', 'before', 'error')`)
+	applySQL(t, old, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at, end_reason)
+		VALUES ('old', 'lead', 'before', '2026-12-01T10:00:00Z', 'error')`)
+	if number(t, old, "SELECT COALESCE(SUM(items), 0) FROM panel_activity_counts") != 1 {
+		t.Fatal("the old store did not count the turn")
+	}
 	closeStore(t, old)
 	upgraded, err := openStore(t.Context(), dir)
 	if err != nil {
@@ -359,6 +362,11 @@ func testMessageStoreUpgrade(t *testing.T) {
 		AND member_name = 'lead' AND turn_id = 'before' AND end_reason = 'error' AND rate_limit IS NULL
 		AND provider IS NULL AND model IS NULL AND total_tokens IS NULL`) != 1 {
 		t.Fatal("upgrade changed a prior turn or inferred its rate limit, model or tokens")
+	}
+	applySQL(t, upgraded, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, started_at)
+		VALUES ('old', 'lead', 'after', '2026-12-09T10:00:00Z')`)
+	if number(t, upgraded, "SELECT COUNT(*) FROM sqlite_schema WHERE sql LIKE '%panel_activity%'") != 0 {
+		t.Fatal("upgrade kept the activity counts that the panel does not read")
 	}
 	if number(t, upgraded, `SELECT COUNT(*) FROM provider_notice_batches WHERE swarm_id = 'old'
 		AND queue_entry_id IS NULL AND ((first_id = 1 AND message = 'Admitted' AND sent = 1)
