@@ -6,7 +6,7 @@ import { teamMessages } from "./messages";
 
 /** The question of `s2-native` as an item of the program. */
 export const FEED_QUESTION: TeamAttention = {
-  id: "question-134",
+  id: "134",
   code: "question",
   title: "Should a page stay signed in when you move it to another window?",
   member: "s2-native",

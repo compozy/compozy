@@ -8,6 +8,7 @@ const ignore = () => undefined;
 /** The moves of a view with no panel behind it. */
 export const FIXTURE_NAV: TeamNav = {
   openTab: ignore,
+  openNeed: ignore,
   openActivity: ignore,
   openMessage: ignore,
   writeTo: ignore,

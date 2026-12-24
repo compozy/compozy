@@ -1,7 +1,7 @@
 // Suite: Conversation tab of the team panel (US-010, US-011, UT-050, UT-051, UT-052)
 // Invariant: the list draws what the program sends, in its order; an empty list says why it is empty;
 // the text field is there only while somebody can read; the tab counts only what is for the operator,
-// from the counts of the tree; and a jump ends at its message.
+// from the counts of the tree; a jump ends at its message; and only an open question offers an answer.
 // Boundary IN: the real panel body, its view state and the mappers, over the blocks of the program.
 // Boundary OUT: transport (panel session suite), VirtualList internals (its own suite), the filters
 // and the counts of the program (Go suite of the extension).
@@ -20,7 +20,7 @@ import { TeamPartsContext } from "../contexts/team-parts-context";
 import { useTeamNav } from "../hooks/use-team-nav";
 import { toTeamRun } from "../lib/team-run/to-team-run";
 import type { TeamMessage, TeamMessageKind } from "../lib/team-run/conversation-types";
-import type { TeamRun, TeamTabId } from "../lib/team-run/types";
+import type { TeamAttention, TeamRun, TeamTabId } from "../lib/team-run/types";
 import {
   conversationOf,
   DEFAULT_QUERY,
@@ -247,6 +247,37 @@ describe("jump to a message", () => {
     await user.click(within(bubble(120)).getByRole("button", { name: /^Go to the earlier/ }));
 
     await waitFor(() => expect(drawnRows()).toContain("41"));
+  });
+});
+
+describe("questions of one member", () => {
+  const question = (id: string, title: string): TeamAttention => ({
+    id,
+    code: "question",
+    title,
+    member: "s2-native",
+    actions: [],
+  });
+  const ASKED = [10, 20, 30].map(number => message(number, "question", "s2-native", "you"));
+  const RUN: TeamRun = {
+    ...WORKING_RUN,
+    attention: [question("20", "Which schema?"), question("30", "Which port?")],
+  };
+
+  it("Should offer an answer only for the open ones, and open the one of the message", async () => {
+    const user = renderConversation(RUN, ASKED);
+    await waitFor(() => expect(drawnRows()).toEqual(["10", "20", "30"]));
+
+    const answer = (number: number) =>
+      within(bubble(number)).queryByRole("button", { name: "Answer" });
+    expect(answer(10)).toBeNull();
+    expect(within(bubble(10)).queryByText("Needs you")).toBeNull();
+    expect(answer(20)).toBeVisible();
+
+    await user.click(within(bubble(30)).getByRole("button", { name: "Answer" }));
+
+    expect(await screen.findByTestId("team-need-30")).toBeVisible();
+    expect(screen.getByTestId("team-need-row-20")).toBeVisible();
   });
 });
 

@@ -366,6 +366,12 @@ export type TeamActivityView = "timeline" | "trace" | "map" | "messages" | "toke
  */
 export type TeamFocus =
   | {
+      tab: "overview";
+      key: number;
+      /** An item that needs the operator, by its ID. */
+      need: string;
+    }
+  | {
       tab: "activity";
       key: number;
       view?: TeamActivityView;
@@ -386,6 +392,8 @@ export type TeamFocus =
 /** All moves between the tabs, a member and a session. Views never change the tab by another way. */
 export interface TeamNav {
   openTab: (tab: TeamTabId) => void;
+  /** Opens one item that needs the operator, by its ID. */
+  openNeed: (id: string) => void;
   openActivity: (target?: { view?: TeamActivityView; at?: number; turn?: string }) => void;
   openMessage: (number: number) => void;
   /** Opens the conversation with the name of a member or a group in the text field. */

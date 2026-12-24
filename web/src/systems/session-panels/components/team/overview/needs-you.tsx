@@ -135,16 +135,19 @@ export interface NeedsYouProps {
   entries: readonly NeedEntry[];
   /** Sessions that this panel cannot read, so their requests cannot show. */
   unavailable?: number;
+  /** The item that another surface asked to show. */
+  first?: string;
 }
 
 /**
  * One surface for everything that waits for the operator. The first item is open. An item that the
  * operator works in stays open when a new one comes before it.
  */
-export function NeedsYou({ entries, unavailable = 0 }: NeedsYouProps) {
+export function NeedsYou({ entries, unavailable = 0, first }: NeedsYouProps) {
   const locale = useLocale();
-  // `undefined` follows the first item. `null` is a list that the operator folded.
-  const [selected, setSelected] = useState<string | null | undefined>(undefined);
+  // `undefined` is no choice of the operator yet. `null` is a list that the operator folded.
+  const [choice, setSelected] = useState<string | null | undefined>(undefined);
+  const selected = choice === undefined ? first : choice;
   if (entries.length === 0) {
     return unavailable > 0 ? <UnavailableSessions count={unavailable} /> : null;
   }
