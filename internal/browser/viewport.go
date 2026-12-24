@@ -106,6 +106,7 @@ type ViewportState struct {
 	writer     displayMutex
 	mu         displayMutex
 	revision   uint64
+	previous   [MaxWaitingInputs]struct{ width, height int }
 	current    Viewport
 	box        Viewport
 	lastViewer string
@@ -161,9 +162,33 @@ func (s *ViewportState) Resize(
 	if err := apply(ctx, v, next); err != nil {
 		return 0, err
 	}
+	s.advance()
 	s.current = v
-	s.revision = next
 	return next, nil
+}
+
+// Keep the sizes of recent revisions without retaining a page or a picture.
+func (s *ViewportState) advance() {
+	old := &s.previous[s.revision%uint64(len(s.previous))]
+	old.width, old.height = s.current.Width, s.current.Height
+	s.revision++
+}
+
+func (s *ViewportState) mapInput(msg *streamInput) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	revision := *msg.Revision
+	if revision >= s.revision || s.revision-revision > uint64(len(s.previous)) {
+		return false
+	}
+	old := s.previous[revision%uint64(len(s.previous))]
+	if old.width <= 0 || old.height <= 0 || s.current.Width <= 0 || s.current.Height <= 0 {
+		return false
+	}
+	msg.X *= float64(s.current.Width) / float64(old.width)
+	msg.Y *= float64(s.current.Height) / float64(old.height)
+	*msg.Revision = s.revision
+	return true
 }
 
 func (s *ViewportState) Current() (Viewport, uint64) {

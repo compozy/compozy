@@ -197,7 +197,7 @@ func (t *liveTab) publishDisplay(ctx context.Context, box, page Viewport, zoom, 
 		return err
 	}
 	if advance {
-		state.revision++
+		state.advance()
 	}
 	state.deferred.metrics, state.deferred.touch = false, false
 	state.box, state.current = box, page
