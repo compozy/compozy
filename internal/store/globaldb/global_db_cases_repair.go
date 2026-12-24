@@ -126,8 +126,10 @@ func (r *caseRepair) repair(ctx context.Context, fact *sqlcgen.CaseFact) error {
 }
 
 type caseMissingDetail struct {
-	Transition string `json:"transition"`
-	SourceID   string `json:"source_id"`
+	Transition      string   `json:"transition"`
+	SourceID        string   `json:"source_id"`
+	SignalKeys      []string `json:"signal_keys,omitempty"`
+	PriorSubagentID string   `json:"prior_subagent_id,omitempty"`
 }
 
 // replay repeats one missing write and reports whether the ledger now holds it.
@@ -148,7 +150,7 @@ func (r *caseRepair) replay(
 	case instanceReportProposal, caseKindPick:
 		repaired, err = r.report(ctx, fact, detail.Transition, detail.SourceID)
 	case caseTransitionDelegation, caseTransitionChildLink:
-		repaired, err = r.delegation(ctx, fact, detail.Transition, detail.SourceID)
+		repaired, err = r.delegation(ctx, fact, detail)
 	case caseKindPullRequest:
 		repaired, err = r.pullRequest(ctx, fact, detail.SourceID)
 	}
@@ -257,13 +259,15 @@ func (r *caseRepair) report(
 func (r *caseRepair) delegation(
 	ctx context.Context,
 	fact *sqlcgen.CaseFact,
-	transition, sourceID string,
+	detail caseMissingDetail,
 ) (bool, error) {
-	row, err := r.q.GetSubagent(ctx, sourceID)
+	row, err := r.q.GetSubagent(ctx, detail.SourceID)
 	if err != nil {
 		return false, err
 	}
-	recordCaseDelegation(ctx, r.exec, &row, caseAdmission{OnlyCase: fact.CaseID})
+	recordCaseDelegation(ctx, r.exec, &row, caseAdmission{
+		PriorSubagentID: detail.PriorSubagentID, SignalKeys: detail.SignalKeys, OnlyCase: fact.CaseID,
+	})
 	if row.ChildSessionID.Valid {
 		recordCaseChild(ctx, r.exec, row.ID, row.ChildSessionID.String, r.now)
 	}
@@ -274,7 +278,7 @@ func (r *caseRepair) delegation(
 	for index := range attempts {
 		a := &attempts[index]
 		if a.SubagentID == row.ID &&
-			(transition != caseTransitionChildLink || a.SessionID == row.ChildSessionID.String) {
+			(detail.Transition != caseTransitionChildLink || a.SessionID == row.ChildSessionID.String) {
 			return true, nil
 		}
 	}

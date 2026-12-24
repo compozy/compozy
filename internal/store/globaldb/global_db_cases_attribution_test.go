@@ -142,6 +142,10 @@ WHEN NEW.kind='delegated' BEGIN SELECT RAISE(FAIL,'delegation fixture'); END`); 
 				t.Fatal(err)
 			}
 			maintainCaseLedger(t, db)
+			// Grouped signals share one case, so an inferred repair would link all six here.
+			if got := subagentCaseKeys(t, db, "failed"); !slices.Equal(got, []string{"ISSUE-0"}) {
+				t.Fatalf("repair linked %v, want the named signal only", got)
+			}
 			var written string
 			err = db.db.QueryRowContext(t.Context(), `SELECT group_concat(DISTINCT s.case_id) FROM case_attempts a
 JOIN case_signals s ON s.case_id=a.case_id WHERE a.subagent_id='failed'`).Scan(&written)

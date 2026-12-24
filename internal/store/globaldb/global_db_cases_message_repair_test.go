@@ -119,6 +119,34 @@ WHEN NEW.last_status='unknown' BEGIN SELECT RAISE(FAIL,'undelivered fixture'); E
 			}
 		})
 	}
+	t.Run("Should end a queued message whose dispatch failed", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, at := subagentFixture(t)
+		caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, true)
+		registerSubagentSession(t, db, workspace, "recipient", "", "", at)
+		req := promptAdmissionRequest(workspace, "recipient", "queued", at.Add(time.Minute))
+		req.Origin = json.RawMessage(`{"kind":"session","session_id":"parent","sender_turn_id":"picked-turn","hop":1}`)
+		_, entry, _, _, err := db.EnqueueAdmittedSessionInput(t.Context(), req, store.SessionInputQueueInsert{
+			ID: "queued-entry", SessionID: "recipient", Text: "queued once", QueueCap: 10, Now: req.Now,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		failedAt := at.Add(2 * time.Minute)
+		if _, ok, err := db.ClaimNextSessionInput(t.Context(), "recipient", failedAt); err != nil || !ok {
+			t.Fatalf("claimed=%v err=%v", ok, err)
+		}
+		if err := db.MarkSessionInputFailed(
+			t.Context(), "recipient", entry.ID, "driver refused", failedAt,
+		); err != nil {
+			t.Fatal(err)
+		}
+		message := loadPromptedAttempt(t, db, caseID)
+		if message.Status != "failed" || message.EndedAt != store.FormatTimestamp(failedAt) ||
+			message.Error == nil || message.Error.Detail != "driver refused" {
+			t.Fatalf("queued message=%+v error=%+v", message, message.Error)
+		}
+	})
 	for _, repairFails := range []bool{false, true} {
 		name := "Should repair delegation before deleting its parent"
 		if repairFails {

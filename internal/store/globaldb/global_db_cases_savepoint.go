@@ -38,6 +38,13 @@ func withCaseReplayTrace(ctx context.Context) (context.Context, *caseReplayTrace
 	return context.WithValue(ctx, caseReplayTraceKey{}, trace), trace
 }
 
+type caseMissingAdmissionKey struct{}
+
+// withCaseMissingAdmission keeps the data that only the admission knows, so that a repair can repeat the write.
+func withCaseMissingAdmission(ctx context.Context, admission caseAdmission) context.Context {
+	return context.WithValue(ctx, caseMissingAdmissionKey{}, admission)
+}
+
 // noteCaseReplayUnreadable records that a replay could not tell what it had to write.
 func noteCaseReplayUnreadable(ctx context.Context) {
 	if trace, ok := ctx.Value(caseReplayTraceKey{}).(*caseReplayTrace); ok {
@@ -122,10 +129,11 @@ func recordCaseMissingWrite(
 	if err != nil || recorded != 0 {
 		return err
 	}
-	detail, err := json.Marshal(struct {
-		Transition string `json:"transition"`
-		SourceID   string `json:"source_id"`
-	}{missing.transition, missing.sourceID})
+	record := caseMissingDetail{Transition: missing.transition, SourceID: missing.sourceID}
+	if admission, ok := ctx.Value(caseMissingAdmissionKey{}).(caseAdmission); ok {
+		record.SignalKeys, record.PriorSubagentID = admission.SignalKeys, admission.PriorSubagentID
+	}
+	detail, err := json.Marshal(record)
 	if err != nil {
 		return err
 	}

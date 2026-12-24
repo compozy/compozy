@@ -14,7 +14,8 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-// caseAdmission is the data that only an admission knows. Repair and recovery cannot reconstruct it.
+// caseAdmission is the data that only an admission knows. A failed write keeps it for its repair. Recovery of
+// older rows cannot reconstruct it.
 type caseAdmission struct {
 	PriorSubagentID string
 	SignalKeys      []string
@@ -62,6 +63,12 @@ func recordCaseDelegation(
 			IdempotencyKey: row.IdempotencyKey,
 		},
 	)
+	if len(d.attribution.UnknownKeys) == len(admission.SignalKeys) {
+		admission.SignalKeys = nil
+	} else {
+		admission.SignalKeys = d.attribution.Keys
+	}
+	writeCtx := withCaseMissingAdmission(ctx, admission)
 	var warnings []string
 	for _, key := range d.attribution.UnknownKeys {
 		key = source.SanitizeText(key, 200)
@@ -83,7 +90,7 @@ func recordCaseDelegation(
 			warnCaseDelegation(ctx, err)
 			continue
 		}
-		caseSavepoint(ctx, exec, caseTransitionDelegation, &caseID, row.ID, now, func() error {
+		caseSavepoint(writeCtx, exec, caseTransitionDelegation, &caseID, row.ID, now, func() error {
 			return d.write(ctx, caller, caseID, selected)
 		})
 	}
