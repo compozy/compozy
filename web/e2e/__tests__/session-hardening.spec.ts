@@ -3338,6 +3338,7 @@ test.describe("session search", () => {
     appPage,
     runtime,
   }) => {
+    test.setTimeout(240_000);
     await appPage.setViewportSize({ width: 1440, height: 900 });
     const workspace = await prepareSessionRuntime(runtime, appPage);
     const phrase = "cobalt lighthouse";
@@ -3348,7 +3349,11 @@ test.describe("session search", () => {
       body: JSON.stringify({ name: "Archived planning" }),
     });
     await sendCompletedTurnViaAPI(runtime, workspace.id, session.id, message);
-    await sendCompletedTurnViaAPI(runtime, workspace.id, session.id, "Continue with other work");
+    // The first page of a conversation has 200 entries, and a turn adds two. These turns push the
+    // message out of that page, so only a read of older pages can reach it.
+    for (let turn = 1; turn <= 100; turn += 1) {
+      await sendCompletedTurnViaAPI(runtime, workspace.id, session.id, `Other work ${turn}`);
+    }
     await runtime.requestJSON(
       `${sessionAPIPath(workspace.id, session.id, "/archive")}?profile=default&stop=true`,
       { method: "POST" }
@@ -3359,17 +3364,25 @@ test.describe("session search", () => {
       workspace_id: workspace.id,
       profile: "default",
     });
+    const findMessages = async () => {
+      const answer = await runtime.requestJSON<{
+        messages: { session: { id: string }; match: { sequence: number } }[];
+      }>(`/api/sessions/search?${search}`);
+      return answer.messages;
+    };
     await expect
-      .poll(
-        async () => {
-          const answer = await runtime.requestJSON<{ messages: { session: { id: string } }[] }>(
-            `/api/sessions/search?${search}`
-          );
-          return answer.messages.map(result => result.session.id);
-        },
-        { timeout: 30_000 }
-      )
+      .poll(async () => (await findMessages()).map(result => result.session.id), {
+        timeout: 30_000,
+      })
       .toEqual([session.id]);
+    const sequence = (await findMessages())[0]!.match.sequence;
+    const transcriptPath = sessionAPIPath(workspace.id, session.id, "/transcript");
+    const firstPage = await runtime.requestJSON<{ entries: unknown[]; has_older: boolean }>(
+      `${transcriptPath}?profile=default`
+    );
+    expect(firstPage.entries.length).toBeGreaterThan(0);
+    expect(firstPage.has_older).toBe(true);
+    expect(JSON.stringify(firstPage.entries)).not.toContain(message);
 
     const palette = await openCommandPalette(appPage);
     await palette.getByPlaceholder("Search apps, sessions, messages, and actions…").fill(phrase);
@@ -3379,7 +3392,12 @@ test.describe("session search", () => {
     await expect(result).toContainText("Archived planning");
     await expect(result).toContainText(message);
     await expect(result).toHaveAttribute("aria-selected", "true");
+    const olderPage = appPage.waitForRequest(request => {
+      const url = new URL(request.url());
+      return url.pathname.endsWith(transcriptPath) && url.searchParams.has("before_sequence");
+    });
     await appPage.keyboard.press("Enter");
+    await olderPage;
     await expect(palette).toHaveCount(0);
 
     const sessionWin = sessionWindow(appPage, session.id);
@@ -3390,6 +3408,7 @@ test.describe("session search", () => {
       const match = find.getByTestId("session-find-match");
       await expect(match).toHaveCount(1);
       await expect(match).toHaveAttribute("aria-selected", "true");
+      await expect(match).toHaveAttribute("data-sequence", String(sequence));
       await expect(
         sessionWindowSelectors(sessionWin, appPage).chatView.getByText(message)
       ).toBeInViewport();
