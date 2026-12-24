@@ -34,6 +34,7 @@
     "ui_trace_charts_more_names": "{count} more",
     "ui_trace_charts_needs_you": "{name} needs you",
     "ui_trace_charts_no_errors": "No tool call failed.",
+    "ui_trace_charts_no_errors_partial": "No failed tool call here, but some tool calls are not loaded.",
     "ui_trace_charts_no_messages": "No messages yet.",
     "ui_trace_charts_no_result": "No result recorded",
     "ui_trace_charts_no_talk": "No messages between members yet.",

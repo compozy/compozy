@@ -34,6 +34,7 @@
     "ui_trace_charts_more_names": "mais {count}",
     "ui_trace_charts_needs_you": "{name} precisa de você",
     "ui_trace_charts_no_errors": "Nenhuma chamada de ferramenta falhou.",
+    "ui_trace_charts_no_errors_partial": "Nenhuma chamada com falha aqui, mas algumas chamadas de ferramenta não estão carregadas.",
     "ui_trace_charts_no_messages": "Ainda não há mensagens.",
     "ui_trace_charts_no_result": "Nenhum resultado registrado",
     "ui_trace_charts_no_talk": "Ainda não há mensagens entre membros.",
