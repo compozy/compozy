@@ -850,13 +850,16 @@ func TestServiceSignInRequest(t *testing.T) {
 		h := newRequestHome(t, "compozy_agents")
 		h.jars.setFailed(browser.LoginJar{BrowserProfile: "default", Runtime: browserdata.LoginRuntimeDesktop})
 		h.run(t, request())
-		if len(h.signIns.completions()) != 1 {
+		if len(h.signIns.completions()) != 1 || len(h.signIns.keptRequests()) != 0 {
 			t.Fatal("the failure of a different browser profile kept the request open")
 		}
 		h.jars.setFailed(browser.LoginJar{BrowserProfile: "compozy_agents", Runtime: browserdata.LoginRuntimeHeadless})
 		h.run(t, request())
 		if len(h.signIns.completions()) != 1 {
 			t.Fatal("the request completed and its page has the old login")
+		}
+		if kept := h.signIns.keptRequests(); !slices.Equal(kept, []string{link.RequestID}) {
+			t.Fatalf("open requests with an import = %v, want one", kept)
 		}
 	})
 

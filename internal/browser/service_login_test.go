@@ -497,6 +497,7 @@ func TestBrowserServiceTaint(t *testing.T) {
 
 const (
 	signInAddress = "https://accounts.example.com/login"
+	signInSite    = "example.com"
 	signInFrame   = "main"
 )
 
@@ -512,6 +513,7 @@ type signInPage struct {
 	profile string
 	request LoginRequestRecord
 	logins  *globaldb.BrowserLogins
+	jar     *testJar
 	summary *LoginImportSummary
 
 	mu       sync.Mutex
@@ -529,6 +531,10 @@ func newSignInPage(t *testing.T, address string, open OpenRequest) *signInPage {
 	if !ok {
 		t.Fatal("The runtime fixture has no browser catalog.")
 	}
+	seal, ok := m.cfg.Runtime.Cipher.(testCipher)
+	if !ok {
+		t.Fatal("The runtime fixture has no cipher.")
+	}
 	p := &signInPage{
 		m: m, window: op,
 		agent: Actor{
@@ -536,6 +542,7 @@ func newSignInPage(t *testing.T, address string, open OpenRequest) *signInPage {
 			ProfileID: op.ProfileID, WorkspaceID: op.WorkspaceID,
 		},
 		logins:  &globaldb.BrowserLogins{DB: catalog.DB, ReadDB: catalog.DB},
+		jar:     &testJar{runtime: jarHeadless, accept: -1},
 		summary: &LoginImportSummary{Supported: true, Enabled: true},
 	}
 	// The request gives the control to the operator. The app window that imports has its own ID.
@@ -544,7 +551,10 @@ func newSignInPage(t *testing.T, address string, open OpenRequest) *signInPage {
 	f.r.SessionID = p.agent.ID
 	m.cfg.Login.Attention, m.cfg.Login.Waker = f, f
 	m.cfg.Runtime.Remote = func(ctx context.Context) bool { return ctx.Value(remoteCall{}) != nil }
-	m.cfg.Runtime.Logins = LoginImportConfig{Store: p.logins, Cipher: &testLoginKey{state: LoginKeyReady}}
+	m.cfg.Runtime.Logins = LoginImportConfig{
+		Store: p.logins, Cipher: &testLoginKey{testCipher: seal, state: LoginKeyReady},
+		Protected: func(context.Context, LoginRuntime) bool { return true },
+	}
 	m.cfg.Runtime.state.logins = m.cfg.Runtime.Logins
 	m.cfg.Runtime.LoginImport = func(context.Context, Actor) (*LoginImportSummary, error) { return p.summary, nil }
 	m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return p.driver(), nil }
@@ -562,9 +572,15 @@ func newSignInPage(t *testing.T, address string, open OpenRequest) *signInPage {
 	return p
 }
 
+// signInBrowser is a page that keeps its cookies in a jar.
+type signInBrowser struct {
+	mockPage
+	testJarClient
+}
+
 func (p *signInPage) driver() PageDriver {
 	base := &runtimeTestPage{runtime: RuntimeHeadless}
-	return mockPage{PageDriver: base, call: func(
+	return &signInBrowser{testJarClient: p.jar.connect(), mockPage: mockPage{PageDriver: base, call: func(
 		ctx context.Context, sid string, epoch uint64, method string, params, out any,
 	) error {
 		if method == "Page.reload" {
@@ -584,7 +600,7 @@ func (p *signInPage) driver() PageDriver {
 		var err error
 		reply.Result.Value, err = json.Marshal(value)
 		return err
-	}}
+	}}}
 }
 
 // reload commits a new document as Chromium does. After a failed request, that document is its error page.
@@ -674,19 +690,18 @@ func (p *signInPage) putLogin(
 	t *testing.T, browserProfile string, runtime LoginRuntime, status LoginSiteStatus, record bool,
 ) {
 	t.Helper()
-	const site = "example.com"
 	err := p.logins.UpdateLogins(t.Context(), p.agent.ProfileID, []string{browserProfile}, func(
 		state browserdata.LoginState,
 	) (browserdata.LoginUpdate, error) {
 		writes := browserdata.LoginWrites{
 			Generation: state.Profiles[browserProfile].Generation,
 			PutSites: []browserdata.LoginSite{{
-				BrowserProfile: browserProfile, Runtime: runtime, Site: site, Status: status,
+				BrowserProfile: browserProfile, Runtime: runtime, Site: signInSite, Status: status,
 			}},
 		}
 		if record {
 			writes.PutRecords = []browserdata.LoginRecordWrite{{
-				Site: site, Revision: "r1", Sealed: []byte("sealed"), Fingerprint: []byte("state"),
+				Site: signInSite, Revision: "r1", Sealed: []byte("sealed"), Fingerprint: []byte("state"),
 			}}
 		}
 		return browserdata.LoginUpdate{Profiles: map[string]browserdata.LoginWrites{browserProfile: writes}}, nil
@@ -707,9 +722,37 @@ func (p *signInPage) finish(t *testing.T) {
 	requireOK(t, err)
 }
 
+// importLogin stores a Chrome login of the site and gives it to the browser. It returns the browsers that refuse it.
+func (p *signInPage) importLogin(t *testing.T, value string) []LoginJar {
+	t.Helper()
+	result, err := p.m.ApplyLogins(t.Context(), p.agent.ProfileID, LoginChange{
+		Targets: []string{p.profile}, Kind: LoginChangeImportNamed,
+		Set: []LoginSiteCookies{chromeLogin(signInSite, value)},
+	})
+	requireOK(t, err)
+	return result.Failed
+}
+
+// refuseImport is an import for the request whose login the browser of the page does not take at first.
+func (p *signInPage) refuseImport(t *testing.T, value string) {
+	t.Helper()
+	p.jar.refuse(0)
+	defer p.jar.refuse(-1)
+	if failed := p.importLogin(t, value); len(failed) != 1 {
+		t.Fatalf("The import names %d failed browsers, want one.", len(failed))
+	}
+	requireOK(t, p.m.KeepLoginImport(t.Context(), p.window, p.tab, p.request.ID))
+	if got := p.read(t.Context(), t, p.window); got.Status != loginPending || p.reloadCount() != 0 {
+		t.Fatalf("request = %+v, reloads = %d", got, p.reloadCount())
+	}
+}
+
 // importWithoutReload is an import for the request whose page does not load again.
 func (p *signInPage) importWithoutReload(t *testing.T) {
 	t.Helper()
+	if failed := p.importLogin(t, chromeOne); len(failed) != 0 {
+		t.Fatalf("The import names %d failed browsers, want none.", len(failed))
+	}
 	p.duringReload(func() { p.failRequest(t) })
 	defer p.duringReload(nil)
 	if err := p.m.CompleteLoginImport(t.Context(), p.window, p.tab, p.request.ID); err == nil {
@@ -966,28 +1009,57 @@ func TestSignInWithLoginImport(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		before func(*testing.T, *signInPage)
-		// want is the status of the site after Done signing in. Only an imported site keeps its record.
-		want LoginSiteStatus
+		// want has the status and the login of the site after Done signing in. Only an imported site has a record.
+		want jarState
 		by   LoginCompletedBy
 	}{
 		{
 			name:   "Should keep the import of the request after Done signing in on a page that did not reload",
 			before: func(t *testing.T, p *signInPage) { p.importWithoutReload(t) },
-			want:   browserdata.LoginSiteImported, by: LoginCompletedByImport,
+			want:   jarState{siteImported, chromeOne}, by: LoginCompletedByImport,
 		},
 		{
 			name: "Should keep the import of the request after a sign-in on a different site",
 			before: func(t *testing.T, p *signInPage) {
+				p.importLogin(t, chromeOne)
 				p.show(t, "https://example.org/login")
 				err := p.m.CompleteLoginImport(t.Context(), p.window, p.tab, p.request.ID)
 				requireCode(t, err, ErrorCodeInvalidRequest)
 			},
-			want: browserdata.LoginSiteImported, by: LoginCompletedByOperator,
+			want: jarState{siteImported, chromeOne}, by: LoginCompletedByOperator,
 		},
 		{
-			name:   "Should take an imported site out of the import after a sign-in with no import",
-			before: func(*testing.T, *signInPage) {},
-			want:   browserdata.LoginSiteExcluded, by: LoginCompletedByOperator,
+			name: "Should keep the import of the request after the browser took a login that it refused",
+			before: func(t *testing.T, p *signInPage) {
+				p.refuseImport(t, chromeOne)
+				requireOK(t, p.m.CheckpointTab(t.Context(), p.window, p.tab))
+			},
+			want: jarState{siteImported, chromeOne}, by: LoginCompletedByImport,
+		},
+		{
+			name: "Should keep the sign-in of the operator after the browser refused the import",
+			before: func(t *testing.T, p *signInPage) {
+				p.refuseImport(t, chromeOne)
+				p.jar.put(testLogin(signInSite, ownOne))
+			},
+			want: jarState{siteExcluded, ownOne}, by: LoginCompletedByOperator,
+		},
+		{
+			name: "Should keep the sign-in of the operator after the browser refused a newer import",
+			before: func(t *testing.T, p *signInPage) {
+				p.importLogin(t, chromeOne)
+				p.refuseImport(t, chromeTwo)
+				p.jar.put(testLogin(signInSite, ownOne))
+			},
+			want: jarState{siteExcluded, ownOne}, by: LoginCompletedByOperator,
+		},
+		{
+			name: "Should take an imported site out of the import after a sign-in with no import",
+			before: func(t *testing.T, p *signInPage) {
+				p.importLogin(t, chromeOne)
+				p.jar.put(testLogin(signInSite, ownOne))
+			},
+			want: jarState{siteExcluded, ownOne}, by: LoginCompletedByOperator,
 		},
 		{
 			name: "Should take the site out of the import after a sign-in on a later request",
@@ -997,23 +1069,24 @@ func TestSignInWithLoginImport(t *testing.T) {
 				var err error
 				p.request, err = p.m.RequestLogin(t.Context(), p.agent, p.tab, LoginRequest{Reason: "Sign in again"})
 				requireOK(t, err)
+				p.jar.put(testLogin(signInSite, ownOne))
 			},
-			want: browserdata.LoginSiteExcluded, by: LoginCompletedByOperator,
+			want: jarState{siteExcluded, ownOne}, by: LoginCompletedByOperator,
 		},
 		{
 			name: "Should keep the sign-in of the operator after the removal of the import",
 			before: func(t *testing.T, p *signInPage) {
 				p.importWithoutReload(t)
 				p.putLogin(t, p.profile, browserdata.LoginRuntimeHeadless, browserdata.LoginSiteRemoving, false)
+				p.jar.put(testLogin(signInSite, ownOne))
 			},
-			want: browserdata.LoginSiteExcluded, by: LoginCompletedByOperator,
+			want: jarState{siteExcluded, ownOne}, by: LoginCompletedByOperator,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			p := newSignInPage(t, signInAddress, OpenRequest{})
-			p.putLogin(t, p.profile, browserdata.LoginRuntimeHeadless, browserdata.LoginSiteImported, true)
 			tc.before(t, p)
 			for range 2 {
 				p.finish(t)
@@ -1028,10 +1101,13 @@ func TestSignInWithLoginImport(t *testing.T) {
 			}
 			rows, err := p.logins.Logins(ctx, p.agent.ProfileID, p.profile)
 			requireOK(t, err)
-			recorded := tc.want == browserdata.LoginSiteImported
-			if got := loginSiteStatus(&rows, RuntimeHeadless, "example.com"); got != tc.want ||
-				(len(rows.Records) == 1) != recorded {
-				t.Fatalf("status = %q, records = %d, want %q", got, len(rows.Records), tc.want)
+			got := jarState{loginSiteStatus(&rows, RuntimeHeadless, signInSite), p.jar.logins()[signInSite]}
+			if got != tc.want {
+				t.Fatalf("status = %q, want %q. The login is correct: %t.",
+					got.status, tc.want.status, got.login == tc.want.login)
+			}
+			if recorded := len(rows.Records) == 1; recorded != (tc.want.status == siteImported) {
+				t.Fatalf("the site has a record: %t", recorded)
 			}
 		})
 	}

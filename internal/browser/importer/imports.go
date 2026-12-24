@@ -178,8 +178,12 @@ func (s *Service) runImport(ctx context.Context, plan importPlan) error {
 	s.Report(ctx, Event{
 		Kind: kind, ProfileID: plan.caller.ProfileID, CallerID: plan.caller.ID, Sites: len(outcome.logins),
 	})
-	if link := plan.signIn; link != nil && !outcome.missed(plan.signInProfile) {
-		if err := s.SignIns.CompleteLoginImport(ctx, plan.actor(), link.TabID, link.RequestID); err != nil {
+	if link := plan.signIn; link != nil {
+		answer := s.SignIns.CompleteLoginImport
+		if outcome.missed(plan.signInProfile) {
+			answer = s.SignIns.KeepLoginImport
+		}
+		if err := answer(ctx, plan.actor(), link.TabID, link.RequestID); err != nil {
 			// The logins are in CompozyOS, so the import is done.
 			s.Logger.WarnContext(ctx, "Cannot complete the sign-in request after the import.", "error", err)
 		}

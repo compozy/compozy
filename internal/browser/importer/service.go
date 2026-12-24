@@ -36,6 +36,8 @@ type SignIns interface {
 	LoginImportTarget(ctx context.Context, a browser.Actor, tabID, requestID string) (browser.LoginImportTarget, error)
 	// CompleteLoginImport reloads the page and completes the request. A request that ended is no error.
 	CompleteLoginImport(ctx context.Context, a browser.Actor, tabID, requestID string) error
+	// KeepLoginImport leaves the request open, because the browser of its page did not take the login.
+	KeepLoginImport(ctx context.Context, a browser.Actor, tabID, requestID string) error
 }
 
 // RecordKey seals the stored logins.

@@ -11,7 +11,7 @@ import (
 // the request and the site of the page in this jar. A site that no jar of the browser profile received keeps its
 // current path. The request completes only after this change is stored, and a repeat has the same result.
 //
-// An import of this request is not a manual sign-in. While the jar has that login, its site stays in the import.
+// An import of this request is not a manual sign-in. If the jar has that login, its site stays in the import.
 func (m *Manager) KeepSignIn(ctx context.Context, r LoginReceipt) (bool, error) {
 	s := m.cfg.Runtime.state
 	if !s.logins.enabled() {
@@ -44,7 +44,7 @@ func (m *Manager) KeepSignIn(ctx context.Context, r LoginReceipt) (bool, error) 
 	var byImport bool
 	if err := s.updateLease(ctx, l, func(rows browserdata.LoginRows, writes *browserdata.LoginWrites) {
 		signedIn := sites
-		if imported != "" && loginArrived(&rows, l.runtime, imported) {
+		if imported != "" && l.logins.holdsRecord(&rows, imported) {
 			signedIn = slices.DeleteFunc(slices.Clone(sites), func(site string) bool { return site == imported })
 		}
 		byImport = len(signedIn) == 0
@@ -67,6 +67,15 @@ func (m *Manager) KeepSignIn(ctx context.Context, r LoginReceipt) (bool, error) 
 		}
 	}
 	return byImport, nil
+}
+
+// holdsRecord says if the jar has the login that the record of the site has now. If the browser refused the last
+// write, the jar can have an older login or the login of the operator.
+func (j *loginJar) holdsRecord(rows *browserdata.LoginRows, site string) bool {
+	return j != nil && loginSiteStatus(rows, RuntimeKind(j.runtime), site) == browserdata.LoginSiteImported &&
+		slices.ContainsFunc(rows.Records, func(record browserdata.LoginRecord) bool {
+			return record.Site == site && record.Revision == j.held[site].revision
+		})
 }
 
 // signInSites names the site of the request and the site of each page on which the operator selected Done signing
