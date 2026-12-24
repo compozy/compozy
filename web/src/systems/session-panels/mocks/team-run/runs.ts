@@ -58,8 +58,8 @@ export const PARTIAL_RUN = buildTeamRun({
   tokens: 224_300_000,
   partial: true,
   delivery: {
-    text: "2 wake issues",
-    detail: "1 unconfirmed · 1 refused. Messages remain in the feed.",
+    text: "2 notifications had a problem",
+    detail: "1 not delivered · 1 not confirmed. The messages stay in Conversation.",
   },
 });
 
