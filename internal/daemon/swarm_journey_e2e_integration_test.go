@@ -8,16 +8,20 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 const (
@@ -77,6 +81,113 @@ func testSwarmRestrictedLeadJourney(t *testing.T) {
 	if _, err := os.Stat(invoiceCheckout); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("invoices working copy still exists or could not be checked: %s, %v", invoiceCheckout, err)
 	}
+}
+
+// Invariant: only the operator can change an item that a finished swarm left.
+// Owner: daemon tool policy with the Swarm extension. Suite: this file.
+func TestDaemonSwarmLeftItems(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep mark_handled closed to the lead and open to the operator [IT-003]", testSwarmLeftItems)
+}
+
+func testSwarmLeftItems(t *testing.T) {
+	t.Parallel()
+	const markInput = `{"item":1,"handled":true}`
+	ctx := t.Context()
+	fixture := filepath.Join(t.TempDir(), "left-items.json")
+	writeSessionOriginFixture(t, fixture, acpmock.Fixture{
+		Version: acpmock.FixtureVersion,
+		Agents: []acpmock.AgentFixture{{Name: journeyLead, Provider: "agy", Turns: []acpmock.TurnFixture{{
+			Name: "finish-and-mark", Match: acpmock.TurnMatch{RawUserTextContains: journeyObjective},
+			Steps: []acpmock.Step{
+				catalogTool(t, "start", "start", `{"objective":"`+journeyObjective+`","request_id":"billing"}`),
+				catalogTool(t, "finish", "finish", `{"summary":"The table is ready.","outcome":"delivered",
+					"left":[{"title":"Approve the release"}]}`),
+				catalogTool(t, "mark_handled", "agent-mark", markInput),
+				{Kind: acpmock.StepKindAssistant, Text: "The operator must approve the release."},
+			},
+		}}}},
+	})
+	h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{
+		ConfigSeed: e2etest.ConfigSeedOptions{PermissionMode: config.PermissionModeApproveAll,
+			Providers: map[string]config.ProviderConfig{"agy": acpmock.ProviderConfig(acpmock.RequireDriver(t))}},
+		MockAgents: []e2etest.MockAgentSpec{
+			{FixturePath: fixture, FixtureAgent: journeyLead, AgentName: journeyLead, ProviderName: "agy"},
+		},
+	})
+	lead, err := h.CreateSession(
+		ctx, contract.CreateSessionRequest{AgentName: journeyLead, WorkspacePath: h.WorkspaceRoot},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.PromptSession(ctx, lead.ID, "/swarm "+journeyObjective); err != nil {
+		t.Fatal(err)
+	}
+	awaitSwarmState(t, h, lead.ID, "finished")
+	db := openSwarmIntegrationDB(t, h)
+	open := func() int {
+		return swarmDBCount(t, db, "SELECT COUNT(*) FROM swarm_left WHERE id = 1 AND handled_at IS NULL")
+	}
+
+	list := getPaletteFixtureJSON[contract.ToolsResponse](t, ctx, h, swarmSessionPath(h, lead.ID)+"/tools")
+	if slices.ContainsFunc(list.Tools, func(tool contract.ToolPayload) bool {
+		return tool.Descriptor.ToolID == "ext__swarm__mark_handled"
+	}) {
+		t.Fatal("the tool list of the lead has mark_handled")
+	}
+	testutil.Eventually(t, "the gateway denies the call of the lead", swarmJourneyTimeout, func() bool {
+		return deniedToolCall(t, h, lead.ID, "agent-mark")
+	})
+	stdout, stderr, err := h.CLI.RunInDirWithEnv(ctx, h.WorkspaceRoot, map[string]string{
+		agentidentity.EnvSessionID: lead.ID, agentidentity.EnvAgent: journeyLead,
+	}, "tool", "invoke", "ext__swarm__mark_handled", "--workspace", h.WorkspaceRoot, "--session", lead.ID,
+		"--input", markInput, "-o", "json")
+	if err == nil || !strings.Contains(stdout+stderr, "tool_denied") ||
+		!strings.Contains(stdout+stderr, "visibility_denied") {
+		t.Fatalf("CLI call of the lead = %v, stdout=%s, stderr=%s", err, stdout, stderr)
+	}
+	if open() != 1 {
+		t.Fatal("a denied call changed the item")
+	}
+
+	var marked struct{ Item, Open int }
+	invokeSwarmControl(t, ctx, h, lead.ID, "mark_handled", markInput, &marked)
+	if marked.Item != 1 || marked.Open != 0 || open() != 0 {
+		t.Fatalf("operator call = %+v", marked)
+	}
+}
+
+func deniedToolCall(t *testing.T, h *e2etest.RuntimeHarness, session, call string) bool {
+	t.Helper()
+	page, err := h.SessionEvents(t.Context(), session)
+	if err != nil {
+		return false
+	}
+	for _, stored := range page.Events {
+		event, err := transcript.UnmarshalAgentEvent(string(stored.Content))
+		if err != nil || event.ToolCallID != call || event.ToolStatus() != "failed" {
+			continue
+		}
+		content := string(stored.Content)
+		if !strings.Contains(content, "tool_denied") || !strings.Contains(content, "visibility_denied") {
+			t.Fatalf("denied call = %s", content)
+		}
+		return true
+	}
+	return false
+}
+
+// catalogTool calls a Swarm tool through the catalog router. Antigravity lists only core tools.
+func catalogTool(t *testing.T, name, id, input string) acpmock.Step {
+	t.Helper()
+	step := billingTool(name, id, input)
+	raw, err := json.Marshal(map[string]any{"tool_id": step.ToolID, "arguments": step.RawInput})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step.ToolID, step.RawInput = tools.ToolIDToolCall.String(), raw
+	return step
 }
 
 func waitForBillingReports(t *testing.T, h *e2etest.RuntimeHarness, gate string) string {

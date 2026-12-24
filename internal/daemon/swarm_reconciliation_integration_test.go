@@ -54,18 +54,6 @@ func TestDaemonSwarmReconciliation(t *testing.T) {
 func testSwarmAgyRecovery(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	// Antigravity lists only core tools. Swarm calls use the catalog router.
-	catalogTool := func(name, id, input string) acpmock.Step {
-		t.Helper()
-		step := billingTool(name, id, input)
-		raw, err := json.Marshal(map[string]any{"tool_id": step.ToolID, "arguments": step.RawInput})
-		if err != nil {
-			t.Fatal(err)
-		}
-		step.ToolID = "compozy__tool_call"
-		step.RawInput = raw
-		return step
-	}
 	fixture := filepath.Join(t.TempDir(), "agy-swarm.json")
 	writeSessionOriginFixture(t, fixture, acpmock.Fixture{
 		Version: acpmock.FixtureVersion,
@@ -73,14 +61,14 @@ func testSwarmAgyRecovery(t *testing.T) {
 			{Name: journeyLead, Provider: "agy", Turns: []acpmock.TurnFixture{
 				{Name: "interrupted", Match: acpmock.TurnMatch{RawUserTextContains: journeyObjective},
 					Steps: []acpmock.Step{
-						catalogTool("start", "start", `{"objective":"`+journeyObjective+`","request_id":"billing"}`),
+						catalogTool(t, "start", "start", `{"objective":"`+journeyObjective+`","request_id":"billing"}`),
 						{Kind: acpmock.StepKindAssistant, Text: "\n⚠ Request contains an invalid argument.\n"},
 					}},
 				{Name: "resume", Match: acpmock.TurnMatch{RawUserTextContains: "Updates for the lead"},
 					Steps: []acpmock.Step{
-						catalogTool("status", "status", "{}"),
-						catalogTool("plan", "plan", `{"groups":[{"name":"checks","title":"Checks"}]}`),
-						catalogTool("add", "api", `{"name":"api","group":"checks","assignment":"Check invoices",
+						catalogTool(t, "status", "status", "{}"),
+						catalogTool(t, "plan", "plan", `{"groups":[{"name":"checks","title":"Checks"}]}`),
+						catalogTool(t, "add", "api", `{"name":"api","group":"checks","assignment":"Check invoices",
 							"brief":"`+swarmIntegrationBrief+`","workspace":"shared","agent":"billing-member",
 							"runtime":{"provider":"acpmock"},"request_id":"api"}`),
 						{Kind: acpmock.StepKindAssistant, Text: "Member admitted."},
