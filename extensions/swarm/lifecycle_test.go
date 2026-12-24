@@ -878,3 +878,145 @@ func testPanelStopCause(t *testing.T) {
 		t.Fatalf("cause of a later stop = %q", got)
 	}
 }
+
+func TestPauseRecovery(t *testing.T) {
+	t.Parallel()
+	const archived, missing = "archived", "missing"
+	for _, tc := range []struct {
+		name, cause, summary string
+		lead                 string // Empty for a normal lead.
+		tokens               int64
+		code, sentence       string
+		action               string // The first action of the row.
+	}{
+		{name: "resume a manual pause", cause: "manual", code: pauseReady, sentence: "The swarm is paused."},
+		{name: "resume after a stop", cause: "stop", code: pauseReady,
+			sentence: "The swarm is paused, and its members stopped."},
+		{name: "resume after the lead stopped", cause: pauseOperatorStopped, code: pauseReady,
+			sentence: "The lead session stopped, so the swarm is paused."},
+		{name: "resume when the use is below the limit", cause: spendLimitCause, tokens: 40, code: pauseReady,
+			sentence: "The swarm is paused."},
+		{name: "resume when the archived lead is back", cause: leadArchivedCause, code: pauseReady,
+			sentence: "The swarm is paused."},
+		{name: "resume when the missing lead is back", cause: leadUnavailableCause, code: pauseReady,
+			sentence: "The swarm is paused."},
+		{name: "show the archived lead before the used limit", cause: spendLimitCause, lead: archived, tokens: 100,
+			code: pauseLeadArchived, sentence: "The lead session is archived.", action: "Close the swarm"},
+		{name: "show the used limit after a manual pause", cause: "manual", tokens: 100,
+			code: pauseLimit, sentence: "The swarm used its token limit."},
+		{name: "close a swarm without a lead", cause: "manual", lead: missing,
+			code: pauseLeadUnavailable, sentence: "The lead session is not available.", action: "Close the swarm"},
+		{name: "continue a close that did not end", cause: "finish", summary: "Ready", code: pauseClosing,
+			sentence: "The swarm is closing. Some members did not stop yet.", action: "Try to close again"},
+	} {
+		t.Run("Should "+tc.name+" [UT-017]", func(t *testing.T) {
+			t.Parallel()
+			c, id, host := messageFixture(t)
+			applySQL(t, c.db, `UPDATE swarms SET state = 'paused', pause_cause = ?, final_summary = NULLIF(?, ''),
+				limit_spend_tokens = 100`, tc.cause, tc.summary)
+			var rows []contracts.AnnotatedSessionSummary
+			if tc.lead != missing {
+				lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+				lead.Archived = tc.lead == archived
+				rows = append(rows, lead)
+			}
+			setReconcileCatalog(t, host, rows...)
+			host.onRequest = leadUsage(&tc.tokens)
+
+			header, row := pausedPanel(t, c)
+			if header.Text != tc.sentence || offersResume(header) != (tc.code == pauseReady) {
+				t.Fatalf("header text = %q, actions = %+v", header.Text, header.Actions)
+			}
+			var code, action string
+			if row != nil {
+				code = row.Code
+				if len(row.Actions) > 0 {
+					action = row.Actions[0].Label
+				}
+			}
+			if tc.code != pauseReady && code != tc.code || tc.code == pauseReady && row != nil || action != tc.action {
+				t.Fatalf("recovery row = %+v", row)
+			}
+			_, err := resume(t.Context(), operatorCall(c, "sess-lead"), controlInput{})
+			if (err == nil) != offersResume(header) {
+				t.Fatalf("header actions are %+v, and resume gives %v", header.Actions, err)
+			}
+		})
+	}
+	t.Run("Should recover an archived lead and then a used limit [IT-023]", testArchivedLeadRecovery)
+}
+
+func testArchivedLeadRecovery(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	used := int64(40)
+	host.onRequest = leadUsage(&used)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, activityWorking)
+	setReconcileCatalog(t, host, lead)
+	setTestSpendLimit(t, c, "100")
+
+	used, lead.Archived = 100, true
+	setReconcileCatalog(t, host, lead)
+	requireReconciliation(t, p, c, time.Now())
+	header, row := pausedPanel(t, c)
+	if row == nil || row.Code != pauseLeadArchived || row.SessionID != "sess-lead" || offersResume(header) ||
+		!strings.Contains(row.Subtitle, "compozy session unarchive sess-lead") {
+		t.Fatalf("archived lead: header actions %+v, row %+v", header.Actions, row)
+	}
+
+	lead.Archived = false
+	setReconcileCatalog(t, host, lead)
+	requireReconciliation(t, p, c, time.Now())
+	header, row = pausedPanel(t, c)
+	if row == nil || row.Code != pauseLimit || offersResume(header) {
+		t.Fatalf("used limit: header actions %+v, row %+v", header.Actions, row)
+	}
+
+	operator := operatorCall(c, "sess-lead")
+	setTestSpendLimit(t, operator, "200")
+	if header, row = pausedPanel(t, c); row != nil || !offersResume(header) {
+		t.Fatalf("raised limit: header actions %+v, row %+v", header.Actions, row)
+	}
+	if opened, err := resume(t.Context(), operator, controlInput{}); err != nil || opened.State != stateOpen {
+		t.Fatalf("resume = %+v, %v", opened, err)
+	}
+}
+
+func leadUsage(tokens *int64) func(sdk.HostAPIMethod, any, any) (bool, error) {
+	return func(method sdk.HostAPIMethod, _, out any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsUsageSummary {
+			return method == sdk.HostAPIMethodSessionsEvents, nil
+		}
+		*out.(*contracts.SessionsUsageSummaryResult) = contracts.SessionsUsageSummaryResult{
+			Complete: true, Sessions: []contracts.SessionUsageRow{
+				{SessionID: "sess-lead", Usage: contracts.SessionUsage{TotalTokens: new(*tokens)}},
+			},
+		}
+		return true, nil
+	}
+}
+
+// pausedPanel returns the header and the row of the pause cause, or nil when no row needs the operator.
+func pausedPanel(t *testing.T, c call) (*contracts.PanelBlock, *contracts.PanelRow) {
+	t.Helper()
+	source, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
+		PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	needs := findSwarmPanelBlock(source.Tree.Tabs, needsList)
+	if needs == nil {
+		return source.Tree.Header, nil
+	}
+	if len(needs.Groups[0].Rows) != 1 {
+		t.Fatalf("rows that need the operator = %+v", needs.Groups[0].Rows)
+	}
+	return source.Tree.Header, &needs.Groups[0].Rows[0]
+}
+
+func offersResume(header *contracts.PanelBlock) bool {
+	return slices.ContainsFunc(header.Actions, func(action contracts.PanelAction) bool {
+		return action.Tool == "ext__swarm__resume"
+	})
+}

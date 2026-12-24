@@ -5,9 +5,11 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -22,13 +24,14 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should show no cost and keep the stored amount [UT-018]", testPanelWithoutCost)
 	t.Run("Should agree on operator attention across read, open, status and badge [UT-053]", testPanelAttention)
 	t.Run("Should bound a large feed and fold retired members [UT-054]", testPanelMessagesAndMembers)
-	t.Run("Should anchor reported waits to the current blocked post and isolate circular reports", testPanelWaits)
-	t.Run("Should keep wait summaries before dropping tabs at the wire limit", testPanelWaitBudget)
+	t.Run("Should draw the active waits from their blocked messages [UT-010]", testPanelWaits)
 	t.Run("Should group members by urgency and nest helpers in the same state", testPanelRosterUrgency)
 	t.Run("Should combine feed filters and persist the operator read cursor", testPanelMessageFilters)
 	t.Run("Should discard delayed feed actions after the lead starts another Swarm", testPanelFeedScope)
 	t.Run("Should select earlier swarms as read-only history [UT-067]", testPanelHistory)
 	t.Run("Should bound feed items and find older indexed messages", testPanelBoundedFeed)
+	t.Run("Should show the highlights and fold the messages between them [IT-019]", testPanelHighlights)
+	t.Run("Should send a long text in parts without a cut character [UT-019]", testPanelTextParts)
 	t.Run("Should page the lead history selector", testPanelHistoryPages)
 	t.Run("Should replay stored turns and count mentions [UT-055]", testPanelActivity)
 	t.Run("Should project capture series in time order [UT-055]", testPanelProgress)
@@ -84,7 +87,7 @@ func testPanelBoundedFeed(t *testing.T) {
 	q := panelMessageQuery{search: "INDEXED phrase"}
 	got, err := readPanelMessages(t.Context(), c.db, id, q)
 	if err != nil || got.window.Total != 1 || len(got.items) != 1 || *got.items[0].Number != 10 ||
-		!strings.HasSuffix(got.items[0].Text, "…") {
+		!got.items[0].Truncated || got.items[0].Part != panelPartRef(partKindText, id, partSourceMessage, "10") {
 		t.Fatalf("bounded old search result = %v, items = %d, error = %v", got.window, len(got.items), err)
 	}
 	short, err := readPanelMessages(t.Context(), c.db, id, panelMessageQuery{search: "un"})
@@ -106,6 +109,128 @@ func testPanelBoundedFeed(t *testing.T) {
 	raw, err := json.Marshal(got.items)
 	if err != nil || len(raw) > panelFeedBytes {
 		t.Fatalf("feed items use %d bytes: %v", len(raw), err)
+	}
+}
+
+func testPanelHighlights(t *testing.T) {
+	t.Parallel()
+	const total = 382
+	p, c, _ := newTestSwarm(t)
+	id := startTestSwarm(t, p, c).SwarmID
+	applySQL(t, c.db, `WITH RECURSIVE history(n) AS (VALUES(2) UNION ALL SELECT n+1 FROM history WHERE n < ?2)
+		INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text, mentions_json)
+		SELECT ?1, n, 'lead', 'lead', IIF(n <= 100 AND n % 10 = 0, 'decision', 'note'), 'Message ' || n,
+			IIF(n IN (20, 30), '["operator"]', '[]') FROM history`, id, total)
+	view := openActivityView(t, p, c)
+
+	var highlights []int64
+	var folds []contracts.PanelItem
+	folded := 0
+	for _, item := range messagesBlock(view.tree).Items {
+		if item.Kind == itemFold {
+			folds, folded = append(folds, item), folded+item.Count
+			continue
+		}
+		highlights = append(highlights, *item.Number)
+	}
+	if want := []int64{10, 20, 30, 40, 50, 60, 70, 80, 90, 100}; !slices.Equal(highlights, want) ||
+		folded != total-len(want) {
+		t.Fatalf("highlights = %v with %d folded messages", highlights, folded)
+	}
+	tab := view.tree.Tabs[slices.IndexFunc(view.tree.Tabs, func(tab contracts.PanelTab) bool {
+		return tab.ID == messagesTab
+	})]
+	if tab.Badge == nil || *tab.Badge != 2 || !tab.Unread {
+		t.Fatalf("unread messages: badge %v, other %t", tab.Badge, tab.Unread)
+	}
+	last := folds[len(folds)-1]
+	var numbers []int64
+	for _, part := range readPartChunks(t, c, last.Part) {
+		for _, item := range part.Blocks[0].Items {
+			numbers = append(numbers, *item.Number)
+		}
+	}
+	if len(numbers) != last.Count || numbers[0] != 101 || numbers[len(numbers)-1] != total ||
+		!slices.IsSorted(numbers) {
+		t.Fatalf("fold row %+v opened %d messages", last, len(numbers))
+	}
+
+	send := func(name string, args map[string]any) {
+		t.Helper()
+		args["block"] = messagesFeed
+		sendPanelFixtureEvent(t, p, name, args)
+	}
+	for _, tc := range []struct {
+		filter, query string
+		want          int
+	}{
+		{memberFilterPrefix + roleLead, "", 0}, {"kind:decision", "", 0}, {filterAll, "Message", 0},
+		{filterHighlights, "", total}, {filterAll, "", total},
+	} {
+		applySQL(t, c.db, "UPDATE swarms SET operator_read_seq = 0")
+		send(panelEventFilter, map[string]any{"filters": []string{tc.filter}, "query": tc.query})
+		send(panelEventFocus, map[string]any{"newest": true})
+		if got := number(t, c.db, "SELECT operator_read_seq FROM swarms WHERE id = ?", id); got != tc.want {
+			t.Fatalf("read mark after %q with search %q = %d, want %d", tc.filter, tc.query, got, tc.want)
+		}
+	}
+}
+
+// readPartChunks follows the cursors of a part from the first chunk to the last one.
+func readPartChunks(t *testing.T, c call, ref string) []contracts.PanelPart {
+	t.Helper()
+	var chunks []contracts.PanelPart
+	for cursor := ""; ; {
+		result, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
+			PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Part: ref, Cursor: cursor},
+		})
+		if err != nil {
+			t.Fatalf("read part %q at %q: %v", ref, cursor, err)
+		}
+		part := *result.Tree.Part
+		wire, err := json.Marshal(part)
+		if err != nil || len(wire) > panelPartBudget {
+			t.Fatalf("part %q at %q uses %d bytes: %v", ref, cursor, len(wire), err)
+		}
+		if chunks = append(chunks, part); part.Next == "" {
+			return chunks
+		}
+		if len(chunks) > 64 {
+			t.Fatalf("part %q does not end", ref)
+		}
+		cursor = part.Next
+	}
+}
+
+func testPanelTextParts(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	id := startTestSwarm(t, p, c).SwarmID
+	const line = "\"𝄞\"\n<é>"
+	text := strings.Repeat(line, 128*1024/len(line)+1)
+	applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text)
+		VALUES (?, 10, 'lead', 'lead', 'note', ?)`, id, text)
+	applySQL(t, c.db, `INSERT INTO captures (id, swarm_id, seq, author_name, series, caption, content_type, bytes,
+		width, height, asset_id, thumb_asset_id) VALUES ('one', ?, 10, 'lead', 'Billing', 'Invoices', 'image/png', 10,
+		100, 100, 'one.png', 'one-thumb.png')`, id)
+	ref := panelPartRef(partKindText, id, partSourceMessage, "10")
+	var joined strings.Builder
+	chunks := readPartChunks(t, c, ref)
+	for i, chunk := range chunks {
+		if !utf8.ValidString(chunk.Text) || (len(chunk.Media) != 0) != (i == 0) || chunk.Total != int64(len(text)) {
+			t.Fatalf("chunk %d has %d media and total %d", i, len(chunk.Media), chunk.Total)
+		}
+		joined.WriteString(chunk.Text)
+	}
+	if len(chunks) < 2 || joined.String() != text {
+		t.Fatalf("%d chunks do not give the text", len(chunks))
+	}
+	insideCharacter := strconv.Itoa(strings.Index(text, "𝄞") + 1)
+	for _, cursor := range []string{insideCharacter, "end", "-1", strconv.Itoa(len(text))} {
+		_, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
+			PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Part: ref, Cursor: cursor},
+		})
+		wantCode(t, err, "invalid_input")
 	}
 }
 
@@ -291,11 +416,12 @@ func assertPanelAttention(t *testing.T, tree contracts.Panel, status *statusResu
 		t.Fatalf("metrics = %+v; status = %+v; badge = %+v", metrics, status.Counts, badge)
 	}
 	tab := tree.Tabs[0]
-	attention := tab.Blocks[0]
+	attention, needs := tab.Blocks[0], findSwarmPanelBlock(tree.Tabs, needsList)
 	if tab.Badge == nil || *tab.Badge != 2 || attention.Type != "attention" ||
-		!slices.Equal(attention.Sessions, []string{"sess-api"}) ||
-		len(attention.Items) != 1 || attention.Items[0].ID != "add-bad" {
-		t.Fatalf("Overview = %+v; attention = %+v", tab, attention)
+		!slices.Equal(attention.Sessions, []string{"sess-api"}) || needs == nil ||
+		len(needs.Groups[0].Rows) != 1 || needs.Groups[0].Rows[0].ID != "add-bad" ||
+		needs.Groups[0].Rows[0].Code != needOther {
+		t.Fatalf("Overview = %+v; attention = %+v; needs = %+v", tab, attention, needs)
 	}
 }
 
@@ -406,7 +532,16 @@ func testPanelMessagesAndMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertVolumeRoster(t, tree)
-	feed := messagesBlock(tree)
+	filter := &panelTestUpdates{}
+	requirePanelEvent(t, p, sdk.PanelEvent{
+		ViewSession: "volume", Name: panelEventFilter, Updates: filter,
+		Args: []any{map[string]any{"block": messagesFeed, "filters": []string{filterAll}}},
+	})
+	view, _, err := p.panelView("volume")
+	if err != nil {
+		t.Fatal(err)
+	}
+	feed := messagesBlock(view.tree)
 	if feed == nil || !feed.Rail || len(feed.Items) != 200 || !feed.Window.HasEarlier || feed.Window.Last != 300 {
 		t.Fatalf("latest feed = %+v", feed)
 	}
@@ -570,6 +705,7 @@ func testPanelFeedScope(t *testing.T) {
 	}
 	assertFocusedPanelMessages(t, view.tree, 3)
 
+	send(7, current, panelEventFilter, map[string]any{"filters": []string{filterAll}, "query": ""})
 	send(8, current, panelEventFocus, map[string]any{"read_through": 2})
 	if got := number(t, c.db, cursor, current); got != 2 {
 		t.Fatalf("read through #2 left the cursor at %d", got)
@@ -625,7 +761,7 @@ func testPanelMessageFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	page, err = readPanelMessages(t.Context(), c.db, id, query)
-	if err != nil || page.unreadFrom != nil || page.unread != 2 {
+	if err != nil || page.unreadFrom != nil || page.unread != 0 || !page.unreadOther {
 		t.Fatalf("after mark read = %+v, %v", page, err)
 	}
 }
@@ -683,15 +819,23 @@ func testPanelLanguages(t *testing.T) {
 		locale string
 		tree   contracts.Panel
 		notice string
+		fold   string
 	}{
-		{"en", english.tree, agyPlanFeed},
-		{"pt-BR", pt, "O Antigravity informou um erro ao iniciar o swarm. O Swarm agendou uma verificação de status."},
+		{"en", english.tree, agyPlanFeed, "3 notes"},
+		{"pt-BR", pt, "O Antigravity informou um erro ao iniciar o swarm. O Swarm agendou uma verificação de status.",
+			"3 notas"},
 	} {
 		t.Run("Should render only the system notice in "+view.locale, func(t *testing.T) {
 			feed := messagesBlock(view.tree)
-			if feed == nil || len(feed.Items) != 3 || len(feed.Items[1].Spans) != 1 || len(feed.Items[2].Spans) != 1 ||
-				feed.Items[1].Spans[0].Text != view.notice || feed.Items[2].Spans[0].Text != agyPlanFeed {
-				t.Fatalf("expected a localized system notice and the original lead message, got %+v", feed)
+			if feed == nil || len(feed.Items) != 1 || feed.Items[0].Text != view.fold {
+				t.Fatalf("fold row = %+v, want %q", feed, view.fold)
+			}
+			page, err := readPanelMessages(t.Context(), c.db, id, panelMessageQuery{
+				locale: panelLanguage(view.locale), filters: []string{filterAll},
+			})
+			if err != nil || len(page.items) != 3 || len(page.items[1].Spans) != 1 || len(page.items[2].Spans) != 1 ||
+				page.items[1].Spans[0].Text != view.notice || page.items[2].Spans[0].Text != agyPlanFeed {
+				t.Fatalf("localized system notice and original lead message = %+v, %v", page.items, err)
 			}
 		})
 	}
