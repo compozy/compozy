@@ -6,6 +6,7 @@ import type { ProfileOwner } from "@/systems/profiles";
 import {
   getSessionDisplayTitle,
   linkNumber,
+  sessionRowKey,
   sessionSearchDestination,
   sessionSearchListView,
   sessionSearchMessageView,
@@ -145,14 +146,15 @@ function searchRowReader(options: ProjectPaletteSessionsOptions) {
   };
 }
 
-/** One row for each session. The first one is the best, or the one of this computer. */
+/** One row for each session of each computer. The first one is the best. */
 function eachSession<T extends SearchRow>(rows: readonly T[]): T[] {
   const seen = new Set<string>();
-  return rows.filter(row => {
-    if (seen.has(row.session.id)) return false;
-    seen.add(row.session.id);
+  return rows.filter(({ session, computer }) => {
+    const key = sessionRowKey({ sessionId: session.id, computerId: computer?.id });
+    if (seen.has(key)) return false;
+    seen.add(key);
     // Without an agent there is no route to open.
-    return row.computer !== undefined || Boolean(row.session.agent_name?.trim());
+    return computer !== undefined || Boolean(session.agent_name?.trim());
   });
 }
 

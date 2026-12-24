@@ -16,7 +16,7 @@ import { PALETTE_SHOW_ALL_RESULTS_VALUE } from "../hooks/os-palette-selection-va
 import type { OsPaletteSessionResult } from "../hooks/use-os-palette-entities";
 import type { OsPaletteSessionSearch } from "../hooks/use-os-palette-session-results";
 import { OS_APP_DESCRIPTORS } from "../lib/app-catalog";
-import { paletteSessionRowValue } from "../lib/palette-session-row-value";
+import { paletteSessionRowKind, paletteSessionRowValue } from "../lib/palette-session-row-value";
 import {
   paletteResultGroupClass,
   paletteResultRowClass,
@@ -57,7 +57,7 @@ function SessionItem({
     <CommandItem
       className={session.view ? paletteResultRowClass : paletteRowClass}
       data-palette-row={value}
-      data-testid={`os-palette-${value.replace(":", "-")}`}
+      data-testid={`os-palette-${paletteSessionRowKind(session)}-${session.sessionId}`}
       forceMount
       value={value}
       disabled={session.busy}
@@ -99,7 +99,11 @@ export function OsPaletteSessionsGroup({
       heading={m.shell_sessions({}, { locale })}
     >
       {sessions.map(session => (
-        <SessionItem key={session.sessionId} onOpenSession={onOpenSession} session={session} />
+        <SessionItem
+          key={paletteSessionRowValue(session)}
+          onOpenSession={onOpenSession}
+          session={session}
+        />
       ))}
       <OsPaletteEntityOverflow shown={sessions.length} total={total ?? sessions.length} />
     </CommandGroup>
@@ -131,7 +135,11 @@ export function OsPaletteMessagesGroup({
         <SessionSearchSkeleton />
       ) : (
         messages.map(session => (
-          <SessionItem key={session.sessionId} onOpenSession={onOpenSession} session={session} />
+          <SessionItem
+            key={paletteSessionRowValue(session)}
+            onOpenSession={onOpenSession}
+            session={session}
+          />
         ))
       )}
     </CommandGroup>

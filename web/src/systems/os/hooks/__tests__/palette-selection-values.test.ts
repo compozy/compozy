@@ -14,7 +14,10 @@ describe("palette selection values", () => {
       rowSources: {
         commands: [{ id: "window.close" }],
         sessions: [{ sessionId: "s1" }],
-        messages: [{ sessionId: "s2", find: { text: "retry", sequence: 4 } }],
+        messages: [
+          { sessionId: "s2", find: { text: "retry", sequence: 4 } },
+          { sessionId: "s2", computerId: "cmp_studio", find: { text: "retry", sequence: 9 } },
+        ],
         tabs: [{ windowId: "w1" }],
         worktrees: [{ key: "wt1" }],
         domainRows: [{ key: "task:1" }],
@@ -32,6 +35,7 @@ describe("palette selection values", () => {
       "session-link",
       "session:s1",
       "message:s2",
+      "message:cmp_studio%00s2",
       "show-all-results",
       "tab:w1",
       "worktree:wt1",

@@ -160,7 +160,12 @@ const paletteMocks = vi.hoisted(() => {
     paletteIntentRequested: vi.fn(),
     sessions: [] as PaletteSessionFixture[],
     /** Sessions where a message has the words, with the sentence that has them. */
-    messages: [] as Array<{ session: PaletteSessionFixture; sequence: number; text: string }>,
+    messages: [] as Array<{
+      session: PaletteSessionFixture;
+      sequence: number;
+      text: string;
+      computer?: { id: string; name: string; offline: boolean };
+    }>,
     /** The search did not read everything. */
     searchTruncated: false,
     /** The match that the preview is on, with one more after it. `null`: no preview. */
@@ -320,8 +325,9 @@ vi.mock("@/systems/session", async importOriginal => ({
         .map(session => ({ session, title_segments: [], match_count: 0, score: 1 })),
       messages: paletteMocks.messages
         .filter(message => searched && message.text.toLowerCase().includes(words))
-        .map(({ session, sequence, text: sentence }) => ({
+        .map(({ session, sequence, text: sentence, computer }) => ({
           session,
+          ...(computer ? { computer } : {}),
           match: {
             session_id: session.id,
             sequence,
@@ -1147,6 +1153,39 @@ describe("useOsPaletteRoot", () => {
       expect(screen.getByTestId("os-palette-result-count")).toHaveTextContent(limit)
     );
     expect(screen.getAllByText(limit)).toHaveLength(2);
+  });
+
+  it("Should give the same session id on two computers one row each and open the chosen one", async () => {
+    const user = userEvent.setup();
+    const session = paletteSession({ id: "twin", name: "Billing" });
+    paletteMocks.messages = [
+      { session, sequence: 3, text: "The webhook stops here." },
+      {
+        session,
+        sequence: 8,
+        text: "The webhook stops there.",
+        computer: { id: "cmp_studio", name: "studio", offline: false },
+      },
+    ];
+    renderPalette();
+    await user.type(await pushSessionsView(user), "webhook");
+
+    const rows = await screen.findAllByTestId("os-palette-message-view-twin");
+    expect(rows.map(row => row.textContent)).toEqual([
+      expect.stringContaining("stops here"),
+      expect.stringContaining("stops there"),
+    ]);
+    await waitFor(() => expect(rows[0]).toHaveAttribute("aria-selected", "true"));
+    await user.keyboard("{ArrowDown}");
+    expect(rows.map(row => row.getAttribute("aria-selected"))).toEqual(["false", "true"]);
+    await user.keyboard("{Enter}");
+    expect(paletteMocks.jumpToSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: "twin",
+        computerId: "cmp_studio",
+        find: { text: "webhook", sequence: 8 },
+      })
+    );
   });
 
   it("Should offer the sessions that used the file named in the root", async () => {
