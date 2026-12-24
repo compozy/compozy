@@ -200,6 +200,10 @@ type LocalComputer struct {
 
 // LogEntry is a daemon API value.
 type LogEntry struct {
+	Source     string    `json:"source,omitempty"`
+	Line       int       `json:"line,omitempty"`
+	Column     int       `json:"column,omitempty"`
+	Stack      string    `json:"stack,omitempty"`
 	Seq        uint64    `json:"seq"`
 	Timestamp  time.Time `json:"timestamp"`
 	Kind       string    `json:"kind"`
@@ -439,11 +443,4 @@ type LoopCatalogResourceSpec struct {
 type LoopCatalogSourcePayload struct {
 	Kind  LoopSource `json:"kind"`
 	Layer string     `json:"layer"`
-}
-
-// LoopCatalogWorkspaceError is a daemon API value.
-type LoopCatalogWorkspaceError struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	Code        string `json:"code"`
-	Message     string `json:"message"`
 }

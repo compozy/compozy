@@ -37,6 +37,8 @@
     "Filter recorded check-ins by failed-source": "Filtrar check-ins registrados pela origem com falha",
     "Filter recorded check-ins by since": "Filtrar check-ins registrados pelo início inclusivo",
     "Filter recorded check-ins by until": "Filtrar check-ins registrados pelo fim exclusivo",
+    "Trust the certificate shown on this tab.": "Confiar no certificado exibido nesta aba.",
+    "challenge": "ID do desafio",
     "Delete your Compozy Cloud account": "Excluir sua conta do Compozy Cloud",
     "Manage the devices signed in to your account": "Gerenciar os dispositivos conectados à sua conta",
     "List devices signed in to your account": "Listar os dispositivos conectados à sua conta",

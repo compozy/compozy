@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// ClarificationsResponse is a daemon API value.
+type ClarificationsResponse struct {
+	Clarifications []ClarificationPendingPayload `json:"clarifications"`
+}
+
 // ClarifyAnswer is a daemon API value.
 type ClarifyAnswer struct {
 	Choice         *int                `json:"choice"`

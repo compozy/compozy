@@ -4,6 +4,28 @@ package contracts
 
 import "encoding/json"
 
+type PanelCommit struct {
+	ID              string `json:"id"`
+	Title           string `json:"title"`
+	Author          string `json:"author"`
+	Status          string `json:"status"`
+	SHA             string `json:"sha,omitempty"`
+	SourceSHA       string `json:"source_sha,omitempty"`
+	SourceBranch    string `json:"source_branch,omitempty"`
+	BaseCommitID    string `json:"base_commit_id,omitempty"`
+	ConflictsWithID string `json:"conflicts_with_id,omitempty"`
+	Tag             string `json:"tag,omitempty"`
+	Trailer         string `json:"trailer,omitempty"`
+	At              *int64 `json:"at,omitempty"`
+	TimeLabel       string `json:"time_label,omitempty"`
+	Files           *int   `json:"files,omitempty"`
+	Added           *int   `json:"added,omitempty"`
+	Removed         *int   `json:"removed,omitempty"`
+	ConflictCount   *int   `json:"conflict_count,omitempty"`
+	ConflictSummary string `json:"conflict_summary,omitempty"`
+	Body            string `json:"body,omitempty"`
+}
+
 type PanelConfirmation struct {
 	Title       string `json:"title"`
 	Body        string `json:"body"`
@@ -210,13 +232,4 @@ type PanelRowGroup struct {
 	Count     int        `json:"count"`
 	Collapsed bool       `json:"collapsed,omitzero"`
 	Rows      []PanelRow `json:"rows"`
-}
-
-type PanelRowSession struct {
-	Available    bool   `json:"available"`
-	State        string `json:"state,omitempty"`
-	Provider     string `json:"provider,omitempty"`
-	Model        string `json:"model,omitempty"`
-	WorktreeID   string `json:"worktree_id,omitempty"`
-	LastActivity string `json:"last_activity,omitempty"`
 }

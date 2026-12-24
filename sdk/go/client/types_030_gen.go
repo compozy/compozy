@@ -4,6 +4,17 @@ package client
 
 import "time"
 
+// SessionTranscriptResponse is a daemon API value.
+type SessionTranscriptResponse struct {
+	Entries            []Entry `json:"entries"`
+	Epoch              int64   `json:"epoch"`
+	Generation         int64   `json:"generation"`
+	MaxSequence        int64   `json:"max_sequence"`
+	HasOlder           bool    `json:"has_older"`
+	NextBeforeSequence int64   `json:"next_before_sequence,omitzero"`
+	Limit              int     `json:"limit"`
+}
+
 // SessionTurnInjectedPayload is a daemon API value.
 type SessionTurnInjectedPayload struct {
 	Estimate string                      `json:"estimate"`
@@ -434,9 +445,3 @@ type SettingsGlobalShortcutPayload struct {
 
 // SettingsGlobalShortcutStatus is a daemon API value.
 type SettingsGlobalShortcutStatus string
-
-// SettingsHTTPPayload is a daemon API value.
-type SettingsHTTPPayload struct {
-	Host string `json:"host"`
-	Port int    `json:"port"`
-}

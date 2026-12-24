@@ -4,6 +4,10 @@ package contracts
 
 import "time"
 
+type ForgeCapabilitiesRequest struct {
+	RemoteURLs []string `json:"remote_urls"`
+}
+
 type ForgeCapabilitiesResponse struct {
 	SupportsPRDiscovery bool       `json:"supports_pr_discovery,omitempty"`
 	Served              bool       `json:"served"`
@@ -201,9 +205,4 @@ type HeartbeatConfigSubsetPayload struct {
 	WakeEventRetention           string `json:"wake_event_retention"`
 	SessionHealthStaleAfter      string `json:"session_health_stale_after"`
 	SessionHealthHookMinInterval string `json:"session_health_hook_min_interval"`
-}
-
-type HeartbeatContextProjectionPayload struct {
-	Sources []Ref    `json:"sources,omitempty"`
-	Include []string `json:"include,omitzero"`
 }

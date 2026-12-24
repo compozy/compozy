@@ -4,6 +4,14 @@ package client
 
 import "time"
 
+// SessionPresenceResponse is a daemon API value.
+type SessionPresenceResponse struct {
+	LeaseID string `json:"lease_id"`
+}
+
+// SessionProcessAttribution is a daemon API value.
+type SessionProcessAttribution string
+
 // SessionProcessGroupPayload is a daemon API value.
 type SessionProcessGroupPayload struct {
 	SessionID   string                      `json:"session_id"`
@@ -436,15 +444,4 @@ type SessionTranscriptFences struct {
 	Epoch       int64 `json:"epoch"`
 	Generation  int64 `json:"generation"`
 	MaxSequence int64 `json:"max_sequence"`
-}
-
-// SessionTranscriptResponse is a daemon API value.
-type SessionTranscriptResponse struct {
-	Entries            []Entry `json:"entries"`
-	Epoch              int64   `json:"epoch"`
-	Generation         int64   `json:"generation"`
-	MaxSequence        int64   `json:"max_sequence"`
-	HasOlder           bool    `json:"has_older"`
-	NextBeforeSequence int64   `json:"next_before_sequence,omitzero"`
-	Limit              int     `json:"limit"`
 }

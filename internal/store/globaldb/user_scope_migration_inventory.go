@@ -6,6 +6,10 @@ var userScopeMigrationInventory = []string{
 	"pending_desktop_partition_purges",
 	"profile_selections",
 	"attention_workspace_mutes",
+	// The case ledger is created after the User-scope migration and keeps workspace provenance.
+	"cases",
+	"case_keys",
+	"case_attempts",
 	"agent_heartbeat_revisions",
 	"agent_heartbeat_snapshots",
 	"agent_heartbeat_wake_events",

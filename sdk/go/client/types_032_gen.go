@@ -4,6 +4,17 @@ package client
 
 import "encoding/json"
 
+// SettingsProviderCredentialStatusPayload is a daemon API value.
+type SettingsProviderCredentialStatusPayload struct {
+	Name      string `json:"name"`
+	TargetEnv string `json:"target_env"`
+	SecretRef string `json:"secret_ref"`
+	Kind      string `json:"kind,omitempty"`
+	Required  bool   `json:"required"`
+	Present   bool   `json:"present"`
+	Source    string `json:"source,omitempty"`
+}
+
 // SettingsProviderEnabledResponse is a daemon API value.
 type SettingsProviderEnabledResponse struct {
 	Provider SettingsProviderItemPayload `json:"provider"`
@@ -429,15 +440,3 @@ type SettingsSourceMetadataPayload struct {
 	ShadowedSources  []SettingsSourceRefPayload `json:"shadowed_sources,omitempty"`
 	AvailableTargets []SettingsWriteTargetKind  `json:"available_targets"`
 }
-
-// SettingsSourceRefPayload is a daemon API value.
-type SettingsSourceRefPayload struct {
-	Kind        SettingsSourceKind `json:"kind"`
-	Scope       SettingsScopeKind  `json:"scope"`
-	WorkspaceID string             `json:"workspace_id,omitempty"`
-	Profile     string             `json:"profile,omitempty"`
-	AgentName   string             `json:"agent_name,omitempty"`
-}
-
-// SettingsStreamTransport is a daemon API value.
-type SettingsStreamTransport string

@@ -2,6 +2,7 @@ import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { LoaderCircle } from "@compozy/ui/icons";
 
+import { SessionShimmerLabel } from "./session-shimmer-label";
 import { SessionSummaryDisclosure } from "./session-summary-disclosure";
 
 import { StateGlyph, TypingDots } from "@compozy/ui";
@@ -215,9 +216,9 @@ function SessionStatusLine({
           className={ROW_CLASS}
         >
           <Dots reducedMotion={still} />
-          <span className={cn("font-medium", still ? "text-subtle" : "session-shimmer")}>
+          <SessionShimmerLabel className="font-medium" still={still}>
             {m.transcript_thinking({}, { locale })}
-          </span>
+          </SessionShimmerLabel>
         </div>
       );
     }

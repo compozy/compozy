@@ -4,6 +4,18 @@ package client
 
 import "time"
 
+// SettingsSourceRefPayload is a daemon API value.
+type SettingsSourceRefPayload struct {
+	Kind        SettingsSourceKind `json:"kind"`
+	Scope       SettingsScopeKind  `json:"scope"`
+	WorkspaceID string             `json:"workspace_id,omitempty"`
+	Profile     string             `json:"profile,omitempty"`
+	AgentName   string             `json:"agent_name,omitempty"`
+}
+
+// SettingsStreamTransport is a daemon API value.
+type SettingsStreamTransport string
+
 // SettingsTerminalAppearancePayload is a daemon API value.
 type SettingsTerminalAppearancePayload struct {
 	CursorStyle          string  `json:"cursor_style"`
@@ -431,19 +443,4 @@ type SkillShadowsResponse struct {
 	Name    string                    `json:"name"`
 	Winner  SkillShadowEntryPayload   `json:"winner"`
 	Shadows []SkillShadowEntryPayload `json:"shadows"`
-}
-
-// SkillUnexposeResponse is a daemon API value.
-type SkillUnexposeResponse struct {
-	Name        string                             `json:"name"`
-	WorkspaceID string                             `json:"workspace_id,omitempty"`
-	Results     []SkillExposureTargetResultPayload `json:"results"`
-}
-
-// SkillVerificationFailurePayload is a daemon API value.
-type SkillVerificationFailurePayload struct {
-	Code         string `json:"code"`
-	Message      string `json:"message"`
-	ExpectedHash string `json:"expected_hash,omitempty"`
-	ActualHash   string `json:"actual_hash,omitempty"`
 }

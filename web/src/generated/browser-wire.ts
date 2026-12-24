@@ -13,6 +13,7 @@ export const BROWSER_WIRE = {
     "file_chooser",
     "annotation_ended",
     "navigation",
+    "page_info",
     "select_menu",
     "context_menu",
     "key_report",
@@ -46,7 +47,34 @@ export const BROWSER_WIRE = {
     "probe",
   ],
   read: ["ack", "pause", "resume", "frame_cap", "display", "on_screen", "passive_action", "probe"],
-  limits: { max_buffered_bytes: 8388608, max_in_flight: 6, still_delay_ms: 200, motion_scale: 0.5 },
+  display: { features: ["wide_window", "page_info"] },
+  control: {
+    features: [
+      "display",
+      "frame_meta",
+      "on_screen",
+      "passive_action",
+      "context_menu",
+      "opener_tab_id",
+      "key_report",
+      "resize_keys",
+      "client_features",
+      "key_details",
+      "pointer_left",
+    ],
+  },
+  key: {
+    optional: ["repeat", "location", "keypad", "platform"],
+    platforms: ["mac", "windows", "linux"],
+  },
+  mouse: { optional: ["left"] },
+  limits: {
+    max_buffered_bytes: 8388608,
+    max_in_flight_wide: 16,
+    max_in_flight: 6,
+    still_delay_ms: 200,
+    motion_scale: 0.5,
+  },
 } as const;
 
 export type BrowserServerMessageType = (typeof BROWSER_WIRE.server)[number];

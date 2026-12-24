@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+type RemotePushObservationPatch struct{}
+
 type RemotePushPayload struct {
 	Event       HookEvent `json:"event"`
 	Timestamp   time.Time `json:"timestamp"`
@@ -127,10 +129,4 @@ type RetentionHealth struct {
 	DeletedTokenStats        int64      `json:"deleted_token_stats"`
 	DeletedTokenUsageDaily   int64      `json:"deleted_token_usage_daily"`
 	DeletedPermissionLogRows int64      `json:"deleted_permission_log_rows"`
-}
-
-type RetryConfig struct {
-	Strategy   RetryStrategy `json:"strategy"`
-	MaxRetries int           `json:"max_retries"`
-	BaseDelay  string        `json:"base_delay"`
 }

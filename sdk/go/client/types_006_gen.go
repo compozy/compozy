@@ -228,6 +228,16 @@ type CatalogMeta struct {
 	Category string   `json:"category,omitempty"`
 }
 
+// CertificateDetails is a daemon API value.
+type CertificateDetails struct {
+	Subject     string    `json:"subject"`
+	Issuer      string    `json:"issuer"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	Fingerprint string    `json:"fingerprint"`
+	Trustable   bool      `json:"trustable"`
+	ChallengeID string    `json:"challenge_id,omitempty"`
+}
+
 // ChainLocation is a daemon API value.
 type ChainLocation struct {
 	Next *ComputerMoveParty `json:"next,omitempty"`
@@ -436,9 +446,4 @@ type ClarificationPendingPayload struct {
 	TruncatedChoices   int           `json:"truncated_choices"`
 	AskedAt            time.Time     `json:"asked_at"`
 	Deadline           *time.Time    `json:"deadline"`
-}
-
-// ClarificationsResponse is a daemon API value.
-type ClarificationsResponse struct {
-	Clarifications []ClarificationPendingPayload `json:"clarifications"`
 }

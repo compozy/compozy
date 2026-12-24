@@ -301,6 +301,9 @@ import type {
   BrowserStylePreviewData,
   BrowserStylePreviewErrors,
   BrowserStylePreviewResponses,
+  BrowserTrustCertificateData,
+  BrowserTrustCertificateErrors,
+  BrowserTrustCertificateResponses,
   BrowserUpdateData,
   BrowserUpdateErrors,
   BrowserUpdateResponses,
@@ -6310,6 +6313,33 @@ export class workspaces extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/attach-ticket",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Trust the current browser certificate
+   */
+  public browserTrustCertificate<ThrowOnError extends boolean = true>(
+    options: Options<BrowserTrustCertificateData, ThrowOnError>
+  ): RequestResult<
+    BrowserTrustCertificateResponses,
+    BrowserTrustCertificateErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      BrowserTrustCertificateResponses,
+      BrowserTrustCertificateErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust",
       ...options,
       headers: {
         "Content-Type": "application/json",

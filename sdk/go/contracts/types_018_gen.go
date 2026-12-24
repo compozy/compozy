@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+type PanelRowSession struct {
+	Available    bool   `json:"available"`
+	State        string `json:"state,omitempty"`
+	Provider     string `json:"provider,omitempty"`
+	Model        string `json:"model,omitempty"`
+	WorktreeID   string `json:"worktree_id,omitempty"`
+	LastActivity string `json:"last_activity,omitempty"`
+}
+
 type PanelSegment struct {
 	Value     float64 `json:"value"`
 	Tone      string  `json:"tone"`
@@ -270,11 +279,4 @@ type PermissionResolvedPayload struct {
 	DecisionClass   string             `json:"decision_class,omitempty"`
 	ToolInput       json.RawMessage    `json:"tool_input,omitempty"`
 	ToolCall        PermissionToolCall `json:"tool_call"`
-}
-
-type PermissionSet struct {
-	Tools          []string `json:"tools,omitempty"`
-	Skills         []string `json:"skills,omitempty"`
-	MCPServers     []string `json:"mcp_servers,omitempty"`
-	WorkspacePaths []string `json:"workspace_paths,omitempty"`
 }

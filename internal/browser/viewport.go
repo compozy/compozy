@@ -106,6 +106,7 @@ type ViewportState struct {
 	writer     displayMutex
 	mu         displayMutex
 	revision   uint64
+	previous   [MaxWaitingInputs]struct{ width, height int }
 	current    Viewport
 	box        Viewport
 	lastViewer string
@@ -161,9 +162,33 @@ func (s *ViewportState) Resize(
 	if err := apply(ctx, v, next); err != nil {
 		return 0, err
 	}
+	s.advance()
 	s.current = v
-	s.revision = next
 	return next, nil
+}
+
+// Keep the sizes of recent revisions without retaining a page or a picture.
+func (s *ViewportState) advance() {
+	old := &s.previous[s.revision%uint64(len(s.previous))]
+	old.width, old.height = s.current.Width, s.current.Height
+	s.revision++
+}
+
+func (s *ViewportState) mapInput(msg *streamInput) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	revision := *msg.Revision
+	if revision >= s.revision || s.revision-revision > uint64(len(s.previous)) {
+		return false
+	}
+	old := s.previous[revision%uint64(len(s.previous))]
+	if old.width <= 0 || old.height <= 0 || s.current.Width <= 0 || s.current.Height <= 0 {
+		return false
+	}
+	msg.X *= float64(s.current.Width) / float64(old.width)
+	msg.Y *= float64(s.current.Height) / float64(old.height)
+	*msg.Revision = s.revision
+	return true
 }
 
 func (s *ViewportState) Current() (Viewport, uint64) {
@@ -172,21 +197,20 @@ func (s *ViewportState) Current() (Viewport, uint64) {
 	return s.current, s.revision
 }
 
-type DialogAnswer struct {
-	DialogResponse
-	Username, Password string
-}
+const dialogHTTPAuth string = "http_auth"
+
+type DialogAnswer DialogResponse
 
 func HandleDialog(actor Actor, dialog Dialog, answer DialogAnswer) error {
 	switch dialog.Type {
-	case "http_auth", "basic", "digest":
+	case dialogHTTPAuth, "basic", "digest":
 		if !answer.Accept && answer.Username == "" && answer.Password == "" && answer.PromptText == "" {
 			return nil
 		}
 		if actor.Kind != ActorHuman || !actor.IsOperator {
 			return failure(ErrorCodeOperatorOnly, "Only the operator can submit HTTP credentials.")
 		}
-	case "alert", "confirm", "prompt", "beforeunload":
+	case "alert", "confirm", "prompt", dialogBeforeUnload:
 		if answer.Username != "" || answer.Password != "" {
 			return invalidAction()
 		}
@@ -230,12 +254,12 @@ func traits(v Viewport) deviceTraits {
 func zoomViewport(box Viewport, zoom float64) Viewport {
 	if zoom > 0 && zoom != 1 {
 		// Only Fill persists the zoomed dimensions as a viewport setting.
-		minimum := 1
+		minimum, round := 1, math.Round
 		if box.Mode == viewportFill {
-			minimum = 100
+			minimum, round = 100, math.Floor
 		}
-		box.Width = min(4096, max(minimum, int(math.Round(float64(box.Width)/zoom))))
-		box.Height = min(4096, max(minimum, int(math.Round(float64(box.Height)/zoom))))
+		box.Width = min(4096, max(minimum, int(round(float64(box.Width)/zoom))))
+		box.Height = min(4096, max(minimum, int(round(float64(box.Height)/zoom))))
 	}
 	return box
 }
@@ -267,9 +291,7 @@ func pageScale(v Viewport, zoom float64, densities ...float64) float64 {
 		zoom = 1
 	}
 	limit := math.Sqrt(wire.MaxFramePixels / float64(v.Width*v.Height))
-	for step > 1 && step*zoom > limit {
-		step--
-	}
+
 	return min(step*zoom, limit)
 }
 
@@ -280,7 +302,7 @@ func (d displayRequest) frameSize(v Viewport, capWidth int, zoom float64) (int, 
 		if zoom <= 0 {
 			zoom = 1
 		}
-		scale = d.DPR * min(zoom, d.CSSWidth/float64(v.Width), d.CSSHeight/float64(v.Height))
+		scale = min(2, d.DPR) * min(zoom, d.CSSWidth/float64(v.Width), d.CSSHeight/float64(v.Height))
 	}
 	if capWidth > 0 {
 		scale = min(scale, float64(capWidth)/float64(v.Width))

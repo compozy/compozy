@@ -43,3 +43,6 @@ confirmed 248 native tools with zero `compozy_host__` IDs in a fresh isolated la
 QA impact 2026-11-17 (#1794, daemon CPU hot paths):
 A hosted poll reuses its bind projection until the epoch changes or the existing three-second fallback expires. Fallback still rechecks native availability without a generation; shared publication retains the class/epoch fence and clones at ownership boundaries. The targeted runtime walk covers deny edits, approval and a narrowed child.
 See [targeted runtime evidence](../reports/2026-11-17-daemon-cpu-hot-paths.md).
+
+QA impact 2026-12-24 (hosted poll cadence):
+The three-second fallback applies only during a turn. Between turns the fallback is 30 seconds, and the start of a turn reads the projection at once. Change a tool input that has no epoch while the session is idle, send a prompt, and confirm that the agent lists the current tools in that turn. This walk is not done yet.

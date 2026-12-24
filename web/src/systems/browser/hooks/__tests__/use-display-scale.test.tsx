@@ -15,9 +15,13 @@ function setup() {
     })
   );
   const disconnect = vi.fn();
+  let observed: ResizeObserverCallback = () => {};
   vi.stubGlobal(
     "ResizeObserver",
     class {
+      constructor(callback: ResizeObserverCallback) {
+        observed = callback;
+      }
       observe() {}
       disconnect = disconnect;
     }
@@ -25,8 +29,9 @@ function setup() {
   const el = document.createElement("div");
   vi.spyOn(el, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 320.5, 200));
   const report = vi.fn();
+  const measure = vi.fn();
   const hook = renderHook(() => {
-    const display = useDisplayScale(el);
+    const display = useDisplayScale(el, measure);
     useEffect(() => {
       if (display) report(display);
     }, [display]);
@@ -36,7 +41,14 @@ function setup() {
     vi.stubGlobal("devicePixelRatio", scale);
     media.dispatchEvent(new Event("change"));
   };
-  return { ...hook, move, report, disconnect };
+  /** Chromium gives CSS pixels here when a tool emulates the density. */
+  const observeEmulated = () => {
+    const contentRect = new DOMRect(0, 0, 320.5, 200);
+    const size = [{ inlineSize: 320, blockSize: 200 }];
+    const entry = { target: el, contentRect, devicePixelContentBoxSize: size };
+    observed([entry as unknown as ResizeObserverEntry], {} as ResizeObserver);
+  };
+  return { ...hook, move, observeEmulated, report, measure, disconnect };
 }
 
 describe("useDisplayScale", () => {
@@ -66,8 +78,17 @@ describe("useDisplayScale", () => {
     });
     expect(report.mock.calls.map(([display]) => display.dpr)).toEqual([1, 2, 1]);
   });
+  it("keeps the density of the display when the observer reports CSS pixels", () => {
+    const { move, observeEmulated, result } = setup();
+    move(2);
+    observeEmulated();
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(result.current).toMatchObject({ deviceWidth: 641, deviceHeight: 400, dpr: 2 });
+  });
   it("coalesces a burst and ignores a reverted change or an unmounted box", () => {
-    const { move, report, unmount, disconnect } = setup();
+    const { move, report, measure, unmount, disconnect } = setup();
     for (let i = 1; i <= 10; i++) {
       move(1 + i / 10);
       act(() => {
@@ -75,6 +96,9 @@ describe("useDisplayScale", () => {
       });
     }
     expect(report).toHaveBeenCalledTimes(1);
+    // The last picture follows the pane without the wait.
+    expect(measure).toHaveBeenCalledTimes(11);
+    expect(measure).toHaveBeenLastCalledWith(expect.objectContaining({ dpr: 2 }));
     act(() => {
       vi.advanceTimersByTime(140);
     });

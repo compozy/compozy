@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+type CmdPaletteConfirmation struct {
+	Title   string `json:"title"`
+	Body    string `json:"body,omitempty"`
+	Confirm string `json:"confirm"`
+}
+
 type CmdPaletteExecutionPolicy struct {
 	SingleFlight *bool `json:"single_flight,omitempty"`
 	RetrySafe    *bool `json:"retry_safe,omitempty"`
@@ -240,12 +246,4 @@ type CoordinatorPreSpawnPayload struct {
 	Reason               string    `json:"reason,omitempty"`
 	Denied               bool      `json:"denied,omitempty"`
 	DenyReason           string    `json:"deny_reason,omitempty"`
-}
-
-type CoordinatorSpawnPatch struct {
-	Deny       bool    `json:"deny,omitempty"`
-	DenyReason string  `json:"deny_reason,omitempty"`
-	AgentName  *string `json:"agent_name,omitempty"`
-	Provider   *string `json:"provider,omitempty"`
-	Model      *string `json:"model,omitempty"`
 }

@@ -3,18 +3,18 @@ import * as m from "@compozy/i18n/messages/mobile_composer";
 import { useLocale } from "@compozy/i18n/react";
 import * as Crypto from "expo-crypto";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Alert } from "react-native";
 
 import { useDataSource } from "@/data/data-source-context";
 import { sessionRuntimeProjection } from "@/data/session-runtime";
 import type { SessionRef } from "@/data/sessions";
 
-import type { SessionSnapshot, SessionStore } from "../session-store";
+import type { OpenSessionView } from "../open-session-view";
+import type { SessionStore } from "../session-store";
 import type { ComposerProps, ImageSource } from "./composer";
 import { MAX_IMAGES } from "./composer-notice";
 import { canSendDraft, ComposerStore } from "./composer-store";
-import { contextPercent } from "./context-usage";
 import { createDraftStorage } from "./draft-storage";
 import { pickFromLibrary, takePhoto } from "./pick-image";
 import { discardImage, prepareImage } from "./prepare-image";
@@ -25,7 +25,7 @@ import { commandToken } from "./slash-commands";
 export interface SessionComposerInput {
   session: SessionRef;
   store: SessionStore;
-  snapshot: SessionSnapshot;
+  view: OpenSessionView;
   computerName: string;
 }
 
@@ -42,7 +42,7 @@ export interface SessionComposer {
 export function useSessionComposer({
   session,
   store,
-  snapshot,
+  view,
   computerName,
 }: SessionComposerInput): SessionComposer {
   const locale = useLocale();
@@ -59,13 +59,12 @@ export function useSessionComposer({
       })
   );
   const draft = useSyncExternalStore(composer.subscribe, composer.getSnapshot);
-  const { summary, entries, queued, stopping, feedback } = snapshot;
-  const context = useMemo(() => contextPercent(entries), [entries]);
+  const { summary, queued, stopping, feedback, contextPercent } = view;
   const turnRunning = summary?.turn_running ?? false;
   const runtime = sessionRuntimeProjection(summary?.runtime);
 
   // A stopped session has no stream, and that is not a lost connection.
-  const reachable = summary?.state === "stopped" || snapshot.stream.connection === "live";
+  const reachable = summary?.state === "stopped" || view.stream.connection === "live";
 
   useEffect(() => {
     store.outbox.takeRefused().forEach(composer.rejoin);
@@ -186,7 +185,7 @@ export function useSessionComposer({
       commands: summary?.available_commands ?? [],
       // A saved selection takes effect with the next message, so it is what the user sends to.
       runtime: runtime.next ?? runtime.current ?? null,
-      contextPercent: context,
+      contextPercent,
       onChangeText: text => {
         composer.setText(text);
         store.clearFeedback();

@@ -184,6 +184,7 @@ func (t *liveTab) answerPageDialog(
 	epoch uint64,
 	answer DialogAnswer,
 	releases []dialogRelease,
+	result *dialogResult,
 ) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -195,8 +196,12 @@ func (t *liveTab) answerPageDialog(
 		ctx, cancel = context.WithTimeout(t.media.life, 5*time.Second)
 		defer cancel()
 	}
-	if err := t.driver.Call(ctx, sid, epoch, "Page.handleJavaScriptDialog",
-		map[string]any{"accept": answer.Accept, "promptText": answer.PromptText}, nil); err != nil {
+	var reply any
+	if guest, ok := t.driver.(interface{ Supports(string) bool }); ok && guest.Supports(pageDialogsCapability) {
+		reply = result
+	}
+	if err := t.callPage(ctx, sid, epoch, "Page.handleJavaScriptDialog",
+		map[string]any{"accept": answer.Accept, "promptText": answer.PromptText}, reply); err != nil {
 		if len(releases) > 0 {
 			return errors.Join(err, t.control.drainInput(ctx, epoch))
 		}

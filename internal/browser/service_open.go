@@ -403,12 +403,7 @@ func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenReques
 	if err := t.initializeDisplay(ctx, r.Viewport, r.colorScheme); err != nil {
 		return err
 	}
-	if r.URL != blankURL {
-		if _, err := t.navigate(ctx, 1, NavigateRequest{URL: r.URL}, m.cfg.Guard); err != nil {
-			return err
-		}
-	}
-	return nil
+	return t.openDocument(ctx, r)
 }
 
 func (m *Manager) newLiveTab(a Actor, id string, r OpenRequest) *liveTab {
@@ -449,6 +444,7 @@ func (m *Manager) newLiveTab(a Actor, id string, r OpenRequest) *liveTab {
 			PendingFileChoosers: []FileChooser{},
 		},
 	}
+	t.nav.history.restore(r.position)
 	p.apply(&t.info)
 	return t
 }

@@ -81,3 +81,34 @@ Browser UX · S5 · US-005 · US-026 · E2E-011
 ## Previous evidence
 
 2026-12-19 · Local scope. All projects and project windows survived restart. The sibling retained its defaults. The same tab recovered after a connection refusal and a blocked scheme. No linked session split.
+
+## Restore a page position
+
+1. Visit three addresses. Verify that **Back** is unavailable at the first address.
+   Submit a form on the second page. Record the request count.
+2. Scroll 800 pixels. Let the tab sleep. Open it again.
+3. Check the scroll position within five pixels. Confirm that the form request count did not change.
+4. Select **Back** twice, then **Forward** twice. Continue as soon as each address appears.
+   Verify that the pages appear in order 2, 1, 2, 3. Check for extra blank pages and repeated form submissions.
+5. Select **Back** once. Restart the daemon. Verify that both directions still work.
+6. Visit another address. Confirm that **Forward** is unavailable.
+7. Let the tab sleep. Change the content of the page on the server. Open the tab again.
+   Verify that the page shows the new content.
+8. Repeat with an Incognito tab. Verify that it closes at the idle limit and stays closed after restart.
+9. Repeat steps 1 to 7 in the desktop app with a page on **This computer**. Restart the app and the daemon in step 5.
+
+## Restore a native session
+
+1. Start the app with an empty cookie jar and a saved session cookie. Wake a protected tab.
+2. Confirm that the first request includes the session cookie.
+3. Open a new page that requires HTTP authentication. Answer the prompt while the page loads.
+4. Restart the app. Wake that page with an empty authentication cache. Cancel the prompt and check the 401 response.
+5. Wake a saved page whose server never replies. Select **Stop**. Verify that loading ends.
+6. Wake that page again. Enter another address before the server replies. Verify that the new page opens and stays.
+7. Wake that page again and close its tab. Verify that the tab closes.
+8. Open DevTools for one page and keep it open. Wake a second saved page. Verify that the second page opens.
+
+## Remove a workspace
+
+1. Open a persistent tab in a temporary workspace. Remove that workspace while the page is open.
+2. Confirm that the driver closes. Open a page in another workspace with the same profile. Verify that its login remains available.

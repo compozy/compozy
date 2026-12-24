@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+type ModelSourceListResponse struct {
+	Rows []ModelSourceRow `json:"rows"`
+}
+
 type ModelSourceOptionDescriptor struct {
 	ID             string                   `json:"id"`
 	Label          string                   `json:"label,omitempty"`
@@ -267,26 +271,4 @@ type PanelBlock struct {
 	Badge           string                     `json:"badge,omitempty"`
 	Meta            string                     `json:"meta,omitempty"`
 	Link            *PanelLink                 `json:"link,omitempty"`
-}
-
-type PanelCommit struct {
-	ID              string `json:"id"`
-	Title           string `json:"title"`
-	Author          string `json:"author"`
-	Status          string `json:"status"`
-	SHA             string `json:"sha,omitempty"`
-	SourceSHA       string `json:"source_sha,omitempty"`
-	SourceBranch    string `json:"source_branch,omitempty"`
-	BaseCommitID    string `json:"base_commit_id,omitempty"`
-	ConflictsWithID string `json:"conflicts_with_id,omitempty"`
-	Tag             string `json:"tag,omitempty"`
-	Trailer         string `json:"trailer,omitempty"`
-	At              *int64 `json:"at,omitempty"`
-	TimeLabel       string `json:"time_label,omitempty"`
-	Files           *int   `json:"files,omitempty"`
-	Added           *int   `json:"added,omitempty"`
-	Removed         *int   `json:"removed,omitempty"`
-	ConflictCount   *int   `json:"conflict_count,omitempty"`
-	ConflictSummary string `json:"conflict_summary,omitempty"`
-	Body            string `json:"body,omitempty"`
 }

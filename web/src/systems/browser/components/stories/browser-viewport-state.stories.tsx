@@ -27,6 +27,21 @@ export const Waking: Story = { args: viewportFixtures.waking };
 
 export const LoadFailed: Story = { args: viewportFixtures.failed };
 
+export const WaitingForServer: Story = { args: viewportFixtures.waiting };
+
+export const SiteNotFound: Story = { args: viewportFixtures["not-found"] };
+
+export const Offline: Story = { args: viewportFixtures.offline };
+
+export const TimedOut: Story = { args: viewportFixtures.timeout };
+
+export const BlockedByARule: Story = { args: viewportFixtures.blocked };
+
+export const LocalCertificate: Story = { args: viewportFixtures.certificate };
+
+/** A streamed page can trust only the certificates of its own computer. */
+export const CertificateOfAnotherHost: Story = { args: viewportFixtures["certificate-remote"] };
+
 export const ShownElsewhere: Story = { args: viewportFixtures.elsewhere };
 
 export const ClosedByYou: Story = { args: viewportFixtures["closed-operator"] };

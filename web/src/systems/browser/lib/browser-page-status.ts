@@ -47,6 +47,27 @@ export function closedTabText(facts: ClosedTabFacts, locale: Locale = getLocale(
   };
 }
 
+/** Reports if a page that streams can move to the desktop app. */
+export function canUseThisComputer(
+  page: {
+    canUseDesktop: boolean;
+    desktop: boolean;
+    incognito: boolean;
+    remote: boolean;
+    viewer: boolean;
+  },
+  reason?: string
+) {
+  return (
+    page.canUseDesktop &&
+    !page.desktop &&
+    !page.incognito &&
+    !page.remote &&
+    !page.viewer &&
+    reason !== "remote"
+  );
+}
+
 /** How long a closed tab can return. */
 const REOPEN_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 

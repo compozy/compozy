@@ -307,6 +307,8 @@ O Prometheus troca pontos por sublinhados e acrescenta a unidade. Assim, `compoz
 
 O limite de tempo para observar a política de sessão é de 100 ms. A conexão exclusiva de observação não aguarda a liberação de bloqueios do SQLite. Mesmo que o daemon recuse uma observação, ele ainda pode produzir uma resposta atualizada.
 
+Após `declined_budget` ou `declined_busy`, um stream hospedado mantém a última lista de ferramentas verificada, desde que ela tenha menos de 60 segundos. A próxima observação espera 3 segundos. A espera dobra a cada nova recusa, até 30 segundos. Uma mudança de configuração ou um novo turno encerra a espera. Um stream sem turno ativo repete a leitura a cada 30 segundos, em vez de 3, e o início de um turno provoca uma leitura imediata. O daemon continua autorizando cada chamada de ferramenta.
+
 Para medir a proporção de recusas, calcule o aumento do contador de cada loop no mesmo intervalo. Divida a soma dos aumentos de `declined_*` pela soma de todos os aumentos desse loop.
 
 ### Regras para valores

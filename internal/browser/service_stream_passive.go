@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"time"
+
+	"github.com/compozy/compozy/internal/browser/wire"
 )
 
 const (
@@ -36,27 +39,43 @@ func (c *SessionControl) admitsPassiveLocked(v *Viewer, action string) bool {
 		!c.closed && !c.state.Draining && !c.state.DevTools && !c.state.Annotating
 }
 
-// A legacy wheel event has no revision. It must not absorb a stamped event
-// that needs a second frame check after it leaves the queue.
-func (msg *streamInput) sameFrame(other *streamInput) bool {
-	if msg.Generation != other.Generation {
-		return false
+func (msg *streamInput) pointerState() wire.PointerState {
+	return wire.PointerState{
+		Buttons: msg.Buttons, Modifiers: msg.Modifiers, Revision: msg.Revision, Generation: msg.Generation,
+		DeltaX: msg.DeltaX, DeltaY: msg.DeltaY,
 	}
-	if msg.Revision == nil || other.Revision == nil {
-		return msg.Revision == other.Revision
-	}
-	return *msg.Revision == *other.Revision
 }
 
 // Only adjacent steps with the same input state can share one dispatch.
 func (p *passiveInput) mergeWheel(next *passiveInput) bool {
 	a, b := p.wheel, next.wheel
-	if p.viewer != next.viewer || a == nil || b == nil || a.Modifiers != b.Modifiers || !a.sameFrame(b) {
+	if p.viewer != next.viewer || a == nil || b == nil {
 		return false
 	}
-	a.DeltaX += b.DeltaX
-	a.DeltaY += b.DeltaY
+	sum := a.pointerState()
+	if !sum.AddWheel(b.pointerState()) {
+		return false
+	}
+	a.DeltaX, a.DeltaY = sum.DeltaX, sum.DeltaY
 	a.X, a.Y = b.X, b.Y
+	return true
+}
+
+func (c *SessionControl) cancelPassiveOverflowLocked(v *Viewer) bool {
+	waiting := 0
+	for _, queued := range c.queue {
+		if queued.passive != nil && queued.passive.viewer == v {
+			waiting++
+		}
+	}
+	if waiting < MaxWaitingInputs {
+		return false
+	}
+	for _, queued := range c.queue {
+		if queued.passive != nil && queued.passive.viewer == v {
+			queued.cancel()
+		}
+	}
 	return true
 }
 
@@ -79,6 +98,13 @@ func (c *SessionControl) passive(ctx context.Context, p *passiveInput) error {
 		c.mu.Unlock()
 		return nil
 	}
+	if c.cancelPassiveOverflowLocked(v) {
+		c.mu.Unlock()
+		if v.stream != nil {
+			return v.stream.CancelInputs(ctx)
+		}
+		return denied()
+	}
 	work, cancel := context.WithCancel(ctx)
 	m := &mutation{ready: make(chan struct{}), cancel: cancel, passive: p}
 	epoch := c.state.Epoch
@@ -87,10 +113,10 @@ func (c *SessionControl) passive(ctx context.Context, p *passiveInput) error {
 		close(m.ready)
 	}
 	c.mu.Unlock()
-	if p.wheel == nil || pos == 0 {
+	if p.wheel == nil || pos == 0 || ctx.Value(orderedInputKey{}) != nil {
 		return c.runMutation(work, m, epoch, p.dispatch)
 	}
-	// Keep the single WebSocket reader free to merge later steps.
+	// Direct callers can merge later steps while a page action holds the queue.
 	go func() {
 		err := c.runMutation(work, m, epoch, p.dispatch)
 		if err != nil && !errors.Is(err, context.Canceled) {
@@ -238,3 +264,27 @@ var selectedText = fmt.Sprintf(`(limit => {
  }
  return (getSelection()?.toString() || "").slice(0, limit);
 })(%d)`, EvaluateLimit+1)
+
+const MaxWaitingInputs = 256
+
+type orderedInputKey struct{}
+
+// HandleOrdered keeps a wheel in the socket worker until the passive queue dispatches it.
+func (s *Stream) HandleOrdered(ctx context.Context, data []byte, received time.Time) error {
+	return s.Handle(context.WithValue(ctx, orderedInputKey{}, received), data)
+}
+
+func (s *Stream) CancelInputs(ctx context.Context) error {
+	v := s.viewer
+	if v.mode == AttachOperate {
+		if err := v.hub.control.Release(
+			ctx,
+			v.actor,
+		); err != nil &&
+			!errors.Is(err, &Error{Code: ErrorCodePermissionDenied}) {
+			return err
+		}
+	}
+	s.resetCapture()
+	return s.sendViewerError(ErrorCodeStaleRef, "The page no longer accepts this input.")
+}

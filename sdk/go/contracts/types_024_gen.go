@@ -4,6 +4,17 @@ package contracts
 
 import "time"
 
+type SessionReadMessage struct {
+	Origin *SessionInputOrigin `json:"origin,omitempty"`
+	Role   string              `json:"role"`
+	Text   string              `json:"text"`
+}
+
+type SessionReadParams struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	SessionID   string `json:"session_id"`
+}
+
 type SessionReadResult struct {
 	SessionID    string               `json:"session_id"`
 	Title        string               `json:"title"`
@@ -249,19 +260,4 @@ type SessionUsageWindow struct {
 	SessionID string `json:"session_id"`
 	From      string `json:"from"`
 	To        string `json:"to"`
-}
-
-type SessionsAnnotateParams struct {
-	RequireChildEligible bool                      `json:"require_child_eligible,omitempty"`
-	InvocationID         string                    `json:"invocation_id"`
-	WorkspaceID          string                    `json:"workspace_id,omitempty"`
-	SessionID            string                    `json:"session_id,omitempty"`
-	Annotation           *SessionAnnotationPayload `json:"annotation,omitempty"`
-	Clear                bool                      `json:"clear,omitempty"`
-	ExpectKey            *string                   `json:"expect_key"`
-}
-
-type SessionsAnnotateResult struct {
-	SessionID  string                    `json:"session_id"`
-	Annotation *SessionAnnotationPayload `json:"annotation"`
 }

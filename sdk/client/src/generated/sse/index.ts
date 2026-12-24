@@ -255,6 +255,7 @@ export type {
   SubagentUpdatedEvent,
   SubagentUsagePayload,
   SubagentWorktreePayload,
+  TargetCover,
   TerminalCapabilitiesPayload,
   TerminalCatalogSnapshot,
   TerminalErrorDetail,

@@ -42,6 +42,12 @@ func pagePipe(t *testing.T) (*process, net.Conn) {
 
 func scriptedPage(t *testing.T, steps []step) (*Driver, <-chan []command) {
 	t.Helper()
+	d, calls, _ := scriptedPagePipe(t, steps)
+	return d, calls
+}
+
+func scriptedPagePipe(t *testing.T, steps []step) (*Driver, <-chan []command, net.Conn) {
+	t.Helper()
 	proc, b := pagePipe(t)
 	d := &Driver{
 		proc:      proc,
@@ -85,7 +91,7 @@ func scriptedPage(t *testing.T, steps []step) (*Driver, <-chan []command) {
 			}
 		}
 	})
-	return d, calls
+	return d, calls, b
 }
 
 func TestNavigate(t *testing.T) {
@@ -223,6 +229,118 @@ func TestCookies(t *testing.T) {
 }
 
 func TestDriverEvents(t *testing.T) {
+	t.Run("Should send the binary version and only the Chromium brand before a popup resumes", func(t *testing.T) {
+		t.Parallel()
+		version := browserVersion{
+			Product:   "HeadlessChrome/149.1.2.3",
+			UserAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) CompozyOS/1 HeadlessChrome/149.0.0.0 Electron/32 Safari/537.36",
+		}
+		d, calls := scriptedPage(t, []step{{overrideUserAgent, "{}"}, {resumeDebugger, "{}"}})
+		identity, err := version.identity()
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.identity = identity
+		if !d.route(
+			cdp.Event{
+				SessionID: "root",
+				Method:    targetAttachedEvent,
+				Params:    json.RawMessage(`{"sessionId":"child","targetInfo":{"targetId":"next","type":"page"}}`),
+			},
+		) {
+			t.Fatal("The popup did not attach.")
+		}
+		if err := d.Call(t.Context(), "child", 0, resumeDebugger, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		got := <-calls
+		if len(got) != 2 || got[0].Session != "child" || got[1].Session != "child" {
+			t.Fatal(got)
+		}
+		raw, err := json.Marshal(got[0].Params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, token := range []string{"Compozy", "Electron", "HeadlessChrome", "Google Chrome", "149.0.0.0"} {
+			if strings.Contains(string(raw), token) {
+				t.Fatal(token)
+			}
+		}
+		hints := got[0].Params["userAgentMetadata"].(map[string]any)
+		if hints["fullVersion"] != "149.1.2.3" || hints["platform"] == "" ||
+			!strings.Contains(got[0].Params["userAgent"].(string), " Chrome/149.1.2.3 ") {
+			t.Fatal(hints)
+		}
+		for field, want := range map[string]string{"brands": "149", "fullVersionList": "149.1.2.3"} {
+			entries := hints[field].([]any)
+			brand := entries[0].(map[string]any)
+			if len(entries) != 1 || brand["brand"] != "Chromium" || brand["version"] != want {
+				t.Fatal(entries)
+			}
+		}
+	})
+	t.Run("Should isolate a stalled picture reader from three active readers", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		proc, peer := pagePipe(t)
+		d := &Driver{proc: proc, root: "root", sessions: map[string]string{"root": "target"}}
+		ordered, err := proc.client.SubscribeEvents(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var subs [4]<-chan cdp.Event
+		for i := range subs {
+			frames, err := d.SubscribeScreencast(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			subs[i] = frames
+		}
+		for i := range 300 {
+			want := fmt.Sprintf(`{"n":%d}`, i)
+			if _, err := fmt.Fprintf(
+				peer,
+				`{"sessionId":"root","method":"Page.screencastFrame","params":%s}`+"\x00",
+				want,
+			); err != nil {
+				t.Fatal(err)
+			}
+			for _, frames := range subs[1:] {
+				select {
+				case got := <-frames:
+					if string(got.Params) != want {
+						t.Fatalf("Expected %s, received %s", want, got.Params)
+					}
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+			}
+		}
+		if _, err := fmt.Fprint(peer, `{"sessionId":"root","method":"Page.loadEventFired"}`+"\x00"); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case e := <-ordered:
+			if e.Method != "Page.loadEventFired" {
+				t.Fatal(e.Method)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		if len(subs[0]) != 1 || string((<-subs[0]).Params) != `{"n":299}` {
+			t.Fatal("The stopped reader lost the latest picture.")
+		}
+	})
+	t.Run("Should use the still policy when launch density is unavailable", func(t *testing.T) {
+		t.Parallel()
+		proc := &process{density: 2}
+		d := &Driver{proc: proc}
+		if d.DensityUnavailable(2) || !d.DensityUnavailable(1) || !d.DensityUnavailable(1) {
+			t.Fatal("Wrong fallback policy.")
+		}
+		proc.densityWarning.Do(func() { t.Error("The process did not report the fallback.") })
+	})
 	t.Run("Should drain CDP events during page creation and four stalled closes", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, testPageObserverBacklog)
@@ -324,8 +442,8 @@ func TestDriverEvents(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
-		d, calls := scriptedPage(t, []step{{"Page.screencastFrameAck", "stall"}})
-		d.subscribers = make(map[chan cdp.Event]string)
+		d, calls, peer := scriptedPagePipe(t, []step{{"Page.screencastFrameAck", "stall"}})
+		d.subscribers = make(map[chan cdp.Event]struct{})
 		d.sessions["child"] = "iframe"
 		events, err := d.SubscribeEvents(ctx)
 		if err != nil {
@@ -349,20 +467,32 @@ func TestDriverEvents(t *testing.T) {
 				t.Fatalf("The page missed %s", event.Method)
 			}
 		}
-		frame := cdp.Event{
-			SessionID: "root", Method: ScreencastFrameEvent,
-			Params: json.RawMessage(`{"sessionId":42,"data":"image"}`),
+		send := func(sid string) {
+			t.Helper()
+			if _, err := fmt.Fprintf(
+				peer,
+				`{"sessionId":%q,"method":"Page.screencastFrame","params":{"sessionId":42,"data":"image"}}`+"\x00",
+				sid,
+			); err != nil {
+				t.Fatal(err)
+			}
 		}
-		route(frame)
-		if len(frames) != 1 {
-			t.Fatal("The first frame did not reach the viewer.")
+		send("root")
+		var params json.RawMessage
+		select {
+		case f := <-frames:
+			params = f.Params
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
 		}
-		params := (<-frames).Params
 		work, stop := context.WithCancel(ctx)
 		defer stop()
 		done := make(chan error, 1)
 		go func() {
-			_, err := AcceptScreencastFrame(work, d, params)
+			frame, err := DecodeScreencastFrame(params)
+			if err == nil {
+				err = AckScreencastFrame(work, d, frame.Session)
+			}
 			done <- err
 		}()
 		select {
@@ -370,16 +500,18 @@ func TestDriverEvents(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-		for range cap(frames) + 1 {
+		for range cap(events) + 1 {
 			route(cdp.Event{SessionID: "root", Method: "Page.loadEventFired"})
 		}
-		route(cdp.Event{SessionID: "child", Method: ScreencastFrameEvent})
-		if len(frames) != 0 {
-			t.Fatal("Unrelated events entered the screencast queue.")
-		}
-		route(frame)
-		if len(frames) != 1 {
-			t.Fatal("The next frame did not reach the viewer.")
+		send("child")
+		send("root")
+		select {
+		case f := <-frames:
+			if f.SessionID != "root" {
+				t.Fatal("An unrelated picture reached the viewer.")
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
 		}
 		stop()
 		if err := <-done; !errors.Is(err, context.Canceled) {
@@ -391,7 +523,7 @@ func TestDriverEvents(t *testing.T) {
 		d := &Driver{
 			root:        "r",
 			sessions:    map[string]string{"r": "page"},
-			subscribers: make(map[chan cdp.Event]string),
+			subscribers: make(map[chan cdp.Event]struct{}),
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
@@ -503,14 +635,30 @@ func testPageObserverBacklog(t *testing.T) {
 	send(fmt.Sprintf(`{"id":%d,"result":{"targetId":"root"}}`, create.ID))
 	// Once the reply identifies the root, its setup and the orphan close can race.
 	var held [4]command
-	for _, method := range []string{"Target.setAutoAttach", "Page.enable", "Runtime.runIfWaitingForDebugger"} {
+	for _, method := range []string{"Browser.getVersion", "Target.setAutoAttach", "Page.enable", overrideUserAgent, "Runtime.runIfWaitingForDebugger"} {
 		cmd := next()
 		if cmd.Method == "Target.closeTarget" && held[0].ID == 0 {
 			held[0] = cmd
 			cmd = next()
 		}
+		if method == "Browser.getVersion" {
+			if cmd.Method != method || cmd.Session != "" {
+				t.Fatal(cmd.Method, cmd.Session)
+			}
+			send(
+				fmt.Sprintf(
+					`{"id":%d,"result":{"product":"HeadlessChrome/150.2.3.4","userAgent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/150.0.0.0 Safari/537.36"}}`,
+					cmd.ID,
+				),
+			)
+			continue
+		}
 		if cmd.Method != method || cmd.Session != "root" {
 			t.Fatalf("Got %s/%s, want root/%s", cmd.Session, cmd.Method, method)
+		}
+		if method == overrideUserAgent &&
+			cmd.Params["userAgent"] != "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.2.3.4 Safari/537.36" {
+			t.Fatal(cmd.Params)
 		}
 		send(fmt.Sprintf(`{"id":%d,"sessionId":"root","result":{}}`, cmd.ID))
 	}
@@ -562,7 +710,7 @@ func TestPoolAcquire(t *testing.T) {
 		})
 		started := make(chan struct{})
 		release := make(chan struct{})
-		p.launch = func(ctx context.Context, _, _ string, _ bool) (*process, error) {
+		p.launch = func(ctx context.Context, _, _ string, _ bool, _ int) (*process, error) {
 			close(started)
 			select {
 			case <-ctx.Done():

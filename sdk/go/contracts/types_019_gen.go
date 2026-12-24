@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+type PermissionSet struct {
+	Tools          []string `json:"tools,omitempty"`
+	Skills         []string `json:"skills,omitempty"`
+	MCPServers     []string `json:"mcp_servers,omitempty"`
+	WorkspacePaths []string `json:"workspace_paths,omitempty"`
+}
+
 type PermissionToolCall struct {
 	ID        string         `json:"id,omitempty"`
 	Kind      string         `json:"kind,omitempty"`
@@ -158,5 +165,3 @@ type Ref struct {
 	Script string          `json:"script,omitempty"`
 	With   json.RawMessage `json:"with,omitempty"`
 }
-
-type RemotePushObservationPatch struct{}

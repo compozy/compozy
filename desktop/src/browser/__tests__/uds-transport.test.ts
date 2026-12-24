@@ -135,6 +135,12 @@ it.skipIf(process.platform === "win32")(
         "page_open",
         "gesture",
         "audio_state",
+        "input_lease",
+        "page_dialogs",
+        "http_auth",
+        "hook_workspaces",
+        "page_position",
+        "certificate_trust",
       ]);
       expect(connection.capabilities).toEqual(["input_activity", "page_open"]);
     } finally {

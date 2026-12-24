@@ -4,6 +4,39 @@ package contracts
 
 import "time"
 
+type WindowManagerDesktopCreatedPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
+type WindowManagerDesktopDeletedPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
+type WindowManagerLayoutAppliedPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
 type WindowManagerObservationPatch struct{}
 
 type WindowManagerStackActivatedPayload struct {
@@ -191,14 +224,4 @@ type WorktreesGetResult struct {
 	Ahead          int    `json:"ahead"`
 	ChangedFiles   int    `json:"changed_files"`
 	ExistsOnRemote bool   `json:"exists_on_remote"`
-}
-
-type WorktreesRemoveParams struct {
-	WorkspaceID string            `json:"workspace_id"`
-	WorktreeID  string            `json:"worktree_id"`
-	LandedIn    *WorktreeLandedIn `json:"landed_in,omitempty"`
-}
-
-type WorktreesRemoveResult struct {
-	Removed bool `json:"removed"`
 }

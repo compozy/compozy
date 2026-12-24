@@ -65,6 +65,59 @@ func async(f func() error) <-chan error {
 }
 
 func TestPipe(t *testing.T) {
+	t.Run("Should resume a guarded popup before its renderer replies to the identity command", func(t *testing.T) {
+		t.Parallel()
+		c, p := newPeer(t, MaxFrameSize)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		done := async(func() error {
+			return c.ResumeWithUserAgent(ctx, "child", map[string]any{"userAgent": "Chromium"})
+		})
+		override := p.next(t, "Emulation.setUserAgentOverride")
+		resume := p.next(t, "Runtime.runIfWaitingForDebugger")
+		if override.SessionID != "child" || resume.SessionID != "child" {
+			t.Fatal(override, resume)
+		}
+		p.ack(t, resume)
+		p.ack(t, override)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("Should replace only the matching picture and preserve ordered guard events", func(t *testing.T) {
+		t.Parallel()
+		c, p := newPeer(t, MaxFrameSize)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		ordered, err := c.SubscribeEvents(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		latest, err := c.SubscribeLatest(ctx, "root", ScreencastFrameEvent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 1; i <= 3; i++ {
+			p.send(t, fmt.Sprintf(`{"sessionId":"root","method":"Page.screencastFrame","params":{"n":%d}}`, i))
+		}
+		p.send(t, `{"sessionId":"child","method":"Page.screencastFrame"}`)
+		p.send(t, `{"sessionId":"root","method":"Fetch.requestPaused"}`)
+		select {
+		case got := <-ordered:
+			if got.Method != "Fetch.requestPaused" || got.Order != 5 || c.EventOrder() != 5 || len(latest) != 1 {
+				t.Fatalf("Ordered event = %v, pictures = %d", got, len(latest))
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		if e := <-latest; e.SessionID != "root" || e.Order != 3 || string(e.Params) != `{"n":3}` {
+			t.Fatalf("Picture = %v", e)
+		}
+		cancel()
+		if _, ok := <-latest; ok {
+			t.Fatal("Subscription survived cancellation.")
+		}
+	})
 	t.Run(
 		"Should cancel the guarded child's first request before close in either debugger reply order",
 		func(t *testing.T) {
@@ -179,6 +232,74 @@ func TestPipe(t *testing.T) {
 			t.Fatal("The command error lost the method or code, or exposed page data.")
 		}
 	})
+	t.Run("Should retry only the inactive page refusal through the same fence", func(t *testing.T) {
+		t.Parallel()
+		const inactive = "Not attached to an active page"
+		const method = "Page.stopLoading"
+		c, p := newPeer(t, MaxFrameSize)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		call := func(work context.Context) error { return c.Call(work, "page", 1, method, nil, nil) }
+		refuse := func(code int, message string) {
+			t.Helper()
+			m := p.next(t, method)
+			p.send(t, fmt.Sprintf(
+				`{"id":%d,"sessionId":"page","error":{"code":%d,"message":%q}}`, m.ID, code, message))
+		}
+		done := async(func() error { return CallOnActivePage(ctx, call, nil) })
+		refuse(-32000, inactive)
+		p.ack(t, p.next(t, method))
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			code    int
+			message string
+		}{{-32000, inactive + "."}, {-32602, inactive}} {
+			done = async(func() error { return CallOnActivePage(ctx, call, nil) })
+			refuse(tc.code, tc.message)
+			want := fmt.Sprintf("CDP %s failed with code %d", method, tc.code)
+			if err := <-done; err == nil || err.Error() != want {
+				t.Fatalf("Unexpected command error: %v", err)
+			}
+		}
+		done = async(func() error {
+			return CallOnActivePage(ctx, call, func() error { return c.FenceTakeover(ctx, 2) })
+		})
+		refuse(-32000, inactive)
+		if err := <-done; !errors.Is(err, ErrControlLost) {
+			t.Fatalf("The retry bypassed the fence: %v", err)
+		}
+	})
+	t.Run("Should bound inactive page retries by both deadlines", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			call := func(context.Context) error { return ErrInactivePage }
+			start := time.Now()
+			err := CallOnActivePage(t.Context(), call, nil)
+			if !errors.Is(err, ErrInactivePage) || time.Since(start) != 2*time.Second {
+				t.Fatalf("Inactive page limit: %v after %v", err, time.Since(start))
+			}
+			refusal := &CommandError{method: "Page.stopLoading", code: -32000, inactivePage: true}
+			first := true
+			err = CallOnActivePage(t.Context(), func(work context.Context) error {
+				if first {
+					first = false
+					return refusal
+				}
+				<-work.Done()
+				return work.Err()
+			}, nil)
+			if err != refusal {
+				t.Fatalf("The retry deadline replaced the command error: %v", err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+			defer cancel()
+			if err := CallOnActivePage(ctx, call, nil); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatal(err)
+			}
+		})
+	})
 	t.Run("Should distinguish a canceled Fetch request from other command errors", func(t *testing.T) {
 		t.Parallel()
 		c, p := newPeer(t, MaxFrameSize)
@@ -278,6 +399,98 @@ func TestFenceTakeover(t *testing.T) {
 		if err := <-other; err != nil {
 			t.Fatal(err)
 		}
+	})
+	t.Run("Should transfer control during sign-in and ignore the old navigation reply", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			call := async(func() error { return c.Call(ctx, "page", 1, "Page.navigate", nil, nil) })
+			nav := p.next(t, "Page.navigate")
+			p.send(t, `{"method":"Fetch.authRequired","sessionId":"page",`+
+				`"params":{"requestId":"a","resourceType":"Document"}}`)
+			synctest.Wait()
+			cancel()
+			if err := <-call; !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			if err := c.FenceTakeover(
+				t.Context(),
+				2,
+			); err != nil || time.Since(start) != 0 ||
+				c.DriverGeneration() != 1 {
+				t.Fatalf("Takeover took %v with error %v", time.Since(start), err)
+			}
+			if err := c.Call(t.Context(), "page", 1, "Page.navigate", nil, nil); !errors.Is(err, ErrControlLost) {
+				t.Fatalf("Stale navigation = %v", err)
+			}
+			answer := async(func() error {
+				return c.Call(
+					t.Context(),
+					"page",
+					2,
+					"Fetch.continueWithAuth",
+					map[string]string{"requestId": "a"},
+					nil,
+				)
+			})
+			cmd := p.next(t, "Fetch.continueWithAuth")
+			p.ack(t, nav)
+			synctest.Wait()
+			select {
+			case err := <-answer:
+				t.Fatalf("The navigation reply completed the answer with %v", err)
+			default:
+			}
+			p.ack(t, cmd)
+			if err := <-answer; err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
+	t.Run("Should fence other mutations when sign-in starts during takeover", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			ctx := t.Context()
+			nav := async(func() error { return c.Call(ctx, "page", 1, "Page.navigate", nil, nil) })
+			p.next(t, "Page.navigate")
+			script := async(func() error { return c.Call(ctx, "page", 1, "Runtime.evaluate", nil, nil) })
+			cmd := p.next(t, "Runtime.evaluate")
+			fence := async(func() error { return c.FenceTakeover(ctx, 2) })
+			synctest.Wait()
+			challenge := func(sid, resource string) {
+				t.Helper()
+				p.send(t, fmt.Sprintf(`{"method":"Fetch.authRequired","sessionId":%q,`+
+					`"params":{"resourceType":%q,"requestId":"a"}}`, sid, resource))
+				synctest.Wait()
+			}
+			challenge("other", "Document")
+			challenge("page", "Image")
+			select {
+			case err := <-nav:
+				t.Fatalf("An unrelated challenge released the navigation with %v", err)
+			default:
+			}
+			challenge("page", "Document")
+			if err := <-nav; !errors.Is(err, ErrControlLost) {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-fence:
+				t.Fatalf("Takeover ignored the script with %v", err)
+			default:
+			}
+			p.ack(t, cmd)
+			if err := <-script; !errors.Is(err, ErrControlLost) {
+				t.Fatal(err)
+			}
+			if err := <-fence; err != nil || c.DriverGeneration() != 1 {
+				t.Fatal(err)
+			}
+		})
 	})
 	t.Run("Should pause a script fence only until its dialog closes", func(t *testing.T) {
 		t.Parallel()

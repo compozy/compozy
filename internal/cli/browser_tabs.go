@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/spf13/cobra"
@@ -130,6 +131,43 @@ func compareBrowserTabs(a, b *browser.TabSnapshot) int {
 
 func browserOperationOutput(cmd *cobra.Command, op string, raw json.RawMessage) error {
 	switch op {
+	case cliGetKey:
+		return writeCommandOutput(cmd, outputBundle{jsonValue: raw, human: func() (string, error) {
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				return "", err
+			}
+			var stream *browser.StreamStats
+			if b := fields["stream"]; b != nil {
+				if err := json.Unmarshal(b, &stream); err != nil {
+					return "", err
+				}
+				delete(fields, "stream")
+			}
+			var waiting *browser.ServerWait
+			if b := fields["waiting_for_server"]; b != nil {
+				if err := json.Unmarshal(b, &waiting); err != nil {
+					return "", err
+				}
+				delete(fields, "waiting_for_server")
+			}
+			data, err := json.MarshalIndent(fields, "", "  ")
+			if err != nil {
+				return "", err
+			}
+			output := string(data)
+			if stream != nil {
+				output += "\n" + browserStreamLine(stream)
+			}
+			if waiting != nil {
+				output += "\n" + fmt.Sprintf(
+					humanLabel("Waiting  %s since %s"),
+					waiting.Address,
+					waiting.Since.Local().Format(time.TimeOnly),
+				)
+			}
+			return output, nil
+		}})
 	case browserReopenOp:
 		return writeCommandOutput(cmd, outputBundle{jsonValue: raw, human: func() (string, error) {
 			var tab browser.TabSnapshot
@@ -155,6 +193,24 @@ func browserOperationOutput(cmd *cobra.Command, op string, raw json.RawMessage) 
 	default:
 		return browserOutput(cmd, raw)
 	}
+}
+
+func browserStreamLine(stream *browser.StreamStats) string {
+	density, fps := fmt.Sprintf("%.3g", stream.Density), fmt.Sprintf("%.1f", stream.FPS)
+	if usePortuguese() {
+		density = strings.ReplaceAll(density, ".", ",")
+		fps = strings.ReplaceAll(fps, ".", ",")
+	}
+	return fmt.Sprintf(
+		humanLabel("Stream   density %s · %d×%d · %s of %d fps · %d dropped · input p95 %d ms"),
+		density,
+		stream.Width,
+		stream.Height,
+		fps,
+		stream.MaxFPS,
+		stream.FramesDropped,
+		stream.InputP95MS,
+	)
 }
 
 func browserCloseSummary(result browser.BulkCloseResult) string {

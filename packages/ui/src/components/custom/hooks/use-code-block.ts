@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { codeHighlightCache } from "../../../lib/code-highlight-cache";
 import {
   COMPOZY_CODE_DEFAULT_THEME,
   normalizeCompozyCodeLanguage,
@@ -7,7 +8,7 @@ import {
   type CodeBlockResolvedTheme,
   type CodeBlockThemeMode,
 } from "../../../lib/code-theme";
-import type { HighlightedCodeLine } from "../../../lib/shiki-highlighter";
+import type { CodeHighlightStream, HighlightedCodeLine } from "../../../lib/shiki-highlighter";
 
 export type CodeBlockHighlightState = "plain" | "loading" | "highlighted" | "failed";
 
@@ -24,8 +25,12 @@ interface UseCodeBlockOptions {
 }
 
 interface CodeHighlightResult {
+  /** The cache takes the result only while this is its revision of the language. */
+  cacheRevision: number | null;
   code: string;
   codeLines: string[];
+  /** The pass ran after the stream ended, so no other pass follows it. */
+  final: boolean;
   language: string;
   lines: HighlightedCodeLine[] | null;
   state: Exclude<CodeBlockHighlightState, "loading">;
@@ -100,22 +105,47 @@ function resolveCodeHighlight(options: {
   return { highlightedCode: null, highlightState: "loading" };
 }
 
-async function loadCodeHighlight(
+function readCachedHighlight(
   code: string,
   language: string,
   theme: CodeBlockResolvedTheme
+): CodeHighlightResult | null {
+  const lines = codeHighlightCache.read({ code, language, theme });
+  if (!lines) return null;
+  return {
+    cacheRevision: codeHighlightCache.revision(language),
+    code,
+    codeLines: code.split("\n"),
+    final: true,
+    language,
+    lines,
+    state: "highlighted",
+    theme,
+  };
+}
+
+async function loadCodeHighlight(
+  code: string,
+  language: string,
+  theme: CodeBlockResolvedTheme,
+  stream: CodeHighlightStream,
+  final: boolean
 ): Promise<CodeHighlightResult> {
+  const cached = readCachedHighlight(code, language, theme);
+  if (cached) return cached;
   const codeLines = code.split("\n");
+  const block = { cacheRevision: null, code, codeLines, final, language, theme };
   try {
     const { highlightCompozyCode } = await import("../../../lib/shiki-highlighter");
-    const result = await highlightCompozyCode({ code, language, theme });
+    const result = await highlightCompozyCode({ code, language, stream, theme });
     if (!result) {
-      return { code, codeLines, language, lines: null, state: "plain", theme };
+      return { ...block, lines: null, state: "plain" };
     }
-    return { code, codeLines, language, lines: result.lines, state: "highlighted", theme };
+    const { cacheRevision, lines } = result;
+    return { ...block, cacheRevision, lines, state: "highlighted" };
   } catch (error: unknown) {
     console.error("Failed to highlight code block", error);
-    return { code, codeLines, language, lines: null, state: "failed", theme };
+    return { ...block, lines: null, state: "failed" };
   }
 }
 
@@ -131,8 +161,21 @@ export function useCodeBlock({
   const resolvedTheme = useResolvedCodeTheme(themeMode);
   const resolvedThemeName = resolveCompozyCodeThemeName(resolvedTheme);
   const normalizedLanguage = normalizeCompozyCodeLanguage(language);
-  const [highlightResult, setHighlightResult] = React.useState<CodeHighlightResult | null>(null);
+  // A block that returns to a virtual window shows its colors in the first frame.
+  const [highlightResult, setHighlightResult] = React.useState<CodeHighlightResult | null>(() =>
+    prerendered || !normalizedLanguage
+      ? null
+      : readCachedHighlight(code, normalizedLanguage, resolvedTheme)
+  );
   const lastHighlightStartRef = React.useRef(0);
+  const highlightStreamRef = React.useRef<CodeHighlightStream>({ completed: null });
+  const isCurrent =
+    highlightResult !== null &&
+    highlightResult.code === code &&
+    highlightResult.language === normalizedLanguage &&
+    highlightResult.theme === resolvedTheme;
+  // The text of an open block changes again, so only a settled result is worth keeping.
+  const settledResult = isCurrent && !streaming ? highlightResult : null;
 
   const lines = code.split("\n");
   const displayLines = buildDisplayLines(lines);
@@ -152,12 +195,22 @@ export function useCodeBlock({
 
   React.useEffect(() => {
     if (prerendered || !normalizedLanguage) return undefined;
+    // The last pass of a stream can fail, hit the time limit or use a grammar that was rebuilt
+    // since. The text does not change again, so such a block gets one final pass.
+    const isSettled =
+      streaming ||
+      highlightResult?.final ||
+      highlightResult?.cacheRevision === codeHighlightCache.revision(normalizedLanguage);
+    if (isCurrent && isSettled) return undefined;
     let cancelled = false;
     const runHighlight = () => {
       lastHighlightStartRef.current = Date.now();
-      void loadCodeHighlight(code, normalizedLanguage, resolvedTheme).then(next => {
-        if (!cancelled) setHighlightResult(next);
-      });
+      const stream = highlightStreamRef.current;
+      void loadCodeHighlight(code, normalizedLanguage, resolvedTheme, stream, !streaming).then(
+        next => {
+          if (!cancelled) setHighlightResult(next);
+        }
+      );
     };
     if (!streaming) {
       runHighlight();
@@ -172,7 +225,14 @@ export function useCodeBlock({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [code, normalizedLanguage, prerendered, resolvedTheme, streaming]);
+  }, [code, highlightResult, isCurrent, normalizedLanguage, prerendered, resolvedTheme, streaming]);
+
+  React.useEffect(() => {
+    if (!settledResult?.lines) return;
+    highlightStreamRef.current = { completed: null };
+    if (settledResult.cacheRevision !== codeHighlightCache.revision(settledResult.language)) return;
+    codeHighlightCache.write(settledResult, settledResult.lines);
+  }, [settledResult]);
 
   return {
     clampedLines,

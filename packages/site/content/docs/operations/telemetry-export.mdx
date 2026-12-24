@@ -344,6 +344,8 @@ Prometheus renames dots to underscores and adds the unit, so `compozy.session.tu
 
 The session policy observation budget is 100 ms. SQLite lock waits are disabled on the dedicated observation connection. A declined observation can still produce a fresh response.
 
+After `declined_budget` or `declined_busy`, a hosted stream keeps its last verified tool list if that list is less than 60 seconds old. Its next observation waits 3 seconds. The wait doubles after each new decline, up to 30 seconds. A configuration change or a new turn ends the wait. A stream without an active turn re-reads every 30 seconds instead of every 3 seconds, and the start of a turn causes an immediate read. The daemon still authorizes each tool call.
+
 To measure the declined share, calculate the counter increase for each loop over the same time range. Divide the sum of `declined_*` increases by the sum of all increases for that loop.
 
 ### Value rules

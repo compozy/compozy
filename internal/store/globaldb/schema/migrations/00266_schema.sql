@@ -1,11 +1,10 @@
 -- +goose Up
-ALTER TABLE agent_heartbeat_wake_events ADD COLUMN sources_asked INTEGER CHECK (sources_asked >= 0);
-ALTER TABLE agent_heartbeat_wake_events ADD COLUMN source_outcomes_failed INTEGER NOT NULL DEFAULT 0 CHECK (source_outcomes_failed IN (0, 1));
-ALTER TABLE agent_instance_wake_state ADD COLUMN sources_asked INTEGER CHECK (sources_asked >= 0);
-ALTER TABLE agent_instance_wake_state ADD COLUMN source_outcomes_failed INTEGER NOT NULL DEFAULT 0 CHECK (source_outcomes_failed IN (0, 1));
--- create "agent_heartbeat_source_outcomes" table
-CREATE TABLE `agent_heartbeat_source_outcomes` (`check_id` text NOT NULL, `instance_id` text NOT NULL, `source_id` text NOT NULL, `polled` integer NOT NULL, `result` text NOT NULL, `items` integer NOT NULL DEFAULT 0, `items_missing` integer NOT NULL DEFAULT 0, `error_code` text NOT NULL DEFAULT '', `error_detail` text NOT NULL DEFAULT '', `last_success_at` text NOT NULL DEFAULT '', `created_at` text NOT NULL, `expires_at` text NOT NULL, PRIMARY KEY (`check_id`, `source_id`), CONSTRAINT `0` FOREIGN KEY (`instance_id`) REFERENCES `agent_instances` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (polled IN (0, 1)), CHECK (items >= 0), CHECK (items_missing >= 0));
--- create index "idx_heartbeat_source_outcomes_instance_created" to table: "agent_heartbeat_source_outcomes"
-CREATE INDEX `idx_heartbeat_source_outcomes_instance_created` ON `agent_heartbeat_source_outcomes` (`instance_id`, `created_at`);
--- create index "idx_heartbeat_source_outcomes_expires" to table: "agent_heartbeat_source_outcomes"
-CREATE INDEX `idx_heartbeat_source_outcomes_expires` ON `agent_heartbeat_source_outcomes` (`expires_at`);
+-- create "browser_certificate_trusts" table
+CREATE TABLE `browser_certificate_trusts` (`profile_id` text NOT NULL, `browser_profile` text NOT NULL, `origin` text NOT NULL, `fingerprint` text NOT NULL, `error_code` text NOT NULL, `created_at` integer NOT NULL, PRIMARY KEY (`profile_id`, `browser_profile`, `origin`, `fingerprint`, `error_code`), CONSTRAINT `0` FOREIGN KEY (`profile_id`, `browser_profile`) REFERENCES `browser_profiles` (`profile_id`, `id`) ON UPDATE NO ACTION ON DELETE CASCADE);
+-- apply declarative trigger "browser_certificate_trusts_profile_owner_immutable" on table "browser_certificate_trusts"
+-- +goose StatementBegin
+CREATE TRIGGER browser_certificate_trusts_profile_owner_immutable
+BEFORE UPDATE OF profile_id ON browser_certificate_trusts
+WHEN NEW.profile_id <> OLD.profile_id
+BEGIN SELECT RAISE(ABORT, 'profile_owner_immutable'); END;
+-- +goose StatementEnd

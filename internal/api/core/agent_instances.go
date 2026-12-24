@@ -152,7 +152,12 @@ func (h *BaseHandlers) GetAgentInstance(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, contract.AgentInstanceResponse{Instance: payload})
 }
-func (h *BaseHandlers) PauseAgentInstance(c *gin.Context)  { h.mutateAgentInstance(c, "pause") }
+
+const agentInstancePause string = "pause"
+
+func (h *BaseHandlers) PauseAgentInstance(c *gin.Context) {
+	h.mutateAgentInstance(c, agentInstancePause)
+}
 func (h *BaseHandlers) ResumeAgentInstance(c *gin.Context) { h.mutateAgentInstance(c, "resume") }
 func (h *BaseHandlers) EnsureAgentInstanceMain(c *gin.Context) {
 	h.mutateAgentInstance(c, "ensure_main")
@@ -177,7 +182,7 @@ func (h *BaseHandlers) mutateAgentInstance(c *gin.Context, verb string) {
 	}
 	var err error
 	switch verb {
-	case "pause":
+	case agentInstancePause:
 		instance, err = h.AgentInstances.Service.Pause(c.Request.Context(), instance.ID, "manual")
 	case "resume", "unarchive":
 		actor, ok := h.instanceActor(c)

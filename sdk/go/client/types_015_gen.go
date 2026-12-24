@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// LoopCatalogWorkspaceError is a daemon API value.
+type LoopCatalogWorkspaceError struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	Code        string `json:"code"`
+	Message     string `json:"message"`
+}
+
 // LoopCompletionState is a daemon API value.
 type LoopCompletionState string
 

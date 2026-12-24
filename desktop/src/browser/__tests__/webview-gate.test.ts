@@ -10,6 +10,7 @@ import {
   attachURL,
   bindBrowserRelay,
   installWebviewGate,
+  keepPageZoom,
   validateWebviewAttach,
   type AttachGrant,
 } from "../webview-gate";
@@ -44,6 +45,8 @@ describe("validateWebviewAttach", () => {
       sandbox: false,
       nodeIntegration: true,
       webSecurity: false,
+      transparent: true,
+      zoomMode: "default",
       additionalArguments: ["unsafe"],
     };
     expect(validateWebviewAttach(entries, 7, params, prefs, "/pick.cjs", 99)).toEqual(grant);
@@ -56,6 +59,8 @@ describe("validateWebviewAttach", () => {
       nodeIntegration: false,
       nodeIntegrationInSubFrames: true,
       webviewTag: false,
+      transparent: false,
+      zoomMode: "isolated",
     });
     expect(prefs.additionalArguments).toBeUndefined();
     expect(params).not.toHaveProperty("allowpopups");
@@ -74,6 +79,14 @@ describe("validateWebviewAttach", () => {
     expect(
       validateWebviewAttach(grants(), attempt.product_wc_id, params, {}, "/pick.cjs", 1)
     ).toBeNull();
+  });
+
+  it("leaves a page with a saved position empty for its restore", () => {
+    const saved = { ...grant, restores: true };
+    const params = { src: attachURL(saved), partition: saved.partition };
+    const entries = new Map([[saved.attach_nonce, { grant: saved, expires: 100 }]]);
+    expect(validateWebviewAttach(entries, 7, params, {}, "/pick.cjs", 1)).toEqual(saved);
+    expect(params).toEqual({ partition: saved.partition });
   });
 
   it("expires the nonce at the deadline", () => {
@@ -346,7 +359,7 @@ describe("product webview gate", () => {
     expect(f.product.focus).toHaveBeenCalledOnce();
   });
 
-  it("changes page zoom on the bound guest and retains it after navigation", async () => {
+  it("changes page zoom on the bound guest and keeps it when the product window has a new zoom", async () => {
     const f = await attachedGate();
     const display = f.handlers.get("browser:display")!;
     await expect(display(f.event, approved.tab_id, true, 5.1)).rejects.toThrow();
@@ -357,14 +370,38 @@ describe("product webview gate", () => {
     expect(f.guest.setZoomFactor).not.toHaveBeenCalled();
     await display(f.event, approved.tab_id, true, 1.25);
     expect(f.guest.setZoomFactor).toHaveBeenCalledExactlyOnceWith(1.25);
-    f.guest.emit("did-navigate");
+    keepPageZoom(f.productContents);
     expect(f.guest.setZoomFactor).toHaveBeenCalledTimes(2);
+    expect(f.guest.setZoomFactor).toHaveBeenLastCalledWith(1.25);
     await display(f.event, approved.tab_id, true, 2);
     expect(f.guest.setZoomFactor).toHaveBeenLastCalledWith(2);
     expect(f.guest.debugger.sendCommand.mock.calls.map(([method]) => method)).not.toContain(
       "Emulation.setDeviceMetricsOverride"
     );
   });
+
+  it.each([
+    ["page", "did-navigate"],
+    ["error page", "did-fail-provisional-load"],
+  ])(
+    "removes the attach document from the history after the first %s",
+    async (_page, committed) => {
+      const f = await attachedGate();
+      const history = f.guest.navigationHistory;
+      const commit = (index: number, first: string) => {
+        history.getActiveIndex.mockReturnValue(index);
+        history.getEntryAtIndex.mockReturnValue({ url: first, title: "" });
+        f.guest.emit(committed);
+      };
+      // A new empty tab has no other page, and a site can open a blank page itself.
+      commit(0, attachURL(approved));
+      commit(1, "about:blank");
+      commit(1, site + "/home");
+      expect(history.removeEntryAtIndex).not.toHaveBeenCalled();
+      commit(1, attachURL(approved));
+      expect(history.removeEntryAtIndex).toHaveBeenCalledExactlyOnceWith(0);
+    }
+  );
 
   it("rejects direct guests, subframes and malformed IPC before any transport opens", async () => {
     const f = gateFixture();
@@ -676,6 +713,26 @@ describe("guest picks", () => {
     });
     expect(f.guest.send).toHaveBeenLastCalledWith("browser:pick-mode", null);
     expect(f.guest.ipc.listenerCount("browser:pick")).toBe(0);
+  });
+
+  it("ends on Escape in the page and tells the product once", async () => {
+    const f = await attachedGate();
+    const event = { sender: f.guest, senderFrame: f.guest.mainFrame };
+    f.pick(f.event, approved.tab_id, "pick");
+    const send = (data: unknown, from: object = event) =>
+      f.guest.ipc.emit("browser:pick-cancel", from, data);
+    send(point, { ...event, senderFrame: {} });
+    send({ ...point, isTrusted: false });
+    send({ ...point, annotation_session_id: "other" });
+    expect(f.product.send).not.toHaveBeenCalled();
+    send(point);
+    send(point);
+    expect(f.product.send).toHaveBeenCalledExactlyOnceWith("browser:pick_cancelled", {
+      tab_id: approved.tab_id,
+      annotation_session_id: "pick",
+    });
+    expect(f.guest.ipc.listenerCount("browser:pick")).toBe(0);
+    expect(f.guest.ipc.listenerCount("browser:pick-cancel")).toBe(0);
   });
 
   it("keeps picking until the main document changes and notifies the product once", async () => {

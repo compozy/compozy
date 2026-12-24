@@ -5,7 +5,13 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import type { BrowserWindow, DownloadItem, Session, WebContents } from "electron";
 
-import { parseURL, type NavigationGuard, type NavigationPolicy } from "./navigation";
+import {
+  parseURL,
+  type NavigationGuard,
+  type NavigationPolicy,
+  type RequestingPage,
+} from "./navigation";
+import type { UntrustedCertificate } from "./page-certificates";
 
 export function partitionHash(partition: string): string | null {
   if (/^incognito-[A-Za-z0-9_-]{16,80}$/u.test(partition)) return null;
@@ -20,13 +26,13 @@ function site(raw: string): string | null {
 }
 
 const permissionActions = new Map([
-  ["clipboard-sanitized-write", m.desktop_dialog_allow_copy],
-  ["fullscreen", m.desktop_dialog_allow_fullscreen],
-  ["pointerLock", m.desktop_dialog_allow_pointer_lock],
   ["media", m.desktop_dialog_allow_media],
   ["geolocation", m.desktop_dialog_allow_location],
   ["clipboard-read", m.desktop_dialog_allow_read_clipboard],
 ]);
+
+// The click or the key of the operator is the consent, so there is no question and no stored grant.
+const gesturePermissions = new Set(["clipboard-sanitized-write", "fullscreen", "pointerLock"]);
 
 function guestPermissionAction(
   permission: string,
@@ -64,6 +70,12 @@ export class PartitionGrants {
     if (this.permits(key)) return true;
     const generation = this.#generation;
     if (!(await ask()) || generation !== this.#generation) return false;
+    this.allow(key);
+    return true;
+  }
+
+  /** The replacement of the partition file is the commit point. An error leaves the old grants. */
+  allow(key: string): void {
     const next = new Set(this.#keys).add(key);
     if (this.#path) {
       mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
@@ -76,7 +88,6 @@ export class PartitionGrants {
       }
     }
     this.#keys = next;
-    return true;
   }
 
   clear(): void {
@@ -85,6 +96,9 @@ export class PartitionGrants {
     if (this.#path) rmSync(this.#path, { force: true });
   }
 }
+
+// The daemon refuses a name of more than 4,096 bytes, and a character has at most four.
+const maxName = 1024;
 
 export function tlsKey(url: string, fingerprint: string, error: string): string {
   const origin = site(url);
@@ -96,6 +110,8 @@ export function tlsKey(url: string, fingerprint: string, error: string): string 
 export interface GuestPolicy {
   window: BrowserWindow;
   guard: NavigationGuard;
+  /** The workspace of the tab, after the daemon named it. */
+  workspace: () => string | undefined;
   check: (
     url: string,
     resource: string,
@@ -110,12 +126,31 @@ export interface GuestPolicy {
   dependents: (count: number) => void;
   /** The operator pressed a key or a button in a dependent window. */
   pressed: () => void;
+  /**
+   * The operator pressed in the page a moment ago, and the agent did nothing after it. A dependent
+   * window gives the time of its own last press.
+   */
+  operatorActed: (pressedAt?: number) => boolean;
   download: (item: DownloadItem) => boolean;
   prompt: (message: string) => Promise<boolean>;
+  /**
+   * Shows the certificate in CompozyOS, or returns true when the operator already accepted it for
+   * this load. Without it, an app message box asks the operator, because an older daemon and a
+   * dependent window have no card. Remove the case of the daemon in v0.10.0.
+   */
+  untrusted?: ((certificate: UntrustedCertificate) => boolean) | undefined;
 }
 
-// A dependent window has no control of its own, so its input goes to it at once.
-function reportPresses(wc: WebContents, pressed: () => void) {
+/**
+ * A dependent window has no control of its own, so its input goes to it at once. Returns the time of
+ * the last press in its current document.
+ */
+function watchPresses(wc: WebContents, report: () => void): () => number {
+  let pressedAt = 0;
+  const pressed = () => {
+    pressedAt = Date.now();
+    report();
+  };
   wc.on("before-input-event", (_event, input) => {
     const modifier = ["Meta", "Control", "Alt", "Shift"].includes(input.key);
     if (input.type === "keyDown" && !input.isAutoRepeat && !modifier) pressed();
@@ -123,11 +158,24 @@ function reportPresses(wc: WebContents, pressed: () => void) {
   wc.on("before-mouse-event", (_event, mouse) => {
     if (mouse.type === "mouseDown") pressed();
   });
+  wc.on("did-navigate", () => {
+    pressedAt = 0;
+  });
+  return () => pressedAt;
+}
+
+/**
+ * Electron adds the name of the app and its own name to the identity. The other tokens are true, and
+ * Chromium gives the same version in the client hints.
+ */
+export function browserUserAgent(raw: string): string {
+  return raw.replace(/(\(KHTML, like Gecko\)).*?( Chrome\/\S+).*?( Safari\/\S+)$/u, "$1$2$3");
 }
 
 // Install exactly one set of request and permission handlers per Electron session.
 export class BrowserSession {
   readonly #guests = new Map<number, GuestPolicy>();
+  readonly #pages = new Map<number, RequestingPage>();
   readonly #closeGuest = new Map<number, () => Promise<void>>();
   readonly #session: Session;
   readonly #grants: PartitionGrants;
@@ -136,6 +184,8 @@ export class BrowserSession {
   constructor(session: Session, grants: PartitionGrants) {
     this.#session = session;
     this.#grants = grants;
+    // Only a page that starts later gets this identity, and the first guest comes after it.
+    session.setUserAgent(browserUserAgent(session.getUserAgent()));
     session.on("will-download", (event, item, wc) => {
       const policy = wc && this.#guests.get(wc.id);
       if (!policy || this.#purging || policy.window.isDestroyed() || !policy.download(item))
@@ -149,17 +199,19 @@ export class BrowserSession {
       const top = wc.getURL();
       if (details.embeddingOrigin && site(details.embeddingOrigin) !== site(top)) return false;
       if (details.securityOrigin && site(details.securityOrigin) !== site(origin)) return false;
+      if (gesturePermissions.has(permission))
+        return site(origin) !== null && wc.isFocused() && guest.operatorActed();
       const action = guestPermissionAction(permission, origin, top, details.isMainFrame);
-      return (
-        action !== undefined &&
-        (permission !== "fullscreen" || wc.isFocused()) &&
-        grants.permits(JSON.stringify([site(top), permission]))
-      );
+      return action !== undefined && grants.permits(JSON.stringify([site(top), permission]));
     });
     session.setPermissionRequestHandler((wc, permission, reply, details) => {
       const guest = this.#guests.get(wc.id);
       if (!guest || this.#purging || guest.window.isDestroyed() || !guest.window.isVisible())
         return reply(false);
+      if (gesturePermissions.has(permission))
+        return reply(
+          site(details.requestingUrl) !== null && wc.isFocused() && guest.operatorActed()
+        );
       const top = wc.getURL();
       const action = guestPermissionAction(
         permission,
@@ -167,7 +219,7 @@ export class BrowserSession {
         top,
         details.isMainFrame
       );
-      if (!action || (permission === "fullscreen" && !wc.isFocused())) return reply(false);
+      if (!action) return reply(false);
       const origin = site(top);
       if (!origin) return reply(false);
       const key = JSON.stringify([origin, permission]);
@@ -179,7 +231,6 @@ export class BrowserSession {
               ok &&
                 !wc.isDestroyed() &&
                 site(wc.getURL()) === origin &&
-                (permission !== "fullscreen" || wc.isFocused()) &&
                 this.#guests.get(wc.id) === guest
             ),
           () => reply(false)
@@ -202,8 +253,11 @@ export class BrowserSession {
       }
       const top = details.resourceType === "mainFrame";
       void guest.guard
-        .allows(details.url, top, policy =>
-          guest.check(details.url, details.resourceType, top, policy)
+        .allows(
+          details.url,
+          top,
+          policy => guest.check(details.url, details.resourceType, top, policy),
+          this.#pages.get(id)
         )
         .then(
           ok => reply({ cancel: !ok || this.#purging || this.#guests.get(id) !== guest }),
@@ -217,6 +271,7 @@ export class BrowserSession {
       throw new Error("Browser partition unavailable.");
     const id = wc.id;
     this.#guests.set(id, policy);
+    this.#pages.set(id, { workspace: policy.workspace, permittedBy: undefined });
     this.#closeGuest.set(id, () => {
       if (wc.isDestroyed()) return Promise.resolve();
       return new Promise<void>((resolve, reject) => {
@@ -234,6 +289,7 @@ export class BrowserSession {
     });
     wc.once("destroyed", () => {
       this.#guests.delete(id);
+      this.#pages.delete(id);
       this.#closeGuest.delete(id);
     });
     wc.on("will-navigate", event => {
@@ -249,10 +305,15 @@ export class BrowserSession {
         child.destroy();
         return;
       }
-      this.attach(child.webContents, { ...policy, window: child });
+      const pressedAt = watchPresses(child.webContents, policy.pressed);
+      this.attach(child.webContents, {
+        ...policy,
+        window: child,
+        untrusted: undefined,
+        operatorActed: () => policy.operatorActed(pressedAt()),
+      });
       policy.dependents(++dependents);
       child.once("closed", () => policy.dependents(--dependents));
-      reportPresses(child.webContents, policy.pressed);
       child.webContents.setWindowOpenHandler(({ url, disposition, postBody }) => {
         // A dependent window cannot have one of its own, or replay a form.
         if (disposition !== "new-window" && !postBody && policy.guard.staticAllowed(url, true))
@@ -294,15 +355,41 @@ export class BrowserSession {
       policy.open(url, disposition !== "background-tab");
       return { action: "deny" };
     });
-    wc.on("certificate-error", (event, url, error, cert, reply, main) => {
+    wc.on("certificate-error", (event, url, error, cert, answer, main) => {
       event.preventDefault();
-      if (!main || this.#purging || policy.window.isDestroyed() || !policy.window.isVisible())
-        return reply(false);
+      // Electron emits this event again on the app, with the same address. The answer deletes that
+      // address, so an answer during the event makes the main process read freed memory.
+      const reply = (trusted: boolean) => {
+        setImmediate(answer, trusted);
+      };
+      if (this.#purging || policy.window.isDestroyed()) return reply(false);
       try {
         const origin = site(url);
         if (!origin) return reply(false);
         const fingerprint = new X509Certificate(cert.data).fingerprint256;
         const key = tlsKey(url, fingerprint, error);
+        if (this.#grants.permits(key)) return reply(true);
+        if (!main) return reply(false);
+        if (policy.untrusted) {
+          const accepted = policy.untrusted({
+            failure: {
+              url,
+              origin,
+              error_code: error,
+              fingerprint,
+              subject: cert.subjectName.slice(0, maxName),
+              issuer: cert.issuerName.slice(0, maxName),
+              expires_at: new Date(cert.validExpiry * 1000).toISOString(),
+            },
+            trust: () => {
+              if (this.#purging || this.#guests.get(id) !== policy) return false;
+              this.#grants.allow(key);
+              return true;
+            },
+          });
+          return reply(accepted);
+        }
+        if (!policy.window.isVisible()) return reply(false);
         void this.#grants
           .request(key, () =>
             policy.prompt(

@@ -4,6 +4,14 @@ package contracts
 
 import "time"
 
+type InitializeRuntime struct {
+	HealthCheckIntervalMS int64 `json:"health_check_interval_ms"`
+	HealthCheckTimeoutMS  int64 `json:"health_check_timeout_ms"`
+	ShutdownTimeoutMS     int64 `json:"shutdown_timeout_ms"`
+	DefaultHookTimeoutMS  int64 `json:"default_hook_timeout_ms"`
+	DefaultViewTimeoutMS  int64 `json:"default_view_timeout_ms,omitempty"`
+}
+
 type InitializeSupports struct {
 	HealthCheck bool `json:"health_check"`
 }
@@ -161,6 +169,10 @@ type ListLogsParams struct {
 }
 
 type LogEntry struct {
+	Source     string    `json:"source,omitempty"`
+	Line       int       `json:"line,omitempty"`
+	Column     int       `json:"column,omitempty"`
+	Stack      string    `json:"stack,omitempty"`
 	Seq        uint64    `json:"seq"`
 	Timestamp  time.Time `json:"timestamp"`
 	Kind       string    `json:"kind"`
@@ -274,5 +286,3 @@ type LoopExecutionHealth struct {
 	StuckExecutions        []StuckLoopExecution        `json:"stuck_executions,omitempty"`
 	ByStatus               map[LoopExecutionStatus]int `json:"by_status,omitempty"`
 }
-
-type LoopExecutionKind string

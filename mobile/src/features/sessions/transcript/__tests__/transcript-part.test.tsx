@@ -60,6 +60,30 @@ describe("a row of a live turn", () => {
     await screen.rerender(<TranscriptPart row={row("One two")} view={view} />);
     expect(screen.getByText("One two")).toBeOnTheScreen();
   });
+
+  it("shows each block of a reply that grows, and only the reply that replaces it", async () => {
+    const view: TranscriptView = {
+      isOpen: () => false,
+      toggle: jest.fn(),
+      session: null,
+      loadAttachment: async () => ({ uri: "" }),
+      forkDisabled: false,
+    };
+    const part = (text: string) => (
+      <TranscriptPart row={{ kind: "text", key: "msg_2:0", text }} view={view} />
+    );
+    await render(part("First.\n\nSecond.\n\nThi"));
+
+    await screen.rerender(part("First.\n\nSecond.\n\nThird.\n\nFourth."));
+    for (const text of ["First.", "Second.", "Third.", "Fourth."]) {
+      expect(screen.getByText(text)).toBeOnTheScreen();
+    }
+    expect(screen.queryByText("Thi")).toBeNull();
+
+    await screen.rerender(part("Another reply."));
+    expect(screen.getByText("Another reply.")).toBeOnTheScreen();
+    expect(screen.queryByText("First.")).toBeNull();
+  });
 });
 
 describe("the actions of a message", () => {
