@@ -752,19 +752,10 @@ func newSubagentDaemonWithSetup(
 						Match: acpmock.TurnMatch{UserText: "background terminal"},
 						Steps: []acpmock.Step{
 							{
-								Kind: acpmock.StepKindDriverControl,
-								DriverControl: &acpmock.DriverControlStep{
-									Action: acpmock.DriverControlWriteRawJSONRPC,
-									RawJSONRPC: `{"jsonrpc":"2.0","id":"background-terminal","method":"terminal/create",` +
-										`"params":{"sessionId":"subagent-test-session-1","command":"sh","args":["-c","sleep 300"]}}`,
-								},
-							},
-							{
-								Kind: acpmock.StepKindDriverControl,
-								DriverControl: &acpmock.DriverControlStep{
-									Action:  acpmock.DriverControlDelay,
-									DelayMS: 750,
-								},
+								Kind:         acpmock.StepKindCommand,
+								Command:      "sh",
+								Args:         []string{"-c", "sleep 300"},
+								LeaveRunning: true,
 							},
 							{Kind: acpmock.StepKindAssistant, Text: "terminal started"},
 						},
