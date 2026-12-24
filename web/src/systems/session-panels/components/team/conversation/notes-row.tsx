@@ -48,7 +48,7 @@ function NotesStatus({ part }: { part: TeamPartState<"notes"> }) {
         className="m-0 flex items-center gap-2 pl-10 text-meta text-muted-foreground"
         role="status"
       >
-        <Spinner className="size-3.5" />
+        <Spinner aria-hidden="true" className="size-3.5" />
         {m.swarm_conversation_notes_loading({}, { locale })}
       </p>
     );
