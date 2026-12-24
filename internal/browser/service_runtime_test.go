@@ -283,16 +283,32 @@ func (d *closingDesktop) Open(context.Context, DesktopTab) (PageDriver, error) {
 
 type closingGuest struct {
 	*runtimeTestPage
-	tab        *liveTab
-	closed     chan<- struct{}
-	requests   int
-	replyFirst bool
-	failReply  bool
+	tab              *liveTab
+	closed           chan<- struct{}
+	requests         int
+	devToolsRequests int
+	noDebugger       bool
+	replyFirst       bool
+	failReply        bool
 }
 
 func (p *closingGuest) Supports(name string) bool { return name == pageDialogsCapability }
 func (p *closingGuest) PageClosed() bool          { return p.closed != nil }
 func (p *closingGuest) CancelPageClose()          { p.closed = nil }
+func (p *closingGuest) CloseDevTools(ctx context.Context) error {
+	if !p.tab.control.Observe().DevTools {
+		return nil
+	}
+	p.devToolsRequests++
+	if p.noDebugger {
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > 2*time.Second {
+			return errors.New("missing debugger deadline")
+		}
+		return context.DeadlineExceeded
+	}
+	return p.tab.notifyDesktop(ctx, "devtools", false, 0, "")
+}
+
 func (p *closingGuest) RequestPageClose(ctx context.Context, closed chan<- struct{}) error {
 	p.requests++
 	p.closed = closed
@@ -368,6 +384,47 @@ func (p *closingGuest) answer(t *testing.T, a Actor, answer *DialogResponse) (Ac
 
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
+	t.Run("Should save cookies after DevTools closes and before the page asks to leave", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		requireOK(t, page.tab.notifyDesktop(ctx, "devtools", true, 0, ""))
+		page.cookies = []Cookie{{Name: "latest", Session: true}}
+		page.onExport = func(context.Context) {
+			if page.tab.control.Observe().DevTools || page.requests != 0 {
+				t.Error("Cookie export must follow the debugger return and precede close_page")
+			}
+		}
+		result, err := m.CloseLife(ctx, a, tab.TabID, tab.Life)
+		page.onExport = nil
+		requireOK(t, err)
+		if result.Closed || result.Tab == nil || result.Tab.PendingDialog == nil ||
+			page.devToolsRequests != 1 || page.requests != 1 {
+			t.Fatal(result, page.devToolsRequests, page.requests)
+		}
+		key := ProcessKey{ProfileID: a.ProfileID, BrowserProfile: profileDefault}
+		row, err := m.cfg.Runtime.state.store.checkpoint(ctx, key)
+		requireOK(t, err)
+		cookies, err := m.cfg.Runtime.state.cookies.Open(key, 1, row.CookieSyncBlob)
+		requireOK(t, err)
+		if len(cookies) != 1 || cookies[0].Name != "latest" {
+			t.Fatal("The checkpoint lacks the cookie from the last sign-in")
+		}
+		dialog := result.Tab.PendingDialog
+		_, err = page.answer(t, a, &DialogResponse{DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen})
+		requireOK(t, err)
+		view, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if view.Control.DevTools || view.PendingDialog != nil || view.Life != tab.Life {
+			t.Fatal("Stay must keep the same page with DevTools closed")
+		}
+	})
 	t.Run("Should release a native page while DevTools owns the debugger", func(t *testing.T) {
 		t.Parallel()
 		m, a, desktop, _ := runtimeService(t)
@@ -382,10 +439,11 @@ func TestServiceRuntime(t *testing.T) {
 		page.tab.control.state.DevTools = true
 		page.tab.control.mu.Unlock()
 		page.exportErr = errors.New("DevTools owns the debugger")
+		page.noDebugger = true
 		result, err := m.CloseLife(ctx, a, tab.TabID, tab.Life)
 		requireOK(t, err)
-		if !result.Closed || page.requests != 1 {
-			t.Fatal(result, page.requests)
+		if !result.Closed || page.requests != 1 || page.devToolsRequests != 1 {
+			t.Fatal(result, page.requests, page.devToolsRequests)
 		}
 	})
 	t.Run("Should recover a dormant tab when the store fails after Leave", func(t *testing.T) {

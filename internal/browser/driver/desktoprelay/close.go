@@ -2,6 +2,43 @@ package desktoprelay
 
 import "context"
 
+func (d *Driver) endDevToolsLocked() {
+	if d.devtools != nil {
+		close(d.devtools)
+		d.devtools = nil
+	}
+}
+
+// CloseDevTools waits for the debugger of this guest. The control snapshot
+// can lag the relay reader, so use the same state that gates CDP commands.
+func (d *Driver) CloseDevTools(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	d.relay.mu.Lock()
+	closed := d.devtools
+	supported := d.relay.supports(CapabilityPageDialogs)
+	d.relay.mu.Unlock()
+	if !supported {
+		return denied()
+	}
+	if closed == nil {
+		return nil
+	}
+	if err := d.send(ctx, &Envelope{Type: "close_devtools"}); err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-closed:
+		if !d.connected() {
+			return lost()
+		}
+		return nil
+	}
+}
+
 func (d *Driver) RequestPageClose(ctx context.Context, closed chan<- struct{}) error {
 	d.relay.mu.Lock()
 	if !d.relay.supports(CapabilityPageDialogs) || d.detached || d.pageClosed || d.pageClose != nil {

@@ -33,9 +33,10 @@ Integrated Browser · US-007, US-009, US-010 · E2E-004, E2E-005
    - a page that loads or changes its runtime
    - a page with a "leave site?" handler. On **This computer**, select **Leave** in its question.
      Repeat with DevTools open and edited text. Verify that DevTools closes and the question appears.
-     Select **Stay** and verify that the text remains.
-   - a page on **This computer** where you signed in with DevTools open. Keep DevTools open for the close.
-     Reopen the page. Verify that you are still signed in.
+     Select **Stay**. Verify that the text remains and DevTools stays closed.
+   - the last page of a persistent profile. Open DevTools and sign in to a site that uses a session cookie.
+     Close the page with DevTools open. Open the same site in the streamed browser with that profile.
+     Verify that the site still shows the signed-in account.
 7. Verify that the next agent call returns `browser_tab_not_found` with the reason `closed_by_user`.
 8. Verify that the monitor ends with `browser_closed` and that the sign-in request ends with `tab_closed`.
 9. Select **Close idle tabs** on Start. Verify that only the pages that are asleep close.
