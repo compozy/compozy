@@ -2062,10 +2062,17 @@ describe("palette nested views", () => {
       screen.queryByTestId("os-palette-filter-suggestion-project-Beta")
     ).not.toBeInTheDocument();
     await user.keyboard("{Tab}");
-    expect(input).toHaveValue("webhook");
+    expect(input).toHaveValue("webhook ");
     await waitFor(() =>
       expect(paletteMocks.searches).toHaveBeenCalledWith(
         expect.objectContaining({ text: "from:me project:Alpha webhook" })
+      )
+    );
+    // The space stays, so the next word does not join the last one.
+    await user.type(input, "retries");
+    await waitFor(() =>
+      expect(paletteMocks.searches).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "from:me project:Alpha webhook retries" })
       )
     );
 
