@@ -20,7 +20,7 @@ export function validPagePosition(raw: unknown): raw is PagePosition {
 }
 
 /**
- * Gives a new page its saved history and loads the current entry with GET. Settles when the page
+ * Gives an empty page its saved history and loads the current entry with GET. Settles when the page
  * has a document: the entry, the error page of Chromium, or a blank page after an entry without a
  * document, such as a download.
  */

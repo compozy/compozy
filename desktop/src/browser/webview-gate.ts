@@ -10,7 +10,6 @@ import { validBrowserID, validBrowserZoom } from "./renderer-bridge";
 import { CdpRelay } from "./cdp-relay";
 import { saveKeptDownload, showBrowserDownload } from "./native-download";
 import { partitionHash } from "./browser-session";
-import type { PagePosition } from "./page-restore";
 
 export interface AttachGrant {
   tab_id: string;
@@ -18,8 +17,8 @@ export interface AttachGrant {
   driver_gen: number;
   attach_nonce: string;
   product_wc_id: number;
-  /** The daemon sends it only to an app with `page_position`. */
-  position?: PagePosition;
+  /** The page has a saved position, and `restore_page` follows. It needs `page_position`. */
+  restores?: boolean;
 }
 
 interface PendingAttach {
@@ -92,7 +91,7 @@ export function validateWebviewAttach(
     disableHtmlFullscreenWindowResize: true,
   });
   // Chromium restores a history only in a page that loaded nothing before.
-  const kept = grant.position ? ["partition"] : ["src", "partition"];
+  const kept = grant.restores ? ["partition"] : ["src", "partition"];
   for (const key of Object.keys(params)) {
     if (!kept.includes(key)) Reflect.deleteProperty(params, key);
   }

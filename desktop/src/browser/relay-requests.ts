@@ -15,7 +15,13 @@ export class RelayRequests<Reply> {
     this.#send = send;
   }
 
-  send(frame: Record<string, unknown>, ms: number, signal?: AbortSignal): Promise<Reply> {
+  /** `ended` runs if the app ends the request before its answer. The daemon does not know it. */
+  send(
+    frame: Record<string, unknown>,
+    ms: number,
+    signal?: AbortSignal,
+    ended?: (request_id: string) => void
+  ): Promise<Reply> {
     const request_id = randomUUID();
     const answer = Promise.withResolvers<Reply>();
     const stop = (message: string) => {
@@ -26,8 +32,13 @@ export class RelayRequests<Reply> {
       stop("Browser relay disconnected.");
       return answer.promise;
     }
-    const timer = setTimeout(() => stop("Browser relay timeout."), ms);
-    const abort = () => stop("Browser page closed.");
+    const end = (message: string) => {
+      if (!this.#pending.has(request_id)) return;
+      stop(message);
+      ended?.(request_id);
+    };
+    const timer = setTimeout(() => end("Browser relay timeout."), ms);
+    const abort = () => end("Browser request cancelled.");
     signal?.addEventListener("abort", abort, { once: true });
     this.#pending.set(request_id, answer);
     this.#send({ ...frame, request_id });

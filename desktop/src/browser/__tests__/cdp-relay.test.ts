@@ -1,3 +1,4 @@
+import type { EventEmitter } from "node:events";
 import { rootCertificates } from "node:tls";
 import { session, dialog } from "electron";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -51,13 +52,12 @@ function fixture(capabilities: DesktopCapability[] = []) {
 
 async function attached(
   capabilities?: DesktopCapability[],
-  prepare?: (f: ReturnType<typeof fixture>) => void,
-  position?: object
+  prepare?: (f: ReturnType<typeof fixture>) => void
 ) {
   const f = fixture(capabilities);
   prepare?.(f);
   f.receive(open);
-  const approved = await f.authorize(position && { position });
+  const approved = await f.authorize();
   expect(f.relay.attach(f.browserWindow, f.contents, approved)).toBe(true);
   expect(await f.next()).toMatchObject({ type: "attached", ...grant, guest_wc_id: f.guest.id });
   return f;
@@ -69,9 +69,6 @@ it.each([
   { product_wc_id: 99 },
   { driver_gen: 4 },
   { attach_nonce: "" },
-  { position: { entries: [], index: 0 } },
-  { position: { entries: [{ url: site, title: "Home" }], index: 1 } },
-  { position: { entries: [{ url: site }], index: 0 } },
 ])("rejects a mismatched authorization reply %j", async overrides => {
   const f = fixture();
   f.receive(open);
@@ -865,6 +862,52 @@ describe("the owner of page prompts", () => {
     expect(await signIn({ accept: true, username: "ana", driver_gen: 9 })).toEqual([]);
   });
 
+  it.each([
+    ["the time limit", 5 * 60_000, () => {}],
+    ["Stop", 0, (guest: EventEmitter) => guest.emit("did-stop-loading")],
+    [
+      "another navigation",
+      0,
+      (guest: EventEmitter) =>
+        guest.emit("did-start-navigation", { url: site + "/next", isMainFrame: true }),
+    ],
+  ])("tells the daemon that a sign-in ended after %s, and asks again", async (_end, wait, act) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const f = await prompts(["http_auth"]);
+    const signIn = async () => {
+      const { decide, decided } = decision();
+      f.guest.emit("did-start-navigation", { url: challenge.url + "#total", isMainFrame: true });
+      f.guest.emit("login", { preventDefault: vi.fn() }, challenge, server, decide);
+      const { request_id } = await f.next();
+      return { decided, request_id };
+    };
+    const first = await signIn();
+    await vi.advanceTimersByTimeAsync(wait);
+    act(f.guest);
+    expect(await first.decided).toEqual([]);
+    expect(await f.next()).toEqual({
+      ...identity,
+      type: "http_auth_end",
+      request_id: first.request_id,
+    });
+    const answer = { ...identity, type: "http_auth_res", accept: true, username: "ana" };
+    const second = await signIn();
+    f.receive({ ...answer, request_id: first.request_id });
+    f.receive({ ...answer, request_id: second.request_id, username: "eva" });
+    expect(await second.decided).toEqual(["eva", ""]);
+    expect(f.frames).toEqual([]);
+  });
+
+  it("keeps the sign-in of a resource when the page stops loading", async () => {
+    const f = await prompts(["http_auth"]);
+    f.guest.emit("did-start-navigation", { url: site + "/home", isMainFrame: true });
+    f.guest.emit("login", { preventDefault: vi.fn() }, challenge, server, vi.fn());
+    expect(await f.next()).toMatchObject({ type: "http_auth_req" });
+    f.guest.emit("did-stop-loading");
+    expect(f.frames).toEqual([]);
+  });
+
   it.each(["release", "lost relay"])("cancels a sign-in once after a %s", async end => {
     const f = await prompts(["http_auth"]);
     const { decide, decided } = decision();
@@ -876,6 +919,7 @@ describe("the owner of page prompts", () => {
     expect(await decided).toEqual([]);
     f.receive(late);
     expect(decide).toHaveBeenCalledOnce();
+    expect(f.frames).not.toContainEqual(expect.objectContaining({ type: "http_auth_end" }));
   });
 });
 
@@ -937,24 +981,30 @@ describe("a page with a saved position", () => {
     { url: site + "/cart", title: "Cart" },
     { url: site + "/order", title: "Order" },
   ];
-  const frame = { id: "main", loaderId: "restored", url: entries[1]!.url };
+  const position = {
+    entries: entries.map(entry => ({ ...entry, pageState: "form" })),
+    index: 1,
+    scroll_y: 800,
+  };
 
-  async function restored() {
+  async function empty() {
     const load = Promise.withResolvers<void>();
-    const f = await attached(
-      ["page_position"],
-      ({ guest }) => {
-        guest.navigationHistory.restore.mockReturnValue(load.promise);
-        guest.debugger.sendCommand.mockImplementation(async method =>
-          method === "Page.getFrameTree" ? { frameTree: { frame } } : { method }
-        );
-      },
-      { entries: entries.map(entry => ({ ...entry, pageState: "form" })), index: 1, scroll_y: 800 }
-    );
+    const f = await attached(["page_position"], ({ guest }) => {
+      guest.navigationHistory.restore.mockReturnValue(load.promise);
+      guest.debugger.sendCommand.mockImplementation(async method => ({ method }));
+    });
     const call = (method: string) =>
       f.receive({ ...identity, type: "cdp_call", request_id: method, method, params: {} });
-    call("Page.enable");
-    return { ...f, call, load };
+    const restore = (saved: object = position) =>
+      f.receive({ ...identity, type: "restore_page", position: saved });
+    return { ...f, call, load, restore };
+  }
+
+  async function restored() {
+    const f = await empty();
+    f.restore();
+    f.call("DOM.getDocument");
+    return f;
   }
   const reply = (method: string) => ({
     ...identity,
@@ -963,9 +1013,19 @@ describe("a page with a saved position", () => {
     result: { method },
   });
 
+  it("loads nothing before the daemon restored the cookies and enabled the events", async () => {
+    const f = await empty();
+    for (const method of ["Network.setCookies", "Page.enable"]) {
+      f.call(method);
+      expect(await f.next()).toEqual(reply(method));
+    }
+    expect(f.guest.navigationHistory.restore).not.toHaveBeenCalled();
+    f.restore();
+    expect(f.guest.navigationHistory.restore).toHaveBeenCalledOnce();
+  });
+
   it("restores the address and the title only, and holds the commands until it has a document", async () => {
     const f = await restored();
-    f.call("Runtime.enable");
     expect(f.guest.navigationHistory.restore).toHaveBeenCalledExactlyOnceWith({
       entries,
       index: 1,
@@ -973,28 +1033,42 @@ describe("a page with a saved position", () => {
     expect(f.guest.debugger.sendCommand).not.toHaveBeenCalled();
     f.guest.emit("did-fail-provisional-load", {}, -105, "", site + "/frame", false);
     f.guest.emit("did-navigate");
-    // The daemon learns the main frame before it reads the page.
-    const sent = [await f.next(), await f.next(), await f.next()];
-    expect(sent).toContainEqual(reply("Runtime.enable"));
-    expect(sent.filter(({ request_id }) => request_id !== "Runtime.enable")).toEqual([
-      { ...identity, type: "cdp_event", method: "Page.frameNavigated", params: { frame } },
-      reply("Page.enable"),
-    ]);
+    expect(await f.next()).toEqual(reply("DOM.getDocument"));
     expect(f.guest.loadURL).not.toHaveBeenCalled();
+  });
+
+  it("stops the load of a server that does not answer", async () => {
+    const f = await restored();
+    f.call("Page.stopLoading");
+    expect(await f.next()).toEqual(reply("Page.stopLoading"));
+    expect(f.frames).toEqual([]);
+    f.load.reject(new Error("ERR_ABORTED"));
+    expect(await f.next()).toEqual(reply("DOM.getDocument"));
+  });
+
+  it.each([
+    { entries: [], index: 0 },
+    { entries: [{ url: site, title: "Home" }], index: 1 },
+    { entries: [{ url: site }], index: 0 },
+  ])("closes the empty page for a malformed position %j", async saved => {
+    const f = await empty();
+    f.restore(saved);
+    expect(await f.next()).toMatchObject({ type: "detached", reason: "crashed" });
+    expect(f.guest.navigationHistory.restore).not.toHaveBeenCalled();
   });
 
   it("shows the error page of an entry that does not load", async () => {
     const f = await restored();
     f.guest.emit("did-fail-provisional-load", {}, -102, "", entries[1]!.url, true);
     f.load.reject(new Error("ERR_CONNECTION_REFUSED"));
-    expect(await f.next()).toMatchObject({ type: "cdp_event", params: { frame } });
+    expect(await f.next()).toEqual(reply("DOM.getDocument"));
     expect(f.guest.loadURL).not.toHaveBeenCalled();
   });
 
   it("opens a blank page for an entry without a document", async () => {
     const f = await restored();
     f.load.reject(new Error("ERR_ABORTED"));
-    expect(await f.next()).toMatchObject({ type: "cdp_event" });
+    expect(await f.next()).toEqual(reply("DOM.getDocument"));
     expect(f.guest.loadURL).toHaveBeenCalledExactlyOnceWith("about:blank");
   });
 

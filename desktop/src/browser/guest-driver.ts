@@ -80,8 +80,6 @@ export class GuestDriver {
   readonly #display: GuestDisplay;
   /** Set until a page with a saved position has a document. */
   #restoring: Promise<void> | undefined;
-  /** The page got its document before the daemon could see its navigation. */
-  #documentUnseen = false;
 
   constructor(
     guest: WebContents,
@@ -220,7 +218,7 @@ export class GuestDriver {
    * The daemon resets the page context on navigation. Runtime.enable then reports the isolated
    * worlds that already exist in the current document.
    */
-  async #reportDocument(revision = this.#toolsRevision) {
+  async #reportDocument(revision: number) {
     const { frameTree } = await this.#guest.debugger.sendCommand("Page.getFrameTree");
     if (this.#closed || revision !== this.#toolsRevision || !frameTree?.frame) return;
     this.#record(frameTree.frame);
@@ -231,9 +229,9 @@ export class GuestDriver {
     });
   }
 
-  /** The daemon reads a page at once, so its commands wait for the document. */
+  /** The daemon reads the page next, so its commands wait for the document. */
   restore(position: PagePosition): void {
-    this.#documentUnseen = true;
+    if (this.#closed) return;
     this.#restoring = restorePage(this.#guest, position).finally(() => {
       this.#restoring = undefined;
     });
@@ -343,7 +341,8 @@ export class GuestDriver {
   async call(command: Command): Promise<void> {
     const request_id = command.request_id;
     try {
-      if (this.#restoring) await this.#restoring;
+      // Stop ends the load of a server that does not answer.
+      if (this.#restoring && command.method !== "Page.stopLoading") await this.#restoring;
       this.#guard(command);
       if (command.expected_epoch) {
         // The daemon can send a command before it knows about the dialog.
@@ -394,10 +393,6 @@ export class GuestDriver {
     if (!session && method === "Emulation.clearDeviceMetricsOverride")
       return this.#display.clearMetrics(send);
     const result = await send();
-    if (!session && method === "Page.enable" && this.#documentUnseen) {
-      this.#documentUnseen = false;
-      await this.#reportDocument();
-    }
     // Replay only the daemon's isolated page observer after a debugger detach.
     if (
       !session &&
