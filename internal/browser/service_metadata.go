@@ -81,7 +81,7 @@ func (t *liveTab) refreshCommittedPage(ctx context.Context) metadataRetry {
 	if !applied {
 		return metadataRetry{}
 	}
-	t.restoreScroll(ctx, scroll)
+	t.restoreScroll(ctx, scroll, true)
 	m.mu.Lock()
 	current := m.tabs[t.id] == t && t.ready && !m.closed
 	m.mu.Unlock()

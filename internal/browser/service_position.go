@@ -183,7 +183,7 @@ func (t *liveTab) deferOpeningScroll(p *PagePosition) {
 	}
 }
 
-func (t *liveTab) restoreScroll(ctx context.Context, p *PagePosition) {
+func (t *liveTab) restoreScroll(ctx context.Context, p *PagePosition, deferred bool) {
 	if p == nil {
 		return
 	}
@@ -197,9 +197,12 @@ func (t *liveTab) restoreScroll(ctx context.Context, p *PagePosition) {
 	if err != nil {
 		return
 	}
+	// Check the offsets and scroll in one task. The operator can move a visible page before load.
 	expr := fmt.Sprintf(
-		"location.href===%s && (scrollTo({left:%g,top:%g,behavior:'instant'}),true)",
+		"location.href===%s && (%t || (scrollX===0 && scrollY===0)) && "+
+			"(scrollTo({left:%g,top:%g,behavior:'instant'}),true)",
 		url,
+		!deferred,
 		p.ScrollX,
 		p.ScrollY,
 	)
@@ -294,6 +297,6 @@ func (t *liveTab) openDocument(ctx context.Context, r OpenRequest) error {
 			return err
 		}
 	}
-	t.restoreScroll(ctx, r.position)
+	t.restoreScroll(ctx, r.position, false)
 	return nil
 }
