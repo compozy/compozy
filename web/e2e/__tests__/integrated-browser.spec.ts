@@ -1495,11 +1495,11 @@ test.describe("Streamed browser scale and motion", () => {
         const report = await traceReferenceScroll(appPage);
         reports[name] = report;
         expect(report.painted).toBeGreaterThan(0);
-        // Only a late link can reduce the density, and the local link is not late.
+        // Only a late link can reduce the density. The check is soft, so the report stays complete.
         if (name === "local") {
           const { width } = await devicePixels(page);
-          expect(Math.abs(report.pictureWidth.min - width)).toBeLessThanOrEqual(2);
-          expect(Math.abs(report.pictureWidth.max - width)).toBeLessThanOrEqual(2);
+          expect.soft(Math.abs(report.pictureWidth.min - width)).toBeLessThanOrEqual(2);
+          expect.soft(Math.abs(report.pictureWidth.max - width)).toBeLessThanOrEqual(2);
         }
         // The page itself names its last state, and the last picture must show it.
         const pageStep = () =>
