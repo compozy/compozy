@@ -15,6 +15,8 @@ type historyTarget struct {
 	url       string
 	saved     *PagePosition
 	dismissed bool
+	loader    string
+	reloadGET bool
 }
 
 // Back can dismiss a blocked link even when the source is the first entry.

@@ -51,8 +51,11 @@ link or a form, Browser can ask you to repeat your last action. It never sends a
 When you close a tab with unsaved changes, its page can now ask first. **Stay** keeps the tab.
 
 **Reload** on a page of **This computer** now loads only that page. Before, it loaded the CompozyOS
-window again. On the result of a form, it opens the address and does not send the form again.
-`prompt()` also works on these pages.
+window again. `prompt()` also works on these pages.
+
+On both runtimes, **Reload** opens a POST result with GET. It does not send the form again.
+This also applies to `compozy browser navigate --reload` and `compozy__browser_navigate` with
+`reload: true`. A site that accepts only POST at that address can return an error.
 
 The find bar, notices, agent controls and annotation marks now show above a page of **This
 computer**. Before, the page covered them.

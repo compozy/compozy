@@ -7,9 +7,9 @@ journey: J-integrated-browser
 expected: A required navigation guard blocks the destination before transmission and observers receive sanitized events.
 entry_points: Browser window; browser.pre_navigate hook
 qa_status: untested
-bug_ids: BUG-20261219-browser-popup;BUG-20261219-browser-hooks
+bug_ids: BUG-20261219-browser-popup;BUG-20261219-browser-hooks;BUG-20261224-browser-reload-post
 fix_status: fixed
-retest_status: pass
+retest_status: pending
 fix_commits: 33ce93bfa
 evidence: evidence/2026-12-19-integrated-browser/browser-observers-before.json;evidence/2026-12-19-integrated-browser/browser-observers-after.json;evidence/2026-12-19-integrated-browser/guard-timeouts.json
 last_report: reports/2026-12-19-integrated-browser.md
@@ -87,6 +87,13 @@ Integrated Browser · S10 · US-017 · IT-017
 50. Verify that the page still responds. Hide the window. Disconnect all viewers.
     After `idle_tab_timeout`, list the tabs. Verify that the same ID has state `dormant`.
     Check that the journal has no `close` entry for this tab.
+
+51. Submit a POST form in a streamed tab. Select **Reload** on the result page.
+    Check the server log for one POST followed by one GET without a body.
+    Repeat from a fresh submission with the keyboard shortcut, `compozy browser navigate <tab_id> --reload` and `compozy__browser_navigate` with `reload: true`.
+    Repeat after **Back** restores the form result from the browser cache.
+52. Submit a form that redirects to a GET page. Scroll the page and select **Reload**.
+    Check that the scroll position and both history directions stay unchanged.
 
 On both runtimes, compare the document User-Agent and client hints with `navigator.userAgent` and `navigator.userAgentData`.
 Verify the Chromium version and platform. Exclude Electron, the app name and HeadlessChrome.

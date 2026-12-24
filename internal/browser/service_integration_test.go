@@ -2040,6 +2040,60 @@ func requireResolvedHomes(t *testing.T, m *Manager, s SessionScope) {
 
 func TestPagePositionChromium(t *testing.T) {
 	t.Parallel()
+	t.Run("Should reload a streamed form result with GET and preserve the next GET position", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+		defer cancel()
+		var posts, gets atomic.Int32
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			if r.URL.Path == "/saved" {
+				switch r.Method {
+				case http.MethodPost:
+					posts.Add(1)
+				case http.MethodGet:
+					if r.ContentLength == 0 {
+						gets.Add(1)
+					}
+				}
+			}
+			if _, err := fmt.Fprint(w, `<!doctype html><style>body{height:3000px}</style>
+				<form method="post" action="/saved"><input name="note" value="milk"><button>Save</button></form>`); err != nil {
+				t.Error(err)
+			}
+		}))
+		defer site.Close()
+		v, err := m.Open(ctx, a, OpenRequest{URL: site.URL + "/form", Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, a, v.TabID)
+		requireOK(t, err)
+		_, err = m.Act(ctx, a, v.TabID, ActRequest{Action: actionClick, Selector: "button"})
+		requireOK(t, err)
+		requireOK(t, tab.until(ctx, func() (bool, error) {
+			got := tab.snapshot()
+			return got.URL == site.URL+"/saved" && !got.Loading, nil
+		}))
+		reload := func(count int32) {
+			t.Helper()
+			got, err := m.Navigate(ctx, a, v.TabID, NavigateRequest{Reload: true})
+			requireOK(t, err)
+			if got.LoadError != "" || got.URL != site.URL+"/saved" || posts.Load() != 1 || gets.Load() != count {
+				t.Fatalf("Reload = %+v, POST = %d, GET = %d", got, posts.Load(), gets.Load())
+			}
+		}
+		reload(1)
+		before := tab.savedPosition()
+		var y int
+		requireOK(t, tab.read(ctx, "(scrollTo(0,800),scrollY)", &y))
+		reload(2)
+		requireOK(t, tab.read(ctx, "scrollY", &y))
+		after := tab.savedPosition()
+		if before == nil || after == nil || before.Index != after.Index ||
+			len(before.Entries) != len(after.Entries) || y != 800 {
+			t.Fatalf("GET reload changed the position: before=%+v after=%+v scroll=%d", before, after, y)
+		}
+	})
 	t.Run("Should restore scroll and navigate both saved ranges without a form submission", func(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)

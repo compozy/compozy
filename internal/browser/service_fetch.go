@@ -22,14 +22,13 @@ func (t *liveTab) guard(ctx context.Context, sid, kind string) error {
 		}
 		if sid == "" {
 			// Page.getFrameTree waits for navigation. Never request it while Fetch holds the response.
-			var tree struct {
-				FrameTree struct{ Frame struct{ ID string } }
-			}
+			var tree mainFrameTree
 			if err := t.driver.Call(ctx, "", 0, cdpGetFrameTree, nil, &tree); err != nil {
 				return err
 			}
 			t.mu.Lock()
 			t.media.mainFrameID = tree.FrameTree.Frame.ID
+			t.nav.reload.current.loader = tree.FrameTree.Frame.LoaderID
 			t.mu.Unlock()
 		}
 	}

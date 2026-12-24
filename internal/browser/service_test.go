@@ -4582,6 +4582,85 @@ func commitDuringPageRetry(t *testing.T, tab *liveTab, url string, command func(
 
 func TestNavigationQueue(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name                         string
+		redirect, cached, popup, get bool
+	}{
+		{name: "Should load a POST result with GET while another GET waits", get: true},
+		{name: "Should load a cached POST result with GET", cached: true, get: true},
+		{name: "Should load a popup with GET when the first request preceded attachment", popup: true, get: true},
+		{name: "Should reload the GET after a redirect despite a pending POST", redirect: true},
+		{name: "Should reload a cached GET after a redirect", redirect: true, cached: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			const address = "https://example.org/result?code=123"
+			tab := NewService(&ServiceConfig{}).newLiveTab(Actor{}, "page", OpenRequest{Runtime: RuntimeHeadless})
+			tab.media.mainFrameID = "root"
+			request := func(frame, loader, method string) {
+				t.Helper()
+				event := pageEvent{FrameID: frame, LoaderID: loader, RequestID: loader, Type: resourceDocument}
+				event.Request.Method = method
+				requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpNetworkRequestWillBeSent}, event))
+			}
+			commit := func(frame, parent, loader, kind string) {
+				t.Helper()
+				event := pageEvent{Type: kind}
+				event.Frame.ID, event.Frame.ParentID = frame, parent
+				event.Frame.LoaderID, event.Frame.URL = loader, address
+				requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, event))
+			}
+			if tc.popup {
+				tab.info.OpenerTabID = "opener"
+			} else {
+				request("root", "result", "POST")
+			}
+			if tc.redirect {
+				request("root", "result", "GET")
+			}
+			commit("root", "", "result", "")
+			if tc.cached {
+				request("root", "next", "GET")
+				commit("root", "", "next", "")
+				commit("root", "", "result", cacheRestore)
+			}
+			other := "GET"
+			if tc.redirect {
+				other = "POST"
+			}
+			request("child", "nested", other)
+			commit("child", "root", "nested", "")
+			request("root", "pending", other)
+			var command string
+			tab.driver = mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, out any) error {
+				if method == cdpGetFrameTree {
+					frame := `{"loaderId":"result","url":"` + address + `","urlFragment":"#sale"}`
+					return json.Unmarshal([]byte(`{"frameTree":{"frame":`+frame+`}}`), out)
+				}
+				command = method
+				args, _ := params.(map[string]string)
+				if tc.get {
+					if method != "Page.navigate" || args[fieldURL] != address+"#sale" {
+						t.Fatalf("Expected a new GET, received %s %v", method, params)
+					}
+				} else if method != "Page.reload" || args["loaderId"] != "result" {
+					t.Fatalf("Expected a reload of the committed GET, received %s %v", method, params)
+				}
+				commit("root", "", "fresh", "")
+				return nil
+			}}
+			tab.control = NewSessionControl(fenceDriver{})
+			defer tab.control.Close()
+			work, err := tab.reserveNavigation(t.Context(), Actor{Kind: ActorHuman, ID: "viewer"}, false)
+			requireOK(t, err)
+			defer tab.completeAttempt(work)
+			_, err = tab.navigate(work, 1, NavigateRequest{Reload: true, Readiness: readinessNone}, NavGuard{})
+			requireOK(t, err)
+			if command == "" {
+				t.Fatal("Reload did not reach the driver.")
+			}
+		})
+	}
 	t.Run("Should repeat Stop when the page commits after a refusal", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

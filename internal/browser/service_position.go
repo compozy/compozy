@@ -12,6 +12,8 @@ import (
 	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
+const maxPageHistoryEntries = 50
+
 type HistoryEntry struct {
 	URL   string `json:"url"`
 	Title string `json:"title"`
@@ -34,7 +36,7 @@ func (p PagePosition) bounded() PagePosition {
 		return PagePosition{}
 	}
 	for len(p.Entries) > 0 {
-		if len(p.Entries) <= 50 {
+		if len(p.Entries) <= maxPageHistoryEntries {
 			raw, err := json.Marshal(p)
 			if err == nil && len(raw) <= 64<<10 {
 				return p

@@ -1,11 +1,11 @@
 # BUG-20261224-browser-reload-post: Reload sends a form again on a streamed page, without a question
 
-- **Status:** open, issue #2540
+- **Status:** fixed, not retested, issue #2540
 - **Impact (user-side):** Trust-Damage
 - **Severity:** High · **Priority:** P1
 - **Persona Affected:** Bruno
 - **Journey Step:** J-integrated-browser, reload the result of a form
-- **Scenarios:** BR-browser-use-page-files
+- **Scenarios:** BR-browser-guard-navigation
 - **Found:** 2026-12-24 · **Report:** docs/qa/reports/2026-12-24-browser-quality.md
 
 ## Summary
@@ -21,7 +21,7 @@ A person submits a form on a streamed page, for example an order, and then selec
 2. Submit the form. The result has the address of the `POST`.
 3. Select **Reload** in the toolbar.
 
-**Expected:** Browser asks before it sends the form again, or loads the address with `GET`, as on **This computer**.
+**Expected:** Browser loads the address with `GET`, as on **This computer**.
 **Actual:** The server receives a second `POST` with the same body in 4 of 4 tries. No question appears. On **This computer**, the server receives one `GET`.
 
 ## Evidence
@@ -31,9 +31,9 @@ A person submits a form on a streamed page, for example an order, and then selec
 
 ## Fix
 
-- **Root cause:** `internal/browser/service_navigation.go:101` sends `Page.reload`, and Chromium repeats the `POST`. v0.8.16 has the same call.
-- **Fix commit:** none
-- **Regression test:** none
+- **Root cause:** The streamed driver sent `Page.reload` for every document. Chromium repeated the POST for a form result.
+- **Fix commit:** `fix: reload streamed form results with GET`
+- **Regression test:** `TestNavigationQueue` covers redirects, frames, pending requests, popups and cached documents. `TestPagePositionChromium` counts requests and checks scroll and history.
 
 ## Verification
 
