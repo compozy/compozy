@@ -30,7 +30,7 @@ Follow explicit operator counts, roles, and lifecycle rules. Otherwise choose:
 
 ## Plan and brief
 
-Set title, objective line, and groups with `ext__swarm__plan`. Name members for their job (`parser`, `verifier`, `docs`), not `agent-1`. Use 1 to 32 lowercase letters, digits, or hyphens, starting with a letter. Reserved names (`all`, `lead`, `operator`, `everyone`, `system`) and existing names stay unavailable.
+Set title, objective line, and groups with `ext__swarm__plan`. Give each group its `kind` (`research`, `build`, `review`, `check`, `docs`, `design`, `mobile`, or `other`). Name members for their job (`parser`, `verifier`, `docs`), not `agent-1`. Use 1 to 32 lowercase letters, digits, or hyphens, starting with a letter. Reserved names (`all`, `lead`, `operator`, `everyone`, `system`) and existing names stay unavailable.
 
 Call `ext__swarm__add` once per slice with a unique `request_id` (reuse on retry):
 
@@ -73,7 +73,9 @@ An `@mention` asks that target to act, never a CC. A mention wakes the target, a
 - On handoffs between members, tell members to mention only who acts next. Mention `@lead` only for checkpoints, lead decisions, or completion.
 - Pass a new `request_id` to `ext__swarm__post` (reuse on retry), then check `not_woken` and `warnings`. Send a fresh mention when `not_woken` reports `lost` and the target still needs to act. On `daemon_starting` or `daemon_draining`, do not post again. Swarm sends the wake when the daemon accepts work.
 - If the result lists `unread_mentions`, read those messages before you decide the next step.
-- Use `@operator` to flag a message for the operator filter. It wakes no session. Use native question or approval tools for blocking operator input.
+- Post a choice that changes the work as `kind: "decision"`. Set `reply_to` to the number of the question or `blocked` post that you answer, because that ends the question or the wait.
+- Set `headline` on each post that is longer than one sentence: one plain sentence of at most 120 characters. The operator reads this line in the panel.
+- Use `kind: "question"` with `@operator` to put a question in the panel until the operator answers. It wakes no session. Use native question or approval tools for blocking operator input.
 
 ## Runtime and controls
 
@@ -93,4 +95,24 @@ Call `ext__swarm__set_runtime` only on operator request or quota/capacity failur
 
 Remove unrequested scratch files and stop background processes. Merge each `own` branch into your landing checkout before you call `ext__swarm__retire`. A cherry-pick or squash keeps the working copy. Retirement stops and archives the member and its helpers, and terminates their remaining processes. A successfully removed checkout also releases its merged Swarm-created branch when Git permits it. Repeating retirement preserves its recorded checkout outcome. If a working copy stays, check `worktree.kept_reason` and `worktree.path`. Keep it while another session uses it or Git status is unreadable. Resolve the cause first, then remove it with `compozy__worktree_remove` (`ref` = worktree ID) or `compozy worktree remove <ref>`.
 
-Call `ext__swarm__finish` with the final summary. It retires remaining members, reports kept working copies, and keeps the feed readable through the configured retention period. Then answer the operator concisely.
+Call `ext__swarm__finish` one time, with the result in separate fields. The operator reads these fields first, so write them for a person who does not read code:
+
+- `outcome`: `delivered` when the full objective is met, `partly` when some of it is met, `cancelled` when the work stopped without a result.
+- `result`: one sentence that says what is now true for the user, at most 200 characters. No paths, branch names, or member names.
+- `links`: where the result is, the most important first. Give the pull request, the page, or the document.
+- `proof`: what you saw that proves the result, for example "76 checks passed". Omit it when no check ran.
+- `left`: only what the operator must do, such as a merge, a purchase, or a decision. One action for each item. Finish work that a member can do before you close the swarm. Omit `left` when nothing is open.
+- `summary`: the full technical text.
+
+```json
+{
+  "outcome": "delivered",
+  "result": "The last lines of an answer no longer disappear.",
+  "links": [{ "label": "Open pull request #2391", "url": "https://github.com/acme/app/pull/2391" }],
+  "proof": "76 checks passed",
+  "left": [{ "title": "Tell users to restart the app after the update" }],
+  "summary": "The stream now flushes at the end of a turn. ..."
+}
+```
+
+`ext__swarm__finish` retires remaining members, reports kept working copies, and keeps the feed readable through the configured retention period. A finished swarm keeps its first result, so a second call cannot correct it. Only the operator can mark a `left` item as handled. Then answer the operator concisely.
