@@ -1,9 +1,4 @@
 {
     "title": "Migration",
-    "pages": [
-        "index",
-        "ack",
-        "retry",
-        "status"
-    ]
+    "pages": ["index", "ack", "retry", "status"]
 }

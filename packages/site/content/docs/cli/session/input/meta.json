@@ -1,11 +1,4 @@
 {
     "title": "Input",
-    "pages": [
-        "index",
-        "cancel",
-        "clear",
-        "edit",
-        "list",
-        "steer"
-    ]
+    "pages": ["index", "cancel", "clear", "edit", "list", "steer"]
 }

@@ -1,10 +1,4 @@
 {
     "title": "Login",
-    "pages": [
-        "index",
-        "ack",
-        "request",
-        "resolve",
-        "status"
-    ]
+    "pages": ["index", "ack", "request", "resolve", "status"]
 }

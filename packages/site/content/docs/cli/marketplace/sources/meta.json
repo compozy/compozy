@@ -1,10 +1,4 @@
 {
     "title": "Sources",
-    "pages": [
-        "index",
-        "add",
-        "list",
-        "refresh",
-        "remove"
-    ]
+    "pages": ["index", "add", "list", "refresh", "remove"]
 }

@@ -1,7 +1,4 @@
 {
     "title": "Process",
-    "pages": [
-        "index",
-        "list"
-    ]
+    "pages": ["index", "list"]
 }
