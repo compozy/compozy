@@ -19,6 +19,9 @@ const TAB_ICONS = {
 
 const LABEL = { fontFamily: SANS_FONT, fontSize: 11.5, fontWeight: "500" } as const;
 
+/** US-001.AC-1: after a sign-in or a purchase, `RootStack` opens the tabs on the computers. */
+export const unstable_settings = { anchor: "computers" };
+
 /** M3 tab bar. The badge counts the requests that wait on every computer (US-017.AC-2). */
 export default function TabsLayout() {
   const locale = useLocale();

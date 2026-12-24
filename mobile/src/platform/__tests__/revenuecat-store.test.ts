@@ -26,6 +26,7 @@ function setup({ apiKey = "test_key" }: { apiKey?: string | null } = {}) {
     })),
     purchasePackage: jest.fn(async (_plan: unknown) => ({ customerInfo: customer(true) })),
     restorePurchases: jest.fn(async () => customer(false)),
+    invalidateCustomerInfoCache: jest.fn(async () => undefined),
     getCustomerInfo: jest.fn(async () => customer(false)),
   };
   const load = jest.fn(async () => ({ default: sdk }));
@@ -82,6 +83,17 @@ describe("RevenueCat store", () => {
     const [product] = await store.products("acc_1");
     sdk.purchasePackage.mockRejectedValue(error);
     await expect(store.purchase("acc_1", product!)).resolves.toEqual(outcome);
+  });
+
+  it("Should not report Pro from the cache after the subscription ends", async () => {
+    const { sdk, store } = setup();
+    let cached: ReturnType<typeof customer> | null = customer(true);
+    sdk.invalidateCustomerInfoCache.mockImplementation(async () => {
+      cached = null;
+      return undefined;
+    });
+    sdk.getCustomerInfo.mockImplementation(async () => cached ?? customer(false));
+    await expect(store.ownsPro("acc_1")).resolves.toBe(false);
   });
 
   it("Should report a restore by the pro entitlement", async () => {

@@ -14,8 +14,8 @@ export const SHELL_FEATURES: ShellFeatures = { needsYou: true };
 export type StartRoute = "/sign-in" | "/paywall" | "/computers" | null;
 
 /**
- * Where `index` sends the app, at launch and after a sign-in or a purchase (M3, Q3=a: the app is
- * Pro-only). Null while the stored session loads.
+ * Where `index` sends the app at launch (M3, Q3=a: the app is Pro-only). `RootStack` opens the same
+ * screens after a sign-in or a purchase. Null while the stored session loads.
  */
 export function startRoute(state: SessionState): StartRoute {
   if (state.status === "loading") return null;

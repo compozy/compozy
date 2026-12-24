@@ -37,7 +37,7 @@ Walk (E2E-002, US-002–US-005, US-010):
 4. Buy the annual plan. The app shows **You have Pro** within 10 seconds,
    or "Finishing your purchase…" first. `compozy account status --json` on a computer with the same
    account shows plan `pro` and subscription `source` `apple`.
-5. The app opens **Set up your computer**. The steps say "Sign in with Apple on your computer".
+5. Select **Continue**. The app opens **Set up your computer** at once, with no empty screen. The steps say "Sign in with Apple on your computer".
    Select **Send setup link**: the share sheet holds `https://compozy.com/download` and the steps.
 6. On a computer signed in with the same account, run `compozy remote cloud-route enable`. The
    guide closes within 10 seconds and the computer shows **Online**.
@@ -51,8 +51,9 @@ Walk (E2E-002, US-002–US-005, US-010):
     store confirms it." and checks again on foreground.
 12. Sign in with an account that has Stripe Pro. The paywall does not show. **Settings →
     Subscription** shows "Manage this subscription on compozy.com" with no link.
-13. Let the sandbox subscription expire. The app shows the paywall, hosted grants stop, and the
-    computer keeps its hostname for the `entitlement_only` retention.
+13. Let the sandbox subscription expire. The app shows the paywall with both plans, and not
+    "Finishing your purchase…". Hosted grants stop, and the computer keeps its hostname for the
+    `entitlement_only` retention. Buy Pro again from this paywall.
 14. Set the phone app to Portuguese and open the paywall on each platform. The renewal terms are
     complete in Portuguese: price, automatic renewal, when the store charges, and how to cancel. The
     price keeps the format of the store. The setup guide and the shared steps are in Portuguese.
@@ -61,3 +62,9 @@ QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not
 needs a TestFlight build and a Play internal testing build from the release candidate, the staging
 or production cloud with real APNs and FCM credentials, and the always-on demo computer. Record the
 app build numbers, the CompozyOS version on each computer, and the `cloud-v*` tag in the report.
+
+QA impact 2026-12-24: step 5 now covers the change from the purchase result to the setup guide. On
+Android build 1.0.0 (4), **Continue** left an empty screen until the app went to the background.
+Step 13 now covers the end of a subscription: the same build showed "Finishing your purchase…" and
+then "Pro is not active yet", with no plans. Walk steps 4, 5, 10 and 13 again on a build with the
+fixes, and repeat a sign-in from the welcome screen.
