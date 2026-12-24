@@ -52,12 +52,13 @@ function fixture(capabilities: DesktopCapability[] = []) {
 
 async function attached(
   capabilities?: DesktopCapability[],
-  prepare?: (f: ReturnType<typeof fixture>) => void
+  prepare?: (f: ReturnType<typeof fixture>) => void,
+  approval?: Record<string, unknown>
 ) {
   const f = fixture(capabilities);
   prepare?.(f);
   f.receive(open);
-  const approved = await f.authorize();
+  const approved = await f.authorize(approval);
   expect(f.relay.attach(f.browserWindow, f.contents, approved)).toBe(true);
   expect(await f.next()).toMatchObject({ type: "attached", ...grant, guest_wc_id: f.guest.id });
   return f;
@@ -1111,15 +1112,24 @@ describe("a page with a saved position", () => {
 
   async function empty() {
     const load = Promise.withResolvers<void>();
-    const f = await attached(["page_position"], ({ guest }) => {
+    const steps: string[] = [];
+    const prepare = ({ guest }: ReturnType<typeof fixture>) => {
       guest.navigationHistory.restore.mockReturnValue(load.promise);
       guest.debugger.sendCommand.mockImplementation(async method => ({ method }));
-    });
+      guest.loadURL.mockImplementationOnce(async url => {
+        steps.push(`load ${url}`);
+        throw new Error("ERR_ABORTED");
+      });
+      guest.stop.mockImplementationOnce(() => void steps.push("stop"));
+      guest.debugger.attach.mockImplementationOnce(() => void steps.push("debug"));
+    };
+    const f = await attached(["page_position"], prepare, { restores: true });
+    f.guest.loadURL.mockClear();
     const call = (method: string) =>
       f.receive({ ...identity, type: "cdp_call", request_id: method, method, params: {} });
     const restore = (saved: object = position) =>
       f.receive({ ...identity, type: "restore_page", position: saved });
-    return { ...f, call, load, restore };
+    return { ...f, call, load, restore, steps };
   }
 
   async function restored() {
@@ -1133,6 +1143,14 @@ describe("a page with a saved position", () => {
     type: "cdp_reply",
     request_id: method,
     result: { method },
+  });
+
+  // Chromium connects the debugger to an empty page only after a navigation ends.
+  it("ends a navigation without a document before it attaches the debugger", async () => {
+    const { steps } = await empty();
+    expect(steps).toEqual(["load data:,", "stop", "debug"]);
+    const { guest } = await attached(["page_position"]);
+    expect(guest.loadURL).not.toHaveBeenCalled();
   });
 
   it("loads nothing before the daemon restored the cookies and enabled the events", async () => {

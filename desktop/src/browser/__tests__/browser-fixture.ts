@@ -109,6 +109,7 @@ export function electronFixture() {
     setZoomFactor: vi.fn(),
     setAudioMuted: vi.fn(),
     loadURL: vi.fn(async (_url: string) => {}),
+    stop: vi.fn(),
     navigationHistory: {
       getActiveIndex: vi.fn(() => 0),
       getEntryAtIndex: vi.fn((_index: number) => ({ url: site + "/home", title: "" })),
