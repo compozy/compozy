@@ -9,6 +9,7 @@ import (
 type streamStill struct {
 	mu      sync.Mutex
 	buttons int
+	leave   bool
 	done    chan struct{}
 	invalid bool
 }
@@ -46,6 +47,35 @@ func (g *streamStill) release() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.buttons = 0
+	g.leave = false
+}
+
+// Do not end a drag when the pointer leaves the viewer. Dispatch the outside
+// move after the last release, unless the pointer has already returned.
+func (g *streamStill) pointerLeave(msg *streamInput) (skip, after bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	switch {
+	case msg.Left:
+		if g.buttons != 0 {
+			g.leave = true
+			return true, false
+		}
+		msg.outsidePage()
+	case msg.Action == cdpMouseReleased && msg.Buttons == 0:
+		after = g.leave
+		g.leave = false
+	case msg.Action == cdpMouseMoved || msg.Action == cdpMousePressed:
+		g.leave = false
+	}
+	return false, after
+}
+
+func (msg *streamInput) outsidePage() {
+	msg.Action = cdpMouseMoved
+	msg.Button = "none"
+	msg.Buttons, msg.ClickCount = 0, 0
+	msg.X, msg.Y = -1, -1
 }
 func (g *streamStill) begin() bool {
 	g.mu.Lock()
