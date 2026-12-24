@@ -65,6 +65,7 @@ func inheritedTranscriptEntry(
 		StartSequence: row.StartSequence, UpdatedSequence: row.StartSequence,
 	}
 	events := make([]store.SessionEvent, 0, len(stored))
+	var referenced referencedSequences
 	for _, event := range stored {
 		storedEvent, err := sessionEventFromSQLC(
 			event.ID,
@@ -80,8 +81,14 @@ func inheritedTranscriptEntry(
 		if err != nil {
 			return nil, err
 		}
+		if err := referenced.add(event.Sequence, event.ContentEncoding); err != nil {
+			return nil, err
+		}
 		identity.UpdatedSequence = storedEvent.Sequence
 		events = append(events, storedEvent)
+	}
+	if err := referenced.hydrate(ctx, queries, events); err != nil {
+		return nil, err
 	}
 	return transcript.ProjectAssignedEntry(events, identity)
 }

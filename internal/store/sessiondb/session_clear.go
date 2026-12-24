@@ -29,6 +29,7 @@ func clearSessionSQLite(ctx context.Context, db *sql.DB) error {
 			queries.ClearTranscriptToolRoutes,
 			queries.ClearTranscriptEntries,
 			queries.ClearEvents,
+			queries.ClearContentBlobs,
 		}
 		for _, clear := range clearSteps {
 			if err := clear(ctx); err != nil {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -182,6 +183,70 @@ func TestTranscriptProjectionUpgrade(t *testing.T) {
 			got, err := json.Marshal(page)
 			if err != nil || !bytes.Equal(got, want) {
 				t.Fatalf("reopened=%s want=%s error=%v", got, want, err)
+			}
+			if err := reopened.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	// Invariant: a rebuild reads inline rows of older releases and referenced rows together,
+	// and gives the transcript that the original writes gave. Owner: persisted transcript upgrade.
+	t.Run("Should rebuild a transcript from inline and referenced tool output", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		owner := testSessionDBOwner("sess-mixed-content")
+		path := filepath.Join(t.TempDir(), SessionDatabaseName)
+		db, err := OpenSessionDB(ctx, owner, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		output := strings.Repeat("mixed output line ", 100)
+		var events []store.SessionEvent
+		for _, callID := range []string{"old", "new"} {
+			for _, event := range []acp.AgentEvent{
+				{Type: acp.EventTypeToolCall, Title: "Bash"},
+				{Type: acp.EventTypeToolResult, Raw: json.RawMessage(`{"status":"completed","rawOutput":"` +
+					callID + " " + output + `"}`)},
+			} {
+				event.SessionID, event.TurnID, event.ToolCallID = owner.SessionID, "turn-mixed", callID
+				stored, err := db.RecordPersisted(ctx, canonicalStoreEvent(t, event, "coder"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				events = append(events, stored)
+			}
+		}
+		before, err := db.TranscriptPage(ctx, transcript.PageQuery{})
+		if err != nil || len(before.Entries) != 1 {
+			t.Fatalf("before = %+v, %v", before, err)
+		}
+		for _, statement := range []struct {
+			query string
+			args  []any
+		}{
+			{`UPDATE events SET content=?, content_encoding=0 WHERE id=?`, []any{events[1].Content, events[1].ID}},
+			{`UPDATE transcript_projection_state SET projection_version=3`, nil},
+		} {
+			if _, err := db.db.ExecContext(ctx, statement.query, statement.args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			reopened, err := OpenSessionDBReadOnlyWithProjectionUpgrade(ctx, owner, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			page, err := reopened.TranscriptPage(ctx, transcript.PageQuery{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertTranscriptEntriesEqual(t, page.Entries, before.Entries)
+			stored, err := reopened.Query(ctx, store.EventQuery{})
+			if err != nil || !slices.Equal(stored, events) {
+				t.Fatalf("events = %+v, %v, want %+v", stored, err, events)
 			}
 			if err := reopened.Close(ctx); err != nil {
 				t.Fatal(err)

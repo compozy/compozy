@@ -286,6 +286,29 @@ order by recorded_at desc
 limit 20;
 ```
 
+### Read long tool output
+
+A session database stores each long tool input or output once. The `content_blobs` table holds the
+bytes. In `events`, `transcript_entries` and `transcript_entry_parts`, a row with
+`content_encoding = 1` holds a reference in place of each long value:
+
+```text
+"compozy-blob:v1:<sha256>"
+```
+
+Rows with `content_encoding = 0` hold the full JSON. A database can contain both kinds of rows.
+The `encoding` column of `content_blobs` is `0` for raw text, `1` for zstd and `2` for bytes that the
+event contained as base64.
+
+Use CompozyOS to read the full content. It restores the original bytes:
+
+```bash
+compozy session events "$session_id" -o json
+```
+
+If a blob is missing or damaged, only that value shows a notice, and the daemon log names the blob.
+Do not delete rows from `content_blobs`.
+
 ## Clean up old session directories
 
 `compozy session archive` removes a stopped session from default listings but does not reclaim its

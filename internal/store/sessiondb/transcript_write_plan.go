@@ -23,6 +23,8 @@ type transcriptWritePlan struct {
 	after        transcript.ProjectionState
 	nextSequence int64
 	events       []store.SessionEvent
+	contents     []storedContent
+	blobs        []sqlcgen.InsertContentBlobParams
 	entryKeys    []string
 	entries      []preparedTranscriptEntry
 	toolRoutes   map[string]string
@@ -139,9 +141,15 @@ func (s *SessionDB) prepareTranscriptWrite(
 	plan.entries, err = s.prepareTranscriptEntries(
 		ctx, tx, projector, plan.nextSequence, affected, assigned, assignedDecoded,
 	)
+	if err != nil {
+		return plan, err
+	}
+	if err := plan.encodeContents(ctx, sqlcgen.New(tx)); err != nil {
+		return plan, err
+	}
 	plan.after = projector.State()
 	plan.toolRoutes = projector.ToolRoutes()
-	return plan, err
+	return plan, nil
 }
 
 func (s *SessionDB) findIdenticalEvent(
@@ -166,10 +174,26 @@ func (s *SessionDB) findIdenticalEvent(
 	if err != nil {
 		return store.SessionEvent{}, false, err
 	}
-	if !sessionEventsHaveIdenticalIdentity(existing, event) {
+	if !isStoredEvent(row.ContentEncoding, existing, event) {
 		return store.SessionEvent{}, false, fmt.Errorf("%w: %s", ErrEventIdentityCollision, event.ID)
 	}
+	// An equal identity proves the original bytes, also when the blob of the row is lost.
+	existing.Content = event.Content
 	return existing, true, nil
+}
+
+// isStoredEvent compares an event with the stored form of a row. The references of a row identify
+// the original bytes. Its restored text does not, because it can hold the notice of a lost blob.
+func isStoredEvent(encoding int64, stored, candidate store.SessionEvent) bool {
+	if encoding == contentReferenced {
+		literals := longEventLiterals(candidate.Type, candidate.Content)
+		if len(literals) == 0 {
+			// Text that already looks like a reference is not the content that the reference replaced.
+			return false
+		}
+		candidate.Content = referenceContentLiterals(candidate.Content, literals)
+	}
+	return sessionEventsHaveIdenticalIdentity(stored, candidate)
 }
 
 func checkReplyAnswer(ctx context.Context, db projectionDB, event store.SessionEvent) error {
@@ -325,8 +349,13 @@ func (s *SessionDB) commitTranscriptWrite(ctx context.Context, plan transcriptWr
 					return err
 				}
 			}
+			for _, blob := range plan.blobs {
+				if err := queries.InsertContentBlob(ctx, blob); err != nil {
+					return fmt.Errorf("store: insert content blob: %w", err)
+				}
+			}
 			for i, event := range plan.events {
-				if err := insertSessionEvent(ctx, tx, event, plan.entryKeys[i]); err != nil {
+				if err := insertSessionEvent(ctx, queries, event, plan.contents[i], plan.entryKeys[i]); err != nil {
 					return err
 				}
 			}
