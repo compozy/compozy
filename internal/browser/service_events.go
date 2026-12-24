@@ -16,6 +16,7 @@ import (
 const targetAttached = "Target.attachedToTarget"
 
 type pageEvent struct {
+	LoaderID                                                                    string
 	SessionID, RequestID, FrameID, Type, Message, DefaultPrompt, ErrorText, URL string
 	Mode, ResourceType, RedirectedRequestID                                     string
 	BackendNodeID                                                               int64
@@ -278,41 +279,6 @@ func (t *liveTab) observePageEvent(e CDPEvent, p pageEvent) {
 	}
 }
 
-func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
-	if e.SessionID != "" {
-		return
-	}
-	switch e.Method {
-	case cdpPageFrameNavigated:
-		if p.Frame.ParentID == "" {
-			t.nav.document++
-			t.pageContext = 0
-			t.iconVersion++
-			t.info.FaviconURL = ""
-			t.nav.trackVisit(!strings.HasPrefix(p.Frame.URL, chromeErrorPrefix))
-			if t.nav.pendingVisit {
-				t.info.URL = t.values.Scrub(p.Frame.URL)
-				t.info.LoadError = nil
-				t.nav.retryURL = ""
-				t.info.Title = ""
-			}
-			t.queueMetadata()
-			t.media.mainFrameID = p.Frame.ID
-			t.media.capturedLoaderID = ""
-			t.info.PendingFileChoosers = []FileChooser{}
-			t.info.PendingDialog = nil
-		}
-	case cdpPageNavigatedWithinDocument:
-		if p.FrameID != "" && p.FrameID == t.media.mainFrameID {
-			t.info.URL = t.values.Scrub(p.URL)
-			t.nav.trackVisit(true)
-			t.info.LoadError = nil
-			t.nav.retryURL = ""
-			t.queueMetadata()
-		}
-	}
-}
-
 type pendingRequest struct {
 	LogEntry
 	documentFrame string
@@ -350,6 +316,10 @@ func (t *liveTab) startRequestLocked(sid, key string, p pageEvent) {
 	if p.Type == resourceDocument && p.FrameID != "" {
 		entry.documentFrame = p.FrameID
 		if sid == "" && p.FrameID == t.media.mainFrameID {
+			t.nav.loader = p.LoaderID
+			if n := t.nav.attempt; n != nil && n.revision == t.info.NavigationID && !n.committed {
+				n.loader = p.LoaderID
+			}
 			t.nav.documentRequest = key
 		}
 	}
@@ -406,7 +376,10 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 			entry.documentFrame = p.FrameID
 		}
 		t.requests[key] = entry
-		if sid == "" && p.Type == resourceDocument {
+		if sid == "" && p.Type == resourceDocument && key == t.nav.documentRequest {
+			if entry.Status == 204 {
+				t.settleLocked(p.LoaderID, true)
+			}
 			t.status = entry.Status
 		}
 	case cdpNetworkLoadingFailed, "Network.loadingFinished":

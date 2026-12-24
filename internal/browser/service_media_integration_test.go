@@ -35,6 +35,73 @@ func (w *mediaPNGWriter) StorePNG(_ context.Context, _, _, session, _ string, da
 }
 
 func TestBrowserMediaChromium(t *testing.T) {
+	t.Run("Should accept a click and show the committed page before a slow image loads", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		defer cancel()
+		release := make(chan struct{})
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/slow" {
+				select {
+				case <-release:
+				case <-r.Context().Done():
+				case <-time.After(5 * time.Second):
+				}
+				return
+			}
+			fmt.Fprint(w, `<style>body{background:lime}</style><button onclick="window.clicked=true">Press</button><img src="/slow">`)
+		}))
+		defer site.Close()
+		defer close(release)
+		v, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		human := Actor{Kind: ActorHuman, ID: "viewer", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
+		ticket, err := m.MintAttachTicket(ctx, human, AttachBinding{human.ProfileID, human.WorkspaceID, v.TabID, AttachRead})
+		requireOK(t, err)
+		stream, err := m.Attach(ctx, human, v.TabID, ticket.Token, wire.NewFrameWindow(nil))
+		requireOK(t, err)
+		defer func() { requireOK(t, stream.Close(ctx)) }()
+		done := make(chan error, 1)
+		go func() { _, err := m.Navigate(ctx, a, v.TabID, NavigateRequest{URL: site.URL}); done <- err }()
+		requireOK(t, stream.tab.until(ctx, func() (bool, error) {
+			if stream.tab.snapshot().URL != site.URL+"/" {
+				return false, nil
+			}
+			_, _, err := stream.CaptureDelay(ctx)
+			if err != nil {
+				return false, err
+			}
+			msgs, err := stream.Next(ctx, time.Now())
+			for _, msg := range msgs {
+				if !msg.Binary {
+					continue
+				}
+				stream.window.Ack(time.Now())
+				if len(msg.Data) == 0 {
+					continue
+				}
+				img, err := jpeg.Decode(bytes.NewReader(msg.Data))
+				if err != nil {
+					return false, err
+				}
+				_, green, blue, _ := img.At(img.Bounds().Dx()/2, img.Bounds().Dy()/2).RGBA()
+				if green > 50000 && blue < 10000 {
+					return true, nil
+				}
+			}
+			return false, err
+		}))
+		_, err = m.Act(ctx, a, v.TabID, ActRequest{Action: actionClick, Selector: "button"})
+		requireOK(t, err)
+		var clicked bool
+		requireOK(t, stream.tab.read(ctx, "window.clicked", &clicked))
+		if !clicked || !stream.tab.snapshot().Loading {
+			t.Fatal("No click during the image request.")
+		}
+		requireOK(t, <-done)
+	})
+
 	t.Run("Should report a shortcut only after the focused frame handles its trusted key", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

@@ -84,6 +84,36 @@ func chromiumServiceWithSiteIsolation(t *testing.T, sitePerProcess bool) (*Manag
 }
 
 func TestBrowserPersistence(t *testing.T) {
+	t.Run("Should preserve a live document after a 204 and report a refused connection", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		ctx := t.Context()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/empty" {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			fmt.Fprint(w, "<title>Original</title>")
+		}))
+		defer site.Close()
+		v, err := m.Open(ctx, a, OpenRequest{URL: site.URL + "/original"})
+		requireOK(t, err)
+		result, err := m.Navigate(ctx, a, v.TabID, NavigateRequest{URL: site.URL + "/empty"})
+		requireOK(t, err)
+		got, err := m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		if result.LoadError != "" || got.LoadError != nil || got.URL != v.URL {
+			t.Fatalf("204 replaced the page: %+v", got)
+		}
+		site.Close()
+		_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{URL: site.URL + "/refused"})
+		requireOK(t, err)
+		got, err = m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		if got.LoadError == nil || got.LoadError.Code != "net::ERR_CONNECTION_REFUSED" {
+			t.Fatalf("Refusal = %+v", got)
+		}
+	})
 	t.Run("Should retain the position of a page and its children across a Manager restart", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -445,6 +475,9 @@ func TestBrowserPersistence(t *testing.T) {
 			return got.CanGoBack && !got.CanGoForward && !got.Loading && got.URL == site.URL+"/last" &&
 				got.Title == "Final" && row.Title == got.Title && row.LastURL == got.URL, err
 		}))
+		tab.mu.Lock()
+		generation := tab.nav.document
+		tab.mu.Unlock()
 		_, err = m.Navigate(ctx, actor, tab.id, NavigateRequest{Direction: "back"})
 		requireOK(t, err)
 		requireOK(t, tab.until(ctx, func() (bool, error) { return tab.snapshot().CanGoForward, nil }))
@@ -454,6 +487,12 @@ func TestBrowserPersistence(t *testing.T) {
 			row, err := db.GetBrowserTab(ctx, actor.ProfileID, tab.id)
 			return row.LastURL == site.URL+"/last" && !tab.snapshot().CanGoForward, err
 		}))
+		tab.mu.Lock()
+		after := tab.nav.document
+		tab.mu.Unlock()
+		if after != generation {
+			t.Fatalf("History changed the document from %d to %d", generation, after)
+		}
 		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
 		requireOK(t, m.RestoreWorkspace(ctx, actor, map[string]bool{tab.id: true}, nil))
 		restored, err := m.Get(ctx, actor, tab.id)

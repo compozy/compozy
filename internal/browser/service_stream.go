@@ -138,6 +138,7 @@ const (
 )
 
 type streamInput struct {
+	Reload       bool
 	inputSession string
 	menu         *menuRequest
 	resizeEpoch  uint64
@@ -210,6 +211,9 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 			msg.Action = inputWheel
 		}
 		return s.passiveAction(ctx, &msg)
+	}
+	if kind == opNavigate {
+		return s.handleNavigation(ctx, raw, msg)
 	}
 	err = s.handleInput(ctx, kind, msg)
 	if kind == actionDialog && errors.Is(err, &Error{Code: ErrorCodeStaleRef}) {
@@ -356,7 +360,7 @@ func (s *Stream) dispatch(ctx context.Context, epoch uint64, kind string, msg st
 		}
 		return err
 	case opNavigate:
-		_, err := t.navigate(ctx, epoch, NavigateRequest{URL: msg.URL}, s.guard)
+		_, err := t.navigate(ctx, epoch, msg.navigation(), s.guard)
 		return err
 	case actionDialog:
 		if msg.DialogID == "" || msg.DocumentGen == 0 {
