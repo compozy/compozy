@@ -1,21 +1,26 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
-import { BROWSER_WIRE, type BrowserServerMessageType } from "@/generated/browser-wire";
+import { BROWSER_WIRE } from "@/generated/browser-wire";
 import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
 import { acquireHostedStreamTicket, appendHostedStreamTicket } from "@/lib/hosted-stream-auth";
 import { browserApi } from "../adapters/browser-api";
 import { BrowserApiError, browserStreamUrl } from "../adapters/browser-http";
 import { browserClientId } from "./browser-client-id";
 import { disconnectAfter } from "./browser-closing-pages";
+import { BrowserFrameQueue, type ArrivedPicture } from "./browser-frame-queue";
 import { browserEventError, browserStreamError, COPY_TOO_LARGE } from "./browser-stream-error";
-import type {
-  BrowserFrameViewport,
-  BrowserWireEvent,
-  BrowserWireInput,
-  FrameMeta,
+import { BrowserStreamPicture } from "./browser-stream-picture";
+import { listenForWake, type StreamWakeSources } from "./browser-stream-wake";
+import {
+  parseBrowserEvent,
+  type BrowserClientFeature,
+  type BrowserFrameViewport,
+  type BrowserWireEvent,
+  type BrowserWireInput,
 } from "./browser-wire-messages";
 import type { BrowserScope } from "../types";
 
+export { PAGE_RESIZED } from "./browser-stream-picture";
 export type {
   BrowserFrameViewport,
   BrowserPoint,
@@ -42,10 +47,7 @@ export interface BrowserWireOptions {
   scope: BrowserScope;
   tabId: string;
   readOnly: boolean;
-  wake?: {
-    events: EventTarget;
-    visibility: EventTarget & { readonly hidden: boolean };
-  };
+  wake?: StreamWakeSources;
   onFrame: (
     jpeg: ArrayBuffer,
     signal: AbortSignal,
@@ -56,20 +58,12 @@ export interface BrowserWireOptions {
   onStatus: (state: BrowserStreamState, reason?: string) => void;
 }
 
-function parseEvent(data: string): BrowserWireEvent | undefined {
-  const event: unknown = JSON.parse(data);
-  if (
-    !event ||
-    typeof event !== "object" ||
-    !("type" in event) ||
-    !BROWSER_WIRE.server.includes(event.type as BrowserServerMessageType)
-  )
-    return;
-  return event as BrowserWireEvent;
-}
-
-/** The abort reason of a picture that only a new size replaces. The keyboard stays on the page. */
-export const PAGE_RESIZED = "page_resized";
+/**
+ * `wide_window` needs an acknowledgment on arrival and a client that skips old pictures. The frame
+ * queue and the message handler below do both. With `page_info`, `navigation` names a new document
+ * only, so a new title does not end the picture and its input.
+ */
+const clientFeatures: BrowserClientFeature[] = ["wide_window", "page_info"];
 
 export class BrowserWireClient {
   private socket?: WebSocket;
@@ -90,15 +84,8 @@ export class BrowserWireClient {
   /** Ends the wait for the next connection. */
   private resume?: () => void;
   private supportsOnScreen = false;
-  private painted = false;
-  private supportsResizeKeys = false;
-  /** The operator saw this document, so its keys do not wait for a picture of the new size. */
-  private keysReady = false;
-  private paint = new AbortController();
-  private meta?: FrameMeta;
-  private viewport?: BrowserFrameViewport;
-  private revision = 0;
-  private scale?: number;
+  private supportsClientFeatures = false;
+  private readonly picture = new BrowserStreamPicture();
   private watchdog?: ReturnType<typeof setTimeout>;
 
   setDisplay(next: StreamDisplay) {
@@ -161,15 +148,12 @@ export class BrowserWireClient {
         css_width: display.cssWidth,
         css_height: display.cssHeight,
         theme: display.theme,
+        ...(this.supportsClientFeatures && { features: clientFeatures }),
       });
     }
   }
   private invalidatePaint({ paused = this.paused, resized = false } = {}) {
-    const keepsKeys = resized && this.supportsResizeKeys;
-    this.paint.abort(keepsKeys ? PAGE_RESIZED : undefined);
-    this.paint = new AbortController();
-    this.painted = false;
-    if (!keepsKeys) this.keysReady = false;
+    this.picture.invalidate({ resized });
     this.paused = paused;
     this.watch();
   }
@@ -196,17 +180,10 @@ export class BrowserWireClient {
     clearTimeout(this.retry);
     clearTimeout(this.watchdog);
     this.controller?.abort();
-    this.paint.abort();
-    this.paint = new AbortController();
-    this.painted = false;
-    this.keysReady = false;
-    this.supportsResizeKeys = false;
-    this.meta = undefined;
-    this.viewport = undefined;
-    this.revision = 0;
-    this.scale = undefined;
+    this.picture.reset();
     this.supportsDisplay = false;
     this.supportsOnScreen = false;
+    this.supportsClientFeatures = false;
     this.awaitingControl = false;
     this.buttonHeld = false;
     this.displayWaits = false;
@@ -237,14 +214,8 @@ export class BrowserWireClient {
       ["mouse", "wheel", "text", "key"].includes(input.type) ||
       // A reader gets no frames. The daemon checks its wheel against the page of this moment.
       (input.type === "passive_action" && input.action === "wheel" && !this.options.readOnly);
-    const ready = this.painted || (this.keysReady && ["text", "key"].includes(input.type));
-    if (pageInput && (!ready || this.paused)) return false;
-    const stamp = pageInput ? this.meta : undefined;
-    socket.send(
-      JSON.stringify(
-        stamp ? { ...input, revision: stamp.revision, generation: stamp.generation } : input
-      )
-    );
+    if (pageInput && (this.paused || !this.picture.accepts(input))) return false;
+    socket.send(JSON.stringify(pageInput ? { ...input, ...this.picture.stamp(input) } : input));
     // Only a press on the page has a release that is sure to follow.
     if (input.type === "mouse" && input.action === "mousePressed") this.buttonHeld = true;
     return true;
@@ -261,7 +232,7 @@ export class BrowserWireClient {
     this.releaseButton();
     if (paused || !this.awaitingControl) this.send({ type: paused ? "pause" : "resume" });
   }
-  /** The daemon sends no picture while the page loads. The end of the load starts the wait for it. */
+  /** A page can load for a long time before its first picture. The end of the load starts the wait. */
   setLoading(loading: boolean) {
     if (loading === this.loading) return;
     this.loading = loading;
@@ -299,18 +270,7 @@ export class BrowserWireClient {
       retry();
     };
     this.resume = resume;
-    const events = this.options.wake?.events ?? globalThis.window;
-    const visibility = this.options.wake?.visibility ?? globalThis.document;
-    for (const name of ["focus", "online", "pageshow"]) {
-      events?.addEventListener(name, resume, { signal: wake.signal });
-    }
-    visibility?.addEventListener(
-      "visibilitychange",
-      () => {
-        if (!visibility.hidden) resume();
-      },
-      { signal: wake.signal }
-    );
+    listenForWake(resume, wake.signal, this.options.wake);
     this.retry = setTimeout(retry, delay);
   }
   private showElsewhere() {
@@ -352,8 +312,28 @@ export class BrowserWireClient {
       } else this.reconnect(signal);
     }
   }
+  private async show({ jpeg, paint, viewport }: ArrivedPicture, signal: AbortSignal) {
+    const { onFrame, onStatus } = this.options;
+    if (paint.aborted || signal.aborted) return;
+    try {
+      await onFrame(jpeg, paint, viewport);
+      if (paint.aborted || signal.aborted) return;
+      this.picture.drawn();
+      this.failures = 0;
+      onStatus("live");
+      this.watch();
+    } catch {
+      if (paint.aborted || signal.aborted) return;
+      this.picture.failed();
+      this.watch();
+      onStatus(
+        "degraded",
+        m.browser_the_last_frame_could_not_be_displayed({}, { locale: getLocale() })
+      );
+    }
+  }
   private listen(socket: WebSocket, signal: AbortSignal, initiallyPaused: boolean) {
-    const { onStatus, onEvent, onFrame } = this.options;
+    const { onStatus, onEvent } = this.options;
     socket.binaryType = "arraybuffer";
     socket.onopen = () => {
       if (signal.aborted) return;
@@ -371,57 +351,32 @@ export class BrowserWireClient {
     socket.onerror = () => {
       if (!signal.aborted) socket.close();
     };
-    // Preserve the server's FIFO, including the empty RTT probes.
-    let queue = Promise.resolve();
-    let outstanding = 0;
+    const pictures = new BrowserFrameQueue(picture => this.show(picture, signal));
     socket.onmessage = ({ data }: MessageEvent<unknown>) => {
       if (signal.aborted) return;
       if (data instanceof ArrayBuffer) {
-        if (
-          ++outstanding > BROWSER_WIRE.limits.max_in_flight + 1 ||
-          data.byteLength > BROWSER_WIRE.limits.max_buffered_bytes
-        ) {
+        if (data.byteLength > BROWSER_WIRE.limits.max_buffered_bytes) {
           this.reconnect(signal);
           return;
         }
-        const paint = this.paint.signal;
-        const viewport = this.viewport;
-        queue = queue.then(async () => {
-          if (signal.aborted) return;
-          try {
-            if (paint.aborted || this.paused) return;
-            if (data.byteLength) {
-              await onFrame(data, paint, viewport);
-              if (paint.aborted || signal.aborted) return;
-              this.painted = true;
-              this.keysReady = true;
-              this.failures = 0;
-              onStatus("live");
-            }
-            if (this.painted || this.loading || this.dialogOpen) this.watch();
-          } catch {
-            if (!paint.aborted && !signal.aborted) {
-              this.painted = false;
-              this.keysReady = false;
-              this.watch();
-              onStatus(
-                "degraded",
-                m.browser_the_last_frame_could_not_be_displayed({}, { locale: getLocale() })
-              );
-            }
-          } finally {
-            outstanding--;
-            if (!signal.aborted) this.send({ type: "ack" });
-          }
-        });
+        // The answer tells the state of the link only, so it does not wait for the decode.
+        this.send({ type: "ack" });
+        const { signal: paint, viewport } = this.picture;
+        if (paint.aborted || this.paused) return;
+        if (data.byteLength) pictures.push({ jpeg: data, paint, viewport });
+        else if (this.picture.shown || this.loading || this.dialogOpen) this.watch();
         return;
       }
       if (typeof data !== "string") return;
       try {
-        const event = parseEvent(data);
+        const event = parseBrowserEvent(data);
         if (!event) return;
         if (event.type === "control") {
-          if (event.features?.includes("resize_keys")) this.supportsResizeKeys = true;
+          if (event.features?.includes("resize_keys")) this.picture.resizeKeys = true;
+          if (event.features?.includes("client_features")) {
+            this.supportsClientFeatures = true;
+            this.picture.resizeMotion = true;
+          }
           if (event.features?.includes("display") && !this.supportsDisplay) {
             this.supportsDisplay = true;
             if (this.dialogOpen) this.displayWaits = true;
@@ -438,36 +393,11 @@ export class BrowserWireClient {
         }
         if (event.type === "navigation") this.invalidatePaint();
         if (event.type === "viewport") {
-          if (event.revision !== undefined && event.revision < this.revision) return;
-          // The preview keeps its configured size. Input follows the page in CSS pixels.
-          const { viewport, width, height, zoom } = event;
-          const page = width && height ? { ...viewport, width, height } : viewport;
-          this.viewport = zoom ? { ...page, zoom } : page;
-          this.revision = event.revision ?? 0;
-          this.scale = event.scale;
-          this.invalidatePaint({ resized: true });
+          if (!this.picture.resize(event)) return;
+          this.watch();
         }
         if (event.type === "frame_meta") {
-          const previous = this.meta;
-          const resized = event.generation === previous?.generation;
-          if (
-            (this.revision > 0 && event.revision !== this.revision) ||
-            (this.scale !== undefined && event.scale !== this.scale) ||
-            (previous && event.generation < previous.generation)
-          ) {
-            this.invalidatePaint({ resized });
-            this.paint.abort();
-            return;
-          }
-          if (
-            this.paint.signal.aborted ||
-            (previous &&
-              (event.revision !== previous.revision ||
-                event.generation !== previous.generation ||
-                event.scale !== previous.scale))
-          )
-            this.invalidatePaint({ resized });
-          this.meta = event;
+          if (this.picture.announce(event)) this.watch();
           return;
         }
         // Keep the page interactive after a stale answer, a refused copy or a repainted display.
@@ -475,7 +405,7 @@ export class BrowserWireClient {
           event.type === "error" &&
           event.code !== "browser_stale_ref" &&
           event.code !== COPY_TOO_LARGE &&
-          (event.code !== "browser_display_failed" || !this.painted)
+          (event.code !== "browser_display_failed" || !this.picture.shown)
         ) {
           onStatus("degraded", browserEventError(event));
         }

@@ -168,3 +168,21 @@ The `browsers:read` scope permits viewing. Input and login confirmation require 
 Browser profile administration and Vault policy changes require `remote:admin`.
 Existing sessions retain their issued permissions. New grants depend on host support, device permissions and the operator's `remote.max_scopes` limit.
 If you receive `remote_scope_denied`, check all three before you reconnect.
+
+## Stream measurements
+
+Run `compozy browser get <tab_id> -o json` to read `stream` for a streamed tab with visible viewers.
+Native tabs, tabs without viewers and list results omit this field.
+`viewers` counts visible viewers. The other fields describe the viewer with the highest send rate.
+
+- `width`, `height` and `density` describe the last picture.
+- `fps` counts pictures sent per second over five seconds. `max_fps` is the limit.
+- `frames_sent`, `frames_dropped` and `screenshots` count sends, replacements before transmission and stream captures since attachment.
+- `capture_p95_ms`, `send_p95_ms` and `input_p95_ms` give the 95th percentile of the last 200 samples.
+  Capture ends at the frame window. Send ends at the socket write. Input ends at the Chromium response.
+- `backlogged` indicates reduced quality. These measurements exclude client paint time.
+
+Set `browser.render_density` in the user configuration to `1` or `2` (default).
+The next Chromium process for each browser profile uses this value. Density 1 uses less memory and CPU.
+At 100% zoom, pictures respect the display density, width limit and 16,777,216-pixel budget.
+Only a viewer that waits 150 ms for credit receives smaller pictures. Full quality returns after 200 ms of inactivity.

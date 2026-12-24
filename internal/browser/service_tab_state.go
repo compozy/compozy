@@ -188,6 +188,9 @@ func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, err
 		if !t.opening {
 			view := t.viewLocked(ctx, a)
 			m.mu.Unlock()
+			if view.Runtime == RuntimeHeadless {
+				view.Stream = t.hub.stats(time.Now())
+			}
 			return m.labelTab(ctx, a, &view), nil
 		}
 	}
@@ -277,6 +280,19 @@ func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, rea
 	removing := reason == "" && m.removing[t.owner.WorkspaceID] != ""
 	m.mu.Unlock()
 	var checkpointErr error
+	if !t.profile.Ephemeral && (reason == "" || reason == CloseByUser) {
+		if reason == "" {
+			t.saveScroll(ctx)
+		} else {
+			t.refreshHistory(ctx, t.snapshot().NavigationID)
+		}
+		if err := m.persist(ctx, t, saveDisplay); err != nil {
+			if reason != "" && m.afterCheckpointFailure(t, reason) == "" {
+				return err
+			}
+			checkpointErr = err
+		}
+	}
 	if reason != "" && !t.profile.Ephemeral {
 		started := time.Now()
 		if err := m.closeStoredLife(ctx, t.owner, t.id, t.snapshot().Life, reason); err != nil {

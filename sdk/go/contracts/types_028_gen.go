@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+type ToolPostErrorPatch struct {
+	Deny       bool            `json:"deny,omitempty"`
+	DenyReason string          `json:"deny_reason,omitempty"`
+	Title      *string         `json:"title,omitempty"`
+	ToolResult json.RawMessage `json:"tool_result,omitempty"`
+	Error      *string         `json:"error,omitempty"`
+}
+
 type ToolPostErrorPayload struct {
 	Event            HookEvent       `json:"event"`
 	Timestamp        time.Time       `json:"timestamp"`
@@ -304,15 +312,4 @@ type TurnStartPayload struct {
 	TurnID          string    `json:"turn_id,omitempty"`
 	InputClass      string    `json:"input_class,omitempty"`
 	UserMessage     string    `json:"user_message,omitempty"`
-}
-
-type ValidationIssue struct {
-	Code     string        `json:"code,omitempty"`
-	Path     string        `json:"path"`
-	Scope    string        `json:"scope,omitempty"`
-	Line     int           `json:"line,omitempty"`
-	Column   int           `json:"column,omitempty"`
-	Field    string        `json:"field,omitempty"`
-	Message  string        `json:"message"`
-	Severity IssueSeverity `json:"severity"`
 }

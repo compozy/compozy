@@ -50,6 +50,22 @@ const (
 
 type StopReason string
 
+type StreamStats struct {
+	Viewers       int     `json:"viewers"`
+	Density       float64 `json:"density"`
+	Width         int     `json:"width"`
+	Height        int     `json:"height"`
+	FPS           float64 `json:"fps"`
+	MaxFPS        int     `json:"max_fps"`
+	FramesSent    uint64  `json:"frames_sent"`
+	FramesDropped uint64  `json:"frames_dropped"`
+	Screenshots   uint64  `json:"screenshots"`
+	CaptureP95MS  int64   `json:"capture_p95_ms"`
+	SendP95MS     int64   `json:"send_p95_ms"`
+	InputP95MS    int64   `json:"input_p95_ms"`
+	Backlogged    bool    `json:"backlogged"`
+}
+
 type StuckLoopExecution struct {
 	ExecutionID string              `json:"execution_id"`
 	LoopRunID   string              `json:"loop_run_id"`
@@ -222,26 +238,4 @@ type TaskNeedsAttentionPayload struct {
 
 type TaskObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
-}
-
-type TaskRecoveredPayload struct {
-	Event          HookEvent `json:"event"`
-	Timestamp      time.Time `json:"timestamp"`
-	ProfileID      string    `json:"profile_id,omitempty"`
-	TaskID         string    `json:"task_id,omitempty"`
-	ParentTaskID   string    `json:"parent_task_id,omitempty"`
-	WorkspaceID    string    `json:"workspace_id,omitempty"`
-	WorkflowID     string    `json:"workflow_id,omitempty"`
-	AgentName      string    `json:"agent_name,omitempty"`
-	ActorKind      string    `json:"actor_kind,omitempty"`
-	ActorID        string    `json:"actor_id,omitempty"`
-	OriginKind     string    `json:"origin_kind,omitempty"`
-	OriginRef      string    `json:"origin_ref,omitempty"`
-	TaskStatus     string    `json:"task_status,omitempty"`
-	RunID          string    `json:"run_id,omitempty"`
-	ReleaseReason  string    `json:"release_reason,omitempty"`
-	ClaimTokenHash string    `json:"claim_token_hash,omitempty"`
-	Reason         string    `json:"reason,omitempty"`
-	Note           string    `json:"note,omitempty"`
-	At             time.Time `json:"at,omitzero"`
 }

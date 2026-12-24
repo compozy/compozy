@@ -1,6 +1,9 @@
 package browser
 
-import "context"
+import (
+	"context"
+	"log/slog"
+)
 
 type tabSave uint8
 
@@ -48,11 +51,12 @@ func (m *Manager) persistPage(ctx context.Context, t *liveTab, reason tabSave, e
 
 	t.mu.Lock()
 	version := t.pageVersionLocked()
-	if expected != nil && *expected != version {
+	if t.nav.history.crossing || expected != nil && *expected != version {
 		t.mu.Unlock()
 		return nil
 	}
 	info, failed := t.restoreStateLocked()
+	position := t.positionLocked()
 	unchanged := t.nav.titleSynced && info.URL == t.nav.savedURL && info.Title == t.nav.savedTitle
 	if reason == saveTitle {
 		if t.nav.pendingVisit {
@@ -64,7 +68,7 @@ func (m *Manager) persistPage(ctx context.Context, t *liveTab, reason tabSave, e
 	}
 	t.mu.Unlock()
 
-	if err := m.writeTab(ctx, t, &info, failed, reason); err != nil {
+	if err := m.writeTab(ctx, t, &info, failed, reason, position); err != nil {
 		return err
 	}
 	if reason != saveNewTab {
@@ -87,6 +91,7 @@ func (m *Manager) persistPage(ctx context.Context, t *liveTab, reason tabSave, e
 }
 
 type navigationState struct {
+	document               uint64
 	id                     uint64
 	url, title             string
 	loading, back, forward bool
@@ -97,10 +102,11 @@ type navigationState struct {
 func (t *liveTab) notifyNavigation() {
 	t.mu.Lock()
 	next := navigationState{
-		id: t.info.NavigationID, url: t.info.URL, title: t.info.Title,
+		document: t.nav.document, id: t.info.NavigationID, url: t.info.URL, title: t.info.Title,
 		loading: t.info.Loading, back: t.info.CanGoBack, forward: t.info.CanGoForward,
 		failure: t.info.LoadError,
 	}
+	committed := next.document != t.nav.published.document
 	changed := next != t.nav.published
 	loadChanged := next.loading != t.nav.published.loading
 	t.nav.published = next
@@ -111,7 +117,15 @@ func (t *liveTab) notifyNavigation() {
 		t.publishActivity(false)
 	}
 	if changed && t.hub != nil {
-		t.broadcastMedia(map[string]string{fieldType: "navigation"})
+		if committed {
+			t.broadcastMedia(map[string]string{fieldType: "navigation"})
+			return
+		}
+		for _, v := range t.hub.Viewers() {
+			if err := v.window.PageNotice(t.id, slog.Default()); err != nil {
+				slog.Debug("Cannot send the browser page notice.", fieldTabID, t.id)
+			}
+		}
 	}
 }
 

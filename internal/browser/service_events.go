@@ -16,6 +16,7 @@ import (
 const targetAttached = "Target.attachedToTarget"
 
 type pageEvent struct {
+	LoaderID                                                                    string
 	SessionID, RequestID, FrameID, Type, Message, DefaultPrompt, ErrorText, URL string
 	Mode, ResourceType, RedirectedRequestID                                     string
 	BackendNodeID                                                               int64
@@ -30,10 +31,6 @@ type pageEvent struct {
 		URL             string
 		RemoteIPAddress string
 		Status          int
-	}
-	Args []struct {
-		Value       json.RawMessage
-		Description string
 	}
 }
 
@@ -119,7 +116,7 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 	for _, domain := range []struct {
 		method string
 		params any
-	}{{"Page.enable", nil}, {"Network.enable", networkMetadataOnly}, {"Runtime.enable", nil}} {
+	}{{"Page.enable", nil}, {"Network.enable", networkMetadataOnly}, {"Runtime.enable", nil}, {"Log.enable", nil}} {
 		if err := t.driver.Call(ctx, sid, 0, domain.method, domain.params, nil); err != nil {
 			return err
 		}
@@ -134,6 +131,8 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 
 func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) error {
 	switch e.Method {
+	case "Runtime.exceptionThrown", "Log.entryAdded", "Runtime.consoleAPICalled":
+		return t.consoleEvent(e)
 	case "Page.windowOpen", "Page.frameRequestedNavigation":
 		t.handleWindowRequest(e)
 		return nil
@@ -164,7 +163,6 @@ func (t *liveTab) handle(ctx context.Context, cfg *ServiceConfig, e CDPEvent) er
 		cdpTargetDetachedFromTarget,
 		cdpPageFrameNavigated,
 		cdpPageNavigatedWithinDocument,
-		"Runtime.consoleAPICalled",
 		cdpNetworkRequestWillBeSent,
 		cdpNetworkResponseReceived,
 		cdpNetworkLoadingFailed,
@@ -217,21 +215,6 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg *ServiceConfig, e CDP
 			t.mu.Unlock()
 		}
 		return t.guard(ctx, p.SessionID, p.TargetInfo.Type)
-	case "Runtime.consoleAPICalled":
-		if p.Type == eventError {
-			t.observe("console_error", "", 0)
-		}
-		parts := make([]string, 0, len(p.Args))
-		for _, arg := range p.Args {
-			text := arg.Description
-			if len(arg.Value) > 0 {
-				if err := json.Unmarshal(arg.Value, &text); err != nil {
-					text = string(arg.Value)
-				}
-			}
-			parts = append(parts, text)
-		}
-		return t.logs.Append(LogEntry{Kind: logConsole, Level: p.Type, Text: strings.Join(parts, " ")})
 	}
 	t.observePageEvent(e, p)
 	return t.updatePageEvent(e, p)
@@ -265,6 +248,9 @@ func (t *liveTab) observePageEvent(e CDPEvent, p pageEvent) {
 	switch e.Method {
 	case cdpPageFrameNavigated:
 		if sid == "" && p.Frame.ParentID == "" {
+			if t.logs != nil {
+				t.logs.newDocument()
+			}
 			t.observe("url_match", p.Frame.URL, 0)
 		}
 	case cdpPageNavigatedWithinDocument:
@@ -274,40 +260,6 @@ func (t *liveTab) observePageEvent(e CDPEvent, p pageEvent) {
 	case cdpNetworkResponseReceived:
 		if p.Response.Status >= 400 {
 			t.observe("http_error", "", p.Response.Status)
-		}
-	}
-}
-
-func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
-	if e.SessionID != "" {
-		return
-	}
-	switch e.Method {
-	case cdpPageFrameNavigated:
-		if p.Frame.ParentID == "" {
-			t.pageContext = 0
-			t.iconVersion++
-			t.info.FaviconURL = ""
-			t.nav.trackVisit(!strings.HasPrefix(p.Frame.URL, chromeErrorPrefix))
-			if t.nav.pendingVisit {
-				t.info.URL = t.values.Scrub(p.Frame.URL)
-				t.info.LoadError = nil
-				t.nav.retryURL = ""
-				t.info.Title = ""
-			}
-			t.queueMetadata()
-			t.media.mainFrameID = p.Frame.ID
-			t.media.capturedLoaderID = ""
-			t.info.PendingFileChoosers = []FileChooser{}
-			t.info.PendingDialog = nil
-		}
-	case cdpPageNavigatedWithinDocument:
-		if p.FrameID != "" && p.FrameID == t.media.mainFrameID {
-			t.info.URL = t.values.Scrub(p.URL)
-			t.nav.trackVisit(true)
-			t.info.LoadError = nil
-			t.nav.retryURL = ""
-			t.queueMetadata()
 		}
 	}
 }
@@ -349,6 +301,10 @@ func (t *liveTab) startRequestLocked(sid, key string, p pageEvent) {
 	if p.Type == resourceDocument && p.FrameID != "" {
 		entry.documentFrame = p.FrameID
 		if sid == "" && p.FrameID == t.media.mainFrameID {
+			t.nav.loader = p.LoaderID
+			if n := t.nav.attempt; n != nil && n.revision == t.info.NavigationID && !n.committed {
+				n.loader = p.LoaderID
+			}
 			t.nav.documentRequest = key
 		}
 	}
@@ -405,7 +361,10 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 			entry.documentFrame = p.FrameID
 		}
 		t.requests[key] = entry
-		if sid == "" && p.Type == resourceDocument {
+		if sid == "" && p.Type == resourceDocument && key == t.nav.documentRequest {
+			if entry.Status == 204 {
+				t.settleLocked(p.LoaderID, true)
+			}
 			t.status = entry.Status
 		}
 	case cdpNetworkLoadingFailed, "Network.loadingFinished":

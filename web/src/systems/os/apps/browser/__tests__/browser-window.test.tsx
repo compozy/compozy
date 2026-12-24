@@ -10,7 +10,7 @@ import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { themePreferenceStore } from "@/systems/theme";
 import { workspaceKeys, windowDataScope } from "@/systems/workspace";
-import { toast, Topbar, TopbarSlotProvider } from "@compozy/ui";
+import { toast, Topbar, TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -201,6 +201,10 @@ function cacheSession(client: QueryClient, id: string, workspaceId = scope.works
   });
 }
 
+function WindowToolbar() {
+  return useTopbarSlotValue()?.toolbar ?? null;
+}
+
 function mount(
   pathname: string,
   client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
@@ -219,7 +223,10 @@ function mount(
   });
   render(
     <QueryClientProvider client={client}>
-      <BrowserWindow windowId="browser" />
+      <TopbarSlotProvider>
+        <WindowToolbar />
+        <BrowserWindow windowId="browser" />
+      </TopbarSlotProvider>
     </QueryClientProvider>
   );
   return harness.app.mock.calls.at(-1)![0];

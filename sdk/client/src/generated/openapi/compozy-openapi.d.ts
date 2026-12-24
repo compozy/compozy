@@ -10843,6 +10843,8 @@ export interface components {
       epoch: number;
       error_code?: string;
       human_action_required?: boolean;
+      /** @enum {string} */
+      leave?: "continued" | "repeat_action";
       ok: boolean;
       /** @enum {string} */
       outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
@@ -10850,6 +10852,7 @@ export interface components {
       tab_id: string;
       title: string;
       url: string;
+      warning?: string;
     };
     Action: {
       app?: string;
@@ -12227,6 +12230,7 @@ export interface components {
       cause?: string;
       clear_result?: components["schemas"]["BrowserClearedProfile"] | null;
       code: string;
+      cover?: components["schemas"]["TargetCover"] | null;
       effect_may_have_committed?: boolean | null;
       held_by?: string;
       limit?: number;
@@ -16088,15 +16092,19 @@ export interface components {
       run_agents: boolean;
     };
     LogEntry: {
+      column?: number;
       /** Format: int64 */
       duration_ms?: number;
       error_text?: string;
       failed?: boolean;
       kind: string;
       level?: string;
+      line?: number;
       method?: string;
       /** Format: uint64 */
       seq: number;
+      source?: string;
+      stack?: string;
       status?: number;
       text?: string;
       /** Format: date-time */
@@ -24625,6 +24633,29 @@ export interface components {
           /** @enum {string} */
           on_eval_error?: "fail" | "exit";
         };
+    StreamStats: {
+      backlogged: boolean;
+      /** Format: int64 */
+      capture_p95_ms: number;
+      /** Format: double */
+      density: number;
+      /** Format: double */
+      fps: number;
+      /** Format: uint64 */
+      frames_dropped: number;
+      /** Format: uint64 */
+      frames_sent: number;
+      height: number;
+      /** Format: int64 */
+      input_p95_ms: number;
+      max_fps: number;
+      /** Format: uint64 */
+      screenshots: number;
+      /** Format: int64 */
+      send_p95_ms: number;
+      viewers: number;
+      width: number;
+    };
     StuckLoopExecutionPayload: {
       /** Format: int64 */
       age_ms: number;
@@ -24913,6 +24944,7 @@ export interface components {
       scale?: number;
       /** @enum {string} */
       state?: "ready" | "attaching" | "switching" | "closing" | "dormant" | "closed";
+      stream?: components["schemas"]["StreamStats"] | null;
       tab_id: string;
       title: string;
       url: string;
@@ -24928,6 +24960,11 @@ export interface components {
       can_close: boolean;
       can_drive: boolean;
       driving: boolean;
+    };
+    TargetCover: {
+      name: string;
+      ref?: string;
+      role: string;
     };
     TerminalActivityPayload: {
       command?: string;
@@ -66028,7 +66065,7 @@ export interface operations {
           "application/json": components["schemas"]["BrowserError"];
         };
       };
-      /** @description Conflict. A stale prompt returns browser_stale_ref. */
+      /** @description Conflict. A stale prompt returns browser_stale_ref. Operator input can cause browser_operator_typing. */
       409: {
         headers: {
           [name: string]: unknown;

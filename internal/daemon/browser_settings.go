@@ -54,6 +54,7 @@ func (s *browserSettings) liveConfig() browser.LiveConfig {
 func (s *browserSettings) launchConfig() headless.LaunchConfig {
 	snapshot := s.active.Load()
 	return headless.LaunchConfig{
+		RenderDensity:       snapshot.config.RenderDensity,
 		Installer:           snapshot.installer,
 		MaxBrowserProcesses: snapshot.config.MaxBrowserProcesses,
 		IdleBrowserTimeout:  snapshot.config.IdleBrowserTimeout,

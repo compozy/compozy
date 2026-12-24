@@ -134,7 +134,8 @@ var browserSpecs = []struct {
 		toolspkg.ToolIDBrowserAct,
 		toolspkg.RiskOpenWorld,
 		"Browser Act",
-		"Act on a tab. For a stale reference, get a new snapshot. " +
+		"Act on a tab. For a stale reference, inspect cover or get a new snapshot. " +
+			"Use warning to correct an unknown key name. " +
 			"If human_action_required is true, ask the operator to resolve the popup or dialog. " +
 			"On error, read phase and retryable in error.details. " +
 			"If retryable is false or effect_may_have_committed is true, do not repeat the action. " +
@@ -148,10 +149,11 @@ var browserSpecs = []struct {
 			`"key":{"type":"string"},"modifiers":{"type":"array","items":{"type":"string"}},` +
 			`"delta_x":{"type":"number"},"delta_y":{"type":"number"},"viewport":{"type":"object"},` +
 			`"zoom":{"type":"number","minimum":0.25,"maximum":5},"color_scheme":{"type":"string"},` +
-			`"dialog":{"type":"object","properties":{"dialog_id":{"type":"string"},"document_gen":{"type":"integer"},` +
+			`"dialog":{"type":"object","additionalProperties":false,"properties":{"dialog_id":{"type":"string"},"document_gen":{"type":"integer"},` +
 			`"accept":{"type":"boolean"},"prompt_text":{"type":"string"}}},"timeout_ms":{"type":"integer"}},` +
 			`"additionalProperties":false,"required":["tab_id","action"]}`,
 		`{"type":"object","properties":{"tab_id":{},"action":{},"ok":{},"dialog_pending":{},` +
+			`"warning":{"type":"string"},"leave":{"type":"string","enum":["continued","repeat_action"]},` +
 			`"outcome":{"type":"string"},"error_code":{"type":"string"},"human_action_required":{"type":"boolean"},` +
 			`"journal_warning":{"type":"object","properties":{"code":{},"message":{},"retryable":{"type":"boolean"}}},` +
 			`"url":{},"title":{},"epoch":{}}}`,
@@ -173,11 +175,13 @@ var browserSpecs = []struct {
 		toolspkg.ToolIDBrowserLogs,
 		toolspkg.RiskRead,
 		"Browser Logs",
-		"Read console and network events. If has_more is true, pass next_after_seq as after_seq.",
+		"Read console errors, exceptions, rejected promises and network events. If has_more is true, pass next_after_seq as after_seq.",
 		`{"type":"object","properties":{"tab_id":{"type":"string"},"kind":{"type":"string"},` +
 			`"level":{"type":"string"},"failed_only":{"type":"boolean"},"after_seq":{"type":"integer"},` +
 			`"limit":{"type":"integer"}},"additionalProperties":false,"required":["tab_id"]}`,
-		`{"type":"object","properties":{"tab_id":{},"entries":{},"has_more":{"type":"boolean"},"next_after_seq":{},"dropped_before_seq":{}}}`,
+		`{"type":"object","properties":{"tab_id":{},"entries":{"type":"array","items":{"type":"object",` +
+			`"properties":{"source":{},"line":{},"column":{},"stack":{},"kind":{},"level":{},"text":{},"url":{}}}},` +
+			`"has_more":{"type":"boolean"},"next_after_seq":{},"dropped_before_seq":{}}}`,
 	},
 	{
 		toolspkg.ToolIDBrowserEvaluate,

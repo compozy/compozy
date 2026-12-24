@@ -841,6 +841,13 @@
           "human_action_required": {
             "type": "boolean"
           },
+          "leave": {
+            "enum": [
+              "continued",
+              "repeat_action"
+            ],
+            "type": "string"
+          },
           "ok": {
             "type": "boolean"
           },
@@ -863,6 +870,9 @@
             "type": "string"
           },
           "url": {
+            "type": "string"
+          },
+          "warning": {
             "type": "string"
           }
         },
@@ -6048,6 +6058,19 @@
           },
           "code": {
             "type": "string"
+          },
+          "cover": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TargetCover"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "effect_may_have_committed": {
             "nullable": true,
@@ -12062,7 +12085,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "password": {
+            "type": "string"
+          },
           "prompt_text": {
+            "type": "string"
+          },
+          "username": {
             "type": "string"
           }
         },
@@ -19900,6 +19929,9 @@
       },
       "LogEntry": {
         "properties": {
+          "column": {
+            "type": "integer"
+          },
           "duration_ms": {
             "format": "int64",
             "type": "integer"
@@ -19916,6 +19948,9 @@
           "level": {
             "type": "string"
           },
+          "line": {
+            "type": "integer"
+          },
           "method": {
             "type": "string"
           },
@@ -19923,6 +19958,12 @@
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
+          },
+          "source": {
+            "type": "string"
+          },
+          "stack": {
+            "type": "string"
           },
           "status": {
             "type": "integer"
@@ -50447,6 +50488,76 @@
           }
         ]
       },
+      "StreamStats": {
+        "properties": {
+          "backlogged": {
+            "type": "boolean"
+          },
+          "capture_p95_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "density": {
+            "format": "double",
+            "type": "number"
+          },
+          "fps": {
+            "format": "double",
+            "type": "number"
+          },
+          "frames_dropped": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "frames_sent": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "input_p95_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "max_fps": {
+            "type": "integer"
+          },
+          "screenshots": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "send_p95_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "viewers": {
+            "type": "integer"
+          },
+          "width": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "backlogged",
+          "capture_p95_ms",
+          "density",
+          "fps",
+          "frames_dropped",
+          "frames_sent",
+          "height",
+          "input_p95_ms",
+          "max_fps",
+          "screenshots",
+          "send_p95_ms",
+          "viewers",
+          "width"
+        ],
+        "type": "object"
+      },
       "StuckLoopExecutionPayload": {
         "properties": {
           "age_ms": {
@@ -51462,6 +51573,19 @@
             ],
             "type": "string"
           },
+          "stream": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StreamStats"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "tab_id": {
             "type": "string"
           },
@@ -51539,6 +51663,24 @@
           "can_close",
           "can_drive",
           "driving"
+        ],
+        "type": "object"
+      },
+      "TargetCover": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "role"
         ],
         "type": "object"
       },
@@ -115230,7 +115372,7 @@
                 }
               }
             },
-            "description": "Conflict. A stale prompt returns browser_stale_ref."
+            "description": "Conflict. A stale prompt returns browser_stale_ref. Operator input can cause browser_operator_typing."
           },
           "413": {
             "content": {

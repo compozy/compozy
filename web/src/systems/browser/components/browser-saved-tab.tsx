@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocale } from "@compozy/i18n/react";
-import * as m from "@compozy/i18n/messages/browser";
-import { Progress, useTopbarSlot } from "@compozy/ui";
+import { useTopbarSlot } from "@compozy/ui";
 
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { BrowserApiError, isMissingTab } from "../adapters/browser-http";
+import { useBrowserLoadStage } from "../hooks/use-browser-load-stage";
 import type { BrowserWindowOptions } from "../hooks/use-browser-window";
 import { useLiveTab, useSavedTab } from "../hooks/use-browser-window-tab";
 import { browserLocation } from "../lib/browser-address";
 import { tabLimitText } from "../lib/browser-page-status";
 import type { BrowserTab } from "../types";
 import { BrowserChromeBar } from "./browser-chrome-bar";
+import { BrowserLoadProgress } from "./browser-load-progress";
 import { BrowserMissingTab } from "./browser-missing-tab";
 import { BrowserTabWindow } from "./browser-tab-window";
 import { BrowserViewportState } from "./browser-viewport-state";
@@ -122,6 +123,7 @@ function SleepingTab({
     if (before === 0 || error) onWake();
   }, [attention, error, pending, onWake]);
   useTopbarSlot({ toolbar: <InactivePageBar tab={tab} /> });
+  const stage = useBrowserLoadStage(!error && (shown || pending), 0);
 
   if (error) {
     const limit = error instanceof BrowserApiError ? error.limit : undefined;
@@ -139,11 +141,7 @@ function SleepingTab({
     return <BrowserViewportState state="dormant" onBrowser={app.onOpenStart} />;
   return (
     <>
-      <Progress
-        aria-label={m.browser_loading_page({}, { locale })}
-        value={null}
-        className="relative z-10 -mb-0.5 shrink-0 [&_[data-slot=progress-track]]:h-0.5 [&_[data-slot=progress-indicator]]:w-full motion-safe:animate-pulse"
-      />
+      <BrowserLoadProgress stage={stage} />
       <BrowserViewportState state="waking" />
     </>
   );

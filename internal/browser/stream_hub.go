@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -11,6 +12,7 @@ import (
 type ViewerWindow interface {
 	Offer(jpeg []byte, motion bool, now time.Time) error
 	Control(data []byte) error
+	PageNotice(tabID string, logger *slog.Logger) error
 	DiscardFrames()
 	Pause(paused bool)
 	Ack(now time.Time)
@@ -21,6 +23,7 @@ type ViewerWindow interface {
 type StreamHub struct {
 	incarnation                   uint64
 	cast                          tabCast
+	still                         streamStill
 	mu                            sync.Mutex
 	controlMu                     sync.Mutex
 	tickets                       *AttachTickets
@@ -31,6 +34,7 @@ type StreamHub struct {
 }
 
 type Viewer struct {
+	stream   *Stream
 	hub      *StreamHub
 	actor    Actor
 	mode     string
@@ -309,7 +313,7 @@ func (h *StreamHub) sendControl(attaching *Viewer) error {
 		ControlState: state,
 		Features: []string{
 			"display", "frame_meta", "on_screen", inputPassive, eventContextMenu, "opener_tab_id", eventKeyReport,
-			"resize_keys",
+			"resize_keys", "client_features",
 		},
 	}
 	var first error

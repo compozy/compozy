@@ -11,6 +11,35 @@ import (
 
 func TestValidateActRequest(t *testing.T) {
 	t.Parallel()
+	t.Run("Should send complete key pairs and warn about unknown names", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name, code string
+			virtual    int
+		}{
+			{"Tab", "Tab", 9}, {"Escape", "Escape", 27}, {"ArrowDown", "ArrowDown", 40}, {"Backspace", "Backspace", 8}, {"Delete", "Delete", 46}, {"F5", "F5", 116}, {"F13", "F13", 124}, {"Shift", "ShiftLeft", 16}, {"a", "KeyA", 65}, {"Esc", "", 0},
+		} {
+			var events []string
+			requireOK(t, pressKey(ActRequest{Key: tc.name}, 0, func(method string, raw any) error {
+				p := raw.(map[string]any)
+				if method != cdpDispatchKeyEvent || p[fieldKey] != tc.name {
+					t.Fatal(p)
+				}
+				if tc.virtual > 0 && (p["windowsVirtualKeyCode"] != tc.virtual || p["code"] != tc.code) {
+					t.Fatal(p)
+				}
+				events = append(events, p[fieldType].(string))
+				return nil
+			}))
+			if len(events) != 2 || events[0] != cdpKeyDown || events[1] != cdpKeyUp ||
+				(streamInput{Key: tc.name}).virtualKey() != tc.virtual {
+				t.Fatal(tc.name, events)
+			}
+			if warning := keyWarning(tc.name); (tc.name == "Esc") != strings.Contains(warning, "Escape") {
+				t.Fatal(tc.name, warning)
+			}
+		}
+	})
 	t.Run("Should accept only the fields for the selected action", func(t *testing.T) {
 		t.Parallel()
 		zero, one, minZoom, maxZoom, over := 0.0, 1.0, 0.25, 5.0, 5.01
@@ -86,6 +115,32 @@ func TestValidateActRequest(t *testing.T) {
 
 func TestEvaluate(t *testing.T) {
 	t.Parallel()
+	t.Run("Should return the redacted script error and its position within one KiB", func(t *testing.T) {
+		t.Parallel()
+		values := new(RedactedValues)
+		values.Register("private")
+		driver := mockPage{call: func(_ context.Context, _ string, _ uint64, _ string, _, result any) error {
+			raw := `{"exceptionDetails":{"lineNumber":0,"columnNumber":29,"exception":{"description":"TypeError: private ` + strings.Repeat(
+				"x",
+				5120,
+			) + `"}}}`
+			return json.Unmarshal([]byte(raw), result)
+		}}
+		_, err := Evaluate(
+			t.Context(),
+			driver,
+			1,
+			EvaluateRequest{Expression: "document.missing.click()"},
+			false,
+			values,
+		)
+		requireCode(t, err, ErrorCodeInvalidRequest)
+		e := err.(*Error)
+		if len(e.Message) > 1024 || !strings.HasPrefix(e.Message, "TypeError: [redacted]") ||
+			!strings.HasSuffix(e.Message, "at line 1, column 30") {
+			t.Fatal(e)
+		}
+	})
 	t.Run("Should apply both byte limits and deny tainted evaluation before dispatch", func(t *testing.T) {
 		t.Parallel()
 		req := EvaluateRequest{Expression: strings.Repeat("a", 65536)}
