@@ -1029,7 +1029,11 @@ describe("trust of a certificate", () => {
         ...identity,
         type: "certificate_trust_req",
         request_id: "decision",
-        ...{ challenge_id, origin, error_code, fingerprint, ...change },
+        challenge_id,
+        origin,
+        error_code,
+        fingerprint,
+        ...change,
       });
       return f.next();
     }
