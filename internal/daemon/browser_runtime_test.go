@@ -406,6 +406,7 @@ func TestBrowserDesktopTransport(t *testing.T) {
 			for i, tab := range []string{"a", "b", "c", "d", "e"} {
 				if err := r.Register(
 					desktoprelay.TabBinding{TabID: tab, Partition: "jar", ProductWCID: 1, DriverGen: 1},
+					false,
 				); err != nil {
 					t.Fatal(err)
 				}
