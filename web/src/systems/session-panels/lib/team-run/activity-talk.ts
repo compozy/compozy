@@ -1,6 +1,7 @@
 /** Messages and pairs of the Activity tab in the shape of the talk charts. */
 import { connectsTalkPair, talkPairs, type TalkMessage, type TalkPair } from "@compozy/ui";
 
+import type { HeldEntries } from "./activity-entries";
 import type { ActivityMoment } from "./activity-moment";
 import { isOperator } from "./activity-people";
 import type { TeamMessage } from "./conversation-types";
@@ -31,14 +32,33 @@ export interface PairSnapshot {
   pairs: readonly TeamPair[];
   /** Cursor of the first page. */
   next: string;
-  /** Number of the newest message in the counts. */
+  /** Number of the newest message that the frame had. The counts can have more messages than the frame. */
   last: number;
+  /** Start and end of the frame. */
+  from: number;
+  to: number;
 }
 
 export function pairSnapshot({ pairs, pairsNext, timeline }: TeamActivity): PairSnapshot | null {
   if (pairsNext === undefined) return null;
   const last = timeline.marks.reduce((newest, mark) => Math.max(newest, mark.number), 0);
-  return { pairs, next: pairsNext, last };
+  return { pairs, next: pairsNext, last, from: timeline.from, to: timeline.to };
+}
+
+/** A message before the frame is in the counts, also when the frame has no message. */
+function isAfter({ last, from }: PairSnapshot, mark: TeamMark): boolean {
+  return mark.number > last && mark.at > from;
+}
+
+/**
+ * The tab adds the later messages to the counts, so it must hold all of them. When the limit removes
+ * entries after the end of the frame, the counts start again.
+ */
+export function keptSnapshot(
+  snapshot: PairSnapshot | null,
+  { from }: HeldEntries
+): PairSnapshot | null {
+  return snapshot && from <= snapshot.to ? snapshot : null;
 }
 
 /**
@@ -52,9 +72,10 @@ export function pairsSince(
   complete: boolean
 ): readonly TeamPair[] {
   const newer = new Map(
-    talkPairs(memberTalk(talkMessages(marks.filter(mark => mark.number > snapshot.last)))).map(
-      pair => [keyOf(pair), pair]
-    )
+    talkPairs(memberTalk(talkMessages(marks.filter(mark => isAfter(snapshot, mark))))).map(pair => [
+      keyOf(pair),
+      pair,
+    ])
   );
   const known = joinPairs(snapshot.pairs, pages).map(pair => {
     const added = newer.get(keyOf(pair));

@@ -12,7 +12,7 @@ import {
   shownFrom,
   type HeldEntries,
 } from "../lib/team-run/activity-entries";
-import { pairSnapshot, type PairSnapshot } from "../lib/team-run/activity-talk";
+import { keptSnapshot, pairSnapshot, type PairSnapshot } from "../lib/team-run/activity-talk";
 import type { LaneTrace, LaneTraces } from "../lib/team-run/activity-trace";
 import type { TeamActivityPage } from "../lib/team-run/activity-types";
 import type { TeamActivity, TeamActivityView, TeamFocus } from "../lib/team-run/types";
@@ -115,20 +115,22 @@ function beginWaiting(context: TeamActivityContext): TeamActivityContext {
   };
 }
 
+function hold(context: TeamActivityContext, held: HeldEntries): TeamActivityContext {
+  return beginWaiting({ ...context, held, morePairs: keptSnapshot(context.morePairs, held) });
+}
+
 /** One open Activity tab: its entries, its one clock and what is selected. */
 export const teamActivityLogic = createStoreLogic({
   context: start,
   on: {
-    frameArrived: (context, { activity }: { activity: TeamActivity }) => {
-      const held = holdFrame(context.held, activity);
-      return beginWaiting({ ...context, held });
-    },
+    frameArrived: (context, { activity }: { activity: TeamActivity }) =>
+      hold(context, holdFrame(context.held, activity)),
     pageArrived: (
       context,
       event: { page: TeamActivityPage; cursor: string; next: string | undefined }
     ) => {
       const held = holdPage(context.held, event.page, event.cursor, event.next);
-      return held === context.held ? undefined : beginWaiting({ ...context, held });
+      return held === context.held ? undefined : hold(context, held);
     },
     /** A page failed. The replay then begins at the oldest held entry. */
     pageFailed: context =>
