@@ -1252,6 +1252,15 @@ test.describe("swarm panel journey", () => {
       await expect(member.getByRole("alert")).toHaveCount(0);
     };
 
+    /** The draft must start with the name, because a message without a name goes to the lead. */
+    const writeToMember = async () => {
+      await member.getByRole("button", { name: "Message", exact: true }).click();
+      await expect(member).toHaveCount(0);
+      const field = slot.getByTestId("team-composer").getByRole("textbox");
+      await expect(field).toHaveValue(`@${name} `, { timeout: 60_000 });
+      await expect(field).toBeFocused();
+    };
+
     await test.step("Timeline in Team shows the lanes before Activity opens", async () => {
       await panelTab(slot, "Team").click();
       const team = slot.getByTestId("team-members");
@@ -1276,6 +1285,8 @@ test.describe("swarm panel journey", () => {
       await expect(member).toHaveCount(0);
       await expect(timeline).toBeVisible();
       await expect(opener).toBeFocused();
+      await opener.click();
+      await writeToMember();
     });
 
     await test.step("from Activity", async () => {
@@ -1297,6 +1308,8 @@ test.describe("swarm panel journey", () => {
       await expect(member).toHaveCount(0);
       await expect(turn).toBeVisible();
       await expect(opener).toBeFocused();
+      await opener.click();
+      await writeToMember();
     });
   });
 
