@@ -207,7 +207,8 @@ func changedCertificate() error {
 func (c *certificateChallenge) currentLocked(t *liveTab, id string) bool {
 	return c != nil && t.nav.certificates.challenge == c && c.life == t.info.Life && c.navigation == t.info.NavigationID &&
 		c.url == t.nav.retryURL && c.details.ChallengeID == id && id != "" && c.details.Trustable &&
-		t.info.LoadError != nil && t.info.LoadError.Certificate == &c.details &&
+		t.info.LoadError != nil &&
+		t.info.LoadError.Certificate == &c.details &&
 		t.info.LoadError.Code == c.key.ErrorCode &&
 		!t.info.VaultTainted &&
 		c.key == t.certificateKey(c.key.Origin, c.details.Fingerprint, c.key.ErrorCode)
