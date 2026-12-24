@@ -1650,6 +1650,7 @@ func TestAttentionNotificationMCPAuthGrantRejection(t *testing.T) {
 // operatorNoticeSessions reads the queued notices from the real outbox, as the session manager does.
 type operatorNoticeSessions struct {
 	core.SessionManager
+	core.SessionPageManager
 	outbox *globaldb.GlobalDB
 }
 
@@ -1666,7 +1667,13 @@ func TestAttentionNotificationOperatorNotices(t *testing.T) {
 	t.Run("Should send the subject of a notice and omit it for a notice without one", func(t *testing.T) {
 		t.Parallel()
 		f, db := newBellNotificationFixture(t, &bellMigrationSource{})
-		f.Handlers.Sessions = operatorNoticeSessions{SessionManager: f.Handlers.Sessions, outbox: db}
+		pages, ok := f.Handlers.Sessions.(core.SessionPageManager)
+		if !ok {
+			t.Fatal("The session stub has no pages.")
+		}
+		f.Handlers.Sessions = operatorNoticeSessions{
+			SessionManager: f.Handlers.Sessions, SessionPageManager: pages, outbox: db,
+		}
 		at := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 		for _, notice := range []notifications.OperatorNotice{
 			{NotificationID: "notice-plain", Title: "Needs help", At: at},
