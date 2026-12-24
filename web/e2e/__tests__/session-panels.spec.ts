@@ -1518,8 +1518,10 @@ test.describe("swarm panel journey", () => {
       await expect(slot.getByTestId("team-turn")).toBeVisible();
     });
 
-    await test.step("a message of the next lane", async () => {
-      await page.keyboard.press("ArrowDown");
+    // The keys find a message in the upper one of its two lanes, and each message here has the lead.
+    await test.step("the next lane, then a message of the lead", async () => {
+      await pressUntilFocused(page, "ArrowDown", '[data-stop^="span:"][aria-label^="fields,"]');
+      await page.keyboard.press("ArrowUp");
       await page.keyboard.press("End");
       await pressUntilFocused(page, "ArrowLeft", '[data-stop^="edge:"]');
       await page.keyboard.press("Enter");
