@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -6424,7 +6425,12 @@ func TestMonitorIdleReleaseIntegration(t *testing.T) {
 			addIdleReleaseNativeTurn(t, d, readPrompt, "compozy__terminal_read", map[string]any{
 				"terminal_id": terminals[0].ID, "view": "tail",
 			})
+			started := len(idleReleaseLifecycle(t, d, target.ID))
 			runIdleReleaseTurn(t, manager, target.ID, readPrompt)
+			// Each mock process numbers its sessions from one, so an equal ID alone does not prove a reload.
+			if got := idleReleaseLifecycle(t, d, target.ID)[started:]; !slices.Equal(got, []string{"session_load"}) {
+				t.Fatalf("ACP lifecycle after release = %q, want one session_load", got)
+			}
 			resumed, err := manager.Status(t.Context(), target.ID)
 			if err != nil || resumed.ACPSessionID != before.ACPSessionID {
 				t.Fatalf("ACP reload = %+v, %v; want ACP session %q", resumed, err, before.ACPSessionID)
@@ -6480,6 +6486,22 @@ func addIdleReleaseNativeTurn(t *testing.T, d *Daemon, prompt, toolID string, in
 		},
 	})
 	writeSessionOriginFixture(t, path, fixture)
+}
+
+// idleReleaseLifecycle returns the ACP session requests that the mock agent recorded for one session.
+func idleReleaseLifecycle(t *testing.T, d *Daemon, sessionID string) []string {
+	t.Helper()
+	records, err := acpmock.ReadDiagnostics(filepath.Join(d.homePaths.LogsDir, "acpmock", "subagent-test.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []string
+	for _, record := range acpmock.DiagnosticsForCompozySession(records, sessionID) {
+		if record.LifecycleEvent != "" {
+			events = append(events, record.LifecycleEvent)
+		}
+	}
+	return events
 }
 
 // runIdleReleaseTurn completes one turn and fails on a turn error or a tool error.
