@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "@/lib/api-client";
 import { browserKeys } from "../../lib/query-keys";
+import { browserTabFixture } from "../../mocks/browser-wire-fixtures";
 import { browserApi } from "../browser-api";
 import { BrowserApiError, browserStreamUrl } from "../browser-http";
 
@@ -135,6 +136,16 @@ describe("browserApi", () => {
       status: 404,
       reason: "idle",
     });
+  });
+  it.each([
+    { result: "the page asks before it closes", closed: false, life: 3, open: true },
+    { result: "the tab reopened in another life", closed: false, life: 4, open: false },
+    { result: "the tab closed", closed: true, life: 3, open: false },
+  ])("reads the answer of a close when $result", async ({ closed, life, open }) => {
+    const tab = browserTabFixture({ life });
+    respond({ tab_id: tab.tab_id, closed, tab });
+    const answer = await browserApi.closeTab(scope, { tab_id: tab.tab_id, life: 3 });
+    expect(answer).toEqual(open ? tab : undefined);
   });
   it("reads the profile preview without sending the clear request", async () => {
     const preview: Awaited<ReturnType<typeof browserApi.previewProfileClear>> = {

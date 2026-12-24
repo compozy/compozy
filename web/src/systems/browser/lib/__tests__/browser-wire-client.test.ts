@@ -425,7 +425,7 @@ describe("BrowserWireClient", () => {
   describe("while its tab closes", () => {
     const tab = browserTabFixture({ tab_id: "tab" });
     async function controlledPage() {
-      const answer = createDeferred<void>();
+      const answer = createDeferred<undefined>();
       const closeTab = vi.spyOn(browserApi, "closeTab").mockReturnValue(answer.promise);
       const { unmount } = await showPage();
       await attach(0);
@@ -451,7 +451,7 @@ describe("BrowserWireClient", () => {
       socket?.receive(onScreenFeatures);
       expect(socket?.messages.slice(before)).toEqual([{ type: "pause" }]);
       expect(connected()).toBe(true);
-      await settle(() => (fails ? answer.reject(new Error("offline")) : answer.resolve()));
+      await settle(() => (fails ? answer.reject(new Error("offline")) : answer.resolve(undefined)));
       expect(connected()).toBe(false);
     });
 
@@ -463,7 +463,7 @@ describe("BrowserWireClient", () => {
       expect(connected()).toBe(true);
       await act(() => vi.advanceTimersByTimeAsync(1));
       expect(connected()).toBe(false);
-      await settle(() => answer.resolve());
+      await settle(() => answer.resolve(undefined));
     });
 
     it("stays connected from the close of its window to the close of the tab", async () => {
@@ -475,7 +475,7 @@ describe("BrowserWireClient", () => {
       await settle(() => windowClose.resolve(true));
       expect(closeTab).toHaveBeenCalledOnce();
       expect(connected()).toBe(true);
-      await settle(() => answer.resolve());
+      await settle(() => answer.resolve(undefined));
       expect(connected()).toBe(false);
     });
 
@@ -484,7 +484,7 @@ describe("BrowserWireClient", () => {
       act(() => commands.closeTabs([browserTabFixture({ tab_id: "other" })]));
       unmount();
       expect(connected()).toBe(false);
-      await settle(() => answer.resolve());
+      await settle(() => answer.resolve(undefined));
     });
   });
   it("keeps a measured pane paused until the first control, even after a visibility change", async () => {

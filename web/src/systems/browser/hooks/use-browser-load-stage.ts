@@ -17,17 +17,54 @@ const steps: readonly Step[] = [
 ];
 const end: readonly Step[] = [{ stage: "hidden", after: 300 }];
 
-/** The stage of a load. A new `attempt` starts the time again during a load. */
-export function useBrowserLoadStage(loading: boolean, attempt: number): BrowserLoadStage {
-  const [load, setLoad] = useState<{
-    loading: boolean;
-    attempt: number;
-    stage: BrowserLoadStage;
-  }>({ loading, attempt, stage: "hidden" });
-  if (load.loading !== loading || load.attempt !== attempt) {
-    const ended = load.loading && !loading && load.stage !== "hidden";
-    setLoad({ loading, attempt, stage: ended ? "done" : "hidden" });
-  }
+interface Load {
+  loading: boolean;
+  /** When the last navigation of this client started. */
+  startedAt: number;
+  /** The navigation that the daemon reports. It changes with each load, whoever starts it. */
+  navigationId: number | undefined;
+}
+
+interface LoadState extends Load {
+  stage: BrowserLoadStage;
+  /** A navigation of this client that the daemon did not report yet. */
+  unreported: boolean;
+  attempt: number;
+}
+
+function nextLoad(last: LoadState, load: Load): LoadState {
+  const started = load.startedAt !== last.startedAt;
+  const reported = load.navigationId !== last.navigationId;
+  // The first report after a start here is the same load, so its time continues.
+  const replaced = started || (reported && !last.unreported);
+  const unreported = started || (last.unreported && !reported);
+  if (load.loading === last.loading && !(load.loading && replaced))
+    return { ...last, ...load, unreported };
+  const ended = last.loading && !load.loading && last.stage !== "hidden";
+  return { ...load, unreported, attempt: last.attempt + 1, stage: ended ? "done" : "hidden" };
+}
+
+/** The stage of a load. Another load during a load starts the time again. */
+export function useBrowserLoadStage(
+  loading: boolean,
+  startedAt = 0,
+  navigationId?: number
+): BrowserLoadStage {
+  const [load, setLoad] = useState<LoadState>({
+    loading,
+    startedAt,
+    navigationId,
+    stage: "hidden",
+    unreported: false,
+    attempt: 0,
+  });
+  if (
+    load.loading !== loading ||
+    load.startedAt !== startedAt ||
+    load.navigationId !== navigationId
+  )
+    setLoad(nextLoad(load, { loading, startedAt, navigationId }));
+  const { attempt } = load;
   useEffect(() => {
     const show = (stage: BrowserLoadStage) =>
       setLoad(current => (current.stage === stage ? current : { ...current, stage }));

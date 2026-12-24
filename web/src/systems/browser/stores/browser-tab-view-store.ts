@@ -60,7 +60,7 @@ export const browserTabViewStore = createStore({
         event.tabs.map(tab => tab.key)
       ),
     }),
-    /** Each tab returns to its place. A view shows the failure of the tabs in `shown`. */
+    /** Each tab stayed open and returns to its place. A view shows the failure of those in `shown`. */
     closeFailed: (
       context,
       event: { keys: readonly string[]; shown: readonly { key: string; life: number }[] }
