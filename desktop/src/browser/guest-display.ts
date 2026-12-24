@@ -80,6 +80,11 @@ export class GuestDisplay {
     else this.report();
   }
 
+  /** Sets the size again in a new debugger session. */
+  async restore() {
+    if (this.#lastMetrics) await this.setMetrics(this.#lastMetrics);
+  }
+
   keepZoom() {
     if (!this.#host.closed() && this.#zoom !== undefined) this.#guest.setZoomFactor(this.#zoom);
   }
