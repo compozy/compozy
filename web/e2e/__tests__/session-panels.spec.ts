@@ -882,11 +882,13 @@ test("a panel of rich visualization blocks draws every kind with its production 
   }
 });
 
-// Invariant: the bundled Swarm panel walks a scripted swarm end to end in the lead's window
-// (E2E-002). The panel opens once on Overview. A member question shows as "needs you" on the
-// toggle, the header and the List row, and the operator answers it in Overview. An operator
-// message wakes the mentioned member. Pause, Resume, Stop turn and Retire run from the panel.
-// A closed panel stays closed when later swarm events arrive.
+// Invariant: the bundled Swarm panel walks scripted swarms end to end in the lead's window, in the
+// team presentation. The panel opens once on Overview. A member question shows as "needs you" on
+// the toggle, the Overview tab and the List row, and the operator answers it in Overview. A message
+// wakes the mentioned member. A member with a provider limit shows its cause. Pause, Resume, Stop
+// turn and Retire run from the panel. A closed panel stays closed when later swarm events arrive.
+// The lead row and Overview read one stored result. A swarm without an outcome shows only the facts
+// that it has. An archived lead comes back from Overview, and only then the swarm can resume.
 // Owner: session window right region + the bundled swarm extension against a real daemon and
 // scripted acpmock agents. Block rendering is owned by the Vitest suites, swarm rules by the Go
 // suites, and the native question path by the clarify suites.
@@ -954,23 +956,23 @@ test.describe("swarm panel journey", () => {
       .getByRole("tab", { name: new RegExp(`^${name}`) });
   }
 
-  function headerMetric(slot: Locator, label: string): Locator {
-    return slot
-      .locator('[data-slot="panel-header-block"] dl > div', { hasText: label })
-      .locator("dd");
+  /** Overview shows its badge only for what waits for the operator. */
+  function overviewBadge(slot: Locator): Locator {
+    return panelTab(slot, "Overview").locator('[data-slot="tabs-trigger-count"]');
   }
 
-  /** A Members group by its heading. Open groups show a static heading, folded groups a button. */
-  function memberGroup(slot: Locator, title: string): Locator {
-    return slot.locator('[data-slot="panel-list-group"]', { hasText: new RegExp(`^${title}`) });
+  /** The panel can open itself while the swarm runs. The operator opens it when it did not. */
+  async function ensureSwarmPanel(lead: Locator): Promise<Locator> {
+    const slot = lead.getByTestId("session-extension-panel-slot");
+    await expect(async () => {
+      if ((await slot.count()) === 0) await togglePanel(lead, swarmPanelId);
+      await expect(slot).toHaveAttribute("data-panel", swarmPanelId, { timeout: 10_000 });
+    }).toPass({ timeout: 60_000 });
+    return slot;
   }
 
-  test("E2E-002: a scripted swarm runs from the Swarm panel: needs-you answer, operator message, pause, stop turn and retire", async ({
-    page,
-    browserArtifacts,
-    runtime,
-  }) => {
-    test.setTimeout(600_000);
+  /** A lead session in its window, on a daemon whose Swarm extension is active. */
+  async function openSwarmLead(page: Page, runtime: BrowserRuntime, windowId: string) {
     const workspace = await resolveWorkspace(runtime);
     const leadId = await createLiveSession(runtime, workspace.id, leadAgent, "Swarm lead");
     await expect
@@ -984,14 +986,130 @@ test.describe("swarm panel journey", () => {
 
     await reloadDaemonServedPage(page, runtime, "/", { readyTestId: "os-desktop" });
     await ensureProjectWorkspace(page, runtime);
-    const lead = await openSessionWindow(
-      page,
-      runtime,
-      workspace.id,
-      leadId,
-      "e2e-swarm-lead",
-      leadAgent
+    const lead = await openSessionWindow(page, runtime, workspace.id, leadId, windowId, leadAgent);
+    return { workspace, leadId, lead };
+  }
+
+  // The lead row and Overview read the same stored result, and the row keeps it after a reload.
+  test("swarm-ui E2E-001: the row of a delivered swarm shows its open items, and a mark in Overview changes it", async ({
+    page,
+    browserArtifacts,
+    runtime,
+  }) => {
+    test.setTimeout(300_000);
+    const windowId = "e2e-swarm-delivered";
+    const { workspace, leadId, lead } = await openSwarmLead(page, runtime, windowId);
+    const leadRow = (surface: Locator) =>
+      surface.getByTestId("session-sidebar").getByTestId(`session-sidebar-thread-${leadId}`);
+
+    await test.step("the row names the outcome and the items left for the operator", async () => {
+      await promptSession(runtime, workspace.id, leadId, "Deliver the billing export");
+      await expect(leadRow(lead)).toContainText("Delivered · 2 left for you", { timeout: 60_000 });
+    });
+
+    const slot = await ensureSwarmPanel(lead);
+    await test.step("Overview shows the result", async () => {
+      const outcome = slot.getByTestId("team-outcome");
+      await expect(outcome).toHaveAttribute("data-outcome", "delivered", { timeout: 60_000 });
+      await expect(outcome).toContainText("The billing export writes one file for each month.");
+      await expect(outcome.getByRole("link", { name: "Open the pull request" })).toHaveAttribute(
+        "href",
+        "https://example.com/compozy/pull/41"
+      );
+      await browserArtifacts.captureScreenshot("swarm-panel-delivered", page);
+    });
+
+    await test.step("a mark and a reload leave one item on the row", async () => {
+      const item = slot.getByRole("checkbox", { name: "Mark as handled: Merge the pull request" });
+      await item.click();
+      await expect(item).toBeChecked({ timeout: 30_000 });
+      await expect(leadRow(lead)).toContainText("Delivered · 1 left for you", { timeout: 60_000 });
+      await page.reload({ waitUntil: "domcontentloaded" });
+      const reloaded = await activateWindow(page, windowId);
+      await expect(leadRow(reloaded)).toContainText("Delivered · 1 left for you", {
+        timeout: 60_000,
+      });
+    });
+  });
+
+  // The old finish sends only a summary, so no outcome and no share of the work can show.
+  test("swarm-ui E2E-002: a swarm that ended without an outcome shows its summary and no percentage", async ({
+    page,
+    browserArtifacts,
+    runtime,
+  }) => {
+    test.setTimeout(300_000);
+    const { workspace, leadId, lead } = await openSwarmLead(page, runtime, "e2e-swarm-old");
+
+    await promptSession(runtime, workspace.id, leadId, "Document the refund webhook");
+    for (const report of ["The changed fields are listed.", "The change notes are written."]) {
+      await expect
+        .poll(() => readPanelTab(runtime, workspace.id, leadId, "messages"), { timeout: 60_000 })
+        .toContain(report);
+    }
+    await promptSession(runtime, workspace.id, leadId, "Close the documentation swarm");
+
+    const slot = await ensureSwarmPanel(lead);
+    const outcome = slot.getByTestId("team-outcome");
+    await expect(outcome).toHaveAttribute("data-outcome", "none", { timeout: 60_000 });
+    await expect(outcome.getByRole("heading", { name: "Finished" })).toBeVisible();
+    await expect(slot.getByTestId("team-summary")).toBeVisible();
+    await expect(slot.getByTestId("team-summary")).toContainText(
+      "The refund webhook guide lists each changed field."
     );
+    await expect(slot.getByTestId("team-result")).toContainText("2 of 2 tasks finished");
+    await expect(slot).not.toContainText("%");
+    await browserArtifacts.captureScreenshot("swarm-panel-old-result", page);
+  });
+
+  // Only the Web can bring the lead back, and the program accepts "Resume" only after that.
+  test("swarm-ui E2E-010: the operator brings an archived lead back from Overview and resumes the swarm", async ({
+    page,
+    browserArtifacts,
+    runtime,
+  }) => {
+    test.setTimeout(300_000);
+    const { workspace, leadId, lead } = await openSwarmLead(page, runtime, "e2e-swarm-archived");
+    await promptSession(runtime, workspace.id, leadId, "Watch the release");
+    const slot = await ensureSwarmPanel(lead);
+    const pause = slot.getByRole("button", { name: "Pause the swarm" });
+    const resume = slot.getByRole("button", { name: "Resume the swarm" });
+    await expect(slot.getByTestId("team-now")).toContainText("watcher", { timeout: 60_000 });
+    await expect(pause).toBeVisible();
+
+    await test.step("the archived lead shows the cause and no Resume", async () => {
+      await runtime.requestJSON(
+        `/api/workspaces/${encodeURIComponent(workspace.id)}/sessions/${encodeURIComponent(leadId)}/archive?stop=true`,
+        { method: "POST" }
+      );
+      await expect(slot.getByTestId("team-sentence")).toHaveText("The lead session is archived.", {
+        timeout: 60_000,
+      });
+      await expect(resume).toHaveCount(0);
+      await expect(pause).toHaveCount(0);
+      await browserArtifacts.captureScreenshot("swarm-panel-archived-lead", page);
+    });
+
+    await test.step("Bring the lead back, then Resume", async () => {
+      await slot
+        .getByTestId("team-needs")
+        .getByRole("button", { name: "Bring the lead back" })
+        .click();
+      await expect(resume).toBeVisible({ timeout: 60_000 });
+      await expect(slot.getByTestId("team-needs")).toHaveCount(0);
+      await resume.click();
+      await expect(pause).toBeVisible({ timeout: 60_000 });
+      await expect(resume).toHaveCount(0);
+    });
+  });
+
+  test("swarm-ui E2E-004: a scripted swarm runs from the Swarm panel: needs-you answer, provider limit, message, pause, stop turn and retire", async ({
+    page,
+    browserArtifacts,
+    runtime,
+  }) => {
+    test.setTimeout(600_000);
+    const { workspace, leadId, lead } = await openSwarmLead(page, runtime, "e2e-swarm-lead");
     const toggle = panelsMenu(lead);
     const slot = lead.getByTestId("session-extension-panel-slot");
     const leadThread = lead
@@ -1003,31 +1121,33 @@ test.describe("swarm panel journey", () => {
       await expect(slot).toHaveAttribute("data-panel", swarmPanelId, { timeout: 60_000 });
       await expect(toggle).toHaveAttribute("aria-pressed", "true");
       await expect(panelTab(slot, "Overview")).toHaveAttribute("aria-selected", "true");
-      await expect(slot.locator('[data-slot="panel-header-block"]')).toContainText(objective);
+      await expect(slot.getByTestId("team-header")).toContainText("API v2");
     });
 
-    const ask = slot.locator('[data-testid^="panel-attention-ask-"]');
-    await test.step("a member question shows as 1 needs you on the toggle, header and List row", async () => {
-      await expect(ask).toHaveCount(1, { timeout: 60_000 });
-      await expect(ask).toContainText("Which API version should api target?");
+    const needs = slot.getByTestId("team-needs");
+    await test.step("a member question shows as 1 needs you on the toggle, Overview and List row", async () => {
+      await expect(needs.locator('[data-testid^="team-need-"]')).toHaveCount(1, {
+        timeout: 60_000,
+      });
+      await expect(needs).toContainText("Which API version should api target?");
       await expect(toggle).toHaveAttribute("data-attention", "true", { timeout: 30_000 });
       const row = await panelRow(lead, swarmPanelId);
       await expect(row).toHaveAccessibleName(`${swarmTitle}, 1, needs you`);
       await page.keyboard.press("Escape");
-      await expect(headerMetric(slot, "Needs you")).toHaveText("1");
+      await expect(overviewBadge(slot)).toHaveText("1");
       await expect(leadThread).toContainText("1 needs you");
       await browserArtifacts.captureScreenshot("swarm-panel-needs-you", page);
     });
 
-    await test.step("answering in Overview clears the count", async () => {
-      const askUI = sessionClarifySelectors(ask);
+    await test.step("answering in Overview empties the list, and api continues", async () => {
+      const askUI = sessionClarifySelectors(needs);
       await askUI.choice(1).click();
       await askUI.submit.click();
-      await expect(ask).toHaveCount(0);
-      await expect(slot.getByText("Nothing needs your input right now.")).toBeVisible({
-        timeout: 60_000,
-      });
-      await expect(headerMetric(slot, "Needs you")).toHaveText("0");
+      await expect(needs).toHaveCount(0, { timeout: 60_000 });
+      await expect(overviewBadge(slot)).toHaveCount(0, { timeout: 30_000 });
+      await expect
+        .poll(() => readPanelTab(runtime, workspace.id, leadId, "messages"), { timeout: 60_000 })
+        .toContain("api continues with the chosen version");
       await expect(toggle).not.toHaveAttribute("data-attention", "true", { timeout: 30_000 });
       const row = await panelRow(lead, swarmPanelId);
       await expect(row).toHaveAccessibleName(swarmTitle);
@@ -1035,58 +1155,58 @@ test.describe("swarm panel journey", () => {
       await expect(leadThread).not.toContainText("needs you");
     });
 
-    await test.step("an operator message wakes api", async () => {
-      await panelTab(slot, "Messages").click();
-      const composer = slot.getByRole("textbox", { name: "Write a message" });
-      await composer.fill("@api use v2");
-      await slot.getByRole("button", { name: "Send", exact: true }).click();
-      const message = slot.locator('[data-slot="panel-feed-item"]', { hasText: "use v2" });
-      await expect(message).toBeVisible({ timeout: 30_000 });
-      await expect(message.getByRole("button", { name: "operator", exact: true })).toBeVisible();
-      await panelTab(slot, "Members").click();
-      await expect(memberGroup(slot, "Working").getByTestId("panel-list-row-api")).toBeVisible({
-        timeout: 60_000,
-      });
+    // The Conversation suite owns the message that the operator sends from the panel.
+    await test.step("a message wakes api", async () => {
+      await promptSession(runtime, workspace.id, leadId, "Ask api to use v2");
+      await expect(slot.getByTestId("team-now")).toContainText("api", { timeout: 60_000 });
       await browserArtifacts.captureScreenshot("swarm-panel-member-woken", page);
     });
 
-    await test.step("Pause, then Resume from the header", async () => {
-      await panelTab(slot, "Overview").click();
-      // The header always lists a Working metric, so the check reads the state word itself.
-      const paused = slot
-        .locator('[data-slot="panel-header-block"]')
-        .getByText("Paused", { exact: true });
-      await slot.getByRole("button", { name: "Pause swarm" }).click();
-      await expect(paused).toBeVisible({ timeout: 30_000 });
-      await slot.getByRole("button", { name: "Resume swarm" }).click();
-      await expect(slot.getByRole("button", { name: "Pause swarm" })).toBeVisible({
-        timeout: 30_000,
-      });
-      await expect(paused).toHaveCount(0);
+    await test.step("a member with a provider limit shows its cause", async () => {
+      await promptSession(runtime, workspace.id, leadId, "Add the docs member");
+      const stopped = slot.getByTestId("team-need-stopped-docs");
+      await expect(stopped).toContainText("docs stopped", { timeout: 60_000 });
+      await expect(stopped).toContainText("The provider limited this account.");
+      await expect(overviewBadge(slot)).toHaveText("1");
+      await browserArtifacts.captureScreenshot("swarm-panel-provider-limit", page);
     });
 
-    await test.step("Members: Stop turn on api, then Retire api", async () => {
-      await panelTab(slot, "Members").click();
-      const row = slot.getByTestId("panel-list-row-api");
-      await row.getByRole("button", { name: "More actions for api" }).click();
+    await test.step("Pause, then Resume from the header", async () => {
+      const header = slot.getByTestId("team-header");
+      await header.getByRole("button", { name: "Pause the swarm" }).click();
+      await expect(header.getByText("Paused", { exact: true })).toBeVisible({ timeout: 30_000 });
+      await header.getByRole("button", { name: "Resume the swarm" }).click();
+      await expect(header.getByRole("button", { name: "Pause the swarm" })).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(header.getByText("Paused", { exact: true })).toHaveCount(0);
+    });
+
+    await test.step("the member view: Stop turn on api, then Retire api", async () => {
+      await slot.getByTestId("team-now").getByRole("button", { name: "api", exact: true }).click();
+      const member = slot.getByTestId("team-member");
+      const more = member.getByRole("button", { name: "More actions for api" });
+      await more.click();
       await page.getByRole("menuitem", { name: "Stop turn" }).click();
       const stop = page.getByRole("dialog", { name: "Stop api's turn?" });
       await stop.getByRole("button", { name: "Stop turn" }).click();
       await expect(stop).toHaveCount(0);
-      await expect(memberGroup(slot, "Standing by").getByTestId("panel-list-row-api")).toBeVisible({
-        timeout: 60_000,
-      });
+      // The program offers "Stop turn" only while a turn runs.
+      await expect(async () => {
+        await more.click();
+        const items = page.getByRole("menuitem");
+        await expect(items.filter({ hasText: "Retire" })).toBeVisible({ timeout: 5_000 });
+        const running = await items.filter({ hasText: "Stop turn" }).count();
+        if (running > 0) await page.keyboard.press("Escape");
+        expect(running).toBe(0);
+      }).toPass({ timeout: 60_000 });
 
-      await row.getByRole("button", { name: "More actions for api" }).click();
       await page.getByRole("menuitem", { name: "Retire" }).click();
       const retire = page.getByRole("dialog", { name: "Retire api?" });
       await retire.getByRole("button", { name: "Retire", exact: true }).click();
       await expect(retire).toHaveCount(0);
-      const previous = memberGroup(slot, "Previous members");
-      await expect(previous).toBeVisible({ timeout: 60_000 });
-      await previous.getByRole("button", { name: /^Previous members/ }).click();
-      await expect(previous.getByTestId("panel-list-row-api")).toBeVisible();
-      await browserArtifacts.captureScreenshot("swarm-panel-previous-members", page);
+      await expect(member).toContainText("This member left the swarm.", { timeout: 60_000 });
+      await browserArtifacts.captureScreenshot("swarm-panel-previous-member", page);
     });
 
     await test.step("a closed panel stays closed when later events arrive", async () => {

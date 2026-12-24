@@ -9,7 +9,9 @@
             "turns": [
                 {
                     "name": "start-swarm",
-                    "match": { "raw_user_text_contains": "Ship the API v2 endpoints" },
+                    "match": {
+                        "raw_user_text_contains": "Ship the API v2 endpoints"
+                    },
                     "steps": [
                         {
                             "kind": "native_tool_call",
@@ -17,7 +19,7 @@
                             "tool_call_id": "lead-start",
                             "raw_input": {
                                 "objective": "Ship the API v2 endpoints",
-                                "request_id": "e2e-002-start"
+                                "request_id": "e2e-004-start"
                             }
                         },
                         {
@@ -26,7 +28,12 @@
                             "tool_call_id": "lead-plan",
                             "raw_input": {
                                 "title": "API v2",
-                                "groups": [{ "name": "backend", "title": "Backend" }]
+                                "groups": [
+                                    {
+                                        "name": "backend",
+                                        "title": "Backend"
+                                    }
+                                ]
                             }
                         },
                         {
@@ -40,15 +47,67 @@
                                 "brief": "Build the v2 endpoints for the billing API.",
                                 "workspace": "shared",
                                 "agent": "swarm-e2e-member",
-                                "request_id": "e2e-002-add-api"
+                                "request_id": "e2e-004-add-api"
                             }
                         },
-                        { "kind": "assistant", "chunks": ["Swarm started with api."] }
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Swarm started with api."]
+                        }
+                    ]
+                },
+                {
+                    "name": "deliver-swarm",
+                    "match": {
+                        "raw_user_text_contains": "Deliver the billing export"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__start",
+                            "tool_call_id": "lead-start-export",
+                            "raw_input": {
+                                "objective": "Deliver the billing export",
+                                "request_id": "e2e-001-start"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__finish",
+                            "tool_call_id": "lead-finish-export",
+                            "raw_input": {
+                                "summary": "The billing export is ready for review.",
+                                "outcome": "delivered",
+                                "result": "The billing export writes one file for each month.",
+                                "links": [
+                                    {
+                                        "label": "Open the pull request",
+                                        "url": "https://example.com/compozy/pull/41"
+                                    }
+                                ],
+                                "proof": "12 of 12 checks passed",
+                                "left": [
+                                    {
+                                        "title": "Merge the pull request",
+                                        "detail": "The branch is up to date with main."
+                                    },
+                                    {
+                                        "title": "Tell the finance team"
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["The billing export is delivered."]
+                        }
                     ]
                 },
                 {
                     "name": "check-in",
-                    "match": { "raw_user_text_contains": "Post the lead check-in" },
+                    "match": {
+                        "raw_user_text_contains": "Post the lead check-in"
+                    },
                     "steps": [
                         {
                             "kind": "native_tool_call",
@@ -56,16 +115,175 @@
                             "tool_call_id": "lead-check-in",
                             "raw_input": {
                                 "text": "Lead check-in after api retired",
-                                "request_id": "e2e-002-check-in"
+                                "kind": "decision",
+                                "request_id": "e2e-004-check-in"
                             }
                         },
-                        { "kind": "assistant", "chunks": ["Check-in posted."] }
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Check-in posted."]
+                        }
+                    ]
+                },
+                {
+                    "name": "ask-api",
+                    "match": {
+                        "raw_user_text_contains": "Ask api to use v2"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__post",
+                            "tool_call_id": "lead-ask-api",
+                            "raw_input": {
+                                "text": "@api use v2",
+                                "request_id": "e2e-004-ask-api"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Message sent."]
+                        }
+                    ]
+                },
+                {
+                    "name": "add-limited",
+                    "match": {
+                        "raw_user_text_contains": "Add the docs member"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "lead-add-docs",
+                            "raw_input": {
+                                "name": "docs",
+                                "assignment": "API v2 docs page",
+                                "brief": "Write the docs page for the v2 endpoints.",
+                                "workspace": "shared",
+                                "agent": "swarm-e2e-member",
+                                "request_id": "e2e-004-add-docs",
+                                "group": "backend"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["docs joined."]
+                        }
+                    ]
+                },
+                {
+                    "name": "start-old",
+                    "match": {
+                        "raw_user_text_contains": "Document the refund webhook"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__start",
+                            "tool_call_id": "lead-start-old",
+                            "raw_input": {
+                                "objective": "Document the refund webhook",
+                                "request_id": "e2e-002-start"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "lead-add-fields",
+                            "raw_input": {
+                                "name": "fields",
+                                "assignment": "Changed fields",
+                                "brief": "List the changed fields of the refund webhook.",
+                                "workspace": "shared",
+                                "agent": "swarm-e2e-member",
+                                "request_id": "e2e-002-add-fields"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "lead-add-notes",
+                            "raw_input": {
+                                "name": "notes",
+                                "assignment": "Change notes",
+                                "brief": "Write the change notes of the refund webhook.",
+                                "workspace": "shared",
+                                "agent": "swarm-e2e-member",
+                                "request_id": "e2e-002-add-notes"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Swarm started with fields and notes."]
+                        }
+                    ]
+                },
+                {
+                    "name": "finish-old",
+                    "match": {
+                        "raw_user_text_contains": "Close the documentation swarm"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__finish",
+                            "tool_call_id": "lead-finish-old",
+                            "raw_input": {
+                                "summary": "The refund webhook guide lists each changed field."
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["The swarm is closed."]
+                        }
+                    ]
+                },
+                {
+                    "name": "start-watch",
+                    "match": {
+                        "raw_user_text_contains": "Watch the release"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__start",
+                            "tool_call_id": "lead-start-watch",
+                            "raw_input": {
+                                "objective": "Watch the release",
+                                "request_id": "e2e-010-start"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "lead-add-watcher",
+                            "raw_input": {
+                                "name": "watcher",
+                                "assignment": "Release checks",
+                                "brief": "Read the release checks until they end.",
+                                "workspace": "shared",
+                                "agent": "swarm-e2e-member",
+                                "request_id": "e2e-010-add-watcher"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Swarm started with watcher."]
+                        }
                     ]
                 },
                 {
                     "name": "swarm-notice",
-                    "match": { "raw_user_text_contains": "[swarm " },
-                    "steps": [{ "kind": "assistant", "chunks": ["Noted."] }]
+                    "match": {
+                        "raw_user_text_contains": "[swarm "
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Noted."]
+                        }
+                    ]
                 }
             ]
         },
@@ -90,12 +308,102 @@
                                 "choices": ["v1", "v2"]
                             }
                         },
-                        { "kind": "assistant", "chunks": ["Targeting the chosen version."] }
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__post",
+                            "tool_call_id": "api-continue",
+                            "raw_input": {
+                                "text": "api continues with the chosen version",
+                                "kind": "decision",
+                                "request_id": "e2e-004-api-continue"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Targeting the chosen version."]
+                        }
+                    ]
+                },
+                {
+                    "name": "limited",
+                    "match": {
+                        "raw_user_text_contains": "Write the docs page for the v2 endpoints."
+                    },
+                    "steps": [
+                        {
+                            "kind": "driver_control",
+                            "driver_control": {
+                                "action": "fail_prompt",
+                                "error_message": "429 rate limit exceeded"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "fields",
+                    "match": {
+                        "raw_user_text_contains": "List the changed fields of the refund webhook."
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__done",
+                            "tool_call_id": "fields-done",
+                            "raw_input": {
+                                "summary": "The changed fields are listed.",
+                                "request_id": "e2e-002-done-fields"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Done."]
+                        }
+                    ]
+                },
+                {
+                    "name": "notes",
+                    "match": {
+                        "raw_user_text_contains": "Write the change notes of the refund webhook."
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__done",
+                            "tool_call_id": "notes-done",
+                            "raw_input": {
+                                "summary": "The change notes are written.",
+                                "request_id": "e2e-002-done-notes"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Done."]
+                        }
+                    ]
+                },
+                {
+                    "name": "watch",
+                    "match": {
+                        "raw_user_text_contains": "Read the release checks until they end."
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Reading the release checks."]
+                        },
+                        {
+                            "kind": "driver_control",
+                            "driver_control": {
+                                "action": "block_until_cancel"
+                            }
+                        }
                     ]
                 },
                 {
                     "name": "wake",
-                    "match": { "raw_user_text_contains": "Read them with ext__swarm__read." },
+                    "match": {
+                        "raw_user_text_contains": "Read them with ext__swarm__read."
+                    },
                     "steps": [
                         {
                             "kind": "native_tool_call",
@@ -103,17 +411,29 @@
                             "tool_call_id": "api-read-wake",
                             "raw_input": {}
                         },
-                        { "kind": "assistant", "chunks": ["Working on the operator message."] },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Working on the operator message."]
+                        },
                         {
                             "kind": "driver_control",
-                            "driver_control": { "action": "block_until_cancel" }
+                            "driver_control": {
+                                "action": "block_until_cancel"
+                            }
                         }
                     ]
                 },
                 {
                     "name": "swarm-notice",
-                    "match": { "raw_user_text_contains": "[swarm " },
-                    "steps": [{ "kind": "assistant", "chunks": ["Noted."] }]
+                    "match": {
+                        "raw_user_text_contains": "[swarm "
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Noted."]
+                        }
+                    ]
                 }
             ]
         }
