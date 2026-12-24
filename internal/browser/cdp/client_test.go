@@ -788,10 +788,15 @@ func TestFenceTakeover(t *testing.T) {
 			})
 			p.next(t, method)
 			fence := async(func() error { return c.FenceTakeover(t.Context(), 2) })
+			synctest.Wait()
+			read := c.Call(t.Context(), "page", 0, "Runtime.evaluate", nil, nil)
 			p.ack(t, p.next(t, method))
 			p.ack(t, p.next(t, "Runtime.terminateExecution"))
 			if err := <-fence; !errors.Is(err, context.DeadlineExceeded) || c.DriverGeneration() != 2 {
 				t.Fatalf("Takeover = %v, generation = %d", err, c.DriverGeneration())
+			}
+			if _, ok := WaitForTakeover(t.Context(), read); ok || !errors.Is(read, ErrControlLost) {
+				t.Fatalf("The invalid session allowed a background read to retry: %v", read)
 			}
 			if err := <-press; !errors.Is(err, ErrControlLost) {
 				t.Fatalf("Timed out press = %v", err)

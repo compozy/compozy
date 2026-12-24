@@ -341,8 +341,8 @@ func (c *Client) admit(r *request) error {
 	if err := r.ctx.Err(); err != nil {
 		return err
 	}
-	if r.scope.invalid || r.fenced() && r.scope.reject(r.epoch) {
-		return ErrControlLost
+	if err := r.rejection(); err != nil {
+		return err
 	}
 	if key := r.fenceRelease; key != nil {
 		p, held := r.scope.held[*key]
@@ -425,10 +425,10 @@ func (s *Session) enqueue(r *request, params any) error {
 	ctx := r.ctx
 	c := s.client
 	c.mu.Lock()
-	reject := s.invalid || r.fenced() && s.reject(r.epoch)
+	err := r.rejection()
 	c.mu.Unlock()
-	if reject {
-		return ErrControlLost
+	if err != nil {
+		return err
 	}
 	id := c.seq.Add(1)
 	data, err := json.Marshal(struct {

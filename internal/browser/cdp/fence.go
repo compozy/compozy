@@ -61,7 +61,7 @@ func (c *Client) interruptInputsLocked(sid string) {
 	// First identify any interrupted presses, independent of map order.
 	for _, r := range c.pending {
 		if r.session == sid && r.mutation && r.fenceRelease == nil && strings.HasPrefix(r.method, inputPrefix) &&
-			(r.scope.fencing || r.ctx.Err() != nil) {
+			(r.scope.fence != nil || r.ctx.Err() != nil) {
 			r.scope.deferInputLocked(sid, nil)
 			c.retireMutationLocked(r)
 		}
@@ -106,7 +106,7 @@ func (c *Client) navigationSignInLocked(e Event) {
 		return
 	}
 	navigation.waitingForSignIn = true
-	if navigation.scope.fencing {
+	if navigation.scope.fence != nil {
 		c.retireMutationLocked(navigation)
 	}
 }
@@ -194,7 +194,8 @@ func displayMetrics(method string) bool {
 type Session struct {
 	client                  *Client
 	fencedEpoch, generation uint64
-	fencing, invalid        bool
+	fence                   *takeoverFence
+	invalid                 bool
 	drain                   chan struct{}
 	active                  int
 	held                    map[inputKey]release
@@ -246,7 +247,46 @@ func (s *Session) DriverGeneration() uint64 {
 	return s.generation
 }
 
-func (s *Session) reject(epoch uint64) bool { return s.fencing || epoch > 0 && epoch < s.fencedEpoch }
+// A background read can meet a takeover on another target in the same session.
+// Keep the exact fence even if it ends before the caller receives the error.
+type takeoverFence struct {
+	done       chan struct{}
+	generation uint64
+}
+
+func (*takeoverFence) Error() string { return ErrControlLost.Error() }
+func (*takeoverFence) Unwrap() error { return ErrControlLost }
+
+// WaitForTakeover returns the interrupted driver's generation only after a successful takeover.
+func WaitForTakeover(ctx context.Context, err error) (uint64, bool) {
+	fence, ok := errors.AsType[*takeoverFence](err)
+	if !ok {
+		return 0, false
+	}
+	select {
+	case <-ctx.Done():
+		return 0, false
+	case <-fence.done:
+		return fence.generation, fence.generation != 0 && ctx.Err() == nil
+	}
+}
+
+func (r *request) rejection() error {
+	s := r.scope
+	if s.invalid {
+		return ErrControlLost
+	}
+	if !r.fenced() {
+		return nil
+	}
+	if r.epoch == 0 && s.fence != nil {
+		return s.fence
+	}
+	if s.fence != nil || r.epoch > 0 && r.epoch < s.fencedEpoch {
+		return ErrControlLost
+	}
+	return nil
+}
 
 func (s *Session) startMutation() {
 	if s.active == 0 {
@@ -256,8 +296,8 @@ func (s *Session) startMutation() {
 }
 
 func (s *Session) complete(r *request, res *response) {
-	if s.invalid || s.reject(r.epoch) {
-		res.err = ErrControlLost
+	if err := r.rejection(); err != nil && (res.err == nil || r.epoch != 0) {
+		res.err = err
 	}
 	s.finishMutation()
 }
@@ -277,11 +317,11 @@ func (s *Session) FenceTakeover(ctx context.Context, newEpoch uint64) error {
 		return ErrControlLost
 	}
 	s.fencedEpoch = newEpoch
-	if s.fencing {
+	if s.fence != nil {
 		c.mu.Unlock()
 		return ErrControlLost
 	}
-	s.fencing = true
+	s.fence = &takeoverFence{done: make(chan struct{})}
 	for _, r := range c.pending {
 		if r.scope == s && r.waitingForSignIn {
 			c.retireMutationLocked(r)
@@ -308,7 +348,9 @@ func (s *Session) FenceTakeover(ctx context.Context, newEpoch uint64) error {
 	failure = s.finishDrain(deadline, failure)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s.fencing = false
+	fence := s.fence
+	s.fence = nil
+	defer close(fence.done)
 	if failure != nil || c.err != nil {
 		clear(s.held)
 		delete(c.holders, s)
@@ -316,6 +358,7 @@ func (s *Session) FenceTakeover(ctx context.Context, newEpoch uint64) error {
 		s.generation++
 		return errors.Join(ErrControlLost, failure, c.err)
 	}
+	fence.generation = s.generation
 	return nil
 }
 
