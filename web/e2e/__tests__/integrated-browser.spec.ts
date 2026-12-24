@@ -20,6 +20,7 @@ import {
   type BrowserTestSite,
 } from "../fixtures/browser-agent";
 import {
+  castTrace,
   installStreamTrace,
   lastPaintedPicture,
   setStreamConditions,
@@ -1291,7 +1292,12 @@ test.describe("Streamed browser scale and motion", () => {
 
   // The first page of a run also starts Chromium.
   test.describe.configure({ timeout: 180_000 });
-  test.use({ runtimeOptions: { chromium: true } });
+  test.use({
+    runtimeOptions: {
+      chromium: true,
+      env: { ...process.env, COMPOZY_INTERNAL_BROWSER_STREAM_TRACE: "1" },
+    },
+  });
   test.beforeEach(async () => {
     site = await startBrowserTestSite();
   });
@@ -1312,7 +1318,7 @@ test.describe("Streamed browser scale and motion", () => {
       await completeOnboardingIfPrompted(appPage);
       return tab_id;
     };
-    return { workspaceId, browsers, show };
+    return { workspaceId, browsers, show, daemonLog: runtime.paths.daemonLog };
   }
 
   /** The size of the page on the display. */
@@ -1467,7 +1473,7 @@ test.describe("Streamed browser scale and motion", () => {
     appPage,
     runtime,
   }, testInfo) => {
-    const { browsers, show } = await projectBrowsers(appPage, runtime);
+    const { browsers, show, daemonLog } = await projectBrowsers(appPage, runtime);
     await installStreamTrace(appPage);
     const slowLink = "link-120ms-20mbit";
     const runs = [
@@ -1476,7 +1482,7 @@ test.describe("Streamed browser scale and motion", () => {
       { name: "slow-decode", conditions: { decodeMs: 60 } },
       { name: "two-viewers", conditions: {}, watched: true },
     ];
-    const reports: Record<string, StreamTraceReport> = {};
+    const reports: Record<string, StreamTraceReport & ReturnType<typeof castTrace>> = {};
     for (const { name, conditions, watched = false } of runs) {
       await test.step(name, async () => {
         const pathname = `/${name}`;
@@ -1494,7 +1500,6 @@ test.describe("Streamed browser scale and motion", () => {
         }
         const before = site.requests().length;
         const report = await traceReferenceScroll(appPage);
-        reports[name] = report;
         expect(report.painted).toBeGreaterThan(0);
         // Only a late link can reduce the density. The check is soft, so the report stays complete.
         if (name !== slowLink) {
@@ -1515,6 +1520,10 @@ test.describe("Streamed browser scale and motion", () => {
           .poll(async () => (await lastPaintedPicture(appPage))?.step === pageStep())
           .toBe(true);
         if (watched) expect(await watchedPictures(appPage)).toBeGreaterThan(0);
+        reports[name] = {
+          ...report,
+          ...castTrace(await readFile(daemonLog, "utf8"), tab_id, report),
+        };
       });
     }
     const path = testInfo.outputPath("browser-stream-trace.json");
