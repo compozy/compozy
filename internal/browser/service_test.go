@@ -4378,3 +4378,47 @@ func TestNavigationQueue(t *testing.T) {
 		requireOK(t, s.Handle(first, raw))
 	})
 }
+
+func TestSavedPagePosition(t *testing.T) {
+	t.Parallel()
+	t.Run("Should remove the farthest entries and keep the current one", func(t *testing.T) {
+		t.Parallel()
+		var p PagePosition
+		for i := range 60 {
+			p.Entries = append(p.Entries, HistoryEntry{URL: fmt.Sprintf("https://example.test/%d", i)})
+		}
+		for _, tc := range []struct{ index, want int }{{59, 49}, {3, 3}, {30, 24}} {
+			p.Index = tc.index
+			got := p.bounded()
+			if len(got.Entries) != 50 || got.Index != tc.want || !got.current(p.Entries[p.Index].URL) {
+				t.Fatalf("Saved history = %+v", got)
+			}
+		}
+		for i := range p.Entries {
+			p.Entries[i].Title = strings.Repeat("x", 8192)
+		}
+		got := p.bounded()
+		if !got.current(p.Entries[p.Index].URL) || len(got.encode()) > 64<<10 || len(got.Entries) != 7 {
+			t.Fatalf("Saved bytes = %d", len(got.encode()))
+		}
+	})
+	t.Run("Should restore both sides of a page and truncate the forward branch on a new address", func(t *testing.T) {
+		t.Parallel()
+		tab := &liveTab{}
+		tab.info.URL = "https://b.test"
+		tab.nav.history.restore(&PagePosition{Entries: []HistoryEntry{{URL: "https://a.test"}, {URL: tab.info.URL}, {URL: "https://c.test"}}, Index: 1})
+		var h pageHistory
+		requireOK(t, json.Unmarshal([]byte(`{"entries":[{"id":2,"url":"https://b.test"}]}`), &h))
+		tab.applyHistoryLocked(&h)
+		if !tab.info.CanGoBack || !tab.info.CanGoForward {
+			t.Fatal("Missing saved range.")
+		}
+		tab.info.URL = "https://d.test"
+		requireOK(t, json.Unmarshal([]byte(`{"currentIndex":1,"entries":[{"id":2,"url":"https://b.test"},{"id":4,"url":"https://d.test"}]}`), &h))
+		tab.applyHistoryLocked(&h)
+		p := tab.savedPosition()
+		if p == nil || len(p.Entries) != 3 || !p.current(tab.info.URL) || tab.info.CanGoForward {
+			t.Fatalf("New branch = %+v", p)
+		}
+	})
+}
