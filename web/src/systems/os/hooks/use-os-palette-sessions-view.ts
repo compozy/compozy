@@ -14,6 +14,7 @@ import {
   useSessionAgentLabelOf,
   useSessionCatalog,
   useSessionSearch,
+  withLinkedSearchScope,
   type SessionSearchFilterProps,
   type SessionSearchPreviewModel,
   type SessionSearchResults,
@@ -241,9 +242,7 @@ export function useOsPaletteSessionsView({
   const wanted = canSearchSessions(asked) ? asked : "";
   const text = useDebouncedValue(wanted);
   const browse = useSessionsBrowse(dataScope, text === "");
-  const found = useSessionSearch({ ...reach, text });
-  // No result is not final while a linked computer can still have the project.
-  const search = linked.waiting ? { ...found, settled: false } : found;
+  const search = withLinkedSearchScope(useSessionSearch({ ...reach, text }), linked);
   const answered = useAnsweredText(text, search);
 
   const projection: ProjectPaletteSessionsOptions = { ...naming, query: answered };

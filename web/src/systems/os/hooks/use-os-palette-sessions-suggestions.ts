@@ -85,10 +85,12 @@ export function useOsPaletteSessionsSuggestions({
     ...reach,
     texts: suggested.flatMap(({ text }) => (canSearchSessions(text) ? [text] : [])),
   });
-  const suggestions: PaletteFilterSuggestion[] = suggested.map(suggestion => ({
-    ...suggestion,
-    found: counts.get(suggestion.text),
-  }));
+  const suggestions: PaletteFilterSuggestion[] = suggested.map(suggestion => {
+    const found = counts.get(suggestion.text);
+    // A computer that no count includes can have more sessions.
+    const partial = found !== undefined && linked.unanswered.length > 0;
+    return { ...suggestion, found: partial ? { ...found, truncated: true } : found };
+  });
   // A date that the operator still types is not wrong yet. A value that starts no name is.
   const checked = open === null ? sessionSearchText(field.chips, "") : field.query;
   return {

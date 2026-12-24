@@ -9,10 +9,18 @@ import {
   type WorkspacePayload,
 } from "@/systems/workspace";
 
-import { matchRemoteWorkspaceIds } from "../lib/session-list-computer-filter";
+import {
+  isRemoteSessionScopeDenied,
+  matchRemoteWorkspaceIds,
+} from "../lib/session-list-computer-filter";
 import { buildTogetherComputerFilters } from "../lib/session-list-together";
 import type { SessionListFilters } from "../types";
-import { NOOP_QUERY_CLIENT, type UseSessionSearchOptions } from "./use-session-search";
+import {
+  NOOP_QUERY_CLIENT,
+  type SessionSearchIncompleteComputer,
+  type SessionSearchResults,
+  type UseSessionSearchOptions,
+} from "./use-session-search";
 
 export interface UseLinkedSearchScopeOptions {
   /** `null` while the destination is unsettled: no computer is searched. */
@@ -30,11 +38,14 @@ export interface LinkedSearchScope {
   readonly projects: readonly string[] | null;
   /** A linked computer can still get a part in the search, so its result is not final. */
   readonly waiting: boolean;
+  /** The computers that did not say whether they have the project, so the search leaves them out. */
+  readonly unanswered: readonly SessionSearchIncompleteComputer[];
 }
 
 interface ProjectCatalog {
   readonly data?: readonly WorkspacePayload[];
   readonly isLoading: boolean;
+  readonly isError: boolean;
 }
 
 interface LinkedCatalog {
@@ -42,12 +53,13 @@ interface LinkedCatalog {
   readonly catalog: ProjectCatalog;
 }
 
-const NO_CATALOG: ProjectCatalog = { isLoading: false };
+const NO_CATALOG: ProjectCatalog = { isLoading: false, isError: false };
 const NOTHING_LINKED: LinkedSearchScope = {
   remote: null,
   linked: false,
   projects: [],
   waiting: false,
+  unanswered: [],
 };
 
 /** What one linked computer searches. `null`: it does not have the project. */
@@ -76,6 +88,22 @@ function searchedProjects(filters: SessionListFilters, { data }: ProjectCatalog)
   return (data ?? []).flatMap(({ id, name }) => (!only || only.has(id) ? [name] : []));
 }
 
+/** A failed read is not the answer that a computer does not have the project. */
+function unansweredComputers(
+  repositoryKey: WorkspacePayload["repository_key"],
+  computers: readonly LinkedCatalog[]
+): SessionSearchIncompleteComputer[] {
+  // No other computer can have a project without a repository.
+  if (!repositoryKey?.trim()) return [];
+  return computers.flatMap(({ computer, catalog }) => {
+    const failed = catalog.isError && catalog.data === undefined;
+    if (!failed || computer.status !== "connected" || isRemoteSessionScopeDenied(computer)) {
+      return [];
+    }
+    return [{ id: computer.id, name: computer.name, index: null }];
+  });
+}
+
 function linkedSearchScope(
   scope: DataScope,
   workspaces: UseLinkedSearchScopeOptions["workspaces"],
@@ -101,6 +129,7 @@ function linkedSearchScope(
     // User has no project to name.
     projects: scope.kind === "user" ? [] : names(),
     waiting: scope.kind === "project" && computers.some(({ catalog }) => catalog.isLoading),
+    unanswered: scope.kind === "project" ? unansweredComputers(repositoryKey, computers) : [],
   };
 }
 
@@ -134,4 +163,17 @@ export function useLinkedSearchScope({
       catalog: catalogs[index] ?? NO_CATALOG,
     }))
   );
+}
+
+/** The results of a search, with what the linked computers outside it still owe. */
+export function withLinkedSearchScope(
+  search: SessionSearchResults,
+  { waiting, unanswered }: Pick<LinkedSearchScope, "waiting" | "unanswered">
+): SessionSearchResults {
+  return {
+    ...search,
+    // No result is not final while a linked computer can still have the project.
+    settled: search.settled && !waiting,
+    incompleteComputers: [...search.incompleteComputers, ...unanswered],
+  };
 }

@@ -35,7 +35,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   clearChooseSessionTerminalQuote,
@@ -178,6 +178,8 @@ const paletteMocks = vi.hoisted(() => {
     /** What a search, or the counts of the filter values, ask of a linked computer. */
     linkedSearches: vi.fn<(options: { text: string; linked: unknown }) => void>(),
     linkedCounts: vi.fn<(linked: unknown) => void>(),
+    /** The sessions that stay with each value of a filter. `null`: nothing counts them. */
+    suggestionCount: null as number | null,
     /** How the answer of a search read its filters. */
     searchFilters: [] as SessionSearchQueryFilter[],
     previewStepped: false,
@@ -391,9 +393,18 @@ vi.mock("@/systems/session", async importOriginal => ({
           previous: paletteMocks.previousMatch,
         };
   },
-  useSessionSearchCounts: ({ remote }: { remote: LinkedScopeOf | null }) => {
+  useSessionSearchCounts: ({
+    texts,
+    remote,
+  }: {
+    texts: readonly string[];
+    remote: LinkedScopeOf | null;
+  }) => {
     paletteMocks.linkedCounts(remote?.({ id: LINKED_COMPUTER_ID }) ?? null);
-    return new Map();
+    const count = paletteMocks.suggestionCount;
+    const query = { terms: [], filters: [] };
+    const found = { sessions: [], messages: [], targets: [], query, truncated: false, count };
+    return new Map(count === null ? [] : texts.map(text => [text, found] as const));
   },
   useSessionListAgentOptions: () => paletteMocks.agentOptions,
   useSessions: (
@@ -910,6 +921,7 @@ function resetPaletteHarness() {
   paletteMocks.searches.mockClear();
   paletteMocks.linkedSearches.mockClear();
   paletteMocks.linkedCounts.mockClear();
+  paletteMocks.suggestionCount = null;
   paletteMocks.searchFilters = [];
   paletteMocks.previewStepped = false;
   paletteMocks.previewAuthor.mockClear();
@@ -2151,8 +2163,8 @@ async function pushSessionsView(user: ReturnType<typeof userEvent.setup>) {
   return screen.getByPlaceholderText("Search titles and messages…");
 }
 
-/** A linked computer that has one project. */
-function linkComputer(project: { id: string; name: string; repository_key: string }) {
+/** A linked computer that has one project. `null`: it did not send its projects yet. */
+function linkComputer(project: { id: string; name: string; repository_key: string } | null) {
   paletteQueryClient.setQueryData(computersListOptions(true).queryKey, {
     computers: [
       {
@@ -2176,6 +2188,7 @@ function linkComputer(project: { id: string; name: string; repository_key: strin
     ],
     local: LOCAL_COMPUTER,
   } as never);
+  if (project === null) return;
   paletteQueryClient.setQueryData(computerWorkspacesOptions(LINKED_COMPUTER_ID).queryKey, [
     project,
   ] as never);
@@ -2465,6 +2478,63 @@ describe("palette nested views", () => {
 
       await user.type(input, " from:");
       expect(paletteMocks.linkedCounts).toHaveBeenLastCalledWith(linked);
+    }
+  );
+
+  // Invariant: a failed read of the projects is not "this computer does not have the project". The
+  // search leaves the computer out, and it says so.
+  it.each([
+    { name: "that did not send its projects", project: null, noted: true },
+    {
+      name: "without the project",
+      project: { id: "workspace:studio", name: "Studio", repository_key: "acme/other" },
+      noted: false,
+    },
+  ])(
+    "Should leave out a linked computer $name, with a note only for a failed read",
+    async ({ project, noted }) => {
+      const user = userEvent.setup();
+      const fetcher = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () => Response.json({ error: "unavailable" }, { status: 503 }));
+      onTestFinished(() => fetcher.mockRestore());
+      const note = "studio didn't answer. These results don't include its sessions.";
+      const expectNote = async () => {
+        if (noted) expect(await screen.findByText(note)).toBeVisible();
+        else expect(screen.queryByText(note)).not.toBeInTheDocument();
+      };
+      paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+      paletteMocks.suggestionCount = 3;
+      paletteMocks.registeredWorkspaces = [
+        { id: "workspace:alpha", name: "Alpha", repository_key: "acme/alpha" },
+      ];
+      paletteMocks.sessions = [paletteSession({ id: "s-gateway", name: "Gateway timeout" })];
+      linkComputer(project);
+      renderPalette();
+
+      await user.type(
+        screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
+        "gateway"
+      );
+      await waitFor(() =>
+        expect(paletteMocks.linkedSearches).toHaveBeenLastCalledWith({
+          text: "gateway",
+          linked: null,
+        })
+      );
+      await expectNote();
+
+      await user.click(await screen.findByRole("option", { name: /Show all results in Sessions/ }));
+      const input = screen.getByPlaceholderText("Search titles and messages…");
+      await user.type(input, " backlog");
+      expect(await screen.findByRole("heading", { name: /^No sessions match/ })).toBeVisible();
+      await expectNote();
+
+      await user.type(input, " from:");
+      expect(screen.getByTestId("os-palette-filter-suggestion-from-me")).toHaveTextContent(
+        noted ? /3\+/ : /3(?!\+)/
+      );
+      expect(paletteMocks.linkedCounts).toHaveBeenLastCalledWith(null);
     }
   );
 

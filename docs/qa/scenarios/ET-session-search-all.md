@@ -91,6 +91,8 @@ Walk — scope, computers and language:
     Rebuild the index of the second computer and search: a note names it and shows the progress. Stop its answers: the note reads
     "{computer} didn't answer. These results don't include its sessions.". Search in All projects and then select one
     project: no row of another project shows while the new results come.
+    Let only the project list of the second computer fail (`GET /api/workspaces` returns 503) and search in a project that both
+    have: the palette root and the Sessions view show the same note, and no row of another project of that computer.
 27. Change the language to Brazilian Portuguese. Repeat steps 1, 9, 13 and 19. All text is Portuguese and the filter keys stay English.
 28. Repeat step 9 with a screen reader. It announces the result count, and the marked words read as part of the sentence.
     Search for a two-letter text that is only in an old message of a home with more than 20,000 messages. The note "The search didn't

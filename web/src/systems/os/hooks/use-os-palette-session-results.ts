@@ -11,6 +11,7 @@ import {
   useSessionAgentLabelOf,
   useSessionCatalog,
   useSessionSearch,
+  withLinkedSearchScope,
   type SessionPayload,
   type SessionSearchIndexSummary,
   type SessionSearchResults,
@@ -128,16 +129,16 @@ export function useOsPaletteSessionResults(
   const agentLabelOf = useSessionAgentLabelOf({ enabled: options.open });
   const searching = searchesSessions(options, settledQuery);
   const scope = paletteSearchScope(dataScope, settledQuery, options.searchAllProjects);
-  const { remote, waiting } = useLinkedSearchScope({
+  const linked = useLinkedSearchScope({
     scope,
     workspaces: options.workspaces,
     enabled: searching,
   });
-  const search = useSessionSearch({
+  const found = useSessionSearch({
     text: searching ? settledQuery : "",
     local:
       searching && scope !== null ? sessionCatalogScopedFilters(scope, {}, profile.params) : null,
-    remote,
+    remote: linked.remote,
   });
   const projection: ProjectPaletteSessionsOptions = {
     agentLabelOf,
@@ -149,8 +150,7 @@ export function useOsPaletteSessionResults(
   };
   const listed = useListedSessions(options, scope, projection);
   return searching
-    ? searchedSessions(options, search, projection, {
-        linkedWaiting: waiting,
+    ? searchedSessions(options, withLinkedSearchScope(found, linked), projection, {
         messages: lowWindow ? ROOT_MESSAGES_LOW_WINDOW : ROOT_MESSAGES,
         widenable: scope?.kind === "project",
       })
@@ -208,11 +208,7 @@ function searchedSessions(
   options: UseOsPaletteSessionResultsOptions,
   search: SessionSearchResults,
   projection: ProjectPaletteSessionsOptions,
-  {
-    linkedWaiting,
-    messages: messageLimit,
-    widenable,
-  }: { linkedWaiting: boolean; messages: number; widenable: boolean }
+  { messages: messageLimit, widenable }: { messages: number; widenable: boolean }
 ): PaletteSessionRead {
   const { destination, query, signals } = options;
   const waiting = isWaiting(options);
@@ -227,7 +223,7 @@ function searchedSessions(
   const pending = search.pending || (typing && total === 0);
   return {
     sessionSearch: {
-      settled: !waiting && !linkedWaiting && search.settled,
+      settled: !waiting && search.settled,
       pending,
       // Offered with the first answer, so that Enter on a fast query never widens it.
       canWiden: widenable && query.trim() !== "" && !destination && !pending,
