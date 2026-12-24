@@ -389,6 +389,36 @@ func TestPanelProjection(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("Should print the command of each pair of a graph once", func(t *testing.T) {
+		t.Parallel()
+		text := renderText(&protocol.Panel{Blocks: []protocol.PanelBlock{
+			{
+				Type: "graph",
+				ID:   "pairs",
+				Part: "pairs:sw_1",
+				Next: "9:2",
+				Nodes: []protocol.PanelNode{
+					{ID: "lead", Title: "Lead"},
+					{ID: "api", Title: "api"},
+					{ID: "web", Title: "web"},
+				},
+				Edges: []protocol.PanelEdge{
+					{From: "api", To: "lead", Weight: 1, Part: "talk:sw_1:api:lead"},
+					{From: "lead", To: "api", Weight: 2, Part: "talk:sw_1:api:lead"},
+					{From: "web", To: "lead", Weight: 1, Part: "talk:sw_1:lead:web"},
+					{From: "web", To: "api", Weight: 1},
+				},
+			},
+		}})
+		want := "Lead\napi\nweb\n" +
+			"api – Lead\nMore: --part 'talk:sw_1:api:lead'\n" +
+			"web – Lead\nMore: --part 'talk:sw_1:lead:web'\n" +
+			"More: --part 'pairs:sw_1' --cursor '9:2'"
+		if text != want {
+			t.Fatalf("graph text = %q, want %q", text, want)
+		}
+	})
 }
 
 func TestPanelActions(t *testing.T) {

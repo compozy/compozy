@@ -3160,6 +3160,20 @@ func TestSessionPanelReadLanguage(t *testing.T) {
 		},
 	)
 
+	t.Run("Should print the command of a graph pair in the active language", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		text := humanSessionPanelText(
+			sessionpanel.PanelReadResponse{Tree: &protocol.Panel{Blocks: []protocol.PanelBlock{{
+				Type:  "graph",
+				Nodes: []protocol.PanelNode{{ID: "api", Title: "api"}, {ID: "lead", Title: "lead"}},
+				Edges: []protocol.PanelEdge{{From: "api", To: "lead", Weight: 1, Part: "talk:sw_1:api:lead"}},
+			}}}},
+		)
+		if want := "api\nlead\napi – lead\nMais: --part 'talk:sw_1:api:lead'"; text != want {
+			t.Fatalf("graph text = %q, want %q", text, want)
+		}
+	})
+
 	t.Run("Should keep text supplied without a typed tree", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		value := sessionpanel.PanelReadResponse{Text: "Session unavailable"}
