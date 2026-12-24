@@ -88,7 +88,8 @@ func (api *AgentInstanceAPI) catalogInstanceIDs(
 			if !catalogInstanceInScope(row, &list) || !query.MatchesWorkspaceFacet(row.WorkspaceID) {
 				continue
 			}
-			if query.ExcludeInstanceMain && row.MainSessionID != "" {
+			if (query.ExcludeInstanceMain || query.InstanceThreads != store.SessionInstanceThreadsInclude) &&
+				row.MainSessionID != "" {
 				query.InstanceMainIDs = append(query.InstanceMainIDs, row.MainSessionID)
 			}
 			if canRead(*row) && (facets || !query.ExcludeInstanceMain && row.MainSessionID != "") {

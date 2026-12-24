@@ -5,12 +5,15 @@ package core_test
 
 import (
 	"context"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -175,6 +178,81 @@ func TestEnrichDisplayEventPage(t *testing.T) {
 		if !strings.Contains(enriched[1].Content, `"tool_target":"old.go"`) ||
 			!strings.Contains(enriched[2].Content, `"tool_target":"new.go"`) {
 			t.Fatalf("enriched events = %#v", enriched)
+		}
+	})
+
+	t.Run("Should label tool events without loading the streamed payloads of their entry", func(t *testing.T) {
+		t.Parallel()
+
+		db, err := sessiondb.OpenSessionDB(
+			t.Context(),
+			store.SessionDBOwner{SessionID: "sess-1", WorkspaceID: "ws-1"},
+			filepath.Join(t.TempDir(), "events.db"),
+		)
+		if err != nil {
+			t.Fatalf("OpenSessionDB() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(t.Context())); err != nil {
+				t.Errorf("Close() error = %v", err)
+			}
+		})
+		for _, event := range []struct{ kind, fields string }{
+			{acp.EventTypeAgentMessage, `"text":"reading now"`},
+			{
+				acp.EventTypeToolCall,
+				`"tool_call_id":"read","tool_name":"Read","title":"Read a.go","tool_input":{"path":"a.go"}`,
+			},
+			{acp.EventTypeToolResult, `"tool_call_id":"read","tool_result":{"raw_output":{"text":"file body"}}`},
+			{
+				acp.EventTypeToolCall,
+				`"tool_call_id":"shell","tool_name":"Bash","title":"Run","tool_input":{"command":"false"}`,
+			},
+			{acp.EventTypeToolResult, `"tool_call_id":"shell","tool_error":true,"tool_result":{"error":"exit 1"}`},
+		} {
+			if err := db.Record(t.Context(), store.SessionEvent{
+				TurnID:    "turn-1",
+				Type:      event.kind,
+				AgentName: "coder",
+				Content:   `{"schema":"compozy.session.event.v1","turn_id":"turn-1","type":"` + event.kind + `",` + event.fields + `}`,
+			}); err != nil {
+				t.Fatalf("Record(%s) error = %v", event.kind, err)
+			}
+		}
+		events, err := db.Query(t.Context(), store.EventQuery{})
+		if err != nil {
+			t.Fatalf("Query() error = %v", err)
+		}
+		// The full entry is the reference. The production reader must produce the same labels.
+		full := &stubDisplayTranscriptReader{
+			fn: func(ctx context.Context, _ string, q transcript.PageQuery) (transcript.Page, error) {
+				q.PartHeaders = false
+				return db.TranscriptPage(ctx, q)
+			},
+		}
+		bounded := &stubDisplayTranscriptReader{
+			fn: func(ctx context.Context, _ string, q transcript.PageQuery) (transcript.Page, error) {
+				page, err := db.TranscriptPage(ctx, q)
+				if err != nil {
+					return page, err
+				}
+				for _, entry := range page.Entries {
+					for _, part := range entry.Message.Parts {
+						if len(part.Input)+len(part.RawInput)+len(part.Output)+len(part.Text)+len(part.ErrorText) != 0 {
+							t.Errorf("label read loaded a payload: %#v", part)
+						}
+					}
+				}
+				return page, nil
+			},
+		}
+		want := core.EnrichDisplayEventPage(t.Context(), full, "sess-1", events)
+		got := core.EnrichDisplayEventPage(t.Context(), bounded, "sess-1", events)
+		if !slices.Equal(got, want) {
+			t.Fatalf("enriched events = %#v, want %#v", got, want)
+		}
+		if full.calls != 1 || bounded.calls != 1 || !strings.Contains(got[2].Content, `"tool_target":"a.go"`) {
+			t.Fatalf("calls = %d and %d, labels = %s", full.calls, bounded.calls, got[2].Content)
 		}
 	})
 }

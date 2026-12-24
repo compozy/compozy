@@ -8,6 +8,7 @@ import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { ownerDataScope, workspaceSelectorForScope } from "@/systems/workspace";
 
 import { clearSessionParent, setSessionParent } from "../adapters/session-api";
+import { invalidateAlwaysOnThreadOwners } from "../lib/always-on-owner";
 import { sessionKeys } from "../lib/query-keys";
 import { useSessionTitleOf } from "./use-session-display-title";
 import { invalidateWorkspaceSessionCatalog } from "../lib/session-query-invalidation";
@@ -89,12 +90,18 @@ export function useSessionReparent({
         session
       );
     },
-    onSettled: (_data, _error, variables) =>
-      invalidateWorkspaceSessionCatalog(
+    onSettled: (_data, _error, variables) => {
+      // The moved session's own reads and every always-on owner walk through it (#2471 BUG-2).
+      void queryClient.invalidateQueries({
+        queryKey: sessionKeys.forComputer(variables.computerId).byIdRoot(variables.session.id),
+      });
+      void invalidateAlwaysOnThreadOwners(queryClient, variables.computerId);
+      return invalidateWorkspaceSessionCatalog(
         queryClient,
         workspacePath(variables.session),
         variables.computerId
-      ),
+      );
+    },
   });
   const declined = () => mutation.isPending || blocked();
   const detach = (session: SessionPayload, computerId?: ComputerId) => {

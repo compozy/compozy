@@ -4,6 +4,19 @@ package client
 
 import "time"
 
+// RunEventKind is a daemon API value.
+type RunEventKind string
+
+// RunID is a daemon API value.
+type RunID string
+
+// RunLoopRequest is a daemon API value.
+type RunLoopRequest struct {
+	Inputs          map[string]any `json:"inputs,omitempty"`
+	ParentLoopRunID string         `json:"parent_loop_run_id,omitempty"`
+	ConfigOverrides *LoopConfig    `json:"config_overrides,omitzero"`
+}
+
 // RunLoopResponse is a daemon API value.
 type RunLoopResponse struct {
 	Run    *LoopRunPayload  `json:"run,omitzero"`
@@ -407,6 +420,12 @@ type Server struct {
 	DefinitionDigest  string   `json:"definition_digest"`
 }
 
+// ServerWait is a daemon API value.
+type ServerWait struct {
+	Address string    `json:"address"`
+	Since   time.Time `json:"since"`
+}
+
 // SessionActivityHealthPayload is a daemon API value.
 type SessionActivityHealthPayload struct {
 	SessionID          string     `json:"session_id"`
@@ -428,20 +447,4 @@ type SessionActivityHealthPayload struct {
 	Status             string     `json:"status"`
 	StallState         string     `json:"stall_state,omitempty"`
 	StallReason        string     `json:"stall_reason,omitempty"`
-}
-
-// SessionAggregatePayload is a daemon API value.
-type SessionAggregatePayload struct {
-	Active   int            `json:"active"`
-	Total    int            `json:"total"`
-	ByStatus map[string]int `json:"by_status,omitempty"`
-	ByBadge  map[string]int `json:"by_badge,omitempty"`
-}
-
-// SessionAnnotatedPayload is a daemon API value.
-type SessionAnnotatedPayload struct {
-	Total    int `json:"total"`
-	Working  int `json:"working"`
-	Waiting  int `json:"waiting"`
-	NeedsYou int `json:"needs_you"`
 }

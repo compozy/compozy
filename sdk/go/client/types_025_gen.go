@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+// SessionAggregatePayload is a daemon API value.
+type SessionAggregatePayload struct {
+	Active   int            `json:"active"`
+	Total    int            `json:"total"`
+	ByStatus map[string]int `json:"by_status,omitempty"`
+	ByBadge  map[string]int `json:"by_badge,omitempty"`
+}
+
+// SessionAnnotatedPayload is a daemon API value.
+type SessionAnnotatedPayload struct {
+	Total    int `json:"total"`
+	Working  int `json:"working"`
+	Waiting  int `json:"waiting"`
+	NeedsYou int `json:"needs_you"`
+}
+
 // SessionAnnotationPayload is a daemon API value.
 type SessionAnnotationPayload struct {
 	Namespace string `json:"namespace"`
@@ -171,7 +187,11 @@ type SessionCatalogFacetsResponse struct {
 	Facets               SessionCatalogFacetsPayload     `json:"facets"`
 	ByWorkspace          []SessionWorkspaceFacetsPayload `json:"by_workspace"`
 	Later                int                             `json:"later,omitempty"`
+	InstanceThreads      SessionCatalogInstanceThreads   `json:"instance_threads,omitempty"`
 }
+
+// SessionCatalogInstanceThreads is a daemon API value.
+type SessionCatalogInstanceThreads string
 
 // SessionCatalogPagePayload is a daemon API value.
 type SessionCatalogPagePayload struct {
@@ -186,11 +206,12 @@ type SessionCatalogPagePayload struct {
 
 // SessionCatalogResponse is a daemon API value.
 type SessionCatalogResponse struct {
-	LabelBuckets         []SessionLabelBucket      `json:"label_buckets,omitempty"`
-	LabelCatalogRevision string                    `json:"label_catalog_revision,omitempty"`
-	Sessions             []SessionPayload          `json:"sessions"`
-	Page                 SessionCatalogPagePayload `json:"page"`
-	Ancestors            []SessionPayload          `json:"ancestors,omitempty"`
+	LabelBuckets         []SessionLabelBucket          `json:"label_buckets,omitempty"`
+	LabelCatalogRevision string                        `json:"label_catalog_revision,omitempty"`
+	Sessions             []SessionPayload              `json:"sessions"`
+	Page                 SessionCatalogPagePayload     `json:"page"`
+	Ancestors            []SessionPayload              `json:"ancestors,omitempty"`
+	InstanceThreads      SessionCatalogInstanceThreads `json:"instance_threads,omitempty"`
 }
 
 // SessionChangeBasesResponse is a daemon API value.
@@ -422,17 +443,4 @@ type SessionComponentLiveEventRequest struct {
 // SessionComponentLiveEventResponse is a daemon API value.
 type SessionComponentLiveEventResponse struct {
 	Accepted bool `json:"accepted"`
-}
-
-// SessionComponentLiveFrame is a daemon API value.
-type SessionComponentLiveFrame struct {
-	ViewSession        string     `json:"view_session"`
-	Revision           string     `json:"revision"`
-	InReplyTo          int64      `json:"in_reply_to,omitempty"`
-	Generation         uint64     `json:"generation"`
-	Block              *Block     `json:"block,omitempty"`
-	Patch              *ViewPatch `json:"patch,omitempty"`
-	Effects            []Effect   `json:"effects,omitempty"`
-	Handlers           []string   `json:"handlers"`
-	AvailableActionIDs []string   `json:"available_action_ids"`
 }

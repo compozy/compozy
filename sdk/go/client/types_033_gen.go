@@ -401,6 +401,23 @@ type StrategySpec = json.RawMessage
 // StrategyThreshold preserves its custom JSON wire representation.
 type StrategyThreshold = json.RawMessage
 
+// StreamStats is a daemon API value.
+type StreamStats struct {
+	Viewers       int     `json:"viewers"`
+	Density       float64 `json:"density"`
+	Width         int     `json:"width"`
+	Height        int     `json:"height"`
+	FPS           float64 `json:"fps"`
+	MaxFPS        int     `json:"max_fps"`
+	FramesSent    uint64  `json:"frames_sent"`
+	FramesDropped uint64  `json:"frames_dropped"`
+	Screenshots   uint64  `json:"screenshots"`
+	CaptureP95MS  int64   `json:"capture_p95_ms"`
+	SendP95MS     int64   `json:"send_p95_ms"`
+	InputP95MS    int64   `json:"input_p95_ms"`
+	Backlogged    bool    `json:"backlogged"`
+}
+
 // StuckLoopExecutionPayload is a daemon API value.
 type StuckLoopExecutionPayload struct {
 	ExecutionID string `json:"execution_id"`
@@ -426,9 +443,3 @@ type SubagentCancelRequest struct {
 
 // SubagentChildActivity is a daemon API value.
 type SubagentChildActivity string
-
-// SubagentListPayload is a daemon API value.
-type SubagentListPayload struct {
-	Subagents  []SubagentPayload `json:"subagents"`
-	NextCursor *string           `json:"next_cursor"`
-}

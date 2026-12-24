@@ -538,7 +538,7 @@ func TestGlobalDBSessionAnnotationMigration(t *testing.T) {
 
 func testSessionAnnotationOutcomeMigration(t *testing.T) {
 	t.Parallel()
-	const next = "00266_schema.sql"
+	const next = "00267_schema.sql"
 	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 	assertSessionMigrationKeepsTable(t, next)
 	seedSessionAnnotationMigration(t, path, next)

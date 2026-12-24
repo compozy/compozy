@@ -12,6 +12,7 @@ import (
 // ListSessionFacetsParams carries the path, query, and header parameters.
 type ListSessionFacetsParams struct {
 	ExcludeInstanceMain       *bool     `url:"exclude_instance_main"`
+	InstanceThreads           *string   `url:"instance_threads"`
 	ExcludeFinishedAutomation *bool     `url:"exclude_finished_automation"`
 	ExcludeAutomation         *bool     `url:"exclude_automation"`
 	WorkspaceID               *string   `url:"workspace_id"`
@@ -67,6 +68,9 @@ func (c *Client) ListSessionFacets(ctx context.Context, params ListSessionFacets
 	query := url.Values{}
 	if params.ExcludeInstanceMain != nil {
 		query.Set("exclude_instance_main", strconv.FormatBool(*params.ExcludeInstanceMain))
+	}
+	if params.InstanceThreads != nil {
+		query.Set("instance_threads", *params.InstanceThreads)
 	}
 	if params.ExcludeFinishedAutomation != nil {
 		query.Set("exclude_finished_automation", strconv.FormatBool(*params.ExcludeFinishedAutomation))

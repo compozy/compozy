@@ -236,6 +236,29 @@ order by recorded_at desc
 limit 20;
 ```
 
+### Leitura de saídas longas de ferramentas
+
+O banco de uma sessão armazena cada entrada ou saída longa de ferramenta uma única vez. A tabela
+`content_blobs` guarda os bytes. Em `events`, `transcript_entries` e `transcript_entry_parts`, uma
+linha com `content_encoding = 1` tem uma referência no lugar de cada valor longo:
+
+```text
+"compozy-blob:v1:<sha256>"
+```
+
+Linhas com `content_encoding = 0` têm o JSON completo. Um banco pode conter os dois tipos de linha.
+A coluna `encoding` de `content_blobs` é `0` para texto sem compactação, `1` para zstd e `2` para
+bytes que o evento continha em base64.
+
+Use o CompozyOS para ler o conteúdo completo. Ele restaura os bytes originais:
+
+```bash
+compozy session events "$session_id" -o json
+```
+
+Se um blob estiver ausente ou danificado, somente aquele valor mostra um aviso, e o log do daemon
+identifica o blob. Não exclua linhas de `content_blobs`.
+
 ## Como arquivar diretórios de sessões antigas
 
 `compozy session archive` remove uma sessão parada das listagens padrão, mas não libera o espaço ocupado em disco. No momento, o CompozyOS não oferece um comando de limpeza de diretórios de sessões antigas. Quando for necessário mover um diretório, siga o procedimento de arquivamento abaixo e evite excluí-lo diretamente.

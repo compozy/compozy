@@ -440,6 +440,36 @@ func TestConfigCommandsMutateValidateAndInspectTempHome(t *testing.T) {
 			t.Fatalf("config get %s = %#v, want unredacted together", computersPath, layout)
 		}
 
+		const alwaysOnPath = "shell.sessions.always_on"
+		readAlwaysOn := func() string {
+			t.Helper()
+			out, _, getErr := executeRootCommand(t, deps, "config", "get", alwaysOnPath, "-o", "json")
+			if getErr != nil {
+				t.Fatalf("config get %s error = %v", alwaysOnPath, getErr)
+			}
+			var record configValueRecord
+			if decodeErr := json.Unmarshal([]byte(out), &record); decodeErr != nil {
+				t.Fatalf("decode config get %s: %v", alwaysOnPath, decodeErr)
+			}
+			return fmt.Sprint(record.Value)
+		}
+		if _, _, err := executeRootCommand(t, deps, "config", "set", alwaysOnPath, "drawer"); err != nil {
+			t.Fatalf("config set %s error = %v", alwaysOnPath, err)
+		}
+		if got := readAlwaysOn(); got != "drawer" {
+			t.Fatalf("config get %s = %q, want drawer", alwaysOnPath, got)
+		}
+		if _, _, err := executeRootCommand(t, deps, "config", "set", alwaysOnPath, "sideways"); err == nil ||
+			!strings.Contains(err.Error(), "must be inline, strip or drawer") {
+			t.Fatalf("config set %s sideways error = %v, want placement validation error", alwaysOnPath, err)
+		}
+		if _, _, err := executeRootCommand(t, deps, "config", "unset", alwaysOnPath); err != nil {
+			t.Fatalf("config unset %s error = %v", alwaysOnPath, err)
+		}
+		if got := readAlwaysOn(); got != "inline" {
+			t.Fatalf("config get %s after unset = %q, want inline", alwaysOnPath, got)
+		}
+
 		if _, _, err := executeRootCommand(
 			t,
 			deps,

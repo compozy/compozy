@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// TerminalExitPayload is a daemon API value.
+type TerminalExitPayload struct {
+	Cause  TerminalExitCause `json:"cause"`
+	Code   *int              `json:"code,omitzero"`
+	Signal *TerminalSignal   `json:"signal,omitzero"`
+	At     time.Time         `json:"at"`
+}
+
 // TerminalExitResponse is a daemon API value.
 type TerminalExitResponse struct {
 	Exit *TerminalExitPayload `json:"exit"`

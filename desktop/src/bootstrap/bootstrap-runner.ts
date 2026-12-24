@@ -31,6 +31,7 @@ export class BootstrapRunner {
   readonly #channel: DesktopBuildChannel;
   readonly #bootId: string;
   readonly #environment: NodeJS.ProcessEnv;
+  readonly #onVerified: () => void;
   #running: Promise<BootstrapResult> | null = null;
 
   constructor(options: {
@@ -42,6 +43,8 @@ export class BootstrapRunner {
     channel: DesktopBuildChannel;
     bootId: string;
     environment?: NodeJS.ProcessEnv;
+    /** Runs in each attempt after the bundle passes its integrity check and before it is spawned. */
+    onVerified?: () => void;
   }) {
     this.#bundlePath = options.bundlePath;
     this.#manifestPath = options.manifestPath;
@@ -50,6 +53,7 @@ export class BootstrapRunner {
     this.#appVersion = options.appVersion;
     this.#channel = options.channel;
     this.#bootId = options.bootId;
+    this.#onVerified = options.onVerified ?? (() => undefined);
     const { COMPOZY_ACCOUNT_TOKEN: accountToken, ...environment } =
       options.environment ?? process.env;
     if (accountToken !== undefined) environment.COMPOZY_INTERNAL_ACCOUNT_TOKEN = accountToken;
@@ -76,6 +80,8 @@ export class BootstrapRunner {
     signal?: AbortSignal
   ): Promise<BootstrapResult> {
     await verifyRuntimeBundle(this.#bundlePath, this.#manifestPath);
+    signal?.throwIfAborted();
+    this.#onVerified();
     await ensurePrivateDirectory(dirname(this.#logPath), true);
     // Windows locks a process's working directory. Use the profile directory so uninstall can
     // remove the installation and test teardown can remove the Compozy home.

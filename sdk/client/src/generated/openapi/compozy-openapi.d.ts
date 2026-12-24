@@ -6883,6 +6883,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Trust the current browser certificate */
+    post: operations["browserTrustCertificate"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/browsers/{tab_id}/control": {
     parameters: {
       query?: never;
@@ -10877,6 +10894,8 @@ export interface components {
       epoch: number;
       error_code?: string;
       human_action_required?: boolean;
+      /** @enum {string} */
+      leave?: "continued" | "repeat_action";
       ok: boolean;
       /** @enum {string} */
       outcome?: "ok" | "failed" | "interrupted" | "applied_unrecorded";
@@ -10884,6 +10903,7 @@ export interface components {
       tab_id: string;
       title: string;
       url: string;
+      warning?: string;
     };
     Action: {
       app?: string;
@@ -12261,6 +12281,7 @@ export interface components {
       cause?: string;
       clear_result?: components["schemas"]["BrowserClearedProfile"] | null;
       code: string;
+      cover?: components["schemas"]["TargetCover"] | null;
       effect_may_have_committed?: boolean | null;
       held_by?: string;
       limit?: number;
@@ -12402,6 +12423,15 @@ export interface components {
       category?: string;
       keywords?: string[];
       use_when?: string;
+    };
+    CertificateDetails: {
+      challenge_id?: string;
+      /** Format: date-time */
+      expires_at: string;
+      fingerprint: string;
+      issuer: string;
+      subject: string;
+      trustable: boolean;
     };
     ChainLocation: {
       next?: components["schemas"]["ComputerMoveParty"] | null;
@@ -16122,15 +16152,19 @@ export interface components {
       run_agents: boolean;
     };
     LogEntry: {
+      column?: number;
       /** Format: int64 */
       duration_ms?: number;
       error_text?: string;
       failed?: boolean;
       kind: string;
       level?: string;
+      line?: number;
       method?: string;
       /** Format: uint64 */
       seq: number;
+      source?: string;
+      stack?: string;
       status?: number;
       text?: string;
       /** Format: date-time */
@@ -20738,6 +20772,11 @@ export interface components {
       target: string;
       transport: string;
     };
+    ServerWait: {
+      address: string;
+      /** Format: date-time */
+      since: string;
+    };
     SessionActivityHealthPayload: {
       current_tool?: string;
       /** Format: date-time */
@@ -20944,6 +20983,8 @@ export interface components {
       by_profile: components["schemas"]["SessionProfileFacetsPayload"][];
       by_workspace: components["schemas"]["SessionWorkspaceFacetsPayload"][];
       facets: components["schemas"]["SessionCatalogFacetsPayload"];
+      /** @enum {string} */
+      instance_threads?: "include" | "exclude" | "only";
       label_buckets?: components["schemas"]["SessionLabelBucket"][];
       label_catalog_revision?: string;
       later?: number;
@@ -20959,6 +21000,8 @@ export interface components {
     };
     SessionCatalogResponse: {
       ancestors?: components["schemas"]["SessionPayload"][];
+      /** @enum {string} */
+      instance_threads?: "include" | "exclude" | "only";
       label_buckets?: components["schemas"]["SessionLabelBucket"][];
       label_catalog_revision?: string;
       page: components["schemas"]["SessionCatalogPagePayload"];
@@ -21962,6 +22005,7 @@ export interface components {
       id: string;
       instance_id?: string;
       instance_summary?: components["schemas"]["SessionInstanceSummary"] | null;
+      instance_thread_main_session_id?: string | null;
       /** Format: date-time */
       label_last_activity_at?: string | null;
       label_revision?: string;
@@ -23833,6 +23877,8 @@ export interface components {
     };
     SettingsShellSessionsPayload: {
       /** @enum {string|null} */
+      always_on?: "inline" | "strip" | "drawer" | null;
+      /** @enum {string|null} */
       computers?: "together" | "separate" | null;
       /** @enum {string} */
       group_by?: "none" | "project" | "profile";
@@ -24745,6 +24791,29 @@ export interface components {
           /** @enum {string} */
           on_eval_error?: "fail" | "exit";
         };
+    StreamStats: {
+      backlogged: boolean;
+      /** Format: int64 */
+      capture_p95_ms: number;
+      /** Format: double */
+      density: number;
+      /** Format: double */
+      fps: number;
+      /** Format: uint64 */
+      frames_dropped: number;
+      /** Format: uint64 */
+      frames_sent: number;
+      height: number;
+      /** Format: int64 */
+      input_p95_ms: number;
+      max_fps: number;
+      /** Format: uint64 */
+      screenshots: number;
+      /** Format: int64 */
+      send_p95_ms: number;
+      viewers: number;
+      width: number;
+    };
     StuckLoopExecutionPayload: {
       /** Format: int64 */
       age_ms: number;
@@ -24946,6 +25015,7 @@ export interface components {
       tab_id: string;
     };
     TabLoadError: {
+      certificate?: components["schemas"]["CertificateDetails"] | null;
       /**
        * @description Both browser runtimes report the same network codes. Other failures use load_failed.
        * @enum {string}
@@ -24962,6 +25032,7 @@ export interface components {
         | "net::ERR_CERT_DATE_INVALID"
         | "net::ERR_CERT_AUTHORITY_INVALID"
         | "net::ERR_TOO_MANY_REDIRECTS"
+        | "net::ERR_BLOCKED_BY_CLIENT"
         | "net::ERR_ABORTED"
         | "load_failed";
       retry_url?: string;
@@ -25033,6 +25104,7 @@ export interface components {
       scale?: number;
       /** @enum {string} */
       state?: "ready" | "attaching" | "switching" | "closing" | "dormant" | "closed";
+      stream?: components["schemas"]["StreamStats"] | null;
       tab_id: string;
       title: string;
       url: string;
@@ -25040,6 +25112,7 @@ export interface components {
       vault_tainted: boolean;
       viewer?: components["schemas"]["TabViewer"] | null;
       viewport: components["schemas"]["Viewport"];
+      waiting_for_server?: components["schemas"]["ServerWait"] | null;
       workspace_id?: string;
       /** Format: double */
       zoom?: number;
@@ -25048,6 +25121,11 @@ export interface components {
       can_close: boolean;
       can_drive: boolean;
       driving: boolean;
+    };
+    TargetCover: {
+      name: string;
+      ref?: string;
+      role: string;
     };
     TerminalActivityPayload: {
       command?: string;
@@ -26487,6 +26565,15 @@ export interface components {
     TriggersResponse: {
       page: components["schemas"]["CountedCursorPagePayload"];
       triggers: components["schemas"]["TriggerPayload"][];
+    };
+    TrustCertificateRequest: {
+      challenge_id: string;
+    };
+    TrustedCertificate: {
+      error_code: string;
+      fingerprint: string;
+      origin: string;
+      tab_id: string;
     };
     TurnHistoryPayload: {
       events: components["schemas"]["SessionEventPayload"][];
@@ -53785,6 +53872,8 @@ export interface operations {
         skip_total?: boolean;
         /** @description Exclude always-on main sessions from the page and its total */
         exclude_instance_main?: boolean;
+        /** @description Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value. */
+        instance_threads?: "include" | "exclude" | "only";
         /** @description Exclude settled automation-run sessions; search, type, parent, root, archive=only and later=only reads ignore it */
         exclude_finished_automation?: boolean;
         /** @description Exclude every automation job or trigger run session the operator has not prompted, whatever its state; search, type, parent, root, archive=only and later=only reads ignore it */
@@ -54227,6 +54316,8 @@ export interface operations {
       query?: {
         /** @description Exclude always-on main sessions from all session counts */
         exclude_instance_main?: boolean;
+        /** @description Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value. */
+        instance_threads?: "include" | "exclude" | "only";
         /** @description Exclude settled automation-run sessions; search, type, parent, root, archive=only and later=only reads ignore it */
         exclude_finished_automation?: boolean;
         /** @description Exclude every automation job or trigger run session the operator has not prompted from the counts, whatever its state; facets ignore the text query, so the counts keep excluding runs a search can list. type, parent, root, archive=only and later=only reads ignore it */
@@ -66262,7 +66353,7 @@ export interface operations {
           "application/json": components["schemas"]["BrowserError"];
         };
       };
-      /** @description Conflict. A stale prompt returns browser_stale_ref. */
+      /** @description Conflict. A stale prompt returns browser_stale_ref. Operator input can cause browser_operator_typing. */
       409: {
         headers: {
           [name: string]: unknown;
@@ -66799,6 +66890,120 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["TicketResult"];
+        };
+      };
+      /** @description Browser operation failed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+      /** @description Browser operation failed */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrowserError"];
+        };
+      };
+    };
+  };
+  browserTrustCertificate: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Browser resource identifier */
+        workspace_id: string;
+        /** @description Browser resource identifier */
+        tab_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TrustCertificateRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrustedCertificate"];
         };
       };
       /** @description Browser operation failed */
@@ -74214,6 +74419,8 @@ export interface operations {
         skip_total?: boolean;
         /** @description Exclude always-on main sessions from the page and its total */
         exclude_instance_main?: boolean;
+        /** @description Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value. */
+        instance_threads?: "include" | "exclude" | "only";
         /** @description Exclude settled automation-run sessions; search, type, parent, root, archive=only and later=only reads ignore it */
         exclude_finished_automation?: boolean;
         /** @description Exclude every automation job or trigger run session the operator has not prompted, whatever its state; search, type, parent, root, archive=only and later=only reads ignore it */

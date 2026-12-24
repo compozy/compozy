@@ -11,6 +11,39 @@ import (
 	"strings"
 )
 
+// StartComputerMove Start a session move to another computer
+func (c *Client) StartComputerMove(ctx context.Context, body StartComputerMoveRequest) (*StartComputerMoveResponse, error) {
+	path := "/api/session-moves"
+	var out StartComputerMoveResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// StartComputerUpdateParams carries the path, query, and header parameters.
+type StartComputerUpdateParams struct {
+	ID string `url:"id"`
+}
+
+// StartComputerUpdate Start an SSH computer update
+func (c *Client) StartComputerUpdate(ctx context.Context, params StartComputerUpdateParams) (*ComputerUpdateStarted, error) {
+	path := "/api/computers/{id}/update"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out ComputerUpdateStarted
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SteerSessionPromptParams carries the path, query, and header parameters.
+type SteerSessionPromptParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
 // SteerSessionPrompt Stage steering input for the active session turn
 func (c *Client) SteerSessionPrompt(ctx context.Context, params SteerSessionPromptParams, body SteerPromptRequest) (*SendPromptResultResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/steer"
@@ -411,28 +444,4 @@ func (c *Client) StreamGlobalSession(ctx context.Context, params StreamGlobalSes
 		path += "?" + query.Encode()
 	}
 	return newStream[StreamGlobalSessionFrame](ctx, c, "GET", path, headers, nil, "streamGlobalSession")
-}
-
-// StreamLogsParams carries the path, query, and header parameters.
-type StreamLogsParams struct {
-	WorkspaceID      *string `url:"workspace_id"`
-	SessionID        *string `url:"session_id"`
-	AgentName        *string `url:"agent_name"`
-	Type             *string `url:"type"`
-	Run              *string `url:"run"`
-	Actor            *string `url:"actor"`
-	ActorKind        *string `url:"actor_kind"`
-	ActorID          *string `url:"actor_id"`
-	Provider         *string `url:"provider"`
-	Outcome          *string `url:"outcome"`
-	Component        *string `url:"component"`
-	ErrorOnly        *bool   `url:"error_only"`
-	AfterSeq         *int    `url:"after_seq"`
-	Since            *string `url:"since"`
-	Limit            *int    `url:"limit"`
-	Replay           *bool   `url:"replay"`
-	LastEventID      *string `url:"Last-Event-ID"`
-	LastEventIDQuery *string `url:"last_event_id"`
-	Profile          *string `url:"profile"`
-	AllProfiles      *bool   `url:"all_profiles"`
 }

@@ -18,7 +18,6 @@ export const meta = definePrototype({
     { id: "alert", label: "Alert" },
     { id: "beforeunload", label: "Leave page" },
     { id: "auth", label: "Sign in" },
-    { id: "unsupported", label: "Open streamed" },
     { id: "refused", label: "Retry sign-in" },
     { id: "pending", label: "Submitting" },
     { id: "conflict", label: "Page changed" },
@@ -58,7 +57,7 @@ function ProfilePreview({ state }: PreviewProps) {
 }
 
 function DialogPreview({ state }: PreviewProps) {
-  const auth = ["auth", "unsupported", "refused"].includes(state);
+  const auth = ["auth", "refused"].includes(state);
   const dialog = auth
     ? { ...fixtures.auth, message: "https://accounts.example/sign-in" }
     : state === "alert" || state === "beforeunload"
@@ -77,9 +76,7 @@ function DialogPreview({ state }: PreviewProps) {
             : undefined
       }
       auth={auth}
-      credentialsAvailable={state !== "unsupported"}
       dialog={dialog}
-      onOpenStreamed={state === "unsupported" ? fixtureAction : undefined}
       answer={fixtureAction}
     />
   );

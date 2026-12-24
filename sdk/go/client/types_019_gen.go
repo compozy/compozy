@@ -4,6 +4,20 @@ package client
 
 import "encoding/json"
 
+// PanelActionRequest is a daemon API value.
+type PanelActionRequest struct {
+	Revision       string                     `json:"revision"`
+	ActionID       string                     `json:"action_id"`
+	Fields         map[string]json.RawMessage `json:"fields,omitempty"`
+	Confirmed      bool                       `json:"confirmed,omitzero"`
+	IdempotencyKey string                     `json:"idempotency_key"`
+}
+
+// PanelActionResponse is a daemon API value.
+type PanelActionResponse struct {
+	Result ToolResult `json:"result"`
+}
+
 // PanelActor is a daemon API value.
 type PanelActor struct {
 	ID        string `json:"id"`
@@ -431,16 +445,3 @@ type PanelPart struct {
 	Next   string          `json:"next,omitempty"`
 	Error  *PanelPartError `json:"error,omitempty"`
 }
-
-// PanelPartError is a daemon API value.
-type PanelPartError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
-// PanelPresentation is a daemon API value.
-type PanelPresentation string
-
-const (
-	PanelPresentationTeam PanelPresentation = "team"
-)

@@ -3,9 +3,9 @@ package core
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"net/http"
@@ -14,11 +14,13 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/apptoken"
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/browser/wire"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
@@ -52,6 +54,66 @@ func (s *clearProfileStub) ProfileClear(
 
 func TestBrowserHandlers(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should keep the input lease flags on HTTP and UDS conflicts", func(t *testing.T) {
+		t.Parallel()
+		for _, effect := range []bool{false, true} {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			browserError(
+				c,
+				&browser.Error{
+					Code:                   browser.ErrorCodeOperatorTyping,
+					Retryable:              new(!effect),
+					EffectMayHaveCommitted: &effect,
+				},
+			)
+			var got browser.Error
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != 409 || got.Code != browser.ErrorCodeOperatorTyping || got.Retryable == nil ||
+				*got.Retryable == effect ||
+				got.EffectMayHaveCommitted == nil ||
+				*got.EffectMayHaveCommitted != effect {
+				t.Fatal(got)
+			}
+		}
+	})
+	t.Run(
+		"Should return the covered target and explicit flags through the shared HTTP and UDS handler",
+		func(t *testing.T) {
+			t.Parallel()
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			cover := &browser.TargetCover{Ref: "2:5", Role: "dialog", Name: "Preferences"}
+			browserError(
+				c,
+				&browser.Error{
+					Code:                   browser.ErrorCodeStaleRef,
+					Phase:                  "execute",
+					Cause:                  "target_covered",
+					Cover:                  cover,
+					Retryable:              new(true),
+					EffectMayHaveCommitted: new(false),
+				},
+			)
+			var e browser.Error
+			if err := json.Unmarshal(w.Body.Bytes(), &e); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != 409 || e.Code != browser.ErrorCodeStaleRef || e.Phase != "execute" ||
+				e.Cause != "target_covered" ||
+				e.Cover == nil ||
+				*e.Cover != *cover ||
+				e.Retryable == nil ||
+				!*e.Retryable ||
+				e.EffectMayHaveCommitted == nil ||
+				*e.EffectMayHaveCommitted {
+				t.Fatal(e)
+			}
+		},
+	)
 	t.Run("Should preview profile data on GET and clear it only on POST", func(t *testing.T) {
 		t.Parallel()
 		h := NewBaseHandlers(&BaseHandlerConfig{TransportName: "httpapi"})
@@ -174,11 +236,259 @@ func TestBrowserHandlers(t *testing.T) {
 }
 
 func TestBrowserStream(t *testing.T) {
+	t.Run("Should answer HTTP sign-in while a wheel waits for navigation", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) { testQueuedSignIn(t, false) })
+	})
+	t.Run("Should take control and answer HTTP sign-in while a wheel waits for agent navigation", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) { testQueuedSignIn(t, true) })
+	})
+	t.Run("Should send a pointer exit only after the drag ends", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var events []map[string]any
+		m, actor, id := newProbeTab(t, &probePage{mouse: func(args map[string]any) { events = append(events, args) }})
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			actor,
+			browser.AttachBinding{
+				ProfileID:   actor.ProfileID,
+				WorkspaceID: actor.WorkspaceID,
+				TabID:       id,
+				Mode:        browser.AttachOperate,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := wire.NewFrameWindow(nil)
+		s, err := m.Attach(ctx, actor, id, ticket.Token, w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := s.Close(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+		q := newBrowserInputQueue(ctx)
+		defer q.stop()
+		for _, raw := range []string{
+			`{"type":"take_control"}`,
+			`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"x":20,"y":20}`,
+			`{"type":"mouse","action":"mouseMoved","left":true,"button":"none","buttons":0,"x":22,"y":20}`,
+			`{"type":"mouse","action":"mouseReleased","button":"left","buttons":0,"x":24,"y":20}`,
+		} {
+			if err := q.receive(s, w, []byte(raw), time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for item, ok := q.next(); ok; item, ok = q.next() {
+			if err := s.HandleOrdered(item.ctx, item.data, item.received); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(events) != 3 || events[0]["type"] != "mousePressed" || events[1]["type"] != "mouseReleased" ||
+			events[1]["x"] != float64(24) ||
+			events[2]["type"] != "mouseMoved" ||
+			events[2]["x"] != float64(-1) {
+			t.Fatal(events)
+		}
+	})
+	t.Run("Should fence held input on overflow and disconnect", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		page := &probePage{}
+		m, actor, id := newProbeTab(t, page)
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			actor,
+			browser.AttachBinding{
+				ProfileID:   actor.ProfileID,
+				WorkspaceID: actor.WorkspaceID,
+				TabID:       id,
+				Mode:        browser.AttachOperate,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := wire.NewFrameWindow(nil)
+		s, err := m.Attach(ctx, actor, id, ticket.Token, w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		press := func() {
+			t.Helper()
+			if err := s.Handle(
+				ctx,
+				[]byte(`{"type":"mouse","action":"mousePressed","button":"left","buttons":1}`),
+			); err != nil ||
+				!page.held.Load() {
+				t.Fatal("No held input.", err)
+			}
+		}
+		press()
+		q := newBrowserInputQueue(ctx)
+		defer func() { q.stop() }()
+		for i := range 300 {
+			delta := 100
+			if i%2 != 0 {
+				delta = -40
+			}
+			if err := q.receive(s, w, fmt.Appendf(nil, `{"type":"wheel","deltaY":%d}`, delta), time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if len(q.items) > browser.MaxWaitingInputs {
+				t.Fatal("Socket queue exceeded its limit.")
+			}
+		}
+		item, ok := q.next()
+		if !ok || item.data != nil {
+			t.Fatal("Expected the release fence before new input.")
+		}
+		if err := q.dispatch(ctx, s, item); err != nil || page.held.Load() {
+			t.Fatal("Overflow left the button down.", err)
+		}
+		press()
+		q.stop()
+		if err := s.Close(ctx); err != nil || page.held.Load() {
+			t.Fatal("Disconnect left the button down.", err)
+		}
+	})
+	t.Run("Should combine waiting wheel steps while Chromium handles the first step", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		page := &probePage{}
+		m, actor, id := newProbeTab(t, page)
+		ticket, err := m.MintAttachTicket(ctx, actor, browser.AttachBinding{
+			ProfileID: actor.ProfileID, WorkspaceID: actor.WorkspaceID, TabID: id, Mode: browser.AttachOperate,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := wire.NewFrameWindow(nil)
+		s, err := m.Attach(ctx, actor, id, ticket.Token, w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := s.Close(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+		q := newBrowserInputQueue(ctx)
+		defer q.stop()
+		for _, kind := range []string{"wheel", "passive_action"} {
+			send := func(x, dy int) {
+				t.Helper()
+				const step = `{"type":%q,"action":"wheel","x":%d,"y":20,"deltaX":1,"deltaY":%d}`
+				if err := q.receive(s, w, fmt.Appendf(nil, step, kind, x, dy), time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var events []map[string]any
+			page.mouse = func(args map[string]any) {
+				events = append(events, args)
+				if len(events) == 1 {
+					for i := range 100 {
+						send(i, 1)
+					}
+					send(100, -40)
+				}
+			}
+			send(0, 10)
+			for item, ok := q.next(); ok; item, ok = q.next() {
+				if err := q.dispatch(ctx, s, item); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(events) != 3 || events[0]["deltaY"] != float64(10) ||
+				events[1]["deltaX"] != float64(100) || events[1]["deltaY"] != float64(100) ||
+				events[1]["x"] != float64(99) || events[2]["deltaY"] != float64(-40) {
+				t.Fatalf("%s dispatches = %v", kind, events)
+			}
+		}
+	})
+	t.Run("Should keep wheel changes in separate queue entries", func(t *testing.T) {
+		t.Parallel()
+		q := newBrowserInputQueue(t.Context())
+		defer q.stop()
+		for _, step := range []string{
+			`{"type":"wheel","deltaX":1,"deltaY":2}`,
+			`{"type":"wheel","deltaX":-1,"deltaY":2}`,
+			`{"type":"wheel","deltaY":2,"buttons":1}`,
+			`{"type":"wheel","deltaY":2,"buttons":1,"modifiers":2}`,
+			`{"type":"wheel","deltaY":2,"buttons":1,"modifiers":2,"revision":0}`,
+			`{"type":"wheel","deltaY":2,"buttons":1,"modifiers":2,"revision":1}`,
+			`{"type":"wheel","deltaY":2,"buttons":1,"modifiers":2,"revision":1,"generation":1}`,
+		} {
+			if err := q.receive(nil, nil, []byte(step), time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(q.items) != 7 {
+			t.Fatalf("Wheel boundaries left %d events", len(q.items))
+		}
+	})
+	t.Run("Should merge only adjacent moves while acknowledgments bypass input", func(t *testing.T) {
+		t.Parallel()
+		q := newBrowserInputQueue(t.Context())
+		defer func() { q.stop() }()
+		w := wire.NewFrameWindow(nil)
+		now := time.Now()
+		for range 6 {
+			if err := w.Probe(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := w.Flush(now); err != nil || w.CanCapture(now) {
+			t.Fatal("Expected a full window.", err)
+		}
+		send := func(raw string) {
+			t.Helper()
+			if err := q.receive(nil, w, []byte(raw), now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i := range 200 {
+			send(string(fmt.Appendf(nil, `{"type":"mouse","action":"mouseMoved","x":%d}`, i)))
+		}
+		send(`{"type":"ack"}`)
+		if len(q.items) != 1 || !bytes.Contains(q.items[0].data, []byte("199")) || !w.CanCapture(now) {
+			t.Fatal("A move or an ACK waited behind input.")
+		}
+		for _, raw := range []string{`{"type":"mouse","action":"mousePressed"}`, `{"type":"mouse","action":"mouseMoved","buttons":1}`, `{"type":"mouse","action":"mouseMoved","buttons":2}`, `{"type":"mouse","action":"mouseReleased"}`, `{"type":"wheel","deltaY":100}`, `{"type":"wheel","deltaY":-40}`} {
+			send(raw)
+		}
+		if len(q.items) != 7 || !bytes.Contains(q.items[6].data, []byte("-40")) {
+			t.Fatal("The queue lost an input boundary.")
+		}
+		alternate := func(n int) {
+			for i := range n {
+				if i%2 == 0 {
+					send(`{"type":"wheel","deltaY":1}`)
+				} else {
+					send(`{"type":"wheel","deltaY":-1}`)
+				}
+			}
+		}
+		alternate(250)
+		if len(q.items) != 256 || q.items[0].move {
+			t.Fatal("The oldest move survived overflow.")
+		}
+		old := q.work
+		alternate(300)
+		if old.Err() == nil || len(q.items) > 256 || q.items[0].data != nil {
+			t.Fatal("Overflow did not fence the worker.")
+		}
+	})
 	t.Parallel()
 	t.Run("Should keep the owner and stream after a failed handover upgrade", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		m, owner, id := newProbeTab(t, &probePage{frame: probeJPEG(t, 8)})
+		m, owner, id := newProbeTab(t, &probePage{frame: probeJPEG(t, 8, 0)})
 		before, err := m.SetControl(ctx, owner, id, browser.ControlTake)
 		if err != nil {
 			t.Fatal(err)
@@ -230,7 +540,7 @@ func TestBrowserStream(t *testing.T) {
 	})
 	t.Run("Should tell the previous window why its WebSocket closed", func(t *testing.T) {
 		t.Parallel()
-		m, owner, id := newProbeTab(t, &probePage{frame: probeJPEG(t, 8)})
+		m, owner, id := newProbeTab(t, &probePage{frame: probeJPEG(t, 8, 0)})
 		connect := func(body string) *websocket.Conn {
 			t.Helper()
 			result, err := m.Execute(t.Context(), owner, "attach-ticket", id, []byte(body))
@@ -282,10 +592,10 @@ func TestBrowserStream(t *testing.T) {
 			t.Fatalf("settings failure returned %+v, %v", got, err)
 		}
 	})
-	t.Run("Should wake the writer for a sharp still before the next one FPS capture", func(t *testing.T) {
+	t.Run("Should keep a moving picture sharp and stop the cast while hidden", func(t *testing.T) {
 		t.Parallel()
 		page := &probePage{
-			frame: probeJPEG(t, 8), events: make(chan browser.CDPEvent, 1), stopped: make(chan struct{}, 2),
+			frame: probeJPEG(t, 8, 0), events: make(chan browser.CDPEvent, 1), stopped: make(chan struct{}, 2),
 		}
 		conn := openProbeSocket(t, page)
 		if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
@@ -321,14 +631,10 @@ func TestBrowserStream(t *testing.T) {
 		read(8)
 		send(`{"type":"frame_cap","max_fps":1}`)
 		read(8)
-		page.events <- browser.CDPEvent{Method: "Page.screencastFrame", Params: probeJPEG(t, 24)}
-		read(12)
-		if err := conn.SetReadDeadline(time.Now().Add(800 * time.Millisecond)); err != nil {
-			t.Fatal(err)
-		}
+		page.events <- browser.CDPEvent{Method: "Page.screencastFrame", Params: probeJPEG(t, 24, 1)}
 		read(24)
-		if page.shots.Load() != 2 || page.acks.Load() != 1 {
-			t.Fatal("the still needs no new capture and one screencast ACK")
+		if page.shots.Load() != 2 {
+			t.Fatal("A moving picture caused an extra screenshot.")
 		}
 		send(`{"type":"pause"}`)
 		select {
@@ -347,7 +653,7 @@ func TestBrowserStream(t *testing.T) {
 	})
 	t.Run("Should send empty probe frames with a JPEG in flight and keep the socket open", func(t *testing.T) {
 		t.Parallel()
-		page := &probePage{frame: probeJPEG(t, 8)}
+		page := &probePage{frame: probeJPEG(t, 8, 0)}
 		conn := openProbeSocket(t, page)
 		deadline := time.Now().Add(5 * time.Second)
 		if err := conn.SetReadDeadline(deadline); err != nil {
@@ -363,7 +669,7 @@ func TestBrowserStream(t *testing.T) {
 				t.Fatalf("expected %s before any frame, got %s, %v", want, msg.Type, err)
 			}
 		}
-		// Leave the initial probe and JPEG unacknowledged to exhaust the frame credit.
+		// Leave the initial probe and JPEG in flight while the viewer pauses.
 		for {
 			kind, data, err := conn.ReadMessage()
 			if err != nil {
@@ -403,7 +709,129 @@ func TestBrowserStream(t *testing.T) {
 	})
 }
 
+func testQueuedSignIn(t *testing.T, takeover bool) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	page := &probePage{pageEvents: make(chan browser.CDPEvent, 2), auth: make(chan string)}
+	m, operator, id := newProbeTab(t, page)
+	operator.IsOperator = true
+	owner := operator
+	if takeover {
+		owner.Kind, owner.ID, owner.IsOperator = browser.ActorAgent, "agent", false
+		owner.RunID, owner.RunGeneration = "run", 1
+	}
+	if _, err := m.SetControl(ctx, owner, id, browser.ControlTake); err != nil {
+		t.Fatal(err)
+	}
+	ticket, err := m.MintAttachTicket(ctx, operator, browser.AttachBinding{
+		ProfileID: operator.ProfileID, WorkspaceID: operator.WorkspaceID, TabID: id, Mode: browser.AttachOperate,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := wire.NewFrameWindow(nil)
+	s, err := m.Attach(ctx, operator, id, ticket.Token, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := s.Close(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
+	q := newBrowserInputQueue(ctx)
+	stop := q.start(ctx, s, cancel)
+	defer stop()
+	navigation := make(chan error, 1)
+	go func() {
+		_, err := m.Navigate(ctx, owner, id, browser.NavigateRequest{Reload: true, Readiness: "none"})
+		navigation <- err
+	}()
+	synctest.Wait()
+	page.pageEvents <- browser.CDPEvent{Method: "Fetch.authRequired", Params: []byte(`{"requestId":"challenge"}`)}
+	synctest.Wait()
+	tab, err := m.Get(ctx, operator, id)
+	if err != nil || !tab.Loading || tab.PendingDialog == nil {
+		t.Fatal("Expected sign-in during navigation.", err)
+	}
+	send := func(raw string) {
+		t.Helper()
+		if err := q.receive(s, w, []byte(raw), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(`{"type":"wheel","deltaY":100}`)
+	synctest.Wait()
+	if !q.active || len(q.items) != 0 {
+		t.Fatal("The wheel did not wait for navigation.")
+	}
+	if takeover {
+		send(`{"type":"take_control"}`)
+	}
+	dialog := tab.PendingDialog
+	const answer = `{"type":"dialog","dialog_id":%q,"document_gen":%d,"accept":true,"username":"user","password":"pass"}`
+	send(fmt.Sprintf(answer, dialog.DialogID, dialog.DocumentGen))
+	synctest.Wait()
+	checkBlockedSignIn(t, w, send, page.auth)
+	page.pageEvents <- browser.CDPEvent{
+		Method: "Page.frameNavigated",
+		Params: []byte(`{"frame":{"id":"main","loaderId":"next","url":"https://example.test/"}}`),
+	}
+	synctest.Wait()
+	select {
+	case err := <-navigation:
+		if takeover && !errors.Is(err, &browser.Error{Code: browser.ErrorCodeControlLost}) || !takeover && err != nil {
+			t.Fatal("Unexpected navigation result.", err)
+		}
+	default:
+		t.Fatal("Navigation did not finish after sign-in.")
+	}
+	if ctx.Err() != nil || q.active || q.answering {
+		t.Fatal("The input workers did not resume.", ctx.Err())
+	}
+}
+
+func checkBlockedSignIn(t *testing.T, w *wire.FrameWindow, send func(string), auth <-chan string) {
+	t.Helper()
+	for range 6 {
+		send(`{"type":"probe"}`)
+	}
+	now := time.Now()
+	if _, err := w.Flush(now); err != nil || w.CanCapture(now) {
+		t.Fatal("Expected a full frame window.", err)
+	}
+	send(`{"type":"dialog","dialog_id":"old","document_gen":1,"accept":false}`)
+	send(`{"type":"ack"}`)
+	synctest.Wait()
+	if !w.CanCapture(now) {
+		t.Fatal("The pending sign-in blocked the acknowledgment.")
+	}
+	if notices, err := w.Flush(now); err != nil || len(notices) != 0 {
+		t.Fatal("The stale answer overtook the first answer.", err)
+	}
+	select {
+	case request := <-auth:
+		if request != "challenge" {
+			t.Fatal("Wrong sign-in request.", request)
+		}
+	default:
+		t.Fatal("The sign-in answer waited behind the wheel.")
+	}
+	synctest.Wait()
+	notices, err := w.Flush(now)
+	if err != nil || !slices.ContainsFunc(notices, func(m wire.Message) bool {
+		return bytes.Contains(m.Data, []byte(browser.ErrorCodeStaleRef))
+	}) {
+		t.Fatal("The stream did not reject the stale answer after sign-in.", err)
+	}
+}
+
 type probePage struct {
+	pageEvents          chan browser.CDPEvent
+	auth                chan string
+	held                atomic.Bool
+	mouse               func(map[string]any)
 	shots, starts, acks atomic.Int32
 	stopped             chan struct{}
 	browser.PageDriver
@@ -412,18 +840,34 @@ type probePage struct {
 	subscriptions int
 }
 
-func (*probePage) DriverGeneration() uint64                    { return 1 }
-func (*probePage) FenceTakeover(context.Context, uint64) error { return nil }
+func (*probePage) DriverGeneration() uint64                      { return 1 }
+func (p *probePage) FenceTakeover(context.Context, uint64) error { p.held.Store(false); return nil }
 func (p *probePage) SubscribeEvents(context.Context) (<-chan browser.CDPEvent, error) {
 	p.subscriptions++
 	if p.subscriptions == 1 {
-		return nil, nil
+		return p.pageEvents, nil
 	}
 	return p.events, nil
 }
 func (*probePage) Close(context.Context) error { return nil }
-func (p *probePage) Call(_ context.Context, _ string, _ uint64, method string, _ any, result any) error {
+func (p *probePage) Call(ctx context.Context, _ string, _ uint64, method string, params any, result any) error {
 	switch method {
+	case "Fetch.continueWithAuth":
+		select {
+		case p.auth <- params.(map[string]any)["requestId"].(string):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	case "Input.dispatchMouseEvent":
+		switch params.(map[string]any)["type"] {
+		case "mousePressed":
+			p.held.Store(true)
+		case "mouseReleased":
+			p.held.Store(false)
+		}
+		if p.mouse != nil {
+			p.mouse(params.(map[string]any))
+		}
 	case "Page.startScreencast":
 		p.starts.Add(1)
 	case "Page.screencastFrameAck":
@@ -439,13 +883,20 @@ func (p *probePage) Call(_ context.Context, _ string, _ uint64, method string, _
 	return nil
 }
 
-func probeJPEG(t *testing.T, width int) []byte {
+func probeJPEG(t *testing.T, width, session int) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, width, 8)), nil); err != nil {
 		t.Fatal(err)
 	}
-	return []byte(`{"data":"` + base64.StdEncoding.EncodeToString(buf.Bytes()) + `"}`)
+	payload, err := json.Marshal(struct {
+		Data    []byte `json:"data"`
+		Session int    `json:"sessionId,omitempty"`
+	}{Data: buf.Bytes(), Session: session})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return payload
 }
 
 func newProbeTab(t *testing.T, page *probePage) (*browser.Manager, browser.Actor, string) {

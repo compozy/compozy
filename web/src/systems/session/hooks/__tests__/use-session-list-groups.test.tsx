@@ -649,6 +649,89 @@ describe("useSessionListView", () => {
     expect(settingsWrites()).toEqual([]);
   });
 
+  // #2471 Key Decisions: Strip and Drawer take whole instance threads out of every row and group
+  // facets read of the list; the footer totals and the Pinned read keep them. A filter or search
+  // suspends the placement, and a daemon that does not echo `instance_threads` renders Inline.
+  describe("always-on placement reads", () => {
+    const daemon = shell as typeof shell & { always_on?: string };
+    afterEach(() => {
+      delete daemon.always_on;
+    });
+
+    it("UT-021/UT-037: Should exclude instance threads from a flat list's rows under Drawer only", async () => {
+      daemon.always_on = "drawer";
+      vi.mocked(fetchSessionCatalogPage).mockImplementation(
+        async query =>
+          ({
+            sessions: [],
+            page: { has_more: false, limit: 100 },
+            ...(query?.instance_threads ? { instance_threads: query.instance_threads } : {}),
+          }) as never
+      );
+      const { result } = renderHook(() => useSessionListView(), { wrapper });
+
+      await waitFor(() => expect(result.current.alwaysOnPlacement).toBe("drawer"));
+      const rowReads = vi
+        .mocked(fetchSessionCatalogPage)
+        .mock.calls.map(([query]) => query)
+        .filter(query => query?.pinned !== "only");
+      expect(rowReads.at(-1)).toMatchObject({ instance_threads: "exclude" });
+      // Pinned rows and the footer totals keep every always-on thread.
+      for (const [query] of vi.mocked(fetchSessionCatalogPage).mock.calls) {
+        if (query?.pinned === "only") expect(query).not.toHaveProperty("instance_threads");
+      }
+      for (const [query] of vi.mocked(fetchSessionFacets).mock.calls) {
+        expect(query).not.toHaveProperty("instance_threads");
+      }
+    });
+
+    it("UT-038: Should read and render Inline while a search suspends the placement", async () => {
+      daemon.always_on = "drawer";
+      const { result } = renderHook(() => useSessionListView({ search: "docs" }), { wrapper });
+
+      await waitFor(() => expect(fetchSessionCatalogPage).toHaveBeenCalled());
+      await waitFor(() => expect(result.current.alwaysOn).toBe("drawer"));
+      expect(result.current.alwaysOnPlacement).toBe("inline");
+      expect(result.current.placementParams).toEqual({});
+      for (const [query] of vi.mocked(fetchSessionCatalogPage).mock.calls) {
+        expect(query).not.toHaveProperty("instance_threads");
+      }
+    });
+
+    it("UT-039: Should render Inline when the daemon does not echo instance_threads", async () => {
+      daemon.always_on = "drawer";
+      const { result } = renderHook(() => useSessionListView(), { wrapper });
+
+      await waitFor(() =>
+        expect(result.current.groupFilters).toMatchObject({ instance_threads: "exclude" })
+      );
+      await waitFor(() => expect(result.current.catalog?.loading).toBe(false));
+      expect(result.current.alwaysOnPlacement).toBe("inline");
+    });
+
+    it("UT-070: Should read group facets with the rows' placement params, so totals equal rows", async () => {
+      daemon.always_on = "strip";
+      shell.group_by = "project";
+      vi.mocked(fetchSessionFacets).mockImplementation(async query => ({
+        ...facetsResponse([["ws-alpha", counts(query?.instance_threads ? 1 : 3)]]),
+        ...(query?.instance_threads ? { instance_threads: query.instance_threads } : {}),
+      }));
+      const { result } = renderHook(() => useSessionListView(), { wrapper });
+      act(() => enableAllProjects());
+
+      await waitFor(() => expect(result.current.alwaysOnPlacement).toBe("strip"));
+      await waitFor(() => expect(result.current.groups[0]?.total).toBe(1));
+      expect(result.current.groupFilters).toMatchObject({ instance_threads: "exclude" });
+      // The footer totals read the whole scope, agents included.
+      expect(result.current.totals).toBeDefined();
+      expect(
+        vi
+          .mocked(fetchSessionFacets)
+          .mock.calls.some(([query]) => query?.instance_threads === undefined)
+      ).toBe(true);
+    });
+  });
+
   it("W-12: Should serve a stored manual sort as last activity outside one pair, with a note", async () => {
     shell.sort = "manual";
     act(() => enableAllProjects());

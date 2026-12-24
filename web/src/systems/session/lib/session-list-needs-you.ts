@@ -28,6 +28,8 @@ export function sessionListShowNeedsYouTab(
  */
 export function sessionListNeedsYouFilters(groupFilters: SessionListFilters): SessionListFilters {
   const {
+    // Pins and needs-you rows show every agent whatever the placement (#2471).
+    instance_threads: _placement,
     pinned: _pinned,
     include_ancestors: _ancestors,
     label_view: _labelView,

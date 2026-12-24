@@ -202,6 +202,7 @@ func workSignalEqual(a, b WorkSignal) bool {
 		a.Ref == b.Ref &&
 		a.ValidUntil.Equal(b.ValidUntil) &&
 		a.StaleAttention == b.StaleAttention &&
+		a.OutsideRuntime == b.OutsideRuntime &&
 		a.AttentionReason == b.AttentionReason
 }
 

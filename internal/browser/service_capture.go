@@ -15,10 +15,29 @@ import (
 
 const maxCapturePixels = 32 << 20
 
+type captureSize uint8
+
+const (
+	captureSurface captureSize = iota
+	captureCSS
+	captureCrop
+)
+
+// Resolve the scale under the metrics lock so the crop matches the captured viewport.
+func (size captureSize) scale(info *TabSnapshot) float64 {
+	if size == captureCSS {
+		return 1
+	}
+	if size == captureCrop && info.Runtime == RuntimeHeadless {
+		return pageScale(info.pageViewport(), info.Zoom)
+	}
+	return info.Scale
+}
+
 func (t *liveTab) captureScreenshot(
 	ctx context.Context,
 	params map[string]any,
-	targetScale float64,
+	size captureSize,
 	streamNavigation *uint64,
 ) (string, TabSnapshot, error) {
 	if err := t.waitDisplayReplay(ctx); err != nil {
@@ -31,7 +50,7 @@ func (t *liveTab) captureScreenshot(
 	// Navigation takes metricsMu before changing the document. The stream
 	// checks the document again after it acquires the same lock.
 	info := t.snapshot()
-	if streamNavigation != nil && (info.Loading || info.NavigationID != *streamNavigation) {
+	if streamNavigation != nil && !t.canCaptureStill(*streamNavigation) {
 		state.metricsMu.Unlock()
 		return "", info, nil
 	}
@@ -41,6 +60,7 @@ func (t *liveTab) captureScreenshot(
 	if scale <= 0 {
 		scale = 1
 	}
+	targetScale := size.scale(&info)
 	if targetScale > 0 && scale != targetScale {
 		// Chromium positions a clip in the document. Read the origin for
 		// this frame because the page can scroll without a metrics change.
@@ -84,9 +104,9 @@ func (t *liveTab) captureScreenshot(
 	return shot.Data, info, nil
 }
 
-func (t *liveTab) capturePNG(ctx context.Context, targetScale float64) ([]byte, TabSnapshot, error) {
+func (t *liveTab) capturePNG(ctx context.Context, size captureSize) ([]byte, TabSnapshot, error) {
 	params := map[string]any{"format": "png", "fromSurface": true}
-	encoded, info, err := t.captureScreenshot(ctx, params, targetScale, nil)
+	encoded, info, err := t.captureScreenshot(ctx, params, size, nil)
 	if err != nil {
 		return nil, TabSnapshot{}, err
 	}
@@ -94,9 +114,9 @@ func (t *liveTab) capturePNG(ctx context.Context, targetScale float64) ([]byte, 
 	return data, info, err
 }
 
-func (t *liveTab) capture(ctx context.Context, targetScale float64) ([]byte, error) {
-	data, info, err := t.capturePNG(ctx, targetScale)
-	if err != nil || targetScale != 1 || info.Runtime != RuntimeDesktop {
+func (t *liveTab) capture(ctx context.Context, size captureSize) ([]byte, error) {
+	data, info, err := t.capturePNG(ctx, size)
+	if err != nil || size != captureCSS || info.Runtime != RuntimeDesktop {
 		return data, err
 	}
 	return nativeSnapshot(data, info.pageViewport())
@@ -145,7 +165,7 @@ func (m *Manager) Snapshot(ctx context.Context, a Actor, id string, r SnapshotRe
 		Frames: frames,
 		State:  t.metadata,
 		Capture: func(ctx context.Context, _ int) ([]byte, error) {
-			return t.capture(ctx, 1)
+			return t.capture(ctx, captureCSS)
 		},
 	}
 	var result SnapshotResult

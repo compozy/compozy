@@ -109,6 +109,8 @@ compozy session list --pinned exclude               # everything else
 - Fixar uma sessão na subárvore de outra já fixada a mantém sob a fixação externa. Ela ganha uma posição própria em Fixadas quando você desafixa a sessão externa.
 - O quadro Kanban ignora as fixações.
 
+O botão **Fixadas** da barra de ferramentas mostra só as sessões fixadas. Ao lado, **Agentes sempre ativos** (o botão com o robô) mostra só as sessões principais dos seus agentes sempre ativos no escopo, em todos os computadores visíveis, cada uma com sua localização. Desligado, ele conta esses agentes e mostra um ponto quando algum precisa de você ou está trabalhando. Um computador remoto anterior à v0.8.6 fica de fora, com um aviso.
+
 Clientes HTTP usam `POST` e `DELETE /api/workspaces/{workspace_id}/sessions/{session_id}/pin`. Para reordenar as sessões fixadas, use `PUT /api/workspaces/{workspace_id}/session-order/sessions` com `{"pinned": true, "session_ids": [...]}`. Os agentes usam `compozy__session_pin` e `compozy__session_unpin` com `session_id` e o campo opcional `workspace`. Para o escopo do usuário, use `@user`.
 
 Se a rotação da sessão principal ocorrer antes da operação, ambas as ações de fixação retornam `409 session_superseded`. Use `details.current_main_session_id` do erro HTTP ou UDS para tentar de novo na sessão principal atual.

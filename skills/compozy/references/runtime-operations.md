@@ -303,6 +303,11 @@ discarding the retained state is acceptable. Never edit the owner row, move `eve
 directories, or use `compozy session repair` for this condition; session repair only appends transcript
 repair events to an already valid session store.
 
+Read tool output through `compozy session events`, `history` or the HTTP/UDS routes, not with SQL. In
+`events.db`, a row with `content_encoding = 1` holds `compozy-blob:v1:<sha256>` references to the
+`content_blobs` table in place of long tool literals. Public reads restore the original bytes. A missing or
+damaged blob gives a notice in that value only, and the daemon log names the blob.
+
 Treat `transcript_marker.file_mutation_unverified` as a required verification signal: one or more persisted `edit` mutations failed without a later successful mutation for the same path in that turn. Inspect the bounded paths and verify them before trusting completion claims; the marker is advisory and does not replace filesystem inspection.
 
 The HTTP/UDS stream defaults to `transcript_snapshot`, batched `transcript_delta`, and terminal `session_stopped` frames. Reconnect with the last SSE cursor plus the snapshot's `epoch` and `generation`; a fence mismatch returns an explicit reset snapshot. A reconnect at the current watermark receives an empty `transcript_delta` with `has_more: false`; it confirms catch-up without advancing the cursor. The removed `replay` query is invalid. Use `frames=raw` for persisted `SessionEventPayload` rows; `compozy session events --follow` already requests raw frames.
@@ -1344,6 +1349,11 @@ their archive, Later, pinned, or filter state differs from the page. The default
 applies the list filters to ancestors. Ancestors are outside the ranked rows, total, and cursor.
 Both scopes honor project selections and `exclude_instance_main`.
 
+`instance_threads=include|exclude|only` on `GET /api/sessions` and `/api/sessions/facets` keeps,
+removes, or isolates always-on threads (a main plus the sessions nested under it; forks and
+continuations of a main stay outside). `exclude` wins over `exclude_instance_main`; `only` ignores it.
+Responses echo `instance_threads`; its absence means the daemon predates the parameter.
+
 For document-wide subscriptions, the session catalog, worktree catalog, and `/api/logs/stream`
 also accept WebSocket upgrades. Each text message is one complete SSE frame, preserving named
 events and redaction while leaving HTTP/1.1 connections free for commands across browser tabs.
@@ -1946,7 +1956,7 @@ authorized stop surface. Canonical events are `session.supervision_warning`,
 metadata remains timeout/inactivity.
 
 Idle runtime release: after `session.supervision.idle_release_after` (default 30m, `0` disables) a
-session with no turn in flight, no work signal other than daemon-owned monitors, no unknown source, no pending permission/clarify,
+session with no turn in flight, no work signal other than daemon-owned monitors, terminals that CompozyOS runs for the session (from `compozy__terminal_*`, not those that the agent opens through ACP), or held input, no unknown source, no pending permission/clarify,
 and an agent that advertised ACP `session/load` has its agent process stopped silently. The session
 is not stopped: it stays `state: "active"` with `runtime.status: "unbound"`, keeps its transcript and
 ACP session id, retains its idle or monitor-waiting badge, records no supervision warning/stop event, and dispatches no

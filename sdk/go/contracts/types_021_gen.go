@@ -4,6 +4,12 @@ package contracts
 
 import "time"
 
+type RetryConfig struct {
+	Strategy   RetryStrategy `json:"strategy"`
+	MaxRetries int           `json:"max_retries"`
+	BaseDelay  string        `json:"base_delay"`
+}
+
 type RetryStrategy string
 
 type RiskClass string
@@ -104,6 +110,11 @@ type Section struct {
 	Rows  []Row  `json:"rows"`
 }
 
+type ServerWait struct {
+	Address string    `json:"address"`
+	Since   time.Time `json:"since"`
+}
+
 type SessionActivityHealth struct {
 	SessionID          string     `json:"session_id"`
 	TurnID             string     `json:"turn_id,omitempty"`
@@ -176,25 +187,3 @@ type SessionAttentionChangedPayload struct {
 }
 
 type SessionAttentionObservationPatch struct{}
-
-type SessionChangePending struct {
-	Questions int `json:"questions"`
-	Approvals int `json:"approvals"`
-}
-
-type SessionChangedNotification struct {
-	SessionID         string                   `json:"session_id"`
-	WorkspaceID       string                   `json:"workspace_id,omitempty"`
-	Revision          int64                    `json:"revision"`
-	Annotation        SessionAnnotationPayload `json:"annotation"`
-	Runtime           SessionRuntimePayload    `json:"runtime"`
-	Activity          string                   `json:"activity"`
-	Turn              *ExtensionSessionTurn    `json:"turn,omitempty"`
-	StoppedBy         string                   `json:"stopped_by,omitempty"`
-	StopSeq           int64                    `json:"stop_seq"`
-	Released          bool                     `json:"released"`
-	Archived          bool                     `json:"archived"`
-	Deleted           bool                     `json:"deleted"`
-	Pending           SessionChangePending     `json:"pending"`
-	LastProviderError string                   `json:"last_provider_error,omitempty"`
-}

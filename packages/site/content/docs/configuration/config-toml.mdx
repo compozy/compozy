@@ -248,6 +248,8 @@ sort = "created"
 group_by = "project"
 # Computer layout: "together" or "separate".
 computers = "separate"
+# Always-on agents in the Session List: "inline", "strip", or "drawer".
+always_on = "inline"
 # Deprecated in v0.4.0, removed in v0.5.0: "workspace" or "all-workspaces".
 # scope = "all-workspaces"
 
@@ -980,6 +982,7 @@ the global defaults.
 | `sort`     | string | `created`   | `created`, `name`, `last_activity`, `attention`, `manual` | Newest created first, name A–Z, recent activity, attention urgency, or manual order.     |
 | `group_by` | string | `project`   | `none`, `project`, `profile`                              | Groups the session list by project (under All projects) or profile (under All profiles). |
 | `computers` | string | `separate` | `together`, `separate`                                      | Sets the default computer layout for List and Kanban.                                    |
+| `always_on` | string | `inline` | `inline`, `strip`, `drawer`                                | Sets how always-on agents appear in the Session List.                                    |
 | `scope`    | string | `workspace` | `workspace`, `all-workspaces`                             | **Deprecated.** Legacy breadth intent; kept through v0.4.0, removed in v0.5.0.           |
 
 Created keeps parent and nested child rows still while agents work. Name orders the visible title
@@ -1003,6 +1006,13 @@ sessions are on the loaded page.
 view with computer labels. The daemon stores `computers` when you supply it explicitly.
 `GET /api/settings/shell` omits an unset value. The Web uses **Separate** in that case.
 The computer scope belongs to each window. It starts at **All computers** in a new window.
+
+`always_on` places always-on agents in windows that have not chosen a placement in **View options**.
+**Inline** keeps each agent's main session as a row among the project's sessions. **Strip** shows one
+avatar strip per project group. **Drawer** adds a closed Always-on toggle to each project header. A
+window keeps its own choice and does not write it back. The daemon stores `always_on` when you supply
+it explicitly; `GET /api/settings/shell` omits an unset value and the Web uses **Inline**. Other
+values fail with `shell.sessions.always_on: must be inline, strip or drawer`.
 
 ### `scope` deprecation
 
@@ -1472,8 +1482,9 @@ Session supervision uses fresh work evidence across live sessions. `quiet_after`
 are a hung-turn watchdog: silence accrues only while a turn is in flight and waiting on the agent,
 so a session waiting for you is never warned or stopped for inactivity. `idle_release_after`
 silently releases the agent process of an idle session whose agent supports ACP `session/load`; the
-session stays active and the next prompt binds a runtime again. Daemon-owned monitors of any kind
-may remain active during release; other work signals and unknown sources still prevent it. See
+session stays active and the next prompt binds a runtime again. Daemon-owned monitors of any kind,
+held input, and terminals that outlive the agent process may remain active during release; other work
+signals and unknown sources still prevent it. See
 [session lifecycle](/docs/sessions/lifecycle#runtime-activity-supervision) for signal validity,
 quiet warnings, unknown-source attention, the stop ladder, and
 [idle runtime release](/docs/sessions/lifecycle#idle-runtime-release).

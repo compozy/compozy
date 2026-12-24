@@ -7,6 +7,26 @@ import (
 	"time"
 )
 
+// NodeCancellation is a daemon API value.
+type NodeCancellation struct {
+	Disposition string `json:"disposition"`
+	ActorKind   string `json:"actor_kind,omitempty"`
+	ActorRef    string `json:"actor_ref,omitempty"`
+	Cause       string `json:"cause,omitempty"`
+}
+
+// NodeClass is a daemon API value.
+type NodeClass string
+
+// NodeID is a daemon API value.
+type NodeID string
+
+// NodeKind is a daemon API value.
+type NodeKind string
+
+// NodeState is a daemon API value.
+type NodeState string
+
 // NodeType is a daemon API value.
 type NodeType string
 
@@ -426,18 +446,4 @@ type PanelAction struct {
 	Fields  []string                   `json:"fields,omitempty"`
 	Confirm *PanelConfirmation         `json:"confirm,omitempty"`
 	Tone    string                     `json:"tone,omitempty"`
-}
-
-// PanelActionRequest is a daemon API value.
-type PanelActionRequest struct {
-	Revision       string                     `json:"revision"`
-	ActionID       string                     `json:"action_id"`
-	Fields         map[string]json.RawMessage `json:"fields,omitempty"`
-	Confirmed      bool                       `json:"confirmed,omitzero"`
-	IdempotencyKey string                     `json:"idempotency_key"`
-}
-
-// PanelActionResponse is a daemon API value.
-type PanelActionResponse struct {
-	Result ToolResult `json:"result"`
 }

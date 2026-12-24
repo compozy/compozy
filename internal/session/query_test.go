@@ -1297,6 +1297,86 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 		}
 	})
 
+	t.Run("Should partition live rows between instance threads and operator rows", func(t *testing.T) {
+		t.Parallel()
+		catalog := &instanceThreadRecordingSessionCatalog{
+			multiPagedRecordingSessionCatalog: &multiPagedRecordingSessionCatalog{
+				recordingSessionCatalog: newRecordingSessionCatalog(),
+			},
+		}
+		h := newHarness(t, WithSessionCatalog(catalog))
+		ctx := testutil.Context(t)
+		create := func(parentID string, kind store.LineageKind) string {
+			t.Helper()
+			opts := CreateOpts{AgentName: "coder", Workspace: h.workspaceID}
+			if parentID != "" {
+				opts.Lineage = &store.SessionLineage{ParentSessionID: parentID, Kind: kind}
+				if kind.Derived() {
+					opts.Lineage.OriginAgentName = "coder"
+				}
+			}
+			created, err := h.manager.Create(ctx, &opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, created.ID) })
+			return created.ID
+		}
+		main := create("", "")
+		ordinary := create("", "")
+		fork := create(main, store.LineageKindFork)
+		savedChild := create(main, store.LineageKindProvenance)
+		// Rows the catalog has not saved yet join through their live thread parent,
+		// transitively: a child of the saved child, a continuation of the saved
+		// child before its receipt commits, and that continuation's own child.
+		unsavedChild := create(savedChild, store.LineageKindProvenance)
+		continued := create(savedChild, store.LineageKindContinue)
+		grandchild := create(continued, store.LineageKindProvenance)
+		catalog.saved = []string{savedChild}
+		read := func(mode store.SessionInstanceThreads) ([]string, int) {
+			t.Helper()
+			query := ListQuery{
+				ReadScope:       store.ReadScope{AllProfiles: true},
+				WorkspaceID:     h.workspaceID,
+				Limit:           MaxListLimit,
+				InstanceThreads: mode,
+				InstanceMainIDs: []string{main},
+			}
+			page, err := h.manager.ListPage(ctx, query)
+			if err != nil {
+				t.Fatalf("%s page: %v", mode, err)
+			}
+			facets, err := h.manager.CatalogFacets(ctx, query)
+			if err != nil {
+				t.Fatalf("%s facets: %v", mode, err)
+			}
+			ids := make([]string, 0, len(page.Sessions))
+			for _, info := range page.Sessions {
+				ids = append(ids, info.ID)
+			}
+			if page.Total != len(ids) || facets.Facets.All != len(ids) {
+				t.Fatalf("%s total = %d, facets = %d, rows = %v", mode, page.Total, facets.Facets.All, ids)
+			}
+			slices.Sort(ids)
+			return ids, facets.Facets.All
+		}
+		include, includeAll := read(store.SessionInstanceThreadsInclude)
+		only, onlyAll := read(store.SessionInstanceThreadsOnly)
+		exclude, excludeAll := read(store.SessionInstanceThreadsExclude)
+		wantOnly := []string{main, savedChild, unsavedChild, continued, grandchild}
+		wantExclude := []string{ordinary, fork}
+		slices.Sort(wantOnly)
+		slices.Sort(wantExclude)
+		if !slices.Equal(only, wantOnly) || !slices.Equal(exclude, wantExclude) {
+			t.Fatalf("only = %v, exclude = %v; want %v and %v", only, exclude, wantOnly, wantExclude)
+		}
+		union := append(slices.Clone(only), exclude...)
+		slices.Sort(union)
+		if !slices.Equal(union, include) || onlyAll+excludeAll != includeAll {
+			t.Fatalf("only %v + exclude %v do not partition include %v", only, exclude, include)
+		}
+	})
+
 	t.Run(
 		"Should hide verdict-only judges before counting and preserve actionable system sessions",
 		func(t *testing.T) {
@@ -2828,6 +2908,30 @@ type automationRunRecordingSessionCatalog struct {
 	initiators []string
 }
 
+// instanceThreadRecordingSessionCatalog answers thread membership for the rows
+// it has saved; the store suite owns the thread walk itself.
+type instanceThreadRecordingSessionCatalog struct {
+	*multiPagedRecordingSessionCatalog
+	saved []string
+}
+
+func (c *instanceThreadRecordingSessionCatalog) InstanceThreadMembers(
+	_ context.Context, mainIDs []string, candidateIDs []string,
+) ([]store.SessionInstanceThreadMember, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	members := make([]store.SessionInstanceThreadMember, 0, len(candidateIDs))
+	for _, id := range candidateIDs {
+		if slices.Contains(mainIDs, id) || slices.Contains(c.saved, id) {
+			info := c.sessions[id]
+			members = append(members, store.SessionInstanceThreadMember{
+				ID: id, WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID,
+			})
+		}
+	}
+	return members, nil
+}
+
 func (c *automationRunRecordingSessionCatalog) AutomationRunSessionIDs(
 	_ context.Context,
 	candidates []store.SessionAutomationRunCandidate,
@@ -3894,6 +3998,47 @@ func TestManagerEventsAndHistoryUseStoredEvents(t *testing.T) {
 			assertRead()
 		})
 	}
+	t.Run("Should find a completed compaction behind many events and a newer failed one", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		target := createSession(t, h)
+		record := func(event acp.AgentEvent) {
+			t.Helper()
+			event.TurnID = "A"
+			if err := h.manager.recordEvent(t.Context(), target, event); err != nil {
+				t.Fatal(err)
+			}
+		}
+		absent, err := h.manager.CompletedCompactionBoundary(t.Context(), target.ID)
+		if err != nil || absent != nil {
+			t.Fatalf("boundary before compaction=%v, error=%v", absent, err)
+		}
+		record(acp.AgentEvent{Type: acp.EventTypeCompaction, Compaction: &acp.CompactionObservation{
+			CompactionID: "c1", Status: "completed", Terminal: true,
+		}})
+		rows, err := h.manager.Events(t.Context(), target.ID, store.EventQuery{Type: acp.EventTypeCompaction})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("recorded compaction=%#v error=%v", rows, err)
+		}
+		for range 2 * recentEventWindow {
+			record(acp.AgentEvent{Type: acp.EventTypeUsage, Usage: &acp.TokenUsage{ContextUsed: new(int64(5))}})
+		}
+		record(acp.AgentEvent{Type: acp.EventTypeCompaction, Compaction: &acp.CompactionObservation{
+			CompactionID: "c2", Status: "failed", Terminal: true,
+		}})
+		assertBoundary := func() {
+			t.Helper()
+			boundary, err := h.manager.CompletedCompactionBoundary(t.Context(), target.ID)
+			if err != nil || boundary == nil || *boundary != rows[0].Sequence {
+				t.Fatalf("completed compaction boundary=%v, want %d, error=%v", boundary, rows[0].Sequence, err)
+			}
+		}
+		assertBoundary()
+		if err := h.manager.Stop(t.Context(), target.ID); err != nil {
+			t.Fatal(err)
+		}
+		assertBoundary()
+	})
 	t.Run(
 		"Should read complete usage deliveries and attributed compaction snapshots on active and stopped sessions",
 		func(t *testing.T) {

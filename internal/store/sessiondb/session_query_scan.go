@@ -37,7 +37,7 @@ func (s *SessionDB) scanHookRunRecords(
 // appending the event by value keeps every payload independent of Next.
 func scanSessionEvents(
 	ctx context.Context,
-	rows *sql.Rows, reverse bool, sessionID, label string,
+	rows *sql.Rows, reverse bool, sessionID, label string, referenced *referencedSequences,
 ) (events []store.SessionEvent, err error) {
 	defer func() {
 		if closeErr := rows.Close(); closeErr != nil {
@@ -46,10 +46,14 @@ func scanSessionEvents(
 	}()
 	event := store.SessionEvent{SessionID: sessionID}
 	var timestamp string
+	var encoding int64
 	return scanEventPage(ctx, rows, reverse, label+"s", &event, func() error {
 		if err := rows.Scan(&event.ID, &event.Sequence, &event.TurnID, &event.Type,
-			&event.AgentName, &event.Content, &event.Archived, &timestamp); err != nil {
+			&event.AgentName, &event.Content, &event.Archived, &timestamp, &encoding); err != nil {
 			return fmt.Errorf("store: scan %s: %w", label, err)
+		}
+		if err := referenced.add(event.Sequence, encoding); err != nil {
+			return err
 		}
 		parsed, err := store.ParseTimestamp(timestamp)
 		event.Timestamp = parsed

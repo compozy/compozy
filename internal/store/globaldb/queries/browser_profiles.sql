@@ -89,3 +89,18 @@ SELECT EXISTS (SELECT 1 FROM pending_headless_profile_purges WHERE profile_id = 
 
 -- name: FinishHeadlessPurge :exec
 DELETE FROM pending_headless_profile_purges WHERE profile_id = ? AND id = ?;
+
+-- name: HasBrowserCertificateTrust :one
+SELECT EXISTS (SELECT 1 FROM browser_certificate_trusts
+ WHERE profile_id = ? AND browser_profile = ? AND origin = ? AND fingerprint = ? AND error_code = ?);
+
+-- name: AddBrowserCertificateTrust :execrows
+INSERT INTO browser_certificate_trusts (profile_id, browser_profile, origin, fingerprint, error_code, created_at)
+SELECT p.profile_id, p.id, CAST(sqlc.arg(origin) AS TEXT), CAST(sqlc.arg(fingerprint) AS TEXT),
+       CAST(sqlc.arg(error_code) AS TEXT), CAST(sqlc.arg(created_at) AS INTEGER)
+FROM browser_profiles AS p WHERE p.profile_id = sqlc.arg(profile_id) AND p.id = sqlc.arg(browser_profile)
+AND p.profile_gen = sqlc.arg(profile_gen)
+ON CONFLICT (profile_id, browser_profile, origin, fingerprint, error_code) DO UPDATE SET created_at = excluded.created_at;
+
+-- name: ClearBrowserCertificateTrusts :exec
+DELETE FROM browser_certificate_trusts WHERE profile_id = ? AND browser_profile = ?;

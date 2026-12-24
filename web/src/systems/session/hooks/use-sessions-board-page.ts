@@ -23,6 +23,7 @@ import type { SessionsBoardFailure, SessionsBoardPage } from "./use-sessions-boa
 import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
 
 const NOOP = () => {};
+const NO_SESSIONS: SessionsBoardPage["sessions"] = [];
 
 interface BoardPageQuerySnapshot {
   data: { pages: SessionCatalogPageResponse[] } | undefined;
@@ -78,10 +79,19 @@ function resolveSessionsBoardPageResult(input: {
   queryClient: QueryClient | undefined;
   targetQueryHash: string;
   page: BoardPageQuerySnapshot;
+  sessions: SessionsBoardPage["sessions"];
   options?: { onRetryFromPageOne?: () => void };
 }): SessionsBoardPage {
-  const { enabled, effectiveGate, computerDenied, queryClient, targetQueryHash, page, options } =
-    input;
+  const {
+    enabled,
+    effectiveGate,
+    computerDenied,
+    queryClient,
+    targetQueryHash,
+    page,
+    sessions,
+    options,
+  } = input;
   if (!enabled) return emptyBoardShelf();
 
   if (effectiveGate?.kind === "denied") {
@@ -148,7 +158,7 @@ function resolveSessionsBoardPageResult(input: {
           ? "more"
           : "refresh";
   return {
-    sessions: denied ? [] : (page.data?.pages ?? []).flatMap(item => item.sessions),
+    sessions: denied ? [] : sessions,
     loading: page.isLoading,
     failure,
     ...(denied ? { denied: true } : {}),
@@ -197,6 +207,10 @@ export function useSessionsBoardPage(
     // only retryable (503) pages pause auto-refetch while awaiting explicit user Retry.
     ...(storedGate?.kind === "retryable" ? LABELED_CATALOG_GATED_QUERY_OPTIONS : {}),
   });
+
+  // Its own value, so a read that changed no page keeps the array.
+  const pages = page.data?.pages;
+  const sessions = pages ? pages.flatMap(item => item.sessions) : NO_SESSIONS;
 
   const { livePageError, effectiveGate } = deriveBoardPageEffectiveGate({
     enabled,
@@ -247,6 +261,7 @@ export function useSessionsBoardPage(
     queryClient,
     targetQueryHash,
     page,
+    sessions,
     options,
   });
 }

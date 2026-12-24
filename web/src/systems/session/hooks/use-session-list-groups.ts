@@ -3,10 +3,11 @@ import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
-import { useAgentInstances } from "@/systems/agent";
+import { useAgentInstances, type AgentInstancePayload } from "@/systems/agent";
 import { useProfiles, type ProfileOwner, type ProfileScopeParams } from "@/systems/profiles";
 import { breadthQuery, sessionCatalogBreadthParams, type DataScope } from "@/systems/workspace";
 
+import { alwaysOnResidentProfileIds } from "../lib/always-on-drawer-target";
 import { sessionFacetsOptions } from "../lib/session-catalog-options";
 import { computerReadFilters } from "../lib/session-list-filter";
 import type { SessionListFilters } from "../types";
@@ -66,6 +67,8 @@ export interface SessionListGroupsInput {
 export interface SessionListGroupsModel {
   groups: SessionListGroupSpec[];
   loading: boolean;
+  /** The `instance_threads` mode the facets read applied; absent from an older daemon. */
+  instanceThreads?: "include" | "exclude" | "only";
   /** The facets read failed: no group can be listed until a retry. */
   error?: { retry: () => void };
 }
@@ -120,31 +123,16 @@ export function useSessionListGroups(input: SessionListGroupsInput): SessionList
     shelf,
     search,
     enabled,
-    refetchInterval,
     computerId = LOCAL_COMPUTER_ID,
     matchedWorkspaceIds,
-    multiProfileLabel,
   } = input;
   const remote = isRemoteComputerId(computerId);
   const grouped = shouldReadSessionListGroups(
     { enabled, groupBy, scope, matchedWorkspaceIds },
     remote
   );
-  const useMultiProfile = grouped && multiProfileLabel?.enabled === true;
   const facetFilters = buildGroupFacetFilters(input, computerId);
-  const singleFacets = useQuery({
-    ...sessionFacetsOptions(facetFilters, computerId),
-    enabled: grouped && !useMultiProfile,
-    ...(refetchInterval ? { refetchInterval } : {}),
-  });
-  const multiFacets = useMultiProfileLabelFacets({
-    baseFilters: facetFilters,
-    computerId,
-    labelView: multiProfileLabel?.labelView,
-    labelSources: multiProfileLabel?.labelSources,
-    enabled: useMultiProfile,
-  });
-  const facets = useMultiProfile ? multiFacets : singleFacets;
+  const facets = useGroupFacets(grouped, facetFilters, input, computerId);
   const byProfile = grouped && groupBy === "profile";
   const profiles = useProfiles(byProfile, remote ? computerId : undefined);
   const instances = useAgentInstances(remote ? computerId : undefined);
@@ -157,14 +145,52 @@ export function useSessionListGroups(input: SessionListGroupsInput): SessionList
     computerId,
     facets: grouped ? facets.data : undefined,
     matchedWorkspaceIds,
-    // A project whose only resident is an agent still gets its group.
-    residents: shelf === "active" && !search ? instances.map(i => i.workspace_id) : [],
+    // A project or profile whose only resident is an agent still gets its group.
+    residents: shelf === "active" && !search ? instances : [],
     profiles: profiles.data,
   });
+  return groupsModel(groups, grouped, facets, byProfile ? profiles : null);
+}
+
+/**
+ * The facets read behind a list's groups: one read, or one per profile while label constraints
+ * are active on a multi-profile computer. Both hooks always run; only the chosen one reads.
+ */
+function useGroupFacets(
+  grouped: boolean,
+  facetFilters: SessionListFilters,
+  { refetchInterval, multiProfileLabel }: SessionListGroupsInput,
+  computerId: ComputerId
+) {
+  const useMultiProfile = grouped && multiProfileLabel?.enabled === true;
+  const singleFacets = useQuery({
+    ...sessionFacetsOptions(facetFilters, computerId),
+    enabled: grouped && !useMultiProfile,
+    ...(refetchInterval ? { refetchInterval } : {}),
+  });
+  const multiFacets = useMultiProfileLabelFacets({
+    baseFilters: facetFilters,
+    computerId,
+    labelView: multiProfileLabel?.labelView,
+    labelSources: multiProfileLabel?.labelSources,
+    enabled: useMultiProfile,
+  });
+  return useMultiProfile ? multiFacets : singleFacets;
+}
+
+/** The groups model: its groups, the applied `instance_threads`, loading and failure. */
+function groupsModel(
+  groups: SessionListGroupSpec[],
+  grouped: boolean,
+  facets: ReturnType<typeof useGroupFacets>,
+  profiles: { isLoading: boolean; isError: boolean; refetch: () => unknown } | null
+): SessionListGroupsModel {
+  const instanceThreads = grouped ? facets.data?.instance_threads : undefined;
   return {
     groups,
-    loading: grouped && (facets.isLoading || (byProfile && profiles.isLoading)),
-    error: groupsFailure(grouped, facets, byProfile ? profiles : null),
+    ...(instanceThreads ? { instanceThreads } : {}),
+    loading: grouped && (facets.isLoading || (profiles !== null && profiles.isLoading)),
+    error: groupsFailure(grouped, facets, profiles),
   };
 }
 
@@ -189,7 +215,7 @@ function resolveGroups(
   > & {
     locale: Locale;
     facets: Parameters<typeof projectSessionGroups>[0] & Parameters<typeof profileSessionGroups>[0];
-    residents: readonly string[];
+    residents: readonly AgentInstancePayload[];
     profiles: ReturnType<typeof useProfiles>["data"];
   }
 ): SessionListGroupSpec[] {
@@ -198,7 +224,7 @@ function resolveGroups(
   if (groupBy === "project") {
     return withInstanceProjectGroups(
       projectSessionGroups(facets, { workspaces, lens, computerId }, input.locale),
-      residents,
+      residents.map(instance => instance.workspace_id),
       { workspaces, lens, computerId, ready: facets !== undefined },
       input.locale
     );
@@ -208,6 +234,7 @@ function resolveGroups(
     scope,
     matchedWorkspaceIds: input.matchedWorkspaceIds,
     computerId,
+    residentProfileIds: alwaysOnResidentProfileIds(residents, scope, input.matchedWorkspaceIds),
   });
 }
 
@@ -316,7 +343,9 @@ function resolveSessionListTotalsValue(input: {
 
 /**
  * The footer's totals over the list's whole scope — exact facet counts, never a
- * loaded page. Grouped lists read the same facets query as their groups.
+ * loaded page. Grouped lists share their groups' facets query only under Inline:
+ * under Strip/Drawer the groups read with `instance_threads=exclude` while the
+ * footer keeps counting the agents' threads, so this is a second facets request.
  */
 export function useSessionListTotals({
   scope,

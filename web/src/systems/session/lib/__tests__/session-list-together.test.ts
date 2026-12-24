@@ -48,6 +48,8 @@ import {
   type TogetherFlatPageEntry,
 } from "../session-list-together";
 import { parseTimestampNanos } from "../session-labels-query-model";
+import { togetherSourceView } from "../session-list-together-view";
+import { sessionListViewFixture } from "../../mocks/session-list-view-fixtures";
 
 function makeSession(overrides: Partial<SessionPayload> & { id: string }): SessionPayload {
   return {
@@ -2419,5 +2421,66 @@ describe("Together layout helpers (T-F6)", () => {
         "name"
       ).rows.map(row => row.session.id)
     ).toEqual(["n-untitled-new", "n-zulu", "n-alvaro"]);
+  });
+});
+
+// Invariant (#2471 review): under All projects a Together source names a row's project from its
+// own computer's workspaces, so a remote drawer row never shows a raw workspace id.
+describe("togetherSourceView", () => {
+  it("Should name a remote source's projects from that computer and keep the local resolver", () => {
+    const localBadge = (session: SessionPayload) => ({
+      kind: "project" as const,
+      name: `local:${session.workspace_id}`,
+    });
+    const view = sessionListViewFixture({ badgeOf: localBadge, allProjects: true });
+    const remote = makeSource({
+      key: "cmp_devbox",
+      name: "devbox",
+      workspaces: [{ id: "ws_remote", name: "Remote docs" } as never],
+    });
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const row = makeSession({ id: "agent-main", workspace_id: "ws_remote" });
+
+    expect(togetherSourceView(view, remote, "en").badgeOf?.(row)).toEqual({
+      kind: "project",
+      name: "Remote docs",
+    });
+    expect(togetherSourceView(view, local, "en").badgeOf).toBe(localBadge);
+    // A focused project shows no badge on any computer.
+    expect(
+      togetherSourceView(sessionListViewFixture({ badgeOf: undefined }), remote, "en").badgeOf
+    ).toBeUndefined();
+  });
+});
+
+// Invariant (#2471 US-003 EC-3): under Strip or Drawer a computer's profile whose only residents
+// are always-on agents keeps its Together profile group, as the single-computer list does.
+describe("buildTogetherProfileGroups residents", () => {
+  it("Should keep a remote profile holding only agents, and drop an empty one", () => {
+    const owner = (id: string, name: string) => ({
+      id,
+      name,
+      color: "",
+      icon: "",
+      emoji: "",
+      archived: false,
+    });
+    const devbox = makeSource({
+      key: "cmp_devbox",
+      name: "devbox",
+      profiles: [owner("prof_agents", "Agents"), owner("prof_empty", "Empty")],
+      residentProfileIds: ["prof_agents"],
+      facets: {
+        facets: { all: 0, needs_you: 0, working: 0, idle: 0 } as never,
+        by_workspace: [],
+        by_profile: [],
+        later: 0,
+      },
+    });
+
+    const groups = buildTogetherProfileGroups([devbox], { kind: "all" });
+    expect(groups.map(group => [group.owner?.id, group.total, group.hasResident])).toEqual([
+      ["prof_agents", 0, true],
+    ]);
   });
 });

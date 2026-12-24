@@ -6,15 +6,11 @@ import {
   type LegacyBrowserPress,
 } from "./browser-keymap";
 import type { GuestFence } from "./guest-fence";
+import { altGraph, replayKey } from "./key-replay";
 import type { ModifierKey } from "./modifier-keys";
 import { isBrowserShortcut } from "./renderer-bridge";
 
 type Input = Electron.KeyboardInputEvent | Electron.MouseInputEvent;
-
-// AltGr arrives as Control and Alt together.
-function altGraph(input: Electron.Input): boolean {
-  return input.control && input.alt && !input.meta && input.key.length === 1;
-}
 
 // The daemon applies the same rule to streamed input: text counts, other keys do not.
 function typesText(input: Electron.Input): boolean {
@@ -22,13 +18,6 @@ function typesText(input: Electron.Input): boolean {
   if (altGraph(input)) return true;
   if (input.control || input.meta) return !input.alt && input.key.toLowerCase() === "v";
   return input.key.length === 1 || input.key === "Enter" || input.key === "Dead";
-}
-
-// A held key needs its own `char` event, because Electron does not derive one on replay.
-function sendsCharacter(input: Electron.Input): boolean {
-  // On macOS, Control and Option together are a shortcut and insert no text.
-  if (altGraph(input)) return process.platform !== "darwin";
-  return input.key.length === 1 && !input.control && !input.meta;
 }
 
 function pressOf({ code, key, alt, control, meta, shift }: Electron.Input): BrowserPress {
@@ -152,16 +141,8 @@ export class GuestInput {
         return;
       }
       event.preventDefault();
-      if (input.type !== "keyDown" && input.type !== "keyUp") return;
-      const modifiers: NonNullable<Electron.KeyboardInputEvent["modifiers"]> = [];
-      if (input.control) modifiers.push("control");
-      if (input.alt) modifiers.push("alt");
-      if (input.meta) modifiers.push("meta");
-      if (input.shift) modifiers.push("shift");
-      this.#enqueue({ type: input.type, keyCode: input.key, modifiers }, delivers);
-      if (input.type === "keyDown" && sendsCharacter(input)) {
-        this.#enqueue({ type: "char", keyCode: input.key, modifiers });
-      }
+      for (const [index, held] of replayKey(input).entries())
+        this.#enqueue(held, index ? undefined : delivers);
     });
     guest.on("before-mouse-event", (event, mouse) => {
       if (this.#replaying || this.#fromCommand(mouse)) return;
@@ -226,6 +207,17 @@ export class GuestInput {
   /** `delivers` is set for a press only. */
   #enqueue(input: Input, delivers?: DeliveredInput) {
     if (this.#pending.length < 64) this.#pending.push({ input, delivers });
+  }
+
+  /** Ends a key of the agent in a page without the keyboard. The debugger would miss that page. */
+  releaseKey(guest: WebContents, key: unknown) {
+    if (typeof key !== "string") return;
+    this.#replaying = true;
+    try {
+      guest.sendInputEvent({ type: "keyUp", keyCode: key });
+    } finally {
+      this.#replaying = false;
+    }
   }
 
   discard() {

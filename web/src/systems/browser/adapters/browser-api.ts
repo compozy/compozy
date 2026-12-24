@@ -99,6 +99,15 @@ export const browserApi = {
       signal,
     });
   },
+  /** Trusts the certificate of one failed page. Only the operator can decide. */
+  trustCertificate(scope: BrowserScope, tabId: string, challengeId: string, signal?: AbortSignal) {
+    const body: Body<"browserTrustCertificate"> = { challenge_id: challengeId };
+    return json<Result<"browserTrustCertificate", 200>>(scope, tab(tabId) + "/certificate-trust", {
+      method: "POST",
+      body,
+      signal,
+    });
+  },
   runtime(scope: BrowserScope, tabId: string, body: Body<"browserRuntime">, signal?: AbortSignal) {
     return json<Result<"browserRuntime", 200>>(scope, tab(tabId) + "/runtime", {
       method: "POST",

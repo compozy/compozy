@@ -4,6 +4,17 @@ package contracts
 
 import "time"
 
+type SessionReadMessage struct {
+	Origin *SessionInputOrigin `json:"origin,omitempty"`
+	Role   string              `json:"role"`
+	Text   string              `json:"text"`
+}
+
+type SessionReadParams struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	SessionID   string `json:"session_id"`
+}
+
 type SessionReadResult struct {
 	SessionID    string               `json:"session_id"`
 	Title        string               `json:"title"`
@@ -249,15 +260,4 @@ type SessionUsage struct {
 type SessionUsageRow struct {
 	SessionID string       `json:"session_id"`
 	Usage     SessionUsage `json:"usage"`
-}
-
-type SessionUsageTurns struct {
-	SessionID string   `json:"session_id"`
-	TurnIDs   []string `json:"turn_ids"`
-}
-
-type SessionUsageWindow struct {
-	SessionID string `json:"session_id"`
-	From      string `json:"from"`
-	To        string `json:"to"`
 }

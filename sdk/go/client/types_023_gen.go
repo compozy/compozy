@@ -7,6 +7,18 @@ import (
 	"time"
 )
 
+// ReorderSessionsRequest is a daemon API value.
+type ReorderSessionsRequest struct {
+	FolderID   string   `json:"folder_id,omitempty"`
+	Pinned     bool     `json:"pinned,omitempty"`
+	SessionIDs []string `json:"session_ids"`
+}
+
+// ReorderWorkspaceFoldersRequest is a daemon API value.
+type ReorderWorkspaceFoldersRequest struct {
+	FolderIDs []string `json:"folder_ids"`
+}
+
 // ReorderWorkspacesRequest is a daemon API value.
 type ReorderWorkspacesRequest struct {
 	FolderID     string   `json:"folder_id,omitempty"`
@@ -433,17 +445,4 @@ type RunArtifact struct {
 	Output       string               `json:"output,omitempty"`
 	Ref          string               `json:"ref,omitempty"`
 	Availability ArtifactAvailability `json:"availability"`
-}
-
-// RunEventKind is a daemon API value.
-type RunEventKind string
-
-// RunID is a daemon API value.
-type RunID string
-
-// RunLoopRequest is a daemon API value.
-type RunLoopRequest struct {
-	Inputs          map[string]any `json:"inputs,omitempty"`
-	ParentLoopRunID string         `json:"parent_loop_run_id,omitempty"`
-	ConfigOverrides *LoopConfig    `json:"config_overrides,omitzero"`
 }

@@ -18,6 +18,7 @@ type GitEngine struct {
 	summaries singleflight.Group
 	runner    worktree.StreamingGitRunner
 	reader    projectfiles.Reader
+	now       func() time.Time
 }
 
 var _ Engine = (*GitEngine)(nil)
@@ -29,7 +30,7 @@ func WithGitRunner(runner worktree.StreamingGitRunner) Option {
 }
 func WithReader(reader projectfiles.Reader) Option { return func(e *GitEngine) { e.reader = reader } }
 func NewEngine(opts ...Option) *GitEngine {
-	e := &GitEngine{}
+	e := &GitEngine{now: time.Now}
 	for _, opt := range opts {
 		opt(e)
 	}
@@ -129,6 +130,26 @@ func (e *GitEngine) resolveBase(
 	return "", "", ErrBaseNotFound
 }
 func (e *GitEngine) resolve(ctx context.Context, root projectfiles.Root, req Request) (Summary, error) {
+	return e.resolveFrom(ctx, root, req, func() (baseChoice, error) { return e.chooseBase(ctx, root, req) })
+}
+
+type baseChoice struct {
+	ref    string
+	source BaseSource
+}
+
+func (e *GitEngine) chooseBase(ctx context.Context, root projectfiles.Root, req Request) (baseChoice, error) {
+	ref, source, err := e.resolveBase(ctx, root, req.BaseRef)
+	return baseChoice{ref: ref, source: source}, err
+}
+
+// resolveFrom reads HEAD and the merge base again on each call. The caller can keep the choice of base.
+func (e *GitEngine) resolveFrom(
+	ctx context.Context,
+	root projectfiles.Root,
+	req Request,
+	chooseBase func() (baseChoice, error),
+) (Summary, error) {
 	s := Summary{Files: []FileChange{}}
 	head, err := e.git(ctx, root, 256, "rev-parse", "--verify", "HEAD")
 	if err != nil {
@@ -144,7 +165,9 @@ func (e *GitEngine) resolve(ctx context.Context, root projectfiles.Root, req Req
 		return s, ErrInvalidScope
 	}
 	if s.Scope != Uncommitted {
-		s.BaseRef, s.BaseSource, err = e.resolveBase(ctx, root, req.BaseRef)
+		var chosen baseChoice
+		chosen, err = chooseBase()
+		s.BaseRef, s.BaseSource = chosen.ref, chosen.source
 		if err == nil {
 			var base []byte
 			base, err = e.git(ctx, root, 256, "merge-base", s.BaseRef, "HEAD")

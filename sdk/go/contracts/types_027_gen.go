@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+type TabLoadError struct {
+	Certificate *CertificateDetails `json:"certificate,omitempty"`
+	Code        string              `json:"code"`
+	URL         string              `json:"url"`
+	RetryURL    string              `json:"retry_url,omitempty"`
+}
+
+type TabOrigin struct {
+	CreatorKind ActorKind `json:"creator_kind"`
+	CreatorID   string    `json:"creator_id,omitempty"`
+	SessionID   string    `json:"session_id,omitempty"`
+	Background  bool      `json:"background"`
+}
+
+type TabState string
+
 type TabViewer struct {
 	CanDrive bool `json:"can_drive"`
 	Driving  bool `json:"driving"`
@@ -331,47 +347,4 @@ type TerminalSubscriberEvictedPayload struct {
 	At          time.Time `json:"at"`
 	Flow        string    `json:"flow"`
 	Reason      string    `json:"reason"`
-}
-
-type ToastEffect struct {
-	Tone    string `json:"tone"`
-	Message string `json:"message"`
-}
-
-type Tool struct {
-	ID                         ToolID           `json:"id"`
-	Backend                    BackendRef       `json:"backend"`
-	DisplayTitle               string           `json:"display_title,omitempty"`
-	FriendlyVerb               string           `json:"friendly_verb,omitempty"`
-	Preview                    string           `json:"preview,omitempty"`
-	OutputViews                *ResultViews     `json:"output_views,omitempty"`
-	ReservedWorkspacePartition bool             `json:"reserved_workspace_partition,omitempty"`
-	MaxResultBytes             int64            `json:"max_result_bytes,omitempty"`
-	Idempotent                 bool             `json:"idempotent,omitempty"`
-	InputErrorCode             ToolsErrorCode   `json:"input_error_code,omitempty"`
-	RemoteScope                RemoteprotoScope `json:"remote_scope,omitempty"`
-	Description                string           `json:"description"`
-	InputSchema                json.RawMessage  `json:"input_schema"`
-	OutputSchema               json.RawMessage  `json:"output_schema,omitempty"`
-	InputSchemaDigest          string           `json:"input_schema_digest"`
-	OutputSchemaDigest         string           `json:"output_schema_digest,omitempty"`
-	Source                     SourceRef        `json:"source"`
-	Visibility                 Visibility       `json:"visibility"`
-	Risk                       RiskClass        `json:"risk"`
-	ReadOnly                   bool             `json:"read_only"`
-	Destructive                bool             `json:"destructive"`
-	OpenWorld                  bool             `json:"open_world"`
-	RequiresInteraction        bool             `json:"requires_interaction"`
-	ConcurrencySafe            bool             `json:"concurrency_safe"`
-	Toolsets                   []ToolsetID      `json:"toolsets,omitempty"`
-	Tags                       []string         `json:"tags,omitempty"`
-	SearchHints                []string         `json:"search_hints,omitempty"`
-}
-
-type ToolCallPatch struct {
-	Deny       bool            `json:"deny,omitempty"`
-	DenyReason string          `json:"deny_reason,omitempty"`
-	ToolID     *string         `json:"tool_id,omitempty"`
-	ReadOnly   *bool           `json:"read_only,omitempty"`
-	ToolInput  json.RawMessage `json:"tool_input,omitempty"`
 }

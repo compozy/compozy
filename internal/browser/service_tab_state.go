@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"time"
@@ -188,6 +189,9 @@ func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, err
 		if !t.opening {
 			view := t.viewLocked(ctx, a)
 			m.mu.Unlock()
+			if view.Runtime == RuntimeHeadless {
+				view.Stream = t.hub.stats(time.Now())
+			}
 			return m.labelTab(ctx, a, &view), nil
 		}
 	}
@@ -269,6 +273,26 @@ func (m *Manager) closeChildren(ctx context.Context, children []*liveTab, a Acto
 	return childErr, recordErr
 }
 
+func (m *Manager) checkpointForClose(
+	ctx context.Context, t *liveTab, reason CloseReason, removing bool,
+) (rolledBack bool, err error) {
+	// A removed workspace has no position to restore. Its shared cookies still need a checkpoint.
+	if removing || t.profile.Ephemeral || reason != "" && reason != CloseByUser {
+		return false, nil
+	}
+	if reason == "" {
+		t.saveScroll(ctx)
+	} else {
+		t.refreshHistory(ctx, t.snapshot().NavigationID)
+	}
+	err = m.persist(ctx, t, saveDisplay)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Another writer already retired this life. Never recreate it on shutdown.
+		return false, nil
+	}
+	return err != nil && reason != "" && m.afterCheckpointFailure(t, reason) == "", err
+}
+
 // The caller owns the current tab. closeTabAsLocked releases Manager.mu.
 func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, reason CloseReason) error {
 	t.ready = false
@@ -276,10 +300,14 @@ func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, rea
 	children := m.popupChildrenLocked(t)
 	removing := reason == "" && m.removing[t.owner.WorkspaceID] != ""
 	m.mu.Unlock()
-	var checkpointErr error
+	rolledBack, checkpointErr := m.checkpointForClose(ctx, t, reason, removing)
+	if rolledBack {
+		return checkpointErr
+	}
 	if reason != "" && !t.profile.Ephemeral {
 		started := time.Now()
-		if err := m.closeStoredLife(ctx, t.owner, t.id, t.snapshot().Life, reason); err != nil {
+		err := m.closeStoredLife(ctx, t.owner, t.id, t.snapshot().Life, reason)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			t.recordFailedClose(ctx, a, reason, started, err)
 			reason = m.afterCheckpointFailure(t, reason)
 			if reason == "" {
@@ -323,18 +351,25 @@ func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, rea
 	if reason != "" {
 		m.notifyClosed(ctx, a, &view, reason)
 	}
-	if reason != "" && !t.profile.Ephemeral && m.cfg.Journal != nil {
-		a.LoopRunID = t.owner.LoopRunID
-		save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		if err := m.recordClose(save, a, &view, t.values, reason); err != nil {
-			recordErr = err
-		}
-		cancel()
+	if err := m.journalClose(ctx, t, a, &view, reason); err != nil {
+		recordErr = err
 	}
 	if err := errors.Join(childErr, checkpointErr, m.closeLogin(ctx, t, reason != ""), t.stop(ctx)); err != nil {
 		return err
 	}
 	return recordErr
+}
+
+func (m *Manager) journalClose(
+	ctx context.Context, t *liveTab, a Actor, view *TabSnapshot, reason CloseReason,
+) error {
+	if reason == "" || t.profile.Ephemeral || m.cfg.Journal == nil {
+		return nil
+	}
+	a.LoopRunID = t.owner.LoopRunID
+	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return m.recordClose(save, a, view, t.values, reason)
 }
 
 func (m *Manager) retireMatching(ctx context.Context, match func(*liveTab) bool, reason CloseReason) error {

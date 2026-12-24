@@ -12,6 +12,14 @@ type CommandError struct {
 	method           string
 	code             int
 	interceptionGone bool
+	inactivePage     bool
+}
+
+// ErrInactivePage identifies a refusal before Chromium executes a page command.
+var ErrInactivePage = errors.New("the browser page is not active")
+
+func (e *CommandError) Is(target error) bool {
+	return target == ErrInactivePage && e.inactivePage
 }
 
 func (e *CommandError) Error() string {

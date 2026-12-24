@@ -280,6 +280,7 @@ type ListSessionsParams struct {
 	AncestorScope             *string   `url:"ancestor_scope"`
 	SkipTotal                 *bool     `url:"skip_total"`
 	ExcludeInstanceMain       *bool     `url:"exclude_instance_main"`
+	InstanceThreads           *string   `url:"instance_threads"`
 	ExcludeFinishedAutomation *bool     `url:"exclude_finished_automation"`
 	ExcludeAutomation         *bool     `url:"exclude_automation"`
 	State                     *string   `url:"state"`

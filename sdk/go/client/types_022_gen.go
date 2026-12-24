@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+// PushStatus is a daemon API value.
+type PushStatus struct {
+	Enabled      bool       `json:"enabled"`
+	Preview      string     `json:"preview"`
+	Recipients   int        `json:"recipients"`
+	Unattested   int        `json:"unattested"`
+	Backlog      int        `json:"backlog"`
+	LastEventAt  *time.Time `json:"last_event_at"`
+	LastError    *PushError `json:"last_error"`
+	LastStage    string     `json:"last_stage,omitempty"`
+	LastPlatform string     `json:"last_platform,omitempty"`
+}
+
 // PushTestOutcome is a daemon API value.
 type PushTestOutcome struct {
 	DeviceID      DeviceID `json:"device_id"`
@@ -433,17 +446,5 @@ type ReopenRequest struct {
 
 // ReorderSessionFoldersRequest is a daemon API value.
 type ReorderSessionFoldersRequest struct {
-	FolderIDs []string `json:"folder_ids"`
-}
-
-// ReorderSessionsRequest is a daemon API value.
-type ReorderSessionsRequest struct {
-	FolderID   string   `json:"folder_id,omitempty"`
-	Pinned     bool     `json:"pinned,omitempty"`
-	SessionIDs []string `json:"session_ids"`
-}
-
-// ReorderWorkspaceFoldersRequest is a daemon API value.
-type ReorderWorkspaceFoldersRequest struct {
 	FolderIDs []string `json:"folder_ids"`
 }

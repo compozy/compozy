@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+// SessionComponentLiveFrame is a daemon API value.
+type SessionComponentLiveFrame struct {
+	ViewSession        string     `json:"view_session"`
+	Revision           string     `json:"revision"`
+	InReplyTo          int64      `json:"in_reply_to,omitempty"`
+	Generation         uint64     `json:"generation"`
+	Block              *Block     `json:"block,omitempty"`
+	Patch              *ViewPatch `json:"patch,omitempty"`
+	Effects            []Effect   `json:"effects,omitempty"`
+	Handlers           []string   `json:"handlers"`
+	AvailableActionIDs []string   `json:"available_action_ids"`
+}
+
 // SessionComponentRecord is a daemon API value.
 type SessionComponentRecord struct {
 	BlockID     string `json:"block_id"`
@@ -425,16 +438,4 @@ type SessionHistoryCleanupPlan struct {
 // SessionHistoryCleanupPreviewResponse is a daemon API value.
 type SessionHistoryCleanupPreviewResponse struct {
 	Plan SessionHistoryCleanupPlan `json:"plan"`
-}
-
-// SessionHistoryCleanupRequest is a daemon API value.
-type SessionHistoryCleanupRequest struct {
-	WorkspaceID    string                         `json:"workspace_id,omitempty"`
-	AllWorkspaces  bool                           `json:"all_workspaces,omitempty"`
-	Delete         SessionHistoryCleanupSelection `json:"delete"`
-	OlderThanDays  *int                           `json:"older_than_days,omitempty"`
-	ArchivedBefore *time.Time                     `json:"archived_before,omitempty"`
-	SessionIDs     []string                       `json:"session_ids,omitempty"`
-	CountedAt      *time.Time                     `json:"counted_at,omitempty"`
-	DryRun         bool                           `json:"dry_run,omitempty"`
 }

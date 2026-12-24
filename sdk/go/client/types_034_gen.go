@@ -4,6 +4,12 @@ package client
 
 import "time"
 
+// SubagentListPayload is a daemon API value.
+type SubagentListPayload struct {
+	Subagents  []SubagentPayload `json:"subagents"`
+	NextCursor *string           `json:"next_cursor"`
+}
+
 // SubagentPayload is a daemon API value.
 type SubagentPayload struct {
 	Isolation            string                   `json:"isolation"`
@@ -215,9 +221,10 @@ type TabLife struct {
 
 // TabLoadError is a daemon API value.
 type TabLoadError struct {
-	Code     string `json:"code"`
-	URL      string `json:"url"`
-	RetryURL string `json:"retry_url,omitempty"`
+	Certificate *CertificateDetails `json:"certificate,omitempty"`
+	Code        string              `json:"code"`
+	URL         string              `json:"url"`
+	RetryURL    string              `json:"retry_url,omitempty"`
 }
 
 // TabOrigin is a daemon API value.
@@ -242,6 +249,8 @@ type TabPage struct {
 
 // TabSnapshot is a daemon API value.
 type TabSnapshot struct {
+	WaitingForServer    *ServerWait   `json:"waiting_for_server,omitempty"`
+	Stream              *StreamStats  `json:"stream,omitempty"`
 	AttachCause         string        `json:"attach_cause,omitempty"`
 	HomeSessionID       string        `json:"home_session_id"`
 	Group               TabGroup      `json:"group"`
@@ -439,11 +448,3 @@ type TerminalExecResponse struct {
 
 // TerminalExitCause is a daemon API value.
 type TerminalExitCause string
-
-// TerminalExitPayload is a daemon API value.
-type TerminalExitPayload struct {
-	Cause  TerminalExitCause `json:"cause"`
-	Code   *int              `json:"code,omitzero"`
-	Signal *TerminalSignal   `json:"signal,omitzero"`
-	At     time.Time         `json:"at"`
-}

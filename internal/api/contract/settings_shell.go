@@ -26,9 +26,19 @@ const (
 	SettingsShellSessionComputersSeparate SettingsShellSessionComputers = "separate"
 )
 
+// SettingsShellSessionAlwaysOn identifies how always-on agents appear in the Session List.
+type SettingsShellSessionAlwaysOn string
+
+const (
+	SettingsShellSessionAlwaysOnInline SettingsShellSessionAlwaysOn = "inline"
+	SettingsShellSessionAlwaysOnStrip  SettingsShellSessionAlwaysOn = "strip"
+	SettingsShellSessionAlwaysOnDrawer SettingsShellSessionAlwaysOn = "drawer"
+)
+
 // SettingsShellSessionsPayload carries persistent session-list preferences.
 type SettingsShellSessionsPayload struct {
 	Computers *SettingsShellSessionComputers `json:"computers,omitempty"`
+	AlwaysOn  *SettingsShellSessionAlwaysOn  `json:"always_on,omitempty"`
 	GroupBy   SettingsShellSessionGroupBy    `json:"group_by,omitempty"`
 	Sort      SettingsShellSessionSort       `json:"sort,omitempty"`
 	Scope     SettingsShellSessionScope      `json:"scope,omitempty"`

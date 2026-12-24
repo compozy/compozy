@@ -138,6 +138,7 @@ export type BrowserError = {
   cause?: string;
   clear_result?: BrowserClearedProfile | null;
   code: string;
+  cover?: TargetCover | null;
   effect_may_have_committed?: boolean | null;
   held_by?: string;
   limit?: number;
@@ -1523,6 +1524,12 @@ export type SubagentWorktreePayload = {
 export type SubagentsSnapshotEvent = {
   session_id: string;
   subagents: Array<SubagentPayload>;
+};
+
+export type TargetCover = {
+  name: string;
+  ref?: string;
+  role: string;
 };
 
 export type TerminalCapabilitiesPayload = {

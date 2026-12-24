@@ -8,14 +8,17 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/sessiondb/sqlcgen"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
 // The trace reads times and labels only. Each statement selects bounded JSON fields in SQL, so a
-// tool input or output never becomes a Go value.
+// tool output never becomes a Go value. A long command or error is in a content blob, and
+// restoreToolText reads that blob to label the call.
 //
 // dynamic-sql: these statements share the tool key and the event types, so they stay constants of
 // this owner. All values stay bound.
@@ -40,6 +43,12 @@ FROM events AS e LEFT JOIN transcript_entries AS t ON t.entry_key = e.transcript
 WHERE e.archived = 0 AND e.sequence >= ? AND e.sequence < ? AND e.turn_id <> ''
   AND e.type IN ('tool_result', ` + traceTurnTypes + `)
 ORDER BY e.sequence `
+
+// traceInputChars and traceErrorChars are the limits of 'input' and 'error' in traceToolFacts.
+const (
+	traceInputChars = 1024
+	traceErrorChars = 4096
+)
 
 const traceToolFacts = `CASE WHEN json_valid(e.content) THEN json_object(
   'canonical', substr(e.content ->> '$.canonical_tool_id', 1, 256),
@@ -68,7 +77,7 @@ const traceToolFacts = `CASE WHEN json_valid(e.content) THEN json_object(
 const traceToolRows = `WITH wanted AS MATERIALIZED (
   SELECT value ->> 0 AS turn_id, value ->> 1 AS call_id FROM json_each(?)
 )
-SELECT w.turn_id, w.call_id, e.sequence, e.timestamp, ` + traceToolFacts + ` AS facts
+SELECT w.turn_id, w.call_id, e.sequence, e.timestamp, e.content_encoding, ` + traceToolFacts + ` AS facts
 FROM wanted AS w
 CROSS JOIN transcript_entries AS t ON t.kind = 'assistant' AND t.turn_id = w.turn_id
 CROSS JOIN events AS e ON e.transcript_entry_key = t.entry_key
@@ -174,6 +183,12 @@ type traceToolFactsJSON struct {
 	Error     string `json:"error"`
 }
 
+type traceToolRow struct {
+	key        traceKey
+	referenced bool
+	event      transcript.TraceToolEvent
+}
+
 // toolRows reads the projected events of some calls in sequence order.
 func (r *traceReader) toolRows(
 	ctx context.Context, keys []traceKey, from int64, eventType string,
@@ -190,12 +205,16 @@ func (r *traceReader) toolRows(
 	if err != nil {
 		return nil, fmt.Errorf("store: encode trace call ids: %w", err)
 	}
+	var found []traceToolRow
 	err = r.each(ctx, "trace calls", traceToolRows, func(rows *sql.Rows) error {
 		var key traceKey
-		var sequence int64
+		var sequence, encoding int64
 		var timestamp, raw string
-		if err := rows.Scan(&key.turn, &key.call, &sequence, &timestamp, &raw); err != nil {
+		if err := rows.Scan(&key.turn, &key.call, &sequence, &timestamp, &encoding, &raw); err != nil {
 			return err
+		}
+		if err := checkContentEncoding(encoding); err != nil {
+			return fmt.Errorf("%w at event sequence %d", err, sequence)
 		}
 		at, err := store.ParseTimestamp(timestamp)
 		if err != nil {
@@ -205,7 +224,7 @@ func (r *traceReader) toolRows(
 		if err := json.Unmarshal([]byte(raw), &facts); err != nil {
 			return fmt.Errorf("decode trace facts at %d: %w", sequence, err)
 		}
-		result[key] = append(result[key], transcript.TraceToolEvent{
+		event := transcript.TraceToolEvent{
 			Sequence:         sequence,
 			At:               at,
 			CallID:           key.call,
@@ -223,10 +242,73 @@ func (r *traceReader) toolRows(
 			Failed:           facts.Failed != 0,
 			HasOutput:        facts.Output != 0,
 			Error:            facts.Error,
-		})
+		}
+		found = append(found, traceToolRow{key: key, referenced: encoding == contentReferenced, event: event})
 		return nil
 	}, string(wanted), from, eventType)
-	return result, err
+	if err != nil {
+		return nil, err
+	}
+	if err := r.restoreToolText(ctx, found); err != nil {
+		return nil, err
+	}
+	for _, row := range found {
+		result[row.key] = append(result[row.key], row.event)
+	}
+	return result, nil
+}
+
+// restoreToolText replaces each blob reference with the start of its text. It holds the blobs of
+// one query at a time, because one scan can have thousands of calls.
+func (r *traceReader) restoreToolText(ctx context.Context, rows []traceToolRow) error {
+	type field struct {
+		value *string
+		limit int
+	}
+	fields := make(map[contentHash][]field)
+	for index := range rows {
+		if !rows[index].referenced {
+			continue
+		}
+		event := &rows[index].event
+		for _, text := range []field{{&event.InputTarget, traceInputChars}, {&event.Error, traceErrorChars}} {
+			if hash, ok := contentReference(*text.value); ok {
+				fields[hash] = append(fields[hash], text)
+			}
+		}
+	}
+	queries := sqlcgen.New(r.tx)
+	for hashes := range slices.Chunk(slices.Collect(maps.Keys(fields)), contentBlobQuerySize) {
+		wanted := make(map[contentHash]struct{}, len(hashes))
+		for _, hash := range hashes {
+			wanted[hash] = struct{}{}
+		}
+		literals, err := loadContentLiterals(ctx, queries, wanted)
+		if err != nil {
+			return err
+		}
+		for hash, literal := range literals {
+			var text string
+			if err := json.Unmarshal([]byte(`"`+literal+`"`), &text); err != nil {
+				return fmt.Errorf("store: decode trace text: %w", err)
+			}
+			for _, target := range fields[hash] {
+				*target.value = firstTraceChars(text, target.limit)
+			}
+		}
+	}
+	return nil
+}
+
+// firstTraceChars counts characters, as substr does in traceToolFacts, and releases the full text.
+func firstTraceChars(text string, limit int) string {
+	for index := range text {
+		if limit == 0 {
+			return strings.Clone(text[:index])
+		}
+		limit--
+	}
+	return text
 }
 
 // openCalls returns the calls of some turns that have no result.

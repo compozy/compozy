@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+type SessionInputReplaceParams struct {
+	WorkspaceID    string `json:"workspace_id"`
+	SessionID      string `json:"session_id"`
+	QueueEntryID   string `json:"queue_entry_id"`
+	Text           string `json:"text"`
+	MessageID      string `json:"message_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+type SessionInputResult struct {
+	Input SessionInput `json:"input"`
+}
+
 type SessionInputTargetParams struct {
 	WorkspaceID  string `json:"workspace_id"`
 	SessionID    string `json:"session_id"`
@@ -318,15 +331,4 @@ type SessionPromptStatusResult struct {
 type SessionQueueSummaryPayload struct {
 	Entries int `json:"entries"`
 	Cap     int `json:"cap"`
-}
-
-type SessionReadMessage struct {
-	Origin *SessionInputOrigin `json:"origin,omitempty"`
-	Role   string              `json:"role"`
-	Text   string              `json:"text"`
-}
-
-type SessionReadParams struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	SessionID   string `json:"session_id"`
 }

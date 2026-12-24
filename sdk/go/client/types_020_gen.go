@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+// PanelPartError is a daemon API value.
+type PanelPartError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// PanelPresentation is a daemon API value.
+type PanelPresentation string
+
+const (
+	PanelPresentationTeam PanelPresentation = "team"
+)
+
 // PanelRange is a daemon API value.
 type PanelRange struct {
 	From int64 `json:"from"`
@@ -433,18 +446,4 @@ type ProgressRequest struct {
 	ControllerID string `json:"controller_computer_id"`
 	Attempt      int64  `json:"attempt"`
 	Step         string `json:"step"`
-}
-
-// PromoteSessionInputRequest is a daemon API value.
-type PromoteSessionInputRequest struct {
-	Text           string `json:"text"`
-	MessageID      string `json:"message_id"`
-	IdempotencyKey string `json:"idempotency_key"`
-	ExpectedTurnID string `json:"expected_turn_id,omitempty"`
-}
-
-// PromoteSessionSideResponse is a daemon API value.
-type PromoteSessionSideResponse struct {
-	Session               SessionPayload `json:"session"`
-	FormerParentSessionID string         `json:"former_parent_session_id"`
 }

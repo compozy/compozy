@@ -265,7 +265,7 @@ func readConversationRewindReceipt(
 func readConversationRewindTarget(
 	ctx context.Context, db *sql.DB, messageID string,
 ) (target store.ConversationRewindTarget, err error) {
-	err = readTranscriptNavigation(ctx, db, func(queries *sqlcgen.Queries) error {
+	err = readTranscriptNavigation(ctx, db, func(queries *sqlcgen.Queries, _ int64) error {
 		var readErr error
 		target, readErr = conversationRewindTarget(ctx, queries, messageID)
 		return readErr

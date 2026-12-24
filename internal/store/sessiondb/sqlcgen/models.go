@@ -32,6 +32,13 @@ type ComponentBlock struct {
 	CreatedAt        string `json:"created_at"`
 }
 
+type ContentBlob struct {
+	Hash     []byte `json:"hash"`
+	Encoding int64  `json:"encoding"`
+	Size     int64  `json:"size"`
+	Data     []byte `json:"data"`
+}
+
 type ConversationRewindReceipt struct {
 	IdempotencyKey       string `json:"idempotency_key"`
 	RequestHash          string `json:"request_hash"`
@@ -74,6 +81,7 @@ type Event struct {
 	Archived           int64  `json:"archived"`
 	Timestamp          string `json:"timestamp"`
 	TranscriptEntryKey string `json:"transcript_entry_key"`
+	ContentEncoding    int64  `json:"content_encoding"`
 }
 
 type HookRun struct {
@@ -156,14 +164,16 @@ type TranscriptEntry struct {
 	EventType       string         `json:"event_type"`
 	MarkerJson      sql.NullString `json:"marker_json"`
 	PartCount       int64          `json:"part_count"`
+	ContentEncoding int64          `json:"content_encoding"`
 }
 
 type TranscriptEntryPart struct {
-	EntryKey  string `json:"entry_key"`
-	PartIndex int64  `json:"part_index"`
-	Field     int64  `json:"field"`
-	Sequence  int64  `json:"sequence"`
-	Content   string `json:"content"`
+	EntryKey        string `json:"entry_key"`
+	PartIndex       int64  `json:"part_index"`
+	Field           int64  `json:"field"`
+	Sequence        int64  `json:"sequence"`
+	Content         string `json:"content"`
+	ContentEncoding int64  `json:"content_encoding"`
 }
 
 type TranscriptProjectionState struct {

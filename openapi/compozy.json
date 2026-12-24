@@ -841,6 +841,13 @@
           "human_action_required": {
             "type": "boolean"
           },
+          "leave": {
+            "enum": [
+              "continued",
+              "repeat_action"
+            ],
+            "type": "string"
+          },
           "ok": {
             "type": "boolean"
           },
@@ -863,6 +870,9 @@
             "type": "string"
           },
           "url": {
+            "type": "string"
+          },
+          "warning": {
             "type": "string"
           }
         },
@@ -6049,6 +6059,19 @@
           "code": {
             "type": "string"
           },
+          "cover": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TargetCover"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "effect_may_have_committed": {
             "nullable": true,
             "type": "boolean"
@@ -6540,6 +6563,37 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "CertificateDetails": {
+        "properties": {
+          "challenge_id": {
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "trustable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expires_at",
+          "fingerprint",
+          "issuer",
+          "subject",
+          "trustable"
+        ],
         "type": "object"
       },
       "ChainLocation": {
@@ -12062,7 +12116,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "password": {
+            "type": "string"
+          },
           "prompt_text": {
+            "type": "string"
+          },
+          "username": {
             "type": "string"
           }
         },
@@ -19900,6 +19960,9 @@
       },
       "LogEntry": {
         "properties": {
+          "column": {
+            "type": "integer"
+          },
           "duration_ms": {
             "format": "int64",
             "type": "integer"
@@ -19916,6 +19979,9 @@
           "level": {
             "type": "string"
           },
+          "line": {
+            "type": "integer"
+          },
           "method": {
             "type": "string"
           },
@@ -19923,6 +19989,12 @@
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
+          },
+          "source": {
+            "type": "string"
+          },
+          "stack": {
+            "type": "string"
           },
           "status": {
             "type": "integer"
@@ -36542,6 +36614,22 @@
         ],
         "type": "object"
       },
+      "ServerWait": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "since"
+        ],
+        "type": "object"
+      },
       "SessionActivityHealthPayload": {
         "properties": {
           "current_tool": {
@@ -37213,6 +37301,14 @@
           "facets": {
             "$ref": "#/components/schemas/SessionCatalogFacetsPayload"
           },
+          "instance_threads": {
+            "enum": [
+              "include",
+              "exclude",
+              "only"
+            ],
+            "type": "string"
+          },
           "label_buckets": {
             "items": {
               "$ref": "#/components/schemas/SessionLabelBucket"
@@ -37273,6 +37369,14 @@
               "$ref": "#/components/schemas/SessionPayload"
             },
             "type": "array"
+          },
+          "instance_threads": {
+            "enum": [
+              "include",
+              "exclude",
+              "only"
+            ],
+            "type": "string"
           },
           "label_buckets": {
             "items": {
@@ -41219,6 +41323,10 @@
                 "nullable": true
               }
             ]
+          },
+          "instance_thread_main_session_id": {
+            "nullable": true,
+            "type": "string"
           },
           "label_last_activity_at": {
             "format": "date-time",
@@ -47543,6 +47651,15 @@
       "SettingsShellSessionsPayload": {
         "additionalProperties": false,
         "properties": {
+          "always_on": {
+            "enum": [
+              "inline",
+              "strip",
+              "drawer"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
           "computers": {
             "enum": [
               "together",
@@ -50757,6 +50874,76 @@
           }
         ]
       },
+      "StreamStats": {
+        "properties": {
+          "backlogged": {
+            "type": "boolean"
+          },
+          "capture_p95_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "density": {
+            "format": "double",
+            "type": "number"
+          },
+          "fps": {
+            "format": "double",
+            "type": "number"
+          },
+          "frames_dropped": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "frames_sent": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "input_p95_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "max_fps": {
+            "type": "integer"
+          },
+          "screenshots": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "send_p95_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "viewers": {
+            "type": "integer"
+          },
+          "width": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "backlogged",
+          "capture_p95_ms",
+          "density",
+          "fps",
+          "frames_dropped",
+          "frames_sent",
+          "height",
+          "input_p95_ms",
+          "max_fps",
+          "screenshots",
+          "send_p95_ms",
+          "viewers",
+          "width"
+        ],
+        "type": "object"
+      },
       "StuckLoopExecutionPayload": {
         "properties": {
           "age_ms": {
@@ -51522,6 +51709,19 @@
       },
       "TabLoadError": {
         "properties": {
+          "certificate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CertificateDetails"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "code": {
             "description": "Both browser runtimes report the same network codes. Other failures use load_failed.",
             "enum": [
@@ -51536,6 +51736,7 @@
               "net::ERR_CERT_DATE_INVALID",
               "net::ERR_CERT_AUTHORITY_INVALID",
               "net::ERR_TOO_MANY_REDIRECTS",
+              "net::ERR_BLOCKED_BY_CLIENT",
               "net::ERR_ABORTED",
               "load_failed"
             ],
@@ -51772,6 +51973,19 @@
             ],
             "type": "string"
           },
+          "stream": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StreamStats"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "tab_id": {
             "type": "string"
           },
@@ -51802,6 +52016,19 @@
           },
           "viewport": {
             "$ref": "#/components/schemas/Viewport"
+          },
+          "waiting_for_server": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ServerWait"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "workspace_id": {
             "type": "string"
@@ -51849,6 +52076,24 @@
           "can_close",
           "can_drive",
           "driving"
+        ],
+        "type": "object"
+      },
+      "TargetCover": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "role"
         ],
         "type": "object"
       },
@@ -55473,6 +55718,40 @@
         "required": [
           "page",
           "triggers"
+        ],
+        "type": "object"
+      },
+      "TrustCertificateRequest": {
+        "properties": {
+          "challenge_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "challenge_id"
+        ],
+        "type": "object"
+      },
+      "TrustedCertificate": {
+        "properties": {
+          "error_code": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "tab_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error_code",
+          "fingerprint",
+          "origin",
+          "tab_id"
         ],
         "type": "object"
       },
@@ -97083,6 +97362,19 @@
             }
           },
           {
+            "description": "Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value.",
+            "in": "query",
+            "name": "instance_threads",
+            "schema": {
+              "enum": [
+                "include",
+                "exclude",
+                "only"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Exclude settled automation-run sessions; search, type, parent, root, archive=only and later=only reads ignore it",
             "in": "query",
             "name": "exclude_finished_automation",
@@ -98025,6 +98317,19 @@
             "name": "exclude_instance_main",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value.",
+            "in": "query",
+            "name": "instance_threads",
+            "schema": {
+              "enum": [
+                "include",
+                "exclude",
+                "only"
+              ],
+              "type": "string"
             }
           },
           {
@@ -115813,7 +116118,7 @@
                 }
               }
             },
-            "description": "Conflict. A stale prompt returns browser_stale_ref."
+            "description": "Conflict. A stale prompt returns browser_stale_ref. Operator input can cause browser_operator_typing."
           },
           "413": {
             "content": {
@@ -116651,6 +116956,161 @@
           "workspaces"
         ],
         "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust": {
+      "post": {
+        "operationId": "browserTrustCertificate",
+        "parameters": [
+          {
+            "description": "Browser resource identifier",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Browser resource identifier",
+            "in": "path",
+            "name": "tab_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrustCertificateRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrustedCertificate"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserError"
+                }
+              }
+            },
+            "description": "Browser operation failed"
+          }
+        },
+        "summary": "Trust the current browser certificate",
+        "tags": [
+          "workspaces"
+        ],
+        "x-compozy-app-access": "denied",
         "x-compozy-transports": [
           "http",
           "uds"
@@ -127596,6 +128056,19 @@
             "name": "exclude_instance_main",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Include (default), exclude, or keep only always-on instance threads: each always-on main session and the sessions nested under it. Forks and continuations of a main are not part of its thread. exclude wins over exclude_instance_main; only ignores it. Responses echo the applied value.",
+            "in": "query",
+            "name": "instance_threads",
+            "schema": {
+              "enum": [
+                "include",
+                "exclude",
+                "only"
+              ],
+              "type": "string"
             }
           },
           {

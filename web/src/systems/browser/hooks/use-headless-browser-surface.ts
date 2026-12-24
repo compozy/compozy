@@ -1,7 +1,15 @@
 import { getLocale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
-import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import {
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { useBrowserPageEvents } from "./use-browser-page-events";
@@ -28,6 +36,17 @@ export interface BrowserSurfaceProps {
   agentName: string;
   onPopup: (url: string) => void;
 }
+/** Fits the canvas to the pane and keeps its pixels. */
+function fitCanvas(
+  canvas: HTMLCanvasElement,
+  page: BrowserFrameViewport,
+  { cssWidth: width, cssHeight: height, dpr }: BrowserDisplay
+) {
+  const { frame } = browserCanvasSize({ width, height }, page, dpr, canvas);
+  canvas.style.width = frame.width + "px";
+  canvas.style.height = frame.height + "px";
+}
+
 export async function renderFrame(
   canvas: HTMLCanvasElement,
   jpeg: ArrayBuffer,
@@ -44,7 +63,7 @@ export async function renderFrame(
     const box = display ? { width: display.cssWidth, height: display.cssHeight } : viewport;
     // Older daemons omit zoom. Keep the chosen value with this raster until the next paint.
     const page = viewport.zoom ? viewport : { ...viewport, zoom: tabZoom };
-    const { width, height, frame } = browserCanvasSize(box, page, display?.dpr ?? 1);
+    const { width, height, frame, exact } = browserCanvasSize(box, page, display?.dpr ?? 1, bitmap);
     if (!width || !height)
       throw new Error(m.browser_the_browser_viewport_has_no_size({}, { locale: getLocale() }));
     // Commit CSS bounds and backing pixels in the same paint, after decode.
@@ -52,6 +71,7 @@ export async function renderFrame(
     if (canvas.height !== height) canvas.height = height;
     canvas.style.width = frame.width + "px";
     canvas.style.height = frame.height + "px";
+    if (!exact) context.imageSmoothingQuality = "high";
     context.drawImage(bitmap, 0, 0, width, height);
     return page;
   } finally {
@@ -105,7 +125,13 @@ export function useHeadlessBrowserSurface({
   const [intersecting, setIntersecting] = useState(true);
   const [painted, setPainted] = useState<{ viewport: BrowserFrameViewport; signal: AbortSignal }>();
   const [pageCursor, setPageCursor] = useState("default");
-  const display = useDisplayScale(surface);
+  const pane = useRef<BrowserDisplay>(undefined);
+  /** The page on the canvas. It can be newer than the last commit. */
+  const drawnPage = useRef<BrowserFrameViewport>(undefined);
+  const display = useDisplayScale(surface, next => {
+    pane.current = next;
+    if (canvas.current && drawnPage.current) fitCanvas(canvas.current, drawnPage.current, next);
+  });
   useEffect(() => {
     if (!surface || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(([entry]) =>
@@ -183,8 +209,10 @@ export function useHeadlessBrowserSurface({
         break;
       case "navigation":
         pageFirst.clear();
+        setMenu(undefined);
         refresh();
         break;
+      case "page_info":
       case "file_chooser":
       case "dialog":
       case "login_request":
@@ -230,9 +258,10 @@ export function useHeadlessBrowserSurface({
         jpeg,
         signal,
         next ?? tab.viewport,
-        display,
+        pane.current ?? display,
         tab.zoom || 1
       );
+      if (result) drawnPage.current = result;
       if (result && !signal.aborted) {
         setPainted(old =>
           old?.signal === signal && old.viewport === result ? old : { viewport: result, signal }
@@ -242,15 +271,20 @@ export function useHeadlessBrowserSurface({
   });
   const viewport = painted?.viewport ?? tab.viewport;
   const paintSignal = painted?.signal;
+  // The picture can end when no tab data changes, so its end starts the render.
+  const pictureEnded = useSyncExternalStore(
+    onEnd => {
+      paintSignal?.addEventListener("abort", onEnd, { once: true });
+      return () => paintSignal?.removeEventListener("abort", onEnd);
+    },
+    () => paintSignal?.aborted ?? true
+  );
   const operates = !paused && acceptsStreamInput(tab, interactive, readOnly);
   // An open dialog stops the pictures, so its answer does not wait for one.
   const canAnswer = operates && stream.state !== "elsewhere";
   const canType =
-    operates &&
-    stream.state === "live" &&
-    !!paintSignal &&
-    (!paintSignal.aborted || paintSignal.reason === PAGE_RESIZED);
-  const canInput = canType && !paintSignal?.aborted;
+    operates && stream.state === "live" && (!pictureEnded || paintSignal?.reason === PAGE_RESIZED);
+  const canInput = canType && !pictureEnded;
   const { send } = stream;
   const { width, height, mode } = viewport;
   // Install the listeners before the browser paints the first interactive frame.
@@ -261,7 +295,7 @@ export function useHeadlessBrowserSurface({
       match: event => matchKey(event),
       pageFirst,
     });
-    const pictureEnds = () => dispose({ keepKeyboard: paintSignal.reason === PAGE_RESIZED });
+    const pictureEnds = () => dispose({ resized: paintSignal.reason === PAGE_RESIZED });
     paintSignal.addEventListener("abort", pictureEnds, { once: true });
     return () => {
       paintSignal.removeEventListener("abort", pictureEnds);

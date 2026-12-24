@@ -114,9 +114,6 @@ func (h *BaseHandlers) writeTranscriptDeltaPage(
 ) error {
 	workspaceID, workspacePath := h.streamWorkspaceFields(info)
 	entries := transcriptEntriesFor(ctx, page.Entries)
-	if entries == nil {
-		entries = []transcript.Entry{}
-	}
 	return WriteSSE(writer, SSEMessage{
 		ID:   strconv.FormatInt(cursor, 10),
 		Name: contract.SessionStreamEventTranscriptDelta,

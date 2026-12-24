@@ -93,7 +93,7 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 	go func() {
 		defer close(done)
 		defer cancel()
-		readBrowserInput(ctx, conn, stream)
+		readBrowserInput(ctx, conn, stream, window, cancel)
 	}()
 	defer func() {
 		cancel()
@@ -120,7 +120,7 @@ func bindBrowserViewer(
 		config.BrowserRemoteConfig{
 			Enabled:    true,
 			MaxFPS:     browser.DefaultStreamFPS,
-			MaxQuality: 92,
+			MaxQuality: browser.DefaultStreamQuality,
 		},
 		remoteLimits,
 		func(int, string) { cancel() },
@@ -136,16 +136,29 @@ func closeReplacedBrowser(c *gin.Context, conn *websocket.Conn) {
 	recordBrowserCloseError(c, conn.WriteControl(websocket.CloseMessage, reason, time.Now().Add(time.Second)))
 }
 
-func readBrowserInput(ctx context.Context, conn *websocket.Conn, stream *browser.Stream) {
+func readBrowserInput(
+	ctx context.Context,
+	conn *websocket.Conn,
+	stream *browser.Stream,
+	window *wire.FrameWindow,
+	cancel context.CancelFunc,
+) {
+	q := newBrowserInputQueue(ctx)
+	stop := q.start(ctx, stream, cancel)
+	defer stop()
 	for {
 		kind, data, err := conn.ReadMessage()
 		if err != nil || kind != websocket.TextMessage {
 			return
 		}
-		if err := stream.Handle(ctx, data); err != nil {
-			if !errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
-				return
-			}
+		if err := q.receive(
+			stream,
+			window,
+			data,
+			time.Now(),
+		); err != nil &&
+			!errors.Is(err, &browser.Error{Code: browser.ErrorCodePermissionDenied}) {
+			return
 		}
 	}
 }
@@ -190,13 +203,13 @@ func writeBrowserFrames(ctx context.Context, conn *websocket.Conn, stream *brows
 			messages, err = stream.Next(frameCtx, time.Now())
 			stop()
 		}
-		if err != nil || writeBrowserMessages(conn, messages) != nil {
+		if err != nil || writeBrowserMessages(conn, messages, stream) != nil {
 			return
 		}
 	}
 }
 
-func writeBrowserMessages(conn *websocket.Conn, messages []wire.Message) error {
+func writeBrowserMessages(conn *websocket.Conn, messages []wire.Message, stream *browser.Stream) error {
 	for _, msg := range messages {
 		kind := websocket.TextMessage
 		if msg.Binary {
@@ -207,6 +220,9 @@ func writeBrowserMessages(conn *websocket.Conn, messages []wire.Message) error {
 		}
 		if err := conn.WriteMessage(kind, msg.Data); err != nil {
 			return err
+		}
+		if msg.Binary && len(msg.Data) > 0 {
+			stream.RecordSent(msg.Data, time.Now())
 		}
 	}
 	return nil

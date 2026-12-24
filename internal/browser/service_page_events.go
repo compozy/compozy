@@ -35,6 +35,18 @@ func (t *liveTab) installPageEvents(ctx context.Context) error {
 	return t.driver.Call(ctx, "", 0, "Page.addScriptToEvaluateOnNewDocument", params, nil)
 }
 
+// After DevTools closes, the app reports the current frame before it sends new execution contexts.
+func (t *liveTab) resetDesktopContext(frameID string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.info.Runtime != RuntimeDesktop {
+		return false
+	}
+	t.pageContext = 0
+	t.media.mainFrameID = frameID
+	return true
+}
+
 // Only the main frame in the isolated world can send UI events. The event worker owns pageContext.
 func (t *liveTab) pageEvent(e CDPEvent) {
 	if e.SessionID != "" || len(e.Params) > 64<<10 {

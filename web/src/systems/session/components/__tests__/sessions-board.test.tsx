@@ -991,6 +991,57 @@ describe("SessionsBoard swimlanes", () => {
     expect(within(alpha).getByRole("button", { name: "Expand Working" })).toHaveFocus();
   });
 
+  // Invariant: a catalog read renders the cards whose session changed and leaves the others asleep,
+  // while a card still opens through the board's latest handler.
+  it("Should render only the card a refetch changes, and none when the data is equal", async () => {
+    const stored = ["a", "b", "c"].map(id => card(id, { workspace_id: "ws-alpha" }));
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async query => ({
+      sessions: query?.board_column?.includes("working") ? structuredClone(stored) : [],
+      page: { has_more: false, limit: 50 },
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const firstOpen = vi.fn();
+    const latestOpen = vi.fn();
+    // New handlers, provenance and writable sets on each render, as the board's owners build them.
+    const ui = (onOpen: (sessionId: string) => void) => (
+      <QueryClientProvider client={client}>
+        <SessionsBoard
+          actions={lifecycleActions()}
+          board={{
+            ...board(),
+            columns: [],
+            computerBySessionId: new Map(),
+            lanes: [lane("ws-alpha", 3)],
+            writableComputers: new Set(["local"]),
+          }}
+          onOpen={session => onOpen(session.id)}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(ui(firstOpen));
+    await screen.findByTestId("session-board-card-a");
+    await waitFor(() => expect(client.isFetching({ queryKey: sessionKeys.lists() })).toBe(0));
+
+    const readAgain = async () => {
+      vi.mocked(useSessionRowRuntimeLabel).mockClear();
+      const reads = vi.mocked(fetchSessionCatalogPage).mock.calls.length;
+      await act(() => client.refetchQueries({ queryKey: sessionKeys.lists() }));
+      expect(vi.mocked(fetchSessionCatalogPage).mock.calls.length).toBeGreaterThan(reads);
+      rerender(ui(latestOpen));
+      const rendered = vi.mocked(useSessionRowRuntimeLabel).mock.calls.map(([row]) => row.id);
+      return [...new Set(rendered)];
+    };
+    expect(await readAgain()).toEqual([]);
+
+    stored[1] = { ...stored[1]!, name: "Renamed b" };
+    expect(await readAgain()).toEqual(["b"]);
+    expect(screen.getByTestId("session-board-card-b")).toHaveTextContent("Renamed b");
+
+    fireEvent.click(screen.getByTestId("session-board-card-a"));
+    expect(latestOpen).toHaveBeenCalledExactlyOnceWith("a");
+    expect(firstOpen).not.toHaveBeenCalled();
+  });
+
   // #1029: a project lane header is a project surface: right-click and Shift+F10 open the
   // project's own actions, the same flow every other project surface uses.
   it.each(["{Shift>}{F10}{/Shift}", "{ContextMenu}"])(

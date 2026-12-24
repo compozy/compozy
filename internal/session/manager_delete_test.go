@@ -1,6 +1,8 @@
 package session
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -15,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -2385,6 +2388,93 @@ func TestManagerDelete(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			tc.run(t)
+		})
+	}
+}
+
+// Invariant: retries slow down only for tombstones whose partitions need an operator action, and
+// they report each distinct failure once.
+func TestDeletedSessionWindowRetryPacing(t *testing.T) {
+	t.Parallel()
+	transient := errors.New("temporary window-manager failure")
+	unavailable := fmt.Errorf("%w: workspace root is missing", ErrWindowPartitionsUnavailable)
+	cases := []struct {
+		name        string
+		failure     func(elapsed time.Duration) error
+		ceiling     time.Duration
+		minAttempts int32
+		maxAttempts int32
+		warnings    int
+	}{
+		{
+			name:        "Should back off to rare retries while partitions stay unavailable",
+			failure:     func(time.Duration) error { return unavailable },
+			minAttempts: 10,
+			maxAttempts: 20,
+			warnings:    1,
+		},
+		{
+			name:        "Should keep frequent retries for unavailable partitions without a tombstone",
+			failure:     func(time.Duration) error { return unavailable },
+			ceiling:     deletedSessionWindowRetryMaxDelay,
+			minAttempts: 1000,
+			maxAttempts: 2000,
+			warnings:    1,
+		},
+		{
+			name:        "Should keep frequent retries for a transient failure",
+			failure:     func(time.Duration) error { return transient },
+			minAttempts: 1000,
+			maxAttempts: 2000,
+			warnings:    1,
+		},
+		{
+			name: "Should keep frequent retries when a close failure joins unavailable partitions",
+			failure: func(time.Duration) error {
+				return joinDeleteCleanupFailure(unavailable, errors.New("close tombstone directory"))
+			},
+			minAttempts: 1000,
+			maxAttempts: 2000,
+			warnings:    1,
+		},
+		{
+			name: "Should resume frequent retries and report the new failure after partitions return",
+			failure: func(elapsed time.Duration) error {
+				if elapsed < time.Hour {
+					return unavailable
+				}
+				return transient
+			},
+			minAttempts: 300,
+			maxAttempts: 1000,
+			warnings:    2,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				var logs bytes.Buffer
+				manager := &Manager{logger: slog.New(slog.NewTextHandler(&logs, nil))}
+				ctx, cancel := context.WithCancel(t.Context())
+				manager.windowReconciliationCtx, manager.windowReconciliationCancel = ctx, cancel
+				started := time.Now()
+				var attempts atomic.Int32
+				ceiling := cmp.Or(tc.ceiling, deletedSessionWindowUnavailableRetryMaxDelay)
+				manager.scheduleWindowRetry("target", ceiling, func(context.Context) error {
+					attempts.Add(1)
+					return tc.failure(time.Since(started))
+				})
+				time.Sleep(2 * time.Hour)
+				manager.stopDeletedSessionWindowReconciliation()
+				manager.waitForDeletedSessionWindowReconciliation()
+				if got := attempts.Load(); got < tc.minAttempts || got > tc.maxAttempts {
+					t.Errorf("attempts in two hours = %d, want %d to %d", got, tc.minAttempts, tc.maxAttempts)
+				}
+				if got := strings.Count(logs.String(), "level=WARN"); got != tc.warnings {
+					t.Errorf("warnings = %d, want %d:\n%s", got, tc.warnings, logs.String())
+				}
+			})
 		})
 	}
 }

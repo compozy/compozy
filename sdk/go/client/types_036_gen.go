@@ -358,6 +358,19 @@ type TriggersResponse struct {
 	Page     CountedCursorPagePayload `json:"page"`
 }
 
+// TrustCertificateRequest is a daemon API value.
+type TrustCertificateRequest struct {
+	ChallengeID string `json:"challenge_id"`
+}
+
+// TrustedCertificate is a daemon API value.
+type TrustedCertificate struct {
+	TabID       string `json:"tab_id"`
+	Origin      string `json:"origin"`
+	Fingerprint string `json:"fingerprint"`
+	ErrorCode   string `json:"error_code"`
+}
+
 // TurnHistoryPayload is a daemon API value.
 type TurnHistoryPayload struct {
 	TurnID string                `json:"turn_id"`
@@ -430,15 +443,4 @@ type UpdateAgentRequest struct {
 type UpdateAppTokenRequest struct {
 	Name    *string   `json:"name,omitempty"`
 	Origins *[]string `json:"origins,omitempty"`
-}
-
-// UpdateExtensionRequest is a daemon API value.
-type UpdateExtensionRequest struct {
-	Scope           string           `json:"scope,omitempty"`
-	WorkspaceID     string           `json:"workspace_id,omitempty"`
-	Profile         string           `json:"profile,omitempty"`
-	Inputs          map[string]Value `json:"inputs,omitempty"`
-	Version         string           `json:"version,omitempty"`
-	CheckOnly       bool             `json:"check_only,omitzero"`
-	AllowUnverified bool             `json:"allow_unverified,omitzero"`
 }

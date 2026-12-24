@@ -48,6 +48,10 @@ func TestInstallerProcess(t *testing.T) {
 			}
 			result := "{}"
 			switch req.Method {
+			case "Browser.getVersion":
+				result = `{"product":"HeadlessChrome/158.0.8127.88",` +
+					`"userAgent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) ` +
+					`HeadlessChrome/158.0.0.0 Safari/537.36"}`
 			case "Target.createBrowserContext":
 				result = fmt.Sprintf(`{"browserContextId":"ctx-%d"}`, req.ID)
 			case "Target.createTarget":

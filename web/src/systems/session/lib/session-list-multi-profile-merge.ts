@@ -184,8 +184,13 @@ export function mergeSessionFacetsResponses(
     }
   }
 
+  // One daemon answers every profile: its echo holds only when every response carries it.
+  const echo = responses[0]?.instance_threads;
+  const instanceThreads =
+    echo && responses.every(item => item.instance_threads === echo) ? echo : undefined;
   return {
     facets: totalFacets,
+    ...(instanceThreads ? { instance_threads: instanceThreads } : {}),
     by_workspace: [...byWorkspace.entries()].map(([workspace_id, facets]) => ({
       workspace_id,
       facets,

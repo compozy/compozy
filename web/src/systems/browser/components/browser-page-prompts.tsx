@@ -62,22 +62,13 @@ export function BrowserPagePrompts(props: PagePromptsProps) {
 }
 
 function PendingPrompt(props: PagePromptsProps) {
-  const { tab, onRefresh, send } = props;
-  const { auth, busy, error, answer, onOpenStreamed, upload } = useBrowserPagePrompt(props);
+  const { tab, onRefresh } = props;
+  const { auth, busy, error, answer, upload } = useBrowserPagePrompt(props);
   const dialog = tab.pending_dialog;
   const chooser = tab.pending_file_choosers?.[0];
   const view = { host: browserLocation(tab.url).host, busy, error, onRefresh };
   if (dialog) {
-    return (
-      <BrowserPageDialog
-        {...view}
-        dialog={dialog}
-        auth={auth}
-        credentialsAvailable={Boolean(send)}
-        answer={answer}
-        onOpenStreamed={onOpenStreamed}
-      />
-    );
+    return <BrowserPageDialog {...view} dialog={dialog} auth={auth} answer={answer} />;
   }
   return chooser ? <BrowserFileChooser {...view} chooser={chooser} upload={upload} /> : null;
 }

@@ -17,7 +17,7 @@ import { sourceCatalogKey, type SharedLabelFacet } from "./session-labels-model"
 import { compileLabelReadForSource } from "./session-labels-query-model";
 import type { SessionLabelViewState } from "./session-labels-types";
 import type { SessionListSort } from "./session-list-preferences";
-import type { SessionListShelf } from "./session-list-shelf";
+import { sessionListShelfListsAlone, type SessionListShelf } from "./session-list-shelf";
 import {
   buildTogetherComputerFilters,
   mergeTogetherFlatRows,
@@ -128,7 +128,7 @@ export function buildTogetherFlatGateState(input: {
   const { hasLabelConstraints, gateStore, scope, shelf, querySpecs, extraCursors } = input;
   const gateBySpec = new Map<string, { headHash: string; entry: LabeledCatalogGateEntry | null }>();
   const offlineDeniedSpecs = new Set<string>();
-  if (hasLabelConstraints && gateStore && scope !== null && shelf !== "pinned") {
+  if (hasLabelConstraints && gateStore && scope !== null && !sessionListShelfListsAlone(shelf)) {
     for (const spec of querySpecs) {
       if (spec.emptyRemoteMatch) continue;
       if (spec.source.read === "offline") {
@@ -187,7 +187,7 @@ export function evaluateTogetherFlatActiveFailed(
     unlabeledDenialStore,
   } = input;
   const activeFailed: Record<string, TogetherLabelSpecFailure> = {};
-  if (scope === null || shelf === "pinned") return activeFailed;
+  if (scope === null || sessionListShelfListsAlone(shelf)) return activeFailed;
 
   if (hasLabelConstraints) {
     for (const specKey of offlineDeniedSpecs) {

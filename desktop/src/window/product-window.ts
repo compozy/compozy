@@ -6,7 +6,7 @@ import { productDeepLink, productNavigationURL, type DeepLinkQueue } from "../de
 import { writeWindowState, readWindowState, type StoredWindowState } from "./window-state-store";
 import { showCrashLoopDialog } from "./crash-loop-dialog";
 import { CrashRecoveryBudget } from "./crash-recovery-policy";
-import { installWebviewGate } from "../browser/webview-gate";
+import { installWebviewGate, keepPageZoom } from "../browser/webview-gate";
 import { guardWindowNavigation } from "./security";
 import { linuxWindowIcon, productWindowChrome } from "./product-window-chrome";
 import { ShellRoutes } from "./shell-routes";
@@ -188,6 +188,7 @@ export class ProductWindow {
     if (!window || window.isDestroyed()) return;
     this.#zoomLevel = nextZoomLevel(this.#zoomLevel, direction);
     window.webContents.setZoomLevel(this.#zoomLevel);
+    keepPageZoom(window.webContents);
     this.#scheduleSave();
   }
 

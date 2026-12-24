@@ -261,6 +261,10 @@ func (h *BaseHandlers) GetSession(c *gin.Context) {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
+	if err := h.withInstanceThreadMain(c.Request.Context(), &payload); err != nil {
+		h.respondError(c, StatusForSessionError(err), err)
+		return
+	}
 	if err := h.withSessionMCPSummary(c.Request.Context(), &payload); err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return

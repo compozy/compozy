@@ -85,7 +85,7 @@ func (m *Service) OpenPipe(ctx context.Context, request PipeRequest) (Handle, er
 	}, request.Actor)
 	item, _, err := m.launchTerminal(ctx, &terminalLaunch{
 		spec: spec, info: info, origin: request.Actor, settings: settings, nonce: nonce, titlePinned: true,
-		startLabel: fmt.Sprintf("pipe command %q", request.Argv[0]),
+		startLabel: fmt.Sprintf("pipe command %q", request.Argv[0]), consumerOwned: true,
 	})
 	if err != nil {
 		return nil, err

@@ -4,6 +4,13 @@ package contracts
 
 import "time"
 
+type InputPreSubmitPatch struct {
+	Deny          bool           `json:"deny,omitempty"`
+	DenyReason    string         `json:"deny_reason,omitempty"`
+	Message       *string        `json:"message,omitempty"`
+	ContextBlocks []ContextBlock `json:"context_blocks,omitempty"`
+}
+
 type InputPreSubmitPayload struct {
 	Event           HookEvent                 `json:"event"`
 	Timestamp       time.Time                 `json:"timestamp"`
@@ -125,6 +132,10 @@ type ListLogsParams struct {
 }
 
 type LogEntry struct {
+	Source     string    `json:"source,omitempty"`
+	Line       int       `json:"line,omitempty"`
+	Column     int       `json:"column,omitempty"`
+	Stack      string    `json:"stack,omitempty"`
 	Seq        uint64    `json:"seq"`
 	Timestamp  time.Time `json:"timestamp"`
 	Kind       string    `json:"kind"`
@@ -317,10 +328,4 @@ type LoopExecutionPage struct {
 	Limit      int    `json:"limit"`
 	HasMore    bool   `json:"has_more"`
 	NextCursor string `json:"next_cursor"`
-}
-
-type LoopExecutionParams struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	RunID       string `json:"run_id"`
-	ExecutionID string `json:"execution_id"`
 }

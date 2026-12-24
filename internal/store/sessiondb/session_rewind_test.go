@@ -246,12 +246,16 @@ func testSteerRewind(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	db := openTestSessionDB(t, "sess-steer")
+	retainedInput := strings.Repeat("long input ", 200)
 	recordRewindPrompt(t, db, "turn", "first", "start")
 	recordRewindPrompt(t, db, "turn", "batch", "follower")
 	call := recordRewindEvent(
 		t,
 		db,
-		acp.AgentEvent{Type: acp.EventTypeToolCall, TurnID: "turn", ToolCallID: "late", Title: "Bash"},
+		acp.AgentEvent{
+			Type: acp.EventTypeToolCall, TurnID: "turn", ToolCallID: "late", Title: "Bash",
+			Raw: json.RawMessage(`{"rawInput":{"command":"` + retainedInput + `"}}`),
+		},
 	)
 	steer := recordRewindPrompt(t, db, "turn", "steer", "change direction")
 	result := recordRewindEvent(t, db, acp.AgentEvent{Type: acp.EventTypeToolResult, TurnID: "turn", ToolCallID: "late",
@@ -295,7 +299,8 @@ func testSteerRewind(t *testing.T) {
 		t.Fatalf("prefix = %+v, %v", page, err)
 	}
 	encoded, err := json.Marshal(page.Entries[2].Message)
-	if err != nil || !bytes.Contains(encoded, []byte("late")) || bytes.Contains(encoded, []byte("discarded-output")) {
+	if err != nil || !bytes.Contains(encoded, []byte("late")) || !bytes.Contains(encoded, []byte(retainedInput)) ||
+		bytes.Contains(encoded, []byte("discarded-output")) {
 		t.Fatalf("retained call = %s, %v", encoded, err)
 	}
 	archived, err := reopened.Query(ctx, EventQuery{Archive: store.EventArchiveArchived})

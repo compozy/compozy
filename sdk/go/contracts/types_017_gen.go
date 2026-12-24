@@ -4,6 +4,12 @@ package contracts
 
 import "encoding/json"
 
+type PanelFileEdit struct {
+	ColumnID string     `json:"column_id"`
+	Lines    PanelRange `json:"lines"`
+	Summary  string     `json:"summary,omitempty"`
+}
+
 type PanelFileEdits struct {
 	Path       string          `json:"path"`
 	Edits      []PanelFileEdit `json:"edits"`
@@ -241,13 +247,4 @@ type PanelRowGroup struct {
 	Rows      []PanelRow `json:"rows"`
 	ID        string     `json:"id,omitempty"`
 	Kind      string     `json:"kind,omitempty"`
-}
-
-type PanelRowSession struct {
-	Available    bool   `json:"available"`
-	State        string `json:"state,omitempty"`
-	Provider     string `json:"provider,omitempty"`
-	Model        string `json:"model,omitempty"`
-	WorktreeID   string `json:"worktree_id,omitempty"`
-	LastActivity string `json:"last_activity,omitempty"`
 }

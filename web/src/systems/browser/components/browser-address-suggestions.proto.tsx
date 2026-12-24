@@ -11,7 +11,8 @@ export const meta = definePrototype({
   surface: "S5",
   route: "/browser/brw_checkout",
   states: [
-    { id: "matches", label: "Tabs, servers and visits" },
+    { id: "matches", label: "The search, then tabs, servers and visits" },
+    { id: "host", label: "A visited host that starts with the text" },
     { id: "address", label: "A typed address" },
     { id: "search", label: "Search only" },
     { id: "error", label: "The address cannot open" },
@@ -19,6 +20,7 @@ export const meta = definePrototype({
 });
 const typed: Record<string, string> = {
   matches: "contrast",
+  host: "weba",
   address: "localhost:5173",
   search: "wcag focus ring",
 };

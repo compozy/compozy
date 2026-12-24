@@ -47,12 +47,14 @@ WHERE singleton = 1;
 -- name: UpsertTranscriptEntry :exec
 INSERT INTO transcript_entries (
     entry_key, kind, logical_id, turn_id, base_message_id, message_id,
-    start_sequence, updated_sequence, complete, message_json, event_type, marker_json, part_count
+    start_sequence, updated_sequence, complete, message_json, event_type, marker_json, part_count,
+    content_encoding
 ) VALUES (
     sqlc.arg(entry_key), sqlc.arg(kind), sqlc.arg(logical_id), sqlc.arg(turn_id),
     sqlc.arg(base_message_id), NULLIF(CAST(sqlc.arg(message_id) AS TEXT), ''),
     sqlc.arg(start_sequence), sqlc.arg(updated_sequence), sqlc.arg(complete),
-    sqlc.narg(message_json), sqlc.arg(event_type), sqlc.narg(marker_json), sqlc.arg(part_count)
+    sqlc.narg(message_json), sqlc.arg(event_type), sqlc.narg(marker_json), sqlc.arg(part_count),
+    sqlc.arg(content_encoding)
 )
 ON CONFLICT(entry_key) DO UPDATE SET
     logical_id = excluded.logical_id,
@@ -64,28 +66,34 @@ ON CONFLICT(entry_key) DO UPDATE SET
     message_json = excluded.message_json,
     event_type = excluded.event_type,
     marker_json = excluded.marker_json,
-    part_count = excluded.part_count;
+    part_count = excluded.part_count,
+    content_encoding = excluded.content_encoding;
 
 -- name: UpdateTranscriptEntryContents :execrows
+-- An append publishes the message header only. The parts hold the tool literals.
 UPDATE transcript_entries
 SET updated_sequence = sqlc.arg(updated_sequence),
     complete = sqlc.arg(complete),
     message_json = sqlc.narg(message_json),
     event_type = sqlc.arg(event_type),
     marker_json = sqlc.narg(marker_json),
-    part_count = sqlc.arg(part_count)
+    part_count = sqlc.arg(part_count),
+    content_encoding = 0
 WHERE entry_key = sqlc.arg(entry_key);
 
 -- name: GetTranscriptEntryPartCount :one
 SELECT part_count FROM transcript_entries WHERE entry_key = sqlc.arg(entry_key);
 
 -- name: UpsertTranscriptEntryPart :exec
-INSERT INTO transcript_entry_parts (entry_key, part_index, field, sequence, content)
-VALUES (sqlc.arg(entry_key), sqlc.arg(part_index), sqlc.arg(field), sqlc.arg(sequence), sqlc.arg(content))
-ON CONFLICT(entry_key, part_index, field, sequence) DO UPDATE SET content = excluded.content;
+INSERT INTO transcript_entry_parts (entry_key, part_index, field, sequence, content, content_encoding)
+VALUES (sqlc.arg(entry_key), sqlc.arg(part_index), sqlc.arg(field), sqlc.arg(sequence), sqlc.arg(content),
+        sqlc.arg(content_encoding))
+ON CONFLICT(entry_key, part_index, field, sequence) DO UPDATE SET
+    content = excluded.content,
+    content_encoding = excluded.content_encoding;
 
 -- name: ListTranscriptEntryParts :many
-SELECT part_index, field, content FROM transcript_entry_parts
+SELECT part_index, field, content, content_encoding FROM transcript_entry_parts
 WHERE entry_key = sqlc.arg(entry_key)
 ORDER BY part_index, field, sequence;
 
@@ -98,7 +106,7 @@ FROM transcript_entries
 WHERE message_id = CAST(sqlc.arg(message_id) AS TEXT) AND entry_key <> sqlc.arg(entry_key);
 
 -- name: ListEventsForTranscriptEntry :many
-SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
+SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp, content_encoding
 FROM events
 WHERE archived = 0 AND transcript_entry_key = sqlc.arg(transcript_entry_key)
 ORDER BY sequence ASC;
@@ -178,10 +186,10 @@ ORDER BY start_sequence ASC
 LIMIT sqlc.arg(row_limit);
 
 -- name: ListTranscriptOutlineCandidates :many
+-- Reply columns stop before message_json: a later column makes SQLite walk the complete inline reply.
 SELECT e.message_json, e.start_sequence, e.turn_id,
-       r.message_json AS reply_json, CAST(COALESCE(r.entry_key, '') AS TEXT) AS reply_entry_key,
-       CAST(COALESCE(r.part_count, 0) AS INTEGER) AS reply_part_count,
-       CAST(COALESCE(r.complete, 0) AS INTEGER) AS reply_complete,
+       CAST(COALESCE(r.entry_key, '') AS TEXT) AS reply_entry_key,
+       CAST(COALESCE(r.updated_sequence, 0) AS INTEGER) AS reply_updated_sequence,
        CAST(COALESCE((SELECT v.timestamp FROM events AS v WHERE v.sequence = e.start_sequence), '') AS TEXT) AS at
 FROM transcript_entries AS e
 LEFT JOIN transcript_entries AS r ON r.entry_key = (
@@ -191,6 +199,32 @@ LEFT JOIN transcript_entries AS r ON r.entry_key = (
 )
 WHERE e.kind = 'user' AND e.message_json IS NOT NULL AND e.start_sequence > sqlc.arg(after_sequence)
 ORDER BY e.start_sequence ASC
+LIMIT sqlc.arg(row_limit);
+
+-- name: GetTranscriptEntryMessage :one
+SELECT message_json, part_count FROM transcript_entries WHERE entry_key = sqlc.arg(entry_key);
+
+-- name: ListTranscriptEntryPartHeaders :many
+-- Each step seeks the next part, so the walk does not visit the text chunks. A part without exactly one header has empty text.
+WITH RECURSIVE parts(part_index) AS (
+  SELECT MIN(p.part_index) FROM transcript_entry_parts AS p WHERE p.entry_key = sqlc.arg(entry_key)
+  UNION ALL
+  SELECT (SELECT MIN(n.part_index) FROM transcript_entry_parts AS n
+          WHERE n.entry_key = sqlc.arg(entry_key) AND n.part_index > parts.part_index)
+  FROM parts WHERE parts.part_index IS NOT NULL
+)
+SELECT CAST(parts.part_index AS INTEGER) AS part_index,
+       CAST(COALESCE((SELECT CASE COUNT(*) WHEN 1 THEN MAX(h.content) END FROM transcript_entry_parts AS h
+                      WHERE h.entry_key = sqlc.arg(entry_key) AND h.part_index = parts.part_index
+                        AND h.field = sqlc.arg(header_field)), '') AS TEXT) AS header
+FROM parts WHERE parts.part_index IS NOT NULL
+ORDER BY parts.part_index;
+
+-- name: ListTranscriptEntryTextChunks :many
+SELECT sequence, content FROM transcript_entry_parts
+WHERE entry_key = sqlc.arg(entry_key) AND part_index = sqlc.arg(part_index) AND field = sqlc.arg(text_field)
+  AND sequence > sqlc.arg(after_sequence)
+ORDER BY sequence ASC
 LIMIT sqlc.arg(row_limit);
 
 -- name: ListTranscriptEntriesBefore :many
@@ -216,7 +250,7 @@ ORDER BY start_sequence DESC
 LIMIT sqlc.arg(row_limit);
 
 -- name: ListTranscriptEntryEventsThrough :many
-SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
+SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp, content_encoding
 FROM events
 WHERE archived = 0 AND transcript_entry_key = sqlc.arg(entry_key) AND sequence <= sqlc.arg(through_sequence)
 ORDER BY sequence ASC;

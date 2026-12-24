@@ -19,6 +19,12 @@ const desktopCapabilities = [
   "page_open",
   "gesture",
   "audio_state",
+  "input_lease",
+  "page_dialogs",
+  "http_auth",
+  "hook_workspaces",
+  "page_position",
+  "certificate_trust",
 ] as const;
 export type DesktopCapability = (typeof desktopCapabilities)[number];
 
