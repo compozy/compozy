@@ -6,9 +6,10 @@ persona: Ada
 journey: J-15
 expected: From an alert URL or key, the operator finds one case, reads the path that worked, sees that a failure happened without expanding anything, and reaches the session of each step.
 entry_points: web Activity → Cases; `/cases`; `/cases/{id}`; session inspector Case section; always-on agent page
-qa_status: untested
+qa_status: partial
 retest_status: pending
 overlaps: RT-case-history; RT-case-lanes; RT-web-case-outcomes
+last_report: docs/qa/reports/2026-12-24-case-tracking.md
 ---
 
 Use synthetic source items and isolated sessions. Accept a proposal, delegate an investigation and an
@@ -31,4 +32,5 @@ Delete a session of the case: its place shows a missing record and the counts do
 is in a project you cannot access: it reads "Origin not accessible". Open the case from the session inspector and
 from the always-on agent page. Repeat the main steps at 360 px and in pt-BR.
 
-Execution is pending integrated CI and the conductor's scenario run.
+2026-12-24 isolated-lab walk (synthetic provider): every step except the first use text of an empty home, the
+project and period filters, and an origin that is not accessible. See `docs/qa/reports/2026-12-24-case-tracking.md`.

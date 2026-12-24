@@ -6,9 +6,10 @@ persona: Dora
 journey: J-31
 expected: Quiet heartbeats are grouped by agent and reason, a failed source stands apart, and no screen or command says that all was quiet while a source failed or a result was not recorded.
 entry_points: web Activity → Quiet heartbeats; `/quiet-heartbeats`; agent Heartbeat page; compozy agent instance quiet; GET /api/agent-instances/quiet-check-ins
-qa_status: untested
+qa_status: partial
 retest_status: pending
 overlaps: MS-always-on-check-in-sources; RT-case-native-reads
+last_report: docs/qa/reports/2026-12-24-case-tracking.md
 ---
 
 Use an always-on agent with two synthetic sources. Run heartbeats where both return nothing, where the result does not
@@ -24,4 +25,5 @@ Confirm that a signal opened a case only from the run that returned an item. Pau
 the page says so for the present only. With an upgraded home, confirm that old heartbeats are not counted as quiet.
 Repeat at 360 px and in pt-BR.
 
-Execution is pending integrated CI and the conductor's scenario run.
+2026-12-24 isolated-lab walk (synthetic provider): groups, failed source, counts against the CLI, periods, 360 px
+and pt-BR. Not walked: a paused agent and an upgraded home. See `docs/qa/reports/2026-12-24-case-tracking.md`.

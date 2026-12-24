@@ -6,13 +6,13 @@ persona: Dora
 journey: J-31
 expected: From Dashboard, See everything opens Activity. Nobody watching shows only automation, check-in and extension work; Everything adds yours. Totals and daily bars come from the rollups, and the log names who started each action. Rows from before the upgrade read Unknown, never a guess. With nothing unattended the page says so.
 entry_points: web Dashboard → Activity → See everything; `/activity`
-qa_status: untested
+qa_status: partial
 bug_ids:
 fix_status:
 retest_status: pending
 fix_commits:
 evidence:
-last_report:
+last_report: docs/qa/reports/2026-12-24-case-tracking.md
 overlaps: ET-native-tool-approval-grants
 ---
 
@@ -34,3 +34,6 @@ or charts. Check the search field and both filters, including a search with no m
 2026-12-23 impact flag: reset to untested. Activity now has a switch with Actions, Cases and Quiet heartbeats.
 Confirm that Actions is unchanged, that each view has its own address, and that the switch works at 360 px and in
 pt-BR. See `RT-web-case-path` and `RT-web-quiet-heartbeats`.
+
+2026-12-24 isolated-lab walk (synthetic provider): only the switch between Actions, Cases and Quiet heartbeats, with
+the address of each view. See `docs/qa/reports/2026-12-24-case-tracking.md`.

@@ -6,8 +6,9 @@ persona: Ada
 journey: J-15
 expected: The operator and an agent state results through their own doors, the case names who stated each one, and no statement stops work.
 entry_points: compozy case conclude; POST /api/cases/{id}/outcome; DELETE /api/cases/{id}/outcome; compozy__case_conclude
-qa_status: untested
+qa_status: partial
 retest_status: pending
+last_report: docs/qa/reports/2026-12-24-case-tracking.md
 ---
 
 Use synthetic source items and isolated sessions. Accept a proposal and delegate it. Confirm that the
@@ -28,5 +29,6 @@ so. State it on a case whose only live work is a stuck session: the case reads r
 confirm the stall returns. Poll the source with the item still listed, then without it, then with it again:
 only the last poll makes the case come back.
 
-Execution is pending integrated CI and the conductor's scenario run. This slice does not claim a local
-walkthrough or a passing test run.
+2026-12-24 isolated-lab walk (synthetic provider): a stated refusal, "no action", an operator result over live work,
+and withdrawal. Not walked: a batch with two signals, a stuck session, and an item that comes back. See
+`docs/qa/reports/2026-12-24-case-tracking.md`.

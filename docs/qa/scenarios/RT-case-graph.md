@@ -6,8 +6,9 @@ persona: Ada
 journey: J-15
 expected: The graph view and the full case read show the same agents, requests and counts over every attempt, and name nothing that the reader cannot access.
 entry_points: compozy case show -o json; GET /api/cases/{id}; web /cases/{id}?view=graph
-qa_status: untested
+qa_status: partial
 retest_status: pending
+last_report: docs/qa/reports/2026-12-24-case-tracking.md
 ---
 
 Use synthetic source items and isolated sessions. Let a main session delegate to several agents,
@@ -23,5 +24,6 @@ Narrow the window below 480 px: no canvas, and the list keeps every agent and co
 Repeat in pt-BR. Revoke access to one project and confirm its attempts become one node without
 agent, role, title or project name, and that no edge names anybody.
 
-Execution is pending integrated CI and the conductor's scenario run. This slice does not claim
-a local walkthrough or a passing test run.
+2026-12-24 isolated-lab walk (synthetic provider): nodes, evidence, selection, `Esc`, 150 attempts, 360 px and
+pt-BR. Not walked: a sender outside the case, a message back to the caller, and revoked access. See
+`docs/qa/reports/2026-12-24-case-tracking.md`.

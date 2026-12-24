@@ -6,8 +6,9 @@ persona: Ada
 journey: J-15
 expected: The control states one result, names its author, stops no work, and Undo never takes back a newer statement.
 entry_points: /cases/{id}; State result; Withdraw result; the Undo action of the toast
-qa_status: untested
+qa_status: partial
 retest_status: pending
+last_report: docs/qa/reports/2026-12-24-case-tracking.md
 ---
 
 Use synthetic source items. Open a case with a working session and state "Resolved" with a note. Confirm that
@@ -18,3 +19,6 @@ Undo from the toast and confirm that All events keeps both facts. State a result
 then press Undo on the first toast: nothing is withdrawn. Withdraw later with "Withdraw result". Stop the
 daemon before confirming and check that the note stays and the popover says the result was not saved. Open a
 case whose origin you cannot access and confirm there is no control.
+
+2026-12-24 isolated-lab walk (synthetic provider): every step except an origin that is not accessible. A refused
+connection stood for the stopped daemon. See `docs/qa/reports/2026-12-24-case-tracking.md`.

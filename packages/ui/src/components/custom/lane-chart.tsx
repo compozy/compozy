@@ -108,6 +108,9 @@ const NO_ARCS: readonly LaneChartArc[] = [];
 const NO_MILESTONES: readonly LaneChartMilestone[] = [];
 const NO_LANES: ReadonlySet<string> = new Set();
 
+/** A tick with a date is long: a chart under 44rem has room for the first, the middle and the last one. */
+const LONG_TICK_CHARS = 8;
+
 function AxisRow({
   caption,
   ticks,
@@ -119,6 +122,7 @@ function AxisRow({
   breakCount: number;
   stacks: boolean;
 }) {
+  const long = ticks.some(tick => tick.label.length > LONG_TICK_CHARS);
   return (
     <div
       className={cn(
@@ -143,7 +147,11 @@ function AxisRow({
                 ? "translate-x-0"
                 : index === ticks.length - 1
                   ? "-translate-x-full"
-                  : "-translate-x-1/2"
+                  : "-translate-x-1/2",
+              long &&
+                index % 2 === 1 &&
+                index < ticks.length - 1 &&
+                "@max-[44rem]/lane-chart:hidden"
             )}
             key={tick.id}
             style={{ left: laneAxisCssAt(tick.point, breakCount) }}

@@ -60,6 +60,21 @@ func TestCaseResumedSettlement(t *testing.T) {
 		if value.State == "stalled" || value.Counts.Stalls != 1 {
 			t.Fatalf("state=%s counts=%+v", value.State, value.Counts)
 		}
+		// Stopping a session that already settled updates its row, and that is no work.
+		if _, changed, err := db.UpdateSubagentChildActivity(
+			t.Context(), "delegate", store.SubagentChildActivityStopped, at.Add(time.Hour),
+		); err != nil || !changed {
+			t.Fatalf("changed=%v err=%v", changed, err)
+		}
+		snapshot, err = db.Cases().Load(t.Context(), caseID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stopped := cases.Assemble(&snapshot)
+		if stopped.UpdatedAt != value.UpdatedAt || stopped.ClosedAt != value.ClosedAt {
+			t.Fatalf("stop moved the end: updated %q to %q, closed %q to %q",
+				value.UpdatedAt, stopped.UpdatedAt, value.ClosedAt, stopped.ClosedAt)
+		}
 	})
 	t.Run("Should join a wake by message identity and ignore an unrelated queue entry", func(t *testing.T) {
 		t.Parallel()

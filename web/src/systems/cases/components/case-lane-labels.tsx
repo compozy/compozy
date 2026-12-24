@@ -68,9 +68,9 @@ function agentLane(data: Case, lane: AgentLane, step: Step, locale: Locale): Lan
     ),
     summary: (
       <>
-        <span className="truncate tabular-nums">{attempts}</span>
+        {/* "20 of 150 loaded" also says how many there are. */}
+        <span className="truncate tabular-nums">{shown ?? attempts}</span>
         <OutcomeCounts outcomes={bad} />
-        {shown ? <span className="truncate tabular-nums">{shown}</span> : null}
       </>
     ),
   };

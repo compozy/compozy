@@ -219,7 +219,12 @@ func (n *daemonNativeTools) quietCheckIns(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeInstanceError(req.ToolID, err, api.MaxActiveInstances)
 	}
-	return untrustedCaseResult(structuredResult(result, fmt.Sprintf("%d quiet groups", len(result.Groups))))
+	text := fmt.Sprintf("%d quiet groups", len(result.Groups))
+	if len(result.Agents) == 0 {
+		// An empty answer must not read as a quiet period.
+		text = "No always-on agent that you can read. This says nothing about its heartbeats."
+	}
+	return untrustedCaseResult(structuredResult(result, text))
 }
 
 // untrustedCaseResult marks a result that carries text of sources and agents.

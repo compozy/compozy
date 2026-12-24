@@ -6,8 +6,9 @@ persona: Ada
 journey: J-15
 expected: The Lanes view draws one lane for each agent from stored times, folds the stretches that the case read marks, and keeps the selection of the other views.
 entry_points: /cases/{id}?view=lanes; compozy case show -o json; GET /api/cases/{id}
-qa_status: untested
+qa_status: partial
 retest_status: pending
+last_report: docs/qa/reports/2026-12-24-case-tracking.md
 ---
 
 Use synthetic source items and isolated sessions. Build a case with two agents, parallel attempts,
@@ -24,5 +25,6 @@ window narrower than 480 px (labels above bars, no connectors, no horizontal scr
 size and in pt-BR. In a step with more than 20 attempts, confirm the lane says how many are shown and
 loads the rest.
 
-Execution is pending integrated CI and the conductor's scenario run. This slice does not claim a
-local walkthrough or a passing test run.
+2026-12-24 isolated-lab walk (synthetic provider): lanes, failed and waiting attempts, keyboard, selection, more
+than 20 attempts, 360 px, pt-BR and 200% text. Not walked: a pause of more than 15 minutes and an attempt with no
+recorded end. See `docs/qa/reports/2026-12-24-case-tracking.md`.

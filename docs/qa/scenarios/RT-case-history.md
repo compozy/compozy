@@ -6,8 +6,9 @@ persona: Ada
 journey: J-15
 expected: HTTP, UDS and CLI expose the same scoped attempts and chronological events, without attributing unrelated main-session work to the case.
 entry_points: compozy case show; compozy case attempts; compozy case events; GET /api/cases/{id}/attempts; GET /api/cases/{id}/events; GET /api/cases/stream
-qa_status: untested
+qa_status: partial
 retest_status: pending
+last_report: docs/qa/reports/2026-12-24-case-tracking.md
 ---
 
 Use synthetic source items and isolated sessions. Accept a proposal, send work to an existing
@@ -35,5 +36,6 @@ rows without replaying the message. Inject a stall/refusal/turn-end failure and 
 unrecoverable gap remains. Delete a parent while a delegation write is pending repair; repair
 runs before deletion, and a failed repair never prevents deletion.
 
-Execution is pending integrated CI and the conductor's scenario run. This slice does not claim
-a local walkthrough or a passing test run.
+2026-12-24 isolated-lab walk (synthetic provider): the attempt pages of a step with 150 attempts, the event filter,
+and a deleted session. The injected failures, stalls and repairs ran in the integration suite only. See
+`docs/qa/reports/2026-12-24-case-tracking.md`.

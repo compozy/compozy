@@ -1206,7 +1206,8 @@ both answer `case_not_found`. An attempt that you cannot access has `session.acc
 
 `compozy__agent_instance_quiet_check_ins` (`instance_id`, `since`, `until`, `reason`) returns the
 heartbeats that called no model, grouped by agent and reason, and `source_failures` of the period.
-Never report a quiet period while `source_failures` is not empty.
+Never report a quiet period while `source_failures` is not empty. It covers only the always-on agents
+whose reports you can read. An empty `agents` means that there are none, not that all was quiet.
 
 When a proposal or batch has several signals and you delegate part of it, pass `signal_keys` to
 `compozy__subagent_delegate` with the keys that the subagent handles. The case then records the link.

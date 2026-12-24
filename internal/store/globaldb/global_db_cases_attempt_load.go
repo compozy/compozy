@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/compozy/compozy/internal/cases"
@@ -167,7 +168,11 @@ func (l *caseAttemptLoader) applySubagent(row *sqlcgen.CaseAttempt, a *cases.Att
 		(subagent.SettledAt.String != "" && subagent.SettledAt.String < row.StartedAt) {
 		return
 	}
-	l.snapshot.Summary.UpdatedAt = max(l.snapshot.Summary.UpdatedAt, subagent.UpdatedAt)
+	// A stop of a session whose work already ended updates the row, but it is no work of the case.
+	l.snapshot.Summary.UpdatedAt = max(
+		l.snapshot.Summary.UpdatedAt,
+		cmp.Or(subagent.SettledAt.String, subagent.UpdatedAt),
+	)
 	a.Status = subagent.Status
 	a.IdempotencyKey = subagent.IdempotencyKey
 	a.Returned, a.Truncated = cases.BoundText(diagnostics.Redact(subagent.Result.String), 2000)
