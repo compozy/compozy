@@ -106,7 +106,7 @@ export function RunTokens({
         },
         {
           id: "closed",
-          label: m.swarm_overview_state_closed({}, { locale }),
+          label: m.swarm_overview_tokens_closed({}, { locale }),
           color: "neutral",
           mark: <CircleMinus />,
         },
