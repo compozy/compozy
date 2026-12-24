@@ -81,7 +81,13 @@ func (t *liveTab) refreshCommittedPage(ctx context.Context) metadataRetry {
 	if !applied {
 		return metadataRetry{}
 	}
-	t.restoreScroll(ctx, scroll, true)
+	var retry metadataRetry
+	if err := t.restoreScroll(ctx, scroll, true); err != nil {
+		t.keepPendingScroll(version, scroll)
+		if cdp.TakeoverDone(err) != nil {
+			retry = metadataRetry{version: version, err: err}
+		}
+	}
 	m.mu.Lock()
 	current := m.tabs[t.id] == t && t.ready && !m.closed
 	m.mu.Unlock()
@@ -90,7 +96,7 @@ func (t *liveTab) refreshCommittedPage(ctx context.Context) metadataRetry {
 			slog.WarnContext(ctx, "Cannot save the browser location.", fieldTabID, t.id)
 		}
 	}
-	return metadataRetry{}
+	return retry
 }
 
 // applyMetadata stores a read only if it still describes the committed page. After the load, it also

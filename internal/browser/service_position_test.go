@@ -12,12 +12,13 @@ import (
 func testLateOpeningScroll(t *testing.T) {
 	t.Helper()
 	for _, tc := range []struct {
-		name              string
-		operator, replace bool
+		name                    string
+		operator, replace, fail bool
 	}{
 		{name: "Should keep the agent wait and restore scroll once after the opening deadline"},
 		{name: "Should discard the saved scroll when a reload replaces the slow document", replace: true},
 		{name: "Should publish an operator wake at the main request and restore scroll after load", operator: true},
+		{name: "Should restore scroll at the next refresh if the first attempt fails", operator: true, fail: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -43,6 +44,9 @@ func testLateOpeningScroll(t *testing.T) {
 							expr := params.(map[string]any)[fieldExpression].(string)
 							if strings.Contains(expr, "scrollTo(") {
 								scrolls = append(scrolls, expr)
+								if tc.fail && len(scrolls) == 1 {
+									return context.DeadlineExceeded
+								}
 								return json.Unmarshal([]byte(`{"result":{"value":true}}`), out)
 							}
 							return json.Unmarshal([]byte(`{"result":{"value":{"url":"`+address+`"}}}`), out)
@@ -83,13 +87,19 @@ func testLateOpeningScroll(t *testing.T) {
 				}
 				requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameStopped}, pageEvent{FrameID: "main"}))
 				synctest.Wait()
-				tab.queueMetadata()
-				synctest.Wait()
+				want := 1
+				if tc.fail {
+					want = 2
+				}
+				for range 2 {
+					tab.queueMetadata()
+					synctest.Wait()
+				}
 				if tc.replace {
 					if len(scrolls) != 0 {
 						t.Fatal("The replacement document received the previous scroll position.")
 					}
-				} else if len(scrolls) != 1 || !strings.Contains(scrolls[0], "left:17,top:430") {
+				} else if len(scrolls) != want || !strings.Contains(scrolls[want-1], "left:17,top:430") {
 					t.Fatalf("Scroll commands = %v", scrolls)
 				}
 			})

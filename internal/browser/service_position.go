@@ -183,19 +183,19 @@ func (t *liveTab) deferOpeningScroll(p *PagePosition) {
 	}
 }
 
-func (t *liveTab) restoreScroll(ctx context.Context, p *PagePosition, deferred bool) {
+func (t *liveTab) restoreScroll(ctx context.Context, p *PagePosition, deferred bool) error {
 	if p == nil {
-		return
+		return nil
 	}
 	t.mu.Lock()
 	matches := t.nav.openingID == t.info.NavigationID && t.info.LoadError == nil && p.current(t.info.URL)
 	t.mu.Unlock()
 	if !matches {
-		return
+		return nil
 	}
 	url, err := json.Marshal(p.Entries[p.Index].URL)
 	if err != nil {
-		return
+		return err
 	}
 	// Check the offsets and scroll in one task. The operator can move a visible page before load.
 	expr := fmt.Sprintf(
@@ -216,6 +216,17 @@ func (t *liveTab) restoreScroll(ctx context.Context, p *PagePosition, deferred b
 			"error",
 			pageFailure(err),
 		)
+		return err
+	}
+	return nil
+}
+
+// keepPendingScroll lets a later refresh of the same page restore the position again.
+func (t *liveTab) keepPendingScroll(version pageVersion, p *PagePosition) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if version == t.pageVersionLocked() && t.nav.pendingScroll == nil {
+		t.nav.pendingScroll = p
 	}
 }
 
@@ -354,6 +365,8 @@ func (t *liveTab) openAddress(ctx context.Context, r OpenRequest) error {
 			return nil
 		}
 	}
-	t.restoreScroll(ctx, r.position, false)
+	if err := t.restoreScroll(ctx, r.position, false); err != nil {
+		t.deferOpeningScroll(r.position)
+	}
 	return nil
 }
