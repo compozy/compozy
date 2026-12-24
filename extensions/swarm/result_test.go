@@ -302,7 +302,18 @@ func testTreeWithoutCost(t *testing.T) {
 
 func testResultViews(t *testing.T) {
 	t.Parallel()
-	c, id, _ := messageFixture(t, "api")
+	c, id, host := messageFixture(t, "api")
+	host.onRequest = func(method sdk.HostAPIMethod, _, out any) (bool, error) {
+		if method != sdk.HostAPIMethodSessionsUsageSummary {
+			return false, nil
+		}
+		*out.(*contracts.SessionsUsageSummaryResult) = contracts.SessionsUsageSummaryResult{
+			Complete: true, Sessions: []contracts.SessionUsageRow{{
+				SessionID: "sess-api", Usage: contracts.SessionUsage{TotalTokens: new(int64(120))},
+			}},
+		}
+		return true, nil
+	}
 	in := completeResult()
 	ended, err := finish(t.Context(), c, in)
 	if err != nil || ended.State != stateFinished || ended.Outcome != in.Outcome {
@@ -336,6 +347,14 @@ func testResultViews(t *testing.T) {
 			row.Actions[0].Tool != "ext__swarm__mark_handled" || !strings.Contains(text, in.Left[i].Title) {
 			t.Fatalf("left row %d = %+v", i, row)
 		}
+	}
+	tokens := overviewBlock(t, tree, roleTokens)
+	if len(tokens.Groups) != 1 || len(tokens.Groups[0].Rows) != 1 {
+		t.Fatalf("tokens of the members = %+v", tokens)
+	}
+	if row := tokens.Groups[0].Rows[0]; row.Title != "api" || row.Code != tokensUnassigned ||
+		row.Tokens == nil || *row.Tokens != 120 {
+		t.Fatalf("tokens of api = %+v", row)
 	}
 }
 

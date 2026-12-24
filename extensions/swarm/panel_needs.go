@@ -38,7 +38,7 @@ func needRows(r *statusResult) []contracts.PanelRow {
 	}
 	for i := range r.Members {
 		if m := &r.Members[i]; m.State == stateLive && needsRecovery(m) {
-			rows = append(rows, stoppedRow(m, r.locale))
+			rows = append(rows, stoppedRow(r, m))
 		}
 	}
 	for i := range r.Members {
@@ -98,17 +98,36 @@ func needsRecovery(m *memberSummary) bool {
 	return m.Cause.Code != causeStoppedByYou && m.Cause.Code != causeStoppedByLead
 }
 
-func stoppedRow(m *memberSummary, locale panelLanguage) contracts.PanelRow {
+func stoppedRow(r *statusResult, m *memberSummary) contracts.PanelRow {
 	cause := m.Cause
 	if cause == nil {
 		cause = &stopCause{Code: causeUnknown}
 	}
-	return contracts.PanelRow{
+	row := contracts.PanelRow{
 		ID: "stopped-" + m.Name, Code: needStopped, SessionID: m.SessionID, Since: m.LastTurnAt,
-		Title:    locale.format("swarm_member_stopped", map[string]any{paramMember: m.Name}),
-		Subtitle: causeText(cause, locale),
+		Title:    r.locale.format("swarm_member_stopped", map[string]any{paramMember: m.Name}),
+		Subtitle: causeText(cause, r.locale),
 		Cause:    panelCause(m),
 	}
+	// A paused swarm holds the message, so the member cannot start again now.
+	if r.State == stateOpen {
+		row.Actions = []contracts.PanelAction{retryPanelAction(r, m.Name, cause.Code)}
+	}
+	return row
+}
+
+// retryPanelAction sends the operator message that starts the next turn of a member.
+func retryPanelAction(r *statusResult, name, cause string) contracts.PanelAction {
+	action := swarmAction(r, "post", r.locale.text("swarm_try_again"))
+	action.ID += "-retry-" + name
+	action.Input[fieldText] = panelJSON(
+		r.locale.format("swarm_try_again_message", map[string]any{paramMember: name}))
+	action.Input[fieldVia] = panelJSON(viaPanel)
+	// After a sign-in error, the operator opens the session first.
+	if cause != causeSignIn {
+		action.Tone = "primary"
+	}
+	return action
 }
 
 func causeText(cause *stopCause, locale panelLanguage) string {

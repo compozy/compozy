@@ -10,6 +10,7 @@ import type { TeamNav, TeamResult, TeamRun, TeamTimeSplit } from "../../../lib/t
 import { Fold } from "../parts/fold";
 import { RunTokens } from "../parts/run-tokens";
 import { SideColumn } from "../parts/side-column";
+import { DeliveryNote } from "./delivery-note";
 import { FullSummary } from "./full-summary";
 import { KeptFolders } from "./kept-folders";
 import { LeftForYou } from "./left-for-you";
@@ -105,6 +106,7 @@ export function OverviewResult({
         <OutcomeCard result={result} run={run} />
         {summaryFirst ? summary : null}
         <LeftForYou items={result.left} />
+        <DeliveryNote delivery={run.delivery} nav={nav} />
         <RunImages
           defaultImage={defaultImage}
           images={result.images}

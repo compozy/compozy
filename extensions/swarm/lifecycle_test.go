@@ -1,6 +1,7 @@
 package swarm
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -876,6 +877,32 @@ func testPanelStopCause(t *testing.T) {
 	}
 	if got := cause(activityStopped); got != causeUnknown {
 		t.Fatalf("cause of a later stop = %q", got)
+	}
+	for _, tc := range []struct {
+		state, cause, tone string
+		actions            int
+	}{
+		{stateOpen, causeUnknown, "primary", 1},
+		{stateOpen, causeSignIn, "", 1},
+		{statePaused, causeUnknown, "", 0},
+	} {
+		r := statusResult{SwarmID: id, State: tc.state, Members: []memberSummary{{
+			Name: "api", Kind: roleMember, State: stateLive, SessionID: "sess-api",
+			Assignment: &assignment{State: taskOpen}, Cause: &stopCause{Code: tc.cause},
+		}}}
+		rows := needRows(&r)
+		if len(rows) == 0 || rows[0].Code != needStopped || len(rows[0].Actions) != tc.actions {
+			t.Fatalf("rows of a stopped member in state %s = %+v", tc.state, rows)
+		}
+		for _, action := range rows[0].Actions {
+			var text string
+			if err := json.Unmarshal(action.Input[fieldText], &text); err != nil {
+				t.Fatal(err)
+			}
+			if action.Tool != "ext__swarm__post" || action.Tone != tc.tone || !strings.HasPrefix(text, "@api ") {
+				t.Fatalf("retry after %s = %+v", tc.cause, action)
+			}
+		}
 	}
 }
 

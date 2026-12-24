@@ -223,11 +223,15 @@ func (b *activityBuilder) addOlderWaits(from int64, limit int) error {
 	return nil
 }
 
+// memberNode has a status only for a member that left: finished after a report, or left without one.
 func memberNode(r *statusResult, m *memberSummary) contracts.PanelNode {
 	node := contracts.PanelNode{ID: m.Name, Title: m.Name, SessionID: m.SessionID, Group: m.Group}
 	// The end of the swarm retires each member, and that is not a member that left.
 	if r.State != stateFinished && memberLeft(m.State) {
 		node.Status = laneLeft
+		if m.Assignment != nil && m.Assignment.State == taskFinished {
+			node.Status = memberFinished
+		}
 	}
 	return node
 }
