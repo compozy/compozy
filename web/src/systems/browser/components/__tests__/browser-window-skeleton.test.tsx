@@ -1140,18 +1140,25 @@ it("waits for a local server until Stop, which names the navigation of a page th
   expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
 });
 
-it("names the rule when it refused the page of a command", async () => {
+it("names the rule that the page reports, without a second message for the refused command", async () => {
+  const refusal = "The browser blocked this request.";
   vi.spyOn(browserApi, "navigate").mockRejectedValue(
-    new BrowserApiError("The browser blocked this request.", 403, "browser_navigation_blocked")
+    new BrowserApiError(refusal, 403, "browser_navigation_blocked")
   );
   const failed: BrowserTab = {
     ...tab,
     load_error: { code: "load_failed", url: "https://shop.example/admin" },
   };
   displayTab(failed);
-  await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  vi.mocked(browserApi.get).mockResolvedValue({
+    ...failed,
+    load_error: { ...failed.load_error!, code: "net::ERR_BLOCKED_BY_CLIENT" },
+  });
+  await userEvent.click(retry);
   expect(await screen.findByRole("heading", { name: "A rule blocked this page" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(screen.queryByText(refusal)).toBeNull();
 });
 
 it("shows the generic failure for unknown codes from older browsers", () => {

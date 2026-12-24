@@ -14,14 +14,13 @@ import {
   WifiOff,
   type LucideIcon,
 } from "@compozy/ui/icons";
-import { BLOCKED_LOAD_CODE } from "../lib/browser-page-status";
 import type { BrowserTab } from "../types";
 import {
   BrowserCertificateError,
   type BrowserCertificateErrorProps,
 } from "./browser-certificate-error";
 
-type LoadCode = NonNullable<BrowserTab["load_error"]>["code"] | typeof BLOCKED_LOAD_CODE;
+type LoadCode = NonNullable<BrowserTab["load_error"]>["code"];
 interface LoadFailure {
   icon: LucideIcon;
   title: typeof m.browser_this_page_could_not_load;
@@ -89,7 +88,7 @@ const loadFailures: Record<LoadCode, LoadFailure> = {
     ...other,
     description: m.browser_the_browser_stopped_loading_the_page_before_it,
   },
-  [BLOCKED_LOAD_CODE]: {
+  "net::ERR_BLOCKED_BY_CLIENT": {
     icon: Ban,
     title: m.browser_a_rule_blocked_this_page,
     description: m.browser_a_browser_rule_or_hook_does_not_permit_this,
