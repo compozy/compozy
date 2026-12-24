@@ -143,3 +143,10 @@ export {
   type RunChartColor,
 } from "../components/custom/run-charts/shared/chart-color";
 export type { RunChartRange } from "../components/custom/run-charts/shared/time-scale";
+export {
+  TokenFlow,
+  type TokenFlowEntry,
+  type TokenFlowNode,
+  type TokenFlowProps,
+  type TokenFlowUse,
+} from "../components/custom/run-charts/token-flow";
