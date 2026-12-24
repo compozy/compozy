@@ -12,6 +12,7 @@ import {
   shownFrom,
   type HeldEntries,
 } from "../lib/team-run/activity-entries";
+import { pairSnapshot, type PairSnapshot } from "../lib/team-run/activity-talk";
 import type { LaneTrace, LaneTraces } from "../lib/team-run/activity-trace";
 import type { TeamActivityPage } from "../lib/team-run/activity-types";
 import type { TeamActivity, TeamActivityView, TeamFocus } from "../lib/team-run/types";
@@ -50,8 +51,8 @@ interface TeamActivityContext {
   message: number | null;
   pair: TalkPairEnds | null;
   pairView: "bars" | "table";
-  /** The reader asked for the pairs after the heaviest ones. */
-  morePairs: boolean;
+  /** The reader asked for the pairs after the heaviest ones. The pages keep the order of this moment. */
+  morePairs: PairSnapshot | null;
   filter: TraceFilter;
   traces: LaneTraces;
   /** Lanes of the trace that are on the screen. `null` means that the browser cannot tell. */
@@ -95,7 +96,7 @@ function start({ activity, focus }: TeamActivityInput): TeamActivityContext {
     message: null,
     pair: null,
     pairView: "bars",
-    morePairs: false,
+    morePairs: null,
     filter: "all",
     traces: {},
     shownLanes: [],
@@ -200,7 +201,10 @@ export const teamActivityLogic = createStoreLogic({
       pairView: view,
     }),
     filterChanged: (context, { filter }: { filter: TraceFilter }) => ({ ...context, filter }),
-    morePairsRequested: context => ({ ...context, morePairs: true }),
+    morePairsRequested: (context, { activity }: { activity: TeamActivity }) => ({
+      ...context,
+      morePairs: context.morePairs ?? pairSnapshot(activity),
+    }),
     lanesShown: (context, { lanes }: { lanes: readonly string[] | null }) => ({
       ...context,
       shownLanes: lanes,

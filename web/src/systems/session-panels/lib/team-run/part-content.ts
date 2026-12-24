@@ -1,6 +1,7 @@
 /** The pages of a part as the content that a view reads. */
 import type { PanelPart } from "../../types";
 import { toActivityPage, toTeamPairs } from "./activity";
+import type { TeamMessage } from "./conversation-types";
 import type { TeamPartContent, TeamPartKind } from "./part-types";
 import type { PartEntry } from "./parts";
 import type { TeamActivityPage } from "./activity-types";
@@ -25,6 +26,15 @@ function joinActivity(pages: readonly PanelPart[]): TeamActivityPage {
   };
 }
 
+function joinMessages(pages: readonly PanelPart[]): readonly TeamMessage[] {
+  return pages.flatMap(page =>
+    wireMessages(
+      page.blocks?.find(block => block.type === "feed"),
+      PARTS
+    )
+  );
+}
+
 const CONTENT: {
   [K in TeamPartKind]: (pages: readonly PanelPart[]) => TeamPartContent[K] | undefined;
 } = {
@@ -35,13 +45,9 @@ const CONTENT: {
     toTeamPairs(
       pages.flatMap(page => page.blocks?.find(block => block.type === "graph")?.edges ?? [])
     ),
-  notes: pages =>
-    pages.flatMap(page =>
-      wireMessages(
-        page.blocks?.find(block => block.type === "feed"),
-        PARTS
-      )
-    ),
+  notes: joinMessages,
+  // Each page is older than the page before it.
+  talk: pages => joinMessages([...pages].reverse()),
 };
 
 /** Markdown breaks when a chunk is absent, so a text waits for its last chunk. */

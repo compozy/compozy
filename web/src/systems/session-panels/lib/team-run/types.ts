@@ -285,6 +285,8 @@ export interface TeamPair {
   ab: number;
   /** Messages from `b` to `a`. */
   ba: number;
+  /** Opaque reference of the messages, for `useTeamPart("talk", part)`. */
+  part?: string;
 }
 
 /** Tokens of one member. */

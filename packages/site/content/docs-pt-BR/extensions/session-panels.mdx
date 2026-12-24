@@ -266,6 +266,7 @@ Cada bloco tem um `role` que indica a finalidade dele. O host web encontra o blo
 | `members`  | `team`       | `list`                   | Sim         | Os campos de `team` em `overview`, além de `subtitle`, `parent`, `waiting_for`, `cause`, `tokens`, `actions` |
 | `members`  | `run`        | `timeline`               | Não         | Como em `overview`                                                                                           |
 | `members`  | `waits`      | `graph`                  | Não         | Como em `overview`                                                                                           |
+| Toda aba   | `notice`     | `text`                   | Não         | `text`. Sem o bloco obrigatório, a aba mostra só este texto                                                  |
 
 O bloco `header` fornece o título, `state.code`, `started_at`, `ended_at`, `outcome`, `proof`, `links` e a frase de estado em `text`. A visualização de equipe também lê dois blocos opcionais em `header.blocks`:
 

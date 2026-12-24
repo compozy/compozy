@@ -3,6 +3,7 @@ import { connectsTalkPair, talkPairs, type TalkMessage, type TalkPair } from "@c
 
 import type { ActivityMoment } from "./activity-moment";
 import { isOperator } from "./activity-people";
+import type { TeamMessage } from "./conversation-types";
 import type { TeamActivity, TeamMark, TeamPair } from "./types";
 
 /** Lines of Swarm itself are not talk. */
@@ -23,6 +24,43 @@ export function joinPairs(
 ): readonly TeamPair[] {
   const known = new Set(first.map(keyOf));
   return [...first, ...more.filter(pair => !known.has(keyOf(pair)))];
+}
+
+/** The pairs at the moment when the reader asked for more. The pages after it continue this list. */
+export interface PairSnapshot {
+  pairs: readonly TeamPair[];
+  /** Cursor of the first page. */
+  next: string;
+  /** Number of the newest message in the counts. */
+  last: number;
+}
+
+export function pairSnapshot({ pairs, pairsNext, timeline }: TeamActivity): PairSnapshot | null {
+  if (pairsNext === undefined) return null;
+  const last = timeline.marks.reduce((newest, mark) => Math.max(newest, mark.number), 0);
+  return { pairs, next: pairsNext, last };
+}
+
+/**
+ * The pairs of the snapshot and of its pages, with the messages that came after it. `complete` tells
+ * that no page is left. Without it, the count of a new pair can be too low, so that pair does not show.
+ */
+export function pairsSince(
+  snapshot: PairSnapshot,
+  pages: readonly TeamPair[],
+  marks: readonly TeamMark[],
+  complete: boolean
+): readonly TeamPair[] {
+  const newer = new Map(
+    talkPairs(memberTalk(talkMessages(marks.filter(mark => mark.number > snapshot.last)))).map(
+      pair => [keyOf(pair), pair]
+    )
+  );
+  const known = joinPairs(snapshot.pairs, pages).map(pair => {
+    const added = newer.get(keyOf(pair));
+    return added ? { ...pair, ab: pair.ab + added.ab, ba: pair.ba + added.ba } : pair;
+  });
+  return complete ? joinPairs(known, [...newer.values()]) : known;
 }
 
 /** The map and the pairs show the talk between the members. The operator is not a member. */
@@ -52,7 +90,7 @@ export function pairsOf(
 export function rankedPairs(
   pairs: readonly TeamPair[] | undefined,
   messages: readonly TalkMessage[]
-): readonly TalkPair[] {
+): readonly TeamPair[] {
   if (!pairs) return talkPairs(messages);
   return [...pairs].sort((x, y) => pairCount(y) - pairCount(x) || (keyOf(x) < keyOf(y) ? -1 : 1));
 }
@@ -66,6 +104,20 @@ export function pairMessages(
   { a, b }: Pick<TalkPair, "a" | "b">
 ): readonly TalkMessage[] {
   return messages.filter(message => connectsTalkPair(message, a, b));
+}
+
+/** The loaded messages of a pair and the ones of its part, each one time and in time order. */
+export function joinTalk(
+  loaded: readonly TalkMessage[],
+  part: readonly TeamMessage[]
+): readonly TalkMessage[] {
+  const known = new Set(loaded.map(message => message.seq));
+  const older = part.flatMap(({ number, at, from, to, kind, headline }) =>
+    at === undefined || kind === "system" || known.has(number)
+      ? []
+      : [{ seq: number, at, from, to, kind, headline }]
+  );
+  return [...older, ...loaded].sort((a, b) => a.at - b.at || a.seq - b.seq);
 }
 
 /** The first message of the thread of `mark`. A parent that is not held ends the search. */

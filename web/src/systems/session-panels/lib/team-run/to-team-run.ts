@@ -239,6 +239,7 @@ function wireActivity(
   return {
     ...activity,
     timeline: { ...activity.timeline, marks },
+    pairs: activity.pairs.map(pair => ({ ...pair, part: undefined })),
     part: undefined,
     next: undefined,
     pairsPart: undefined,
