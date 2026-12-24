@@ -1,0 +1,165 @@
+import { delay, HttpResponse } from "msw";
+
+import { compozyApiMock } from "@/storybook/openapi-msw";
+
+import { distinctNeedles, searchWords } from "../lib/session-search-text";
+import type {
+  SessionSearchIndexSummary,
+  SessionSearchMessageResult,
+  SessionSearchResponse,
+  SessionSearchSegment,
+} from "../types";
+import { sessionFixtures } from "./fixtures";
+import type { SearchableMessage, SearchableSession } from "./session-search-fixtures";
+
+const READY: SessionSearchIndexSummary = {
+  state: "ready",
+  indexed_sessions: 5_200,
+  total_sessions: 5_200,
+};
+
+/** One folded unit for each character, so that the offsets stay those of the text. */
+function fold(text: string): string {
+  return Array.from(text, char =>
+    (char.normalize("NFD").charAt(0).toLowerCase() || char).padEnd(char.length, "\u0000")
+  ).join("");
+}
+
+/** Whether a text has every word, without case or accents. */
+export function searchFixtureHasWords(text: string, words: readonly string[]): boolean {
+  const folded = fold(text);
+  return words.length > 0 && words.every(word => folded.includes(fold(word)));
+}
+
+/** Marks the words as the daemon does: "sessao" also marks "sessão". */
+export function searchFixtureSegments(
+  text: string,
+  words: readonly string[]
+): SessionSearchSegment[] {
+  const folded = fold(text);
+  const hits = Array.from({ length: text.length }, () => false);
+  for (const word of distinctNeedles(words).map(fold)) {
+    for (let at = folded.indexOf(word); at >= 0; at = folded.indexOf(word, at + 1)) {
+      hits.fill(true, at, at + word.length);
+    }
+  }
+  const segments: SessionSearchSegment[] = [];
+  let start = 0;
+  for (let index = 1; index <= text.length; index += 1) {
+    if (index < text.length && hits[index] === hits[start]) continue;
+    segments.push({ text: text.slice(start, index), ...(hits[start] ? { hit: true } : {}) });
+    start = index;
+  }
+  return segments;
+}
+
+/** The part of a message around its first word, so that the marks stay in a short row. */
+function snippet(text: string, words: readonly string[], lead = 18): string {
+  const line = text.replace(/[`*]/g, "").replace(/\s+/g, " ").trim();
+  const folded = fold(line);
+  const first = Math.min(
+    ...words.flatMap(word => {
+      const position = folded.indexOf(fold(word));
+      return position < 0 ? [] : [position];
+    })
+  );
+  return first <= lead ? line : `…${line.slice(line.indexOf(" ", first - lead) + 1)}`;
+}
+
+function messageResult(
+  { session }: SearchableSession,
+  matches: readonly SearchableMessage[],
+  words: readonly string[],
+  score: number
+): SessionSearchMessageResult {
+  // The words of the operator stand for the session before those of anybody else.
+  const best = matches.find(message => message.author === "operator") ?? matches[0]!;
+  const text = snippet(best.text, words);
+  return {
+    session,
+    match: {
+      session_id: best.child?.id ?? session.id,
+      sequence: best.sequence,
+      author: best.author,
+      at: best.at,
+      agent_name: best.child?.agentName ?? session.agent_name,
+      session_title: best.child?.title,
+      sender_title: best.senderTitle,
+      snippet: text,
+      segments: searchFixtureSegments(text, words),
+    },
+    match_count: matches.length,
+    score,
+  };
+}
+
+/** The answer of the daemon over a list of sessions, the best one first. */
+export function searchSessionFixtures(
+  sessions: readonly SearchableSession[],
+  text: string,
+  index: SessionSearchIndexSummary = READY
+): SessionSearchResponse {
+  const words = searchWords(text);
+  const response: SessionSearchResponse = {
+    index,
+    query: { terms: words.map(word => ({ text: word })), filters: [] },
+    sessions: [],
+    messages: [],
+    targets: [],
+    truncated: { sessions: false, messages: false, targets: false },
+  };
+  for (const [position, entry] of sessions.entries()) {
+    const score = sessions.length - position;
+    const title = entry.session.name ?? "";
+    const matches =
+      index.state === "unavailable"
+        ? []
+        : entry.messages.filter(message => searchFixtureHasWords(message.text, words));
+    if (searchFixtureHasWords(title, words)) {
+      response.sessions.push({
+        session: entry.session,
+        title_segments: searchFixtureSegments(title, words),
+        match_count: matches.length,
+        score,
+      });
+    } else if (matches.length > 0) {
+      response.messages.push(messageResult(entry, matches, words, score));
+    }
+  }
+  return response;
+}
+
+export interface SessionSearchHandlerOptions {
+  readonly sessions?: readonly SearchableSession[];
+  readonly index?: SessionSearchIndexSummary;
+  /** The answer never comes. */
+  readonly loading?: boolean;
+  /** A linked computer has a version without this route. */
+  readonly olderComputers?: boolean;
+}
+
+const TITLES_ONLY: readonly SearchableSession[] = sessionFixtures.map(session => ({
+  session,
+  messages: [],
+}));
+
+export function sessionSearchHandler({
+  sessions = TITLES_ONLY,
+  index,
+  loading = false,
+  olderComputers = false,
+}: SessionSearchHandlerOptions = {}) {
+  return compozyApiMock.get("/api/sessions/search", async ({ request }) => {
+    const url = new URL(request.url);
+    if (loading) await delay("infinite");
+    if (olderComputers && url.pathname.startsWith("/c/")) {
+      return HttpResponse.json({ error: "not found" }, { status: 404 });
+    }
+    const project = url.searchParams.get("workspace_id");
+    const scoped =
+      project === null
+        ? sessions
+        : sessions.filter(entry => entry.session.workspace_id === project);
+    return HttpResponse.json(searchSessionFixtures(scoped, url.searchParams.get("q") ?? "", index));
+  });
+}

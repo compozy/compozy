@@ -34,6 +34,7 @@ import {
 import { useWindowPaletteIntent } from "./use-window-manager-store";
 import { useOsPaletteLandingActions } from "./use-os-palette-landing-actions";
 import { useOsPaletteDispatchActions } from "./use-os-palette-dispatch-actions";
+import { showPaletteResultsInSessions } from "./use-os-palette-view-stack";
 
 export interface OsPaletteRootModel {
   readonly registry: PaletteRegistry;
@@ -43,6 +44,10 @@ export interface OsPaletteRootModel {
   readonly entities: OsPaletteEntities;
   readonly domainSections: readonly OsPaletteDomainSection[];
   readonly query: string;
+  /** The search has a result, so the Sessions view can show all of them. */
+  readonly canShowAllResults: boolean;
+  /** Opens the Sessions view with the same text and scope. */
+  showAllResults(): void;
   /** The text can go from the project in scope to every project. */
   readonly canSearchAllProjects: boolean;
   /** The text already goes to every project. */
@@ -100,6 +105,7 @@ function visiblePaletteFallback(
   const hasDirectResult =
     sectionCount > 0 ||
     entities.sessions.length > 0 ||
+    entities.messages.length > 0 ||
     entities.tabs.length > 0 ||
     entities.worktrees.length > 0 ||
     Boolean(entities.linkSessionId) ||
@@ -125,6 +131,7 @@ function paletteRowSources({
   return {
     commands: sections.flatMap(section => section.commands),
     sessions: entities.sessions,
+    messages: entities.messages,
     tabs: destination ? [] : entities.tabs,
     worktrees: destination ? [] : entities.worktrees,
     domainRows: domainSections.flatMap(section => section.rows),
@@ -257,6 +264,9 @@ export function useOsPaletteRoot({
     entities,
     domainSections,
     query,
+    canShowAllResults: !destination && (entities.sessionSearch?.total ?? 0) > 0,
+    showAllResults: () =>
+      showPaletteResultsInSessions({ query, searchAllProjects: searchesAllProjects }),
     canSearchAllProjects: entities.sessionSearch?.canWiden === true,
     searchesAllProjects,
     searchAllProjects: () => setSearchesAllProjects(true),

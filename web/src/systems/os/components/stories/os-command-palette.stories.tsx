@@ -150,7 +150,7 @@ export const Open: Story = {
   render: renderPalette,
 };
 
-/** The Sessions view pushed: state chips, attention-first rows, scope. */
+/** The Sessions view pushed: state filters, attention-first rows, scope. */
 export const SessionsView: Story = {
   args: OPEN_ARGS,
   parameters: paletteHandlers(PALETTE_SESSIONS),
@@ -181,25 +181,12 @@ export const WorktreesView: Story = {
   render: renderPalette,
 };
 
-/** A view with nothing to list still keeps its breadcrumb and keyboard contract. */
+/** A view with nothing to list still keeps its way back and its keyboard contract. */
 export const SessionsViewEmpty: Story = {
   args: OPEN_ARGS,
   parameters: paletteHandlers([]),
   loaders: [paletteViewLoader([{ viewId: "sessions" }])],
   render: renderPalette,
-};
-
-/** A state chip with no matches names the filter and remains one Backspace from the full list. */
-export const SessionsViewZeroMatch: Story = {
-  args: OPEN_ARGS,
-  parameters: paletteHandlers(PALETTE_SESSIONS),
-  loaders: [paletteViewLoader([{ viewId: "sessions" }])],
-  tags: ["play-fn"],
-  render: renderPalette,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement.ownerDocument.body);
-    await userEvent.click(await canvas.findByTestId("os-palette-session-filter-working"));
-  },
 };
 
 /** Under the topbar's All projects, the view lists every project's sessions. */
@@ -270,7 +257,7 @@ export const ProfileLifecycleHandoff: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement.ownerDocument.body);
     await userEvent.type(
-      await canvas.findByPlaceholderText("Search apps, sessions, and actions…"),
+      await canvas.findByPlaceholderText("Search apps, sessions, messages, and actions…"),
       "archive profile"
     );
     await userEvent.click(await canvas.findByTestId("os-palette-command-profile.archive"));
@@ -322,15 +309,14 @@ export const ProfileExtensionContributionAbsent: Story = {
 };
 
 /**
- * Three levels deep. Only one view is registered in v1, so the depth is seeded
- * through the store rather than reachable by clicking — the breadcrumb's
- * left-truncation is the thing on display.
+ * Three levels deep. The depth is seeded through the store rather than reachable
+ * by clicking — the breadcrumb's left-truncation is the thing on display.
  */
 export const ViewStackDepth: Story = {
   args: OPEN_ARGS,
   parameters: paletteHandlers(PALETTE_SESSIONS),
   loaders: [
-    paletteViewLoader([{ viewId: "sessions" }, { viewId: "sessions" }, { viewId: "sessions" }]),
+    paletteViewLoader([{ viewId: "sessions" }, { viewId: "profiles" }, { viewId: "profiles" }]),
   ],
   render: renderPalette,
 };

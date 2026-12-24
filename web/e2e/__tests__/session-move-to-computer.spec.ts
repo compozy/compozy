@@ -316,7 +316,7 @@ test.describe("Continue on another computer", () => {
     // Move back to this computer from the copy on the other computer, through the palette.
     const palette = await openCommandPalette(page);
     await palette
-      .getByPlaceholder("Search apps, sessions, and actions…")
+      .getByPlaceholder("Search apps, sessions, messages, and actions…")
       .fill("Continue on another computer");
     await palette.getByText("Continue on another computer…").first().click();
     const back = page.getByTestId("session-move-dialog");

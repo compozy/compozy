@@ -7,19 +7,25 @@ import { Command, CommandEmpty, CommandInput, CommandList } from "@compozy/ui";
 import { Globe } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
+import { SessionSearchNote } from "@/systems/session/components/session-search";
 
-import { PALETTE_SEARCH_ALL_PROJECTS_VALUE } from "../hooks/os-palette-selection-values";
+import {
+  PALETTE_SEARCH_ALL_PROJECTS_VALUE,
+  PALETTE_SHOW_ALL_RESULTS_VALUE,
+} from "../hooks/os-palette-selection-values";
 import type { OsPaletteRootModel } from "../hooks/use-os-palette-root";
 import {
-  paletteHeadClass,
-  paletteInputRailClass,
-  paletteListClass,
+  paletteFieldClass,
+  paletteFrameFooterClass,
+  paletteFrameListClass,
+  paletteFrameNoteClass,
 } from "../lib/palette-view-inset";
 import { acceptGhostCompletion } from "../lib/ranking/ghost";
 import { OsPaletteActionRow } from "./os-palette-action-row";
 import { OsPaletteDomainSections } from "./os-palette-domain-sections";
 import { OsPaletteEntitySections } from "./os-palette-entity-sections";
 import { OsPaletteFooter } from "./os-palette-footer";
+import { OsPaletteResultCount } from "./os-palette-result-count";
 import { OsPaletteResults } from "./os-palette-results";
 
 export interface OsPaletteRootFrameProps {
@@ -33,9 +39,13 @@ export interface OsPaletteRootFrameProps {
   onSelectionChange: (value: string) => void;
 }
 
-/** Rows that act on a text without a result. They never count as one. */
+/** Rows that act on the text itself. They never count as a result. */
 function isSearchAction(model: OsPaletteRootModel, value: string): boolean {
-  return value === PALETTE_SEARCH_ALL_PROJECTS_VALUE || value === model.fallback?.value;
+  return (
+    value === PALETTE_SHOW_ALL_RESULTS_VALUE ||
+    value === PALETTE_SEARCH_ALL_PROJECTS_VALUE ||
+    value === model.fallback?.value
+  );
 }
 
 /** Copy, hints, and the empty state the root frame derives from the live model. */
@@ -51,7 +61,9 @@ function rootFrameView(
   const found = values.some(value => !isSearchAction(model, value));
   const noMatch =
     !found && !domainBusy && !model.destination && model.entities.sessionSearch?.settled === true;
-  const empty = values.length === 0 && !domainBusy && !noMatch;
+  const searching = !model.destination && model.entities.sessionSearch !== undefined;
+  const pending = searching && model.entities.sessionSearch?.pending === true;
+  const empty = values.length === 0 && !domainBusy && !noMatch && !pending;
   // The actions hint is only true while there is a row to act on, and its chord
   // comes from the keymap the daemon serves.
   const paletteToggleChords = model.registry.byId.get("palette.open")?.chords ?? [];
@@ -66,10 +78,12 @@ function rootFrameView(
     empty,
     found,
     noMatch,
+    /** The wider search follows the row that shows all results, without a space between them. */
+    joinsShowAll: values.at(-2) === PALETTE_SHOW_ALL_RESULTS_VALUE && !domainBusy,
     actionsChord,
     emptyCopy: rootEmptyCopy(model, locale),
     placeholder: !model.destination
-      ? m.shell_search_apps_sessions_and_actions_2({}, { locale })
+      ? m.shell_search_apps_sessions_messages_and_actions({}, { locale })
       : model.destinationWindowId === null
         ? m.shell_open_on_this_desktop({}, { locale })
         : m.shell_open_in_this_tab({}, { locale }),
@@ -103,9 +117,10 @@ export function OsPaletteRootFrame({
   const locale = useLocale();
 
   const view = rootFrameView(model, selected, values, locale);
+  const search = model.destination ? undefined : model.entities.sessionSearch;
   return (
     <Command
-      className={paletteInputRailClass}
+      className="max-h-[82dvh] p-0"
       data-destination={model.destination ? "" : undefined}
       data-stale={model.registry.stale ? "" : undefined}
       data-testid="os-command-palette"
@@ -114,7 +129,12 @@ export function OsPaletteRootFrame({
       value={selected}
       onValueChange={onSelectionChange}
     >
-      <div className={cn("relative", paletteHeadClass)}>
+      <div
+        className={cn(
+          "relative flex h-16 shrink-0 items-center border-b border-line px-3 [&>*]:flex-1",
+          paletteFieldClass
+        )}
+      >
         <CommandInput
           variant="quiet"
           autoFocus
@@ -137,7 +157,7 @@ export function OsPaletteRootFrame({
         {model.ghostTail === null ? null : (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 start-10.5 end-3 flex h-10 items-center overflow-hidden text-body"
+            className="pointer-events-none absolute inset-y-0 start-13.5 end-6.5 flex items-center overflow-hidden text-prose-h2"
             data-testid="os-palette-ghost"
           >
             <span className="invisible whitespace-pre">{model.query}</span>
@@ -145,7 +165,7 @@ export function OsPaletteRootFrame({
           </div>
         )}
       </div>
-      <CommandList className={paletteListClass}>
+      <CommandList className={paletteFrameListClass}>
         {view.empty ? (
           <CommandEmpty className="px-4 py-8 text-pretty" data-testid="os-palette-empty">
             {view.emptyCopy}
@@ -164,6 +184,7 @@ export function OsPaletteRootFrame({
           fallback={model.fallback}
           fallbackPending={model.fallbackPending}
           pending={pending}
+          searching={search !== undefined}
           sections={model.sections}
           onSelect={model.runCommand}
           onSelectFallback={model.runFallback}
@@ -179,10 +200,15 @@ export function OsPaletteRootFrame({
           onOpenSession={model.openSession}
           onRewindSession={model.rewindSession}
           onSelectWorktree={model.selectWorktree}
+          onShowAllResults={model.showAllResults}
         />
-        <OsPaletteDomainSections onOpen={model.openDomainRow} sections={model.domainSections} />
+        <OsPaletteDomainSections
+          onOpen={model.openDomainRow}
+          searching={search !== undefined}
+          sections={model.domainSections}
+        />
         {model.canSearchAllProjects ? (
-          <div className={view.found ? "mt-3" : undefined}>
+          <div className={view.found && !view.joinsShowAll ? "mt-3" : undefined}>
             <OsPaletteActionRow
               icon={<Globe className="size-4" />}
               onSelect={model.searchAllProjects}
@@ -193,7 +219,16 @@ export function OsPaletteRootFrame({
           </div>
         ) : null}
       </CommandList>
+      {search === undefined ? null : (
+        <SessionSearchNote
+          className={paletteFrameNoteClass}
+          index={search.index}
+          olderComputers={search.olderComputers}
+        />
+      )}
+      <OsPaletteResultCount count={search?.settled ? search.total : null} />
       <OsPaletteFooter
+        className={paletteFrameFooterClass}
         {...(view.actionsChord === undefined ? {} : { actionsChord: view.actionsChord })}
         enterHint={view.enterHint}
       />

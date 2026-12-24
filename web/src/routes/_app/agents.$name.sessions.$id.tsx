@@ -5,20 +5,29 @@ import { toast } from "@compozy/ui";
 
 import { SessionWorkspaceSwitchRouteDecision } from "./-session-workspace-switch";
 import { createOsRouteSync } from "@/systems/os";
-import { validateSessionDeepLinkSearch } from "@/systems/session";
+import { consumeSessionFindSearch, validateSessionDeepLinkSearch } from "@/systems/session";
 
 const SessionRouteSync = createOsRouteSync("session");
 
 export const Route = createFileRoute("/_app/agents/$name/sessions/$id")({
-  beforeLoad: () => ({
-    topbar: {
-      crumb: {
-        get label() {
-          return m.web_routes_session({}, { locale: getLocale() });
+  beforeLoad: ({ params, preload, search }) => {
+    // The keys go before the window learns the route, so a saved layout never has them.
+    const rest = preload
+      ? null
+      : consumeSessionFindSearch(search, { computerId: search.computer, sessionId: params.id });
+    if (rest !== null) {
+      throw redirect({ to: "/agents/$name/sessions/$id", params, search: rest, replace: true });
+    }
+    return {
+      topbar: {
+        crumb: {
+          get label() {
+            return m.web_routes_session({}, { locale: getLocale() });
+          },
         },
       },
-    },
-  }),
+    };
+  },
   validateSearch: validateSessionDeepLinkSearch,
   loaderDeps: ({ search }) => ({
     workspaceSwitch: search.workspaceSwitch,

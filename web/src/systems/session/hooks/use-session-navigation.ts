@@ -5,7 +5,7 @@ import { useSelector, useStore } from "@xstate/store-react";
 
 import { useDebouncedInput } from "@/hooks/use-debounced-input";
 
-import type { SessionTranscriptSearchMatch } from "../types";
+import type { SessionTranscriptSearchMatch, SessionTranscriptSearchMode } from "../types";
 import {
   sessionFindLogic,
   type SessionFindJumpHandlers,
@@ -64,16 +64,18 @@ export function useSessionTranscriptOutline({
 }
 
 /**
- * Full-history literal search for one committed query (S8). A new query is a
- * new cache entry, so an older in-flight answer can never land on it; the
- * previous list stays visible until the next one resolves.
+ * Full-history search for one committed query (S8): the text as typed, or its
+ * words in any order. A new query is a new cache entry, so an older in-flight
+ * answer can never land on it; the previous list stays visible until the next
+ * one resolves.
  */
 export function useSessionTranscriptSearch({
   workspaceId,
   sessionId,
   query,
+  mode,
   refreshKey,
-}: SessionNavigationScope & { query: string }) {
+}: SessionNavigationScope & { query: string; mode?: SessionTranscriptSearchMode }) {
   const computerId = useCurrentComputerId();
   const deletionPending = useSessionDeletionPending(sessionId, computerId);
   const deleted = useSessionDeletedByOperator(sessionId, computerId);
@@ -84,7 +86,8 @@ export function useSessionTranscriptSearch({
     sessionId,
     query,
     undefined,
-    computerId
+    computerId,
+    mode
   );
   const search = useQuery({ ...options, enabled: options.enabled && canRead });
   useEffect(() => {
@@ -101,6 +104,8 @@ export interface UseSessionFindOptions extends SessionNavigationScope {
   open: boolean;
   /** Seed for the field (selected text when the bar opened). */
   initialQuery?: string;
+  /** How the text is read. A session opened from a search finds its words, the shortcut the text. */
+  mode?: SessionTranscriptSearchMode;
   handlers: SessionFindJumpHandlers;
 }
 
@@ -116,6 +121,7 @@ export function useSessionFind({
   sessionId,
   open,
   initialQuery = "",
+  mode = "literal",
   refreshKey,
   handlers,
 }: UseSessionFindOptions) {
@@ -133,6 +139,7 @@ export function useSessionFind({
   // A draft the debounce has not committed yet is a search in progress, not "no matches".
   const draftPending = normalizeTranscriptSearchQuery(input.draftValue) !== committed;
   const search = useSessionTranscriptSearch({
+    mode,
     query: open ? committed : "",
     refreshKey,
     sessionId,
@@ -163,6 +170,9 @@ export function useSessionFind({
 
   return {
     activeSequence,
+    // The list on screen answers the committed text, not the one before it.
+    answered:
+      !draftPending && committed.length > 0 && !search.isPending && !search.isPlaceholderData,
     appended,
     committedQuery: committed,
     draftQuery: input.draftValue,
@@ -176,6 +186,12 @@ export function useSessionFind({
       if (canRead) store.trigger.jumpRequested({ handlers, sequence });
     },
     matches,
+    mode,
+    /** Searches a text at once, over whatever the field holds. */
+    restart: (text: string) => {
+      store.trigger.queryChanged();
+      input.reset(text);
+    },
     retry: () => {
       if (canRead) void search.refetch();
     },

@@ -42,6 +42,19 @@ export {
   userMessageFixture,
   writeToolMessageFixture,
 } from "./fixtures";
+export {
+  messagedSessionFixture,
+  searchedSessionFixture,
+  sessionSearchFixtures,
+  sessionSearchProjects,
+  type SearchableSession,
+} from "./session-search-fixtures";
+export { searchedConversationHandlers } from "./session-search-conversation-handlers";
+export {
+  searchSessionFixtures,
+  sessionSearchHandler,
+  type SessionSearchHandlerOptions,
+} from "./session-search-handlers";
 export { sessionListCatalogFixture, sessionListViewFixture } from "./session-list-view-fixtures";
 export {
   processesLeftRunningFixture,

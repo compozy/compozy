@@ -341,5 +341,20 @@
     "session_list_copy_ids_failed": "Não foi possível copiar os IDs",
     "session_list_no_sessions_match": "Nenhuma sessão corresponde a “{query}”",
     "session_list_no_archived_sessions_match": "Nenhuma sessão arquivada corresponde a “{query}”",
-    "session_list_no_later_sessions_match": "Nenhuma sessão em Mais tarde corresponde a “{query}”"
+    "session_list_no_later_sessions_match": "Nenhuma sessão em Mais tarde corresponde a “{query}”",
+    "session_list_in_messages": "Nas mensagens",
+    "session_list_searching_messages": "Buscando nas mensagens",
+    "session_list_search_author_you": "Você",
+    "session_list_search_author_from": "De {title}",
+    "session_list_search_author_other_session": "De outra sessão",
+    "session_list_search_author_automation": "Automação",
+    "session_list_search_author_in_child": "{author} em {title}",
+    "session_list_search_one_match": "1 resultado",
+    "session_list_search_matches": "{count} resultados",
+    "session_list_search_preparing": "Preparando a busca nas mensagens",
+    "session_list_search_incomplete": "A busca nas mensagens não inclui algumas sessões",
+    "session_list_search_progress": "{indexed} de {total}",
+    "session_list_search_progress_sessions": "sessões",
+    "session_list_search_unavailable": "A busca nas mensagens não está disponível agora. Estes resultados são dos títulos.",
+    "session_list_search_older_computer": "{computer} mostra só resultados dos títulos. Atualize-o para buscar nas mensagens."
 }

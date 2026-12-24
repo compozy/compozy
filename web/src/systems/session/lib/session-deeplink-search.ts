@@ -15,6 +15,47 @@ export function sessionBoardDrawerOpen(search: Record<string, unknown> | undefin
   return search?.[SESSION_BOARD_DRAWER_SEARCH_KEY] === SESSION_BOARD_DRAWER_OPEN;
 }
 
+/** The one-time route keys: the words to find in the session, and the message to open at. */
+interface SessionFindSearch {
+  find?: unknown;
+  at?: unknown;
+}
+
+/** Where a search result opens its session: Find gets the words, the conversation the message. */
+export interface SessionFindTarget {
+  readonly text: string;
+  /** Start sequence of the message. `null` opens Find and leaves the reader in place. */
+  readonly sequence: number | null;
+}
+
+function routeText(value: unknown): string {
+  // The router reads a search of digits as a number.
+  return typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
+}
+
+function routeSequence(value: unknown): number | null {
+  const text = routeText(value);
+  const sequence = /^\d+$/.test(text) ? Number(text) : 0;
+  return Number.isSafeInteger(sequence) && sequence > 0 ? sequence : null;
+}
+
+/**
+ * Takes the one-time keys out of a route search. `null` when the search has none of them. The
+ * caller navigates to `rest`, so a reload, a shared URL or a saved window never searches again.
+ */
+export function takeSessionFindTarget<T extends object>(
+  search: T | undefined
+): { target: SessionFindTarget | null; rest: Omit<T, keyof SessionFindSearch> } | null;
+export function takeSessionFindTarget(
+  search: object | undefined
+): { target: SessionFindTarget | null; rest: object } | null {
+  if (search === undefined) return null;
+  const { find, at, ...rest }: SessionFindSearch = search;
+  if (find === undefined && at === undefined) return null;
+  const text = routeText(find);
+  return { target: text === "" ? null : { text, sequence: routeSequence(at) }, rest };
+}
+
 /**
  * Routed state for the cross-workspace deep-link confirmation: the URL owns whether the
  * confirmation is open (`confirm`) or was declined (`declined`), and nothing else. The owning
@@ -33,6 +74,10 @@ export interface SessionDeepLinkSearch {
   computer?: string;
   /** `open`: the window's board shows this session in its drawer. */
   drawer?: typeof SESSION_BOARD_DRAWER_OPEN;
+  /** The words to find, read one time (`takeSessionFindTarget`). */
+  find?: string;
+  /** The message to open at, read one time with `find`. */
+  at?: number;
 }
 
 export function validateSessionDeepLinkSearch(
@@ -47,6 +92,8 @@ export function validateSessionDeepLinkSearch(
   const workspaceSwitch = search.workspaceSwitch;
   const workspace = typeof search.workspace === "string" ? search.workspace.trim() : "";
   const computer = typeof search.computer === "string" ? search.computer.trim() : "";
+  const find = routeText(search.find);
+  const at = routeSequence(search.at);
   return {
     ...(typeof workspaceSwitch === "string" &&
     (SESSION_WORKSPACE_SWITCH_STATES as readonly string[]).includes(workspaceSwitch)
@@ -57,5 +104,7 @@ export function validateSessionDeepLinkSearch(
     ...(sessionBoardDrawerOpen(search as Record<string, unknown>)
       ? { drawer: SESSION_BOARD_DRAWER_OPEN }
       : {}),
+    ...(find !== "" ? { find } : {}),
+    ...(at !== null ? { at } : {}),
   };
 }

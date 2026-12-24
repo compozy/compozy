@@ -2,20 +2,18 @@
 // Invariant: every state chip resolves through the one badge dictionary, Idle
 // means the idle badge and never the runtime-health or unknown states that
 // share its band, counts describe the whole scope rather than a page, and a
-// query narrows by exactly what the row shows.
-// Boundary IN: chip predicates, chip counts, and query matching.
+// list offers no chip that would leave it empty.
+// Boundary IN: chip predicates, chip counts, and the chips a list offers.
 // Boundary OUT: ordering, data fetching, and rendered chip behavior.
 import { describe, expect, it } from "vitest";
 
 import type { SessionPayload } from "@/systems/session";
 
-import type { OsPaletteSessionResult } from "../../hooks/use-os-palette-entities";
 import {
-  filterPaletteSessions,
-  keepServerSessions,
-  matchesPaletteSessionQuery,
   paletteSessionFilter,
+  paletteSessionFilterChoices,
   paletteSessionFilterCounts,
+  type PaletteSessionFilterId,
 } from "../palette-session-filters";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
 
@@ -70,8 +68,9 @@ const CATALOG: SessionPayload[] = [
   }),
 ];
 
-function idsFor(filterId: Parameters<typeof paletteSessionFilter>[0]): string[] {
-  return filterPaletteSessions(CATALOG, filterId, "").map(entry => entry.id);
+function idsFor(filterId: PaletteSessionFilterId): string[] {
+  const filter = paletteSessionFilter(filterId);
+  return CATALOG.flatMap(entry => (filter.matches(entry, "en") ? [entry.id] : []));
 }
 
 describe("palette session filters (UT-061)", () => {
@@ -106,54 +105,16 @@ describe("palette session filters (UT-061)", () => {
     });
   });
 
-  it("Should narrow by title or agent, case-insensitively, and treat blank as no filter", () => {
-    const row = session({ name: "Chargeback flow", agent_name: "claude" });
-    expect(matchesPaletteSessionQuery(row, "CHARGE")).toBe(true);
-    expect(matchesPaletteSessionQuery(row, "clau")).toBe(true);
-    expect(matchesPaletteSessionQuery(row, "   ")).toBe(true);
-    expect(matchesPaletteSessionQuery(row, "webhook")).toBe(false);
-  });
+  it("Should offer only the states the list has, and keep the active one so it can be left", () => {
+    const offered = (badges: SessionPayload["badge"][], active: PaletteSessionFilterId) =>
+      paletteSessionFilterChoices(
+        paletteSessionFilterCounts(badges.map(badge => ({ badge }))),
+        active
+      ).map(filter => filter.id);
 
-  it("Should apply the chip and the query together", () => {
-    expect(filterPaletteSessions(CATALOG, "needs-you", "codex").map(entry => entry.id)).toEqual([
-      "s-failed",
-    ]);
-    expect(filterPaletteSessions(CATALOG, "finished", "codex")).toEqual([]);
-  });
-
-  // Invariant: a session the server found by a fact the ranker can't read stays in the results.
-  describe("server search results", () => {
-    const row = (sessionId: string) =>
-      ({ sessionId, title: sessionId, agentName: "claude" }) as OsPaletteSessionResult;
-
-    it("Should keep the rows ranking could not read, after the ones it could", () => {
-      const ranked = { rows: [row("title-match")], total: 1 };
-      const result = keepServerSessions(ranked, [row("pr-match"), row("title-match")], 6);
-      expect(result.rows.map(entry => entry.sessionId)).toEqual(["title-match", "pr-match"]);
-      expect(result.total).toBe(2);
-    });
-
-    it("Should hold the section's cap and still count every match", () => {
-      const rows = ["a", "b", "c"].map(row);
-      const result = keepServerSessions({ rows: [], total: 0 }, rows, 2);
-      expect(result.rows).toHaveLength(2);
-      expect(result.total).toBe(3);
-    });
-
-    it("Should keep every server row without ranking signals", () => {
-      const result = keepServerSessions(
-        { rows: [row("a")], total: 1 },
-        [row("a"), row("b")],
-        undefined
-      );
-      expect(result.rows.map(entry => entry.sessionId)).toEqual(["a", "b"]);
-      expect(result.total).toBe(2);
-    });
-
-    it("Should not count a row twice when the ranking cap cut it", () => {
-      const rows = ["a", "b", "c", "d"].map(row);
-      const result = keepServerSessions({ rows: rows.slice(0, 2), total: 4 }, rows, 2);
-      expect(result.total).toBe(4);
-    });
+    expect(offered(["running", "idle"], "all")).toEqual(["all", "working", "idle"]);
+    expect(offered(["running", "running"], "all")).toEqual([]);
+    expect(offered(["running"], "finished")).toEqual(["all", "working", "finished"]);
+    expect(paletteSessionFilterChoices(undefined, "all")).toEqual([]);
   });
 });

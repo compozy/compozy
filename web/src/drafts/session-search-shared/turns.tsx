@@ -16,7 +16,7 @@ export function WordMarks({
   word: string;
   active: string | null;
 }) {
-  useSessionFindHighlights(root, word, active);
+  useSessionFindHighlights(root, [word], active);
   return null;
 }
 

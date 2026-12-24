@@ -50,7 +50,11 @@ export function useThreadViewport({
     viewportRef,
     workspaceId,
   });
-  useSessionFindHighlights(contentRef, navigation.target.query, navigation.target.activeMessageId);
+  useSessionFindHighlights(
+    contentRef,
+    navigation.target.needles,
+    navigation.target.activeMessageId
+  );
   const historyAnchorActive = useSelector(
     scroll.store,
     snapshot => snapshot.context.historyAnchor !== null

@@ -4,6 +4,7 @@ import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { useSessionWindowViewState } from "@/systems/session";
 
 import { useSessionWindowController } from "./hooks/use-session-window-controller";
+import { useSessionFindRoute } from "./hooks/use-session-find-route";
 import { SessionBoardWindow } from "./session-board-window";
 import { preloadSessionWindowModules } from "./session-window-module-loader";
 import { SessionProfileOwnerNotice } from "./session-profile-owner-notice";
@@ -65,6 +66,7 @@ export function SessionWindowSession({ windowId }: { windowId: string }) {
     sessionId,
     workspaceId,
   } = useSessionWindowController(windowId);
+  useSessionFindRoute(windowId, sessionId, computerId);
 
   if (deletedLocally || sessionId === null) {
     return <SessionWindowEmpty windowId={windowId} />;

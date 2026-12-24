@@ -12,27 +12,27 @@ import type {
   OsPaletteDomainSection,
 } from "../hooks/use-os-palette-domain-search";
 import { getOsAppDescriptor } from "../lib/app-catalog";
-import {
-  paletteGroupClass,
-  paletteGroupFollowClass,
-  paletteRowClass,
-} from "../lib/palette-view-inset";
+import { paletteRootGroupClass, paletteRowClass } from "../lib/palette-view-inset";
 import { OsPaletteRowsSkeleton } from "./os-palette-skeletons";
-
-const GROUP_CLASS = `${paletteGroupClass} ${paletteGroupFollowClass}`;
 
 export interface OsPaletteDomainSectionsProps {
   readonly sections: readonly OsPaletteDomainSection[];
+  /** The groups follow the results of a session search. */
+  readonly searching?: boolean;
   onOpen(row: OsPaletteDomainRow): void;
 }
 
-export function OsPaletteDomainSections({ sections, onOpen }: OsPaletteDomainSectionsProps) {
+export function OsPaletteDomainSections({
+  sections,
+  searching = false,
+  onOpen,
+}: OsPaletteDomainSectionsProps) {
   const locale = useLocale();
   return sections.map(section => {
     if (!section.loading && section.error === null && section.rows.length === 0) return null;
     return (
       <CommandGroup
-        className={GROUP_CLASS}
+        className={paletteRootGroupClass(searching)}
         data-testid={`os-palette-domain-${section.title.toLowerCase().replaceAll(" ", "-")}`}
         heading={paletteSectionLabel(section.title, locale)}
         key={section.title}

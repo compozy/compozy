@@ -14,7 +14,6 @@ import type {
   OsPaletteSessionResult,
   OsPaletteWorktreeResult,
 } from "../hooks/use-os-palette-entities";
-import { paletteSessionFacts } from "./palette-session-rows";
 
 /**
  * Projects remote computer sessions (including cached offline sessions) into
@@ -44,7 +43,6 @@ export function mergeRemotePaletteSessions(
       computerId: row.computerId,
       computerName: row.computerName,
       computerOffline: row.stale,
-      ...paletteSessionFacts(row.session),
       route: {
         pathname: `/agents/${encodeURIComponent(agentName)}/sessions/${encodeURIComponent(row.session.id)}`,
         search: { computer: row.computerId },

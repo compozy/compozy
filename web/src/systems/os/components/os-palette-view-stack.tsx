@@ -16,7 +16,7 @@ import {
   paletteViewDefinition,
   type PaletteViewId,
 } from "../lib/palette-view-registry";
-import type { PaletteBreadcrumb } from "../lib/palette-view-stack";
+import type { PaletteBreadcrumb, PaletteViewSearch } from "../lib/palette-view-stack";
 import type { WindowManagerRegisteredClientView } from "../lib/window-manager-types";
 import { useProfilesPaletteView } from "@/systems/profiles";
 
@@ -27,6 +27,7 @@ interface PaletteViewFrameProps {
   dispatch: CmdPaletteDispatch;
   breadcrumb: PaletteBreadcrumb;
   query: string;
+  searchAllProjects: boolean;
   onQueryChange: (query: string) => void;
   onPop: () => void;
   onDismiss: () => void;
@@ -43,10 +44,11 @@ function SessionsPaletteViewFrame({
   client: _client,
   dispatch: _dispatch,
   onDismiss,
+  searchAllProjects,
   ...shell
 }: PaletteViewFrameProps) {
   const locale = useLocale();
-  const content = useOsPaletteSessionsView({ query: shell.query, onDismiss });
+  const content = useOsPaletteSessionsView({ query: shell.query, searchAllProjects, onDismiss });
   const definition = paletteViewDefinition("sessions", locale);
   if (definition === null) return null;
   return <OsPaletteViewShell definition={definition} content={content} {...shell} />;
@@ -61,6 +63,7 @@ function ProfilesPaletteViewFrame({
   client: _client,
   dispatch: _dispatch,
   onDismiss,
+  searchAllProjects: _searchAllProjects,
   ...shell
 }: PaletteViewFrameProps) {
   const locale = useLocale();
@@ -75,6 +78,7 @@ function DomainPaletteViewFrame({
   dispatch: _dispatch,
   onDismiss,
   openDomainRow,
+  searchAllProjects: _searchAllProjects,
   viewId,
   ...shell
 }: PaletteViewFrameProps & { viewId: string; openDomainRow: (row: OsPaletteDomainRow) => void }) {
@@ -94,6 +98,7 @@ function DeclarativePaletteViewFrame({
   client,
   dispatch,
   onDismiss,
+  searchAllProjects: _searchAllProjects,
   viewId,
   ...shell
 }: PaletteViewFrameProps & { viewId: string }) {
@@ -159,40 +164,52 @@ export interface OsPaletteViewStackProps {
   client: WindowManagerRegisteredClientView | null;
   dispatch: CmdPaletteDispatch;
   viewId: PaletteViewId;
+  /** The search that the view continues. Absent, the field starts empty. */
+  initialSearch?: PaletteViewSearch;
   breadcrumb: PaletteBreadcrumb;
   onPop: () => void;
   onDismiss: () => void;
   openDomainRow: (row: OsPaletteDomainRow) => void;
 }
 
+const EMPTY_SEARCH: PaletteViewSearch = { query: "", searchAllProjects: false };
+
 /**
  * The palette while it is showing a pushed view.
  *
  * The query lives here rather than in the shell so that entering or leaving a
  * level starts the new level's search clean — the level owns the question being
- * asked, and a stale query would ask it of the wrong list.
+ * asked, and a stale query would ask it of the wrong list. A level that was
+ * opened to show all the results of the root starts with that search.
  */
 export function OsPaletteViewStack({
   client,
   dispatch,
   viewId,
+  initialSearch = EMPTY_SEARCH,
   breadcrumb,
   onPop,
   onDismiss,
   openDomainRow,
 }: OsPaletteViewStackProps) {
   const locale = useLocale();
-  const [ownedQuery, setOwnedQuery] = useState({ viewId, value: "" });
-  if (ownedQuery.viewId !== viewId) {
-    setOwnedQuery({ viewId, value: "" });
+  const [owned, setOwned] = useState({ viewId, search: initialSearch });
+  if (owned.viewId !== viewId) {
+    setOwned({ viewId, search: initialSearch });
   }
   const definition = paletteViewDefinition(viewId, locale);
   const shell = {
     breadcrumb,
     client,
     dispatch,
-    query: ownedQuery.value,
-    onQueryChange: (value: string) => setOwnedQuery({ viewId, value }),
+    query: owned.search.query,
+    searchAllProjects: owned.search.searchAllProjects,
+    onQueryChange: (query: string) =>
+      setOwned({
+        viewId,
+        // A new search starts in the scope that the palette opened on.
+        search: query.trim() === "" ? { ...EMPTY_SEARCH, query } : { ...owned.search, query },
+      }),
     onPop,
     onDismiss,
   };

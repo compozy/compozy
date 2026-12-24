@@ -4,7 +4,12 @@ import {
   LOCAL_COMPUTER_ID,
   type ComputerId,
 } from "@/lib/computer-scope";
-import type { FetchSessionEventsParams, SessionListFilters } from "../types";
+import type {
+  FetchSessionEventsParams,
+  SessionListFilters,
+  SessionSearchRequest,
+  SessionTranscriptSearchMode,
+} from "../types";
 import { normalizeSessionListFilters } from "./session-list-query";
 
 function normalizedEventParams(params: FetchSessionEventsParams = {}): FetchSessionEventsParams {
@@ -78,6 +83,8 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     workspaceLists,
     catalogPage: (filters: SessionListFilters) =>
       [...workspaceLists(filters.workspace_id ?? ""), "page", filters] as const,
+    /** One search across this computer's sessions; each text and scope is its own entry. */
+    search: (request: SessionSearchRequest) => [...all, "search", request] as const,
     launchPreview: (filters: SessionListFilters) => [...all, "launch-preview", filters] as const,
     /** One profile's session folders in a workspace; under the list family so catalog wakes reread it. */
     folders: (ws: string, profile: string) =>
@@ -128,8 +135,17 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
       [...detail(ws, id), "transcript-outline"] as const,
     /** Every committed full-history search of one session (S8). */
     transcriptSearchRoot,
-    transcriptSearch: (ws: string, id: string, query: string, limit: number) =>
-      [...transcriptSearchRoot(ws, id), { limit, q: query }] as const,
+    transcriptSearch: (
+      ws: string,
+      id: string,
+      query: string,
+      limit: number,
+      match: SessionTranscriptSearchMode = "literal"
+    ) =>
+      [
+        ...transcriptSearchRoot(ws, id),
+        match === "literal" ? { limit, q: query } : { limit, match, q: query },
+      ] as const,
     /** Mention-picker file search over the session's working directory; one entry per query. */
     fileSearchRoot,
     fileSearch: (ws: string, id: string, query: string, limit: number) =>

@@ -1,22 +1,30 @@
+import * as list from "@compozy/i18n/messages/session_list";
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
 
 import { CommandGroup, CommandItem } from "@compozy/ui";
+import { MessagesSquare } from "@compozy/ui/icons";
 
 import { AgentIdentityLabel } from "@/systems/agent/components/agent-identity-mark";
 import { ProfileOwnerTag } from "@/systems/profiles/components/profile-owner-tag";
-
-import type { OsPaletteSessionResult } from "../hooks/use-os-palette-entities";
-import { OS_APP_DESCRIPTORS } from "../lib/app-catalog";
 import {
-  paletteGroupClass,
-  paletteGroupFollowClass,
+  SessionSearchResultRow,
+  SessionSearchSkeleton,
+} from "@/systems/session/components/session-search";
+
+import { PALETTE_SHOW_ALL_RESULTS_VALUE } from "../hooks/os-palette-selection-values";
+import type { OsPaletteSessionResult } from "../hooks/use-os-palette-entities";
+import type { OsPaletteSessionSearch } from "../hooks/use-os-palette-session-results";
+import { OS_APP_DESCRIPTORS } from "../lib/app-catalog";
+import { paletteSessionRowValue } from "../lib/palette-session-row-value";
+import {
   paletteResultGroupClass,
   paletteResultRowClass,
+  paletteRootGroupClass,
   paletteRowClass,
 } from "../lib/palette-view-inset";
+import { OsPaletteActionRow } from "./os-palette-action-row";
 import { OsPaletteEntityOverflow } from "./os-palette-entity-overflow";
-import { OsPaletteSessionResultContent } from "./os-palette-session-result";
 
 /** One session a new tab can become, on one line. */
 function SessionDestinationContent({ session }: { session: OsPaletteSessionResult }) {
@@ -37,49 +45,121 @@ function SessionDestinationContent({ session }: { session: OsPaletteSessionResul
   );
 }
 
+function SessionItem({
+  session,
+  onOpenSession,
+}: {
+  session: OsPaletteSessionResult;
+  onOpenSession: (session: OsPaletteSessionResult) => void;
+}) {
+  const value = paletteSessionRowValue(session);
+  return (
+    <CommandItem
+      className={session.view ? paletteResultRowClass : paletteRowClass}
+      data-palette-row={value}
+      data-testid={`os-palette-${value.replace(":", "-")}`}
+      forceMount
+      value={value}
+      disabled={session.busy}
+      aria-busy={session.busy || undefined}
+      onSelect={() => {
+        if (!session.busy) onOpenSession(session);
+      }}
+    >
+      {session.view ? (
+        <SessionSearchResultRow result={session.view} size="root" />
+      ) : (
+        <SessionDestinationContent session={session} />
+      )}
+    </CommandItem>
+  );
+}
+
 export interface OsPaletteSessionsGroupProps {
   sessions: readonly OsPaletteSessionResult[];
-  total: number;
-  /** The rows answer the text in the field, so each one also says where its session is. */
+  /** Every session of the group. Without a row that shows all of them, the group says how many. */
+  total?: number;
+  /** The rows answer the text in the field. */
   searching: boolean;
   onOpenSession: (session: OsPaletteSessionResult) => void;
 }
 
 export function OsPaletteSessionsGroup({
   sessions,
-  total,
+  total = sessions.length,
   searching,
   onOpenSession,
 }: OsPaletteSessionsGroupProps) {
   const locale = useLocale();
   if (sessions.length === 0) return null;
-  const Content = searching ? OsPaletteSessionResultContent : SessionDestinationContent;
   return (
     <CommandGroup
-      className={
-        searching ? paletteResultGroupClass : `${paletteGroupClass} ${paletteGroupFollowClass}`
-      }
+      className={paletteRootGroupClass(searching)}
       data-testid="os-palette-section-sessions"
       heading={m.shell_sessions({}, { locale })}
     >
       {sessions.map(session => (
-        <CommandItem
-          className={searching ? paletteResultRowClass : paletteRowClass}
-          data-palette-row={`session:${session.sessionId}`}
-          data-testid={`os-palette-session-${session.sessionId}`}
-          forceMount
-          key={session.sessionId}
-          value={`session:${session.sessionId}`}
-          disabled={session.busy}
-          aria-busy={session.busy || undefined}
-          onSelect={() => {
-            if (!session.busy) onOpenSession(session);
-          }}
-        >
-          <Content session={session} />
-        </CommandItem>
+        <SessionItem key={session.sessionId} onOpenSession={onOpenSession} session={session} />
       ))}
       <OsPaletteEntityOverflow shown={sessions.length} total={total} />
     </CommandGroup>
+  );
+}
+
+export interface OsPaletteMessagesGroupProps {
+  messages: readonly OsPaletteSessionResult[];
+  /** The first answer is on its way. */
+  pending: boolean;
+  onOpenSession: (session: OsPaletteSessionResult) => void;
+}
+
+/** Sessions where the text is in a message, with the best sentence of each one. */
+export function OsPaletteMessagesGroup({
+  messages,
+  pending,
+  onOpenSession,
+}: OsPaletteMessagesGroupProps) {
+  const locale = useLocale();
+  if (messages.length === 0 && !pending) return null;
+  return (
+    <CommandGroup
+      className={paletteResultGroupClass}
+      data-testid="os-palette-section-messages"
+      heading={list.session_list_in_messages({}, { locale })}
+    >
+      {pending ? (
+        <SessionSearchSkeleton />
+      ) : (
+        messages.map(session => (
+          <SessionItem key={session.sessionId} onOpenSession={onOpenSession} session={session} />
+        ))
+      )}
+    </CommandGroup>
+  );
+}
+
+/** The way from the best results to all of them. */
+export function OsPaletteShowAllResultsRow({
+  search,
+  onSelect,
+}: {
+  search: Pick<OsPaletteSessionSearch, "total" | "truncated">;
+  onSelect: () => void;
+}) {
+  const locale = useLocale();
+  const count = search.total.toLocaleString(locale);
+  return (
+    <OsPaletteActionRow
+      end={
+        search.total === 1 && !search.truncated
+          ? m.shell_one_session({}, { locale })
+          : m.shell_session_count({ count: search.truncated ? `${count}+` : count }, { locale })
+      }
+      icon={<MessagesSquare className="size-4" />}
+      onSelect={onSelect}
+      value={PALETTE_SHOW_ALL_RESULTS_VALUE}
+    >
+      {m.shell_show_all_results_in_sessions({}, { locale })}
+    </OsPaletteActionRow>
   );
 }

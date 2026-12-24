@@ -8,11 +8,19 @@ export interface OsPaletteActionRowProps {
   value: string;
   icon: ReactNode;
   children: ReactNode;
+  /** What the action covers, at the end of the row. */
+  end?: ReactNode;
   onSelect: () => void;
 }
 
 /** A row that acts on the search itself, such as a wider scope. */
-export function OsPaletteActionRow({ value, icon, children, onSelect }: OsPaletteActionRowProps) {
+export function OsPaletteActionRow({
+  value,
+  icon,
+  children,
+  end,
+  onSelect,
+}: OsPaletteActionRowProps) {
   return (
     <CommandItem
       className={paletteActionRowClass}
@@ -26,6 +34,7 @@ export function OsPaletteActionRow({ value, icon, children, onSelect }: OsPalett
     >
       <span className="grid size-5 shrink-0 place-items-center text-subtle">{icon}</span>
       <span className="min-w-0 truncate leading-5">{children}</span>
+      {end ? <span className="ms-auto shrink-0 text-eyebrow text-subtle">{end}</span> : null}
     </CommandItem>
   );
 }

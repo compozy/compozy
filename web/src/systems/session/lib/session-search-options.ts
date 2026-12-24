@@ -1,0 +1,183 @@
+import { getLocale } from "@compozy/i18n";
+import { queryOptions } from "@tanstack/react-query";
+
+import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+
+import { SessionApiError } from "../adapters/session-api-errors";
+import { fetchSessionCatalogPage } from "../adapters/session-catalog-api";
+import { searchSessions } from "../adapters/session-search-api";
+import type {
+  SessionListFilters,
+  SessionPayload,
+  SessionSearchIndexSummary,
+  SessionSearchMessageResult,
+  SessionSearchRequest,
+  SessionSearchResponse,
+  SessionSearchSegment,
+  SessionSearchSessionResult,
+} from "../types";
+import { sessionKeys } from "./query-keys";
+import { getSessionDisplayTitle } from "./session-display-title";
+import { caseFoldForSearch } from "./session-find-text";
+import { normalizeSessionListFilters } from "./session-list-query";
+import { withSessionComputer } from "./session-row-ref";
+import { markNeedles, searchWords } from "./session-search-text";
+
+/** Rows of one group from one computer. The daemon says when it has more. */
+export const SESSION_SEARCH_LIMIT = 50;
+/** An index that still grows gives more results to the same text. */
+const SESSION_SEARCH_BUILDING_REFETCH_MS = 3_000;
+const SESSION_SEARCH_STALE_TIME_MS = 5_000;
+
+export type OwnedSessionSearchSession = Omit<SessionSearchSessionResult, "session"> & {
+  session: SessionPayload;
+};
+export type OwnedSessionSearchMessage = Omit<SessionSearchMessageResult, "session"> & {
+  session: SessionPayload;
+};
+
+/** What one computer answered. */
+export interface SessionSearchAnswer {
+  /** `null`: this computer is too old to search messages, so it answered with titles only. */
+  readonly index: SessionSearchIndexSummary | null;
+  readonly query: SessionSearchResponse["query"];
+  readonly sessions: readonly OwnedSessionSearchSession[];
+  readonly messages: readonly OwnedSessionSearchMessage[];
+  readonly truncated: boolean;
+}
+
+/**
+ * The request of one search. The route takes the population filters of the session list and
+ * refuses each parameter it does not know, so the list's paging and display fields stay out.
+ */
+export function sessionSearchRequest(
+  text: string,
+  filters: SessionListFilters
+): SessionSearchRequest {
+  const list = normalizeSessionListFilters(filters);
+  const request: SessionSearchRequest = {
+    q: text.trim(),
+    limit: list.limit ?? SESSION_SEARCH_LIMIT,
+    archive: list.archive ?? "include",
+    later: list.later ?? "include",
+    workspace_id: list.workspace_id,
+    all_workspaces: list.all_workspaces,
+    workspace_ids: list.workspace_ids,
+    workspace_match: list.workspace_match,
+    profile: list.profile,
+    all_profiles: list.all_profiles,
+    agent: list.agent,
+    agents: list.agents,
+    agents_match: list.agents_match,
+    model: list.model,
+    model_match: list.model_match,
+    kind: list.kind,
+    kind_match: list.kind_match,
+    label: list.label,
+    exclude_label: list.exclude_label,
+    unlabeled: list.unlabeled,
+    without_label_group: list.without_label_group,
+    label_catalog_revision: list.label_catalog_revision,
+  };
+  return definedFields(request);
+}
+
+/** Two equal requests share one cache entry, so an absent filter leaves no trace in the key. */
+function definedFields(request: SessionSearchRequest): SessionSearchRequest {
+  return Object.fromEntries(
+    Object.entries(request).filter(([, value]) => value !== undefined)
+  ) as SessionSearchRequest;
+}
+
+function answerOf(response: SessionSearchResponse, computerId: ComputerId): SessionSearchAnswer {
+  const { index, query, truncated } = response;
+  return {
+    index,
+    query,
+    sessions: response.sessions.map(row => ({
+      ...row,
+      session: withSessionComputer<SessionPayload>(row.session, computerId),
+    })),
+    messages: response.messages.map(row => ({
+      ...row,
+      session: withSessionComputer<SessionPayload>(row.session, computerId),
+    })),
+    truncated: truncated.sessions || truncated.messages,
+  };
+}
+
+/** The order the daemon gives to titles, so the rows of an older computer join in place. */
+function titleScore(title: string, text: string, session: SessionPayload): number {
+  const folded = caseFoldForSearch(title).folded;
+  const wanted = caseFoldForSearch(text).folded;
+  const tier = folded === wanted ? 3_000 : folded.startsWith(wanted) ? 2_000 : 1_000;
+  const activity = Date.parse(session.updated_at);
+  return tier + (Number.isNaN(activity) ? 0 : activity / 1e13);
+}
+
+export function titleSegments(title: string, words: readonly string[]): SessionSearchSegment[] {
+  return markNeedles(title, words).map(segment =>
+    segment.match ? { text: segment.text, hit: true } : { text: segment.text }
+  );
+}
+
+/** What a computer without the search route can answer: its session list, by title. */
+async function searchTitles(
+  request: SessionSearchRequest,
+  signal: AbortSignal,
+  computerId: ComputerId
+): Promise<SessionSearchAnswer> {
+  const page = await fetchSessionCatalogPage(
+    { ...request, search_fields: "title_agent", skip_total: true },
+    signal,
+    computerId
+  );
+  const words = searchWords(request.q);
+  return {
+    index: null,
+    query: { terms: words.map(text => ({ text })), filters: [] },
+    sessions: page.sessions.map(row => {
+      const session = withSessionComputer<SessionPayload>(row, computerId);
+      const title = getSessionDisplayTitle(session, undefined, getLocale());
+      return {
+        session,
+        title_segments: titleSegments(title, words),
+        match_count: 0,
+        score: titleScore(title, request.q.trim(), session),
+      };
+    }),
+    messages: [],
+    truncated: page.page.has_more,
+  };
+}
+
+function lacksSearchRoute(error: unknown): boolean {
+  return error instanceof SessionApiError && (error.status === 404 || error.status === 405);
+}
+
+/** One search on one computer. Each text is its own entry: a late answer cannot replace a new one. */
+export function sessionSearchOptions(
+  request: SessionSearchRequest,
+  computerId: ComputerId = LOCAL_COMPUTER_ID
+) {
+  return queryOptions({
+    queryKey: sessionKeys.forComputer(computerId).search(request),
+    queryFn: async ({ signal }): Promise<SessionSearchAnswer> => {
+      if (!isRemoteComputerId(computerId)) {
+        return answerOf(await searchSessions(request, signal), computerId);
+      }
+      try {
+        return answerOf(await searchSessions(request, signal, computerId), computerId);
+      } catch (error) {
+        if (!lacksSearchRoute(error)) throw error;
+        return searchTitles(request, signal, computerId);
+      }
+    },
+    enabled: request.q !== "",
+    staleTime: SESSION_SEARCH_STALE_TIME_MS,
+    refetchInterval: query =>
+      query.state.data?.index?.state === "building" ? SESSION_SEARCH_BUILDING_REFETCH_MS : false,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}

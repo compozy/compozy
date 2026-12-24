@@ -3278,7 +3278,7 @@ test.describe("session checkpoint rewind E2E-001..E2E-006", () => {
     await appPage.keyboard.press("ControlOrMeta+K");
     const palette = appPage.getByTestId("os-command-palette");
     await expect(palette).toBeVisible();
-    await palette.getByPlaceholder("Search apps, sessions, and actions…").fill("rewind");
+    await palette.getByPlaceholder("Search apps, sessions, messages, and actions…").fill("rewind");
     const rewindRow = palette.getByTestId("os-palette-session-rewind");
     await expect(rewindRow).toBeVisible();
     await rewindRow.click();

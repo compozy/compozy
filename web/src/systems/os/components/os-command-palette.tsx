@@ -5,6 +5,8 @@ import { useSelector } from "@xstate/store-react";
 
 import { CommandDialog, ConfirmDialog, SkeletonRegion, SkeletonText } from "@compozy/ui";
 
+import { cn } from "@/lib/utils";
+
 import type { useCmdPaletteDispatch } from "../hooks/use-cmd-palette-dispatch";
 import { useCmdPaletteApproval } from "../hooks/use-cmd-palette-approval";
 import {
@@ -31,6 +33,10 @@ export interface OsCommandPaletteProps {
   /** The authenticated desktop attachment that owns programmable view sessions. */
   client?: WindowManagerRegisteredClientView | null;
 }
+
+const DIALOG_CLASS = "top-[9dvh] shell-wide:top-[12dvh] sm:max-w-(--width-modal-md)";
+const WIDE_DIALOG_CLASS =
+  "top-[7dvh] shell-wide:top-[14dvh] sm:max-w-[min(var(--width-modal-xl),calc(100vw-4rem))]";
 
 /** Base UI reports the dismissal with its reason and lets a listener cancel it. */
 interface DismissDetails {
@@ -132,6 +138,7 @@ export function OsCommandPalette({
                 )}
                 client={client}
                 dispatch={dispatch}
+                initialSearch={frame.search}
                 viewId={frame.viewId}
                 onDismiss={() => onOpenChange(false)}
                 onPop={viewStack.pop}
@@ -165,6 +172,10 @@ export function OsCommandPalette({
     );
   };
 
+  const wide = execution.mode === "search" && activeView?.wide === true;
+  // The root and a wide view scroll their results only, so nothing around them scrolls.
+  const fixedFrame = wide || (execution.mode === "search" && viewStack.activeViewId === null);
+
   if (entry?.kind === "approval" && entry.approval && entry.confirmation) {
     return (
       <PaletteApprovalDialog
@@ -181,7 +192,7 @@ export function OsCommandPalette({
 
   return (
     <CommandDialog
-      className="top-[9dvh] shell-wide:top-[16dvh] sm:max-w-(--width-modal-sm)"
+      className={wide ? WIDE_DIALOG_CLASS : DIALOG_CLASS}
       description={
         activeView?.description ??
         (!root.destination
@@ -199,7 +210,11 @@ export function OsCommandPalette({
       }
       onOpenChange={handleOpenChange}
     >
-      <div className="min-w-0 max-h-[80dvh] overflow-y-auto overscroll-contain">{body()}</div>
+      <div
+        className={cn("min-w-0", !fixedFrame && "max-h-[82dvh] overflow-y-auto overscroll-contain")}
+      >
+        {body()}
+      </div>
     </CommandDialog>
   );
 }

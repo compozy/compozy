@@ -2,9 +2,16 @@ import { QueryClient } from "@tanstack/react-query";
 import { HttpResponse } from "msw";
 import { fireEvent, fn, type within } from "storybook/test";
 
+import { useComputers } from "@/systems/computers";
 import { closeProfileDialog, resetProfileViews } from "@/systems/profiles";
 import { createSessionCreateStore, SessionCreateProvider } from "@/systems/session";
-import { sessionFixtures } from "@/systems/session/mocks";
+import {
+  sessionFixtures,
+  sessionSearchFixtures,
+  sessionSearchHandler,
+  sessionSearchProjects,
+  type SessionSearchHandlerOptions,
+} from "@/systems/session/mocks";
 import { rehydrateActiveWorkspaceStore, setActiveWorkspaceId } from "@/systems/workspace";
 import { type worktreeListingFixture, workspaceFixtures } from "@/systems/workspace/mocks";
 import { storyDefaultWorkspaceId } from "@/storybook/fintech-scenario";
@@ -17,6 +24,11 @@ import type { CmdPaletteDispatch } from "../../hooks/use-cmd-palette-dispatch";
 import type { CmdPaletteContextSnapshot } from "../../lib/cmd-palette-context";
 import { buildPaletteRegistry } from "../../lib/cmd-palette-registry";
 import type { PaletteRegistry } from "../../lib/cmd-palette-types";
+import {
+  paletteSessionFilter,
+  paletteSessionFilterCounts,
+  type PaletteSessionFilterId,
+} from "../../lib/palette-session-filters";
 import { RoutingCoordinator, type OsRouterPort } from "../../lib/routing-coordinator";
 import type { PaletteViewFrame } from "../../lib/palette-view-stack";
 import {
@@ -47,6 +59,103 @@ function shellSettings() {
   };
 }
 
+/** The state filter of a catalog read, by the parameters that the Sessions view sends. */
+function requestedState(params: URLSearchParams): PaletteSessionFilterId {
+  if (params.get("attention") === "true") return "needs-you";
+  switch (params.get("badge")) {
+    case "running":
+      return "working";
+    case "done":
+      return "finished";
+    case "idle":
+      return "idle";
+    default:
+      return "all";
+  }
+}
+
+function inProject(sessions: readonly SessionFixture[], params: URLSearchParams) {
+  const workspace = params.get("workspace_id")?.trim();
+  return workspace === undefined
+    ? sessions
+    : sessions.filter(
+        session => session.workspace_id === workspace || session.workspace_path === workspace
+      );
+}
+
+/** The session list and its counts, over one set of sessions. */
+function sessionCatalogHandlers(sessions: readonly SessionFixture[]) {
+  return [
+    compozyApiMock.get("/api/sessions/facets", ({ request }) => {
+      const counts = paletteSessionFilterCounts(
+        inProject(sessions, new URL(request.url).searchParams)
+      );
+      return HttpResponse.json({
+        facets: {
+          terminal_approvals: 0,
+          instances_needing_attention: 0,
+          all: counts.all,
+          needs_you: counts["needs-you"],
+          working: counts.working,
+          finished: counts.finished,
+          idle: counts.idle,
+          board: {
+            needs_you: counts["needs-you"],
+            working: counts.working,
+            waiting: 0,
+            in_review: 0,
+            done: counts.finished,
+          },
+        },
+        by_workspace: [],
+        by_profile: [],
+        later: 0,
+      });
+    }),
+    compozyApiMock.get("/api/sessions", ({ request }) => {
+      const url = new URL(request.url);
+      const filter = paletteSessionFilter(requestedState(url.searchParams));
+      // A linked computer has no session of its own in these stories.
+      const listed = url.pathname.startsWith("/c/")
+        ? []
+        : inProject(sessions, url.searchParams).filter(session => filter.matches(session, "en"));
+      return HttpResponse.json({
+        sessions: listed,
+        page: { has_more: false, limit: 100, total: listed.length },
+      });
+    }),
+  ];
+}
+
+/** Several projects with conversations to search, by the names that the rows show. */
+export function paletteSearchHandlers(options: Omit<SessionSearchHandlerOptions, "sessions"> = {}) {
+  const names = new Map<string, string>(
+    Object.entries(sessionSearchProjects).map(([name, id]) => [id, name])
+  );
+  return storybookMswParameters({
+    workspace: [
+      compozyApiMock.get("/api/workspaces", () =>
+        HttpResponse.json({
+          workspaces: workspaceFixtures.map(workspace => ({
+            ...workspace,
+            name: names.get(workspace.id) ?? workspace.name,
+          })),
+        })
+      ),
+    ],
+    os: [
+      compozyApiMock.get("/api/cmd-palette/rank-signals", () =>
+        HttpResponse.json(cmdPaletteRankSignalsFixture)
+      ),
+    ],
+    settings: [compozyApiMock.get("/api/settings/shell", () => HttpResponse.json(shellSettings()))],
+    session: [
+      sessionSearchHandler({ ...options, sessions: sessionSearchFixtures }),
+      ...sessionCatalogHandlers(sessionSearchFixtures.map(entry => entry.session)),
+    ],
+  });
+}
+
 export function paletteHandlers(
   sessions: SessionFixture[],
   worktrees?: typeof worktreeListingFixture
@@ -75,23 +184,8 @@ export function paletteHandlers(
       : {}),
     settings: [compozyApiMock.get("/api/settings/shell", () => HttpResponse.json(shellSettings()))],
     session: [
-      compozyApiMock.get("/api/sessions", ({ request }) => {
-        const params = new URL(request.url).searchParams;
-        const workspace = params.get("workspace_id")?.trim();
-        const words = (params.get("q") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-        const scoped = sessions.filter(session => {
-          if (words.some(word => !session.name?.toLowerCase().includes(word))) return false;
-          return (
-            workspace === undefined ||
-            session.workspace_id === workspace ||
-            session.workspace_path === workspace
-          );
-        });
-        return HttpResponse.json({
-          sessions: scoped,
-          page: { has_more: false, limit: 100, total: scoped.length },
-        });
-      }),
+      sessionSearchHandler({ sessions: sessions.map(session => ({ session, messages: [] })) }),
+      ...sessionCatalogHandlers(sessions),
     ],
   });
 }
@@ -155,18 +249,27 @@ export const STORY_REGISTRY = buildPaletteRegistry({
   platform: "MacIntel",
 });
 
+/** Reads the linked computers, as the shell does before the palette opens. */
+function LinkedComputers() {
+  useComputers();
+  return null;
+}
+
 /** The production palette over the desktop, with the registry that a story's profile sees. */
 export function PaletteStory({
   args,
+  linkedComputers = false,
   registry = STORY_REGISTRY,
 }: {
   args: PaletteArgs;
+  linkedComputers?: boolean;
   registry?: PaletteRegistry;
 }) {
   return (
     <OsShellContext.Provider value={STORY_SHELL}>
       <CmdPaletteRegistryProvider registry={registry}>
         <SessionCreateProvider store={STORY_SESSION_CREATE_STORE}>
+          {linkedComputers ? <LinkedComputers /> : null}
           <DesktopShell wallpaper="ember" deskHint>
             <OsCommandPalette {...args} />
           </DesktopShell>
@@ -185,7 +288,7 @@ export const OPEN_ARGS = { open: true, onOpenChange: fn(), dispatch: STORY_DISPA
 export async function setPaletteQuery(
   canvas: ReturnType<typeof within>,
   value: string,
-  placeholder = "Search apps, sessions, and actions…"
+  placeholder = "Search apps, sessions, messages, and actions…"
 ) {
   await fireEvent.change(await canvas.findByPlaceholderText(placeholder), { target: { value } });
 }

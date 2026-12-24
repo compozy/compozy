@@ -213,10 +213,13 @@ export {
   sessionOwnerDialogState,
 } from "./lib/session-owner-resolution";
 export { fetchSessionOwner } from "./adapters/session-owner-api";
+export { consumeSessionFindSearch, requestSessionFind } from "./lib/session-find-request";
 export {
   SESSION_WORKSPACE_SWITCH_STATES,
+  takeSessionFindTarget,
   validateSessionDeepLinkSearch,
   type SessionDeepLinkSearch,
+  type SessionFindTarget,
   type SessionWorkspaceSwitchState,
 } from "./lib/session-deeplink-search";
 export {
@@ -468,6 +471,15 @@ export * from "./processes";
 export * from "./board-drawer";
 export * from "./always-on";
 export { useRemoteSessionsFanout } from "./hooks/use-remote-sessions-fanout";
+export { useSessionSearch } from "./hooks/use-session-search";
+export * from "./components/session-search";
+export { sessionCatalogScopedFilters } from "./lib/session-catalog-scope";
+export type {
+  SessionSearchComputer,
+  SessionSearchMessageRow,
+  SessionSearchResults,
+  SessionSearchSessionRow,
+} from "./hooks/use-session-search";
 export { useRootTurnSettled, type SessionTurnRoot } from "./hooks/use-root-turn-settled";
 export { markSessionDraftSent, setSessionDraftComputer } from "./lib/session-create-draft";
 export { RemoteOfflineComposerBanner } from "./components/remote-offline-composer-banner";

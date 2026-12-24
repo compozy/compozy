@@ -1,9 +1,13 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import { transcript_status_extension } from "@compozy/i18n/messages/transcript_status";
 import * as m from "@compozy/i18n/messages/session_status";
-import { findFoldedOccurrences } from "./session-find-text";
 import { componentMessageOrigin, extensionMessageSource } from "./session-message-payload";
-import type { SessionTranscriptOutlineEntry, SessionTranscriptSearchMatch } from "../types";
+import { distinctNeedles, markNeedles, searchWords } from "./session-search-text";
+import type {
+  SessionTranscriptOutlineEntry,
+  SessionTranscriptSearchMatch,
+  SessionTranscriptSearchMode,
+} from "../types";
 
 /*
  * Pure derivations behind find (S8) and the message trail (S9). Nothing here
@@ -45,19 +49,40 @@ export interface SessionFindSnippetSegment {
  * characters the daemon matched, without a regex on untrusted text.
  */
 export function findSnippetSegments(snippet: string, query: string): SessionFindSnippetSegment[] {
-  if (snippet.length === 0) return [];
-  const spans = findFoldedOccurrences(snippet, query.trim());
-  if (spans.length === 0) return [{ match: false, text: snippet }];
-  const segments: SessionFindSnippetSegment[] = [];
-  let cursor = 0;
-  for (const span of spans) {
-    if (span.start > cursor)
-      segments.push({ match: false, text: snippet.slice(cursor, span.start) });
-    segments.push({ match: true, text: snippet.slice(span.start, span.end) });
-    cursor = span.end;
-  }
-  if (cursor < snippet.length) segments.push({ match: false, text: snippet.slice(cursor) });
-  return segments;
+  return markNeedles(snippet, [query.trim()]);
+}
+
+/**
+ * The marks of one row of the find list. In a literal search they are the query itself. In a word
+ * search the daemon decides them, because words can be apart, in another order or start a longer
+ * word. Without its segments, each word is marked.
+ */
+export function findMatchSegments(
+  match: SessionTranscriptSearchMatch,
+  query: string,
+  mode: SessionTranscriptSearchMode
+): SessionFindSnippetSegment[] {
+  if (mode === "literal") return findSnippetSegments(match.snippet, query);
+  return match.segments && match.segments.length > 0
+    ? match.segments.map(segment => ({ match: segment.hit === true, text: segment.text }))
+    : markNeedles(match.snippet, searchWords(query));
+}
+
+/**
+ * The texts that the conversation marks. A literal search marks the query. A word search marks each
+ * word, and each form of it that the daemon found: "sessao" also finds "sessão".
+ */
+export function findNeedles(
+  matches: readonly SessionTranscriptSearchMatch[],
+  query: string,
+  mode: SessionTranscriptSearchMode
+): string[] {
+  const literal = query.trim();
+  if (mode === "literal") return literal === "" ? [] : [literal];
+  const hits = matches.flatMap(match =>
+    (match.segments ?? []).flatMap(segment => (segment.hit === true ? [segment.text] : []))
+  );
+  return distinctNeedles([...searchWords(query), ...hits]);
 }
 
 /** Who said it, in the reader's words: the operator, the agent by name, or a tool. */
@@ -76,6 +101,16 @@ export function findMatchSpeaker(
     default:
       return role.trim() || m.session_status_session({}, { locale });
   }
+}
+
+/** Who sent the message at `sequence` when it was another session; `null` for everyone else. */
+export function findMatchSender(
+  entries: readonly SessionTranscriptOutlineEntry[] | undefined,
+  sequence: number,
+  locale: Locale
+): string | null {
+  const entry = entries?.find(candidate => candidate.sequence === sequence);
+  return entry?.origin?.kind === "session" ? trailMessageSource(entry, locale) : null;
 }
 
 /** Whether the entry that starts at `sequence` is in the loaded window. */

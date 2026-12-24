@@ -10,6 +10,7 @@ const FOCUSED_SESSION = "session:focused";
 const ENTITIES: OsPaletteEntities = {
   sessions: [],
   sessionTotal: 0,
+  messages: [],
   tabs: [],
   tabTotal: 0,
   worktrees: [],

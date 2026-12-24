@@ -5,52 +5,50 @@ import { Pill } from "@compozy/ui";
 import { cn } from "@/lib/utils";
 import { SessionArchivedToggle } from "@/systems/session";
 
-import {
-  PALETTE_SESSION_FILTER_LIST,
-  type PaletteSessionFilterCounts,
-  type PaletteSessionFilterId,
+import type {
+  PaletteSessionFilter,
+  PaletteSessionFilterCounts,
+  PaletteSessionFilterId,
 } from "../lib/palette-session-filters";
-import { paletteViewGutterClass } from "../lib/palette-view-inset";
 
 export interface OsPaletteSessionChipsProps {
   filterId: PaletteSessionFilterId;
+  /** The filters the list has something for (`paletteSessionFilterChoices`). */
+  filters: readonly PaletteSessionFilter[];
   counts: PaletteSessionFilterCounts | undefined;
-  archived: boolean;
   onFilterChange: (filterId: PaletteSessionFilterId) => void;
-  onArchivedChange: (archived: boolean) => void;
+  archived?: boolean;
+  /** Absent while a search runs: it includes the archived sessions. */
+  onArchivedChange?: (archived: boolean) => void;
 }
 
 /**
  * State filters and the archive switch for the Sessions view.
  *
  * Each filter is its own pill — a segmented track collapses five labels plus
- * counts into one run-on string. Counts sit beside the label so a chip reading
- * `Finished 0` still renders: it tells the operator the filter is empty before
- * they press it.
+ * counts into one run-on string.
  *
  * Breadth is not here: the view follows the topbar globe like every session
  * list (ADR-004).
  */
 export function OsPaletteSessionChips({
   filterId,
+  filters,
   counts,
-  archived,
   onFilterChange,
+  archived = false,
   onArchivedChange,
 }: OsPaletteSessionChipsProps) {
   const locale = useLocale();
   return (
-    <div
-      className={cn("flex items-center gap-2 border-b border-line py-2", paletteViewGutterClass)}
-      data-slot="os-palette-chips"
-    >
+    <div className="flex items-start gap-2 px-2 pt-3 pb-1" data-slot="os-palette-chips">
       <div
         role="group"
         aria-label={m.shell_session_state({}, { locale })}
-        className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5"
+        className="flex min-w-0 flex-1 flex-wrap gap-1"
       >
-        {PALETTE_SESSION_FILTER_LIST.map(filter => {
-          const count = counts?.[filter.id];
+        {filters.map(filter => {
+          const count = counts?.[filter.id].toLocaleString(locale);
           const label = filter.label(locale);
           const active = filter.id === filterId;
           return (
@@ -59,9 +57,11 @@ export function OsPaletteSessionChips({
               size="md"
               tone="neutral"
               active={active}
+              className={cn("text-small-body", active ? "text-fg" : "bg-transparent text-subtle")}
               data-testid={`os-palette-session-filter-${filter.id}`}
               render={<button type="button" />}
               aria-label={count === undefined ? label : `${label} ${count}`}
+              aria-pressed={active}
               onClick={() => {
                 if (active) return;
                 onFilterChange(filter.id);
@@ -73,13 +73,13 @@ export function OsPaletteSessionChips({
           );
         })}
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      {onArchivedChange ? (
         <SessionArchivedToggle
           archived={archived}
           onArchivedChange={onArchivedChange}
           testId="os-palette-session-archived"
         />
-      </div>
+      ) : null}
     </div>
   );
 }

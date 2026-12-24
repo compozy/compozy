@@ -1,88 +1,169 @@
+import * as list from "@compozy/i18n/messages/session_list";
+import * as shell from "@compozy/i18n/messages/shell";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { useLocale } from "@compozy/i18n/react";
 import { getLocale, type Locale } from "@compozy/i18n";
 import { useState } from "react";
 
 import { useDebouncedValue } from "@/hooks/use-debounced-input";
-
-import { useSessionCatalog, type SessionPayload } from "@/systems/session";
-import { destinationCopy, useActiveWorkspace } from "@/systems/workspace";
+import { useProfileReadScope } from "@/systems/profiles";
+import {
+  sessionCatalogScopedFilters,
+  SessionSearchNote,
+  SessionSearchResultRow,
+  useSessionAgentLabelOf,
+  useSessionCatalog,
+  useSessionSearch,
+  type SessionSearchResults,
+} from "@/systems/session";
+import { useActiveWorkspace, type DataScope } from "@/systems/workspace";
 
 import { OsPaletteSessionChips } from "../components/os-palette-session-chips";
+import { OsPaletteSessionSearchEmpty } from "../components/os-palette-session-search-empty";
 import { OsPaletteSessionRowsSkeleton } from "../components/os-palette-skeletons";
-import { OsPaletteSessionRow } from "../components/os-palette-session-row";
 import { OsPaletteViewNote } from "../components/os-palette-view-note";
-import { paletteSessionFilter, type PaletteSessionFilterId } from "../lib/palette-session-filters";
+import {
+  paletteSessionFilter,
+  paletteSessionFilterChoices,
+  paletteSessionFilterCounts,
+  type PaletteSessionFilterId,
+} from "../lib/palette-session-filters";
+import { paletteSessionRowValue } from "../lib/palette-session-row-value";
+import {
+  projectPaletteListResults,
+  projectPaletteMessageResults,
+  projectPaletteTitleResults,
+  type PaletteSearchResult,
+  type ProjectPaletteSessionsOptions,
+} from "../lib/palette-session-rows";
+import { paletteFrameNoteClass } from "../lib/palette-view-inset";
 import type {
   PaletteViewContent,
   PaletteViewControllerInput,
   PaletteViewRow,
 } from "../lib/palette-view-registry";
 import { useAttentionJump } from "./use-attention-jump";
-import { useProfileReadScope } from "@/systems/profiles";
+
+const everyProject = () => ({ all_workspaces: true });
 
 /**
  * The Sessions view: Herdr's navigator flow — filter, pick, land — inside the
  * palette (US-030).
  *
  * Order, tone and landing all come from the surfaces that already own them:
- * The daemon orders each page, the badge dictionary draws every row, and
+ * The daemon orders each page and each search, one row draws every session, and
  * `useAttentionJump` performs the switch-then-focus that
  * the bell and the sidebar perform. Breadth is the topbar globe, the same one
  * every session list follows.
  */
 export function useOsPaletteSessionsView({
   query,
+  searchAllProjects = false,
   onDismiss,
 }: PaletteViewControllerInput): PaletteViewContent {
   const locale = useLocale();
-  const remoteQuery = useDebouncedValue(query.trim());
-  const searchPending = remoteQuery !== query.trim();
+  const text = useDebouncedValue(query.trim());
+  const waiting = text !== query.trim();
+  const searching = text !== "";
   const [filterId, setFilterId] = useState<PaletteSessionFilterId>("all");
   // Transient, like the sidebar's: the archive is a way of looking right now,
   // not a preference worth round-tripping through config.
   const [archived, setArchived] = useState(false);
   const profile = useProfileReadScope();
   const { registeredWorkspaces, dataScope } = useActiveWorkspace();
+  const agentLabelOf = useSessionAgentLabelOf();
   const jumpToSession = useAttentionJump();
   // Breadth is the topbar globe's: a project, User (`@user`), or All projects.
-  const allWorkspaces = dataScope?.kind === "all";
+  const scope: DataScope | null =
+    searching && searchAllProjects && dataScope !== null ? { kind: "all" } : dataScope;
   const catalog = useSessionCatalog(
     dataScope,
     {
       include_health: true,
       limit: 100,
       sort: "navigator",
-      q: remoteQuery,
-      search_fields: "title_agent",
       ...paletteSessionFilterParams(filterId),
       ...(archived ? { archive: "only" as const } : {}),
     },
-    true,
+    !searching,
     { facets: true }
   );
-  const visible = catalog.sessions;
-  const counts = paletteSessionCounts(catalog.facets);
-  const workspaceNames = new Map(
-    registeredWorkspaces.map(workspace => [workspace.id, workspace.name])
-  );
-  const rowsStale = catalog.loading || catalog.placeholder || searchPending;
-  const loading = rowsStale || catalog.paging;
+  const search = useSessionSearch({
+    text,
+    local: scope === null ? null : sessionCatalogScopedFilters(scope, {}, profile.params),
+    remote: scope === null ? null : everyProject,
+  });
+  const projection: ProjectPaletteSessionsOptions = {
+    agentLabelOf,
+    dataScope: scope,
+    locale,
+    ownerOf: profile.aggregate ? profile.ownerOf : undefined,
+    query: text,
+    workspaces: registeredWorkspaces,
+  };
+  const openResult = (result: PaletteSearchResult) => {
+    onDismiss();
+    jumpToSession({
+      sessionId: result.sessionId,
+      agentName: result.agentName,
+      // Absent or empty is a User session.
+      workspaceId: result.workspaceId,
+      ...(result.computerId ? { computerId: result.computerId } : {}),
+      ...(result.find ? { find: result.find } : {}),
+    });
+  };
+  const scopeKey = scope?.kind === "all" ? "all-workspaces" : "workspace";
 
+  const shared = { filterId, locale, openResult, projection, scopeKey, setFilterId, waiting };
+  return searching
+    ? searchContent({ ...shared, search })
+    : browseContent({ ...shared, archived, catalog, setArchived });
+}
+
+interface SessionsViewState {
+  filterId: PaletteSessionFilterId;
+  locale: Locale;
+  openResult: (result: PaletteSearchResult) => void;
+  projection: ProjectPaletteSessionsOptions;
+  scopeKey: string;
+  setFilterId: (filterId: PaletteSessionFilterId) => void;
+  /** The field has a newer text than the rows. */
+  waiting: boolean;
+}
+
+/** The sessions of the scope, page by page, while the field is empty. */
+function browseContent({
+  archived,
+  catalog,
+  filterId,
+  locale,
+  openResult,
+  projection,
+  scopeKey,
+  setArchived,
+  setFilterId,
+  waiting,
+}: SessionsViewState & {
+  archived: boolean;
+  catalog: PaletteSessionCatalog;
+  setArchived: (archived: boolean) => void;
+}): PaletteViewContent {
+  const counts = paletteSessionCounts(catalog.facets);
+  const rowsStale = catalog.loading || catalog.placeholder || waiting;
+  const loading = rowsStale || catalog.paging;
   return {
     rows: [
-      ...projectPaletteSessionRows(visible, profile, locale, {
-        allWorkspaces,
-        workspaceNames,
-        onDismiss,
-        jumpToSession,
+      ...resultRows(projectPaletteListResults(catalog.sessions, projection), {
         busy: rowsStale,
+        group: shell.shell_sessions({}, { locale }),
+        openResult,
       }),
       ...paletteSessionPageRows({ ...catalog, paging: loading }, locale),
     ],
     header: (
       <OsPaletteSessionChips
         filterId={filterId}
+        filters={paletteSessionFilterChoices(counts, filterId)}
         counts={counts}
         archived={archived}
         onFilterChange={setFilterId}
@@ -91,24 +172,30 @@ export function useOsPaletteSessionsView({
     ),
     // Nothing to show yet and the read is out: the rows' own shape, never a sentence about them.
     empty: loading ? (
-      <OsPaletteSessionRowsSkeleton label={m.shell_commands_loading_sessions({}, { locale })} />
+      <OsPaletteSessionRowsSkeleton
+        className="px-2 py-3"
+        label={m.shell_commands_loading_sessions({}, { locale })}
+      />
     ) : (
       <OsPaletteViewNote placement="empty">
-        {emptySessionsMessage({ query, filterId, allWorkspaces, archived }, locale)}
+        {emptySessionsMessage(
+          { filterId, allWorkspaces: projection.dataScope?.kind === "all", archived },
+          locale
+        )}
       </OsPaletteViewNote>
     ),
     // The note says "Loading sessions…" only under rows already on screen (a page or a search
     // still coming); with none yet, the placeholder above is the whole story.
     note: paletteSessionsNote(
-      { ...catalog, paging: loading && visible.length > 0 },
-      visible.length,
+      { ...catalog, paging: loading && catalog.sessions.length > 0 },
+      catalog.sessions.length,
       locale
     ),
     backHint:
       filterId === "all"
         ? m.shell_commands_back({}, { locale })
         : m.shell_commands_clear_filter({}, { locale }),
-    resetKey: `${filterId}:${allWorkspaces ? "all-workspaces" : "workspace"}:${archived}`,
+    resetKey: `${filterId}:${scopeKey}:${archived}`,
     onEmptyQueryBackspace: () => {
       if (filterId === "all") return false;
       setFilterId("all");
@@ -117,17 +204,109 @@ export function useOsPaletteSessionsView({
   };
 }
 
+/** The results of a text: the titles that match, then the sessions where a message does. */
+function searchContent({
+  filterId,
+  locale,
+  openResult,
+  projection,
+  scopeKey,
+  search,
+  setFilterId,
+  waiting,
+}: SessionsViewState & { search: SessionSearchResults }): PaletteViewContent {
+  const titles = projectPaletteTitleResults(search, projection);
+  const messages = projectPaletteMessageResults(search, projection);
+  const counts = paletteSessionFilterCounts(
+    [...titles, ...messages].map(result => result.view),
+    locale
+  );
+  // A state that these results do not have cannot hide them.
+  const offered = paletteSessionFilterChoices(counts, "all");
+  const filter = offered.find(choice => choice.id === filterId) ?? paletteSessionFilter("all");
+  const inState = (result: PaletteSearchResult) => filter.matches(result.view, locale);
+  const busy = waiting || search.stale;
+  const rows = [
+    ...resultRows(titles.filter(inState), {
+      busy,
+      group: shell.shell_sessions({}, { locale }),
+      openResult,
+    }),
+    ...resultRows(messages.filter(inState), {
+      busy,
+      group: list.session_list_in_messages({}, { locale }),
+      openResult,
+    }),
+  ];
+  return {
+    rows,
+    header:
+      offered.length === 0 ? null : (
+        <OsPaletteSessionChips
+          counts={counts}
+          filterId={filter.id}
+          filters={offered}
+          onFilterChange={setFilterId}
+        />
+      ),
+    empty: (
+      <OsPaletteSessionSearchEmpty
+        failed={search.failed}
+        query={projection.query}
+        settled={search.settled}
+      />
+    ),
+    notice: (
+      <SessionSearchNote
+        className={paletteFrameNoteClass}
+        index={search.index}
+        olderComputers={search.olderComputers}
+      />
+    ),
+    note: null,
+    resultCount: search.settled && !waiting ? rows.length : null,
+    backHint: m.shell_commands_back({}, { locale }),
+    // The rows of a new answer start at the first one, as a new text does.
+    resetKey: `search:${filter.id}:${scopeKey}:${search.pending || search.stale}`,
+    onEmptyQueryBackspace: () => false,
+  };
+}
+
+function resultRows(
+  results: readonly PaletteSearchResult[],
+  {
+    busy,
+    group,
+    openResult,
+  }: {
+    busy: boolean;
+    group: string;
+    openResult: (result: PaletteSearchResult) => void;
+  }
+): PaletteViewRow[] {
+  return results.map(result => {
+    const kind = result.find ? "message" : "session";
+    return {
+      value: paletteSessionRowValue(result),
+      testId: `os-palette-${kind}-view-${result.sessionId}`,
+      group,
+      disabled: busy,
+      node: <SessionSearchResultRow result={result.view} size="view" />,
+      onSelect: () => {
+        if (!busy) openResult(result);
+      },
+    };
+  });
+}
+
 function emptySessionsMessage(
   input: {
-    query: string;
     filterId: PaletteSessionFilterId;
     allWorkspaces: boolean;
     archived: boolean;
   },
   locale: Locale = getLocale()
 ): string {
-  if (input.query.trim() !== "")
-    return m.shell_commands_no_sessions_match({ query: input.query.trim() }, { locale });
   if (input.filterId === "all" && input.archived)
     return m.shell_commands_no_archived_sessions_yet({}, { locale });
   if (input.filterId === "all" && input.allWorkspaces)
@@ -155,56 +334,6 @@ function paletteSessionCounts(facets: PaletteSessionCatalog["facets"]) {
         idle: facets.idle,
       }
     : undefined;
-}
-
-function projectPaletteSessionRows(
-  sessions: readonly SessionPayload[],
-  profile: ReturnType<typeof useProfileReadScope>,
-  locale: Locale,
-  {
-    allWorkspaces,
-    workspaceNames,
-    onDismiss,
-    jumpToSession,
-    busy,
-  }: {
-    busy: boolean;
-    /** Rows name their owner: a project, or User. */
-    allWorkspaces: boolean;
-    workspaceNames: ReadonlyMap<string, string>;
-    onDismiss: PaletteViewControllerInput["onDismiss"];
-    jumpToSession: ReturnType<typeof useAttentionJump>;
-  }
-): PaletteViewRow[] {
-  return sessions.map(session => ({
-    value: `session:${session.id}`,
-    testId: `os-palette-session-view-${session.id}`,
-    twoLine: true,
-    disabled: busy,
-    node: (
-      <OsPaletteSessionRow
-        owner={profile.aggregate ? profile.ownerOf(session) : undefined}
-        session={session}
-        workspaceLabel={
-          allWorkspaces
-            ? session.workspace_id
-              ? workspaceNames.get(session.workspace_id)
-              : destinationCopy(locale).user
-            : undefined
-        }
-      />
-    ),
-    onSelect: () => {
-      if (busy) return;
-      onDismiss();
-      jumpToSession({
-        sessionId: session.id,
-        agentName: session.agent_name,
-        // Absent or empty is a User session.
-        workspaceId: session.workspace_id ?? "",
-      });
-    },
-  }));
 }
 
 function paletteSessionPageRows(

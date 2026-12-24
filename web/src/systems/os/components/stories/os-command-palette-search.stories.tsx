@@ -1,56 +1,23 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 
-import { sessionFixtures } from "@/systems/session/mocks";
-import { worktreeListingFixture } from "@/systems/workspace/mocks";
-import { storyDefaultWorkspaceId } from "@/storybook/fintech-scenario";
+import { enableAllProjects } from "@/systems/workspace";
 
 import { OsCommandPalette } from "../os-command-palette";
 import {
   OPEN_ARGS,
-  PALETTE_SESSIONS,
-  paletteHandlers,
+  PaletteStory,
+  paletteSearchHandlers,
   paletteViewLoader,
   renderPalette,
   resetPaletteScope,
   setPaletteQuery,
-  type SessionFixture,
 } from "./_palette-fixture";
 
-const DAY_MS = 24 * 60 * 60_000;
-const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString();
-
-/** One title on the active list, one in Later and one archived, in two projects. */
-const SEARCH_SESSIONS: SessionFixture[] = [
-  {
-    ...PALETTE_SESSIONS[0]!,
-    id: "session:search-later",
-    name: "Raise the gateway timeout for live sockets",
-    badge: "idle",
-    updated_at: daysAgo(2),
-    later: {
-      parked_at: daysAgo(2),
-      reason: "Wait for the staging window",
-      return_at: daysAgo(-2),
-      pending_messages: 0,
-    },
-  },
-  {
-    ...PALETTE_SESSIONS[0]!,
-    id: "session:search-running",
-    name: "Gateway timeout in the live socket",
-    badge: "running",
-    updated_at: daysAgo(6),
-  },
-  {
-    ...sessionFixtures.find(session => session.workspace_id !== storyDefaultWorkspaceId)!,
-    id: "session:search-archived",
-    name: "Runbook: gateway timeouts and retries",
-    badge: "stopped",
-    updated_at: daysAgo(9),
-    archived_at: daysAgo(8),
-  },
-];
+async function allProjects() {
+  enableAllProjects();
+  return {};
+}
 
 const meta: Meta<typeof OsCommandPalette> = {
   title: "systems/os/components/OsCommandPaletteSearch",
@@ -62,39 +29,100 @@ const meta: Meta<typeof OsCommandPalette> = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A title search in one project: Later says so, and the last row sends the text to every project. */
-export const TitleSearchOneProject: Story = {
+/** Types a text in the root and waits for what the state shows. */
+function searching(text: string, shown: string): NonNullable<Story["play"]> {
+  return async ({ canvasElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body);
+    await setPaletteQuery(canvas, text);
+    await canvas.findByTestId(shown);
+  };
+}
+
+/** Two words: the titles that have them, then the sessions where somebody said them. */
+export const Results: Story = {
   args: OPEN_ARGS,
-  parameters: paletteHandlers(SEARCH_SESSIONS, worktreeListingFixture),
-  loaders: [paletteViewLoader([])],
+  parameters: paletteSearchHandlers(),
+  loaders: [allProjects, paletteViewLoader([])],
   tags: ["play-fn"],
   render: renderPalette,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement.ownerDocument.body);
-    await setPaletteQuery(canvas, "gateway timeout");
-    await canvas.findByTestId("os-palette-session-session:search-later");
-    await canvas.findByTestId("os-palette-search-all-projects");
-  },
+  play: searching("gateway timeout", "os-palette-show-all-results"),
+};
+
+/** No title has the words, and a message answers. */
+export const MessageOnly: Story = {
+  ...Results,
+  play: searching("friday staging", "os-palette-section-messages"),
+};
+
+/** Words without accents find the text with them. */
+export const Accents: Story = {
+  ...Results,
+  play: searching("sessao arquivada", "os-palette-section-messages"),
+};
+
+/** One project is in scope, and the last row sends the text to every project. */
+export const OneProject: Story = {
+  ...Results,
+  loaders: [paletteViewLoader([])],
+  play: searching("gateway timeout", "os-palette-search-all-projects"),
 };
 
 /** The same text after "Search all projects": each result names its project. */
-export const TitleSearchAllProjects: Story = {
-  ...TitleSearchOneProject,
+export const OneProjectWidened: Story = {
+  ...OneProject,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement.ownerDocument.body);
     await setPaletteQuery(canvas, "gateway timeout");
     await userEvent.click(await canvas.findByTestId("os-palette-search-all-projects"));
-    await canvas.findByTestId("os-palette-session-session:search-archived");
+    await canvas.findByTestId("os-palette-session-search-raise");
+  },
+};
+
+/** The first answer is on its way: two rows wait in "In messages". */
+export const Loading: Story = {
+  ...Results,
+  parameters: paletteSearchHandlers({ loading: true }),
+  play: searching("gateway timeout", "os-palette-section-messages"),
+};
+
+/** The index is not complete, and the note says how far it is. */
+export const IndexBuilding: Story = {
+  ...Results,
+  parameters: paletteSearchHandlers({
+    index: { state: "building", indexed_sessions: 1_240, total_sessions: 5_200 },
+  }),
+};
+
+/** Some sessions could not go to the index. */
+export const IndexDegraded: Story = {
+  ...Results,
+  parameters: paletteSearchHandlers({
+    index: { state: "degraded", indexed_sessions: 5_188, total_sessions: 5_200 },
+  }),
+};
+
+/** Message search is off, and the titles still answer. */
+export const IndexUnavailable: Story = {
+  ...Results,
+  parameters: paletteSearchHandlers({
+    index: { state: "unavailable", indexed_sessions: 0, total_sessions: 5_200 },
+  }),
+};
+
+/** A linked computer is too old to search messages. */
+export const OlderComputer: Story = {
+  ...Results,
+  parameters: paletteSearchHandlers({ olderComputers: true }),
+  render: args => <PaletteStory args={args} linkedComputers />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body);
+    await setPaletteQuery(canvas, "gateway timeout");
+    await canvas.findByText(/devbox shows title matches only/);
   },
 };
 
 /** No session has the words in this project, and the wider search is one key away. */
-export const TitleSearchNoMatch: Story = {
-  ...TitleSearchOneProject,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement.ownerDocument.body);
-    await setPaletteQuery(canvas, "kubernetes");
-    await canvas.findByText("No sessions match “kubernetes”");
-    await canvas.findByTestId("os-palette-search-all-projects");
-  },
+export const NoMatch: Story = {
+  ...OneProject,
+  play: searching("kubernetes", "os-palette-empty"),
 };

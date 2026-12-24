@@ -341,5 +341,20 @@
     "session_list_copy_ids_failed": "Couldn't copy the IDs",
     "session_list_no_sessions_match": "No sessions match “{query}”",
     "session_list_no_archived_sessions_match": "No archived sessions match “{query}”",
-    "session_list_no_later_sessions_match": "No sessions in Later match “{query}”"
+    "session_list_no_later_sessions_match": "No sessions in Later match “{query}”",
+    "session_list_in_messages": "In messages",
+    "session_list_searching_messages": "Searching messages",
+    "session_list_search_author_you": "You",
+    "session_list_search_author_from": "From {title}",
+    "session_list_search_author_other_session": "From another session",
+    "session_list_search_author_automation": "Automation",
+    "session_list_search_author_in_child": "{author} in {title}",
+    "session_list_search_one_match": "1 match",
+    "session_list_search_matches": "{count} matches",
+    "session_list_search_preparing": "Preparing message search",
+    "session_list_search_incomplete": "Message search is missing some sessions",
+    "session_list_search_progress": "{indexed} of {total}",
+    "session_list_search_progress_sessions": "sessions",
+    "session_list_search_unavailable": "Message search isn't available right now. These are title matches.",
+    "session_list_search_older_computer": "{computer} shows title matches only. Update it to search messages."
 }

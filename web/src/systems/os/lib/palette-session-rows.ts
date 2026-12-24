@@ -1,27 +1,28 @@
 import type { SessionAgentLabelOf } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
 
 import type { ProfileOwner } from "@/systems/profiles";
-import { getSessionDisplayTitle, linkNumber, type SessionPayload } from "@/systems/session";
+import {
+  getSessionDisplayTitle,
+  linkNumber,
+  sessionSearchDestination,
+  sessionSearchListView,
+  sessionSearchMessageView,
+  sessionSearchTitleView,
+  type SessionPayload,
+  type SessionSearchComputer,
+  type SessionSearchResults,
+  type SessionSearchResultView,
+  type SessionSearchRowContext,
+} from "@/systems/session";
 import { destinationCopy, type DataScope } from "@/systems/workspace";
 
 import type { OsPaletteSessionResult } from "../hooks/use-os-palette-entities";
 
-/** The shelf a session is on. The active list has no word for itself. */
-export type PaletteSessionShelf = "archived" | "later";
-
-/** What a result says about its session besides its title: its state, its shelf and its age. */
-export function paletteSessionFacts(session: SessionPayload) {
-  const shelf: PaletteSessionShelf | undefined = session.archived_at
-    ? "archived"
-    : session.later
-      ? "later"
-      : undefined;
-  return {
-    badge: session.badge,
-    updatedAt: session.updated_at,
-    ...(shelf === undefined ? {} : { shelf }),
-  };
+/** A session as the palette opens it, with the content of its result row. */
+export interface PaletteSearchResult extends OsPaletteSessionResult {
+  readonly view: SessionSearchResultView;
 }
 
 /** `#944` when the query is that number and the session's lead carries it; never a guess. */
@@ -42,18 +43,32 @@ export interface ProjectPaletteSessionsOptions {
   readonly workspaces: ReadonlyArray<{ id: string; name: string }>;
 }
 
-export function projectPaletteSessions(
-  sessions: readonly SessionPayload[],
-  { agentLabelOf, dataScope, locale, ownerOf, query, workspaces }: ProjectPaletteSessionsOptions
-): OsPaletteSessionResult[] {
+function sessionPathname(agentName: string, sessionId: string): string {
+  return `/agents/${encodeURIComponent(agentName)}/sessions/${encodeURIComponent(sessionId)}`;
+}
+
+/** The project of a row of this computer. Absent while every row has the same one. */
+function projectLabels({
+  dataScope,
+  locale,
+  workspaces,
+}: Pick<ProjectPaletteSessionsOptions, "dataScope" | "locale" | "workspaces">) {
   const names = new Map(workspaces.map(workspace => [workspace.id, workspace.name]));
-  const projectLabel = (workspaceId: string) => {
+  return (workspaceId: string) => {
     if (dataScope?.kind !== "all") return undefined;
     // Absent or empty is a User session.
     return workspaceId === ""
       ? destinationCopy(locale).user
       : (names.get(workspaceId) ?? workspaceId);
   };
+}
+
+export function projectPaletteSessions(
+  sessions: readonly SessionPayload[],
+  options: ProjectPaletteSessionsOptions
+): OsPaletteSessionResult[] {
+  const { agentLabelOf, locale, ownerOf, query } = options;
+  const projectLabel = projectLabels(options);
   const rows: OsPaletteSessionResult[] = [];
   for (const session of sessions) {
     const agentName = session.agent_name?.trim() ?? "";
@@ -67,12 +82,122 @@ export function projectPaletteSessions(
       workspaceLabel: projectLabel(workspaceId),
       owner: ownerOf?.(session),
       pullRequestLabel: namedPullRequest(session, query),
-      ...paletteSessionFacts(session),
-      route: {
-        pathname: `/agents/${encodeURIComponent(agentName)}/sessions/${encodeURIComponent(session.id)}`,
-        search: {},
-      },
+      route: { pathname: sessionPathname(agentName, session.id), search: {} },
     });
   }
   return rows;
+}
+
+interface SearchRow {
+  readonly session: SessionPayload;
+  readonly computer?: SessionSearchComputer;
+}
+
+/** What each result needs to open its session, and what the search does not know about its row. */
+function searchRowReader(options: ProjectPaletteSessionsOptions) {
+  const { agentLabelOf, locale, ownerOf, query } = options;
+  const projectLabel = projectLabels(options);
+  return ({ session, computer }: SearchRow) => {
+    const agentName = session.agent_name?.trim() || (computer ? "general" : "");
+    const workspaceId = session.workspace_id ?? "";
+    const place = computer
+      ? computer.offline
+        ? m.shell_commands_offline({ computerName: computer.name }, { locale })
+        : computer.name
+      : projectLabel(workspaceId);
+    // The owners and the agent names that this page knows are the ones of this computer.
+    const owner = computer ? undefined : ownerOf?.(session);
+    const labelOf = computer ? undefined : agentLabelOf;
+    const pullRequestLabel = namedPullRequest(session, query);
+    const context: SessionSearchRowContext = {
+      agentLabelOf: labelOf,
+      locale,
+      owner,
+      place,
+      pullRequestLabel,
+    };
+    const target: OsPaletteSessionResult = {
+      sessionId: session.id,
+      title: getSessionDisplayTitle(session, labelOf, locale),
+      agentName,
+      workspaceId,
+      workspaceLabel: place,
+      owner,
+      pullRequestLabel,
+      ...(computer
+        ? {
+            computerId: computer.id,
+            computerName: computer.name,
+            computerOffline: computer.offline,
+          }
+        : {}),
+      route: {
+        pathname: sessionPathname(agentName, session.id),
+        search: computer ? { computer: computer.id } : {},
+      },
+    };
+    return { context, target };
+  };
+}
+
+/** One row for each session. The first one is the best, or the one of this computer. */
+function eachSession<T extends SearchRow>(rows: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return rows.filter(row => {
+    if (seen.has(row.session.id)) return false;
+    seen.add(row.session.id);
+    // Without an agent there is no route to open.
+    return row.computer !== undefined || Boolean(row.session.agent_name?.trim());
+  });
+}
+
+/** Sessions that the text names, in the order of the search. */
+export function projectPaletteTitleResults(
+  results: Pick<SessionSearchResults, "sessions">,
+  options: ProjectPaletteSessionsOptions
+): PaletteSearchResult[] {
+  const read = searchRowReader(options);
+  return eachSession(results.sessions).map(row => {
+    const { context, target } = read(row);
+    return { ...target, view: sessionSearchTitleView(row, context) };
+  });
+}
+
+/** Sessions where the text is in a message. Each one opens at that message. */
+export function projectPaletteMessageResults(
+  results: Pick<SessionSearchResults, "messages" | "query">,
+  options: ProjectPaletteSessionsOptions
+): PaletteSearchResult[] {
+  const read = searchRowReader(options);
+  return eachSession(results.messages).map(row => {
+    const { context, target } = read(row);
+    const { sessionId, agentName, find } = sessionSearchDestination(
+      row,
+      options.query,
+      results.query
+    );
+    return {
+      ...target,
+      sessionId,
+      agentName: agentName || target.agentName,
+      find,
+      route: {
+        ...target.route,
+        pathname: sessionPathname(agentName || target.agentName, sessionId),
+      },
+      view: sessionSearchMessageView(row, context),
+    };
+  });
+}
+
+/** Sessions that a list shows without a text. */
+export function projectPaletteListResults(
+  sessions: readonly SessionPayload[],
+  options: ProjectPaletteSessionsOptions
+): PaletteSearchResult[] {
+  const read = searchRowReader(options);
+  return sessions.map(session => {
+    const { context, target } = read({ session });
+    return { ...target, view: sessionSearchListView(session, context) };
+  });
 }

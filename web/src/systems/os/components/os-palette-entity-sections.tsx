@@ -16,21 +16,21 @@ import { ProfileOwnerTag } from "@/systems/profiles/components/profile-owner-tag
 import { ownerFromRow } from "@/systems/profiles/lib/profile-scope";
 
 import type { OsPaletteEntities, OsPaletteWorktreeResult } from "../hooks/use-os-palette-entities";
-import {
-  paletteGroupClass,
-  paletteGroupFollowClass,
-  paletteRowClass,
-} from "../lib/palette-view-inset";
+import { paletteRootGroupClass, paletteRowClass } from "../lib/palette-view-inset";
 import { OsPaletteEntityOverflow } from "./os-palette-entity-overflow";
-import { OsPaletteSessionsGroup } from "./os-palette-sessions-group";
-
-const GROUP_CLASS = `${paletteGroupClass} ${paletteGroupFollowClass}`;
+import {
+  OsPaletteMessagesGroup,
+  OsPaletteSessionsGroup,
+  OsPaletteShowAllResultsRow,
+} from "./os-palette-sessions-group";
 
 export interface OsPaletteEntitySectionsProps {
   entities: OsPaletteEntities;
   /** Destination mode offers sessions as tab targets and hides the rest. */
   destination: boolean;
   onOpenSession: (session: OsPaletteEntities["sessions"][number]) => void;
+  /** Opens the Sessions view with every result of the search. */
+  onShowAllResults?: () => void;
   onGoToTab: (windowId: string) => void;
   onSelectWorktree: (entry: OsPaletteWorktreeResult) => void;
   onLinkSession?: (sessionId: string) => void;
@@ -68,6 +68,7 @@ function ThisSessionCommands({
   | "onRewindSession"
 >) {
   const locale = useLocale();
+  const groupClass = paletteRootGroupClass(entities.sessionSearch !== undefined);
   const candidates: (Omit<ThisSessionCommand, "sessionId" | "run"> & {
     sessionId: string | null | undefined;
     run: ((sessionId: string) => void) | undefined;
@@ -114,7 +115,7 @@ function ThisSessionCommands({
   if (commands.length === 0) return null;
   return (
     <CommandGroup
-      className={GROUP_CLASS}
+      className={groupClass}
       data-testid="os-palette-section-session-link"
       heading={m.shell_this_session({}, { locale })}
     >
@@ -148,6 +149,7 @@ export function OsPaletteEntitySections({
   entities,
   destination,
   onOpenSession,
+  onShowAllResults,
   onGoToTab,
   onSelectWorktree,
   onLinkSession,
@@ -157,6 +159,8 @@ export function OsPaletteEntitySections({
   onRewindSession,
 }: OsPaletteEntitySectionsProps) {
   const locale = useLocale();
+  const search = entities.sessionSearch;
+  const groupClass = paletteRootGroupClass(search !== undefined);
   return (
     <>
       <ThisSessionCommands
@@ -169,14 +173,26 @@ export function OsPaletteEntitySections({
       />
       <OsPaletteSessionsGroup
         onOpenSession={onOpenSession}
-        searching={entities.sessionSearch !== undefined}
+        searching={search !== undefined}
         sessions={entities.sessions}
-        total={entities.sessionTotal}
+        total={destination ? entities.sessionTotal : undefined}
       />
+      {destination ? null : (
+        <OsPaletteMessagesGroup
+          messages={entities.messages}
+          onOpenSession={onOpenSession}
+          pending={search?.pending === true}
+        />
+      )}
+      {destination || search === undefined || search.total === 0 || !onShowAllResults ? null : (
+        <div className="mt-3">
+          <OsPaletteShowAllResultsRow onSelect={onShowAllResults} search={search} />
+        </div>
+      )}
 
       {destination || entities.tabs.length === 0 ? null : (
         <CommandGroup
-          className={GROUP_CLASS}
+          className={groupClass}
           data-testid="os-palette-section-tabs"
           heading={m.shell_go_to_tab({}, { locale })}
         >
@@ -209,7 +225,7 @@ export function OsPaletteEntitySections({
 
       {destination || entities.worktrees.length === 0 ? null : (
         <CommandGroup
-          className={GROUP_CLASS}
+          className={groupClass}
           data-testid="os-palette-section-worktrees"
           heading={m.shell_worktrees({}, { locale })}
         >

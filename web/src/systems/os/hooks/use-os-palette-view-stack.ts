@@ -5,6 +5,7 @@ import {
   paletteBreadcrumb,
   type PaletteBreadcrumb,
   type PaletteViewFrame,
+  type PaletteViewSearch,
 } from "../lib/palette-view-stack";
 import { paletteViewDefinition, type PaletteViewId } from "../lib/palette-view-registry";
 import { useWindowPaletteViewStack } from "./use-window-manager-store";
@@ -46,6 +47,11 @@ export function useOsPaletteViewStack(): OsPaletteViewStackModel {
 /** Opens the palette straight into a view — the ⌘E path (US-030). */
 export function openPaletteView(viewId: PaletteViewId): void {
   windowManagerStore.trigger.paletteViewStackSet({ stack: [{ viewId }] });
+}
+
+/** Opens the Sessions view with the search of the palette root. */
+export function showPaletteResultsInSessions(search: PaletteViewSearch): void {
+  windowManagerStore.trigger.paletteViewPushed({ viewId: "sessions", search });
 }
 
 export function resetPaletteViewStack(): void {

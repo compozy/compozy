@@ -1,4 +1,5 @@
 import { type Locale } from "@compozy/i18n";
+import * as shell from "@compozy/i18n/messages/shell";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { paletteSectionLabel } from "./palette-section-label";
 /**
@@ -41,6 +42,8 @@ export interface PaletteViewDefinition {
   readonly description: string;
   /** Query adapter title for built-in list views; sessions owns a dedicated controller. */
   readonly domainTitle?: string;
+  /** The view has a large frame of one size, with its field in the head. */
+  readonly wide?: boolean;
 }
 
 const PALETTE_VIEWS: Readonly<Record<string, (locale: Locale) => PaletteViewDefinition>> = {
@@ -48,9 +51,10 @@ const PALETTE_VIEWS: Readonly<Record<string, (locale: Locale) => PaletteViewDefi
     id: "sessions",
     title: m.shell_commands_sessions({}, { locale }),
     icon: OS_APP_DESCRIPTORS.session.icon,
-    placeholder: m.shell_commands_search_sessions({}, { locale }),
-    enterHint: m.shell_commands_open_session({}, { locale }),
+    placeholder: shell.shell_search_titles_and_messages({}, { locale }),
+    enterHint: shell.shell_open({}, { locale }),
     description: m.shell_commands_filter_sessions_by_state_and_open_one({}, { locale }),
+    wide: true,
   }),
   worktrees: locale => domainView("worktrees", "Worktrees", GitBranch, locale),
   loops: locale => domainView("loops", "Loops", OS_APP_DESCRIPTORS.loops.icon, locale),
@@ -108,6 +112,8 @@ export interface PaletteViewRow {
   readonly disabled?: boolean;
   /** True when the row body has a title plus a sub-line. */
   readonly twoLine?: boolean;
+  /** The heading over this row and its neighbours with the same one. A wide view draws it. */
+  readonly group?: string;
   onSelect(): void;
 }
 
@@ -123,6 +129,12 @@ export interface PaletteViewContent {
   readonly header: ReactNode | null;
   /** Shown in place of the results when `rows` is empty — names why. */
   readonly empty: ReactNode;
+  /**
+   * The line above the footer, outside the scroll area of a wide view: what its answer lacks.
+   */
+  readonly notice?: ReactNode;
+  /** The number of results after a search settles, for a screen reader. */
+  readonly resultCount?: number | null;
   /**
    * Trailing truth about the list itself — what the view matched but did not
    * render, or which sources failed. Never a control, never selectable.
@@ -146,6 +158,8 @@ export interface PaletteViewContent {
 
 export interface PaletteViewControllerInput {
   readonly query: string;
+  /** The text of the field goes to every project, as in the search that opened the view. */
+  readonly searchAllProjects?: boolean;
   /** Closes the whole palette — call it when a row activates. */
   onDismiss(): void;
 }

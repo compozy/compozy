@@ -1,6 +1,5 @@
 import { createStore } from "@xstate/store";
 
-import type { PaletteViewId } from "../lib/palette-view-registry";
 import {
   PALETTE_VIEW_STACK_ROOT,
   popPaletteViewFrame,
@@ -208,10 +207,10 @@ export function createWindowManagerStore() {
       }),
       paletteIntentCleared: state =>
         state.paletteIntent === null ? undefined : { ...state, paletteIntent: null },
-      paletteViewPushed: (state, event: { viewId: PaletteViewId }) => ({
+      paletteViewPushed: (state, { viewId, search }: PaletteViewFrame) => ({
         ...state,
         paletteIntent: null,
-        paletteViewStack: pushPaletteViewFrame(state.paletteViewStack, event.viewId),
+        paletteViewStack: pushPaletteViewFrame(state.paletteViewStack, viewId, search),
       }),
       paletteViewPopped: state =>
         state.paletteViewStack.length === 0

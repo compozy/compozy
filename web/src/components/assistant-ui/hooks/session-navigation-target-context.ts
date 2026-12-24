@@ -1,8 +1,8 @@
 import { createContext, use } from "react";
 
 /**
- * What the navigation host asks the rendered rows to show (S8): the committed
- * find query for the in-transcript marks, which row holds the active match,
+ * What the navigation host asks the rendered rows to show (S8): the texts
+ * of Find for the in-transcript marks, which row holds the active match,
  * how many matches sit behind each settled fold, and — after a jump — the
  * exact part the reader is being taken to, so every disclosure on the way
  * (fold, work group, tool body, reasoning body) opens for it. Absent outside a
@@ -25,8 +25,8 @@ export interface SessionNavigationReveal {
 }
 
 export interface SessionNavigationTarget {
-  /** The committed find query; empty when find is closed. */
-  query: string;
+  /** The texts that Find marks in the rows; empty when find is closed. */
+  needles: readonly string[];
   activeMessageId: string | null;
   /** Matches the daemon found behind a turn's fold, by `turn_id`. */
   foldMatchCounts: ReadonlyMap<string, number>;

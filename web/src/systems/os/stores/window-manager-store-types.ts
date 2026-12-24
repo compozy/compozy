@@ -1,5 +1,4 @@
 import type { OsWindowRoute } from "../lib/os-types";
-import type { PaletteViewId } from "../lib/palette-view-registry";
 import type { PaletteViewFrame } from "../lib/palette-view-stack";
 import type { SeamPreview } from "../lib/seam-preview";
 import type {
@@ -142,7 +141,7 @@ export type WindowManagerStoreEvents = {
   routeIntentCleared: { windowId: string; intentId: string };
   paletteIntentRequested: { intent: WindowPaletteIntent };
   paletteIntentCleared: {};
-  paletteViewPushed: { viewId: PaletteViewId };
+  paletteViewPushed: PaletteViewFrame;
   paletteViewPopped: {};
   paletteViewStackSet: { stack: readonly PaletteViewFrame[] };
   seamPreviewSet: { preview: SeamPreview };
