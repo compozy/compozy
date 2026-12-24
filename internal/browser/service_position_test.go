@@ -12,11 +12,12 @@ import (
 func testLateOpeningScroll(t *testing.T) {
 	t.Helper()
 	for _, tc := range []struct {
-		name    string
-		replace bool
+		name              string
+		operator, replace bool
 	}{
-		{"Should restore the saved scroll once after the opening deadline", false},
-		{"Should discard the saved scroll when a reload replaces the slow document", true},
+		{name: "Should keep the agent wait and restore scroll once after the opening deadline"},
+		{name: "Should discard the saved scroll when a reload replaces the slow document", replace: true},
+		{name: "Should publish an operator wake at the main request and restore scroll after load", operator: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -26,10 +27,14 @@ func testLateOpeningScroll(t *testing.T) {
 				const address = "https://example.org/page"
 				position := &PagePosition{Entries: []HistoryEntry{{URL: address}}, ScrollX: 17, ScrollY: 430}
 				var scrolls []string
+				var tab *liveTab
 				page := mockPage{
 					call: func(work context.Context, _ string, _ uint64, method string, params, out any) error {
 						switch method {
 						case "Page.navigate":
+							first := pageEvent{ResourceType: resourceDocument, FrameID: "main"}
+							first.Request.URL = address
+							requireOK(t, tab.continueRequest(ctx, &tab.manager.cfg, "", first))
 							<-work.Done()
 							return work.Err()
 						case getHistory:
@@ -47,14 +52,21 @@ func testLateOpeningScroll(t *testing.T) {
 				}
 				m := NewService(&ServiceConfig{})
 				req := OpenRequest{URL: address, position: position, Runtime: RuntimeHeadless}
-				tab := m.newLiveTab(Actor{}, "slow", req)
+				actor, delay := Actor{Kind: ActorAgent}, 30*time.Second
+				if tc.operator {
+					actor, delay = Actor{Kind: ActorHuman, IsOperator: true}, 0
+				}
+				tab = m.newLiveTab(actor, "slow", req)
+				tab.restore = &tabRestore{}
+				tab.media.mainFrameID = "main"
 				tab.driver = page
 				tab.nav.refresh = make(chan struct{}, 1)
 				go tab.watchMetadata(ctx)
 				start := time.Now()
 				requireOK(t, tab.openDocument(ctx, req))
-				if time.Since(start) != 30*time.Second || !tab.snapshot().Loading {
-					t.Fatal("The wake did not retain the pending page.")
+				view := tab.snapshot()
+				if time.Since(start) != delay || !view.Loading || view.URL != address || view.NavigationID == 0 {
+					t.Fatalf("Wake after %v = %+v", time.Since(start), view)
 				}
 				var commit pageEvent
 				commit.Frame.ID, commit.Frame.URL, commit.Frame.LoaderID = "main", address, "first"

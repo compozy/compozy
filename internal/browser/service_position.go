@@ -272,6 +272,13 @@ func (t *liveTab) openDocument(ctx context.Context, r OpenRequest) error {
 			return guest.RestorePage(ctx, r.position)
 		}
 	}
+	if t.restore != nil && t.owner.Kind == ActorHuman && t.owner.IsOperator {
+		r.Readiness = readinessNone
+	}
+	return t.openAddress(ctx, r)
+}
+
+func (t *liveTab) openAddress(ctx context.Context, r OpenRequest) error {
 	if r.URL != blankURL {
 		deadline, finish := context.WithTimeoutCause(ctx, defaultNavigationMS*time.Millisecond, cdp.ErrOpenPublished)
 		defer finish()
@@ -295,6 +302,10 @@ func (t *liveTab) openDocument(ctx context.Context, r OpenRequest) error {
 				return nil
 			}
 			return err
+		}
+		if r.Readiness == readinessNone {
+			t.deferOpeningScroll(r.position)
+			return nil
 		}
 	}
 	t.restoreScroll(ctx, r.position, false)
