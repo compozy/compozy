@@ -282,6 +282,15 @@ func (t *liveTab) navigateURL(ctx context.Context, epoch uint64, url string) err
 	return nil
 }
 
+func readinessError(err error, committed bool) error {
+	if e, ok := errors.AsType[*Error](err); ok && committed && e.Code == ErrorCodeTimeout {
+		failure := *e
+		failure.EffectMayHaveCommitted = new(true)
+		return &failure
+	}
+	return err
+}
+
 func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRequest) (NavigateResult, error) {
 	t, err := m.lookup(ctx, a, id)
 	if err != nil {
@@ -317,10 +326,11 @@ func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRe
 		return out, err
 	}
 	t.mu.Lock()
-	aborted := n.aborted
+	aborted, committed := n.aborted, n.committed
 	t.mu.Unlock()
 	if out.LoadError == "" && !aborted && r.Readiness != readinessNone {
 		out, err = t.waitReady(ctx, r, n.revision)
+		err = readinessError(err, committed)
 		if err == nil && r.Readiness != "domcontentloaded" {
 			t.finishNavigation(n.revision, true)
 		}

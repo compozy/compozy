@@ -229,7 +229,82 @@ func (journalTransport) Execute(_ context.Context, _ browser.Actor, op, id strin
 	}, nil
 }
 
+type pendingDocumentPage struct {
+	delayedBrowserPage
+	events chan browser.CDPEvent
+}
+
+func (p *pendingDocumentPage) SubscribeEvents(context.Context) (<-chan browser.CDPEvent, error) {
+	return p.events, nil
+}
+
+func (p *pendingDocumentPage) Call(
+	ctx context.Context,
+	sid string,
+	epoch uint64,
+	method string,
+	params, out any,
+) error {
+	switch method {
+	case "Page.navigate":
+		for _, event := range []browser.CDPEvent{
+			{
+				Method: "Network.requestWillBeSent",
+				Params: []byte(`{"requestId":"preload","type":"Image","request":{"url":"https://slow.test/icon"}}`),
+			},
+			{
+				Method: "Page.frameNavigated",
+				Params: []byte(`{"frame":{"id":"root","url":"https://slow.test/","loaderId":"main"}}`),
+			},
+		} {
+			select {
+			case p.events <- event:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return json.Unmarshal([]byte(`{"loaderId":"main"}`), out)
+	case "Runtime.evaluate":
+		if out != nil {
+			if args, ok := params.(map[string]any); ok && args["expression"] == "document.readyState" {
+				return json.Unmarshal([]byte(`{"result":{"value":"complete"}}`), out)
+			}
+			return json.Unmarshal([]byte(`{"result":{"value":{"url":"https://slow.test/"}}}`), out)
+		}
+	}
+	return p.delayedBrowserPage.Call(ctx, sid, epoch, method, params, out)
+}
+
 func TestBrowserLocalTransports(t *testing.T) {
+	for _, local := range []bool{false, true} {
+		t.Run(
+			fmt.Sprintf("Should report a committed navigation on readiness timeout over UDS=%t", local),
+			func(t *testing.T) {
+				t.Parallel()
+				page := &pendingDocumentPage{events: make(chan browser.CDPEvent)}
+				m := browser.NewService(&browser.ServiceConfig{
+					OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return page, nil },
+				})
+				defer func() { browserCheck(t, m.Shutdown(t.Context())) }()
+				send := browserTabRequests(t, browserHTTP(t, m), browserSocket(t, m), "/api/workspaces/")
+				var tab browser.TabSnapshot
+				send(local, "POST", "ws/browsers", `{"ephemeral":true,"runtime":"headless"}`, 200, &tab)
+				path := "ws/browsers/" + tab.TabID
+				const request = `{"url":"https://slow.test/","readiness":"network_idle","timeout_ms":1000}`
+				var failure browser.Error
+				send(local, "POST", path+"/navigate", request, http.StatusGatewayTimeout, &failure)
+				if failure.Code != browser.ErrorCodeTimeout || failure.EffectMayHaveCommitted == nil ||
+					!*failure.EffectMayHaveCommitted {
+					t.Fatalf("Readiness timeout = %+v", failure)
+				}
+				var current browser.TabSnapshot
+				send(local, "GET", path, "", 200, &current)
+				if current.URL != "https://slow.test/" || current.LoadError != nil || !current.Loading {
+					t.Fatalf("Committed page = %+v", current)
+				}
+			},
+		)
+	}
 	t.Run("Should serve only the requested thumbnail size over the local socket", func(t *testing.T) {
 		t.Parallel()
 		client := browserSocket(t, journalTransport{})

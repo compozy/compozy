@@ -4504,9 +4504,9 @@ func TestNavigationQueue(t *testing.T) {
 			}
 		})
 	}
-	for _, replace := range []bool{false, true} {
+	for _, outcome := range []string{"load", "replacement", "timeout"} {
 		t.Run(
-			fmt.Sprintf("Should release the queue at commit before readiness with replacement %t", replace),
+			"Should release the queue at commit before "+outcome,
 			func(t *testing.T) {
 				t.Parallel()
 				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -4534,6 +4534,9 @@ func TestNavigationQueue(t *testing.T) {
 									close(waiting)
 									select {
 									case <-loaded:
+										if outcome == "timeout" {
+											return context.DeadlineExceeded
+										}
 									case <-ctx.Done():
 										return ctx.Err()
 									}
@@ -4570,13 +4573,30 @@ func TestNavigationQueue(t *testing.T) {
 					t.Fatalf("Premature readiness: %v", err)
 				default:
 				}
-				if replace {
+				if outcome == "replacement" {
 					_, err = m.Navigate(ctx, a, tab.id, NavigateRequest{URL: "https://second.test"})
 					requireOK(t, err)
 				} else {
 					close(loaded)
 				}
-				requireOK(t, <-done)
+				err = <-done
+				if outcome != "timeout" {
+					requireOK(t, err)
+					return
+				}
+				requireCode(t, err, ErrorCodeTimeout)
+				failure, ok := errors.AsType[*Error](err)
+				if !ok || failure.EffectMayHaveCommitted == nil || !*failure.EffectMayHaveCommitted {
+					t.Fatalf("Missing committed effect: %v", err)
+				}
+				if state := tab.snapshot(); !state.Loading || state.LoadError != nil ||
+					state.URL != "https://first.test" {
+					t.Fatalf("Page after the readiness deadline = %+v", state)
+				}
+				requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameStopped}, pageEvent{FrameID: "main"}))
+				if tab.snapshot().Loading {
+					t.Fatal("The page did not finish after the timeout.")
+				}
 			},
 		)
 	}
