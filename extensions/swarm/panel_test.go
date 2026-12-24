@@ -1073,7 +1073,7 @@ func testPanelPartRetry(t *testing.T) {
 			seq++
 			updates := &panelTestUpdates{}
 			err := p.panelPartEvent(t.Context(), sdk.PanelPartRequest{
-				ViewEvent: contracts.ViewEvent{ViewSession: "view", Seq: seq}, Ref: tc.ref, Updates: updates,
+				ViewSession: "view", Seq: seq, Ref: tc.ref, Updates: updates,
 			})
 			part := view.tree.Part
 			if err != nil || frames(updates) != 1 || part == nil || part.Ref != tc.ref ||

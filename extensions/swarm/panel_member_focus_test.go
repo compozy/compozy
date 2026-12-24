@@ -100,7 +100,7 @@ func testPanelMemberHistory(t *testing.T) {
 		panelPartRef(partKindText, previous.SwarmID, partSourceBrief, "api"),
 	} {
 		err := p.panelPartEvent(t.Context(), sdk.PanelPartRequest{
-			ViewEvent: contracts.ViewEvent{ViewSession: "view", Seq: 3}, Ref: ref, Updates: updates,
+			ViewSession: "view", Seq: 3, Ref: ref, Updates: updates,
 		})
 		if err != nil || view.tree.Detail != nil || view.tree.Part != nil {
 			t.Fatalf("a late request for %q changed the view: %+v, %+v, %v", ref, view.tree.Detail, view.tree.Part, err)
