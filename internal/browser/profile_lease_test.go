@@ -1889,6 +1889,12 @@ func TestImportedLogins(t *testing.T) {
 		if l.jar(profileDefault, jarDesktop).cookie(alphaSite, "zone").Value != chromeOne {
 			t.Error("A sync of the same Chrome profile deleted a cookie.")
 		}
+		// The second Chrome profile has no login for this site yet, so its import keeps the old record.
+		l.apply(LoginChange{
+			Targets: []string{profileDefault}, Kind: LoginChangeImportAll, SourceProfile: second,
+			Set: []LoginSiteCookies{chromeLogin(betaSite, ownOne)},
+		})
+		l.requireRecord("second import", profileDefault, alphaSite, chromeTwo)
 		sync(second, ownTwo)
 		l.requireRecord("second source", profileDefault, alphaSite, ownTwo)
 		l.require("second source", profileDefault, jarDesktop, alphaSite, jarState{siteImported, ownTwo})
