@@ -21,6 +21,7 @@ import type {
 import { fetchSessionTrace, type SessionTracePage } from "../adapters/session-trace-api";
 import { TeamPanel } from "../components/team/team-panel";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
+import { PanelDraftsContext } from "../contexts/panel-drafts-context";
 import { TeamPartsContext } from "../contexts/team-parts-context";
 import { useTeamNav } from "../hooks/use-team-nav";
 import type { SessionTraceCall, SessionTraceTurn } from "../lib/session-trace";
@@ -34,6 +35,7 @@ import { MINUTE, TEAM_NOW } from "../mocks/team-run/members";
 import { DELIVERED_RUN } from "../mocks/team-run/results";
 import { STOPPED_RUN, WORKING_RUN } from "../mocks/team-run/runs";
 import { teamGroupOf, teamList } from "../mocks/team-run/tree";
+import { panelDraftsLogic } from "../stores/panel-drafts-store";
 import { teamPartsLogic } from "../stores/team-parts-store";
 import type { PanelBlock } from "../types";
 
@@ -131,21 +133,30 @@ function Panel({ run, onSelectTab, firstTab }: PanelProps) {
     openSession: () => undefined,
   });
   return (
-    <TeamPanel
-      closeMember={closeMember}
-      focus={focus}
-      member={member}
-      nav={nav}
-      now={TEAM_NOW}
-      run={run}
-      tab={tab}
-    />
+    <>
+      <button onClick={() => nav.openTab("members")} type="button">
+        Team tab
+      </button>
+      <button onClick={() => nav.openTab("messages")} type="button">
+        Conversation tab
+      </button>
+      <TeamPanel
+        closeMember={closeMember}
+        focus={focus}
+        member={member}
+        nav={nav}
+        now={TEAM_NOW}
+        run={run}
+        tab={tab}
+      />
+    </>
   );
 }
 
 function renderPanel(run: TeamRun, firstTab: TeamTabId, overrides: Partial<PanelBlockHost> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const parts = teamPartsLogic.createStore(undefined);
+  const drafts = panelDraftsLogic.createStore();
   const selectTab = vi.fn<SelectTab>();
   render(
     <QueryClientProvider client={client}>
@@ -154,7 +165,9 @@ function renderPanel(run: TeamRun, firstTab: TeamTabId, overrides: Partial<Panel
           value={fixtureHost({ workspaceId: primarySessionFixture.workspace_id, ...overrides })}
         >
           <TeamPartsContext value={parts}>
-            <Panel firstTab={firstTab} onSelectTab={selectTab} run={run} />
+            <PanelDraftsContext value={drafts}>
+              <Panel firstTab={firstTab} onSelectTab={selectTab} run={run} />
+            </PanelDraftsContext>
           </TeamPartsContext>
         </PanelBlockHostContext>
       </UIProvider>
@@ -413,6 +426,29 @@ describe("member view [UT-054]", () => {
     const field = within(screen.getByTestId("team-composer")).getByRole("textbox");
     expect(field).toHaveValue("@s1-stream ");
     expect(field).toHaveFocus();
+  });
+
+  it("Should show the general text again when the operator leaves a member without own text", async () => {
+    const { user } = renderPanel(writableRun(WORKING_RUN), "messages");
+    const field = () => within(screen.getByTestId("team-composer")).getByRole("textbox");
+    const writeToMember = async () => {
+      await user.click(screen.getByRole("button", { name: "Team tab" }));
+      const groups = within(screen.getByRole("list", { name: "Team by group" }));
+      await user.click(groups.getByRole("button", { name: "s1-stream" }));
+      await user.click(screen.getByRole("button", { name: "Message" }));
+    };
+    await user.type(field(), "Stop the migration");
+
+    await writeToMember();
+    expect(field()).toHaveValue("@s1-stream ");
+    await user.click(screen.getByRole("button", { name: "Conversation tab" }));
+    expect(field()).toHaveValue("Stop the migration");
+
+    // Own text keeps the member.
+    await writeToMember();
+    await user.type(field(), "Look");
+    await user.click(screen.getByRole("button", { name: "Conversation tab" }));
+    expect(field()).toHaveValue("@s1-stream Look");
   });
 
   it("Should tell once that an action of the member failed", async () => {
