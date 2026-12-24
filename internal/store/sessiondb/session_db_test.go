@@ -1637,6 +1637,22 @@ func TestSessionDBContentBlobs(t *testing.T) {
 		assertReplay(t, converted, events)
 	})
 
+	// assertIdle checks what an interrupted or finished conversion leaves for the next user.
+	assertIdle := func(t *testing.T, db *SessionDB) {
+		t.Helper()
+		names, err := filepath.Glob(filepath.Join(filepath.Dir(db.path), ".*"))
+		if err != nil || len(names) != 0 {
+			t.Fatalf("files left by the conversion = %v, %v", names, err)
+		}
+		contents, err := os.ReadFile(db.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Byte 18 of an SQLite file is its write version: 2 is WAL and 1 is a rollback journal.
+		if contents[18] != 2 {
+			t.Fatalf("write version = %d, want WAL", contents[18])
+		}
+	}
 	atTable := func(table int) func(*ContentConversion, func()) {
 		return func(conversion *ContentConversion, use func()) {
 			conversion.Began = func() {
@@ -1710,11 +1726,9 @@ func TestSessionDBContentBlobs(t *testing.T) {
 			if err := use.reader.Close(ctx); err != nil {
 				t.Fatalf("Close(reader) error = %v", err)
 			}
+			assertIdle(t, db)
 			convert(t, db)
-			names, err := filepath.Glob(filepath.Join(filepath.Dir(db.path), ".*"))
-			if err != nil || len(names) != 0 {
-				t.Fatalf("files left by the conversion = %v, %v", names, err)
-			}
+			assertIdle(t, db)
 			converted := reopen(t, db)
 			if inline := count(t, converted, longInline); inline != 0 {
 				t.Fatalf("rows with inline output = %d, want 0", inline)
@@ -1723,6 +1737,32 @@ func TestSessionDBContentBlobs(t *testing.T) {
 			assertReplay(t, converted, events)
 		})
 	}
+
+	t.Run("Should stop with its context before it replaces the file", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(testutil.Context(t))
+		defer cancel()
+		db := openTestSessionDB(t, "sess-convert-stop")
+		events := oldEvents(t, db)
+		closeDB(t, db)
+		conversion, err := NewContentConversion(db.owner, db.path)
+		if err != nil {
+			t.Fatalf("NewContentConversion() error = %v", err)
+		}
+		conversion.copied = cancel
+		for err = nil; err == nil; {
+			var done bool
+			if done, err = conversion.Step(ctx); done {
+				t.Fatal("conversion finished after its context ended")
+			}
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Step() error = %v, want %v", err, context.Canceled)
+		}
+		assertIdle(t, db)
+		convert(t, db)
+		assertEvents(t, reopen(t, db), events)
+	})
 
 	t.Run("Should keep a row that another process writes after the copy", func(t *testing.T) {
 		t.Parallel()

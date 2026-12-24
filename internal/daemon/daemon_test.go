@@ -12412,6 +12412,8 @@ type storageWorkerFixture struct {
 	outcomes map[string]store.SessionStorageOutcome
 	order    []string
 	recorded chan string
+	// deleted is a session that its user deletes when its conversion starts.
+	deleted string
 }
 
 func (f *storageWorkerFixture) ListUnconvertedSessions(context.Context, int64) ([]string, error) {
@@ -12440,7 +12442,12 @@ func (f *storageWorkerFixture) RecordSessionStorageConversion(
 func (f *storageWorkerFixture) StoredContentConversion(
 	_ context.Context, id string,
 ) (*sessiondb.ContentConversion, error) {
-	return sessiondb.NewContentConversion(f.owners[id], store.SessionDBFile(filepath.Join(f.dir, id)))
+	dir := filepath.Join(f.dir, id)
+	conversion, err := sessiondb.NewContentConversion(f.owners[id], store.SessionDBFile(dir))
+	if err == nil && id == f.deleted {
+		err = os.RemoveAll(dir)
+	}
+	return conversion, err
 }
 
 // Invariant: the worker finishes each stopped session once, never takes a database from its user,
@@ -12519,11 +12526,21 @@ func TestSessionStorageWorker(t *testing.T) {
 			}
 		}
 
+		fixture.deleted = "sess-deleted"
+		deletedDir := filepath.Join(fixture.dir, fixture.deleted)
+		if err := os.MkdirAll(deletedDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		fixture.owners[fixture.deleted] = store.SessionDBOwner{SessionID: fixture.deleted, WorkspaceID: "ws-storage"}
+		closeDB(open(fixture.deleted))
+
 		user := open("sess-open")
+		var logs bytes.Buffer
 		var draining atomic.Bool
 		draining.Store(true)
 		worker := &sessionStorageWorker{
-			catalog: fixture, sessions: fixture, sessionsDir: fixture.dir, logger: discardLogger(),
+			catalog: fixture, sessions: fixture, sessionsDir: fixture.dir,
+			logger:   slog.New(slog.NewTextHandler(&logs, nil)),
 			draining: draining.Load, interval: 5 * time.Millisecond,
 		}
 		workerCtx, cancel := context.WithCancel(ctx)
@@ -12548,6 +12565,12 @@ func TestSessionStorageWorker(t *testing.T) {
 			t.Fatal("worker did not stop")
 		}
 
+		if _, err := os.Stat(deletedDir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("Stat(deleted session) error = %v, want %v", err, os.ErrNotExist)
+		}
+		if strings.Contains(logs.String(), "level=WARN") {
+			t.Errorf("a deleted session or a session in use gave a warning: %s", logs.String())
+		}
 		if fixture.order[0] != "sess-large" || len(fixture.order) != len(lines) {
 			t.Fatalf("conversion order = %v, want the largest first and each session once", fixture.order)
 		}

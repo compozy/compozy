@@ -126,7 +126,7 @@ func (w *sessionStorageWorker) pass(ctx context.Context) {
 		return
 	}
 	var converted int
-	var before, after, rewritten int64
+	var before, after, written int64
 	w.savedAt = time.Now()
 	for _, id := range pending {
 		conversion, err := w.convert(ctx, id)
@@ -134,8 +134,8 @@ func (w *sessionStorageWorker) pass(ctx context.Context) {
 			break
 		}
 		if w.finish(ctx, id, err) {
-			sizeBefore, sizeAfter, rows := conversion.Sizes()
-			converted, before, after, rewritten = converted+1, before+sizeBefore, after+sizeAfter, rewritten+rows
+			sizeBefore, sizeAfter, sizeWritten := conversion.Sizes()
+			converted, before, after, written = converted+1, before+sizeBefore, after+sizeAfter, written+sizeWritten
 		}
 		if time.Since(w.savedAt) >= sessionStorageSaveEvery {
 			w.saveWatermarks()
@@ -143,7 +143,7 @@ func (w *sessionStorageWorker) pass(ctx context.Context) {
 	}
 	if converted > 0 {
 		w.logger.InfoContext(ctx, "daemon: session storage conversion pass complete",
-			"sessions", converted, "bytes_before", before, "bytes_after", after, "bytes_rewritten", rewritten)
+			"sessions", converted, "bytes_before", before, "bytes_after", after, "bytes_written", written)
 	}
 	if len(w.rewrites) > 0 && pauseFor(ctx, w.settleDelay) {
 		w.saveWatermarks()
@@ -205,8 +205,9 @@ func (w *sessionStorageWorker) finish(ctx context.Context, id string, err error)
 	outcome := store.SessionStorageConverted
 	switch {
 	case err == nil:
-	case errors.Is(err, sessiondb.ErrSessionDBInUse), errors.Is(err, session.ErrSessionNotFound):
-		// A later pass continues with the rows that are still inline.
+	case errors.Is(err, sessiondb.ErrSessionDBInUse), errors.Is(err, session.ErrSessionNotFound),
+		errors.Is(err, os.ErrNotExist):
+		// A later pass continues with the rows that are still inline. A deleted session has none.
 		return false
 	case errors.Is(err, sessiondb.ErrConversionSpace):
 		if !w.spaceLogged {

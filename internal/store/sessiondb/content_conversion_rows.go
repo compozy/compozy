@@ -52,14 +52,13 @@ type convertedRow struct {
 func (c *ContentConversion) convertBatch(ctx context.Context, db *sql.DB, table contentTable) error {
 	var next contentRowKey
 	var complete bool
-	var written int64
 	err := store.ExecuteWrite(ctx, db, func(ctx context.Context, tx *store.WriteTx) error {
 		queries := sqlcgen.New(tx)
 		rows, err := table.list(ctx, queries, c.after)
 		if err != nil {
 			return fmt.Errorf("store: list inline session content: %w", err)
 		}
-		next, complete, written = c.after, len(rows) < conversionBatchRows, 0
+		next, complete = c.after, len(rows) < conversionBatchRows
 		var encoder contentEncoder
 		var converted []convertedRow
 		var read int64
@@ -75,7 +74,6 @@ func (c *ContentConversion) convertBatch(ctx context.Context, db *sql.DB, table 
 			}
 			if changed {
 				converted = append(converted, convertedRow{key: row.key, original: original})
-				written += row.size
 			}
 			next = row.key
 		}
@@ -84,7 +82,7 @@ func (c *ContentConversion) convertBatch(ctx context.Context, db *sql.DB, table 
 	if err != nil {
 		return err
 	}
-	c.after, c.written = next, c.written+written
+	c.after = next
 	if complete {
 		c.table, c.after = c.table+1, contentRowKey{}
 	}

@@ -270,7 +270,8 @@ configuração nem comando para isso.
 - O daemon compara cada linha convertida com os bytes originais antes de confirmar a gravação. Se houver
   diferença, a sessão mantém o formato antigo e continua legível.
 - Se você abrir, retomar, limpar ou excluir uma sessão durante a conversão, a conversão para e libera o
-  banco para você. Uma passagem posterior continua o trabalho.
+  banco para você. Uma passagem posterior continua o trabalho. Em um banco muito grande, isso pode levar
+  alguns segundos enquanto o disco salva a cópia compacta.
 - Depois da conversão, o daemon grava uma cópia compacta do banco, verifica essa cópia e a coloca no
   lugar do original. Isso devolve ao disco o espaço sem uso.
 - A conversão de um banco precisa de espaço livre em disco igual ao tamanho do arquivo mais 256 MiB. Sem
@@ -278,7 +279,7 @@ configuração nem comando para isso.
 - Uma reinicialização não repete as sessões concluídas. A tabela `session_storage_conversions` em
   `compozy.db` registra essas sessões.
 
-O log do daemon mostra o número de sessões e os bytes antes e depois de cada passagem:
+O log do daemon mostra o número de sessões, os bytes antes e depois de cada passagem e os bytes gravados:
 
 ```text
 daemon: session storage conversion pass complete

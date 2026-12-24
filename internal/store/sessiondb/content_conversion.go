@@ -72,8 +72,9 @@ func NewContentConversion(owner store.SessionDBOwner, path string) (*ContentConv
 	return &ContentConversion{owner: normalized, path: path, before: info.Size()}, nil
 }
 
-// Sizes returns the file size before the conversion and now, and the bytes of all rewritten rows.
-func (c *ContentConversion) Sizes() (before, after, rewritten int64) {
+// Sizes returns the file size before the conversion and now, and the bytes written to the WAL and
+// to the compact copy. A checkpoint writes the pages of the WAL to the database again.
+func (c *ContentConversion) Sizes() (before, after, written int64) {
 	info, err := os.Stat(c.path)
 	if err != nil {
 		return c.before, c.before, c.written
@@ -81,8 +82,9 @@ func (c *ContentConversion) Sizes() (before, after, rewritten int64) {
 	return c.before, info.Size(), c.written
 }
 
-// Step holds the database for one short period and reports whether the conversion is complete.
-// It returns ErrSessionDBInUse when other work has or needs the database.
+// Step holds the database for one period and reports whether the conversion is complete. The time
+// limit applies to row batches only. The last Step can compact the file, and its time increases
+// with the file size. It returns ErrSessionDBInUse when other work has or needs the database.
 func (c *ContentConversion) Step(ctx context.Context) (done bool, err error) {
 	if ctx == nil {
 		return false, errors.New("store: convert session content context is required")
@@ -140,7 +142,8 @@ func (c *ContentConversion) open(ctx context.Context, lease *FamilyLease) (*sql.
 		return nil, err
 	}
 	// dynamic-sql: connection PRAGMAs are outside sqlc's schema query model.
-	pragma := fmt.Sprintf("PRAGMA busy_timeout = %d", conversionBusyWait.Milliseconds())
+	// Each Step ends with a checkpoint, so an automatic one only writes the same pages more often.
+	pragma := fmt.Sprintf("PRAGMA busy_timeout = %d; PRAGMA wal_autocheckpoint = 0", conversionBusyWait.Milliseconds())
 	if _, err := db.ExecContext(ctx, pragma); err != nil {
 		return nil, errors.Join(fmt.Errorf("store: configure session content conversion: %w", err), db.Close())
 	}
@@ -175,6 +178,7 @@ func (c *ContentConversion) convert(ctx context.Context, lease *FamilyLease) (do
 			break
 		}
 	}
+	c.written += c.walBytes()
 	if err := truncateConversionWAL(ctx, db); err != nil {
 		return false, err
 	}
@@ -189,7 +193,11 @@ func (c *ContentConversion) convert(ctx context.Context, lease *FamilyLease) (do
 }
 
 func (c *ContentConversion) walBytes() int64 {
-	info, err := os.Stat(c.path + "-wal")
+	return fileBytes(c.path + "-wal")
+}
+
+func fileBytes(path string) int64 {
+	info, err := os.Stat(path)
 	if err != nil {
 		return 0
 	}

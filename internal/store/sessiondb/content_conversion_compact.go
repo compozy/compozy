@@ -28,15 +28,16 @@ func (c *ContentConversion) compact(ctx context.Context, lease *FamilyLease) (er
 	defer func() { err = errors.Join(err, removeCompactCopy(candidate)) }()
 	source, err := c.writeCompactCopy(ctx, lease, candidate)
 	if err == nil {
+		c.written += fileBytes(candidate)
 		if c.copied != nil {
 			c.copied()
 		}
 		err = c.replaceWithCopy(ctx, candidate, source)
 	}
-	if err != nil {
+	if err != nil && source != nil {
 		return errors.Join(err, c.restoreWAL(ctx, lease))
 	}
-	return nil
+	return err
 }
 
 // replaceWithCopy checks the copy and renames it over the database. source describes the database
@@ -72,7 +73,8 @@ func (c *ContentConversion) replaceWithCopy(ctx context.Context, candidate strin
 	return nil
 }
 
-// writeCompactCopy returns the state of the database file from before the copy.
+// writeCompactCopy returns the state of the database file from before the copy. The state is nil
+// when the change of the journal mode did not succeed.
 func (c *ContentConversion) writeCompactCopy(
 	ctx context.Context, lease *FamilyLease, candidate string,
 ) (source os.FileInfo, err error) {
@@ -103,7 +105,7 @@ func (c *ContentConversion) writeCompactCopy(
 	}
 	// dynamic-sql: VACUUM is maintenance outside sqlc's schema query model and cannot run in a transaction.
 	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", candidate); err != nil {
-		return nil, fmt.Errorf("store: write compact session database: %w", err)
+		return source, fmt.Errorf("store: write compact session database: %w", err)
 	}
 	return source, nil
 }
@@ -159,6 +161,8 @@ func setJournalMode(ctx context.Context, db *sql.DB, want string) error {
 	return nil
 }
 
+// syncCompactCopy cannot be cancelled. Other work that needs the database waits until the disk has
+// the copy, which can take seconds for a large file.
 func syncCompactCopy(candidate string) (err error) {
 	// Windows permits a sync only through a handle that can write.
 	file, err := os.OpenFile(candidate, os.O_RDWR, 0)

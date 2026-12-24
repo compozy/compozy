@@ -307,7 +307,8 @@ time. The daemon converts these databases in the background. There is no setting
 - The daemon compares each converted row with its original bytes before it commits. If they are
   different, the session keeps its old format and stays readable.
 - If you open, resume, clear or delete a session during its conversion, the conversion stops and gives
-  the database to you. A later pass continues.
+  the database to you. A later pass continues. For a very large database, this can take a few seconds
+  while the disk saves the compact copy.
 - After the conversion, the daemon writes a compact copy of the database, checks it and puts it in place
   of the original. This returns the unused space to the disk.
 - The conversion of a database needs free disk space of the file size plus 256 MiB. Without that space,
@@ -315,7 +316,7 @@ time. The daemon converts these databases in the background. There is no setting
 - A restart does not repeat finished sessions. The `session_storage_conversions` table in `compozy.db`
   records them.
 
-The daemon log shows the number of sessions and the bytes before and after each pass:
+The daemon log shows the number of sessions, the bytes before and after each pass, and the bytes written:
 
 ```text
 daemon: session storage conversion pass complete
