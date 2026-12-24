@@ -13,6 +13,7 @@ import (
 )
 
 const (
+	targetPage          = "page"
 	targetAttachedEvent = "Target.attachedToTarget"
 	targetDetachedEvent = "Target.detachedFromTarget"
 )
@@ -157,7 +158,7 @@ func (d *Driver) route(e cdp.Event) bool {
 		}
 		if e.Method == targetAttachedEvent {
 			d.sessions[a.Session] = a.Target.ID
-			if a.Target.Type == "page" || a.Target.Type == "iframe" {
+			if a.Target.Type == targetPage || a.Target.Type == "iframe" {
 				if d.pages == nil {
 					d.pages = make(map[string]bool)
 				}

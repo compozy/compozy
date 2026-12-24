@@ -82,7 +82,11 @@ func writeSDKDocument(path string, document []byte) error {
 		}
 		document = bytes.Replace(document, raw, bytes.Replace(raw, schema["properties"], filtered, 1), 1)
 	}
-	return os.WriteFile(path, document, 0o600)
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	return errors.Join(root.WriteFile(filepath.Base(path), document, 0o600), root.Close())
 }
 
 func checkSDKTypeScript(ctx context.Context, openapiPath string) (err error) {

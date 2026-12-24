@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 )
@@ -177,7 +178,16 @@ func (t *liveTab) restoreScroll(ctx context.Context, p *PagePosition) {
 		p.ScrollY,
 	)
 	var applied bool
-	_ = t.read(ctx, expr, &applied)
+	if err := t.read(ctx, expr, &applied); err != nil {
+		slog.DebugContext(
+			ctx,
+			"Cannot restore the browser scroll position.",
+			fieldTabID,
+			t.id,
+			"error",
+			pageFailure(err),
+		)
+	}
 }
 
 func (t *liveTab) hasNativePosition() bool {

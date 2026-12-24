@@ -22,7 +22,7 @@ func (v browserVersion) identity() (map[string]any, error) {
 	const marker = "(KHTML, like Gecko)"
 	prefix, _, found := strings.Cut(v.UserAgent, marker)
 	if !ok || !dotted || major == "" || !found || strings.Trim(version, "0123456789.") != "" {
-		return nil, errors.New("Chromium did not report its browser version and platform")
+		return nil, errors.New("the Chromium browser did not report its version and platform")
 	}
 	platform := map[string]string{"darwin": "macOS", "windows": "Windows", "linux": "Linux"}[runtime.GOOS]
 	architecture := "x86"

@@ -18,14 +18,14 @@ type localEndpoint struct {
 
 // Connect to literals even for *.localhost. Never resolve an untrusted name.
 func loopbackEndpoint(u *url.URL) (localEndpoint, bool) {
-	if u == nil || u.Scheme != "http" && u.Scheme != "https" || u.User != nil {
+	if u == nil || u.Scheme != "http" && u.Scheme != schemeHTTPS || u.User != nil {
 		return localEndpoint{}, false
 	}
 	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
 	port := u.Port()
 	if port == "" {
 		port = "80"
-		if u.Scheme == "https" {
+		if u.Scheme == schemeHTTPS {
 			port = "443"
 		}
 	}
@@ -74,7 +74,7 @@ func (t *liveTab) endServerWaitLocked(outcome string) {
 }
 
 func (t *liveTab) updateServerWaitLocked() {
-	refused := t.info.LoadError != nil && t.info.LoadError.Code == "net::ERR_CONNECTION_REFUSED"
+	refused := t.info.LoadError != nil && t.info.LoadError.Code == loadConnectionRefused
 	if w := t.nav.wait; w != nil && (!refused || w.revision != t.info.NavigationID || w.target != t.nav.retryURL) {
 		t.endServerWaitLocked("replaced")
 	}

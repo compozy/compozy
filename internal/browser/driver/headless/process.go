@@ -151,7 +151,7 @@ func (cfg Config) launch(ctx context.Context, path, dir string, disableSandbox b
 	// Pause new top-level pages, including popups. Each page attaches its own frames.
 	params := map[string]any{
 		"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true,
-		"filter": []map[string]string{{"type": "page"}},
+		"filter": []map[string]string{{"type": targetPage}},
 	}
 	if err := proc.client.Call(boot, "", 0, "Target.setAutoAttach", params, nil); err != nil {
 		stopErr := proc.stop()

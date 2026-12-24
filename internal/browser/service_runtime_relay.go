@@ -353,7 +353,7 @@ var desktopNetworkErrors = map[int]string{
 	-20:  loadBlocked,
 	-7:   "net::ERR_TIMED_OUT",
 	-101: "net::ERR_CONNECTION_RESET",
-	-102: "net::ERR_CONNECTION_REFUSED",
+	-102: loadConnectionRefused,
 	-105: "net::ERR_NAME_NOT_RESOLVED",
 	-106: "net::ERR_INTERNET_DISCONNECTED",
 	-107: "net::ERR_SSL_PROTOCOL_ERROR",
@@ -376,7 +376,7 @@ func (t *liveTab) desktopLoadFailed(raw string, code int) {
 		return
 	}
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+	if err != nil || (u.Scheme != schemeHTTPS && u.Scheme != "http") || u.Host == "" {
 		return
 	}
 	safe := t.values.Scrub(raw)
