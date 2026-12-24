@@ -74,7 +74,7 @@ export function MemberHead({
         <div className="flex flex-wrap items-center gap-2">
           {reachable ? (
             <Button
-              onClick={() => nav.openTab("messages")}
+              onClick={() => nav.writeTo(member.name)}
               size="sm"
               type="button"
               variant="secondary"
