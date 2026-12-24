@@ -146,6 +146,8 @@ export function createRevenueCatStore({ apiKey, load }: RevenueCatStoreDeps): St
 
     async ownsPro(accountId) {
       const Purchases = await connect(accountId);
+      // The SDK can answer from its cache, which still shows Pro after the subscription ends.
+      await Purchases.invalidateCustomerInfoCache();
       return hasPro(await Purchases.getCustomerInfo());
     },
   };

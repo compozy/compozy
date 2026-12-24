@@ -3,6 +3,7 @@ import { router, Slot, type Href } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
 import { useSyncExternalStore } from "react";
 
+import { unstable_settings as tabsSettings } from "@/app/(tabs)/_layout";
 import { fixtureProducts } from "@/data/account-fixtures";
 import { fixtureFreeSession, fixtureSession } from "@/data/fixtures";
 import type { SessionState } from "@/features/auth/session-context";
@@ -78,7 +79,7 @@ async function renderGuards(first: SessionState, initialUrl: string, purchaseOpe
       "sign-in": empty,
       paywall: empty,
       language: empty,
-      "(tabs)/_layout": () => <Slot />,
+      "(tabs)/_layout": { default: () => <Slot />, unstable_settings: tabsSettings },
       "(tabs)/sessions": empty,
       "(tabs)/computers": empty,
       "allow-notifications": empty,

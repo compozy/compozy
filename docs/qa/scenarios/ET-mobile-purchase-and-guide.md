@@ -51,8 +51,9 @@ Walk (E2E-002, US-002–US-005, US-010):
     store confirms it." and checks again on foreground.
 12. Sign in with an account that has Stripe Pro. The paywall does not show. **Settings →
     Subscription** shows "Manage this subscription on compozy.com" with no link.
-13. Let the sandbox subscription expire. The app shows the paywall, hosted grants stop, and the
-    computer keeps its hostname for the `entitlement_only` retention.
+13. Let the sandbox subscription expire. The app shows the paywall with both plans, and not
+    "Finishing your purchase…". Hosted grants stop, and the computer keeps its hostname for the
+    `entitlement_only` retention. Buy Pro again from this paywall.
 14. Set the phone app to Portuguese and open the paywall on each platform. The renewal terms are
     complete in Portuguese: price, automatic renewal, when the store charges, and how to cancel. The
     price keeps the format of the store. The setup guide and the shared steps are in Portuguese.
@@ -64,4 +65,6 @@ app build numbers, the CompozyOS version on each computer, and the `cloud-v*` ta
 
 QA impact 2026-12-24: step 5 now covers the change from the purchase result to the setup guide. On
 Android build 1.0.0 (4), **Continue** left an empty screen until the app went to the background.
-Walk steps 4, 5 and 10 again on a build with the fix, and repeat a sign-in from the welcome screen.
+Step 13 now covers the end of a subscription: the same build showed "Finishing your purchase…" and
+then "Pro is not active yet", with no plans. Walk steps 4, 5, 10 and 13 again on a build with the
+fixes, and repeat a sign-in from the welcome screen.

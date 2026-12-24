@@ -15,15 +15,15 @@ const SHEET = {
   sheetCornerRadius: 26,
 } as const;
 
-/** After a sign-in or a purchase the app shows the computers (US-001.AC-1), like `startRoute`. */
-const COMPUTERS = { name: "(tabs)", params: { screen: "computers" } };
-
-/** The first screen of each state, by route name. Undefined while the stored session loads. */
+/**
+ * The first screen of each state, by route name. Undefined while the stored session loads. The
+ * anchor of `(tabs)` selects the computers, because the router ignores a nested screen here.
+ */
 function replacementRoute(state: SessionState, appOpen: boolean) {
   if (state.status === "loading") return undefined;
   if (state.status === "signed_out") return "sign-in";
   if (!appOpen) return "paywall";
-  return COMPUTERS;
+  return "(tabs)";
 }
 
 /**
