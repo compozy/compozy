@@ -22,6 +22,8 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 
 1. Open a streamed fixture. Watch an agent move the cursor and start a drag.
    Keep the annotation panel closed. Verify that the toolbar and cursor show the same session title.
+   Repeat with a session without a title, and have its agent request a sign-in. Verify that the toolbar, the tab group
+   and the sign-in strip show the agent name during a call and between calls.
 2. Click during the drag. Verify that **Take control** appears at the pointer. Type a character.
    Check that the agent still controls the page. The fixture must receive neither the click nor the character.
 3. Select **Take control**. Verify the drag stops and the agent receives `browser_control_lost`.

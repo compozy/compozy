@@ -187,7 +187,12 @@ vi.mock("../../../hooks/use-desktop", () => ({
 
 const scope = { profile: "work", workspaceId: "ws_a", computerId: "remote-a" };
 
-function cacheSession(client: QueryClient, id: string, workspaceId = scope.workspaceId) {
+function cacheSession(
+  client: QueryClient,
+  id: string,
+  workspaceId = scope.workspaceId,
+  identity: Partial<SessionPayload> = { name: "Build " + id }
+) {
   const detail = sessionScopedDetailOptions(
     id,
     { profile: scope.profile },
@@ -196,8 +201,8 @@ function cacheSession(client: QueryClient, id: string, workspaceId = scope.works
   client.setQueryData([...detail.queryKey], {
     id,
     workspace_id: workspaceId,
-    name: "Build " + id,
     profile_name: scope.profile,
+    ...identity,
   });
 }
 
@@ -314,6 +319,37 @@ describe("Browser window", () => {
     expect(harness.catalog).not.toHaveBeenCalledWith(true);
     expect(get).not.toHaveBeenCalled();
     expect(login).not.toHaveBeenCalled();
+  });
+
+  it("shows one name for an untitled session during a call, between calls and in its sign-in request", async () => {
+    harness.renderTab = true;
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
+    cacheSession(client, "driver", scope.workspaceId, { name: "", agent_name: "reviewer" });
+    const tabKey = browserKeys.tab(scope, page.tab_id);
+    const control = { ...page.control, owner: "agent:driver" };
+    client.setQueryData(tabKey, { ...page, control });
+    mount("/browser/brw_1", client);
+    await screen.findByText("reviewer uses this page.");
+    // The daemon sends the name of the agent only during a call.
+    act(() => {
+      client.setQueryData(tabKey, {
+        ...page,
+        control,
+        use: { acting: [{ session_id: "driver", label: "reviewer" }] },
+      });
+    });
+    expect(screen.getByText("reviewer uses this page.")).toBeInTheDocument();
+    act(() => {
+      client.setQueryData(browserKeys.login(scope, page.tab_id, "request"), {
+        request_id: "request",
+        session_id: "driver",
+        status: "pending",
+        url: "https://shop.example/login",
+      });
+      client.setQueryData(tabKey, { ...page, control: { ...control, login_req_id: "request" } });
+    });
+    await screen.findByText("reviewer needs you to sign in to shop.example");
   });
 
   it("names the waiting driver when its scoped detail arrives after Take control", async () => {
