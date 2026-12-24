@@ -10,12 +10,14 @@ import (
 	"testing"
 	"time"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/sessionsearch"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/searchdb"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 const searchIndexBudget = 30 * time.Second
@@ -40,6 +42,27 @@ var searchIndexChanges = []struct {
 		}
 		if err := waitForSessionStartRun(t.Context(), h.manager.sessionStartRun(cleared.ID)); err != nil {
 			t.Fatal(err)
+		}
+	}},
+	{name: "workspace removal", change: func(t *testing.T, h *deriveHarness, sessionID string) {
+		t.Helper()
+		if err := h.manager.Stop(testutil.Context(t), sessionID); err != nil {
+			t.Fatalf("Stop() error = %v", err)
+		}
+		resolver, err := workspacepkg.NewResolver(
+			h.db, workspacepkg.WithHomePaths(h.homePaths),
+			workspacepkg.WithConfigLoader(func(string) (compozyconfig.Config, error) { return h.cfg, nil }),
+		)
+		if err != nil {
+			t.Fatalf("NewResolver() error = %v", err)
+		}
+		resolver.SetUnregisterPreparer(
+			func(ctx context.Context, workspace workspacepkg.Workspace) (workspacepkg.UnregisterPreparation, error) {
+				return h.manager.PrepareWorkspaceRemoval(ctx, workspace.ID)
+			},
+		)
+		if err := resolver.Unregister(testutil.Context(t), h.workspaceID); err != nil {
+			t.Fatalf("Unregister() error = %v", err)
 		}
 	}},
 	{name: "rewind", keeps: true, change: func(t *testing.T, h *deriveHarness, sessionID string) {
@@ -123,6 +146,108 @@ func TestManagerSearchIndex(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Invariant: after a profile move each profile finds and reads only its own session. The source stays
+// in its profile as an archived session, and the copy has only the messages that came after the move.
+func TestManagerSearchIndexProfileMove(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should keep the text of each profile apart after a move and a restart", func(t *testing.T) {
+		t.Parallel()
+		const inherited, own = "start the migration", "zanzibar follows the move"
+		h := newProfileMoveHarness(t)
+		original := h.stoppedSource(t, "", "")
+		source := searchIndexSource{GlobalDB: h.db, manager: h.manager}
+		path := searchdb.Path(filepath.Join(t.TempDir(), "global.db"))
+		first := startSearchIndex(t, path, source)
+		h.manager.SetSearchIndexNotifier(first)
+		result, err := h.move(testutil.Context(t), original.ID)
+		if err != nil || result.Copy == nil {
+			t.Fatalf("MoveToProfile() = %+v, %v", result, err)
+		}
+		moved := result.Copy.ID
+		sendDeriveChildPrompt(
+			t, &deriveHarness{harness: h.harness, db: h.db}, moved, own, "msg_search_move", "idem_search_move",
+		)
+		testutil.Eventually(t, "message of the copy in the index", searchIndexBudget, func() bool {
+			return strings.Contains(indexedText(t, path, moved), own)
+		})
+
+		check := func(t *testing.T, index *sessionsearch.Indexer) {
+			t.Helper()
+			for _, tc := range []struct {
+				profile string
+				archive store.SessionArchiveFilter
+				text    string
+				want    []string
+			}{
+				{store.DefaultProfileID, ArchiveInclude, inherited, []string{original.ID}},
+				{store.DefaultProfileID, store.SessionArchiveExclude, inherited, nil},
+				{store.DefaultProfileID, ArchiveInclude, own, nil},
+				{profileMoveTargetID, ArchiveInclude, inherited, nil},
+				{profileMoveTargetID, ArchiveInclude, own, []string{moved}},
+			} {
+				scope := managerSearchScope{manager: h.manager, query: &ListQuery{
+					WorkspaceID: h.workspaceID, ReadScope: store.ReadScope{ProfileID: tc.profile}, Archive: tc.archive,
+				}}
+				result, err := index.Search(t.Context(), sessionsearch.Request{
+					Text: tc.text, Limit: sessionsearch.DefaultLimit, Scope: scope,
+				})
+				if err != nil {
+					t.Fatalf("Search(%q) error = %v", tc.text, err)
+				}
+				var got []string
+				for row := range result.Messages {
+					got = append(got, result.Messages[row].Match.SessionID)
+				}
+				if !slices.Equal(got, tc.want) {
+					t.Errorf("Search(%q) in profile %s with archive %q = %v, want %v",
+						tc.text, tc.profile, tc.archive, got, tc.want)
+				}
+			}
+			for _, tc := range []struct {
+				sessionID, text string
+				want            int
+			}{
+				{original.ID, inherited, 1}, {original.ID, own, 0}, {moved, inherited, 0}, {moved, own, 1},
+			} {
+				preview, err := index.Preview(t.Context(), sessionsearch.PreviewRequest{
+					SessionID: tc.sessionID, Text: tc.text,
+				})
+				if err != nil || preview.MatchCount != tc.want {
+					t.Errorf("Preview(%s, %q) = %+v, %v, want %d matches", tc.sessionID, tc.text, preview, err, tc.want)
+				}
+			}
+		}
+		check(t, first)
+		closeSearchIndex(t, first)
+		second := startSearchIndex(t, path, source)
+		h.manager.SetSearchIndexNotifier(second)
+		check(t, second)
+	})
+}
+
+// managerSearchScope gives a search the sessions of one list query, as the API does.
+type managerSearchScope struct {
+	manager *Manager
+	query   *ListQuery
+}
+
+func (s managerSearchScope) SearchableSessions(
+	ctx context.Context, words string,
+) (sessionsearch.Population, error) {
+	query := *s.query
+	query.Search = words
+	catalog, err := s.manager.SearchableSessions(ctx, query)
+	if err != nil {
+		return sessionsearch.Population{}, err
+	}
+	refs := make([]sessionsearch.SessionRef, len(catalog.Sessions))
+	for index := range catalog.Sessions {
+		refs[index] = sessionsearch.SessionRef(catalog.Sessions[index])
+	}
+	return sessionsearch.Population{Sessions: refs, Projects: catalog.Projects, Agents: catalog.Agents}, nil
 }
 
 // recordingSearchIndex keeps the calls of the manager.
