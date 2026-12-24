@@ -64,6 +64,7 @@ The snapshot is independent of the user's Git history.
 
 Optional metadata owned by an extension. A session can have one annotation containing the
 extension namespace, group key, member kind, unique member name, and default fold preference.
+The lead of a group that ended also has the outcome and the number of items left for the operator.
 Names are unique within a workspace, namespace, and group key.
 
 ---

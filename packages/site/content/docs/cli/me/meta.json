@@ -1,4 +1,7 @@
 {
     "title": "Me",
-    "pages": ["index", "context"]
+    "pages": [
+        "index",
+        "context"
+    ]
 }

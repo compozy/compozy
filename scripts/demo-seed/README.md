@@ -31,6 +31,9 @@ Or run `make demo-live DEMO_HOME=/tmp/northstar`. Open the app on the home's por
 | Project           | Session                                                | State                                              |
 | ----------------- | ------------------------------------------------------ | -------------------------------------------------- |
 | checkout-web      | Brazil Pix incident · canary decision                  | Swarm investigation with a pending risk question   |
+| checkout-web      | Pix copy action on small screens                       | Finished swarm: delivered, with two items for you  |
+| checkout-web      | Installment fee guide                                  | Finished swarm with only a summary                 |
+| checkout-web      | Saved-card checkout plan                               | Paused swarm with one open assignment              |
 | payments-platform | Cut settlement reads over to ledger v2                 | Waiting on three running subagents with live cards |
 | payments-platform | Ship the Mexico partial-refund fix                     | Waiting, with two running child sessions           |
 | payments-platform | Investigate the rc-2026.11.3 settlement-replay failure | Working                                            |

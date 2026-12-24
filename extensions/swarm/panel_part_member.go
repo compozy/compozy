@@ -2,11 +2,146 @@ package swarm
 
 import (
 	"context"
+	"slices"
+	"strconv"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
+	"github.com/compozy/compozy/sdk/go/panel"
 )
 
-// memberPart answers the view of one member. Ref: member:<swarm>:<name>.
-func memberPart(context.Context, call, *panelPartRequest) (contracts.PanelPart, error) {
-	return contracts.PanelPart{}, unknownPart()
+// The blocks of a member view.
+const (
+	roleBrief    = "brief"
+	roleMessages = "messages"
+	roleImages   = "images"
+	roleResult   = "result"
+
+	memberBlockPrefix = "member-"
+)
+
+// The limits of a member view. A cut text has its own part.
+const (
+	memberTextBytes    = 4 << 10
+	memberMessageBytes = 1 << 10
+	memberMessages     = 10
+	memberNeeds        = 20
+)
+
+// memberPart answers the view of one member. Ref: member:<swarm>:<name>. It has one page.
+func memberPart(ctx context.Context, c call, req *panelPartRequest) (contracts.PanelPart, error) {
+	if len(req.args) != 1 {
+		return contracts.PanelPart{}, unknownPart()
+	}
+	r := &req.status
+	index := slices.IndexFunc(r.Members, func(m memberSummary) bool { return m.Name == req.args[0] })
+	if index < 0 || !rosterVisible(r.Members[index]) {
+		return contracts.PanelPart{}, unknownPart()
+	}
+	if req.cursor != "" {
+		return contracts.PanelPart{}, wrongPartCursor()
+	}
+	m := r.Members[index]
+	roster := &panelRoster{statusResult: *r, catalog: req.catalog, usage: req.usage, selected: m.Name}
+	roster.loadWorktree(ctx, c)
+	blocks := []contracts.PanelBlock{roster.memberBlock(m)}
+	if rows := memberNeedRows(r, &m); len(rows) > 0 {
+		needs := needsBlock(rows, r.locale)
+		needs.ID = memberBlockPrefix + roleNeeds
+		blocks = append(blocks, needs)
+	}
+	result, err := memberText(ctx, c.db, r, m.reportSeq, partSourceMessage, strconv.FormatInt(m.reportSeq, 10))
+	if err != nil {
+		return contracts.PanelPart{}, err
+	}
+	brief, err := memberText(ctx, c.db, r, m.briefSeq, partSourceBrief, m.Name)
+	if err != nil {
+		return contracts.PanelPart{}, err
+	}
+	if m.reportSeq > 0 {
+		result.ID, result.Role, result.Title = memberBlockPrefix+roleResult, roleResult, r.locale.text("swarm_result")
+		blocks = append(blocks, result)
+	}
+	if m.briefSeq > 0 {
+		brief.ID, brief.Role, brief.Title = memberBlockPrefix+roleBrief, roleBrief, r.locale.text("swarm_instructions")
+		blocks = append(blocks, brief)
+	}
+	history, err := memberHistory(ctx, c.db, r, m.Name)
+	return contracts.PanelPart{Blocks: append(blocks, history...)}, err
+}
+
+func (r *panelRoster) memberBlock(m memberSummary) contracts.PanelBlock {
+	owner := teamGroup("", r.locale.text("swarm_ungrouped"))
+	if index := slices.IndexFunc(r.Groups, func(g group) bool { return g.Name == m.Group }); index >= 0 {
+		owner = plannedGroup(r.Groups[index])
+	}
+	if m.Kind == roleLead {
+		owner = teamGroup(roleLead, r.locale.text("swarm_lead"))
+	}
+	row := r.teamRow(m)
+	row.Detail = r.facts(m)
+	r.addControls(&row, m)
+	owner.Count, owner.Rows = 1, []contracts.PanelRow{row}
+	return panel.List(contracts.PanelBlock{
+		ID: "member", Role: roleMember, Groups: []contracts.PanelRowGroup{owner}, Roster: true,
+	})
+}
+
+// memberNeedRows returns the items of the operator list that name the session of the member.
+func memberNeedRows(r *statusResult, m *memberSummary) []contracts.PanelRow {
+	if r.State == stateFinished || m.SessionID == "" {
+		return nil
+	}
+	rows := slices.DeleteFunc(needRows(r), func(row contracts.PanelRow) bool { return row.SessionID != m.SessionID })
+	return rows[:min(len(rows), memberNeeds)]
+}
+
+// memberText cuts a message for the member view. The rest is the text part with the given source.
+func memberText(
+	ctx context.Context, q rowQuery, r *statusResult, seq int64, source, id string,
+) (contracts.PanelBlock, error) {
+	if seq == 0 {
+		return contracts.PanelBlock{}, nil
+	}
+	text, _, err := messageText(ctx, q, r, seq)
+	if err != nil {
+		return contracts.PanelBlock{}, err
+	}
+	short, next, err := textChunk(text, "", memberTextBytes)
+	block := contracts.PanelBlock{Text: short}
+	if next != "" {
+		block.Truncated, block.Part = true, panelPartRef(partKindText, r.SwarmID, source, id)
+	}
+	return panel.Text(block), err
+}
+
+// memberHistory has the last messages and images that the member sent.
+func memberHistory(
+	ctx context.Context, db *swarmStore, r *statusResult, name string,
+) (blocks []contracts.PanelBlock, err error) {
+	page, err := readPanelMessages(ctx, db, r.SwarmID, panelMessageQuery{
+		locale: r.locale, filters: []string{memberFilterPrefix + name}, limit: memberMessages, flat: true,
+		textLimit: memberMessageBytes,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(page.items) > 0 {
+		feed := panel.Feed(memberBlockPrefix+roleMessages, page.window, page.items...)
+		feed.Role, feed.Title = roleMessages, r.locale.text("swarm_last_messages")
+		blocks = append(blocks, feed)
+	}
+	var total int64
+	err = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM captures WHERE swarm_id = ? AND author_name = ?",
+		r.SwarmID, name).Scan(&total)
+	if err != nil || total == 0 {
+		return blocks, err
+	}
+	window := historyWindow(total, contracts.PanelRange{}, progressWindowSize)
+	series, err := panelCaptureSeries(ctx, db, r.SwarmID, name, window)
+	if err != nil {
+		return nil, err
+	}
+	return append(blocks, panel.MediaStrip(contracts.PanelBlock{
+		ID: memberBlockPrefix + roleImages, Role: roleImages, Title: r.locale.text("swarm_images"), Series: series,
+	})), nil
 }

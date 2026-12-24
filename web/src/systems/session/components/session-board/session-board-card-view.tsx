@@ -22,6 +22,7 @@ import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
 import type { SessionRuntimeLabel } from "../../types";
 import { ENDED_EARLY_ATTENTION, sessionAttentionReason } from "../../lib/session-attention-reason";
 import {
+  sessionBoardCardGroup,
   sessionBoardCardLineage,
   sessionBoardCardMeta,
   sessionBoardCardRollup,
@@ -36,6 +37,7 @@ import type { SessionBoardPayload } from "../../lib/session-board-contract";
 import { getSessionDisplayTitle, getUntitledSessionTitle } from "../../lib/session-display-title";
 import { sessionLaterDetails, sessionLaterSpoken } from "../../lib/session-later";
 import { SessionLaterDetails } from "../session-later-details";
+import { SessionListGroupSummary } from "../session-list/session-list-branch-toggle";
 import { SessionListProviderMark } from "../session-list/session-list-provider-mark";
 import { SESSION_BOARD_CARD_FOOTER_ROW } from "./sessions-board-frame";
 import { AgentMark } from "@/systems/agent/components/agent-mark";
@@ -95,12 +97,14 @@ function sessionBoardCardLabel(
     lineage,
     title,
     status,
+    groupText,
     waiting,
     rollup,
     draft,
     linkedMore,
   }: {
     session: SessionBoardPayload;
+    groupText: string | undefined;
     lineage: SessionBoardCardLineage | null;
     title: string;
     status: SessionBoardCardStatus | null;
@@ -115,6 +119,7 @@ function sessionBoardCardLabel(
     title,
     linkedMore,
     status?.label,
+    groupText,
     waiting?.word,
     lineage ? `${lineage.verb} ${lineage.title}` : null,
     rollup
@@ -167,12 +172,14 @@ function buildSessionBoardCardViewModel(
   const waiting = sessionBoardCardWaiting(session, locale);
   const rollup = hideRollup ? null : sessionBoardCardRollup(session, locale);
   const lineage = sessionBoardCardLineage(session, locale);
+  const group = sessionBoardCardGroup(session, locale);
   const label = sessionBoardCardLabel(
     {
       session,
       lineage,
       title,
       status,
+      groupText: group?.text,
       waiting,
       rollup,
       draft,
@@ -180,7 +187,7 @@ function buildSessionBoardCardViewModel(
     },
     locale
   );
-  return { title, untitled, status, attention, meta, waiting, rollup, lineage, label };
+  return { title, untitled, status, attention, meta, waiting, rollup, lineage, group, label };
 }
 
 /**
@@ -289,6 +296,13 @@ export function SessionBoardCardView(props: SessionBoardCardViewProps) {
         unread={sessionBoardCardUnread(session)}
         untitled={view.untitled}
       />
+      {view.group ? (
+        <SessionListGroupSummary
+          session={session}
+          summary={view.group}
+          testIdPrefix="session-board-card"
+        />
+      ) : null}
       <SessionLaterDetails session={session} />
       <SessionBoardCardFooter
         agent={agent}

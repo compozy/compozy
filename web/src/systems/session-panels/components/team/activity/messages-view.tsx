@@ -21,13 +21,13 @@ export interface MarkLadderProps {
 export function MarkLadder({ marks, people, selected, onSelect, hideFilter }: MarkLadderProps) {
   const locale = useLocale();
   const participants: readonly TalkParticipant[] = [
+    ...people,
     {
       id: YOU_ID,
       name: authorName(YOU_ID, people, locale),
       color: "var(--color-attn)",
       self: true,
     },
-    ...people,
   ];
   return (
     <TalkLadder

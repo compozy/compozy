@@ -1,4 +1,11 @@
 {
     "title": "Folder",
-    "pages": ["index", "create", "delete", "list", "rename", "reorder"]
+    "pages": [
+        "index",
+        "create",
+        "delete",
+        "list",
+        "rename",
+        "reorder"
+    ]
 }

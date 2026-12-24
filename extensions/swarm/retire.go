@@ -463,7 +463,10 @@ func completeFinish(ctx context.Context, db *swarmStore, id string) (finishResul
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE swarms SET state = 'finished', pause_cause = NULL,
 			finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`, id)
-		return err
+		if err != nil {
+			return err
+		}
+		return recordLeadFacts(ctx, tx, id)
 	})
 	return result, err
 }

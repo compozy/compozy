@@ -1,4 +1,11 @@
 {
     "title": "Node",
-    "pages": ["index", "amend", "cancel", "pause", "requeue", "resume"]
+    "pages": [
+        "index",
+        "amend",
+        "cancel",
+        "pause",
+        "requeue",
+        "resume"
+    ]
 }

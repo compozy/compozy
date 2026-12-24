@@ -1,4 +1,8 @@
 {
     "title": "Cleanup",
-    "pages": ["index", "status", "stop"]
+    "pages": [
+        "index",
+        "status",
+        "stop"
+    ]
 }

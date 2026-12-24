@@ -1,4 +1,9 @@
 {
     "title": "Token",
-    "pages": ["index", "create", "list", "revoke"]
+    "pages": [
+        "index",
+        "create",
+        "list",
+        "revoke"
+    ]
 }
