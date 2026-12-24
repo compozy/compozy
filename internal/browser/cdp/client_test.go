@@ -232,6 +232,74 @@ func TestPipe(t *testing.T) {
 			t.Fatal("The command error lost the method or code, or exposed page data.")
 		}
 	})
+	t.Run("Should retry only the inactive page refusal through the same fence", func(t *testing.T) {
+		t.Parallel()
+		const inactive = "Not attached to an active page"
+		const method = "Page.stopLoading"
+		c, p := newPeer(t, MaxFrameSize)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		call := func(work context.Context) error { return c.Call(work, "page", 1, method, nil, nil) }
+		refuse := func(code int, message string) {
+			t.Helper()
+			m := p.next(t, method)
+			p.send(t, fmt.Sprintf(
+				`{"id":%d,"sessionId":"page","error":{"code":%d,"message":%q}}`, m.ID, code, message))
+		}
+		done := async(func() error { return CallOnActivePage(ctx, call, nil) })
+		refuse(-32000, inactive)
+		p.ack(t, p.next(t, method))
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			code    int
+			message string
+		}{{-32000, inactive + "."}, {-32602, inactive}} {
+			done = async(func() error { return CallOnActivePage(ctx, call, nil) })
+			refuse(tc.code, tc.message)
+			want := fmt.Sprintf("CDP %s failed with code %d", method, tc.code)
+			if err := <-done; err == nil || err.Error() != want {
+				t.Fatalf("Unexpected command error: %v", err)
+			}
+		}
+		done = async(func() error {
+			return CallOnActivePage(ctx, call, func() error { return c.FenceTakeover(ctx, 2) })
+		})
+		refuse(-32000, inactive)
+		if err := <-done; !errors.Is(err, ErrControlLost) {
+			t.Fatalf("The retry bypassed the fence: %v", err)
+		}
+	})
+	t.Run("Should bound inactive page retries by both deadlines", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			call := func(context.Context) error { return ErrInactivePage }
+			start := time.Now()
+			err := CallOnActivePage(t.Context(), call, nil)
+			if !errors.Is(err, ErrInactivePage) || time.Since(start) != 2*time.Second {
+				t.Fatalf("Inactive page limit: %v after %v", err, time.Since(start))
+			}
+			refusal := &CommandError{method: "Page.stopLoading", code: -32000, inactivePage: true}
+			first := true
+			err = CallOnActivePage(t.Context(), func(work context.Context) error {
+				if first {
+					first = false
+					return refusal
+				}
+				<-work.Done()
+				return work.Err()
+			}, nil)
+			if err != refusal {
+				t.Fatalf("The retry deadline replaced the command error: %v", err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+			defer cancel()
+			if err := CallOnActivePage(ctx, call, nil); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatal(err)
+			}
+		})
+	})
 	t.Run("Should distinguish a canceled Fetch request from other command errors", func(t *testing.T) {
 		t.Parallel()
 		c, p := newPeer(t, MaxFrameSize)

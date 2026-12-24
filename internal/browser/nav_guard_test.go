@@ -7,7 +7,10 @@ import (
 	"net/netip"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
 func requireCode(t *testing.T, err error, code ErrorCode) {
@@ -74,6 +77,35 @@ func TestNavGuardOriginBlock(t *testing.T) {
 		if tab.blockedCount() != 1 || !slices.Equal(methods, []string{"Page.stopLoading"}) {
 			t.Fatalf("response handling = %v", methods)
 		}
+	})
+	t.Run("Should stop a blocked response across a commit and a new navigation attempt", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			cfg := &ServiceConfig{Guard: NavGuard{Origins: []string{"http://127.0.0.1:4190"}}}
+			tab := &liveTab{}
+			stops := 0
+			tab.driver = mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, _ any) error {
+				if method != "Page.stopLoading" {
+					return invalidAction()
+				}
+				stops++
+				if stops == 1 {
+					tab.nav.attempt = &navigationAttempt{}
+					return cdp.ErrInactivePage
+				}
+				return nil
+			}}
+			var response pageEvent
+			response.Response.URL, response.Response.RemoteIPAddress = "http://alias.test:4190", "127.0.0.1"
+			event := CDPEvent{Method: cdpNetworkResponseReceived}
+			commitDuringPageRetry(t, tab, response.Response.URL, func() error {
+				return tab.handlePageEvent(t.Context(), cfg, event, response)
+			})
+			blocked, visit := tab.blockedCount(), tab.nav.visitGeneration
+			if stops != 2 || blocked != 1 || visit != 1 {
+				t.Fatalf("Stop calls = %d, blocked = %d, visit = %d", stops, blocked, visit)
+			}
+		})
 	})
 	t.Run("Should block disallowed schemes and protected origins before hook dispatch", func(t *testing.T) {
 		t.Parallel()

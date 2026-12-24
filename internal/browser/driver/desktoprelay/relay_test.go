@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
 type testSocket struct {
@@ -266,6 +267,23 @@ func TestRelay(t *testing.T) {
 		}
 	})
 
+	t.Run("Should distinguish the inactive guest from other command failures", func(t *testing.T) {
+		t.Parallel()
+		for _, code := range []string{"browser_page_inactive", "Browser command failed."} {
+			r, s := connect(t, &Hub{})
+			driver := attach(t, r, s)
+			done := make(chan error, 1)
+			go func() { done <- driver.Call(t.Context(), "", 1, "Page.stopLoading", nil, nil) }()
+			frame := <-s.frames
+			frame.Type = envelopeCDPReply
+			frame.Error = json.RawMessage(strconv.Quote(code))
+			must(t, send(t, r, &frame))
+			if err := <-done; err == nil || err.Error() != "desktop CDP call failed" ||
+				errors.Is(err, cdp.ErrInactivePage) != (code == "browser_page_inactive") {
+				t.Fatalf("Unexpected desktop refusal for %s: %v", code, err)
+			}
+		}
+	})
 	t.Run("Should use the original CDP path without negotiated capabilities", func(t *testing.T) {
 		t.Parallel()
 		r, s := connect(t, &Hub{})

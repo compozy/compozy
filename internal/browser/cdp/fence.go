@@ -217,6 +217,13 @@ func (s *Session) deferInputLocked(sid string, dialog *inputDialog) {
 	}
 }
 
+// Owner commands cross the epoch fence even when they can run during a dialog.
+// The guard and background history reads use epoch zero.
+func (r *request) fenced() bool {
+	return r.mutation || r.epoch != 0 && (r.method == "Page.stopLoading" ||
+		r.method == "Page.resetNavigationHistory" || r.method == "Page.getNavigationHistory")
+}
+
 func isMutation(method string) bool {
 	switch method {
 	case "Runtime.evaluate", "Runtime.callFunctionOn",

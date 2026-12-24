@@ -70,7 +70,8 @@ func (t *liveTab) reserveNavigation(ctx context.Context, a Actor, stream bool) (
 				defer close(stop)
 				life, finish := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 				defer finish()
-				if err := t.driver.Call(life, "", epoch, "Page.stopLoading", nil, nil); err != nil {
+				err := t.callPage(life, "", epoch, "Page.stopLoading", nil, nil)
+				if err != nil && !errors.Is(err, errReplacedNavigation) {
 					cancel(driverError(err))
 				}
 			})
@@ -401,7 +402,10 @@ func (t *liveTab) stopNavigation(ctx context.Context, a Actor, r NavigateRequest
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	if err := t.driver.Call(ctx, "", epoch, "Page.stopLoading", nil, nil); err != nil {
+	if err := t.callPage(ctx, "", epoch, "Page.stopLoading", nil, nil); err != nil {
+		if errors.Is(err, errReplacedNavigation) {
+			return result, staleRef()
+		}
 		return result, driverError(err)
 	}
 	t.mu.Lock()

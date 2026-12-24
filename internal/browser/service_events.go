@@ -218,7 +218,9 @@ func (t *liveTab) handlePageEvent(ctx context.Context, cfg *ServiceConfig, e CDP
 			t.blocked++
 			delete(t.requests, t.requestKeyLocked(e, p.RequestID))
 			t.mu.Unlock()
-			return t.driver.Call(ctx, sid, 0, "Page.stopLoading", nil, nil)
+			return t.withActivePage(ctx, 0, retrySameTab, func(work context.Context) error {
+				return t.driver.Call(work, sid, 0, "Page.stopLoading", nil, nil)
+			})
 		}
 	case targetAttached:
 		if p.TargetInfo.Type == targetPage && p.SessionID != "" && t.snapshot().Runtime == RuntimeHeadless {

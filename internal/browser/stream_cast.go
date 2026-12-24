@@ -145,7 +145,9 @@ func (t *liveTab) restartCastLocked(next headless.ScreencastOptions) error {
 	events, err := subscribeCast(life, t.driver)
 	if err == nil {
 		ctx, stop := context.WithTimeout(t.media.life, 3*time.Second)
-		err = headless.StartScreencast(ctx, t.driver, next)
+		err = t.withActivePage(ctx, 0, retrySameTab, func(work context.Context) error {
+			return headless.StartScreencast(work, t.driver, next)
+		})
 		stop()
 		if err != nil {
 			err = errors.Join(err, headless.StopScreencast(t.media.life, t.driver))
