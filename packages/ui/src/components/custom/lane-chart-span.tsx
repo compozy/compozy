@@ -132,13 +132,13 @@ function spanBox(
       }
     : barBox(span.open === true, a, b, totalBreaks);
   if (!slot || slot.count < 2) return box;
-  // The 32px track keeps its 4px top and 10px bottom margins.
+  // The 2rem track keeps its 4px top and 10px bottom margins, and grows with the text size.
   const height = 18 / slot.count;
   return {
     ...box,
-    top: `${4 + slot.index * height}px`,
+    top: `${(4 + slot.index * height) / 16}rem`,
     bottom: "auto",
-    height: `${Math.max(2, height - 1)}px`,
+    height: `${Math.max(2, height - 1) / 16}rem`,
   };
 }
 

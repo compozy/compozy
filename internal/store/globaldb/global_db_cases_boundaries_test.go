@@ -247,6 +247,7 @@ func TestCaseLedgerBoundaries(t *testing.T) {
 		if actual := len(snapshot.Outcomes); actual != 4 {
 			t.Fatalf("len(snapshot.Outcomes) = %d, want %d", actual, 4)
 		}
+		before := cases.Assemble(&snapshot)
 		if err := db.DeleteSession(t.Context(), parent); err != nil {
 			t.Fatalf("db.DeleteSession error = %v, want nil", err)
 		}
@@ -255,6 +256,10 @@ func TestCaseLedgerBoundaries(t *testing.T) {
 			t.Fatalf("unexpected error = %v, want nil", err)
 		}
 		value := cases.Assemble(&snapshot)
+		if value.UpdatedAt != before.UpdatedAt || value.ClosedAt != before.ClosedAt {
+			t.Fatalf("deletion moved the end: updated %q to %q, closed %q to %q",
+				before.UpdatedAt, value.UpdatedAt, before.ClosedAt, value.ClosedAt)
+		}
 		if actual := value.State; actual != "delivered" {
 			t.Fatalf("value.State = %#v, want %#v", actual, "delivered")
 		}

@@ -250,10 +250,8 @@ func recordCaseSessionDelete(ctx context.Context, exec globalSQLExecutor, sessio
 			); err != nil {
 				return err
 			}
-			return q.MarkCaseDirty(
-				ctx,
-				sqlcgen.MarkCaseDirtyParams{ID: a.CaseID, UpdatedAt: store.FormatTimestamp(now)},
-			)
+			// A deletion is no work: the case keeps the time of its last update, and so its end and its length.
+			return q.MarkCaseDirty(ctx, sqlcgen.MarkCaseDirtyParams{ID: a.CaseID, UpdatedAt: ""})
 		})
 	}
 }

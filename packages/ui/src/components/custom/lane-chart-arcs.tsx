@@ -81,8 +81,8 @@ function LooseEnds({
         role={decorative || !arc.label ? undefined : "img"}
         style={{
           left: laneAxisCssAt(point, breaks.length),
-          top: laneMidY(index) - LOOSE_PX / 2 - 12,
-          height: LOOSE_PX / 2 + 8,
+          top: rem(laneMidY(index) - LOOSE_PX / 2 - 12),
+          height: rem(LOOSE_PX / 2 + 8),
         }}
       >
         ?
@@ -110,6 +110,9 @@ export interface LaneChartArcsOverlayProps {
 function laneMidY(index: number): number {
   return index * LANE_STRIDE_PX + LANE_MID_Y_PX;
 }
+
+/** The lanes grow with the text size of the reader, so a place between them does too. */
+const rem = (px: number) => `${px / 16}rem`;
 
 /** A single arc bends like the prototype; a group draws one straight trunk to its farthest lane. */
 function groupPath(group: LaneArcGroup): string {
@@ -213,7 +216,7 @@ function ArcHandle({
             data-arc-kind={group.kind}
             data-slot="lane-chart-arc-handle"
             onClick={() => onInspect(inspection(group, names, locale))}
-            style={{ left: laneAxisCssAt(group.point, totalBreaks), top: midY }}
+            style={{ left: laneAxisCssAt(group.point, totalBreaks), top: rem(midY) }}
             type="button"
           />
         }
@@ -313,7 +316,7 @@ export function LaneChartArcsOverlay({
                 key={`target-${member.arc.id}`}
                 style={{
                   left: laneAxisCssAt(group.point, breaks.length),
-                  top: laneMidY(member.toIdx),
+                  top: rem(laneMidY(member.toIdx)),
                 }}
               />
             ))

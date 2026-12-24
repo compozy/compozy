@@ -127,7 +127,7 @@ export function LaneChartLaneRow({
   return (
     <li
       className={cn(
-        "grid h-[46px] grid-cols-[var(--lane-label)_minmax(0,1fr)] items-center gap-2.5",
+        "grid h-[2.875rem] grid-cols-[var(--lane-label)_minmax(0,1fr)] items-center gap-2.5",
         stacks &&
           "@max-[30rem]/lane-chart:h-auto @max-[30rem]/lane-chart:grid-cols-1 @max-[30rem]/lane-chart:gap-1 @max-[30rem]/lane-chart:py-1.5"
       )}

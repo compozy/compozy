@@ -78,10 +78,10 @@ function PathPosition({ node }: { node: GraphNode }) {
   );
 }
 
-/** "Needs you" comes with the worst outcome, never in its place (BR-06). */
+/** "Needs you" comes with the worst outcome, never in its place (BR-06). The second one has no room for words. */
 function NodeOutcomes({ node, marksOnly }: { node: GraphNode; marksOnly: boolean }) {
   const locale = useLocale();
-  return headOutcomes(node).map(({ status, count }) => {
+  return headOutcomes(node).map(({ status, count }, index) => {
     const text = outcomeCount(status, count, locale);
     return (
       <span
@@ -90,7 +90,9 @@ function NodeOutcomes({ node, marksOnly }: { node: GraphNode; marksOnly: boolean
         title={text}
       >
         <OutcomeMark className="size-3 shrink-0" status={status} />
-        {marksOnly ? null : <span className="truncate">{text}</span>}
+        {marksOnly ? null : (
+          <span className="truncate">{index === 0 ? text : number(count, locale)}</span>
+        )}
       </span>
     );
   });
