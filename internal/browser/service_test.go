@@ -4589,3 +4589,127 @@ func TestSavedPagePosition(t *testing.T) {
 		}
 	})
 }
+
+func TestLocalPageRecovery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should resolve only loopback literals and localhost names without DNS", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			host      string
+			addresses []string
+		}{
+			{"localhost", []string{"127.0.0.1:443", "[::1]:443"}}, {"app.localhost", []string{"127.0.0.1:443", "[::1]:443"}},
+			{"127.0.0.2", []string{"127.0.0.2:443"}}, {"[::1]", []string{"[::1]:443"}},
+			{"localhost.example.org", nil}, {"10.0.0.2", nil}, {"example.org", nil}, {"[::ffff:127.0.0.1]", nil},
+		} {
+			u, err := url.Parse("https://" + tc.host)
+			requireOK(t, err)
+			point, ok := loopbackEndpoint(u)
+			if ok != (tc.addresses != nil) || !slices.Equal(point.addresses, tc.addresses) {
+				t.Fatalf("%s resolved to %+v", tc.host, point)
+			}
+		}
+	})
+	for _, end := range []string{"stop", "sleep", "close", "replace", "timeout", "transfer", "public"} {
+		t.Run("Should fence a server retry on "+end, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				page := &servicePage{}
+				m := NewService(
+					&ServiceConfig{
+						OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil },
+					},
+				)
+				defer func() { requireOK(t, m.Shutdown(t.Context())) }()
+				a := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "profile", WorkspaceID: "ws", IsOperator: true}
+				v, err := m.Open(ctx, a, OpenRequest{Ephemeral: true, Runtime: RuntimeHeadless})
+				requireOK(t, err)
+				tab, err := m.lookup(ctx, a, v.TabID)
+				requireOK(t, err)
+				tab.mu.Lock()
+				tab.info.NavigationID = 17
+				tab.info.Loading = false
+				tab.nav.retryURL = "http://localhost:3000/"
+				if end == "public" {
+					tab.nav.retryURL = "https://example.org/"
+				}
+				tab.info.LoadError = &TabLoadError{Code: "net::ERR_CONNECTION_REFUSED", URL: tab.nav.retryURL}
+				tab.updateServerWaitLocked()
+				w := tab.nav.wait
+				tab.mu.Unlock()
+				if end == "public" {
+					if w != nil {
+						t.Fatal("public wait")
+					}
+					return
+				}
+				if w == nil {
+					t.Fatal("missing wait")
+				}
+				var probes int
+				released := make(chan struct{})
+				synctest.Wait()
+				w.probe = func(context.Context) bool {
+					probes++
+					if probes == 1 || end == "timeout" {
+						return false
+					}
+					if end != "transfer" {
+						<-released
+					}
+					return true
+				}
+				if end == "transfer" {
+					tab.control.mu.Lock()
+					holder := a
+					holder.ID = "new-operator"
+					tab.control.owner = holder
+					tab.control.state.Owner = holder.OwnerKey()
+					tab.control.state.DevTools = true
+					tab.control.mu.Unlock()
+				}
+				time.Sleep(2100 * time.Millisecond)
+				synctest.Wait()
+				if probes != 2 {
+					t.Fatalf("probes=%d", probes)
+				}
+				switch end {
+				case "stop":
+					_, err = tab.stopNavigation(ctx, a, NavigateRequest{Direction: "stop", NavigationID: 17})
+					requireOK(t, err)
+				case "sleep", "close":
+					tab.mu.Lock()
+					tab.endServerWaitLocked(end)
+					tab.mu.Unlock()
+				case "replace":
+					next, err := tab.reserveNavigation(ctx, a, false)
+					requireOK(t, err)
+					tab.completeAttempt(next)
+				case "timeout":
+					time.Sleep(10 * time.Minute)
+				case "transfer":
+					if tab.snapshot().WaitingForServer == nil ||
+						slices.Contains(page.recordedMethods(), "Page.navigate") {
+						t.Fatal("temporary refusal ended the wait")
+					}
+					tab.control.mu.Lock()
+					tab.control.state.DevTools = false
+					tab.control.mu.Unlock()
+					time.Sleep(time.Second)
+					synctest.Wait()
+					if !slices.Contains(page.recordedMethods(), "Page.navigate") {
+						t.Fatal("missing retry")
+					}
+					return
+				}
+				close(released)
+				synctest.Wait()
+				if tab.snapshot().WaitingForServer != nil || slices.Contains(page.recordedMethods(), "Page.navigate") {
+					t.Fatalf("late retry on %s", end)
+				}
+			})
+		})
+	}
+}

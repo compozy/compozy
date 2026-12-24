@@ -249,6 +249,7 @@ func TestBrowserCommands(t *testing.T) {
 		}{
 			{"list", "", "--mine --session= --group agent:child --creator-session-id child --state asleep --closed", "GET",
 				"browsers", "null", "closed=true&creator_session_id=child&group=agent%3Achild&mine=true&session_id=&state=asleep"},
+			{browserTrustOp, "a", "--challenge crt_1", "POST", "browsers/a/certificate-trust", `{"challenge_id":"crt_1"}`, ""},
 			{"close", "a", "", "DELETE", "browsers/a", "null", ""},
 			{"close", "a b", "", "POST", "browser-close", `{"tab_ids":["a","b"]}`, ""},
 			{"close", "", "--mine", "POST", "browser-close", `{"mine":true}`, ""},

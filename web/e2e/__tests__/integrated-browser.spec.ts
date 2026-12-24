@@ -951,7 +951,7 @@ test.describe("Browser of a session", () => {
       test("keeps a page with an endless request usable, and Stop ends the load", async ({
         appPage,
         runtime,
-      }) => {
+      }, testInfo) => {
         const endless = createDeferred<string>();
         site.serve("/home", browserRowPage(blue));
         site.serve(
@@ -978,6 +978,7 @@ test.describe("Browser of a session", () => {
           .filter({ hasText: `Still loading ${new URL(site.url("/")).host}` });
         await expect(stalled).toBeVisible({ timeout: 20_000 });
         await expect(browser.getByText("This page could not load")).toHaveCount(0);
+        await browser.screenshot({ path: testInfo.outputPath("browser-ui-slow-load.png") });
         await browser.getByRole("button", { name: "Stop", exact: true }).last().click();
         await expect(stalled).toHaveCount(0);
         await expect(browser.getByRole("button", { name: "Reload", exact: true })).toBeEnabled();
@@ -986,7 +987,10 @@ test.describe("Browser of a session", () => {
       });
 
       // E2E-005
-      test("keeps the bounds of the page when control changes", async ({ appPage, runtime }) => {
+      test("keeps the bounds of the page when control changes", async ({
+        appPage,
+        runtime,
+      }, testInfo) => {
         site.serve("/checkout", browserRowPage(blue));
         const { browser, conversation, subagent, tabId } = await openReviewedSession(
           appPage,
@@ -1003,6 +1007,7 @@ test.describe("Browser of a session", () => {
         toolOutput(await subagent.call("control", { tab_id: tabId, action: "take" }));
         await expect(take).toBeVisible();
         expect(await area.boundingBox()).toEqual(free);
+        await browser.screenshot({ path: testInfo.outputPath("browser-ui-agent-has-control.png") });
         await take.click();
         await expect(giveBack).toBeVisible();
         expect(await area.boundingBox()).toEqual(free);
@@ -1020,7 +1025,7 @@ test.describe("Browser of a session", () => {
       test("searches for the typed text and leaves a matching tab where it is", async ({
         appPage,
         runtime,
-      }) => {
+      }, testInfo) => {
         const { config } = await runtime.requestJSON<{
           config: Record<string, unknown> & { browser: Record<string, unknown> };
         }>("/api/settings/general");
@@ -1054,6 +1059,9 @@ test.describe("Browser of a session", () => {
         const options = appPage.getByRole("option");
         await expect(options.first()).toHaveAccessibleName(/^react Search/);
         await expect(options.nth(1)).toHaveAccessibleName(/^React docs .*Switch to tab$/);
+        await browser.screenshot({
+          path: testInfo.outputPath("browser-ui-address-suggestions.png"),
+        });
         await address.press("Enter");
         await browserPageOnScreen(browser, green);
         await expect(address).toHaveValue(site.url("/find?q=react"));
@@ -1098,6 +1106,7 @@ test.describe("Browser of a session", () => {
             browser.getByText(new X509Certificate(cert).fingerprint256, { exact: true })
           ).toBeVisible();
           expect(secure.requests()).toEqual([]);
+          await browser.screenshot({ path: testInfo.outputPath("browser-ui-certificate.png") });
           await browser.getByRole("button", { name: "Trust and open", exact: true }).click();
           await browserPageOnScreen(browser, green);
 
