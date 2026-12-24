@@ -23,7 +23,39 @@ func (p *headlessPage) SubscribeEvents(ctx context.Context) (<-chan CDPEvent, er
 }
 
 func (p *headlessPage) SubscribeScreencast(ctx context.Context) (<-chan CDPEvent, error) {
-	return bridgePageEvents(ctx, p.Driver.SubscribeScreencast)
+	return p.castEvents(ctx, "")
+}
+
+// Copy the latest slot across the driver boundary without queuing older pictures.
+func (p *headlessPage) castEvents(ctx context.Context, sid string) (<-chan CDPEvent, error) {
+	source, err := p.Driver.SubscribeSessionScreencast(ctx, sid)
+	if err != nil {
+		return nil, err
+	}
+	out := make(chan CDPEvent, 1)
+	go func() {
+		defer close(out)
+		for e := range source {
+			e.SessionID = ""
+			select {
+			case <-out:
+			default:
+			}
+			out <- CDPEvent(e)
+		}
+	}()
+	return out, nil
+}
+
+func (p *popupPage) SubscribeScreencast(ctx context.Context) (<-chan CDPEvent, error) {
+	if source, ok := p.targetDriver().(*headlessPage); ok {
+		sid, _, err := p.session("", 0)
+		if err != nil {
+			return nil, err
+		}
+		return source.castEvents(ctx, sid)
+	}
+	return p.subscribe(ctx, headless.ScreencastFrameEvent)
 }
 
 func bridgePageEvents(

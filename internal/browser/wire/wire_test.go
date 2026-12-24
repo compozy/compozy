@@ -19,6 +19,40 @@ func sampleJPEG(t *testing.T, width int) []byte {
 }
 
 func TestFrameWindow(t *testing.T) {
+	t.Run("Should adapt to a slower route only after the recent fast sample expires", func(t *testing.T) {
+		t.Parallel()
+		w := NewFrameWindow(nil)
+		now := time.Unix(10, 0)
+		for i := range 7 {
+			at := now.Add(time.Duration(i) * time.Second)
+			delay := 200 * time.Millisecond
+			if i == 0 {
+				delay = 20 * time.Millisecond
+			}
+			if err := w.Probe(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Flush(at); err != nil {
+				t.Fatal(err)
+			}
+			w.Ack(at.Add(delay))
+			next := at.Add(delay)
+			for j := range 2 {
+				if err := w.Offer(sampleJPEG(t, 20+j), false, next); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := w.Next(next); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := w.CanCapture(next.Add(180 * time.Millisecond)); got != (i >= 5) {
+				t.Fatalf("Second %d, credit = %t", i, got)
+			}
+			for range 3 {
+				w.Ack(next.Add(delay))
+			}
+		}
+	})
 	t.Run("Should fit an oversized JPEG in the transport window", func(t *testing.T) {
 		t.Parallel()
 		large := append(sampleJPEG(t, 64), make([]byte, spec.Limits.MaxBuffered)...)
