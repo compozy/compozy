@@ -241,7 +241,11 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 			return err
 		}
 	} else {
-		if !s.canUseCast(latest, meta, blank) {
+		if latest != nil && !latest.matches(meta) {
+			// A stale picture does not advance the recovery deadline.
+			return nil
+		}
+		if blank && !s.window.HasGeneration(gen) {
 			latest = nil
 		}
 		if latest != nil {
@@ -260,10 +264,7 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		return err
 	}
 	defer state.mu.Unlock()
-	current, ready := t.streamStamp()
-	if revision != state.revision || display != s.viewer.display || gen != current ||
-		!ready ||
-		info.Scale != t.snapshot().Scale {
+	if !s.currentFrameLocked(display, meta) {
 		s.window.ResetCapture(quality)
 		return nil
 	}
@@ -276,6 +277,16 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		s.metrics.offered(now, info.pageViewport().Width)
 		return s.window.OfferFrame(data, motion, time.Now(), meta, version)
 	})
+}
+
+// The caller holds the viewer and viewport locks.
+func (s *Stream) currentFrameLocked(display displayRequest, meta wire.FrameMeta) bool {
+	t := s.tab
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	gen, ready := t.streamStampLocked()
+	return ready && meta.Generation == gen && meta.Scale == t.info.Scale &&
+		meta.Revision == t.media.viewport.revision && display == s.viewer.display
 }
 
 func (s *Stream) unmaskedJPEG(
@@ -342,10 +353,8 @@ func (s *Stream) maskedJPEG(width, height, quality int) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func (s *Stream) canUseCast(latest *castFrame, meta wire.FrameMeta, blank bool) bool {
-	return latest != nil && latest.revision == meta.Revision &&
-		latest.generation == meta.Generation && latest.scale == meta.Scale &&
-		(!blank || !s.window.NeedsFrame())
+func (f *castFrame) matches(meta wire.FrameMeta) bool {
+	return f.revision == meta.Revision && f.generation == meta.Generation && f.scale == meta.Scale
 }
 
 func (s *Stream) takePicture(now time.Time) *castFrame {
@@ -386,7 +395,7 @@ func (t *liveTab) captureStream(ctx context.Context, info *TabSnapshot, width, h
 	if info.Runtime != RuntimeDesktop {
 		navigation = &info.NavigationID
 	}
-	encoded, _, err := t.captureScreenshot(ctx, params, 0, navigation)
+	encoded, _, err := t.captureScreenshot(ctx, params, captureSurface, navigation)
 	if err != nil || encoded == "" {
 		return nil, err
 	}

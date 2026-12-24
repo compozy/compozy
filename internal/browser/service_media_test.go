@@ -1532,6 +1532,71 @@ func TestStreamDocumentPaint(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should use the blank document screenshot only once across a zoom change", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			data := base64.StdEncoding.EncodeToString(testStreamJPEG(t))
+			s := testInputStream(t, AttachOperate, mockPage{
+				PageDriver: &servicePage{},
+				call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+					if method == "Page.captureScreenshot" {
+						return json.Unmarshal([]byte(`{"data":"`+data+`"}`), out)
+					}
+					return nil
+				},
+			})
+			s.SetCaptureLimits(0, DefaultStreamQuality, DefaultStreamFPS)
+			defer func() { requireOK(t, s.setCasting(ctx, false)) }()
+			s.tab.nav.document, s.tab.nav.blankDocument = 1, 1
+			s.tab.info.Runtime, s.tab.info.Scale, s.tab.info.Zoom = RuntimeHeadless, 1, 1
+			s.tab.info.Viewport = Viewport{Mode: viewportFill, Width: 8, Height: 8}
+			s.viewer.display = displayRequest{DPR: 1, CSSWidth: 12, CSSHeight: 12}
+			picture := func(scale float64) bool {
+				t.Helper()
+				time.Sleep(time.Second)
+				s.window.Picture(time.Now())
+				s.latest.Store(&castFrame{received: time.Now(), data: data, generation: 1, scale: scale})
+				messages, err := s.Next(ctx, time.Now())
+				requireOK(t, err)
+				s.window.CastAck(time.Now())
+				if len(messages) == 0 || !messages[len(messages)-1].Binary {
+					return false
+				}
+				for _, message := range messages {
+					if message.Binary {
+						s.window.Ack(time.Now())
+					}
+				}
+				return true
+			}
+			if !picture(1) || s.metrics.stills.Load() != 1 {
+				t.Fatal("The blank document did not start with one screenshot.")
+			}
+			s.tab.info.Zoom, s.tab.info.Scale = 1.5, 1.5
+			s.window.DiscardFrames()
+			if picture(1) || s.metrics.stills.Load() != 1 {
+				t.Fatal("An obsolete picture triggered a screenshot.")
+			}
+			if !picture(1.5) || s.metrics.stills.Load() != 1 {
+				t.Fatal("The first zoomed picture did not use the cast.")
+			}
+			delay, active, err := s.CaptureDelay(ctx)
+			requireOK(t, err)
+			if !active || delay != 200*time.Millisecond {
+				t.Fatalf("Idle delay = %s, active = %t", delay, active)
+			}
+			time.Sleep(delay)
+			messages, err := s.Next(ctx, time.Now())
+			requireOK(t, err)
+			if len(messages) == 0 || !messages[len(messages)-1].Binary || s.metrics.stills.Load() != 2 {
+				t.Fatal("The zoomed page did not receive one final screenshot.")
+			}
+			if _, active, err := s.CaptureDelay(ctx); err != nil || active {
+				t.Fatalf("Repeated zoom screenshot, active = %t, err = %v", active, err)
+			}
+		})
+	})
 	t.Run("Should finish Back within a document without a stop event", func(t *testing.T) {
 		t.Parallel()
 		s := testInputStream(t, AttachOperate, &servicePage{})
