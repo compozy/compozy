@@ -28,6 +28,7 @@ export interface WireTeam {
 function memberOfRow(row: PanelRow, groupId: string | undefined, context: WireContext): TeamMember {
   const lead = groupId === LEAD_GROUP_ID || row.id === LEAD_GROUP_ID;
   const state = workStateOf(row.status);
+  const since = timeOf(row.since);
   return {
     name: row.id,
     role: lead ? "lead" : "member",
@@ -37,7 +38,8 @@ function memberOfRow(row: PanelRow, groupId: string | undefined, context: WireCo
     stateText: state === "unknown" ? row.secondary_state || undefined : undefined,
     task: row.subtitle ?? "",
     headline: row.headline || undefined,
-    since: timeOf(row.since),
+    since,
+    leftAt: row.code === "left" ? since : undefined,
     waitingFor: row.waiting_for?.[0],
     cause: causeOf(row.cause),
     sessionId: row.session_id || undefined,

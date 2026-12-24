@@ -66,7 +66,10 @@ export function withCurrentMembers(run: TeamRun, { lanes, spans }: Entries): Tea
     const held = known && isSame(known, lane) ? known : undefined;
     const turn = turns.get(lane.id);
     const state = stateOf(lane, held?.state, rows.get(lane.id), turn);
-    members.set(lane.id, held ? withState(held, state, turn) : memberOf(lane, state));
+    const member = held ? withState(held, state, turn) : memberOf(lane, state);
+    // Without the roster, the end of the last turn is the last known moment of a member that left.
+    const leftAt = member.leftAt ?? (lane.left ? (turn?.to ?? undefined) : undefined);
+    members.set(lane.id, { ...member, leftAt });
   }
   return { ...run, members: [...members.values()] };
 }

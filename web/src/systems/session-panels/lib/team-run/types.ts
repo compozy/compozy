@@ -101,6 +101,8 @@ export interface TeamMember {
   headline?: string;
   /** Start of the current state. */
   since?: number;
+  /** When the member left the run. The operator can use its session again after that. */
+  leftAt?: number;
   waitingFor?: string;
   cause?: TeamCause;
   sessionId?: string;

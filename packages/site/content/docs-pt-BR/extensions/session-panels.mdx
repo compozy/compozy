@@ -246,7 +246,7 @@ Cada bloco tem um `role` que indica a finalidade dele. O host web encontra o blo
 | ID da aba  | `role`       | Bloco                    | Obrigatório | Campos que a visualização de equipe lê                                                                                 |
 | ---------- | ------------ | ------------------------ | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `overview` | `tasks`      | `progress`               | Sim         | `total`, `segments` com os IDs `finished`, `open` e `closed`                                                           |
-| `overview` | `team`       | `list`                   | Não         | Grupos: `id`, `kind`, `title`. Linhas: `id`, `status`, `group`, `headline`, `since`, `part`                            |
+| `overview` | `team`       | `list`                   | Não         | Grupos: `id`, `kind`, `title`. Linhas: `id`, `status`, `code`, `group`, `headline`, `since`, `part`                    |
 | `overview` | `needs`      | `list`                   | Não         | Linhas: `id`, `code`, `cause`, `session_id`, `actions`                                                                 |
 | `overview` | `tiles`      | `metric_grid`            | Não         | Métricas com os IDs `waiting`, `work_time`, `tokens` e `images`                                                        |
 | `overview` | `run`        | `timeline`               | Não         | `lanes`, `spans`, `range`                                                                                              |
@@ -276,6 +276,7 @@ O bloco `header` fornece o título, `state.code`, `started_at`, `ended_at`, `out
 Alguns valores da tabela têm um significado fixo:
 
 - `tiles`: o valor de `work_time` está em milissegundos. Coloque o mesmo tempo como texto em `hint`. Quando houver um limite de tokens, envie `tokens` também com o valor 0.
+- `team`: defina o `code` de uma linha como `left` para um membro que saiu e coloque em `since` a hora em que ele saiu. A visualização então mostra as chamadas da sessão dele só até essa hora.
 - `tokens`: uma linha pode ter o `code` `unassigned` ou `unreported`. `unassigned` contém os tokens de um membro que nenhum turno informou. `unreported` é um membro sem relatório de tokens, e a linha dele não tem `tokens`.
 - `entries`: defina o `status` de uma raia apenas para um membro que saiu. Use `finished` quando o membro entregou o relatório da tarefa e `left` quando não entregou.
 - `feed`: defina o `status` de um item como `open` para uma pergunta que espera o operador. Envie o item sem `status` quando a pergunta fechar. A linha da pergunta em `needs` tem o mesmo `id` que o `key` do item.
