@@ -449,7 +449,7 @@ func (s *browserRelaySession) attach(
 		ProductWCID: s.cfg.ProductWCID,
 		DriverGen:   b.generation,
 	}
-	if err := s.relay.Register(binding); err != nil {
+	if err := s.relay.Register(binding, b.tab.Restores); err != nil {
 		return nil, err
 	}
 	defer func() {
