@@ -85,13 +85,13 @@ func TestPipe(t *testing.T) {
 		p.send(t, `{"sessionId":"root","method":"Fetch.requestPaused"}`)
 		select {
 		case got := <-ordered:
-			if got.Method != "Fetch.requestPaused" || len(latest) != 1 {
+			if got.Method != "Fetch.requestPaused" || got.Order != 5 || c.EventOrder() != 5 || len(latest) != 1 {
 				t.Fatalf("Ordered event = %v, pictures = %d", got, len(latest))
 			}
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-		if e := <-latest; e.SessionID != "root" || string(e.Params) != `{"n":3}` {
+		if e := <-latest; e.SessionID != "root" || e.Order != 3 || string(e.Params) != `{"n":3}` {
 			t.Fatalf("Picture = %v", e)
 		}
 		cancel()

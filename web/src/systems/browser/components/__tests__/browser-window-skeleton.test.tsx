@@ -49,6 +49,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+/**
+ * Gives the test the clock of dates and timeouts. Intervals stay real, because jsdom runs its
+ * animation frames on one: an interval that starts on a fake clock and outlives it stops each later
+ * frame of this file.
+ */
+function fakeTimeouts(shouldAdvanceTime = false) {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime });
+}
+
 describe("Browser window integration", () => {
   it("announces a busy status until the OS window loads", () => {
     render(<BrowserWindowSkeleton />);
@@ -1170,7 +1180,7 @@ it("shows the generic failure for unknown codes from older browsers", () => {
 });
 
 it("delays the bar of a load, and offers Stop after ten seconds without a second message (UT-023)", async () => {
-  vi.useFakeTimers();
+  fakeTimeouts();
   try {
     let current: BrowserTab = tab;
     const navigate = vi.spyOn(browserApi, "navigate").mockImplementation((_, __, { direction }) => {
@@ -1218,6 +1228,42 @@ it("delays the bar of a load, and offers Stop after ten seconds without a second
     expect(screen.queryByRole("progressbar")).toBeNull();
     expect(announced()).toEqual([]);
     expect(screen.getByLabelText("Page")).toHaveAttribute("data-interactive", "true");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("gives each load its own time, and keeps the time of a load that started here (UT-023)", async () => {
+  fakeTimeouts();
+  try {
+    vi.spyOn(browserApi, "navigate").mockReturnValue(new Promise(() => {}));
+    const { client } = displayTab({ ...tab, navigation_id: 1 });
+    const advance = (time: number) => act(() => vi.advanceTimersByTimeAsync(time));
+    const report = async (navigation_id: number) => {
+      vi.mocked(browserApi.get).mockResolvedValue({ ...tab, loading: true, navigation_id });
+      await act(() => client.invalidateQueries({ queryKey: browserKeys.tab(app, tab.tab_id) }));
+      await advance(0);
+    };
+    const stalled = () =>
+      screen.queryAllByRole("status").filter(item => /Still loading/.test(item.textContent ?? ""));
+    await advance(10);
+    fireEvent.keyDown(screen.getByLabelText("Page"), { key: "r", metaKey: true });
+    await advance(6_000);
+    await report(2);
+    expect(screen.getByRole("progressbar", { name: "Loading page" })).toBeInTheDocument();
+    await advance(4_100);
+    expect(stalled()).toHaveLength(1);
+
+    // An agent replaces the load, and no snapshot between the two says that the page is idle.
+    await report(3);
+    expect(stalled()).toEqual([]);
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    await advance(300);
+    expect(screen.getByRole("progressbar", { name: "Loading page" })).toBeInTheDocument();
+    await advance(9_500);
+    expect(stalled()).toEqual([]);
+    await advance(300);
+    expect(stalled()).toHaveLength(1);
   } finally {
     vi.useRealTimers();
   }
@@ -1369,7 +1415,7 @@ it("answers a native prompt once and recovers from a document conflict", async (
 it.each(["the navigation", "30 seconds"])(
   "asks the operator to repeat the action after Leave until %s",
   async end => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fakeTimeouts(true);
     try {
       vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
       const page: BrowserTab = { ...tab, runtime: "desktop", navigation_id: 4 };
@@ -1541,7 +1587,7 @@ it("attaches a page again when it wakes in the window that kept its place", asyn
 });
 
 it("waits for the desktop app to connect, and gives the operator their own text", async () => {
-  vi.useFakeTimers();
+  fakeTimeouts();
   try {
     vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
     const refuse = (cause: string) =>
@@ -1583,7 +1629,7 @@ it("waits for the desktop app to connect, and gives the operator their own text"
 });
 
 it("waits for Show here when another window shows the same headless tab", async () => {
-  vi.useFakeTimers();
+  fakeTimeouts();
   try {
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
       new DOMRect(0, 0, 800, 600)

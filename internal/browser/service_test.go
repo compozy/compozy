@@ -4351,6 +4351,32 @@ func (p *sleepDriver) Close(ctx context.Context) error {
 
 func TestNavigationQueue(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep the next navigation pending when the previous document commits and stops", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachOperate, &servicePage{})
+		tab := s.tab
+		tab.media.mainFrameID = "root"
+		tab.nav.loader = "A"
+		ctx, err := tab.reserveNavigation(t.Context(), s.viewer.actor, false)
+		requireOK(t, err)
+		defer tab.completeAttempt(ctx)
+		id, err := tab.beginNavigation(ctx)
+		requireOK(t, err)
+		n := attemptFor(ctx)
+		var commit pageEvent
+		commit.Frame.ID, commit.Frame.URL, commit.Frame.LoaderID = "root", "https://a.test", "A"
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameStopped}, pageEvent{FrameID: "root"}))
+		if n.committed || !tab.info.Loading || !tab.nav.awaitingStart || tab.info.URL != commit.Frame.URL {
+			t.Fatal("The previous document ended the new navigation.")
+		}
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameLoading}, pageEvent{FrameID: "root"}))
+		commit.Frame.URL, commit.Frame.LoaderID = "https://b.test", "B"
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+		if !n.committed || n.loader != "B" || tab.info.NavigationID != id || tab.nav.committedID != id {
+			t.Fatalf("The new document lost its navigation: %+v", n)
+		}
+	})
 	t.Run("Should ignore replaceState while a new document waits for its server", func(t *testing.T) {
 		t.Parallel()
 		s := testInputStream(t, AttachOperate, &servicePage{})

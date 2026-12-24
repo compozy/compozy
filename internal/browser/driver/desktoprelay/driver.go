@@ -146,6 +146,14 @@ func (d *Driver) FenceWriter(ctx context.Context, epoch uint64, writer browser.A
 	}
 }
 
+// RestorePage starts the saved GET after cookie import and event subscription.
+func (d *Driver) RestorePage(ctx context.Context, position *browser.PagePosition) error {
+	if !d.relay.supports(CapabilityPagePosition) || position == nil {
+		return denied()
+	}
+	return d.send(ctx, &Envelope{Type: RestorePageRequest, Position: position})
+}
+
 func (d *Driver) PrepareUnload(ctx context.Context, id string) error {
 	return d.send(ctx, &Envelope{Type: "prepare_unload", RequestID: id})
 }

@@ -63,7 +63,8 @@ function TabCloseNotice({ app }: { app: BrowserWindowOptions }) {
   const failure = useBrowserCloseFailure(
     app,
     app.home ?? "",
-    app.visible !== false && !app.readOnly
+    app.visible !== false && !app.readOnly,
+    app.onOpenTab
   );
   if (!failure) return null;
   return (

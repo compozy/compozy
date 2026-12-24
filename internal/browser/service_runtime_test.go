@@ -5,6 +5,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -3519,6 +3520,113 @@ func clearBrowserHold(t *liveTab) {
 	t.watches.mu.Lock()
 	t.watches.listeners = nil
 	t.watches.mu.Unlock()
+}
+
+type startupDesktop struct {
+	*runtimeTestDesktop
+	page *startupGuest
+}
+
+func (d *startupDesktop) Open(_ context.Context, tab DesktopTab) (PageDriver, error) {
+	d.page.restore = tab.Restores
+	return d.page, nil
+}
+
+type startupGuest struct {
+	*runtimeTestPage
+	restore, stall bool
+}
+
+func (p *startupGuest) signIn(ctx context.Context) error {
+	select {
+	case p.events <- CDPEvent{Method: "Fetch.authRequired", Params: []byte(`{"requestId":"first"}`)}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (p *startupGuest) Call(ctx context.Context, sid string, epoch uint64, method string, params, result any) error {
+	if method == "Page.navigate" {
+		if err := p.signIn(ctx); err != nil {
+			return err
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return p.runtimeTestPage.Call(ctx, sid, epoch, method, params, result)
+}
+
+func (p *startupGuest) Supports(name string) bool { return name == "page_position" }
+
+func (p *startupGuest) RestorePage(ctx context.Context, position *PagePosition) error {
+	if !p.restore || p.stopped == nil || len(p.cookies) != 1 || p.cookies[0].Name != "fixture" ||
+		!position.current("https://example.test/protected") {
+		return errors.New("the saved page started before the cookie import or subscription")
+	}
+	if p.stall {
+		return nil
+	}
+	return p.signIn(ctx)
+}
+
+func TestNativeStartup(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name           string
+		restore, stall bool
+	}{
+		{"Should publish the first sign-in before the navigation reply", false, false},
+		{"Should restore cookies before the saved page requests sign-in", true, false},
+		{"Should stop a saved page before the first response", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m, a, desktop, _ := runtimeService(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			previous, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+			requireOK(t, err)
+			requireOK(t, m.Close(ctx, a, previous.TabID))
+			m.cleanup.Wait()
+			page := &startupGuest{
+				runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop, events: make(chan CDPEvent, 1)},
+				stall:           tc.stall,
+			}
+			m.cfg.Runtime.Desktop = &startupDesktop{runtimeTestDesktop: desktop, page: page}
+			r := OpenRequest{Runtime: RuntimeDesktop, Reveal: true, URL: "https://example.test/protected"}
+			if tc.restore {
+				r.position = &PagePosition{Entries: []HistoryEntry{{URL: r.URL}}}
+			}
+			v, err := m.Open(ctx, a, r)
+			requireOK(t, err)
+			if v.State != tabReady || !v.Loading || v.LoadError != nil || page.restore != tc.restore {
+				t.Fatalf("First page = %+v", v)
+			}
+			live, err := m.lookup(ctx, a, v.TabID)
+			requireOK(t, err)
+			if tc.stall {
+				_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{Direction: "stop", NavigationID: v.NavigationID})
+				requireOK(t, err)
+				if live.snapshot().Loading || !slices.Contains(page.recordedMethods(), "Page.stopLoading") {
+					t.Fatal("The saved request did not stop.")
+				}
+				return
+			}
+			requireOK(t, live.until(ctx, func() (bool, error) { return live.snapshot().PendingDialog != nil, nil }))
+			dialog := live.snapshot().PendingDialog
+			answer := DialogResponse{DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen}
+			body, err := json.Marshal(ActRequest{Action: actionDialog, Dialog: &answer, TimeoutMS: 1000})
+			requireOK(t, err)
+			_, err = m.Execute(ctx, a, opAct, v.TabID, body)
+			requireOK(t, err)
+			if live.snapshot().PendingDialog != nil ||
+				!slices.Contains(page.recordedMethods(), "Fetch.continueWithAuth") {
+				t.Fatal("The first sign-in did not receive the answer.")
+			}
+		})
+	}
 }
 
 func TestPositionRecovery(t *testing.T) {

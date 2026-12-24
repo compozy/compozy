@@ -255,7 +255,7 @@ export class CdpRelay {
           dependent: effects.dependent,
           dependents: effects.dependents,
           pressed: effects.pressed,
-          operatorActed: () => effects.gestures.operatorActed,
+          operatorActed: pressedAt => effects.gestures.operatorActed(pressedAt),
           untrusted: certificates && (certificate => certificates.report(certificate)),
           prompt: async message => {
             if (window.isDestroyed() || !window.isVisible()) return false;

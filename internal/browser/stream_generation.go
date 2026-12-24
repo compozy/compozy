@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"time"
 )
 
 // Only a main document commit advances nav.document. References can change
@@ -20,6 +19,14 @@ func (t *liveTab) streamStamp() (generation uint64, ready bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.streamStampLocked()
+}
+
+// The cast reader can receive an older picture after the lifecycle reader opens the fence.
+func (t *liveTab) castStamp(order uint64) (generation uint64, ready bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	generation, ready = t.streamStampLocked()
+	return generation, ready && (t.nav.paintOrder == 0 || order > t.nav.paintOrder)
 }
 
 func (t *liveTab) streamStampLocked() (generation uint64, ready bool) {
@@ -40,8 +47,6 @@ func (t *liveTab) commitStreamLocked(p pageEvent) {
 		previous.cancel()
 	}
 	t.nav.document++
-	t.nav.committedID = t.info.NavigationID
-	t.nav.awaitingStart = false
 	t.nav.paint = nil
 	if t.info.Runtime == RuntimeHeadless {
 		t.nav.paint = &paintFence{frame: p.Frame.ID, loader: p.Frame.LoaderID}
@@ -61,18 +66,22 @@ func (t *liveTab) announceDocument(generation uint64) {
 	c := &t.hub.cast
 	c.mu.Lock()
 	if c.cancel != nil {
-		ctx, cancel := context.WithTimeout(t.media.life, 3*time.Second)
-		err := t.restartCastLocked(ctx, c.target())
-		cancel()
-		if err != nil {
-			t.hub.failCast(t.media.life)
+		if err := t.restartCastLocked(c.target()); err != nil {
+			slog.DebugContext(
+				t.media.life,
+				"Cannot restart the browser stream.",
+				fieldTabID,
+				t.id,
+				"error",
+				pageFailure(err),
+			)
 		}
 	}
 	c.mu.Unlock()
 	t.mu.Lock()
 	fence.announced = true
 	t.mu.Unlock()
-	t.releasePaint(fence, false)
+	t.releasePaint(fence, false, 0)
 }
 
 func (t *liveTab) lifecycleEvent(e CDPEvent) error {
@@ -91,18 +100,21 @@ func (t *liveTab) lifecycleEvent(e CDPEvent) error {
 	match := fence != nil && fence.frame == event.FrameID && fence.loader == event.LoaderID
 	t.mu.Unlock()
 	if match {
-		t.releasePaint(fence, true)
+		t.releasePaint(fence, true, e.Order)
 	}
 	return nil
 }
 
-func (t *liveTab) releasePaint(fence *paintFence, painted bool) {
+func (t *liveTab) releasePaint(fence *paintFence, painted bool, order uint64) {
 	t.mu.Lock()
 	if t.nav.paint != fence {
 		t.mu.Unlock()
 		return
 	}
-	fence.painted = fence.painted || painted
+	if painted && !fence.painted {
+		fence.painted = true
+		t.nav.paintOrder = order
+	}
 	if !fence.announced || !fence.painted {
 		t.mu.Unlock()
 		return
@@ -157,7 +169,7 @@ func (t *liveTab) finishUnpainted() {
 			t.nav.blankDocument = t.nav.document
 		}
 		t.mu.Unlock()
-		t.releasePaint(fence, true)
+		t.releasePaint(fence, true, pageEventOrder(t.driver))
 	})
 }
 

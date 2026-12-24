@@ -183,7 +183,11 @@ func (t *liveTab) navigationResult(
 	err error,
 ) (NavigateResult, error) {
 	blocked := before != t.blockedCount()
-	defer t.finishNavigation(revision, r.Readiness != readinessNone || err != nil || blocked)
+	defer func() {
+		if !errors.Is(context.Cause(ctx), errOpeningSignIn) {
+			t.finishNavigation(revision, r.Readiness != readinessNone || err != nil || blocked)
+		}
+	}()
 	if blocked {
 		return result, navigationBlocked()
 	}
@@ -271,7 +275,9 @@ func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
 }
 
 type tabNavigation struct {
+	openWait        context.CancelCauseFunc
 	paint           *paintFence
+	paintOrder      uint64
 	blankDocument   uint64
 	certificates    tabCertificates
 	wait            *serverRetry
@@ -342,6 +348,7 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 	t.info.NavigationID++
 	if n := attemptFor(ctx); n != nil {
 		n.revision = t.info.NavigationID
+		n.previousLoader = t.nav.loader
 	}
 	t.nav.documentRequest = ""
 	t.info.Loading = true
@@ -355,7 +362,7 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 }
 
 func (t *liveTab) startFrameLocked() {
-	if !t.nav.awaitingStart {
+	if !t.nav.awaitingStart && t.pendingNavigationLocked() == nil {
 		t.nav.certificates.challenge = nil
 		t.nav.retrySince = time.Time{}
 		t.info.NavigationID++
@@ -443,11 +450,7 @@ func (t *liveTab) trackNavigationLocked(e CDPEvent, p pageEvent) {
 	switch e.Method {
 	case cdpPageFrameNavigated:
 		if p.Frame.ParentID == "" {
-			t.settleLocked(p.Frame.LoaderID, false)
-			t.commitStreamLocked(p)
-			if p.Type == cacheRestore {
-				t.info.Loading = false
-			}
+			t.commitNavigationLocked(p)
 			t.pageContext = 0
 			t.iconVersion++
 			t.info.FaviconURL = ""

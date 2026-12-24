@@ -72,6 +72,34 @@ func (p leavePage) Call(ctx context.Context, sid string, epoch uint64, method st
 
 func TestBrowserServiceLogin(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retire only the matching expired native sign-in", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, op, _ := loginService(t)
+		tab, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, op, tab.TabID)
+		requireOK(t, err)
+		event := func(method, raw string) {
+			t.Helper()
+			_, err := live.mediaEvent(ctx, CDPEvent{Method: method, Params: json.RawMessage(raw)})
+			requireOK(t, err)
+		}
+		event("Fetch.authRequired", `{"requestId":"old"}`)
+		old := live.snapshot().PendingDialog
+		event(DesktopAuthEnded, `{"requestId":"old"}`)
+		if old == nil || live.snapshot().PendingDialog != nil {
+			t.Fatal("The expired sign-in remained open")
+		}
+		event("Fetch.authRequired", `{"requestId":"next"}`)
+		event(DesktopAuthEnded, `{"requestId":"old"}`)
+		_, err = live.actDialog(ctx, op, &DialogResponse{DialogID: old.DialogID, DocumentGen: old.DocumentGen})
+		requireCode(t, err, ErrorCodeStaleRef)
+		if next := live.snapshot().PendingDialog; next == nil || next.DialogID == old.DialogID {
+			t.Fatal("The late expiry removed the new sign-in")
+		}
+	})
+
 	t.Run("Should report a native leave decision only with page dialogs", func(t *testing.T) {
 		t.Parallel()
 		for _, want := range []string{"", "repeat_action", "continued"} {
@@ -119,7 +147,7 @@ func TestBrowserServiceLogin(t *testing.T) {
 			DialogID:    dialog.DialogID,
 			DocumentGen: dialog.DocumentGen,
 			Accept:      true,
-			Username:    "test-login",
+			Username:    "staging",
 			Password:    "test-password",
 		}
 		body, err := json.Marshal(ActRequest{Action: actionDialog, Dialog: &answer, TimeoutMS: 1000})
@@ -140,15 +168,31 @@ func TestBrowserServiceLogin(t *testing.T) {
 			})
 		}()
 		<-busy
-		_, err = m.Execute(ctx, op, opAct, tab.TabID, body)
+		result, err := m.Execute(ctx, op, opAct, tab.TabID, body)
 		close(release)
 		requireOK(t, <-done)
 		requireOK(t, err)
 		_, err = m.Execute(ctx, op, opAct, tab.TabID, body)
 		requireCode(t, err, ErrorCodeStaleRef)
-		if live.snapshot().PendingDialog != nil ||
-			strings.Contains(live.values.Scrub("test-login test-password"), "test-") {
-			t.Fatal("The challenge or its credentials remained visible.")
+		snapshot := live.snapshot()
+		public, err := json.Marshal([]any{result, snapshot})
+		requireOK(t, err)
+		if snapshot.PendingDialog != nil || bytes.Contains(public, []byte(answer.Username)) ||
+			bytes.Contains(public, []byte(answer.Password)) || live.values.Scrub(answer.Password) != redacted {
+			t.Fatal("The sign-in response exposed credentials or left the challenge open.")
+		}
+		const address = "https://staging.example.org/admin"
+		var commit pageEvent
+		commit.Frame.ID, commit.Frame.URL = "root", address
+		requireOK(t, live.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+		var history pageHistory
+		requireOK(t, json.Unmarshal([]byte(`{"entries":[{"id":1,"url":"`+address+`"}]}`), &history))
+		live.mu.Lock()
+		live.applyHistoryLocked(&history)
+		live.mu.Unlock()
+		position := live.savedPosition()
+		if live.snapshot().URL != address || position == nil || !position.current(address) {
+			t.Fatal("The sign-in username changed the committed URL or its saved position.")
 		}
 	})
 	t.Run("Should keep one scoped receipt and release human control on resolution", func(t *testing.T) {

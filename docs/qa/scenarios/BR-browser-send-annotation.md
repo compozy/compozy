@@ -23,6 +23,7 @@ Browser Quality · S7
 2. Select **Annotate** and pick an element. Check its role and name.
 3. Try an agent action during selection. Confirm `browser_annotating` protects the active draft.
 4. Choose the sibling session and attach the selection. Inspect the chip and cropped PNG before sending.
+   - At 100% zoom and render density 2, check that a 100 × 40 selection produces a 100 × 40 PNG.
 5. Send the prompt. Repeat with a queued steer during a turn.
 6. Reopen the transcript. Verify the target received each annotation once and the other session received none.
 7. Start with no eligible session. Create one from the annotation panel, then attach the selection.

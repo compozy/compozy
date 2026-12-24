@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -193,4 +194,40 @@ func (t *liveTab) restoreScroll(ctx context.Context, p *PagePosition) {
 func (t *liveTab) hasNativePosition() bool {
 	guest, ok := t.driver.(interface{ Supports(string) bool })
 	return ok && guest.Supports("page_position")
+}
+
+var errOpeningSignIn = errors.New("the first page requires sign-in")
+
+// Only the wait belongs to Open. Chromium keeps the request until the operator answers.
+func (t *liveTab) openDocument(ctx context.Context, r OpenRequest) error {
+	if r.position != nil && t.hasNativePosition() {
+		if guest, ok := t.driver.(interface {
+			RestorePage(context.Context, *PagePosition) error
+		}); ok {
+			if _, err := t.beginNavigation(ctx); err != nil {
+				return err
+			}
+			// The guest restores scroll. Publish now so Stop can interrupt the saved GET.
+			return guest.RestorePage(ctx, r.position)
+		}
+	}
+	if r.URL != blankURL {
+		work, cancel := context.WithCancelCause(ctx)
+		defer cancel(nil)
+		t.mu.Lock()
+		t.nav.openWait = cancel
+		t.mu.Unlock()
+		_, err := t.navigate(work, 1, NavigateRequest{URL: r.URL}, t.manager.cfg.Guard)
+		t.mu.Lock()
+		t.nav.openWait = nil
+		t.mu.Unlock()
+		if errors.Is(context.Cause(work), errOpeningSignIn) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	t.restoreScroll(ctx, r.position)
+	return nil
 }

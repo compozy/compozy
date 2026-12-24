@@ -1445,6 +1445,10 @@ func TestBrowserMediaEvents(t *testing.T) {
 	)
 }
 
+type orderedTestPage struct{ mockPage }
+
+func (orderedTestPage) EventOrder() uint64 { return 8 }
+
 func TestStreamDocumentPaint(t *testing.T) {
 	t.Parallel()
 	t.Run("Should keep the source frame usable until the commit", func(t *testing.T) {
@@ -1552,7 +1556,7 @@ func TestStreamDocumentPaint(t *testing.T) {
 		t.Run("Should retry the cached document proof after a failed "+failure, func(t *testing.T) {
 			t.Parallel()
 			attempts := 0
-			s := testInputStream(t, AttachOperate, mockPage{
+			s := testInputStream(t, AttachOperate, orderedTestPage{mockPage{
 				call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
 					if method == cdpCreateWorld {
 						attempts++
@@ -1568,7 +1572,7 @@ func TestStreamDocumentPaint(t *testing.T) {
 					}
 					return invalidAction()
 				},
-			})
+			}})
 			tab := s.tab
 			tab.info.Runtime = RuntimeHeadless
 			tab.info.Loading = true
@@ -1594,6 +1598,11 @@ func TestStreamDocumentPaint(t *testing.T) {
 			tab.workers.Wait()
 			if gen, ready := tab.streamStamp(); !ready || gen != 1 || attempts != 2 {
 				t.Fatalf("The second proof failed: attempts=%d generation=%d ready=%t", attempts, gen, ready)
+			}
+			_, early := tab.castStamp(8)
+			_, later := tab.castStamp(9)
+			if early || !later {
+				t.Fatal("The animation frame proof did not exclude earlier pictures.")
 			}
 		})
 	}
@@ -1630,6 +1639,7 @@ func TestStreamDocumentPaint(t *testing.T) {
 						}
 						frame := func(session int) CDPEvent {
 							return CDPEvent{
+								Order:  12,
 								Method: headless.ScreencastFrameEvent,
 								Params: fmt.Appendf(
 									nil,
@@ -1669,12 +1679,23 @@ func TestStreamDocumentPaint(t *testing.T) {
 							s.validateFrame(inputMouse, &streamInput{Revision: &rev}),
 							ErrorCodePermissionDenied,
 						)
-						requireOK(
-							t,
-							tab.lifecycleEvent(
-								CDPEvent{Params: []byte(`{"frameId":"root","loaderId":"next","name":"firstPaint"}`)},
-							),
-						)
+						queued := frame(5)
+						queued.Order = 9
+						requireOK(t, tab.lifecycleEvent(CDPEvent{
+							Order:  10,
+							Params: []byte(`{"frameId":"root","loaderId":"next","name":"firstPaint"}`),
+						}))
+						calls.resetMethods()
+						delayed := make(chan error, 1)
+						go func() { delayed <- tab.deliverCast(ctx, queued) }()
+						synctest.Wait()
+						if s.takePicture(time.Now()) != nil {
+							t.Fatal("A queued picture crossed the paint boundary.")
+						}
+						requireOK(t, <-delayed)
+						if got := calls.recordedMethods(); !slices.Equal(got, []string{"Page.screencastFrameAck"}) {
+							t.Fatalf("Calls for the queued picture = %v", got)
+						}
 						if gen, ready := tab.streamStamp(); gen != 1 || !ready || !tab.snapshot().Loading {
 							t.Fatalf("generation=%d ready=%t", gen, ready)
 						}

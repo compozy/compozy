@@ -192,22 +192,30 @@ func TestRelay(t *testing.T) {
 			must(t, r.Close())
 		})
 	})
-	t.Run("Should send saved entries only in a negotiated attach grant", func(t *testing.T) {
+	t.Run("Should send saved entries only in a negotiated restore after attach", func(t *testing.T) {
 		t.Parallel()
 		r, s := connect(t, &Hub{})
 		p := &browser.PagePosition{Entries: []browser.HistoryEntry{{URL: "https://example.test"}}, ScrollY: 800}
-		for i, position := range []*browser.PagePosition{nil, p} {
-			tab := []string{"old", "new"}[i]
-			must(
-				t,
-				r.RegisterPosition(TabBinding{TabID: tab, Partition: "jar", ProductWCID: 7, DriverGen: 1}, position),
-			)
-			must(t, send(t, r, &Envelope{Type: "authorize_tab_req", TabID: tab, ProductWCID: 7}))
-			grant := <-s.frames
-			if (grant.Position == nil) != (position == nil) ||
-				position != nil && (grant.Position.ScrollY != 800 || len(grant.Position.Entries) != 1) {
-				t.Fatal(grant)
-			}
+		d := attach(t, r, s)
+		if err := d.RestorePage(t.Context(), p); err == nil || len(s.frames) != 0 {
+			t.Fatal("Restore requires page_position")
+		}
+		r.callbacks.Capabilities = []string{CapabilityPagePosition}
+		must(t, r.Register(TabBinding{TabID: "new", Partition: "jar", ProductWCID: 7, DriverGen: 2}))
+		must(t, send(t, r, &Envelope{Type: "authorize_tab_req", TabID: "new", ProductWCID: 7}))
+		grant := <-s.frames
+		if grant.Position != nil {
+			t.Fatal("The grant must not start navigation")
+		}
+		grant.Type, grant.GuestWCID = "attached", 9
+		must(t, send(t, r, &grant))
+		current, err := r.Driver("new")
+		must(t, err)
+		must(t, current.RestorePage(t.Context(), p))
+		frame := <-s.frames
+		if frame.Type != RestorePageRequest || frame.TabID != "new" || frame.DriverGen != 2 ||
+			!reflect.DeepEqual(frame.Position, p) {
+			t.Fatal(frame)
 		}
 	})
 
@@ -383,6 +391,72 @@ func TestRelay(t *testing.T) {
 			t.Fatal("The relay reused the answer.")
 		}
 	})
+	t.Run("Should release only the expired or replaced native challenge", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		r, s := connect(t, &Hub{})
+		r.callbacks.Capabilities = []string{CapabilityHTTPAuth}
+		driver := attach(t, r, s)
+		events, err := driver.SubscribeEvents(ctx)
+		must(t, err)
+		request := Envelope{
+			Type:      HTTPAuthRequest,
+			TabID:     "tab",
+			DriverGen: 1,
+			URL:       "https://example.org",
+			RequestID: "a",
+		}
+		must(t, send(t, r, &request))
+		<-events
+		request.RequestID = "b"
+		must(t, send(t, r, &request))
+		if f := <-s.frames; f.RequestID != "b" || f.Accept == nil || *f.Accept || len(events) != 0 {
+			t.Fatal("A simultaneous challenge replaced the first one")
+		}
+		end := Envelope{Type: HTTPAuthEnd, TabID: "tab", DriverGen: 1, RequestID: "a"}
+		must(t, send(t, r, &end))
+		if event := <-events; event.Method != browser.DesktopAuthEnded || string(event.Params) != `{"requestId":"a"}` {
+			t.Fatal(event)
+		}
+		request.RequestID = "c"
+		must(t, send(t, r, &request))
+		if e := <-events; e.Method != "Fetch.authRequired" {
+			t.Fatal(e)
+		}
+		if !errors.Is(send(t, r, &end), ErrStaleGuest) || len(events) != 0 {
+			t.Fatal("A late expiry affected a different challenge")
+		}
+		answer := func(id string) error {
+			return driver.Call(ctx, "", 1, "Fetch.continueWithAuth", map[string]any{
+				"requestId": id, "authChallengeResponse": map[string]string{"response": "ProvideCredentials"},
+			}, nil)
+		}
+		if !errors.Is(answer("a"), &browser.Error{Code: browser.ErrorCodeStaleRef}) || len(s.frames) != 0 {
+			t.Fatal("The relay answered an expired challenge")
+		}
+		must(t, answer("c"))
+		if f := <-s.frames; f.RequestID != "c" || f.Accept == nil || !*f.Accept {
+			t.Fatal("The relay refused the new challenge")
+		}
+		request.RequestID = "d"
+		must(t, send(t, r, &request))
+		<-events
+		frame := Envelope{Type: envelopeCDPEvent, TabID: "tab", DriverGen: 1, Method: "Page.frameNavigated"}
+		frame.Params = json.RawMessage(`{"frame":{"id":"child","parentId":"main"}}`)
+		must(t, send(t, r, &frame))
+		if len(s.frames) != 0 {
+			t.Fatal("A child navigation canceled the main prompt")
+		}
+		frame.Params = json.RawMessage(`{"frame":{"id":"main"}}`)
+		must(t, send(t, r, &frame))
+		if f := <-s.frames; f.RequestID != "d" || f.Accept == nil || *f.Accept {
+			t.Fatal("The main document did not cancel its challenge")
+		}
+		request.RequestID = "e"
+		must(t, send(t, r, &request))
+		must(t, answer("e"))
+	})
+
 	t.Run("Should preserve optional relay fields and explicit negative answers", func(t *testing.T) {
 		t.Parallel()
 		no := false

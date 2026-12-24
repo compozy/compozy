@@ -1003,6 +1003,47 @@ func TestStreamInput(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should keep the shared cast when a larger viewer leaves during restart", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			socket, disconnect := context.WithCancel(ctx)
+			defer disconnect()
+			starts := 0
+			page := mockPage{
+				PageDriver: &servicePage{},
+				call: func(work context.Context, _ string, _ uint64, method string, _, _ any) error {
+					if method == "Page.startScreencast" {
+						starts++
+						if starts == 2 {
+							disconnect()
+						}
+					}
+					return work.Err()
+				},
+			}
+			existing := testInputStream(t, AttachOperate, page)
+			joining := testInputStream(t, AttachOperate, page)
+			joining.tab = existing.tab
+			joining.SetCaptureLimits(1280, 60, 8)
+			requireOK(t, existing.setCasting(ctx, true))
+			defer func() { requireOK(t, existing.setCasting(ctx, false)) }()
+			requireOK(t, joining.setCasting(socket, true))
+			if socket.Err() == nil || existing.castFailed.Load() {
+				t.Fatal("The other viewer lost its stream or the restart did not run.")
+			}
+			requireOK(t, joining.setCasting(socket, false))
+			done := make(chan error, 1)
+			go func() {
+				done <- existing.tab.deliverCast(ctx, CDPEvent{Params: []byte(`{"data":"image","sessionId":3}`)})
+			}()
+			synctest.Wait()
+			if existing.takePicture(time.Now()) == nil || existing.castFailed.Load() {
+				t.Fatal("The remaining viewer did not receive the next picture.")
+			}
+			requireOK(t, <-done)
+		})
+	})
 	t.Run("Should drain events and stop casting while disconnect waits for a late Fill reply", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
