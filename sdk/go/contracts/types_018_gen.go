@@ -7,6 +7,27 @@ import (
 	"time"
 )
 
+type PanelSpan struct {
+	Type       string   `json:"type,omitempty"`
+	Text       string   `json:"text,omitempty"`
+	Name       string   `json:"name,omitempty"`
+	Ref        string   `json:"ref,omitempty"`
+	ID         string   `json:"id,omitempty"`
+	URL        string   `json:"url,omitempty"`
+	Lane       string   `json:"lane,omitempty"`
+	From       int64    `json:"from,omitzero"`
+	To         int64    `json:"to,omitzero"`
+	Tone       string   `json:"tone,omitempty"`
+	Label      string   `json:"label,omitempty"`
+	ShortLabel string   `json:"short_label,omitempty"`
+	Status     string   `json:"status,omitempty"`
+	DurationMS *int64   `json:"duration_ms,omitempty"`
+	Deps       []string `json:"deps,omitempty"`
+	Owner      string   `json:"owner,omitempty"`
+	Detail     string   `json:"detail,omitempty"`
+	Rounds     *int     `json:"rounds,omitempty"`
+}
+
 type PanelStage struct {
 	ID       string   `json:"id"`
 	Label    string   `json:"label"`
@@ -260,9 +281,4 @@ type ProbeResult struct {
 	Error      string    `json:"error,omitempty"`
 	CheckedAt  time.Time `json:"checked_at"`
 	DurationMS int64     `json:"duration_ms"`
-}
-
-type ProfileLens struct {
-	ID   ProfileLensID `json:"profile_lens_id"`
-	Name string        `json:"profile_name"`
 }

@@ -14,6 +14,41 @@ import (
 
 func TestBrowserStorage(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the current history entry across a database reopen", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		opts := Options{HomeDir: t.TempDir(), WorkspaceID: "workspace-a", WorkspaceRoot: t.TempDir()}
+		db, err := Open(ctx, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tab := BrowserTab{
+			ID:                    "tab",
+			ProfileID:             "owner",
+			BrowserProfile:        "default",
+			CreatorKind:           "human",
+			CreatorID:             "operator",
+			LastURL:               "https://one.test",
+			ViewportJSON:          "{}",
+			TaintedSecretRefsJSON: "[]",
+		}
+		if err := db.SaveBrowserTab(ctx, tab, true); err != nil {
+			t.Fatal(err)
+		}
+		tab.LastURL = "https://two.test"
+		tab.PositionJSON = `{"index":1,"entries":[{"url":"https://one.test"},{"url":"https://two.test"}]}`
+		if err := db.SaveBrowserTab(ctx, tab, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		next := openWorkspaceTestDB(ctx, t, opts)
+		got, err := next.GetBrowserTab(ctx, tab.ProfileID, tab.ID)
+		if err != nil || got.PositionJSON != tab.PositionJSON || got.LastURL != tab.LastURL {
+			t.Fatalf("Restored tab = %+v, %v", got, err)
+		}
+	})
 
 	t.Run("Should retain terminal records when a version five workspace opens", func(t *testing.T) {
 		t.Parallel()
@@ -44,7 +79,7 @@ func TestBrowserStorage(t *testing.T) {
 		}
 		db := openWorkspaceTestDB(ctx, t, options)
 		status, err := store.Status(ctx, db.DB(), MigrationStream())
-		if err != nil || status.Version != 10 || status.AppliedCount != 10 {
+		if err != nil || status.Version != 11 || status.AppliedCount != 11 {
 			t.Fatalf("workspace status = %+v, error = %v", status, err)
 		}
 		q := sqlcgen.New(db.DB())
@@ -126,14 +161,14 @@ func TestBrowserStorage(t *testing.T) {
 		}
 		db := openWorkspaceTestDB(ctx, t, options)
 		status, err := store.Status(ctx, db.DB(), MigrationStream())
-		if err != nil || status.Version != 10 || status.AppliedCount != 10 {
+		if err != nil || status.Version != 11 || status.AppliedCount != 11 {
 			t.Fatalf("workspace status = %+v, error = %v", status, err)
 		}
 		q := sqlcgen.New(db.DB())
 		closed, err := db.GetBrowserTab(ctx, "owner", "closed")
 		if err != nil || !closed.Closed || closed.ClosedAt.Int64 != 4 || closed.CloseReason != "" ||
 			closed.HomeSessionID.Valid || closed.OwnerSessionID != "child" || closed.Revision != 1 || closed.Life != 1 ||
-			closed.RequestedRuntime != "desktop" || !closed.Background {
+			closed.PositionJSON != "{}" || closed.RequestedRuntime != "desktop" || !closed.Background {
 			t.Fatalf("upgraded tab = %+v, error = %v", closed, err)
 		}
 		login, err := db.GetBrowserLoginRequest(ctx, "owner", "login")
@@ -342,7 +377,7 @@ func TestBrowserStorage(t *testing.T) {
 		tab := sqlcgen.InsertBrowserTabParams{
 			ID: "one", ProfileID: "a", BrowserProfile: "default", CreatorKind: "session",
 			CreatorID: "agent", OwnerSessionID: "session", OwnerLoopRunID: "run", Autonomous: 1,
-			TaintedSecretRefsJson: "[]", ViewportJson: "{}", Zoom: 1, ColorScheme: "system",
+			TaintedSecretRefsJson: "[]", ViewportJson: "{}", PositionJson: "{}", Zoom: 1, ColorScheme: "system",
 		}
 		if err := q.InsertBrowserTab(ctx, tab); err != nil {
 			t.Fatal(err)

@@ -5,6 +5,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -271,8 +272,326 @@ func runtimeVisitPage(t *testing.T) (*Manager, Actor, *liveTab) {
 	return m, actor, live
 }
 
+type closingDesktop struct {
+	*runtimeTestDesktop
+	page *closingGuest
+}
+
+func (d *closingDesktop) Open(context.Context, DesktopTab) (PageDriver, error) {
+	return d.page, nil
+}
+
+type closingGuest struct {
+	*runtimeTestPage
+	tab              *liveTab
+	closed           chan<- struct{}
+	requests         int
+	devToolsRequests int
+	noDebugger       bool
+	replyFirst       bool
+	failReply        bool
+}
+
+func (p *closingGuest) Supports(name string) bool { return name == pageDialogsCapability }
+func (p *closingGuest) PageClosed() bool          { return p.closed != nil }
+func (p *closingGuest) CancelPageClose()          { p.closed = nil }
+func (p *closingGuest) CloseDevTools(ctx context.Context) error {
+	if !p.tab.control.Observe().DevTools {
+		return nil
+	}
+	p.devToolsRequests++
+	if p.noDebugger {
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > 2*time.Second {
+			return errors.New("missing debugger deadline")
+		}
+		return context.DeadlineExceeded
+	}
+	return p.tab.notifyDesktop(ctx, "devtools", false, 0, "")
+}
+
+func (p *closingGuest) RequestPageClose(ctx context.Context, closed chan<- struct{}) error {
+	p.requests++
+	p.closed = closed
+	if p.tab.control.Observe().DevTools {
+		close(closed)
+		return nil
+	}
+	_, err := p.tab.mediaEvent(ctx, CDPEvent{Method: "Page.javascriptDialogOpening",
+		Params: []byte(`{"type":"beforeunload"}`)})
+	return err
+}
+
+func (p *closingGuest) Call(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
+	if method != "Page.handleJavaScriptDialog" {
+		return p.runtimeTestPage.Call(ctx, sid, epoch, method, params, out)
+	}
+	args, ok := params.(map[string]any)
+	reply, valid := out.(*dialogResult)
+	if !ok || !valid {
+		return errors.New("missing dialog parameters or result")
+	}
+	if p.failReply {
+		return errors.Join(errors.New("dialog reply failed"), p.finishDialog(ctx, false))
+	}
+	if args["accept"] == true {
+		reply.Leave = "continued"
+		if p.replyFirst {
+			return nil
+		}
+	}
+	return p.finishDialog(ctx, args["accept"] == true)
+}
+
+func (p *closingGuest) finishDialog(ctx context.Context, leave bool) error {
+	_, err := p.tab.mediaEvent(ctx, CDPEvent{Method: "Page.javascriptDialogClosed", Params: []byte(`{}`)})
+	if err != nil || !leave {
+		return err
+	}
+	p.tab.mu.Lock()
+	defer p.tab.mu.Unlock()
+	if p.closed == nil {
+		return errors.New("the dialog event canceled the accepted close")
+	}
+	close(p.closed)
+	return nil
+}
+
+func (p *closingGuest) answer(t *testing.T, a Actor, answer *DialogResponse) (ActResult, error) {
+	t.Helper()
+	m := p.tab.manager
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	req := ActRequest{Action: actionDialog, Dialog: answer}
+	if !p.replyFirst || !answer.Accept {
+		return m.Act(ctx, a, p.tab.id, req)
+	}
+	// The catalog update confirms that finishDialogAnswer cleared the prompt.
+	events, err := m.CatalogStream(ctx, a, CatalogRequest{WorkspaceID: a.WorkspaceID})
+	requireOK(t, err)
+	done := make(chan error, 1)
+	go func() {
+		for event := range events {
+			if event.TabID == p.tab.id && p.tab.snapshot().PendingDialog == nil {
+				done <- p.finishDialog(ctx, true)
+				return
+			}
+		}
+		done <- ctx.Err()
+	}()
+	reply, err := m.Act(ctx, a, p.tab.id, req)
+	return reply, errors.Join(err, <-done)
+}
+
 func TestServiceRuntime(t *testing.T) {
 	t.Parallel()
+	t.Run("Should save cookies after DevTools closes and before the page asks to leave", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		requireOK(t, page.tab.notifyDesktop(ctx, "devtools", true, 0, ""))
+		page.cookies = []Cookie{{Name: "latest", Session: true}}
+		page.onExport = func(context.Context) {
+			if page.tab.control.Observe().DevTools || page.requests != 0 {
+				t.Error("Cookie export must follow the debugger return and precede close_page")
+			}
+		}
+		result, err := m.CloseLife(ctx, a, tab.TabID, tab.Life)
+		page.onExport = nil
+		requireOK(t, err)
+		if result.Closed || result.Tab == nil || result.Tab.PendingDialog == nil ||
+			page.devToolsRequests != 1 || page.requests != 1 {
+			t.Fatal(result, page.devToolsRequests, page.requests)
+		}
+		key := ProcessKey{ProfileID: a.ProfileID, BrowserProfile: profileDefault}
+		row, err := m.cfg.Runtime.state.store.checkpoint(ctx, key)
+		requireOK(t, err)
+		cookies, err := m.cfg.Runtime.state.cookies.Open(key, 1, row.CookieSyncBlob)
+		requireOK(t, err)
+		if len(cookies) != 1 || cookies[0].Name != "latest" {
+			t.Fatal("The checkpoint lacks the cookie from the last sign-in")
+		}
+		dialog := result.Tab.PendingDialog
+		_, err = page.answer(t, a, &DialogResponse{DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen})
+		requireOK(t, err)
+		view, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if view.Control.DevTools || view.PendingDialog != nil || view.Life != tab.Life {
+			t.Fatal("Stay must keep the same page with DevTools closed")
+		}
+	})
+	t.Run("Should release a native page while DevTools owns the debugger", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		page.tab.control.mu.Lock()
+		page.tab.control.state.DevTools = true
+		page.tab.control.mu.Unlock()
+		page.exportErr = errors.New("DevTools owns the debugger")
+		page.noDebugger = true
+		result, err := m.CloseLife(ctx, a, tab.TabID, tab.Life)
+		requireOK(t, err)
+		if !result.Closed || page.requests != 1 || page.devToolsRequests != 1 {
+			t.Fatal(result, page.requests, page.devToolsRequests)
+		}
+	})
+	t.Run("Should recover a dormant tab when the store fails after Leave", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		db, err := m.cfg.Database(ctx, a.WorkspaceID)
+		requireOK(t, err)
+		var fail atomic.Bool
+		storeErr := errors.New("tab store unavailable")
+		m.cfg.Database = func(context.Context, string) (*workspacedb.DB, error) {
+			if fail.Load() {
+				return nil, storeErr
+			}
+			return db, nil
+		}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		page.tab.mu.Lock()
+		page.tab.info.URL = firstVisitURL
+		page.tab.nav.history.live = PagePosition{Entries: []HistoryEntry{{URL: firstVisitURL}}, ScrollY: 90}
+		page.tab.mu.Unlock()
+		result, err := m.CloseLife(ctx, a, tab.TabID, tab.Life)
+		requireOK(t, err)
+		if result.Tab == nil || result.Tab.PendingDialog == nil {
+			t.Fatal(result)
+		}
+		dialog := result.Tab.PendingDialog
+		fail.Store(true)
+		_, err = page.answer(t, a, &DialogResponse{
+			DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen, Accept: true,
+		})
+		fail.Store(false)
+		if !errors.Is(err, storeErr) {
+			t.Fatalf("Leave after a failed store write = %v", err)
+		}
+		m.cleanup.Wait()
+		m.mu.Lock()
+		active := m.tabs[tab.TabID] != nil
+		saved, ok := m.dormant[tab.TabID]
+		m.mu.Unlock()
+		if active || !ok || !page.isClosed() {
+			t.Fatal("The manager kept a closed guest instead of a dormant tab")
+		}
+		position := saved.request.position
+		if position == nil || !position.current(firstVisitURL) || position.ScrollY != 90 {
+			t.Fatal(position)
+		}
+		row, err := db.GetBrowserTab(ctx, a.ProfileID, tab.TabID)
+		requireOK(t, err)
+		if row.Closed || row.Life != tab.Life {
+			t.Fatal(row.Closed, row.Life)
+		}
+	})
+	t.Run("Should allow a new close after the Leave reply fails", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		page := &closingGuest{runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop}}
+		m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+		tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		page.tab, err = m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		for _, fail := range []bool{true, false} {
+			page.failReply = fail
+			result, err := m.CloseLife(ctx, a, tab.TabID, tab.Life)
+			requireOK(t, err)
+			if result.Closed || result.Tab == nil || result.Tab.PendingDialog == nil {
+				t.Fatal(result)
+			}
+			dialog := result.Tab.PendingDialog
+			answer := &DialogResponse{DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen, Accept: true}
+			reply, err := page.answer(t, a, answer)
+			if fail {
+				if err == nil || page.closed != nil {
+					t.Fatal("The failed answer left the close active")
+				}
+			} else {
+				requireOK(t, err)
+				if !reply.OK || reply.Leave != "continued" || page.requests != 2 {
+					t.Fatal(reply, page.requests)
+				}
+			}
+		}
+	})
+	t.Run("Should preserve the native tab on Stay and close it once on Leave", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name       string
+			replyFirst bool
+		}{
+			{"event before reply", false},
+			{"reply before event", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				m, a, desktop, _ := runtimeService(t)
+				ctx := t.Context()
+				page := &closingGuest{
+					replyFirst:      tc.replyFirst,
+					runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop},
+				}
+				m.cfg.Runtime.Desktop = &closingDesktop{runtimeTestDesktop: desktop, page: page}
+				tab, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+				requireOK(t, err)
+				page.tab, err = m.lookup(ctx, a, tab.TabID)
+				requireOK(t, err)
+				for _, accept := range []bool{false, true} {
+					result, err := m.CloseLife(ctx, a, tab.TabID, tab.Life)
+					requireOK(t, err)
+					if result.Closed || result.Tab == nil || result.Tab.Life != tab.Life ||
+						result.Tab.PendingDialog == nil || result.Tab.PendingDialog.Type != "beforeunload" {
+						t.Fatal(result)
+					}
+					dialog := result.Tab.PendingDialog
+					answer := &DialogResponse{
+						DialogID:    dialog.DialogID,
+						DocumentGen: dialog.DocumentGen,
+						Accept:      accept,
+					}
+					reply, err := page.answer(t, a, answer)
+					requireOK(t, err)
+					if accept {
+						if !reply.OK || reply.Leave != "continued" {
+							t.Fatal(reply)
+						}
+						continue
+					}
+					view, err := m.Get(ctx, a, tab.TabID)
+					requireOK(t, err)
+					if view.PendingDialog != nil || view.Life != tab.Life || reply.Leave != "" || page.closed != nil {
+						t.Fatal(view)
+					}
+				}
+				m.mu.Lock()
+				reason := m.closeReasonLocked(a, tab.TabID)
+				active := m.tabs[tab.TabID] != nil
+				m.mu.Unlock()
+				if reason != CloseByUser || active || page.requests != 2 {
+					t.Fatal(reason, active, page.requests)
+				}
+			})
+		}
+	})
 
 	t.Run("Should cancel the finish timer on resume and sleep only after the next finish", func(t *testing.T) {
 		t.Parallel()
@@ -614,6 +933,27 @@ func TestServiceRuntime(t *testing.T) {
 		requireCode(t, err, ErrorCodeTabNotFound)
 		if len(result.MigratedTabs) != 0 {
 			t.Fatal(result.MigratedTabs)
+		}
+	})
+	t.Run("Should retire a driver when a saved close precedes the last history write", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, a, _, _ := runtimeService(t)
+		view, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, a, view.TabID)
+		requireOK(t, err)
+		live.mu.Lock()
+		live.nav.pendingVisit = true
+		live.mu.Unlock()
+		db, _, err := m.storage(ctx, a)
+		requireOK(t, err)
+		_, err = db.CloseBrowserTabLife(ctx, a.ProfileID, view.TabID, view.Life, string(CloseByUser))
+		requireOK(t, err)
+		requireOK(t, m.Close(ctx, a, view.TabID))
+		m.cleanup.Wait()
+		if !live.driver.(*runtimeTestPage).isClosed() {
+			t.Fatal("The already closed tab kept its driver.")
 		}
 	})
 	t.Run("Should retain the tab after a failed visit write and omit display changes from history", func(t *testing.T) {
@@ -3145,6 +3485,8 @@ func TestServiceRuntime(t *testing.T) {
 		}{
 			{"", nil},
 			{"future_only", nil},
+			{"page_position", []string{"page_position"}}, {"certificate_trust", []string{"certificate_trust"}},
+			{"input_lease,page_dialogs,http_auth,hook_workspaces", []string{"input_lease", "page_dialogs", "http_auth", "hook_workspaces"}},
 			{"input_activity, dependent_window, input_activity, unknown", []string{"input_activity", "dependent_window"}},
 		} {
 			req := ctx
@@ -3154,7 +3496,8 @@ func TestServiceRuntime(t *testing.T) {
 			value, err := m.relayTicket(req, a, raw)
 			requireOK(t, err)
 			result := value.(RelayTicketResult)
-			want := []string{"input_activity", dependentWindow, "page_open", "gesture", "audio_state"}
+			want := []string{"input_activity", dependentWindow, "page_open", "gesture", "audio_state",
+				"input_lease", "page_dialogs", "http_auth", "hook_workspaces", "page_position", "certificate_trust"}
 			if tc.header == "" {
 				want = nil
 			}
@@ -3516,4 +3859,154 @@ func clearBrowserHold(t *liveTab) {
 	t.watches.mu.Lock()
 	t.watches.listeners = nil
 	t.watches.mu.Unlock()
+}
+
+type startupDesktop struct {
+	*runtimeTestDesktop
+	page *startupGuest
+}
+
+func (d *startupDesktop) Open(_ context.Context, tab DesktopTab) (PageDriver, error) {
+	d.page.restore = tab.Restores
+	return d.page, nil
+}
+
+type startupGuest struct {
+	*runtimeTestPage
+	restore, stall bool
+}
+
+func (p *startupGuest) signIn(ctx context.Context) error {
+	select {
+	case p.events <- CDPEvent{Method: "Fetch.authRequired", Params: []byte(`{"requestId":"first"}`)}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (p *startupGuest) Call(ctx context.Context, sid string, epoch uint64, method string, params, result any) error {
+	if method == "Page.navigate" {
+		if err := p.signIn(ctx); err != nil {
+			return err
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return p.runtimeTestPage.Call(ctx, sid, epoch, method, params, result)
+}
+
+func (p *startupGuest) Supports(name string) bool { return name == "page_position" }
+
+func (p *startupGuest) RestorePage(ctx context.Context, position *PagePosition) error {
+	if !p.restore || p.stopped == nil || len(p.cookies) != 1 || p.cookies[0].Name != "fixture" ||
+		!position.current("https://example.test/protected") {
+		return errors.New("the saved page started before the cookie import or subscription")
+	}
+	if p.stall {
+		return nil
+	}
+	return p.signIn(ctx)
+}
+
+func TestNativeStartup(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name           string
+		restore, stall bool
+	}{
+		{"Should publish the first sign-in before the navigation reply", false, false},
+		{"Should restore cookies before the saved page requests sign-in", true, false},
+		{"Should stop a saved page before the first response", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m, a, desktop, _ := runtimeService(t)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			previous, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+			requireOK(t, err)
+			requireOK(t, m.Close(ctx, a, previous.TabID))
+			m.cleanup.Wait()
+			page := &startupGuest{
+				runtimeTestPage: &runtimeTestPage{runtime: RuntimeDesktop, events: make(chan CDPEvent, 1)},
+				stall:           tc.stall,
+			}
+			m.cfg.Runtime.Desktop = &startupDesktop{runtimeTestDesktop: desktop, page: page}
+			r := OpenRequest{Runtime: RuntimeDesktop, Reveal: true, URL: "https://example.test/protected"}
+			if tc.restore {
+				r.position = &PagePosition{Entries: []HistoryEntry{{URL: r.URL}}}
+			}
+			v, err := m.Open(ctx, a, r)
+			requireOK(t, err)
+			if v.State != tabReady || !v.Loading || v.LoadError != nil || page.restore != tc.restore {
+				t.Fatalf("First page = %+v", v)
+			}
+			live, err := m.lookup(ctx, a, v.TabID)
+			requireOK(t, err)
+			if tc.stall {
+				_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{Direction: "stop", NavigationID: v.NavigationID})
+				requireOK(t, err)
+				if live.snapshot().Loading || !slices.Contains(page.recordedMethods(), "Page.stopLoading") {
+					t.Fatal("The saved request did not stop.")
+				}
+				return
+			}
+			requireOK(t, live.until(ctx, func() (bool, error) { return live.snapshot().PendingDialog != nil, nil }))
+			dialog := live.snapshot().PendingDialog
+			answer := DialogResponse{DialogID: dialog.DialogID, DocumentGen: dialog.DocumentGen}
+			body, err := json.Marshal(ActRequest{Action: actionDialog, Dialog: &answer, TimeoutMS: 1000})
+			requireOK(t, err)
+			_, err = m.Execute(ctx, a, opAct, v.TabID, body)
+			requireOK(t, err)
+			if live.snapshot().PendingDialog != nil ||
+				!slices.Contains(page.recordedMethods(), "Fetch.continueWithAuth") {
+				t.Fatal("The first sign-in did not receive the answer.")
+			}
+		})
+	}
+}
+
+func TestPositionRecovery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep the selected history entry after a crash or reopen", func(t *testing.T) {
+		t.Parallel()
+		m, _, op, _ := loginService(t)
+		ctx := t.Context()
+		db, _, err := m.storage(ctx, op)
+		requireOK(t, err)
+		v, err := m.Open(ctx, op, OpenRequest{})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, op, v.TabID)
+		requireOK(t, err)
+		tab.mu.Lock()
+		tab.info.URL = "https://example.test/first"
+		tab.nav.history.restore(
+			&PagePosition{
+				Entries: []HistoryEntry{
+					{URL: "https://example.test/"},
+					{URL: tab.info.URL},
+					{URL: "https://example.test/second"},
+				},
+				Index: 1,
+			},
+		)
+		tab.mu.Unlock()
+		requireOK(t, m.persist(ctx, tab, saveNavigation))
+		for _, closed := range []bool{false, true} {
+			if closed {
+				requireOK(t, m.Close(ctx, op, tab.id))
+			}
+			row, err := db.GetBrowserTab(ctx, op.ProfileID, tab.id)
+			requireOK(t, err)
+			d, err := dormantFromRow(op, row)
+			requireOK(t, err)
+			restored := m.newLiveTab(op, row.ID, d.request)
+			p := restored.savedPosition()
+			if row.Closed != closed || p == nil || p.Index != 1 || len(p.Entries) != 3 || !p.current(row.LastURL) {
+				t.Fatalf("Recovered position = %+v", p)
+			}
+		}
+	})
 }

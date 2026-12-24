@@ -1,6 +1,9 @@
 package browser
 
-import "context"
+import (
+	"context"
+	"log/slog"
+)
 
 type tabSave uint8
 
@@ -48,11 +51,12 @@ func (m *Manager) persistPage(ctx context.Context, t *liveTab, reason tabSave, e
 
 	t.mu.Lock()
 	version := t.pageVersionLocked()
-	if expected != nil && *expected != version {
+	if t.nav.history.crossing || expected != nil && *expected != version {
 		t.mu.Unlock()
 		return nil
 	}
 	info, failed := t.restoreStateLocked()
+	position := t.positionLocked()
 	unchanged := t.nav.titleSynced && info.URL == t.nav.savedURL && info.Title == t.nav.savedTitle
 	if reason == saveTitle {
 		if t.nav.pendingVisit {
@@ -64,7 +68,7 @@ func (m *Manager) persistPage(ctx context.Context, t *liveTab, reason tabSave, e
 	}
 	t.mu.Unlock()
 
-	if err := m.writeTab(ctx, t, &info, failed, reason); err != nil {
+	if err := m.writeTab(ctx, t, &info, failed, reason, position); err != nil {
 		return err
 	}
 	if reason != saveNewTab {
@@ -87,22 +91,28 @@ func (m *Manager) persistPage(ctx context.Context, t *liveTab, reason tabSave, e
 }
 
 type navigationState struct {
+	document               uint64
 	id                     uint64
 	url, title             string
 	loading, back, forward bool
+	waiting                *ServerWait
 	failure                *TabLoadError
 }
 
 // Send only a change notice. Each viewer reads its own authorized snapshot.
 func (t *liveTab) notifyNavigation() {
 	t.mu.Lock()
+	t.attachCertificateLocked()
+	t.updateServerWaitLocked()
 	next := navigationState{
-		id: t.info.NavigationID, url: t.info.URL, title: t.info.Title,
-		loading: t.info.Loading, back: t.info.CanGoBack, forward: t.info.CanGoForward,
+		waiting:  t.info.WaitingForServer,
+		document: t.nav.document, id: t.info.NavigationID, url: t.info.URL, title: t.info.Title,
+		loading: t.info.Loading, back: t.canGoBackLocked(), forward: t.info.CanGoForward,
 		failure: t.info.LoadError,
 	}
+	committed := next.document != t.nav.published.document
 	changed := next != t.nav.published
-	loadChanged := next.loading != t.nav.published.loading
+	loadChanged := next.loading != t.nav.published.loading || next.waiting != t.nav.published.waiting
 	t.nav.published = next
 	t.mu.Unlock()
 	// A load can start and finish without a new title or URL. The catalog
@@ -111,7 +121,15 @@ func (t *liveTab) notifyNavigation() {
 		t.publishActivity(false)
 	}
 	if changed && t.hub != nil {
-		t.broadcastMedia(map[string]string{fieldType: "navigation"})
+		if committed {
+			t.announceDocument(next.document)
+			return
+		}
+		for _, v := range t.hub.Viewers() {
+			if err := v.window.PageNotice(t.id, slog.Default()); err != nil {
+				slog.Debug("Cannot send the browser page notice.", fieldTabID, t.id)
+			}
+		}
 	}
 }
 
@@ -132,4 +150,36 @@ func (t *liveTab) snapshotForViewer(localOperator bool) TabSnapshot {
 		view.URL = view.LoadError.URL
 	}
 	return view
+}
+
+func (t *liveTab) checkNavigation(ctx context.Context, cfg *ServiceConfig, req NavigationRequest) error {
+	// The desktop relay can request a guard before the tab has a controller.
+	ready := true
+	if m := t.manager; m != nil {
+		m.mu.Lock()
+		ready = t.ready
+		m.mu.Unlock()
+	}
+	req.TabID = t.id
+	req.Actor = t.owner
+	if ready {
+		req.Actor = t.navigationActor(t.owner)
+	}
+	t.mu.Lock()
+	req.HomeSessionID = t.info.HomeSessionID
+	if ready {
+		req.FromURL = t.info.URL
+		// A retry can run on a free tab. Redirects belong to the same caller.
+		if n := t.pendingNavigationLocked(); req.TopLevel && n != nil {
+			req.Actor = n.actor
+		}
+	}
+	t.mu.Unlock()
+	if err := cfg.Guard.Check(ctx, req, cfg.Hooks); err != nil || cfg.PreNavigate == nil {
+		return err
+	}
+	t.mu.Lock()
+	tainted := t.info.VaultTainted
+	t.mu.Unlock()
+	return cfg.PreNavigate(ctx, req, tainted)
 }

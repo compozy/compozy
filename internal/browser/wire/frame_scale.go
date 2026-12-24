@@ -44,7 +44,11 @@ func FitJPEG(data []byte, width, height, quality int, encode bool) ([]byte, erro
 		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
 		src = dst
 	}
+	if len(data) > spec.Limits.MaxBuffered {
+		quality = min(75, quality)
+	}
 	var out bytes.Buffer
+	half := false
 	for {
 		out.Reset()
 		if err := jpeg.Encode(&out, src, &jpeg.Options{Quality: quality}); err != nil {
@@ -53,9 +57,13 @@ func FitJPEG(data []byte, width, height, quality int, encode bool) ([]byte, erro
 		if out.Len() <= spec.Limits.MaxBuffered {
 			return out.Bytes(), nil
 		}
-		if quality <= 1 {
+		if half {
 			return nil, ErrInvalidFrame
 		}
-		quality = max(1, quality/2)
+		half = true
+		dst := image.NewRGBA(image.Rect(0, 0, max(1, width/2), max(1, height/2)))
+		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
+		src = dst
+		quality = min(75, quality)
 	}
 }

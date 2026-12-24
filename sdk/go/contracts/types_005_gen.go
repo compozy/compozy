@@ -28,6 +28,8 @@ type BrowserActParams struct {
 }
 
 type BrowserActResult struct {
+	Warning             string        `json:"warning,omitempty"`
+	Leave               string        `json:"leave,omitempty"`
 	PopupTabID          string        `json:"popup_tab_id,omitempty"`
 	Outcome             ActionOutcome `json:"outcome,omitempty"`
 	ErrorCode           ErrorCode     `json:"error_code,omitempty"`

@@ -217,7 +217,7 @@ func (g *typeGenerator) structFields(value reflect.Type, rootName string) ([]goF
 			continue
 		}
 		jsonTag := field.Tag.Get("json")
-		if jsonTag == "-" {
+		if jsonTag == "-" || field.Tag.Get("sdk") == "-" {
 			continue
 		}
 		if field.Anonymous && jsonTag == "" {

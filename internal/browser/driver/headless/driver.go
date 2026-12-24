@@ -13,11 +13,14 @@ import (
 )
 
 const (
+	targetPage          = "page"
 	targetAttachedEvent = "Target.attachedToTarget"
 	targetDetachedEvent = "Target.detachedFromTarget"
 )
 
 type Driver struct {
+	identity                map[string]any
+	pages                   map[string]bool
 	control                 *cdp.Session
 	proc                    *process
 	target, root, contextID string
@@ -29,7 +32,7 @@ type Driver struct {
 	input                   sync.RWMutex
 	mu                      sync.Mutex
 	sessions                map[string]string
-	subscribers             map[chan cdp.Event]string
+	subscribers             map[chan cdp.Event]struct{}
 	documents               map[string]document
 	closed                  bool
 	droppedTelemetry        uint64
@@ -51,7 +54,7 @@ func openDriver(ctx context.Context, p *process, ephemeral bool) (_ *Driver, err
 	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	d := &Driver{
 		control: p.client.NewSession(), proc: p, cancel: cancel, eventsDone: make(chan struct{}),
-		subscribers: make(map[chan cdp.Event]string), documents: make(map[string]document),
+		subscribers: make(map[chan cdp.Event]struct{}), documents: make(map[string]document),
 	}
 	defer func() {
 		if err != nil {
@@ -85,6 +88,9 @@ func openDriver(ctx context.Context, p *process, ephemeral bool) (_ *Driver, err
 	}
 	d.target, d.root, err = p.createPage(boot, params)
 	if err != nil {
+		return nil, err
+	}
+	if err := d.configureIdentity(boot); err != nil {
 		return nil, err
 	}
 	// The process observer has already matched the paused page. Subscribe
@@ -152,11 +158,18 @@ func (d *Driver) route(e cdp.Event) bool {
 		}
 		if e.Method == targetAttachedEvent {
 			d.sessions[a.Session] = a.Target.ID
+			if a.Target.Type == targetPage || a.Target.Type == "iframe" {
+				if d.pages == nil {
+					d.pages = make(map[string]bool)
+				}
+				d.pages[a.Session] = true
+			}
 		} else {
 			if a.Session == d.root {
 				return false
 			}
 			delete(d.sessions, a.Session)
+			delete(d.pages, a.Session)
 		}
 	}
 	if !owned {
@@ -178,10 +191,7 @@ func (d *Driver) route(e cdp.Event) bool {
 }
 
 func (d *Driver) publishLocked(e cdp.Event) bool {
-	for ch, method := range d.subscribers {
-		if method != "" && (e.SessionID != "" || e.Method != method) {
-			continue
-		}
+	for ch := range d.subscribers {
 		if driver.DiscardTelemetry(e.Method, len(ch), cap(ch)) {
 			d.droppedTelemetry++
 			driver.LogTelemetryDrop("headless", d.droppedTelemetry)
@@ -196,16 +206,9 @@ func (d *Driver) publishLocked(e cdp.Event) bool {
 	return true
 }
 
+func (d *Driver) EventOrder() uint64 { return d.proc.client.EventOrder() }
+
 func (d *Driver) SubscribeEvents(ctx context.Context) (<-chan cdp.Event, error) {
-	return d.subscribe(ctx, "")
-}
-
-// SubscribeScreencast keeps unrelated events out of the queue while Chromium acknowledges a frame.
-func (d *Driver) SubscribeScreencast(ctx context.Context) (<-chan cdp.Event, error) {
-	return d.subscribe(ctx, ScreencastFrameEvent)
-}
-
-func (d *Driver) subscribe(ctx context.Context, method string) (<-chan cdp.Event, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
@@ -215,7 +218,7 @@ func (d *Driver) subscribe(ctx context.Context, method string) (<-chan cdp.Event
 		return nil, err
 	}
 	ch := make(chan cdp.Event, 256)
-	d.subscribers[ch] = method
+	d.subscribers[ch] = struct{}{}
 	context.AfterFunc(ctx, func() {
 		d.mu.Lock()
 		defer d.mu.Unlock()
@@ -247,6 +250,15 @@ func (d *Driver) Call(ctx context.Context, id string, epoch uint64, method strin
 	session, err := d.session(id)
 	if err != nil {
 		return err
+	}
+	// A popup can send its first request before the resume reply arrives.
+	if method == resumeDebugger && d.pageSession(session) {
+		if session != d.root {
+			return d.control.ResumeWithUserAgent(ctx, session, d.identity)
+		}
+		if err := d.control.Call(ctx, session, 0, overrideUserAgent, d.identity, nil); err != nil {
+			return err
+		}
 	}
 	return d.control.Call(ctx, session, epoch, method, params, result)
 }

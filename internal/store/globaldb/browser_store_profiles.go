@@ -131,6 +131,12 @@ func (d *BrowserCatalog) ClearBrowserProfile(
 			})); err != nil {
 				return err
 			}
+			if err := q.ClearBrowserCertificateTrusts(
+				ctx,
+				sqlcgen.ClearBrowserCertificateTrustsParams{ProfileID: p.ProfileID, BrowserProfile: p.ID},
+			); err != nil {
+				return err
+			}
 			if err := q.ClearBrowserVisits(
 				ctx,
 				sqlcgen.ClearBrowserVisitsParams{ProfileID: p.ProfileID, BrowserProfile: p.ID},
@@ -307,5 +313,37 @@ func (d *BrowserCatalog) FinishHeadlessPurge(ctx context.Context, profile, id st
 	return catalogError(
 		"complete Chromium purge",
 		sqlcgen.New(d.DB).FinishHeadlessPurge(ctx, sqlcgen.FinishHeadlessPurgeParams{ProfileID: profile, ID: id}),
+	)
+}
+
+func (d *BrowserCatalog) HasBrowserCertificateTrust(ctx context.Context, key browserdata.CertificateKey) (bool, error) {
+	found, err := sqlcgen.New(d.DB).HasBrowserCertificateTrust(ctx, sqlcgen.HasBrowserCertificateTrustParams{
+		ProfileID:      key.ProfileID,
+		BrowserProfile: key.BrowserProfile,
+		Origin:         key.Origin,
+		Fingerprint:    key.Fingerprint,
+		ErrorCode:      key.ErrorCode,
+	})
+	return found, catalogError("read certificate trust", err)
+}
+
+func (d *BrowserCatalog) AddBrowserCertificateTrust(
+	ctx context.Context,
+	key browserdata.CertificateKey,
+	generation int64,
+) error {
+	return catalogError(
+		"save certificate trust",
+		requireBrowserProfileRow(
+			sqlcgen.New(d.DB).AddBrowserCertificateTrust(ctx, sqlcgen.AddBrowserCertificateTrustParams{
+				ProfileID:      key.ProfileID,
+				BrowserProfile: key.BrowserProfile,
+				Origin:         key.Origin,
+				Fingerprint:    key.Fingerprint,
+				ErrorCode:      key.ErrorCode,
+				CreatedAt:      time.Now().UnixMilli(),
+				ProfileGen:     generation,
+			}),
+		),
 	)
 }

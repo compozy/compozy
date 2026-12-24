@@ -8,6 +8,7 @@ import (
 	"errors"
 	"image"
 	"image/jpeg"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -32,6 +33,9 @@ func (w *viewerBuffer) Control(data []byte) error {
 	return nil
 }
 
+func (w *viewerBuffer) PageNotice(string, *slog.Logger) error {
+	return w.Control([]byte(`{"type":"navigation"}`))
+}
 func (w *viewerBuffer) message() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -761,7 +765,7 @@ func TestStreamInput(t *testing.T) {
 		control := s.tab.control
 		defer control.Close()
 		requireOK(t, control.Take(ctx, s.viewer.actor))
-		control.Refs().Invalidate()
+		s.tab.commitStreamLocked(pageEvent{})
 		inputs := []struct {
 			frame        string
 			acrossResize bool
@@ -787,7 +791,7 @@ func TestStreamInput(t *testing.T) {
 			}
 		}
 		requireCode(t, s.Handle(ctx, missing), ErrorCodePermissionDenied)
-		control.Refs().Invalidate()
+		s.tab.commitStreamLocked(pageEvent{})
 		for _, input := range inputs {
 			requireCode(t, s.Handle(ctx, []byte(input.frame)), ErrorCodePermissionDenied)
 		}
@@ -810,11 +814,31 @@ func TestStreamInput(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		page := &servicePage{}
-		s := testInputStream(t, AttachOperate, page)
+		var points []cursorPoint
+		s := testInputStream(t, AttachOperate, mockPage{
+			PageDriver: page,
+			call: func(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
+				if method == cdpDispatchMouseEvent {
+					fields, ok := params.(map[string]any)
+					if !ok {
+						t.Fatalf("Unexpected mouse parameters: %v", params)
+					}
+					if fields[fieldType] != cdpMouseReleased {
+						x, xOK := fields["x"].(float64)
+						y, yOK := fields["y"].(float64)
+						if !xOK || !yOK {
+							t.Fatalf("Missing mouse point: %v", fields)
+						}
+						points = append(points, cursorPoint{x, y})
+					}
+				}
+				return page.Call(ctx, sid, epoch, method, params, out)
+			},
+		})
 		control := s.tab.control
 		defer control.Close()
 		requireOK(t, control.Take(ctx, s.viewer.actor))
-		control.Refs().Invalidate()
+		s.tab.commitStreamLocked(pageEvent{})
 		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":800,"height":600}`)))
 		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":640,"height":480}`)))
 		page.resetMethods()
@@ -826,13 +850,13 @@ func TestStreamInput(t *testing.T) {
 		for _, input := range []string{
 			`{"type":"mouse","action":"mouseReleased","button":"left","revision":0,"generation":1}`,
 			`{"type":"key","action":"keyDown","key":"a","revision":0,"generation":1}`,
+			`{"type":"mouse","action":"mouseMoved","x":400,"y":300,"revision":1,"generation":1}`,
+			`{"type":"wheel","deltaY":10,"x":200,"y":150,"revision":1,"generation":1}`,
 		} {
 			requireOK(t, s.Handle(ctx, []byte(input)))
 		}
 		for _, input := range []string{
 			`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"revision":1,"generation":1}`,
-			`{"type":"mouse","action":"mouseMoved","revision":1,"generation":1}`,
-			`{"type":"wheel","deltaY":10,"revision":1,"generation":1}`,
 			`{"type":"select_menu","index":0,"revision":1,"generation":1}`,
 			`{"type":"wheel","deltaY":10,"revision":0,"generation":1}`,
 			`{"type":"text","text":"boxes","generation":1}`,
@@ -840,10 +864,16 @@ func TestStreamInput(t *testing.T) {
 		} {
 			requireCode(t, s.Handle(ctx, []byte(input)), ErrorCodePermissionDenied)
 		}
-		control.Refs().Invalidate()
+		s.tab.commitStreamLocked(pageEvent{})
 		requireCode(t, s.Handle(ctx, key), ErrorCodePermissionDenied)
 		requireCode(t, s.Handle(ctx, text), ErrorCodePermissionDenied)
-		want := []string{cdpDispatchKeyEvent, cdpInsertText, cdpDispatchMouseEvent, cdpDispatchKeyEvent}
+		if !slices.Equal(points, []cursorPoint{{320, 240}, {160, 120}}) {
+			t.Fatalf("Mapped hover and wheel = %v", points)
+		}
+		want := []string{
+			cdpDispatchKeyEvent, cdpInsertText, cdpDispatchMouseEvent, cdpDispatchKeyEvent,
+			cdpDispatchMouseEvent, cdpDispatchMouseEvent,
+		}
 		if got := page.recordedMethods(); !slices.Equal(got, want) {
 			t.Fatalf("Unexpected input across a resize and a document change: %v", got)
 		}
@@ -875,7 +905,9 @@ func TestStreamInput(t *testing.T) {
 			s.viewer.input.Lock()
 			go func() { result <- s.Handle(ctx, key) }()
 			synctest.Wait()
-			control.Refs().HandleEvent(CDPEvent{Method: cdpPageFrameNavigated})
+			s.tab.mu.Lock()
+			s.tab.commitStreamLocked(pageEvent{})
+			s.tab.mu.Unlock()
 			s.viewer.input.Unlock()
 			requireCode(t, <-result, ErrorCodePermissionDenied)
 			if got := page.recordedMethods(); len(got) != 0 {
@@ -997,6 +1029,47 @@ func TestStreamInput(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should keep the shared cast when a larger viewer leaves during restart", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			socket, disconnect := context.WithCancel(ctx)
+			defer disconnect()
+			starts := 0
+			page := mockPage{
+				PageDriver: &servicePage{},
+				call: func(work context.Context, _ string, _ uint64, method string, _, _ any) error {
+					if method == "Page.startScreencast" {
+						starts++
+						if starts == 2 {
+							disconnect()
+						}
+					}
+					return work.Err()
+				},
+			}
+			existing := testInputStream(t, AttachOperate, page)
+			joining := testInputStream(t, AttachOperate, page)
+			joining.tab = existing.tab
+			joining.SetCaptureLimits(1280, 60, 8)
+			requireOK(t, existing.setCasting(ctx, true))
+			defer func() { requireOK(t, existing.setCasting(ctx, false)) }()
+			requireOK(t, joining.setCasting(socket, true))
+			if socket.Err() == nil || existing.castFailed.Load() {
+				t.Fatal("The other viewer lost its stream or the restart did not run.")
+			}
+			requireOK(t, joining.setCasting(socket, false))
+			done := make(chan error, 1)
+			go func() {
+				done <- existing.tab.deliverCast(ctx, CDPEvent{Params: []byte(`{"data":"image","sessionId":3}`)})
+			}()
+			synctest.Wait()
+			if existing.takePicture(time.Now()) == nil || existing.castFailed.Load() {
+				t.Fatal("The remaining viewer did not receive the next picture.")
+			}
+			requireOK(t, <-done)
+		})
+	})
 	t.Run("Should drain events and stop casting while disconnect waits for a late Fill reply", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -1049,6 +1122,7 @@ func TestStreamInput(t *testing.T) {
 			}
 			popup.send(frame)
 			close(frameACK)
+			time.Sleep(time.Second / 8)
 			synctest.Wait()
 			if frames != 2 || s.latest.Load() != nil || s.castFailed.Load() {
 				t.Error("The subscriber must acknowledge and discard frames during Fill.")
@@ -1089,7 +1163,7 @@ func TestStreamInput(t *testing.T) {
 			before := tab.snapshot()
 			captured := make(chan error, 1)
 			go func() {
-				_, _, err := tab.captureScreenshot(ctx, nil, 0, &before.NavigationID)
+				_, _, err := tab.captureScreenshot(ctx, nil, captureSurface, &before.NavigationID)
 				captured <- err
 			}()
 			<-started
@@ -1357,7 +1431,7 @@ func TestStreamInput(t *testing.T) {
 			synctest.Wait()
 			captured := make(chan error, 1)
 			go func() {
-				_, err := s.tab.capture(ctx, 1)
+				_, err := s.tab.capture(ctx, captureCSS)
 				captured <- err
 			}()
 			synctest.Wait()
@@ -1387,7 +1461,7 @@ func TestStreamInput(t *testing.T) {
 					return nil
 				},
 			})
-			_, err := s.tab.capture(t.Context(), 1)
+			_, err := s.tab.capture(t.Context(), captureCSS)
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("The screenshot did not expire: %v", err)
 			}
@@ -1850,9 +1924,8 @@ func testStreamFrameCap(t *testing.T) {
 		if !ok || method != "Page.captureScreenshot" || args["quality"] != 45 {
 			t.Errorf("capture = %s %+v", method, params)
 		}
-		clip, ok := args["clip"].(map[string]any)
-		if !ok || clip["scale"] != 0.5 || clip["x"] != float64(20*shots) || clip["y"] != float64(120*shots) {
-			t.Errorf("capture clip = %+v", clip)
+		if _, ok := args["clip"]; ok {
+			t.Error("Stream still changed the page scale.")
 		}
 		return json.Unmarshal(frame, result)
 	}}
@@ -1865,8 +1938,8 @@ func testStreamFrameCap(t *testing.T) {
 		_, err := s.Next(ctx, now.Add(offset))
 		requireOK(t, err)
 	}
-	if shots != 2 || reads != shots {
-		t.Fatalf("captures = %d, origins = %d, want 2 each", shots, reads)
+	if shots != 2 || reads != 0 {
+		t.Fatalf("captures = %d, origins = %d, want two captures without origin reads", shots, reads)
 	}
 	for _, msg := range []string{
 		`{"type":"frame_cap","max_width":4096,"max_quality":99,"max_fps":120}`,

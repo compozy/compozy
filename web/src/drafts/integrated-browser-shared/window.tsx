@@ -5,6 +5,7 @@ import {
   noticeFixtures,
   viewportFixtures,
 } from "@/systems/browser/mocks/browser-window-fixtures";
+import type { BrowserChipProps } from "@/systems/browser/hooks/use-browser-control-state";
 import { BrowserControlStrip } from "@/systems/browser/components/browser-control-strip";
 import { BrowserViewportState } from "@/systems/browser/components/browser-viewport-state";
 import { BrowserInfobar } from "@/systems/browser/components/browser-infobar";
@@ -124,6 +125,7 @@ function TabContent({ state, viewer, mode, children, initialAddress }: Props) {
             />
           ) : undefined
         }
+        control={controlChip(tab, viewer || state === "viewer", state === "transfer")}
         protectedPage={tab.tainted}
         incognito={profile === "Incognito"}
         canUseDesktop={!remote}
@@ -161,11 +163,7 @@ function TabContent({ state, viewer, mode, children, initialAddress }: Props) {
           className="[&_[data-slot=progress-track]]:h-0.5"
         />
       )}
-      {state === "transfer" ? (
-        <BrowserControlStrip state="transfer" agent="Atlas" />
-      ) : (
-        <ControlBanner tab={tab} viewer={viewer || state === "viewer"} />
-      )}
+      {state !== "transfer" && !viewer && state !== "viewer" && <ControlBanner tab={tab} />}
       <PageNotice state={state} />
       <ResizableDrawer
         title="Journal"
@@ -199,27 +197,25 @@ function PageNotice({ state }: { state: string }) {
     <BrowserInfobar {...noticeFixtures[state]} action={dismissNotice} dismiss={dismissNotice} />
   );
 }
-function ControlBanner({ tab, viewer }: TabView) {
-  const state = viewer
-    ? "viewer"
-    : tab.pending
-      ? "login"
-      : tab.devtools
-        ? "devtools"
-        : tab.owner === "Atlas"
-          ? "agent"
-          : tab.owner === "You"
-            ? "you"
-            : "idle";
+/** The chip of the toolbar. A sign-in and DevTools use the strip above the page. */
+function controlChip(tab: Tab, viewer: boolean, moving: boolean): BrowserChipProps | undefined {
+  if (moving) return { state: "transfer", agent: "Atlas" };
+  if (viewer) return { state: "viewer", agent: "Atlas" };
+  if (tab.pending || tab.devtools) return undefined;
+  const move = () => tab.setOwner(tab.watching ? "You" : "Atlas");
+  if (tab.owner === "Atlas") return { state: "agent", agent: "Atlas", onAction: move };
+  if (tab.owner === "You") return { state: "you", agent: "Atlas", onAction: move };
+}
+function ControlBanner({ tab }: { tab: Tab }) {
+  if (!tab.pending && !tab.devtools) return null;
   return (
     <BrowserControlStrip
-      state={state}
+      state={tab.pending ? "login" : "devtools"}
       agent="Atlas"
       host="staging.northstar.example"
       onAction={() => {
         if (tab.pending) visit("login", "resolved");
-        else if (tab.devtools) tab.setDevtools(false);
-        else tab.setOwner(tab.watching ? "You" : "Atlas");
+        else tab.setDevtools(false);
       }}
       onCancel={() => visit("login", "canceled")}
     />

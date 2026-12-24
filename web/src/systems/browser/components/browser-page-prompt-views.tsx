@@ -49,8 +49,6 @@ function promptCopy(
   dialog: NonNullable<BrowserTab["pending_dialog"]>,
   host: string,
   auth: boolean,
-  credentialsAvailable: boolean,
-  canOpenStreamed: boolean,
   locale: Locale = getLocale()
 ) {
   if (auth) {
@@ -58,12 +56,7 @@ function promptCopy(
     const title = challenge
       ? m.browser_sign_in_to_host({ host: challenge }, { locale })
       : m.browser_sign_in({}, { locale });
-    if (credentialsAvailable)
-      return { title, description: m.browser_enter_your_username_and_password({}, { locale }) };
-    const description = canOpenStreamed
-      ? m.browser_open_a_streamed_incognito_tab_to_sign_in({}, { locale })
-      : m.browser_the_sign_in_address_is_unavailable_cancel_and({}, { locale });
-    return { title, description };
+    return { title, description: m.browser_enter_your_username_and_password({}, { locale }) };
   }
   if (dialog.type === "beforeunload") {
     return {
@@ -83,32 +76,20 @@ export function BrowserPageDialog({
   host,
   dialog,
   auth,
-  credentialsAvailable,
   busy,
   error,
   onRefresh,
   answer,
-  onOpenStreamed,
 }: PromptView & {
   dialog: NonNullable<BrowserTab["pending_dialog"]>;
   auth: boolean;
-  credentialsAvailable: boolean;
   answer: (form?: FormData) => void;
-  onOpenStreamed?: () => void;
 }) {
   const locale = useLocale();
 
-  const unavailable = auth && !credentialsAvailable;
   const leaving = dialog.type === "beforeunload";
   const alertOnly = dialog.type === "alert";
-  const { title, description } = promptCopy(
-    dialog,
-    host,
-    auth,
-    credentialsAvailable,
-    Boolean(onOpenStreamed),
-    locale
-  );
+  const { title, description } = promptCopy(dialog, host, auth, locale);
   return (
     <Dialog
       open
@@ -127,10 +108,10 @@ export function BrowserPageDialog({
           className="flex flex-col gap-3"
           onSubmit={event => {
             event.preventDefault();
-            if (!busy && !unavailable) answer(new FormData(event.currentTarget));
+            if (!busy) answer(new FormData(event.currentTarget));
           }}
         >
-          {auth && !unavailable && (
+          {auth && (
             <>
               <Input
                 disabled={busy}
@@ -164,21 +145,13 @@ export function BrowserPageDialog({
                 {leaving ? m.browser_stay({}, { locale }) : m.browser_cancel({}, { locale })}
               </Button>
             )}
-            {unavailable ? (
-              onOpenStreamed && (
-                <Button type="button" disabled={busy} onClick={onOpenStreamed}>
-                  {m.browser_open_streamed({}, { locale })}
-                </Button>
-              )
-            ) : (
-              <Button type="submit" disabled={busy}>
-                {auth
-                  ? m.browser_sign_in({}, { locale })
-                  : leaving
-                    ? m.browser_leave({}, { locale })
-                    : m.browser_ok({}, { locale })}
-              </Button>
-            )}
+            <Button type="submit" disabled={busy}>
+              {auth
+                ? m.browser_sign_in({}, { locale })
+                : leaving
+                  ? m.browser_leave({}, { locale })
+                  : m.browser_ok({}, { locale })}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>

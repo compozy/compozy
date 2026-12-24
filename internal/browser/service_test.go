@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -351,6 +352,236 @@ func testPopupAlert(t *testing.T, interrupt string) {
 
 func TestBrowserService(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve repeated keys, side and keypad in Chromium", func(t *testing.T) {
+		t.Parallel()
+		var events []map[string]any
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+			if method == cdpDispatchKeyEvent {
+				events = append(events, params.(map[string]any))
+			}
+			return nil
+		}}
+		s := testInputStream(t, AttachOperate, page)
+		ctx := t.Context()
+		requireOK(t, s.tab.control.Take(ctx, s.viewer.actor))
+		for _, raw := range []string{
+			`{"type":"key","action":"rawKeyDown","key":"ArrowDown","repeat":true}`,
+			`{"type":"key","action":"rawKeyDown","key":"Shift","code":"ShiftRight","location":2}`,
+			`{"type":"key","action":"rawKeyDown","key":"5","code":"Numpad5","location":3,"keypad":true}`,
+			`{"type":"key","action":"keyUp","key":"ArrowDown","repeat":true}`,
+		} {
+			requireOK(t, s.Handle(ctx, []byte(raw)))
+		}
+		if len(events) != 4 || events[0]["autoRepeat"] != true || events[0]["windowsVirtualKeyCode"] != 40 ||
+			events[1]["location"] != 2 ||
+			events[2]["isKeypad"] != true ||
+			events[2]["location"] != nil ||
+			events[3]["autoRepeat"] != nil {
+			t.Fatal(events)
+		}
+	})
+	t.Run("Should translate editing shortcuts at the host and leave key releases free of commands", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			code    string
+			mods    int
+			command string
+		}{
+			{"KeyA", 4, "selectAll"}, {"KeyZ", 4, "undo"}, {"KeyZ", 12, "redo"}, {"ArrowLeft", 1, "moveWordLeft"}, {"ArrowLeft", 4, "moveToBeginningOfLine"}, {"Backspace", 1, "deleteWordBackward"},
+		} {
+			msg := streamInput{Action: cdpRawKeyDown, Platform: "mac", Code: tc.code, Modifiers: tc.mods}
+			args := msg.keyParams("darwin")
+			commands, _ := args["commands"].([]string)
+			if !slices.Equal(commands, []string{tc.command}) {
+				t.Fatal(tc.code, args)
+			}
+			msg.Action = cdpKeyUp
+			if msg.keyParams("darwin")["commands"] != nil {
+				t.Fatal("A key release applied the edit twice.")
+			}
+		}
+		msg := streamInput{Action: cdpRawKeyDown, Key: "a", Code: "KeyA", Modifiers: 4, Platform: "mac"}
+		if args := msg.keyParams("linux"); args["modifiers"] != 2 || args["commands"] != nil {
+			t.Fatal(args)
+		}
+	})
+
+	t.Run("Should map a hover and a wheel across a resize of the same document", func(t *testing.T) {
+		t.Parallel()
+		var events []string
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+			if method == cdpDispatchMouseEvent {
+				args := params.(map[string]any)
+				if args["x"] != float64(160) || args["y"] != float64(120) {
+					t.Fatalf("Mapped point = %v", args)
+				}
+				events = append(events, args[fieldType].(string))
+			}
+			return nil
+		}}
+		ctx := t.Context()
+		s := testInputStream(t, AttachOperate, page)
+		requireOK(t, s.tab.control.Take(ctx, s.viewer.actor))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":800,"height":600}`)))
+		requireOK(t, s.Handle(ctx, []byte(`{"type":"resize","width":640,"height":360}`)))
+		move := []byte(`{"type":"mouse","action":"mouseMoved","x":200,"y":200,"revision":1,"generation":0}`)
+		wheel := []byte(`{"type":"wheel","x":200,"y":200,"deltaY":10,"revision":1,"generation":0}`)
+		press := []byte(
+			`{"type":"mouse","action":"mousePressed","button":"left","x":200,"y":200,"revision":1,"generation":0}`,
+		)
+		requireOK(t, s.Handle(ctx, move))
+		requireOK(t, s.Handle(ctx, wheel))
+		requireCode(t, s.Handle(ctx, press), ErrorCodePermissionDenied)
+		s.tab.commitStreamLocked(pageEvent{})
+		for _, raw := range [][]byte{move, wheel, press} {
+			requireCode(t, s.Handle(ctx, raw), ErrorCodePermissionDenied)
+		}
+		if !slices.Equal(events, []string{cdpMouseMoved, "mouseWheel"}) {
+			t.Fatal(events)
+		}
+	})
+
+	t.Run("Should report a CORS error as security and leave a missing image in the network log", func(t *testing.T) {
+		t.Parallel()
+		tab := &liveTab{logs: NewLogBuffers("tab", nil)}
+		for _, raw := range []string{
+			`{"entry":{"level":"error","source":"network","category":"cors","text":"blocked"}}`,
+			`{"entry":{"level":"error","source":"network","text":"missing"}}`,
+		} {
+			requireOK(t, tab.consoleEvent(CDPEvent{Method: "Log.entryAdded", Params: []byte(raw)}))
+		}
+		logs, err := tab.logs.Read(LogsRequest{})
+		requireOK(t, err)
+		if len(logs.Entries) != 1 || logs.Entries[0].Source != "security" || logs.Entries[0].Text != "blocked" {
+			t.Fatal(logs)
+		}
+		events, stop, err := tab.subscribeBrowser(t.Context(), monitor.Spec{Until: monitor.UntilConsoleError})
+		requireOK(t, err)
+		defer stop()
+		for _, raw := range []string{
+			`{"entry":{"level":"error","source":"javascript","category":"cors","text":"policy","timestamp":25}}`,
+			`{"entry":{"level":"error","source":"network","category":"cors","text":"Failed to load resource",
+				"networkRequestId":"123.4","url":"https://example.org/","timestamp":26}}`,
+		} {
+			requireOK(t, tab.consoleEvent(CDPEvent{Method: "Log.entryAdded", Params: []byte(raw)}))
+		}
+		logs, err = tab.logs.Read(LogsRequest{AfterSeq: logs.NextAfterSeq})
+		requireOK(t, err)
+		if len(events) != 1 || len(logs.Entries) != 1 || logs.Entries[0].Source != "security" ||
+			logs.Entries[0].Text != "policy" {
+			t.Fatal(logs, len(events))
+		}
+	})
+
+	t.Run("Should ignore replays after DevTools without losing distinct errors", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			tab := &liveTab{logs: NewLogBuffers("tab", nil), values: new(RedactedValues)}
+			tab.info.Runtime = RuntimeDesktop
+			tab.control = NewSessionControl(fenceDriver{})
+			defer tab.control.Close()
+			tab.hub = NewStreamHub("profile", "workspace", "tab", nil, tab.control)
+			report := func(method, raw string) {
+				t.Helper()
+				requireOK(t, tab.handle(ctx, &ServiceConfig{}, CDPEvent{Method: method, Params: []byte(raw)}))
+			}
+			const frame = `{"frame":{"id":"main","loaderId":"first","url":"https://example.org"}}`
+			report(cdpPageFrameNavigated, frame)
+			urls, unsubscribe, err := tab.subscribeBrowser(ctx, monitor.Spec{Until: monitor.UntilURLMatch})
+			requireOK(t, err)
+			defer unsubscribe()
+			<-urls
+			report("Fetch.authRequired", `{"requestId":"a","request":{"url":"https://example.org"}}`)
+			prompt := tab.info.PendingDialog
+			events, stop, err := tab.subscribeBrowser(ctx, monitor.Spec{Until: monitor.UntilConsoleError})
+			requireOK(t, err)
+			defer stop()
+			for i, tc := range []struct{ method, raw string }{
+				{"Runtime.exceptionThrown", `{"timestamp":1.25,"exceptionDetails":{"text":"same"}}`},
+				{"Runtime.consoleAPICalled", `{"timestamp":1.25,"type":"error","args":[{"value":"same"}]}`},
+				{"Log.entryAdded", `{"entry":{"timestamp":1.25,"level":"error","source":"security","text":"same"}}`},
+			} {
+				send := func(raw string) { report(tc.method, raw) }
+				send(tc.raw)
+				// Receipt and CDP times can differ when the debugger reconnects.
+				time.Sleep(2 * time.Second)
+				send(strings.Replace(tc.raw, "1.25", "101.25", 1))
+				if want := i*2 + 1; len(events) != want {
+					t.Fatalf("%s woke the monitor %d times, want %d", tc.method, len(events), want)
+				}
+				send(strings.Replace(tc.raw, "1.25", "1501.25", 1))
+				time.Sleep(2 * time.Second)
+				report(cdpPageFrameNavigated, frame)
+				if tab.pageContext != 0 || len(urls) != 0 || prompt == nil || tab.info.PendingDialog != prompt ||
+					tab.media.authRequest != "a" || tab.media.document != prompt.DocumentGen {
+					t.Fatal("Debugger reattachment changed the document or kept the old context")
+				}
+				report(contextCreated, `{"context":{"id":9,"name":"compozy.page","auxData":{"frameId":"main"}}}`)
+				if tab.pageContext != 9 {
+					t.Fatal("The new page context was not available")
+				}
+				send(tc.raw)
+				logs, err := tab.logs.Read(LogsRequest{})
+				requireOK(t, err)
+				if want := (i + 1) * 2; len(events) != want || len(logs.Entries) != want {
+					t.Fatal(tc.method, len(events), len(logs.Entries))
+				}
+			}
+			report(cdpPageFrameNavigated, strings.Replace(frame, "first", "second", 1))
+			if len(urls) != 1 || tab.info.PendingDialog != nil || tab.media.authRequest != "" {
+				t.Fatal("A new document did not replace the sign-in and report its URL")
+			}
+			report("Runtime.exceptionThrown", `{"timestamp":1.25,"exceptionDetails":{"text":"same"}}`)
+			if len(events) != 7 {
+				t.Fatal("A different document lost its exception")
+			}
+		})
+	})
+
+	t.Run("Should redact an exception and notify the monitor and hook once", func(t *testing.T) {
+		t.Parallel()
+		values := new(RedactedValues)
+		values.Register("private")
+		hooks := 0
+		m := new(Manager)
+		m.cfg.Observe = func(_ context.Context, _ NavigationRequest, _ bool, kind string) error {
+			if kind == monitor.UntilConsoleError {
+				hooks++
+			}
+			return nil
+		}
+		tab := &liveTab{
+			manager: m,
+			logs:    NewLogBuffers("tab", values),
+			values:  values,
+			control: NewSessionControl(fenceDriver{}),
+		}
+		events, stop, err := tab.subscribeBrowser(t.Context(), monitor.Spec{Until: monitor.UntilConsoleError})
+		requireOK(t, err)
+		defer stop()
+		frame := `{"functionName":"private","url":"https://example.org/private","lineNumber":2,"columnNumber":4}`
+		raw := `{"exceptionDetails":{"exception":{"description":"Error: private"},"stackTrace":{"callFrames":[` + strings.Repeat(
+			frame+",",
+			29,
+		) + frame + `]}}}`
+		for range 2 {
+			requireOK(
+				t,
+				tab.handle(t.Context(), &m.cfg, CDPEvent{Method: "Runtime.exceptionThrown", Params: []byte(raw)}),
+			)
+		}
+		result, err := tab.logs.Read(LogsRequest{})
+		requireOK(t, err)
+		if len(events) != 1 || hooks != 1 || len(result.Entries) != 1 {
+			t.Fatal(len(events), hooks, result.NextAfterSeq)
+		}
+		e := result.Entries[0]
+		if e.Source != "exception" || e.Line != 3 || e.Column != 5 || strings.Count(e.Stack, "at ") != 10 ||
+			strings.Contains(e.Text+e.Stack+e.URL, "private") {
+			t.Fatal(e)
+		}
+	})
 
 	t.Run("Should close the victim during its final cookie export without a second export", func(t *testing.T) {
 		t.Parallel()
@@ -1580,9 +1811,10 @@ func TestBrowserService(t *testing.T) {
 			if current, revision := p.tab.media.viewport.Current(); current != box || revision != 0 {
 				t.Fatalf("Initial popup viewport = %+v, revision = %d", current, revision)
 			}
+			generation, _ := p.tab.streamStamp()
 			click := fmt.Sprintf(
 				`{"type":"mouse","action":"mousePressed","button":"left","buttons":1,"revision":0,"generation":%d}`,
-				p.tab.control.Refs().annotationSequence(),
+				generation,
 			)
 			requireOK(t, stream.Handle(ctx, []byte(click)))
 			if clicked != p.sid {
@@ -1954,7 +2186,7 @@ func TestBrowserService(t *testing.T) {
 				return nil
 			}}
 			tab := &liveTab{driver: page}
-			x, y, err := tab.point(t.Context(), node, 1)
+			x, y, err := tab.point(t.Context(), Actor{}, node, 1)
 			if reads != len(tc.positions) || frames != reads-1 {
 				t.Fatalf("Got %d box reads and %d frame waits", reads, frames)
 			}
@@ -4214,4 +4446,980 @@ func (p *sleepDriver) Close(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// Deliver the commit after the first refusal while the retry timer is pending.
+func commitDuringPageRetry(t *testing.T, tab *liveTab, url string, command func() error) {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- command() }()
+	synctest.Wait()
+	var commit pageEvent
+	commit.Frame.ID, commit.Frame.URL, commit.Frame.LoaderID = "root", url, "new"
+	requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+	requireOK(t, <-done)
+}
+
+func TestNavigationQueue(t *testing.T) {
+	t.Parallel()
+	t.Run("Should repeat Stop when the page commits after a refusal", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			stops := 0
+			page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, _ any) error {
+				if method != "Page.stopLoading" {
+					return invalidAction()
+				}
+				stops++
+				if stops == 1 {
+					return cdp.ErrInactivePage
+				}
+				return nil
+			}}
+			s := testInputStream(t, AttachOperate, page)
+			tab := s.tab
+			tab.info.NavigationID, tab.info.Loading = 1, true
+			req := NavigateRequest{Direction: "stop", NavigationID: 1}
+			commitDuringPageRetry(t, tab, "https://example.org/new", func() error {
+				_, err := tab.stopNavigation(t.Context(), s.viewer.actor, req)
+				return err
+			})
+			if stops != 2 || tab.snapshot().Loading || tab.nav.visitGeneration != 1 {
+				t.Fatalf("Stop calls = %d, page = %+v", stops, tab.snapshot())
+			}
+		})
+	})
+	for _, change := range []string{"attempt", "life", "epoch"} {
+		t.Run("Should not repeat Stop after a change of "+change, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				tab := &liveTab{control: NewSessionControl(fenceDriver{})}
+				calls := 0
+				tab.driver = mockPage{call: func(context.Context, string, uint64, string, any, any) error {
+					calls++
+					switch change {
+					case "attempt":
+						tab.nav.attempt = &navigationAttempt{}
+					case "life":
+						tab.info.Life++
+					case "epoch":
+						tab.control.state.Epoch++
+					}
+					return cdp.ErrInactivePage
+				}}
+				err := tab.callPage(t.Context(), "", 1, "Page.stopLoading", nil, nil)
+				if change == "epoch" {
+					requireCode(t, err, ErrorCodeControlLost)
+				} else if !errors.Is(err, errReplacedNavigation) {
+					t.Fatal(err)
+				}
+				if calls != 1 {
+					t.Fatalf("Stop calls = %d", calls)
+				}
+			})
+		})
+	}
+	t.Run("Should let Stop interrupt a request after the navigation deadline", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m, _, a, _ := loginService(t)
+		page := &servicePage{}
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			return mockPage{
+				PageDriver: page,
+				call: func(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
+					if method == "Page.navigate" {
+						return context.DeadlineExceeded
+					}
+					return page.Call(ctx, sid, epoch, method, params, out)
+				},
+			}, nil
+		}
+		v, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{URL: "https://slow.test/"})
+		requireCode(t, err, ErrorCodeTimeout)
+		state, err := m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		if !state.Loading || state.LoadError != nil || state.NavigationID == 0 {
+			t.Fatalf("Page at the deadline = %+v", state)
+		}
+		_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{Direction: "stop", NavigationID: state.NavigationID})
+		requireOK(t, err)
+		state, err = m.Get(ctx, a, v.TabID)
+		requireOK(t, err)
+		if state.Loading || state.LoadError != nil || !slices.Contains(page.recordedMethods(), "Page.stopLoading") {
+			t.Fatal("Stop did not reach the pending document.")
+		}
+	})
+	t.Run("Should keep the next navigation pending when the previous document commits and stops", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachOperate, &servicePage{})
+		tab := s.tab
+		tab.media.mainFrameID = "root"
+		tab.nav.loader = "A"
+		tab.info.NavigationID, tab.info.Loading = 1, true
+		_, err := tab.stopNavigation(t.Context(), s.viewer.actor, NavigateRequest{Direction: "stop", NavigationID: 1})
+		requireOK(t, err)
+		ctx, err := tab.reserveNavigation(t.Context(), s.viewer.actor, false)
+		requireOK(t, err)
+		defer tab.completeAttempt(ctx)
+		id, err := tab.beginNavigation(ctx)
+		requireOK(t, err)
+		n := attemptFor(ctx)
+		var commit pageEvent
+		commit.Frame.ID, commit.Frame.URL, commit.Frame.LoaderID = "root", "https://a.test", "A"
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameStopped}, pageEvent{FrameID: "root"}))
+		if n.committed || !tab.info.Loading || !tab.nav.awaitingStart || tab.info.URL != commit.Frame.URL {
+			t.Fatal("The previous document ended the new navigation.")
+		}
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameLoading}, pageEvent{FrameID: "root"}))
+		commit.Frame.URL, commit.Frame.LoaderID = "https://b.test", "B"
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+		if !n.committed || n.loader != "B" || tab.info.NavigationID != id || tab.nav.committedID != id {
+			t.Fatalf("The new document lost its navigation: %+v", n)
+		}
+	})
+	t.Run("Should ignore replaceState while a new document waits for its server", func(t *testing.T) {
+		t.Parallel()
+		s := testInputStream(t, AttachOperate, &servicePage{})
+		tab := s.tab
+		tab.media.mainFrameID = "root"
+		a := s.viewer.actor
+		ctx, err := tab.reserveNavigation(t.Context(), a, false)
+		requireOK(t, err)
+		defer tab.completeAttempt(ctx)
+		_, err = tab.beginNavigation(ctx)
+		requireOK(t, err)
+		n := attemptFor(ctx)
+		requireOK(
+			t,
+			tab.updatePageEvent(
+				CDPEvent{Method: cdpPageNavigatedWithinDocument},
+				pageEvent{FrameID: "root", URL: "https://a.test/replaced"},
+			),
+		)
+		select {
+		case <-n.done:
+			t.Fatal("A same-document change released the queue.")
+		default:
+		}
+		var commit pageEvent
+		commit.Frame.ID, commit.Frame.URL, commit.Frame.LoaderID = "root", "https://b.test", "B"
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+		if !n.committed || n.loader != "B" {
+			t.Fatalf("Commit = %+v", n)
+		}
+	})
+	for _, req := range []NavigateRequest{{URL: "https://first.test"}, {Reload: true}, {Direction: "back"}, {Direction: directionForward}} {
+		t.Run("Should release a pending "+req.Direction+req.URL+" navigation on replacement", func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			m, _, a, _ := loginService(t)
+			started, stopped := make(chan struct{}), make(chan struct{})
+			m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+				return mockPage{
+					PageDriver: &servicePage{},
+					call: func(ctx context.Context, _ string, _ uint64, method string, params, out any) error {
+						switch method {
+						case getHistory:
+							return json.Unmarshal(
+								[]byte(
+									`{"currentIndex":1,"entries":[{"url":"https://back.test"},{},{"url":"https://forward.test"}]}`,
+								),
+								out,
+							)
+						case "Page.navigate":
+							if params.(map[string]string)[fieldURL] == "https://second.test" {
+								return json.Unmarshal([]byte(`{"isDownload":true}`), out)
+							}
+							fallthrough
+						case "Page.reload", "Page.navigateToHistoryEntry":
+							close(started)
+							<-ctx.Done()
+							return ctx.Err()
+						case "Page.stopLoading":
+							close(stopped)
+						}
+						return nil
+					},
+				}, nil
+			}
+			v, err := m.Open(ctx, a, OpenRequest{})
+			requireOK(t, err)
+			done := make(chan error, 1)
+			go func() { _, err := m.Navigate(ctx, a, v.TabID, req); done <- err }()
+			select {
+			case <-started:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			_, err = m.Navigate(ctx, a, v.TabID, NavigateRequest{URL: "https://second.test"})
+			requireOK(t, err)
+			requireOK(t, <-done)
+			select {
+			case <-stopped:
+			default:
+				t.Fatal("The replacement did not stop the pending request.")
+			}
+			got, err := m.Get(ctx, a, v.TabID)
+			requireOK(t, err)
+			if got.Loading || got.LoadError != nil || got.URL != v.URL {
+				t.Fatalf("Download changed the document: %+v", got)
+			}
+		})
+	}
+	for _, outcome := range []string{"load", "replacement", "timeout", "metadata timeout"} {
+		t.Run(
+			"Should release the queue at commit before "+outcome,
+			func(t *testing.T) {
+				t.Parallel()
+				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+				defer cancel()
+				m, _, a, _ := loginService(t)
+				waiting, loaded := make(chan struct{}), make(chan struct{})
+				var tab *liveTab
+				m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+					return mockPage{
+						PageDriver: &servicePage{},
+						call: func(ctx context.Context, _ string, _ uint64, method string, params, out any) error {
+							switch method {
+							case "Page.navigate":
+								var p pageEvent
+								if params.(map[string]string)[fieldURL] == "https://second.test" {
+									return json.Unmarshal([]byte(`{"isDownload":true}`), out)
+								}
+								p.Frame.ID, p.Frame.URL, p.Frame.LoaderID = "main", "https://first.test", "loader"
+								if err := tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, p); err != nil {
+									return err
+								}
+								return json.Unmarshal([]byte(`{"loaderId":"loader"}`), out)
+							case cdpEvaluate:
+								if params.(map[string]any)[fieldExpression] == "document.readyState" {
+									close(waiting)
+									select {
+									case <-loaded:
+										if outcome == "timeout" {
+											return context.DeadlineExceeded
+										}
+									case <-ctx.Done():
+										return ctx.Err()
+									}
+									return json.Unmarshal([]byte(`{"result":{"value":"complete"}}`), out)
+								}
+								if outcome == "metadata timeout" && attemptFor(ctx) != nil {
+									return context.DeadlineExceeded
+								}
+								if out != nil {
+									return json.Unmarshal(
+										[]byte(`{"result":{"value":{"url":"https://first.test"}}}`),
+										out,
+									)
+								}
+							}
+							return nil
+						},
+					}, nil
+				}
+				view, err := m.Open(ctx, a, OpenRequest{})
+				requireOK(t, err)
+				tab, err = m.lookup(ctx, a, view.TabID)
+				requireOK(t, err)
+				done := make(chan error, 1)
+				go func() {
+					_, err := m.Navigate(ctx, a, tab.id, NavigateRequest{URL: "https://first.test", Readiness: "load"})
+					done <- err
+				}()
+				select {
+				case <-waiting:
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				requireOK(t, tab.mutatePage(ctx, a, func(context.Context, uint64) error { return nil }))
+				select {
+				case err := <-done:
+					t.Fatalf("Premature readiness: %v", err)
+				default:
+				}
+				if outcome == "replacement" {
+					_, err = m.Navigate(ctx, a, tab.id, NavigateRequest{URL: "https://second.test"})
+					requireOK(t, err)
+				} else {
+					close(loaded)
+				}
+				err = <-done
+				if outcome == "load" || outcome == "replacement" {
+					requireOK(t, err)
+					return
+				}
+				requireCode(t, err, ErrorCodeTimeout)
+				failure, ok := errors.AsType[*Error](err)
+				if !ok || failure.EffectMayHaveCommitted == nil || !*failure.EffectMayHaveCommitted {
+					t.Fatalf("Missing committed effect: %v", err)
+				}
+				if state := tab.snapshot(); !state.Loading || state.LoadError != nil ||
+					state.URL != "https://first.test" {
+					t.Fatalf("Page after the readiness deadline = %+v", state)
+				}
+				requireOK(t, tab.updatePageEvent(CDPEvent{Method: frameStopped}, pageEvent{FrameID: "main"}))
+				if tab.snapshot().Loading {
+					t.Fatal("The page did not finish after the timeout.")
+				}
+			},
+		)
+	}
+	t.Run("Should cancel a socket navigation before queued input reaches the worker", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s := testInputStream(t, AttachOperate, &servicePage{})
+		requireOK(t, s.tab.control.Take(ctx, s.viewer.actor))
+		raw := []byte(`{"type":"navigate","url":"https://first.test"}`)
+		first, err := s.PrepareNavigation(ctx, raw)
+		requireOK(t, err)
+		next, err := s.PrepareNavigation(ctx, []byte(`{"type":"navigate","reload":true}`))
+		requireOK(t, err)
+		defer s.tab.completeAttempt(next)
+		if !errors.Is(context.Cause(first), errReplacedNavigation) {
+			t.Fatal("The socket reader did not supersede its pending command.")
+		}
+		requireOK(t, s.Handle(first, raw))
+	})
+}
+
+func TestSavedPagePosition(t *testing.T) {
+	t.Parallel()
+	t.Run("Should remove the farthest entries and keep the current one", func(t *testing.T) {
+		t.Parallel()
+		var p PagePosition
+		for i := range 60 {
+			p.Entries = append(p.Entries, HistoryEntry{URL: fmt.Sprintf("https://example.test/%d", i)})
+		}
+		for _, tc := range []struct{ index, want int }{{59, 49}, {3, 3}, {30, 24}} {
+			p.Index = tc.index
+			got := p.bounded()
+			if len(got.Entries) != 50 || got.Index != tc.want || !got.current(p.Entries[p.Index].URL) {
+				t.Fatalf("Saved history = %+v", got)
+			}
+		}
+		for i := range p.Entries {
+			p.Entries[i].Title = strings.Repeat("x", 8192)
+		}
+		got := p.bounded()
+		if !got.current(p.Entries[p.Index].URL) || len(got.encode()) > 64<<10 || len(got.Entries) != 7 {
+			t.Fatalf("Saved bytes = %d", len(got.encode()))
+		}
+	})
+	t.Run("Should skip only the initial blank entry of a restored target", func(t *testing.T) {
+		t.Parallel()
+		const history = `{"currentIndex":1,"entries":[{"id":1,"url":"about:blank"},{"id":2,"url":"https://b.test"}]}`
+		tab := &liveTab{
+			driver: mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+				if method != getHistory {
+					return errors.New("unexpected browser command")
+				}
+				return json.Unmarshal([]byte(history), out)
+			}},
+		}
+		tab.info.URL = "https://b.test"
+		tab.nav.history.restore(&PagePosition{
+			Entries: []HistoryEntry{{URL: "https://a.test"}, {URL: tab.info.URL}, {URL: "https://c.test"}},
+			Index:   1,
+		})
+		tab.refreshHistory(t.Context(), 0)
+		for direction, want := range map[string]string{"back": "https://a.test", directionForward: "https://c.test"} {
+			target, err := tab.historyEntry(t.Context(), 1, direction, NavGuard{})
+			requireOK(t, err)
+			if target.saved == nil || !target.saved.current(want) || len(target.saved.Entries) != 3 {
+				t.Fatalf("Restored %s = %+v", direction, target)
+			}
+		}
+		tab.nav.history = tabHistory{}
+		target, err := tab.historyEntry(t.Context(), 1, "back", NavGuard{})
+		requireOK(t, err)
+		if target.id != 1 || target.url != blankURL {
+			t.Fatal("A new tab lost a real blank entry.")
+		}
+	})
+	t.Run("Should reset only after the controller commits a saved page", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			const one, two, three = "https://example.test/one", "https://example.test/two", "https://example.test/three"
+			tab := &liveTab{control: NewSessionControl(fenceDriver{})}
+			tab.info.URL = three
+			tab.nav.history.restore(&PagePosition{
+				Entries: []HistoryEntry{{URL: one}, {URL: two}, {URL: three}}, Index: 2,
+			})
+			type entry struct {
+				ID  int
+				URL string
+			}
+			live := []entry{{1, three}}
+			var pending entry
+			var inactive bool
+			commit := func() {
+				if pending.ID != 0 {
+					live = append(live, pending)
+					pending = entry{}
+				}
+			}
+			tab.driver = mockPage{
+				call: func(_ context.Context, _ string, _ uint64, method string, params, out any) error {
+					switch method {
+					case getHistory:
+						if inactive {
+							inactive = false
+							return cdp.ErrInactivePage
+						}
+						// The browser still reports the previous entry on the first read after frameNavigated.
+						raw, err := json.Marshal(map[string]any{"currentIndex": len(live) - 1, "entries": live})
+						requireOK(t, err)
+						commit()
+						return json.Unmarshal(raw, out)
+					case "Page.navigate":
+						inactive = true
+						pending = entry{live[len(live)-1].ID + 1, params.(map[string]string)[fieldURL]}
+						var frame pageEvent
+						frame.Frame.ID, frame.Frame.URL = "main", pending.URL
+						frame.Frame.LoaderID = fmt.Sprint(pending.ID)
+						requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, frame))
+						return json.Unmarshal([]byte(fmt.Sprintf(`{"loaderId":%q}`, frame.Frame.LoaderID)), out)
+					case "Page.resetNavigationHistory":
+						// A reset keeps the last committed entry, even if a new one is pending.
+						live = live[len(live)-1:]
+						commit()
+						return nil
+					default:
+						t.Fatalf("Unexpected history command %s with live entries %+v", method, live)
+						return nil
+					}
+				},
+			}
+			for i, want := range []string{two, one, two, three} {
+				direction := "back"
+				if i >= 2 {
+					direction = directionForward
+				}
+				ctx, err := tab.reserveNavigation(t.Context(), Actor{Kind: ActorHuman, ID: "operator"}, false)
+				requireOK(t, err)
+				got, err := tab.navigate(ctx, 1, NavigateRequest{Direction: direction}, NavGuard{})
+				tab.completeAttempt(ctx)
+				requireOK(t, err)
+				tab.refreshHistory(t.Context(), tab.info.NavigationID)
+				position := tab.savedPosition()
+				if got.LoadError != "" || got.URL != want || position == nil ||
+					!position.current(want) || len(position.Entries) != 3 {
+					t.Fatalf("History step %d = %+v, position = %+v", i, got, position)
+				}
+			}
+		})
+	})
+	t.Run("Should restore both sides of a page and truncate the forward branch on a new address", func(t *testing.T) {
+		t.Parallel()
+		tab := &liveTab{}
+		tab.info.URL = "https://b.test"
+		tab.nav.history.restore(
+			&PagePosition{
+				Entries: []HistoryEntry{{URL: "https://a.test"}, {URL: tab.info.URL}, {URL: "https://c.test"}},
+				Index:   1,
+			},
+		)
+		var h pageHistory
+		requireOK(t, json.Unmarshal([]byte(`{"entries":[{"id":2,"url":"https://b.test"}]}`), &h))
+		tab.applyHistoryLocked(&h)
+		if !tab.info.CanGoBack || !tab.info.CanGoForward {
+			t.Fatal("Missing saved range.")
+		}
+		tab.info.URL = "https://d.test"
+		requireOK(
+			t,
+			json.Unmarshal(
+				[]byte(
+					`{"currentIndex":1,"entries":[{"id":2,"url":"https://b.test"},{"id":4,"url":"https://d.test"}]}`,
+				),
+				&h,
+			),
+		)
+		tab.applyHistoryLocked(&h)
+		p := tab.savedPosition()
+		if p == nil || len(p.Entries) != 3 || !p.current(tab.info.URL) || tab.info.CanGoForward {
+			t.Fatalf("New branch = %+v", p)
+		}
+	})
+}
+
+func TestLocalPageRecovery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should resolve only loopback literals and localhost names without DNS", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			host      string
+			addresses []string
+		}{
+			{"localhost", []string{"127.0.0.1:443", "[::1]:443"}}, {"app.localhost", []string{"127.0.0.1:443", "[::1]:443"}},
+			{"127.0.0.2", []string{"127.0.0.2:443"}}, {"[::1]", []string{"[::1]:443"}},
+			{"localhost.example.org", nil}, {"10.0.0.2", nil}, {"example.org", nil}, {"[::ffff:127.0.0.1]", nil},
+		} {
+			u, err := url.Parse("https://" + tc.host)
+			requireOK(t, err)
+			point, ok := loopbackEndpoint(u)
+			if ok != (tc.addresses != nil) || !slices.Equal(point.addresses, tc.addresses) {
+				t.Fatalf("%s resolved to %+v", tc.host, point)
+			}
+		}
+	})
+	for _, end := range []string{"stop", "sleep", "close", "replace", "timeout", "transfer", "public", "unclaimed"} {
+		t.Run("Should fence a server retry on "+end, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				page := &servicePage{}
+				m := NewService(
+					&ServiceConfig{
+						OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil },
+					},
+				)
+				defer func() { requireOK(t, m.Shutdown(t.Context())) }()
+				a := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "profile", WorkspaceID: "ws", IsOperator: true}
+				opener := a
+				var tab *liveTab
+				guards := make(chan NavigationRequest, 2)
+				if end == "unclaimed" {
+					m.cfg.PreNavigate = func(_ context.Context, req NavigationRequest, _ bool) error {
+						guards <- req
+						return nil
+					}
+					m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+						return mockPage{
+							PageDriver: page,
+							call: func(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
+								if method == "Page.navigate" {
+									req := pageEvent{RequestID: "first", ResourceType: resourceDocument}
+									req.Request.URL = "http://localhost:3000/"
+									if err := tab.continueRequest(ctx, &m.cfg, "", req); err != nil {
+										return err
+									}
+									req.RequestID, req.RedirectedRequestID = "second", "first"
+									req.Request.URL += "welcome"
+									if err := tab.continueRequest(ctx, &m.cfg, "", req); err != nil {
+										return err
+									}
+								}
+								return page.Call(ctx, sid, epoch, method, params, out)
+							},
+						}, nil
+					}
+					opener.Kind, opener.ID, opener.IsOperator = ActorAgent, "session", false
+					opener.RunID, opener.RunGeneration = "run", 1
+				}
+				v, err := m.Open(ctx, opener, OpenRequest{Ephemeral: true, Runtime: RuntimeHeadless})
+				requireOK(t, err)
+				tab, err = m.lookup(ctx, a, v.TabID)
+				requireOK(t, err)
+				if end == "unclaimed" {
+					requireOK(t, tab.control.Take(ctx, opener))
+					requireOK(t, tab.control.Release(ctx, opener))
+				}
+				var probes atomic.Int32
+				released := make(chan struct{})
+				probe := func(ctx context.Context) bool {
+					if probes.Add(1) == 1 || end == "timeout" {
+						return false
+					}
+					if end != "transfer" {
+						select {
+						case <-ctx.Done():
+							return false
+						case <-released:
+						}
+					}
+					return true
+				}
+				tab.mu.Lock()
+				tab.info.NavigationID = 17
+				tab.info.Loading = false
+				tab.nav.retryURL = "http://localhost:3000/"
+				if end == "public" {
+					tab.nav.retryURL = "https://example.org/"
+				}
+				tab.info.LoadError = &TabLoadError{Code: "net::ERR_CONNECTION_REFUSED", URL: tab.nav.retryURL}
+				tab.updateServerWaitLocked()
+				w := tab.nav.wait
+				if w != nil {
+					w.probe = probe
+				}
+				tab.mu.Unlock()
+				synctest.Wait()
+				if end == "public" {
+					if w != nil {
+						t.Fatal("public wait")
+					}
+					return
+				}
+				if w == nil {
+					t.Fatal("missing wait")
+				}
+				if end == "transfer" {
+					tab.control.mu.Lock()
+					holder := a
+					holder.ID = "new-operator"
+					tab.control.owner = holder
+					tab.control.state.Owner = holder.OwnerKey()
+					tab.control.state.DevTools = true
+					tab.control.mu.Unlock()
+				}
+				time.Sleep(2100 * time.Millisecond)
+				synctest.Wait()
+				if got := probes.Load(); got != 2 {
+					t.Fatalf("probes=%d", got)
+				}
+				switch end {
+				case "stop":
+					_, err = tab.stopNavigation(ctx, a, NavigateRequest{Direction: "stop", NavigationID: 17})
+					requireOK(t, err)
+				case "sleep", "close":
+					tab.mu.Lock()
+					tab.endServerWaitLocked(end)
+					tab.mu.Unlock()
+				case "replace":
+					next, err := tab.reserveNavigation(ctx, a, false)
+					requireOK(t, err)
+					tab.completeAttempt(next)
+				case "timeout":
+					time.Sleep(10 * time.Minute)
+				case "unclaimed":
+					close(released)
+					synctest.Wait()
+					if !slices.Contains(page.recordedMethods(), "Page.navigate") ||
+						tab.control.Observe().Owner != Unclaimed || tab.snapshot().WaitingForServer != nil {
+						t.Fatal("The server retry failed or claimed the free tab.")
+					}
+					if len(guards) != 2 {
+						t.Fatalf("Server retry guard count = %d", len(guards))
+					}
+					first, redirect := <-guards, <-guards
+					if first.Actor != tab.systemActor() || first.IsRedirect || !redirect.IsRedirect ||
+						redirect.Actor != first.Actor {
+						t.Fatalf("Server retry hooks = %+v, %+v", first, redirect)
+					}
+					return
+				case "transfer":
+					if tab.snapshot().WaitingForServer == nil ||
+						slices.Contains(page.recordedMethods(), "Page.navigate") {
+						t.Fatal("temporary refusal ended the wait")
+					}
+					tab.control.mu.Lock()
+					tab.control.state.DevTools = false
+					tab.control.mu.Unlock()
+					time.Sleep(time.Second)
+					synctest.Wait()
+					if !slices.Contains(page.recordedMethods(), "Page.navigate") {
+						t.Fatal("missing retry")
+					}
+					return
+				}
+				close(released)
+				synctest.Wait()
+				if tab.snapshot().WaitingForServer != nil || slices.Contains(page.recordedMethods(), "Page.navigate") {
+					t.Fatalf("late retry on %s", end)
+				}
+			})
+		})
+	}
+}
+
+type certificateRetryPage struct{ mockPage }
+
+func (certificateRetryPage) Supports(name string) bool { return name == certificateCapability }
+func (certificateRetryPage) TrustCertificate(_ context.Context, id string, key TrustedCertificate) error {
+	if id != "initial" || key.Fingerprint != "first" {
+		return changedCertificate()
+	}
+	return nil
+}
+
+func TestBrowserCertificateEvents(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, fingerprint, code string }{
+		{"a replacement certificate", "second", loadAborted},
+		{"a failed grant write", "first", loadAborted},
+		{"a certificate error before the notice", "", "net::ERR_CERT_AUTHORITY_INVALID"},
+		{"an unrelated network error", "", "net::ERR_CONNECTION_RESET"},
+	} {
+		t.Run("Should report the native trust result after "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			m, creator, operator, _ := loginService(t)
+			const address = "https://example.org/"
+			tab := m.newLiveTab(creator, "brw_test", OpenRequest{
+				Runtime: RuntimeDesktop, BrowserProfile: profileIncognito, URL: address,
+			})
+			tab.ready, tab.opening = true, false
+			tab.info.NavigationID = 1
+			m.tabs[tab.id] = tab
+			var actors []Actor
+			m.cfg.PreNavigate = func(_ context.Context, req NavigationRequest, _ bool) error {
+				actors = append(actors, req.Actor)
+				return nil
+			}
+			challenge := DesktopCertificate{
+				RequestID: "initial", Origin: "https://example.org", URL: address,
+				ErrorCode: "net::ERR_CERT_AUTHORITY_INVALID", Details: CertificateDetails{Fingerprint: "first"},
+			}
+			guard := m.desktopGuard(tab)
+			tab.driver = certificateRetryPage{mockPage{
+				PageDriver: &servicePage{},
+				call: func(ctx context.Context, _ string, _ uint64, method string, _, _ any) error {
+					if method != "Page.navigate" {
+						return nil
+					}
+					if err := guard(ctx, address, resourceDocument, true); err != nil {
+						return err
+					}
+					if tc.fingerprint != "" {
+						challenge.RequestID = "next"
+						challenge.Details.Fingerprint = tc.fingerprint
+						tab.desktopCertificate(challenge)
+					}
+					return &DesktopNavigationError{Code: tc.code}
+				},
+			}}
+			tab.control = NewSessionControl(tab.driver)
+			tab.desktopCertificate(challenge)
+			id := tab.snapshot().LoadError.Certificate.ChallengeID
+			body, err := json.Marshal(TrustCertificateRequest{ChallengeID: id})
+			requireOK(t, err)
+			result, err := m.Execute(ctx, operator, "certificate-trust", tab.id, body)
+			if tc.code == "net::ERR_CONNECTION_RESET" {
+				requireOK(t, err)
+				if result == nil {
+					t.Fatal("The unrelated network failure lost the grant.")
+				}
+			} else {
+				requireCode(t, err, ErrorCodeControlLost)
+				if result != nil {
+					t.Fatal("The failed certificate retry reported a grant.")
+				}
+			}
+			requireOK(t, guard(ctx, address, resourceDocument, true))
+			if !slices.Equal(actors, []Actor{operator, creator}) || tab.control.Observe().Owner != Unclaimed {
+				t.Fatalf("Native guard actors = %+v", actors)
+			}
+		})
+	}
+	t.Run("Should preserve the certificate error when the denied request aborts", func(t *testing.T) {
+		t.Parallel()
+		const address = "https://untrusted.example.test/"
+		const code = "net::ERR_CERT_AUTHORITY_INVALID"
+		tab := &liveTab{values: &RedactedValues{}, requests: make(map[string]pendingRequest)}
+		tab.info.NavigationID, tab.info.Life, tab.info.Loading = 1, 1, true
+		tab.info.Runtime = RuntimeHeadless
+		tab.info.URL = "https://example.test/home"
+		tab.media.mainFrameID = "root"
+		tab.logs = NewLogBuffers("test", tab.values)
+		tab.nav.attempt = &navigationAttempt{revision: tab.info.NavigationID, done: make(chan struct{})}
+		var action any
+		tab.driver = mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+			if method == "Security.handleCertificateError" {
+				action = params.(map[string]any)["action"]
+			}
+			return nil
+		}}
+		deny := func(id int) {
+			t.Helper()
+			action = nil
+			raw := fmt.Sprintf(`{"eventId":%d,"errorType":"ERR_CERT_AUTHORITY_INVALID","requestURL":%q}`, id, address)
+			requireOK(t, tab.certificateEvent(t.Context(), CDPEvent{Params: json.RawMessage(raw)}))
+			tab.workers.Wait()
+			if action != "cancel" {
+				t.Fatalf("Unknown certificate action = %v", action)
+			}
+		}
+		// Before the root request, the same URL can belong to a subresource of the previous page.
+		deny(1)
+		request := pageEvent{RequestID: "first", FrameID: "root", Type: resourceDocument}
+		request.Request.Method, request.Request.URL = "GET", address
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpNetworkRequestWillBeSent}, request))
+		if !tab.info.Loading || tab.info.LoadError != nil || tab.nav.certificates.challenge != nil {
+			t.Fatal("An earlier certificate event changed the main document.")
+		}
+		deny(2)
+		request.ErrorText = loadAborted
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpNetworkLoadingFailed}, request))
+		failure := tab.info.LoadError
+		if tab.info.Loading || failure == nil || failure.Code != code || failure.URL != address ||
+			failure.Certificate == nil || failure.Certificate.Trustable {
+			t.Fatalf("Denied certificate = %+v", failure)
+		}
+	})
+	t.Run("Should process later events during a stalled TLS handshake", func(t *testing.T) {
+		t.Parallel()
+		listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp4", "127.0.0.1:0")
+		requireOK(t, err)
+		defer listener.Close()
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		p := &servicePage{}
+		tab := &liveTab{driver: p, profile: headless.Profile{Ephemeral: true}}
+		tab.info.Runtime = RuntimeHeadless
+		tab.media.mainFrameID = "main"
+		raw := fmt.Sprintf(
+			`{"eventId":1,"errorType":"net::ERR_CERT_AUTHORITY_INVALID","requestURL":"https://%s/image"}`,
+			listener.Addr(),
+		)
+		requireOK(
+			t,
+			tab.handle(ctx, &ServiceConfig{}, CDPEvent{Method: "Security.certificateError", Params: []byte(raw)}),
+		)
+		requireOK(t, listener.(*net.TCPListener).SetDeadline(time.Now().Add(time.Second)))
+		conn, err := listener.Accept()
+		requireOK(t, err)
+		defer conn.Close()
+		requireOK(
+			t,
+			tab.handle(ctx, &ServiceConfig{}, CDPEvent{Method: frameLoading, Params: []byte(`{"frameId":"main"}`)}),
+		)
+		if !tab.snapshot().Loading || len(p.recordedMethods()) != 0 {
+			t.Fatal("the TLS read delayed a page event")
+		}
+		cancel()
+		tab.workers.Wait()
+	})
+	t.Run("Should omit the raw retry address from a desktop certificate failure", func(t *testing.T) {
+		t.Parallel()
+		tab := &liveTab{values: &RedactedValues{}}
+		tab.info.Runtime = RuntimeDesktop
+		tab.info.Loading = true
+		tab.desktopCertificate(
+			DesktopCertificate{
+				URL:       "https://example.org/?token=fixture",
+				Origin:    "https://example.org",
+				ErrorCode: "net::ERR_CERT_AUTHORITY_INVALID",
+				RequestID: "id",
+				Details:   CertificateDetails{Fingerprint: "test"},
+			},
+		)
+		if strings.Contains(tab.nav.retryURL, "fixture") || tab.nav.certificates.challenge == nil ||
+			!tab.nav.certificates.challenge.currentLocked(tab, tab.info.LoadError.Certificate.ChallengeID) {
+			t.Fatal("unsafe or missing challenge")
+		}
+	})
+	t.Run("Should offer Back only while a blocked link hides the first page", func(t *testing.T) {
+		t.Parallel()
+		const source = "https://example.org/source"
+		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+			switch method {
+			case getHistory:
+				const history = `{"currentIndex":0,"entries":[{"id":5,"url":"https://example.org/source"}]}`
+				return json.Unmarshal([]byte(history), out)
+			case "Page.stopLoading", cdpFailRequest:
+				return nil
+			}
+			return invalidAction()
+		}}
+		tab := testInputStream(t, AttachOperate, page).tab
+		tab.media.mainFrameID = "main"
+		tab.info.URL = source
+		tab.refreshHistory(t.Context(), 0)
+		cfg := &ServiceConfig{
+			PreNavigate: func(context.Context, NavigationRequest, bool) error { return navigationBlocked() },
+		}
+		block := func() {
+			t.Helper()
+			req := pageEvent{ResourceType: resourceDocument, FrameID: "main"}
+			req.Request.URL = "https://example.org/blocked"
+			requireOK(t, tab.continueRequest(t.Context(), cfg, "", req))
+			if !tab.snapshotForViewer(true).CanGoBack || !tab.nav.published.back {
+				t.Fatal("The blocked link hid Back on the first page.")
+			}
+		}
+		checkSource := func() {
+			t.Helper()
+			view := tab.snapshot()
+			if view.CanGoBack || tab.nav.published.back || view.LoadError != nil || view.URL != source {
+				t.Fatalf("Unexpected first page state: %+v", view)
+			}
+		}
+		checkSource()
+		block()
+		got, err := tab.navigate(t.Context(), 1, NavigateRequest{Direction: "back"}, NavGuard{})
+		requireOK(t, err)
+		if got.URL != source || got.LoadError != "" {
+			t.Fatalf("Back left the source page: %+v", got)
+		}
+		checkSource()
+		block()
+		_, err = tab.beginNavigation(t.Context())
+		requireOK(t, err)
+		checkSource()
+		block()
+		var commit pageEvent
+		commit.Frame.ID, commit.Frame.URL = "main", "https://example.org/next"
+		requireOK(t, tab.updatePageEvent(CDPEvent{Method: cdpPageFrameNavigated}, commit))
+		if view := tab.snapshot(); view.CanGoBack || tab.nav.published.back || view.LoadError != nil {
+			t.Fatalf("The commit kept the blocked link: %+v", view)
+		}
+	})
+	t.Run("Should dismiss a blocked link when Chromium kept the source entry", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			stops := 0
+			page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, _, out any) error {
+				switch method {
+				case "Page.stopLoading":
+					stops++
+					if stops == 1 {
+						return cdp.ErrInactivePage
+					}
+					return nil
+				case getHistory:
+					return json.Unmarshal([]byte(`{"currentIndex":1,"entries":[
+						{"id":4,"url":"https://example.org/first"},{"id":5,"url":"https://example.org/source"}]}`), out)
+				}
+				return invalidAction()
+			}}
+			s := testInputStream(t, AttachOperate, page)
+			tab := s.tab
+			tab.values = &RedactedValues{}
+			tab.info.URL = "https://example.org/source"
+			tab.info.NavigationID = 7
+			tab.nav.history.lastID = 5
+			tab.nav.retryURL = "https://example.org/blocked"
+			tab.info.LoadError = &TabLoadError{Code: loadBlocked, URL: tab.nav.retryURL}
+			ctx, err := tab.reserveNavigation(t.Context(), s.viewer.actor, false)
+			requireOK(t, err)
+			defer tab.completeAttempt(ctx)
+			var got NavigateResult
+			commitDuringPageRetry(t, tab, "chrome-error://chromewebdata/", func() error {
+				got, err = tab.navigate(ctx, 1, NavigateRequest{Direction: "back"}, NavGuard{})
+				return err
+			})
+			if stops != 2 || got.URL != "https://example.org/source" || tab.snapshot().LoadError != nil ||
+				tab.nav.retryURL != "" || attemptFor(ctx).revision != 7 {
+				t.Fatalf("Back did not keep the source page: %+v", got)
+			}
+		})
+	})
+	t.Run("Should identify a refused main document without replacing it for a subframe", func(t *testing.T) {
+		t.Parallel()
+		tab := &liveTab{values: &RedactedValues{}, driver: &servicePage{}, control: NewSessionControl(fenceDriver{})}
+		tab.media.mainFrameID = "main"
+		tab.info.URL = "https://example.org/main"
+		cfg := &ServiceConfig{
+			PreNavigate: func(context.Context, NavigationRequest, bool) error { return navigationBlocked() },
+		}
+		for _, frame := range []string{"main", "child"} {
+			e := pageEvent{ResourceType: resourceDocument, FrameID: frame}
+			e.Request.URL = "https://example.org/" + frame
+			requireOK(t, tab.continueRequest(t.Context(), cfg, "", e))
+		}
+		if f := tab.snapshot().LoadError; f == nil || f.Code != loadBlocked || f.URL != "https://example.org/main" {
+			t.Fatal(f)
+		}
+		if tab.snapshot().CanGoBack || tab.nav.published.back {
+			t.Fatal("The blocked first address has no source page.")
+		}
+	})
 }
