@@ -1,7 +1,15 @@
 import { getLocale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
-import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import {
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@compozy/ui";
 import { useBrowserPageEvents } from "./use-browser-page-events";
@@ -262,15 +270,20 @@ export function useHeadlessBrowserSurface({
   });
   const viewport = painted?.viewport ?? tab.viewport;
   const paintSignal = painted?.signal;
+  // The picture can end when no tab data changes, so its end starts the render.
+  const pictureEnded = useSyncExternalStore(
+    onEnd => {
+      paintSignal?.addEventListener("abort", onEnd, { once: true });
+      return () => paintSignal?.removeEventListener("abort", onEnd);
+    },
+    () => paintSignal?.aborted ?? true
+  );
   const operates = !paused && acceptsStreamInput(tab, interactive, readOnly);
   // An open dialog stops the pictures, so its answer does not wait for one.
   const canAnswer = operates && stream.state !== "elsewhere";
   const canType =
-    operates &&
-    stream.state === "live" &&
-    !!paintSignal &&
-    (!paintSignal.aborted || paintSignal.reason === PAGE_RESIZED);
-  const canInput = canType && !paintSignal?.aborted;
+    operates && stream.state === "live" && (!pictureEnded || paintSignal?.reason === PAGE_RESIZED);
+  const canInput = canType && !pictureEnded;
   const { send } = stream;
   const { width, height, mode } = viewport;
   // Install the listeners before the browser paints the first interactive frame.
