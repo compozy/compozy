@@ -166,9 +166,15 @@ export function createSessionSearchReconciler(queryClient: QueryClient) {
       if (pending.get(sessionId) !== "deleted") pending.set(sessionId, change);
       if (!running) void flush();
     },
-    /** Events can be lost while the stream is down, so every search of this computer rereads. */
+    /**
+     * Events can be lost while the stream is down, so every search of this computer rereads. A first
+     * load can predate a lost removal, so it starts again.
+     */
     reconnect() {
-      void rereadShown(queryClient, searchReads(queryClient, undefined));
+      const loading = searchReads(queryClient, undefined, isFirstLoad);
+      const loaded = searchReads(queryClient, undefined, query => !loading.has(query));
+      void clearReads(queryClient, loading);
+      void rereadShown(queryClient, loaded);
     },
     close() {
       closed = true;

@@ -1660,6 +1660,33 @@ describe("useSessionCatalogStreams", () => {
     queryClient.clear();
   });
 
+  it("Should start the first read of a search again after a reconnection", async () => {
+    const queryClient = createQueryClient();
+    const beforeRemoval = createDeferred<string>();
+    const read = vi.fn(async () => "after the removal").mockReturnValueOnce(beforeRemoval.promise);
+    let source!: FakeCatalogEventSource;
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    const { result, unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        return useQuery({
+          queryKey: sessionKeys.search({ q: "shown" }),
+          queryFn: read,
+          staleTime: Infinity,
+        }).data;
+      },
+      { wrapper: wrapper(queryClient) }
+    );
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+
+    act(() => source.emit("open"));
+    await act(async () => beforeRemoval.resolve("removed text"));
+    await waitFor(() => expect(result.current).toBe("after the removal"));
+    expect(read).toHaveBeenCalledTimes(2);
+    unmount();
+    queryClient.clear();
+  });
+
   it("Should preserve a final catalog wake after an in-flight snapshot finishes", async () => {
     vi.useFakeTimers();
     const queryClient = createQueryClient();
