@@ -903,6 +903,8 @@ test.describe("A page that the app hosts", () => {
     );
     try {
       const desktop = await launchDesktop({ environment: foreground });
+      // Playwright takes a webview for a page of its own. Without a listener, it answers the dialogs.
+      desktop.app.context().on("dialog", () => undefined);
       // The app of an operator would show these boxes over CompozyOS.
       await desktop.app.evaluate(({ dialog }) => {
         const boxes: unknown[] = [];
