@@ -879,6 +879,8 @@ it("holds the size of a page only in Fill, also when the daemon sets its size", 
   driver.holdSize({ width: 590, height: 555 });
   await setSize({ width: 1280, height: 800, mobile: false });
   expect(sizes()).toEqual([590, 590]);
+  await driver.call({ ...command, method: "Emulation.clearDeviceMetricsOverride", params: {} });
+  expect(sizes()).toEqual([590]);
   driver.freeSize();
   driver.freeSize();
   expect(sizes()).toEqual([undefined]);
