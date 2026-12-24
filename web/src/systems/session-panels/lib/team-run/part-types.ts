@@ -1,0 +1,44 @@
+/** The contract between the parts client and the views. */
+import type {
+  TeamActivityPage,
+  TeamAttention,
+  TeamImage,
+  TeamMember,
+  TeamMessage,
+  TeamPair,
+  TeamText,
+} from "./types";
+
+/** The content of a member part. The row of the member is in `member`. */
+export interface TeamMemberDetail {
+  member: TeamMember;
+  needs: readonly TeamAttention[];
+  brief?: TeamText;
+  result?: TeamText;
+  messages: readonly TeamMessage[];
+  images: readonly TeamImage[];
+}
+
+export interface TeamPartContent {
+  text: string;
+  member: TeamMemberDetail;
+  activity: TeamActivityPage;
+  pairs: readonly TeamPair[];
+  notes: readonly TeamMessage[];
+}
+
+export type TeamPartKind = keyof TeamPartContent;
+
+export interface TeamPartState<K extends TeamPartKind> {
+  /** `ready` is complete for a text. A page list is `ready` when no request runs. */
+  status: "idle" | "loading" | "ready" | "failed";
+  /** All pages from the first cursor, joined. A text has its content only when each chunk arrived. */
+  content?: TeamPartContent[K];
+  /** Another page exists. */
+  more: boolean;
+  /** Cursor of that page. */
+  next?: string;
+  loadMore: () => void;
+  /** Asks again for the request that failed. */
+  retry: () => void;
+}

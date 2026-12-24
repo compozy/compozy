@@ -60,7 +60,7 @@ export function RunTokens({ run, rows, live = false, height }: RunTokensProps) {
         id: model,
         label: model,
         color: MODEL_COLORS[index % MODEL_COLORS.length] ?? "brand",
-        mark: provider ? <ProviderLogo provider={provider} size="sm" /> : undefined,
+        mark: provider ? <ProviderLogo className="size-3.5" provider={provider} /> : undefined,
       }))}
       outcomes={[
         {

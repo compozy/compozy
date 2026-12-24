@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { Pencil } from "../../../../icons";
+import { Button } from "../../../button";
 import { RunMonitor, type RunMonitorStep } from "../run-monitor";
 
 const MINUTE = 60_000;
@@ -38,6 +39,23 @@ export const NeedsYou: Story = {
     stateLabel: "Needs you",
     line: "Asked for permission to open the camera",
     icon: undefined,
+  },
+};
+
+export const Stopped: Story = {
+  args: {
+    state: "failed",
+    stateLabel: "Stopped",
+    line: "The provider limited this account. It can work again at 17:00.",
+    icon: undefined,
+    footer: (
+      <>
+        <Button size="sm" type="button">
+          Try again
+        </Button>
+        <span className="ml-auto text-meta text-muted-foreground">14 steps</span>
+      </>
+    ),
   },
 };
 

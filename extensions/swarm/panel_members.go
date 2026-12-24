@@ -78,6 +78,12 @@ func (r *panelRoster) tab() contracts.PanelTab {
 			Hint: r.locale.text("swarm_members_hint"),
 		}))
 	}
+	if waits, ok := waitsBlock(&r.statusResult, membersTab+"-"+waitsMap); ok {
+		blocks = append(blocks, waits)
+	}
+	if run, ok := runBlock(&r.statusResult, membersTab+"-"+runTimeline); ok {
+		blocks = append(blocks, run)
+	}
 	return panel.Tab(membersTab, r.locale.text("swarm_members"), blocks...)
 }
 

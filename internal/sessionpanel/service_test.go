@@ -130,6 +130,65 @@ func TestPanelTreeValidation(t *testing.T) {
 			t.Fatalf("ApplyPanelPatch() = %#v, %v, want Waiting", patched, err)
 		}
 	})
+	t.Run("Should accept only a known presentation [UT-007]", func(t *testing.T) {
+		t.Parallel()
+		if _, err := validateTree(&protocol.Panel{Presentation: "team"}, "swarm"); err != nil {
+			t.Fatal(err)
+		}
+		_, err := validateTree(&protocol.Panel{Presentation: "board"}, "swarm")
+		if err == nil || !strings.Contains(err.Error(), "presentation") || !strings.Contains(err.Error(), "board") {
+			t.Fatalf("validateTree error = %v, want the path presentation", err)
+		}
+	})
+	t.Run("Should accept the smallest team tree of another producer [UT-061]", func(t *testing.T) {
+		t.Parallel()
+		wire, err := json.Marshal(smallestTeamTree())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tree protocol.Panel
+		if err := json.Unmarshal(wire, &tree); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := validateTree(&tree, "nightly"); err != nil {
+			t.Fatal(err)
+		}
+		var roles []string
+		walkPanel(&tree, func(block *protocol.PanelBlock) bool {
+			if block.Role != "" {
+				roles = append(roles, block.Role)
+				if !slices.Contains(legacyBlockTypes, block.Type) {
+					t.Errorf("role %q uses the block type %q, which an older host cannot draw", block.Role, block.Type)
+				}
+			}
+			return true
+		})
+		if want := []string{"tasks", "entries", "feed", "team"}; !slices.Equal(roles, want) {
+			t.Fatalf("roles = %v, want %v", roles, want)
+		}
+	})
+}
+
+// smallestTeamTree uses only the public builders, as an extension author does.
+func smallestTeamTree() contracts.Panel {
+	feed := panel.Feed("feed", contracts.PanelWindow{})
+	feed.Role = "feed"
+	tree := panel.New(
+		panel.Header(contracts.PanelBlock{
+			ID: "run-1", Title: "Nightly build",
+			State: &contracts.PanelState{Word: "Working", Tone: "info", Code: "open"},
+		}),
+		panel.Tabs(
+			panel.Tab("overview", "Overview", panel.Progress(contracts.PanelBlock{Role: "tasks", Total: 0})),
+			panel.Tab("activity", "Activity", panel.Timeline(contracts.PanelBlock{
+				ID: "entries", Role: "entries", Range: &contracts.PanelRange{From: 1, To: 2},
+			})),
+			panel.Tab("messages", "Conversation", feed),
+			panel.Tab("members", "Team", panel.List(contracts.PanelBlock{ID: "team", Role: "team"})),
+		),
+	)
+	tree.Presentation = contracts.PanelPresentationTeam
+	return tree
 }
 
 func sdkPanelTree(word string) contracts.Panel {

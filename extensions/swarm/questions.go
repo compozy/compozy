@@ -1,12 +1,20 @@
 package swarm
 
-import "slices"
+import (
+	"context"
+	jsonv2 "encoding/json/v2"
+	"errors"
+	"fmt"
+	"slices"
+)
 
 // feedQuestion is a question to the operator without an answer. Its message number identifies it.
 type feedQuestion struct {
 	Seq    int
 	Author string
 	Since  string
+	// headline is empty when the message has no sentence.
+	headline string
 }
 
 func openQuestions(members []memberSummary, messages []waitMessage) []feedQuestion {
@@ -47,4 +55,37 @@ func answerQuestions(open []feedQuestion, message *waitMessage) []feedQuestion {
 	return slices.DeleteFunc(open, func(q feedQuestion) bool {
 		return count[q.Author] == 1 && slices.Contains(message.mentions, q.Author)
 	})
+}
+
+func loadQuestionHeadlines(ctx context.Context, q feedQuery, id string, open []feedQuestion) (err error) {
+	if len(open) == 0 {
+		return nil
+	}
+	numbers := make([]int, 0, len(open))
+	for _, question := range open {
+		numbers = append(numbers, question.Seq)
+	}
+	encoded, err := jsonv2.Marshal(numbers)
+	if err != nil {
+		return err
+	}
+	rows, err := q.QueryContext(ctx, `SELECT seq, COALESCE(headline, ''), text FROM messages
+		WHERE swarm_id = ? AND seq IN (SELECT value FROM json_each(?))`, id, string(encoded))
+	if err != nil {
+		return fmt.Errorf("swarm %s: read open questions: %w", id, err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var seq int
+		var headline, text string
+		if err := rows.Scan(&seq, &headline, &text); err != nil {
+			return err
+		}
+		for i := range open {
+			if open[i].Seq == seq {
+				open[i].headline = storedHeadline(headline, text)
+			}
+		}
+	}
+	return rows.Err()
 }

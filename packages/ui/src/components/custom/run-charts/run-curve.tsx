@@ -5,105 +5,109 @@ import { useLocale } from "@compozy/i18n/react";
 import { useId } from "react";
 
 import { cn } from "../../../lib/utils";
+import { useRunCurve } from "./hooks/use-run-curve";
+import { CURVE_H, CURVE_W, curvePath } from "./run-curve-model";
 import { formatChartClock } from "./shared/format";
 import { timeToX, type RunChartRange } from "./shared/time-scale";
 
-const VIEW_WIDTH = 400;
-const VIEW_HEIGHT = 72;
-const TOP = 6;
-const TICKS = [
-  { share: 0, className: undefined },
-  { share: 1 / 3, className: "-translate-x-1/2" },
-  { share: 2 / 3, className: "-translate-x-1/2" },
-  { share: 1, className: "-translate-x-full" },
-] as const;
-
 export interface RunCurveProps {
-  /** Members at work at even steps, from the start to the end of the range. */
+  /** How many worked at each step. The steps are equal, from the first to the last time. */
   counts: readonly number[];
+  /** First and last time of the axis, in epoch milliseconds. */
   range: RunChartRange;
-  /** The held moment. `null` follows the end of the range. */
-  position: number | null;
-  /** The end of the range is the present time, so its tick says "Now". */
-  live: boolean;
   /** Accessible name of the slider. */
   label: string;
-  /** The held moment in words. */
+  /** The moment in words, for example "15:07, 6 members working". */
   valueText: string;
+  /** The moment that the reader looks at. `null` is the newest one. The caller keeps it. */
+  position: number | null;
+  /** A press, a drag or an arrow key selects a moment. */
   onSeek: (at: number) => void;
-  /** Escape gives the moment back. */
+  /** Escape goes back to the newest moment. */
   onLive: () => void;
-  /** A low curve for a bar. */
+  /** The pointer passes over a moment without a press. `null` means that it left. */
+  onPreview?: (at: number | null) => void;
+  /** The range ends now, so its last label is a word. */
+  live?: boolean;
+  /** A low curve without clock labels, for a bar. */
   compact?: boolean;
   className?: string;
 }
 
-/** The mean of each count and the counts next to it, so a short stop is no needle. */
-function smooth(counts: readonly number[]): readonly number[] {
-  return counts.map((_, index) => {
-    const near = counts.slice(Math.max(0, index - 1), index + 2);
-    return near.reduce((sum, count) => sum + count, 0) / near.length;
-  });
+const TICKS = [0, 1 / 3, 2 / 3, 1] as const;
+
+function CurveClock({ range, live }: { range: RunChartRange; live: boolean }) {
+  const locale = useLocale();
+  return (
+    <span
+      aria-hidden="true"
+      className="relative block h-4 text-micro text-muted-foreground tabular-nums"
+    >
+      {TICKS.map(share => (
+        <span
+          className={cn(
+            "absolute top-0.5",
+            share === 1 && "-translate-x-full",
+            share > 0 && share < 1 && "-translate-x-1/2"
+          )}
+          key={share}
+          style={{ left: `${share * 100}%` }}
+        >
+          {share === 1 && live
+            ? m.ui_run_charts_curve_now({}, { locale })
+            : formatChartClock(range.from + share * (range.to - range.from), locale)}
+        </span>
+      ))}
+    </span>
+  );
 }
 
-function curvePath(counts: readonly number[]): string {
-  const peak = Math.max(1, ...counts);
-  const last = Math.max(1, counts.length - 1);
-  let path = "";
-  let before = { x: 0, y: 0 };
-  for (const [index, count] of smooth(counts).entries()) {
-    const point = {
-      x: (index / last) * VIEW_WIDTH,
-      y: VIEW_HEIGHT - (count / peak) * (VIEW_HEIGHT - TOP),
-    };
-    const to = `${point.x.toFixed(1)},${point.y.toFixed(1)}`;
-    if (index === 0) path = `M${to}`;
-    else {
-      const middle = ((before.x + point.x) / 2).toFixed(1);
-      path += `C${middle},${before.y.toFixed(1)} ${middle},${point.y.toFixed(1)} ${to}`;
-    }
-    before = point;
-  }
-  return path;
-}
-
-/** How many members worked at once. The curve is also the slider of the clock. */
+/** How many worked at once. The curve is also a slider that looks back at one moment. */
 export function RunCurve({
   counts,
   range,
-  position,
-  live,
   label,
   valueText,
+  position,
   onSeek,
   onLive,
+  onPreview,
+  live = false,
   compact = false,
   className,
 }: RunCurveProps) {
-  const locale = useLocale();
-  const fillId = useId();
+  const fill = useId();
   const line = curvePath(counts);
+  const slider = useRunCurve({ range, position, onSeek, onLive, onPreview });
   return (
-    <div className={cn("flex flex-col gap-1.5", className)} data-slot="run-curve">
-      <div className={cn("relative", compact ? "h-10" : "h-18")}>
+    <div className={cn("flex min-w-0 flex-col gap-1.5", className)} data-slot="run-curve">
+      <div
+        {...slider}
+        aria-label={label}
+        aria-valuemax={range.to}
+        aria-valuemin={range.from}
+        aria-valuenow={position ?? range.to}
+        aria-valuetext={valueText}
+        className={cn(
+          "relative cursor-crosshair touch-pan-y rounded-sm outline-none focus-visible:shadow-focus-ring",
+          compact ? "h-10" : "h-18"
+        )}
+        role="slider"
+        tabIndex={0}
+      >
         <svg
           aria-hidden="true"
-          className="size-full overflow-visible"
+          className="block size-full overflow-visible"
           preserveAspectRatio="none"
-          viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
+          viewBox={`0 0 ${CURVE_W} ${CURVE_H}`}
         >
           <defs>
-            <linearGradient id={fillId} x1="0" x2="0" y1="0" y2="1">
+            <linearGradient id={fill} x1="0" x2="0" y1="0" y2="1">
               <stop offset="0" stopColor="var(--color-brand)" stopOpacity="0.28" />
               <stop offset="1" stopColor="var(--color-brand)" stopOpacity="0.02" />
             </linearGradient>
           </defs>
-          {line ? (
-            <path
-              d={`${line}L${VIEW_WIDTH},${VIEW_HEIGHT}L0,${VIEW_HEIGHT}Z`}
-              fill={`url(#${fillId})`}
-            />
-          ) : null}
+          <path d={`${line}L${CURVE_W},${CURVE_H}L0,${CURVE_H}Z`} fill={`url(#${fill})`} />
           <path
             className="fill-none stroke-brand"
             d={line}
@@ -116,49 +120,21 @@ export function RunCurve({
             strokeWidth="1"
             vectorEffect="non-scaling-stroke"
             x1="0"
-            x2={VIEW_WIDTH}
-            y1={VIEW_HEIGHT}
-            y2={VIEW_HEIGHT}
+            x2={CURVE_W}
+            y1={CURVE_H}
+            y2={CURVE_H}
           />
         </svg>
         {position === null ? null : (
           <span
             aria-hidden="true"
             className="pointer-events-none absolute inset-y-0 w-px bg-fg-strong"
+            data-slot="run-curve-moment"
             style={{ left: `${timeToX({ ...range, width: 100 }, position)}%` }}
           />
         )}
-        <input
-          aria-label={label}
-          aria-valuetext={valueText}
-          className="absolute inset-0 m-0 size-full cursor-crosshair touch-none appearance-none rounded-sm bg-transparent outline-none focus-visible:shadow-focus-ring [&::-moz-range-thumb]:h-full [&::-moz-range-thumb]:w-px [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-transparent [&::-webkit-slider-thumb]:h-10 [&::-webkit-slider-thumb]:w-px [&::-webkit-slider-thumb]:appearance-none"
-          max={range.to}
-          min={range.from}
-          onChange={event => onSeek(Number(event.currentTarget.value))}
-          onKeyDown={event => {
-            if (event.key !== "Escape" || position === null) return;
-            event.preventDefault();
-            event.stopPropagation();
-            onLive();
-          }}
-          step="any"
-          type="range"
-          value={position ?? range.to}
-        />
       </div>
-      <div aria-hidden="true" className="relative h-4 text-micro text-subtle tabular-nums">
-        {TICKS.map(({ share, className: place }) => (
-          <span
-            className={cn("absolute top-0.5", place)}
-            key={share}
-            style={{ left: `${share * 100}%` }}
-          >
-            {share === 1 && live
-              ? m.ui_run_charts_now({}, { locale })
-              : formatChartClock(range.from + share * (range.to - range.from), locale)}
-          </span>
-        ))}
-      </div>
+      {compact ? null : <CurveClock live={live} range={range} />}
     </div>
   );
 }

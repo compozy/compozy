@@ -13,7 +13,7 @@ func textChunk(text, cursor string, limit int) (chunk, next string, err error) {
 		start, err = strconv.Atoi(cursor)
 		if err != nil || start <= 0 || start >= len(text) || strconv.Itoa(start) != cursor ||
 			!utf8.RuneStart(text[start]) {
-			return "", "", invalid(fieldCursor, "use the next value of the answer before")
+			return "", "", wrongPartCursor()
 		}
 	}
 	size := len(`""`)
@@ -37,4 +37,8 @@ func encodedRuneSize(r rune) int {
 	default:
 		return utf8.RuneLen(r)
 	}
+}
+
+func wrongPartCursor() error {
+	return invalid(fieldCursor, "use the next value of the answer before")
 }

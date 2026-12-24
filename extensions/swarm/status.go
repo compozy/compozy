@@ -69,6 +69,9 @@ type statusResult struct {
 	waits         []waitEdge
 	questions     []feedQuestion
 	stops         map[string]stopFacts
+	undelivered   []undeliveredMessage
+	lead          *leadPresence
+	run           runFacts
 }
 
 type listResult struct {
@@ -129,8 +132,7 @@ type memberSummary struct {
 	Activity        string   `json:"activity,omitempty"`
 	BlockedOn       []string `json:"blocked_on,omitempty"`
 	OperatorStopped bool     `json:"operator_stopped,omitempty"`
-	blockedText     string
-	blockedSeq      int64
+	causeDetail     string   // The raw provider report.
 	blockedAt       string
 	pending         int
 	RateLimit       string     `json:"rate_limit,omitempty"`
@@ -223,6 +225,7 @@ func (r *statusResult) applySessionActivity(catalog map[string]contracts.Annotat
 			r.Counts.countActivity(m.Activity)
 		}
 	}
+	r.applyLeadPresence(catalog)
 	r.applyStopCauses()
 }
 
