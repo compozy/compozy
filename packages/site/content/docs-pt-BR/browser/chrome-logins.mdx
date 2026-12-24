@@ -132,8 +132,10 @@ Isso protege arquivos copiados, backups e uma imagem de disco roubada. Não prot
 - Depois de qualquer importação, um programa pode iniciar o `compozy` com uma cópia dos seus dados do CompozyOS e usar os logins armazenados.
 - Um programa que não se identifica como agente atua como o operador. Ele pode usar a API do Navegador para abrir páginas com suas contas.
 - Um programa pode substituir o Chromium que o Navegador usa.
-- Se um site renovar um cookie no Chromium, esse cookie fica legível no disco até a última página do perfil do navegador fechar.
-  Depois de uma falha ou com as Chaves bloqueadas, ele fica por mais tempo. Um backup desse período pode conter o cookie.
+- Se um site renovar um cookie no Chromium, esse cookie fica legível no disco enquanto uma página do perfil do navegador estiver aberta.
+  Depois que a última página fecha, o CompozyOS pede que o Chromium tire o cookie do disco. O Chromium faz isso algum tempo depois.
+  Se o site renovou o cookie logo antes do fechamento, ele pode ficar no disco até o próximo uso desse perfil do navegador.
+  Depois de uma falha ou com as Chaves bloqueadas, ele também fica por mais tempo. Um backup desse período pode conter o cookie.
 
 Estes limites valem para a forma como os agentes usam suas contas.
 

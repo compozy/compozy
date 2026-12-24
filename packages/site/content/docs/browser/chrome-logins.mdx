@@ -132,8 +132,10 @@ This protects copied files, backups and a stolen disk image. It does not protect
 - After any import, a program can start `compozy` with a copy of your CompozyOS home and use the stored logins.
 - A program that does not identify itself as an agent acts as the operator. It can use the Browser API to open pages with your accounts.
 - A program can replace the Chromium that Browser uses.
-- If a site renews a cookie in Chromium, that cookie is readable on disk until the last page of the browser profile closes.
-  After a crash or with a locked keychain, it stays longer. A backup from that time can contain it.
+- If a site renews a cookie in Chromium, that cookie is readable on disk while a page of the browser profile is open.
+  After the last page closes, CompozyOS asks Chromium to take the cookie off the disk. Chromium does this some time later.
+  If the site renewed the cookie just before the close, it can stay on disk until the next use of that browser profile.
+  After a crash or with a locked keychain, it also stays longer. A backup from that time can contain it.
 
 These limits apply to the way agents use your accounts:
 
