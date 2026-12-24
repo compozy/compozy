@@ -471,11 +471,11 @@ test.describe("A page that the app hosts", () => {
     const density = () => inPage<number>(desktop, second, "devicePixelRatio");
     const native = await density();
     await browser.getByRole("button", { name: "More", exact: true }).click();
+    // The address field has a second Reset zoom while the zoom is not 100%.
+    const more = product.getByRole("menu", { name: "More", exact: true });
     for (const level of ["110%", "125%", "150%"]) {
-      await product.getByRole("button", { name: "Zoom in", exact: true }).click();
-      await expect(product.getByRole("button", { name: "Reset zoom", exact: true })).toHaveText(
-        level
-      );
+      await more.getByRole("button", { name: "Zoom in", exact: true }).click();
+      await expect(more.getByRole("button", { name: "Reset zoom", exact: true })).toHaveText(level);
     }
     await product.keyboard.press("Escape");
     await expect.poll(zooms).toEqual([1, 1.5]);
