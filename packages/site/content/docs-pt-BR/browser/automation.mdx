@@ -369,7 +369,8 @@ O token não permite consultar o catálogo agregado, o stream do catálogo nem o
 
 Se o servidor local recusar a conexão, a aba aguarda por até dez minutos. Ela verifica a porta a cada segundo.
 Quando o servidor aceita conexões, a aba tenta abrir a página de novo.
-Consulte `waiting_for_server.address` e `since` com `compozy browser get <tab-id>`.
+A linha `Aguardando` de `compozy browser get <tab-id>` mostra o endereço e a hora local de início da espera.
+Use `-o json` para consultar `waiting_for_server.address` e `waiting_for_server.since`.
 Selecione **Parar** para cancelar a espera. Uma nova navegação, a suspensão ou o fechamento da aba também encerram a espera.
 
 Em caso de erro de certificado, compare `load_error.certificate.fingerprint` com a impressão digital SHA-256 fornecida pelo responsável pelo servidor.
