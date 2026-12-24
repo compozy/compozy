@@ -41,6 +41,12 @@ function appConnects({ computerId }: BrowserScope, error: unknown) {
 }
 
 const active = (scope: BrowserScope) => Boolean(scope.workspaceId.trim());
+export function desktopDisconnected(scope: BrowserProfileScope, connected?: boolean) {
+  return (
+    connected === false && !isRemoteComputerId(scope.computerId) && Boolean(browserDesktopBridge())
+  );
+}
+
 export const browserQueries = {
   pdf: (scope: BrowserScope, tab: string, doc: string) =>
     queryOptions({
@@ -94,7 +100,11 @@ export const browserQueries = {
     queryOptions({
       queryKey: keys.engine(scope),
       queryFn: ({ signal }) => api.status(scope, signal),
-      refetchInterval: query => (query.state.data?.engine.state === "installing" ? 1200 : false),
+      refetchInterval: query => {
+        const status = query.state.data;
+        if (status?.engine.state === "installing") return 1200;
+        return desktopDisconnected(scope, status?.desktop_bridge) ? 5000 : false;
+      },
     }),
   counts: (scope: BrowserScope) =>
     queryOptions({

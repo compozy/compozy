@@ -258,6 +258,20 @@ afterEach(() => {
   browserTabViewStore.trigger.scopeEvicted();
 });
 describe("Browser start controller", () => {
+  it("explains a disconnected local desktop and removes the notice after recovery", async () => {
+    vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+    try {
+      const { client, props, status } = start();
+      const notice = await screen.findByText(/no connection to the daemon socket/);
+      expect(notice).toBeVisible();
+      act(() => {
+        client.setQueryData(browserKeys.engine(props), { ...status, desktop_bridge: true });
+      });
+      await waitFor(() => expect(notice).not.toBeInTheDocument());
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it.each<[string, Partial<BrowserTab>]>([
     ["an agent uses", { use: { acting: [{ session_id: "one", label: "Build storefront" }] } }],
     ["a monitor watches", { monitor_pinned: true }],

@@ -1,6 +1,6 @@
 # BUG-20261224-browser-custom-socket: Pages on This computer are not available when the daemon has a custom socket
 
-- **Status:** open, issue #2537
+- **Status:** fixed, not retested, issue #2537
 - **Impact (user-side):** Blocks-Completion
 - **Severity:** Medium · **Priority:** P2
 - **Persona Affected:** Bruno
@@ -30,9 +30,9 @@ A person sets `[daemon] socket` in `config.toml`. The app works, but **This comp
 
 ## Fix
 
-- **Root cause:** The desktop transport does not read the configured socket. v0.8.16 has the same code.
-- **Fix commit:** none
-- **Regression test:** none
+- **Root cause:** The app always used the default socket. The discovery record omitted the resolved path. Browser did not show the connection state.
+- **Fix commit:** `fix: connect the desktop browser to the daemon socket from discovery`
+- **Regression test:** `TestBootRemovesStaleSocketAndCleansOrphans` checks discovery. `uds-transport.test.ts` checks both paths. `browser-start-view.test.tsx` checks the notice and recovery.
 
 ## Verification
 

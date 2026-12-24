@@ -72,6 +72,7 @@ func (d *Daemon) bootServers(ctx context.Context, state *bootState, cleanup *boo
 
 	cfg := state.currentConfig()
 	info := Info{
+		Socket:         cfg.Daemon.Socket,
 		HTTPHost:       cfg.HTTP.Host,
 		PID:            d.pid(),
 		Port:           resolveDaemonPort(cfg.HTTP.Port, httpServer),

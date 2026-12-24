@@ -124,18 +124,30 @@ describe("cookie encryption fuse", () => {
 });
 
 it.skipIf(process.platform === "win32").each([
-  ["encrypts its cookie store", async (): Promise<boolean> => true, ["cookie-encryption"]],
-  ["does not encrypt its cookie store", async (): Promise<boolean> => false, []],
+  [
+    "uses a custom socket",
+    async (): Promise<boolean> => true,
+    ["cookie-encryption"],
+    "custom.sock",
+  ],
+  [
+    "encrypts its cookie store",
+    async (): Promise<boolean> => true,
+    ["cookie-encryption"],
+    undefined,
+  ],
+  ["does not encrypt its cookie store", async (): Promise<boolean> => false, [], undefined],
   [
     "cannot read its fuses",
     async (): Promise<boolean> => {
       throw new Error("unreadable");
     },
     [],
+    undefined,
   ],
 ] as const)(
   "exchanges one local ticket and verifies the WebSocket upgrade for an app that %s",
-  async (_name, encryption, facts) => {
+  async (_name, encryption, facts, custom) => {
     vi.mocked(cookieEncryptionActive).mockImplementation(encryption);
     const home = await mkdtemp(join(tmpdir(), "cy-uds-"));
     const paths: string[] = [];
@@ -176,7 +188,9 @@ it.skipIf(process.platform === "win32").each([
     });
     try {
       vi.stubEnv("COMPOZY_HOME", home);
-      server.listen(join(home, "daemon.sock"));
+      const socket = join(home, custom ?? "daemon.sock");
+      if (custom) await writeFile(join(home, "daemon.json"), JSON.stringify({ socket }));
+      server.listen(socket);
       await once(server, "listening");
       const connection = await openBrowserTransport(42, AbortSignal.timeout(3000));
       relay = connection.stream;

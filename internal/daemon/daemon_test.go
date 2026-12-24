@@ -1592,6 +1592,7 @@ func TestBootRemovesStaleSocketAndCleansOrphans(t *testing.T) {
 
 		homePaths := testHomePaths(t)
 		cfg := testConfig(t, homePaths)
+		cfg.Daemon.Socket = filepath.Join(filepath.Dir(cfg.Daemon.Socket), "custom.sock")
 		staleSocket := cfg.Daemon.Socket
 		if err := os.WriteFile(staleSocket, []byte("stale"), 0o600); err != nil {
 			t.Fatalf("os.WriteFile(socket) error = %v", err)
@@ -1654,6 +1655,9 @@ func TestBootRemovesStaleSocketAndCleansOrphans(t *testing.T) {
 		info, err := ReadInfo(homePaths.DaemonInfo)
 		if err != nil {
 			t.Fatalf("ReadInfo(daemon.json) error = %v", err)
+		}
+		if info.Socket != staleSocket {
+			t.Fatalf("daemon.json socket = %q, want %q", info.Socket, staleSocket)
 		}
 		if got, want := info.PID, 777; got != want {
 			t.Fatalf("daemon info pid = %d, want %d", got, want)

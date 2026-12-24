@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { request } from "node:http";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { Duplex } from "node:stream";
 
 import { resolveDesktopPaths } from "../home";
@@ -288,12 +289,29 @@ function upgrade(socketPath: string, ticket: string, signal: AbortSignal): Promi
   });
 }
 
+// Read the discovery record again after a restart. Older daemons omit the socket.
+async function daemonSocket(home: string, signal: AbortSignal): Promise<string> {
+  const fallback = join(home, "daemon.sock");
+  try {
+    const raw = await readFile(join(home, "daemon.json"), { encoding: "utf8", signal });
+    const info: unknown = JSON.parse(raw);
+    if (!info || typeof info !== "object") throw invalidTransport();
+    if (!("socket" in info)) return fallback;
+    if (typeof info.socket !== "string" || !isAbsolute(info.socket) || info.socket.includes("\0"))
+      throw invalidTransport();
+    return info.socket;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return fallback;
+    throw invalidTransport();
+  }
+}
+
 export async function openBrowserTransport(product: number, closed: AbortSignal) {
-  const socketPath = join(resolveDesktopPaths().home, "daemon.sock");
   // An unreadable binary proves nothing, so the app reports no encryption. Startup logs the error.
   const encrypted = await cookieEncryptionActive().catch(() => false);
   const capabilities = encrypted ? [...desktopCapabilities, cookieEncryption] : desktopCapabilities;
   const signal = AbortSignal.any([closed, AbortSignal.timeout(handshakeTimeout)]);
+  const socketPath = await daemonSocket(resolveDesktopPaths().home, signal);
   const result = await mint(socketPath, product, capabilities, signal);
   const stream = await upgrade(socketPath, result.ticket, signal);
   return {
