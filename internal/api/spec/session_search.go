@@ -42,7 +42,7 @@ func sessionSearchOperations() []OperationSpec {
 			Path:        specSessionSearchPath + "/preview",
 			AppAccess:   AppAccessDenied,
 			OperationID: "previewSessionSearch",
-			Summary:     "Read the messages around one search match and the other matches of its session",
+			Summary:     "Read the messages around one search match and a window of the matches of its session",
 			Tags:        []string{specSessionsKey},
 			Transports:  []Transport{TransportHTTP, TransportUDS},
 			Parameters: withProfileScope(
@@ -52,6 +52,11 @@ func sessionSearchOperations() []OperationSpec {
 					"q",
 					"Search text of at most 512 bytes; its words mark the messages, its filters do not",
 					false,
+				),
+				enumQueryParam(
+					"from",
+					"Author of the matches; without it, the matches of every author count",
+					[]string{"me", specAgentKey},
 				),
 			),
 			Responses: []ResponseSpec{
@@ -74,7 +79,11 @@ func sessionSearchOperations() []OperationSpec {
 }
 
 func sessionSearchSequenceParameter() ParameterSpec {
-	param := intQueryParam("sequence", "Message to select; without it, the answer has the last five messages")
+	param := intQueryParam(
+		"sequence",
+		"Message to select and center of the matches; "+
+			"without it, the answer has the last five messages and the first matches",
+	)
 	param.Format = specFormatInt64
 	return param
 }

@@ -4627,7 +4627,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Read the messages around one search match and the other matches of its session */
+    /** Read the messages around one search match and a window of the matches of its session */
     get: operations["previewSessionSearch"];
     put?: never;
     post?: never;
@@ -22355,6 +22355,7 @@ export interface components {
     };
     SessionSearchPreviewResponse: {
       match_count: number;
+      match_offset: number;
       matches: components["schemas"]["SessionSearchPreviewMessage"][];
       messages: components["schemas"]["SessionSearchPreviewMessage"][];
       session_id: string;
@@ -22373,6 +22374,7 @@ export interface components {
     };
     SessionSearchSessionResult: {
       child?: components["schemas"]["SessionSearchChild"] | null;
+      match?: components["schemas"]["SessionSearchMatch"] | null;
       match_count: number;
       /** Format: double */
       score: number;
@@ -54915,10 +54917,12 @@ export interface operations {
       query: {
         /** @description Session to read, as match.session_id names it */
         session_id: string;
-        /** @description Message to select; without it, the answer has the last five messages */
+        /** @description Message to select and center of the matches; without it, the answer has the last five messages and the first matches */
         sequence?: number;
         /** @description Search text of at most 512 bytes; its words mark the messages, its filters do not */
         q?: string;
+        /** @description Author of the matches; without it, the matches of every author count */
+        from?: "me" | "agent";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */

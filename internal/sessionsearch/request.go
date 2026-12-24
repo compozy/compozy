@@ -29,6 +29,8 @@ var (
 	ErrQueryInvalid = errors.New("q must be UTF-8 text without NUL characters")
 	// ErrLimitInvalid reports a limit outside its range.
 	ErrLimitInvalid = errors.New("limit must be between 1 and 50")
+	// ErrAuthorInvalid reports an author that is not me or agent.
+	ErrAuthorInvalid = errors.New("from must be me or agent")
 	// ErrMatchGone reports a message that the session does not have now.
 	ErrMatchGone = errors.New("this message is no longer in the session")
 )
@@ -111,7 +113,10 @@ type SessionHit struct {
 	Title         string
 	TitleSegments []searchtext.Segment
 	// Child is the session under SessionID that matches, when SessionID does not match itself.
-	Child      *TitleChild
+	Child *TitleChild
+	// Match is the best message of SessionID, or of a child when SessionID has none. It is present when
+	// MatchCount is more than zero.
+	Match      *Match
 	MatchCount int
 	Score      float64
 }
@@ -132,7 +137,7 @@ type MessageHit struct {
 	Score      float64
 }
 
-// Match is the best message of a session.
+// Match is one message that stands for the thread of a row.
 type Match struct {
 	// SessionID has the message. It can be a child of the session in the row.
 	SessionID string

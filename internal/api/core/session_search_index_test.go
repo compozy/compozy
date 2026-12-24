@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
+	"github.com/compozy/compozy/internal/searchtext"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionsearch"
 	"github.com/compozy/compozy/internal/store"
@@ -271,6 +273,57 @@ func TestBaseHandlersSearchSessions(t *testing.T) {
 		}
 	})
 
+	t.Run("Should give the message of a title match to the route and to the agent tool", func(t *testing.T) {
+		t.Parallel()
+		at := time.Date(2026, time.December, 1, 9, 0, 0, 0, time.UTC)
+		result := sessionsearch.Result{Sessions: []sessionsearch.SessionHit{
+			{
+				SessionID: "sess-a", Title: "Payments", MatchCount: 2,
+				Match: &sessionsearch.Match{
+					SessionID:    "sess-child",
+					SessionTitle: "Review",
+					AgentName:    "reviewer",
+					Sequence:     7,
+					Author:       "agent",
+					At:           at,
+					Snippet:      "payments",
+					Segments:     []searchtext.Segment{{Text: "payments", Hit: true}},
+				},
+			},
+			{SessionID: "sess-b", Title: "Payments plan"},
+		}}
+		rows := []*session.Info{
+			{ID: "sess-a", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-a", State: session.StateStopped},
+			{ID: "sess-b", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-a", State: session.StateStopped},
+		}
+		f := newSearchFixture(t, &searchIndexStub{result: result}, &searchCatalogStub{rows: rows})
+		recorder := performRequest(t, f.Engine, http.MethodGet, "/search?q=payments&all_workspaces=true", nil)
+		var body contract.SessionSearchResponse
+		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		want := contract.SessionSearchMatch{
+			SessionID: "sess-child", SessionTitle: "Review", AgentName: "reviewer", Sequence: 7,
+			Author: contract.SessionSearchAuthorAgent, At: at, Snippet: "payments",
+			Segments: []contract.SessionSearchSegment{{Text: "payments", Hit: true}},
+		}
+		if len(body.Sessions) != 2 || body.Sessions[0].Match == nil ||
+			!reflect.DeepEqual(*body.Sessions[0].Match, want) || body.Sessions[1].Match != nil {
+			t.Fatalf("status = %d, body = %s, want the message of the first row only", recorder.Code, recorder.Body)
+		}
+		payload := core.SessionSearchToolPayload(&core.SessionSearchAnswer{
+			Result: result, Page: session.ListPage{Sessions: rows},
+		})
+		wantCompact := contract.SessionSearchToolMatch{
+			SessionID: "sess-child", SessionTitle: "Review", AgentName: "reviewer", Sequence: 7,
+			Author: contract.SessionSearchAuthorAgent, At: at, Snippet: "payments",
+		}
+		if len(payload.Sessions) != 2 || payload.Sessions[0].Match == nil ||
+			*payload.Sessions[0].Match != wantCompact || payload.Sessions[1].Match != nil {
+			t.Fatalf("tool sessions = %+v, want the same message", payload.Sessions)
+		}
+	})
+
 	for _, tc := range []struct {
 		name, query, code, field string
 		err                      error
@@ -332,21 +385,25 @@ func TestBaseHandlersPreviewSessionSearch(t *testing.T) {
 		}})
 	}
 
-	t.Run("Should give the engine the message and the text", func(t *testing.T) {
+	t.Run("Should give the engine the message, the text and the author", func(t *testing.T) {
 		t.Parallel()
-		service := &searchIndexStub{preview: sessionsearch.Preview{SessionID: "sess-a", MatchCount: 3}}
+		service := &searchIndexStub{
+			preview: sessionsearch.Preview{SessionID: "sess-a", MatchOffset: 25, MatchCount: 93},
+		}
 		f := newFixture(t, service, newInfo(func(*session.Info) {}))
 		recorder := performRequest(
-			t, f.Engine, http.MethodGet, "/search/preview?session_id=sess-a&sequence=7&q=needle", nil,
+			t, f.Engine, http.MethodGet, "/search/preview?session_id=sess-a&sequence=7&q=needle&from=agent", nil,
 		)
 		var body contract.SessionSearchPreviewResponse
 		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
-		if recorder.Code != http.StatusOK || body.MatchCount != 3 || body.Messages == nil || body.Matches == nil {
+		if recorder.Code != http.StatusOK || body.MatchOffset != 25 || body.MatchCount != 93 ||
+			body.Messages == nil || body.Matches == nil {
 			t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body)
 		}
 		if len(service.previews) != 1 || service.previews[0].Text != "needle" ||
+			service.previews[0].Author != "agent" ||
 			service.previews[0].Sequence == nil || *service.previews[0].Sequence != 7 {
 			t.Fatalf("previews = %+v", service.previews)
 		}
@@ -399,6 +456,10 @@ func TestBaseHandlersPreviewSessionSearch(t *testing.T) {
 		{
 			name: "a sequence that is not a number", query: "session_id=sess-a&sequence=last",
 			status: http.StatusBadRequest, code: contract.SessionSearchParameterInvalidCode, field: "sequence",
+		},
+		{
+			name: "an author that the search does not know", query: "session_id=sess-a&q=needle&from=bob",
+			status: http.StatusBadRequest, code: contract.SessionSearchParameterInvalidCode, field: "from",
 		},
 	} {
 		t.Run("Should report "+tc.name, func(t *testing.T) {

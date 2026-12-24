@@ -249,6 +249,7 @@ function conversation(
     session_id: sessionId,
     messages: matches.map(sequence => previewMessage(sequence, sequence === at)),
     matches: matches.map(sequence => previewMessage(sequence, sequence === at)),
+    match_offset: 0,
     match_count: matches.length,
   };
 }

@@ -4157,7 +4157,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "6cc020d8269baefbf8c7003e97e4ec10802476ff17660b34f6d38f37b0adb54a",
-    "output_schema_digest": "57da222e87c8eda584a31e51670a2b182ce19a50f81ba19e33a8c6ce28624280",
+    "output_schema_digest": "0013d286506e8f0405109cd8e3ab0181227c3be0f88410bc0e36500ec95a48e8",
     "result_contract": "single",
     "single_result_reason": "content"
   },

@@ -11566,6 +11566,7 @@ export type SessionSearchPreviewMessage = {
 
 export type SessionSearchPreviewResponse = {
   match_count: number;
+  match_offset: number;
   matches: Array<SessionSearchPreviewMessage>;
   messages: Array<SessionSearchPreviewMessage>;
   session_id: string;
@@ -11587,6 +11588,7 @@ export type SessionSearchResponse = {
 
 export type SessionSearchSessionResult = {
   child?: SessionSearchChild | null;
+  match?: SessionSearchMatch | null;
   match_count: number;
   score: number;
   session: SessionPayload;
@@ -35576,13 +35578,17 @@ export type PreviewSessionSearchData = {
      */
     session_id: string;
     /**
-     * Message to select; without it, the answer has the last five messages
+     * Message to select and center of the matches; without it, the answer has the last five messages and the first matches
      */
     sequence?: number;
     /**
      * Search text of at most 512 bytes; its words mark the messages, its filters do not
      */
     q?: string;
+    /**
+     * Author of the matches; without it, the matches of every author count
+     */
+    from?: "me" | "agent";
     /**
      * Read one profile's rows by name
      */

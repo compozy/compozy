@@ -41,13 +41,14 @@ func sessionSearchAllRows(result *contract.SessionSearchResponse) []sessionSearc
 	rows := make([]sessionSearchAllRow, 0, len(result.Sessions)+len(result.Messages)+len(result.Targets))
 	for index := range result.Sessions {
 		item := &result.Sessions[index]
-		title := item.Session.Name
+		// The title of a child is the reason of its row, so its row shows that title and no message.
+		title, message := item.Session.Name, (*contract.SessionSearchMatch)(nil)
 		if item.Child == nil {
-			title = joinSearchSegments(item.TitleSegments)
+			title, message = joinSearchSegments(item.TitleSegments), item.Match
 		}
 		rows = append(rows, sessionSearchAllRow{
 			group: configShellSessionsKey, session: &item.Session, title: title,
-			count: item.MatchCount, child: item.Child, result: item,
+			count: item.MatchCount, child: item.Child, message: message, result: item,
 		})
 	}
 	for index := range result.Messages {

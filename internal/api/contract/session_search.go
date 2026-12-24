@@ -129,12 +129,15 @@ type SessionSearchSessionResult struct {
 	TitleSegments []SessionSearchSegment `json:"title_segments"`
 	// Child is present when only a session under this one matches.
 	Child *SessionSearchChild `json:"child,omitempty"`
+	// Match is the best message of this session, or of a session under it when this one has none. It is
+	// present when MatchCount is more than zero.
+	Match *SessionSearchMatch `json:"match,omitempty"`
 	// MatchCount is the number of messages that match in this session and in the sessions under it.
 	MatchCount int     `json:"match_count"`
 	Score      float64 `json:"score"`
 }
 
-// SessionSearchMatch is the best message of a result.
+// SessionSearchMatch is the message that stands for a result.
 type SessionSearchMatch struct {
 	// SessionID has the message, and can be a session under the result.
 	SessionID string `json:"session_id"`
@@ -213,12 +216,16 @@ type SessionSearchPreviewMessage struct {
 	Segments    []SessionSearchSegment `json:"segments"`
 }
 
-// SessionSearchPreviewResponse is a part of one conversation with the matches of all of it.
+// SessionSearchPreviewResponse is a part of one conversation, with a window of its matches.
 type SessionSearchPreviewResponse struct {
-	SessionID  string                        `json:"session_id"`
-	Messages   []SessionSearchPreviewMessage `json:"messages"`
-	Matches    []SessionSearchPreviewMessage `json:"matches"`
-	MatchCount int                           `json:"match_count"`
+	SessionID string                        `json:"session_id"`
+	Messages  []SessionSearchPreviewMessage `json:"messages"`
+	// Matches has at most 50 matches around the selected message, in the order of the conversation.
+	Matches []SessionSearchPreviewMessage `json:"matches"`
+	// MatchOffset is the number of matches before the first one of Matches.
+	MatchOffset int `json:"match_offset"`
+	// MatchCount is the number of matches in the complete conversation.
+	MatchCount int `json:"match_count"`
 }
 
 // SessionSearchToolSession is one compact row of the agent tool.
@@ -243,6 +250,13 @@ type SessionSearchToolMatch struct {
 	Snippet      string              `json:"snippet"`
 }
 
+// SessionSearchToolTitle is one compact row of a title match. Match is present when MatchCount is more
+// than zero.
+type SessionSearchToolTitle struct {
+	SessionSearchToolSession
+	Match *SessionSearchToolMatch `json:"match,omitempty"`
+}
+
 // SessionSearchToolMessage is one compact row with its best message.
 type SessionSearchToolMessage struct {
 	SessionSearchToolSession
@@ -258,7 +272,7 @@ type SessionSearchToolTarget struct {
 // SessionSearchToolResponse is the answer of the agent tool.
 type SessionSearchToolResponse struct {
 	Query     SessionSearchQuery         `json:"query"`
-	Sessions  []SessionSearchToolSession `json:"sessions"`
+	Sessions  []SessionSearchToolTitle   `json:"sessions"`
 	Messages  []SessionSearchToolMessage `json:"messages"`
 	Targets   []SessionSearchToolTarget  `json:"targets"`
 	Truncated SessionSearchTruncated     `json:"truncated"`

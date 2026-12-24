@@ -15,7 +15,6 @@ import (
 
 const (
 	previewMessages   = 5
-	previewMatches    = 50
 	previewCharacters = 1200
 )
 
@@ -27,6 +26,9 @@ type PreviewRequest struct {
 	Sequence *int64
 	// Text is a search text. Its words mark the messages, and its filters have no effect.
 	Text string
+	// Author keeps the matches of one author, and does not change the messages. It is empty for every
+	// author.
+	Author searchdb.Author
 }
 
 // PreviewMessage is one message, cut around its first match. The joined segments are source text.
@@ -39,12 +41,15 @@ type PreviewMessage struct {
 	Segments    []searchtext.Segment
 }
 
-// Preview is a part of one conversation with the matches of the complete conversation.
+// Preview is a part of one conversation, with a window of the matches of the complete conversation.
 type Preview struct {
 	SessionID string
 	Messages  []PreviewMessage
-	// Matches has the messages with every word, in transcript order.
-	Matches    []PreviewMessage
+	// Matches has messages with every word, in transcript order, around the selected message.
+	Matches []PreviewMessage
+	// MatchOffset is the number of matches before the first one of Matches.
+	MatchOffset int
+	// MatchCount is the number of matches in the complete conversation.
 	MatchCount int
 }
 
@@ -80,7 +85,7 @@ func (x *Indexer) currentPreview(
 			return builder, nil
 		}
 	}
-	return newPreviewBuilder(request.Sequence, terms), nil
+	return newPreviewBuilder(request, terms), nil
 }
 
 func (x *Indexer) readPreview(
@@ -109,7 +114,7 @@ func (x *Indexer) indexedPreview(
 	if err != nil || !found || session.CheckedAt == 0 || session.Format != indexFormat {
 		return nil, false
 	}
-	builder := newPreviewBuilder(request.Sequence, terms)
+	builder := newPreviewBuilder(request, terms)
 	if request.Sequence != nil {
 		builder.toolUse, err = database.HasToolUse(ctx, request.SessionID, *request.Sequence)
 	}
@@ -130,7 +135,7 @@ func (x *Indexer) transcriptPreview(
 	if err != nil {
 		return nil, err
 	}
-	builder := newPreviewBuilder(request.Sequence, terms)
+	builder := newPreviewBuilder(request, terms)
 	builder.toolUse = source.toolUse
 	for index := range source.messages {
 		builder.add(&source.messages[index])
@@ -204,12 +209,14 @@ type previewBuilder struct {
 	before   []searchdb.Message
 	selected *searchdb.Message
 	after    []searchdb.Message
-	matches  []PreviewMessage
-	count    int
+	matches  matchWindow
 }
 
-func newPreviewBuilder(sequence *int64, terms []searchtext.Term) *previewBuilder {
-	builder := &previewBuilder{sequence: sequence, terms: terms, match: newMatcher(terms)}
+func newPreviewBuilder(request *PreviewRequest, terms []searchtext.Term) *previewBuilder {
+	builder := &previewBuilder{
+		sequence: request.Sequence, terms: terms, match: newMatcher(terms),
+		matches: matchWindow{sequence: request.Sequence, author: request.Author},
+	}
 	if builder.match.longest < textCharacters {
 		// A search never looks for one character inside messages, so a preview does not mark it.
 		builder.terms, builder.match = nil, matcher{}
@@ -220,7 +227,7 @@ func newPreviewBuilder(sequence *int64, terms []searchtext.Term) *previewBuilder
 func (b *previewBuilder) add(message *searchdb.Message) {
 	passed := b.selected != nil || b.toolUse && message.Sequence > *b.sequence
 	if _, ok := b.match.score(message.Content, message.Author, 0); ok {
-		b.addMatch(message, passed)
+		b.matches.add(message)
 	}
 	switch {
 	case b.sequence != nil && message.Sequence == *b.sequence:
@@ -241,14 +248,6 @@ func (b *previewBuilder) row(message *searchdb.Message) PreviewMessage {
 	}
 }
 
-// addMatch keeps the list that has the selected message, so that a reader can step from it.
-func (b *previewBuilder) addMatch(message *searchdb.Message, passed bool) {
-	b.count++
-	if len(b.matches) < previewMatches || b.sequence != nil && !passed {
-		b.matches = keepLast(b.matches, b.row(message), previewMatches)
-	}
-}
-
 func keepLast[T any](rows []T, row T, limit int) []T {
 	if len(rows) == limit {
 		rows = slices.Delete(rows, 0, 1)
@@ -260,7 +259,11 @@ func keepLast[T any](rows []T, row T, limit int) []T {
 func (b *previewBuilder) complete() bool { return b.sequence == nil || b.selected != nil || b.toolUse }
 
 func (b *previewBuilder) preview(sessionID string) Preview {
-	preview := Preview{SessionID: sessionID, Matches: b.matches, MatchCount: b.count}
+	matches, offset := b.matches.rows()
+	preview := Preview{SessionID: sessionID, MatchOffset: offset, MatchCount: b.matches.count}
+	for index := range matches {
+		preview.Matches = append(preview.Matches, b.row(&matches[index]))
+	}
 	shown := b.before
 	if b.sequence != nil {
 		var selected []searchdb.Message

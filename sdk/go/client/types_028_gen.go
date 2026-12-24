@@ -379,10 +379,11 @@ type SessionSearchPreviewMessage struct {
 
 // SessionSearchPreviewResponse is a daemon API value.
 type SessionSearchPreviewResponse struct {
-	SessionID  string                        `json:"session_id"`
-	Messages   []SessionSearchPreviewMessage `json:"messages"`
-	Matches    []SessionSearchPreviewMessage `json:"matches"`
-	MatchCount int                           `json:"match_count"`
+	SessionID   string                        `json:"session_id"`
+	Messages    []SessionSearchPreviewMessage `json:"messages"`
+	Matches     []SessionSearchPreviewMessage `json:"matches"`
+	MatchOffset int                           `json:"match_offset"`
+	MatchCount  int                           `json:"match_count"`
 }
 
 // SessionSearchQuery is a daemon API value.
@@ -406,6 +407,7 @@ type SessionSearchSessionResult struct {
 	Session       SessionPayload      `json:"session"`
 	TitleSegments []SearchSegment     `json:"title_segments"`
 	Child         *SessionSearchChild `json:"child,omitempty"`
+	Match         *SessionSearchMatch `json:"match,omitempty"`
 	MatchCount    int                 `json:"match_count"`
 	Score         float64             `json:"score"`
 }
@@ -440,11 +442,4 @@ type SessionSearchTargetResult struct {
 // SessionSearchTerm is a daemon API value.
 type SessionSearchTerm struct {
 	Text string `json:"text"`
-}
-
-// SessionSearchTruncated is a daemon API value.
-type SessionSearchTruncated struct {
-	Sessions bool `json:"sessions"`
-	Messages bool `json:"messages"`
-	Targets  bool `json:"targets"`
 }

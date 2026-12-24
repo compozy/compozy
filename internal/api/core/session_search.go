@@ -22,6 +22,7 @@ const (
 	allProfilesKey = "all_profiles"
 
 	sessionSearchSequenceParam  = "sequence"
+	sessionSearchFromParam      = "from"
 	sessionSearchShelfValues    = "include, only or exclude"
 	sessionSearchBooleanValues  = "true or false"
 	sessionSearchRequiredValues = "a session ID"
@@ -40,7 +41,7 @@ var sessionSearchParams = []string{
 }
 
 var sessionSearchPreviewParams = []string{
-	sessionIDKey, sessionSearchSequenceParam, "q", profileKey, allProfilesKey,
+	sessionIDKey, sessionSearchSequenceParam, "q", sessionSearchFromParam, profileKey, allProfilesKey,
 }
 
 // SessionSearchCatalog reads the sessions that one search can use and the rows of its answer.
@@ -147,6 +148,8 @@ func SessionSearchFailure(err error) (contract.ErrorPayload, bool) {
 		parameter = &sessionSearchParameterError{field: "q", values: "UTF-8 text without NUL characters"}
 	case errors.Is(err, sessionsearch.ErrLimitInvalid):
 		parameter = sessionSearchLimitError()
+	case errors.Is(err, sessionsearch.ErrAuthorInvalid):
+		parameter = &sessionSearchParameterError{field: sessionSearchFromParam, values: "me or agent"}
 	case errors.Is(err, session.ErrListQueryInvalid):
 		return contract.ErrorPayload{Code: contract.SessionSearchParameterInvalidCode, Error: err.Error()}, true
 	default:
@@ -337,7 +340,7 @@ func (h *BaseHandlers) PreviewSessionSearch(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, contract.SessionSearchPreviewResponse{
-		SessionID: preview.SessionID, MatchCount: preview.MatchCount,
+		SessionID: preview.SessionID, MatchOffset: preview.MatchOffset, MatchCount: preview.MatchCount,
 		Messages: sessionSearchPreviewMessages(preview.Messages),
 		Matches:  sessionSearchPreviewMessages(preview.Matches),
 	})
@@ -363,6 +366,13 @@ func parseSessionSearchPreview(c *gin.Context) (sessionsearch.PreviewRequest, er
 			}
 		}
 		request.Sequence = &sequence
+	}
+	if raw := strings.TrimSpace(c.Query(sessionSearchFromParam)); raw != "" {
+		author, err := sessionsearch.ParseAuthor(raw)
+		if err != nil {
+			return request, err
+		}
+		request.Author = author
 	}
 	return request, nil
 }

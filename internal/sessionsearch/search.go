@@ -82,7 +82,7 @@ func (x *Indexer) searchText(
 	if err != nil {
 		return err
 	}
-	fillTitles(result, rankTitles(refs, result.Terms), groups, limit)
+	fillTitles(result, rankTitles(refs, result.Terms), limit)
 	if err := x.fillMessages(ctx, result, groups, refs, limit); err != nil {
 		return err
 	}
@@ -185,45 +185,56 @@ func (x *Indexer) readFailed(ctx context.Context, result *Result, cause error) e
 	return nil
 }
 
-// fillTitles applies the limit, and adds the number of matching messages to each row.
-func fillTitles(result *Result, hits []SessionHit, groups []messageGroup, limit int) {
+func fillTitles(result *Result, hits []SessionHit, limit int) {
 	if len(hits) > limit {
 		hits, result.SessionsTruncated = hits[:limit], true
-	}
-	counts := make(map[string]int, len(groups))
-	for index := range groups {
-		counts[groups[index].rootID] = groups[index].count
-	}
-	for index := range hits {
-		hits[index].MatchCount = counts[hits[index].SessionID]
 	}
 	result.Sessions = hits
 }
 
-// fillMessages leaves out the sessions that the title group shows, applies the limit and reads the
-// text of the rows that stay.
+// shownMessage is one group that the answer shows. title is nil for a row of the message group.
+type shownMessage struct {
+	group   *messageGroup
+	message *scoredMessage
+	title   *SessionHit
+}
+
+// shownMessages gives the messages of a title match to its title row, and applies the limit to the other
+// groups.
+func shownMessages(result *Result, groups []messageGroup, limit int) []shownMessage {
+	titles := make(map[string]*SessionHit, len(result.Sessions))
+	for index := range result.Sessions {
+		titles[result.Sessions[index].SessionID] = &result.Sessions[index]
+	}
+	rows := make([]shownMessage, 0, len(titles)+limit)
+	shown := 0
+	for index := range groups {
+		group := &groups[index]
+		if title := titles[group.rootID]; title != nil {
+			rows = append(rows, shownMessage{group: group, message: group.titleMessage(), title: title})
+			continue
+		}
+		if shown == limit {
+			result.MessagesTruncated = true
+			continue
+		}
+		shown++
+		rows = append(rows, shownMessage{group: group, message: &group.best})
+	}
+	return rows
+}
+
+// fillMessages reads the text of the rows, and adds the message and the count to each of them.
 func (x *Indexer) fillMessages(
 	ctx context.Context, result *Result, groups []messageGroup, refs []SessionRef, limit int,
 ) error {
-	shown := make(map[string]struct{}, len(result.Sessions))
-	for index := range result.Sessions {
-		shown[result.Sessions[index].SessionID] = struct{}{}
-	}
-	rows := make([]messageGroup, 0, limit)
-	ids := make([]int64, 0, limit)
-	for index := range groups {
-		if _, repeated := shown[groups[index].rootID]; repeated {
-			continue
-		}
-		if len(rows) == limit {
-			result.MessagesTruncated = true
-			break
-		}
-		rows = append(rows, groups[index])
-		ids = append(ids, groups[index].best.id)
-	}
+	rows := shownMessages(result, groups, limit)
 	if len(rows) == 0 {
 		return nil
+	}
+	ids := make([]int64, len(rows))
+	for index := range rows {
+		ids[index] = rows[index].message.id
 	}
 	database, _ := x.served(nil)
 	if database == nil {
@@ -237,14 +248,19 @@ func (x *Indexer) fillMessages(
 	for index := range rows {
 		row := &rows[index]
 		// The indexer can remove or replace a row between the two reads.
-		message, ok := messages[row.best.id]
-		if !ok || message.SessionID != row.best.sessionID || !x.Serves(message.SessionID) {
+		message, ok := messages[row.message.id]
+		if !ok || message.SessionID != row.message.sessionID || !x.Serves(message.SessionID) {
 			continue
 		}
 		ref := byID[message.SessionID]
+		match := newMatch(&message, ref, result.Terms)
+		if row.title != nil {
+			row.title.Match, row.title.MatchCount = &match, row.group.count
+			continue
+		}
 		result.Messages = append(result.Messages, MessageHit{
-			SessionID: row.rootID, Title: ref.RootTitle, MatchCount: row.count, Score: row.best.score,
-			Match: newMatch(&message, ref, result.Terms),
+			SessionID: row.group.rootID, Title: ref.RootTitle, MatchCount: row.group.count,
+			Score: row.message.score, Match: match,
 		})
 	}
 	return nil

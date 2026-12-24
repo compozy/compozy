@@ -160,6 +160,49 @@ func TestSearchGroups(t *testing.T) {
 		}
 	})
 
+	t.Run("Should give a title row the best message of its session, or else of a child", func(t *testing.T) {
+		t.Parallel()
+		x, scope := newThreads(t)
+		scope[0].TitleMatch = true
+		for _, tc := range []struct {
+			text  string
+			count int
+			match string
+		}{
+			// The child has a better message, but the row names the parent.
+			{text: "needle", count: 3, match: "sess-root  1 the needle of the parent"},
+			{text: "more needle", count: 1, match: "sess-child Child work 2 one more needle"},
+			{text: "absent"},
+		} {
+			result, err := x.Search(t.Context(), Request{Text: tc.text, Limit: DefaultLimit, Scope: scope})
+			if err != nil || len(result.Sessions) == 0 {
+				t.Fatalf("Search(%q) = %+v, %v, want title rows", tc.text, result.Sessions, err)
+			}
+			position := slices.IndexFunc(
+				result.Sessions,
+				func(hit SessionHit) bool { return hit.SessionID == "sess-root" },
+			)
+			if position < 0 || slices.Contains(messageRows(&result), "sess-root") {
+				t.Fatalf("Search(%q) = %+v, want sess-root only as a title row", tc.text, result)
+			}
+			row, match := result.Sessions[position], ""
+			if row.Match != nil {
+				match = fmt.Sprintf("%s %s %d %s",
+					row.Match.SessionID, row.Match.SessionTitle, row.Match.Sequence, row.Match.Snippet)
+			}
+			if row.MatchCount != tc.count || match != tc.match {
+				t.Errorf(
+					"Search(%q) = %d matches with %q, want %d with %q",
+					tc.text,
+					row.MatchCount,
+					match,
+					tc.count,
+					tc.match,
+				)
+			}
+		}
+	})
+
 	t.Run("Should show the parent when only a child matches by its title", func(t *testing.T) {
 		t.Parallel()
 		x, scope := newThreads(t)
@@ -568,6 +611,71 @@ func removeText(t *testing.T, x *Indexer, sessionID string) {
 	if err := x.Remove(context.Background(), sessionID); err != nil {
 		t.Errorf("Remove() error = %v", err)
 	}
+}
+
+// Invariant: a reader can step through every match of a long conversation, one window after another, and
+// the matches of another author are not in the way. Owner: the search engine.
+func TestSearchPreviewMatchWindow(t *testing.T) {
+	t.Parallel()
+	const exchanges = 130
+	library := newLibrary()
+	for index := range exchanges {
+		at := time.Unix(int64(index), 0)
+		library.post("sess-a", transcript.EntryKindUser, at, "a needle from the operator")
+		library.post("sess-a", transcript.EntryKindAssistant, at, "a needle from the agent")
+	}
+	x := startIndexer(t, searchPath(t), library)
+	waitForState(t, x, StateReady)
+	all := make([]int64, 2*exchanges)
+	for index := range all {
+		all[index] = int64(index) + 1
+	}
+	var operator []int64
+	for index := range exchanges {
+		operator = append(operator, all[2*index])
+	}
+	for _, tc := range []struct {
+		name   string
+		author searchdb.Author
+		want   []int64
+	}{
+		{name: "Should reach every match", want: all},
+		{name: "Should reach every match of one author", author: searchdb.AuthorOperator, want: operator},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			request := PreviewRequest{SessionID: "sess-a", Text: "needle", Author: tc.author}
+			for reached := 0; reached < len(tc.want); {
+				preview, err := x.Preview(t.Context(), request)
+				if err != nil {
+					t.Fatalf("Preview() error = %v", err)
+				}
+				end := preview.MatchOffset + len(preview.Matches)
+				if preview.MatchCount != len(tc.want) || len(preview.Matches) != 50 || end <= reached ||
+					end > len(tc.want) ||
+					!slices.Equal(previewSequences(preview.Matches), tc.want[preview.MatchOffset:end]) {
+					t.Fatalf("window after %d = %v at %d of %d, want the next matches",
+						reached, previewSequences(preview.Matches), preview.MatchOffset, preview.MatchCount)
+				}
+				reached = end
+				request.Sequence = &tc.want[end-1]
+			}
+		})
+	}
+
+	t.Run("Should keep the selected match inside its window", func(t *testing.T) {
+		t.Parallel()
+		// Message 100 is from the agent, so it is between two matches of the operator.
+		selected := int64(100)
+		preview, err := x.Preview(t.Context(), PreviewRequest{
+			SessionID: "sess-a", Text: "needle", Sequence: &selected, Author: searchdb.AuthorOperator,
+		})
+		if err != nil || preview.MatchOffset != 25 ||
+			!slices.Equal(previewSequences(preview.Matches), operator[25:75]) {
+			t.Fatalf("Preview() = %v at %d, %v, want 25 matches on each side",
+				previewSequences(preview.Matches), preview.MatchOffset, err)
+		}
+	})
 }
 
 func messageRows(result *Result) []string {

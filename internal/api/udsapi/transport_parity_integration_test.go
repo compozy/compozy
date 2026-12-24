@@ -21,6 +21,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -3688,7 +3689,9 @@ func assertTransportSearchAcrossSessions(
 	counts := func(response *compozycontract.SessionSearchResponse) map[string]int {
 		found := make(map[string]int)
 		for index := range response.Sessions {
-			found[response.Sessions[index].Session.ID] = response.Sessions[index].MatchCount
+			if row := &response.Sessions[index]; row.Match != nil {
+				found[row.Session.ID] = row.MatchCount
+			}
 		}
 		for index := range response.Messages {
 			found[response.Messages[index].Session.ID] = response.Messages[index].MatchCount
@@ -3716,6 +3719,26 @@ func assertTransportSearchAcrossSessions(
 		t.Fatalf("UDS = %v, CLI = %v, want %v", counts(&overUDS), counts(&overCLI), want)
 	}
 
+	previewPath := "/api/sessions/search/preview?q=question&from=me&session_id=" + url.QueryEscape(created.ID)
+	var first compozycontract.SessionSearchPreviewResponse
+	if err := h.HTTPJSON(ctx, http.MethodGet, previewPath, nil, &first); err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Matches) != 50 || first.MatchOffset != 0 || first.MatchCount != 105 {
+		t.Fatalf("preview = %d matches at %d of %d", len(first.Matches), first.MatchOffset, first.MatchCount)
+	}
+	previewPath += "&sequence=" + strconv.FormatInt(first.Matches[49].Sequence, 10)
+	var next, nextOverUDS compozycontract.SessionSearchPreviewResponse
+	if err := h.HTTPJSON(ctx, http.MethodGet, previewPath, nil, &next); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.UDSJSON(ctx, http.MethodGet, previewPath, nil, &nextOverUDS); err != nil {
+		t.Fatal(err)
+	}
+	if next.MatchOffset != 24 || !reflect.DeepEqual(next, nextOverUDS) {
+		t.Fatalf("next preview over HTTP = %+v, over UDS = %+v", next, nextOverUDS)
+	}
+
 	input, err := json.Marshal(map[string]any{"q": "question", "workspace": created.WorkspaceID})
 	if err != nil {
 		t.Fatal(err)
@@ -3736,7 +3759,9 @@ func assertTransportSearchAcrossSessions(
 		}
 		found := make(map[string]int)
 		for index := range response.Sessions {
-			found[response.Sessions[index].SessionID] = response.Sessions[index].MatchCount
+			if row := &response.Sessions[index]; row.Match != nil {
+				found[row.SessionID] = row.MatchCount
+			}
 		}
 		for index := range response.Messages {
 			found[response.Messages[index].SessionID] = response.Messages[index].MatchCount

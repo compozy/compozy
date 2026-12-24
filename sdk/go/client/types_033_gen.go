@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+// SkillActionResponse is a daemon API value.
+type SkillActionResponse struct {
+	OK bool `json:"ok"`
+}
+
+// SkillActivationPayload is a daemon API value.
+type SkillActivationPayload struct {
+	Active  bool                           `json:"active"`
+	Reasons []SkillActivationReasonPayload `json:"reasons,omitempty"`
+}
+
+// SkillActivationReasonCode is a daemon API value.
+type SkillActivationReasonCode string
+
 // SkillActivationReasonPayload is a daemon API value.
 type SkillActivationReasonPayload struct {
 	Gate    string                    `json:"gate"`
@@ -430,18 +444,4 @@ type StuckLoopExecutionPayload struct {
 type SubagentCancelPayload struct {
 	SubagentID string `json:"subagent_id"`
 	Status     string `json:"status"`
-}
-
-// SubagentCancelRequest is a daemon API value.
-type SubagentCancelRequest struct {
-	Reason string `json:"reason"`
-}
-
-// SubagentChildActivity is a daemon API value.
-type SubagentChildActivity string
-
-// SubagentListPayload is a daemon API value.
-type SubagentListPayload struct {
-	Subagents  []SubagentPayload `json:"subagents"`
-	NextCursor *string           `json:"next_cursor"`
 }

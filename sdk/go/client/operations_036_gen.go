@@ -184,11 +184,12 @@ type PreviewSessionSearchParams struct {
 	SessionID   string  `url:"session_id"`
 	Sequence    *int64  `url:"sequence"`
 	Q           *string `url:"q"`
+	From        *string `url:"from"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
 }
 
-// PreviewSessionSearch Read the messages around one search match and the other matches of its session
+// PreviewSessionSearch Read the messages around one search match and a window of the matches of its session
 func (c *Client) PreviewSessionSearch(ctx context.Context, params PreviewSessionSearchParams) (*SessionSearchPreviewResponse, error) {
 	path := "/api/sessions/search/preview"
 	query := url.Values{}
@@ -198,6 +199,9 @@ func (c *Client) PreviewSessionSearch(ctx context.Context, params PreviewSession
 	}
 	if params.Q != nil {
 		query.Set("q", *params.Q)
+	}
+	if params.From != nil {
+		query.Set("from", *params.From)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)

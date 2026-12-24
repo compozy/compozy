@@ -152,7 +152,18 @@ func (m *scoredMessage) compare(other *scoredMessage) int {
 type messageGroup struct {
 	rootID string
 	best   scoredMessage
-	count  int
+	// own is the best message of the top-level session itself. It is nil when only children match.
+	own   *scoredMessage
+	count int
+}
+
+// titleMessage returns the message for a title row. The row names the top-level session, so a message
+// of that session comes before a better one of a child.
+func (g *messageGroup) titleMessage() *scoredMessage {
+	if g.own != nil {
+		return g.own
+	}
+	return &g.best
 }
 
 // groupMessages makes one group for each top-level session, best first. roots has only the sessions
@@ -168,14 +179,17 @@ func groupMessages(messages []scoredMessage, roots map[string]string) []messageG
 		}
 		position, found := positions[root]
 		if !found {
-			positions[root] = len(groups)
-			groups = append(groups, messageGroup{rootID: root, best: *message, count: 1})
-			continue
+			position = len(groups)
+			positions[root] = position
+			groups = append(groups, messageGroup{rootID: root, best: *message})
 		}
 		group := &groups[position]
 		group.count++
 		if message.compare(&group.best) < 0 {
 			group.best = *message
+		}
+		if message.sessionID == root && (group.own == nil || message.compare(group.own) < 0) {
+			group.own = message
 		}
 	}
 	slices.SortFunc(groups, func(a, b messageGroup) int { return a.best.compare(&b.best) })

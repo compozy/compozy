@@ -4,6 +4,13 @@ package client
 
 import "time"
 
+// SessionSearchTruncated is a daemon API value.
+type SessionSearchTruncated struct {
+	Sessions bool `json:"sessions"`
+	Messages bool `json:"messages"`
+	Targets  bool `json:"targets"`
+}
+
 // SessionSideCommandResult is a daemon API value.
 type SessionSideCommandResult struct {
 	SessionID            string `json:"session_id"`
@@ -434,17 +441,4 @@ type SettingsConfigPathsPayload struct {
 	GlobalMCPSidecar string `json:"global_mcp_sidecar"`
 	LogFile          string `json:"log_file"`
 	DaemonInfo       string `json:"daemon_info"`
-}
-
-// SettingsDaemonPayload is a daemon API value.
-type SettingsDaemonPayload struct {
-	Socket               string                              `json:"socket"`
-	MemoryReportInterval string                              `json:"memory_report_interval"`
-	ReloadTimeouts       SettingsDaemonReloadTimeoutsPayload `json:"reload_timeouts"`
-}
-
-// SettingsDaemonReloadTimeoutsPayload is a daemon API value.
-type SettingsDaemonReloadTimeoutsPayload struct {
-	Providers string `json:"providers"`
-	MCP       string `json:"mcp"`
 }

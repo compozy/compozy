@@ -5757,7 +5757,7 @@ func TestSessionNavigationCommands(t *testing.T) {
 		}
 		for _, want := range []string{
 			"3 sessions", "3 messages", "sess-title", "sess-text", "storefront", "archived",
-			"You · Apr 02 · the flaky playwright run", "2 of 5 sessions",
+			"reviewer · Apr 02 · flaky playwright again", "You · Apr 02 · the flaky playwright run", "2 of 5 sessions",
 			"edit ×3 · Apr 02 · web/playwright.config.ts", "before:yesterdayish", "YYYY-MM-DD", "project:nope",
 		} {
 			if !strings.Contains(stdout, want) {
@@ -5818,7 +5818,13 @@ func sessionSearchAnswer() contract.SessionSearchResponse {
 				State: session.StateStopped, ArchivedAt: new(fixedTestNow),
 			},
 			TitleSegments: []contract.SessionSearchSegment{{Text: "Flaky playwright", Hit: true}},
-			MatchCount:    1, Score: 3000,
+			Match: &contract.SessionSearchMatch{
+				SessionID: "sess-child", SessionTitle: "Review", AgentName: "reviewer", Sequence: 3,
+				Author: contract.SessionSearchAuthorAgent, At: fixedTestNow.Add(-24 * time.Hour),
+				Snippet:  "flaky playwright again",
+				Segments: []contract.SessionSearchSegment{{Text: "flaky playwright", Hit: true}, {Text: " again"}},
+			},
+			MatchCount: 1, Score: 3000,
 		}},
 		Messages: []contract.SessionSearchMessageResult{{
 			Session: contract.SessionPayload{

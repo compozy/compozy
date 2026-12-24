@@ -77,15 +77,24 @@ func (f *filterSet) add(filter searchtext.Filter, population *Population, now ti
 }
 
 func (f *filterSet) addAuthor(value string) FilterStatus {
-	switch value {
-	case "me":
-		f.authors = append(f.authors, searchdb.AuthorOperator)
-	case "agent":
-		f.authors = append(f.authors, searchdb.AuthorAgent)
-	default:
+	author, err := ParseAuthor(value)
+	if err != nil {
 		return FilterInvalidValue
 	}
+	f.authors = append(f.authors, author)
 	return FilterApplied
+}
+
+// ParseAuthor reads the name of an author in the query language.
+func ParseAuthor(value string) (searchdb.Author, error) {
+	switch value {
+	case "me":
+		return searchdb.AuthorOperator, nil
+	case "agent":
+		return searchdb.AuthorAgent, nil
+	default:
+		return "", ErrAuthorInvalid
+	}
 }
 
 func (f *filterSet) addShelf(value string) FilterStatus {

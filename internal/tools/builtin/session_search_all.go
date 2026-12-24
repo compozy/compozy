@@ -40,6 +40,14 @@ const sessionSearchAllRowProperties = `"session_id":{"type":"string"},"title":{"
 
 const sessionSearchAllRowRequired = `"session_id","title","agent_name","workspace_id","archived","match_count"`
 
+const sessionSearchAllMessageMatch = `"match":{"type":"object",
+     "required":["session_id","sequence","author","at","snippet"],
+     "additionalProperties":false,"properties":{"session_id":{"type":"string"},
+      "session_title":{"type":"string"},"agent_name":{"type":"string"},"sequence":{"type":"integer"},
+      "author":{"type":"string","enum":["operator","agent","session","automation"]},
+      "sender_title":{"type":"string"},"at":{"type":"string","format":"date-time"},
+      "snippet":{"type":"string"}}}`
+
 const sessionSearchAllOutputSchema = `{
  "type":"object","required":["query","sessions","messages","targets","truncated","index"],
  "properties":{
@@ -50,15 +58,11 @@ const sessionSearchAllOutputSchema = `{
     "additionalProperties":false,"properties":{"key":{"type":"string"},"value":{"type":"string"},
      "status":{"type":"string","enum":["applied","unknown_value","invalid_value"]}}}}}},
   "sessions":{"type":"array","items":{"type":"object","required":[` + sessionSearchAllRowRequired + `],
-   "additionalProperties":false,"properties":{` + sessionSearchAllRowProperties + `}}},
+   "additionalProperties":false,"properties":{` + sessionSearchAllRowProperties + `,
+    ` + sessionSearchAllMessageMatch + `}}},
   "messages":{"type":"array","items":{"type":"object","required":[` + sessionSearchAllRowRequired + `,"match"],
    "additionalProperties":false,"properties":{` + sessionSearchAllRowProperties + `,
-    "match":{"type":"object","required":["session_id","sequence","author","at","snippet"],
-     "additionalProperties":false,"properties":{"session_id":{"type":"string"},
-      "session_title":{"type":"string"},"agent_name":{"type":"string"},"sequence":{"type":"integer"},
-      "author":{"type":"string","enum":["operator","agent","session","automation"]},
-      "sender_title":{"type":"string"},"at":{"type":"string","format":"date-time"},
-      "snippet":{"type":"string"}}}}}},
+    ` + sessionSearchAllMessageMatch + `}}},
   "targets":{"type":"array","items":{"type":"object","required":[` + sessionSearchAllRowRequired + `,"match"],
    "additionalProperties":false,"properties":{` + sessionSearchAllRowProperties + `,
     "match":{"type":"object","required":["session_id","kind","action","target","uses","sequence","at"],

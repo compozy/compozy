@@ -13078,7 +13078,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Read the messages around one search match and the other matches of its session
+   * Read the messages around one search match and a window of the matches of its session
    */
   public previewSessionSearch<ThrowOnError extends boolean = true>(
     options: Options<PreviewSessionSearchData, ThrowOnError>

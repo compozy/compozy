@@ -32,6 +32,9 @@ func sessionSearchResponse(
 			Session: *row, TitleSegments: sessionSearchSegments(hit.TitleSegments),
 			MatchCount: hit.MatchCount, Score: hit.Score,
 		}
+		if hit.Match != nil {
+			item.Match = new(sessionSearchMatch(hit.Match))
+		}
 		if hit.Child != nil {
 			item.Child = &contract.SessionSearchChild{
 				SessionID: hit.Child.SessionID, AgentName: hit.Child.AgentName,
@@ -48,12 +51,7 @@ func sessionSearchResponse(
 		}
 		response.Messages = append(response.Messages, contract.SessionSearchMessageResult{
 			Session: *row, MatchCount: hit.MatchCount, Score: hit.Score,
-			Match: contract.SessionSearchMatch{
-				SessionID: hit.Match.SessionID, SessionTitle: hit.Match.SessionTitle, AgentName: hit.Match.AgentName,
-				Sequence: hit.Match.Sequence, Author: contract.SessionSearchAuthor(hit.Match.Author),
-				SenderTitle: hit.Match.SenderTitle, At: hit.Match.At, Snippet: hit.Match.Snippet,
-				Segments: sessionSearchSegments(hit.Match.Segments),
-			},
+			Match: sessionSearchMatch(&hit.Match),
 		})
 	}
 	for index := range result.Targets {
@@ -66,6 +64,23 @@ func sessionSearchResponse(
 		}
 	}
 	return response
+}
+
+func sessionSearchMatch(match *sessionsearch.Match) contract.SessionSearchMatch {
+	return contract.SessionSearchMatch{
+		SessionID: match.SessionID, SessionTitle: match.SessionTitle, AgentName: match.AgentName,
+		Sequence: match.Sequence, Author: contract.SessionSearchAuthor(match.Author),
+		SenderTitle: match.SenderTitle, At: match.At, Snippet: match.Snippet,
+		Segments: sessionSearchSegments(match.Segments),
+	}
+}
+
+func sessionSearchToolMatch(match *sessionsearch.Match) contract.SessionSearchToolMatch {
+	return contract.SessionSearchToolMatch{
+		SessionID: match.SessionID, SessionTitle: match.SessionTitle, AgentName: match.AgentName,
+		Sequence: match.Sequence, Author: contract.SessionSearchAuthor(match.Author),
+		SenderTitle: match.SenderTitle, At: match.At, Snippet: match.Snippet,
+	}
 }
 
 func sessionSearchTargetMatch(match *sessionsearch.TargetMatch) contract.SessionSearchTargetMatch {
@@ -85,7 +100,7 @@ func SessionSearchToolPayload(answer *SessionSearchAnswer) contract.SessionSearc
 	}
 	response := contract.SessionSearchToolResponse{
 		Query:     sessionSearchQuery(result),
-		Sessions:  make([]contract.SessionSearchToolSession, 0, len(result.Sessions)),
+		Sessions:  make([]contract.SessionSearchToolTitle, 0, len(result.Sessions)),
 		Messages:  make([]contract.SessionSearchToolMessage, 0, len(result.Messages)),
 		Targets:   make([]contract.SessionSearchToolTarget, 0, len(result.Targets)),
 		Truncated: sessionSearchTruncated(result),
@@ -93,9 +108,17 @@ func SessionSearchToolPayload(answer *SessionSearchAnswer) contract.SessionSearc
 	}
 	for index := range result.Sessions {
 		hit := &result.Sessions[index]
-		if info := infos[hit.SessionID]; info != nil {
-			response.Sessions = append(response.Sessions, sessionSearchToolSession(info, hit.Title, hit.MatchCount))
+		info := infos[hit.SessionID]
+		if info == nil {
+			continue
 		}
+		item := contract.SessionSearchToolTitle{
+			SessionSearchToolSession: sessionSearchToolSession(info, hit.Title, hit.MatchCount),
+		}
+		if hit.Match != nil {
+			item.Match = new(sessionSearchToolMatch(hit.Match))
+		}
+		response.Sessions = append(response.Sessions, item)
 	}
 	for index := range result.Messages {
 		hit := &result.Messages[index]
@@ -105,11 +128,7 @@ func SessionSearchToolPayload(answer *SessionSearchAnswer) contract.SessionSearc
 		}
 		response.Messages = append(response.Messages, contract.SessionSearchToolMessage{
 			SessionSearchToolSession: sessionSearchToolSession(info, hit.Title, hit.MatchCount),
-			Match: contract.SessionSearchToolMatch{
-				SessionID: hit.Match.SessionID, SessionTitle: hit.Match.SessionTitle, AgentName: hit.Match.AgentName,
-				Sequence: hit.Match.Sequence, Author: contract.SessionSearchAuthor(hit.Match.Author),
-				SenderTitle: hit.Match.SenderTitle, At: hit.Match.At, Snippet: hit.Match.Snippet,
-			},
+			Match:                    sessionSearchToolMatch(&hit.Match),
 		})
 	}
 	for index := range result.Targets {

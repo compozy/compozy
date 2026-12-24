@@ -53,6 +53,7 @@ export function searchFixturePreview(
     session_id: sessionId,
     messages: around(messages, sequence).map(row),
     matches: matches.map(row),
+    match_offset: 0,
     match_count: matches.length,
   };
 }

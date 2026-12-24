@@ -42730,6 +42730,9 @@
           "match_count": {
             "type": "integer"
           },
+          "match_offset": {
+            "type": "integer"
+          },
           "matches": {
             "items": {
               "$ref": "#/components/schemas/SessionSearchPreviewMessage"
@@ -42748,6 +42751,7 @@
         },
         "required": [
           "match_count",
+          "match_offset",
           "matches",
           "messages",
           "session_id"
@@ -42821,6 +42825,19 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/SessionSearchChild"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "match": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionSearchMatch"
               },
               {
                 "enum": [
@@ -99501,7 +99518,7 @@
             }
           },
           {
-            "description": "Message to select; without it, the answer has the last five messages",
+            "description": "Message to select and center of the matches; without it, the answer has the last five messages and the first matches",
             "in": "query",
             "name": "sequence",
             "schema": {
@@ -99514,6 +99531,18 @@
             "in": "query",
             "name": "q",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Author of the matches; without it, the matches of every author count",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "enum": [
+                "me",
+                "agent"
+              ],
               "type": "string"
             }
           },
@@ -99606,7 +99635,7 @@
             "description": "Service unavailable - dependent service missing"
           }
         },
-        "summary": "Read the messages around one search match and the other matches of its session",
+        "summary": "Read the messages around one search match and a window of the matches of its session",
         "tags": [
           "sessions"
         ],

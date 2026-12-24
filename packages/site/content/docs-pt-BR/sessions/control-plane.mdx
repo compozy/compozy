@@ -119,11 +119,11 @@ HTTP e UDS oferecem a mesma busca:
 | Requisição                                      | Resultado                                                                                  |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `GET /api/sessions/search?q=flaky%20playwright` | Os grupos de resultados, como cada filtro foi lido e o estado do índice.                   |
-| `GET /api/sessions/search/preview`              | Até cinco mensagens ao redor de um resultado e os primeiros 50 resultados de uma sessão.   |
+| `GET /api/sessions/search/preview`              | Até cinco mensagens ao redor de um resultado e até 50 resultados da sessão em volta dele.  |
 | `GET /api/sessions/search/index`                | O estado, a contagem de sessões e o tamanho do índice.                                     |
 | `POST /api/sessions/search/index/rebuild`       | `202`. A criação ocorre em segundo plano. A requisição não tem efeito durante uma criação. |
 
-A resposta tem uma linha para cada sessão de nível superior, em três grupos. `sessions` correspondem pelo título, `messages` correspondem pelo texto e `targets` usaram um arquivo ou executaram um comando. `targets` só tem linhas quando a busca tem `file:` ou `cmd:` e nenhuma palavra. `match.session_id` identifica a sessão que contém a mensagem, que pode ser um subagente da linha. `truncated` informa quais grupos têm mais resultados.
+A resposta tem uma linha para cada sessão de nível superior, em três grupos. `sessions` correspondem pelo título, `messages` correspondem pelo texto e `targets` usaram um arquivo ou executaram um comando. `targets` só tem linhas quando a busca tem `file:` ou `cmd:` e nenhuma palavra. `match.session_id` identifica a sessão que contém a mensagem, que pode ser um subagente da linha. Uma linha de `sessions` tem `match` quando `match_count` é maior que 0. `truncated` informa quais grupos têm mais resultados.
 
 Cada item de `query.filters` tem um `status`. Quando um deles não é `applied`, todos os grupos ficam vazios.
 
@@ -134,7 +134,9 @@ Cada item de `query.filters` tem um `status`. Quando um deles não é `applied`,
 | `400 session_search_parameter_invalid` | Um parâmetro é desconhecido ou tem um valor errado. O erro informa qual é. |
 | `409 session_search_match_gone`        | A mensagem da prévia não está mais na sessão.                              |
 
-Para ver um resultado, envie à prévia o `match.session_id` como `session_id` e o `match.sequence` como `sequence`. Sem `sequence`, a prévia traz as últimas cinco mensagens.
+Para ver um resultado, envie à prévia o `match.session_id` como `session_id` e o `match.sequence` como `sequence`. Sem `sequence`, a prévia traz as últimas cinco mensagens e os primeiros resultados.
+
+`match_offset` é o número de resultados antes do primeiro item de `matches`. Para ler os próximos, envie o `sequence` do último resultado. `from=me` ou `from=agent` mantém os resultados de um só autor, e `match_count` passa a contar apenas esses.
 
 Os agentes usam `compozy__session_search_all`. A ferramenta busca no projeto da sessão que a chama, e `workspace` seleciona outro. Ela omite essa sessão e as filhas dela, exceto quando `include_self` é verdadeiro. O padrão é de 10 linhas em cada grupo.
 
