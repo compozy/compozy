@@ -453,6 +453,14 @@ func TestBrowserPersistence(t *testing.T) {
 				if view.URL != url || !view.Loading || view.NavigationID != tab.NavigationID {
 					t.Fatalf("Pending page = %+v", view)
 				}
+				listed, err := m.List(ctx, operator, ListRequest{})
+				requireOK(t, err)
+				if !slices.ContainsFunc(listed.Tabs, func(entry TabSnapshot) bool {
+					return entry.TabID == tab.TabID && entry.URL == url && entry.Loading &&
+						entry.NavigationID == tab.NavigationID
+				}) {
+					t.Fatalf("Missing pending tab %s in %+v", tab.TabID, listed.Tabs)
+				}
 				_, err = m.Navigate(
 					ctx,
 					operator,

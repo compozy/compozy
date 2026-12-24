@@ -84,6 +84,8 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 4. Repeat without the flag. After 30 seconds, verify that the command returns the loading tab without HTTP 504.
 5. Release the response. Verify one tab, one history entry and one open operation in the journal.
 6. Repeat with a page that sends the document but never completes an image. Verify that the page accepts clicks.
+7. Cancel a new desktop tab while the window shows **Connecting…**. Verify that **This tab closed** replaces the message.
+8. Select **Browser**. Verify that the canceled tab is absent. If a saved tab fails to wake, verify that it stays asleep.
 
 ## Wait for control
 

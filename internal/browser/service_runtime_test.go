@@ -2065,6 +2065,9 @@ func TestServiceRuntime(t *testing.T) {
 		desktop.attachErr = context.DeadlineExceeded
 		_, err = m.Open(ctx, op, OpenRequest{Runtime: RuntimeDesktop})
 		requireCode(t, err, ErrorCodeTimeout)
+		if len(events) != 1 || (<-events).Kind != catalogRemoved {
+			t.Fatal("The failed new tab did not publish its removal.")
+		}
 		desktop.attachErr = errors.Join(DesktopUnavailable("attach_failed"), ErrDesktopAttachTimeout)
 		view, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeDesktop, URL: firstVisitURL})
 		requireOK(t, err)
@@ -2081,6 +2084,17 @@ func TestServiceRuntime(t *testing.T) {
 		}
 		_, err = m.Get(ctx, op, view.TabID)
 		requireCode(t, err, ErrorCodeDesktopUnavailable)
+		if len(events) != 1 {
+			t.Fatalf("Expected one change for the failed wake, got %d", len(events))
+		}
+		if event := <-events; event.Kind != "upserted" || event.TabID != view.TabID {
+			t.Fatalf("Change after the failed wake = %+v", event)
+		}
+		listed, err := m.List(ctx, op, ListRequest{State: "asleep"})
+		requireOK(t, err)
+		if len(listed.Tabs) != 1 || listed.Tabs[0].TabID != view.TabID {
+			t.Fatalf("Saved tabs = %+v", listed)
+		}
 		desktop.attachErr = nil
 		live, err := m.Open(ctx, op, OpenRequest{Runtime: RuntimeHeadless, Background: true})
 		requireOK(t, err)
