@@ -1248,6 +1248,65 @@ describe("the keyboard during an agent action", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  describe("an action that ends during a press", () => {
+    const press = { type: "mousePressed", button: "left" };
+    const release = { type: "mouseReleased", button: "left", buttons: 0 };
+
+    it("releases the press one time before the keyboard goes back", async () => {
+      const { driver, keyboard, page, product, send } = await openedPage();
+      send.mockReturnValueOnce(new Promise(() => {}));
+      void driver.call({ ...mouse, params: press });
+      const holders: number[] = [];
+      send.mockImplementation(async () => {
+        holders.push(keyboard());
+        return {};
+      });
+      page.end("action");
+      expect(send).toHaveBeenLastCalledWith(mouse.method, release);
+      expect(holders).toEqual([2]);
+      expect(keyboard()).toBe(product.id);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it("sends nothing more when the action sent its release", async () => {
+      const { driver, page, send } = await openedPage();
+      await driver.call({ ...mouse, params: press });
+      await driver.call({ ...mouse, params: release });
+      page.end("action");
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+
+    it("releases the press after the page dialog closes", async () => {
+      const { contents, driver, page, send } = await openedPage();
+      send.mockReturnValueOnce(new Promise(() => {}));
+      void driver.call({ ...mouse, params: press });
+      const dialog = (method: string) =>
+        contents.debugger.emit("message", {}, method, { type: "alert" });
+      dialog("Page.javascriptDialogOpening");
+      page.end("action");
+      expect(send).toHaveBeenCalledOnce();
+      dialog("Page.javascriptDialogClosed");
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send).toHaveBeenLastCalledWith(mouse.method, release);
+    });
+
+    it("completes the release before the next writer starts", async () => {
+      const { driver, emit, page, send } = await openedPage();
+      await driver.call({ ...mouse, params: press });
+      const released = Promise.withResolvers<object>();
+      send.mockReturnValueOnce(released.promise);
+      page.cancel();
+      const drained = driver.drain(2, { human: true });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(emit).not.toHaveBeenCalledWith("fence_drained", expect.anything());
+      released.resolve({});
+      await drained;
+      expect(emit).toHaveBeenLastCalledWith("fence_drained", { epoch: 2 });
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it("ends the wait at once when the call is cancelled", async () => {
     const { openPage, press, product } = typingApp();
     const { emit, page } = openPage(2);
