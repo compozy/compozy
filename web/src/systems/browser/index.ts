@@ -3,6 +3,7 @@ export { BrowserApiError, browserStreamUrl, isMissingTab } from "./adapters/brow
 export { BrowserStartView } from "./components/browser-start-view";
 export { BrowserWindowApp } from "./components/browser-window-app";
 export { BrowserWindowSkeleton } from "./components/browser-window-skeleton";
+export { WindowSeamLayer } from "./components/desktop-layers";
 export { useBrowserDevServers } from "./hooks/use-browser-dev-servers";
 export { useBrowserEngine } from "./hooks/use-browser-engine";
 export { useBrowserJournal, useBrowserLogs } from "./hooks/use-browser-journal";

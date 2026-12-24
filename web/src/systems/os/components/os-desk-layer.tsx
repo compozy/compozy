@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
 import { Empty } from "@compozy/ui";
+import { WindowSeamLayer } from "@/systems/browser";
 import type { SessionPayload } from "@/systems/session";
 
 import {
@@ -114,18 +115,24 @@ function OsWindowSlot({ hosts, windowId }: { hosts: WindowPaneHosts; windowId: s
 function LiveOsSplitSeam({ slot }: { slot: OsSplitSeamSlot }) {
   const { state, onPointerDown, onKeyDown, onDoubleClick } = useOsSplitSeam(slot.seam);
   if (slot.seam === undefined) return <OsSplitSeam axis={slot.axis} gap={slot.gap} />;
-  const { leadingWeight, trailingWeight } = slot.seam;
+  const { leadingWeight, trailingWeight, leadingWindowIds, trailingWindowIds } = slot.seam;
   const pair = leadingWeight + trailingWeight;
   return (
-    <OsSplitSeam
+    <WindowSeamLayer
+      windowIds={[...leadingWindowIds, ...trailingWindowIds]}
       axis={slot.axis}
       gap={slot.gap}
-      valueNow={pair > 0 ? Math.round((leadingWeight / pair) * 100) : undefined}
-      state={state}
-      onPointerDown={onPointerDown}
-      onKeyDown={onKeyDown}
-      onDoubleClick={onDoubleClick}
-    />
+    >
+      <OsSplitSeam
+        axis={slot.axis}
+        gap={slot.gap}
+        valueNow={pair > 0 ? Math.round((leadingWeight / pair) * 100) : undefined}
+        state={state}
+        onPointerDown={onPointerDown}
+        onKeyDown={onKeyDown}
+        onDoubleClick={onDoubleClick}
+      />
+    </WindowSeamLayer>
   );
 }
 

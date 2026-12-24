@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import {
   coverProduct,
@@ -539,6 +539,56 @@ test.describe("A page that the app hosts", () => {
     } finally {
       server.closeAllConnections();
       server.close();
+    }
+  });
+
+  // The page covers half of the target of the line. Each half must move it.
+  test("moves the line of a split from each side of the line beside a page", async ({
+    launchDesktop,
+  }) => {
+    const desktop = await launchDesktop({ environment: foreground });
+    const { browser, product, pages } = await openWorkspacePages(desktop, site, "/orders");
+    const [tab = ""] = pages;
+    await showDesktopPage(product, browser, tab, "/orders");
+    await product
+      .locator('[data-slot="os-dock"]')
+      .getByRole("button", { name: "Loops", exact: true })
+      .click({ button: "right" });
+    await choosePageMenuItem(product.getByTestId("os-dock-app-menu-loops-split"));
+    const seam = product.locator('[data-slot="os-split-seam"]:visible');
+    await expect(seam).toHaveCount(1);
+    const stage = product.locator(`[data-browser-guest="${tab}"]`);
+    const box = async (part: Locator) => {
+      const bounds = await part.boundingBox();
+      if (!bounds) throw new Error("The element has no place on the screen.");
+      return bounds;
+    };
+    // The page is beside the line, and it covers a part of the target.
+    await expect
+      .poll(async () => {
+        const [line, page] = await Promise.all([box(seam), box(stage)]);
+        return page.x < line.x + line.width && page.x + page.width > line.x;
+      })
+      .toBe(true);
+    for (const [side, distance] of [
+      [2, 60],
+      [-2, -60],
+    ] as const) {
+      const line = await box(seam);
+      const page = await box(stage);
+      const from = { x: line.x + line.width / 2 + side, y: page.y + page.height / 2 };
+      // Chromium sends the mouse to the page until the frame with the line is on the screen.
+      await expect(async () => {
+        await product.mouse.move(from.x, from.y - 4);
+        await product.mouse.move(from.x, from.y);
+        expect(await seam.evaluate(node => node.matches(":hover"))).toBe(true);
+      }).toPass({ timeout: 10_000 });
+      await product.mouse.down();
+      await product.mouse.move(from.x + distance, from.y, { steps: 12 });
+      await product.mouse.up();
+      await expect
+        .poll(async () => Math.abs((await box(seam)).x - line.x - distance))
+        .toBeLessThanOrEqual(2);
     }
   });
 

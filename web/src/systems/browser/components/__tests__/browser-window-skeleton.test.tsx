@@ -23,7 +23,7 @@ import { promptFixtures, viewportFixtures } from "../../mocks/browser-window-fix
 import { browserTabFixture, browserTabPageFixture } from "../../mocks/browser-wire-fixtures";
 import { createDeferred } from "@/test/event-recorder";
 import { BrowserTabDrawer } from "../browser-tab-drawer";
-import { AbovePage, DesktopWindowLayer } from "../desktop-layers";
+import { AbovePage, DesktopWindowLayer, WindowSeamLayer } from "../desktop-layers";
 import userEvent from "@testing-library/user-event";
 import type { BrowserWindowAppProps, BrowserTab } from "../../types";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
@@ -1646,6 +1646,78 @@ it("puts the modals and the notices of a native page in layers on the place of t
   } finally {
     unmount();
     surface.remove();
+  }
+});
+
+it("puts the line of a split above the native page beside it, and moves it with the split", () => {
+  const on = vi.fn<BrowserDesktopBridge["on"]>().mockReturnValue(vi.fn());
+  const bridge: BrowserDesktopBridge = {
+    authorize: vi.fn().mockResolvedValue({ src: "about:blank#page", partition: "persist:page" }),
+    setDisplay: vi.fn(),
+    showDownload: vi.fn(),
+    toggleDevTools: vi.fn(),
+    pick: vi.fn(),
+    on,
+  };
+  const resized = new Map<Element, (() => void)[]>();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      changed: () => void;
+      constructor(changed: () => void) {
+        this.changed = changed;
+      }
+      observe(target: Element) {
+        resized.set(target, [...(resized.get(target) ?? []), this.changed]);
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+  );
+  function NativePage() {
+    const { host } = useDesktopPage({
+      scope: app,
+      tab: { ...tab, runtime: "desktop" },
+      bridge,
+      visible: false,
+      interactive: true,
+      readOnly: false,
+      agentName: "Review",
+      onPopup: vi.fn(),
+    });
+    return <div ref={host} />;
+  }
+  const pressed = vi.fn();
+  const client = new QueryClient();
+  const split = (native: boolean) => (
+    <QueryClientProvider client={client}>
+      <div data-testid="leading" />
+      <WindowSeamLayer windowIds={["agents", "browser"]} axis="horizontal" gap={0}>
+        <div role="separator" onPointerDown={pressed} />
+      </WindowSeamLayer>
+      <div data-window-id="browser">{native && <NativePage />}</div>
+    </QueryClientProvider>
+  );
+  const { container, rerender, unmount } = render(split(false));
+  try {
+    expect(container).toContainElement(screen.getByRole("separator"));
+    rerender(split(true));
+    const layer = screen.getByRole("separator").parentElement!;
+    expect(layer.parentElement).toBe(document.body);
+    fireEvent.pointerDown(screen.getByRole("separator"));
+    expect(pressed).toHaveBeenCalledOnce();
+    // The line keeps its size, so only the size of a window beside it tells that it moved.
+    const leading = screen.getByTestId("leading");
+    const line = leading.nextElementSibling!;
+    line.getBoundingClientRect = () => new DOMRect(460, 90, 0, 500);
+    for (const changed of resized.get(leading) ?? []) changed();
+    expect(layer).toHaveStyle({ left: "460px", top: "90px", width: "0px", height: "500px" });
+    rerender(split(false));
+    expect(container).toContainElement(screen.getByRole("separator"));
+    expect(layer).not.toBeInTheDocument();
+  } finally {
+    unmount();
+    on.mock.calls.find(([name]) => name === "release")?.[1]({ tab_id: tab.tab_id });
   }
 });
 
