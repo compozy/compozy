@@ -303,6 +303,11 @@ discarding the retained state is acceptable. Never edit the owner row, move `eve
 directories, or use `compozy session repair` for this condition; session repair only appends transcript
 repair events to an already valid session store.
 
+Read tool output through `compozy session events`, `history` or the HTTP/UDS routes, not with SQL. In
+`events.db`, a row with `content_encoding = 1` holds `compozy-blob:v1:<sha256>` references to the
+`content_blobs` table in place of long tool literals. Public reads restore the original bytes. A missing or
+damaged blob gives a notice in that value only, and the daemon log names the blob.
+
 Treat `transcript_marker.file_mutation_unverified` as a required verification signal: one or more persisted `edit` mutations failed without a later successful mutation for the same path in that turn. Inspect the bounded paths and verify them before trusting completion claims; the marker is advisory and does not replace filesystem inspection.
 
 The HTTP/UDS stream defaults to `transcript_snapshot`, batched `transcript_delta`, and terminal `session_stopped` frames. Reconnect with the last SSE cursor plus the snapshot's `epoch` and `generation`; a fence mismatch returns an explicit reset snapshot. A reconnect at the current watermark receives an empty `transcript_delta` with `has_more: false`; it confirms catch-up without advancing the cursor. The removed `replay` query is invalid. Use `frames=raw` for persisted `SessionEventPayload` rows; `compozy session events --follow` already requests raw frames.

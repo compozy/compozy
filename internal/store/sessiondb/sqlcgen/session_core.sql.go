@@ -363,20 +363,21 @@ func (q *Queries) GetConversationRewindTarget(ctx context.Context, messageID sql
 }
 
 const getEventByID = `-- name: GetEventByID :one
-SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
+SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp, content_encoding
 FROM events
 WHERE id = ?1
 `
 
 type GetEventByIDRow struct {
-	ID        string `json:"id"`
-	Sequence  int64  `json:"sequence"`
-	TurnID    string `json:"turn_id"`
-	Type      string `json:"type"`
-	AgentName string `json:"agent_name"`
-	Content   string `json:"content"`
-	Archived  int64  `json:"archived"`
-	Timestamp string `json:"timestamp"`
+	ID              string `json:"id"`
+	Sequence        int64  `json:"sequence"`
+	TurnID          string `json:"turn_id"`
+	Type            string `json:"type"`
+	AgentName       string `json:"agent_name"`
+	Content         string `json:"content"`
+	Archived        int64  `json:"archived"`
+	Timestamp       string `json:"timestamp"`
+	ContentEncoding int64  `json:"content_encoding"`
 }
 
 func (q *Queries) GetEventByID(ctx context.Context, id string) (GetEventByIDRow, error) {
@@ -391,6 +392,7 @@ func (q *Queries) GetEventByID(ctx context.Context, id string) (GetEventByIDRow,
 		&i.Content,
 		&i.Archived,
 		&i.Timestamp,
+		&i.ContentEncoding,
 	)
 	return i, err
 }
@@ -536,11 +538,12 @@ func (q *Queries) InsertConversationRewindReceipt(ctx context.Context, arg Inser
 
 const insertEvent = `-- name: InsertEvent :exec
 INSERT INTO events (
-    id, sequence, turn_id, type, agent_name, content, archived, timestamp, transcript_entry_key
+    id, sequence, turn_id, type, agent_name, content, archived, timestamp, transcript_entry_key,
+    content_encoding
 ) VALUES (
     ?1, ?2, ?3, ?4,
     ?5, ?6, ?7, ?8,
-    ?9
+    ?9, ?10
 )
 `
 
@@ -554,6 +557,7 @@ type InsertEventParams struct {
 	Archived           int64  `json:"archived"`
 	Timestamp          string `json:"timestamp"`
 	TranscriptEntryKey string `json:"transcript_entry_key"`
+	ContentEncoding    int64  `json:"content_encoding"`
 }
 
 func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) error {
@@ -567,6 +571,7 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) error 
 		arg.Archived,
 		arg.Timestamp,
 		arg.TranscriptEntryKey,
+		arg.ContentEncoding,
 	)
 	return err
 }

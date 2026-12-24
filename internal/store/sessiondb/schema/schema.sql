@@ -7,7 +7,16 @@ CREATE TABLE events (
 		content    TEXT NOT NULL,
 		archived   INTEGER NOT NULL DEFAULT 0,
 		timestamp  TEXT NOT NULL
-	, transcript_entry_key TEXT NOT NULL DEFAULT '');
+	, transcript_entry_key TEXT NOT NULL DEFAULT '',
+		content_encoding INTEGER NOT NULL DEFAULT 0);
+
+-- One row holds each long tool literal of this session. Rows with content_encoding = 1 refer to it by hash.
+CREATE TABLE content_blobs (
+		hash     BLOB PRIMARY KEY NOT NULL,
+		encoding INTEGER NOT NULL,
+		size     INTEGER NOT NULL,
+		data     BLOB NOT NULL
+	);
 
 CREATE TABLE hook_runs (
 		id             TEXT PRIMARY KEY,
@@ -54,6 +63,7 @@ CREATE TABLE transcript_entries (
 		event_type TEXT NOT NULL DEFAULT '',
 		marker_json TEXT,
 		part_count INTEGER NOT NULL DEFAULT 0,
+		content_encoding INTEGER NOT NULL DEFAULT 0,
 		CHECK(updated_sequence >= start_sequence)
 	);
 
@@ -63,6 +73,7 @@ CREATE TABLE transcript_entry_parts (
 		field INTEGER NOT NULL,
 		sequence INTEGER NOT NULL,
 		content TEXT NOT NULL,
+		content_encoding INTEGER NOT NULL DEFAULT 0,
 		PRIMARY KEY (entry_key, part_index, field, sequence)
 	) WITHOUT ROWID;
 
