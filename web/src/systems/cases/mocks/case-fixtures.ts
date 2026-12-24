@@ -109,7 +109,7 @@ export function caseFixture(overrides: Partial<Case> = {}): Case {
       {
         id: "link-1",
         from: "step-origin",
-        to: "step-agent",
+        to: "attempt-1",
         kind: "collected",
         evidence: "recorded",
       },

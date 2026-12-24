@@ -115,13 +115,18 @@ func TestCasePathContract(t *testing.T) {
 		if actual := got.State; actual != "delivered" {
 			t.Fatalf("got.State = %#v, want %#v", actual, "delivered")
 		}
+		returns := 0
 		for _, link := range got.Links {
-			if link.Kind != kindReturned || link.To != investigator.CallerAttemptID {
-				t.Fatalf("got link %#v, want only returns to the caller", link)
+			switch {
+			case link.Kind == kindReturned && link.To == investigator.CallerAttemptID:
+				returns++
+			case link.Kind == "collected" && link.From == got.Steps[0].ID:
+			default:
+				t.Fatalf("got link %#v, want only returns to the caller and work from the origin", link)
 			}
 		}
-		if actual := len(got.Links); actual != 2 {
-			t.Fatalf("len(got.Links) = %d, want one return per completed sibling", actual)
+		if returns != 2 {
+			t.Fatalf("returns = %d, want one return per completed sibling", returns)
 		}
 		assertCaseTotals(t, &got)
 	})
@@ -232,8 +237,10 @@ func TestCasePathContract(t *testing.T) {
 		if actual := got.Gaps[0].Kind; actual != "link_missing" {
 			t.Fatalf("got.Gaps[0].Kind = %#v, want %#v", actual, "link_missing")
 		}
-		if actual := len(got.Links); actual != 0 {
-			t.Fatalf("len(got.Links) = %d, want zero", actual)
+		for _, link := range got.Links {
+			if link.Kind != "collected" || link.From != got.Steps[0].ID || link.To != s.Attempts[0].ID {
+				t.Fatalf("got link %#v, want only the origin of the first attempt", link)
+			}
 		}
 	})
 	t.Run("Should preserve totals and deterministic bytes across generated snapshots", func(t *testing.T) {

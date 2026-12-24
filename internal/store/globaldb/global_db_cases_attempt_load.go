@@ -16,10 +16,12 @@ type caseAttemptLoader struct {
 	signalKeys map[string]string
 	rows       []sqlcgen.CaseAttempt
 	sessions   map[string]*sqlcgen.Session
-	subagents  map[string]*sqlcgen.SessionSubagent
-	queue      map[string]*sqlcgen.SessionInputQueue
-	links      []sqlcgen.CaseAttemptSignal
-	turns      []sqlcgen.CaseAttemptTurn
+	// current is the turn that each live session works on.
+	current   map[string]string
+	subagents map[string]*sqlcgen.SessionSubagent
+	queue     map[string]*sqlcgen.SessionInputQueue
+	links     []sqlcgen.CaseAttemptSignal
+	turns     []sqlcgen.CaseAttemptTurn
 	// latest is the last attempt of each session. Earlier ones are superseded.
 	latest map[string]string
 }
@@ -77,8 +79,13 @@ func (l *caseAttemptLoader) readLive(ctx context.Context, id string) error {
 		return err
 	}
 	l.sessions = map[string]*sqlcgen.Session{}
+	l.current = map[string]string{}
 	for index := range sessions {
-		l.sessions[sessions[index].ID] = &sessions[index]
+		session := &sessions[index]
+		l.sessions[session.ID] = session
+		if l.current[session.ID], err = caseCurrentTurn(ctx, l.q, session); err != nil {
+			return err
+		}
 	}
 	l.subagents = map[string]*sqlcgen.SessionSubagent{}
 	for index := range subagents {
@@ -227,7 +234,7 @@ func (l *caseAttemptLoader) applySession(row *sqlcgen.CaseAttempt, a *cases.Atte
 	if row.WholeSession != 0 || a.EndedAt == "" {
 		l.snapshot.Summary.UpdatedAt = max(l.snapshot.Summary.UpdatedAt, session.UpdatedAt)
 	}
-	applyCaseSessionStatus(row, a, session)
+	applyCaseSessionStatus(row, a, session, l.current[session.ID])
 	a.ProfileID, a.WorkspaceID = session.ProfileID, session.WorkspaceID
 	a.Session = &cases.SessionRef{
 		Accessible:  true,
@@ -244,15 +251,20 @@ func (l *caseAttemptLoader) applySession(row *sqlcgen.CaseAttempt, a *cases.Atte
 	}
 }
 
-func applyCaseSessionStatus(row *sqlcgen.CaseAttempt, a *cases.AttemptRecord, session *sqlcgen.Session) {
+func applyCaseSessionStatus(
+	row *sqlcgen.CaseAttempt,
+	a *cases.AttemptRecord,
+	session *sqlcgen.Session,
+	turn string,
+) {
 	activity := caseActivity(session.ActivityJson)
 	active := !a.Superseded && session.State == globalDBSessionStateActive && a.EndedAt == "" &&
-		(row.WholeSession != 0 || (a.TurnID != "" && activity.TurnID == a.TurnID))
+		(row.WholeSession != 0 || (a.TurnID != "" && turn == a.TurnID))
 	if !active && a.EndedAt == "" && a.Status == goalJudgeStatusRunning && row.Kind != caseKindDelegated {
 		a.Status = goalContextStateUnknown
 	}
 	if active && a.Status != caseStatusStalled && (row.Kind == caseKindPick || row.Kind == caseKindPrompted) &&
-		activity.TurnID == a.TurnID {
+		turn == a.TurnID {
 		a.Status = goalJudgeStatusRunning
 	}
 	if activity.LastActivityAt != nil {

@@ -21,6 +21,9 @@ export const clock = (iso: string, locale: Locale) =>
     new Date(iso)
   );
 
+export const clockWithSeconds = (iso: string, locale: Locale) =>
+  new Intl.DateTimeFormat(locale, { timeStyle: "medium", hourCycle: "h23" }).format(new Date(iso));
+
 /**
  * Day and month, with the year when it is not the current one. Two different calendar days never get
  * the same text, so callers may compare it.
@@ -35,12 +38,14 @@ export function day(iso: string, locale: Locale, now = Date.now()): string {
   }).format(date);
 }
 
-const unit = (value: number, name: "day" | "hour" | "minute", locale: Locale) =>
+const unit = (value: number, name: "day" | "hour" | "minute" | "second", locale: Locale) =>
   new Intl.NumberFormat(locale, { style: "unit", unit: name, unitDisplay: "narrow" }).format(value);
 
-/** The two largest units: `2d 4h`, `1h 20m`, `8m`. */
+/** The two largest units: `2d 4h`, `1h 20m`, `8m`. Seconds only below one minute: `12s`. */
 export function duration(ms: number, locale: Locale): string {
-  const minutes = Math.max(1, Math.round(ms / 60_000));
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  if (seconds < 60) return unit(seconds, "second", locale);
+  const minutes = Math.round(ms / 60_000);
   const days = Math.floor(minutes / 1440);
   const hours = Math.floor((minutes % 1440) / 60);
   const rest = minutes % 60;

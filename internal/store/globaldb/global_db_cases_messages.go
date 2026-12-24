@@ -99,10 +99,14 @@ func (m *caseMessage) callers(ctx context.Context, q *sqlcgen.Queries) ([]sqlcge
 		warnCaseRead(ctx, "case message target failed", "error", err)
 		return nil, false
 	}
-	activity := caseActivity(m.target.ActivityJson)
+	turn, err := caseCurrentTurn(ctx, q, &m.target)
+	if err != nil {
+		warnCaseRead(ctx, "case message turn failed", "error", err)
+		return nil, false
+	}
 	recipients, err := q.ListCaseCallerAttempts(
 		ctx,
-		sqlcgen.ListCaseCallerAttemptsParams{SessionID: m.row.SessionID, TurnID: activity.TurnID},
+		sqlcgen.ListCaseCallerAttemptsParams{SessionID: m.row.SessionID, TurnID: turn},
 	)
 	if err != nil {
 		warnCaseRead(ctx, "case message recipient failed", "error", err)

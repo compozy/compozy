@@ -29,6 +29,15 @@ SELECT EXISTS (SELECT 1 FROM case_attempt_turns WHERE session_id = ? AND turn_id
 -- name: CaseTurnOpen :one
 SELECT EXISTS (SELECT 1 FROM case_attempt_turns WHERE session_id = ? AND turn_id = ? AND ended_at = '');
 
+-- name: GetCaseOpenTurn :one
+SELECT CAST(COALESCE((
+ SELECT CASE WHEN t.ended_at = ''
+ AND NOT EXISTS (SELECT 1 FROM token_usage_receipts r WHERE r.session_id = t.session_id AND r.turn_id = t.turn_id)
+ AND NOT EXISTS (SELECT 1 FROM session_input_queue q WHERE q.session_id = t.session_id AND q.turn_id NOT IN ('', t.turn_id) AND q.sent_at > t.started_at)
+ THEN t.turn_id ELSE '' END
+ FROM case_attempt_turns t WHERE t.session_id = sqlc.arg(session_id) ORDER BY t.started_at DESC, t.turn_id DESC LIMIT 1
+), '') AS TEXT);
+
 -- name: CaseActivityPending :one
 SELECT EXISTS (
  SELECT 1 FROM case_attempts a WHERE a.session_id = sqlc.arg(session_id) AND a.session_id <> ''

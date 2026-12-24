@@ -55,11 +55,15 @@ export function nodeIdOf(data: Case, attemptId: string | null): string | null {
   return row ? (nodeOfRow(data, row)?.id ?? null) : null;
 }
 
+/** The links of work that the origin started. */
+const FROM_ORIGIN: ReadonlySet<string> = new Set(["collected", "picked", "queued"]);
+
 /** Whether a loaded attempt is one of the requests of a connection, by the link that started it. */
 function isRequestOf(data: Case, edge: GraphEdge, row: GroupRow): boolean {
   const source = data.graph.nodes.find(node => node.id === edge.from);
   const entry = data.links.find(link => link.to === row.attempt.id && link.kind !== "returned");
-  if (edge.kind === "signals") return !entry || entry.kind === "picked" || entry.kind === "queued";
+  if (edge.kind === "signals") return !entry || FROM_ORIGIN.has(entry.kind);
+  if (entry && entry.kind === "collected") return false;
   if (!entry) return source?.kind !== "outside";
   if (entry.sender) return source?.kind === "outside";
   if (source?.kind === "outside") return false;

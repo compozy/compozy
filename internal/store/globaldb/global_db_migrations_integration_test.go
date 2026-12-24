@@ -113,6 +113,9 @@ func TestGlobalDBCaseLedgerMigration(t *testing.T) {
 				"updated_at":          stamp,
 				"settled_at":          stamp,
 			})
+			if err := bindGlobalMigrationFixtureTelemetry(globalMigrationTestContext(t), prior, path); err != nil {
+				t.Fatalf("bind telemetry error = %v, want nil", err)
+			}
 			if err := prior.Close(); err != nil {
 				t.Fatalf("prior.Close error = %v, want nil", err)
 			}

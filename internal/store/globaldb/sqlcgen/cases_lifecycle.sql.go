@@ -148,6 +148,23 @@ func (q *Queries) GetCaseChangeHead(ctx context.Context) (int64, error) {
 	return column_1, err
 }
 
+const getCaseOpenTurn = `-- name: GetCaseOpenTurn :one
+SELECT CAST(COALESCE((
+ SELECT CASE WHEN t.ended_at = ''
+ AND NOT EXISTS (SELECT 1 FROM token_usage_receipts r WHERE r.session_id = t.session_id AND r.turn_id = t.turn_id)
+ AND NOT EXISTS (SELECT 1 FROM session_input_queue q WHERE q.session_id = t.session_id AND q.turn_id NOT IN ('', t.turn_id) AND q.sent_at > t.started_at)
+ THEN t.turn_id ELSE '' END
+ FROM case_attempt_turns t WHERE t.session_id = ?1 ORDER BY t.started_at DESC, t.turn_id DESC LIMIT 1
+), '') AS TEXT)
+`
+
+func (q *Queries) GetCaseOpenTurn(ctx context.Context, sessionID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getCaseOpenTurn, sessionID)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getCaseSession = `-- name: GetCaseSession :one
 SELECT id, profile_id, name, agent_name, provider, model, reasoning_effort, speed, acp_options_json, speed_resolution_json, runtime_status, runtime_transition, runtime_failure, runtime_generation, runtime_recovery_json, selected_provider, selected_model, selected_reasoning_effort, selected_speed, selected_acp_options_json, runtime_selection_revision, workspace_id, scope, worktree_id, session_type, state, archived_at, acp_session_id, stop_reason, stop_escalated, stop_verification_failed, stop_detail, subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason, activity_json, attached_to, attach_expires_at, transcript_epoch, pending_permission_count, pending_clarify_count, attention_revision, last_settled_revision, last_seen_revision, last_seen_at, attention_changed_at, created_at, updated_at, failure_kind, failure_summary, crash_bundle_path, parent_session_id, root_session_id, spawn_depth, spawn_role, ttl_expires_at, auto_stop_on_parent, notify_creator, spawn_budget_json, permission_policy_json, soul_snapshot_id, soul_digest, parent_soul_digest, input_generation, creation_digest, policy_spec_digest, creation_profile_ref, lineage_kind, origin_message_id, origin_agent_name, effective_workspace_access, branch, ended_early_turn_id, parked_at, park_reason, park_until, later_returned_at, instance_id, initiator_kind, initiator_id, failure_seen_at, pinned_at, pin_position, annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent, stop_actor, stop_seq FROM sessions WHERE id = ?
 `

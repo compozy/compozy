@@ -48,6 +48,7 @@ func Assemble(snapshot *Snapshot) Case {
 	c.Graph = assembleGraph(&c, attempts, byID, c.Links, outcomes)
 	c.Events = assembleEvents(snapshot, attempts)
 	c.Idle = idleStretches(c.OpenedAt, snapshot.ReadAt, attempts, c.Gaps)
+	c.Links = append(c.Links, collectedLinks(&c, attempts)...)
 	c.Links = append(c.Links, returnLinks(attempts, byID)...)
 	slices.SortFunc(c.Links, func(a, b Link) int { return cmp.Or(cmp.Compare(a.At, b.At), cmp.Compare(a.ID, b.ID)) })
 	slices.SortFunc(c.Gaps, func(a, b Gap) int { return cmp.Or(cmp.Compare(a.At, b.At), cmp.Compare(a.ID, b.ID)) })
@@ -180,6 +181,35 @@ func latestAttempt(
 		}
 	}
 	return selected
+}
+
+// collectedLinks connects the origin step to each attempt that no other attempt asked for.
+func collectedLinks(c *Case, attempts []AttemptRecord) []Link {
+	origin := slices.IndexFunc(c.Steps, func(s Step) bool { return s.Kind == actorOrigin })
+	if origin < 0 {
+		return nil
+	}
+	links := []Link{}
+	for index := range attempts {
+		a := &attempts[index]
+		if !fromOrigin(a) || a.Denied || a.CallerAttemptID != "" {
+			continue
+		}
+		evidence := evidenceRecorded
+		if a.SignalEvidence == evidenceDerived {
+			evidence = evidenceDerived
+		}
+		links = append(links, Link{
+			ID:          "collected_" + a.ID,
+			From:        c.Steps[origin].ID,
+			To:          a.ID,
+			Kind:        "collected",
+			Evidence:    evidence,
+			SourceField: "case_attempt_signals.signal_id",
+			At:          a.StartedAt,
+		})
+	}
+	return links
 }
 
 func returnLinks(attempts []AttemptRecord, byID map[string]int) []Link {

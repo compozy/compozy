@@ -319,6 +319,48 @@ func TestCaseLedgerLifecycle(t *testing.T) {
 			t.Fatalf("revision %d -> %d, facts %d -> %d", before.Revision, after.Revision, len(facts), len(current))
 		}
 	})
+	t.Run("Should need the operator only while the open picked turn waits for a decision", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, at := subagentFixture(t)
+		caseID := seedCaseLifecycleAttempt(t, db, workspace, parent, at, false)
+		if _, err := db.DB().ExecContext(
+			t.Context(), `UPDATE sessions SET state = 'active' WHERE id = ?`, parent,
+		); err != nil {
+			t.Fatal(err)
+		}
+		revision := int64(0)
+		assertState := func(want string, needs bool) {
+			t.Helper()
+			snapshot, err := db.Cases().Load(t.Context(), caseID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := cases.Assemble(&snapshot)
+			if got.State != want || got.NeedsOperator != needs {
+				t.Fatalf("state=%s needs=%v, want %s", got.State, got.NeedsOperator, want)
+			}
+			// The list and the stream learn about the change only from a new revision.
+			if snapshot.Revision == revision {
+				t.Fatalf("revision stayed at %d for %s", revision, want)
+			}
+			revision = snapshot.Revision
+		}
+		assertState("in_progress", false)
+		if _, err := db.CreatePendingInteraction(t.Context(), store.PendingInteractionCreate{
+			InteractionID: "case-permission", SessionID: parent, TurnID: "picked-turn",
+			Kind: store.PendingInteractionKindPermission, ProviderRequestID: "case-request",
+			Title: "Edit gateway.toml", CreatedAt: at.Add(time.Minute),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		assertState("needs_operator", true)
+		if err := db.RecordCaseTurnEnd(
+			t.Context(), parent, "picked-turn", "completed", "", at.Add(2*time.Minute),
+		); err != nil {
+			t.Fatal(err)
+		}
+		assertState("settled", false)
+	})
 	t.Run("Should not prompt another case when the operator picks during a running pick", func(t *testing.T) {
 		t.Parallel()
 		db, workspace, parent, at := subagentFixture(t)

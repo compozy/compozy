@@ -16,10 +16,14 @@ func recordCaseAttentionChange(ctx context.Context, exec globalSQLExecutor, sess
 		slog.WarnContext(ctx, "case attention session unavailable", "error", err)
 		return
 	}
-	activity := caseActivity(session.ActivityJson)
+	turn, err := caseCurrentTurn(ctx, q, &session)
+	if err != nil {
+		slog.WarnContext(ctx, "case attention turn unavailable", "error", err)
+		return
+	}
 	rows, err := q.ListCaseCallerAttempts(
 		ctx,
-		sqlcgen.ListCaseCallerAttemptsParams{SessionID: sessionID, TurnID: activity.TurnID},
+		sqlcgen.ListCaseCallerAttemptsParams{SessionID: sessionID, TurnID: turn},
 	)
 	if err != nil {
 		slog.WarnContext(ctx, "case attention attempts unavailable", "error", err)

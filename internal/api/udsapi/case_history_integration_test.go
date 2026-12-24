@@ -96,7 +96,7 @@ func TestCaseHistoryTransports(t *testing.T) {
 		}}
 		t.Cleanup(transport.CloseIdleConnections)
 		udsClient := &http.Client{Transport: transport, Timeout: 5 * time.Second}
-		for _, client := range []struct {
+		for index, client := range []struct {
 			http *http.Client
 			base string
 		}{{httpServer.Client(), httpServer.URL}, {udsClient, "http://unix"}} {
@@ -158,7 +158,8 @@ func TestCaseHistoryTransports(t *testing.T) {
 			}
 			var events cases.EventsPage
 			read("/api/cases/history/events?kind=returned&from=end&limit=2", &events)
-			if events.Total != 128 || events.TotalUnfiltered != 256 || len(events.Events) != 2 ||
+			// Each earlier transport left one statement and one withdrawal in the history.
+			if events.Total != 128 || events.TotalUnfiltered != 256+2*index || len(events.Events) != 2 ||
 				events.Events[1].AttemptID != "attempt-127" {
 				t.Fatalf("events=%+v", events)
 			}
@@ -191,8 +192,8 @@ func TestCaseHistoryTransports(t *testing.T) {
 			scanner := bufio.NewScanner(response.Body)
 			payload := ""
 			for scanner.Scan() {
-				if strings.HasPrefix(scanner.Text(), "data:") {
-					payload = strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "data:"))
+				if data, ok := strings.CutPrefix(scanner.Text(), "data:"); ok {
+					payload = strings.TrimSpace(data)
 					break
 				}
 			}

@@ -258,6 +258,15 @@ func recordCaseSessionDelete(ctx context.Context, exec globalSQLExecutor, sessio
 	}
 }
 
+// caseCurrentTurn returns the turn that a session works on. A running turn reaches the session row only with a
+// lifecycle change, so the open turn of the ledger answers while the row names none.
+func caseCurrentTurn(ctx context.Context, q *sqlcgen.Queries, session *sqlcgen.Session) (string, error) {
+	if turn := caseActivity(session.ActivityJson).TurnID; turn != "" || session.State != globalDBSessionStateActive {
+		return turn, nil
+	}
+	return q.GetCaseOpenTurn(ctx, session.ID)
+}
+
 func caseActivity(raw string) store.SessionActivityMeta {
 	var activity store.SessionActivityMeta
 	if err := json.Unmarshal([]byte(raw), &activity); err != nil {

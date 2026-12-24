@@ -4,7 +4,7 @@ import * as m from "@compozy/i18n/messages/cases";
 import type { LaneChartArc, LaneChartFold, LaneChartSpan, LaneChartSpanTone } from "@compozy/ui";
 
 import { attemptStatusOf, evidenceOf, type AttemptStatus, type Case, type Step } from "../types";
-import { clock, day, duration } from "./format";
+import { clock, clockWithSeconds, day, duration } from "./format";
 import {
   agentText,
   attemptDuration,
@@ -253,11 +253,16 @@ export function laneFolds(
   });
 }
 
+/** Under this range two ticks can fall in the same minute, so the axis shows seconds. */
+const SECONDS_BELOW_MS = 5 * 60_000;
+
 /** Axis times name the day when the case runs over more than one. */
 export function laneTick(range: { from: string; to: string }, locale: Locale) {
   const days = day(range.from, locale) !== day(range.to, locale);
+  const short = Date.parse(range.to) - Date.parse(range.from) < SECONDS_BELOW_MS;
   return (ms: number) => {
     const iso = new Date(ms).toISOString();
-    return days ? `${day(iso, locale)}, ${clock(iso, locale)}` : clock(iso, locale);
+    if (days) return `${day(iso, locale)}, ${clock(iso, locale)}`;
+    return short ? clockWithSeconds(iso, locale) : clock(iso, locale);
   };
 }

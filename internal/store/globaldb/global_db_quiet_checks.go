@@ -2,9 +2,11 @@ package globaldb
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
+	"encoding/hex"
 	"errors"
+	"strings"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/heartbeat/source"
@@ -87,9 +89,7 @@ func (r *InstanceRepo) QuietCheckIns(
 			continue
 		}
 		group := agentinstance.QuietCheckGroup{
-			ID: "grp_" + base64.RawURLEncoding.EncodeToString(
-				[]byte(id+"\x00"+row.Reason+"\x00"+row.RawReason+"\x00"+row.Evidence),
-			),
+			ID:              quietGroupID(id, row.Reason, row.RawReason, row.Evidence),
 			AgentInstanceID: id,
 			Reason:          row.Reason,
 			RawReason:       row.RawReason,
@@ -106,6 +106,12 @@ func (r *InstanceRepo) QuietCheckIns(
 	}
 	result.SourceFailures, err = r.quietSourceFailures(ctx, id, filter)
 	return result, err
+}
+
+// quietGroupID is hexadecimal because the redactor hides long mixed-case tokens from tool output.
+func quietGroupID(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return "grp_" + hex.EncodeToString(sum[:12])
 }
 
 func (r *InstanceRepo) quietSourceFailures(
