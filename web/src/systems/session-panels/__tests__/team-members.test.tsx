@@ -30,6 +30,7 @@ import { HELPERS_RUN } from "../mocks/team-run/helpers-run";
 import { fixtureHost } from "../mocks/team-run/host";
 import { memberActions, memberSession, removeMember } from "../mocks/team-run/member-details";
 import { MINUTE, TEAM_NOW } from "../mocks/team-run/members";
+import { DELIVERED_RUN } from "../mocks/team-run/results";
 import { STOPPED_RUN, WORKING_RUN } from "../mocks/team-run/runs";
 import { teamGroupOf, teamList } from "../mocks/team-run/tree";
 import { teamPartsLogic } from "../stores/team-parts-store";
@@ -463,5 +464,34 @@ describe("traces of the member sessions [UT-056]", () => {
 
     await waitFor(() => expect(older).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(retry).not.toBeInTheDocument());
+  });
+
+  it("Should show only the turns of the run when the lead has a later run", async () => {
+    const run = DELIVERED_RUN;
+    const { startedAt = 0, endedAt = 0 } = run;
+    seedSession(run, "lead");
+    const turns = [
+      tracedTurn("before-the-run", startedAt - 5 * MINUTE),
+      tracedTurn("in-the-run", endedAt - 5 * MINUTE),
+      tracedTurn("after-the-run", endedAt + 5 * MINUTE),
+    ];
+    // The daemon keeps the calls that start in the range.
+    vi.mocked(fetchSessionTrace).mockImplementation(async (_workspace, _session, query) => {
+      const since = Date.parse(query?.since ?? isoOf(0));
+      const until = Date.parse(query?.until ?? isoOf(TEAM_NOW * 2));
+      return pageOf(
+        turns.filter(({ calls: [call] }) => {
+          const at = Date.parse(call?.started_at ?? "");
+          return at >= since && at < until;
+        })
+      );
+    });
+    const { user, groups } = renderTeam(run);
+    await user.click(groups.getByRole("button", { name: "lead" }));
+
+    const card = within(screen.getByRole("region", { name: "What lead does now" }));
+    expect(await card.findByRole("listitem")).toHaveTextContent(/in-the-run/);
+    const trace = within(screen.getByTestId("team-member-trace"));
+    expect(trace.getAllByRole("treeitem", { name: /^Turn at / })).toHaveLength(1);
   });
 });
