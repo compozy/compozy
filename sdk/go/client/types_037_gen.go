@@ -7,6 +7,55 @@ import (
 	"time"
 )
 
+// UpdateTriggerRequest is a daemon API value.
+type UpdateTriggerRequest struct {
+	TargetInstanceScope *string           `json:"target_instance_scope,omitempty"`
+	Name                *string           `json:"name,omitempty"`
+	Prompt              *string           `json:"prompt,omitempty"`
+	Event               *string           `json:"event,omitempty"`
+	Filter              map[string]string `json:"filter,omitempty"`
+	LoopTarget          *LoopTarget       `json:"loop_target,omitempty"`
+	Enabled             *bool             `json:"enabled,omitempty"`
+	Retry               *RetryConfig      `json:"retry,omitempty"`
+	FireLimit           *FireLimitConfig  `json:"fire_limit,omitempty"`
+	WebhookID           *string           `json:"webhook_id,omitempty"`
+	EndpointSlug        *string           `json:"endpoint_slug,omitempty"`
+	WebhookSecretValue  *string           `json:"webhook_secret_value,omitempty"`
+}
+
+// UpdateWorkspaceRequest is a daemon API value.
+type UpdateWorkspaceRequest struct {
+	Name         *string   `json:"name"`
+	AddDirs      *[]string `json:"add_dirs"`
+	DefaultAgent *string   `json:"default_agent"`
+}
+
+// UsageSignal is a daemon API value.
+type UsageSignal struct {
+	CommandID  CommandID `json:"command_id"`
+	Weight     float64   `json:"weight"`
+	LastUsedAt int64     `json:"last_used_at"`
+}
+
+// ValidateLoopRequest is a daemon API value.
+type ValidateLoopRequest struct {
+	Definition LoopDefinitionDocument `json:"definition"`
+}
+
+// Value is a daemon API value.
+type Value struct {
+	Value    json.RawMessage `json:"value,omitempty"`
+	VaultRef *string         `json:"vault_ref,omitzero"`
+}
+
+// VaultBrowserPolicy is a daemon API value.
+type VaultBrowserPolicy struct {
+	ProfileID      string   `json:"profile_id"`
+	WorkspaceID    string   `json:"workspace_id"`
+	Ref            string   `json:"ref"`
+	AllowedOrigins []string `json:"allowed_origins"`
+}
+
 // VaultSecretPayload is a daemon API value.
 type VaultSecretPayload struct {
 	Ref       string    `json:"ref"`
@@ -397,50 +446,4 @@ type WindowManagerSnapshot struct {
 	ClosedEntryCount int                            `json:"closed_entry_count"`
 	Overrides        WorkspaceConfig                `json:"overrides"`
 	UpdatedAt        time.Time                      `json:"updated_at"`
-}
-
-// WindowManagerTab is a daemon API value.
-type WindowManagerTab struct {
-	ID     TabID                   `json:"id"`
-	Pinned bool                    `json:"pinned"`
-	Root   WindowManagerLayoutNode `json:"root"`
-}
-
-// WindowManagerWindow is a daemon API value.
-type WindowManagerWindow struct {
-	ID          WindowID      `json:"id"`
-	App         string        `json:"app"`
-	InstanceKey *string       `json:"instance_key,omitzero"`
-	Route       RouteIntent   `json:"route"`
-	NavStack    []RouteIntent `json:"nav_stack"`
-	DesktopID   DesktopID     `json:"desktop_id"`
-	TabID       TabID         `json:"tab_id"`
-}
-
-// WindowmanagerClientID is a daemon API value.
-type WindowmanagerClientID string
-
-// WindowmanagerNodeID is a daemon API value.
-type WindowmanagerNodeID string
-
-// WindowmanagerWorkspaceID is a daemon API value.
-type WindowmanagerWorkspaceID string
-
-// WorkCandidate is a daemon API value.
-type WorkCandidate struct {
-	Repository     string `json:"repository"`
-	HeadRepository string `json:"head_repository,omitempty"`
-	Branch         string `json:"branch"`
-	PRNumber       int    `json:"pr_number,omitempty"`
-	Title          string `json:"title,omitempty"`
-	URL            string `json:"url,omitempty"`
-	State          string `json:"state,omitempty"`
-}
-
-// WorkCandidates is a daemon API value.
-type WorkCandidates struct {
-	Items               []WorkCandidate `json:"items"`
-	HasMore             bool            `json:"has_more"`
-	SupportsPRDiscovery bool            `json:"supports_pr_discovery"`
-	Repository          string          `json:"repository,omitempty"`
 }

@@ -15508,6 +15508,39 @@ export type ToolsetsResponse = {
   toolsets: Array<ToolsetPayload>;
 };
 
+export type TraceCall = {
+  changed_sequence: number;
+  ended_at?: string | null;
+  error?: string;
+  id: string;
+  kind: string;
+  sequence: number;
+  started_at: string;
+  status: "running" | "done" | "failed" | "stopped" | "background" | "unknown";
+  target?: string;
+  tool: string;
+};
+
+export type TracePage = {
+  has_more: boolean;
+  next_after?: string;
+  next_before?: string;
+  reset?: boolean;
+  session_id: string;
+  turns: Array<TraceTurn>;
+};
+
+export type TraceTurn = {
+  calls: Array<TraceCall>;
+  changed_sequence: number;
+  end_reason?: string;
+  ended_at?: string | null;
+  sequence: number;
+  started_at: string;
+  tokens?: number | null;
+  turn_id: string;
+};
+
 export type TranscriptMarkerPayload = {
   diagnostic?: unknown;
   evidence?: {
@@ -36107,6 +36140,79 @@ export type GetGlobalSessionStatusResponses = {
 export type GetGlobalSessionStatusResponse =
   GetGlobalSessionStatusResponses[keyof GetGlobalSessionStatusResponses];
 
+export type GetGlobalSessionTraceData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Maximum calls, and turns without a call
+     */
+    limit?: number;
+    /**
+     * Opaque next_before cursor; returns older calls
+     */
+    before?: string;
+    /**
+     * Opaque next_after cursor; returns calls that changed
+     */
+    after?: string;
+    /**
+     * Return calls that started at or after this RFC 3339 time
+     */
+    since?: string;
+    /**
+     * Return calls that started before this RFC 3339 time
+     */
+    until?: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/sessions/{session_id}/trace";
+};
+
+export type GetGlobalSessionTraceErrors = {
+  /**
+   * Invalid range, limit or cursor (invalid_input)
+   */
+  400: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Transcript projection is incompatible
+   */
+  503: ErrorPayload;
+};
+
+export type GetGlobalSessionTraceError =
+  GetGlobalSessionTraceErrors[keyof GetGlobalSessionTraceErrors];
+
+export type GetGlobalSessionTraceResponses = {
+  /**
+   * OK
+   */
+  200: TracePage;
+};
+
+export type GetGlobalSessionTraceResponse =
+  GetGlobalSessionTraceResponses[keyof GetGlobalSessionTraceResponses];
+
 export type GetGlobalSessionTranscriptData = {
   body?: never;
   path: {
@@ -55441,6 +55547,81 @@ export type SearchSessionToolsResponses = {
 
 export type SearchSessionToolsResponse =
   SearchSessionToolsResponses[keyof SearchSessionToolsResponses];
+
+export type GetSessionTraceData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Maximum calls, and turns without a call
+     */
+    limit?: number;
+    /**
+     * Opaque next_before cursor; returns older calls
+     */
+    before?: string;
+    /**
+     * Opaque next_after cursor; returns calls that changed
+     */
+    after?: string;
+    /**
+     * Return calls that started at or after this RFC 3339 time
+     */
+    since?: string;
+    /**
+     * Return calls that started before this RFC 3339 time
+     */
+    until?: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/trace";
+};
+
+export type GetSessionTraceErrors = {
+  /**
+   * Invalid range, limit or cursor (invalid_input)
+   */
+  400: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Transcript projection is incompatible
+   */
+  503: ErrorPayload;
+};
+
+export type GetSessionTraceError = GetSessionTraceErrors[keyof GetSessionTraceErrors];
+
+export type GetSessionTraceResponses = {
+  /**
+   * OK
+   */
+  200: TracePage;
+};
+
+export type GetSessionTraceResponse = GetSessionTraceResponses[keyof GetSessionTraceResponses];
 
 export type GetSessionTranscriptData = {
   body?: never;

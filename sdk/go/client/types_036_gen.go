@@ -91,6 +91,45 @@ type ToolsetsResponse struct {
 	Toolsets []ToolsetPayload `json:"toolsets"`
 }
 
+// TraceCall is a daemon API value.
+type TraceCall struct {
+	ID              string      `json:"id"`
+	Sequence        int64       `json:"sequence"`
+	ChangedSequence int64       `json:"changed_sequence"`
+	Tool            string      `json:"tool"`
+	Kind            string      `json:"kind"`
+	Target          string      `json:"target,omitempty"`
+	Status          TraceStatus `json:"status"`
+	StartedAt       time.Time   `json:"started_at"`
+	EndedAt         *time.Time  `json:"ended_at,omitzero"`
+	Error           string      `json:"error,omitempty"`
+}
+
+// TracePage is a daemon API value.
+type TracePage struct {
+	SessionID  string      `json:"session_id"`
+	Turns      []TraceTurn `json:"turns"`
+	NextBefore string      `json:"next_before,omitempty"`
+	NextAfter  string      `json:"next_after,omitempty"`
+	HasMore    bool        `json:"has_more"`
+	Reset      bool        `json:"reset,omitzero"`
+}
+
+// TraceStatus is a daemon API value.
+type TraceStatus string
+
+// TraceTurn is a daemon API value.
+type TraceTurn struct {
+	TurnID          string      `json:"turn_id"`
+	Sequence        int64       `json:"sequence"`
+	ChangedSequence int64       `json:"changed_sequence"`
+	StartedAt       time.Time   `json:"started_at"`
+	EndedAt         *time.Time  `json:"ended_at,omitzero"`
+	EndReason       string      `json:"end_reason,omitempty"`
+	Tokens          *int64      `json:"tokens,omitzero"`
+	Calls           []TraceCall `json:"calls"`
+}
+
 // TranscriptDeltaPayload is a daemon API value.
 type TranscriptDeltaPayload struct {
 	SessionID     string  `json:"session_id"`
@@ -396,53 +435,4 @@ type UpdateTabRequest struct {
 	Pinned     *bool   `json:"pinned,omitempty"`
 	Muted      *bool   `json:"muted,omitempty"`
 	AfterTabID *string `json:"after_tab_id,omitempty"`
-}
-
-// UpdateTriggerRequest is a daemon API value.
-type UpdateTriggerRequest struct {
-	TargetInstanceScope *string           `json:"target_instance_scope,omitempty"`
-	Name                *string           `json:"name,omitempty"`
-	Prompt              *string           `json:"prompt,omitempty"`
-	Event               *string           `json:"event,omitempty"`
-	Filter              map[string]string `json:"filter,omitempty"`
-	LoopTarget          *LoopTarget       `json:"loop_target,omitempty"`
-	Enabled             *bool             `json:"enabled,omitempty"`
-	Retry               *RetryConfig      `json:"retry,omitempty"`
-	FireLimit           *FireLimitConfig  `json:"fire_limit,omitempty"`
-	WebhookID           *string           `json:"webhook_id,omitempty"`
-	EndpointSlug        *string           `json:"endpoint_slug,omitempty"`
-	WebhookSecretValue  *string           `json:"webhook_secret_value,omitempty"`
-}
-
-// UpdateWorkspaceRequest is a daemon API value.
-type UpdateWorkspaceRequest struct {
-	Name         *string   `json:"name"`
-	AddDirs      *[]string `json:"add_dirs"`
-	DefaultAgent *string   `json:"default_agent"`
-}
-
-// UsageSignal is a daemon API value.
-type UsageSignal struct {
-	CommandID  CommandID `json:"command_id"`
-	Weight     float64   `json:"weight"`
-	LastUsedAt int64     `json:"last_used_at"`
-}
-
-// ValidateLoopRequest is a daemon API value.
-type ValidateLoopRequest struct {
-	Definition LoopDefinitionDocument `json:"definition"`
-}
-
-// Value is a daemon API value.
-type Value struct {
-	Value    json.RawMessage `json:"value,omitempty"`
-	VaultRef *string         `json:"vault_ref,omitzero"`
-}
-
-// VaultBrowserPolicy is a daemon API value.
-type VaultBrowserPolicy struct {
-	ProfileID      string   `json:"profile_id"`
-	WorkspaceID    string   `json:"workspace_id"`
-	Ref            string   `json:"ref"`
-	AllowedOrigins []string `json:"allowed_origins"`
 }

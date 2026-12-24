@@ -4858,6 +4858,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/{session_id}/trace": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the turns and tool calls of a session without their input and output for a Global session */
+    get: operations["getGlobalSessionTrace"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/{session_id}/transcript": {
     parameters: {
       query?: never;
@@ -9483,6 +9500,23 @@ export interface paths {
     put?: never;
     /** Search session-callable registry tools */
     post: operations["searchSessionTools"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/trace": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the turns and tool calls of a session without their input and output */
+    get: operations["getSessionTrace"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -26231,6 +26265,46 @@ export interface components {
     };
     ToolsetsResponse: {
       toolsets: components["schemas"]["ToolsetPayload"][];
+    };
+    TraceCall: {
+      /** Format: int64 */
+      changed_sequence: number;
+      /** Format: date-time */
+      ended_at?: string | null;
+      error?: string;
+      id: string;
+      kind: string;
+      /** Format: int64 */
+      sequence: number;
+      /** Format: date-time */
+      started_at: string;
+      /** @enum {string} */
+      status: "running" | "done" | "failed" | "stopped" | "background" | "unknown";
+      target?: string;
+      tool: string;
+    };
+    TracePage: {
+      has_more: boolean;
+      next_after?: string;
+      next_before?: string;
+      reset?: boolean;
+      session_id: string;
+      turns: components["schemas"]["TraceTurn"][];
+    };
+    TraceTurn: {
+      calls: components["schemas"]["TraceCall"][];
+      /** Format: int64 */
+      changed_sequence: number;
+      end_reason?: string;
+      /** Format: date-time */
+      ended_at?: string | null;
+      /** Format: int64 */
+      sequence: number;
+      /** Format: date-time */
+      started_at: string;
+      /** Format: int64 */
+      tokens?: number | null;
+      turn_id: string;
     };
     TranscriptDeltaPayload: {
       /** Format: int64 */
@@ -55670,6 +55744,80 @@ export interface operations {
       };
     };
   };
+  getGlobalSessionTrace: {
+    parameters: {
+      query?: {
+        /** @description Maximum calls, and turns without a call */
+        limit?: number;
+        /** @description Opaque next_before cursor; returns older calls */
+        before?: string;
+        /** @description Opaque next_after cursor; returns calls that changed */
+        after?: string;
+        /** @description Return calls that started at or after this RFC 3339 time */
+        since?: string;
+        /** @description Return calls that started before this RFC 3339 time */
+        until?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TracePage"];
+        };
+      };
+      /** @description Invalid range, limit or cursor (invalid_input) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getGlobalSessionTranscript: {
     parameters: {
       query?: {
@@ -81129,6 +81277,82 @@ export interface operations {
         };
       };
       /** @description Tool registry unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getSessionTrace: {
+    parameters: {
+      query?: {
+        /** @description Maximum calls, and turns without a call */
+        limit?: number;
+        /** @description Opaque next_before cursor; returns older calls */
+        before?: string;
+        /** @description Opaque next_after cursor; returns calls that changed */
+        after?: string;
+        /** @description Return calls that started at or after this RFC 3339 time */
+        since?: string;
+        /** @description Return calls that started before this RFC 3339 time */
+        until?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TracePage"];
+        };
+      };
+      /** @description Invalid range, limit or cursor (invalid_input) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
       503: {
         headers: {
           [name: string]: unknown;
