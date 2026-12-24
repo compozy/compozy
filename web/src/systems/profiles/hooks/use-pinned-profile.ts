@@ -10,11 +10,13 @@ export function usePinnedProfile(): string | null {
   return useContext(ProfilePinContext);
 }
 
-/** The enclosing window is pinned to a profile that a window following the shell does not show. */
+/** The enclosing window is pinned to a profile that a window following the shell does not show.
+ * A shell view that is not known yet counts as one, so a link never opens another profile. */
 export function usePinIsForeign(): boolean {
   const pinned = usePinnedProfile();
   const shell = useSelector(profileViewStore, state => state.context.view);
-  return pinned !== null && shell?.kind === "profile" && shell.profile !== pinned;
+  if (pinned === null) return false;
+  return shell === null || (shell.kind === "profile" && shell.profile !== pinned);
 }
 
 /** The shell's view, unless the enclosing window is pinned to one profile. */

@@ -7,6 +7,8 @@ import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useProfileReadScope } from "@/systems/profiles";
 import { SessionInspectorSection, SessionInspectorSectionHead } from "@/systems/session";
 
@@ -21,9 +23,11 @@ const LINK =
 export function SessionCaseSection({ sessionId }: { sessionId: string }) {
   const locale = useLocale();
   const { params } = useProfileReadScope();
-  const { data } = useQuery(sessionCasesOptions(sessionId, params));
+  // The case screens read this computer only, so a session of another one has no case to open here.
+  const remote = isRemoteComputerId(useCurrentComputerId());
+  const { data } = useQuery({ ...sessionCasesOptions(sessionId, params), enabled: !remote });
   const first = data?.cases[0];
-  if (!data || data.total === 0 || !first) return null;
+  if (remote || !data || data.total === 0 || !first) return null;
   const one = data.total === 1;
   return (
     <SessionInspectorSection data-testid="session-inspector-case">

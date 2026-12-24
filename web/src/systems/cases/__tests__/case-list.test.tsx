@@ -124,8 +124,11 @@ describe("profile scope", () => {
     await waitFor(() => expect(lastRead()?.get("all_profiles")).toBe("true"));
   });
 
-  it("Should count without a link while the shell shows another profile", async () => {
-    profileViewStore.trigger.viewChanged({ view: { kind: "profile", profile: "consulting" } });
+  it.each([
+    ["shows another profile", { kind: "profile", profile: "consulting" } as const],
+    ["has no known profile yet", null],
+  ])("Should count without a link while the shell %s", async (_state, view) => {
+    if (view) profileViewStore.trigger.viewChanged({ view });
     await renderCases("/", {
       ui: (
         <ProfilePinContext value="marketing">
@@ -360,6 +363,33 @@ describe("new items in the list (WT-006)", () => {
     await user.click(offer);
 
     expect(await screen.findByText("Fresh case")).toBeInTheDocument();
+  });
+});
+
+describe("a case that leaves the filter", () => {
+  it("Should offer a refresh when a case on screen stops matching", async () => {
+    const open = caseSummaryFixture({ title: "First case" });
+    const done = caseSummaryFixture({ id: "case-2", title: "Finished case" });
+    let finished = false;
+    answer = query => {
+      if (query.get("since")) return casesPageFixture({ cases: [], total: 0 });
+      return finished
+        ? casesPageFixture({ cases: [open], total: 1 })
+        : casesPageFixture({ cases: [open, done], total: 2 });
+    };
+    const user = userEvent.setup();
+    await renderCases("/cases?state=in_progress");
+    await screen.findByText("Finished case");
+
+    finished = true;
+    act(() => stream.frame("case-2"));
+
+    const offer = await screen.findByRole("button", { name: "Show 1 updated case" });
+    expect(screen.getByText("Finished case")).toBeInTheDocument();
+    await user.click(offer);
+
+    await waitFor(() => expect(screen.queryByText("Finished case")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Show 1 updated case" })).toBeNull();
   });
 });
 

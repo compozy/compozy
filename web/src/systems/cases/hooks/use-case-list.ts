@@ -9,7 +9,12 @@ import { useProfileReadScope, type ProfileOwner } from "@/systems/profiles";
 import type { CaseListSearch } from "../lib/case-search";
 import { stageOf } from "../lib/case-search";
 import { searchFromChips } from "../lib/list-filters";
-import { casesListOptions, casesNewerOptions, casesQuery } from "../lib/query-options";
+import {
+  casesListOptions,
+  casesNewerOptions,
+  casesNowOptions,
+  casesQuery,
+} from "../lib/query-options";
 import type { CaseSummary } from "../types";
 
 const TYPING_MS = 300;
@@ -35,7 +40,7 @@ export interface CaseListModel {
   hasMore: boolean;
   loadMore: () => void;
   retry: () => void;
-  /** Cases that changed after the rows were read, counted by the daemon. Nothing moved yet. */
+  /** Cases that changed or left the list after the rows were read, counted by the daemon. Nothing moved yet. */
   newCount: number;
   showNew: () => void;
   text: string;
@@ -75,6 +80,9 @@ export function useCaseList(
     ...casesNewerOptions(read, latest ? new Date(latest + 1).toISOString() : ""),
     enabled: changed && latest > 0,
   });
+  const current = useQuery({ ...casesNowOptions(read), enabled: changed && latest > 0 });
+  // Cases on screen that no longer match, such as a finished one in a list of work in progress.
+  const gone = first && current.data ? Math.max(0, first.total - current.data.total) : 0;
   const commit = (next: CaseListSearch) => {
     if (timer.current) clearTimeout(timer.current);
     onSearch(next);
@@ -101,7 +109,7 @@ export function useCaseList(
       }
     },
     retry: () => void query.refetch(),
-    newCount: newer.data?.total ?? 0,
+    newCount: newer.data?.total || gone,
     showNew: () => void query.refetch(),
     text,
     setText: value => {

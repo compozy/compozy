@@ -1,8 +1,10 @@
 /** What the case screen remembers while its window stays open: open groups and the selection. */
-import { useState } from "react";
+import { useSelector, useStore } from "@xstate/store-react";
+import { useEffect, useState } from "react";
 
 import { pickedStepIds } from "../lib/case-graph";
 import { agentLanes } from "../lib/case-lanes";
+import { caseViewLogic } from "../lib/case-view-store";
 import { earlierPeriodOf, findRow, pathStops, periodSteps, unlinkedSteps } from "../lib/selectors";
 import type { Case } from "../types";
 import type { AttemptPaging } from "./use-case-attempts";
@@ -55,6 +57,19 @@ export function groupOf(data: Case, attemptId: string): string | null {
   return period === undefined ? UNLINKED : periodGroup(period);
 }
 
+/** The groups that hold the attempts of these steps. */
+function groupsOfSteps(data: Case, steps: ReadonlySet<string>): string[] {
+  const groups: string[] = [];
+  for (const step of data.steps) {
+    if (!steps.has(step.id)) continue;
+    for (const item of step.attempts) {
+      const group = groupOf(data, item.id);
+      if (group) groups.push(group);
+    }
+  }
+  return groups;
+}
+
 export function useCaseView(
   data: Case,
   selectedId: string | null,
@@ -64,65 +79,49 @@ export function useCaseView(
   const { memory } = useCaseMemory();
   const selectedGroup = selectedId ? groupOf(data, selectedId) : null;
   // A refetch replaces `data`; the open groups are ids, so they survive it (US-006 EC-3).
-  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => {
-    if (memory.groups === "expanded") return new Set(groupIds(data));
-    return new Set(selectedGroup ? [selectedGroup] : []);
-  });
+  const [initial] = useState(() => ({
+    groups: memory.groups === "expanded" ? groupIds(data) : selectedGroup ? [selectedGroup] : [],
+    revealed: selectedGroup ? selectedId : null,
+  }));
+  const store = useStore(caseViewLogic, initial);
+  const state = useSelector(store, snapshot => snapshot.context);
   // The group of a selection opens once: from the address, another view or a late read.
-  const [revealed, setRevealed] = useState(selectedGroup ? selectedId : null);
-  if (selectedGroup && revealed !== selectedId) {
-    setRevealed(selectedId);
-    setOpenGroups(previous => new Set([...previous, selectedGroup]));
-  }
-  const [reveals, setReveals] = useState(0);
-  const [storedPick, setGraphPick] = useState<string | null>(null);
+  const opening = selectedGroup && state.revealed !== selectedId ? selectedGroup : null;
+  useEffect(() => {
+    if (opening && selectedId) {
+      store.trigger.selectionShown({ attemptId: selectedId, group: opening });
+    }
+  }, [store, opening, selectedId]);
   // A later read may no longer have the picked agent or connection.
   const graphPick =
-    [...data.graph.nodes, ...data.graph.edges].find(item => item.id === storedPick)?.id ?? null;
+    [...data.graph.nodes, ...data.graph.edges].find(item => item.id === state.graphPick)?.id ??
+    null;
   const pickedSteps = pickedStepIds(data, graphPick);
-  const openGroupOf = (attemptId: string) => {
-    const group = groupOf(data, attemptId);
-    if (group) setOpenGroups(previous => new Set([...previous, group]));
-  };
   return {
     data,
-    openGroups,
-    toggleGroup: groupId =>
-      setOpenGroups(previous => {
-        const next = new Set(previous);
-        if (!next.delete(groupId)) next.add(groupId);
-        return next;
-      }),
-    openAllGroups: () => setOpenGroups(new Set(groupIds(data))),
-    closeAllGroups: () => setOpenGroups(new Set()),
+    // The first paint of a new selection already shows its group.
+    openGroups: opening ? new Set([...state.openGroups, opening]) : state.openGroups,
+    toggleGroup: group => store.trigger.groupToggled({ group }),
+    openAllGroups: () => store.trigger.groupsReplaced({ groups: groupIds(data) }),
+    closeAllGroups: () => store.trigger.groupsReplaced({ groups: [] }),
     paging,
     selectedId,
     select: attemptId => {
       const row = findRow(data, attemptId);
       // An attempt outside the picked agent or connection replaces that selection.
-      if (row && !pickedSteps.has(row.step.id)) setGraphPick(null);
+      if (row && !pickedSteps.has(row.step.id)) {
+        store.trigger.graphPicked({ id: null, groups: [] });
+      }
       onSelect(attemptId);
     },
     graphPick,
     pickedSteps,
-    pickGraph: id => {
-      setGraphPick(id);
-      const steps = pickedStepIds(data, id);
-      const groups: string[] = [];
-      for (const step of data.steps) {
-        if (!steps.has(step.id)) continue;
-        for (const item of step.attempts) {
-          const group = groupOf(data, item.id);
-          if (group) groups.push(group);
-        }
-      }
-      setOpenGroups(previous => new Set([...previous, ...groups]));
-    },
+    pickGraph: id =>
+      store.trigger.graphPicked({ id, groups: groupsOfSteps(data, pickedStepIds(data, id)) }),
     reveal: attemptId => {
-      openGroupOf(attemptId);
+      store.trigger.attemptRevealed({ group: groupOf(data, attemptId) });
       onSelect(attemptId);
-      setReveals(count => count + 1);
     },
-    reveals,
+    reveals: state.reveals,
   };
 }

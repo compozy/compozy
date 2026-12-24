@@ -3,6 +3,7 @@ import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { handlers as profileHandlers } from "@/systems/profiles/mocks";
 
 import { SessionCaseSection } from "../components/session-case-section";
@@ -67,6 +68,23 @@ describe("session inspector case row (WT-009)", () => {
 
     const link = await screen.findByRole("link", { name: "3 cases" });
     expect(link).toHaveAttribute("href", "/cases?session=session-1");
+  });
+
+  it("Should read no local case for a session of another computer", async () => {
+    serve(casesPageFixture());
+    await renderCases("/", {
+      ui: (
+        <>
+          <ComputerScopeContext value="cmp_other">
+            <SessionCaseSection sessionId="session-remote" />
+          </ComputerScopeContext>
+          {section()}
+        </>
+      ),
+    });
+
+    expect(await screen.findAllByTestId("session-inspector-case")).toHaveLength(1);
+    expect(reads.map(read => read.get("session_id"))).toEqual(["session-1"]);
   });
 
   it("Should show nothing when the session worked on no case", async () => {

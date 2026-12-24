@@ -115,6 +115,16 @@ export function casesNewerOptions(query: CasesRead, after: string) {
   });
 }
 
+/** The total of a query now. A case that stopped matching shows only here. It is read again with `newer`. */
+export function casesNowOptions(query: CasesRead) {
+  const now = { ...query, limit: 1 };
+  return queryOptions({
+    queryKey: [...caseKeys.newer(), "total", now] as const,
+    queryFn: ({ signal }) => fetchCases(now, signal),
+    retry: false,
+  });
+}
+
 /** An attempt that no loaded page holds, read through the detail that brings it along. */
 export function caseSelectedOptions(id: string, scope: CaseScope, attemptId: string) {
   return queryOptions({
