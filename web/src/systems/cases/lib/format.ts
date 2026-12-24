@@ -21,8 +21,19 @@ export const clock = (iso: string, locale: Locale) =>
     new Date(iso)
   );
 
-export const day = (iso: string, locale: Locale) =>
-  new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(new Date(iso));
+/**
+ * Day and month, with the year when it is not the current one. Two different calendar days never get
+ * the same text, so callers may compare it.
+ */
+export function day(iso: string, locale: Locale, now = Date.now()): string {
+  const date = new Date(iso);
+  const sameYear = date.getFullYear() === new Date(now).getFullYear();
+  return new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "short",
+    year: sameYear ? undefined : "numeric",
+  }).format(date);
+}
 
 const unit = (value: number, name: "day" | "hour" | "minute", locale: Locale) =>
   new Intl.NumberFormat(locale, { style: "unit", unit: name, unitDisplay: "narrow" }).format(value);
@@ -45,7 +56,6 @@ export const list = (items: readonly string[], locale: Locale) =>
 
 /** Clock time today, the date on another day. */
 export function whenText(iso: string, now: number, locale: Locale): string {
-  return day(iso, locale) === day(new Date(now).toISOString(), locale)
-    ? clock(iso, locale)
-    : day(iso, locale);
+  const date = day(iso, locale, now);
+  return date === day(new Date(now).toISOString(), locale, now) ? clock(iso, locale) : date;
 }
