@@ -2159,7 +2159,29 @@ func TestLocalServerNavigation(t *testing.T) {
 		) {
 			t.Fatalf("changed certificate = %v", err)
 		}
+		changed, err := m.Get(ctx, op, tab.TabID)
+		requireOK(t, err)
+		if changed.LoadError == nil || changed.LoadError.Certificate == nil ||
+			changed.LoadError.Certificate.ChallengeID == "" ||
+			changed.LoadError.Certificate.ChallengeID == tab.LoadError.Certificate.ChallengeID ||
+			changed.LoadError.Certificate.Fingerprint != point.readCertificate(ctx).Fingerprint {
+			t.Fatalf("The card did not show the replacement certificate: %+v", changed.LoadError)
+		}
 		active.Store(&first)
+		_, err = m.Execute(ctx, op, "certificate-trust", tab.TabID, body)
+		requireCode(t, err, ErrorCodeControlLost)
+		_, err = m.Navigate(ctx, op, tab.TabID, NavigateRequest{URL: site.URL + "/"})
+		requireOK(t, err)
+		restored, err := m.Get(ctx, op, tab.TabID)
+		requireOK(t, err)
+		if restored.LoadError == nil || restored.LoadError.Certificate == nil ||
+			restored.LoadError.Certificate.Fingerprint != original.Fingerprint ||
+			restored.LoadError.Certificate.ChallengeID == "" ||
+			restored.LoadError.Certificate.ChallengeID == tab.LoadError.Certificate.ChallengeID {
+			t.Fatalf("The original certificate did not get a fresh challenge: %+v", restored.LoadError)
+		}
+		body, err = json.Marshal(TrustCertificateRequest{ChallengeID: restored.LoadError.Certificate.ChallengeID})
+		requireOK(t, err)
 		_, err = m.Execute(ctx, op, "certificate-trust", tab.TabID, body)
 		requireOK(t, err)
 		ready, err := m.Wait(ctx, op, tab.TabID, WaitRequest{Text: "Local certificate accepted", TimeoutMS: 5000})

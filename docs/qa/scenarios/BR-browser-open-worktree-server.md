@@ -51,6 +51,7 @@ Browser Quality · S12 · US-015, US-022 · E2E-013
     - Replace the certificate and reload. Verify that Browser asks again.
     - Keep the card open and replace the certificate again. Select **Trust and open**.
       Verify that nothing is trusted and that the card asks for a new review.
+    - On the streamed page, verify the replacement fingerprint. Restore the first certificate and resubmit the old ID. Expect a conflict.
     - Change the port and submit the previous challenge with the CLI. Expect a conflict and no page load.
     - Clear the browser profile. Verify that Browser asks again.
     - Trust the certificate in an Incognito tab. Close the tab and open the address in a new one. Verify that Browser asks again.

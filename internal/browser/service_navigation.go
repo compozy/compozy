@@ -325,8 +325,7 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 		t.mu.Unlock()
 		return 0, err
 	}
-	if challenge, ok := ctx.Value(certificateRetry{}).(*certificateChallenge); ok &&
-		!challenge.currentLocked(t, challenge.details.ChallengeID) {
+	if !t.certificateRetryValidLocked(ctx) {
 		t.mu.Unlock()
 		return 0, errReplacedNavigation
 	}
