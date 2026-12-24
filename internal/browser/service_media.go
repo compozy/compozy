@@ -366,16 +366,12 @@ func (t *liveTab) submitDialog(
 		t.mu.Unlock()
 		return err
 	}
-	intent := t.pageCloseForLocked(dialog)
+	intent := t.beginCloseAnswerLocked(dialog, answer.Accept)
 	t.media.answering = dialog
 	t.mu.Unlock()
 	defer func() {
 		if err != nil {
-			t.mu.Lock()
-			if t.media.answering == dialog {
-				t.media.answering = nil
-			}
-			t.mu.Unlock()
+			t.failDialogAnswer(dialog, intent)
 		}
 	}()
 	if auth == "" {

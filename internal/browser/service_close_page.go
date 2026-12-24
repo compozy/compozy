@@ -19,6 +19,7 @@ type pageClose struct {
 	guest          closeGuest
 	prompt, closed chan struct{}
 	dialog         *Dialog
+	accepted       bool
 }
 
 func (target *closeTarget) interactiveGuest(a Actor) closeGuest {
@@ -93,17 +94,33 @@ func (m *Manager) requestCloseLocked(
 	return t.commitPageClose(ctx, intent)
 }
 
-func (t *liveTab) pageCloseForLocked(dialog *Dialog) *pageClose {
+func (t *liveTab) beginCloseAnswerLocked(dialog *Dialog, accept bool) *pageClose {
 	if intent := t.media.closeRequest; intent != nil && intent.dialog == dialog {
+		intent.accepted = accept
 		return intent
 	}
 	return nil
 }
 
-// The app can report javascriptDialogClosed before the answer reply.
+func (t *liveTab) failDialogAnswer(dialog *Dialog, intent *pageClose) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.media.answering == dialog {
+		t.media.answering = nil
+	}
+	if intent != nil && t.media.closeRequest == intent {
+		intent.accepted = false
+		if t.info.PendingDialog != dialog {
+			t.cancelPageCloseLocked(intent)
+		}
+	}
+}
+
+// The reply can clear answering before the event worker sees javascriptDialogClosed.
+// Only the answer path can finish an accepted close.
 func (t *liveTab) closeDialogLocked(dialog *Dialog) {
 	intent := t.media.closeRequest
-	if intent == nil {
+	if intent == nil || intent.accepted {
 		return
 	}
 	if intent.dialog == nil {
@@ -114,8 +131,7 @@ func (t *liveTab) closeDialogLocked(dialog *Dialog) {
 		return
 	}
 	if t.media.answering != intent.dialog {
-		intent.guest.CancelPageClose()
-		t.media.closeRequest = nil
+		t.cancelPageCloseLocked(intent)
 	}
 }
 
@@ -123,9 +139,13 @@ func (t *liveTab) cancelPageClose(intent *pageClose) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.media.closeRequest == intent {
-		intent.guest.CancelPageClose()
-		t.media.closeRequest = nil
+		t.cancelPageCloseLocked(intent)
 	}
+}
+
+func (t *liveTab) cancelPageCloseLocked(intent *pageClose) {
+	intent.guest.CancelPageClose()
+	t.media.closeRequest = nil
 }
 
 func (t *liveTab) finishPageClose(ctx context.Context, intent *pageClose, accept bool, result *dialogResult) error {
