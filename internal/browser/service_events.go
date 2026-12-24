@@ -123,25 +123,18 @@ func (t *liveTab) enablePage(ctx context.Context, sid string) error {
 	}
 	if sid == "" {
 		if t.snapshot().Runtime == RuntimeHeadless {
-			if err := t.driver.Call(
-				ctx,
-				sid,
-				0,
-				"Page.setLifecycleEventsEnabled",
-				map[string]bool{"enabled": true},
-				nil,
-			); err != nil {
-				return err
-			}
-			if err := t.driver.Call(
-				ctx,
-				sid,
-				0,
-				"Security.setOverrideCertificateErrors",
-				map[string]bool{"override": true},
-				nil,
-			); err != nil {
-				return err
+			// Chromium refuses the certificate override until its Security domain is enabled.
+			for _, setup := range []struct {
+				method string
+				params any
+			}{
+				{"Page.setLifecycleEventsEnabled", map[string]bool{"enabled": true}},
+				{"Security.enable", nil},
+				{"Security.setOverrideCertificateErrors", map[string]bool{"override": true}},
+			} {
+				if err := t.driver.Call(ctx, sid, 0, setup.method, setup.params, nil); err != nil {
+					return err
+				}
 			}
 		}
 		if err := t.installPageEvents(ctx); err != nil {
@@ -393,20 +386,7 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 	case cdpNetworkRequestWillBeSent:
 		t.startRequestLocked(sid, key, p)
 	case cdpNetworkResponseReceived:
-		entry := t.requests[key]
-		entry.Kind = logNetwork
-		entry.Status = p.Response.Status
-		entry.URL = p.Response.URL
-		if p.Type == resourceDocument && p.FrameID != "" {
-			entry.documentFrame = p.FrameID
-		}
-		t.requests[key] = entry
-		if sid == "" && p.Type == resourceDocument && key == t.nav.documentRequest {
-			if entry.Status == 204 {
-				t.settleLocked(p.LoaderID, true)
-			}
-			t.status = entry.Status
-		}
+		t.receiveResponseLocked(sid, key, p)
 	case cdpNetworkLoadingFailed, "Network.loadingFinished":
 		t.networkAt = time.Now()
 		entry, ok := t.requests[key]
@@ -421,6 +401,23 @@ func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
 		return t.logs.Append(entry.LogEntry)
 	}
 	return nil
+}
+
+func (t *liveTab) receiveResponseLocked(sid, key string, p pageEvent) {
+	entry := t.requests[key]
+	entry.Kind = logNetwork
+	entry.Status = p.Response.Status
+	entry.URL = p.Response.URL
+	if p.Type == resourceDocument && p.FrameID != "" {
+		entry.documentFrame = p.FrameID
+	}
+	t.requests[key] = entry
+	if sid == "" && p.Type == resourceDocument && key == t.nav.documentRequest {
+		if entry.Status == 204 {
+			t.settleLocked(p.LoaderID, true)
+		}
+		t.status = entry.Status
+	}
 }
 
 // Page errors can include URLs and script output. Log only known codes,

@@ -26,6 +26,8 @@ Integrated Browser · S10 · US-017 · IT-017
 6. Inspect the four observation events for correct ownership and absence of Vault values.
    - After a denied link and a denied address, confirm that the tab shows "A rule blocked this page" without **Retry**.
    - Reload the CompozyOS window. Confirm that the same card returns.
+   - Open two permitted pages in sequence. Select a denied link on the second page.
+   - Select **Back** once. Confirm that the second page returns and the error disappears.
 7. After each denial, navigate the original tab to a permitted page. Check for HTTP 200.
 8. Confirm each observer receives the correct workspace, tab and timestamp. Exclude query values and console text.
 

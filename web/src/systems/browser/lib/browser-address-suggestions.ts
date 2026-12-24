@@ -36,7 +36,8 @@ export type AddressSuggestion = SuggestionText &
     | { kind: "server" | "visit"; url: string; owner?: string }
     /** A visited host that starts with the typed text. `completion` is the rest of its name. */
     | { kind: "host"; url: string; owner?: string; completion: string }
-    | { kind: "open" | "search" }
+    | { kind: "open" }
+    | { kind: "search" }
   );
 
 type HostSuggestion = Extract<AddressSuggestion, { kind: "host" }>;

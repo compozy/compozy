@@ -51,7 +51,6 @@ func (t *liveTab) reserveNavigation(ctx context.Context, a Actor, stream bool) (
 			cancel(nil)
 			return ctx, staleRef()
 		}
-
 	} else {
 		t.endServerWaitLocked("replaced")
 	}
@@ -175,6 +174,14 @@ func (t *liveTab) waitCommit(ctx context.Context, loader string) error {
 
 // Page.navigate omits the loader for a same-document navigation.
 func (t *liveTab) navigateURL(ctx context.Context, epoch uint64, url string) error {
+	// Open and runtime switches still need the headless renderer probe.
+	if page, ok := t.driver.(*headlessPage); ok && attemptFor(ctx) == nil {
+		err := page.Navigate(ctx, "", epoch, url)
+		if _, aborted := errors.AsType[*headless.NavigationAborted](err); aborted {
+			return nil
+		}
+		return err
+	}
 	var reply struct {
 		LoaderID, ErrorText string
 		IsDownload          bool
