@@ -112,6 +112,170 @@ func testFenceRecovery(t *testing.T) {
 			requireEmptyFence(t, c)
 		})
 	})
+	const openDialog = `{"method":"Page.javascriptDialogOpening","sessionId":"page"}`
+	const closeDialog = `{"method":"Page.javascriptDialogClosed","sessionId":"page"}`
+	t.Run("Should retire the interrupted press only for a dialog in the same session", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			ctx := t.Context()
+			press := async(func() error {
+				return c.Call(ctx, sid, 1, mouse, release{Type: "mousePressed", Button: "left"}, nil)
+			})
+			down := p.next(t, mouse)
+			fence := async(func() error { return c.FenceTakeover(ctx, 2) })
+			p.ack(t, p.next(t, mouse))
+			stop := p.next(t, terminate)
+			wait := requirePendingFence(t, <-fence)
+			if err := <-press; !errors.Is(err, ErrControlLost) {
+				t.Fatal(err)
+			}
+			p.send(t, `{"method":"Page.javascriptDialogOpening","sessionId":"other"}`)
+			p.ack(t, stop)
+			requireStillDraining(t, wait)
+			p.send(t, openDialog)
+			if !wait.Wait() {
+				t.Fatal("The press still blocked its own dialog.")
+			}
+			requireEmptyFence(t, c)
+			answer := async(func() error { return c.Call(ctx, sid, 2, answerDialog, nil, nil) })
+			cmd := p.next(t, answerDialog)
+			p.send(t, closeDialog)
+			p.ack(t, down)
+			p.ack(t, cmd)
+			if err := <-answer; err != nil {
+				t.Fatal(err)
+			}
+			requireEmptyFence(t, c)
+		})
+	})
+	t.Run("Should require termination before the operator can answer an interrupted script", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			ctx := t.Context()
+			script := async(func() error { return c.Call(ctx, sid, 1, scriptMethod, nil, nil) })
+			eval := p.next(t, scriptMethod)
+			fence := async(func() error { return c.FenceTakeover(ctx, 2) })
+			stop := p.next(t, terminate)
+			wait := requirePendingFence(t, <-fence)
+			if err := <-script; !errors.Is(err, ErrControlLost) {
+				t.Fatal(err)
+			}
+			p.send(t, openDialog)
+			requireStillDraining(t, wait)
+			if err := c.Call(ctx, sid, 2, answerDialog, nil, nil); !errors.Is(err, ErrControlLost) {
+				t.Fatalf("Dialog answer before termination = %v", err)
+			}
+			p.ack(t, stop)
+			if !wait.Wait() {
+				t.Fatal("The operator cannot answer the dialog after termination.")
+			}
+			answer := async(func() error { return c.Call(ctx, sid, 2, answerDialog, nil, nil) })
+			cmd := p.next(t, answerDialog)
+			p.send(t, closeDialog)
+			p.ack(t, cmd)
+			if err := <-answer; err != nil {
+				t.Fatal(err)
+			}
+			if err := c.Call(ctx, sid, 1, scriptMethod, nil, nil); !errors.Is(err, ErrControlLost) {
+				t.Fatalf("Old script after the answer = %v", err)
+			}
+			next := async(func() error { return c.FenceTakeover(ctx, 3) })
+			synctest.Wait()
+			select {
+			case err := <-next:
+				t.Fatalf("The next transfer ignored the resumed slot with %v", err)
+			default:
+			}
+			p.ack(t, eval)
+			if err := <-next; err != nil {
+				t.Fatal(err)
+			}
+			requireEmptyFence(t, c)
+		})
+	})
+	t.Run("Should wait for a script that was paused before the transfer and resumed during recovery", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			ctx := t.Context()
+			script := async(func() error { return c.Call(ctx, sid, 1, scriptMethod, nil, nil) })
+			eval := p.next(t, scriptMethod)
+			p.send(t, openDialog)
+			synctest.Wait()
+			child := async(func() error { return c.Call(ctx, "child", 1, scriptMethod, nil, nil) })
+			other := p.next(t, scriptMethod)
+			fence := async(func() error { return c.FenceTakeover(ctx, 2) })
+			stop := p.next(t, terminate)
+			wait := requirePendingFence(t, <-fence)
+			if err := <-child; !errors.Is(err, ErrControlLost) || stop.SessionID != "child" {
+				t.Fatalf("Interrupted session = %s, error = %v", stop.SessionID, err)
+			}
+			p.ack(t, other)
+			p.send(t, closeDialog)
+			p.ack(t, stop)
+			requireStillDraining(t, wait)
+			p.ack(t, eval)
+			if err := <-script; !errors.Is(err, ErrControlLost) {
+				t.Fatal(err)
+			}
+			if !wait.Wait() {
+				t.Fatal("The resumed script invalidated the page.")
+			}
+			requireEmptyFence(t, c)
+		})
+	})
+	t.Run("Should recover after caller cancellation and advance the generation when the target ends", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			c, p := newPeer(t, MaxFrameSize)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			press := async(func() error {
+				return c.Call(t.Context(), sid, 1, mouse, release{Type: "mousePressed", Button: "left"}, nil)
+			})
+			down := p.next(t, mouse)
+			fence := async(func() error { return c.FenceTakeover(ctx, 2) })
+			synctest.Wait()
+			cancel()
+			up := p.next(t, mouse)
+			synctest.Wait()
+			select {
+			case err := <-fence:
+				t.Fatalf("Cancellation skipped the release interval with %v", err)
+			default:
+			}
+			p.ack(t, up)
+			stop := p.next(t, terminate)
+			err := <-fence
+			wait, ok := errors.AsType[*pendingFence](err)
+			if !ok || !errors.Is(err, context.Canceled) || !errors.Is(err, ErrControlLost) {
+				t.Fatalf("Canceled transfer = %v", err)
+			}
+			if err := <-press; !errors.Is(err, ErrControlLost) {
+				t.Fatal(err)
+			}
+			p.ack(t, stop)
+			requireStillDraining(t, wait)
+			p.ack(t, down)
+			if !wait.Wait() || c.DriverGeneration() != 2 {
+				t.Fatalf("Generation after recovery = %d", c.DriverGeneration())
+			}
+			requireEmptyFence(t, c)
+			if err := c.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if got := c.DriverGeneration(); got != 3 {
+				t.Fatalf("Generation after disconnect = %d", got)
+			}
+			c.EndTarget()
+			c.EndTarget()
+			if got := c.DriverGeneration(); got != 3 {
+				t.Fatalf("Generation after target removal = %d", got)
+			}
+		})
+	})
 	type commands struct{ down, up, stop message }
 	for _, tc := range []struct {
 		name string
@@ -160,6 +324,16 @@ func testFenceRecovery(t *testing.T) {
 				requireEmptyFence(t, c)
 			})
 		})
+	}
+}
+
+func requireStillDraining(t *testing.T, f *pendingFence) {
+	t.Helper()
+	synctest.Wait()
+	select {
+	case <-f.done:
+		t.Fatalf("The transfer ended before all commands stopped, success = %t", f.ok)
+	default:
 	}
 }
 

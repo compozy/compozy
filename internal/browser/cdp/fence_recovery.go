@@ -32,32 +32,61 @@ func (f *pendingFence) Cancel() { f.cancel() }
 func (s *Session) EndTarget() {
 	s.client.mu.Lock()
 	defer s.client.mu.Unlock()
+	if s.invalid {
+		return
+	}
+	s.generation++
 	if s.fence != nil {
 		s.fence.cancel()
 	}
 	s.invalid = true
+	for _, r := range s.client.pending {
+		if r.scope == s && r.lateFence {
+			s.client.retireMutationLocked(r)
+		}
+	}
 	clear(s.held)
 	delete(s.client.holders, s)
 }
 
-func (f *pendingFence) finish(err error) error {
-	f.complete(err)
+func (f *pendingFence) finish(ctx context.Context, err error) error {
+	if !f.complete(err, ctx.Done()) {
+		return f.recoverDrain(ctx.Err(), nil)
+	}
 	if !f.ok {
 		return errors.Join(ErrControlLost, err)
 	}
 	return nil
 }
 
-func (f *pendingFence) complete(err error) {
+// A dialog can close after the previous drain channel closed. Check the
+// current count and publish the result under the same lock as dialog events.
+// Return false if the caller leaves while a resumed command still runs.
+func (f *pendingFence) complete(err error, expired <-chan struct{}) bool {
 	s := f.session
 	c := s.client
-	c.mu.Lock()
+	for {
+		c.mu.Lock()
+		valid := err == nil && f.ctx.Err() == nil && c.err == nil && !s.invalid
+		if !valid || s.active == 0 {
+			f.ok = valid
+			break
+		}
+		drain := s.drain
+		c.mu.Unlock()
+		select {
+		case <-drain:
+		case <-f.ctx.Done():
+		case <-c.done:
+		case <-expired:
+			return false
+		}
+	}
 	defer c.mu.Unlock()
-	f.ok = err == nil && f.ctx.Err() == nil && c.err == nil && !s.invalid && s.active == 0
 	f.cancel()
 	s.fence = nil
 	if !f.ok {
-		if !f.timedOut {
+		if !f.timedOut && !s.invalid {
 			s.generation++
 		}
 		s.invalid = true
@@ -75,6 +104,7 @@ func (f *pendingFence) complete(err error) {
 		}
 	}
 	close(f.done)
+	return true
 }
 
 func (f *pendingFence) start(run func()) bool {
@@ -100,7 +130,7 @@ func (s *Session) releasePlan(failure error) (map[inputKey]release, []*request) 
 		}
 	}
 	var stalled []*request
-	if errors.Is(failure, context.DeadlineExceeded) && len(held) != 0 {
+	if failure != nil && len(held) != 0 {
 		for _, r := range c.pending {
 			if r.scope == s && r.mutation && !r.dialogPaused {
 				stalled = append(stalled, r)
@@ -112,8 +142,12 @@ func (s *Session) releasePlan(failure error) (map[inputKey]release, []*request) 
 
 func (f *pendingFence) finishDrain(ctx context.Context, failure error) error {
 	s := f.session
-	if failure != nil && !errors.Is(failure, context.DeadlineExceeded) {
-		return f.finish(failure)
+	select {
+	case <-f.ctx.Done():
+		return f.finish(ctx, f.ctx.Err())
+	case <-s.client.done:
+		return f.finish(ctx, s.client.err)
+	default:
 	}
 	held, stalled := s.releasePlan(failure)
 	var released chan error
@@ -121,7 +155,7 @@ func (f *pendingFence) finishDrain(ctx context.Context, failure error) error {
 		// The caller's timeout must not cancel a release or cause a second send.
 		released = make(chan error, 1)
 		if !f.start(func() { released <- s.releaseHeld(f.ctx, held) }) {
-			return f.finish(ErrControlLost)
+			return f.finish(ctx, ErrControlLost)
 		}
 		if len(stalled) != 0 {
 			var stop context.CancelFunc
@@ -131,7 +165,7 @@ func (f *pendingFence) finishDrain(ctx context.Context, failure error) error {
 		select {
 		case err := <-released:
 			if err != nil || failure == nil || s.stoppedForDialog(stalled) {
-				return f.finish(err)
+				return f.finish(ctx, err)
 			}
 			released = nil
 		case <-ctx.Done():
@@ -139,46 +173,52 @@ func (f *pendingFence) finishDrain(ctx context.Context, failure error) error {
 				failure = ctx.Err()
 			}
 		case <-f.ctx.Done():
-			return f.finish(f.ctx.Err())
+			return f.finish(ctx, f.ctx.Err())
 		}
 	}
 	if failure == nil {
-		return f.finish(nil)
+		return f.finish(ctx, nil)
 	}
-	sessions, replies := s.interrupt()
-	if !f.start(func() { f.complete(f.await(sessions, replies, released)) }) {
-		return f.finish(failure)
+	return f.recoverDrain(failure, released)
+}
+
+func (f *pendingFence) recoverDrain(failure error, released <-chan error) error {
+	sessions := f.session.interrupt()
+	if !f.start(func() { f.complete(f.await(sessions, released), nil) }) {
+		f.complete(failure, nil)
+		return errors.Join(ErrControlLost, failure)
 	}
 	return errors.Join(f, failure)
 }
 
-// Preserve only the reply slots. The old callers must stop before the next owner starts.
-func (s *Session) interrupt() (map[string]struct{}, []<-chan response) {
+// Keep interrupted operations in the session drain without retaining caller
+// data. Dialog events can retire an input or suspend and resume a script.
+func (s *Session) interrupt() map[string]struct{} {
 	c := s.client
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if s.invalid || c.err != nil || s.fence.ctx.Err() != nil {
+		return nil
+	}
 	s.generation++
 	s.fence.timedOut = true
 	sessions := make(map[string]struct{})
-	var replies []<-chan response
 	for id, r := range c.pending {
 		if r.scope != s || !r.mutation || r.dialogPaused {
 			continue
 		}
 		sessions[r.session] = struct{}{}
 		r.reply <- response{err: ErrControlLost}
-		s.finishMutation()
-		slot := &request{
-			scope: s, session: r.session, reply: make(chan response, 1),
-			lateFence: true, inputRelease: r.inputRelease,
+		c.pending[id] = &request{
+			id: id, epoch: r.epoch, scope: s, session: r.session, method: r.method,
+			ctx: s.fence.ctx, reply: make(chan response, 1), mutation: true,
+			lateFence: true, inputRelease: r.inputRelease, fenceRelease: r.fenceRelease,
 		}
-		c.pending[id] = slot
-		replies = append(replies, slot.reply)
 	}
-	return sessions, replies
+	return sessions
 }
 
-func (f *pendingFence) await(sessions map[string]struct{}, replies []<-chan response, released <-chan error) error {
+func (f *pendingFence) await(sessions map[string]struct{}, released <-chan error) error {
 	s := f.session
 	for sid := range sessions {
 		if err := s.call(f.ctx, sid, 0, "Runtime.terminateExecution", nil, nil, false); err != nil {
@@ -191,15 +231,6 @@ func (f *pendingFence) await(sessions map[string]struct{}, replies []<-chan resp
 			if err != nil {
 				return err
 			}
-		case <-f.ctx.Done():
-			return f.ctx.Err()
-		case <-s.client.done:
-			return ErrDisconnected
-		}
-	}
-	for _, reply := range replies {
-		select {
-		case <-reply:
 		case <-f.ctx.Done():
 			return f.ctx.Err()
 		case <-s.client.done:

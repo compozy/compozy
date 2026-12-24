@@ -118,6 +118,9 @@ func (c *Client) shutdown(err error) {
 		}
 		clear(c.subscribers)
 		for _, r := range c.pending {
+			if r.mutation && !r.dialogPaused {
+				r.scope.finishMutation()
+			}
 			if r.stopLate != nil {
 				r.stopLate()
 			}
@@ -294,7 +297,7 @@ func (c *Client) retirePageLocked(sid string) {
 			r.reply <- response{err: ErrInputInterrupted}
 		case r.stopLate != nil:
 			r.stopLate()
-		case r.waitingForSignIn:
+		case r.waitingForSignIn || r.lateFence:
 			c.retireMutationLocked(r)
 			continue
 		case r.dialogPaused:
