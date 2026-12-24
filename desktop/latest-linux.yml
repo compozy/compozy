@@ -1,6 +1,6 @@
-version: 0.8.16
-releaseDate: 2026-12-23T06:11:36.674Z
+version: 0.8.17
+releaseDate: 2026-12-24T19:35:22.963Z
 files:
-  - url: https://github.com/compozy/compozy/releases/download/v0.8.16/CompozyOS-0.8.16-linux-x64.AppImage
-    sha512: xuMfmafbvDS4pTK1ccWDWgJGzWvB+Z2bVPPYCmkg1Vq6dy/Sy+TLjoJuImqo3nziFUfYhT+UPluoC52oCL7ksA==
-    size: 181421055
+  - url: https://github.com/compozy/compozy/releases/download/v0.8.17/CompozyOS-0.8.17-linux-x64.AppImage
+    sha512: +VFgeXY9gaLSbY+PiRECabjisN27MnjPHZLaIbSKe+KYdNyH6ajEgP7puuf4Uf55qyhrk/BTKF074eAWL9uyUA==
+    size: 183959429
