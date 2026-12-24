@@ -109,7 +109,7 @@ export function useCaseList(
       }
     },
     retry: () => void query.refetch(),
-    newCount: newer.data?.total || gone,
+    newCount: (newer.data?.total ?? 0) + gone,
     showNew: () => void query.refetch(),
     text,
     setText: value => {

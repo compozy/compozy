@@ -367,6 +367,21 @@ describe("new items in the list (WT-006)", () => {
 });
 
 describe("a case that leaves the filter", () => {
+  it("Should count the cases that left with the ones that changed", async () => {
+    let finished = false;
+    answer = query => {
+      if (query.get("since")) return casesPageFixture({ total: 1 });
+      return casesPageFixture({ total: finished ? 3 : 5 });
+    };
+    await renderCases("/cases?state=in_progress");
+    await screen.findByText("Nightly build fails on the test job");
+
+    finished = true;
+    act(() => stream.frame("case-2"));
+
+    expect(await screen.findByRole("button", { name: "Show 3 updated cases" })).toBeInTheDocument();
+  });
+
   it("Should offer a refresh when a case on screen stops matching", async () => {
     const open = caseSummaryFixture({ title: "First case" });
     const done = caseSummaryFixture({ id: "case-2", title: "Finished case" });
