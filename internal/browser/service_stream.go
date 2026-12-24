@@ -19,6 +19,7 @@ type Stream struct {
 	ceiling, limits captureLimits
 	lastCapture     time.Time
 	recovery        time.Time
+	recoveryGen     uint64
 	lastCast        string
 	needsStill      bool
 	tab             *liveTab

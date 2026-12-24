@@ -321,6 +321,7 @@ func (t *liveTab) stopNavigation(ctx context.Context, a Actor, r NavigateRequest
 		t.notifyNavigation()
 	}
 	if !view.Loading {
+		t.finishUnpainted()
 		return result, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)

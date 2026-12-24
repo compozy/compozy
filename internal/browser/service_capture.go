@@ -31,7 +31,7 @@ func (t *liveTab) captureScreenshot(
 	// Navigation takes metricsMu before changing the document. The stream
 	// checks the document again after it acquires the same lock.
 	info := t.snapshot()
-	if streamNavigation != nil && (info.Loading || info.NavigationID != *streamNavigation) {
+	if streamNavigation != nil && !t.canCaptureStill(*streamNavigation) {
 		state.metricsMu.Unlock()
 		return "", info, nil
 	}
