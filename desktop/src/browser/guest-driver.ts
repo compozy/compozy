@@ -13,7 +13,7 @@ import { sendLeased, sendRelease } from "./leased-input";
 import type { ModifierKey } from "./modifier-keys";
 import { PageDialogs, rootNavigations } from "./page-dialogs";
 import { PageReload } from "./page-reload";
-import { type PagePosition, type PageRestore, restorePage } from "./page-restore";
+import { type PagePosition, PageRestore } from "./page-restore";
 import type { WebContents } from "electron";
 
 export interface Command {
@@ -81,8 +81,7 @@ export class GuestDriver {
   #navigating: string | undefined = "";
   #humanActive = false;
   readonly #display: GuestDisplay;
-  /** Set until a page with a saved position has a document. */
-  #restoring: PageRestore | undefined;
+  readonly #restore: PageRestore;
   /** The operator closes the page, and the page did not ask to stay. */
   #leaving = false;
 
@@ -96,6 +95,7 @@ export class GuestDriver {
     this.#guest = guest;
     this.#emit = emit;
     this.#reload = new PageReload(guest);
+    this.#restore = new PageRestore(guest);
     if (reportsInput) this.#activity = new GuestActivity(emit);
     this.#fence = new GuestFence((method, params) =>
       this.#input.command(params, () => {
@@ -121,6 +121,7 @@ export class GuestDriver {
     guest.debugger.attach("1.3");
     guest.debugger.on("message", (_event, method, params, session) => {
       if (this.#closed) return;
+      if (!session && this.#restore.hides(method)) return;
       if (!session) this.#reload.observe(method, params);
       if (!session && method === "Page.frameResized") {
         this.#display.report();
@@ -195,12 +196,7 @@ export class GuestDriver {
 
   /** The daemon reads the page next, so its commands wait for the document. */
   restore(position: PagePosition): void {
-    if (this.#closed) return;
-    const restoring = restorePage(this.#guest, position);
-    this.#restoring = restoring;
-    void restoring.ready.finally(() => {
-      this.#restoring = undefined;
-    });
+    if (!this.#closed) this.#restore.start(position);
   }
 
   /**
@@ -216,7 +212,6 @@ export class GuestDriver {
     if (!this.#dialogs || this.#tools.open || !debug.isAttached()) return this.close();
     const leave = () => {
       this.#leaving = true;
-      this.#restoring?.replace();
       void debug.sendCommand("Page.navigate", { url: blankPage }).catch(() => undefined);
     };
     this.#dialogs.started("Page.navigate", leave);
@@ -338,7 +333,7 @@ export class GuestDriver {
     const request_id = command.request_id;
     try {
       const waits = command.cdp_session_id || !duringRestore.has(command.method ?? "");
-      if (this.#restoring && waits) await this.#restoring.ready;
+      if (this.#restore.ready && waits) await this.#restore.ready;
       this.#guard(command);
       if (command.expected_epoch) {
         // The daemon can send a command before it knows about the dialog.
@@ -386,7 +381,6 @@ export class GuestDriver {
     }
     // The app can end a press before the daemon does, for example when a page dialog closes.
     if (params && this.#fence.ended(method, params)) return {};
-    if (!session && rootNavigations.has(method)) this.#restoring?.replace();
     const send = (): Promise<unknown> => {
       if (session || method !== "Page.reload") return this.#send(method, params, session);
       this.#reload.start(params);

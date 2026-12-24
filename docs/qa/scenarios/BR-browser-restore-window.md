@@ -92,8 +92,10 @@ Browser UX · S5 · US-005 · US-026 · E2E-011
    Verify that the pages appear in order 2, 1, 2, 3. Check for extra blank pages and repeated form submissions.
 5. Select **Back** once. Restart the daemon. Verify that both directions still work.
 6. Visit another address. Confirm that **Forward** is unavailable.
-7. Repeat with an Incognito tab. Verify that it closes at the idle limit and stays closed after restart.
-8. Repeat steps 1 to 6 in the desktop app with a page on **This computer**. Restart the app and the daemon in step 5.
+7. Let the tab sleep. Change the content of the page on the server. Open the tab again.
+   Verify that the page shows the new content.
+8. Repeat with an Incognito tab. Verify that it closes at the idle limit and stays closed after restart.
+9. Repeat steps 1 to 7 in the desktop app with a page on **This computer**. Restart the app and the daemon in step 5.
 
 ## Restore a native session
 
