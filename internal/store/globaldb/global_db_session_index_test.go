@@ -2375,8 +2375,10 @@ func TestSessionStorageConversionCatalog(t *testing.T) {
 		}
 		save("sess-a", 2, store.SessionStorageConverted)
 		var rows int
-		if err := db.db.QueryRowContext(ctx,
-			`SELECT count(*) FROM session_storage_conversions WHERE session_id = 'sess-a'`).Scan(&rows); err != nil || rows != 0 {
+		if err := db.db.QueryRowContext(
+			ctx,
+			`SELECT count(*) FROM session_storage_conversions WHERE session_id = 'sess-a'`,
+		).Scan(&rows); err != nil || rows != 0 {
 			t.Fatalf("results of a deleted session = %d, %v; want 0", rows, err)
 		}
 	})

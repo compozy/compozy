@@ -12461,7 +12461,11 @@ func TestSessionStorageWorker(t *testing.T) {
 		}
 		open := func(id string) *sessiondb.SessionDB {
 			t.Helper()
-			db, err := sessiondb.OpenSessionDB(ctx, fixture.owners[id], store.SessionDBFile(filepath.Join(fixture.dir, id)))
+			db, err := sessiondb.OpenSessionDB(
+				ctx,
+				fixture.owners[id],
+				store.SessionDBFile(filepath.Join(fixture.dir, id)),
+			)
 			if err != nil {
 				t.Fatalf("OpenSessionDB(%q) error = %v", id, err)
 			}

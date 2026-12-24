@@ -339,9 +339,14 @@ func benchmarkInlineDatabase(b *testing.B) (store.SessionDBOwner, []byte) {
 	for index := range 400 {
 		start := index * 499 % (len(source) - size)
 		if err := db.Record(b.Context(), store.SessionEvent{
-			TurnID: "turn", Type: "tool_result", AgentName: "coder",
-			Content: fmt.Sprintf(`{"type":"tool_result","turn_id":"turn","tool_call_id":"call-%d","tool_result":{"content":%q}}`,
-				index, strings.ToValidUTF8(string(source[start:start+size]), "")),
+			TurnID:    "turn",
+			Type:      "tool_result",
+			AgentName: "coder",
+			Content: fmt.Sprintf(
+				`{"type":"tool_result","turn_id":"turn","tool_call_id":"call-%d","tool_result":{"content":%q}}`,
+				index,
+				strings.ToValidUTF8(string(source[start:start+size]), ""),
+			),
 		}); err != nil {
 			b.Fatalf("Record(%d) error = %v", index, err)
 		}
