@@ -106,7 +106,8 @@ func TestRelay(t *testing.T) {
 				t.Fatal("The relay answered before the deadline.")
 			}
 			reply := <-s.frames
-			if reply.Type != "cookie_checkpoint_res" || reply.RequestID != req.RequestID || reply.OK == nil || *reply.OK {
+			if reply.Type != "cookie_checkpoint_res" || reply.RequestID != req.RequestID || reply.OK == nil ||
+				*reply.OK {
 				t.Fatal("The app did not receive a checkpoint failure.")
 			}
 		})
@@ -1015,7 +1016,9 @@ func TestRelay(t *testing.T) {
 		frame := <-s.frames
 		var point map[string]any
 		must(t, json.Unmarshal(frame.Params, &point))
-		if frame.Type != "pointer" || frame.TabID != "tab" || point["x"] != float64(0) || point["y"] != float64(32) || point["epoch"] != float64(3) || point["owner"] != "agent:review" {
+		if frame.Type != "pointer" || frame.TabID != "tab" || point["x"] != float64(0) || point["y"] != float64(32) ||
+			point["epoch"] != float64(3) ||
+			point["owner"] != "agent:review" {
 			t.Fatalf("Unexpected desktop pointer: %+v", frame)
 		}
 	})

@@ -1423,18 +1423,31 @@ func TestBrowserInteractions(t *testing.T) {
 		m, agent, _ := chromiumService(t)
 		ctx := t.Context()
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			if _, err := io.WriteString(w, `<body style="height:3000px"><p style="margin-top:80px">apple banana apple</p></body>`); err != nil {
+			if _, err := io.WriteString(
+				w,
+				`<body style="height:3000px"><p style="margin-top:80px">apple banana apple</p></body>`,
+			); err != nil {
 				t.Error(err)
 			}
 		}))
 		defer site.Close()
 		view, err := m.Open(ctx, agent, OpenRequest{URL: site.URL})
 		requireOK(t, err)
-		human := Actor{Kind: ActorHuman, ID: "operator", IsOperator: true, ProfileID: agent.ProfileID, WorkspaceID: agent.WorkspaceID}
+		human := Actor{
+			Kind:        ActorHuman,
+			ID:          "operator",
+			IsOperator:  true,
+			ProfileID:   agent.ProfileID,
+			WorkspaceID: agent.WorkspaceID,
+		}
 		tab, err := m.lookup(ctx, human, view.TabID)
 		requireOK(t, err)
 		window := wire.NewFrameWindow(nil)
-		ticket, err := m.MintAttachTicket(ctx, human, AttachBinding{human.ProfileID, human.WorkspaceID, view.TabID, AttachOperate})
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			human,
+			AttachBinding{human.ProfileID, human.WorkspaceID, view.TabID, AttachOperate},
+		)
 		requireOK(t, err)
 		viewer, err := tab.hub.Attach(ticket.Token, AttachOperate, window)
 		requireOK(t, err)
@@ -1446,7 +1459,9 @@ func TestBrowserInteractions(t *testing.T) {
 		next, err := m.Find(ctx, human, view.TabID, FindRequest{Query: "apple"})
 		requireOK(t, err)
 		mark := next.Highlight
-		if first.Highlight == nil || mark == nil || mark.ID == first.Highlight.ID || mark.X <= first.Highlight.X || mark.Width <= 0 || mark.Height <= 0 {
+		if first.Highlight == nil || mark == nil || mark.ID == first.Highlight.ID || mark.X <= first.Highlight.X ||
+			mark.Width <= 0 ||
+			mark.Height <= 0 {
 			t.Fatalf("Unexpected match positions: %+v, %+v", first.Highlight, mark)
 		}
 		var isolated bool

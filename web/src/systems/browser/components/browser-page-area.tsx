@@ -72,7 +72,7 @@ export function BrowserPageArea({ app, tab, view, page, onTake }: PageAreaProps)
         {view.find && (!view.locked || view.passive.active) && !tab.vault_tainted && (
           <AbovePage className="z-2">
             <BrowserFindBar
-              key={tab.runtime === "headless" ? documentKey + ":" + tab.url : tab.tab_id}
+              key={tab.tab_id + ":" + documentKey}
               onHighlight={setHighlight}
               scope={app}
               tabId={tab.tab_id}

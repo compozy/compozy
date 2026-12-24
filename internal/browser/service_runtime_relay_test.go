@@ -116,7 +116,8 @@ func TestDesktopFailureRecovery(t *testing.T) {
 			requireOK(t, binding.Notify(ctx, "crashed", false, 0, operator.ID))
 			view, err := m.Get(ctx, operator, tab.TabID)
 			requireOK(t, err)
-			if view.Loading || view.LoadError == nil || view.LoadError.Code != tc.code || view.LoadError.RetryURL != retry ||
+			if view.Loading || view.LoadError == nil || view.LoadError.Code != tc.code ||
+				view.LoadError.RetryURL != retry ||
 				view.LoadError.URL != address ||
 				!view.CanGoBack {
 				t.Fatal("The local operator lost the error or the retry address.")

@@ -49,7 +49,7 @@
 - **User state (SD-013, L-040).** Workspace migration `00011` rebuilds `browser_tabs` with `position_json` (default `{}`) and copies each row.
   Global migration `00266` adds `browser_certificate_trusts`. No user state is deleted. An older binary refuses the upgraded databases.
 - **Compatibility and removal.** Internal delete targets have no shim. Public fallbacks:
-  - `navigation` in place of `page_info` for a client without that feature: deprecated in v0.8.18, removed in v0.8.19. The daemon logs
+  - `navigation` in place of `page_info` for a client without that feature: deprecated in v0.8.17, removed in v0.8.18. The daemon logs
     `browser.stream.legacy_client` one time for each connection. A client then still gets pictures and sends input.
   - A `press` key name outside the shared table: dispatched with `warning` in the release of this change, rejected in the next one.
   - An older desktop app or daemon lacks the relay capabilities below and keeps its present behavior. The certificate message

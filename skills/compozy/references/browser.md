@@ -60,7 +60,7 @@ If the engine needs installation or host setup, report the status and operator a
 
 ## Inspect and act
 
-1. Use `compozy__browser_navigate` for a URL, history change or reload. Check `http_status` and `load_error`. Input can start at document commit. A replacement ends the previous readiness wait with the current URL.
+1. Use `compozy__browser_navigate` for a URL, history change or reload. A reload of a form result uses GET and does not send the form again. Check `http_status` and `load_error`. Input can start at document commit. A replacement ends the previous readiness wait with the current URL.
    Use Back and Forward for saved history after a wake. Saved entries use GET. Page scripts see only live history on streamed pages.
 2. Call `compozy__browser_snapshot` for the accessibility tree, visible text and generation. Check `omitted` for missing content.
    With `omitted: ["tree"]`, wrappers and text go before controls. A very long page can still lose controls at the end.

@@ -54,7 +54,13 @@ func (t *liveTab) nodeAtPoint(ctx context.Context, sid string, epoch uint64, poi
 	return hit, nil
 }
 
-func (t *liveTab) checkHit(ctx context.Context, a Actor, node NodeRef, epoch uint64, point cursorPoint) (cursorPoint, error) {
+func (t *liveTab) checkHit(
+	ctx context.Context,
+	a Actor,
+	node NodeRef,
+	epoch uint64,
+	point cursorPoint,
+) (cursorPoint, error) {
 	hit, err := t.nodeAtPoint(ctx, node.CDPSessionID, epoch, point)
 	if err != nil {
 		return cursorPoint{}, err

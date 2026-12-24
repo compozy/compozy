@@ -22,10 +22,11 @@ type tabReload struct {
 }
 
 // Redirects reuse the loader. Only the final request determines the method of the document.
-func (r *tabReload) request(loader, method string) {
-	if loader == "" {
+func (t *liveTab) requestReloadLocked(loader, method string) {
+	if loader == "" || t.info.Runtime != RuntimeHeadless {
 		return
 	}
+	r := &t.nav.reload
 	doc := documentMethod{loader: loader, useGET: method == http.MethodPost}
 	for i, previous := range r.recent {
 		if previous.loader == loader {

@@ -334,9 +334,7 @@ func (t *liveTab) startRequestLocked(sid, key string, p pageEvent) {
 	if p.Type == resourceDocument && p.FrameID != "" {
 		entry.documentFrame = p.FrameID
 		if sid == "" && p.FrameID == t.media.mainFrameID {
-			if t.info.Runtime == RuntimeHeadless {
-				t.nav.reload.request(p.LoaderID, p.Request.Method)
-			}
+			t.requestReloadLocked(p.LoaderID, p.Request.Method)
 			t.nav.loader = p.LoaderID
 			if n := t.nav.attempt; n != nil && n.revision == t.info.NavigationID && !n.committed {
 				n.loader = p.LoaderID

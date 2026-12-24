@@ -139,8 +139,8 @@ func (w *FrameWindow) SetPageInfo(enabled bool) {
 	w.pageInfo = enabled
 }
 
-// PageNotice preserves navigation for clients from before v0.8.18.
-// Remove the fallback and its warning in v0.8.19.
+// PageNotice preserves navigation for clients from before v0.8.17.
+// Remove the fallback and its warning in v0.8.18.
 func (w *FrameWindow) PageNotice(tabID string, logger *slog.Logger) error {
 	w.mu.Lock()
 	enabled := w.pageInfo

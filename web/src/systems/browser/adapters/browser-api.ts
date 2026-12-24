@@ -83,8 +83,8 @@ export const browserApi = {
     try {
       return await send({ ...body, readiness: "none" });
     } catch (error) {
-      // A remote computer from before v0.8.18 refuses `readiness`, and it opens no tab.
-      // Remove this fallback in v0.8.19.
+      // A remote computer from before v0.8.17 refuses `readiness`, and it opens no tab.
+      // Remove this fallback in v0.8.18.
       if (!openRequestRefused(scope, error)) throw error;
       return send(body);
     }

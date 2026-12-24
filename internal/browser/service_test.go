@@ -4633,23 +4633,25 @@ func TestNavigationQueue(t *testing.T) {
 			commit("child", "root", "nested", "")
 			request("root", "pending", other)
 			var command string
-			tab.driver = mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, out any) error {
-				if method == cdpGetFrameTree {
-					frame := `{"loaderId":"result","url":"` + address + `","urlFragment":"#sale"}`
-					return json.Unmarshal([]byte(`{"frameTree":{"frame":`+frame+`}}`), out)
-				}
-				command = method
-				args, _ := params.(map[string]string)
-				if tc.get {
-					if method != "Page.navigate" || args[fieldURL] != address+"#sale" {
-						t.Fatalf("Expected a new GET, received %s %v", method, params)
+			tab.driver = mockPage{
+				call: func(_ context.Context, _ string, _ uint64, method string, params, out any) error {
+					if method == cdpGetFrameTree {
+						frame := `{"loaderId":"result","url":"` + address + `","urlFragment":"#sale"}`
+						return json.Unmarshal([]byte(`{"frameTree":{"frame":`+frame+`}}`), out)
 					}
-				} else if method != "Page.reload" || args["loaderId"] != "result" {
-					t.Fatalf("Expected a reload of the committed GET, received %s %v", method, params)
-				}
-				commit("root", "", "fresh", "")
-				return nil
-			}}
+					command = method
+					args, _ := params.(map[string]string)
+					if tc.get {
+						if method != "Page.navigate" || args[fieldURL] != address+"#sale" {
+							t.Fatalf("Expected a new GET, received %s %v", method, params)
+						}
+					} else if method != "Page.reload" || args["loaderId"] != "result" {
+						t.Fatalf("Expected a reload of the committed GET, received %s %v", method, params)
+					}
+					commit("root", "", "fresh", "")
+					return nil
+				},
+			}
 			tab.control = NewSessionControl(fenceDriver{})
 			defer tab.control.Close()
 			work, err := tab.reserveNavigation(t.Context(), Actor{Kind: ActorHuman, ID: "viewer"}, false)
@@ -5037,7 +5039,9 @@ func TestSavedPagePosition(t *testing.T) {
 				}
 				return json.Unmarshal([]byte(history), out)
 			}}
-			tab := NewService(&ServiceConfig{}).newLiveTab(Actor{}, "tab", OpenRequest{Runtime: RuntimeHeadless, URL: start})
+			tab := NewService(
+				&ServiceConfig{},
+			).newLiveTab(Actor{}, "tab", OpenRequest{Runtime: RuntimeHeadless, URL: start})
 			tab.driver = page
 			if tc.popup {
 				tab.info.URL = blankURL

@@ -60,6 +60,19 @@ This also applies to `compozy browser navigate --reload` and `compozy__browser_n
 The find bar, notices, agent controls and annotation marks now show above a page of **This
 computer**. Before, the page covered them.
 
+You can now see where an agent acts. A pointer with the session title shows each hover, click, drag and
+scroll. **Find on page** also marks the match on a streamed page.
+
+A new streamed tab no longer has an empty page behind its first page, so **Back** is unavailable there.
+
+Pages of **This computer** keep more of your work:
+
+- **Sign-ins.** Browser saves cookies before the app closes. Before, a sign-in from the last seconds
+  could be lost.
+- **Custom socket.** The app connects when `daemon.socket` has a custom path. If the connection fails,
+  Browser shows the cause.
+- **Failed pages.** The error and **Retry** stay after the CompozyOS window loads again.
+
 While you type in the desktop app, an agent action on a page of **This computer** waits for a pause of
 two seconds. Your keys stay in the app.
 
@@ -89,7 +102,7 @@ console log with its position. A covered target names the element that covers it
   this release and returns a `warning`. The next release refuses it.
 - **Stream clients.** If you wrote a client for the Browser stream, send `page_info` in
   `display.features` and read `page_info` messages. Older clients get `navigation` messages for title
-  and address changes until v0.8.19 removes them.
+  and address changes until v0.8.18 removes them.
 - **Database.** The upgrade adds one column and one table. Open tabs and browser profiles stay. An
   older release refuses the upgraded databases. Restore a complete pre-upgrade backup before you run
   an older release.
