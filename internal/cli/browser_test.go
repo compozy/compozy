@@ -509,11 +509,13 @@ func TestBrowserLogins(t *testing.T) {
 			args: "remove --outstanding --yes",
 			answers: map[string]answer{
 				"GET " + browserProfilesPath: {http.StatusOK, names},
-				"DELETE ?outstanding=true": {http.StatusOK, `{"removed_sites":0,"waiting_destinations":[],` +
-					`"failed_destinations":[{"browser_profile":"compozy_agents","runtime":"headless"}]}`},
+				"DELETE ?outstanding=true": {http.StatusOK, `{"removed_sites":0,"waiting_destinations":[` +
+					`{"browser_profile":"default","runtime":"desktop"}],"failed_destinations":[` +
+					`{"browser_profile":"default","runtime":"headless"}]}`},
 			},
-			exit:   1,
-			stdout: "Agents (headless) failed. It tries again before its next page.\n",
+			exit: 1,
+			stdout: "Default (desktop) finishes before its next page.\n" +
+				"Default (headless) failed. It tries again before its next page.\n",
 			stderr: "error: The daemon could not remove the logins from each destination.\n",
 		},
 		{

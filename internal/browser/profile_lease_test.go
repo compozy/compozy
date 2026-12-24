@@ -1940,6 +1940,47 @@ func TestImportedLogins(t *testing.T) {
 		l.requireLoaded("next page", l.open(profileDefault, jarDesktop), map[string]string{alphaSite: chromeTwo})
 		finish("next page", 0, nil, nil)
 	})
+	t.Run("Should name an open browser that refuses a removal of rule 19 in a repeat", func(t *testing.T) {
+		t.Parallel()
+		l := newLoginLab(t)
+		desktopJar := LoginJar{BrowserProfile: profileDefault, Runtime: jarDesktop}
+		headlessJar := LoginJar{BrowserProfile: profileDefault, Runtime: jarHeadless}
+		tab := l.open(profileDefault, jarDesktop)
+		l.importAll(profileDefault, chromeLogin(alphaSite, chromeOne))
+		l.close(tab)
+		l.apply(LoginChange{RemoveAll: true})
+		l.open(profileDefault, jarHeadless)
+		l.importAll(profileDefault, chromeLogin(betaSite, chromeOne))
+		// Nobody removed this login. The browser lost its protection after its last checkpoint.
+		l.expose(jarHeadless, true)
+		headless := l.jar(profileDefault, jarHeadless)
+		for _, tc := range []struct {
+			step            string
+			accept, sites   int
+			failed, removes []LoginJar
+			want            jarState
+		}{
+			{"refusal", 0, 0, []LoginJar{headlessJar}, []LoginJar{desktopJar, headlessJar},
+				jarState{siteRemoving, chromeOne}},
+			{"repeat", -1, 1, nil, []LoginJar{desktopJar}, jarState{status: siteWaiting}},
+		} {
+			headless.refuse(tc.accept)
+			result := l.apply(LoginChange{Targets: []string{profileDefault}, Outstanding: true})
+			if result.Sites != tc.sites || !slices.Equal(result.Failed, tc.failed) ||
+				!slices.Equal(result.Waiting, []LoginJar{desktopJar}) {
+				t.Errorf("%s: %d sites are done. %d browsers wait and %d failed.",
+					tc.step, result.Sites, len(result.Waiting), len(result.Failed))
+			}
+			counts, err := l.store.LoginCounts(l.ctx, l.actor.ProfileID)
+			requireOK(t, err)
+			if !slices.Equal(counts.Removing, tc.removes) {
+				t.Errorf("%s: the rows name %d browsers with a removal, want %d.",
+					tc.step, len(counts.Removing), len(tc.removes))
+			}
+			l.require(tc.step, profileDefault, jarHeadless, betaSite, tc.want)
+			l.require(tc.step, profileDefault, jarDesktop, alphaSite, jarState{siteRemoving, chromeOne})
+		}
+	})
 }
 
 // activeImport is the import of all sites with an active sync.

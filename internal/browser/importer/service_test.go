@@ -1019,6 +1019,16 @@ func TestServiceRemove(t *testing.T) {
 		if !slices.Equal(status.RemovingDestinations, want) || len(status.FailedDestinations) != 0 {
 			t.Fatalf("details after a restart = %+v, want one open removal", status.LoginImportDetails)
 		}
+		h.jars.setFailed(agents)
+		if removal, err := h.service.FinishRemoval(t.Context(), testOperator); err != nil ||
+			removal.RemovedSites != 0 || !slices.Equal(removal.FailedDestinations, want) {
+			t.Fatalf("refused removal = %+v, error = %v, want one failed destination", removal, err)
+		}
+		status = h.status(t)
+		if !slices.Equal(status.RemovingDestinations, want) || !slices.Equal(status.FailedDestinations, want) {
+			t.Fatalf("details after a refusal = %+v, want one failed destination", status.LoginImportDetails)
+		}
+		h.jars.setFailed()
 
 		row, changes := h.row(t), len(h.jars.changes())
 		// The second request comes from an alert that is older than the end of the removal.
