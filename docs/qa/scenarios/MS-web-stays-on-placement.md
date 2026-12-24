@@ -403,20 +403,25 @@ that answers `GET /api/agent-instances?…&profile=<name>` with 503):
    agent-only project) hides while its agents are unknown. Scope the list to the agent-only project:
    the notice and Retry sit at the top of the list. Let the read pass and click Retry: one reread,
    and every group and toggle returns.
-2. Under All profiles, fail one profile's read only: the agents the other profiles returned keep
+2. Keep every profile's read failing under All projects: above the shown groups' own notices, one
+   list-level "Couldn’t load always-on agents" with Retry also shows, since the agent-only groups
+   are hidden and nothing else names them. Let the read pass and click that list-level Retry: one
+   reread, the list-level and group notices clear, and the agent-only groups (User, the agent-only
+   project) return.
+3. Under All profiles, fail one profile's read only: the agents the other profiles returned keep
    their toggles (or avatars), and each group shows the notice with Retry beside them. Hold that
    read (delay it) and click Retry twice: the loaded agents stay, and the notice stays until the
    read answers, then clears.
-3. Group by Profile with that profile's read failing: the profile group that holds only its agents
+4. Group by Profile with that profile's read failing: the profile group that holds only its agents
    hides, and one list-level notice with Retry reports it; no shown group repeats it.
-4. Switch to another profile while that Retry is pending: the new profile's list shows no notice,
+5. Switch to another profile while that Retry is pending: the new profile's list shows no notice,
    also after the held read fails.
-5. Nest one always-on main under another main in the same project
+6. Nest one always-on main under another main in the same project
    (`compozy session reparent <inner main> --parent <outer main>`): the Always-on shelf still lists
    both mains as separate flat rows, and its count includes both. Open a child of the inner main:
    the closed drawer toggle shows the selected plate; under Avatar strip the inner agent's avatar,
    not the outer one's, carries `aria-current="page"`.
-6. Start a child of an always-on main in another project (`compozy spawn --workspace <other>
+7. Start a child of an always-on main in another project (`compozy spawn --workspace <other>
    --inherit-permissions` from the main; this needs the main at `approve-all` and the other project
    added to the main's project with `compozy workspace edit <project> --add-dir`): the child is an
    ordinary row of the other project under Inline, Drawer and Strip, no toggle or avatar is plated

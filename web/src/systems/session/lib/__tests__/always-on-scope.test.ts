@@ -294,9 +294,9 @@ describe("profile group drawer target", () => {
     const [alice] = profileSessionGroups(facets, { profiles: owners, scope: { kind: "all" } });
     const none = new Set<string>();
     const failed = { failed: true, unreadProfiles: [] };
-    // A failed read: any shown group reports it; a collapsed or offline one does not.
+    // A read failed for every profile: always the list too, shown groups or not (O-1).
     expect(alwaysOnReadUnreported([], none, failed)).toBe(true);
-    expect(alwaysOnReadUnreported([alice!], none, failed)).toBe(false);
+    expect(alwaysOnReadUnreported([alice!], none, failed)).toBe(true);
     expect(alwaysOnReadUnreported([alice!], new Set([alice!.key]), failed)).toBe(true);
     expect(alwaysOnReadUnreported([{ ...alice!, offline: true }], none, failed)).toBe(true);
     // An unread profile: only a shown group whose profile it is reports it.

@@ -53,18 +53,19 @@ export function alwaysOnTargetUnread(
 }
 
 /**
- * Whether a grouped list's instance read state goes unreported by its shown groups (online and
- * expanded, so their drawer or strip mounts its read notice): a failed read when no group is
- * shown, an unread profile when no shown group covers it. A group hidden for having no rows and no
- * read resident leaves its notice to the list (#2471).
+ * Whether a grouped list reports its instance read state at list level (#2471). A read that failed
+ * for every profile always does, beside any shown group's own notice: with no agent read, a group
+ * that holds only agents is hidden, and only the list can say so (operator decision O-1). An
+ * unread profile does when no shown group (online and expanded, so its drawer or strip mounts its
+ * read notice) covers it.
  */
 export function alwaysOnReadUnreported(
   groups: readonly SessionListGroupSpec[],
   collapsedGroupKeys: Pick<ReadonlySet<string>, "has">,
   read: { failed: boolean; unreadProfiles: readonly string[] }
 ): boolean {
+  if (read.failed) return true;
   const reporting = groups.filter(group => !group.offline && !collapsedGroupKeys.has(group.key));
-  if (read.failed) return reporting.length === 0;
   return read.unreadProfiles.some(
     profile =>
       !reporting.some(group => alwaysOnTargetUnread(groupAlwaysOnDrawerTarget(group), [profile]))

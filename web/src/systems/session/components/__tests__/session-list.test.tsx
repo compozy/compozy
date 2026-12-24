@@ -8055,16 +8055,33 @@ describe("Always-on drawer (#2471)", () => {
     await waitFor(() => expect(status).toBeEmptyDOMElement());
   });
 
-  it("Should leave a failed read to the shown group that reports it, never twice [#2471]", async () => {
+  it("Should report a failed read at list level beside the shown group's own notice [#2471 O-1]", async () => {
+    // Under All projects a project that holds only agents is hidden without its agent read, so the
+    // list says so even while shown groups carry their own notices.
     mockListAgentInstances.mockRejectedValue(new Error("down"));
-    renderList({ sessions: [], view: drawerView() });
+    const user = userEvent.setup();
+    renderList({ sessions: [], view: drawerView({ allProjects: true }) });
 
-    const group = "session-sidebar-group-project:ws-alpha-always-on-drawer-read-status";
+    const group = "session-sidebar-group-project:ws-alpha-always-on-drawer-read";
+    const list = "session-sidebar-always-on-read";
     await waitFor(() =>
-      expect(screen.getByTestId(group)).toHaveTextContent("Couldn’t load always-on agents")
+      expect(screen.getByTestId(`${list}-status`)).toHaveTextContent(
+        "Couldn’t load always-on agents"
+      )
     );
-    expect(screen.getByTestId("session-sidebar-always-on-read-status")).toBeEmptyDOMElement();
-    expect(screen.getAllByText("Couldn’t load always-on agents")).toHaveLength(1);
+    expect(screen.getByTestId(`${group}-status`)).toHaveTextContent(
+      "Couldn’t load always-on agents"
+    );
+    // One list-level notice, with its own Retry and test ids beside the group's.
+    expect(screen.getAllByTestId(`${list}-status`)).toHaveLength(1);
+    expect(screen.getAllByTestId(`${list}-retry`)).toHaveLength(1);
+    expect(screen.getByTestId(`${list}-retry`)).not.toBe(screen.getByTestId(`${group}-retry`));
+
+    mockListAgentInstances.mockReset().mockResolvedValue(agents(1));
+    await user.click(screen.getByTestId(`${list}-retry`));
+    await waitFor(() => expect(mockListAgentInstances).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId(`${list}-status`)).toBeEmptyDOMElement());
+    expect(screen.getByTestId(`${group}-status`)).toBeEmptyDOMElement();
   });
 
   it("Should leave an unread profile to the shown group that reports it, never twice [#2471]", async () => {
