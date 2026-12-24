@@ -4806,6 +4806,7 @@ export type {
   TabPage,
   TabSnapshot,
   TabViewer,
+  TargetCover,
   TerminalActivityPayload,
   TerminalActivityResponse,
   TerminalAnswerInputRequest,

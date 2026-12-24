@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 export interface BrowserDisplay {
   cssWidth: number;
@@ -35,14 +35,20 @@ function sameDisplay(a: BrowserDisplay | undefined, b: BrowserDisplay) {
   );
 }
 
-function subscribeToDisplay(element: HTMLElement, onDisplay: (display: BrowserDisplay) => void) {
+function subscribeToDisplay(
+  element: HTMLElement,
+  onDisplay: (display: BrowserDisplay) => void,
+  onMeasure: (display: BrowserDisplay) => void
+) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let media: MediaQueryList | undefined;
   let current: BrowserDisplay | undefined;
   const update = (entry?: ResizeObserverEntry) => {
     const next = measure(element, entry);
     clearTimeout(timer);
-    if (!next.deviceWidth || !next.deviceHeight || sameDisplay(current, next)) return;
+    if (!next.deviceWidth || !next.deviceHeight) return;
+    onMeasure(next);
+    if (sameDisplay(current, next)) return;
     const publish = () => {
       current = next;
       onDisplay(next);
@@ -69,11 +75,16 @@ function subscribeToDisplay(element: HTMLElement, onDisplay: (display: BrowserDi
   };
 }
 
-export function useDisplayScale(element: HTMLElement | null) {
+/** Returns the size after a change ends. `onMeasure` gets each size during the change. */
+export function useDisplayScale(
+  element: HTMLElement | null,
+  onMeasure?: (display: BrowserDisplay) => void
+) {
   const [display, setDisplay] = useState<BrowserDisplay>();
+  const measured = useEffectEvent((next: BrowserDisplay) => onMeasure?.(next));
   useEffect(() => {
     if (!element) return;
-    return subscribeToDisplay(element, setDisplay);
+    return subscribeToDisplay(element, setDisplay, next => measured(next));
   }, [element]);
   return display;
 }

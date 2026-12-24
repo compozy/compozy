@@ -223,6 +223,15 @@ func TestCookies(t *testing.T) {
 }
 
 func TestDriverEvents(t *testing.T) {
+	t.Run("Should use the still policy when launch density is unavailable", func(t *testing.T) {
+		t.Parallel()
+		proc := &process{density: 2}
+		d := &Driver{proc: proc}
+		if d.DensityUnavailable(2) || !d.DensityUnavailable(1) || !d.DensityUnavailable(1) {
+			t.Fatal("Wrong fallback policy.")
+		}
+		proc.densityWarning.Do(func() { t.Error("The process did not report the fallback.") })
+	})
 	t.Run("Should drain CDP events during page creation and four stalled closes", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, testPageObserverBacklog)
@@ -362,7 +371,10 @@ func TestDriverEvents(t *testing.T) {
 		defer stop()
 		done := make(chan error, 1)
 		go func() {
-			_, err := AcceptScreencastFrame(work, d, params)
+			frame, err := DecodeScreencastFrame(params)
+			if err == nil {
+				err = AckScreencastFrame(work, d, frame.Session)
+			}
 			done <- err
 		}()
 		select {
@@ -562,7 +574,7 @@ func TestPoolAcquire(t *testing.T) {
 		})
 		started := make(chan struct{})
 		release := make(chan struct{})
-		p.launch = func(ctx context.Context, _, _ string, _ bool) (*process, error) {
+		p.launch = func(ctx context.Context, _, _ string, _ bool, _ int) (*process, error) {
 			close(started)
 			select {
 			case <-ctx.Done():

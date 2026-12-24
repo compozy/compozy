@@ -32,13 +32,29 @@ export function browserFrameRect(box: BrowserBox, viewport: BrowserBox, fallback
   return { left: (box.width - width) / 2, top: (box.height - height) / 2, width, height };
 }
 
-export function browserCanvasSize(box: BrowserBox, viewport: BrowserBox, dpr: number) {
+/**
+ * The canvas for a page in `box`. A picture that differs only by the rounding of its size keeps its
+ * own pixels, because a scale of one pixel makes all its text soft.
+ */
+export function browserCanvasSize(
+  box: BrowserBox,
+  viewport: BrowserBox,
+  dpr: number,
+  picture?: BrowserBox
+) {
   // Only page zoom can enlarge a streamed page. Leave excess pane space empty.
   const frame = browserFrameRect(box, viewport, 1);
+  const width = Math.round(frame.width * dpr);
+  const height = Math.round(frame.height * dpr);
+  const exact =
+    !!picture && Math.abs(picture.width - width) <= 2 && Math.abs(picture.height - height) <= 2;
+  if (!exact) return { frame, width, height, exact };
+  const css = { width: picture.width / dpr, height: picture.height / dpr };
   return {
-    frame,
-    width: Math.round(frame.width * dpr),
-    height: Math.round(frame.height * dpr),
+    frame: { left: (box.width - css.width) / 2, top: (box.height - css.height) / 2, ...css },
+    width: picture.width,
+    height: picture.height,
+    exact,
   };
 }
 
@@ -437,7 +453,7 @@ export function installBrowserInput(
   );
   el.addEventListener("pointerdown", pointer, { signal: pointing.signal });
   el.addEventListener("pointerup", pointer, { signal: pointing.signal });
-  el.addEventListener("pointermove", pointer, { signal: pointing.signal });
+  el.addEventListener("pointermove", pointer, { signal });
   el.addEventListener("contextmenu", e => e.preventDefault(), { signal });
   el.addEventListener(
     "wheel",
@@ -446,15 +462,15 @@ export function installBrowserInput(
       wheel = wheelStep(el, event, viewport, wheel);
       schedule();
     },
-    { signal: pointing.signal, passive: false }
+    { signal, passive: false }
   );
-  /** Coordinates end with the picture. The keyboard can stay for the next picture of the page. */
-  return ({ keepKeyboard = false } = {}) => {
+  /** After a size change, the keys, the moves and the scroll stay until the next picture. */
+  return ({ resized = false } = {}) => {
     pointing.abort();
     // Control can change between the pointer event and the next frame.
     move = undefined;
     wheel = undefined;
-    if (keepKeyboard) {
+    if (resized) {
       releaseButtons();
       return;
     }

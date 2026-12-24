@@ -37,11 +37,11 @@ func (r *logRing) collect(out []LogEntry, after uint64) []LogEntry {
 }
 
 type LogBuffers struct {
-	mu               sync.Mutex
-	seq              uint64
-	console, network logRing
-	tabID            string
-	values           *RedactedValues
+	mu                 sync.Mutex
+	seq, documentStart uint64
+	console, network   logRing
+	tabID              string
+	values             *RedactedValues
 }
 
 func NewLogBuffers(tabID string, values *RedactedValues) *LogBuffers {
@@ -59,6 +59,7 @@ func capChars(s string, n int) string {
 }
 
 func (l *LogBuffers) scrub(e LogEntry) LogEntry {
+	e.Stack = limitBytes(l.values.Scrub(e.Stack), 2048)
 	e.Text = capChars(l.values.Scrub(e.Text), 2000)
 	e.Method = l.values.Scrub(e.Method)
 	e.Level = l.values.Scrub(e.Level)
@@ -68,8 +69,33 @@ func (l *LogBuffers) scrub(e LogEntry) LogEntry {
 }
 
 func (l *LogBuffers) Append(e LogEntry) error {
+	_, err := l.appendEntry(e)
+	return err
+}
+
+func (l *LogBuffers) newDocument() {
+	l.mu.Lock()
+	l.documentStart = l.seq
+	l.mu.Unlock()
+}
+
+func (l *LogBuffers) duplicate(e LogEntry) bool {
+	ring := &l.console
+	for i := range ring.size {
+		prev := &ring.entries[(ring.next+logCapacity-i-1)%logCapacity]
+		if prev.Seq <= l.documentStart || e.Timestamp.Sub(prev.Timestamp) >= time.Second {
+			break
+		}
+		if prev.Level == eventError && prev.Text == e.Text && prev.URL == e.URL && prev.Line == e.Line && prev.Column == e.Column {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *LogBuffers) appendEntry(e LogEntry) (bool, error) {
 	if e.Kind != logConsole && e.Kind != logNetwork {
-		return failure(ErrorCodeInvalidRequest, "Select console or network.")
+		return false, failure(ErrorCodeInvalidRequest, "Select console or network.")
 	}
 	if e.Timestamp.IsZero() {
 		e.Timestamp = time.Now().UTC()
@@ -77,6 +103,14 @@ func (l *LogBuffers) Append(e LogEntry) error {
 	e = l.scrub(e)
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if e.Kind == logConsole {
+		if e.Source == "" {
+			e.Source = logConsole
+		}
+		if e.Level == eventError && l.duplicate(e) {
+			return false, nil
+		}
+	}
 	l.seq++
 	e.Seq = l.seq
 	if e.Kind == logConsole {
@@ -84,7 +118,7 @@ func (l *LogBuffers) Append(e LogEntry) error {
 	} else {
 		l.network.append(e)
 	}
-	return nil
+	return true, nil
 }
 
 func consoleLevel(level string) string {

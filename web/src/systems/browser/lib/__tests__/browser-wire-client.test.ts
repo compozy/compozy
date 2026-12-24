@@ -645,6 +645,55 @@ describe("BrowserWireClient", () => {
     client.pause(false);
     expect(client.send(text)).toBe(false);
   });
+  it("moves and scrolls during a size change, and presses only on the new picture (UT-016)", async () => {
+    const decode = createDeferred<void>();
+    const onFrame = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockReturnValueOnce(decode.promise)
+      .mockResolvedValue(undefined);
+    const { socket } = await connect({ onFrame });
+    const at = { x: 1, y: 1, modifiers: 0 };
+    const mouse = { ...at, type: "mouse" as const, clickCount: 0 };
+    const move = { ...mouse, action: "mouseMoved" as const, button: "none", buttons: 0 };
+    const drag = { ...move, button: "left", buttons: 1 };
+    const press = { ...drag, action: "mousePressed" as const, clickCount: 1 };
+    const wheel = { ...at, type: "wheel" as const, deltaX: 0, deltaY: 40 };
+    const passive = { ...wheel, type: "passive_action" as const, action: "wheel" as const };
+    const last = () => socket?.messages.at(-1);
+    const picture = async (revision: number, generation: number) => {
+      socket?.receive(JSON.stringify({ type: "frame_meta", revision, generation }));
+      socket?.receive(new ArrayBuffer(8));
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    const features = ["display", "resize_keys", "client_features"];
+    socket?.receive(JSON.stringify({ type: "control", features }));
+    expect(client.send(wheel)).toBe(false);
+    await picture(1, 7);
+
+    const viewport = { mode: "fill", width: 320, height: 120 };
+    socket?.receive(JSON.stringify({ type: "viewport", viewport, revision: 2 }));
+    // The new picture arrived, but the operator still points at the old one.
+    await picture(2, 7);
+    expect(client.send(press)).toBe(false);
+    expect(client.send(drag)).toBe(false);
+    for (const input of [move, wheel]) {
+      expect(client.send(input)).toBe(true);
+      expect(last()).toEqual({ ...input, revision: 1, generation: 7 });
+    }
+    // The layer above an agent's page takes its size from the tab.
+    expect(client.send(passive)).toBe(true);
+    expect(last()).toEqual({ ...passive, revision: 2, generation: 7 });
+
+    decode.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.send(press)).toBe(true);
+    expect(last()).toEqual({ ...press, revision: 2, generation: 7 });
+
+    // Another document has other targets, so nothing goes to it before its picture.
+    socket?.receive(JSON.stringify({ type: "navigation" }));
+    for (const input of [move, wheel, passive]) expect(client.send(input)).toBe(false);
+  });
   it("keeps the painted viewport interactive when a display error arrives after repaint", async () => {
     const { socket, onStatus, onEvent, onFrame } = await connect();
     socket?.receive(new ArrayBuffer(8));

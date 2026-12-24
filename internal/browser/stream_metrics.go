@@ -85,6 +85,7 @@ func (s *Stream) stats(now time.Time) StreamStats {
 	defer m.mu.Unlock()
 	v := m.last
 	v.MaxFPS = fps
+	v.Backlogged = s.window.Backlogged(now)
 	v.FramesDropped = m.dropped.Load()
 	v.Screenshots = m.stills.Load()
 	for _, at := range m.sent {

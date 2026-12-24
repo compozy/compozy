@@ -82,6 +82,10 @@ export function validateWebviewAttach(
     webviewTag: false,
     allowRunningInsecureContent: false,
     plugins: false,
+    // A page without a background is white, as in other browsers, and not the color of the app.
+    transparent: false,
+    // Two tabs of one host keep their own zoom, and a navigation keeps it too.
+    zoomMode: "isolated",
     disableHtmlFullscreenWindowResize: true,
   });
   for (const key of Object.keys(params)) {
@@ -107,6 +111,11 @@ export function bindBrowserRelay(
     if (relays.get(product) === relay) relays.delete(product);
   });
   return relay;
+}
+
+/** Chromium gives each guest the new zoom of the product window. Each page keeps its own. */
+export function keepPageZoom(product: WebContents): void {
+  relays.get(product)?.keepPageZoom();
 }
 
 export function installWebviewGate(
@@ -286,13 +295,16 @@ export function installWebviewGate(
     if (!guest) throw new Error("Browser guest unavailable.");
     picks.get(tab)?.();
     if (annotation === null) return;
-    const stop = startGuestPick(guest, tab, annotation, (x, y) => {
+    const report = (channel: string, point?: { x: number; y: number }) => {
+      cancel();
+      if (!product.isDestroyed() && product.mainFrame.origin === new URL(origin).origin)
+        product.send(channel, { tab_id: tab, annotation_session_id: annotation, ...point });
+    };
+    const stop = startGuestPick(guest, tab, annotation, point => {
       if (picks.get(tab) !== cancel || relays.get(product)?.guestForWindow(window, tab) !== guest)
         return;
-      cancel();
-      if (!product.isDestroyed() && product.mainFrame.origin === new URL(origin).origin) {
-        product.send("browser:pick", { tab_id: tab, annotation_session_id: annotation, x, y });
-      }
+      if (point) report("browser:pick", point);
+      else report("browser:pick_cancelled");
     });
     const cancel = () => {
       clearTimeout(timer);
@@ -302,11 +314,7 @@ export function installWebviewGate(
       stop();
     };
     const onNavigation = (event: Electron.WebContentsDidStartNavigationEventParams) => {
-      if (!event.isMainFrame || event.isSameDocument) return;
-      cancel();
-      if (!product.isDestroyed() && product.mainFrame.origin === new URL(origin).origin) {
-        product.send("browser:pick_cancelled", { tab_id: tab, annotation_session_id: annotation });
-      }
+      if (event.isMainFrame && !event.isSameDocument) report("browser:pick_cancelled");
     };
     const timer = setTimeout(cancel, 15 * 60_000);
     picks.set(tab, cancel);
@@ -361,20 +369,22 @@ export function installWebviewGate(
   });
 }
 
+/** `done` gets the point of the click, or nothing when the operator pressed Escape in the page. */
 export function startGuestPick(
   guest: WebContents,
   tab: string,
   session: string,
-  picked: (x: number, y: number) => void
+  done: (point?: { x: number; y: number }) => void
 ): () => void {
   const frame = guest.mainFrame;
   const ipc = guest.ipc;
   const cancel = () => {
     ipc.removeListener("browser:pick", listener);
-
+    ipc.removeListener("browser:pick-cancel", escaped);
     if (!guest.isDestroyed()) guest.send("browser:pick-mode", null);
   };
-  const listener = (event: Electron.IpcMainEvent, data: unknown) => {
+  // Only the document that started this session can end it.
+  const answer = (event: Electron.IpcMainEvent, data: unknown) => {
     if (
       event.sender !== guest ||
       event.senderFrame !== frame ||
@@ -382,12 +392,21 @@ export function startGuestPick(
       !data ||
       typeof data !== "object"
     )
-      return;
-    const point = data as Record<string, unknown>;
+      return undefined;
+    const value = data as Record<string, unknown>;
+    return value.isTrusted === true &&
+      value.tab_id === tab &&
+      value.annotation_session_id === session
+      ? value
+      : undefined;
+  };
+  const escaped = (event: Electron.IpcMainEvent, data: unknown) => {
+    if (answer(event, data)) done();
+  };
+  const listener = (event: Electron.IpcMainEvent, data: unknown) => {
+    const point = answer(event, data);
     if (
-      point.isTrusted !== true ||
-      point.tab_id !== tab ||
-      point.annotation_session_id !== session ||
+      !point ||
       typeof point.x !== "number" ||
       typeof point.y !== "number" ||
       !Number.isFinite(point.x) ||
@@ -396,10 +415,10 @@ export function startGuestPick(
       point.y < 0
     )
       return;
-    picked(point.x, point.y);
+    done({ x: point.x, y: point.y });
   };
   ipc.on("browser:pick", listener);
-
+  ipc.on("browser:pick-cancel", escaped);
   guest.send("browser:pick-mode", { tab_id: tab, annotation_session_id: session });
   return cancel;
 }
