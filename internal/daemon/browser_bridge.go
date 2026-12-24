@@ -98,13 +98,8 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 	b.changes.fence = mgr.FenceSessionOpens
 	// The login sync reads the settings of s.browser at once in its own goroutine.
 	s.browser = b
-	s.startBrowserLogins(
-		worker,
-		b,
-		logins,
-		newBrowserLoginSource(d.homePaths.HomeDir, logins.folder, s.logger),
-		journal,
-	)
+	source := newBrowserLoginSource(d.homePaths.HomeDir, logins.folder, s.logger)
+	s.startBrowserLogins(worker, b, logins, source, journal)
 	cleanup.add(b.shutdown)
 	go func() {
 		defer close(b.stopped)
