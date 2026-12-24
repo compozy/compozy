@@ -138,6 +138,8 @@ func (x *Indexer) openStore(ctx context.Context) (*searchdb.Store, error) {
 	}
 	x.mu.Lock()
 	x.store, x.compared, x.lastError = store, false, ""
+	// The last process can stop between a removal and its scrub, and no file records the request.
+	x.scrubAt = time.Now()
 	x.mu.Unlock()
 	return store, nil
 }
@@ -268,25 +270,29 @@ func (x *Indexer) saveMarks(ctx context.Context, store *searchdb.Store) error {
 	return nil
 }
 
-// scrub removes deleted text from the WAL. A reader can delay it, and then the worker tries again
-// later, because the rows are gone already.
+// scrub removes deleted text from the WAL when a request is due.
 func (x *Indexer) scrub(ctx context.Context, store *searchdb.Store) {
-	now := time.Now()
 	x.mu.Lock()
-	due := !x.scrubAt.IsZero() && !x.scrubAt.After(now)
-	if due {
-		x.scrubAt = time.Time{}
-	}
+	due := !x.scrubAt.IsZero() && !x.scrubAt.After(time.Now())
 	x.mu.Unlock()
-	if !due {
-		return
+	if due {
+		x.tryScrub(ctx, store)
 	}
+}
+
+// tryScrub waits a short time for the readers. When one stays, the worker tries again later, because
+// the rows are gone already.
+func (x *Indexer) tryScrub(ctx context.Context, store *searchdb.Store) {
+	// A request that comes during the attempt can be for a later removal, so it stays.
+	x.mu.Lock()
+	x.scrubAt = time.Time{}
+	x.mu.Unlock()
 	scrubCtx, cancel := context.WithTimeout(ctx, scrubLimit)
 	defer cancel()
 	if err := store.Scrub(scrubCtx); err != nil && ctx.Err() == nil {
 		x.logger.Debug("session search: scrub waits", "error", err)
 		x.mu.Lock()
-		x.scrubAt = now.Add(x.timing.running)
+		x.scrubAt = time.Now().Add(x.timing.running)
 		x.mu.Unlock()
 	}
 }

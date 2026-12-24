@@ -185,7 +185,7 @@ func (x *Indexer) Remove(_ context.Context, sessionID string) error {
 	}
 	if err == nil {
 		x.removed(sessionID)
-		x.requestScrub()
+		x.scrubRemoval(store)
 		return nil
 	}
 	hideErr := x.hide(sessionID)
@@ -242,6 +242,19 @@ func (x *Indexer) servesLocked(sessionID string) bool {
 	_, hidden := x.hidden[sessionID]
 	_, unverified := x.unverified[sessionID]
 	return !hidden && !unverified
+}
+
+// scrubRemoval cleans the WAL before the removal reports success. A reader can block it, and then the
+// worker cleans later. The other removals of the same time leave their request to the worker, so
+// that each one does not wait for the same reader.
+func (x *Indexer) scrubRemoval(store *searchdb.Store) {
+	x.mu.Lock()
+	blocked := x.scrubAt.After(time.Now())
+	x.mu.Unlock()
+	if !blocked {
+		x.tryScrub(context.Background(), store)
+	}
+	x.signal()
 }
 
 func (x *Indexer) requestScrub() {

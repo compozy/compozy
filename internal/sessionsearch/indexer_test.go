@@ -3,6 +3,7 @@ package sessionsearch
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -454,6 +455,50 @@ func TestIndexerRemoval(t *testing.T) {
 		assertIndexed(t, path, "sess-a")
 	})
 
+	t.Run("Should clean the files before a removal reports success", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-a", slices.Repeat([]string{removed}, 200)...)
+		path := searchPath(t)
+		x := newTestIndexer(path, library)
+		x.step(t.Context())
+		if !filesHaveText(t, path, removed) {
+			t.Fatal("the text did not reach the files, so its removal proves nothing")
+		}
+		// No worker runs, so only the removal can clean the files.
+		removeText(t, x, "sess-a")
+		assertNoText(t, path, removed)
+		x.shutdown(t.Context())
+	})
+
+	t.Run("Should clean the files after a restart when a reader blocked the removal", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-a", slices.Repeat([]string{removed}, 200)...)
+		path := searchPath(t)
+		x := startIndexer(t, path, library)
+		waitForState(t, x, StateReady)
+		transaction := holdTransaction(t, path, "BEGIN")
+		var messages int
+		if err := transaction.conn.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM messages").
+			Scan(&messages); err != nil || messages != 200 {
+			t.Fatalf("messages of the reader = %d, %v, want 200", messages, err)
+		}
+		removeText(t, x, "sess-a")
+		library.remove("sess-a")
+		closeIndexer(t, x)
+		// The open connection keeps the WAL file, so the close cannot delete the text with it.
+		transaction.end()
+		if !filesHaveText(t, path, removed) {
+			t.Fatal("the reader did not block the removal")
+		}
+		restarted := startIndexer(t, path, library)
+		testutil.Eventually(t, "removed text out of the files", waitBudget, func() bool {
+			return !filesHaveText(t, path, removed)
+		})
+		closeIndexer(t, restarted)
+	})
+
 	t.Run("Should hide a session until a failed removal is repaired", func(t *testing.T) {
 		t.Parallel()
 		library := newLibrary()
@@ -465,7 +510,7 @@ func TestIndexerRemoval(t *testing.T) {
 		if !x.Serves("sess-a") {
 			t.Fatal("Serves() = false for an indexed session")
 		}
-		release := lockDatabase(t, path)
+		transaction := holdTransaction(t, path, "BEGIN IMMEDIATE")
 		if err := x.Remove(t.Context(), "sess-a"); err != nil {
 			t.Fatalf("Remove() error = %v, want a durable mark", err)
 		}
@@ -482,17 +527,19 @@ func TestIndexerRemoval(t *testing.T) {
 		if _, hidden := restarted.hidden["sess-a"]; !hidden {
 			t.Fatal("the restart lost the hidden session")
 		}
-		release()
+		transaction.end()
 		restarted.Start(t.Context())
 		t.Cleanup(func() { closeIndexer(t, restarted) })
 		waitForState(t, restarted, StateReady)
 		if _, err := os.Stat(hiddenPath(path)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("hidden session file remains after the repair: %v", err)
 		}
+		testutil.Eventually(t, "removed text out of the files", waitBudget, func() bool {
+			return !filesHaveText(t, path, removed)
+		})
 		closeIndexer(t, restarted)
 		assertIndexed(t, path, "sess-a")
 		assertIndexed(t, path, "sess-b", kept)
-		assertNoText(t, path, removed)
 	})
 
 	t.Run("Should build again when the hidden session file is not readable", func(t *testing.T) {
@@ -602,6 +649,13 @@ func assertIndexed(t *testing.T, path, sessionID string, want ...string) {
 
 func assertNoText(t *testing.T, path, text string) {
 	t.Helper()
+	if filesHaveText(t, path, text) {
+		t.Fatalf("the files have a copy of the removed text %q", text)
+	}
+}
+
+func filesHaveText(t *testing.T, path, text string) bool {
+	t.Helper()
 	for _, suffix := range []string{"", "-wal"} {
 		contents, err := os.ReadFile(path + suffix)
 		if errors.Is(err, os.ErrNotExist) {
@@ -611,9 +665,10 @@ func assertNoText(t *testing.T, path, text string) {
 			t.Fatal(err)
 		}
 		if strings.Contains(string(contents), text) {
-			t.Fatalf("%s has a copy of removed text", filepath.Base(path+suffix))
+			return true
 		}
 	}
+	return false
 }
 
 func damageFile(t *testing.T, path string) {
@@ -643,8 +698,14 @@ func execute(t *testing.T, path, statement string) {
 	}
 }
 
-// lockDatabase holds the write lock of the file until the returned function runs.
-func lockDatabase(t *testing.T, path string) func() {
+// heldTransaction is a transaction of another connection.
+type heldTransaction struct {
+	conn *sql.Conn
+	// end finishes the transaction and keeps the connection open until the test ends.
+	end func()
+}
+
+func holdTransaction(t *testing.T, path, begin string) heldTransaction {
 	t.Helper()
 	db, err := store.OpenSQLiteDatabase(t.Context(), path, nil)
 	if err != nil {
@@ -654,19 +715,21 @@ func lockDatabase(t *testing.T, path string) func() {
 	if err != nil {
 		t.Fatal(errors.Join(err, db.Close()))
 	}
-	release := sync.OnceFunc(func() {
-		if _, err := conn.ExecContext(context.Background(), "ROLLBACK"); err != nil {
-			t.Errorf("release database lock: %v", err)
-		}
-		if err := errors.Join(conn.Close(), db.Close()); err != nil {
-			t.Errorf("close locked database: %v", err)
-		}
-	})
-	if _, err := conn.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
+	if _, err := conn.ExecContext(t.Context(), begin); err != nil {
 		t.Fatal(errors.Join(err, conn.Close(), db.Close()))
 	}
-	t.Cleanup(release)
-	return release
+	end := sync.OnceFunc(func() {
+		if _, err := conn.ExecContext(context.Background(), "ROLLBACK"); err != nil {
+			t.Errorf("end the transaction: %v", err)
+		}
+	})
+	t.Cleanup(func() {
+		end()
+		if err := errors.Join(conn.Close(), db.Close()); err != nil {
+			t.Errorf("close the database of the transaction: %v", err)
+		}
+	})
+	return heldTransaction{conn: conn, end: end}
 }
 
 // library is a set of stored conversations with the read rules of the session databases.
