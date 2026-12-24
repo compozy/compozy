@@ -80,6 +80,13 @@ describe("team run selector", () => {
     }
   );
 
+  it("Should give a tab with a notice and another block to the standard renderer [UT-028]", () => {
+    const form: PanelBlock = { type: "form", id: "limits", title: "Limits" };
+    const run = runOf(teamTree({ blocks: { messages: [teamNotice("messages"), form] } }));
+
+    expect(tabStatus(run)).toEqual({ ...ALL_READY, messages: "standard" });
+  });
+
   it("Should tell that a shorter Overview has a notice, and not that the lead plans [UT-062]", () => {
     const run = runOf(teamTree({ blocks: { overview: [teamTasks(3), teamNotice("overview")] } }));
 
