@@ -57,8 +57,10 @@ import { NeedContent } from "../components/team/overview/need-content";
 import { OverviewResult } from "../components/team/overview/overview-result";
 import type { PanelAttachmentSource } from "../hooks/use-panel-connection";
 import { usePanelHostView } from "../hooks/use-panel-host-view";
+import { useTeamParts } from "../hooks/use-team-parts";
 import { SessionPanelApiError } from "../lib/panel-api-error";
 import { formatTeamClock } from "../lib/team-run/format";
+import { partKey } from "../lib/team-run/parts";
 import { toTeamRun } from "../lib/team-run/to-team-run";
 import type { TeamResult, TeamRun, TeamTabId } from "../lib/team-run/types";
 import { unhealthyPanelReason, useSessionPanelsHost } from "../hooks/use-session-panels-host";
@@ -1078,7 +1080,8 @@ function blockEventFrame(revision: string, id?: string) {
 async function openEventHost(
   panelId: string,
   headerId?: string,
-  frame: PanelViewFrame = blockEventFrame("r1", headerId)
+  frame: PanelViewFrame = blockEventFrame("r1", headerId),
+  onSelectTab: (tab: string) => void = vi.fn()
 ) {
   vi.mocked(sendPanelViewEvent).mockClear();
   mockPanelOpen(frame);
@@ -1090,11 +1093,20 @@ async function openEventHost(
       eventSourceFactory: quietEventSource,
       blocks: SUPPORTED_PANEL_BLOCKS,
       renderBlocks: () => null,
-      onSelectTab: vi.fn(),
+      onSelectTab,
     })
   );
   await waitFor(() => expect(result.current.connection.viewSession).toBe(FIXTURE_VIEW_SESSION));
   return result;
+}
+
+/** The daemon refuses the next events before the program gets them. */
+function refuseEvents(count: number) {
+  for (let refused = 0; refused < count; refused += 1) {
+    vi.mocked(sendPanelViewEvent).mockRejectedValueOnce(
+      new SessionPanelApiError("The revision is old.", 409, "invalid_request")
+    );
+  }
 }
 
 describe("panel block event ownership", () => {
@@ -1975,6 +1987,36 @@ describe("team presentation in the host", () => {
 
 const SUMMARY_PART = "text:sw_1:summary";
 
+/** The parts client of a live view, without the views that open the parts. */
+async function openPartsHost() {
+  const send = vi.mocked(sendPanelViewEvent);
+  send.mockClear();
+  const tree = teamTree();
+  mockPanelOpen({ ...fullFrame("r1", tree), handlers: ["tab.select", "part"] });
+  const { result } = renderHook(() => {
+    const { connection } = usePanelHostView({
+      scope: { workspaceId: "ws-1", sessionId: "sess-1" },
+      descriptor: FIXTURE_PANEL,
+      attachment: { current: { token: "attach", workspace: "global" } },
+      eventSourceFactory: quietEventSource,
+      blocks: SUPPORTED_PANEL_BLOCKS,
+      renderBlocks: () => null,
+      onSelectTab: vi.fn(),
+    });
+    const { viewSession, trySendEvent } = connection;
+    return { viewSession, parts: useTeamParts({ view: viewSession, tree, send: trySendEvent }) };
+  });
+  await waitFor(() => expect(result.current.viewSession).toBe(FIXTURE_VIEW_SESSION));
+  const { trigger } = result.current.parts;
+  return {
+    open: (name: string) =>
+      act(async () => trigger.opened({ kind: "member", ref: `member:sw_1:${name}`, first: "" })),
+    close: (name: string) =>
+      act(async () => trigger.closed({ key: partKey(`member:sw_1:${name}`, "") })),
+    events: () => send.mock.calls.map(([, , { args }]) => args?.[0]),
+  };
+}
+
 /** A finished Swarm without an outcome opens its summary, and the tree has only the first part. */
 function renderLongSummary(handlers: string[]) {
   const send = vi.mocked(sendPanelViewEvent);
@@ -2028,5 +2070,34 @@ describe("team parts in the host [UT-063]", () => {
     expect(requests()).toEqual([]);
     expect(within(screen.getByTestId("team-summary")).queryByRole("button")).toBeNull();
     expect(screen.queryByText("Loading the complete text")).toBeNull();
+  });
+
+  const OPEN_API = { ref: "member:sw_1:api" };
+  const CLOSE_API = { ref: "member:sw_1:api", close: true };
+  const OPEN_WEB = { ref: "member:sw_1:web" };
+
+  it("Should send the close of a member again until the program has it", async () => {
+    const host = await openPartsHost();
+    vi.useFakeTimers();
+    await host.open("api");
+
+    refuseEvents(3);
+    await host.close("api");
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+
+    expect(host.events()).toEqual([OPEN_API, CLOSE_API, CLOSE_API, CLOSE_API, CLOSE_API]);
+  });
+
+  it("Should not send the refused close of a member again after another member opens", async () => {
+    const host = await openPartsHost();
+    vi.useFakeTimers();
+    await host.open("api");
+
+    refuseEvents(1);
+    await host.close("api");
+    await host.open("web");
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+    expect(host.events()).toEqual([OPEN_API, CLOSE_API, OPEN_WEB]);
   });
 });
