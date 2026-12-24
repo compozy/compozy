@@ -93,222 +93,111 @@ that Swarm withdraws the original queued notice without sending it again.
 8. In a fresh lead session, start a swarm with the right region empty. Verify
    that Swarm opens automatically once. Close it, trigger a member question,
    and verify the count appears without reopening the panel. Open Swarm, compare
-   the header and Overview counts with `status.counts.needs_operator`, and
-   answer the member in Overview. Verify the count clears. Resize the panel
-   from 720 to 360 px. Use the keyboard to reach all five tabs, including
-   **Progress**. Check that the selected tab scrolls into view, focus stays
-   visible and the panel body fits without horizontal scrolling.
-   Repeat in a right-to-left layout. Open the panel at 320 px with **Progress**
-   selected, then widen it to 720 px and narrow it again. Check that **Progress**
-   stays visible. Use the keyboard to return to **Overview**. Only edges with
-   hidden tabs should fade. With reduced motion enabled, the tab strip should
-   move immediately.
-   In steps 9 to 12, switch between light and dark themes while a member
-   works. At both widths, check that you can read the member's state,
-   wait links, unread divider, cited numbers and active turn count. Check
-   that the selected tab and keyboard focus remain distinct in each theme.
-9. In this fresh swarm, use an objective that fits at 720 px but wraps beyond
-   two lines at 360 px. Repeat the dependency in step 3 and let a third
-   member's turn fail. In **Overview**, check that **Show full text** appears
-   only when the objective is cut off. Expand the text and check that all
-   tabs remain reachable. Distinguish the waiting member from the failed
-   turn that needs operator attention.
-   Select the failed member and check that the inspector opens over the
-   panel. Verify that the current session and tab count stay unchanged.
-   Close the inspector and check focus returns to the original control.
-   Have a member ask a question. Select its name above the question and
-   confirm the inspector shows that member. Return to the question. Use a
-   reduced frame that keeps the question but omits the member's roster row.
-   Check that the question remains answerable and its author no longer
-   offers **Inspect**. Repeat with a different session under the same name.
-   Have a third member also report waiting on `invoices`. Have `invoices`
-   report waiting on `receipts`. In **Reported waits**, follow the path
-   from the third member to `invoices`. Verify both incoming reports,
-   the outgoing link to `receipts` and a cycle containing only `invoices`
-   and `receipts`. Compare with `blocked_on`. The lead's automatic wake
-   creates no dependency. Check the source time and message number after
-   an unrelated note. Use the arrow keys to reach a neighbor, follow it
-   and use **Back** to return. Activate the source number and confirm the
-   exact report opens in **Messages**. Replace the third member's report,
-   then have `receipts` finish. Verify the old target and cycle disappear
-   on refresh. In a size-limited frame, confirm the plain list still names
-   the correct targets when the extra evidence is omitted.
-   Focus **Open** in the assignment summary and pin it with the keyboard.
-   Move focus away and
-   check that the share stays selected. Fold a contributing group. Verify
-   the breakdown still counts that group's open assignments and the counts
-   reflect new completions. Use the **Members** shortcut and confirm the
-   full roster opens. Return to **Overview**, pin **Failed**, then select it
-   again to clear the breakdown. Check the **Activity** shortcut too.
-   Pause and resume from the header. Check the menu order and confirmation
-   copy. Cancel **Stop swarm** and verify the running turn continues. Set and
-   remove a token limit from **Limits**. Keep the swarm open through step 13.
-10. Open Messages while members post. At 520 px wide with a short panel,
-    scroll a long feed. Verify that the toolbar and composer stay accessible
-    while messages scroll. Check the unread divider, dates and message
-    numbers. Select `receipts`, choose **Blocked** and search for a phrase
-    in that message. Check the count and matches against the numbered feed.
-    Press Escape in search and verify that both filters remain selected and
-    focus returns to Search. Switch to **Done**, then clear the filters.
-    At 320 px in both text directions, scroll the filter rows to each end
-    while members join and post. Check that the fades follow the hidden
-    filters and disappear when the row fits.
-    Have two replies cite the same post. Cite one of those replies from a
-    later post. Choose **Trace** on the intermediate reply. Follow **Cites**
-    and **Cited by** in both directions. Verify only loaded replies appear.
-    Compare each number with the original feed. Use **Back** and Escape
-    to retrace one step at a time. Close the trace and check that focus,
-    scroll position, filters and unsent draft survive. Previewing a citation
-    must not mark the feed read. Verify an unloaded reference in the trace
-    requests its page only after **Jump to**. In the feed, click a citation
-    number directly. Check that it jumps to and highlights the target
-    without opening the trace. Load earlier messages to the start and check
-    that **Load earlier** disappears when the earliest message arrives.
-    Return to the newest message. Change filters and select a
-    range in quick succession and verify the feed and navigation reflect the
-    final selection without a reload. Navigate the position rail by pointer
-    and keyboard, including the unread tick and a preview tooltip. Mark the
-    feed read, reopen it, and verify the unread count only includes later
-    messages. Pause, send a message to a group, and verify the composer explains that
-    wakes are held. Resume and check delivery.
-11. Add a member with a helper and retire a different member. In **Members**,
-    verify the urgency sections and their shared filter legend.
-    Expand a member's helpers. Select **Waiting**, switch to **Grid view**
-    and check the same group is selected. Choose **All**. Use the arrow keys
-    to preview members. Click a live member and check that the inspector
-    opens immediately. Choose **Back** and check that the cell regains
-    focus. Repeat with Enter and Escape. Open from the preview's **Inspect**
-    button and verify focus returns to that button on close.
-    For a live member, select **Tools**, expand a group
-    and check each outcome in **Recent activity**. Choose **Errors** and
-    use **Show context** on a failed call. Check that the original call
-    regains focus alongside its neighboring messages. Compare the member
-    and call with the full session using **Open full session**. Only this
-    explicit action should navigate away. At both 360 and 720 px, reopen
-    the inspector, press Escape and verify the original grid filter survives.
-    With two panels open, inspect different members and switch one panel
-    to an earlier swarm. Check that neither panel shows the other member's
-    activity. Delete a test member's session while the inspector is open
-    and the roster still contains its report. Verify the deletion notice,
-    saved report and links to the original Swarm posts remain. Check that
-    the session state, runtime, actions, composer, **Recent activity** and
-    **Open full session** disappear, even after a late response. Repeat
-    with a refused read or a response for another workspace, profile or
-    session. Expect **Member details unavailable.** with no report or
-    session details. Switch profiles during the read and verify the old
-    transcript stays hidden when the response arrives.
-    For a live member, open the brief, check the worktree
-    and usage details, and send a message to the member.
-    Cancel **Stop turn** first and verify the same turn keeps running.
-    Confirm **Stop turn** and verify the member stands by and remains in the
-    roster. Change its runtime and verify the next turn uses the selection
-    and that Messages records the change. Retire the member while its
-    inspector is open. Verify that **Recent activity**, **Open full session**
-    and the targeted composer disappear, including after any in-flight
-    response arrives. Reopen the member from **Previous members** and
-    confirm the saved brief and Swarm posts remain available.
-
-12. In an open swarm, have one member complete two turns between reconciliation
-    checks and mention another member in each turn. Have the recipient reply
-    with a mention in the opposite direction. In **Activity**, check **Lanes**
-    at 360 and 720 px. Verify that the lead is first and both turns appear.
-    Use Tab and Shift+Tab to traverse the lanes in both directions. Count
-    exactly one stop among all turn bars and message diamonds. Member
-    shortcuts remain separate. Start on the earliest visible event.
-    Press End and Home to reach the last and first visible events. Use the
-    left and right arrow keys to move in time order across lanes, including
-    events with identical timestamps. Press Enter on a bar to pin it, then
-    hover another event. Verify the pinned member, status and duration stay
-    visible. Move the pin with an arrow key and check that the replay
-    cursor stays put. Use **Previous event** and **Next event** to reach a
-    diamond. Check its number against the feed. Pin a turn, inspect its
-    member and return. Verify the replay cursor, pin and original keyboard
-    focus survive.
-    Choose **Jump here** and verify the replay cursor
-    moves to that event. Press Escape in the chart to clear the pin.
-    Use the keyboard to move the cursor across two overlapping turns. Count
-    the turns at the cursor on the lanes shown and compare the peak with
-    the largest overlap on those lanes up to that point in the visible
-    window. Adjacent turns that share an end and start time count once.
-    Return to **Live** and select the pair in **Top links** under **Graph**.
-    Verify the sheet shows the two original message numbers and excludes
-    the reply. Inspect a participant and return to the same link and
-    message sheet. Switch to **Table** and verify the same selection and sheet,
-    with two mentions in that direction and one in reverse. Close the sheet.
-    Scrub between the mentions and pause. Check the replay time in both
-    views and verify the link count drops to one with only the first message
-    in the sheet. Return to **Live**.
-    Retire a member that exchanged mentions. Scrub to before retirement and
-    verify its lane and edges return. Scrub past retirement and check that it
-    leaves the active lanes and graph.
-13. Post two different-sized captures in one series and a single capture in a
-    second series. In **Progress**, verify oldest-to-newest order and the
-    newest preview. Use **Previous capture** and **Next capture** to check
-    the caption, author and message number against the selected image.
-    Compare the two images with the pointer and arrow keys, check the size
-    notice, then swap **Before** and **After**. Add another capture during
-    comparison and verify the pair stays on the same images while both
-    remain in the window.
-    Verify the single capture has no Compare control. Open **Full size**,
-    step to the earlier image, and follow its message number into **Messages**.
-    With history spanning several windows, open **Overview** and switch to
-    **Activity** and **Progress**. Use **Earlier** and **Later** in both tabs
-    and verify that adjacent windows remain accessible. In **Lanes**, pin
-    a turn and press Tab to leave the events. After a refresh that keeps
-    the turn visible, use Shift+Tab to return to it. Switch to a window
-    without that turn and verify Tab now reaches the first visible event.
-    In an older Activity window, choose **End** on the replay controls.
-    Confirm the cursor stays at the end of that window and **History**
-    remains visible. Pause replay
-    before the second mention and compare the graph and table with the
-    messages through that point. Return to the latest window and **Live**.
-    On a partial graph page, check the link range and verify **Top links**
-    ranks only that page. In **Progress**, page past an image being compared
-    or viewed full size. Verify the comparison or viewer closes when the
-    image leaves the window and the preview selects the newest remaining
-    image if the selection is gone.
-    Finish with a summary. Verify the feed stays readable and the composer
-    disappears. Start a new swarm in the same lead session. Give the lead
-    a distinctive second-swarm update and confirm it appears in its current
-    activity. Use the keyboard to open the title menu and select the
-    finished swarm. Verify focus returns to the new title button. If the
-    updated panel has no title menu, expect focus on the selected tab.
-    Switch back, then select the finished swarm again with a delayed
-    response. Move focus to the session composer before the panel updates
-    and check that it keeps focus. Confirm the summary, assignments and
-    captures remain readable. Inspect the original lead.
-    Check that the saved posts belong to the first swarm and the new update,
-    **Recent activity**, **Open full session** and composer are absent.
-    Verify that this inspection requests no live transcript, even with a
-    cached response for the same session, workspace and profile.
+   the header count and **Needs you** with `status.counts.needs_operator`, and
+   answer the member in **Overview**. Verify the count clears. Without an item,
+   verify that **Overview** says "Nothing needs your input right now."
+   Check **Overview**, **Activity**, **Conversation** and **Team** at 360, 560 and
+   1,180 px. Verify that no tab scrolls horizontally, that the longest member
+   name is complete, and that a second column appears only in the wide panel.
+   Reach all four tabs with the keyboard and check that focus stays visible.
+   Repeat in a right-to-left layout, in light and dark themes, and with reduced
+   motion. Change the language and verify that the tab titles change while the
+   open view stays.
+   Open a session whose stored panel tab is `progress`. Verify that the panel
+   opens **Overview** and shows no Progress tab.
+9. In this fresh swarm, repeat the dependency in step 3 and let a third member's
+   turn fail. In **Overview**, verify one bar for each group, with one segment
+   for each task. Distinguish the waiting member from the failed turn in **Needs
+   you**. Verify that each item has a cause and only the actions that can work now.
+   Have the third member also wait for `invoices`, and have `invoices` wait for
+   `receipts`. Open the **Waiting** tile. Verify both waits on `invoices` and a loop
+   that names only `invoices` and `receipts`. Compare with `blocked_on`. The lead's
+   automatic wake creates no wait. Reply to the blocked message and verify that
+   the wait ends. Then have `receipts` finish and verify that its wait ends too.
+   Retire a member before it reports. Verify that its task is **Closed without a
+   report** and is not in the finished count. Compare with `status.counts`.
+   Pause and resume from the header. Open **Limits**, change the live-member
+   limit, then set and remove a token limit. Choose **Finish the swarm** and then
+   **Keep working**. Verify that the running turn continues.
+   Archive the lead of an open swarm. Verify "The lead session is archived." and
+   **Bring the lead back**. Restore the lead with it. Keep the swarm open through step 13.
+10. Open **Conversation** while members post. Verify that it starts with the
+    highlights and that other messages fold into one row with their count. Open
+    that row, then show all messages. Verify one line for each message, with kind,
+    author, readers and headline. Send a message without `headline` and verify that
+    the row uses its first sentence.
+    Post a `question`, a `decision` and a `handoff`. Filter by each kind, by a
+    member, and by a phrase. Compare the results with
+    `ext__swarm__read` and `{"highlights":true}`.
+    Open a message. Verify its full text, images and thread. Reply with
+    `reply_to` and verify the new message in the same thread. Cite a message
+    without `reply_to` and verify that the first citation makes the thread.
+    Open a message over the frame limit and verify that its complete text loads.
+    Load earlier messages to the start and check that the control disappears.
+    Mark the feed read, reopen it, and verify that the unread count includes only
+    later messages. Pause, send a message to a group, and verify **Waiting for
+    resume**. Resume and verify that the state changes to **Read** after the member
+    reads it. Interrupt a delivery as in step 17 and verify that the message never
+    shows **Read** for that member.
+11. Add a member with a helper and retire a different member. In **Team**, verify
+    the lead, the groups and the helper below its parent. Switch to **Timeline**
+    before you open **Activity** and verify that each member has its lane.
+    Open a member from **Overview**, **Activity**, **Conversation** and **Team**. Each time,
+    use **Back** and verify the same tab, view and scroll position. Verify that the
+    session in the window does not change.
+    In the member view, check the task, state, result, images, turns, tool calls,
+    last messages and brief. Expand one turn and compare its tool calls with
+    `compozy session trace <member-id>`. Use **Open session** and verify that only
+    this action navigates away.
+    Send a message with **Message** and verify that it wakes only that member.
+    Change the model and verify that the next turn uses it. Choose **Stop turn**,
+    cancel, and verify that the turn runs. Confirm it and verify that the member
+    stays in the team. Retire the member and verify that its actions disappear and
+    its report stays.
+    Delete the session of a test member. Verify that its report and turns stay and
+    that the tool calls are not available. Switch profiles during a trace read
+    and verify that no content of the old profile appears.
+12. In an open swarm, have one member complete two turns and mention another
+    member in each turn. Have the recipient reply. In **Activity**, open **Timeline**,
+    **Trace**, **Map**, **Messages** and **Tokens** at each width.
+    Verify the two turns, with the lead first. Select a turn and verify its tool
+    calls. In **Trace**, verify that a failed call is marked. In **Map**, select the
+    pair and verify two messages in one direction and one in the other. Switch to
+    **Table** and verify the same counts and selection. In **Tokens**, compare the
+    totals with `ext__swarm__status`.
+    With the keyboard only, reach a turn, a message and a member.
+    Play the run from the start, change the speed and move the clock between the
+    two mentions. Verify that all five views show the same time and that the pair
+    has one message. Retire a member, move the clock to before that time, and
+    verify that its lane returns. Select **Back to now**.
+    In a run with more than one page, verify that the view starts with the newest
+    part and that **Load the earlier part** adds the rest without a gap.
+13. Post two captures of different sizes in one series and one capture in a second
+    series. Verify them in **Overview** and in the view of the author. Compare the two
+    images with the pointer and the arrow keys. Verify that the single capture has
+    no comparison. Open an image at full size and step to the next one.
+    Call `ext__swarm__panel_read` with `tab: "progress"`. Verify the series,
+    thumbnails, original images and message numbers. Verify the Progress warning
+    in `warnings` and as the first line of the text.
+    Finish the swarm as in **Close a swarm with a result**. Verify that the
+    conversation stays readable and that the composer and the member actions
+    disappear. Start a new swarm in the same lead session. Use the keyboard to open
+    the title menu and select the finished swarm. Verify its result, tasks and
+    images. Verify that its members show no action and no live activity.
 14. With a child-create fixture, write a staged change in a new checkout and
     fail session acceptance. Verify the checkout and change remain and the
     host reports the path. After clearing the change, verify that the owner
     can remove the abandoned checkout by ID and a different extension cannot.
 15. Open two panels for the same swarm and change a member's state. Verify
     both update and that each keeps its own selection. With enough data to
-    exceed the panel budget, verify the panel and CLI read return a smaller
-    tree with a size notice. Open a reduced tab and verify it receives
-    priority for the available space. With **Overview** selected and a
-    size notice in place of the **Members** list, activate a failed
-    member's session link. Verify the panel switches to **Members** and
-    gives the roster priority. Check that no session opens and no
-    transcript loads. Once the roster appears,
-    select the member again to inspect it. Repeat with the inspector
-    already open when the roster exceeds the limit. Verify the member's
-    details disappear and **View members** returns to the roster in the
-    same panel. If a complete roster drops the selected member, verify
-    the inspector hides the details and offers no **View members** action.
+    exceed the panel budget, verify that the panel and the CLI read return a smaller
+    tree and that the text prints a `More:` line. Read the rest with `--part`.
     Drop a patch response and verify the next successful update sends
-    a full tree. Disconnect one panel with a member inspector open.
-    Reconnect and check that the new view sends one `focus` event for
-    the same member and session. Verify the member's
-    recent posts return without reopening the inspector. Ordinary updates
-    must not resend the event. Repeat with a missing or replaced member and
-    check that no focus event or cached details appear for that selection.
-    In a panel without an open inspector, activate a session link during
-    reconnection. Verify navigation stays in the panel and the member can
-    be inspected once the roster returns.
+    a full tree. Disconnect one panel with a member view open. Reconnect and
+    verify that the same member view returns with its content. Repeat with a
+    member that is no longer in the team. Verify that no cached details appear.
+    While the panel reconnects, select a tab that is not loaded. Verify a loading
+    state, then the content of that tab.
 16. Move a lead out of the original workspace or profile and verify the
     swarm pauses with its roster intact. Verify the message explains the
     absent lead. Archive a lead and verify `lead_archived`, with no member
@@ -393,10 +282,37 @@ that Swarm withdraws the original queued notice without sending it again.
     before the checkout is removed and the merged Swarm branch disappears.
     Repeat with an unmerged checkout and verify the checkout and branch stay.
 
-S26 owns the integrated walk and evidence. E2E-002 in
-`web/e2e/__tests__/session-panels.spec.ts` covers automatic opening,
+The `swarm-ui` E2E tests in `web/e2e/__tests__/session-panels.spec.ts` cover the
+result, the replay, the member view, the widths and the keyboard. E2E-002 there covers automatic opening,
 question counts and answers, Pause, Resume, operator messages, Stop turn
 and Retire. Check themes, keyboard navigation and recovery in the live walk.
+
+## Close a swarm with a result
+
+QA impact 2026-12-23 (`swarm-ui`): steps 8 to 13 and 15 above, this section and the upgrade section
+changed. The changed steps are **not walked**.
+
+1. Finish a swarm as the lead with `summary`, `outcome: "delivered"`, `result`, two `links`, `proof` and two
+   `left` items. Verify the same fields in `ext__swarm__status` and in **Overview**.
+2. Open **Overview**. Verify the outcome, the result, the first link as a button, the proof, **Left for you**, the
+   images, how the work ran, the full summary, each task and the unmerged work.
+3. Verify the row of the lead in the session list: "Delivered · 2 left for you".
+4. Select **Mark as handled** on one item. Verify the count in the panel, in `status` and in the session list.
+   Clear the mark and verify that the item opens again. Restart the daemon and verify the same state.
+5. Call `ext__swarm__mark_handled` from the shell with the item `id`. Verify the change in the open panel.
+   Call it from an agent session. Expect `tool_denied` with the reason `visibility_denied`, and no change.
+   Verify that the tool list of the agent does not have it.
+6. Call it for an open swarm. Expect `swarm_state`.
+7. Repeat `finish` with a different result. Verify that the first saved result stays.
+8. Try a `result` of 201 characters, a `result` with a line break, and a link with the `file:` scheme.
+   Expect `too_large` or `invalid_input` that names the field. Verify that the swarm stays open.
+9. Finish a second swarm with `summary` only. Verify **Finished**, the open summary and no invented outcome.
+10. Use **Finish the swarm** in the panel for three swarms: some tasks finished, none finished, all finished.
+    Expect **Partly delivered**, **Cancelled** and **Finished**. Verify the standard summary.
+11. Send `derive_outcome` from an agent session. Expect `invalid_input`.
+12. Open a swarm that finished before the upgrade. Verify **Finished** and its complete summary.
+13. Set `finished_retention_days` and let the finished swarm expire. Verify that the left items and the outcome
+    on the row of the lead go away with it.
 
 ## Recover a mention and inspect the roster
 
@@ -445,13 +361,14 @@ and Retire. Check themes, keyboard navigation and recovery in the live walk.
 
 ## Upgrade a Swarm store with existing turns
 
-1. In an isolated workspace, use schema 16 to record a failed turn, a feed message and a pending notice.
+1. In an isolated workspace, use a schema 17 binary (the last release before this change) to record a failed turn, a feed message and a pending notice.
 2. Post a capture. Stop the lab daemon. Copy the workspace and profile store with the daemon backup.
 3. Verify the copy contains `swarm.db`, all existing SQLite sidecars and the capture in `assets/`.
 4. Open that workspace and profile with the current extension. Verify the feed, capture, read position and pending notice survive.
+   Verify that an older finished swarm has no outcome, and that an old message has the headline of its first sentence.
 5. Verify the earlier failure has no inferred `rate_limit`. Trigger a new provider limit and verify its retry delay.
 6. Post another message. Stop the lab daemon and copy the upgraded store separately.
-7. Open the upgraded copy with a schema 16 binary. Expect a schema version error.
+7. Open the upgraded copy with a schema 17 binary. Expect a schema version error.
 8. Reopen the copy with a compatible binary. Verify the latest message, capture and notice state remain intact.
 9. Inspect the pre-upgrade copy in isolation. Verify the capture opens and the later message is absent.
 
