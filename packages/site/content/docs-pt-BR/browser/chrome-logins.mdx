@@ -9,7 +9,7 @@ Seus agentes também podem usar essas contas. Para compartilhar só algumas cont
 ## Confira os requisitos
 
 - Use um Mac com o Google Chrome.
-- Instale o [app de desktop](/docs/getting-started/desktop-app) do CompozyOS e abra-o uma vez. Ele não precisa ficar aberto.
+- Instale o [app de desktop](/docs/getting-started/desktop-app) do CompozyOS e mantenha-o aberto durante a importação. No macOS 27 ou posterior, a sincronização também precisa do app aberto.
 - Execute o daemon que vem com o app. Um daemon instalado pelo npm, pelo Homebrew ou pelo script de instalação não importa logins.
 - Deixe [`executable_path`](/docs/browser/settings#daemon-settings) vazio para o Navegador usar o próprio Chromium.
 
@@ -29,6 +29,20 @@ Um site pode recusar um login copiado e pedir que você entre novamente.
 O macOS protege os cookies do Chrome com uma chave, **Chrome Safe Storage**. O aviso dá ao CompozyOS acesso a essa chave.
 Depois de **Sempre Permitir**, o macOS não pergunta mais. Se você selecionar **Permitir**, a importação termina, mas a sincronização fica pausada.
 O CompozyOS só abre esse aviso depois que você seleciona uma ação que o anuncia.
+
+### Permita a pasta do Chrome no macOS 27
+
+Desde o macOS 27, o sistema pode bloquear os arquivos do Chrome para outros apps. **Configurações → Navegador** mostra então que o macOS não deixa o CompozyOS ler o Chrome.
+
+1. Selecione **Abrir Ajustes do Sistema** na mensagem, ou abra **Ajustes do Sistema → Privacidade e Segurança → Arquivos e Pastas**.
+2. Encontre o **CompozyOS** e ative o **Google Chrome**.
+3. Volte ao CompozyOS e selecione **Tentar de novo**.
+
+O app do CompozyOS lê a pasta. Seus agentes não recebem esse acesso.
+Não dê Acesso Total ao Disco ao `compozy`. Cada agente que o daemon inicia também receberia esse acesso.
+Se o app estiver fechado, a sincronização espera. Ela continua depois que você abre o app.
+
+### Importe mais tarde
 
 Se você selecionar **Agora não**, o cartão não volta.
 Para importar mais tarde, abra **Configurações → Navegador → Perfis e logins** e encontre **Logins do Chrome**.
@@ -105,15 +119,15 @@ O cartão não oferece a importação para um site já importado nem em uma aba 
 
 **Configurações → Navegador** mostra por que a sincronização parou. A CLI mostra o código.
 
-| Código               | Causa                                                               | Ação                                                                                                          |
-| -------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `key_access`         | O macOS não dá a chave do Chrome ao CompozyOS.                      | Selecione **Permitir sincronização**. No aviso do macOS, selecione **Sempre Permitir**.                       |
-| `key_locked`         | As Chaves do macOS estão bloqueadas.                                | Desbloqueie as Chaves. A sincronização continua em menos de um minuto.                                        |
-| `key_lost`           | As Chaves do macOS não têm mais a chave dos logins importados.      | Selecione **Importar do Chrome** para importá-los de novo.                                                    |
-| `protection_missing` | O app de desktop é antigo demais ou `executable_path` tem um valor. | Atualize e abra o app, ou limpe a configuração. A sincronização então continua.                               |
-| `source_missing`     | O perfil do Chrome não existe mais.                                 | Selecione **Escolher sites** e outro perfil do Chrome, ou remova os logins importados.                        |
-| `format_unknown`     | Esta versão do CompozyOS não consegue ler esta versão do Chrome.    | Atualize o CompozyOS. Depois, selecione **Tentar de novo**.                                                   |
-| `file_access`        | O macOS não deixa o CompozyOS ler a pasta do Chrome.                | Confira as permissões de `~/Library/Application Support/Google/Chrome`. Depois, selecione **Tentar de novo**. |
+| Código               | Causa                                                               | Ação                                                                                                     |
+| -------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `key_access`         | O macOS não dá a chave do Chrome ao CompozyOS.                      | Selecione **Permitir sincronização**. No aviso do macOS, selecione **Sempre Permitir**.                  |
+| `key_locked`         | As Chaves do macOS estão bloqueadas.                                | Desbloqueie as Chaves. A sincronização continua em menos de um minuto.                                   |
+| `key_lost`           | As Chaves do macOS não têm mais a chave dos logins importados.      | Selecione **Importar do Chrome** para importá-los de novo.                                               |
+| `protection_missing` | O app de desktop é antigo demais ou `executable_path` tem um valor. | Atualize e abra o app, ou limpe a configuração. A sincronização então continua.                          |
+| `source_missing`     | O perfil do Chrome não existe mais.                                 | Selecione **Escolher sites** e outro perfil do Chrome, ou remova os logins importados.                   |
+| `format_unknown`     | Esta versão do CompozyOS não consegue ler esta versão do Chrome.    | Atualize o CompozyOS. Depois, selecione **Tentar de novo**.                                              |
+| `file_access`        | O macOS não deixa o CompozyOS ler a pasta do Chrome.                | [Permita a pasta do Chrome](#allow-the-chrome-folder-on-macos-27). Depois, selecione **Tentar de novo**. |
 
 Com as Chaves bloqueadas, as páginas no Chromium abrem sem os logins importados. Eles voltam depois do desbloqueio.
 As páginas que rodam no app de desktop mantêm os logins.
@@ -206,7 +220,7 @@ Se não houver remoção aberta, retorna `200` com listas vazias.
 | `browser_import_keychain_denied`       | Tente de novo e selecione **Sempre Permitir** no aviso do macOS.                           |
 | `browser_import_empty`                 | Escolha outro perfil do Chrome ou outro site.                                              |
 | `browser_import_format_unknown`        | Atualize o CompozyOS.                                                                      |
-| `browser_import_file_access`           | Confira as permissões da pasta do Chrome.                                                  |
+| `browser_import_file_access`           | Abra o app e [permita a pasta do Chrome](#allow-the-chrome-folder-on-macos-27).            |
 
 ### Substitua a importação de cookies anterior
 

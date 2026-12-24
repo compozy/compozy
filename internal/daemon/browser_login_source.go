@@ -40,7 +40,8 @@ type browserLoginSource struct {
 var _ importer.Source = (*browserLoginSource)(nil)
 
 // newBrowserLoginSource deletes the private copies of a stopped daemon. It opens no file of Chrome and no key.
-func newBrowserLoginSource(compozyHome string, logger *slog.Logger) importer.Source {
+// app reads the Chrome folder if macOS denies it to the daemon.
+func newBrowserLoginSource(compozyHome string, app chrome.Folder, logger *slog.Logger) importer.Source {
 	userHome, err := os.UserHomeDir()
 	if err != nil {
 		logger.Warn("Cannot find the home folder of the user. The Chrome import is not available.", "error", err)
@@ -48,11 +49,14 @@ func newBrowserLoginSource(compozyHome string, logger *slog.Logger) importer.Sou
 	folder := os.Getenv(browserChromeFolderEnv)
 	installed := func() bool { return userHome != "" && chrome.Installed(userHome) }
 	if folder != "" {
+		// The app reads only the real folder.
+		app = nil
 		installed = func() bool { return browserChromeFolderExists(folder) }
 	}
 	keys := config.NewVaultKeyProvider(compozyHome, os.LookupEnv)
 	source := openBrowserLoginSource(chrome.Config{
 		UserDataDir:    cmp.Or(folder, chrome.UserDataDir(userHome)),
+		App:            app,
 		PrivateDir:     filepath.Join(compozyHome, browserLoginCopyFolder),
 		Keychain:       macsec.Default(),
 		FingerprintKey: func() ([]byte, error) { return browserLoginFingerprintKey(keys) },
@@ -211,6 +215,7 @@ func browserLoginSourceError(err error) error {
 		{chrome.ErrSourceMissing, importer.ErrSourceMissing},
 		{chrome.ErrInvalidProfile, importer.ErrSourceMissing},
 		{chrome.ErrFileAccess, importer.ErrFileAccess},
+		{chrome.ErrAppRequired, importer.ErrAppRequired},
 		{chrome.ErrFormatUnknown, importer.ErrFormatUnknown},
 		{chrome.ErrEmpty, importer.ErrSourceEmpty},
 		{chrome.ErrUnsupported, importer.ErrSourceUnsupported},

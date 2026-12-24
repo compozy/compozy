@@ -18,6 +18,7 @@ import { AlertCircle, AlertTriangle, KeyRound, Trash2 } from "@compozy/ui/icons"
 import { useState } from "react";
 import {
   AGENTS_BROWSER_PROFILE,
+  BrowserLoginFolderSettings,
   BrowserLoginImportActions,
   BrowserLoginImportConsent,
   BrowserLoginImportFailureAlert,
@@ -197,6 +198,7 @@ function SyncState({
             <AlertDescription>{pausedText(status, blocked, locale)}</AlertDescription>
             {!asksForAccess && canCheckAgain(status) && (
               <AlertActions>
+                {status.paused_reason === "file_access" && <BrowserLoginFolderSettings />}
                 <Button
                   size="sm"
                   variant="secondary"

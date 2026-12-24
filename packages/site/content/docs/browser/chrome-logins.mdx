@@ -9,7 +9,7 @@ Your agents can use these accounts too. To share only some accounts, [choose the
 ## Check the requirements
 
 - Use a Mac with Google Chrome.
-- Install the CompozyOS [desktop app](/docs/getting-started/desktop-app) and open it one time. It does not have to stay open.
+- Install the CompozyOS [desktop app](/docs/getting-started/desktop-app) and keep it open while you import. On macOS 27 or later, the sync also needs the open app.
 - Run the daemon that comes with the app. A daemon from npm, Homebrew or the install script cannot import logins.
 - Leave [`executable_path`](/docs/browser/settings#daemon-settings) empty, so Browser uses its own Chromium.
 
@@ -29,6 +29,20 @@ A site can refuse a copied login and ask you to sign in.
 macOS protects the Chrome cookies with a key in your keychain, **Chrome Safe Storage**. The prompt gives CompozyOS access to this key.
 After **Always Allow**, macOS does not ask again. If you select **Allow**, the import finishes, but the sync stays paused.
 CompozyOS opens this prompt only after you select an action that announces it.
+
+### Allow the Chrome folder on macOS 27
+
+Since macOS 27, macOS can block the files of Chrome for other apps. **Settings → Browser** then shows that macOS does not let CompozyOS read Chrome.
+
+1. Select **Open System Settings** in the message, or open **System Settings → Privacy & Security → Files & Folders**.
+2. Find **CompozyOS** and turn on **Google Chrome**.
+3. Return to CompozyOS and select **Try again**.
+
+The CompozyOS app reads the folder. Your agents do not receive this access.
+Do not give Full Disk Access to `compozy`. Each agent that the daemon starts would receive it too.
+If the app is closed, the sync waits. It continues after you open the app.
+
+### Import later
 
 If you select **Not now**, the card does not return.
 To import later, open **Settings → Browser → Profiles and sign-ins** and find **Chrome logins**.
@@ -105,15 +119,15 @@ The card does not offer the import for a site that is already imported, or in an
 
 **Settings → Browser** shows why the sync stopped. The CLI shows the code.
 
-| Code                 | Cause                                                         | Action                                                                                             |
-| -------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `key_access`         | macOS does not give CompozyOS the Chrome key.                 | Select **Allow sync**. In the macOS prompt, select **Always Allow**.                               |
-| `key_locked`         | The macOS keychain is locked.                                 | Unlock the keychain. The sync continues in less than one minute.                                   |
-| `key_lost`           | The keychain no longer has the key of the imported logins.    | Select **Import from Chrome** to import them again.                                                |
-| `protection_missing` | The desktop app is too old, or `executable_path` has a value. | Update and open the app, or clear the setting. The sync then continues.                            |
-| `source_missing`     | The Chrome profile no longer exists.                          | Select **Choose sites** and a different Chrome profile, or remove the imported logins.             |
-| `format_unknown`     | This CompozyOS version cannot read this version of Chrome.    | Update CompozyOS. Then select **Try again**.                                                       |
-| `file_access`        | macOS does not let CompozyOS read the Chrome folder.          | Check the permissions of `~/Library/Application Support/Google/Chrome`. Then select **Try again**. |
+| Code                 | Cause                                                         | Action                                                                                      |
+| -------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `key_access`         | macOS does not give CompozyOS the Chrome key.                 | Select **Allow sync**. In the macOS prompt, select **Always Allow**.                        |
+| `key_locked`         | The macOS keychain is locked.                                 | Unlock the keychain. The sync continues in less than one minute.                            |
+| `key_lost`           | The keychain no longer has the key of the imported logins.    | Select **Import from Chrome** to import them again.                                         |
+| `protection_missing` | The desktop app is too old, or `executable_path` has a value. | Update and open the app, or clear the setting. The sync then continues.                     |
+| `source_missing`     | The Chrome profile no longer exists.                          | Select **Choose sites** and a different Chrome profile, or remove the imported logins.      |
+| `format_unknown`     | This CompozyOS version cannot read this version of Chrome.    | Update CompozyOS. Then select **Try again**.                                                |
+| `file_access`        | macOS does not let CompozyOS read the Chrome folder.          | [Allow the Chrome folder](#allow-the-chrome-folder-on-macos-27). Then select **Try again**. |
 
 While the keychain is locked, pages in Chromium open without the imported logins. They return after the unlock.
 Pages that run in the desktop app keep their logins.
@@ -189,24 +203,24 @@ For you, the status also names browsers in three lists:
 `DELETE /api/browser/logins` removes the imported logins. With `?outstanding=true`, it finishes only the open removals.
 If there is no open removal, it returns `200` with empty lists.
 
-| Error                                  | Action                                                                      |
-| -------------------------------------- | --------------------------------------------------------------------------- |
-| `browser_cookie_import_disabled`       | Turn on the import in **Settings → Browser**.                               |
-| `browser_operator_only`                | Ask the operator. Agents, extensions and apps cannot manage the logins.     |
-| `browser_login_removal_pending`        | Select **Try again** in **Settings → Browser**. An agent asks the operator. |
-| `permission_denied`                    | Use the identity of a running session. The call names an unknown agent.     |
-| `browser_login_import_local_only`      | Use the Mac that runs CompozyOS.                                            |
-| `browser_unsupported_platform`         | Use a Mac with Google Chrome.                                               |
-| `browser_login_import_unprotected`     | Install or update the desktop app and open it.                              |
-| `browser_login_import_custom_browser`  | Clear `browser.executable_path`.                                            |
-| `browser_login_import_needs_app`       | Use **Browser** or **Settings** in a CompozyOS window.                      |
-| `browser_login_import_prompt_required` | Read the notice about the macOS prompt. Then select the action again.       |
-| `browser_login_import_missing`         | Import your logins first.                                                   |
-| `browser_login_import_busy`            | Wait until the other import ends.                                           |
-| `browser_import_keychain_denied`       | Try again and select **Always Allow** in the macOS prompt.                  |
-| `browser_import_empty`                 | Choose a different Chrome profile or a different site.                      |
-| `browser_import_format_unknown`        | Update CompozyOS.                                                           |
-| `browser_import_file_access`           | Check the permissions of the Chrome folder.                                 |
+| Error                                  | Action                                                                            |
+| -------------------------------------- | --------------------------------------------------------------------------------- |
+| `browser_cookie_import_disabled`       | Turn on the import in **Settings → Browser**.                                     |
+| `browser_operator_only`                | Ask the operator. Agents, extensions and apps cannot manage the logins.           |
+| `browser_login_removal_pending`        | Select **Try again** in **Settings → Browser**. An agent asks the operator.       |
+| `permission_denied`                    | Use the identity of a running session. The call names an unknown agent.           |
+| `browser_login_import_local_only`      | Use the Mac that runs CompozyOS.                                                  |
+| `browser_unsupported_platform`         | Use a Mac with Google Chrome.                                                     |
+| `browser_login_import_unprotected`     | Install or update the desktop app and open it.                                    |
+| `browser_login_import_custom_browser`  | Clear `browser.executable_path`.                                                  |
+| `browser_login_import_needs_app`       | Use **Browser** or **Settings** in a CompozyOS window.                            |
+| `browser_login_import_prompt_required` | Read the notice about the macOS prompt. Then select the action again.             |
+| `browser_login_import_missing`         | Import your logins first.                                                         |
+| `browser_login_import_busy`            | Wait until the other import ends.                                                 |
+| `browser_import_keychain_denied`       | Try again and select **Always Allow** in the macOS prompt.                        |
+| `browser_import_empty`                 | Choose a different Chrome profile or a different site.                            |
+| `browser_import_format_unknown`        | Update CompozyOS.                                                                 |
+| `browser_import_file_access`           | Open the app and [allow the Chrome folder](#allow-the-chrome-folder-on-macos-27). |
 
 ### Replace the earlier cookie import
 

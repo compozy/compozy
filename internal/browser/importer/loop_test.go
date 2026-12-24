@@ -227,6 +227,20 @@ func TestSyncLoopPause(t *testing.T) {
 		}
 	})
 
+	t.Run("Should wait for the desktop app and copy the change after it connects", func(t *testing.T) {
+		t.Parallel()
+		h := newLoopHome(t)
+		h.source.put("alpha.example", "two")
+		h.source.setFailure(ErrAppRequired)
+		h.tick(t)
+		if row := h.row(t); row.State != browserdata.LoginImportActive {
+			t.Fatalf("state = %s %q, want active", row.State, row.PausedReason)
+		}
+		h.source.setFailure(nil)
+		h.tick(t)
+		h.requireStored(t, "alpha.example", "two")
+	})
+
 	t.Run("Should continue after an unlock when the record key was locked at the start", func(t *testing.T) {
 		t.Parallel()
 		h := newLoopHome(t)

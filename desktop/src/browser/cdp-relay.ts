@@ -4,47 +4,28 @@ import type { Duplex } from "node:stream";
 import { dialog, type BrowserWindow, type WebContents } from "electron";
 
 import { partitionHash } from "./browser-session";
+import { readChromeFiles } from "./chrome-files";
 import { GuestEffects } from "./guest-effects";
 import { webviewCrashRecovery } from "./compositor-nudge";
 import { browserKeymap } from "./browser-keymap";
-import { GuestDriver, type Command } from "./guest-driver";
+import { GuestDriver } from "./guest-driver";
 import { GuestMenu } from "./guest-menu";
 import type { GuestMenuAction } from "./menu-event";
 import { InputLeases } from "./input-lease";
 import { modifierKeys } from "./modifier-keys";
 import { saveBrowserDownload } from "./native-download";
-import { NavigationGuard, type NavigationPolicy } from "./navigation";
-import { type CertificateDecision, PageCertificates } from "./page-certificates";
+import { NavigationGuard } from "./navigation";
+import { PageCertificates } from "./page-certificates";
 import { PageLease } from "./page-lease";
-import {
-  connectEmptyPage,
-  dropAttachEntry,
-  type PagePosition,
-  validPagePosition,
-} from "./page-restore";
-import { ownSignIn, type SignInAnswer, signInLimit } from "./page-sign-in";
+import { connectEmptyPage, dropAttachEntry, validPagePosition } from "./page-restore";
+import { ownSignIn, signInLimit } from "./page-sign-in";
 import { partitionSession, purgePartition } from "./partitions";
+import type { Envelope } from "./relay-envelope";
 import { RelayRequests } from "./relay-requests";
 import { browserOpenRequest } from "./renderer-bridge";
 import type { DesktopCapability } from "./uds-transport";
 import type { AttachGrant } from "./webview-gate";
 import { windowMoves } from "./window-moves";
-
-interface Envelope extends Command, NavigationPolicy, SignInAnswer, CertificateDecision {
-  product_wc_id: number;
-  workspace_id?: string;
-  attach_nonce: string;
-  partition: string;
-  position?: PagePosition;
-  ok?: boolean;
-  allow?: boolean;
-  active?: boolean;
-  human?: boolean;
-  muted?: boolean;
-  desktop_input_seq?: number;
-  timeout_ms?: number;
-  purges?: { purge_id: string; partition: string }[];
-}
 
 interface Guest {
   grant: AttachGrant;
@@ -391,6 +372,9 @@ export class CdpRelay {
       case "authorize_tab_res":
         this.#requests.answer(frame.request_id, frame);
         return;
+      case "chrome_files_req":
+        if (this.#capabilities.has("chrome_files")) void this.#readChrome(frame);
+        return;
       case "pending_partition_purges":
         for (const row of frame.purges ?? []) void this.#purge(row.purge_id, row.partition);
         return;
@@ -466,6 +450,11 @@ export class CdpRelay {
           });
         break;
     }
+  }
+
+  async #readChrome({ request_id, chrome_files }: Envelope): Promise<void> {
+    const answer = await readChromeFiles(chrome_files);
+    this.#send({ type: "chrome_files_res", request_id, chrome_files: answer });
   }
 
   async #purge(purge_id: string, partition: string): Promise<void> {

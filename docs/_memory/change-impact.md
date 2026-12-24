@@ -188,6 +188,10 @@
 - **QA.** `BR-browser-import-chrome-logins` owns the new walk. `BR-browser-bind-import-consent` now covers the retired commands and routes.
   `BR-browser-resolve-login` and `BR-browser-isolate-accounts` get new sections. They are not walked. The macOS prompt needs the operator and
   a signed build.
+- **Folder access (2026-12-24, ADR-006).** If macOS denies the Chrome folder to the daemon, the daemon asks the desktop app for the encrypted
+  files. The relay gains the optional capability `chrome_files`. An older app or daemon keeps its behavior. No route, DTO, code, config key,
+  hook or native tool changes. `browser_import_file_access` gets a new message, a retry and a link to System Settings. On macOS 27, the
+  import and the sync need the open app.
 
 ## Phone app links and remote updates — 2026-12-22
 

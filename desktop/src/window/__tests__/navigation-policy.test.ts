@@ -7,7 +7,7 @@ import { applyDefaultDenyPermissions } from "../security";
 vi.mock("electron", () => ({ shell: { openExternal: vi.fn() } }));
 
 // Invariant: product navigation stays on the daemon origin; only parsed HTTP(S) URLs and the exact
-// Accessibility settings deep link leave through the operating system. Same-origin API/bytes
+// Accessibility and Files & Folders settings links leave through the operating system. Same-origin API/bytes
 // documents cannot replace the SPA; this suite owns the desktop navigation boundary.
 describe("navigation policy", () => {
   it.each([
@@ -28,6 +28,8 @@ describe("navigation policy", () => {
     ["https://compozy.com/docs", "external"],
     ["http://localhost:2123/", "external"],
     ["x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility", "external"],
+    ["x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders", "external"],
+    ["x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles", "deny"],
     ["file:///etc/passwd", "deny"],
     ["mailto:test@example.com", "deny"],
     ["javascript:alert(1)", "deny"],

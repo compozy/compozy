@@ -423,6 +423,7 @@ func TestServiceImportFailures(t *testing.T) {
 			h.keychain.Remove(testRecordKey)
 		}, browser.ErrorCodeImportKeychainDenied},
 		{"a folder that macOS blocks", fail(ErrFileAccess), browser.ErrorCodeImportFileAccess},
+		{"a folder that only the desktop app can read", fail(ErrAppRequired), browser.ErrorCodeImportFileAccess},
 		{"an unknown format", fail(ErrFormatUnknown), browser.ErrorCodeImportFormatUnknown},
 		{"a profile without logins", func(h *testHome) {
 			h.source.mu.Lock()

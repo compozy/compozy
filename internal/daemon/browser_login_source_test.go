@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
 	"github.com/compozy/compozy/internal/browser/importer"
 	"github.com/compozy/compozy/internal/browser/importer/chrome"
 	"github.com/compozy/compozy/internal/browser/importer/chrome/chrometest"
@@ -154,6 +157,110 @@ func TestBrowserLoginSourceErrors(t *testing.T) {
 	})
 }
 
+// browserAppSocket answers each Chrome request as the desktop app does.
+type browserAppSocket struct {
+	relay  *desktoprelay.Relay
+	answer *desktoprelay.ChromeFiles
+}
+
+func (s *browserAppSocket) Send(ctx context.Context, line []byte) error {
+	var frame desktoprelay.Envelope
+	if err := json.Unmarshal(line, &frame); err != nil || frame.Type != desktoprelay.ChromeFilesRequest {
+		return err
+	}
+	reply, err := json.Marshal(&desktoprelay.Envelope{
+		Type: desktoprelay.ChromeFilesResponse, RequestID: frame.RequestID, ChromeFiles: s.answer,
+	})
+	if err != nil {
+		return err
+	}
+	return s.relay.Handle(ctx, reply)
+}
+
+func (s *browserAppSocket) Close() error { return nil }
+
+func TestBrowserLoginAppFolder(t *testing.T) {
+	t.Parallel()
+
+	folderWith := func(t *testing.T, answer *desktoprelay.ChromeFiles) browserLoginAppFolder {
+		t.Helper()
+		hub, socket := &desktoprelay.Hub{}, &browserAppSocket{answer: answer}
+		relay, err := hub.Connect(t.Context(), "profile", "client", false, socket, desktoprelay.Callbacks{
+			Capabilities: []string{desktoprelay.CapabilityChromeFiles},
+		}, desktoprelay.Policy{Version: 1}, nil)
+		if err != nil {
+			t.Fatalf("connect the app: %v", err)
+		}
+		socket.relay = relay
+		t.Cleanup(func() {
+			if err := relay.Close(); err != nil {
+				t.Errorf("close the relay: %v", err)
+			}
+		})
+		return browserLoginAppFolder{hub: hub}
+	}
+
+	t.Run("Should write only the store files of the answer", func(t *testing.T) {
+		t.Parallel()
+		folder := folderWith(t, &desktoprelay.ChromeFiles{Version: "7", Files: map[string][]byte{
+			"Cookies": []byte("store"), "Cookies-wal": []byte("journal"), "../escape": []byte("no"), "other": []byte("no"),
+		}})
+		parent := t.TempDir()
+		dir := filepath.Join(parent, "copy")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatalf("create the folder: %v", err)
+		}
+		if version, err := folder.CopyStore(t.Context(), "Default", dir); err != nil || version != "7" {
+			t.Fatalf("CopyStore() = %q, %v, want 7", version, err)
+		}
+		files := make(map[string]string)
+		err := filepath.WalkDir(parent, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			data, err := os.ReadFile(path)
+			files[path] = string(data)
+			return err
+		})
+		if err != nil {
+			t.Fatalf("read the copy: %v", err)
+		}
+		want := map[string]string{
+			filepath.Join(dir, "Cookies"): "store", filepath.Join(dir, "Cookies-wal"): "journal",
+		}
+		if !reflect.DeepEqual(files, want) {
+			t.Errorf("files = %v, want %v", files, want)
+		}
+	})
+
+	for _, tc := range []struct {
+		failure string
+		want    error
+	}{
+		{desktoprelay.ChromeFilesDenied, chrome.ErrFileAccess},
+		{desktoprelay.ChromeFilesMissing, chrome.ErrSourceMissing},
+		{desktoprelay.ChromeFilesEmpty, chrome.ErrEmpty},
+		{desktoprelay.ChromeFilesUnknown, chrome.ErrFormatUnknown},
+		{desktoprelay.ChromeFilesChanged, chrome.ErrStoreChanged},
+	} {
+		t.Run("Should report the failure "+tc.failure, func(t *testing.T) {
+			t.Parallel()
+			folder := folderWith(t, &desktoprelay.ChromeFiles{Failure: tc.failure})
+			if _, err := folder.StoreVersion(t.Context(), "Default"); !errors.Is(err, tc.want) {
+				t.Errorf("StoreVersion() error = %v, want %v", err, tc.want)
+			}
+		})
+	}
+
+	t.Run("Should ask for the app if none is connected", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := browserLoginAppFolder{hub: &desktoprelay.Hub{}}.LocalState(t.Context())
+		if !errors.Is(err, chrome.ErrAppRequired) || !errors.Is(browserLoginSourceError(err), importer.ErrAppRequired) {
+			t.Errorf("LocalState() error = %v, want %v", err, chrome.ErrAppRequired)
+		}
+	})
+}
+
 // This test sets the environment of the process, so it does not run in parallel. It reads no key.
 func TestBrowserLoginSourceHome(t *testing.T) {
 	t.Run("Should read the given folder and delete the copies of a stopped daemon", func(t *testing.T) {
@@ -169,7 +276,7 @@ func TestBrowserLoginSourceHome(t *testing.T) {
 
 		prints := make([][]byte, len(homes))
 		for i, home := range homes {
-			source := newBrowserLoginSource(home, slog.New(slog.DiscardHandler))
+			source := newBrowserLoginSource(home, nil, slog.New(slog.DiscardHandler))
 			if _, err := os.Stat(stale); !errors.Is(err, fs.ErrNotExist) {
 				t.Fatalf("the old copy still exists after the start: %v", err)
 			}
@@ -188,7 +295,7 @@ func TestBrowserLoginSourceHome(t *testing.T) {
 		folder := filepath.Join(t.TempDir(), "chrome")
 		t.Setenv(browserChromeFolderEnv, folder)
 		t.Setenv("COMPOZY_VAULT_KEY", "")
-		source := newBrowserLoginSource(t.TempDir(), slog.New(slog.DiscardHandler))
+		source := newBrowserLoginSource(t.TempDir(), nil, slog.New(slog.DiscardHandler))
 		if source.Installed() {
 			t.Error("Installed() = true for a folder that does not exist")
 		}

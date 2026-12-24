@@ -3,7 +3,9 @@ import * as m from "@compozy/i18n/messages/browser";
 import { useLocale } from "@compozy/i18n/react";
 import {
   Alert,
+  AlertActions,
   AlertTitle,
+  Button,
   Checkbox,
   cn,
   Field,
@@ -15,16 +17,21 @@ import {
   SelectValue,
   Spinner,
 } from "@compozy/ui";
-import { AlertTriangle, Info } from "@compozy/ui/icons";
+import { AlertTriangle, ExternalLink, Info } from "@compozy/ui/icons";
 import { useId } from "react";
 import type { BrowserLoginImport } from "../hooks/use-browser-login-import";
 import {
+  folderIsBlocked,
   loginDestinationNames,
   loginImportDestinations,
   loginImportFailureText,
   type BrowserLoginImportFailure,
   type BrowserLoginImportPhase,
 } from "../lib/browser-login-import";
+
+/** The desktop app opens only this exact link. */
+const FOLDER_SETTINGS_URL =
+  "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders";
 
 /** What an import covers, in the words of the operator. */
 export type BrowserLoginImportCover =
@@ -163,6 +170,27 @@ export function BrowserLoginImportProgress({ phase }: { phase: BrowserLoginImpor
   );
 }
 
+/** Opens the macOS page where the operator allows the Chrome folder to CompozyOS. */
+export function BrowserLoginFolderSettings() {
+  const locale = useLocale();
+  return (
+    <Button
+      nativeButton={false}
+      render={
+        <a
+          aria-label={m.browser_login_import_open_system_settings({}, { locale })}
+          href={FOLDER_SETTINGS_URL}
+        />
+      }
+      size="sm"
+      variant="secondary"
+    >
+      {m.browser_login_import_open_system_settings({}, { locale })}
+      <ExternalLink aria-hidden className="size-3.5" />
+    </Button>
+  );
+}
+
 export function BrowserLoginImportFailureAlert({
   failure,
   host,
@@ -177,6 +205,11 @@ export function BrowserLoginImportFailureAlert({
     <Alert variant="warning">
       <AlertTriangle aria-hidden />
       <AlertTitle>{loginImportFailureText(failure, locale, host)}</AlertTitle>
+      {folderIsBlocked(failure) && (
+        <AlertActions>
+          <BrowserLoginFolderSettings />
+        </AlertActions>
+      )}
     </Alert>
   );
 }

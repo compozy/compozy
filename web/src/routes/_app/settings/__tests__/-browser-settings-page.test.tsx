@@ -503,7 +503,7 @@ describe("BrowserSettingsPage", () => {
     ["protection_missing", /cannot protect the imported logins/, null],
     ["source_missing", /The Chrome profile Northstar does not exist/, "Try again"],
     ["format_unknown", /needs an update to read this version of Chrome/, "Try again"],
-    ["file_access", /cannot read Chrome on this Mac/, "Try again"],
+    ["file_access", /macOS does not let CompozyOS read Chrome/, "Try again"],
   ] as const)(
     "Should show why the sync is paused for %s, with only its own action",
     async (paused_reason, reason, action) => {
@@ -518,6 +518,12 @@ describe("BrowserSettingsPage", () => {
       expect(screen.getByText(reason)).toBeInTheDocument();
       for (const name of ["Allow sync", "Import from Chrome", "Try again"])
         if (name !== action) expect(screen.queryByRole("button", { name })).toBeNull();
+      const settings = screen.queryByRole("button", { name: "Open System Settings" });
+      expect(settings?.getAttribute("href")).toBe(
+        paused_reason === "file_access"
+          ? "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"
+          : undefined
+      );
       // The operator reads the notice before each click that can open the macOS prompt.
       const asks = action === "Allow sync" || action === "Import from Chrome";
       expect(screen.queryAllByText(/^macOS will ask once/)).toHaveLength(asks ? 1 : 0);

@@ -64,10 +64,12 @@ type State struct {
 	Sites map[string][]byte
 }
 
-// Config connects a Reader. All fields are required.
+// Config connects a Reader. All fields except App are required.
 type Config struct {
 	// UserDataDir is the folder with the Chrome profiles.
 	UserDataDir string
+	// App reads the same folder if macOS denies it to this process. It is optional.
+	App Folder
 	// PrivateDir holds copies while a read runs. The Reader owns the folder and its content.
 	PrivateDir string
 	Keychain   macsec.Keychain
@@ -77,22 +79,23 @@ type Config struct {
 
 // Reader reads one Chrome folder.
 type Reader struct {
-	userDataDir    string
+	folder         Folder
 	privateDir     string
 	keychain       macsec.Keychain
 	fingerprintKey func() ([]byte, error)
 	now            func() time.Time
-	copyFile       func(target, source string) error
 }
 
 func New(config Config) *Reader {
 	return &Reader{
-		userDataDir:    config.UserDataDir,
+		folder: sharedFolder{
+			own: &localFolder{userDataDir: config.UserDataDir, copyFile: copyStoreFile},
+			app: config.App,
+		},
 		privateDir:     config.PrivateDir,
 		keychain:       config.Keychain,
 		fingerprintKey: config.FingerprintKey,
 		now:            time.Now,
-		copyFile:       copyStoreFile,
 	}
 }
 
@@ -146,11 +149,10 @@ func (r *Reader) Sites(ctx context.Context, profile string) ([]Site, error) {
 // Changed returns the new state and the sites with live cookies that differ from prev. It needs no Chrome
 // key. A site that disappeared is not a change.
 func (r *Reader) Changed(ctx context.Context, profile string, prev State) (State, []string, error) {
-	dir, err := r.storeDir(profile)
-	if err != nil {
-		return prev, nil, err
+	if !validProfile(profile) {
+		return prev, nil, ErrInvalidProfile
 	}
-	version, err := storeVersion(dir)
+	version, err := r.folder.StoreVersion(ctx, profile)
 	if err != nil {
 		return prev, nil, err
 	}
@@ -299,11 +301,10 @@ func (g siteRows) clear() {
 }
 
 func (r *Reader) groups(ctx context.Context, profile string) (siteRows, string, error) {
-	dir, err := r.storeDir(profile)
-	if err != nil {
-		return nil, "", err
+	if !validProfile(profile) {
+		return nil, "", ErrInvalidProfile
 	}
-	rows, version, err := r.load(ctx, dir)
+	rows, version, err := r.load(ctx, profile)
 	if err != nil {
 		return nil, "", err
 	}

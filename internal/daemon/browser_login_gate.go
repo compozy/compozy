@@ -10,6 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/browserdata"
+	"github.com/compozy/compozy/internal/browser/importer/chrome"
 	"github.com/compozy/compozy/internal/macsec"
 	"github.com/compozy/compozy/internal/store/globaldb"
 )
@@ -155,6 +156,8 @@ type browserLogins struct {
 	store *globaldb.BrowserLogins
 	key   *browserLoginRecordKey
 	gate  *browserLoginGate
+	// folder reads the Chrome folder through the desktop app.
+	folder chrome.Folder
 }
 
 func newBrowserLogins(

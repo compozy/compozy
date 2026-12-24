@@ -71,8 +71,10 @@ var (
 	ErrKeyUnavailable = errors.New("the keychain is not available now")
 	ErrSourceMissing  = errors.New("the source profile does not exist")
 	ErrFileAccess     = errors.New("macOS does not allow access to the source folder")
-	ErrFormatUnknown  = errors.New("the source uses an unknown format")
-	ErrSourceEmpty    = errors.New("the source has no live cookies")
+	// ErrAppRequired means that only the desktop app can read the source folder. It ends when the app connects.
+	ErrAppRequired   = errors.New("the source folder needs the desktop app")
+	ErrFormatUnknown = errors.New("the source uses an unknown format")
+	ErrSourceEmpty   = errors.New("the source has no live cookies")
 	// ErrSourceUnsupported means that this computer cannot read the source.
 	ErrSourceUnsupported = errors.New("the source is not supported on this computer")
 )
@@ -89,7 +91,12 @@ func sourceFailure(err error) error {
 	case errors.Is(err, ErrSourceMissing):
 		code, message = browser.ErrorCodeInvalidRequest, "This Chrome profile does not exist."
 	case errors.Is(err, ErrFileAccess):
-		code, message = browser.ErrorCodeImportFileAccess, "CompozyOS cannot read Chrome on this Mac."
+		code, message = browser.ErrorCodeImportFileAccess, "macOS blocks the Chrome folder. "+
+			"In System Settings, open Privacy & Security, then Files & Folders. "+
+			"Turn on Google Chrome for CompozyOS, then try again."
+	case errors.Is(err, ErrAppRequired):
+		code, message = browser.ErrorCodeImportFileAccess,
+			"macOS lets only the CompozyOS app read Chrome. Open the app, then try again."
 	case errors.Is(err, ErrFormatUnknown):
 		code, message = browser.ErrorCodeImportFormatUnknown,
 			"This version of CompozyOS cannot read the logins of this Chrome. Update CompozyOS."

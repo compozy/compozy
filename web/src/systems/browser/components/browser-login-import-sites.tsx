@@ -21,12 +21,14 @@ import { useState } from "react";
 import type { BrowserLoginImport } from "../hooks/use-browser-login-import";
 import {
   canRetryImport,
+  folderIsBlocked,
   importSitesText,
   loginImportFailureText,
 } from "../lib/browser-login-import";
 import type { BrowserLoginSite } from "../types";
 import {
   BrowserLoginImportConsent,
+  BrowserLoginFolderSettings,
   BrowserLoginImportFailureAlert,
   BrowserLoginSourceSelect,
 } from "./browser-login-import-consent";
@@ -62,6 +64,7 @@ function SitesBody({ login }: { login: BrowserLoginImport }) {
         <AlertTitle>{loginImportFailureText(sites.error, locale)}</AlertTitle>
         {canRetryImport(sites.error) && (
           <AlertActions>
+            {folderIsBlocked(sites.error) && <BrowserLoginFolderSettings />}
             <Button type="button" size="sm" variant="secondary" onClick={sites.retry}>
               {m.browser_retry({}, { locale })}
             </Button>
