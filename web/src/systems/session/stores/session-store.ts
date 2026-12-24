@@ -44,11 +44,7 @@ interface SessionDraftStorageEnvelope {
  */
 const RETIRED_DRAFT_SLOTS: ReadonlySet<string> = new Set(["desktop:new-session"]);
 
-function normalizedDrafts(value: unknown): Record<string, string> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return {};
-  }
-
+function normalizedDrafts(value: object): Record<string, string> {
   return Object.fromEntries(
     Object.entries(value).filter(
       (entry): entry is [string, string] =>
@@ -68,7 +64,9 @@ function draftsFromStorageValue(value: string | null): Record<string, string> | 
     const parsed: unknown = JSON.parse(value);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
     const envelope = parsed as Partial<SessionDraftStorageEnvelope>;
-    return envelope.version === 1 ? normalizedDrafts(envelope.drafts) : null;
+    const { drafts } = envelope;
+    if (typeof drafts !== "object" || drafts === null || Array.isArray(drafts)) return null;
+    return envelope.version === 1 ? normalizedDrafts(drafts) : null;
   } catch (error) {
     console.error("Failed to read persisted session drafts", error);
     return null;
@@ -115,6 +113,7 @@ export const sessionStore = createStore({
     emitted: {
       goalDraftCompleted: z.object({ sessionId: z.string(), text: z.string() }),
       composerTextAppended: z.object({ sessionId: z.string(), text: z.string() }),
+      composerSubmissionAccepted: z.object({ sessionId: z.string() }),
     },
   },
   context: initialSessionContext,
@@ -155,6 +154,17 @@ export const sessionStore = createStore({
         return;
       }
       return { ...context, drafts: { ...context.drafts, [event.sessionId]: event.text } };
+    },
+    /** Keeps only what the operator typed after the sent text, which must leave storage at once. */
+    composerSubmissionAccepted: (
+      context,
+      event: { sessionId: string; remainder: string },
+      enqueue
+    ) => {
+      enqueue.emit.composerSubmissionAccepted({ sessionId: event.sessionId });
+      if (!event.remainder) return discardSessionDraft(context, event.sessionId) ?? context;
+      if (context.drafts[event.sessionId] === event.remainder) return context;
+      return { ...context, drafts: { ...context.drafts, [event.sessionId]: event.remainder } };
     },
     composerDraftDiscarded: (context, event: { sessionId: string }) =>
       discardSessionDraft(context, event.sessionId),
@@ -305,6 +315,8 @@ const DRAFT_WRITE_DELAY_MS = 300;
 const DRAFT_WRITE_MAX_WAIT_MS = 2_000;
 
 let observedDrafts = sessionStore.getSnapshot().context.drafts;
+/** What storage held when this window last read or wrote it, without the changes that wait here. */
+let storedDrafts = observedDrafts;
 let draftPauseTimer: ReturnType<typeof setTimeout> | undefined;
 let draftMaxWaitTimer: ReturnType<typeof setTimeout> | undefined;
 /** Sessions whose draft changed here and is not in storage yet. */
@@ -315,16 +327,28 @@ function flushDraftWrite(): void {
   clearTimeout(draftMaxWaitTimer);
   draftMaxWaitTimer = undefined;
   if (unwrittenDrafts.size === 0) return;
-  // Another window may have written since the last `storage` event, so only the changes made here
-  // go on top of what storage holds now. Unreadable storage has nothing to keep.
-  const persisted = readPersistedDrafts();
-  const drafts = persisted ? withUnwrittenDrafts(persisted) : observedDrafts;
+  // Another window may have written since the last `storage` event. Unreadable storage has nothing
+  // to keep, so all drafts of this window replace it.
+  const drafts = mergeUnwrittenDrafts() ?? observedDrafts;
   // A refused write stays pending, so another window's drafts never replace its text.
-  if (writePersistedDrafts(drafts)) unwrittenDrafts.clear();
+  if (!writePersistedDrafts(drafts)) return;
+  storedDrafts = drafts;
+  unwrittenDrafts.clear();
 }
 
-/** Stored drafts with the changes this window has not written yet on top. */
-function withUnwrittenDrafts(persisted: Record<string, string>): Record<string, string> {
+/**
+ * Reads storage and puts the changes this window has not written yet on top, or returns null when
+ * storage cannot be read. Text that waits here wins over another window's text, which can be older.
+ * A removal is different: it is written at once, so it is newer than the waiting text, and a sent
+ * draft must not come back. A draft that storage never held is new only here and stays.
+ */
+function mergeUnwrittenDrafts(): Record<string, string> | null {
+  const persisted = readPersistedDrafts();
+  if (!persisted) return null;
+  for (const sessionId of Object.keys(storedDrafts)) {
+    if (!(sessionId in persisted)) unwrittenDrafts.delete(sessionId);
+  }
+  storedDrafts = persisted;
   const drafts = { ...persisted };
   for (const sessionId of unwrittenDrafts) {
     const text = observedDrafts[sessionId];
@@ -332,20 +356,6 @@ function withUnwrittenDrafts(persisted: Record<string, string>): Record<string, 
     else drafts[sessionId] = text;
   }
   return drafts;
-}
-
-/**
- * Text that waits here wins over another window's text, which can be older. A removal is different:
- * it is written at once, so it is newer than the waiting text, and a sent draft must not come back.
- */
-function acceptRemovedDrafts(
-  previous: Record<string, string> | null,
-  next: Record<string, string> | null
-): void {
-  if (!previous || !next) return;
-  for (const sessionId of Object.keys(previous)) {
-    if (!(sessionId in next)) unwrittenDrafts.delete(sessionId);
-  }
 }
 
 sessionStore.subscribe(snapshot => {
@@ -372,12 +382,15 @@ sessionStore.subscribe(snapshot => {
   draftMaxWaitTimer ??= setTimeout(flushDraftWrite, DRAFT_WRITE_MAX_WAIT_MS);
 });
 
+sessionStore.on("composerSubmissionAccepted", flushDraftWrite);
+
 if (typeof window !== "undefined") {
   window.addEventListener("storage", event => {
-    if (event.key !== SESSION_DRAFTS_STORAGE_KEY) return;
-    const persisted = draftsFromStorageValue(event.newValue);
-    acceptRemovedDrafts(draftsFromStorageValue(event.oldValue), persisted);
-    const drafts = withUnwrittenDrafts(persisted ?? {});
+    // A cleared storage has no key.
+    if (event.key !== null && event.key !== SESSION_DRAFTS_STORAGE_KEY) return;
+    // The event can be older than a write of this window, so storage itself is the source.
+    const drafts = mergeUnwrittenDrafts();
+    if (!drafts) return;
     // Storage already holds what the other window wrote: observing it here schedules no write.
     observedDrafts = drafts;
     sessionStore.trigger.persistedDraftsHydrated({ drafts });
