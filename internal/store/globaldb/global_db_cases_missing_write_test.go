@@ -96,7 +96,7 @@ func TestCaseMissingWrites(t *testing.T) {
 		admit(t, db, workspace, "healthy", "healthy", parent, at.Add(2*time.Minute))
 		exec(t, db, `DROP TRIGGER fail_once`)
 		for index := range 100 {
-			if err := db.SessionRepo.readQueries.InsertCaseFact(t.Context(), sqlcgen.InsertCaseFactParams{
+			if err := sqlcgen.New(db.DB()).InsertCaseFact(t.Context(), sqlcgen.InsertCaseFactParams{
 				ID:     fmt.Sprintf("stuck-%03d", index),
 				CaseID: caseID,
 				Kind:   caseFactWriteMissing,
@@ -122,7 +122,7 @@ func TestCaseMissingWrites(t *testing.T) {
 			"self": `{"transition":"message","source_id":"admission-self"}`,
 			"gone": `{"transition":"pull_request","source_id":"workspace\nrepo\nbranch"}`,
 		} {
-			if err := db.SessionRepo.readQueries.InsertCaseFact(t.Context(), sqlcgen.InsertCaseFactParams{
+			if err := sqlcgen.New(db.DB()).InsertCaseFact(t.Context(), sqlcgen.InsertCaseFactParams{
 				ID: id, CaseID: caseID, Kind: caseFactWriteMissing,
 				At: store.FormatTimestamp(at), Detail: detail,
 			}); err != nil {

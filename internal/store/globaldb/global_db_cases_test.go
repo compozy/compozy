@@ -381,7 +381,7 @@ func TestCaseLedgerSightings(t *testing.T) {
 		SourceKey: "occ:proposed-again",
 		Kind:      "proposal",
 		Payload: []byte(
-			`{"proposals":[{"title":"Investigate again","item_keys":["source:issues:ISSUE-1"],"sources":[{"source_id":"issues","source_ref":"script:poll","item_key":"ISSUE-1"}]}]}`,
+			`{"proposals":[{"title":"Investigate again","body":"Inspect","item_keys":["source:issues:ISSUE-1"],"sources":[{"source_id":"issues","source_ref":"script:poll","item_key":"ISSUE-1"}]}]}`,
 		),
 	})
 	if err != nil {
