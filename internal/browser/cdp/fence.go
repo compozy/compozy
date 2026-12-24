@@ -2,6 +2,7 @@ package cdp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"strings"
@@ -62,7 +63,7 @@ func (c *Client) interruptInputsLocked(sid string) {
 		if r.session == sid && r.mutation && r.fenceRelease == nil && strings.HasPrefix(r.method, inputPrefix) &&
 			(r.scope.fencing || r.ctx.Err() != nil) {
 			r.scope.deferInputLocked(sid, nil)
-			c.retireInputLocked(r)
+			c.retireMutationLocked(r)
 		}
 	}
 	for id, r := range c.pending {
@@ -77,11 +78,37 @@ func (c *Client) interruptInputsLocked(sid string) {
 	}
 }
 
-func (c *Client) retireInputLocked(r *request) {
+func (c *Client) retireMutationLocked(r *request) {
 	delete(c.pending, r.id)
-	r.dialogPaused = true
-	r.scope.finishMutation()
+	if !r.dialogPaused {
+		r.dialogPaused = true
+		r.scope.finishMutation()
+	}
 	r.reply <- response{err: ErrControlLost}
+}
+
+// A document challenge proves that Chromium started the navigation. Its
+// reply can wait for the operator, who first needs control to answer.
+func (c *Client) navigationSignInLocked(e Event) {
+	var challenge struct{ RequestID, ResourceType string }
+	if json.Unmarshal(e.Params, &challenge) != nil || challenge.RequestID == "" ||
+		challenge.ResourceType != "Document" {
+		return
+	}
+	var navigation *request
+	for _, r := range c.pending {
+		if r.session == e.SessionID && r.method == "Page.navigate" && r.mutation &&
+			(navigation == nil || r.id > navigation.id) {
+			navigation = r
+		}
+	}
+	if navigation == nil {
+		return
+	}
+	navigation.waitingForSignIn = true
+	if navigation.scope.fencing {
+		c.retireMutationLocked(navigation)
+	}
 }
 
 type inputDialog struct {
@@ -130,9 +157,9 @@ func (c *Client) cancelRequest(r *request) {
 	if strings.HasPrefix(r.method, inputPrefix) {
 		if dialog, ok := errors.AsType[*inputDialog](cause); ok {
 			r.scope.deferInputLocked(r.session, dialog)
-			c.retireInputLocked(r)
+			c.retireMutationLocked(r)
 		} else if c.dialogs[r.session] {
-			c.retireInputLocked(r)
+			c.retireMutationLocked(r)
 		}
 		return
 	}
@@ -188,6 +215,13 @@ func (s *Session) deferInputLocked(sid string, dialog *inputDialog) {
 			r.reply <- response{err: ErrDialogPending}
 		}
 	}
+}
+
+// Owner commands cross the epoch fence even when they can run during a dialog.
+// The guard and background history reads use epoch zero.
+func (r *request) fenced() bool {
+	return r.mutation || r.epoch != 0 && (r.method == "Page.stopLoading" ||
+		r.method == "Page.resetNavigationHistory" || r.method == "Page.getNavigationHistory")
 }
 
 func isMutation(method string) bool {
@@ -248,6 +282,11 @@ func (s *Session) FenceTakeover(ctx context.Context, newEpoch uint64) error {
 		return ErrControlLost
 	}
 	s.fencing = true
+	for _, r := range c.pending {
+		if r.scope == s && r.waitingForSignIn {
+			c.retireMutationLocked(r)
+		}
+	}
 	var drain chan struct{}
 	if s.active > 0 {
 		drain = s.drain

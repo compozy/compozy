@@ -24,6 +24,9 @@ var schemaCustomizers = map[reflect.Type]func(*openapi3.Schema){
 			"save the tab as dormant until the operator selects it. Other runtimes and callers ignore this field."
 		schema.Properties["opener_tab_id"].Value.Description = "ID of the source tab. It must be open in the same Browser."
 	},
+	reflect.TypeFor[browser.ActResult](): func(schema *openapi3.Schema) {
+		setStringEnum(schema.Properties["leave"].Value, []string{"continued", "repeat_action"})
+	},
 	reflect.TypeFor[browser.NavigateRequest](): func(schema *openapi3.Schema) {
 		setStringEnum(schema.Properties["direction"].Value, []string{"", "back", "forward", "stop"})
 	},

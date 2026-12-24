@@ -12,6 +12,8 @@ export const grant = {
   partition: "incognito-0123456789abcdef",
   attach_nonce: "a".repeat(48),
 };
+export const userAgent =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) CompozyOS/0.9.0 Chrome/148.0.7778.97 Electron/45.6.2 Safari/537.36";
 export const policy = {
   type: "nav_guard_policy",
   policy_version: 1,
@@ -48,6 +50,8 @@ type Intercept = (details: Request, reply: (decision: { cancel: boolean }) => vo
 
 export function electronFixture() {
   const partition = Object.assign(new EventEmitter(), {
+    getUserAgent: vi.fn(() => userAgent),
+    setUserAgent: vi.fn(),
     setDevicePermissionHandler: vi.fn<(handler: () => boolean) => void>(),
     setPermissionCheckHandler: vi.fn<(handler: Check) => void>(),
     setPermissionRequestHandler: vi.fn<(handler: Ask) => void>(),
@@ -81,7 +85,11 @@ export function electronFixture() {
   const guest = Object.assign(new EventEmitter(), {
     session,
     id: 42,
-    mainFrame: { origin: site, frames: [] },
+    mainFrame: {
+      origin: site,
+      frames: [],
+      executeJavaScript: vi.fn(async (_code: string) => {}),
+    },
     hostWebContents: product,
     ipc: new EventEmitter(),
     isFocused: vi.fn(() => true),
@@ -90,6 +98,7 @@ export function electronFixture() {
     isDevToolsOpened: vi.fn(() => false),
     openDevTools: vi.fn(),
     closeDevTools: vi.fn(),
+    reload: vi.fn(),
     reloadIgnoringCache: vi.fn(),
     copy: vi.fn(),
     paste: vi.fn(),
@@ -100,6 +109,14 @@ export function electronFixture() {
     sendInputEvent: vi.fn(),
     setZoomFactor: vi.fn(),
     setAudioMuted: vi.fn(),
+    loadURL: vi.fn(async (_url: string) => {}),
+    stop: vi.fn(),
+    navigationHistory: {
+      getActiveIndex: vi.fn(() => 0),
+      getEntryAtIndex: vi.fn((_index: number) => ({ url: site + "/home", title: "" })),
+      removeEntryAtIndex: vi.fn((_index: number) => true),
+      restore: vi.fn((_options: Electron.RestoreOptions) => Promise.withResolvers<void>().promise),
+    },
     send: vi.fn(),
     setWindowOpenHandler:
       vi.fn<(handler: (request: WindowRequest) => { action: string }) => void>(),
@@ -137,10 +154,10 @@ export function electronFixture() {
       const [check] = partition.setPermissionCheckHandler.mock.calls[0]!;
       return check(wc, permission, site, { ...details, ...options });
     },
-    request(permission: string, options: Partial<PermissionDetails> = {}) {
+    request(permission: string, options: Partial<PermissionDetails> = {}, wc = contents) {
       const [ask] = partition.setPermissionRequestHandler.mock.calls[0]!;
       return new Promise<boolean>(resolve =>
-        ask(contents, permission, resolve, { ...details, ...options })
+        ask(wc, permission, resolve, { ...details, ...options })
       );
     },
     intercept(request: Request) {
@@ -156,6 +173,8 @@ export function electronFixture() {
       const wc = Object.assign(new EventEmitter(), {
         session,
         id: 43,
+        isFocused: () => true,
+        getURL: () => site + "/child",
         setWindowOpenHandler:
           vi.fn<(handler: (request: WindowRequest) => { action: string }) => void>(),
       });
@@ -169,12 +188,20 @@ export function electronFixture() {
       guest.emit("did-create-window", child);
       return {
         child,
+        contents: wc as unknown as WebContents,
+        navigate: () => wc.emit("did-navigate"),
         press: () => wc.emit("before-mouse-event", {}, { type: "mouseDown" }),
         popup: (url: string, request: Omit<WindowRequest, "url"> = {}) =>
           wc.setWindowOpenHandler.mock.lastCall![0]({ url, ...request }),
       };
     },
   };
+}
+
+/** The certificate that Electron gives with a certificate error. */
+export function certificateOf(data: string) {
+  const validExpiry = Date.UTC(2027, 0) / 1000;
+  return { data, subjectName: "a.invalid", issuerName: "Orchard CA", validExpiry };
 }
 
 // Writes are daemon-bound frames. Inject replies independently so a request never echoes to the relay.

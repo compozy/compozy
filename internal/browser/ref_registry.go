@@ -103,3 +103,30 @@ func (r *RefRegistry) takeover(epoch uint64) {
 	r.epoch = epoch
 	clear(r.slots)
 }
+
+// Keep existing references valid. A newer snapshot or a document change wins the race.
+func (r *RefRegistry) coverRef(s SnapshotStamp, hit NodeRef) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	slot := r.slots[s.actor]
+	if s.Epoch != r.epoch || s.DocSeq != r.docSeq || slot.generation > s.Generation {
+		return ""
+	}
+	if slot.nodes == nil {
+		slot = refSlot{s.Generation, make(map[int]NodeRef)}
+		r.slots[s.actor] = slot
+	}
+	prefix := strconv.FormatUint(slot.generation, 10) + ":"
+	index := 1
+	for id, n := range slot.nodes {
+		if n.CDPSessionID == hit.CDPSessionID && n.BackendNodeID == hit.BackendNodeID {
+			return prefix + strconv.Itoa(id)
+		}
+		index = max(index, id+1)
+	}
+	if len(slot.nodes) >= SnapshotBudget {
+		return ""
+	}
+	slot.nodes[index] = hit
+	return prefix + strconv.Itoa(index)
+}

@@ -138,7 +138,13 @@ Lab `compozy-issue-1480-file-tree-20261111-001512-265025` (targeted web/api, `ac
 Request 20 changed files together. The batch uses one rendered Git diff, bounded per-file patch
 buffers and matching before/after fingerprints. Untracked additions are formatted with go-gitdiff
 from confined reads; sensitive items remain gated. Concurrent identical summaries share only the
-in-flight work; a later request still computes a fresh pair of snapshots.
+in-flight work; a later request still computes a fresh summary.
+
+2026-12-24: a summary now proves a stable tree with one snapshot and a second `git status`, instead
+of two full snapshots. Let an agent edit several files in one turn, create a file in a new
+directory and delete another file, while the Changes tab is open. After the turn, compare the files
+and line counts with `git status` and `git diff --numstat`. They must be equal without a manual
+refresh. Repeat with a commit during the turn.
 
 Replace a tracked directory with a regular file and request its patch alongside another modified
 file. Both additions must remain available. Repeat with a tracked file replaced by a directory and

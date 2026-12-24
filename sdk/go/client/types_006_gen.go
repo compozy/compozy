@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// ClarificationAnswerRequest is a daemon API value.
+type ClarificationAnswerRequest struct {
+	Cancel        bool                       `json:"cancel,omitempty"`
+	Answers       []ClarifyItemAnswerRequest `json:"answers,omitempty"`
+	ChoiceIndices []int                      `json:"choice_indices,omitempty"`
+	ChoiceIndex   *int                       `json:"choice_index,omitzero"`
+	Text          string                     `json:"text,omitempty"`
+}
+
 // ClarificationPendingPayload is a daemon API value.
 type ClarificationPendingPayload struct {
 	Mode               string        `json:"mode,omitempty"`
@@ -426,22 +435,4 @@ type ComputerMoveParty struct {
 	ComputerName string `json:"computer_name"`
 	SessionID    string `json:"session_id"`
 	Profile      string `json:"profile,omitempty"`
-}
-
-// ComputerMovePayload is a daemon API value.
-type ComputerMovePayload struct {
-	MoveID        string                       `json:"move_id"`
-	Role          string                       `json:"role"`
-	Phase         string                       `json:"phase"`
-	PendingReason string                       `json:"pending_reason,omitempty"`
-	Writers       *ComputerMoveWritersPayload  `json:"writers,omitempty"`
-	PrepareStep   string                       `json:"prepare_step,omitempty"`
-	DeadlineAt    *time.Time                   `json:"deadline_at,omitempty"`
-	Generation    int64                        `json:"generation"`
-	Source        ComputerMoveLocationPayload  `json:"source"`
-	Target        ComputerMoveLocationPayload  `json:"target"`
-	Worktree      *ComputerMoveWorktreePayload `json:"worktree,omitempty"`
-	RetainedUntil *time.Time                   `json:"retained_until,omitempty"`
-	Error         *ComputerMoveErrorPayload    `json:"error,omitempty"`
-	UpdatedAt     time.Time                    `json:"updated_at"`
 }

@@ -16,6 +16,8 @@ type terminalLaunch struct {
 	nonce       string
 	titlePinned bool
 	startLabel  string
+	// consumerOwned marks a terminal that its opener releases.
+	consumerOwned bool
 	// worktreeRelease ends the worktree usage lease; the launch owns it once called.
 	worktreeRelease func()
 }
@@ -56,6 +58,7 @@ func (m *Service) launchTerminal(
 		launch.titlePinned,
 	)
 	item.activity.integrated = launch.spec.ShellIntegration
+	item.consumerOwned = launch.consumerOwned
 	processRecord, err := m.processRegistration(ctx, item, launch.spec)
 	if err != nil {
 		cleanupErr := cleanupUnregisteredProcess(ctx, proc)

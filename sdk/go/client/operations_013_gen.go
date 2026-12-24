@@ -10,6 +10,25 @@ import (
 	"strings"
 )
 
+// DownloadSupportBundle Download a completed support bundle archive
+func (c *Client) DownloadSupportBundle(ctx context.Context, params DownloadSupportBundleParams) (*[]byte, error) {
+	path := "/api/support/bundles/{operation_id}/download"
+	path = strings.ReplaceAll(path, "{operation_id}", url.PathEscape(params.OperationID))
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "application/gzip"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DownloadTerminalArtifactParams carries the path, query, and header parameters.
+type DownloadTerminalArtifactParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // DownloadTerminalArtifact Download one terminal spill artifact
 func (c *Client) DownloadTerminalArtifact(ctx context.Context, params DownloadTerminalArtifactParams) (*[]byte, error) {
 	path := "/api/workspaces/{workspace_id}/terminals/artifacts/{id}"

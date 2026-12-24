@@ -17,11 +17,13 @@ overlaps:
 ---
 
 Integrated Browser · S6 · US-012 · E2E-008
+Browser Quality · S7
 
 1. Open the fixture beside a session. Repeat the walk on Electron and a streamed page.
 2. Select **Annotate** and pick an element. Check its role and name.
 3. Try an agent action during selection. Confirm `browser_annotating` protects the active draft.
 4. Choose the sibling session and attach the selection. Inspect the chip and cropped PNG before sending.
+   - At 100% zoom and render density 2, check that a 100 × 40 selection produces a 100 × 40 PNG.
 5. Send the prompt. Repeat with a queued steer during a turn.
 6. Reopen the transcript. Verify the target received each annotation once and the other session received none.
 7. Start with no eligible session. Create one from the annotation panel, then attach the selection.
@@ -33,6 +35,9 @@ Integrated Browser · S6 · US-012 · E2E-008
 13. Let the renewed session expire. Verify styles return to their original values and the unsent comment remains available.
 14. Start another annotation. Verify a delayed end event for the previous session cannot dismiss the new panel.
 15. Open two tabs. Verify only the visible annotation panel requests session destinations. Close it and check that pagination stops.
+16. On **This computer**, open a page dialog that closes on Escape. Select **Annotate**, move the pointer over the page and press Escape.
+    Verify that select mode ends and the page dialog stays open. Press Escape again. Verify that the page dialog closes.
+    Draw a region and a line. Verify that you can see the marks above the page.
 
 ## Profile and All Projects coverage
 

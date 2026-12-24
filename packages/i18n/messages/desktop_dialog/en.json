@@ -59,9 +59,6 @@
     "desktop_dialog_path_required": "must contain {path}",
     "desktop_dialog_executable": "the executable cannot contain a placeholder",
     "desktop_dialog_invalid_reason": "It {reason}.",
-    "desktop_dialog_allow_copy": "Allow {site} to copy text?",
-    "desktop_dialog_allow_fullscreen": "Allow {site} to enter full screen?",
-    "desktop_dialog_allow_pointer_lock": "Allow {site} to use pointer lock?",
     "desktop_dialog_allow_media": "Allow {site} to use your camera and microphone?",
     "desktop_dialog_allow_location": "Allow {site} to access your location?",
     "desktop_dialog_allow_read_clipboard": "Allow {site} to read the clipboard?"

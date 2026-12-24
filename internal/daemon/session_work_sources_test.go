@@ -15,6 +15,7 @@ import (
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/toolruntime"
 	"github.com/compozy/compozy/internal/workspace"
 )
 
@@ -259,6 +260,42 @@ func TestActiveChildWorkDeadline(t *testing.T) {
 			got := activeChildWorkDeadline(info, until)
 			if !got.Equal(tc.want) {
 				t.Fatalf("activeChildWorkDeadline() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// Invariant: every live process stays visible as tool work, and only a process that outlives
+// the agent process is outside the provider runtime.
+func TestSessionWorkSourcesTools(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name     string
+		source   toolruntime.ProcessSource
+		detached bool
+	}{
+		{"Should put a detached terminal outside the runtime", toolruntime.ProcessSourceTerminal, true},
+		{"Should keep a terminal that the agent releases inside the runtime", toolruntime.ProcessSourceTerminal, false},
+		{"Should keep a subprocess inside the runtime", toolruntime.ProcessSourceSubprocess, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			registry := toolruntime.NewRegistry(toolruntime.NewMemoryStore())
+			if _, err := registry.Register(t.Context(), toolruntime.RegisterConfig{
+				ID: "tool-1", Source: tt.source, PID: os.Getpid(), Command: "server", Detached: tt.detached,
+				Owner: toolruntime.ProcessOwner{SessionID: "sess-1", TerminalID: "term-1"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			sources := sessionWorkSources{state: &bootState{processRegistry: registry}}
+			signals, err := sources.tools(t.Context(), "sess-1")
+			if err != nil || len(signals) != 1 {
+				t.Fatalf("tools() = %+v, %v; want one signal", signals, err)
+			}
+			got := signals[0]
+			if got.Kind != session.WorkSignalToolRunning || got.Ref != "tool-1" ||
+				got.OutsideRuntime != tt.detached {
+				t.Fatalf("tools() signal = %+v, want tool work with OutsideRuntime %t", got, tt.detached)
 			}
 		})
 	}

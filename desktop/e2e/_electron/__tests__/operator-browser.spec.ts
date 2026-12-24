@@ -2,28 +2,20 @@ import { mkdir, readFile, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { chromium, type Locator, type Page } from "@playwright/test";
+import { chromium, type Locator } from "@playwright/test";
 
-import {
-  desktopRuntime,
-  focusProduct,
-  openAgentConversation,
-  prepareBrowserAgents,
-  waitForDesktopPages,
-} from "../browser-agents";
 import {
   choosePageMenuItem,
   clickPage,
   desktopPageOnScreen,
-  openDesktopPage,
   popupWindowContents,
   pressCommand,
   primaryModifier,
   showDesktopPage,
   shownPageId,
 } from "../browser-guest";
+import { foreground, openSessionPage, openWorkspacePages } from "../browser-pages";
 import { expect, test, type DesktopInstance } from "../fixtures";
-import { completeOnboarding, ensureProjectWorkspaceID } from "../helpers";
 import {
   browserPageOnScreen,
   browserRowPage,
@@ -32,7 +24,6 @@ import {
   startBrowserTestSite,
   toolOutput,
   type BrowserAgent,
-  type BrowserAgentRuntime,
   type BrowserTestResponse,
   type BrowserTestSite,
 } from "../../../../web/e2e/fixtures/browser-agent";
@@ -42,13 +33,10 @@ import { provisionChromium } from "../../../../web/e2e/fixtures/runtime-chromium
 
 // The app hosts these pages itself, and the operator uses them with native input. The web suite
 // has the same scenarios for a page that the daemon streams.
-const shopper = "browser-shopper";
-const reviewer = "browser-reviewer";
 const blue = "#1d4ed8";
 const green = "#15803d";
 const purple = "#7e22ce";
 const repositoryRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../..");
-const foreground = { COMPOZY_DESKTOP_E2E_FOREGROUND: "1" };
 
 let site: BrowserTestSite;
 let agents: BrowserAgent[] = [];
@@ -69,52 +57,6 @@ const addressOf = (browser: Locator) => browser.getByRole("combobox", { name: "A
 const clipboardText = (desktop: DesktopInstance) =>
   desktop.app.evaluate(async ({ clipboard }) => (await clipboard.readText()).trim());
 
-/** The pages of one workspace, in the Browser window of the app. */
-async function openWorkspacePages(
-  desktop: DesktopInstance,
-  ...pathnames: string[]
-): Promise<{
-  browser: Locator;
-  product: Page;
-  runtime: BrowserAgentRuntime;
-  workspaceId: string;
-  pages: string[];
-}> {
-  const product = await desktop.product();
-  await completeOnboarding(product);
-  const workspaceId = await ensureProjectWorkspaceID(desktop, product);
-  const runtime = desktopRuntime(desktop, product);
-  await waitForDesktopPages(runtime);
-  const pages: string[] = [];
-  for (const pathname of pathnames)
-    pages.push(await openDesktopPage(runtime, site, workspaceId, pathname));
-  await product.goto(runtime.url(`/browser/${pages[0]}`), { waitUntil: "domcontentloaded" });
-  await focusProduct(desktop, product);
-  return { browser: appWindow(product, "browser"), product, runtime, workspaceId, pages };
-}
-
-/** A conversation whose Browser has one page of the operator, and the subagent that shares it. */
-async function openSessionPage(
-  launchDesktop: (options: {
-    environment: NodeJS.ProcessEnv;
-    prepare: (context: { home: string }) => Promise<void>;
-  }) => Promise<DesktopInstance>,
-  pathname: string
-) {
-  const desktop = await launchDesktop({
-    environment: foreground,
-    prepare: ({ home }) => prepareBrowserAgents(home, shopper, reviewer),
-  });
-  const opened = await openAgentConversation(desktop, shopper, reviewer);
-  agents.push(opened.subagent);
-  const { browser, conversation, product, runtime, sessionId, workspaceId } = opened;
-  const tabId = await openDesktopPage(runtime, site, workspaceId, pathname, sessionId);
-  await focusProduct(desktop, product);
-  await conversation.getByRole("button", { name: /^Browser, 1 tab/ }).click();
-  const page = await showDesktopPage(product, browser, tabId, pathname);
-  return { ...opened, desktop, page, tabId };
-}
-
 // E2E-007
 test("returns an app page to the waiting agent after the operator stops", async ({
   launchDesktop,
@@ -129,6 +71,7 @@ test("returns an app page to the waiting agent after the operator stops", async 
   );
   const { browser, desktop, page, product, runtime, subagent, tabId } = await openSessionPage(
     launchDesktop,
+    { site, agents },
     "/checkout"
   );
   const { config } = await runtime.requestJSON<{
@@ -206,7 +149,7 @@ test("opens links of an app page in tabs, blocks a page without a click, and com
     )
   );
   const desktop = await launchDesktop({ environment: foreground });
-  const { browser, product, pages } = await openWorkspacePages(desktop, "/home");
+  const { browser, product, pages } = await openWorkspacePages(desktop, site, "/home");
   const [home = ""] = pages;
   const homeTab = browserStripTab(browser, home).getByRole("tab");
   const address = addressOf(browser);
@@ -309,6 +252,7 @@ test("gives a page and a frame of another site their keys before CompozyOS", asy
   const desktop = await launchDesktop({ environment: foreground });
   const { browser, product, pages } = await openWorkspacePages(
     desktop,
+    site,
     "/orders",
     "/orders-frame",
     "/search-frame",
@@ -410,7 +354,11 @@ test("adds the image and the address of an app page to the conversation", async 
   launchDesktop,
 }) => {
   site.serve("/cart", browserRowPage(blue, `<p>Total 42 EUR</p>`));
-  const { browser, conversation, product } = await openSessionPage(launchDesktop, "/cart");
+  const { browser, conversation, product } = await openSessionPage(
+    launchDesktop,
+    { site, agents },
+    "/cart"
+  );
   const { composerTextarea, composerAttachmentTile } = sessionWindowSelectors(
     conversation,
     product
@@ -445,6 +393,7 @@ test("saves the operator's download from an app page, holds the agent's, and cop
   );
   const { desktop, page, product, subagent, tabId } = await openSessionPage(
     launchDesktop,
+    { site, agents },
     "/files"
   );
   const folder = join(desktop.home, "Downloads");
@@ -511,7 +460,7 @@ test("opens a link and copies its address from the menu of an app page", async (
 }) => {
   site.serve("/home", browserRowPage(blue, `<a href="/report">Report</a>`));
   const desktop = await launchDesktop({ environment: foreground });
-  const { browser, product, pages } = await openWorkspacePages(desktop, "/home");
+  const { browser, product, pages } = await openWorkspacePages(desktop, site, "/home");
   const [home = ""] = pages;
   const page = await showDesktopPage(product, browser, home, "/home");
   // The system bar of the shell has menu items too.
@@ -594,6 +543,7 @@ test("shares an app page with a web client and keeps the size of the app", async
   const desktop = await launchDesktop({ environment: foreground });
   const { browser, product, pages, runtime, workspaceId } = await openWorkspacePages(
     desktop,
+    site,
     "/shared"
   );
   const [shared = ""] = pages;

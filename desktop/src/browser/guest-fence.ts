@@ -9,6 +9,12 @@ interface HeldInput {
 const duringDialog =
   /^(Input\.|Page\.(handleJavaScriptDialog|stopLoading)$|Emulation\.(setDeviceMetricsOverride|clearDeviceMetricsOverride|setTouchEmulationEnabled)$)/u;
 
+function pressKey(method: string, params: Params): string | undefined {
+  if (method === "Input.dispatchKeyEvent") return "key:" + String(params.code ?? params.key);
+  if (method === "Input.dispatchMouseEvent") return "button:" + String(params.button);
+  return undefined;
+}
+
 /**
  * Settles the commands and the held input of one writer before the next writer starts.
  *
@@ -46,17 +52,24 @@ export class GuestFence {
     this.#checkIdle();
   }
 
+  /** Tells if a release has no press to end: the page got its release, or gets it after the dialog. */
+  ended(method: string, params: Params): boolean {
+    const key = pressKey(method, params);
+    if (!key || (params.type !== "keyUp" && params.type !== "mouseReleased")) return false;
+    return this.#dialog ? this.#late.has(key) : !this.#held.has(key);
+  }
+
   /** Records input at its dispatch, because the reply to a press can wait for a dialog. */
   record(method: string, params: Params): void {
+    const key = pressKey(method, params);
+    if (!key) return;
     const { text: _text, commands: _commands, ...input } = params;
     if (method === "Input.dispatchKeyEvent") {
       const press = params.type === "keyDown" || params.type === "rawKeyDown";
-      const key = "key:" + String(params.code ?? params.key);
       const release = { ...input, type: "keyUp", modifiers: 0 };
       this.#update(key, press, params.type === "keyUp", { method, release });
     }
     if (method === "Input.dispatchMouseEvent") {
-      const key = "button:" + String(params.button);
       const release = { ...input, type: "mouseReleased", buttons: 0 };
       const { type } = params;
       this.#update(key, type === "mousePressed", type === "mouseReleased", { method, release });
@@ -91,10 +104,26 @@ export class GuestFence {
     this.#interrupted.clear();
     for (const [key, input] of this.#late) {
       this.#late.delete(key);
-      this.#send(input.method, input.release).catch(() => {
-        // The next fence tries again if the debugger detached.
-        if (!this.#held.has(key)) this.#held.set(key, input);
-      });
+      this.#end(key, input);
+    }
+  }
+
+  #end(key: string, input: HeldInput) {
+    const release = this.#send(input.method, input.release).catch(() => {
+      // The next fence tries again if the debugger detached.
+      if (!this.#held.has(key)) this.#held.set(key, input);
+    });
+    // The next writer waits for the release too.
+    this.add(release);
+    void release.then(() => this.delete(release));
+  }
+
+  /** Ends each held press without a wait for the page, because the writer has no more time. */
+  interrupt(): void {
+    for (const [key, input] of this.#held) {
+      this.#held.delete(key);
+      if (this.#dialog) this.#late.set(key, input);
+      else this.#end(key, input);
     }
   }
 

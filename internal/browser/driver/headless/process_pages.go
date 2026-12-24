@@ -204,7 +204,7 @@ func (p *process) assignPages(ctx context.Context, queue <-chan pageEvent) {
 			owned[item.Session] = item.Target.ID
 			continue
 		}
-		if item.Target.Type == "page" && item.Target.ID != "" {
+		if item.Target.Type == targetPage && item.Target.ID != "" {
 			slots <- struct{}{}
 			p.workers.Go(func() {
 				defer func() { <-slots }()

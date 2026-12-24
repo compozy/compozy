@@ -6,7 +6,13 @@ import { Globe, History, Search, ServerIcon } from "@compozy/ui/icons";
 import type { AddressSuggestion } from "../lib/browser-address-suggestions";
 import { BrowserSiteIcon } from "./browser-site-icon";
 
-const icons = { server: ServerIcon, visit: History, open: Globe, search: Search };
+const icons = {
+  host: Globe,
+  server: ServerIcon,
+  visit: History,
+  open: Globe,
+  search: Search,
+};
 
 function SuggestionIcon({ item }: { item: AddressSuggestion }) {
   if (item.kind === "tab")

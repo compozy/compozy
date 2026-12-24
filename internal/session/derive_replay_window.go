@@ -21,16 +21,40 @@ func eventsAfter(events []store.SessionEvent, sequence int64) []store.SessionEve
 	return events[sort.Search(len(events), func(i int) bool { return events[i].Sequence > sequence }):]
 }
 
+// replayWindow describes one bounded read of canonical replay messages.
+type replayWindow struct {
+	// baseline holds complete messages that precede the events.
+	baseline []transcript.Message
+	// shapes holds every event shape through cut, and events holds the shapes to replay. The read
+	// replaces the shapes of the window in events with their payloads.
+	shapes, events []store.SessionEvent
+	cut            int64
+	budget         replayBudget
+	// exactCopies counts duplicate tool outputs before the window, as a full read does.
+	exactCopies bool
+}
+
 func readDeriveReplayWindow(
 	ctx context.Context, recorder EventReadCloser, baseline []transcript.Message, shapes []store.SessionEvent,
-	covered, cut int64, budget int,
+	covered, cut int64, budget replayBudget,
 ) ([]transcript.Message, int, error) {
 	if cut < covered {
 		messages, err := assembleDeriveMessages(baseline, shapes, covered, cut)
 		return messages, 0, err
 	}
-	turns := deriveTurns(shapes)
-	carried := carriedTurnEvents(shapes, turns, covered, cut)
+	return readReplayWindow(ctx, recorder, replayWindow{
+		baseline: baseline, shapes: shapes, events: carriedTurnEvents(shapes, deriveTurns(shapes), covered, cut),
+		cut: cut, budget: budget,
+	})
+}
+
+// readReplayWindow returns all replay messages in order and the index of the first message of the
+// window. Messages before the window cannot fit the budget. They have no payload, except the first
+// user message.
+func readReplayWindow(
+	ctx context.Context, recorder EventReadCloser, window replayWindow,
+) ([]transcript.Message, int, error) {
+	baseline, carried := window.baseline, window.events
 	layout, err := transcript.ReplayLayout(ctx, carried)
 	if err != nil {
 		return nil, 0, err
@@ -44,10 +68,11 @@ func readDeriveReplayWindow(
 	}
 	// A canonical message, even after capping, cannot encode smaller than the empty shape.
 	// Keep one more than can fit so omitted shapes cannot influence the chosen suffix.
-	maxMessages := budget/replayMessageBytes(transcript.Message{}) + 1
+	maxMessages := window.budget.MaxBytes/replayMessageBytes(transcript.Message{}) + 1
 	first := max(0, len(layout)-maxMessages)
-	tail := carried[sort.Search(len(carried), func(i int) bool { return carried[i].Sequence >= layout[first].Sequence }):]
-	if err := fillDeriveReplayPayloads(ctx, recorder, tail, shapes, cut); err != nil {
+	tailStart := sort.Search(len(carried), func(i int) bool { return carried[i].Sequence >= layout[first].Sequence })
+	tail := carried[tailStart:]
+	if err := fillDeriveReplayPayloads(ctx, recorder, tail, window.shapes, window.cut); err != nil {
 		return nil, 0, err
 	}
 	hydrated, err := transcript.AssembleContext(ctx, tail)
@@ -57,16 +82,27 @@ func readDeriveReplayWindow(
 	if err := applyDeriveReplayPayloads(messages, hydrated, len(baseline)+first); err != nil {
 		return nil, 0, err
 	}
-	if first > 0 {
-		if err := hydrateDeriveFirstUser(ctx, recorder, messages, len(baseline), first); err != nil {
+	if first == 0 {
+		return transcript.Prune(messages, transcript.PruneOptions{Dedup: true}), 0, nil
+	}
+	if err := hydrateDeriveFirstUser(ctx, recorder, messages, len(baseline), first); err != nil {
+		return nil, 0, err
+	}
+	// Earlier messages matter only for their order, the pinned request, the omission count, and the
+	// number of duplicate outputs.
+	first += len(baseline)
+	options := transcript.PruneOptions{Dedup: true}
+	pruned := transcript.Prune(messages[first:], options)
+	if window.exactCopies && keepsReplacedToolResult(messages[first:], pruned, window.budget) {
+		copies := transcript.NewToolResultCopies(baseline, messages[len(baseline):first])
+		if err := countToolResultCopies(ctx, recorder, copies, carried[:tailStart], tail); err != nil {
 			return nil, 0, err
 		}
-		// Earlier messages matter only for their order, the pinned request, and the omission count.
-		first += len(baseline)
-		copy(messages[first:], transcript.Prune(messages[first:], transcript.PruneOptions{Dedup: true}))
-		return messages, first, nil
+		options.OlderCopies = copies.Counts()
+		pruned = transcript.Prune(messages[first:], options)
 	}
-	return transcript.Prune(messages, transcript.PruneOptions{Dedup: true}), 0, nil
+	copy(messages[first:], pruned)
+	return messages, first, nil
 }
 
 func fillDeriveReplayPayloads(

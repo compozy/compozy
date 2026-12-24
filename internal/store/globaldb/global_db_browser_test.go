@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/browser/browserdata"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
@@ -291,6 +292,56 @@ func TestGlobalDBBrowserMigration(t *testing.T) {
 
 func TestBrowserCatalog(t *testing.T) {
 	t.Parallel()
+	t.Run("Should remove only the selected profile's certificate exceptions on clear and deletion", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		catalog := BrowserCatalog{DB: openTestGlobalDB(t).DB()}
+		key := browserdata.CertificateKey{
+			ProfileID:      "p",
+			BrowserProfile: "qa",
+			Origin:         "https://localhost",
+			Fingerprint:    "AA",
+			ErrorCode:      "net::ERR_CERT_AUTHORITY_INVALID",
+		}
+		other := key
+		other.BrowserProfile = "dev"
+		for _, k := range []browserdata.CertificateKey{key, other} {
+			p := BrowserProfile{
+				ProfileID:     k.ProfileID,
+				ID:            k.BrowserProfile,
+				Name:          k.BrowserProfile,
+				PartitionHash: "fixture-" + k.BrowserProfile,
+			}
+			if err := catalog.InsertBrowserProfile(ctx, p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := catalog.AddBrowserCertificateTrust(ctx, other, 1); err != nil {
+			t.Fatal(err)
+		}
+		for i, remove := range []bool{false, true} {
+			gen := int64(i + 1)
+			if err := catalog.AddBrowserCertificateTrust(ctx, key, gen); err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := catalog.HasBrowserCertificateTrust(ctx, key); !ok || err != nil {
+				t.Fatalf("before clear = %v, %v", ok, err)
+			}
+			p := BrowserProfile{ProfileID: key.ProfileID, ID: key.BrowserProfile, ProfileGen: gen}
+			if err := catalog.ClearBrowserProfile(ctx, p, remove, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := catalog.AddBrowserCertificateTrust(ctx, key, gen); !errors.Is(err, ErrBrowserProfileConflict) {
+				t.Fatalf("late decision = %v", err)
+			}
+			if ok, err := catalog.HasBrowserCertificateTrust(ctx, key); ok || err != nil {
+				t.Fatalf("after clear = %v, %v", ok, err)
+			}
+			if ok, err := catalog.HasBrowserCertificateTrust(ctx, other); !ok || err != nil {
+				t.Fatalf("other profile = %v, %v", ok, err)
+			}
+		}
+	})
 	t.Run("Should preserve profile ownership and discard stale visits across a clear", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

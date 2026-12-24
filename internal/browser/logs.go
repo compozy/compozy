@@ -2,6 +2,7 @@ package browser
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -37,11 +38,12 @@ func (r *logRing) collect(out []LogEntry, after uint64) []LogEntry {
 }
 
 type LogBuffers struct {
-	mu               sync.Mutex
-	seq              uint64
-	console, network logRing
-	tabID            string
-	values           *RedactedValues
+	mu                 sync.Mutex
+	seq, documentStart uint64
+	console, network   logRing
+	consoleTimes       [logCapacity]float64
+	tabID              string
+	values             *RedactedValues
 }
 
 func NewLogBuffers(tabID string, values *RedactedValues) *LogBuffers {
@@ -59,6 +61,7 @@ func capChars(s string, n int) string {
 }
 
 func (l *LogBuffers) scrub(e LogEntry) LogEntry {
+	e.Stack = limitBytes(l.values.Scrub(e.Stack), 2048)
 	e.Text = capChars(l.values.Scrub(e.Text), 2000)
 	e.Method = l.values.Scrub(e.Method)
 	e.Level = l.values.Scrub(e.Level)
@@ -68,8 +71,46 @@ func (l *LogBuffers) scrub(e LogEntry) LogEntry {
 }
 
 func (l *LogBuffers) Append(e LogEntry) error {
+	_, err := l.appendEntry(e, 0)
+	return err
+}
+
+func (l *LogBuffers) newDocument() {
+	l.mu.Lock()
+	l.documentStart = l.seq
+	l.mu.Unlock()
+}
+
+// Chromium replays stored events when DevTools returns the debugger. Keep the
+// original CDP time with each ring slot, independent of the time of receipt.
+func (l *LogBuffers) duplicate(e LogEntry, stamp float64) bool {
+	ring := &l.console
+	for i := range ring.size {
+		index := (ring.next + logCapacity - i - 1) % logCapacity
+		prev := &ring.entries[index]
+		if prev.Seq <= l.documentStart {
+			break
+		}
+		if prev.Level != e.Level || prev.Source != e.Source || prev.Text != e.Text || prev.URL != e.URL ||
+			prev.Line != e.Line || prev.Column != e.Column || prev.Stack != e.Stack {
+			continue
+		}
+		previous := l.consoleTimes[index]
+		if stamp != 0 && previous != 0 {
+			// CDP timestamps use milliseconds. Only errors have a one-second window.
+			if stamp == previous || e.Level == eventError && math.Abs(stamp-previous) < 1000 {
+				return true
+			}
+		} else if e.Level == eventError && e.Timestamp.Sub(prev.Timestamp).Abs() < time.Second {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *LogBuffers) appendEntry(e LogEntry, stamp float64) (bool, error) {
 	if e.Kind != logConsole && e.Kind != logNetwork {
-		return failure(ErrorCodeInvalidRequest, "Select console or network.")
+		return false, failure(ErrorCodeInvalidRequest, "Select console or network.")
 	}
 	if e.Timestamp.IsZero() {
 		e.Timestamp = time.Now().UTC()
@@ -77,14 +118,23 @@ func (l *LogBuffers) Append(e LogEntry) error {
 	e = l.scrub(e)
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if e.Kind == logConsole {
+		if e.Source == "" {
+			e.Source = logConsole
+		}
+		if (stamp != 0 || e.Level == eventError) && l.duplicate(e, stamp) {
+			return false, nil
+		}
+	}
 	l.seq++
 	e.Seq = l.seq
 	if e.Kind == logConsole {
+		l.consoleTimes[l.console.next] = stamp
 		l.console.append(e)
 	} else {
 		l.network.append(e)
 	}
-	return nil
+	return true, nil
 }
 
 func consoleLevel(level string) string {

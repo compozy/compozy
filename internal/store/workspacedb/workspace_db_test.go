@@ -42,7 +42,7 @@ func TestOpen(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Status(first) error = %v", err)
 		}
-		if firstStatus.Version != 10 || firstStatus.AppliedCount != 10 {
+		if firstStatus.Version != 11 || firstStatus.AppliedCount != 11 {
 			t.Fatalf("Status(first) = %#v, want version/applied count 10", firstStatus)
 		}
 		assertTerminalSchema(ctx, t, db.DB())

@@ -47,6 +47,7 @@ const (
 	fieldAwaitPromise        = "awaitPromise"
 	fieldComponentName       = "component_name"
 	fieldBackendNodeID       = "backendNodeId"
+	fieldEnabled             = "enabled"
 	fieldExecutionContextID  = "executionContextId"
 	fieldExpression          = "expression"
 	fieldFrameID             = "frameId"
@@ -104,8 +105,8 @@ const (
 )
 
 const (
-	DefaultStreamQuality = 80
-	DefaultStreamFPS     = 12
+	DefaultStreamQuality = 85
+	DefaultStreamFPS     = 30
 )
 
 const (

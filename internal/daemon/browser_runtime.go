@@ -29,6 +29,9 @@ func (s *bootState) configureRuntime(cfg *browser.ServiceConfig) {
 			return 0, browser.NavigationHook{Required: true}
 		}
 		policy := s.hookDispatcher.BrowserPolicy(profile, workspace)
+		if !policy.HasPreNavigateHook {
+			return policy.PolicyVersion, browser.NavigationHook{}
+		}
 		// HookChainDeadline adds the one-second allowance to the combined hook duration.
 		return policy.PolicyVersion, browser.NavigationHook{
 			Name:     string(hooks.HookBrowserPreNavigate),
@@ -195,6 +198,10 @@ func (p *browserDesktopPage) FenceTakeover(ctx context.Context, epoch uint64) er
 	defer b.writerMu.Unlock()
 	writer := b.currentWriter()
 	if err := p.FenceWriter(ctx, epoch, writer); err != nil {
+		// The last viewer can disconnect after the guest has already released all input.
+		if writer == "" && p.PageClosed() {
+			return nil
+		}
 		return err
 	}
 	p.epoch.Store(epoch)
@@ -254,7 +261,7 @@ func (p *browserDesktopPage) Call(
 
 // The socket reader must never wait for a control transfer. Its acknowledgement
 // travels on the same socket. Coalesce size and state bursts per binding.
-func (s *browserRelaySession) queueNotice(e desktoprelay.Envelope) {
+func (s *browserRelaySession) queueNotice(e *desktoprelay.Envelope) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b := s.tabs[relayPage{e.TabID, e.DriverGen}]
@@ -263,13 +270,14 @@ func (s *browserRelaySession) queueNotice(e desktoprelay.Envelope) {
 	}
 	merge := e.Type == relayViewerSize || e.Type == relayAudible ||
 		e.Type == relayDependentWindow || e.Type == "devtools"
-	for i, old := range s.queued {
+	for i := range s.queued {
+		old := &s.queued[i]
 		if merge && old.TabID == e.TabID && old.Type == e.Type && old.DriverGen == e.DriverGen {
-			s.queued[i] = e
+			s.queued[i] = *e
 			return
 		}
 	}
-	s.queued = append(s.queued, e)
+	s.queued = append(s.queued, *e)
 	select {
 	case s.notices <- struct{}{}:
 	default:
@@ -287,7 +295,8 @@ func (s *browserRelaySession) handleNotices(ctx context.Context) {
 			batch := s.queued
 			s.queued = nil
 			s.mu.Unlock()
-			for _, e := range batch {
+			for i := range batch {
+				e := &batch[i]
 				b := s.binding(e.TabID, e.DriverGen)
 				if b == nil {
 					continue
@@ -300,13 +309,36 @@ func (s *browserRelaySession) handleNotices(ctx context.Context) {
 	}
 }
 
-func (s *browserRelaySession) applyNotice(ctx context.Context, b *browserRelayBinding, e desktoprelay.Envelope) error {
-	switch e.Type {
+func (s *browserRelaySession) applyNotice(ctx context.Context, b *browserRelayBinding, e *desktoprelay.Envelope) error {
+	kind := e.Type
+	switch kind {
 	case relayInputActivity, relayDependentWindow, relayAudible, relayGesture, relayPageOpen:
 		return s.applyActivity(ctx, b, e)
 	case relayViewerSize:
 		if b.tab.ViewerSize != nil {
 			return b.tab.ViewerSize(ctx, e.Width, e.Height)
+		}
+		return nil
+	case desktoprelay.CertificateError:
+		expires, err := time.Parse(time.RFC3339, e.ExpiresAt)
+		if err != nil {
+			return err
+		}
+		if b.tab.CertificateError != nil {
+			b.tab.CertificateError(
+				browser.DesktopCertificate{
+					RequestID: e.RequestID,
+					URL:       e.URL,
+					Origin:    e.Origin,
+					ErrorCode: e.ErrorCode,
+					Details: browser.CertificateDetails{
+						Subject:     e.Subject,
+						Issuer:      e.Issuer,
+						Fingerprint: e.Fingerprint,
+						ExpiresAt:   expires,
+					},
+				},
+			)
 		}
 		return nil
 	case "load_failed":
@@ -318,10 +350,10 @@ func (s *browserRelaySession) applyNotice(ctx context.Context, b *browserRelayBi
 		if e.Reason != "crashed" {
 			return nil
 		}
-		e.Type = e.Reason
+		kind = e.Reason
 	}
-	err := b.tab.Notify(ctx, e.Type, e.Open != nil && *e.Open, e.Epoch, s.cfg.OperatorID)
-	if e.Type != "human_input" || err == nil {
+	err := b.tab.Notify(ctx, kind, e.Open != nil && *e.Open, e.Epoch, s.cfg.OperatorID)
+	if kind != "human_input" || err == nil {
 		return err
 	}
 	d, lookupErr := s.relay.Driver(b.tab.ID)

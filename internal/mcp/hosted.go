@@ -76,8 +76,8 @@ type HostedConfig struct {
 
 	// ProjectionChanges returns a channel closed by the next daemon epoch advance; streams block on it.
 	ProjectionChanges func() <-chan struct{}
-	// StreamRefresh is the projection stream fallback re-read interval; zero selects
-	// HostedProjectionFallbackRefresh.
+	// StreamRefresh is the projection stream fallback re-read interval during a run; zero selects
+	// HostedProjectionFallbackRefresh. A stream without a run waits longer.
 	StreamRefresh time.Duration
 }
 
@@ -109,6 +109,8 @@ type HostedService struct {
 	projectionListings hostedProjectionListings
 	// bindReleases wakes projection streams when binds are released so they end promptly.
 	bindReleases changeSignal
+	// observationSlots bounds concurrent projection observations; nil leaves them unbounded.
+	observationSlots chan struct{}
 }
 
 // HostedLaunchRequest describes one session-bound MCP launch.
@@ -221,6 +223,8 @@ type hostedBindRecord struct {
 	lastRunID         string
 	generation        int64
 	runTrace          hostedRunTrace
+	// runStarts wakes the projection stream of this bind; record clones share it.
+	runStarts *changeSignal
 }
 
 // NewHostedService builds a hosted MCP lifecycle service.
@@ -268,6 +272,7 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 		launches:             make(map[string]*hostedLaunchRecord),
 		binds:                make(map[string]*hostedBindRecord),
 		projectionCache:      newHostedProjectionCache(),
+		observationSlots:     make(chan struct{}, hostedConcurrentObservations),
 	}, nil
 }
 

@@ -102,21 +102,21 @@ func TestFormatSnapshot(t *testing.T) {
 			var err error
 			response, err = json.Marshal(map[string][]byte{"data": raster.Bytes()})
 			requireOK(t, err)
-			snapshot, err := tab.capture(t.Context(), 1)
+			snapshot, err := tab.capture(t.Context(), captureCSS)
 			requireOK(t, err)
 			cfg, err := png.DecodeConfig(bytes.NewReader(snapshot))
 			requireOK(t, err)
 			if cfg.Width != 160 || cfg.Height != 100 {
 				t.Fatalf("agent image at %dx = %dx%d", density, cfg.Width, cfg.Height)
 			}
-			saved, err := tab.capture(t.Context(), 0)
+			saved, err := tab.capture(t.Context(), captureSurface)
 			requireOK(t, err)
 			if !bytes.Equal(saved, raster.Bytes()) {
 				t.Fatalf("saved screenshot changed at %dx", density)
 			}
 		}
 	})
-	t.Run("Should request CSS pixels only for agent images on a dense display", func(t *testing.T) {
+	t.Run("Should preserve agent and saved image sizes on a dense headless display", func(t *testing.T) {
 		t.Parallel()
 		img := image.NewRGBA(image.Rect(0, 0, 640, 480))
 		corners := []image.Point{{0, 0}, {639, 479}}
@@ -127,6 +127,10 @@ func TestFormatSnapshot(t *testing.T) {
 		requireOK(t, png.Encode(&buf, img))
 		response, err := json.Marshal(map[string][]byte{"data": buf.Bytes()})
 		requireOK(t, err)
+		buf.Reset()
+		requireOK(t, png.Encode(&buf, image.NewGray(image.Rect(0, 0, 1280, 960))))
+		full, err := json.Marshal(map[string][]byte{"data": buf.Bytes()})
+		requireOK(t, err)
 		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, result any) error {
 			if method == "Page.getLayoutMetrics" {
 				return json.Unmarshal([]byte(`{"cssVisualViewport":{"pageX":31.5,"pageY":76.25}}`), result)
@@ -134,6 +138,9 @@ func TestFormatSnapshot(t *testing.T) {
 			args, ok := params.(map[string]any)
 			if !ok || method != "Page.captureScreenshot" {
 				t.Errorf("unexpected call %s", method)
+			}
+			if _, clipped := args["clip"]; !clipped {
+				return json.Unmarshal(full, result)
 			}
 			clip, ok := args["clip"].(map[string]any)
 			if !ok || clip["scale"] != 0.5 || clip["width"] != 640 || clip["height"] != 480 ||
@@ -144,10 +151,23 @@ func TestFormatSnapshot(t *testing.T) {
 		}}
 		stream := testInputStream(t, AttachRead, page)
 		stream.tab.info.Scale = 2
+		stream.tab.info.Runtime = RuntimeHeadless
 		stream.tab.info.Viewport = Viewport{Mode: viewportFill, Width: 640, Height: 480}
 		stream.tab.vault.set(stream.tab.id, vaultTab{refs: []string{"vault:browser/test"}})
-		data, err := stream.tab.capture(t.Context(), 1)
+		data, err := stream.tab.capture(t.Context(), captureCSS)
 		requireOK(t, err)
+		saved, err := stream.tab.capture(t.Context(), captureSurface)
+		requireOK(t, err)
+		cfg, err := png.DecodeConfig(bytes.NewReader(saved))
+		requireOK(t, err)
+		if cfg.Width != 1280 || cfg.Height != 960 {
+			t.Fatalf("Saved screenshot = %dx%d", cfg.Width, cfg.Height)
+		}
+		crop, err := stream.tab.capture(t.Context(), captureCrop)
+		requireOK(t, err)
+		if !bytes.Equal(crop, data) {
+			t.Fatal("The annotation at default zoom changed the masked image.")
+		}
 		masked, err := png.Decode(bytes.NewReader(data))
 		requireOK(t, err)
 		for _, p := range corners {
@@ -166,7 +186,7 @@ func TestFormatSnapshot(t *testing.T) {
 		}}
 		tab := testInputStream(t, AttachRead, page).tab
 		tab.info.Scale = 2
-		_, err := tab.capture(t.Context(), 1)
+		_, err := tab.capture(t.Context(), captureCSS)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("Missing layout error: %v", err)
 		}
