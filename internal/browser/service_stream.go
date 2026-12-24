@@ -17,7 +17,7 @@ import (
 type Stream struct {
 	metrics         streamMetrics
 	ceiling, limits captureLimits
-	lastCapture     time.Time
+	captureSlot     time.Time
 	recovery        time.Time
 	recoveryGen     uint64
 	lastCast        string

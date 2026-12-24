@@ -273,7 +273,95 @@ type densityPage struct{ servicePage }
 
 func (*densityPage) RenderDensity() int { return 2 }
 
+func takePacedFrame(t *testing.T, s *Stream, wait bool) bool {
+	t.Helper()
+	delay, active, err := s.CaptureDelay(t.Context())
+	requireOK(t, err)
+	if !active {
+		t.Fatal("The viewer did not schedule the pending picture.")
+	}
+	if wait {
+		time.Sleep(delay)
+	}
+	messages, err := s.Next(t.Context(), time.Now())
+	requireOK(t, err)
+	picture := false
+	for _, msg := range messages {
+		if msg.Binary {
+			s.window.Ack(time.Now())
+			picture = picture || len(msg.Data) > 0
+		}
+	}
+	if picture != (wait || delay == 0) {
+		t.Fatalf("Capture delay = %s, received a picture = %t", delay, picture)
+	}
+	return picture
+}
+
+func testCastPacing(t *testing.T, shared bool) {
+	t.Helper()
+	ctx := t.Context()
+	page := &mediaPage{}
+	fast := testInputStream(t, AttachOperate, page)
+	fast.SetCaptureLimits(0, DefaultStreamQuality, 30)
+	requireOK(t, fast.setCasting(ctx, true))
+	defer func() { requireOK(t, fast.setCasting(ctx, false)) }()
+	var slow *Stream
+	if shared {
+		slow = testInputStream(t, AttachRead, page)
+		slow.tab = fast.tab
+		slow.SetRemote(true)
+		slow.SetCaptureLimits(0, DefaultStreamQuality, 15)
+		requireOK(t, slow.setCasting(ctx, true))
+		defer func() { requireOK(t, slow.setCasting(ctx, false)) }()
+	}
+	data := append(testStreamJPEG(t), 0)
+	var start time.Time
+	var local, remote [2]int
+	// The first two pictures establish the interval between ACKs.
+	for i := range 62 {
+		if i == 2 {
+			start = time.Now()
+		}
+		time.Sleep(5 * time.Millisecond)
+		arrived := time.Now()
+		data[len(data)-1] = byte(i)
+		encoded := base64.StdEncoding.EncodeToString(data)
+		event := CDPEvent{Params: fmt.Appendf(nil, `{"sessionId":1,"data":"%s"}`, encoded)}
+		done := make(chan error, 1)
+		go func() { done <- fast.tab.deliverCast(ctx, event) }()
+		synctest.Wait()
+		takePacedFrame(t, fast, true)
+		if i >= 2 && !time.Now().Equal(arrived) {
+			t.Fatalf("Picture %d waited %s after arrival", i, time.Since(arrived))
+		}
+		tookSlow := slow != nil && takePacedFrame(t, slow, false)
+		if i >= 2 {
+			second := time.Since(start) / time.Second
+			if second >= 2 {
+				t.Fatal("The cast took more than two seconds for 60 pictures.")
+			}
+			local[second]++
+			if tookSlow {
+				remote[second]++
+			}
+		}
+		requireOK(t, <-done)
+	}
+	if local != [2]int{30, 30} || shared && remote != [2]int{15, 15} {
+		t.Fatalf("Pictures per second: local %v, remote %v", local, remote)
+	}
+}
+
 func TestBrowserMediaEvents(t *testing.T) {
+	t.Run("Should take each paced picture on arrival at 30 fps", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) { testCastPacing(t, false) })
+	})
+	t.Run("Should keep a remote viewer at 15 fps beside a local viewer at 30 fps", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) { testCastPacing(t, true) })
+	})
 	t.Run("Should restore one sharp cast after a late viewer stops scrolling", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) { testLateViewerCast(t, false, false) })
@@ -309,13 +397,13 @@ func TestBrowserMediaEvents(t *testing.T) {
 			now := start.Add(time.Duration(i) * time.Second / 60)
 			c.pending = &castFrame{received: now}
 			c.publish(c.pending)
-			if _, ok := c.ackDelay(now); ok {
+			if _, _, ok := c.ackDelay(now); ok {
 				t.Fatal("Acknowledged before either viewer took the picture.")
 			}
 			if fast.takePicture(now) != c.pending {
 				t.Fatal("Lost a picture for the ready viewer.")
 			}
-			delay, ok := c.ackDelay(now)
+			delay, _, ok := c.ackDelay(now)
 			if !ok {
 				t.Fatal("A slow viewer stalled the cast.")
 			}
@@ -331,7 +419,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 			t.Fatalf("Acknowledgments = %d, calls = %v", count, page.recordedMethods())
 		}
 		fps = 60
-		if delay, ok := c.ackDelay(c.lastAck); !ok || delay != time.Second/60 {
+		if delay, _, ok := c.ackDelay(c.lastAck); !ok || delay != time.Second/60 {
 			t.Fatalf("New delay = %s", delay)
 		}
 	})

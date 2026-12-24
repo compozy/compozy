@@ -26,6 +26,10 @@ Integrated Browser · S11 · US-020 · E2E-011 · IT-021
 6. Disconnect the network. Restore it during retry. Confirm that the viewer requests one new ticket immediately.
 7. Repeat after sleep and after a focus change. Check that the last image stays visible during reconnection.
 8. Check that text stays sharp during scrolling at 100% zoom with available credit.
+   - Use the default limit of 30 fps on the reference computer.
+   - Repeat the same scroll in the local viewer on 1× and 2× displays.
+   - Check that the 95th percentile of the time from input to paint stays below 100 ms.
+   - Check that the sustained frame rate stays at or below 30 fps during scrolling and during animation without input.
 9. Withhold credit for 150 ms during motion. Check that only this viewer loses quality. Restore credit and stop. Check for a sharp picture after 200 ms.
    - Scroll on one 2× viewer at 120 ms round trip and 20 Mbit/s. Expect at least 20 fps.
    - Check that the decode queue stays below 100 ms. Stop scrolling. Check for one sharp picture and no repeated updates.
