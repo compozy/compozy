@@ -44,11 +44,14 @@ var (
 // and then returns the free pages to the disk. Each batch commits alone, so an interrupted
 // conversion leaves a valid database and a new conversion continues from the inline rows.
 type ContentConversion struct {
-	// Began and Ended, when set, run at the limits of each Step while no other work in this
-	// process can open the database and no handle is open.
+	// Began and Ended, when set, run at the limits of a Step while no other work in this process can
+	// open the database and no handle is open. Ended runs only after a Step without an error. A Step
+	// that finds a write by another program returns ErrSessionDBInUse, so Ended does not confirm it.
+	// A write immediately before the Step opens the file, or after it closes the file, is not found.
 	Began, Ended func()
-	// copied runs after the compact copy is written and before it is checked. Only tests set it.
-	copied func()
+	// batched runs after each batch of rows. copied runs after the compact copy is written and before
+	// it is checked. Only tests set them.
+	batched, copied func()
 
 	owner   store.SessionDBOwner
 	path    string
@@ -109,9 +112,11 @@ func (c *ContentConversion) Step(ctx context.Context) (done bool, err error) {
 	if c.Began != nil {
 		c.Began()
 	}
-	if c.Ended != nil {
-		defer c.Ended()
-	}
+	defer func() {
+		if err == nil && c.Ended != nil {
+			c.Ended()
+		}
+	}()
 	if c.table == len(contentTables) {
 		if err := c.compact(held, lease); err != nil {
 			return false, err
@@ -160,6 +165,10 @@ func (c *ContentConversion) convert(ctx context.Context, lease *FamilyLease) (do
 			done, err = false, errors.Join(err, fmt.Errorf("store: close converted session database: %w", closeErr))
 		}
 	}()
+	version, err := sessionDataVersion(ctx, db)
+	if err != nil {
+		return false, err
+	}
 	if !c.checked {
 		if err := store.RequireCurrent(ctx, db, MigrationStream()); err != nil {
 			return false, fmt.Errorf("store: validate session database before conversion: %w", err)
@@ -173,6 +182,9 @@ func (c *ContentConversion) convert(ctx context.Context, lease *FamilyLease) (do
 		if err := c.convertBatch(ctx, db, contentTables[c.table]); err != nil {
 			return false, err
 		}
+		if c.batched != nil {
+			c.batched()
+		}
 		if time.Since(started) >= conversionHoldTime || c.walBytes() >= conversionWALBytes {
 			break
 		}
@@ -180,6 +192,14 @@ func (c *ContentConversion) convert(ctx context.Context, lease *FamilyLease) (do
 	c.written += c.walBytes()
 	if err := truncateConversionWAL(ctx, db); err != nil {
 		return false, err
+	}
+	current, err := sessionDataVersion(ctx, db)
+	if err != nil {
+		return false, err
+	}
+	if current != version {
+		// The converted rows are correct, but another program also wrote during this Step.
+		return false, ErrSessionDBInUse
 	}
 	if c.table < len(contentTables) {
 		return false, nil
@@ -189,6 +209,15 @@ func (c *ContentConversion) convert(ctx context.Context, lease *FamilyLease) (do
 		return false, err
 	}
 	return !shouldCompactConverted(stats), nil
+}
+
+// sessionDataVersion returns a number that changes only when another connection commits.
+func sessionDataVersion(ctx context.Context, db *sql.DB) (version int64, err error) {
+	// dynamic-sql: connection PRAGMAs are outside sqlc's schema query model.
+	if err := db.QueryRowContext(ctx, "PRAGMA data_version").Scan(&version); err != nil {
+		return 0, fmt.Errorf("store: read session data version: %w", err)
+	}
+	return version, nil
 }
 
 func (c *ContentConversion) walBytes() int64 {

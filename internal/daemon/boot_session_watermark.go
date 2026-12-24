@@ -189,7 +189,8 @@ func (w *bootSessionWatermarks) save(logger *slog.Logger) {
 
 // bootSessionRewrite carries the proof of one session across maintenance that rewrites its
 // database without a change of content. The maintenance calls began and ended while no other work
-// in this process can open the database.
+// in this process can open the database. It does not call ended after a failed step, for example when
+// another program wrote. The proof then keeps the old files and ends if they changed.
 type bootSessionRewrite struct {
 	watermarks *bootSessionWatermarks
 	sessionID  string

@@ -1807,48 +1807,78 @@ func TestSessionDBContentBlobs(t *testing.T) {
 		assertEvents(t, reopen(t, db), events)
 	})
 
-	t.Run("Should keep a row that another process writes after the copy", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t)
-		db := openTestSessionDB(t, "sess-convert-foreign-write")
-		events := oldEvents(t, db)
-		closeDB(t, db)
-		conversion, err := NewContentConversion(db.owner, db.path)
-		if err != nil {
-			t.Fatalf("NewContentConversion() error = %v", err)
-		}
-		var writes int
-		conversion.copied = func() {
-			writes++
-			// This connection is outside the family registry. Its close removes the WAL.
-			other, err := sql.Open("sqlite", db.path)
+	// Invariant: a Step that another program disturbs fails, keeps the row of that program, and never
+	// reports its files through Ended.
+	for _, tc := range []struct {
+		name string
+		at   func(conversion *ContentConversion, write func())
+	}{
+		{
+			"Should keep a row that another process writes between two batches",
+			func(conversion *ContentConversion, write func()) { conversion.batched = write },
+		},
+		{
+			"Should keep a row that another process writes after the copy",
+			func(conversion *ContentConversion, write func()) { conversion.copied = write },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			db := openTestSessionDB(t, "sess-convert-foreign-write")
+			events := oldEvents(t, db)
+			closeDB(t, db)
+			conversion, err := NewContentConversion(db.owner, db.path)
 			if err != nil {
-				t.Errorf("sql.Open() error = %v", err)
-				return
+				t.Fatalf("NewContentConversion() error = %v", err)
 			}
-			other.SetMaxOpenConns(1)
-			_, err = other.ExecContext(ctx, `PRAGMA journal_mode = WAL;
-				UPDATE events SET agent_name = 'other-process' WHERE sequence = 1`)
-			if err := errors.Join(err, other.Close()); err != nil {
-				t.Errorf("write from another process error = %v", err)
+			var writes, steps, ended int
+			conversion.Ended = func() { ended++ }
+			tc.at(conversion, func() {
+				if writes++; writes > 1 {
+					return
+				}
+				// This connection is outside the family registry. When it is the last one, its close
+				// removes the WAL.
+				other, err := sql.Open("sqlite", db.path)
+				if err != nil {
+					t.Errorf("sql.Open() error = %v", err)
+					return
+				}
+				other.SetMaxOpenConns(1)
+				_, err = other.ExecContext(ctx, `PRAGMA journal_mode = WAL;
+					UPDATE events SET agent_name = 'other-process' WHERE sequence = 1`)
+				if err := errors.Join(err, other.Close()); err != nil {
+					t.Errorf("write from another process error = %v", err)
+				}
+			})
+			for {
+				var done bool
+				if done, err = conversion.Step(ctx); err != nil {
+					break
+				}
+				if steps++; done {
+					t.Fatal("conversion finished after another process changed the database")
+				}
 			}
-		}
-		for err = nil; err == nil; {
-			var done bool
-			if done, err = conversion.Step(ctx); done {
-				t.Fatal("conversion replaced a database that another process changed")
+			if !errors.Is(err, ErrSessionDBInUse) || writes == 0 {
+				t.Fatalf("Step() error = %v after %d writes, want %v", err, writes, ErrSessionDBInUse)
 			}
-		}
-		if !errors.Is(err, ErrSessionDBInUse) || writes != 1 {
-			t.Fatalf("Step() error = %v after %d writes, want %v", err, writes, ErrSessionDBInUse)
-		}
-		convert(t, db)
-		converted := reopen(t, db)
-		if kept := count(t, converted, `SELECT count(*) FROM events WHERE agent_name = 'other-process'`); kept != 1 {
-			t.Fatalf("rows from the other process = %d, want 1", kept)
-		}
-		assertEvents(t, converted, events)
-	})
+			if ended != steps {
+				t.Fatalf("Ended ran %d times for %d complete steps", ended, steps)
+			}
+			convert(t, db)
+			converted := reopen(t, db)
+			if kept := count(
+				t,
+				converted,
+				`SELECT count(*) FROM events WHERE agent_name = 'other-process'`,
+			); kept != 1 {
+				t.Fatalf("rows from the other process = %d, want 1", kept)
+			}
+			assertEvents(t, converted, events)
+		})
+	}
 
 	t.Run("Should keep the original rows when a converted row does not match", func(t *testing.T) {
 		t.Parallel()
