@@ -40,7 +40,7 @@
     "swarm_team_result": "Resultado",
     "swarm_team_images": "Imagens",
     "swarm_team_what_it_did": "O que fez",
-    "swarm_team_trace_title": "Turnos e chamadas de tools",
+    "swarm_team_trace_title": "Turnos e chamadas",
     "swarm_team_trace_loading": "Carregando os turnos",
     "swarm_team_trace_unavailable": "Você não pode ler os turnos desta sessão.",
     "swarm_team_trace_failed": "Os turnos não carregaram.",

@@ -124,12 +124,19 @@ const STATE_LEGEND: Record<WorkState, (locale: Locale) => string> = {
   unknown: locale => m.swarm_overview_legend_unknown({}, { locale }),
 };
 
+/** The states whose words are different after a count of one. */
+const ONE_STATE_LEGEND: Partial<typeof STATE_LEGEND> = {
+  needs_you: locale => m.swarm_overview_legend_needs_you({}, { locale }),
+  failed: locale => m.swarm_overview_legend_failed_one({}, { locale }),
+  ready: locale => m.swarm_overview_legend_ready_one({}, { locale }),
+  finished: locale => m.swarm_overview_legend_finished_one({}, { locale }),
+  closed: locale => m.swarm_overview_legend_closed_one({}, { locale }),
+};
+
 /** The words after a count of tasks, such as "3 working". */
 export function workStateLegend(state: WorkState, count: number, locale: Locale): string {
-  if (state === "needs_you" && count === 1) {
-    return m.swarm_overview_legend_needs_you({}, { locale });
-  }
-  return STATE_LEGEND[state](locale);
+  const one = count === 1 ? ONE_STATE_LEGEND[state] : undefined;
+  return (one ?? STATE_LEGEND[state])(locale);
 }
 
 /** The words after a count of members, such as "1 finished". */
@@ -148,10 +155,6 @@ export function memberStateLegend(state: WorkState, count: number, locale: Local
       return one
         ? m.swarm_overview_member_legend_closed_one({}, { locale })
         : m.swarm_overview_member_legend_closed({}, { locale });
-    case "ready":
-      return one
-        ? m.swarm_overview_member_legend_ready_one({}, { locale })
-        : workStateLegend(state, count, locale);
     default:
       return workStateLegend(state, count, locale);
   }

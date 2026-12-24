@@ -15,6 +15,7 @@ import { stateSentence, type PendingNeeds } from "../lib/team-run/state-sentence
 import { stateCounts } from "../lib/team-run/team-sentence";
 import { toTeamRun } from "../lib/team-run/to-team-run";
 import type { TeamRun, TeamTabId } from "../lib/team-run/types";
+import { workStateLegend } from "../lib/team-run/work-state";
 import {
   sentRun,
   SIZE_NOTICE,
@@ -553,12 +554,24 @@ describe("state sentence [UT-025]", () => {
   });
 });
 
-describe("counts of members", () => {
+describe("counts of members and tasks", () => {
+  const members = (states: Record<string, string>) => stateCounts(runWith(states).members, "pt-BR");
+  const tasks = (count: number) =>
+    (["failed", "ready", "finished", "closed"] as const)
+      .map(state => workStateLegend(state, count, "pt-BR"))
+      .join(", ");
+
   it.each([
-    ["one member", { api: "finished", web: "closed" }, "1 finalizado, 1 encerrado sem relatório"],
-    ["more members", { api: "finished", web: "finished" }, "2 finalizados"],
-  ] as const)("Should use the form of a member for %s in Portuguese", (_case, states, text) => {
-    expect(stateCounts(runWith(states).members, "pt-BR")).toBe(text);
+    [
+      "one member",
+      () => members({ api: "finished", web: "closed" }),
+      "1 finalizado, 1 encerrado sem relatório",
+    ],
+    ["more members", () => members({ api: "finished", web: "finished" }), "2 finalizados"],
+    ["one task", () => tasks(1), "parada, disponível, finalizada, encerrada sem relatório"],
+    ["more tasks", () => tasks(2), "paradas, disponíveis, finalizadas, encerradas sem relatório"],
+  ])("Should use the form of %s in Portuguese", (_case, read, text) => {
+    expect(read()).toBe(text);
   });
 });
 
