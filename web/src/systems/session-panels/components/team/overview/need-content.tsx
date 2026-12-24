@@ -16,23 +16,24 @@ import { usePanelActionStatus } from "../../../hooks/use-panel-action-status";
 import { usePanelBlockHost } from "../../../hooks/use-panel-block-host";
 import { teamCauseText } from "../../../lib/team-run/cause";
 import type { TeamAttention, TeamNav } from "../../../lib/team-run/types";
-import type { PanelAction } from "../../../types";
 import { PanelActionButton, PanelActionNote } from "../../blocks/panel-action-button";
 
-/** Sends one line as the answer to a message. The action holds the message and the mention. */
-function AnswerField({ action, title }: { action: PanelAction; title: string }) {
+type TeamAnswer = NonNullable<TeamAttention["answer"]>;
+
+/** Sends one line as the answer to a message. The action holds the number of the message. */
+function AnswerField({ answer, title }: { answer: TeamAnswer; title: string }) {
+  const { action, field, mention } = answer;
   const locale = useLocale();
   const { runAction, actionsDisabled } = usePanelBlockHost();
   const status = usePanelActionStatus(action.id);
   const [draft, setDraft] = useState("");
   const sending = status?.status === "running";
   const text = draft.trim();
-  const field = action.fields?.[0];
 
   const send = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!field || !text || sending || actionsDisabled) return;
-    if (await runAction(action, { fields: { [field]: text } })) setDraft("");
+    if (!text || sending || actionsDisabled) return;
+    if (await runAction(action, { fields: { [field]: `${mention}${text}` } })) setDraft("");
   };
 
   return (
@@ -73,10 +74,8 @@ export interface NeedContentProps {
 /** What happened, and only the controls that can work now. */
 export function NeedContent({ item, nav, leadRecovery }: NeedContentProps) {
   const locale = useLocale();
-  const answer = item.code === "question" ? item.actions.find(action => action.fields?.[0]) : null;
-  const actions = item.actions.filter(action => action !== answer);
   const detail = item.cause ? teamCauseText(item.cause, locale) : item.detail;
-  const { sessionId } = item;
+  const { sessionId, answer, actions } = item;
   const { openSession, openLimits } = nav;
   const canOpen = Boolean(sessionId && openSession && !leadRecovery);
   const canRaise = item.code === "limit" && Boolean(openLimits);
@@ -92,7 +91,7 @@ export function NeedContent({ item, nav, leadRecovery }: NeedContentProps) {
           </p>
         </Disclosure>
       ) : null}
-      {answer ? <AnswerField action={answer} title={item.title} /> : null}
+      {answer ? <AnswerField answer={answer} title={item.title} /> : null}
       {canOpen || canRaise || leadRecovery || actions.length > 0 ? (
         <div className="flex flex-wrap items-start justify-end gap-2 border-t border-line-soft pt-2.5">
           {canOpen ? (

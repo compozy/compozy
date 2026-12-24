@@ -61,7 +61,8 @@ export function wireTeam(
   const groups = new Map<string, TeamGroup>();
   const members = new Map<string, TeamMember>();
   for (const group of lists.flatMap(block => block.groups ?? [])) {
-    for (const row of group.rows) {
+    // The program can put the helpers of a member in the row of that member.
+    for (const row of group.rows.flatMap(entry => [entry, ...(entry.children ?? [])])) {
       const groupId = group.id || row.group;
       const member = memberOfRow(row, groupId, context);
       members.set(member.name, member);
@@ -115,19 +116,32 @@ const ATTENTION_CODES: ReadonlySet<string> = new Set<TeamAttentionCode>([
   "other",
 ]);
 
+/** The program gives the answer as a composer, because the host accepts fields only from one. */
+function answerOf(row: PanelRow): TeamAttention["answer"] {
+  const composer = row.detail?.find(block => block.type === "composer");
+  const { action, field } = composer?.submit ?? {};
+  return action && field ? { action, field, mention: composer?.text ?? "" } : undefined;
+}
+
 function attentionOfRow(row: PanelRow, members: readonly TeamMember[]): TeamAttention {
   const sessionId = row.session_id || undefined;
+  const question = row.code === "question";
   return {
     id: row.id,
     code: row.code && ATTENTION_CODES.has(row.code) ? (row.code as TeamAttentionCode) : "other",
     title: row.title,
-    detail: row.subtitle || undefined,
-    member: members.find(
-      member => member.role === "member" && sessionId && member.sessionId === sessionId
-    )?.name,
+    // The second line of a question is its author.
+    detail: question ? undefined : row.subtitle || undefined,
+    member:
+      (question && row.subtitle) ||
+      members.find(
+        member => member.role === "member" && sessionId && member.sessionId === sessionId
+      )?.name,
     sessionId,
     since: timeOf(row.since),
-    cause: causeOf(row.cause),
+    // The cause of a message that nobody got is a code of the host. The second line has the names.
+    cause: row.code === "undelivered" ? undefined : causeOf(row.cause),
+    answer: question ? answerOf(row) : undefined,
     actions: row.actions ?? [],
   };
 }
