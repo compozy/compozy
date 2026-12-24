@@ -2,6 +2,7 @@ import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/browser";
 import { Button, Progress, cn } from "@compozy/ui";
 import type { BrowserLoadStage } from "../hooks/use-browser-load-stage";
+import { AbovePage } from "./desktop-layers";
 
 const reach: Record<Exclude<BrowserLoadStage, "hidden">, string> = {
   start: "[&_[data-slot=progress-indicator]]:scale-x-30",
@@ -16,17 +17,21 @@ export function BrowserLoadProgress({ stage }: { stage: BrowserLoadStage }) {
   const locale = useLocale();
   if (stage === "hidden") return null;
   return (
-    <Progress
-      aria-label={m.browser_loading_page({}, { locale })}
-      value={null}
-      className={cn(
-        "relative z-10 -mb-0.5 shrink-0 [&_[data-slot=progress-track]]:h-0.5",
-        "[&_[data-slot=progress-indicator]]:w-full [&_[data-slot=progress-indicator]]:origin-left",
-        "[&_[data-slot=progress-indicator]]:starting:scale-x-0",
-        "app-motion-safe:[&_[data-slot=progress-indicator]]:transition-transform",
-        reach[stage]
-      )}
-    />
+    <div className="relative z-10 -mb-0.5 h-0.5 shrink-0">
+      <AbovePage>
+        <Progress
+          aria-label={m.browser_loading_page({}, { locale })}
+          value={null}
+          className={cn(
+            "[&_[data-slot=progress-track]]:h-0.5",
+            "[&_[data-slot=progress-indicator]]:w-full [&_[data-slot=progress-indicator]]:origin-left",
+            "[&_[data-slot=progress-indicator]]:starting:scale-x-0",
+            "app-motion-safe:[&_[data-slot=progress-indicator]]:transition-transform",
+            reach[stage]
+          )}
+        />
+      </AbovePage>
+    </div>
   );
 }
 
