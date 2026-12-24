@@ -39,12 +39,11 @@ export function TeamTimelineRow({
   const line = (then ? then.line : doingText(member, locale)) || member.task;
   // A member that is over shows how long it worked. The others show how long the state lasts.
   const since = then ? then.since : member.since;
-  const time =
-    !then && isOver(member)
-      ? workLength(spans, range.to)
-      : since === undefined || state === "ready"
-        ? undefined
-        : (moment ?? range.to) - since;
+  const time = isOver({ state })
+    ? workLength(spans, range.to)
+    : since === undefined || state === "ready"
+      ? undefined
+      : (moment ?? range.to) - since;
   return (
     <li
       className={cn(
