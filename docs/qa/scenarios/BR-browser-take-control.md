@@ -67,6 +67,7 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 2. After 10 seconds, verify that the toolbar shows **Still loading** with the host and **Stop**. The page must not move.
    Verify that a thin progress line is visible at the top edge of the page. Repeat this check on **This computer**.
 3. Select **Stop**. Verify that the page keeps its content and that the bar goes away.
+   Select **Reload** in the menu of the tab and wait 35 seconds. Verify that no error message appears.
 4. Load a page that answers in less than 200 ms. Verify that no bar appears.
 5. Open a tab with the title "React docs". In a different tab, type `react` and press Enter. Verify that the browser searches.
 6. Visit `github.com`. Type `git`. Verify that the field shows the rest of the host as selected text.

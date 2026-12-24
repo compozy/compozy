@@ -18,6 +18,7 @@ import { HeadlessBrowserSurface } from "../headless-browser-surface";
 import type { ElectronBrowserHostProps } from "../electron-browser-host";
 import { BrowserPagePrompts } from "../browser-page-prompts";
 import { useBrowserRecentlyClosed } from "../../hooks/use-browser-home";
+import { useBrowserStrip } from "../../hooks/use-browser-strip";
 import { useBrowserWindow } from "../../hooks/use-browser-window";
 import { useBrowserCatalogStream } from "../../hooks/use-browser-catalog-stream";
 import { useDesktopPage } from "../../hooks/use-desktop-page";
@@ -1321,6 +1322,24 @@ it("shows a command timeout above the page and keeps the page usable (UT-024)", 
   await userEvent.click(screen.getByRole("button", { name: "Dismiss notice" }));
   expect(screen.queryByText(message)).toBeNull();
   expect(screen.getByLabelText("Page")).toBe(page);
+});
+
+it("does not wait for a slow page after Reload in the tab menu", async () => {
+  vi.mocked(browserApi.list).mockResolvedValue(browserTabPageFixture([tab]));
+  const navigate = vi.spyOn(browserApi, "navigate").mockReturnValue(new Promise(() => {}));
+  const client = new QueryClient();
+  const { result } = renderHook(() => useBrowserStrip(app), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  await waitFor(() => expect(result.current.tabs).toHaveLength(1));
+  act(() => result.current.tabMenu(result.current.tabs[0]!)?.onAction("reload"));
+  expect(navigate).toHaveBeenCalledOnce();
+  expect(navigate.mock.calls[0]?.slice(1)).toEqual([
+    tab.tab_id,
+    expect.objectContaining({ reload: true, readiness: "none" }),
+  ]);
 });
 
 it.each<[string, Partial<BrowserTab>, string]>([
