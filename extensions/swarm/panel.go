@@ -214,7 +214,7 @@ func swarmPanelTabs(
 		if err != nil {
 			return nil, err
 		}
-		overview.Blocks = roster.overview(attention, captures)
+		overview.Blocks = roster.overview(attention, &captures)
 	}
 	if in.shows(activityTab) {
 		tab, err := panelActivityTab(ctx, db, r, in.selection)

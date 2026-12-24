@@ -36,7 +36,7 @@ const (
 // panelTextLimit is the longest text of a list. A reader gets the rest as a part.
 const panelTextLimit = 8 << 10
 
-func (r *panelRoster) overview(attention swarmAttention, captures contracts.PanelBlock) []contracts.PanelBlock {
+func (r *panelRoster) overview(attention swarmAttention, captures *contracts.PanelBlock) []contracts.PanelBlock {
 	blocks := panelOverview(&r.statusResult, attention)
 	if r.State == stateFinished {
 		blocks = append(blocks, r.resultBlocks()...)
@@ -44,7 +44,7 @@ func (r *panelRoster) overview(attention swarmAttention, captures contracts.Pane
 	var images int64
 	if captures.Window != nil {
 		images = captures.Window.Total
-		blocks = append(blocks, captures)
+		blocks = append(blocks, *captures)
 	}
 	blocks = append(blocks, taskProgress(&r.statusResult))
 	blocks = append(blocks, r.overviewTeam()...)

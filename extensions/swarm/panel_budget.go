@@ -59,11 +59,11 @@ func limitSwarmPanel(tree contracts.Panel, limit int, selected string, locale pa
 			return tree, err
 		}
 	}
-	return limitPanelHeader(tree, limit, notice)
+	return limitPanelHeader(tree, limit, &notice)
 }
 
 // limitPanelHeader reduces a tree whose tabs have no more content to remove.
-func limitPanelHeader(tree contracts.Panel, limit int, notice contracts.PanelBlock) (contracts.Panel, error) {
+func limitPanelHeader(tree contracts.Panel, limit int, notice *contracts.PanelBlock) (contracts.Panel, error) {
 	if tree.Header != nil && len(tree.Header.Filters) > 0 {
 		header := *tree.Header
 		header.Filters = nil
@@ -77,7 +77,7 @@ func limitPanelHeader(tree contracts.Panel, limit int, notice contracts.PanelBlo
 	if tree.Header != nil {
 		id = tree.Header.ID
 	}
-	return panel.New(panel.Header(contracts.PanelBlock{ID: id, Title: swarmTitle}), notice), nil
+	return panel.New(panel.Header(contracts.PanelBlock{ID: id, Title: swarmTitle}), *notice), nil
 }
 
 func panelFitsBudget(value any, limit int) (bool, error) {
