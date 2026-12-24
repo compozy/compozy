@@ -89,7 +89,7 @@ function EarlierButton({
         type="button"
         variant={status === "failed" ? "secondary" : "quiet"}
       >
-        {status === "loading" ? <Spinner className="size-3.5" /> : null}
+        {status === "loading" ? <Spinner aria-hidden="true" className="size-3.5" /> : null}
         {status === "loading"
           ? m.swarm_conversation_loading_earlier({}, { locale })
           : status === "failed"

@@ -7,9 +7,9 @@ import type {
   TeamRun,
   TeamRunState,
   TeamSpan,
-  TeamTabInfo,
 } from "../../lib/team-run/types";
 import type { TeamDelivery } from "../../lib/team-run/overview-types";
+import type { TeamTabInfo } from "../../lib/team-run/tab-types";
 import type { PanelAction } from "../../types";
 import {
   MINUTE,

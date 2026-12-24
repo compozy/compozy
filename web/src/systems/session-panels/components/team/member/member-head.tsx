@@ -11,7 +11,7 @@ import { sessionPullRequestFacts } from "@/systems/session/lib/session-pull-requ
 import type { SessionPayload } from "@/systems/session/types";
 
 import type { TeamMember, TeamNav } from "../../../lib/team-run/types";
-import { PanelActionMenu } from "../../blocks/panel-action-button";
+import { PanelActionMenu, PanelActionNote } from "../../blocks/panel-action-button";
 import { MemberMark } from "../parts/member-mark";
 
 export interface MemberHeadProps {
@@ -105,9 +105,13 @@ export function MemberHead({
             iconOnly
             items={actions}
             label={m.swarm_team_more_actions({ member: member.name }, { locale })}
+            notes={false}
           />
         </div>
       ) : null}
+      {actions.map(({ id }) => (
+        <PanelActionNote actionId={id} key={id} />
+      ))}
     </header>
   );
 }

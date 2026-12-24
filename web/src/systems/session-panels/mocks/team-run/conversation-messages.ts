@@ -1,5 +1,6 @@
 /** Messages that only Conversation shows: receipts, reminders and a long run. */
-import type { TeamAttention, TeamMessage, TeamReceipt, TeamRun } from "../../lib/team-run/types";
+import type { TeamMessage, TeamReceipt } from "../../lib/team-run/conversation-types";
+import type { TeamAttention, TeamRun } from "../../lib/team-run/types";
 import { MINUTE } from "./members";
 import { teamMessages } from "./messages";
 

@@ -103,7 +103,7 @@ export function MemberTrace(props: MemberTraceProps) {
               type="button"
               variant="quiet"
             >
-              {view.loadingOlder ? <Spinner className="size-3" /> : null}
+              {view.loadingOlder ? <Spinner aria-hidden="true" className="size-3" /> : null}
               {m.swarm_team_earlier_work({}, { locale })}
             </Button>
           ) : undefined

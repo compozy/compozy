@@ -3,8 +3,10 @@
  * the panel tree, and every team view reads this model. Each time is a number of milliseconds since
  * the epoch, and each length is a number of milliseconds.
  */
-import type { PanelAction, PanelBlock } from "../../types";
+import type { PanelAction } from "../../types";
+import type { TeamConversation } from "./conversation-types";
 import type { TeamDelivery, TeamTiles, TeamUsage } from "./overview-types";
+import type { TeamTabInfo } from "./tab-types";
 
 /** The wire IDs of the root tabs. The titles are Overview, Activity, Conversation and Team. */
 export type TeamTabId = "overview" | "activity" | "messages" | "members";
@@ -301,95 +303,9 @@ export interface TeamActivity {
   tokens: readonly TeamTokenRow[];
 }
 
-/** `problem` is a `blocked` or an `error` message. `system` is a line of Swarm itself. */
-export type TeamMessageKind =
-  | "question"
-  | "decision"
-  | "handoff"
-  | "problem"
-  | "result"
-  | "note"
-  | "system";
-
-export type TeamReceiptState =
-  | "waiting"
-  | "waiting_for_resume"
-  | "read"
-  | "not_notified"
-  | "not_confirmed"
-  | "not_delivered";
-
-export interface TeamReceipt {
-  member: string;
-  state: TeamReceiptState;
-  cause?: string;
-}
-
-export interface TeamMessage {
-  type: "message";
-  number: number;
-  at?: number;
-  /** `you` is the operator in the panel. `operator` is the operator on another surface. */
-  from: string;
-  to: readonly string[];
-  kind: TeamMessageKind;
-  headline: string;
-  body: TeamText;
-  replyTo?: number;
-  receipts: readonly TeamReceipt[];
-  images: readonly TeamImage[];
-}
-
-/** Messages between two highlights, as one closed row. `part` holds them. */
-export interface TeamNotes {
-  type: "notes";
-  id: string;
-  count: number;
-  first: number;
-  last: number;
-  part?: string;
-}
-
-export type TeamFeedEntry = TeamMessage | TeamNotes;
-
-export interface TeamConversation {
-  feedId: string;
-  entries: readonly TeamFeedEntry[];
-  first: number;
-  last: number;
-  total: number;
-  hasEarlier: boolean;
-  /** Messages exist after `last`, because the reader went to an earlier message. */
-  newer?: boolean;
-  /** Number of the first unread message. */
-  unreadFrom?: number;
-  /** IDs of the filters that the program accepts. */
-  filters?: readonly string[];
-  /** The field that writes to the team. Absent when nobody can read. */
-  composer?: PanelBlock;
-}
-
 export interface TeamRoster {
   run?: TeamTimeline;
   waits: readonly TeamWait[];
-}
-
-/**
- * - `ready`: the tab has its content from the current revision.
- * - `stale`: the tab has its last content while the new one loads. Its actions are disabled.
- * - `loading`: the tab has no content yet.
- * - `standard`: a required block is absent, so the standard block renderer draws the tab.
- */
-export type TeamTabStatus = "ready" | "stale" | "loading" | "standard";
-
-export interface TeamTabInfo {
-  id: TeamTabId;
-  title: string;
-  status: TeamTabStatus;
-  /** Counts only what the operator must handle. */
-  badge?: number;
-  /** New messages between members: a dot, never a number. */
-  unread: boolean;
 }
 
 /** An earlier swarm of the same lead. */

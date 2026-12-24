@@ -1,12 +1,6 @@
 /** The rows and the filters of the Conversation tab. The program filters and searches the messages. */
-import type {
-  TeamConversation,
-  TeamFeedEntry,
-  TeamMessage,
-  TeamNotes,
-  TeamRun,
-  TeamTimeline,
-} from "./types";
+import type { TeamConversation, TeamFeedEntry, TeamMessage, TeamNotes } from "./conversation-types";
+import type { TeamRun, TeamTimeline } from "./types";
 
 /** Highlights and all messages are two depths of the chat. A kind reads across both. */
 export type ConversationView = "highlights" | "all" | ConversationKind;
