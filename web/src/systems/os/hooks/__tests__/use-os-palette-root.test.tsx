@@ -2128,6 +2128,26 @@ describe("palette nested views", () => {
   });
 
   it.each([
+    ["after:30d", "after:7d"],
+    ["after:7d", "after:30d"],
+  ])("Should search with both typed dates %s and %s, until the menu sets one", (first, second) => {
+    const { result } = renderHook(() =>
+      useOsPaletteSessionsField({ query: "", searchAllProjects: false })
+    );
+
+    act(() => result.current.change(`${first} ${second} migration`));
+    expect(result.current.query).toBe(`${first} ${second} migration`);
+
+    // With two values, the list of the chip adds the one that the operator selects.
+    act(() =>
+      result.current.setChips(
+        result.current.chips.map(chip => ({ ...chip, values: [...chip.values, "after:1d"] }))
+      )
+    );
+    expect(result.current.query).toBe("after:1d migration");
+  });
+
+  it.each([
     {
       key: "project",
       values: ["Alpha", "Beta", "Home", "user"],

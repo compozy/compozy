@@ -194,10 +194,7 @@ function addChip(
   const entry = dated ? `${key}:${value}` : value;
   const current = chips.find(chip => chip.field === field);
   if (current === undefined) return [...chips, newChip(chips, field, entry)];
-  // A new date replaces the one of the same key. The other values are alternatives.
-  const kept = current.values.filter(item =>
-    dated ? !item.startsWith(`${key}:`) : item !== entry && item !== ""
-  );
+  const kept = current.values.filter(item => item !== entry && item !== "");
   return chips.map(chip => (chip === current ? { ...chip, values: [...kept, entry] } : chip));
 }
 
@@ -207,6 +204,22 @@ export function addSearchChips(
   filters: readonly SessionSearchFilterWord[]
 ): SessionSearchChip[] {
   return filters.reduce<SessionSearchChip[]>(addChip, [...chips]);
+}
+
+/**
+ * The chips after a change in the filter menu. The menu sets one date, so a date from it takes the
+ * place of all the typed ones.
+ */
+export function replaceSearchDate(
+  chips: readonly SessionSearchChip[],
+  next: readonly SessionSearchChip[]
+): SessionSearchChip[] {
+  const dates = new Set(chips.find(chip => chip.field === SESSION_SEARCH_DATE_FIELD)?.values);
+  return next.map(chip => {
+    if (chip.field !== SESSION_SEARCH_DATE_FIELD) return chip;
+    const picked = chip.values.filter(value => !dates.has(value));
+    return picked.length === 0 ? chip : { ...chip, values: picked };
+  });
 }
 
 /** The keys whose values have a list. */

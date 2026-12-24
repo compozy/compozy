@@ -3,6 +3,7 @@ import { useState } from "react";
 import {
   addSearchChips,
   openSearchFilter,
+  replaceSearchDate,
   sessionSearchText,
   takeFinishedFilters,
   type SessionSearchChip,
@@ -22,6 +23,7 @@ export interface OsPaletteSessionsField extends FieldState {
   readonly query: string;
   /** Takes the text of the field. A filter that is complete becomes a chip. */
   change(text: string): void;
+  /** Takes the chips from the filter menu. */
   setChips(chips: readonly SessionSearchChip[]): void;
   /** Puts a value in the place of the filter that the operator types. */
   accept(option: Pick<SessionSearchSuggestionOption, "key" | "value">): void;
@@ -53,7 +55,8 @@ export function useOsPaletteSessionsField(search: PaletteViewSearch): OsPaletteS
       const { filters, text } = takeFinishedFilters(next);
       setState(settledField({ ...state, text, chips: addSearchChips(state.chips, filters) }));
     },
-    setChips: chips => setState(settledField({ ...state, chips })),
+    setChips: chips =>
+      setState(settledField({ ...state, chips: replaceSearchDate(state.chips, chips) })),
     accept: option => {
       const before = (openSearchFilter(state.text)?.before ?? state.text).trimEnd();
       setState({
