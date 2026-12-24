@@ -48,6 +48,9 @@ can sign in without a streamed tab, so **Open streamed** is gone. If you select 
 link or a form, Browser can ask you to repeat your last action. It never sends a form again for you.
 When you close a tab with unsaved changes, its page can now ask first. **Stay** keeps the tab.
 
+The find bar, notices, agent controls and annotation marks now show above a page of **This
+computer**. Before, the page covered them.
+
 While you type in the desktop app, an agent action on a page of **This computer** waits for a pause of
 two seconds. Your keys stay in the app.
 

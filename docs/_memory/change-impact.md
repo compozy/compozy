@@ -42,7 +42,10 @@
   same origin with the same certificate and error, as in Chrome. Before, only the main document used it. Incognito tabs save no position.
 - **Page identity.** On both runtimes, the user agent has no `HeadlessChrome`, CompozyOS or Electron name. A streamed page reports the version of
   the Chromium binary that runs, also in its client hints. `navigator.webdriver` does not change.
-- **Desktop.** Each guest has a white canvas and its own zoom. Copy, full screen and pointer lock need page focus and a recent press
+- **Desktop.** A native page is on the document, above the desk. Page prompts, notices, the find bar, the agent layer, annotation marks and
+  the load line are in layers above it that follow the window. An opaque failure or certificate card hides the page, which stays loaded.
+  The narrow annotation panel stays below the page, as before.
+  Each guest has a white canvas and its own zoom. Copy, full screen and pointer lock need page focus and a recent press
   of the operator, without a prompt. Escape in the page ends select mode. The app and the daemon negotiate new relay capabilities:
   - `input_lease`: an agent action waits for a two-second pause while the operator types in the app. It stops when the operator types again.
   - `page_dialogs` and `http_auth`: page dialogs and HTTP sign-in use the Browser prompt, not an Electron message box. After **Leave**, a
