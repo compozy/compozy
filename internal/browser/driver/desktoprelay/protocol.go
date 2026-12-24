@@ -63,6 +63,7 @@ type Envelope struct {
 	Subject     string                `json:"subject,omitempty"`
 	Issuer      string                `json:"issuer,omitempty"`
 	ExpiresAt   string                `json:"expires_at,omitempty"`
+	Restores    bool                  `json:"restores,omitempty"`
 	Position    *browser.PagePosition `json:"position,omitempty"`
 	*Activity
 	LeaseTimeoutMS  int64                           `json:"timeout_ms,omitempty"`

@@ -75,7 +75,7 @@ func connect(t *testing.T, h *Hub) (*Relay, *testSocket) {
 }
 func attach(t *testing.T, r *Relay, s *testSocket) *Driver {
 	t.Helper()
-	must(t, r.Register(TabBinding{"tab", "jar", 7, 1}))
+	must(t, r.Register(TabBinding{"tab", "jar", 7, 1}, false))
 	must(t, send(t, r, &Envelope{Type: "authorize_tab_req", TabID: "tab", ProductWCID: 7}))
 	a := <-s.frames
 	must(
@@ -137,7 +137,7 @@ func TestRelay(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			r, s := connect(t, &Hub{})
 			attach(t, r, s)
-			must(t, r.Register(TabBinding{"other", "jar", 7, 1}))
+			must(t, r.Register(TabBinding{"other", "jar", 7, 1}, false))
 			must(t, send(t, r, &Envelope{Type: "authorize_tab_req", TabID: "other", ProductWCID: 7}))
 			grant := <-s.frames
 			grant.Type, grant.GuestWCID = "attached", 9
@@ -200,11 +200,16 @@ func TestRelay(t *testing.T) {
 		if err := d.RestorePage(t.Context(), p); err == nil || len(s.frames) != 0 {
 			t.Fatal("Restore requires page_position")
 		}
+		must(t, r.Register(TabBinding{"old", "jar", 7, 1}, true))
+		must(t, send(t, r, &Envelope{Type: "authorize_tab_req", TabID: "old", ProductWCID: 7}))
+		if old := <-s.frames; old.Restores || old.Position != nil {
+			t.Fatal("The old app received a restore hint")
+		}
 		r.callbacks.Capabilities = []string{CapabilityPagePosition}
-		must(t, r.Register(TabBinding{TabID: "new", Partition: "jar", ProductWCID: 7, DriverGen: 2}))
+		must(t, r.Register(TabBinding{TabID: "new", Partition: "jar", ProductWCID: 7, DriverGen: 2}, true))
 		must(t, send(t, r, &Envelope{Type: "authorize_tab_req", TabID: "new", ProductWCID: 7}))
 		grant := <-s.frames
-		if grant.Position != nil {
+		if !grant.Restores || grant.Position != nil {
 			t.Fatal("The grant must not start navigation")
 		}
 		grant.Type, grant.GuestWCID = "attached", 9
@@ -486,7 +491,7 @@ func TestRelay(t *testing.T) {
 		r, s := connect(t, &Hub{})
 		old := attach(t, r, s)
 		next := TabBinding{TabID: "tab", Partition: "jar", ProductWCID: 7, DriverGen: 2}
-		must(t, r.Register(next))
+		must(t, r.Register(next, false))
 		must(t, send(t, r, &Envelope{Type: "authorize_tab_req", TabID: "tab", ProductWCID: 7, DriverGen: 2}))
 		grant := <-s.frames
 		must(
@@ -583,7 +588,7 @@ func TestRelay(t *testing.T) {
 		if release := <-s.frames; release.Type != "release" || s.closed {
 			t.Fatal("event overflow closed the relay")
 		}
-		must(t, r.Register(TabBinding{"sibling", "jar", 7, 2}))
+		must(t, r.Register(TabBinding{"sibling", "jar", 7, 2}, false))
 	})
 	t.Run("Should decode a failed desktop navigation even without a result destination", func(t *testing.T) {
 		t.Parallel()
@@ -722,7 +727,7 @@ func TestRelay(t *testing.T) {
 		t.Parallel()
 		r, s := connect(t, &Hub{})
 		for _, tab := range []string{"a", "b"} {
-			must(t, r.Register(TabBinding{tab, "jar", 7, 3}))
+			must(t, r.Register(TabBinding{tab, "jar", 7, 3}, false))
 		}
 		must(t, r.PendingPurges(t.Context(), []Purge{{"1", "jar", "pending"}, {"2", "other", "staged"}}))
 		if e := <-s.frames; len(e.Purges) != 1 || e.Purges[0].ID != "1" {
