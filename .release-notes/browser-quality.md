@@ -19,6 +19,10 @@ You can use a page as soon as it appears. Browser no longer covers it until ever
 - **Address field.** Enter opens a complete address or searches for your text. The field completes
   the name of a site that you visited. An open tab with a similar title is no longer the first choice.
 
+Keys in a streamed page now work as on your computer. A key that you hold repeats, the numeric keypad
+works, and shortcuts such as Option+Left on a Mac follow your system, also when the page runs on
+Linux. A hover menu closes when the pointer leaves the page.
+
 A page that does not load now shows the cause:
 
 - **Local server.** Browser shows **Waiting for** and the address, then opens the page when the

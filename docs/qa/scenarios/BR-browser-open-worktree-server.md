@@ -37,7 +37,8 @@ Browser Quality · S12 · US-015, US-022 · E2E-013
 16. Leave one tab asleep and one awake. Verify that **Close idle tabs** closes only the tab that is asleep.
 17. Start two servers in the same session. Verify its name on both rows. Switch projects and verify isolation.
 18. Open the address of a local server that does not run. Verify **Waiting for** with that address and **Stop**.
-    - Start the server. Verify that the page opens without another action.
+    - Read the tab as JSON. Verify the address and the start time in `waiting_for_server`.
+    - Switch control during the wait. Start the server. Verify that the page opens one time without another action.
     - Stop the server, reload the page and select **Stop**. Start the server. Verify that the page does not open alone and that **Retry** opens it.
     - With a second viewer that only reads, verify the same card without **Stop**.
 19. Open a name that does not exist, a page without a network and an address that a hook blocks.
@@ -48,18 +49,10 @@ Browser Quality · S12 · US-015, US-022 · E2E-013
     - Replace the certificate and reload. Verify that Browser asks again.
     - Keep the card open and replace the certificate again. Select **Trust and open**.
       Verify that nothing is trusted and that the card asks for a new review.
+    - Change the port and submit the previous challenge with the CLI. Expect a conflict and no page load.
     - Clear the browser profile. Verify that Browser asks again.
+    - Trust the certificate in an Incognito tab. Close the tab and open the address in a new one. Verify that Browser asks again.
+    - Try the operation as an agent and as an App. Verify that both fail. Repeat as the operator on a linked computer.
 21. Open a site with an untrusted certificate on another host in a streamed tab. Verify that the card has no **Trust and open**.
 
 2026-12-19 · Local scope. The operator opened the loopback fixture. TestListWorkspaceDevServers ran. No paired worktree terminals or terminal opener.
-
-## Server recovery and certificate trust
-
-1. Open a closed loopback port. Confirm the address and start time in `waiting_for_server`.
-2. Select **Stop** and start the server. Confirm that the tab stays on the failure.
-3. Repeat without **Stop**. Confirm one successful load. Switch control during the wait.
-4. Open a self-signed HTTPS fixture. Compare the displayed SHA-256 fingerprint with the server certificate.
-5. Change the port. Submit the previous challenge via the CLI. Expect a conflict and no retry.
-6. Trust the current challenge as the operator. Verify a successful retry in both runtimes.
-7. Replace the certificate. Verify a new challenge. Repeat after profile clear and after closing an Incognito tab.
-8. Verify that an agent and an App cannot grant trust. Check the operator route on a linked computer.
