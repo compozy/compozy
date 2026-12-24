@@ -306,21 +306,22 @@ func (m *Manager) LatestSettledTurn(ctx context.Context, id string) (SettledTurn
 
 // CompletedCompactionBoundary identifies the latest successful provider compaction.
 func (m *Manager) CompletedCompactionBoundary(ctx context.Context, id string) (*int64, error) {
-	rows, err := m.Events(ctx, id, store.EventQuery{Type: acp.EventTypeCompaction})
+	var boundary *int64
+	err := VisitRecentEvents(ctx, m, id, []string{acp.EventTypeCompaction},
+		func(row store.SessionEvent) (bool, error) {
+			event, err := transcript.UnmarshalAgentEvent(row.Content)
+			if err != nil {
+				return false, fmt.Errorf("session: decode compaction event %d: %w", row.Sequence, err)
+			}
+			if event.Compaction == nil || !event.Compaction.Terminal ||
+				event.Compaction.Status != compactionStatusCompleted {
+				return false, nil
+			}
+			boundary = new(row.Sequence)
+			return true, nil
+		})
 	if err != nil {
 		return nil, err
-	}
-	var boundary *int64
-	for _, row := range rows {
-		event, err := transcript.UnmarshalAgentEvent(row.Content)
-		if err != nil {
-			return nil, fmt.Errorf("session: decode compaction event %d: %w", row.Sequence, err)
-		}
-		if event.Compaction != nil && event.Compaction.Terminal &&
-			event.Compaction.Status == compactionStatusCompleted &&
-			(boundary == nil || row.Sequence > *boundary) {
-			boundary = new(row.Sequence)
-		}
 	}
 	return boundary, nil
 }
