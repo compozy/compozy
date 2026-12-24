@@ -95,6 +95,18 @@ func testPanelMemberHistory(t *testing.T) {
 	if view.tree.Header.ID != previous.SwarmID || view.input.selection.member != "" {
 		t.Fatal("a late focus replaced the history selection")
 	}
+	for _, ref := range []string{
+		panelPartRef(partKindMember, current, "api"), panelPartRef(partKindMember, previous.SwarmID, "api"),
+		panelPartRef(partKindText, previous.SwarmID, partSourceBrief, "api"),
+	} {
+		err := p.panelPartEvent(t.Context(), sdk.PanelPartRequest{
+			ViewEvent: contracts.ViewEvent{ViewSession: "view", Seq: 3}, Ref: ref, Updates: updates,
+		})
+		if err != nil || view.tree.Detail != nil || view.tree.Part != nil {
+			t.Fatalf("a late request for %q changed the view: %+v, %+v, %v", ref, view.tree.Detail, view.tree.Part, err)
+		}
+	}
+	assertOpenTab(t, view.tree, membersTab)
 	requirePanelEvent(t, p, memberFocusEvent(5, membersList, roleLead, updates))
 	if view.input.selection.swarmID != previous.SwarmID || view.input.selection.member != roleLead {
 		t.Fatal("a new focus did not target the selected Swarm")

@@ -4,6 +4,7 @@ import {
   Alert,
   AlertDescription,
   Button,
+  cn,
   Empty,
   MonoId,
   Skeleton,
@@ -219,9 +220,13 @@ export function PanelCrashBand({
   );
 }
 
-export function PanelDimmed({ children }: { children: ReactNode }) {
+export function PanelDimmed({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div aria-disabled="true" className="pointer-events-none opacity-45 select-none" inert>
+    <div
+      aria-disabled="true"
+      className={cn("pointer-events-none opacity-45 select-none", className)}
+      inert
+    >
       {children}
     </div>
   );

@@ -96,7 +96,7 @@ func needsRecovery(m *memberSummary) bool {
 	if m.Cause == nil || m.Assignment == nil {
 		return false
 	}
-	return m.Cause.Code != causeStoppedByYou && m.Cause.Code != causeStoppedByLead
+	return !m.Cause.stoppedByCaller()
 }
 
 func stoppedRow(r *statusResult, m *memberSummary) contracts.PanelRow {

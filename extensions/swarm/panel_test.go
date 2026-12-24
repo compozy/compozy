@@ -49,6 +49,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should page all entries without a loss or a repeat [IT-007]", testPanelActivityPages)
 	t.Run("Should show the heaviest pairs and page all of them [IT-008]", testPanelPairPages)
 	t.Run("Should store the tokens and the model of each turn [IT-020]", testPanelTurnTokens)
+	t.Run("Should ask for an old turn behind 200 turns without a report", testOldTurnTokens)
 	t.Run("Should project capture series in time order [UT-055]", testPanelProgress)
 	t.Run("Should preserve the selected tab when a capture jump crosses Swarms", testPanelCaptureRollover)
 	t.Run("Should navigate history beyond the panel wire cap [UT-055]", testPanelHistoryWindows)
@@ -1021,6 +1022,13 @@ func testPanelMemberPart(t *testing.T) {
 	sendPanelPart(t, p, view, ref, false)
 	if part := view.tree.Detail; part == nil || part.Ref != ref || part.Error == nil || len(part.Blocks) != 0 {
 		t.Fatalf("a late answer has content of the previous Swarm: %+v", part)
+	}
+	assertOpenTab(t, view.tree, messagesTab)
+	view.updates = updates
+	p.refreshPanelViews(t.Context(), c.workspace, nil)
+	assertOpenTab(t, view.tree, messagesTab)
+	if view.tree.Detail != nil {
+		t.Fatalf("the refused member stays in the view: %+v", view.tree.Detail)
 	}
 	read, err := panelRead(t.Context(), operatorCall(c, "sess-lead"), panelReadInput{
 		PanelReadRequest: sdk.PanelReadRequest{SessionID: "sess-lead", Part: ref},

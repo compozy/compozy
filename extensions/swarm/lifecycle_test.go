@@ -867,9 +867,7 @@ func testPanelStopCause(t *testing.T) {
 	setReconcileCatalog(t, host, lead, api)
 	operator := c
 	operator.caller, operator.subject, operator.invocation = sdk.ToolCaller{Kind: callerHuman}, "sess-lead", "stop"
-	if _, err := stopMember(t.Context(), operator, memberInput{Name: "api"}); err != nil {
-		t.Fatal(err)
-	}
+	var member contracts.PanelRow
 	cause := func(activity string) string {
 		t.Helper()
 		row := snapshot(id, "sess-api", roleMember, "api", activity)
@@ -881,16 +879,29 @@ func testPanelStopCause(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.applySessionActivity(map[string]contracts.AnnotatedSessionSummary{"sess-api": row})
+		roster := panelRoster{statusResult: r}
+		member = roster.teamRow(r.Members[1])
 		if r.Members[1].Cause == nil {
 			return ""
 		}
 		return r.Members[1].Cause.Code
 	}
-	if got := cause(activityStopped); got != causeStoppedByYou {
-		t.Fatalf("cause after a panel stop = %q", got)
-	}
-	if got := cause(activityWorking); got != "" {
-		t.Fatalf("cause of a member that works = %q", got)
+	for _, stop := range []struct {
+		caller call
+		code   string
+	}{{operator, causeStoppedByYou}, {c, causeStoppedByLead}} {
+		if _, err := stopMember(t.Context(), stop.caller, memberInput{Name: "api"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := cause(activityStopped); got != stop.code {
+			t.Fatalf("cause after a stop = %q, want %q", got, stop.code)
+		}
+		if member.Status != memberFailed || member.Cause == nil || member.Cause.Code != stop.code {
+			t.Fatalf("team row after a stop = %+v, want the cause %q", member, stop.code)
+		}
+		if got := cause(activityWorking); got != "" || member.Status != memberWorking || member.Cause != nil {
+			t.Fatalf("cause of a member that works = %q, row %+v", got, member)
+		}
 	}
 	if got := cause(activityStopped); got != causeUnknown {
 		t.Fatalf("cause of a later stop = %q", got)
@@ -930,28 +941,31 @@ func TestPauseRecovery(t *testing.T) {
 		name, cause, summary string
 		lead                 string // Empty for a normal lead.
 		tokens               int64
-		code, sentence       string
+		code, word, sentence string
 		action               string // The first action of the row.
 	}{
-		{name: "resume a manual pause", cause: "manual", code: pauseReady, sentence: "The swarm is paused."},
-		{name: "resume after a stop", cause: "stop", code: pauseReady,
+		{name: "resume a manual pause", cause: "manual", code: pauseReady, word: "Paused",
+			sentence: "The swarm is paused."},
+		{name: "resume after a stop", cause: "stop", code: pauseReady, word: "Paused",
 			sentence: "The swarm is paused, and its members stopped."},
 		{name: "resume after the lead stopped", cause: pauseOperatorStopped, code: pauseReady,
-			sentence: "The lead session stopped, so the swarm is paused."},
-		{name: "resume when the use is below the limit", cause: spendLimitCause, tokens: 40, code: pauseReady,
+			word: "Paused · Lead stopped", sentence: "The lead session stopped, so the swarm is paused."},
+		{name: "resume when the use is below the limit", cause: spendLimitCause, tokens: 40, code: pauseReady, word: "Paused",
 			sentence: "The swarm is paused."},
 		{name: "resume when the archived lead is back", cause: leadArchivedCause, code: pauseReady,
-			sentence: "The swarm is paused."},
+			word: "Paused", sentence: "The swarm is paused."},
 		{name: "resume when the missing lead is back", cause: leadUnavailableCause, code: pauseReady,
-			sentence: "The swarm is paused."},
+			word: "Paused", sentence: "The swarm is paused."},
 		{name: "show the archived lead before the used limit", cause: spendLimitCause, lead: archived, tokens: 100,
-			code: pauseLeadArchived, sentence: "The lead session is archived.", action: "Close the swarm"},
+			code: pauseLeadArchived, word: "Paused · Lead archived", sentence: "The lead session is archived.",
+			action: "Close the swarm"},
 		{name: "show the used limit after a manual pause", cause: "manual", tokens: 100,
-			code: pauseLimit, sentence: "The swarm used its token limit."},
+			code: pauseLimit, word: "Paused · Spend limit reached", sentence: "The swarm used its token limit."},
 		{name: "close a swarm without a lead", cause: "manual", lead: missing,
-			code: pauseLeadUnavailable, sentence: "The lead session is not available.", action: "Close the swarm"},
+			code: pauseLeadUnavailable, word: "Paused · Lead unavailable", sentence: "The lead session is not available.",
+			action: "Close the swarm"},
 		{name: "continue a close that did not end", cause: "finish", summary: "Ready", code: pauseClosing,
-			sentence: "The swarm is closing. Some members did not stop yet.", action: "Try to close again"},
+			word: "Finishing", sentence: "The swarm is closing. Some members did not stop yet.", action: "Try to close again"},
 	} {
 		t.Run("Should "+tc.name+" [UT-017]", func(t *testing.T) {
 			t.Parallel()
@@ -971,6 +985,9 @@ func TestPauseRecovery(t *testing.T) {
 			if header.Text != tc.sentence || offersResume(header) != (tc.code == pauseReady) {
 				t.Fatalf("header text = %q, actions = %+v", header.Text, header.Actions)
 			}
+			if header.State.Code != tc.code || header.State.Word != tc.word {
+				t.Fatalf("header state = %+v, want %q with %q", header.State, tc.code, tc.word)
+			}
 			var code, action string
 			if row != nil {
 				code = row.Code
@@ -988,6 +1005,51 @@ func TestPauseRecovery(t *testing.T) {
 		})
 	}
 	t.Run("Should recover an archived lead and then a used limit [IT-023]", testArchivedLeadRecovery)
+	t.Run("Should keep the known use and hold resume while the usage read fails", testUnknownUsageRecovery)
+}
+
+func testUnknownUsageRecovery(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t)
+	applySQL(t, c.db, "UPDATE swarms SET state = 'paused', pause_cause = 'manual', limit_spend_tokens = 100")
+	setReconcileCatalog(t, host, snapshot(id, "sess-lead", roleLead, roleLead, "idle"))
+	used := int64(100)
+	sample := usageCheck{totalTokens: used, complete: true, reported: map[string]contracts.SessionUsage{
+		"sess-lead": {TotalTokens: &used},
+	}}
+	if err := storeUsageSample(t.Context(), c.db, id, sample, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	failed := true
+	host.onRequest = func(method sdk.HostAPIMethod, in, out any) (bool, error) {
+		if failed && method == sdk.HostAPIMethodSessionsUsageSummary {
+			return true, errInterrupted
+		}
+		return leadUsage(&used)(method, in, out)
+	}
+
+	header, row := pausedPanel(t, c)
+	if label := headerBlock(
+		t,
+		&contracts.Panel{Header: header},
+		roleUsage,
+	).Label; row == nil || row.Code != pauseLimit ||
+		offersResume(header) ||
+		label != "100 of 100 tokens · Partial" {
+		t.Fatalf("known use at the limit: usage %q, header actions %+v, row %+v", label, header.Actions, row)
+	}
+
+	applySQL(t, c.db, "UPDATE swarms SET limit_spend_tokens = 200")
+	header, row = pausedPanel(t, c)
+	if row != nil || offersResume(header) ||
+		header.Text != "The swarm is paused. It can resume when its token use is available again." {
+		t.Fatalf("unknown use below the limit: text %q, header actions %+v, row %+v", header.Text, header.Actions, row)
+	}
+
+	failed = false
+	if header, row = pausedPanel(t, c); row != nil || !offersResume(header) {
+		t.Fatalf("use after a good read: header actions %+v, row %+v", header.Actions, row)
+	}
 }
 
 func testArchivedLeadRecovery(t *testing.T) {
@@ -1003,7 +1065,8 @@ func testArchivedLeadRecovery(t *testing.T) {
 	setReconcileCatalog(t, host, lead)
 	requireReconciliation(t, p, c, time.Now())
 	header, row := pausedPanel(t, c)
-	if row == nil || row.Code != pauseLeadArchived || row.SessionID != "sess-lead" || offersResume(header) ||
+	if row == nil || row.Code != pauseLeadArchived || header.State.Code != row.Code ||
+		row.SessionID != "sess-lead" || offersResume(header) ||
 		!strings.Contains(row.Subtitle, "compozy session unarchive sess-lead") {
 		t.Fatalf("archived lead: header actions %+v, row %+v", header.Actions, row)
 	}
@@ -1012,14 +1075,14 @@ func testArchivedLeadRecovery(t *testing.T) {
 	setReconcileCatalog(t, host, lead)
 	requireReconciliation(t, p, c, time.Now())
 	header, row = pausedPanel(t, c)
-	if row == nil || row.Code != pauseLimit || offersResume(header) {
-		t.Fatalf("used limit: header actions %+v, row %+v", header.Actions, row)
+	if row == nil || row.Code != pauseLimit || header.State.Code != row.Code || offersResume(header) {
+		t.Fatalf("used limit: header state %+v, actions %+v, row %+v", header.State, header.Actions, row)
 	}
 
 	operator := operatorCall(c, "sess-lead")
 	setTestSpendLimit(t, operator, "200")
-	if header, row = pausedPanel(t, c); row != nil || !offersResume(header) {
-		t.Fatalf("raised limit: header actions %+v, row %+v", header.Actions, row)
+	if header, row = pausedPanel(t, c); row != nil || header.State.Code != pauseReady || !offersResume(header) {
+		t.Fatalf("raised limit: header state %+v, actions %+v, row %+v", header.State, header.Actions, row)
 	}
 	if opened, err := resume(t.Context(), operator, controlInput{}); err != nil || opened.State != stateOpen {
 		t.Fatalf("resume = %+v, %v", opened, err)

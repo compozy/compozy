@@ -6,15 +6,17 @@ import (
 	"errors"
 	"fmt"
 
+	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
 // usageTurnLimit is the largest number of turn IDs that the host accepts in one call.
 const usageTurnLimit = 200
 
-// unreportedTurns lists the ended turns without a token report, from the newest one. A turn counts only when it
-// ended inside the membership, with the same limits as finishedUsageWindows.
-func unreportedTurns(ctx context.Context, q feedQuery, id string) (turns []contracts.SessionUsageTurns, err error) {
+// unreportedTurns lists the ended turns without a token report, from the newest one, in pages that the host accepts.
+// The first page always exists. A turn counts only when it ended inside the membership, with the same limits as
+// finishedUsageWindows.
+func unreportedTurns(ctx context.Context, q feedQuery, id string) (pages [][]contracts.SessionUsageTurns, err error) {
 	rows, err := q.QueryContext(ctx, `SELECT m.session_id, t.turn_id
 		FROM turn_spans t JOIN members m ON m.swarm_id = t.swarm_id AND m.name = t.member_name
 		JOIN swarms s ON s.id = t.swarm_id
@@ -24,26 +26,65 @@ func unreportedTurns(ctx context.Context, q feedQuery, id string) (turns []contr
 				unixepoch(CASE m.kind WHEN 'lead' THEN s.created_at ELSE f.time END, 'subsec')
 			AND (m.retired_at IS NULL OR unixepoch(t.ended_at, 'subsec') < unixepoch(m.retired_at, 'subsec'))
 			AND (s.finished_at IS NULL OR unixepoch(t.ended_at, 'subsec') < unixepoch(s.finished_at, 'subsec'))
-		ORDER BY unixepoch(t.ended_at, 'subsec') DESC, t.turn_id LIMIT ?`, id, usageTurnLimit)
+		ORDER BY unixepoch(t.ended_at, 'subsec') DESC, t.turn_id`, id)
 	if err != nil {
 		return nil, fmt.Errorf("swarm %s: find turns without a token report: %w", id, err)
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
+	pages = make([][]contracts.SessionUsageTurns, 1)
 	places := make(map[string]int)
+	count := 0
 	for rows.Next() {
 		var session, turn string
 		if err := rows.Scan(&session, &turn); err != nil {
 			return nil, fmt.Errorf("swarm %s: decode turn without a token report: %w", id, err)
 		}
+		if count == usageTurnLimit {
+			pages, count = append(pages, nil), 0
+			clear(places)
+		}
+		count++
+		page := &pages[len(pages)-1]
 		place, found := places[session]
 		if !found {
-			place = len(turns)
+			place = len(*page)
 			places[session] = place
-			turns = append(turns, contracts.SessionUsageTurns{SessionID: session})
+			*page = append(*page, contracts.SessionUsageTurns{SessionID: session})
 		}
-		turns[place].TurnIDs = append(turns[place].TurnIDs, turn)
+		(*page)[place].TurnIDs = append((*page)[place].TurnIDs, turn)
 	}
-	return turns, rows.Err()
+	return pages, rows.Err()
+}
+
+// requestUsage reads the usage of the sessions, and stores the reports of one page of turns.
+func requestUsage(
+	ctx context.Context, c call, id string, windows []contracts.SessionUsageWindow, turns []contracts.SessionUsageTurns,
+) (contracts.SessionsUsageSummaryResult, error) {
+	var summary contracts.SessionsUsageSummaryResult
+	err := c.host.Request(ctx, sdk.HostAPIMethodSessionsUsageSummary, contracts.SessionsUsageSummaryParams{
+		WorkspaceID: c.workspace,
+		Annotation:  contracts.SessionAnnotationFilter{Namespace: Name, Key: id},
+		Windows:     windows,
+		Turns:       turns,
+	}, &summary)
+	if err != nil {
+		return contracts.SessionsUsageSummaryResult{}, err
+	}
+	return summary, storeTurnUsage(ctx, c.db, id, summary.Turns)
+}
+
+// requestOlderTurns asks for the pages after the first one. Each check asks for all the pages, so the newest
+// turns without an answer do not hide the report of an older turn.
+func requestOlderTurns(
+	ctx context.Context, c call, id string, windows []contracts.SessionUsageWindow,
+	pages [][]contracts.SessionUsageTurns,
+) error {
+	for _, turns := range pages[1:] {
+		if _, err := requestUsage(ctx, c, id, windows, turns); err != nil {
+			return fmt.Errorf("swarm %s: read the tokens of older turns: %w", id, err)
+		}
+	}
+	return nil
 }
 
 // storeTurnUsage keeps the first report of a turn. A turn without an answer stays open for the next check.

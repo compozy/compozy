@@ -108,15 +108,15 @@ The mock reads the evidence through a session terminal. The replay member runs `
 
 1. Run `make demo-seed`, then `make demo-live` with the same `DEMO_HOME`.
 2. Open the Web app on `DEMO_PORT`. In **checkout-web**, select **Brazil Pix incident · canary decision**.
-3. Open **Members** to inspect the first four assignments. In **Messages**, select **ledger** to see the discrepancy.
+3. Open **Members** to inspect the first four assignments. In **Conversation**, select **ledger** to see the discrepancy. Open the report of **traffic** to read its complete text.
 4. Open **Progress**. Inspect the route windows, the three bank receipts and the two mobile checkout captures.
 5. In **Overview**, answer the risk member's question about the replay cohort.
-6. In **Messages**, send `@lead Keep PX-2814 as the witness for the late-ack replay.` if you selected late acknowledgement.
+6. In **Conversation**, send `@lead Keep PX-2814 as the witness for the late-ack replay.` if you selected late acknowledgement. The message shows **Waiting** until the lead reads it.
 7. Send `Run the isolated replay.` in the lead transcript. The lead adds replay and release engineering.
-8. Inspect the handoffs in **Activity**. Select **replay** in **Messages** to read the three cohort results.
+8. Inspect the handoffs in **Activity**. Select **replay** in **Conversation** to read the three cohort results.
 9. In **Progress**, compare both route samples and inspect the release gate. Confirm the five thresholds and rollback owners.
 10. After all six assignments finish, send `Authorize Costa at 5%.` or `Hold both routes.` in the lead transcript.
-11. Open **Messages**. The final receipt records your decision. The finished swarm retains the feed and all six captures.
+11. Open **Conversation**. The final receipt records your decision. The finished swarm retains the feed and all six captures.
 
 For a new run, create a Checkout Engineer session in `checkout-web` while live mode runs. Send the following prompt.
 

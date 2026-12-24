@@ -106,6 +106,7 @@
     "swarm_pause_limit": "The swarm used its token limit.",
     "swarm_pause_manual": "The swarm is paused.",
     "swarm_pause_stopped": "The swarm is paused, and its members stopped.",
+    "swarm_pause_usage_unknown": "The swarm is paused. It can resume when its token use is available again.",
     "swarm_paused": "Paused",
     "swarm_paused_archived": "Paused · Lead archived",
     "swarm_paused_spend": "Paused · Spend limit reached",

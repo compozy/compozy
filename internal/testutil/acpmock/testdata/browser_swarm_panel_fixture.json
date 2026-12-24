@@ -355,6 +355,40 @@
                     ]
                 },
                 {
+                    "name": "report-swarm",
+                    "match": {
+                        "raw_user_text_contains": "Check the refunds of March"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__start",
+                            "tool_call_id": "lead-start-refunds",
+                            "raw_input": {
+                                "objective": "Check the refunds of March",
+                                "request_id": "e2e-006-start"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "lead-add-s1",
+                            "raw_input": {
+                                "name": "s1",
+                                "assignment": "Refund report",
+                                "brief": "Compare each refund of March with its bank receipt.",
+                                "workspace": "shared",
+                                "agent": "swarm-e2e-member",
+                                "request_id": "e2e-006-add-s1"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Swarm started with s1."]
+                        }
+                    ]
+                },
+                {
                     "name": "swarm-notice",
                     "match": {
                         "raw_user_text_contains": "[swarm "
@@ -477,6 +511,54 @@
                             "driver_control": {
                                 "action": "block_until_cancel"
                             }
+                        }
+                    ]
+                },
+                {
+                    "name": "refunds",
+                    "match": {
+                        "raw_user_text_contains": "Compare each refund of March with its bank receipt."
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__done",
+                            "tool_call_id": "s1-done",
+                            "raw_input": {
+                                "summary": "The refund report has 121 refunds, and one of them needs a decision.\n\n## Refunds that match\n\n| Refund | Amount (BRL) | Result |\n| --- | --- | --- |\n| R-001 | 43.00 | The bank receipt and the refund have the same amount. |\n| R-002 | 46.00 | The bank receipt and the refund have the same amount. |\n| R-003 | 49.00 | The bank receipt and the refund have the same amount. |\n| R-004 | 52.00 | The bank receipt and the refund have the same amount. |\n| R-005 | 55.00 | The bank receipt and the refund have the same amount. |\n| R-006 | 58.00 | The bank receipt and the refund have the same amount. |\n| R-007 | 61.00 | The bank receipt and the refund have the same amount. |\n| R-008 | 64.00 | The bank receipt and the refund have the same amount. |\n| R-009 | 67.00 | The bank receipt and the refund have the same amount. |\n| R-010 | 70.00 | The bank receipt and the refund have the same amount. |\n| R-011 | 73.00 | The bank receipt and the refund have the same amount. |\n| R-012 | 76.00 | The bank receipt and the refund have the same amount. |\n| R-013 | 79.00 | The bank receipt and the refund have the same amount. |\n| R-014 | 82.00 | The bank receipt and the refund have the same amount. |\n| R-015 | 85.00 | The bank receipt and the refund have the same amount. |\n| R-016 | 88.00 | The bank receipt and the refund have the same amount. |\n| R-017 | 91.00 | The bank receipt and the refund have the same amount. |\n| R-018 | 94.00 | The bank receipt and the refund have the same amount. |\n| R-019 | 97.00 | The bank receipt and the refund have the same amount. |\n| R-020 | 100.00 | The bank receipt and the refund have the same amount. |\n| R-021 | 103.00 | The bank receipt and the refund have the same amount. |\n| R-022 | 106.00 | The bank receipt and the refund have the same amount. |\n| R-023 | 109.00 | The bank receipt and the refund have the same amount. |\n| R-024 | 112.00 | The bank receipt and the refund have the same amount. |\n| R-025 | 115.00 | The bank receipt and the refund have the same amount. |\n| R-026 | 118.00 | The bank receipt and the refund have the same amount. |\n| R-027 | 121.00 | The bank receipt and the refund have the same amount. |\n| R-028 | 124.00 | The bank receipt and the refund have the same amount. |\n| R-029 | 127.00 | The bank receipt and the refund have the same amount. |\n| R-030 | 130.00 | The bank receipt and the refund have the same amount. |\n| R-031 | 133.00 | The bank receipt and the refund have the same amount. |\n| R-032 | 136.00 | The bank receipt and the refund have the same amount. |\n| R-033 | 139.00 | The bank receipt and the refund have the same amount. |\n| R-034 | 142.00 | The bank receipt and the refund have the same amount. |\n| R-035 | 145.00 | The bank receipt and the refund have the same amount. |\n| R-036 | 148.00 | The bank receipt and the refund have the same amount. |\n| R-037 | 151.00 | The bank receipt and the refund have the same amount. |\n| R-038 | 154.00 | The bank receipt and the refund have the same amount. |\n| R-039 | 157.00 | The bank receipt and the refund have the same amount. |\n| R-040 | 160.00 | The bank receipt and the refund have the same amount. |\n| R-041 | 163.00 | The bank receipt and the refund have the same amount. |\n| R-042 | 166.00 | The bank receipt and the refund have the same amount. |\n| R-043 | 169.00 | The bank receipt and the refund have the same amount. |\n| R-044 | 172.00 | The bank receipt and the refund have the same amount. |\n| R-045 | 175.00 | The bank receipt and the refund have the same amount. |\n| R-046 | 178.00 | The bank receipt and the refund have the same amount. |\n| R-047 | 181.00 | The bank receipt and the refund have the same amount. |\n| R-048 | 184.00 | The bank receipt and the refund have the same amount. |\n| R-049 | 187.00 | The bank receipt and the refund have the same amount. |\n| R-050 | 190.00 | The bank receipt and the refund have the same amount. |\n| R-051 | 193.00 | The bank receipt and the refund have the same amount. |\n| R-052 | 196.00 | The bank receipt and the refund have the same amount. |\n| R-053 | 199.00 | The bank receipt and the refund have the same amount. |\n| R-054 | 202.00 | The bank receipt and the refund have the same amount. |\n| R-055 | 205.00 | The bank receipt and the refund have the same amount. |\n| R-056 | 208.00 | The bank receipt and the refund have the same amount. |\n| R-057 | 211.00 | The bank receipt and the refund have the same amount. |\n| R-058 | 214.00 | The bank receipt and the refund have the same amount. |\n| R-059 | 217.00 | The bank receipt and the refund have the same amount. |\n| R-060 | 220.00 | The bank receipt and the refund have the same amount. |\n| R-061 | 223.00 | The bank receipt and the refund have the same amount. |\n| R-062 | 226.00 | The bank receipt and the refund have the same amount. |\n| R-063 | 229.00 | The bank receipt and the refund have the same amount. |\n| R-064 | 232.00 | The bank receipt and the refund have the same amount. |\n| R-065 | 235.00 | The bank receipt and the refund have the same amount. |\n| R-066 | 238.00 | The bank receipt and the refund have the same amount. |\n| R-067 | 241.00 | The bank receipt and the refund have the same amount. |\n| R-068 | 244.00 | The bank receipt and the refund have the same amount. |\n| R-069 | 247.00 | The bank receipt and the refund have the same amount. |\n| R-070 | 250.00 | The bank receipt and the refund have the same amount. |\n| R-071 | 253.00 | The bank receipt and the refund have the same amount. |\n| R-072 | 256.00 | The bank receipt and the refund have the same amount. |\n| R-073 | 259.00 | The bank receipt and the refund have the same amount. |\n| R-074 | 262.00 | The bank receipt and the refund have the same amount. |\n| R-075 | 265.00 | The bank receipt and the refund have the same amount. |\n| R-076 | 268.00 | The bank receipt and the refund have the same amount. |\n| R-077 | 271.00 | The bank receipt and the refund have the same amount. |\n| R-078 | 274.00 | The bank receipt and the refund have the same amount. |\n| R-079 | 277.00 | The bank receipt and the refund have the same amount. |\n| R-080 | 280.00 | The bank receipt and the refund have the same amount. |\n| R-081 | 283.00 | The bank receipt and the refund have the same amount. |\n| R-082 | 286.00 | The bank receipt and the refund have the same amount. |\n| R-083 | 289.00 | The bank receipt and the refund have the same amount. |\n| R-084 | 292.00 | The bank receipt and the refund have the same amount. |\n| R-085 | 295.00 | The bank receipt and the refund have the same amount. |\n| R-086 | 298.00 | The bank receipt and the refund have the same amount. |\n| R-087 | 301.00 | The bank receipt and the refund have the same amount. |\n| R-088 | 304.00 | The bank receipt and the refund have the same amount. |\n| R-089 | 307.00 | The bank receipt and the refund have the same amount. |\n| R-090 | 310.00 | The bank receipt and the refund have the same amount. |\n| R-091 | 313.00 | The bank receipt and the refund have the same amount. |\n| R-092 | 316.00 | The bank receipt and the refund have the same amount. |\n| R-093 | 319.00 | The bank receipt and the refund have the same amount. |\n| R-094 | 322.00 | The bank receipt and the refund have the same amount. |\n| R-095 | 325.00 | The bank receipt and the refund have the same amount. |\n| R-096 | 328.00 | The bank receipt and the refund have the same amount. |\n| R-097 | 331.00 | The bank receipt and the refund have the same amount. |\n| R-098 | 334.00 | The bank receipt and the refund have the same amount. |\n| R-099 | 337.00 | The bank receipt and the refund have the same amount. |\n| R-100 | 340.00 | The bank receipt and the refund have the same amount. |\n| R-101 | 343.00 | The bank receipt and the refund have the same amount. |\n| R-102 | 346.00 | The bank receipt and the refund have the same amount. |\n| R-103 | 349.00 | The bank receipt and the refund have the same amount. |\n| R-104 | 352.00 | The bank receipt and the refund have the same amount. |\n| R-105 | 355.00 | The bank receipt and the refund have the same amount. |\n| R-106 | 358.00 | The bank receipt and the refund have the same amount. |\n| R-107 | 361.00 | The bank receipt and the refund have the same amount. |\n| R-108 | 364.00 | The bank receipt and the refund have the same amount. |\n| R-109 | 367.00 | The bank receipt and the refund have the same amount. |\n| R-110 | 370.00 | The bank receipt and the refund have the same amount. |\n| R-111 | 373.00 | The bank receipt and the refund have the same amount. |\n| R-112 | 376.00 | The bank receipt and the refund have the same amount. |\n| R-113 | 379.00 | The bank receipt and the refund have the same amount. |\n| R-114 | 382.00 | The bank receipt and the refund have the same amount. |\n| R-115 | 385.00 | The bank receipt and the refund have the same amount. |\n| R-116 | 388.00 | The bank receipt and the refund have the same amount. |\n| R-117 | 391.00 | The bank receipt and the refund have the same amount. |\n| R-118 | 394.00 | The bank receipt and the refund have the same amount. |\n| R-119 | 397.00 | The bank receipt and the refund have the same amount. |\n| R-120 | 400.00 | The bank receipt and the refund have the same amount. |\n\n## Open refund\n\nRefund R-121 stays quarantined until the bank answers.",
+                                "request_id": "e2e-006-done-s1"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Done."]
+                        }
+                    ]
+                },
+                {
+                    "name": "operator-wake",
+                    "match": {
+                        "raw_user_text_contains": "(from: operator)"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__clarify",
+                            "tool_call_id": "s1-ask-bank",
+                            "raw_input": {
+                                "question": "Which bank does s1 ask first?",
+                                "choices": ["Serra", "Costa"]
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__read",
+                            "tool_call_id": "s1-read-wake",
+                            "raw_input": {}
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["I read the message of the operator."]
                         }
                     ]
                 },

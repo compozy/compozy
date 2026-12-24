@@ -1180,6 +1180,76 @@ test.describe("swarm panel journey", () => {
     });
   });
 
+  // The member asks a question before it reads, so the test decides when "Waiting" becomes "Read".
+  test("swarm-ui E2E-006: Conversation opens a long report, finds its text, and shows when a member reads the message of the operator", async ({
+    page,
+    browserArtifacts,
+    runtime,
+  }) => {
+    test.setTimeout(300_000);
+    const { workspace, leadId, lead } = await openSwarmLead(page, runtime, "e2e-swarm-talk");
+    const headline = "The refund report has 121 refunds, and one of them needs a decision.";
+    // Only the end of the report has this sentence, after the part that the panel sends first.
+    const ending = "Refund R-121 stays quarantined until the bank answers.";
+    await promptSession(runtime, workspace.id, leadId, "Check the refunds of March");
+    await expect
+      .poll(() => readPanelTab(runtime, workspace.id, leadId, "messages"), { timeout: 60_000 })
+      .toContain(headline);
+
+    const slot = await ensureSwarmPanel(lead);
+    await panelTab(slot, "Conversation").click();
+    const talk = slot.getByTestId("team-conversation");
+    const messages = talk.getByRole("feed").locator("[data-message]");
+    const report = messages.filter({ hasText: headline });
+
+    await test.step("a long report opens with its complete text", async () => {
+      await report.getByRole("button", { name: "Read the full report" }).click({ timeout: 60_000 });
+      const reader = talk.getByTestId("team-message-reader");
+      await expect(reader).toContainText(ending, { timeout: 60_000 });
+      await browserArtifacts.captureScreenshot("swarm-panel-long-report", page);
+      await page.keyboard.press("Escape");
+      await expect(reader).toHaveCount(0);
+    });
+
+    await test.step("the search finds a word at the end of the report", async () => {
+      await talk.getByRole("button", { name: "Search messages" }).click();
+      await talk.getByRole("searchbox", { name: "Search messages" }).fill("quarantined");
+      await expect(talk.getByText("1 message", { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(messages).toHaveCount(1);
+      await expect(report).toBeVisible();
+      await talk.getByRole("button", { name: "Close search" }).click();
+      await expect(messages).not.toHaveCount(1);
+    });
+
+    const sent = messages.filter({ hasText: "@s1 status?" });
+    await test.step("a message to a member waits for it", async () => {
+      const field = talk.getByRole("textbox", { name: /^Message the swarm/ });
+      await field.fill("@s1 status?");
+      await field.press("Enter");
+      await expect(sent.locator('[data-receipt="waiting"]')).toHaveText("Waiting: s1", {
+        timeout: 60_000,
+      });
+      await expect(field).toHaveValue("");
+      await browserArtifacts.captureScreenshot("swarm-panel-message-waiting", page);
+    });
+
+    await test.step("the message wakes the member, and its read shows on the message", async () => {
+      await panelTab(slot, "Overview").click();
+      const needs = slot.getByTestId("team-needs");
+      const question = needs.getByText("Which bank does s1 ask first?").first();
+      await expect(question).toBeVisible({ timeout: 60_000 });
+      const askUI = sessionClarifySelectors(needs);
+      await askUI.choice(1).click();
+      await askUI.submit.click();
+      await expect(question).toHaveCount(0, { timeout: 60_000 });
+      await panelTab(slot, "Conversation").click();
+      await expect(sent.locator('[data-receipt="read"]')).toHaveText("Read by s1", {
+        timeout: 60_000,
+      });
+      await browserArtifacts.captureScreenshot("swarm-panel-message-read", page);
+    });
+  });
+
   // Only the Web can bring the lead back, and the program accepts "Resume" only after that.
   test("swarm-ui E2E-010: the operator brings an archived lead back from Overview and resumes the swarm", async ({
     page,
@@ -1252,6 +1322,15 @@ test.describe("swarm panel journey", () => {
       await expect(member.getByRole("alert")).toHaveCount(0);
     };
 
+    /** The draft must start with the name, because a message without a name goes to the lead. */
+    const writeToMember = async () => {
+      await member.getByRole("button", { name: "Message", exact: true }).click();
+      await expect(member).toHaveCount(0);
+      const field = slot.getByTestId("team-composer").getByRole("textbox");
+      await expect(field).toHaveValue(`@${name} `, { timeout: 60_000 });
+      await expect(field).toBeFocused();
+    };
+
     await test.step("Timeline in Team shows the lanes before Activity opens", async () => {
       await panelTab(slot, "Team").click();
       const team = slot.getByTestId("team-members");
@@ -1276,6 +1355,8 @@ test.describe("swarm panel journey", () => {
       await expect(member).toHaveCount(0);
       await expect(timeline).toBeVisible();
       await expect(opener).toBeFocused();
+      await opener.click();
+      await writeToMember();
     });
 
     await test.step("from Activity", async () => {
@@ -1297,6 +1378,8 @@ test.describe("swarm panel journey", () => {
       await expect(member).toHaveCount(0);
       await expect(turn).toBeVisible();
       await expect(opener).toBeFocused();
+      await opener.click();
+      await writeToMember();
     });
   });
 

@@ -218,7 +218,8 @@ func (r *panelRoster) memberStatus(m memberSummary) string {
 		return memberClosed
 	case m.pending > 0 || m.Activity == "needs_operator":
 		return memberNeedsYou
-	case m.Activity == activityFailed, rateLimitedMember(m), m.Activity == activityStopped && m.OperatorStopped:
+	case m.Activity == activityFailed, rateLimitedMember(m),
+		m.Activity == activityStopped && (m.OperatorStopped || !reported && m.Cause.stoppedByCaller()):
 		return memberFailed
 	case m.Activity == activityWorking, m.Activity == "starting":
 		return memberWorking
