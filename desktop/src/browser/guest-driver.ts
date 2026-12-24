@@ -55,6 +55,16 @@ const blankPage = "about:blank";
 /** Commands that need no document: Stop, a new address, and the cookies of the profile. */
 const duringRestore = new Set(["Page.stopLoading", "Network.getAllCookies", ...rootNavigations]);
 
+/**
+ * The answer to a refused command. While a page commits, Chromium refuses some commands of the main
+ * frame, and the daemon can send them again. No other text of Chromium leaves the app.
+ */
+function refusal(error: unknown): string {
+  return error instanceof Error && error.message === "Not attached to an active page"
+    ? "browser_page_inactive"
+    : "Browser command failed.";
+}
+
 const presses = new Set<unknown>(["mousePressed", "keyDown", "rawKeyDown"]);
 
 type Emit = (type: string, data?: Record<string, unknown>) => void;
@@ -351,13 +361,13 @@ export class GuestDriver {
       } finally {
         this.#fence.delete(pending);
       }
-    } catch {
+    } catch (error) {
       // The relay cancels commands only after it accepts the fence. A rejected
       // press must not leave a command waiting for a reply.
       if (!this.#closed && (!this.#draining || this.#awaitingFence || !command.expected_epoch))
         this.#emit("cdp_reply", {
           request_id,
-          error: this.#tools.open ? "browser_devtools_open" : "Browser command failed.",
+          error: this.#tools.open ? "browser_devtools_open" : refusal(error),
         });
     }
   }
