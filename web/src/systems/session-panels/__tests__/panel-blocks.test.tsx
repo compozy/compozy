@@ -28,7 +28,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
@@ -1179,6 +1179,8 @@ describe("panel block event ownership", () => {
 });
 
 describe("panel tab selection", () => {
+  const ATTACHMENT = { current: { token: "attach", workspace: "global" } };
+
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -1261,6 +1263,99 @@ describe("panel tab selection", () => {
     // No selection asked for this item, so the program moves the operator.
     focused("r3", 50);
     expect(onSelectTab).toHaveBeenLastCalledWith("messages");
+  });
+
+  it("Should follow the program to a message after the daemon refused the selection of it", async () => {
+    const onSelectTab = vi.fn();
+    const tree = teamTree({ deferred: ["activity", "messages", "members"] });
+    const view = await openEventHost("ext.swarm.swarm", "sw_1", fullFrame("r1", tree), onSelectTab);
+    vi.useFakeTimers();
+
+    refuseEvents(3);
+    act(() => view.current.selectTab("messages", 41));
+    // The third refusal comes after 450 ms, and the next try after 500 ms more.
+    await act(() => vi.advanceTimersByTimeAsync(460));
+    act(() => view.current.selectTab("members"));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    act(() => {
+      view.current.connection.store.trigger.frameReceived({
+        frame: fullFrame("r2", { ...tree, focus: { tab: "messages", ref: 41 } }),
+      });
+    });
+
+    expect(onSelectTab.mock.calls).toEqual([["messages"], ["members"], ["messages"]]);
+  });
+
+  it.each([
+    {
+      name: "send the message again with its tab in the same swarm",
+      swarmId: "sw_1",
+      sent: ["messages", { ref: "7", swarm_id: "sw_1" }],
+    },
+    {
+      name: "send only the tab after the program showed the message",
+      answered: true,
+      swarmId: "sw_1",
+      sent: ["messages"],
+    },
+    {
+      name: "send only the later tab",
+      later: "members",
+      swarmId: "sw_1",
+      sent: ["members"],
+    },
+    { name: "send only the tab in another swarm", swarmId: "sw_2", sent: ["messages"] },
+  ])("Should $name when a new view opens", async ({ answered, later, swarmId, sent }) => {
+    const deferred: TeamTabId[] = ["activity", "messages", "members"];
+    const tree = teamTree({ header: { id: "sw_1" }, deferred });
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    mockPanelOpen(fullFrame("r1", tree));
+    const { result } = renderHook(() => {
+      const [activeTab, onSelectTab] = useState<string>();
+      return usePanelHostView({
+        scope: { workspaceId: "ws-1", sessionId: "sess-1" },
+        descriptor: { ...FIXTURE_PANEL, id: "ext.swarm.swarm", extension: "swarm" },
+        attachment: ATTACHMENT,
+        eventSourceFactory: quietEventSource,
+        blocks: SUPPORTED_PANEL_BLOCKS,
+        renderBlocks: () => null,
+        activeTab,
+        onSelectTab,
+      });
+    });
+    await waitFor(() => expect(result.current.connection.viewSession).toBe(FIXTURE_VIEW_SESSION));
+    const { trigger } = result.current.connection.store;
+
+    await act(async () => result.current.selectTab("messages", 7));
+    if (answered) {
+      act(() => {
+        trigger.frameReceived({
+          frame: fullFrame("r2", { ...tree, focus: { tab: "messages", ref: 7 } }),
+        });
+      });
+    }
+    if (later) await act(async () => result.current.selectTab(later));
+    send.mockClear();
+
+    const next = teamTree({ header: { id: swarmId }, deferred });
+    vi.mocked(openSessionPanel).mockResolvedValue({
+      view_session: "vs-next",
+      stream_token: "stream",
+      last_event_seq: 0,
+      revision: "n1",
+      capabilities: { protocol_version: 1, blocks: [], capabilities: [] },
+      first_frame: { ...fullFrame("n1", next), view_session: "vs-next" },
+    });
+    act(() => trigger.streamLost());
+    act(() => trigger.reopenRequested());
+    await waitFor(() => expect(result.current.connection.viewSession).toBe("vs-next"));
+
+    await waitFor(() =>
+      expect(send.mock.calls.map(([view, , { handler, args }]) => [view, handler, args])).toEqual([
+        ["vs-next", "tab.select", sent],
+      ])
+    );
   });
 });
 
