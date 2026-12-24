@@ -11,16 +11,20 @@ import (
 
 type untrackedRead struct {
 	content projectfiles.Content
+	state   fileState
 	err     error
 }
 
+// addUntracked counts the lines of the untracked files. It returns the states of the files that it
+// read and that a summary can list, so that their fingerprints need no second read.
 func (e *GitEngine) addUntracked(
 	ctx context.Context,
 	root projectfiles.Root,
-	untracked []byte,
+	untracked []string,
 	files map[string]FileChange,
 	totals *Totals,
-) error {
+) (map[string]fileState, error) {
+	known := map[string]fileState{}
 	budget := 64 << 20
 	started := time.Now()
 	counted := 0
@@ -32,12 +36,7 @@ func (e *GitEngine) addUntracked(
 			var work sync.WaitGroup
 			for i, path := range batch {
 				work.Go(func() {
-					results[i].content, results[i].err = e.reader.Read(
-						ctx,
-						root,
-						path,
-						projectfiles.ReadOptions{Reveal: true},
-					)
+					results[i].content, results[i].state, results[i].err = e.readFile(ctx, root, path)
 				})
 			}
 			work.Wait()
@@ -45,6 +44,9 @@ func (e *GitEngine) addUntracked(
 		for i, path := range batch {
 			f := FileChange{Path: path, Status: untrackedStatus}
 			c := results[i].content
+			if canRead && results[i].err == nil && len(known) < FileLimit {
+				known[path] = results[i].state
+			}
 			if canRead && results[i].err == nil && c.Kind == projectfiles.ContentKindText && !c.Truncated &&
 				len(c.Text) <= budget {
 				budget -= len(c.Text)
@@ -60,10 +62,7 @@ func (e *GitEngine) addUntracked(
 		}
 		batch = batch[:0]
 	}
-	for path := range strings.SplitSeq(string(untracked), "\x00") {
-		if path == "" {
-			continue
-		}
+	for _, path := range untracked {
 		if counted >= 100000 {
 			totals.Partial = true
 			break
@@ -74,11 +73,11 @@ func (e *GitEngine) addUntracked(
 			process()
 		}
 		if err := ctx.Err(); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if len(batch) > 0 {
 		process()
 	}
-	return ctx.Err()
+	return known, ctx.Err()
 }
