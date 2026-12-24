@@ -72,7 +72,9 @@ Walk — session list:
 
 19. In the active list, type `cobalt lighthouse`. Title matches stay in their groups, "In messages" follows, and archived and
     Later sessions have their mark. ↓ moves from the field to the first result. Escape empties the field and the list
-    returns to its earlier scroll position.
+    returns to its earlier scroll position. Type the text again, select a result, and send a message with the phrase from
+    the CLI to a session that has no match. Its row shows in less than a minute without a loading state, and the selection and the
+    scroll position stay.
 20. Select a worktree for the window and search for a text of another worktree. The search finds it.
 21. Open Archived and search. Only archived sessions show. "Search all sessions" keeps the text and searches the active list. Repeat on Later.
 22. Open Pinned and search. Titles narrow and "In messages" is absent.

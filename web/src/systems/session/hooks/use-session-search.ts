@@ -10,9 +10,9 @@ import { useContext, useState } from "react";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { useComputers, type ComputerPayload } from "@/systems/computers";
 
-import { SessionApiError } from "../adapters/session-api-errors";
 import { isRemoteSessionScopeDenied } from "../lib/session-list-computer-filter";
 import {
+  isSearchRefusal,
   sessionSearchOptions,
   sessionSearchRequest,
   type OwnedSessionSearchMessage,
@@ -191,7 +191,7 @@ export function useSessionSearch({
   );
   const refusals = new Set(
     sources.flatMap(({ computer }, index) =>
-      isRefusal(queries[index]?.error) ? [computer.id] : []
+      isSearchRefusal(queries[index]?.error) ? [computer.id] : []
     )
   );
   const refused = sources[0] !== undefined && refusals.has(sources[0].computer.id);
@@ -211,10 +211,6 @@ export function useSessionSearch({
     failed,
     refused,
   };
-}
-
-function isRefusal(error: unknown): boolean {
-  return error instanceof SessionApiError && error.status === 400;
 }
 
 /** The new answers, or the last ones of the same sessions while the new ones come. */

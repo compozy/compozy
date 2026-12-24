@@ -170,6 +170,11 @@ function lacksSearchRoute(error: unknown): boolean {
   return error instanceof SessionApiError && (error.status === 404 || error.status === 405);
 }
 
+/** The route does not take the text. The same text gets the same refusal. */
+export function isSearchRefusal(error: unknown): boolean {
+  return error instanceof SessionApiError && error.status === 400;
+}
+
 /** One search on one computer. Each text is its own entry: a late answer cannot replace a new one. */
 export function sessionSearchOptions(
   request: SessionSearchRequest,
@@ -194,8 +199,10 @@ export function sessionSearchOptions(
     gcTime: SESSION_SEARCH_STALE_TIME_MS,
     refetchInterval: query => {
       if (query.state.data?.index?.state === "building") return SESSION_SEARCH_BUILDING_REFETCH_MS;
-      // A linked computer sends no event when a rewind there removes a message.
-      return isRemoteComputerId(computerId) ? REMOTE_SESSION_REFETCH_MS : false;
+      if (isSearchRefusal(query.state.error)) return false;
+      // Two changes come without an event that reaches the answer: a session on any computer that
+      // starts to match, and a rewind on a linked computer that removes a message.
+      return REMOTE_SESSION_REFETCH_MS;
     },
     refetchOnWindowFocus: false,
     // The daemon is on this computer. A paused read would keep removed text without a new answer.

@@ -5,6 +5,7 @@
 //            Earlier rows and messages stay only for the same sessions, computer, profile and text,
 //            and never after a removal. Each computer says what its answer lacks, and the same id on
 //            two computers is two sessions.
+//            An open search finds a session that starts to match, and it keeps its rows meanwhile.
 //            A computer with several scopes answers when all of them do.
 //            The preview follows the selection when it rests and drops a late answer, and its steps
 //            change the match and never the selected session. The steps go through every match of
@@ -21,6 +22,7 @@ import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtu
 import { SessionApiError } from "../../adapters/session-api-errors";
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
 import { fetchSessionSearchPreview, searchSessions } from "../../adapters/session-search-api";
+import { REMOTE_SESSION_REFETCH_MS } from "../../lib/session-catalog-options";
 import {
   createSessionSearchReconciler,
   withdrawSessionSearches,
@@ -130,6 +132,12 @@ function setup(
     { initialProps, wrapper }
   );
   return { ...rendered, client };
+}
+
+async function advance(milliseconds: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(milliseconds);
+  });
 }
 
 describe("useSessionSearch", () => {
@@ -262,6 +270,44 @@ describe("useSessionSearch", () => {
     await act(async () => answerProject(response({ messages: [messageRow("inside", 1)] })));
     await waitFor(() => expect(result.current.settled).toBe(true));
     expect(result.current.messages.map(row => row.session.id)).toEqual(["inside"]);
+  });
+
+  it("Should show a session that starts to match while the search stays open", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    search.mockResolvedValueOnce(response({ messages: [messageRow("earlier", 10)] }));
+    const { result } = setup();
+    await advance(10);
+    expect(result.current.messages.map(row => row.session.id)).toEqual(["earlier"]);
+
+    let answerAgain!: (answer: SessionSearchResponse) => void;
+    search.mockReturnValueOnce(new Promise(resolve => (answerAgain = resolve)));
+    await advance(REMOTE_SESSION_REFETCH_MS);
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(result.current).toMatchObject({ pending: false, stale: false, settled: true });
+    expect(result.current.messages.map(row => row.session.id)).toEqual(["earlier"]);
+
+    await act(async () => {
+      answerAgain(response({ messages: [messageRow("started", 90), messageRow("earlier", 10)] }));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(result.current.messages.map(row => row.session.id)).toEqual(["started", "earlier"]);
+  });
+
+  it("Should not send a refused text again while the search stays open", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    search.mockRejectedValue(new SessionApiError("Refused", 400));
+    const { result } = setup();
+    await advance(10);
+    expect(result.current).toMatchObject({ refused: true, pending: false });
+
+    await advance(REMOTE_SESSION_REFETCH_MS);
+    expect(search).toHaveBeenCalledTimes(1);
   });
 
   it("Should forget the rows on screen after a removal and repeat the same search", async () => {
