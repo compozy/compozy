@@ -1530,16 +1530,23 @@ func TestSessionDBContentBlobs(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t)
 			db := openTestSessionDB(t, "sess-blob-damage")
-			events := record(t, db, result("lost", strings.Repeat("lost ", 300)), result("kept", long))
+			mixed := result("mixed", "")
+			mixed.Content = fmt.Sprintf(`{"tool_call_id":"mixed","tool_result":{"content":%q,"raw_output":%q}}`,
+				strings.Repeat("lost ", 300), long)
+			events := record(t, db, result("lost", strings.Repeat("lost ", 300)), result("kept", long), mixed)
 			if _, err := db.db.ExecContext(ctx, tc.damage, len("lost ")*300); err != nil {
 				t.Fatalf("damage blob error = %v", err)
 			}
 			got, err := db.Query(ctx, EventQuery{})
-			if err != nil || len(got) != 2 {
-				t.Fatalf("Query() = %d events, %v; want both", len(got), err)
+			if err != nil || len(got) != 3 {
+				t.Fatalf("Query() = %d events, %v; want all three", len(got), err)
 			}
 			if got[1].Content != events[1].Content {
 				t.Fatalf("intact content = %q, want %q", got[1].Content, events[1].Content)
+			}
+			if !strings.Contains(got[2].Content, "cannot read this tool content") ||
+				!strings.Contains(got[2].Content, fmt.Sprintf(`"raw_output":%q`, long)) {
+				t.Fatalf("mixed content = %q, want a notice and the intact raw output", got[2].Content)
 			}
 			stored, inserted, err := db.AppendEventIfAbsent(ctx, events[0])
 			if err != nil || inserted || stored.Content != events[0].Content {
