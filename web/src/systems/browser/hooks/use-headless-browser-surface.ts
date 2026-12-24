@@ -259,6 +259,12 @@ export function useHeadlessBrowserSurface({
         break;
     }
   }
+  // The page can open another document while the stream is away. No event reports it later.
+  const resume = () => {
+    marks.clear();
+    onNavigation?.();
+    refresh();
+  };
   const stream = useBrowserTabStream({
     scope,
     tabId,
@@ -267,7 +273,7 @@ export function useHeadlessBrowserSurface({
     readOnly,
     onEvent,
     onTabMissing: refresh,
-    onReconnect: refresh,
+    onReconnect: resume,
     display: display && { ...display, theme: resolvedTheme },
     paused,
     visible,

@@ -2070,7 +2070,7 @@ it("paints the active match on the stream and removes it when Find or the docume
     .mockResolvedValueOnce({ ...result, active_index: 1, highlight: first })
     .mockResolvedValue(result);
   vi.spyOn(browserApi, "downloads").mockResolvedValue({ downloads: [] });
-  const { canvas, receive, socket } = await showFreePage(undefined, () => (
+  const { canvas, free, receive, socket, sockets } = await showFreePage(undefined, () => (
     <BrowserWindowApp {...app} focused visible />
   ));
   const mark = () => canvas.parentElement?.querySelector<SVGRectElement>("svg rect");
@@ -2113,6 +2113,24 @@ it("paints the active match on the stream and removes it when Find or the docume
   expect(screen.queryByText("2/2")).toBeNull();
   fireEvent.keyDown(latest, { key: "Enter" });
   await waitFor(() => expect(mark()).toBeVisible());
+  // The page can open another document while the stream is away.
+  act(() => socket.onclose?.({ reason: "" }));
+  await waitFor(() => expect(sockets).toHaveLength(2));
+  act(() => {
+    sockets[1]?.onopen?.();
+    sockets[1]?.onmessage?.({
+      data: JSON.stringify({
+        type: "control",
+        ...free.control,
+        driving: false,
+        features: ["display", "resize_keys"],
+      }),
+    });
+    sockets[1]?.onmessage?.({ data: new ArrayBuffer(8) });
+  });
+  await waitFor(() => expect(canvas).toHaveAttribute("tabindex", "0"));
+  expect(mark()).toBeNull();
+  expect(latest).toHaveValue("apple");
 });
 
 it("shows the agent pointer only for the current control epoch", async () => {

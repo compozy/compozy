@@ -514,6 +514,43 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatalf("Got %d exports and %d DevTools requests", exports, page.devToolsRequests)
 		}
 	})
+	t.Run("Should run the deferred checkpoint through another tab when DevTools has the debugger", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		var tabs []*liveTab
+		for range 2 {
+			view, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+			requireOK(t, err)
+			tab, err := m.lookup(ctx, a, view.TabID)
+			requireOK(t, err)
+			tabs = append(tabs, tab)
+		}
+		requireOK(t, tabs[0].notifyDesktop(ctx, "devtools", true, 0, ""))
+		desktop.pages[0].exportErr = errors.New("DevTools owns the debugger")
+		exported := make(chan struct{}, 1)
+		desktop.pages[1].onExport = func(context.Context) {
+			select {
+			case exported <- struct{}{}:
+			default:
+			}
+		}
+		state := m.cfg.Runtime.state
+		state.mu.Lock()
+		clear(state.saved)
+		state.mu.Unlock()
+		m.mu.Lock()
+		clear(state.delayed)
+		m.mu.Unlock()
+		m.delayCheckpoint(tabs[0].lease, time.Now())
+		select {
+		case <-exported:
+			m.cleanup.Wait()
+		case <-time.After(5 * time.Second):
+			t.Fatal("The deferred checkpoint did not use the other tab.")
+		}
+		desktop.pages[0].exportErr, desktop.pages[1].onExport = nil, nil
+	})
 	t.Run("Should save the shared cookies through another tab when one tab cannot export them", func(t *testing.T) {
 		t.Parallel()
 		m, a, desktop, _ := runtimeService(t)
@@ -535,8 +572,8 @@ func TestServiceRuntime(t *testing.T) {
 		for _, page := range desktop.pages {
 			page.exportErr = nil
 		}
-		if err == nil {
-			t.Fatal("The checkpoint succeeded without an export.")
+		if err == nil || !strings.Contains(err.Error(), "cannot save the desktop browser checkpoint") {
+			t.Fatalf("The checkpoint without an export returned %v", err)
 		}
 	})
 	t.Run("Should release a native page while DevTools owns the debugger", func(t *testing.T) {

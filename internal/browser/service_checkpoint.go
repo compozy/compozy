@@ -267,18 +267,22 @@ func (m *Manager) delayCheckpoint(l *ProfileLease, due time.Time) {
 		if m.closed {
 			return
 		}
+		var tabs []*liveTab
 		for _, t := range m.tabs {
 			if t.ready && t.lease == l && m.removing[t.owner.WorkspaceID] == "" {
-				m.cleanup.Go(func() {
-					ctx, cancel := context.WithTimeout(m.ending, 5*time.Second)
-					defer cancel()
-					if err := m.saveRuntime(ctx, t, time.Now()); err != nil {
-						slog.WarnContext(ctx, "Cannot save the browser checkpoint.", fieldTabID, t.id)
-					}
-				})
-				return
+				tabs = append(tabs, t)
 			}
 		}
+		if len(tabs) == 0 {
+			return
+		}
+		m.cleanup.Go(func() {
+			ctx, cancel := context.WithTimeout(m.ending, 5*time.Second)
+			defer cancel()
+			if err := m.checkpointLease(ctx, tabs, time.Now()); err != nil {
+				slog.WarnContext(ctx, "Cannot save the browser checkpoint.", fieldTabID, tabs[0].id)
+			}
+		})
 	})
 }
 
@@ -297,7 +301,7 @@ func (m *Manager) checkpointDesktop(ctx context.Context, profile string) error {
 	var failed atomic.Bool
 	for _, tabs := range pages {
 		workers.Go(func() {
-			if err := m.checkpointLease(ctx, tabs); err != nil {
+			if err := m.checkpointLease(ctx, tabs, time.Time{}); err != nil {
 				slog.WarnContext(ctx, "Cannot save the desktop browser checkpoint.", "error", err)
 				failed.Store(true)
 			}
@@ -311,15 +315,18 @@ func (m *Manager) checkpointDesktop(ctx context.Context, profile string) error {
 }
 
 // All tabs of a lease share one jar, so one save is sufficient. A tab can close or crash after the list was made.
-func (m *Manager) checkpointLease(ctx context.Context, tabs []*liveTab) error {
+// A zero time is the last save before the app closes. Only that save can take the debugger back from DevTools.
+func (m *Manager) checkpointLease(ctx context.Context, tabs []*liveTab, now time.Time) error {
 	slices.SortStableFunc(tabs, func(a, b *liveTab) int { return a.debuggerRank() - b.debuggerRank() })
 	var failed error
 	for _, t := range tabs {
-		if err := t.returnDebugger(ctx); err != nil {
-			failed = err
-			continue
+		if now.IsZero() {
+			if err := t.returnDebugger(ctx); err != nil {
+				failed = err
+				continue
+			}
 		}
-		saved, err := m.trySaveRuntime(ctx, t, time.Time{})
+		saved, err := m.trySaveRuntime(ctx, t, now)
 		if saved {
 			return nil
 		}
@@ -338,10 +345,10 @@ func (t *liveTab) debuggerRank() int {
 	return 0
 }
 
-// The driver cannot export cookies while DevTools has the debugger.
+// The driver cannot export cookies while DevTools has the debugger. The driver knows that before the control state.
 func (t *liveTab) returnDebugger(ctx context.Context) error {
 	guest, ok := t.driver.(closeGuest)
-	if !ok || !t.control.Observe().DevTools || !guest.Supports(pageDialogsCapability) {
+	if !ok || !guest.Supports(pageDialogsCapability) {
 		return nil
 	}
 	wait, cancel := context.WithTimeout(ctx, pageCloseTimeout)
