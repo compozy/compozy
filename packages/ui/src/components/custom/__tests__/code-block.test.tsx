@@ -437,6 +437,36 @@ describe("CodeBlock", () => {
     expect(highlightCompozyCode).toHaveBeenCalledTimes(2);
   });
 
+  it("Should stop after a final pass that also fails", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => errorLog.mockRestore());
+    const fail = async () => {
+      throw new Error("no tokens");
+    };
+    const block = (streaming: boolean) => (
+      <CodeBlock
+        code="const never = true;"
+        language="typescript"
+        streaming={streaming}
+        themeMode="dark"
+      />
+    );
+    // A third pass would run the real highlighter and leave the failed state.
+    vi.mocked(highlightCompozyCode).mockClear();
+    vi.mocked(highlightCompozyCode).mockImplementationOnce(fail).mockImplementationOnce(fail);
+    const { container, rerender } = render(block(true));
+    const root = container.querySelector('[data-slot="code-block"]');
+    await waitFor(() => expect(root).toHaveAttribute("data-highlight-state", "failed"));
+
+    rerender(block(false));
+    await waitFor(() => expect(highlightCompozyCode).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    });
+    expect(highlightCompozyCode).toHaveBeenCalledTimes(2);
+    expect(root).toHaveAttribute("data-highlight-state", "failed");
+  });
+
   it("Should export CopyIconButton as a standalone copy primitive", async () => {
     const { container } = render(<CopyIconButton value="copy me" />);
     const button = container.querySelector<HTMLButtonElement>('[data-slot="code-block-copy"]')!;
@@ -578,6 +608,26 @@ describe("incremental highlighting", () => {
 
     expect(beforeLoad).not.toEqual(colored);
     expect(await mount()).toEqual(colored);
+  });
+
+  it("Should color an embedded language that loads between the last pass and the end of a stream", async () => {
+    const code = "```sql\nselect 1;\n```";
+    const block = (streaming: boolean) => (
+      <CodeBlock code={code} language="markdown" streaming={streaming} themeMode="dark" />
+    );
+    const { container, rerender } = render(block(true));
+    const contents = () =>
+      Array.from(
+        container.querySelectorAll('[data-line-number="2"] [data-slot="code-block-token"]'),
+        token => token.textContent
+      );
+    await waitFor(() => expect(contents()).not.toEqual([]), { timeout: 5_000 });
+    await highlight("select 1;", "sql");
+    const colored = (await highlight(code, "markdown"))[1]!.tokens.map(token => token.content);
+    expect(contents()).not.toEqual(colored);
+
+    rerender(block(false));
+    await waitFor(() => expect(contents()).toEqual(colored), { timeout: 5_000 });
   });
 
   it("Should not keep a pass that the time limit may have cut", async () => {
