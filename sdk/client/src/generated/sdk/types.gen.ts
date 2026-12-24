@@ -5652,6 +5652,7 @@ export type LoginImportStatus = {
     | "source_missing"
     | "format_unknown"
     | "file_access";
+  removing_destinations?: Array<LoginImportDestination>;
   site_count?: number;
   source?: string;
   source_profile?: LoginImportSourceProfile | null;
@@ -24892,6 +24893,10 @@ export type BrowserLoginImportRemoveData = {
   body?: never;
   path?: never;
   query?: {
+    /**
+     * Finish only the open removals. The import stays.
+     */
+    outstanding?: boolean;
     /**
      * Act as this profile by name
      */

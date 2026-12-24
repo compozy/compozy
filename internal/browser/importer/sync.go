@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 
 	"github.com/compozy/compozy/internal/browser"
@@ -60,27 +61,65 @@ func (s *Service) readLogins(
 	return logins, !errors.Is(s.probe(ctx), ErrPromptRequired), nil
 }
 
-// storedState has the fingerprints that each destination already holds, so a restart finds a missed change.
-func (s *Service) storedState(ctx context.Context, profileID string) (SourceState, error) {
-	var state SourceState
-	for i, target := range destinationProfiles() {
-		rows, err := s.Records.Logins(ctx, profileID, target)
-		if errors.Is(err, browserdata.ErrBrowserProfileConflict) {
-			// An import for a named browser profile does not create the two destinations, so this one is empty.
-			return SourceState{}, nil
-		}
-		if err != nil {
-			return SourceState{}, err
-		}
-		prints := make(map[string][]byte, len(rows.Records))
+// storedState has the fingerprint of each site that the sync copied before, so a restart finds a missed change.
+// It leaves out a site if one destination of the sync still needs it.
+func (s *Service) storedState(ctx context.Context, row browserdata.LoginImport) (SourceState, error) {
+	stored, err := s.Records.LoginState(ctx, row.ProfileID)
+	if err != nil {
+		return SourceState{}, err
+	}
+	prints, needed := make(map[string][]byte), make(map[string]bool)
+	for id, rows := range stored.Profiles {
 		for _, record := range rows.Records {
-			if i == 0 || bytes.Equal(state.Sites[record.Site], record.Fingerprint) {
-				prints[record.Site] = record.Fingerprint
+			same := record.SourceProfile == row.SourceProfile
+			if !same && !slices.Contains(destinationProfiles(), id) {
+				continue
+			}
+			known, ok := prints[record.Site]
+			if !same || ok && !bytes.Equal(known, record.Fingerprint) {
+				needed[record.Site] = true
+			}
+			prints[record.Site] = record.Fingerprint
+		}
+	}
+	if row.AllSites {
+		for _, id := range destinationProfiles() {
+			seen := make(map[string]bool)
+			for _, site := range stored.Profiles[id].Sites {
+				seen[site.Site] = true
+			}
+			for site := range prints {
+				needed[site] = needed[site] || !seen[site]
 			}
 		}
-		state.Sites = prints
 	}
-	return state, nil
+	maps.DeleteFunc(prints, func(site string, _ []byte) bool { return needed[site] })
+	return SourceState{Sites: prints}, nil
+}
+
+// syncTargets adds each named browser profile that has one of the logins from the same Chrome profile. The browser
+// decides again for each site.
+func (s *Service) syncTargets(
+	ctx context.Context, row browserdata.LoginImport, logins []browser.LoginSiteCookies,
+) ([]string, error) {
+	stored, err := s.Records.LoginState(ctx, row.ProfileID)
+	if err != nil {
+		return nil, err
+	}
+	sites := make(map[string]bool, len(logins))
+	for _, login := range logins {
+		sites[login.Site] = true
+	}
+	targets := destinationProfiles()
+	for _, id := range slices.Sorted(maps.Keys(stored.Profiles)) {
+		if !slices.Contains(targets, id) &&
+			slices.ContainsFunc(stored.Profiles[id].Records, func(record browserdata.LoginRecord) bool {
+				return sites[record.Site] && record.SourceProfile == row.SourceProfile
+			}) {
+			targets = append(targets, id)
+		}
+	}
+	return targets, nil
 }
 
 // changedSites returns the sites that the sync covers. A site that the operator cleared stays as it is.
@@ -161,12 +200,20 @@ func (s *Service) applyChanges(
 		return err
 	}
 	started := s.now()
-	_, err := s.Destinations.ApplyLogins(ctx, read.ProfileID, browser.LoginChange{
-		Targets:  destinationProfiles(),
-		Kind:     browser.LoginChangeSync,
-		Set:      logins,
-		AddSites: read.AllSites,
-		Import:   synced,
+	targets, err := s.syncTargets(ctx, read, logins)
+	if err != nil {
+		return err
+	}
+	_, err = s.Destinations.ApplyLogins(ctx, read.ProfileID, browser.LoginChange{
+		Targets:       targets,
+		Kind:          browser.LoginChangeSync,
+		Set:           logins,
+		SourceProfile: read.SourceProfile,
+		AddSites:      read.AllSites,
+		Import: func(row browserdata.LoginImport) (*browserdata.LoginImport, error) {
+			row, err := synced(row)
+			return &row, err
+		},
 	})
 	s.log(ctx, "Browser login sync ended.", started, logins, err)
 	return err
@@ -207,7 +254,7 @@ func (s *Service) checkNow(ctx context.Context, row browserdata.LoginImport) {
 		if err := s.probe(ctx); errors.Is(err, ErrPromptRequired) {
 			return s.pause(ctx, row, err)
 		}
-		prev, err := s.storedState(ctx, row.ProfileID)
+		prev, err := s.storedState(ctx, row)
 		if err != nil {
 			return err
 		}
@@ -240,7 +287,7 @@ func (s *Service) runAllowSync(ctx context.Context, profileID string, announced 
 	if err := s.RecordKey.Prepare(ctx); err != nil {
 		return err
 	}
-	prev, err := s.storedState(ctx, profileID)
+	prev, err := s.storedState(ctx, row)
 	if err != nil {
 		return err
 	}

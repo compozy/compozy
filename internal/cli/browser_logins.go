@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -28,6 +29,7 @@ const (
 	browserLoginsOn       = "on"
 	browserLoginsOff      = "off"
 	browserAgentsProfile  = "compozy_agents"
+	outstandingFlagName   = "outstanding"
 	browserLoginsMissing  = "import your Chrome logins in the Browser app first"
 )
 
@@ -105,7 +107,7 @@ func newBrowserLoginsSyncCommand(deps commandDeps) *cobra.Command {
 }
 
 func newBrowserLoginsRemoveCommand(deps commandDeps) *cobra.Command {
-	var yes bool
+	var yes, outstanding bool
 	cmd := &cobra.Command{
 		Use:   cliRemoveAction,
 		Short: "Remove the imported logins from CompozyOS",
@@ -116,17 +118,25 @@ func newBrowserLoginsRemoveCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			if !yes {
-				return confirmBrowserLoginsRemoval(cmd, client)
+				return confirmBrowserLoginsRemoval(cmd, client, outstanding)
 			}
-			return removeBrowserLogins(cmd, client)
+			return removeBrowserLogins(cmd, client, outstanding)
 		},
 	}
 	cmd.Flags().BoolVar(&yes, yesFlagName, false, "Confirm the removal")
+	cmd.Flags().BoolVar(&outstanding, outstandingFlagName, false, "Finish only the open removals; the import stays")
 	return cmd
 }
 
 // confirmBrowserLoginsRemoval changes nothing. It always returns an error, because the removal did not run.
-func confirmBrowserLoginsRemoval(cmd *cobra.Command, client browserTransport) error {
+func confirmBrowserLoginsRemoval(cmd *cobra.Command, client browserTransport, outstanding bool) error {
+	if outstanding {
+		return &cliContextError{render: func(format OutputFormat) string {
+			return format.label(
+				"This finishes only the open removals. The import does not change. Add --yes to continue.",
+			)
+		}}
+	}
 	_, status, err := browserLoginsStatus(cmd, client, http.MethodGet, nil)
 	if err != nil {
 		return err
@@ -145,7 +155,7 @@ func confirmBrowserLoginsRemoval(cmd *cobra.Command, client browserTransport) er
 	}}
 }
 
-func removeBrowserLogins(cmd *cobra.Command, client browserTransport) error {
+func removeBrowserLogins(cmd *cobra.Command, client browserTransport, outstanding bool) error {
 	// The names come first, so a failed read cannot hide the result of a removal.
 	var profiles contract.BrowserProfilesResult
 	if err := client.doJSON(cmd.Context(), http.MethodGet, browserProfilesPath, nil, nil, &profiles); err != nil {
@@ -155,7 +165,11 @@ func removeBrowserLogins(cmd *cobra.Command, client browserTransport) error {
 	for _, profile := range profiles.Profiles {
 		names[profile.ID] = profile.Name
 	}
-	raw, err := browserLoginsRequest(cmd, client, http.MethodDelete, nil)
+	var query url.Values
+	if outstanding {
+		query = url.Values{outstandingFlagName: {toolBoolTrue}}
+	}
+	raw, err := browserLoginsRequest(cmd, client, http.MethodDelete, query, nil)
 	if err != nil {
 		return err
 	}
@@ -164,7 +178,7 @@ func removeBrowserLogins(cmd *cobra.Command, client browserTransport) error {
 		return err
 	}
 	if err := writeCommandOutput(cmd, outputBundle{jsonValue: raw, human: func() (string, error) {
-		return browserLoginsRemovalSummary(removal, names), nil
+		return browserLoginsRemovalSummary(removal, names, outstanding), nil
 	}}); err != nil {
 		return err
 	}
@@ -174,11 +188,16 @@ func removeBrowserLogins(cmd *cobra.Command, client browserTransport) error {
 	return nil
 }
 
-func browserLoginsRemovalSummary(removal contract.BrowserLoginImportRemoval, names map[string]string) string {
-	lines := []string{fmt.Sprintf(
-		humanLabel("Removed the logins of %s from CompozyOS. Chrome did not change."),
-		OutputHuman.browserLoginSites(removal.RemovedSites),
-	)}
+func browserLoginsRemovalSummary(
+	removal contract.BrowserLoginImportRemoval, names map[string]string, outstanding bool,
+) string {
+	var lines []string
+	if !outstanding || removal.RemovedSites > 0 {
+		lines = append(lines, fmt.Sprintf(
+			humanLabel("Removed the logins of %s from CompozyOS. Chrome did not change."),
+			OutputHuman.browserLoginSites(removal.RemovedSites),
+		))
+	}
 	add := func(label, profile, runtime string) {
 		name := names[profile]
 		switch profile {
@@ -195,6 +214,9 @@ func browserLoginsRemovalSummary(removal contract.BrowserLoginImportRemoval, nam
 	}
 	for _, jar := range removal.FailedDestinations {
 		add("%s (%s) failed. It tries again before its next page.", jar.BrowserProfile, string(jar.Runtime))
+	}
+	if len(lines) == 0 {
+		return humanLabel("No removal is open.")
 	}
 	return strings.Join(lines, "\n")
 }
@@ -253,7 +275,7 @@ func browserLoginsStatus(
 	method string,
 	body any,
 ) (raw json.RawMessage, status contract.BrowserLoginImportStatus, err error) {
-	raw, err = browserLoginsRequest(cmd, client, method, body)
+	raw, err = browserLoginsRequest(cmd, client, method, nil, body)
 	if err != nil {
 		return nil, status, err
 	}
@@ -265,9 +287,13 @@ func browserLoginsRequest(
 	cmd *cobra.Command,
 	client browserTransport,
 	method string,
+	query url.Values,
 	body any,
 ) (raw json.RawMessage, err error) {
-	resp, err := client.doRequest(cmd.Context(), method, browserLoginsPath, body)
+	ctx := cmd.Context()
+	resp, err := client.doRequestWithCredentials(
+		ctx, method, browserLoginsPath, query, body, "", clientAgentCredentials(ctx),
+	)
 	if err != nil {
 		return nil, err
 	}

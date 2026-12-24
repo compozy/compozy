@@ -497,6 +497,35 @@ func TestBrowserLogins(t *testing.T) {
 				"Default (desktop) failed. It tries again before its next page.\n",
 			stderr: "error: The daemon could not remove the logins from each destination.\n",
 		},
+		{
+			name: "Should ask for a confirmation before it finishes the open removals",
+			args: "remove --outstanding",
+			exit: 1,
+			stderr: "error: This finishes only the open removals. The import does not change. " +
+				"Add --yes to continue.\n",
+		},
+		{
+			name: "Should finish only the open removals [IT-007]",
+			args: "remove --outstanding --yes",
+			answers: map[string]answer{
+				"GET " + browserProfilesPath: {http.StatusOK, names},
+				"DELETE ?outstanding=true": {http.StatusOK, `{"removed_sites":0,"waiting_destinations":[],` +
+					`"failed_destinations":[{"browser_profile":"compozy_agents","runtime":"headless"}]}`},
+			},
+			exit:   1,
+			stdout: "Agents (headless) failed. It tries again before its next page.\n",
+			stderr: "error: The daemon could not remove the logins from each destination.\n",
+		},
+		{
+			name: "Should say that no removal is open",
+			args: "remove --outstanding --yes",
+			answers: map[string]answer{
+				"GET " + browserProfilesPath: {http.StatusOK, names},
+				"DELETE ?outstanding=true": {http.StatusOK,
+					`{"removed_sites":0,"waiting_destinations":[],"failed_destinations":[]}`},
+			},
+			stdout: "No removal is open.\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -506,6 +535,9 @@ func TestBrowserLogins(t *testing.T) {
 					key := r.Method
 					if r.URL.Path != browserLoginsPath {
 						key += " " + r.URL.Path
+					}
+					if query := r.URL.Query(); query.Has("outstanding") {
+						key += " ?outstanding=" + query.Get("outstanding")
 					}
 					if r.Body != nil {
 						body, err := io.ReadAll(r.Body)
@@ -556,7 +588,7 @@ func TestBrowserLogins(t *testing.T) {
 			t.Fatalf("status = %q, %v", stdout, err)
 		}
 		before := len(calls())
-		for _, args := range []string{"sync on", "sync off", "remove", "remove --yes"} {
+		for _, args := range []string{"sync on", "sync off", "remove", "remove --yes", "remove --outstanding --yes"} {
 			_, _, err := executeRootCommand(t, deps, append([]string{"browser", "logins"}, strings.Fields(args)...)...)
 			if err == nil || err.Error() != "browser_operator_only" || len(calls()) != before {
 				t.Fatalf("%s = %v, requests = %d", args, err, len(calls())-before)

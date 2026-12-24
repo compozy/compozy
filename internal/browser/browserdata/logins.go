@@ -92,8 +92,10 @@ type LoginRecord struct {
 	Sealed         []byte
 	Revision       string
 	Fingerprint    []byte
-	Generation     int64
-	UpdatedAt      int64
+	// SourceProfile is the Chrome profile that gave the login.
+	SourceProfile string
+	Generation    int64
+	UpdatedAt     int64
 }
 
 // LoginJar names one cookie jar of a CompozyOS profile.
@@ -106,8 +108,10 @@ type LoginJar struct {
 type LoginCounts struct {
 	// Sites counts the sites that at least one jar has or receives.
 	Sites int64
-	// Pending names the jars that change before their next page load.
+	// Pending names the jars that receive a login before their next page load.
 	Pending []LoginJar
+	// Removing names the jars that still have a removed login. They lose it before their next page load.
+	Removing []LoginJar
 }
 
 // LoginRows is the current state of the imported logins of one browser profile.
@@ -135,6 +139,7 @@ type LoginRecordWrite struct {
 	Expected string
 	Revision string
 	Sealed   []byte
-	// A nil fingerprint keeps the stored one. A new record needs a fingerprint.
-	Fingerprint []byte
+	// A nil fingerprint keeps the stored one and its source profile. A new record needs a fingerprint.
+	Fingerprint   []byte
+	SourceProfile string
 }

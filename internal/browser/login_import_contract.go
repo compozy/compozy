@@ -41,18 +41,23 @@ type LoginChange struct {
 	Targets []string
 	Kind    LoginChangeKind
 	Set     []LoginSiteCookies
-	// AddSites lets a sync add a site that no jar of the browser profile has seen.
+	// SourceProfile is the Chrome profile of Set. Each record keeps it, so a sync never mixes two accounts.
+	SourceProfile string
+	// AddSites lets a sync add a site that no jar of the browser profile has seen. A sync never adds a site to a
+	// named browser profile.
 	AddSites bool
 	// Remove lists sites. RemoveAll removes each imported site.
 	Remove    []string
 	RemoveAll bool
+	// Outstanding finishes only the open removals of Targets. It changes no record and no import.
+	Outstanding bool
 	// Import gets the stored import inside the transaction and returns the new one. An error cancels the
 	// whole change, so a caller checks here that the sync is still on. It must be pure, because a busy
-	// database calls it again. Nil keeps the import.
-	Import func(LoginImport) (LoginImport, error)
+	// database calls it again. A nil function and a nil result keep the import.
+	Import func(LoginImport) (*LoginImport, error)
 }
 
-// LoginApplyResult reports a change that is already durable.
+// LoginApplyResult reports a change that is already durable. For Outstanding, it reports only the removals.
 type LoginApplyResult struct {
 	// Sites counts the sites that changed in the record or in a jar.
 	Sites int

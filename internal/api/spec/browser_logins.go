@@ -6,6 +6,7 @@ const (
 	browserLoginsPath    = "/api/browser/logins"
 	browserLoginSitesID  = "browserLoginImportSites"
 	browserLoginImportID = "browserLoginImportStart"
+	browserLoginRemoveID = "browserLoginImportRemove"
 	browserImportRetired = " (deprecated, remove in v0.10.0). Use " + browserLoginsPath + "."
 )
 
@@ -42,7 +43,7 @@ func browserLoginImportRoutes() []browserRoute {
 			AppAccessDenied, contract.BrowserLoginImportUpdate{}, contract.BrowserLoginImportStatus{},
 		},
 		{
-			httpMethodDelete, browserLoginsPath, "browserLoginImportRemove",
+			httpMethodDelete, browserLoginsPath, browserLoginRemoveID,
 			"Remove the imported logins from CompozyOS. Chrome does not change.",
 			AppAccessDenied, nil, contract.BrowserLoginImportRemoval{},
 		},

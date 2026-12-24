@@ -137,7 +137,8 @@ func TestBrowserLoginImport(t *testing.T) {
 		if status := h.status(
 			t,
 		); status.State != importer.StateNone ||
-			!slices.Equal(status.FailedDestinations, failed) {
+			!slices.Equal(status.FailedDestinations, failed) ||
+			!slices.Equal(status.RemovingDestinations, failed) {
 			t.Fatalf("status after the failure = %+v, want no import and the failed browser", status.LoginImportDetails)
 		}
 		agents.setBroken(false)

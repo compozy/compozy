@@ -71,8 +71,12 @@ SELECT count(DISTINCT site) FROM browser_login_import_sites
 WHERE profile_id = sqlc.arg(profile_id) AND status IN ('waiting', 'applying', 'imported');
 
 -- name: ListPendingBrowserLoginJars :many
-SELECT DISTINCT browser_profile, runtime FROM browser_login_import_sites
+SELECT browser_profile, runtime,
+  CAST(max(status <> 'removing') AS INTEGER) AS receives,
+  CAST(max(status = 'removing') AS INTEGER) AS removes
+FROM browser_login_import_sites
 WHERE profile_id = sqlc.arg(profile_id) AND status IN ('waiting', 'applying', 'removing')
+GROUP BY browser_profile, runtime
 ORDER BY browser_profile, runtime;
 
 -- name: UpsertBrowserLoginSite :exec
@@ -113,7 +117,8 @@ WHERE r.profile_id = sqlc.arg(profile_id) AND r.browser_profile = sqlc.arg(brows
 ORDER BY r.site;
 
 -- name: ListBrowserLoginRevisions :many
-SELECT r.site, r.revision, r.fingerprint, r.profile_gen, r.updated_at FROM browser_login_records AS r
+SELECT r.site, r.revision, r.fingerprint, r.source_profile, r.profile_gen, r.updated_at
+FROM browser_login_records AS r
 JOIN browser_profiles AS p
   ON p.profile_id = r.profile_id AND p.id = r.browser_profile AND p.profile_gen = r.profile_gen
 WHERE r.profile_id = sqlc.arg(profile_id) AND r.browser_profile = sqlc.arg(browser_profile)
@@ -124,14 +129,15 @@ SELECT DISTINCT profile_id FROM browser_login_records ORDER BY profile_id;
 
 -- name: UpsertBrowserLoginRecord :exec
 INSERT INTO browser_login_records (
-  profile_id, browser_profile, site, sealed, revision, fingerprint, profile_gen, updated_at
+  profile_id, browser_profile, site, sealed, revision, fingerprint, source_profile, profile_gen, updated_at
 ) VALUES (
   sqlc.arg(profile_id), sqlc.arg(browser_profile), sqlc.arg(site), sqlc.arg(sealed),
-  sqlc.arg(revision), sqlc.arg(fingerprint), sqlc.arg(profile_gen), sqlc.arg(updated_at)
+  sqlc.arg(revision), sqlc.arg(fingerprint), sqlc.arg(source_profile), sqlc.arg(profile_gen),
+  sqlc.arg(updated_at)
 )
 ON CONFLICT (profile_id, browser_profile, site) DO UPDATE SET
   sealed = excluded.sealed, revision = excluded.revision, fingerprint = excluded.fingerprint,
-  profile_gen = excluded.profile_gen, updated_at = excluded.updated_at;
+  source_profile = excluded.source_profile, profile_gen = excluded.profile_gen, updated_at = excluded.updated_at;
 
 -- A runtime switch changes the generation of the profile. The associated data has no generation.
 -- name: MoveBrowserLoginRecords :exec

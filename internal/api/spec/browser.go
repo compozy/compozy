@@ -352,6 +352,8 @@ func browserParameters(path, operationID string) []ParameterSpec {
 		params = append(params, queryParam(specWorkspaceIDKey, "Workspace for server discovery", false))
 	case browserLoginSitesID:
 		params = append(params, queryParam("source_profile", "Chrome profile identifier", true))
+	case browserLoginRemoveID:
+		params = append(params, boolQueryParam("outstanding", "Finish only the open removals. The import stays."))
 	case browserPDFID:
 		params = append(params, queryParam("doc_id", "Current document identifier", true))
 	case "browserVaultDelete":

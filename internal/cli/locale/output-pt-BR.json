@@ -2626,6 +2626,8 @@
     "Keep in sync is on.": "A sincronização está ativada.",
     "The sync is paused (%s).": "A sincronização está pausada (%s).",
     "This removes the logins of %s from CompozyOS. Chrome does not change. Add --yes to continue.": "Isso remove do CompozyOS os logins de %s. O Chrome não muda. Adicione --yes para continuar.",
+    "This finishes only the open removals. The import does not change. Add --yes to continue.": "Isso conclui só as remoções abertas. A importação não muda. Adicione --yes para continuar.",
+    "No removal is open.": "Nenhuma remoção está aberta.",
     "Removed the logins of %s from CompozyOS. Chrome did not change.": "Os logins de %s foram removidos do CompozyOS. O Chrome não mudou.",
     "%s (%s) finishes before its next page.": "%s (%s) termina antes da próxima página.",
     "%s (%s) failed. It tries again before its next page.": "%s (%s) falhou. A remoção é tentada de novo antes da próxima página.",

@@ -7,7 +7,7 @@ CREATE TABLE `browser_login_imports` (`profile_id` text NOT NULL, `source` text 
 -- create "browser_login_import_sites" table
 CREATE TABLE `browser_login_import_sites` (`profile_id` text NOT NULL, `browser_profile` text NOT NULL, `runtime` text NOT NULL, `site` text NOT NULL, `status` text NOT NULL, `replace` integer NOT NULL DEFAULT 0, `updated_at` integer NOT NULL, PRIMARY KEY (`profile_id`, `browser_profile`, `runtime`, `site`), CHECK (runtime IN ('desktop', 'headless')), CHECK (status IN ('waiting', 'applying', 'imported', 'kept', 'excluded', 'removing')), CHECK (replace IN (0, 1)), CHECK (browser_profile <> 'compozy_agents' OR runtime = 'headless'));
 -- create "browser_login_records" table
-CREATE TABLE `browser_login_records` (`profile_id` text NOT NULL, `browser_profile` text NOT NULL, `site` text NOT NULL, `sealed` blob NOT NULL, `revision` text NOT NULL, `fingerprint` blob NOT NULL, `profile_gen` integer NOT NULL, `updated_at` integer NOT NULL, PRIMARY KEY (`profile_id`, `browser_profile`, `site`), CHECK (revision <> ''), CHECK (profile_gen > 0));
+CREATE TABLE `browser_login_records` (`profile_id` text NOT NULL, `browser_profile` text NOT NULL, `site` text NOT NULL, `sealed` blob NOT NULL, `revision` text NOT NULL, `fingerprint` blob NOT NULL, `source_profile` text NOT NULL DEFAULT '', `profile_gen` integer NOT NULL, `updated_at` integer NOT NULL, PRIMARY KEY (`profile_id`, `browser_profile`, `site`), CHECK (revision <> ''), CHECK (profile_gen > 0));
 -- apply declarative trigger "browser_login_import_sites_profile_owner_immutable" on table "browser_login_import_sites"
 -- +goose StatementBegin
 CREATE TRIGGER browser_login_import_sites_profile_owner_immutable

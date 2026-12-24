@@ -16311,6 +16311,7 @@ export interface components {
         | "source_missing"
         | "format_unknown"
         | "file_access";
+      removing_destinations?: components["schemas"]["LoginImportDestination"][];
       site_count?: number;
       source?: string;
       source_profile?: components["schemas"]["LoginImportSourceProfile"] | null;
@@ -39994,6 +39995,8 @@ export interface operations {
   browserLoginImportRemove: {
     parameters: {
       query?: {
+        /** @description Finish only the open removals. The import stays. */
+        outstanding?: boolean;
         /** @description Act as this profile by name */
         profile?: string;
       };

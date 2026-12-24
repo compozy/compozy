@@ -124,19 +124,14 @@ func (s *Service) allowSync(ctx context.Context, profileID string, announced boo
 	return s.started(ctx, op)
 }
 
-// Remove deletes the imported logins from each jar that ever received one. It needs no key, and it works while
-// the import is disabled. A second call finishes a destination that failed.
+// Remove deletes the imported logins from each jar that ever received one, and ends the import. It needs no key,
+// and it works while the import is disabled.
 func (s *Service) Remove(ctx context.Context, caller Caller) (LoginImportRemoval, error) {
-	if err := caller.authorize(manage); err != nil {
-		return LoginImportRemoval{}, err
-	}
-	release, err := s.hold(caller.ProfileID)
+	ctx, release, err := s.removalTurn(ctx, caller)
 	if err != nil {
 		return LoginImportRemoval{}, err
 	}
 	defer release()
-	ctx, cancel := s.attached(ctx)
-	defer cancel()
 	row, err := s.Records.LoginImport(ctx, caller.ProfileID)
 	if err != nil {
 		return LoginImportRemoval{}, err
@@ -145,29 +140,79 @@ func (s *Service) Remove(ctx context.Context, caller Caller) (LoginImportRemoval
 	if err != nil {
 		return LoginImportRemoval{}, err
 	}
-	if row.State == browserdata.LoginImportNone && len(counts.Pending) == 0 {
+	if row.State == browserdata.LoginImportNone && len(counts.Removing) == 0 {
 		return LoginImportRemoval{}, errMissing()
 	}
 	result, err := s.Destinations.ApplyLogins(ctx, caller.ProfileID, browser.LoginChange{
 		RemoveAll: true,
-		Import:    func(row browserdata.LoginImport) (browserdata.LoginImport, error) { return removed(row), nil },
+		Import: func(row browserdata.LoginImport) (*browserdata.LoginImport, error) {
+			row = removed(row)
+			return &row, nil
+		},
 	})
 	if err != nil {
 		return LoginImportRemoval{}, fmt.Errorf("remove the imported logins: %w", err)
 	}
-	s.mu.Lock()
-	s.failed[caller.ProfileID] = result.Failed
-	s.mu.Unlock()
 	if row.State != browserdata.LoginImportNone {
 		s.Report(ctx, Event{
 			Kind: EventRemoved, ProfileID: caller.ProfileID, CallerID: caller.ID, Sites: result.Sites,
 		})
 	}
+	return s.removal(caller.ProfileID, result), nil
+}
+
+// FinishRemoval repeats the removals that are still open. The stored rows name them, so it never changes an import
+// that came later. It reports no event, because the removal itself reported one.
+func (s *Service) FinishRemoval(ctx context.Context, caller Caller) (LoginImportRemoval, error) {
+	ctx, release, err := s.removalTurn(ctx, caller)
+	if err != nil {
+		return LoginImportRemoval{}, err
+	}
+	defer release()
+	counts, err := s.Records.LoginCounts(ctx, caller.ProfileID)
+	if err != nil {
+		return LoginImportRemoval{}, err
+	}
+	var result browser.LoginApplyResult
+	if len(counts.Removing) > 0 {
+		change := browser.LoginChange{Outstanding: true}
+		for _, jar := range counts.Removing {
+			change.Targets = append(change.Targets, jar.BrowserProfile)
+		}
+		if result, err = s.Destinations.ApplyLogins(ctx, caller.ProfileID, change); err != nil {
+			return LoginImportRemoval{}, fmt.Errorf("finish the removal of the imported logins: %w", err)
+		}
+	}
+	return s.removal(caller.ProfileID, result), nil
+}
+
+// removalTurn keeps each other change out until release runs. The removal follows the service, not its request.
+func (s *Service) removalTurn(ctx context.Context, caller Caller) (context.Context, func(), error) {
+	if err := caller.authorize(manage); err != nil {
+		return nil, nil, err
+	}
+	end, err := s.hold(caller.ProfileID)
+	if err != nil {
+		return nil, nil, err
+	}
+	ctx, cancel := s.attached(ctx)
+	release := func() {
+		cancel()
+		end()
+	}
+	return ctx, release, nil
+}
+
+// removal stores the failed jars for the status, and makes the answer.
+func (s *Service) removal(profileID string, result browser.LoginApplyResult) LoginImportRemoval {
+	s.mu.Lock()
+	s.failed[profileID] = result.Failed
+	s.mu.Unlock()
 	return LoginImportRemoval{
 		RemovedSites:        result.Sites,
 		WaitingDestinations: destinations(result.Waiting),
 		FailedDestinations:  destinations(result.Failed),
-	}, nil
+	}
 }
 
 // removed keeps only the dismissal of the offer. The source and the choice name accounts, so they go.

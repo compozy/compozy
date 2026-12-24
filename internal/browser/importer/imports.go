@@ -26,6 +26,8 @@ type importPlan struct {
 	// signInProfile is the browser profile of the tab that asked for the sign-in.
 	signInProfile string
 	targets       []string
+	// named says that only a named browser profile gets the login.
+	named bool
 }
 
 func newImportPlan(caller Caller, request LoginImportRequest) (importPlan, error) {
@@ -137,7 +139,7 @@ func (s *Service) prepare(ctx context.Context, plan *importPlan) error {
 		plan.sites, plan.signInProfile = site, target.BrowserProfile
 		if !slices.Contains(plan.targets, target.BrowserProfile) {
 			// A named browser profile keeps its login for itself.
-			plan.targets = []string{target.BrowserProfile}
+			plan.targets, plan.named = []string{target.BrowserProfile}, true
 		}
 	}
 	return s.announced(ctx, plan.announced)
@@ -225,13 +227,19 @@ func (s *Service) importLogins(ctx context.Context, plan importPlan) (importOutc
 		kind = browser.LoginChangeImportAll
 	}
 	result, err := s.Destinations.ApplyLogins(ctx, plan.caller.ProfileID, browser.LoginChange{
-		Targets: plan.targets, Kind: kind, Set: logins,
-		Import: func(row browserdata.LoginImport) (browserdata.LoginImport, error) {
+		Targets: plan.targets, Kind: kind, Set: logins, SourceProfile: source.ID,
+		Import: func(row browserdata.LoginImport) (*browserdata.LoginImport, error) {
 			if !s.Enabled() {
-				return row, errDisabled()
+				return nil, errDisabled()
 			}
-			outcome.sourceChanged = row.State != browserdata.LoginImportNone && row.SourceProfile != source.ID
-			return plan.imported(row, source, granted, s.now()), nil
+			other := row.State != browserdata.LoginImportNone && row.SourceProfile != source.ID
+			outcome.sourceChanged = other && !plan.named
+			if other && plan.named {
+				// Default and Agents share the stored import, and its sync must not start to copy another account.
+				return nil, nil
+			}
+			row = plan.imported(row, source, granted, s.now())
+			return &row, nil
 		},
 	})
 	if err != nil {

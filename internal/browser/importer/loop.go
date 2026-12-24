@@ -107,7 +107,7 @@ func (s *Service) syncRow(ctx context.Context, profileID string, known map[strin
 	}
 	memory := known[profileID]
 	if memory == nil || !sameChoice(memory.choice, row) {
-		stored, err := s.storedState(ctx, profileID)
+		stored, err := s.storedState(ctx, row)
 		if err != nil {
 			return err
 		}

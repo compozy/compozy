@@ -95,6 +95,7 @@ func testBrowserLoginRights(t *testing.T) {
 		{loginRequest{http.MethodPatch, loginsPath, `{"keep_in_sync":false}`}, 200, "", operator},
 		{loginRequest{http.MethodPatch, loginsPath, `{"offer_dismissed":true}`}, 200, "", operator},
 		{loginRequest{http.MethodDelete, loginsPath, ""}, 200, "", operator},
+		{loginRequest{http.MethodDelete, loginsPath + "?outstanding=true", ""}, 200, "", operator},
 	}
 	remote := httpapi.NewRemoteOperatorHandler(true, httpapi.WithBrowserLogins(h.service))
 	device := apitestutil.RemoteRequestContext(t, remoteproto.ScopeBrowserR, remoteproto.ScopeBrowserW)
@@ -188,6 +189,9 @@ func testBrowserLoginRefusals(t *testing.T) {
 		{http.MethodPost, loginsPath + "/import", ""},
 		{http.MethodPatch, loginsPath, `{"keep_in_sync":"yes"}`},
 		{http.MethodGet, loginsPath + "/sites", ""},
+		// The daemon must not guess here, because the other removal ends the import.
+		{http.MethodDelete, loginsPath + "?outstanding=maybe", ""},
+		{http.MethodDelete, loginsPath + "?outstanding=", ""},
 	} {
 		h.both(t, h.window, request).requireRefusal(t, "the app window", request, browser.ErrorCodeInvalidRequest)
 	}
@@ -202,6 +206,12 @@ func testBrowserLoginRefusals(t *testing.T) {
 	h.row = browserdata.LoginImport{State: browserdata.LoginImportNone}
 	for _, request := range []loginRequest{allow, stop, remove} {
 		h.both(t, h.window, request).requireRefusal(t, "the app window", request, browser.ErrorCodeLoginImportMissing)
+	}
+	// An alert can be older than the end of its removal.
+	finish := loginRequest{http.MethodDelete, loginsPath + "?outstanding=true", ""}
+	if answer := h.both(t, h.window, finish); answer.status != http.StatusOK ||
+		answer.body != `{"removed_sites":0,"waiting_destinations":[],"failed_destinations":[]}` {
+		t.Fatalf("%s = %d %s, want an empty removal", finish, answer.status, answer.body)
 	}
 }
 
@@ -583,10 +593,11 @@ func (c *loginComputer) ApplyLogins(
 	if err != nil {
 		return browser.LoginApplyResult{}, err
 	}
-	if row, err = change.Import(row); err != nil {
+	next, err := change.Import(row)
+	if err != nil {
 		return browser.LoginApplyResult{}, err
 	}
-	if _, err := c.SaveLoginImport(ctx, row); err != nil {
+	if _, err := c.SaveLoginImport(ctx, *next); err != nil {
 		return browser.LoginApplyResult{}, err
 	}
 	return browser.LoginApplyResult{Sites: 1}, nil

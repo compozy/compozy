@@ -243,13 +243,17 @@ func (c *Client) BrowserLoginImportOperation(ctx context.Context, params Browser
 
 // BrowserLoginImportRemoveParams carries the path, query, and header parameters.
 type BrowserLoginImportRemoveParams struct {
-	Profile *string `url:"profile"`
+	Outstanding *bool   `url:"outstanding"`
+	Profile     *string `url:"profile"`
 }
 
 // BrowserLoginImportRemove Remove the imported logins from CompozyOS. Chrome does not change.
 func (c *Client) BrowserLoginImportRemove(ctx context.Context, params BrowserLoginImportRemoveParams) (*LoginImportRemoval, error) {
 	path := "/api/browser/logins"
 	query := url.Values{}
+	if params.Outstanding != nil {
+		query.Set("outstanding", strconv.FormatBool(*params.Outstanding))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}

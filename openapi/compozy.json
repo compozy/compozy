@@ -20369,6 +20369,12 @@
             ],
             "type": "string"
           },
+          "removing_destinations": {
+            "items": {
+              "$ref": "#/components/schemas/LoginImportDestination"
+            },
+            "type": "array"
+          },
           "site_count": {
             "type": "integer"
           },
@@ -77782,6 +77788,14 @@
       "delete": {
         "operationId": "browserLoginImportRemove",
         "parameters": [
+          {
+            "description": "Finish only the open removals. The import stays.",
+            "in": "query",
+            "name": "outstanding",
+            "schema": {
+              "type": "boolean"
+            }
+          },
           {
             "description": "Act as this profile by name",
             "in": "query",

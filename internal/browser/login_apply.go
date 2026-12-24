@@ -60,8 +60,8 @@ func (m *Manager) ApplyLogins(ctx context.Context, profileID string, c LoginChan
 	}
 	changed := make(map[string]bool)
 	for _, t := range targets {
+		s.applyTarget(ctx, t, &c, &result)
 		maps.Copy(changed, t.edit.changed)
-		s.applyTarget(ctx, t, &result)
 	}
 	result.Sites = len(changed)
 	return result, nil
@@ -136,22 +136,22 @@ func (s *runtimeState) sealTarget(ctx context.Context, t *loginTarget, c *LoginC
 		old := records[login.Site]
 		cookies := recordCookies(login.Cookies, now)
 		if c.Kind == LoginChangeSync {
-			if old == nil && (!c.AddSites || seen[login.Site]) {
+			if !c.updates(t.id(), old, seen[login.Site], login) {
 				continue
 			}
-			same := false
-			if cookies, same, err = s.mergeRecord(t.lease.key, old, cookies, now); err != nil {
-				return err
-			}
-			if same && bytes.Equal(old.Fingerprint, login.Fingerprint) {
-				continue
+			// A record of another Chrome profile can have another account. The new cookies replace it.
+			if old != nil && old.SourceProfile == c.SourceProfile {
+				if cookies, err = s.mergeRecord(t.lease.key, old, cookies, now); err != nil {
+					return err
+				}
 			}
 		}
 		if len(cookies) == 0 {
 			continue
 		}
 		write := browserdata.LoginRecordWrite{
-			Site: login.Site, Revision: newLoginRevision(), Fingerprint: login.Fingerprint,
+			Site: login.Site, Revision: newLoginRevision(),
+			Fingerprint: login.Fingerprint, SourceProfile: c.SourceProfile,
 		}
 		if old != nil {
 			write.Expected = old.Revision
@@ -186,23 +186,37 @@ func (s *runtimeState) saveOpenLogins(ctx context.Context, l *ProfileLease) {
 	}
 }
 
-// mergeRecord adds the cookies of a sync to a stored record. It says if the record already has them.
+// updates says if a sync writes a site in one destination. With an equal fingerprint, the source did not change
+// after the last write. The operator can have ended this login in CompozyOS since then, so it must not return.
+//
+// A named browser profile has only the logins that the operator asked for there. So a sync adds no site to it, and
+// changes no login of another Chrome profile.
+func (c *LoginChange) updates(
+	browserProfile string, old *browserdata.LoginRecord, seen bool, login LoginSiteCookies,
+) bool {
+	named := browserProfile != profileDefault && browserProfile != profileAgents
+	switch {
+	case old == nil:
+		return c.AddSites && !seen && !named
+	case named && old.SourceProfile != c.SourceProfile:
+		return false
+	}
+	return !bytes.Equal(old.Fingerprint, login.Fingerprint)
+}
+
+// mergeRecord adds the cookies of a sync to a stored record.
 func (s *runtimeState) mergeRecord(
 	key ProcessKey, old *browserdata.LoginRecord, cookies []Cookie, now time.Time,
-) (merged []Cookie, same bool, err error) {
-	if old == nil {
-		return cookies, false, nil
-	}
+) ([]Cookie, error) {
 	stored, err := openLogin(s.logins.Cipher, key, old)
 	if loginKeyMissing(err) {
-		return nil, false, err
+		return nil, err
 	}
 	if err != nil {
 		// The new cookies replace a record that nobody can read.
-		return cookies, false, nil
+		return cookies, nil
 	}
-	merged = mergeLogin(stored, cookies, now)
-	return merged, slices.Equal(merged, recordCookies(stored, now)), nil
+	return mergeLogin(stored, cookies, now), nil
 }
 
 func (s *runtimeState) commitLogins(
@@ -220,7 +234,7 @@ func (s *runtimeState) commitLogins(
 				if err != nil {
 					return browserdata.LoginUpdate{}, err
 				}
-				update.Import = &row
+				update.Import = row
 			}
 			for _, t := range targets {
 				rows := state.Profiles[t.id()]
@@ -324,14 +338,21 @@ func (e *loginEdit) move(runtime LoginRuntime, site string, event loginEvent, ha
 
 // applyTarget makes an open jar equal to its rows, and names each jar that is not complete. The change is
 // already durable, so a failure only delays it.
-func (s *runtimeState) applyTarget(ctx context.Context, t *loginTarget, result *LoginApplyResult) {
+func (s *runtimeState) applyTarget(ctx context.Context, t *loginTarget, c *LoginChange, result *LoginApplyResult) {
 	l, j := t.lease, t.lease.logins
-	var open bool
+	var open, cleared bool
 	var err error
 	if j != nil && j.prepared {
 		step, cancel := context.WithTimeout(ctx, loginApplyTimeout)
 		defer cancel()
-		open, err = l.withPageLocked(func(page CookieJar) error { return s.settleLogins(step, l, page, j) })
+		open, err = l.withPageLocked(func(page CookieJar) error {
+			records, err := s.clearLogins(step, l, page, j)
+			if err != nil {
+				return err
+			}
+			cleared = true
+			return s.receiveLogins(step, l, page, j, records)
+		})
 		if !open {
 			// Each page is closing, or a new page does not have its jar yet. The new page completes the change.
 			j.retry = true
@@ -340,6 +361,10 @@ func (s *runtimeState) applyTarget(ctx context.Context, t *loginTarget, result *
 	if err != nil {
 		slog.WarnContext(ctx, "Cannot apply the imported logins to an open browser.", "error", err)
 	}
+	if c.Outstanding {
+		t.finishRemovals(open, cleared, result)
+		return
+	}
 	for _, runtime := range loginRuntimes(t.id()) {
 		jar := LoginJar{BrowserProfile: t.id(), Runtime: runtime}
 		current := open && runtime == j.runtime
@@ -347,6 +372,31 @@ func (s *runtimeState) applyTarget(ctx context.Context, t *loginTarget, result *
 		case current && (err != nil || !t.holds(j)):
 			result.Failed = append(result.Failed, jar)
 		case current && len(j.sitesWhere(loginPendingInJar)) > 0, !current && t.edit.waits(runtime):
+			result.Waiting = append(result.Waiting, jar)
+		}
+	}
+}
+
+// finishRemovals names the jars that still have a removed login. A newer import that the open jar did not take is
+// not a failure of the removal.
+func (t *loginTarget) finishRemovals(open, cleared bool, result *LoginApplyResult) {
+	left := make(map[LoginRuntime]bool)
+	for key, site := range t.edit.rows {
+		switch {
+		case site.Status != browserdata.LoginSiteRemoving:
+		case cleared && key.runtime == t.lease.logins.runtime:
+			t.edit.changed[key.site] = true
+		default:
+			left[key.runtime] = true
+		}
+	}
+	for _, runtime := range loginRuntimes(t.id()) {
+		jar := LoginJar{BrowserProfile: t.id(), Runtime: runtime}
+		switch {
+		case !left[runtime]:
+		case open && runtime == t.lease.logins.runtime:
+			result.Failed = append(result.Failed, jar)
+		default:
 			result.Waiting = append(result.Waiting, jar)
 		}
 	}

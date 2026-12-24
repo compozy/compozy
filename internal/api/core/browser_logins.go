@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -34,6 +35,8 @@ type BrowserLoginService interface {
 	Operation(ctx context.Context, caller importer.Caller, operationID string) (importer.LoginImportOperation, error)
 	Update(context.Context, importer.Caller, importer.LoginImportUpdate) (importer.LoginImportStatus, error)
 	Remove(context.Context, importer.Caller) (importer.LoginImportRemoval, error)
+	// FinishRemoval repeats only the removals that are still open. It changes no import.
+	FinishRemoval(context.Context, importer.Caller) (importer.LoginImportRemoval, error)
 	// RetiredImport is the answer to a valid request for the deprecated cookie import.
 	RetiredImport(context.Context, importer.Caller) error
 }
@@ -150,7 +153,18 @@ func (h *BaseHandlers) UpdateBrowserLogins() gin.HandlerFunc {
 
 func (h *BaseHandlers) RemoveBrowserLogins() gin.HandlerFunc {
 	return h.browserLogins(func(c *gin.Context, caller importer.Caller) (int, any, error) {
-		removal, err := h.BrowserLogins.Remove(c.Request.Context(), caller)
+		remove := h.BrowserLogins.Remove
+		// A value that nobody can read must not remove the import.
+		if value, ok := c.GetQuery("outstanding"); ok {
+			outstanding, err := strconv.ParseBool(value)
+			if err != nil {
+				return 0, nil, browserDenied(browser.ErrorCodeInvalidRequest)
+			}
+			if outstanding {
+				remove = h.BrowserLogins.FinishRemoval
+			}
+		}
+		removal, err := remove(c.Request.Context(), caller)
 		return http.StatusOK, removal, err
 	})
 }

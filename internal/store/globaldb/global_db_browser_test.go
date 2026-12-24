@@ -461,7 +461,8 @@ func importTestLogins(t *testing.T, logins *BrowserLogins, owner string, sites .
 				return r.Site == site.Site
 			}) {
 				writes.PutRecords = append(writes.PutRecords, browserdata.LoginRecordWrite{
-					Site: site.Site, Revision: "r1", Sealed: []byte("sealed"), Fingerprint: []byte("state-1"),
+					Site: site.Site, Revision: "r1", Sealed: []byte("sealed"),
+					Fingerprint: []byte("state-1"), SourceProfile: "Default",
 				})
 			}
 			update.Profiles[site.BrowserProfile] = writes
@@ -544,14 +545,24 @@ func TestBrowserLogins(t *testing.T) {
 		for id, rows := range after.Rows {
 			if len(rows.Records) != 1 || rows.Records[0].Revision != "r2" ||
 				string(rows.Records[0].Sealed) != "newer" ||
-				string(rows.Records[0].Fingerprint) != "state-1" {
+				string(rows.Records[0].Fingerprint) != "state-1" || rows.Records[0].SourceProfile != "Default" {
 				t.Fatalf("records of %s = %+v", id, rows.Records)
 			}
 		}
+		if err := logins.UpdateLogins(t.Context(), "p", []string{"qa"}, func(
+			browserdata.LoginState,
+		) (browserdata.LoginUpdate, error) {
+			return browserdata.LoginUpdate{Profiles: map[string]browserdata.LoginWrites{"qa": {
+				Generation: 1, PutSites: []browserdata.LoginSite{testLoginSite("qa", desktop, "old.test", removing)},
+			}}}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		// One jar can wait for a new login and still have a removed one.
 		counts, err := logins.LoginCounts(t.Context(), "p")
 		if err != nil || counts.Sites != 1 || !slices.Equal(counts.Pending, []browserdata.LoginJar{
 			{BrowserProfile: "compozy_agents", Runtime: headless}, {BrowserProfile: "qa", Runtime: desktop},
-		}) {
+		}) || !slices.Equal(counts.Removing, []browserdata.LoginJar{{BrowserProfile: "qa", Runtime: desktop}}) {
 			t.Fatalf("counts = %+v, error = %v", counts, err)
 		}
 	})
