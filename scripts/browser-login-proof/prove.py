@@ -204,6 +204,10 @@ class Proof:
         install("current")
         self.launch(self.home, "current")
         self.home.call("POST", "/api/onboarding/complete")
+        # The app reads this state only when it starts. Until then, its first-run setup covers the desktop.
+        say("CompozyOS starts again without its first-run setup. Do nothing in the setup.")
+        self.home.quit()
+        self.launch(self.home, "current")
         self.home.call("POST", "/api/browser-profiles", {"id": "dormant", "name": "Dormant"})
         for profile in ("dormant", "default"):
             self.own[profile] = self.value()
