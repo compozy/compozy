@@ -8,7 +8,7 @@ import type { PanelScope } from "../adapters/session-panels-api";
 import type { PanelAttachmentSource } from "../hooks/use-panel-connection";
 import { usePanelHostView, type PanelHostView } from "../hooks/use-panel-host-view";
 import { hasRosterList } from "../lib/panel-member-roster";
-import { hasPanelVisualizations } from "../lib/panel-tree";
+import { hasPanelVisualizations, panelTabItem } from "../lib/panel-tree";
 import type { PanelPhase } from "../lib/panel-session";
 import { toTeamRun } from "../lib/team-run/to-team-run";
 import {
@@ -63,10 +63,6 @@ export interface SessionPanelHostProps {
 
 const CRASHED_TABS_CLASS =
   "[&_[data-slot=session-panel-tabs]]:pointer-events-none [&_[data-slot=session-panel-tabs]]:opacity-45";
-
-function frameTabs(tabs: readonly PanelTab[]) {
-  return tabs.map(tab => ({ value: tab.id, label: tab.title, count: tab.badge ?? undefined }));
-}
 
 function renderPanelBlocks(blocks: readonly PanelBlock[] | undefined) {
   return <PanelBlockList blocks={blocks} />;
@@ -217,7 +213,7 @@ function StandardPanel({ tree, view, frame, crash, children }: OpenPanelProps) {
       activeTab={view.currentTab?.id}
       header={header}
       onTabChange={view.selectTab}
-      tabs={frameTabs(view.tabs)}
+      tabs={view.tabs.map(panelTabItem)}
     >
       {crash ? <PanelDimmed>{children}</PanelDimmed> : children}
     </SessionPanelFrame>

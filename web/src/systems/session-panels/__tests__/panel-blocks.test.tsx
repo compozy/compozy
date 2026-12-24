@@ -1957,6 +1957,30 @@ describe("team presentation in the host", () => {
     expect(await screen.findByTestId("team-overview")).toBeVisible();
   });
 
+  it("Should keep a tab without a team view and draw it with the block renderer", async () => {
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    const tree = teamTree();
+    tree.tabs?.push({
+      id: "checks",
+      title: "Checks",
+      badge: 2,
+      blocks: [{ type: "text", text: "Two checks failed" }],
+    });
+    const host = renderHost(tree, "overview");
+
+    fireEvent.click(await screen.findByRole("tab", { name: /^Checks/ }));
+    host.showTab("checks");
+    expect(await screen.findByText("Two checks failed")).toBeVisible();
+    expect(screen.getByTestId("team-header")).toBeVisible();
+    expect(send.mock.calls.map(([, , { handler, args }]) => [handler, args])).toEqual([
+      ["tab.select", ["checks"]],
+    ]);
+
+    host.showTab("overview");
+    expect(await screen.findByTestId("team-overview")).toBeVisible();
+  });
+
   it("Should show a cached tab without its actions until a frame has it again [UT-057]", async () => {
     const frame = (revision: string, deferred: TeamTabId[]) => {
       const need: PanelRow = {
