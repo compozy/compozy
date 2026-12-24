@@ -232,8 +232,19 @@ func allArgsAreFiles(spec completionCommandSpec) bool {
 	return true
 }
 
+func (spec completionCommandSpec) takesText(cmd *cobra.Command) bool {
+	if spec.textFlag == "" {
+		return false
+	}
+	enabled, err := cmd.Flags().GetBool(spec.textFlag)
+	return err == nil && enabled
+}
+
 func buildPositionalCompletionFunc(spec completionCommandSpec, rt *completionRuntime) cobra.CompletionFunc {
 	return func(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		if spec.takesText(cmd) {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
 		idx := len(args)
 		var argSpec completionArgSpec
 		switch {
