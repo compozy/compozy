@@ -207,7 +207,15 @@ func (t *liveTab) covered(ctx context.Context, a Actor, node, hit NodeRef, epoch
 	stamp := registry.Begin(a)
 	var ax struct{ Nodes []axRecord }
 	params := map[string]any{fieldBackendNodeID: hit.BackendNodeID, "fetchRelatives": true}
-	if err := t.driver.Call(ctx, hit.CDPSessionID, epoch, "Accessibility.getPartialAXTree", params, &ax); err != nil || len(ax.Nodes) == 0 {
+	if err := t.driver.Call(
+		ctx,
+		hit.CDPSessionID,
+		epoch,
+		"Accessibility.getPartialAXTree",
+		params,
+		&ax,
+	); err != nil ||
+		len(ax.Nodes) == 0 {
 		return staleRef()
 	}
 	parents := make(map[string]*axRecord, len(ax.Nodes))
@@ -231,18 +239,37 @@ func (t *liveTab) covered(ctx context.Context, a Actor, node, hit NodeRef, epoch
 	if chosen.BackendDOMNodeID > 0 {
 		hit.BackendNodeID = chosen.BackendDOMNodeID
 	}
-	cover := &TargetCover{Role: capChars(t.values.Scrub(chosen.Role.text()), 80), Name: capChars(t.values.Scrub(chosen.Name.text()), 240)}
+	cover := &TargetCover{
+		Role: capChars(t.values.Scrub(chosen.Role.text()), 80),
+		Name: capChars(t.values.Scrub(chosen.Name.text()), 240),
+	}
 	if cover.Role == "" || cover.Role == "none" {
 		cover.Role = "element"
 	}
 	target := "target"
 	if record, ok := t.accessibleTarget(ctx, node); ok {
-		target = fmt.Sprintf("%s %q", capChars(t.values.Scrub(record.Role.text()), 80), capChars(t.values.Scrub(record.Name.text()), 240))
+		target = fmt.Sprintf(
+			"%s %q",
+			capChars(t.values.Scrub(record.Role.text()), 80),
+			capChars(t.values.Scrub(record.Name.text()), 240),
+		)
 	}
 	cover.Ref = registry.coverRef(stamp, hit)
 	if cover.Ref == "" {
 		return staleRef()
 	}
-	return &Error{Code: ErrorCodeStaleRef, Cause: "target_covered", Cover: cover, Phase: "execute", Retryable: new(true), EffectMayHaveCommitted: new(false),
-		Message: fmt.Sprintf("The %s %q covers the %s. Close it or act on it first.", cover.Role, cover.Name, target)}
+	return &Error{
+		Code:                   ErrorCodeStaleRef,
+		Cause:                  "target_covered",
+		Cover:                  cover,
+		Phase:                  "execute",
+		Retryable:              new(true),
+		EffectMayHaveCommitted: new(false),
+		Message: fmt.Sprintf(
+			"The %s %q covers the %s. Close it or act on it first.",
+			cover.Role,
+			cover.Name,
+			target,
+		),
+	}
 }

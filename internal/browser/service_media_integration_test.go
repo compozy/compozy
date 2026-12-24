@@ -116,10 +116,17 @@ func TestBrowserMediaChromium(t *testing.T) {
 		ctx := t.Context()
 		m, a, _ := chromiumService(t)
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			fmt.Fprint(w, `<!doctype html><style>body{margin:0;height:5000px;background:repeating-linear-gradient(black 0 1px,white 1px 4px)}::-webkit-scrollbar{display:none}</style>`)
+			fmt.Fprint(
+				w,
+				`<!doctype html><style>body{margin:0;height:5000px;background:repeating-linear-gradient(black 0 1px,white 1px 4px)}::-webkit-scrollbar{display:none}</style>`,
+			)
 		}))
 		defer site.Close()
-		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL, Viewport: Viewport{Mode: viewportFill, Width: 1440, Height: 860}})
+		tab, err := m.Open(
+			ctx,
+			a,
+			OpenRequest{URL: site.URL, Viewport: Viewport{Mode: viewportFill, Width: 1440, Height: 860}},
+		)
 		requireOK(t, err)
 		h := Actor{Kind: ActorHuman, ID: "operator", ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
 		ticket, err := m.MintAttachTicket(ctx, h, AttachBinding{a.ProfileID, a.WorkspaceID, tab.TabID, AttachOperate})
@@ -128,7 +135,10 @@ func TestBrowserMediaChromium(t *testing.T) {
 		requireOK(t, err)
 		defer func() { requireOK(t, s.Close(ctx)) }()
 		for _, dpr := range []int{1, 2} {
-			requireOK(t, s.Handle(ctx, fmt.Appendf(nil, `{"type":"display","css_width":1440,"css_height":860,"dpr":%d}`, dpr)))
+			requireOK(
+				t,
+				s.Handle(ctx, fmt.Appendf(nil, `{"type":"display","css_width":1440,"css_height":860,"dpr":%d}`, dpr)),
+			)
 			data := reportStreamPhase(t, ctx, s, "lines", time.Second)
 			img, err := jpeg.Decode(bytes.NewReader(data))
 			requireOK(t, err)
@@ -140,7 +150,19 @@ func TestBrowserMediaChromium(t *testing.T) {
 		}
 		start := s.metrics.stills.Load()
 		animate := func() {
-			requireOK(t, s.tab.driver.Call(ctx, "", 0, cdpEvaluate, map[string]any{fieldExpression: `(()=>{let n=120;function step(){scrollBy(0,3);if(--n)requestAnimationFrame(step)}step()})()`}, nil))
+			requireOK(
+				t,
+				s.tab.driver.Call(
+					ctx,
+					"",
+					0,
+					cdpEvaluate,
+					map[string]any{
+						fieldExpression: `(()=>{let n=120;function step(){scrollBy(0,3);if(--n)requestAnimationFrame(step)}step()})()`,
+					},
+					nil,
+				),
+			)
 		}
 		animate()
 		if reportStreamPhase(t, ctx, s, "retina scroll", 3*time.Second) == nil || s.metrics.stills.Load() != start {

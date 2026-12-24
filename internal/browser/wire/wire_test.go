@@ -40,7 +40,8 @@ func TestFrameWindow(t *testing.T) {
 		}
 		w.Picture(now)
 		w.Picture(now.Add(100 * time.Millisecond))
-		if w.Backlogged(now.Add(149*time.Millisecond)) || !w.Backlogged(now.Add(150*time.Millisecond)) || !w.Backlogged(now.Add(270*time.Millisecond)) {
+		if w.Backlogged(now.Add(149*time.Millisecond)) || !w.Backlogged(now.Add(150*time.Millisecond)) ||
+			!w.Backlogged(now.Add(270*time.Millisecond)) {
 			t.Fatal("Incorrect credit deadline.")
 		}
 		w.TakePicture(now.Add(270 * time.Millisecond))

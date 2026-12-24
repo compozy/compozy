@@ -18,7 +18,14 @@ func TestNativeBrowser(t *testing.T) {
 		t.Parallel()
 		id := toolspkg.ToolIDBrowserAct
 		cover := &browser.TargetCover{Ref: "7:112", Role: "dialog", Name: "Preferences"}
-		err := core.NativeToolError(id, browserNativeError(id, "execute", &browser.Error{Code: browser.ErrorCodeStaleRef, Cause: "target_covered", Cover: cover}))
+		err := core.NativeToolError(
+			id,
+			browserNativeError(
+				id,
+				"execute",
+				&browser.Error{Code: browser.ErrorCodeStaleRef, Cause: "target_covered", Cover: cover},
+			),
+		)
 		result := core.ToolErrorResponseForError(err, core.StatusForToolError(err), true).Error
 		if result.PartialResult == nil || result.Code != "browser_stale_ref" {
 			t.Fatal(result)
@@ -27,7 +34,12 @@ func TestNativeBrowser(t *testing.T) {
 		if err := json.Unmarshal(result.PartialResult.Structured, &details); err != nil {
 			t.Fatal(err)
 		}
-		if details.Cover == nil || *details.Cover != *cover || details.Cause != "target_covered" || details.Phase != "execute" || details.Retryable == nil || !*details.Retryable || details.EffectMayHaveCommitted == nil || *details.EffectMayHaveCommitted {
+		if details.Cover == nil || *details.Cover != *cover || details.Cause != "target_covered" ||
+			details.Phase != "execute" ||
+			details.Retryable == nil ||
+			!*details.Retryable ||
+			details.EffectMayHaveCommitted == nil ||
+			*details.EffectMayHaveCommitted {
 			t.Fatal(details)
 		}
 	})

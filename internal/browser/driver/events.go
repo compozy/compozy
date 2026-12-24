@@ -10,8 +10,14 @@ func DiscardTelemetry(method string, queued, capacity int) bool {
 		return false
 	}
 	switch method {
-	case "Runtime.exceptionThrown", "Log.entryAdded", "Runtime.consoleAPICalled", "Network.dataReceived", "Network.requestWillBeSentExtraInfo",
-		"Network.responseReceivedExtraInfo", "Page.lifecycleEvent", "Network.resourceChangedPriority":
+	case "Runtime.exceptionThrown",
+		"Log.entryAdded",
+		"Runtime.consoleAPICalled",
+		"Network.dataReceived",
+		"Network.requestWillBeSentExtraInfo",
+		"Network.responseReceivedExtraInfo",
+		"Page.lifecycleEvent",
+		"Network.resourceChangedPriority":
 		return true
 	}
 	return false
