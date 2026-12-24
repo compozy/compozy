@@ -93,36 +93,38 @@ func loadGroups(ctx context.Context, tx *sql.Tx, id string) (groups []group, err
 	return groups, rows.Err()
 }
 
+const memberSummariesSQL = `SELECT m.name, m.kind, m.state, m.group_name, COALESCE(m.session_id, ''),
+	m.assignment_title, m.assignment_state, COALESCE(m.done_summary_seq, 0),
+	COALESCE(m.worktree_path, ''), COALESCE(m.worktree_kept_reason, ''),
+	json_extract(report.post_receipt, '$.worktree.uncommitted'), COALESCE(m.added_by, ''),
+	COALESCE(m.runtime_json, 'null'), COALESCE(m.worktree_id, ''), m.activity, m.operator_stopped,
+	m.pending_questions + m.pending_approvals, COALESCE(m.last_provider_error, ''), m.add_started_ms,
+	COALESCE((SELECT MAX(MAX(COALESCE(t.started_at, ''), COALESCE(t.ended_at, '')))
+		FROM turn_spans t WHERE t.swarm_id = m.swarm_id AND t.member_name = m.name), ''),
+	COALESCE(m.brief_seq, 0), COALESCE(m.branch, ''), json_extract(report.post_receipt, '$.worktree.ahead'),
+	COALESCE(json_extract(report.post_receipt, '$.reported_by'), ''),
+	COALESCE(latest.seq, 0), COALESCE(substr(latest.text, 1, 120), ''), m.retired_at,
+	COALESCE(m.workspace_mode, '') = 'own',
+	CASE WHEN m.group_name <> '' AND json_valid(m.request_json)
+		THEN json_extract(m.request_json, '$.runtime') END,
+	COALESCE(rate.message, ''),
+	CASE WHEN m.state = 'live' THEN (SELECT COUNT(*) FROM messages f WHERE f.swarm_id = m.swarm_id
+		AND f.seq > m.read_seq AND f.author_name <> m.name) ELSE 0 END,
+	CASE WHEN m.state = 'live' THEN ` + unreadMentionsSQL + ` ELSE '[]' END,
+	COALESCE((SELECT CASE WHEN o.state = 'admitted' AND COALESCE(o.queue_entry_id, '') <> ''
+			AND COALESCE(o.turn_id, '') = ''
+		THEN 'queued' ELSE o.state END FROM outbox o WHERE o.id = m.outstanding_wake_id), '')
+	FROM members m LEFT JOIN messages report ON report.swarm_id = m.swarm_id
+		AND report.seq = m.done_summary_seq
+	LEFT JOIN provider_notice_events rate ON rate.swarm_id = m.swarm_id
+		AND rate.event_key = 'rate-limit:' || m.name || ':' || m.latest_turn_id AND m.state = 'live'
+	LEFT JOIN messages latest ON latest.swarm_id = m.swarm_id AND latest.seq = (
+		SELECT f.seq FROM messages f WHERE f.swarm_id = m.swarm_id AND f.author_name = m.name
+		ORDER BY f.seq DESC LIMIT 1)
+	WHERE m.swarm_id = ? ORDER BY m.kind <> 'lead', m.rowid`
+
 func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err error) {
-	rows, err := tx.QueryContext(ctx, `SELECT m.name, m.kind, m.state, m.group_name, COALESCE(m.session_id, ''),
-		m.assignment_title, m.assignment_state, COALESCE(m.done_summary_seq, 0),
-		COALESCE(m.worktree_path, ''), COALESCE(m.worktree_kept_reason, ''),
-		json_extract(report.post_receipt, '$.worktree.uncommitted'), COALESCE(m.added_by, ''),
-		COALESCE(m.runtime_json, 'null'), COALESCE(m.worktree_id, ''), m.activity, m.operator_stopped,
-		m.pending_questions + m.pending_approvals, COALESCE(m.last_provider_error, ''), m.add_started_ms,
-		COALESCE((SELECT MAX(MAX(COALESCE(t.started_at, ''), COALESCE(t.ended_at, '')))
-			FROM turn_spans t WHERE t.swarm_id = m.swarm_id AND t.member_name = m.name), ''),
-		COALESCE(m.brief_seq, 0), COALESCE(m.branch, ''), json_extract(report.post_receipt, '$.worktree.ahead'),
-		COALESCE(json_extract(report.post_receipt, '$.reported_by'), ''),
-		COALESCE(latest.seq, 0), COALESCE(substr(latest.text, 1, 120), ''), m.retired_at,
-		COALESCE(m.workspace_mode, '') = 'own',
-		CASE WHEN m.group_name <> '' AND json_valid(m.request_json)
-			THEN json_extract(m.request_json, '$.runtime') END,
-		COALESCE(rate.message, ''),
-		CASE WHEN m.state = 'live' THEN (SELECT COUNT(*) FROM messages f WHERE f.swarm_id = m.swarm_id
-			AND f.seq > m.read_seq AND f.author_name <> m.name) ELSE 0 END,
-		CASE WHEN m.state = 'live' THEN `+unreadMentionsSQL+` ELSE '[]' END,
-		COALESCE((SELECT CASE WHEN o.state = 'admitted' AND COALESCE(o.queue_entry_id, '') <> ''
-				AND COALESCE(o.turn_id, '') = ''
-			THEN 'queued' ELSE o.state END FROM outbox o WHERE o.id = m.outstanding_wake_id), '')
-		FROM members m LEFT JOIN messages report ON report.swarm_id = m.swarm_id
-			AND report.seq = m.done_summary_seq
-		LEFT JOIN provider_notice_events rate ON rate.swarm_id = m.swarm_id
-			AND rate.event_key = 'rate-limit:' || m.name || ':' || m.latest_turn_id AND m.state = 'live'
-		LEFT JOIN messages latest ON latest.swarm_id = m.swarm_id AND latest.seq = (
-			SELECT f.seq FROM messages f WHERE f.swarm_id = m.swarm_id AND f.author_name = m.name
-			ORDER BY f.seq DESC LIMIT 1)
-		WHERE m.swarm_id = ? ORDER BY m.kind <> 'lead', m.rowid`, r.SwarmID)
+	rows, err := tx.QueryContext(ctx, memberSummariesSQL, r.SwarmID)
 	if err != nil {
 		return err
 	}
@@ -161,6 +163,9 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		if work.State == taskOpen {
 			// The last report does not describe the work that a later mention asked for.
 			work.ReportedBy, member.Uncommitted, member.reportedAhead = "", nil, nil
+		}
+		if work.State == taskFinished {
+			member.reportSeq = record.doneSummarySeq
 		}
 		if member.Kind != roleLead {
 			r.countMember(&member, &work)
