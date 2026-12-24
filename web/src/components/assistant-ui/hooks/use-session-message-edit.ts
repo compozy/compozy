@@ -31,7 +31,8 @@ const editLogic = createStoreLogic({
       context.pending
         ? undefined
         : { ...context, messageId: event.messageId, idempotencyKey: event.idempotencyKey },
-    canceled: context => (context.pending ? undefined : { ...context, messageId: null }),
+    canceled: context =>
+      context.pending || context.messageId === null ? undefined : { ...context, messageId: null },
     submitting: context => (context.pending ? undefined : { ...context, pending: true }),
     settled: (context, event: { accepted: boolean }) => ({
       ...context,
@@ -42,7 +43,9 @@ const editLogic = createStoreLogic({
 });
 
 /** The edit belongs to the composer, which survives removal of the selected transcript row. */
-export function useSessionMessageEdit(composer: SessionComposerState): SessionMessageEdit {
+export function useSessionMessageEdit(
+  composer: Pick<SessionComposerState, "clearComposer" | "replaceComposer">
+): SessionMessageEdit {
   const locale = useLocale();
 
   const aui = useAui();
@@ -58,9 +61,6 @@ export function useSessionMessageEdit(composer: SessionComposerState): SessionMe
       mounted.current = false;
     };
   }, []);
-  useEffect(() => {
-    if (composer.composerText.length === 0) store.trigger.canceled();
-  }, [composer.composerText, store]);
   // Confirming a direct checkpoint rewind exits any open Edit message mode cleanly
   // without touching unrelated composer drafts (`US-007.EC-1`).
   const runtimeSessionId = runtime?.sessionId;
@@ -82,6 +82,7 @@ export function useSessionMessageEdit(composer: SessionComposerState): SessionMe
         discardSessionTerminalQuote(sessionRowKey({ sessionId: runtime.sessionId, computerId }));
       composer.replaceComposer(text);
     },
+    composerEmptied: () => store.trigger.canceled(),
     cancel: () => {
       if (store.getSnapshot().context.pending) return;
       store.trigger.canceled();

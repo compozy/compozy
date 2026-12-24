@@ -3531,6 +3531,10 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			if outline, err := db.TranscriptOutline(ctx); !errors.Is(err, transcript.ErrProjectionCorrupt) {
 				t.Fatalf("TranscriptOutline() = %#v, %v, want ErrProjectionCorrupt", outline, err)
 			}
+			labels, err := db.TranscriptPage(ctx, transcript.PageQuery{AssignedSequence: 2, PartHeaders: true})
+			if !errors.Is(err, transcript.ErrProjectionCorrupt) {
+				t.Fatalf("TranscriptPage(part headers) = %#v, %v, want ErrProjectionCorrupt", labels, err)
+			}
 		})
 	}
 
@@ -3680,6 +3684,24 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			t.Fatal(err)
 		}
 		assertPreviews("inline rows")
+		for _, entry := range page.Entries {
+			query := transcript.PageQuery{AssignedSequence: entry.StartSequence}
+			full, err := db.TranscriptPage(ctx, query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			query.PartHeaders = true
+			labels, err := db.TranscriptPage(ctx, query)
+			if err != nil || len(labels.Entries) != 1 || !reflect.DeepEqual(labels, full) {
+				t.Fatalf(
+					"inline entry %d from part headers = %#v, %v, want %#v",
+					entry.StartSequence,
+					labels,
+					err,
+					full,
+				)
+			}
+		}
 	})
 
 	t.Run("Should read a settled reply once per generation while another reply streams", func(t *testing.T) {

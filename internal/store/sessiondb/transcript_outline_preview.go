@@ -2,15 +2,12 @@ package sessiondb
 
 import (
 	"context"
-	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/store/sessiondb/sqlcgen"
-	"github.com/compozy/compozy/internal/transcript"
 )
 
 const (
@@ -109,12 +106,15 @@ func readReplyPreview(ctx context.Context, queries *sqlcgen.Queries, key string)
 		}
 		return preview.String(), nil
 	}
-	indexes, err := replyTextParts(ctx, queries, key, row.PartCount)
+	headers, err := projectedPartHeaders(ctx, queries, key, row.PartCount)
 	if err != nil {
 		return "", err
 	}
-	for _, index := range indexes {
-		if err := addReplyText(ctx, queries, key, index, &preview); err != nil {
+	for index := range headers {
+		if headers[index].Type != uiTextPartType {
+			continue
+		}
+		if err := addReplyText(ctx, queries, key, int64(index), &preview); err != nil {
 			return "", err
 		}
 		if preview.settled() {
@@ -122,41 +122,6 @@ func readReplyPreview(ctx context.Context, queries *sqlcgen.Queries, key string)
 		}
 	}
 	return preview.String(), nil
-}
-
-// replyTextParts returns the text parts of one reply. It proves that each stored part has one header,
-// so a damaged reply is an error and not a shorter preview.
-func replyTextParts(ctx context.Context, queries *sqlcgen.Queries, key string, count int64) ([]int64, error) {
-	rows, err := queries.ListTranscriptEntryPartHeaders(ctx, sqlcgen.ListTranscriptEntryPartHeadersParams{
-		EntryKey: key, HeaderField: partHeaderField,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("store: read reply %q part headers: %w", key, err)
-	}
-	if int64(len(rows)) != count {
-		return nil, fmt.Errorf(
-			"%w: reply %q has %d parts, expected %d", transcript.ErrProjectionCorrupt, key, len(rows), count,
-		)
-	}
-	var indexes []int64
-	for position, row := range rows {
-		if row.PartIndex != int64(position) || row.Header == "" {
-			return nil, fmt.Errorf(
-				"%w: reply %q has no single header for part %d", transcript.ErrProjectionCorrupt, key, position,
-			)
-		}
-		// The complete header decides if the reply is valid, as in TranscriptPage.
-		var header transcript.UIMessagePart
-		if err := jsonv2.Unmarshal([]byte(row.Header), &header, json.DefaultOptionsV1()); err != nil {
-			return nil, fmt.Errorf(
-				"%w: decode reply %q part %d: %v", transcript.ErrProjectionCorrupt, key, position, err,
-			)
-		}
-		if header.Type == uiTextPartType {
-			indexes = append(indexes, row.PartIndex)
-		}
-	}
-	return indexes, nil
 }
 
 // addReplyText adds one text part and stops as soon as later text cannot change the preview.
