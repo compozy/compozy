@@ -38,7 +38,10 @@ type treeStatus struct {
 // every read of the snapshot saw the same tree.
 type treeMark struct {
 	status []byte
-	files  []string
+	// paths are the covered paths, and files are their states. Only the first FileLimit files count.
+	paths []string
+	files []string
+	rows  int
 	// settled is false when a later write could leave the same mark, so the mark proves nothing.
 	settled bool
 }
@@ -112,42 +115,71 @@ func parseTreeStatus(raw []byte, prefix string) treeStatus {
 	return result
 }
 
-// mark adds the state of each changed file to status. Git proves that every other file is equal to
-// the index. A tree with more paths than the limit is not settled, because the mark is not complete.
-func (e *GitEngine) mark(ctx context.Context, root projectfiles.Root, status *treeStatus) (mark treeMark, err error) {
+// mark adds the state of each changed file to status.
+func (e *GitEngine) mark(ctx context.Context, root projectfiles.Root, status *treeStatus) (treeMark, error) {
+	mark := treeMark{status: status.raw, settled: true}
+	err := e.cover(ctx, root, &mark, status.changed)
+	return mark, err
+}
+
+// coverUnlisted adds the paths of files that status does not list. A summary reads the content on
+// disk, and status is silent when the target of a committed link is ignored or when the index tells
+// Git to skip a file. Call it after the diff and before the first read of these files.
+func (e *GitEngine) coverUnlisted(
+	ctx context.Context, root projectfiles.Root, mark *treeMark, status *treeStatus, files map[string]FileChange,
+) error {
+	if !mark.settled {
+		return nil
+	}
+	var paths []string
+	for _, file := range files {
+		for _, path := range []string{file.Path, file.OldPath} {
+			if _, listed := slices.BinarySearch(status.changed, path); path != "" && !listed {
+				paths = append(paths, path)
+			}
+		}
+	}
+	slices.Sort(paths)
+	return e.cover(ctx, root, mark, slices.Compact(paths))
+}
+
+// cover adds the state of each path to mark. A mark with more files than the limit is not settled,
+// because it is not complete.
+func (e *GitEngine) cover(
+	ctx context.Context, root projectfiles.Root, mark *treeMark, paths []string,
+) (err error) {
 	taken := e.now()
-	mark = treeMark{status: status.raw, settled: true}
 	confined, err := os.OpenRoot(root.AbsPath)
 	if err != nil {
-		return treeMark{}, projectfiles.ErrRootUnavailable
+		return projectfiles.ErrRootUnavailable
 	}
 	defer func() { err = errors.Join(err, confined.Close()) }()
-	rows := 0
-	for _, path := range status.changed {
+	mark.paths = append(mark.paths, paths...)
+	for _, path := range paths {
 		if err := ctx.Err(); err != nil {
-			return treeMark{}, err
+			return err
 		}
 		if projectfiles.ValidatePath(path) != nil {
 			continue
 		}
-		if rows == FileLimit {
+		if mark.rows == FileLimit {
 			mark.settled = false
 			break
 		}
 		state, changed, err := markFile(confined, path)
 		if err != nil {
-			return treeMark{}, err
+			return err
 		}
 		mark.files = append(mark.files, state)
 		if state == notFileMark {
 			continue
 		}
-		rows++
+		mark.rows++
 		if state != missingMark {
 			mark.settled = mark.settled && settledBefore(changed, taken)
 		}
 	}
-	return mark, nil
+	return nil
 }
 
 const (
@@ -205,8 +237,8 @@ func (e *GitEngine) unchanged(
 	if !bytes.Equal(before.status, status.raw) {
 		return false, nil
 	}
-	after, err := e.mark(ctx, root, &status)
-	if err != nil {
+	var after treeMark
+	if err := e.cover(ctx, root, &after, before.paths); err != nil {
 		return false, err
 	}
 	return slices.Equal(before.files, after.files), nil

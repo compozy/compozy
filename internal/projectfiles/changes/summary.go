@@ -174,6 +174,9 @@ func (e *GitEngine) snapshot(
 		f.Status = Conflicted
 		files[name] = f
 	}
+	if err := e.coverUnlisted(ctx, root, &mark, &status, files); err != nil {
+		return s, treeMark{}, err
+	}
 	known, err := e.addUntracked(ctx, root, status.untracked, files, &s.Totals)
 	if err != nil {
 		return s, treeMark{}, err

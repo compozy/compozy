@@ -676,9 +676,12 @@ func TestEngineLimitsAndRaces(t *testing.T) {
 			t.Fatalf("summaries differ:\n%+v\n%+v", settled, recent)
 		}
 	})
+	// The last cases edit a file that git status does not list. They run after the mark of these files,
+	// immediately before the file reads.
 	for _, tt := range []struct {
-		name   string
-		change func(*testing.T, projectfiles.Root)
+		name     string
+		change   func(*testing.T, projectfiles.Root)
+		unlisted bool
 	}{
 		{name: "edit of a changed file", change: func(t *testing.T, root projectfiles.Root) {
 			write(t, root, "c.go", "two\nthree\n")
@@ -708,25 +711,52 @@ func TestEngineLimitsAndRaces(t *testing.T) {
 		{name: "commit", change: func(t *testing.T, root projectfiles.Root) {
 			git(t, root, "commit", "-am", "move head")
 		}},
+		{name: "edit of the ignored target of committed links", unlisted: true,
+			change: func(t *testing.T, root projectfiles.Root) {
+				write(t, root, "ignored", "second\n")
+			}},
+		{name: "edit of a file that the index skips", unlisted: true,
+			change: func(t *testing.T, root projectfiles.Root) {
+				write(t, root, "skipped", "second\n")
+			}},
 	} {
 		t.Run("Should return one tree state after a change during the snapshot "+tt.name, func(t *testing.T) {
 			t.Parallel()
 			root, e := repo(t)
-			write(t, root, "c.go", "one\n")
-			write(t, root, "dir/first", "first\n")
+			req := Request{Scope: Uncommitted}
 			runner := &snapshotRunner{StreamingGitRunner: e.runner}
-			runner.afterDiff = func(snapshot int64) {
+			change := func(snapshot int64) {
 				if snapshot == 1 {
 					tt.change(t, root)
 				}
 			}
+			if tt.unlisted {
+				req = Request{Scope: Branch, BaseRef: "main"}
+				runner.beforeReads = change
+				git(t, root, "switch", "-c", "feature")
+				write(t, root, ".gitignore", "ignored\n")
+				write(t, root, "ignored", "first\n")
+				write(t, root, "skipped", "first\n")
+				for _, link := range []string{"link-a", "link-b"} {
+					if err := os.Symlink("ignored", filepath.Join(root.AbsPath, link)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				git(t, root, "add", ".")
+				git(t, root, "commit", "-m", "links")
+				git(t, root, "update-index", "--skip-worktree", "skipped")
+			} else {
+				runner.afterDiff = change
+				write(t, root, "c.go", "one\n")
+				write(t, root, "dir/first", "first\n")
+			}
 			e.runner = runner
 			e.now = func() time.Time { return time.Now().Add(time.Hour) }
-			got := summary(t, e, root, Request{Scope: Uncommitted})
+			got := summary(t, e, root, req)
 			if runner.snapshots.Load() != 2 {
 				t.Fatalf("snapshots = %d, want 2", runner.snapshots.Load())
 			}
-			want := summary(t, NewEngine(), root, Request{Scope: Uncommitted})
+			want := summary(t, NewEngine(), root, req)
 			if fmt.Sprint(got) != fmt.Sprint(want) {
 				t.Fatalf("mixed tree states:\n%+v\nwant\n%+v", got, want)
 			}
@@ -1011,12 +1041,13 @@ func TestEngineLimitsAndRaces(t *testing.T) {
 	})
 }
 
-// snapshotRunner counts the Git processes and calls afterDiff between the diff of each snapshot and
-// the file reads that follow it.
+// snapshotRunner counts the Git processes. It calls afterDiff at the end of the diff of each snapshot,
+// and beforeReads at the end of the attribute lookup, which is the last command before the file reads.
 type snapshotRunner struct {
 	worktree.StreamingGitRunner
 	calls, snapshots atomic.Int64
 	afterDiff        func(snapshot int64)
+	beforeReads      func(snapshot int64)
 }
 
 func (r *snapshotRunner) RunStreaming(
@@ -1032,6 +1063,9 @@ func (r *snapshotRunner) RunStreaming(
 		if r.afterDiff != nil {
 			r.afterDiff(snapshot)
 		}
+	}
+	if r.beforeReads != nil && slices.Contains(args, "check-attr") {
+		r.beforeReads(r.snapshots.Load())
 	}
 	return out, stderr, err
 }
