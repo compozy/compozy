@@ -77,11 +77,11 @@ type Indexer struct {
 	// unverified sessions changed while no indexer watched them.
 	unverified map[string]struct{}
 	// revision counts the removals, and removals has the last one of each session.
-	revision  uint64
-	removals  map[string]uint64
-	attempts  map[string]int
-	current   string
-	stale     bool
+	revision uint64
+	removals map[string]uint64
+	attempts map[string]int
+	// reading has the session of the worker, and the due session that it reads during a long wait.
+	reading   map[string]*activeRead
 	compared  bool
 	build     *build
 	reset     string
@@ -103,6 +103,7 @@ func New(path string, catalog Catalog, transcripts Transcripts, events Events, o
 		},
 		wake: make(chan struct{}, 1), held: make(map[string]struct{}),
 		unverified: make(map[string]struct{}), removals: make(map[string]uint64), attempts: make(map[string]int),
+		reading: make(map[string]*activeRead),
 	}
 	for _, option := range options {
 		if option != nil {
@@ -206,8 +207,8 @@ func (x *Indexer) hold(sessionID string) (*searchdb.Store, bool) {
 	x.held[sessionID] = struct{}{}
 	x.marks.forget(sessionID)
 	delete(x.attempts, sessionID)
-	if x.current == sessionID {
-		x.stale = true
+	if read := x.reading[sessionID]; read != nil {
+		read.stale = true
 	}
 	return x.store, x.store != nil && len(x.hidden) == 0
 }

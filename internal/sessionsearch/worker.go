@@ -167,25 +167,17 @@ func (x *Indexer) discard(ctx context.Context, store *searchdb.Store, reason str
 
 // work follows the order of urgency: removed text, durable marks, live sessions, then the build.
 func (x *Indexer) work(ctx context.Context, store *searchdb.Store) (time.Duration, error) {
-	if err := x.repairHidden(ctx, store); err != nil {
-		return 0, err
-	}
-	if err := x.saveMarks(ctx, store); err != nil {
+	if err := x.keepChanges(ctx, store); err != nil {
 		return 0, err
 	}
 	if err := x.compare(ctx, store); err != nil {
 		return 0, err
 	}
-	x.scrub(ctx, store)
 	if id, ok := x.takeDue(); ok {
-		if err := x.index(ctx, store, id); err != nil {
-			x.replan(id)
-			return 0, err
-		}
-		return 0, nil
+		return 0, x.indexDue(ctx, store, id, true)
 	}
 	if id, ok := x.nextBuild(); ok {
-		if err := x.index(ctx, store, id); err != nil {
+		if err := x.index(ctx, store, id, true); err != nil {
 			return 0, err
 		}
 		x.finishBuildItem(id)
@@ -194,6 +186,36 @@ func (x *Indexer) work(ctx context.Context, store *searchdb.Store) (time.Duratio
 	}
 	x.endBuild(ctx, store)
 	return x.nextDelay(), nil
+}
+
+// workDue does one unit of urgent work while the worker reads another session, and returns the time
+// until the next one.
+func (x *Indexer) workDue(ctx context.Context, store *searchdb.Store) (time.Duration, error) {
+	if err := x.keepChanges(ctx, store); err != nil {
+		return 0, err
+	}
+	if id, ok := x.takeDue(); ok {
+		return 0, x.indexDue(ctx, store, id, false)
+	}
+	return x.nextDelay(), nil
+}
+
+// keepChanges completes the removals and makes the new marks durable.
+func (x *Indexer) keepChanges(ctx context.Context, store *searchdb.Store) error {
+	if err := x.repairHidden(ctx, store); err != nil {
+		return err
+	}
+	x.scrub(ctx, store)
+	return x.saveMarks(ctx, store)
+}
+
+// indexDue plans the session again when a failure stops all index work.
+func (x *Indexer) indexDue(ctx context.Context, store *searchdb.Store, sessionID string, serves bool) error {
+	err := x.index(ctx, store, sessionID, serves)
+	if err != nil {
+		x.replan(sessionID)
+	}
+	return err
 }
 
 func (x *Indexer) repairHidden(ctx context.Context, store *searchdb.Store) error {

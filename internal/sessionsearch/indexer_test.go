@@ -204,6 +204,56 @@ func TestIndexerBuild(t *testing.T) {
 		}
 	})
 
+	t.Run("Should index a new message while the build waits for a large session", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-large", "text of a large history")
+		entered, release := library.pauseRead(t, "sess-large")
+		x := startIndexer(t, searchPath(t), library)
+		// The worker cannot stop during the read, so a failed check must release it too.
+		t.Cleanup(release)
+		<-entered
+		library.say("sess-live", "text of a new prompt")
+		x.MarkPending(t.Context(), "sess-live")
+		testutil.Eventually(t, "new prompt in the search", waitBudget, func() bool {
+			result, err := x.Search(t.Context(), Request{
+				Text: "new prompt", Limit: DefaultLimit, Scope: topLevel("sess-large", "sess-live"),
+			})
+			return err == nil && slices.Equal(messageRows(&result), []string{"sess-live"}) &&
+				result.Index.State == StateBuilding
+		})
+		release()
+		waitForState(t, x, StateReady)
+		assertFinds(t, x, library, "large history", "sess-large")
+		if reads := library.reads("sess-large"); reads != 1 {
+			t.Fatalf("large session was read %d times, want 1", reads)
+		}
+	})
+
+	t.Run("Should read a session again when it changes during its read", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-a", "first message")
+		entered, release := library.pauseRead(t, "sess-a")
+		x := startIndexer(t, searchPath(t), library)
+		t.Cleanup(release)
+		<-entered
+		library.say("sess-a", "second message")
+		x.MarkPending(t.Context(), "sess-a")
+		testutil.Eventually(t, "mark of the session in its read", waitBudget, func() bool {
+			x.mu.Lock()
+			defer x.mu.Unlock()
+			return x.reading["sess-a"].repeat
+		})
+		release()
+		testutil.Eventually(t, "second message in the search", waitBudget, func() bool {
+			result, err := x.Search(t.Context(), Request{
+				Text: "second message", Limit: DefaultLimit, Scope: topLevel("sess-a"),
+			})
+			return err == nil && len(result.Messages) == 1
+		})
+	})
+
 	t.Run("Should end a build when the session that it waits for is removed", func(t *testing.T) {
 		t.Parallel()
 		library := newLibrary()
@@ -384,7 +434,7 @@ func TestIndexerRemoval(t *testing.T) {
 		if !x.begin("sess-a") {
 			t.Fatal("begin() = false after the change")
 		}
-		x.end()
+		x.end("sess-a")
 		x.shutdown(t.Context())
 	})
 
@@ -710,6 +760,22 @@ func (l *library) remove(sessionID string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.sessions, sessionID)
+}
+
+// pauseRead holds the first page of a session between its read and its answer, until release runs.
+func (l *library) pauseRead(t *testing.T, sessionID string) (entered <-chan struct{}, release func()) {
+	t.Helper()
+	reached, resume := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	l.afterRead = func(id string) {
+		if id == sessionID {
+			once.Do(func() {
+				close(reached)
+				<-resume
+			})
+		}
+	}
+	return reached, sync.OnceFunc(func() { close(resume) })
 }
 
 func (l *library) reads(sessionID string) int {

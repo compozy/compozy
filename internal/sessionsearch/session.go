@@ -28,15 +28,32 @@ type progress struct {
 	reset     bool
 	prompting bool
 	checkedAt int64
+	// serves is false for a read that is itself due work, so that such reads never nest deeper.
+	serves bool
 }
 
-// index makes the rows of one session equal to its finished messages. It returns only the errors
-// that stop all index work.
-func (x *Indexer) index(ctx context.Context, store *searchdb.Store, sessionID string) error {
+// activeRead is the state of a session while the worker reads it.
+type activeRead struct {
+	// stale tells that the pages can have removed text.
+	stale bool
+	// repeat tells that the session changed again.
+	repeat bool
+}
+
+// finishedRead is the answer of one page read.
+type finishedRead struct {
+	page transcript.FinishedPage
+	err  error
+}
+
+// index makes the rows of one session equal to its finished messages. With serves, it also does the
+// due work of other sessions before and during each page. It returns only the errors that stop all
+// index work.
+func (x *Indexer) index(ctx context.Context, store *searchdb.Store, sessionID string, serves bool) error {
 	if !x.begin(sessionID) {
 		return nil
 	}
-	defer x.end()
+	defer x.end(sessionID)
 	exists, err := x.catalog.SearchIndexSessionExists(ctx, sessionID)
 	if err != nil {
 		return &workError{code: codeCatalogFailed, err: err}
@@ -59,6 +76,7 @@ func (x *Indexer) index(ctx context.Context, store *searchdb.Store, sessionID st
 		saved: saved, cursor: saved.Sequence,
 		// These two reads come first, so that a change during the pages plans a new read.
 		prompting: x.transcripts.IsPrompting(sessionID), checkedAt: time.Now().UnixMilli(),
+		serves: serves,
 	}
 	if found && saved.Format != indexFormat {
 		run.cursor, run.reset = 0, true
@@ -68,7 +86,7 @@ func (x *Indexer) index(ctx context.Context, store *searchdb.Store, sessionID st
 
 func (x *Indexer) indexPages(ctx context.Context, store *searchdb.Store, run *progress) error {
 	for {
-		page, err := x.readPage(ctx, run.saved.ID, run.cursor)
+		page, err := x.readPage(ctx, store, run)
 		if err != nil {
 			return x.sessionFailed(ctx, store, run.saved.ID, err)
 		}
@@ -89,7 +107,10 @@ func (x *Indexer) indexPages(ctx context.Context, store *searchdb.Store, run *pr
 		for index := range page.Entries {
 			entries[index] = indexEntry(&page.Entries[index])
 		}
-		err = store.ApplyPage(ctx, searchdb.Page{Session: run.saved, Reset: run.reset, Entries: entries}, x.admit)
+		err = store.ApplyPage(
+			ctx, searchdb.Page{Session: run.saved, Reset: run.reset, Entries: entries},
+			func() error { return x.admit(run.saved.ID) },
+		)
 		if errors.Is(err, errSessionChanged) {
 			return nil
 		}
@@ -110,14 +131,53 @@ func (x *Indexer) indexPages(ctx context.Context, store *searchdb.Store, run *pr
 	}
 }
 
-func (x *Indexer) readPage(ctx context.Context, sessionID string, cursor int64) (transcript.FinishedPage, error) {
-	readCtx, cancel := context.WithTimeout(ctx, transcriptWait)
+// readPage reads the next page. A large history can need a long time, and a new message must not wait
+// for it, so the worker does the due work before and during the read.
+func (x *Indexer) readPage(
+	ctx context.Context, store *searchdb.Store, run *progress,
+) (transcript.FinishedPage, error) {
+	if !run.serves {
+		return x.finishedPage(ctx, run.saved.ID, run.cursor)
+	}
+	delay, err := x.workDue(ctx, store)
+	if err != nil {
+		return transcript.FinishedPage{}, err
+	}
+	readCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	page, err := x.transcripts.TranscriptFinished(readCtx, sessionID, transcript.FinishedQuery{
+	done := make(chan finishedRead, 1)
+	go func(sessionID string, cursor int64) {
+		page, err := x.finishedPage(readCtx, sessionID, cursor)
+		done <- finishedRead{page: page, err: err}
+	}(run.saved.ID, run.cursor)
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	for {
+		select {
+		case read := <-done:
+			return read.page, read.err
+		case <-timer.C:
+		case <-x.wake:
+		}
+		if delay, err = x.workDue(ctx, store); err != nil {
+			cancel()
+			<-done
+			return transcript.FinishedPage{}, err
+		}
+		timer.Reset(delay)
+	}
+}
+
+func (x *Indexer) finishedPage(
+	ctx context.Context, sessionID string, cursor int64,
+) (transcript.FinishedPage, error) {
+	ctx, cancel := context.WithTimeout(ctx, transcriptWait)
+	defer cancel()
+	page, err := x.transcripts.TranscriptFinished(ctx, sessionID, transcript.FinishedQuery{
 		AfterUpdated: cursor, Limit: pageEntries,
 	})
 	if errors.Is(err, ErrNoTranscript) {
-		return transcript.FinishedPage{Next: 0}, nil
+		return transcript.FinishedPage{}, nil
 	}
 	return page, err
 }
@@ -128,6 +188,10 @@ func (x *Indexer) sessionFailed(
 ) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if _, ok := errors.AsType[*workError](cause); ok {
+		// The due work failed, and not the read of this session.
+		return cause
 	}
 	if isTransient(cause) && x.tryLater(sessionID) {
 		return nil
@@ -163,7 +227,8 @@ func failureCode(err error) string {
 	}
 }
 
-// begin tells whether the worker can read the session now.
+// begin tells whether the worker can read the session now. A session that the worker reads already
+// gets another read after this one.
 func (x *Indexer) begin(sessionID string) bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -172,22 +237,30 @@ func (x *Indexer) begin(sessionID string) bool {
 	if held || hidden {
 		return false
 	}
-	x.current, x.stale = sessionID, false
+	if read := x.reading[sessionID]; read != nil {
+		read.repeat = true
+		return false
+	}
+	x.reading[sessionID] = &activeRead{}
 	return true
 }
 
-func (x *Indexer) end() {
+func (x *Indexer) end(sessionID string) {
 	x.mu.Lock()
-	x.current, x.stale = "", false
-	x.mu.Unlock()
+	defer x.mu.Unlock()
+	read := x.reading[sessionID]
+	delete(x.reading, sessionID)
+	if _, held := x.held[sessionID]; read.repeat && !held {
+		x.marks.at(sessionID, time.Now())
+	}
 }
 
 // admit runs in the write transaction. A Remove that starts later waits for the transaction and then
 // deletes its rows.
-func (x *Indexer) admit() error {
+func (x *Indexer) admit(sessionID string) error {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if x.stale {
+	if x.reading[sessionID].stale {
 		return errSessionChanged
 	}
 	return nil
