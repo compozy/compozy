@@ -2073,6 +2073,11 @@ func TestLocalServerNavigation(t *testing.T) {
 		if view.WaitingForServer != nil || view.LoadError != nil {
 			t.Fatalf("retry: %+v", view)
 		}
+		if view.Control.Owner != Unclaimed {
+			t.Fatalf("The server retry gave control to %s.", view.Control.Owner)
+		}
+		_, err = m.SetControl(ctx, a, tab.TabID, ControlTake)
+		requireOK(t, err)
 		_, err = m.Navigate(ctx, a, tab.TabID, NavigateRequest{Direction: "stop", NavigationID: view.NavigationID})
 		requireOK(t, err)
 		if loads.Load() != 1 {

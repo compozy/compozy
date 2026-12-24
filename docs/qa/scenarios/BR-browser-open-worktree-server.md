@@ -44,6 +44,7 @@ Browser Quality · S12 · US-015, US-022 · E2E-013
     - Repeat with `COMPOZY_LANG=pt-BR` and verify the `Aguardando` line.
     - Switch control during the wait. Start the server. Verify that the page opens one time without another action.
     - Have an agent open the tab and release control. Start the server. Verify that the tab remains free.
+    - Have the agent take control and send **Stop** after the load. Verify that the page does not reload.
     - Stop the server, reload the page and select **Stop**. Start the server. Verify that the page does not open alone and that **Retry** opens it.
     - With a second viewer that only reads, verify the same card without **Stop**.
 19. Open a name that does not exist, a page without a network and an address that a hook blocks.

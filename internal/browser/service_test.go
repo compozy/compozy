@@ -5073,10 +5073,21 @@ func TestBrowserCertificateEvents(t *testing.T) {
 		const code = "net::ERR_CERT_AUTHORITY_INVALID"
 		tab := &liveTab{values: &RedactedValues{}, requests: make(map[string]pendingRequest)}
 		tab.info.NavigationID, tab.info.Life, tab.info.Loading = 1, 1, true
+		tab.info.Runtime = RuntimeHeadless
 		tab.nav.documentRequest = "first"
-		tab.requests["first"] = pendingRequest{URL: address}
-		if tab.inspectCertificate(t.Context(), address, code, "first", 1, 1) {
-			t.Fatal("An unknown certificate passed.")
+		tab.requests["first"] = pendingRequest{LogEntry: LogEntry{URL: address}}
+		var action any
+		tab.driver = mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+			if method == "Security.handleCertificateError" {
+				action = params.(map[string]any)["action"]
+			}
+			return nil
+		}}
+		raw := `{"eventId":1,"errorType":"ERR_CERT_AUTHORITY_INVALID","requestURL":"https://untrusted.example.test/"}`
+		requireOK(t, tab.certificateEvent(t.Context(), CDPEvent{Params: json.RawMessage(raw)}))
+		tab.workers.Wait()
+		if action != "cancel" {
+			t.Fatalf("Unknown certificate action = %v", action)
 		}
 		tab.finishRequestLocked("first", LogEntry{URL: address, ErrorText: loadAborted})
 		failure := tab.info.LoadError

@@ -157,11 +157,13 @@ func (t *liveTab) certificateEvent(ctx context.Context, e CDPEvent) error {
 	default:
 		return answer("cancel")
 	}
+	// Security.certificateError uses a short name. Network.loadingFailed includes the namespace.
+	code := "net::" + strings.TrimPrefix(event.ErrorType, "net::")
 	// Chromium holds this request until the answer. Publish its challenge first.
 	t.workers.Go(func() {
 		defer func() { <-slots }()
 		action := "cancel"
-		if t.inspectCertificate(ctx, event.RequestURL, event.ErrorType, request, nav, life) {
+		if t.inspectCertificate(ctx, event.RequestURL, code, request, nav, life) {
 			action = "continue"
 		}
 		if err := answer(action); err != nil && ctx.Err() == nil {
