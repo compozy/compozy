@@ -32,6 +32,7 @@ export const meta = definePrototype({
     { id: "import-empty", label: "No login in Chrome" },
     { id: "import-denied", label: "macOS access denied" },
     { id: "import-busy", label: "Another import runs" },
+    { id: "import-not-loaded", label: "Imported, page did not load" },
   ],
 });
 
@@ -50,6 +51,7 @@ export default function SessionSignInListPrototype({ state, role }: PrototypePro
           <BrowserNeedsYouCard
             {...card}
             login={login && role !== "viewer" ? loginImportFixture(login) : undefined}
+            pageNotLoaded={state === "import-not-loaded"}
             onImport={ignore}
           />
         )}

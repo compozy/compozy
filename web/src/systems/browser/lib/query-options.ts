@@ -162,6 +162,14 @@ export const browserQueries = {
       queryFn: ({ signal }) => api.getLogin(scope, tab, id, signal),
       enabled: active(scope) && Boolean(tab && id),
     }),
+  /** A sign-in request, read after an import for it ended. */
+  loginAfterImport: (scope: BrowserScope, tab: string, id: string) =>
+    queryOptions({
+      queryKey: keys.loginAfterImport(scope, tab, id),
+      queryFn: ({ signal }) => api.getLogin(scope, tab, id, signal),
+      enabled: active(scope) && Boolean(tab && id),
+      gcTime: 0,
+    }),
   pendingLogins: (scope: BrowserScope, sessionId: string) =>
     queryOptions({
       queryKey: keys.pendingLogins(scope, sessionId),

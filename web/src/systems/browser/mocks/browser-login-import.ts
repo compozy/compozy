@@ -177,4 +177,5 @@ export const LOGIN_REQUEST_STATES = {
   empty: failed("browser_import_empty"),
   denied: failed("browser_import_keychain_denied"),
   busy: failed("browser_login_import_busy"),
+  "not-loaded": { ...done, status: importedLoginStatusFixture() },
 } satisfies Record<string, Partial<BrowserLoginImport>>;

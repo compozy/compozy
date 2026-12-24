@@ -1,7 +1,8 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 import { useLocale } from "@compozy/i18n/react";
-import { Button, Spinner, type AgentAvatarAppearance } from "@compozy/ui";
+import { Alert, AlertTitle, Button, Spinner, type AgentAvatarAppearance } from "@compozy/ui";
+import { AlertTriangle } from "@compozy/ui/icons";
 import { useEffect, useState } from "react";
 
 import { AgentMark } from "@/systems/agent/components/agent-mark";
@@ -27,6 +28,8 @@ export interface BrowserNeedsYouCardProps {
   pending?: boolean;
   /** Present only if the page can continue with the Chrome login of its site. */
   login?: BrowserLoginImport;
+  /** The import of this card ended, but the page did not load and the request still waits. */
+  pageNotLoaded?: boolean;
   onImport?: () => void;
   onOpenTab: () => void;
   onDecline: () => void;
@@ -75,6 +78,7 @@ export function BrowserNeedsYouCard({
   appearance,
   countLabel,
   login,
+  pageNotLoaded = false,
   ...actions
 }: BrowserNeedsYouCardProps) {
   const locale = useLocale();
@@ -111,7 +115,9 @@ export function BrowserNeedsYouCard({
           )}
         </p>
       </div>
-      {active && login ? <RequestLoginImport request={request} login={login} /> : null}
+      {active && login ? (
+        <RequestLoginImport request={request} login={login} pageNotLoaded={pageNotLoaded} />
+      ) : null}
       <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
         {countLabel ? (
           <span className="text-micro text-subtle tabular-nums">{countLabel}</span>
@@ -133,7 +139,7 @@ function PendingActions({
   onImport,
   onOpenTab,
   onDecline,
-}: Omit<BrowserNeedsYouCardProps, "request" | "appearance" | "countLabel">) {
+}: Omit<BrowserNeedsYouCardProps, "request" | "appearance" | "countLabel" | "pageNotLoaded">) {
   const locale = useLocale();
   // Another surface can run an import at the same time. This request does not wait for that one.
   const importing = Boolean(login?.active && login.busy);
@@ -166,7 +172,10 @@ function EndedActions({ onDismiss }: Pick<BrowserNeedsYouCardProps, "onDismiss">
   );
 }
 
-/** After an import the request ends on its own, so the card offers no second one. */
+/**
+ * The card offers no second import after its own. The request stays open if the page did not load
+ * again, and the operator then continues in the tab.
+ */
 function offersImport(login: BrowserLoginImport) {
   return login.phase !== "done" && canRetryImport(login.failure);
 }
@@ -175,9 +184,11 @@ function offersImport(login: BrowserLoginImport) {
 function RequestLoginImport({
   request,
   login,
+  pageNotLoaded,
 }: {
   request: BrowserSignInRequest;
   login: BrowserLoginImport;
+  pageNotLoaded: boolean;
 }) {
   const { host } = browserLocation(request.url);
   return (
@@ -187,6 +198,7 @@ function RequestLoginImport({
       ) : (
         <>
           <BrowserLoginImportFailureAlert failure={login.failure} host={host} />
+          {pageNotLoaded ? <PageNotLoadedAlert /> : null}
           {offersImport(login) ? (
             <BrowserLoginImportConsent
               cover={{ kind: "request", host, browserProfile: request.browserProfile }}
@@ -196,6 +208,17 @@ function RequestLoginImport({
         </>
       )}
     </div>
+  );
+}
+
+/** The cookies are here, so the operator only loads the page and ends the request. */
+function PageNotLoadedAlert() {
+  const locale = useLocale();
+  return (
+    <Alert variant="warning" role="status">
+      <AlertTriangle aria-hidden />
+      <AlertTitle>{m.browser_login_import_page_not_loaded({}, { locale })}</AlertTitle>
+    </Alert>
   );
 }
 
