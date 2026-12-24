@@ -7,6 +7,72 @@ import (
 	"time"
 )
 
+type TabLoadError struct {
+	Certificate *CertificateDetails `json:"certificate,omitempty"`
+	Code        string              `json:"code"`
+	URL         string              `json:"url"`
+	RetryURL    string              `json:"retry_url,omitempty"`
+}
+
+type TabOrigin struct {
+	CreatorKind ActorKind `json:"creator_kind"`
+	CreatorID   string    `json:"creator_id,omitempty"`
+	SessionID   string    `json:"session_id,omitempty"`
+	Background  bool      `json:"background"`
+}
+
+type TabState string
+
+type TabViewer struct {
+	CanDrive bool `json:"can_drive"`
+	Driving  bool `json:"driving"`
+	CanClose bool `json:"can_close"`
+}
+
+type TargetKind string
+
+type TaskBlockedPayload struct {
+	Event          HookEvent       `json:"event"`
+	Timestamp      time.Time       `json:"timestamp"`
+	ProfileID      string          `json:"profile_id,omitempty"`
+	TaskID         string          `json:"task_id,omitempty"`
+	ParentTaskID   string          `json:"parent_task_id,omitempty"`
+	WorkspaceID    string          `json:"workspace_id,omitempty"`
+	WorkflowID     string          `json:"workflow_id,omitempty"`
+	AgentName      string          `json:"agent_name,omitempty"`
+	ActorKind      string          `json:"actor_kind,omitempty"`
+	ActorID        string          `json:"actor_id,omitempty"`
+	OriginKind     string          `json:"origin_kind,omitempty"`
+	OriginRef      string          `json:"origin_ref,omitempty"`
+	TaskStatus     string          `json:"task_status,omitempty"`
+	RunID          string          `json:"run_id,omitempty"`
+	ReleaseReason  string          `json:"release_reason,omitempty"`
+	ClaimTokenHash string          `json:"claim_token_hash,omitempty"`
+	BlockID        string          `json:"block_id,omitempty"`
+	Kind           string          `json:"kind,omitempty"`
+	Reason         string          `json:"reason,omitempty"`
+	Details        json.RawMessage `json:"details,omitempty"`
+	ClearedAt      time.Time       `json:"cleared_at,omitzero"`
+	ClearNote      string          `json:"clear_note,omitempty"`
+}
+
+type TaskContext struct {
+	ProfileID      string `json:"profile_id,omitempty"`
+	TaskID         string `json:"task_id,omitempty"`
+	ParentTaskID   string `json:"parent_task_id,omitempty"`
+	WorkspaceID    string `json:"workspace_id,omitempty"`
+	WorkflowID     string `json:"workflow_id,omitempty"`
+	AgentName      string `json:"agent_name,omitempty"`
+	ActorKind      string `json:"actor_kind,omitempty"`
+	ActorID        string `json:"actor_id,omitempty"`
+	OriginKind     string `json:"origin_kind,omitempty"`
+	OriginRef      string `json:"origin_ref,omitempty"`
+	TaskStatus     string `json:"task_status,omitempty"`
+	RunID          string `json:"run_id,omitempty"`
+	ReleaseReason  string `json:"release_reason,omitempty"`
+	ClaimTokenHash string `json:"claim_token_hash,omitempty"`
+}
+
 type TaskNeedsAttentionPayload struct {
 	Event          HookEvent `json:"event"`
 	Timestamp      time.Time `json:"timestamp"`
@@ -282,70 +348,3 @@ type TerminalSubscriberEvictedPayload struct {
 	Flow        string    `json:"flow"`
 	Reason      string    `json:"reason"`
 }
-
-type ToastEffect struct {
-	Tone    string `json:"tone"`
-	Message string `json:"message"`
-}
-
-type Tool struct {
-	ID                         ToolID           `json:"id"`
-	Backend                    BackendRef       `json:"backend"`
-	DisplayTitle               string           `json:"display_title,omitempty"`
-	FriendlyVerb               string           `json:"friendly_verb,omitempty"`
-	Preview                    string           `json:"preview,omitempty"`
-	OutputViews                *ResultViews     `json:"output_views,omitempty"`
-	ReservedWorkspacePartition bool             `json:"reserved_workspace_partition,omitempty"`
-	MaxResultBytes             int64            `json:"max_result_bytes,omitempty"`
-	Idempotent                 bool             `json:"idempotent,omitempty"`
-	InputErrorCode             ToolsErrorCode   `json:"input_error_code,omitempty"`
-	RemoteScope                RemoteprotoScope `json:"remote_scope,omitempty"`
-	Description                string           `json:"description"`
-	InputSchema                json.RawMessage  `json:"input_schema"`
-	OutputSchema               json.RawMessage  `json:"output_schema,omitempty"`
-	InputSchemaDigest          string           `json:"input_schema_digest"`
-	OutputSchemaDigest         string           `json:"output_schema_digest,omitempty"`
-	Source                     SourceRef        `json:"source"`
-	Visibility                 Visibility       `json:"visibility"`
-	Risk                       RiskClass        `json:"risk"`
-	ReadOnly                   bool             `json:"read_only"`
-	Destructive                bool             `json:"destructive"`
-	OpenWorld                  bool             `json:"open_world"`
-	RequiresInteraction        bool             `json:"requires_interaction"`
-	ConcurrencySafe            bool             `json:"concurrency_safe"`
-	Toolsets                   []ToolsetID      `json:"toolsets,omitempty"`
-	Tags                       []string         `json:"tags,omitempty"`
-	SearchHints                []string         `json:"search_hints,omitempty"`
-}
-
-type ToolCallPatch struct {
-	Deny       bool            `json:"deny,omitempty"`
-	DenyReason string          `json:"deny_reason,omitempty"`
-	ToolID     *string         `json:"tool_id,omitempty"`
-	ReadOnly   *bool           `json:"read_only,omitempty"`
-	ToolInput  json.RawMessage `json:"tool_input,omitempty"`
-}
-
-type ToolCallRef struct {
-	ComputerID       string `json:"computer_id,omitempty"`
-	ToolCallID       string `json:"tool_call_id,omitempty"`
-	ToolID           string `json:"tool_id,omitempty"`
-	ReadOnly         bool   `json:"read_only,omitempty"`
-	HasResultViews   bool   `json:"has_result_views,omitempty"`
-	PinnedResultView string `json:"pinned_result_view,omitempty"`
-}
-
-type ToolCaller struct {
-	Kind      string `json:"kind"`
-	SessionID string `json:"session_id,omitempty"`
-}
-
-type ToolContent struct {
-	Type     string                     `json:"type"`
-	Text     string                     `json:"text,omitempty"`
-	Data     json.RawMessage            `json:"data,omitempty"`
-	MIMEType string                     `json:"mime_type,omitempty"`
-	Metadata map[string]json.RawMessage `json:"metadata,omitempty"`
-}
-
-type ToolID string

@@ -109,6 +109,8 @@ export interface SessionListRowProps {
 }
 
 export interface SessionListRowViewProps extends SessionListRowProps {
+  /** A group head's summary line in words, for the row's accessible name. */
+  groupText?: string;
   /** The live runtime label the provider mark and meta line read. */
   runtime: SessionRuntimeLabel;
   /** Session-entry intent preload on the row target. */
@@ -284,6 +286,7 @@ function SessionListRowBody({
   contextRow = false,
   runtime,
   modelView: containerModelView,
+  groupText,
   modelAccessory,
   preloadHandlers,
   rowActions,
@@ -295,13 +298,9 @@ function SessionListRowBody({
 
   const title = useSessionDisplayTitle(session);
   const signal = sessionBadgeSignal(session.badge, sessionWaitingOn(session), locale);
+  const group = annotatedGroupSummary(session, undefined, locale);
   const modelView =
-    containerModelView ??
-    resolveSessionRowModelView(
-      runtime,
-      descendantsEscalation,
-      annotatedGroupSummary(session, undefined, locale)
-    );
+    containerModelView ?? resolveSessionRowModelView(runtime, descendantsEscalation, group);
   const { keyboardFocus, focusHandlers } = useKeyboardFocusToken();
   const actionsVisible = showActions && !selection?.mode;
   const agent = useAgentIdentityView(session.agent_name, {
@@ -359,6 +358,7 @@ function SessionListRowBody({
         session={session}
         title={title}
         meta={meta}
+        groupText={groupText ?? group?.text}
         location={location}
         computer={computer}
         emphasized={signal.attention === "needs-you" || current}

@@ -253,8 +253,10 @@ O SDK gera uma entrada para cada ferramenta registrada. O daemon lê os campos a
 | `backend.kind`                                                                               | Sempre `extension_host` para ferramentas registradas pelo SDK.                                                                     |
 | `input_schema`, `output_schema`                                                              | Strings canônicas de JSON Schema. O hash de `input_schema` deve corresponder ao informado pela extensão em execução.               |
 | `risk`, `read_only`, `destructive`, `open_world`, `requires_interaction`, `concurrency_safe` | Metadados de política que o runtime da ferramenta aplica.                                                                          |
-| `visibility`                                                                                 | Use `model` para ferramentas que agentes podem chamar.                                                                             |
+| `visibility`                                                                                 | `model` para ferramentas que agentes podem chamar. `operator`, o padrão, para as que só uma pessoa pode chamar. Veja abaixo.       |
 | `command`                                                                                    | Bloco opcional para apresentar a ferramenta como comando ao operador. Consulte [Comandos de extensões](/docs/extensions/commands). |
+
+Uma ferramenta com visibilidade `operator` não entra na lista de ferramentas da sessão. Uma pessoa pode chamá-la em um painel de sessão ou com `compozy tool invoke`. A chamada de um agente, de um app, de uma automação ou do daemon falha com `tool_denied` e o motivo `visibility_denied`. Uma ferramenta sem `visibility` tem visibilidade `operator`.
 
 O schema e o handler vêm da mesma declaração de código. Isso evita divergências no hash do schema, que podiam ocorrer com manifestos mantidos à mão.
 

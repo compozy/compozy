@@ -2404,6 +2404,8 @@ type Session struct {
 	AnnotationName           sql.NullString `json:"annotation_name"`
 	AnnotationFold           bool           `json:"annotation_fold"`
 	AnnotationIntent         sql.NullString `json:"annotation_intent"`
+	AnnotationOutcome        sql.NullString `json:"annotation_outcome"`
+	AnnotationLeft           int64          `json:"annotation_left"`
 	StopActor                sql.NullString `json:"stop_actor"`
 	StopSeq                  int64          `json:"stop_seq"`
 }

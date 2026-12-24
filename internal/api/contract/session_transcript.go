@@ -77,3 +77,6 @@ type SessionTranscriptSearchResponse = transcript.SearchResult
 
 // SessionTranscriptOutlineResponse is the full retained operator-message trail.
 type SessionTranscriptOutlineResponse = transcript.OutlineResult
+
+// SessionTraceResponse is one page of turns and tool calls without their input and output.
+type SessionTraceResponse = transcript.TracePage

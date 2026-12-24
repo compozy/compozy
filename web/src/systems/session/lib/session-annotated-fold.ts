@@ -112,11 +112,14 @@ export interface AnnotatedGroupSummary {
   total: number;
   needsYou: number;
   text: string;
+  /** The group ended: `text` is its outcome, and the member counts say nothing more. */
+  ended: boolean;
 }
 
 /**
- * The summary line of an annotated group head, from the catalog's `annotated` rollup: every
- * active descendant of the same group, helpers included. `null` for any other row.
+ * The summary line of an annotated group head. A group that runs reads the catalog's `annotated`
+ * rollup: every active descendant of the same group, helpers included. A group that ended reads its
+ * outcome and the items it left. The list row and the board card share it. `null` for any other row.
  */
 export function annotatedGroupSummary(
   session: SessionPayload,
@@ -130,8 +133,37 @@ export function annotatedGroupSummary(
     icon: panel?.icon ?? Puzzle,
     total: rollup.total,
     needsYou,
-    text: annotatedSummaryText({ ...rollup, needs_you: needsYou }, locale),
+    text:
+      annotatedOutcomeText(session.annotation, locale) ??
+      annotatedSummaryText({ ...rollup, needs_you: needsYou }, locale),
+    ended: Boolean(session.annotation.outcome),
   };
+}
+
+/** "Delivered · 2 left for you". `null` while the group runs. */
+function annotatedOutcomeText(
+  annotation: NonNullable<SessionPayload["annotation"]>,
+  locale: Locale
+): string | null {
+  if (!annotation.outcome) return null;
+  const word = outcomeWord(annotation.outcome, locale);
+  const left = annotation.left ?? 0;
+  return left > 0
+    ? `${word} · ${m.session_status_group_left_for_you({ count: left }, { locale })}`
+    : word;
+}
+
+function outcomeWord(outcome: string, locale: Locale): string {
+  switch (outcome) {
+    case "delivered":
+      return m.session_status_group_delivered({}, { locale });
+    case "partly":
+      return m.session_status_group_partly({}, { locale });
+    case "cancelled":
+      return m.session_status_group_cancelled({}, { locale });
+    default:
+      return m.session_status_group_finished({}, { locale });
+  }
 }
 
 function annotatedSummaryText(

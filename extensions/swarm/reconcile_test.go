@@ -38,7 +38,7 @@ func TestReconcileSwarm(t *testing.T) {
 	t.Run("Should preserve the roster when the annotated catalog is incomplete", testReconcileIncomplete)
 	t.Run("Should reject archived leads regardless of pause cause and discard superseded samples", testReconcileEpoch)
 	t.Run("Should checkpoint backfilled usage and invalidate a stale complete sample", testFinishedUsageRecovery)
-	t.Run("Should display the live finish cost as estimated before backfill", testFinishUsageEstimate)
+	t.Run("Should keep the live finish cost as an estimate before backfill", testFinishUsageEstimate)
 	t.Run("Should refresh only the swarms that a notice or a participant changed", testScopedBackgroundRefresh)
 }
 
@@ -64,9 +64,13 @@ func testFinishUsageEstimate(t *testing.T) {
 	}
 	got, err := status(t.Context(), c, statusInput{})
 	if err != nil || got.Usage.Complete || got.Usage.TotalTokens != 30 ||
-		!strings.Contains(panelUsage(&got).Text, "USD 0.01 estimated") {
-		t.Fatalf("finished usage before backfill = %+v (%q), %v", got.Usage, panelUsage(&got).Text, err)
+		!estimatedCent(&got.Usage) {
+		t.Fatalf("finished usage before backfill = %+v, %v", got.Usage, err)
 	}
+}
+
+func estimatedCent(u *usage) bool {
+	return u.cost == 0.01 && u.costCurrency == "USD" && u.costEstimate
 }
 
 func testReconcileEpoch(t *testing.T) {
@@ -129,8 +133,8 @@ func testFinishedUsageRecovery(t *testing.T) {
 		number(t, c.db, "SELECT usage_finalized FROM swarms") != 0 {
 		t.Fatalf("failed final sample = %+v, %v", got.Usage, err)
 	}
-	if !strings.Contains(panelUsage(&got).Text, "USD 0.01 estimated") {
-		t.Fatalf("partial sample hid its available cost: %v", panelUsage(&got).Text)
+	if !estimatedCent(&got.Usage) {
+		t.Fatalf("partial sample hid its available cost: %+v", got.Usage)
 	}
 	h.onRequest = func(method sdk.HostAPIMethod, in, _ any) (bool, error) {
 		if method != sdk.HostAPIMethodSessionsUsageSummary {
@@ -179,8 +183,8 @@ func testFinishedUsageRecovery(t *testing.T) {
 		number(t, c.db, "SELECT usage_finalized FROM swarms") != 1 {
 		t.Fatalf("recovered final usage = %+v, %v", got.Usage, err)
 	}
-	if !strings.Contains(panelUsage(&got).Text, "USD 0.01 estimated") {
-		t.Fatalf("bounded usage erased its estimated cost: %v", panelUsage(&got).Text)
+	if !estimatedCent(&got.Usage) {
+		t.Fatalf("bounded usage erased its estimated cost: %+v", got.Usage)
 	}
 	source, err := newPanelRefresh().loadSource(t.Context(), c, id)
 	if usage := source.usage["sess-lead"]; err != nil || source.status.Usage.TotalTokens != 40 ||
@@ -1092,12 +1096,13 @@ func TestReconcileStoredWorkspacesSharesCatalogAndSkipsQuiescent(t *testing.T) {
 
 	host := &testHost{}
 	listCalls := 0
+	var sessions []contracts.AnnotatedSessionSummary
 	host.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
 		listCalls++
 		if q.Workspace != workspace || q.Archive != "include" {
 			t.Errorf("unexpected list params = %#v", q)
 		}
-		return contracts.SessionsAnnotatedListResult{Complete: true}, nil
+		return contracts.SessionsAnnotatedListResult{Sessions: sessions, Complete: true}, nil
 	}
 
 	// First tick: reconciles AND refreshes panels using ONE shared catalog call (no queued second refresh).
@@ -1133,6 +1138,34 @@ func TestReconcileStoredWorkspacesSharesCatalogAndSkipsQuiescent(t *testing.T) {
 	p.reconcileStoredWorkspaces(ctx, host)
 	if listCalls != 3 {
 		t.Fatalf("post-TTL tick ListAnnotatedSessions calls = %d, want 3", listCalls)
+	}
+
+	// Lead facts without an owner in the catalog keep the normal retry delay.
+	applySQL(
+		t,
+		db,
+		`INSERT INTO lead_facts (lead_session_id, swarm_id, outcome, open_left, revision, published_revision)
+		VALUES ('sess-lead', 'sw_done', 'finished', 0, 2, 1)`,
+	)
+	now = now.Add(quiescentReconcileTTL + time.Second)
+	for want := 4; want <= 6; want++ {
+		p.reconcileStoredWorkspaces(ctx, host)
+		if listCalls != want {
+			t.Fatalf("tick with pending lead facts: ListAnnotatedSessions calls = %d, want %d", listCalls, want)
+		}
+		now = now.Add(reconcileInterval)
+	}
+
+	// An archived lead keeps its facts until a session change, so the workspace becomes quiescent.
+	lead := snapshot("sw_done", "sess-lead", roleLead, roleLead, activityStopped)
+	lead.Archived = true
+	sessions = []contracts.AnnotatedSessionSummary{lead}
+	for range 2 {
+		p.reconcileStoredWorkspaces(ctx, host)
+		now = now.Add(reconcileInterval)
+	}
+	if listCalls != 7 {
+		t.Fatalf("ticks with an archived lead: ListAnnotatedSessions calls = %d, want 7", listCalls)
 	}
 }
 

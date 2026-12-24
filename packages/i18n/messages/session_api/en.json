@@ -105,6 +105,7 @@
     "session_api_couldnt_dismiss_the_move_request": "Couldn't dismiss the move request",
     "session_api_failed_to_search_session_id": "Failed to search session \"{id}\"",
     "session_api_failed_to_read_the_outline_of_session_id": "Failed to read the outline of session \"{id}\"",
+    "session_api_failed_to_read_the_trace_of_session_id": "Failed to read the trace of session \"{id}\"",
     "session_api_failed_to_fetch_session_owner_session_id": "Failed to fetch session owner \"{session_id}\"",
     "session_api_failed_to_fetch_session_session_id_across_profiles": "Failed to fetch session \"{session_id}\" across profiles",
     "session_api_failed_to_pin_session_id": "Failed to pin session \"{id}\"",

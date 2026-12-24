@@ -4,6 +4,53 @@ package contracts
 
 import "time"
 
+type SessionChangePending struct {
+	Questions int `json:"questions"`
+	Approvals int `json:"approvals"`
+}
+
+type SessionChangedNotification struct {
+	SessionID         string                   `json:"session_id"`
+	WorkspaceID       string                   `json:"workspace_id,omitempty"`
+	Revision          int64                    `json:"revision"`
+	Annotation        SessionAnnotationPayload `json:"annotation"`
+	Runtime           SessionRuntimePayload    `json:"runtime"`
+	Activity          string                   `json:"activity"`
+	Turn              *ExtensionSessionTurn    `json:"turn,omitempty"`
+	StoppedBy         string                   `json:"stopped_by,omitempty"`
+	StopSeq           int64                    `json:"stop_seq"`
+	Released          bool                     `json:"released"`
+	Archived          bool                     `json:"archived"`
+	Deleted           bool                     `json:"deleted"`
+	Pending           SessionChangePending     `json:"pending"`
+	LastProviderError string                   `json:"last_provider_error,omitempty"`
+}
+
+type SessionChildWorktree struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Branch string `json:"branch"`
+	Base   string `json:"base"`
+}
+
+type SessionChildWorktreeInfo struct {
+	ID         string `json:"id"`
+	Path       string `json:"path"`
+	Branch     string `json:"branch"`
+	BaseCommit string `json:"base_commit"`
+}
+
+type SessionConfigOptionPayload struct {
+	ID             string                            `json:"id"`
+	Label          string                            `json:"label,omitempty"`
+	Description    string                            `json:"description,omitempty"`
+	Category       string                            `json:"category,omitempty"`
+	Kind           string                            `json:"kind"`
+	CurrentValueID string                            `json:"current_value_id,omitempty"`
+	CurrentBool    *bool                             `json:"current_bool,omitempty"`
+	Values         []SessionConfigOptionValuePayload `json:"values,omitempty"`
+}
+
 type SessionConfigOptionValuePayload struct {
 	Value       string `json:"value"`
 	Label       string `json:"label,omitempty"`
@@ -196,38 +243,4 @@ type SessionInputPromoteParams struct {
 	MessageID      string `json:"message_id"`
 	IdempotencyKey string `json:"idempotency_key"`
 	ExpectedTurnID string `json:"expected_turn_id"`
-}
-
-type SessionInputReplaceParams struct {
-	WorkspaceID    string `json:"workspace_id"`
-	SessionID      string `json:"session_id"`
-	QueueEntryID   string `json:"queue_entry_id"`
-	Text           string `json:"text"`
-	MessageID      string `json:"message_id"`
-	IdempotencyKey string `json:"idempotency_key"`
-}
-
-type SessionInputResult struct {
-	Input SessionInput `json:"input"`
-}
-
-type SessionInputTargetParams struct {
-	WorkspaceID  string `json:"workspace_id"`
-	SessionID    string `json:"session_id"`
-	QueueEntryID string `json:"queue_entry_id"`
-}
-
-type SessionInputsListParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	SessionID   string `json:"session_id"`
-}
-
-type SessionInspectResponse struct {
-	SessionID    string                             `json:"session_id"`
-	Health       SessionHealthPayload               `json:"health"`
-	WakeState    *HeartbeatWakeStatePayload         `json:"wake_state,omitempty"`
-	WakeEvents   []HeartbeatWakeEventPayload        `json:"wake_events,omitempty"`
-	PolicyDigest string                             `json:"policy_digest,omitempty"`
-	ConfigDigest string                             `json:"config_digest,omitempty"`
-	Diagnostics  []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
 }

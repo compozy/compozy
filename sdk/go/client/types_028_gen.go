@@ -4,6 +4,111 @@ package client
 
 import "time"
 
+// SessionPayload is a daemon API value.
+type SessionPayload struct {
+	InstanceSummary             *SessionInstanceSummary          `json:"instance_summary,omitempty"`
+	LabelRootID                 string                           `json:"label_root_id,omitempty"`
+	LabelRevision               string                           `json:"label_revision,omitempty"`
+	SessionLabels               []SessionLabel                   `json:"session_labels,omitzero"`
+	LabelSortKey                *SessionLabelSortKey             `json:"label_sort_key,omitzero"`
+	LabelLastActivityAt         *time.Time                       `json:"label_last_activity_at,omitzero"`
+	ComputerMove                *ComputerMovePayload             `json:"computer_move,omitempty"`
+	ComputerMoveRequest         *ComputerMoveRequestPayload      `json:"computer_move_request,omitempty"`
+	Annotation                  *SessionAnnotationPayload        `json:"annotation,omitempty"`
+	Annotated                   *SessionAnnotatedPayload         `json:"annotated,omitempty"`
+	SupportsSourceReplacement   bool                             `json:"supports_source_replacement,omitempty"`
+	ReplacedBySessionID         string                           `json:"replaced_by_session_id,omitempty"`
+	MCPSummary                  *MCPSummary                      `json:"mcp_summary,omitempty"`
+	EffectivePermissions        string                           `json:"effective_permissions"`
+	PermissionModeDegraded      bool                             `json:"permission_mode_degraded"`
+	LinkedWork                  *SessionLinkedWorkSummary        `json:"linked_work,omitempty"`
+	InstanceID                  string                           `json:"instance_id,omitempty"`
+	InstanceThreadMainSessionID *string                          `json:"instance_thread_main_session_id,omitempty"`
+	Diagnostics                 []DiagnosticItem                 `json:"diagnostics,omitempty"`
+	WorktreeBinding             *WorktreeBindingAvailability     `json:"worktree_binding,omitempty"`
+	Branch                      string                           `json:"branch,omitempty"`
+	PullRequest                 *SessionPullRequestPayload       `json:"pull_request"`
+	PullRequestLookup           *SessionPullRequestLookupPayload `json:"pull_request_lookup"`
+	BoardColumn                 BoardColumn                      `json:"board_column"`
+	ParentTitle                 string                           `json:"parent_title,omitempty"`
+	TreeParentSessionID         string                           `json:"tree_parent_session_id,omitempty"`
+	WaitingOn                   WaitingOn                        `json:"waiting_on,omitempty"`
+	Children                    *SessionChildrenPayload          `json:"children,omitzero"`
+	EffectiveWorkspaceAccess    string                           `json:"effective_workspace_access"`
+	Scope                       string                           `json:"scope"`
+	ReplyWatches                []ReplyWatchPayload              `json:"reply_watches,omitempty"`
+	SubagentSummary             *SubagentSummaryPayload          `json:"subagent_summary,omitzero"`
+	ProcessSummary              *SessionProcessSummaryPayload    `json:"process_summary,omitzero"`
+	MonitorSummary              *SessionMonitorSummaryPayload    `json:"monitor_summary,omitzero"`
+	Queue                       *SessionQueueSummaryPayload      `json:"queue,omitzero"`
+	Supervision                 *SupervisionState                `json:"supervision"`
+	BusyInput                   *BusyInputState                  `json:"busy_input,omitzero"`
+	ID                          string                           `json:"id"`
+	ProfileID                   string                           `json:"profile_id"`
+	ProfileName                 string                           `json:"profile_name"`
+	ProfileColor                string                           `json:"profile_color,omitempty"`
+	ProfileIcon                 string                           `json:"profile_icon,omitempty"`
+	ProfileEmoji                string                           `json:"profile_emoji,omitempty"`
+	ProfileArchived             bool                             `json:"profile_archived,omitzero"`
+	Name                        string                           `json:"name,omitempty"`
+	AgentName                   string                           `json:"agent_name"`
+	Runtime                     SessionRuntimePayload            `json:"runtime"`
+	WorkspaceID                 string                           `json:"workspace_id,omitempty"`
+	WorkspacePath               string                           `json:"workspace_path,omitempty"`
+	WorktreeID                  string                           `json:"worktree_id,omitempty"`
+	WorkingDir                  string                           `json:"working_dir,omitempty"`
+	Type                        Type                             `json:"type,omitempty"`
+	State                       SessionState                     `json:"state"`
+	Badge                       Badge                            `json:"badge"`
+	Attachable                  bool                             `json:"attachable"`
+	AttachedTo                  string                           `json:"attached_to,omitempty"`
+	AttachExpiresAt             *time.Time                       `json:"attach_expires_at,omitempty"`
+	TranscriptEpoch             int64                            `json:"transcript_epoch,omitzero"`
+	AttentionChangedAt          *time.Time                       `json:"attention_changed_at,omitempty"`
+	PendingInteractions         []PendingInteractionPayload      `json:"pending_interactions"`
+	ArchivedAt                  *time.Time                       `json:"archived_at"`
+	PinnedAt                    *time.Time                       `json:"pinned_at,omitempty"`
+	Later                       *SessionLaterPayload             `json:"later,omitempty"`
+	ReturnedFromLaterAt         *time.Time                       `json:"returned_from_later_at,omitempty"`
+	StoppedBy                   string                           `json:"stopped_by,omitempty"`
+	StopSeq                     *int64                           `json:"stop_seq,omitempty"`
+	StopReason                  StopReason                       `json:"stop_reason,omitempty"`
+	StopCause                   string                           `json:"stop_cause,omitempty"`
+	Attention                   string                           `json:"attention,omitempty"`
+	AttentionDismissible        bool                             `json:"attention_dismissible,omitzero"`
+	Verified                    *bool                            `json:"verified,omitzero"`
+	Escalated                   *bool                            `json:"escalated,omitzero"`
+	StopDetail                  string                           `json:"stop_detail,omitempty"`
+	Failure                     *SessionFailurePayload           `json:"failure,omitzero"`
+	AvailableCommands           []ACPAvailableCommandPayload     `json:"available_commands"`
+	Activity                    *RuntimeActivityPayload          `json:"activity,omitzero"`
+	Lineage                     *SessionLineagePayload           `json:"lineage,omitzero"`
+	Derivation                  *SessionDerivationPayload        `json:"derivation,omitzero"`
+	FolderID                    string                           `json:"folder_id,omitempty"`
+	Health                      *SessionHealthPayload            `json:"health,omitzero"`
+	CreatedAt                   time.Time                        `json:"created_at"`
+	UpdatedAt                   time.Time                        `json:"updated_at"`
+}
+
+// SessionPermissionPolicy is a daemon API value.
+type SessionPermissionPolicy struct {
+	MCPServersMode         PermissionIntent `json:"mcp_servers_mode,omitempty"`
+	ToolsMode              PermissionIntent `json:"tools_mode,omitempty"`
+	AncestorMCPCeiling     *[]string        `json:"ancestor_mcp_ceiling,omitzero"`
+	Tools                  []string         `json:"tools"`
+	Skills                 []string         `json:"skills"`
+	MCPServers             []string         `json:"mcp_servers"`
+	WorkspacePaths         []string         `json:"workspace_paths"`
+	MaterializedTools      bool             `json:"materialized_tools,omitempty"`
+	MaterializedMCPServers bool             `json:"materialized_mcp_servers,omitempty"`
+}
+
+// SessionPresenceRequest is a daemon API value.
+type SessionPresenceRequest struct {
+	Visible bool   `json:"visible"`
+	LeaseID string `json:"lease_id,omitempty"`
+}
+
 // SessionPresenceResponse is a daemon API value.
 type SessionPresenceResponse struct {
 	LeaseID string `json:"lease_id"`
@@ -336,113 +441,3 @@ type SessionSearchFilterStatus string
 
 // SessionSearchIndexState is a daemon API value.
 type SessionSearchIndexState string
-
-// SessionSearchIndexStatus is a daemon API value.
-type SessionSearchIndexStatus struct {
-	State           SessionSearchIndexState `json:"state"`
-	IndexedSessions int64                   `json:"indexed_sessions"`
-	TotalSessions   int64                   `json:"total_sessions"`
-	FailedSessions  int64                   `json:"failed_sessions"`
-	SizeBytes       int64                   `json:"size_bytes"`
-	LastErrorCode   string                  `json:"last_error_code"`
-}
-
-// SessionSearchIndexSummary is a daemon API value.
-type SessionSearchIndexSummary struct {
-	State           SessionSearchIndexState `json:"state"`
-	IndexedSessions int64                   `json:"indexed_sessions"`
-	TotalSessions   int64                   `json:"total_sessions"`
-}
-
-// SessionSearchMatch is a daemon API value.
-type SessionSearchMatch struct {
-	SessionID    string              `json:"session_id"`
-	SessionTitle string              `json:"session_title,omitempty"`
-	AgentName    string              `json:"agent_name,omitempty"`
-	Sequence     int64               `json:"sequence"`
-	Author       SessionSearchAuthor `json:"author"`
-	SenderTitle  string              `json:"sender_title,omitempty"`
-	At           time.Time           `json:"at"`
-	Snippet      string              `json:"snippet"`
-	Segments     []SearchSegment     `json:"segments"`
-}
-
-// SessionSearchMessageResult is a daemon API value.
-type SessionSearchMessageResult struct {
-	Session    SessionPayload     `json:"session"`
-	Match      SessionSearchMatch `json:"match"`
-	MatchCount int                `json:"match_count"`
-	Score      float64            `json:"score"`
-}
-
-// SessionSearchPreviewMessage is a daemon API value.
-type SessionSearchPreviewMessage struct {
-	Sequence    int64               `json:"sequence"`
-	Author      SessionSearchAuthor `json:"author"`
-	SenderTitle string              `json:"sender_title,omitempty"`
-	At          time.Time           `json:"at"`
-	Selected    bool                `json:"selected,omitzero"`
-	Segments    []SearchSegment     `json:"segments"`
-}
-
-// SessionSearchPreviewResponse is a daemon API value.
-type SessionSearchPreviewResponse struct {
-	SessionID   string                        `json:"session_id"`
-	Messages    []SessionSearchPreviewMessage `json:"messages"`
-	Matches     []SessionSearchPreviewMessage `json:"matches"`
-	MatchOffset int                           `json:"match_offset"`
-	MatchCount  int                           `json:"match_count"`
-}
-
-// SessionSearchQuery is a daemon API value.
-type SessionSearchQuery struct {
-	Terms   []SessionSearchTerm   `json:"terms"`
-	Filters []SessionSearchFilter `json:"filters"`
-}
-
-// SessionSearchResponse is a daemon API value.
-type SessionSearchResponse struct {
-	Query     SessionSearchQuery           `json:"query"`
-	Sessions  []SessionSearchSessionResult `json:"sessions"`
-	Messages  []SessionSearchMessageResult `json:"messages"`
-	Targets   []SessionSearchTargetResult  `json:"targets"`
-	Truncated SessionSearchTruncated       `json:"truncated"`
-	Index     SessionSearchIndexSummary    `json:"index"`
-}
-
-// SessionSearchSessionResult is a daemon API value.
-type SessionSearchSessionResult struct {
-	Session       SessionPayload      `json:"session"`
-	TitleSegments []SearchSegment     `json:"title_segments"`
-	Child         *SessionSearchChild `json:"child,omitempty"`
-	Match         *SessionSearchMatch `json:"match,omitempty"`
-	MatchCount    int                 `json:"match_count"`
-	Score         float64             `json:"score"`
-}
-
-// SessionSearchTargetAction is a daemon API value.
-type SessionSearchTargetAction string
-
-// SessionSearchTargetKind is a daemon API value.
-type SessionSearchTargetKind string
-
-// SessionSearchTargetMatch is a daemon API value.
-type SessionSearchTargetMatch struct {
-	SessionID    string                    `json:"session_id"`
-	SessionTitle string                    `json:"session_title,omitempty"`
-	AgentName    string                    `json:"agent_name,omitempty"`
-	Kind         SessionSearchTargetKind   `json:"kind"`
-	Action       SessionSearchTargetAction `json:"action"`
-	Target       string                    `json:"target"`
-	Uses         int                       `json:"uses"`
-	Sequence     int64                     `json:"sequence"`
-	At           time.Time                 `json:"at"`
-}
-
-// SessionSearchTargetResult is a daemon API value.
-type SessionSearchTargetResult struct {
-	Session    SessionPayload           `json:"session"`
-	Match      SessionSearchTargetMatch `json:"match"`
-	MatchCount int                      `json:"match_count"`
-	Score      float64                  `json:"score"`
-}

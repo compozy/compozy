@@ -1,0 +1,60 @@
+---
+title: "compozy session trace"
+description: "Listar os turnos e as chamadas de ferramenta de uma sessão com seus horários"
+---
+
+## compozy session trace
+
+Listar os turnos e as chamadas de ferramenta de uma sessão com seus horários
+
+### Sinopse
+
+Lista os turnos e as chamadas de ferramenta de uma sessão com seus horários. A resposta não tem a entrada nem a saída de uma chamada.
+
+```
+compozy session trace <id> [flags]
+```
+
+### Exemplos
+
+```
+  compozy session trace sess_1234 --limit 50
+  compozy session trace sess_1234 --since 2026-01-15T09:00:00Z -o json
+```
+
+### Opções
+
+```
+      --after string    Retornar chamadas alteradas a partir de um cursor next_after
+      --before string   Retornar chamadas mais antigas a partir de um cursor next_before
+  -h, --help            ajuda para trace
+      --limit int       Máximo de chamadas (1 a 1000) (padrão 200)
+      --since string    Retornar chamadas iniciadas a partir de um horário RFC 3339
+      --until string    Retornar chamadas iniciadas antes de um horário RFC 3339
+```
+
+### Opções herdadas dos comandos superiores
+
+```
+      --computer string   Selecionar um computador pelo nome ou ID
+      --json              Gerar saída JSON
+  -o, --output string     Formato de saída: human, json, jsonl ou toon (padrão "human")
+      --profile string    Usar um perfil neste comando
+```
+
+## Formatos de saída
+
+A flag global `-o, --output` aceita estes valores. O formato só é compatível quando o comando produz o resultado correspondente. Use `jsonl` para comandos que emitem um registro JSON por linha.
+
+| Formato | Resultado do comando                         |
+| ------- | -------------------------------------------- |
+| `human` | Exibição interativa no terminal              |
+| `json`  | Saída JSON legível por máquinas              |
+| `jsonl` | Um registro JSON por linha quando disponível |
+| `toon`  | Saída compacta para agentes                  |
+
+Exemplo:
+
+```bash
+compozy session trace <id> -o json
+```

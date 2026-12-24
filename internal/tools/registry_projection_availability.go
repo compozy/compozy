@@ -125,7 +125,9 @@ func (r *RuntimeRegistry) policyProjectionWithHealth(
 	if err != nil {
 		return nil, false, err
 	}
-	canCache := r.usePolicyInput && inputs.CheckIn == nil && !index.degraded && index.version != 0
+	// The cache key has no caller, so a decision for a person must not enter it.
+	canCache := r.usePolicyInput && inputs.CheckIn == nil && !index.degraded && index.version != 0 &&
+		!calledByPerson(ctx, scope)
 	var pKey policyCacheKey
 	if canCache {
 		pKey = policyCacheKey{indexVersion: index.version, policyKey: hashPolicyInputs(inputs)}

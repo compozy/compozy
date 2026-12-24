@@ -3290,7 +3290,7 @@ func TestSessionWorkspaceRefUsesDirectLookup(t *testing.T) {
 		t.Run("Should read retained history for owner "+workspaceID, func(t *testing.T) {
 			t.Parallel()
 			for _, method := range []string{
-				"transcript", "transcript/search", "transcript/outline", "status", "events", "history", "stream",
+				"transcript", "transcript/search", "transcript/outline", "trace", "status", "events", "history", "stream",
 			} {
 				t.Run("Should load "+method, func(t *testing.T) {
 					t.Parallel()
@@ -3340,6 +3340,8 @@ func TestSessionWorkspaceRefUsesDirectLookup(t *testing.T) {
 						)
 					case "transcript/outline":
 						_, err = client.GetSessionOutline(t.Context(), "sess-target")
+					case "trace":
+						_, err = client.GetSessionTrace(t.Context(), "sess-target", transcript.TraceQuery{})
 					case "status":
 						_, err = client.GetSessionStatus(t.Context(), "sess-target")
 					case "events":

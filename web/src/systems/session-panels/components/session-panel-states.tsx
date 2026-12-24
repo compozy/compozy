@@ -4,6 +4,7 @@ import {
   Alert,
   AlertDescription,
   Button,
+  cn,
   Empty,
   MonoId,
   Skeleton,
@@ -219,11 +220,26 @@ export function PanelCrashBand({
   );
 }
 
-export function PanelDimmed({ children }: { children: ReactNode }) {
+export function PanelDimmed({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div aria-disabled="true" className="pointer-events-none opacity-45 select-none" inert>
+    <div
+      aria-disabled="true"
+      className={cn("pointer-events-none opacity-45 select-none", className)}
+      inert
+    >
       {children}
     </div>
+  );
+}
+
+/** A crashed panel shows the crash band above its dimmed header. */
+export function PanelHeaderSlot({ header, crash }: { header: ReactNode; crash?: ReactNode }) {
+  if (!crash) return header;
+  return (
+    <>
+      {crash}
+      {header ? <PanelDimmed>{header}</PanelDimmed> : null}
+    </>
   );
 }
 

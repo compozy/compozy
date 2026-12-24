@@ -4,6 +4,48 @@ package contracts
 
 import "time"
 
+type SessionReadMessage struct {
+	Origin *SessionInputOrigin `json:"origin,omitempty"`
+	Role   string              `json:"role"`
+	Text   string              `json:"text"`
+}
+
+type SessionReadParams struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	SessionID   string `json:"session_id"`
+}
+
+type SessionReadResult struct {
+	SessionID    string               `json:"session_id"`
+	Title        string               `json:"title"`
+	StartedAt    time.Time            `json:"started_at"`
+	UpdatedAt    time.Time            `json:"updated_at"`
+	MessageCount int                  `json:"message_count"`
+	Messages     []SessionReadMessage `json:"messages"`
+	HasOlder     bool                 `json:"has_older"`
+}
+
+type SessionRuntimeClearParams struct {
+	WorkspaceID      string `json:"workspace_id"`
+	SessionID        string `json:"session_id"`
+	ExpectedRevision *int64 `json:"expected_revision"`
+}
+
+type SessionRuntimePayload struct {
+	Status            SessionRuntimeStatus           `json:"status"`
+	Transition        SessionRuntimeTransition       `json:"transition,omitempty"`
+	Failure           string                         `json:"failure,omitempty"`
+	Generation        int64                          `json:"generation,omitempty"`
+	Recovery          *SessionRuntimeRecoveryPayload `json:"recovery,omitempty"`
+	Selected          *PromptRuntimeSelectionPayload `json:"selected,omitempty"`
+	SelectionRevision int64                          `json:"selection_revision"`
+	Effective         *RuntimeSelectionPayload       `json:"effective,omitempty"`
+	Requested         *PromptRuntimeSelectionPayload `json:"requested,omitempty"`
+	LastKnown         *RuntimeSelectionPayload       `json:"last_known,omitempty"`
+	ACPSessionID      string                         `json:"acp_session_id,omitempty"`
+	ACPCaps           *ACPCapsPayload                `json:"acp_caps,omitempty"`
+}
+
 type SessionRuntimeRecoveryExhaustedPayload struct {
 	Event           HookEvent `json:"event"`
 	Timestamp       time.Time `json:"timestamp"`
@@ -196,6 +238,12 @@ type SessionTargetParams struct {
 	SessionID   string `json:"session_id"`
 }
 
+type SessionTurnUsage struct {
+	SessionID   string `json:"session_id"`
+	TurnID      string `json:"turn_id"`
+	TotalTokens int64  `json:"total_tokens"`
+}
+
 type SessionUsage struct {
 	InputTokens      *int64   `json:"input_tokens,omitempty"`
 	OutputTokens     *int64   `json:"output_tokens,omitempty"`
@@ -212,50 +260,4 @@ type SessionUsage struct {
 type SessionUsageRow struct {
 	SessionID string       `json:"session_id"`
 	Usage     SessionUsage `json:"usage"`
-}
-
-type SessionUsageWindow struct {
-	SessionID string `json:"session_id"`
-	From      string `json:"from"`
-	To        string `json:"to"`
-}
-
-type SessionsAnnotateParams struct {
-	RequireChildEligible bool                      `json:"require_child_eligible,omitempty"`
-	InvocationID         string                    `json:"invocation_id"`
-	WorkspaceID          string                    `json:"workspace_id,omitempty"`
-	SessionID            string                    `json:"session_id,omitempty"`
-	Annotation           *SessionAnnotationPayload `json:"annotation,omitempty"`
-	Clear                bool                      `json:"clear,omitempty"`
-	ExpectKey            *string                   `json:"expect_key"`
-}
-
-type SessionsAnnotateResult struct {
-	SessionID  string                    `json:"session_id"`
-	Annotation *SessionAnnotationPayload `json:"annotation"`
-}
-
-type SessionsAnnotatedListResult struct {
-	Sessions   []AnnotatedSessionSummary `json:"sessions"`
-	Complete   bool                      `json:"complete"`
-	NextCursor string                    `json:"next_cursor,omitempty"`
-}
-
-type SessionsChildCreateParams struct {
-	InvocationID  string                         `json:"invocation_id"`
-	Agent         string                         `json:"agent"`
-	Name          string                         `json:"name,omitempty"`
-	Runtime       *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
-	Worktree      *SessionChildWorktree          `json:"worktree,omitempty"`
-	Annotation    SessionAnnotationPayload       `json:"annotation"`
-	GrantOwnTools bool                           `json:"grant_own_tools,omitempty"`
-}
-
-type SessionsChildCreateResult struct {
-	SessionID           string                    `json:"session_id"`
-	Created             bool                      `json:"created"`
-	ParentSessionID     string                    `json:"parent_session_id"`
-	Worktree            *SessionChildWorktreeInfo `json:"worktree,omitempty"`
-	UncommittedInCaller int                       `json:"uncommitted_in_caller"`
-	Grant               string                    `json:"grant,omitempty"`
 }

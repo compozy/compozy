@@ -31,6 +31,13 @@ type panelReadInput struct {
 	messages      panelMessageQuery
 	selection     swarmPanelSelection
 	historyOffset int
+	// live is true for an open view. It gets only the content that the operator sees.
+	live bool
+}
+
+// shows is true when the answer needs the blocks of a tab. An open member view covers all tabs.
+func (in *panelReadInput) shows(tab string) bool {
+	return !in.live || in.selection.detail.ref == "" && in.Tab == tab
 }
 
 // The empty SwarmID follows the latest Swarm, but a view's filters always belong to the displayed one.
@@ -63,6 +70,9 @@ func panelRead(ctx context.Context, c call, input panelReadInput) (contracts.Pan
 	if strings.TrimSpace(input.SessionID) == "" {
 		return contracts.PanelSourceResult{}, invalid("session_id", "select a lead or member session")
 	}
+	if err := input.selectPart(); err != nil {
+		return contracts.PanelSourceResult{}, err
+	}
 	if input.After < 0 || input.Limit < 0 || input.Limit > panelFeedLimit {
 		return contracts.PanelSourceResult{}, invalid("range", "use a nonnegative cursor and a limit up to 200")
 	}
@@ -77,8 +87,13 @@ func panelRead(ctx context.Context, c call, input panelReadInput) (contracts.Pan
 	if err := authorizePanelRead(ctx, c, &input); err != nil {
 		return contracts.PanelSourceResult{}, err
 	}
+	if input.Part != "" {
+		return readPanelPart(ctx, c, input)
+	}
 	if input.Tab == messagesTab && input.After < math.MaxInt64 {
-		input.messages = panelMessageQuery{first: input.After + 1, limit: cmp.Or(input.Limit, 50)}
+		input.messages = panelMessageQuery{
+			first: input.After + 1, limit: cmp.Or(input.Limit, 50), flat: true,
+		}
 	}
 	tree, page, err := newPanelRefresh().render(ctx, c, input, c.db.limits().panelReadBytes)
 	return contracts.PanelSourceResult{Tree: &tree, More: page.more && messagesBlock(tree) != nil}, err
@@ -134,50 +149,100 @@ func (refresh *panelRefresh) render(
 	attention := operatorAttention(&r)
 	in = in.forSwarm(id)
 	selection := in.selection
-	page, err := readPanelMessages(ctx, c.db, id, selection.messageQuery(in.messages, in.locale))
+	page, err := in.readMessages(ctx, c.db, &r)
 	if err != nil {
 		return contracts.Panel{}, page, err
 	}
 	roster := &panelRoster{statusResult: r, catalog: source.catalog, usage: source.usage, selected: selection.member}
-	if selection.member != "" {
+	if selection.member != "" && in.shows(membersTab) {
 		roster.recent, err = readRosterMessages(ctx, c.db, id, selection.member)
 		if err != nil {
 			return contracts.Panel{}, page, err
 		}
 		roster.loadWorktree(ctx, c)
 	}
-	tabs, err := swarmPanelTabs(ctx, c.db, attention, page, roster, selection)
+	tabs, err := swarmPanelTabs(ctx, c.db, &in, attention, page, roster, byteBudget)
 	if err != nil {
 		return contracts.Panel{}, page, err
 	}
 	tree := panel.New(panelHeader(&r, attention.count, history), panel.Tabs(tabs...))
+	tree.Presentation = contracts.PanelPresentationTeam
+	if !in.live && in.Tab == progressTab {
+		tree.Warnings = []string{r.locale.text("swarm_progress_warning")}
+	}
 	if selection.ref > 0 && slices.ContainsFunc(page.items, func(item contracts.PanelItem) bool {
 		return item.Number != nil && *item.Number == selection.ref
 	}) {
 		tree.Focus = &contracts.PanelFocus{Tab: messagesTab, Ref: selection.ref}
 	}
-	tree, err = limitSwarmPanel(tree, byteBudget, cmp.Or(in.Tab, overviewTab), in.locale)
+	var open contracts.Panel
+	source.status = r
+	if err := selection.showParts(ctx, c, &open, &source); err != nil {
+		return contracts.Panel{}, page, err
+	}
+	used, err := panelDetailBytes(open.Detail)
+	if err != nil {
+		return contracts.Panel{}, page, err
+	}
+	tree, err = limitSwarmPanel(tree, byteBudget-used, cmp.Or(in.Tab, overviewTab), in.locale)
+	tree.Detail, tree.Part = open.Detail, open.Part
 	return tree, page, err
 }
 
+// readMessages reads the page of a tab that shows. The badge of a deferred tab needs only the counts.
+func (in *panelReadInput) readMessages(
+	ctx context.Context, db *swarmStore, r *statusResult,
+) (page panelMessagePage, err error) {
+	if in.shows(messagesTab) {
+		query := in.selection.messageQuery(in.messages, in.locale)
+		query.questions = r.questions
+		page, err = readPanelMessages(ctx, db, r.SwarmID, query)
+	} else {
+		err = readPanelUnread(ctx, db, r.SwarmID, &page)
+	}
+	page.questions = r.questions
+	return page, err
+}
+
 func swarmPanelTabs(
-	ctx context.Context, db *swarmStore, attention swarmAttention, page panelMessagePage,
-	roster *panelRoster, selection swarmPanelSelection,
+	ctx context.Context, db *swarmStore, in *panelReadInput, attention swarmAttention, page panelMessagePage,
+	roster *panelRoster, byteBudget int,
 ) ([]contracts.PanelTab, error) {
 	r := &roster.statusResult
-	overview := panel.Tab(overviewTab, r.locale.text("swarm_overview"), panelOverview(r, attention)...)
+	overview := panel.Tab(overviewTab, r.locale.text("swarm_overview"))
 	if attention.count > 0 {
 		overview.Badge = &attention.count
 	}
-	activity, err := panelActivityTab(ctx, db, r, selection)
-	if err != nil {
-		return nil, err
+	activity := panel.Tab(activityTab, r.locale.text("swarm_activity"))
+	messages, members := panelMessages(r, page), panel.Tab(membersTab, r.locale.text("swarm_members"))
+	if in.shows(overviewTab) {
+		blocks, err := roster.overviewBlocks(ctx, db, in, attention, byteBudget)
+		if err != nil {
+			return nil, err
+		}
+		overview.Blocks = blocks
 	}
-	progress, err := panelProgressTab(ctx, db, r.SwarmID, selection.progressWindow, r.locale)
-	if err != nil {
-		return nil, err
+	if in.shows(activityTab) {
+		tab, err := panelActivityTab(ctx, db, roster, in.selection, activityBudgetsOf(byteBudget))
+		if err != nil {
+			return nil, err
+		}
+		activity = tab
 	}
-	return []contracts.PanelTab{overview, panelMessages(r, page), roster.tab(), activity, progress}, nil
+	if in.shows(membersTab) {
+		members.Blocks = roster.memberBlocks()
+	}
+	tabs := []contracts.PanelTab{overview, activity, messages, members}
+	for i := range tabs {
+		if !in.shows(tabs[i].ID) {
+			tabs[i].Blocks, tabs[i].Deferred = []contracts.PanelBlock{}, true
+		}
+	}
+	if in.live || in.Tab != progressTab {
+		return tabs, nil
+	}
+	progress, err := panelProgressTab(ctx, db, r.SwarmID, in.selection.progressWindow, r.locale)
+	return append(tabs, progress), err
 }
 
 func selectPanelSwarm(ctx context.Context, db *swarmStore, sessionID, requested string) (string, error) {

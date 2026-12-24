@@ -3882,6 +3882,189 @@ func assertTransportNavigationBoundaries(
 	}
 }
 
+// Invariant: the session trace has the same body on HTTP, UDS, CLI and the native tool, and a
+// session that the caller cannot read has the same answer as a missing one.
+func TestUDSTransportSessionTraceMatchesAllPublicSurfaces(t *testing.T) {
+	acpmock.RequireDriver(t)
+	t.Parallel()
+	t.Run("Should return one trace on four surfaces and hide other sessions [IT-010 IT-012]", func(t *testing.T) {
+		t.Parallel()
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{{
+			FixturePath: writeTransportTraceFixture(t), FixtureAgent: "trace-runner", AgentName: "trace-runner",
+		}}})
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer cancel()
+		created, err := h.CreateSession(
+			ctx, compozycontract.CreateSessionRequest{AgentName: "trace-runner", WorkspacePath: h.WorkspaceRoot},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.PromptSession(ctx, created.ID, "run the tools"); err != nil {
+			t.Fatal(err)
+		}
+
+		path := transportHarnessSessionPath(t, h, created.ID, "/trace")
+		var page compozycontract.SessionTraceResponse
+		if err := h.HTTPJSON(ctx, http.MethodGet, path+"?limit=50", nil, &page); err != nil {
+			t.Fatal(err)
+		}
+		if page.SessionID != created.ID || len(page.Turns) != 1 || page.Turns[0].EndedAt == nil {
+			t.Fatalf("trace = %+v, want one finished turn", page)
+		}
+		statuses := make(map[string]transcriptpkg.TraceStatus)
+		for _, call := range page.Turns[0].Calls {
+			statuses[call.ID] = call.Status
+		}
+		wantStatuses := map[string]transcriptpkg.TraceStatus{
+			"trace-edit": transcriptpkg.TraceStatusDone, "trace-run": transcriptpkg.TraceStatusFailed,
+			"trace-read": transcriptpkg.TraceStatusDone,
+		}
+		if !reflect.DeepEqual(statuses, wantStatuses) {
+			t.Fatalf("call states = %v, want %v", statuses, wantStatuses)
+		}
+
+		var httpValue, udsValue, cliValue, nativeValue any
+		if err := h.HTTPJSON(ctx, http.MethodGet, path+"?limit=50", nil, &httpValue); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.UDSJSON(ctx, http.MethodGet, path+"?limit=50", nil, &udsValue); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.CLI.RunJSON(
+			ctx, &cliValue, "session", "trace", created.ID, "--limit", "50", "-o", "json",
+		); err != nil {
+			t.Fatal(err)
+		}
+		input, err := json.Marshal(map[string]any{
+			"workspace": created.WorkspaceID, "session_id": created.ID, "limit": 50,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var native compozycontract.ToolInvokeResponse
+		if err := h.CLI.RunJSON(
+			ctx, &native, "tool", "invoke", "compozy__session_trace", "--input", string(input), "-o", "json",
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(native.Result.Structured, &nativeValue); err != nil {
+			t.Fatalf("native decode: %v result=%+v", err, native)
+		}
+		for surface, value := range map[string]any{"UDS": udsValue, "CLI": cliValue, "native": nativeValue} {
+			if !reflect.DeepEqual(value, httpValue) {
+				t.Fatalf("%s trace = %#v, want the HTTP body %#v", surface, value, httpValue)
+			}
+		}
+		assertTransportTraceBoundaries(t, ctx, h, created)
+	})
+}
+
+func writeTransportTraceFixture(t *testing.T) string {
+	t.Helper()
+	tool := func(id, title, kind, status string, input map[string]any) map[string]any {
+		return map[string]any{
+			"kind": "tool_call", "tool_call_id": id, "title": title, "tool_kind": kind, "status": status,
+			"raw_input": input, "content_text": "output of " + id,
+		}
+	}
+	raw, err := json.Marshal(map[string]any{"version": 2, "agents": []map[string]any{{
+		"name": "trace-runner", "provider": "claude", "permissions": "approve-all", "prompt": "Run the tools.",
+		"turns": []map[string]any{{
+			"name":  "trace",
+			"match": map[string]any{"turn_source": "user", "user_text": "run the tools"},
+			"steps": []map[string]any{
+				tool("trace-edit", "Edit", "edit", "completed", map[string]any{"file_path": "src/a.go"}),
+				tool("trace-run", "Bash", "execute", "failed", map[string]any{"command": "go test ./..."}),
+				tool("trace-read", "Read", "read", "completed", map[string]any{"file_path": "src/b.go"}),
+				{"kind": "assistant", "text": "The tools ran."},
+			},
+		}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "trace.json")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func assertTransportTraceBoundaries(
+	t *testing.T,
+	ctx context.Context,
+	h *e2etest.RuntimeHarness,
+	created compozycontract.SessionPayload,
+) {
+	t.Helper()
+	var other compozycontract.WorkspaceResponse
+	if err := h.UDSJSON(
+		ctx, http.MethodPost, "/api/workspaces",
+		compozycontract.CreateWorkspaceRequest{RootDir: t.TempDir(), Name: "trace-other"}, &other,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.UDSJSON(
+		ctx, http.MethodPost, "/api/profiles", compozycontract.CreateProfileRequest{Name: "trace-other"}, nil,
+	); err != nil {
+		t.Fatal(err)
+	}
+	path := transportHarnessSessionPath(t, h, created.ID, "/trace")
+	assertRefused := func(target string, status int, want compozycontract.ErrorPayload) {
+		t.Helper()
+		for _, transport := range []struct {
+			client *http.Client
+			url    string
+		}{{h.HTTPClient, h.HTTPURL(target)}, {h.UDSClient, h.UDSURL(target)}} {
+			resp := mustUnixRequest(t, transport.client, http.MethodGet, transport.url, nil, nil)
+			body := readAndCloseHTTPBody(t, resp)
+			var payload compozycontract.ErrorPayload
+			if err := json.Unmarshal(body, &payload); err != nil {
+				t.Fatalf("decode %s: %v body=%s", target, err, body)
+			}
+			if resp.StatusCode != status || payload.Code != want.Code || payload.Field != want.Field ||
+				payload.Error == "" {
+				t.Fatalf("GET %s = %d %s, want %d %+v", target, resp.StatusCode, body, status, want)
+			}
+		}
+	}
+	missing := compozycontract.ErrorPayload{Code: "session_not_found"}
+	assertRefused(path+"?limit=1001", http.StatusBadRequest,
+		compozycontract.ErrorPayload{Code: "invalid_input", Field: "limit"})
+	assertRefused("/api/workspaces/"+other.Workspace.ID+"/sessions/"+created.ID+"/trace", http.StatusNotFound, missing)
+	assertRefused(path+"?profile=trace-other", http.StatusNotFound, missing)
+
+	invoke := func(workspaceID string) {
+		t.Helper()
+		input, err := json.Marshal(map[string]any{"workspace": workspaceID, "session_id": created.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stdout, stderr, err := h.CLI.Run(
+			ctx, "tool", "invoke", "compozy__session_trace", "--input", string(input), "-o", "json",
+		)
+		if err == nil || strings.Contains(stdout, "trace-edit") {
+			t.Fatalf("native trace for workspace %s = %v %s %s, want a refusal", workspaceID, err, stdout, stderr)
+		}
+	}
+	invoke(other.Workspace.ID)
+
+	if err := h.StopSession(ctx, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	deletePath := transportHarnessSessionPath(t, h, created.ID, "")
+	if err := h.UDSJSON(ctx, http.MethodDelete, deletePath, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	assertRefused(path, http.StatusNotFound, missing)
+	invoke(created.WorkspaceID)
+	stdout, _, err := h.CLI.Run(ctx, "session", "trace", created.ID, "-o", "json")
+	if err == nil || strings.Contains(stdout, "trace-edit") {
+		t.Fatalf("CLI trace of a deleted session = %v %s, want a refusal", err, stdout)
+	}
+}
+
 func TestUDSTransportAppTokenLifecycleMatchesHTTP(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()

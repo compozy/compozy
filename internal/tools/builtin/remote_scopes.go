@@ -92,7 +92,7 @@ func remoteSessionTool(id toolspkg.ToolID) bool {
 		toolspkg.ToolIDSessionComputerMoveStatus, toolspkg.ToolIDSessionComputerMoveReleaseCheckout,
 		toolspkg.ToolIDSessionPanelList, toolspkg.ToolIDSessionPanelRead,
 		toolspkg.ToolIDSessionDescribe, toolspkg.ToolIDSessionSearch, toolspkg.ToolIDSessionSearchAll,
-		toolspkg.ToolIDSessionOutline,
+		toolspkg.ToolIDSessionOutline, toolspkg.ToolIDSessionTrace,
 		toolspkg.ToolIDSessionStop, toolspkg.ToolIDSessionApprove, toolspkg.ToolIDSessionCompact,
 		toolspkg.ToolIDSessionPromptCancel, toolspkg.ToolIDSessionPendingInteractions,
 		toolspkg.ToolIDSessionInputsList, toolspkg.ToolIDSessionInputsClear, toolspkg.ToolIDSessionInputReplace,

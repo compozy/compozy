@@ -261,6 +261,29 @@ describe("SessionsBoard", () => {
     );
   });
 
+  // UT-060: the card shows and speaks the line that the list row shows.
+  it.each([
+    [{ outcome: "delivered", left: 2 }, "Delivered · 2 left for you"],
+    [{}, "3 members · 1 needs you · 2 working"],
+  ])("Should show and speak the group line of a lead with %o", (facts, text) => {
+    const lead = card("lead", {
+      annotation: {
+        namespace: "swarm",
+        key: "sw_1",
+        kind: "lead",
+        name: "lead",
+        fold: false,
+        ...facts,
+      },
+      annotated: { total: 3, needs_you: 1, waiting: 0, working: 2 },
+    });
+    renderBoard(board({ working: { sessions: [lead], count: 1 } }));
+    expect(screen.getByTestId("session-board-card-group-summary-lead")).toHaveTextContent(text);
+    expect(screen.getByRole("button", { name: /^Session lead,/ })).toHaveAccessibleName(
+      expect.stringContaining(text)
+    );
+  });
+
   it("Should name each column region with its facet count", () => {
     renderBoard(board({ working: { count: 9 }, done: { count: 1 } }));
     expect(screen.getByRole("region", { name: "Working, 9 sessions" })).toBeInTheDocument();

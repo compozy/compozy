@@ -9,7 +9,9 @@
             "turns": [
                 {
                     "name": "start-swarm",
-                    "match": { "raw_user_text_contains": "Ship the API v2 endpoints" },
+                    "match": {
+                        "raw_user_text_contains": "Ship the API v2 endpoints"
+                    },
                     "steps": [
                         {
                             "kind": "native_tool_call",
@@ -17,7 +19,7 @@
                             "tool_call_id": "lead-start",
                             "raw_input": {
                                 "objective": "Ship the API v2 endpoints",
-                                "request_id": "e2e-002-start"
+                                "request_id": "e2e-004-start"
                             }
                         },
                         {
@@ -26,7 +28,12 @@
                             "tool_call_id": "lead-plan",
                             "raw_input": {
                                 "title": "API v2",
-                                "groups": [{ "name": "backend", "title": "Backend" }]
+                                "groups": [
+                                    {
+                                        "name": "backend",
+                                        "title": "Backend"
+                                    }
+                                ]
                             }
                         },
                         {
@@ -40,15 +47,114 @@
                                 "brief": "Build the v2 endpoints for the billing API.",
                                 "workspace": "shared",
                                 "agent": "swarm-e2e-member",
-                                "request_id": "e2e-002-add-api"
+                                "request_id": "e2e-004-add-api"
                             }
                         },
-                        { "kind": "assistant", "chunks": ["Swarm started with api."] }
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Swarm started with api."]
+                        }
+                    ]
+                },
+                {
+                    "name": "deliver-swarm",
+                    "match": {
+                        "raw_user_text_contains": "Deliver the billing export"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__start",
+                            "tool_call_id": "lead-start-export",
+                            "raw_input": {
+                                "objective": "Deliver the billing export",
+                                "request_id": "e2e-001-start"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__finish",
+                            "tool_call_id": "lead-finish-export",
+                            "raw_input": {
+                                "summary": "The billing export is ready for review.",
+                                "outcome": "delivered",
+                                "result": "The billing export writes one file for each month.",
+                                "links": [
+                                    {
+                                        "label": "Open the pull request",
+                                        "url": "https://example.com/compozy/pull/41"
+                                    }
+                                ],
+                                "proof": "12 of 12 checks passed",
+                                "left": [
+                                    {
+                                        "title": "Merge the pull request",
+                                        "detail": "The branch is up to date with main."
+                                    },
+                                    {
+                                        "title": "Tell the finance team"
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["The billing export is delivered."]
+                        }
+                    ]
+                },
+                {
+                    "name": "deliver-swarm",
+                    "match": {
+                        "raw_user_text_contains": "Deliver the billing export"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__start",
+                            "tool_call_id": "lead-start-export",
+                            "raw_input": {
+                                "objective": "Deliver the billing export",
+                                "request_id": "e2e-001-start"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__finish",
+                            "tool_call_id": "lead-finish-export",
+                            "raw_input": {
+                                "summary": "The billing export is ready for review.",
+                                "outcome": "delivered",
+                                "result": "The billing export writes one file for each month.",
+                                "links": [
+                                    {
+                                        "label": "Open the pull request",
+                                        "url": "https://example.com/compozy/pull/41"
+                                    }
+                                ],
+                                "proof": "12 of 12 checks passed",
+                                "left": [
+                                    {
+                                        "title": "Merge the pull request",
+                                        "detail": "The branch is up to date with main."
+                                    },
+                                    {
+                                        "title": "Tell the finance team"
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["The billing export is delivered."]
+                        }
                     ]
                 },
                 {
                     "name": "check-in",
-                    "match": { "raw_user_text_contains": "Post the lead check-in" },
+                    "match": {
+                        "raw_user_text_contains": "Post the lead check-in"
+                    },
                     "steps": [
                         {
                             "kind": "native_tool_call",
@@ -56,16 +162,243 @@
                             "tool_call_id": "lead-check-in",
                             "raw_input": {
                                 "text": "Lead check-in after api retired",
-                                "request_id": "e2e-002-check-in"
+                                "kind": "decision",
+                                "request_id": "e2e-004-check-in"
                             }
                         },
-                        { "kind": "assistant", "chunks": ["Check-in posted."] }
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Check-in posted."]
+                        }
+                    ]
+                },
+                {
+                    "name": "ask-api",
+                    "match": {
+                        "raw_user_text_contains": "Ask api to use v2"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__post",
+                            "tool_call_id": "lead-ask-api",
+                            "raw_input": {
+                                "text": "@api use v2",
+                                "request_id": "e2e-004-ask-api"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Message sent."]
+                        }
+                    ]
+                },
+                {
+                    "name": "add-limited",
+                    "match": {
+                        "raw_user_text_contains": "Add the docs member"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "lead-add-docs",
+                            "raw_input": {
+                                "name": "docs",
+                                "assignment": "API v2 docs page",
+                                "brief": "Write the docs page for the v2 endpoints.",
+                                "workspace": "shared",
+                                "agent": "swarm-e2e-member",
+                                "request_id": "e2e-004-add-docs",
+                                "group": "backend"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["docs joined."]
+                        }
+                    ]
+                },
+                {
+                    "name": "start-old",
+                    "match": {
+                        "raw_user_text_contains": "Document the refund webhook"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__start",
+                            "tool_call_id": "lead-start-old",
+                            "raw_input": {
+                                "objective": "Document the refund webhook",
+                                "request_id": "e2e-002-start"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "lead-add-fields",
+                            "raw_input": {
+                                "name": "fields",
+                                "assignment": "Changed fields",
+                                "brief": "List the changed fields of the refund webhook.",
+                                "workspace": "shared",
+                                "agent": "swarm-e2e-member",
+                                "request_id": "e2e-002-add-fields"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "lead-add-notes",
+                            "raw_input": {
+                                "name": "notes",
+                                "assignment": "Change notes",
+                                "brief": "Write the change notes of the refund webhook.",
+                                "workspace": "shared",
+                                "agent": "swarm-e2e-member",
+                                "request_id": "e2e-002-add-notes"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Swarm started with fields and notes."]
+                        }
+                    ]
+                },
+                {
+                    "name": "finish-old",
+                    "match": {
+                        "raw_user_text_contains": "Close the documentation swarm"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__finish",
+                            "tool_call_id": "lead-finish-old",
+                            "raw_input": {
+                                "summary": "The refund webhook guide lists each changed field."
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["The swarm is closed."]
+                        }
+                    ]
+                },
+                {
+                    "name": "start-watch",
+                    "match": {
+                        "raw_user_text_contains": "Watch the release"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__start",
+                            "tool_call_id": "lead-start-watch",
+                            "raw_input": {
+                                "objective": "Watch the release",
+                                "request_id": "e2e-010-start"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "lead-add-watcher",
+                            "raw_input": {
+                                "name": "watcher",
+                                "assignment": "Release checks",
+                                "brief": "Read the release checks until they end.",
+                                "workspace": "shared",
+                                "agent": "swarm-e2e-member",
+                                "request_id": "e2e-010-add-watcher"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Swarm started with watcher."]
+                        }
+                    ]
+                },
+                {
+                    "name": "trace-swarm",
+                    "match": {
+                        "raw_user_text_contains": "Trace the invoice export"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__start",
+                            "tool_call_id": "lead-start-trace",
+                            "raw_input": {
+                                "objective": "Trace the invoice export",
+                                "request_id": "e2e-005-start"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "lead-add-invoice",
+                            "raw_input": {
+                                "name": "invoice",
+                                "assignment": "Invoice export",
+                                "brief": "Repair the invoice export and run its tests.",
+                                "workspace": "shared",
+                                "agent": "swarm-e2e-member",
+                                "request_id": "e2e-005-add-invoice"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Swarm started with invoice."]
+                        }
+                    ]
+                },
+                {
+                    "name": "report-swarm",
+                    "match": {
+                        "raw_user_text_contains": "Check the refunds of March"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__start",
+                            "tool_call_id": "lead-start-refunds",
+                            "raw_input": {
+                                "objective": "Check the refunds of March",
+                                "request_id": "e2e-006-start"
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__add",
+                            "tool_call_id": "lead-add-s1",
+                            "raw_input": {
+                                "name": "s1",
+                                "assignment": "Refund report",
+                                "brief": "Compare each refund of March with its bank receipt.",
+                                "workspace": "shared",
+                                "agent": "swarm-e2e-member",
+                                "request_id": "e2e-006-add-s1"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Swarm started with s1."]
+                        }
                     ]
                 },
                 {
                     "name": "swarm-notice",
-                    "match": { "raw_user_text_contains": "[swarm " },
-                    "steps": [{ "kind": "assistant", "chunks": ["Noted."] }]
+                    "match": {
+                        "raw_user_text_contains": "[swarm "
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Noted."]
+                        }
+                    ]
                 }
             ]
         },
@@ -90,12 +423,150 @@
                                 "choices": ["v1", "v2"]
                             }
                         },
-                        { "kind": "assistant", "chunks": ["Targeting the chosen version."] }
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__post",
+                            "tool_call_id": "api-continue",
+                            "raw_input": {
+                                "text": "api continues with the chosen version",
+                                "kind": "decision",
+                                "request_id": "e2e-004-api-continue"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Targeting the chosen version."]
+                        }
+                    ]
+                },
+                {
+                    "name": "limited",
+                    "match": {
+                        "raw_user_text_contains": "Write the docs page for the v2 endpoints."
+                    },
+                    "steps": [
+                        {
+                            "kind": "driver_control",
+                            "driver_control": {
+                                "action": "fail_prompt",
+                                "error_message": "429 rate limit exceeded"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "fields",
+                    "match": {
+                        "raw_user_text_contains": "List the changed fields of the refund webhook."
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__done",
+                            "tool_call_id": "fields-done",
+                            "raw_input": {
+                                "summary": "The changed fields are listed.",
+                                "request_id": "e2e-002-done-fields"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Done."]
+                        }
+                    ]
+                },
+                {
+                    "name": "notes",
+                    "match": {
+                        "raw_user_text_contains": "Write the change notes of the refund webhook."
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__done",
+                            "tool_call_id": "notes-done",
+                            "raw_input": {
+                                "summary": "The change notes are written.",
+                                "request_id": "e2e-002-done-notes"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Done."]
+                        }
+                    ]
+                },
+                {
+                    "name": "watch",
+                    "match": {
+                        "raw_user_text_contains": "Read the release checks until they end."
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Reading the release checks."]
+                        },
+                        {
+                            "kind": "driver_control",
+                            "driver_control": {
+                                "action": "block_until_cancel"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "refunds",
+                    "match": {
+                        "raw_user_text_contains": "Compare each refund of March with its bank receipt."
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__done",
+                            "tool_call_id": "s1-done",
+                            "raw_input": {
+                                "summary": "The refund report has 121 refunds, and one of them needs a decision.\n\n## Refunds that match\n\n| Refund | Amount (BRL) | Result |\n| --- | --- | --- |\n| R-001 | 43.00 | The bank receipt and the refund have the same amount. |\n| R-002 | 46.00 | The bank receipt and the refund have the same amount. |\n| R-003 | 49.00 | The bank receipt and the refund have the same amount. |\n| R-004 | 52.00 | The bank receipt and the refund have the same amount. |\n| R-005 | 55.00 | The bank receipt and the refund have the same amount. |\n| R-006 | 58.00 | The bank receipt and the refund have the same amount. |\n| R-007 | 61.00 | The bank receipt and the refund have the same amount. |\n| R-008 | 64.00 | The bank receipt and the refund have the same amount. |\n| R-009 | 67.00 | The bank receipt and the refund have the same amount. |\n| R-010 | 70.00 | The bank receipt and the refund have the same amount. |\n| R-011 | 73.00 | The bank receipt and the refund have the same amount. |\n| R-012 | 76.00 | The bank receipt and the refund have the same amount. |\n| R-013 | 79.00 | The bank receipt and the refund have the same amount. |\n| R-014 | 82.00 | The bank receipt and the refund have the same amount. |\n| R-015 | 85.00 | The bank receipt and the refund have the same amount. |\n| R-016 | 88.00 | The bank receipt and the refund have the same amount. |\n| R-017 | 91.00 | The bank receipt and the refund have the same amount. |\n| R-018 | 94.00 | The bank receipt and the refund have the same amount. |\n| R-019 | 97.00 | The bank receipt and the refund have the same amount. |\n| R-020 | 100.00 | The bank receipt and the refund have the same amount. |\n| R-021 | 103.00 | The bank receipt and the refund have the same amount. |\n| R-022 | 106.00 | The bank receipt and the refund have the same amount. |\n| R-023 | 109.00 | The bank receipt and the refund have the same amount. |\n| R-024 | 112.00 | The bank receipt and the refund have the same amount. |\n| R-025 | 115.00 | The bank receipt and the refund have the same amount. |\n| R-026 | 118.00 | The bank receipt and the refund have the same amount. |\n| R-027 | 121.00 | The bank receipt and the refund have the same amount. |\n| R-028 | 124.00 | The bank receipt and the refund have the same amount. |\n| R-029 | 127.00 | The bank receipt and the refund have the same amount. |\n| R-030 | 130.00 | The bank receipt and the refund have the same amount. |\n| R-031 | 133.00 | The bank receipt and the refund have the same amount. |\n| R-032 | 136.00 | The bank receipt and the refund have the same amount. |\n| R-033 | 139.00 | The bank receipt and the refund have the same amount. |\n| R-034 | 142.00 | The bank receipt and the refund have the same amount. |\n| R-035 | 145.00 | The bank receipt and the refund have the same amount. |\n| R-036 | 148.00 | The bank receipt and the refund have the same amount. |\n| R-037 | 151.00 | The bank receipt and the refund have the same amount. |\n| R-038 | 154.00 | The bank receipt and the refund have the same amount. |\n| R-039 | 157.00 | The bank receipt and the refund have the same amount. |\n| R-040 | 160.00 | The bank receipt and the refund have the same amount. |\n| R-041 | 163.00 | The bank receipt and the refund have the same amount. |\n| R-042 | 166.00 | The bank receipt and the refund have the same amount. |\n| R-043 | 169.00 | The bank receipt and the refund have the same amount. |\n| R-044 | 172.00 | The bank receipt and the refund have the same amount. |\n| R-045 | 175.00 | The bank receipt and the refund have the same amount. |\n| R-046 | 178.00 | The bank receipt and the refund have the same amount. |\n| R-047 | 181.00 | The bank receipt and the refund have the same amount. |\n| R-048 | 184.00 | The bank receipt and the refund have the same amount. |\n| R-049 | 187.00 | The bank receipt and the refund have the same amount. |\n| R-050 | 190.00 | The bank receipt and the refund have the same amount. |\n| R-051 | 193.00 | The bank receipt and the refund have the same amount. |\n| R-052 | 196.00 | The bank receipt and the refund have the same amount. |\n| R-053 | 199.00 | The bank receipt and the refund have the same amount. |\n| R-054 | 202.00 | The bank receipt and the refund have the same amount. |\n| R-055 | 205.00 | The bank receipt and the refund have the same amount. |\n| R-056 | 208.00 | The bank receipt and the refund have the same amount. |\n| R-057 | 211.00 | The bank receipt and the refund have the same amount. |\n| R-058 | 214.00 | The bank receipt and the refund have the same amount. |\n| R-059 | 217.00 | The bank receipt and the refund have the same amount. |\n| R-060 | 220.00 | The bank receipt and the refund have the same amount. |\n| R-061 | 223.00 | The bank receipt and the refund have the same amount. |\n| R-062 | 226.00 | The bank receipt and the refund have the same amount. |\n| R-063 | 229.00 | The bank receipt and the refund have the same amount. |\n| R-064 | 232.00 | The bank receipt and the refund have the same amount. |\n| R-065 | 235.00 | The bank receipt and the refund have the same amount. |\n| R-066 | 238.00 | The bank receipt and the refund have the same amount. |\n| R-067 | 241.00 | The bank receipt and the refund have the same amount. |\n| R-068 | 244.00 | The bank receipt and the refund have the same amount. |\n| R-069 | 247.00 | The bank receipt and the refund have the same amount. |\n| R-070 | 250.00 | The bank receipt and the refund have the same amount. |\n| R-071 | 253.00 | The bank receipt and the refund have the same amount. |\n| R-072 | 256.00 | The bank receipt and the refund have the same amount. |\n| R-073 | 259.00 | The bank receipt and the refund have the same amount. |\n| R-074 | 262.00 | The bank receipt and the refund have the same amount. |\n| R-075 | 265.00 | The bank receipt and the refund have the same amount. |\n| R-076 | 268.00 | The bank receipt and the refund have the same amount. |\n| R-077 | 271.00 | The bank receipt and the refund have the same amount. |\n| R-078 | 274.00 | The bank receipt and the refund have the same amount. |\n| R-079 | 277.00 | The bank receipt and the refund have the same amount. |\n| R-080 | 280.00 | The bank receipt and the refund have the same amount. |\n| R-081 | 283.00 | The bank receipt and the refund have the same amount. |\n| R-082 | 286.00 | The bank receipt and the refund have the same amount. |\n| R-083 | 289.00 | The bank receipt and the refund have the same amount. |\n| R-084 | 292.00 | The bank receipt and the refund have the same amount. |\n| R-085 | 295.00 | The bank receipt and the refund have the same amount. |\n| R-086 | 298.00 | The bank receipt and the refund have the same amount. |\n| R-087 | 301.00 | The bank receipt and the refund have the same amount. |\n| R-088 | 304.00 | The bank receipt and the refund have the same amount. |\n| R-089 | 307.00 | The bank receipt and the refund have the same amount. |\n| R-090 | 310.00 | The bank receipt and the refund have the same amount. |\n| R-091 | 313.00 | The bank receipt and the refund have the same amount. |\n| R-092 | 316.00 | The bank receipt and the refund have the same amount. |\n| R-093 | 319.00 | The bank receipt and the refund have the same amount. |\n| R-094 | 322.00 | The bank receipt and the refund have the same amount. |\n| R-095 | 325.00 | The bank receipt and the refund have the same amount. |\n| R-096 | 328.00 | The bank receipt and the refund have the same amount. |\n| R-097 | 331.00 | The bank receipt and the refund have the same amount. |\n| R-098 | 334.00 | The bank receipt and the refund have the same amount. |\n| R-099 | 337.00 | The bank receipt and the refund have the same amount. |\n| R-100 | 340.00 | The bank receipt and the refund have the same amount. |\n| R-101 | 343.00 | The bank receipt and the refund have the same amount. |\n| R-102 | 346.00 | The bank receipt and the refund have the same amount. |\n| R-103 | 349.00 | The bank receipt and the refund have the same amount. |\n| R-104 | 352.00 | The bank receipt and the refund have the same amount. |\n| R-105 | 355.00 | The bank receipt and the refund have the same amount. |\n| R-106 | 358.00 | The bank receipt and the refund have the same amount. |\n| R-107 | 361.00 | The bank receipt and the refund have the same amount. |\n| R-108 | 364.00 | The bank receipt and the refund have the same amount. |\n| R-109 | 367.00 | The bank receipt and the refund have the same amount. |\n| R-110 | 370.00 | The bank receipt and the refund have the same amount. |\n| R-111 | 373.00 | The bank receipt and the refund have the same amount. |\n| R-112 | 376.00 | The bank receipt and the refund have the same amount. |\n| R-113 | 379.00 | The bank receipt and the refund have the same amount. |\n| R-114 | 382.00 | The bank receipt and the refund have the same amount. |\n| R-115 | 385.00 | The bank receipt and the refund have the same amount. |\n| R-116 | 388.00 | The bank receipt and the refund have the same amount. |\n| R-117 | 391.00 | The bank receipt and the refund have the same amount. |\n| R-118 | 394.00 | The bank receipt and the refund have the same amount. |\n| R-119 | 397.00 | The bank receipt and the refund have the same amount. |\n| R-120 | 400.00 | The bank receipt and the refund have the same amount. |\n\n## Open refund\n\nRefund R-121 stays quarantined until the bank answers.",
+                                "request_id": "e2e-006-done-s1"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Done."]
+                        }
+                    ]
+                },
+                {
+                    "name": "operator-wake",
+                    "match": {
+                        "raw_user_text_contains": "(from: operator)"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__clarify",
+                            "tool_call_id": "s1-ask-bank",
+                            "raw_input": {
+                                "question": "Which bank does s1 ask first?",
+                                "choices": ["Serra", "Costa"]
+                            }
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__read",
+                            "tool_call_id": "s1-read-wake",
+                            "raw_input": {}
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["I read the message of the operator."]
+                        }
                     ]
                 },
                 {
                     "name": "wake",
-                    "match": { "raw_user_text_contains": "Read them with ext__swarm__read." },
+                    "match": {
+                        "raw_user_text_contains": "Read them with ext__swarm__read."
+                    },
                     "steps": [
                         {
                             "kind": "native_tool_call",
@@ -103,17 +574,84 @@
                             "tool_call_id": "api-read-wake",
                             "raw_input": {}
                         },
-                        { "kind": "assistant", "chunks": ["Working on the operator message."] },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Working on the operator message."]
+                        },
                         {
                             "kind": "driver_control",
-                            "driver_control": { "action": "block_until_cancel" }
+                            "driver_control": {
+                                "action": "block_until_cancel"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "invoice",
+                    "match": {
+                        "raw_user_text_contains": "Repair the invoice export and run its tests."
+                    },
+                    "usage": {
+                        "input_tokens": 1200,
+                        "output_tokens": 300
+                    },
+                    "steps": [
+                        {
+                            "kind": "tool_call",
+                            "tool_call_id": "invoice-read",
+                            "title": "Read export.go",
+                            "tool_kind": "read",
+                            "path": "billing/export.go",
+                            "raw_input": {
+                                "file_path": "billing/export.go"
+                            },
+                            "status": "completed",
+                            "content_text": "package billing"
+                        },
+                        {
+                            "kind": "driver_control",
+                            "driver_control": {
+                                "action": "delay",
+                                "delay_ms": 1000
+                            }
+                        },
+                        {
+                            "kind": "tool_call",
+                            "tool_call_id": "invoice-test",
+                            "title": "go test ./billing",
+                            "tool_kind": "execute",
+                            "raw_input": {
+                                "command": "go test ./billing"
+                            },
+                            "status": "failed",
+                            "content_text": "FAIL billing"
+                        },
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "ext__swarm__done",
+                            "tool_call_id": "invoice-done",
+                            "raw_input": {
+                                "summary": "The invoice export writes one file for each month.",
+                                "request_id": "e2e-005-done-invoice"
+                            }
+                        },
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Done."]
                         }
                     ]
                 },
                 {
                     "name": "swarm-notice",
-                    "match": { "raw_user_text_contains": "[swarm " },
-                    "steps": [{ "kind": "assistant", "chunks": ["Noted."] }]
+                    "match": {
+                        "raw_user_text_contains": "[swarm "
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "chunks": ["Noted."]
+                        }
+                    ]
                 }
             ]
         }

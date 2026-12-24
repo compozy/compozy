@@ -296,3 +296,32 @@ Search matches retain their stable entry `sequence` and include `part_index` and
 `field` hints for the first matching field in that projected message. These let
 clients open folded tool content directly; the snippet is a preview, not a source
 location. Literal queries can match prose, tool titles, names, inputs and outputs.
+
+## Find when the tools ran
+
+The session trace lists each turn and its tool calls with their start, end and state. It never
+returns the input or the output of a tool.
+
+```sh
+compozy session trace <session-id> --limit 50
+compozy session trace <session-id> --since 2026-01-15T09:00:00Z -o json
+```
+
+The HTTP and UDS route is `GET /api/workspaces/{workspace_id}/sessions/{session_id}/trace`. Agents
+use `compozy__session_trace` with `session_id` and optional `workspace`, `limit`, `before`, `after`,
+`since` and `until`.
+
+A page has the newest calls. `limit` counts calls, and turns without a call. The default is 200 and
+the maximum is 1000. Send `next_before` as `before` to get older calls. Send `next_after` as `after`
+to get only the calls that changed, and repeat while `has_more` is true. To merge the answers, use
+the turn ID and the call ID, and keep the item with the higher `changed_sequence`. An answer with
+`reset: true` replaces all earlier pages, because the history was cleared, rewound or archived.
+
+| `status`     | Meaning                                                           |
+| ------------ | ----------------------------------------------------------------- |
+| `running`    | The turn still runs and the call has no result                    |
+| `done`       | The call returned a result                                        |
+| `failed`     | The call returned an error                                        |
+| `stopped`    | The turn was interrupted, was cancelled or failed before a result |
+| `background` | The provider continues the work after the turn                    |
+| `unknown`    | The turn ended normally and no result exists                      |

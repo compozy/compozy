@@ -3,7 +3,7 @@
 In an operator-created session, send `/swarm <objective>` or `/swarm:swarm <objective>`. The session becomes the lead. The bundled Swarm skill tells the lead how to divide the objective and brief its members.
 
 - `ext__swarm__start` accepts the objective and a request ID. A session that already leads an open swarm gets that swarm back.
-- `ext__swarm__plan` updates the title, objective line, and assignment groups.
+- `ext__swarm__plan` updates the title, objective line, and assignment groups. A group can have a `kind` (`research`, `build`, `review`, `check`, `docs`, `design`, `mobile` or `other`). The kind selects its icon.
 - `ext__swarm__add` creates an annotated child session, records the brief, and admits its first prompt. Choose `workspace: "own"` to work from the caller's current commit in a separate working copy, or `"shared"` to use the caller's checkout. Omit `runtime` to inherit the caller's runtime. Retry an interrupted call from the same session with its original request ID. The result includes `next` guidance (distinct for fresh adds vs live replays, and reminding helper parents that helper reports also wake the lead and need `@<parent>`).
   A member starts to read the feed after its brief. Its first prompt states the path, branch, and base commit of an `own` working copy.
   An assignment label over 120 characters is shortened with a warning. If `add` returns `add_timeout`, `daemon_starting`, or `daemon_draining`,
@@ -14,20 +14,57 @@ In an operator-created session, send `/swarm <objective>` or `/swarm:swarm <obje
 - Check `wakes.failed` for admitted wakes whose turns failed. Check the member's `rate_limit` for a provider delay before you retry.
 - `ext__swarm__panel_read` returns the experimental panel tree for a lead or member `session_id`.
   Supply `swarm_id` to select an earlier swarm of that session. A finished swarm's tree is read-only.
-  Activity shows stored turn spans and mention counts. Progress groups captures
-  by series and links each capture to its numbered message.
+  Activity shows stored turn spans and mention counts.
+  A cut text, a member row, and an older page have a `part` value. Pass it as `part` to read the rest, without `tab`, `after` or `limit`.
+  When the answer has a `next` value, pass it as `cursor` with the same `part`.
+  The value `tab: "progress"` is deprecated in v0.9.0. It keeps its full content and prints a warning. v0.10.0 removes it.
+  The images are in Overview and in each member.
 - `ext__swarm__settings` gets or sets operator defaults for future swarms and the workspace/profile retention period for finished swarms.
 - `ext__swarm__pause` holds wakes and lets current turns finish. `ext__swarm__resume` delivers held wakes. When the lead resumes, follow `next` to read any messages held for the lead. Call resume again if the result still reports `held_wakes`. `ext__swarm__stop` also ends running member turns.
 - `ext__swarm__stop_member` stops one member's running turn. `ext__swarm__set_runtime` saves the member's runtime selection.
 - `ext__swarm__retire` stops and archives a member and its helpers and terminates their remaining session-owned processes. It removes a clean `own` working copy only when its HEAD is merged into the landing checkout (a cherry-pick or squash keeps the working copy) and does not retry removal on repeat calls. Check the returned reason, path, and `next` guidance when it keeps a working copy, then use `compozy__worktree_remove` (with the worktree ID as `ref`) or `compozy worktree remove <ref>`.
-- `ext__swarm__finish` retires the remaining members and adds the final summary to the read-only feed. `ext__swarm__limits` changes limits for the current swarm.
+- `ext__swarm__finish` retires the remaining members and adds the final summary to the read-only feed. `ext__swarm__limits` changes limits for the current swarm. Read "Close a swarm with a result" for the result fields.
+- `ext__swarm__mark_handled` marks an item that a finished swarm left for the operator, or opens it again. Only the operator can call it. No agent session lists it, and a call from an agent session returns `tool_denied` with the reason `visibility_denied`.
 
-- `ext__swarm__post` records a numbered message and wakes addressed members. Use `blocked` with an explicit mention to record who the member is waiting on.
+- `ext__swarm__post` records a numbered message and wakes addressed members. `kind` is `note` (the default), `question`, `decision`, `handoff`, `blocked` or `error`.
+  The first four wake only the names in the text. `blocked` and `error` from a member also wake the lead.
+  Use `blocked` with an explicit mention to record who the member waits for. A `question` that mentions `@operator` stays in the panel until the operator answers.
+  `reply_to` is the number of an earlier message. It sets the thread and ends that question or wait.
+  `headline` is the one line that the panel shows for the message, at most 120 characters. Without it, the panel shows the first sentence.
 - `ext__swarm__read` reads the numbered feed. A page can stop before its requested count. If an oversized entry reports `truncated: true`, use its number as `after` to continue. Check `more` for additional messages. A participant can advance its cursor through the last returned message. An outside session in the same workspace and profile can supply `swarm_id` to read the feed without advancing anyone's cursor. This access also applies to status and to a participant that supplies the ID of another swarm.
   Pass `view: "focus"` to receive full text only for messages that mention, name, or are cited to the participant, or come from the operator.
   Other messages are cut to 500 bytes with `excerpt: true`. Read one in full with `seq`.
-- `ext__swarm__done` records a finished assignment, attempts to alert the lead, and returns `next` guidance to end the turn. Land the member's work before retiring its working copy. From the CLI, `done` with `--session <member-session-id>` records the report as that member. The feed message and the status `assignment` then contain `reported_by: "operator"`. A CLI `post` records the operator as the author.
+  Pass `highlights: true` for questions, decisions, handoffs, problems, results, and messages to or from the operator. It works with `author`, `after` and `limit`, but not with `kind` or `seq`. It does not move the cursor.
+- `ext__swarm__done` records a finished assignment, attempts to alert the lead, and returns `next` guidance to end the turn. Its `headline` is the result of the member in plain words. Land the member's work before retiring its working copy. From the CLI, `done` with `--session <member-session-id>` records the report as that member. The feed message and the status `assignment` then contain `reported_by: "operator"`. A CLI `post` records the operator as the author. With `--session <member-session-id>` and `"as_member":true`, the member is the author and the message keeps `reported_by: "operator"`.
 - `post` and `done` return `unread_mentions` when messages that address the caller are unread. The list has the 16 oldest numbers. Read them before you end the turn.
+
+## Close a swarm with a result
+
+`ext__swarm__finish` requires `summary`. The other fields are optional. The panel, the status and the lead row show them.
+
+| Field     | Content                                                                | Limit                                      |
+| --------- | ---------------------------------------------------------------------- | ------------------------------------------ |
+| `summary` | The full text                                                          | 32,768 bytes                               |
+| `outcome` | `delivered`, `partly` or `cancelled`. Without it, the word is Finished | —                                          |
+| `result`  | One sentence for a person who does not read code                       | 200 characters, one line                   |
+| `links`   | `[{label, url}]`, the most important first                             | 8 links, label 80, `http(s)` URL 2,048     |
+| `proof`   | What proves the result                                                 | 160 characters, one line                   |
+| `left`    | `[{title, detail?}]`, what only the operator can do                    | 12 items, title 160, detail 600 characters |
+
+A field over its limit returns `too_large`, and the swarm stays open. A finished swarm keeps its first result.
+The operator can send `derive_outcome: true` without `summary` and `outcome`. Swarm then writes a standard summary and
+derives the outcome from the final task states.
+
+`ext__swarm__status` returns `result` for a finished swarm that has at least one of these fields. Each item of
+`result.left` has `id`, `title` and `handled`. `assignments.closed` counts tasks that ended without a report. A member
+that stopped has a `cause` with a `code`: `rate_limited`, `sign_in`, `crashed`, `stopped_by_you`, `stopped_by_lead` or `unknown`.
+
+The row of the lead in the session list shows the outcome and the number of open items. When a retention period is set,
+the items and the text on the row expire with the swarm.
+
+To see what a member did, read its turns and tool calls with `compozy__session_trace` or `compozy session trace <member-session-id>`.
+
+## Read the delivery state
 
 For both `post` and `done`, `seq` identifies the saved feed entry. Check `not_woken`
 for notification issues. A `pending` or `uncertain` wake can still arrive. A

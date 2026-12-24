@@ -47,7 +47,7 @@ func (h *BaseHandlers) readSessionPanel(c *gin.Context) {
 }
 
 func sessionPanelQuery(c *gin.Context) (sessionpanel.PanelReadQuery, error) {
-	query := sessionpanel.PanelReadQuery{Tab: c.Query("tab")}
+	query := sessionpanel.PanelReadQuery{Tab: c.Query("tab"), Part: c.Query("part"), Cursor: c.Query("cursor")}
 	var err error
 	if value, ok := c.GetQuery("after"); ok {
 		query.After, err = strconv.ParseInt(value, 10, 64)

@@ -20,7 +20,8 @@ var enumValuesRegistry = map[reflect.Type][]string{
 	reflect.TypeFor[extensioncontract.PromptWait](): {
 		string(extensioncontract.PromptWaitTurn), string(extensioncontract.PromptWaitAdmission),
 	},
-	reflect.TypeFor[extensioncontract.PromptWhenBusy](): {string(extensioncontract.PromptWhenBusyQueue)},
+	reflect.TypeFor[extensioncontract.PromptWhenBusy]():    {string(extensioncontract.PromptWhenBusyQueue)},
+	reflect.TypeFor[extensionprotocol.PanelPresentation](): extensionprotocol.PanelPresentationValues(),
 	reflect.TypeFor[session.PromptAdmissionState](): {
 		string(session.PromptAdmissionUnknown), string(session.PromptAdmissionQueued),
 		string(session.PromptAdmissionRunning), string(session.PromptAdmissionCompleted),

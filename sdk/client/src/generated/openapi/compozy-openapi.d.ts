@@ -4926,6 +4926,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/sessions/{session_id}/trace": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the turns and tool calls of a session without their input and output for a Global session */
+    get: operations["getGlobalSessionTrace"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/sessions/{session_id}/transcript": {
     parameters: {
       query?: never;
@@ -9568,6 +9585,23 @@ export interface paths {
     put?: never;
     /** Search session-callable registry tools */
     post: operations["searchSessionTools"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/trace": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the turns and tool calls of a session without their input and output */
+    get: operations["getSessionTrace"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -18539,11 +18573,16 @@ export interface components {
     };
     Panel: {
       blocks?: components["schemas"]["PanelBlock"][];
+      detail?: components["schemas"]["PanelPart"];
       focus?: components["schemas"]["PanelFocus"] | null;
       header?: components["schemas"]["PanelBlock"];
+      part?: components["schemas"]["PanelPart"];
+      /** @enum {string} */
+      presentation?: "team";
       protocol_version?: number;
       requires?: string[];
       tabs?: components["schemas"]["PanelTab"][];
+      warnings?: string[];
     };
     PanelAction: {
       confirm?: components["schemas"]["PanelConfirmation"] | null;
@@ -18613,6 +18652,7 @@ export interface components {
       confirm?: components["schemas"]["PanelConfirmation"] | null;
       critical_only?: boolean;
       edges?: components["schemas"]["PanelEdge"][];
+      ended_at?: string;
       entries?: components["schemas"]["PanelLogEntry"][];
       fallback?: components["schemas"]["PanelBlock"];
       fields?: components["schemas"]["PanelField"][];
@@ -18635,6 +18675,7 @@ export interface components {
       /** Format: double */
       limit?: number | null;
       link?: components["schemas"]["PanelLink"] | null;
+      links?: components["schemas"]["PanelLink"][];
       live?: boolean;
       loops?: components["schemas"]["PanelLoop"][];
       marks?: components["schemas"]["PanelMark"][];
@@ -18644,16 +18685,21 @@ export interface components {
       metrics?: components["schemas"]["PanelMetric"][];
       milestones?: components["schemas"]["PanelMilestone"][];
       missing_sources?: string[];
+      next?: string;
       nodes?: components["schemas"]["PanelNode"][];
+      outcome?: string;
+      part?: string;
       placeholder?: string;
       /** Format: int64 */
       playhead?: number | null;
       primary?: components["schemas"]["PanelBlock"][];
       /** Format: double */
       progress?: number | null;
+      proof?: string;
       rail?: boolean;
       range?: components["schemas"]["PanelRange"] | null;
       replay?: boolean;
+      role?: string;
       roster?: boolean;
       search?: boolean;
       secondary?: components["schemas"]["PanelBlock"][];
@@ -18662,6 +18708,7 @@ export interface components {
       sessions?: string[];
       spans?: components["schemas"]["PanelSpan"][];
       stages?: components["schemas"]["PanelStage"][];
+      started_at?: string;
       state?: components["schemas"]["PanelState"] | null;
       status?: string;
       submit?: components["schemas"]["PanelSubmit"] | null;
@@ -18679,11 +18726,17 @@ export interface components {
       total?: number;
       /** Format: int64 */
       total_duration_ms?: number | null;
+      truncated?: boolean;
       type?: string;
       unit?: string;
       /** Format: int64 */
       unread_from?: number | null;
       window?: components["schemas"]["PanelWindow"] | null;
+    };
+    PanelCause: {
+      code: string;
+      detail?: string;
+      until?: string;
     };
     PanelCommit: {
       added?: number | null;
@@ -18724,6 +18777,9 @@ export interface components {
     PanelEdge: {
       critical?: boolean;
       from: string;
+      part?: string;
+      ref?: string;
+      since?: string;
       to: string;
       /** Format: double */
       weight: number;
@@ -18785,19 +18841,29 @@ export interface components {
     PanelItem: {
       actions?: components["schemas"]["PanelAction"][];
       author?: string;
+      count?: number;
       detail?: string;
       duration?: string;
       /** Format: int64 */
       duration_ms?: number | null;
       excerpt?: string;
+      /** Format: int64 */
+      first?: number;
+      headline?: string;
       id?: string;
       key?: string;
       kind?: string;
       label?: string;
+      /** Format: int64 */
+      last?: number;
       media?: components["schemas"]["PanelMedia"][];
       /** Format: int64 */
       number?: number | null;
+      part?: string;
+      receipts?: components["schemas"]["PanelReceipt"][];
       repair_note?: string;
+      /** Format: int64 */
+      reply_to?: number;
       since?: string;
       spans?: components["schemas"]["PanelSpan"][];
       /** Format: int64 */
@@ -18805,6 +18871,9 @@ export interface components {
       status?: string;
       text?: string;
       time?: string;
+      to?: string[];
+      truncated?: boolean;
+      via?: string;
     };
     PanelLaneArc: {
       /** Format: int64 */
@@ -18851,10 +18920,16 @@ export interface components {
     PanelMark: {
       /** Format: int64 */
       at: number;
+      headline?: string;
       id?: string;
+      kind?: string;
       label?: string;
       lane: string;
+      part?: string;
       ref: string;
+      /** Format: int64 */
+      reply_to?: number;
+      to?: string[];
       tone?: string;
     };
     PanelMedia: {
@@ -18872,6 +18947,7 @@ export interface components {
     };
     PanelMetric: {
       hint?: string;
+      id?: string;
       label: string;
       value: unknown;
     };
@@ -18915,6 +18991,22 @@ export interface components {
       stream_token: string;
       view_session: string;
     };
+    PanelPart: {
+      blocks?: components["schemas"]["PanelBlock"][];
+      cursor?: string;
+      error?: components["schemas"]["PanelPartError"] | null;
+      kind?: string;
+      media?: components["schemas"]["PanelMedia"][];
+      next?: string;
+      ref: string;
+      text?: string;
+      /** Format: int64 */
+      total?: number;
+    };
+    PanelPartError: {
+      code: string;
+      message: string;
+    };
     PanelRange: {
       /** Format: int64 */
       from: number;
@@ -18928,21 +19020,41 @@ export interface components {
       text: string;
       tree: components["schemas"]["Panel"];
     };
+    PanelReceipt: {
+      cause?: components["schemas"]["PanelCause"] | null;
+      name: string;
+      state: string;
+    };
     PanelRow: {
       actions?: components["schemas"]["PanelAction"][];
+      cause?: components["schemas"]["PanelCause"] | null;
       children?: components["schemas"]["PanelRow"][];
+      code?: string;
       detail?: components["schemas"]["PanelBlock"][];
+      group?: string;
+      handled?: boolean;
+      headline?: string;
       id: string;
+      model?: string;
+      parent?: string;
+      part?: string;
       secondary_state?: string;
       session?: components["schemas"]["PanelRowSession"] | null;
       session_id?: string;
+      since?: string;
+      status?: string;
       subtitle?: string;
       tags?: string[];
       title: string;
+      /** Format: int64 */
+      tokens?: number | null;
+      waiting_for?: string[];
     };
     PanelRowGroup: {
       collapsed?: boolean;
       count: number;
+      id?: string;
+      kind?: string;
       rows: components["schemas"]["PanelRow"][];
       title: string;
     };
@@ -18973,6 +19085,7 @@ export interface components {
       id?: string;
       label?: string;
       lane?: string;
+      model?: string;
       name?: string;
       owner?: string;
       ref?: string;
@@ -18982,6 +19095,8 @@ export interface components {
       text?: string;
       /** Format: int64 */
       to?: number;
+      /** Format: int64 */
+      tokens?: number | null;
       tone?: string;
       type?: string;
       url?: string;
@@ -18997,6 +19112,7 @@ export interface components {
       status: string;
     };
     PanelState: {
+      code?: string;
       tone: string;
       word: string;
     };
@@ -19011,8 +19127,10 @@ export interface components {
     PanelTab: {
       badge?: number | null;
       blocks: components["schemas"]["PanelBlock"][];
+      deferred?: boolean;
       id: string;
       title: string;
+      unread?: boolean;
     };
     PanelWindow: {
       /** Format: int64 */
@@ -20780,8 +20898,10 @@ export interface components {
       fold: boolean;
       key: string;
       kind: string;
+      left?: number;
       name: string;
       namespace: string;
+      outcome?: string;
     };
     SessionApprovalResponse: {
       decision: string;
@@ -26504,6 +26624,46 @@ export interface components {
     };
     ToolsetsResponse: {
       toolsets: components["schemas"]["ToolsetPayload"][];
+    };
+    TraceCall: {
+      /** Format: int64 */
+      changed_sequence: number;
+      /** Format: date-time */
+      ended_at?: string | null;
+      error?: string;
+      id: string;
+      kind: string;
+      /** Format: int64 */
+      sequence: number;
+      /** Format: date-time */
+      started_at: string;
+      /** @enum {string} */
+      status: "running" | "done" | "failed" | "stopped" | "background" | "unknown";
+      target?: string;
+      tool: string;
+    };
+    TracePage: {
+      has_more: boolean;
+      next_after?: string;
+      next_before?: string;
+      reset?: boolean;
+      session_id: string;
+      turns: components["schemas"]["TraceTurn"][];
+    };
+    TraceTurn: {
+      calls: components["schemas"]["TraceCall"][];
+      /** Format: int64 */
+      changed_sequence: number;
+      end_reason?: string;
+      /** Format: date-time */
+      ended_at?: string | null;
+      /** Format: int64 */
+      sequence: number;
+      /** Format: date-time */
+      started_at: string;
+      /** Format: int64 */
+      tokens?: number | null;
+      turn_id: string;
     };
     TranscriptDeltaPayload: {
       /** Format: int64 */
@@ -56265,6 +56425,80 @@ export interface operations {
       };
     };
   };
+  getGlobalSessionTrace: {
+    parameters: {
+      query?: {
+        /** @description Maximum calls, and turns without a call */
+        limit?: number;
+        /** @description Opaque next_before cursor; returns older calls */
+        before?: string;
+        /** @description Opaque next_after cursor; returns calls that changed */
+        after?: string;
+        /** @description Return calls that started at or after this RFC 3339 time */
+        since?: string;
+        /** @description Return calls that started before this RFC 3339 time */
+        until?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TracePage"];
+        };
+      };
+      /** @description Invalid range, limit or cursor (invalid_input) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   getGlobalSessionTranscript: {
     parameters: {
       query?: {
@@ -78992,6 +79226,10 @@ export interface operations {
         after?: number;
         /** @description Maximum collection items */
         limit?: number;
+        /** @description Read one part of the panel */
+        part?: string;
+        /** @description Continue the part from its next value */
+        cursor?: string;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -81842,6 +82080,82 @@ export interface operations {
         };
       };
       /** @description Tool registry unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getSessionTrace: {
+    parameters: {
+      query?: {
+        /** @description Maximum calls, and turns without a call */
+        limit?: number;
+        /** @description Opaque next_before cursor; returns older calls */
+        before?: string;
+        /** @description Opaque next_after cursor; returns calls that changed */
+        after?: string;
+        /** @description Return calls that started at or after this RFC 3339 time */
+        since?: string;
+        /** @description Return calls that started before this RFC 3339 time */
+        until?: string;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TracePage"];
+        };
+      };
+      /** @description Invalid range, limit or cursor (invalid_input) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Transcript projection is incompatible */
       503: {
         headers: {
           [name: string]: unknown;

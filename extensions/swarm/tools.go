@@ -23,6 +23,15 @@ const (
 
 func schemaMaxLength(limit int) string { return `,"maxLength":` + strconv.Itoa(limit) }
 
+func schemaEnum(values []string) string {
+	return `{"type":"string","enum":["` + strings.Join(values, `","`) + `"]`
+}
+
+func headlineSchema(description string) string {
+	return `{"type":"string"` + schemaMaxLength(maxHeadline) + `,"description":"` + description +
+		` Use one line of up to 120 characters."}`
+}
+
 func schemaBounds(minimum, maximum int) string {
 	return `,"minimum":` + strconv.Itoa(minimum) + `,"maximum":` + strconv.Itoa(maximum)
 }
@@ -71,7 +80,9 @@ func registerCoreTools(ext *sdk.Extension, p *provider) error {
 				`letters, digits, or hyphens, starting with a letter. Reserved names (all, lead, `+
 				`operator, everyone, system) and member names stay unavailable."},`+
 				`"title":{"type":"string","description":"Human-readable group heading shown in the `+
-				`Swarm panel."}}}}}}`),
+				`Swarm panel."},`+
+				`"kind":`+schemaEnum(groupKinds)+`,"description":"Optional kind of work in this group. `+
+				`It selects the group icon in the Swarm panel."}}}}}}`),
 			false, plan),
 		register(ext, p, "add",
 			"Add a member or helper with a public brief and working copy, then admit its first prompt.",
@@ -110,9 +121,18 @@ func registerFeedTools(ext *sdk.Extension, p *provider) error {
 				`"text":{"type":"string"`+schemaMaxLength(maxMessageBytes)+`,"description":"Message body, up to 32,768 bytes. Use @name, `+
 				`@group, or @all (lead or operator only) to wake targets. Use @operator to flag the `+
 				`message for the operator. It wakes no session. Use #seq to cite earlier messages."},`+
-				`"kind":{"type":"string","enum":["note","blocked","error"],"description":"Message kind. `+
-				`Defaults to note (wakes explicit @mentions only). Both blocked and error from a member `+
-				`or helper also wake the lead automatically."},`+
+				`"kind":{"type":"string","enum":["note","blocked","error","question","decision","handoff"],`+
+				`"description":"Message kind. Defaults to note. The kinds note, question, decision, and handoff `+
+				`wake explicit @mentions only. Both blocked and error from a member or helper also wake the lead `+
+				`automatically. Mention the member that you wait for in blocked. Mention @operator in a question `+
+				`that only the operator can answer."},`+
+				`"headline":`+headlineSchema("Optional closed line of this message in the Swarm panel, in plain words.")+`,`+
+				`"reply_to":{"type":"integer","minimum":1,"description":"Optional number of the earlier message `+
+				`that this one answers. It sets the thread and answers that question or wait."},`+
+				`"via":{"type":"string","enum":["panel"],"description":"Operator only. The Swarm panel sets it `+
+				`on messages from its composer."},`+
+				`"as_member":{"type":"boolean","description":"Operator only. Set true to post as the member session `+
+				`that you selected. The feed keeps reported_by: operator."},`+
 				`"request_id":{"type":"string","description":"Unique idempotency key for this post. `+
 				`Reuse the same value on retry. Omit only when an operator calls this tool on a session."},`+
 				`"swarm_id":{"type":"string","description":"Required when an operator posts without a `+
@@ -131,7 +151,10 @@ func registerFeedTools(ext *sdk.Extension, p *provider) error {
 				`"author":{"type":"string","description":"Optional filter for one exact author roster `+
 				`name, such as lead, operator, or a member name."},`+
 				`"kind":{"type":"string","description":"Optional filter for one feed message kind: brief, `+
-				`note, blocked, done, error, or system."},`+
+				`note, blocked, done, error, question, decision, handoff, or system."},`+
+				`"highlights":{"type":"boolean","description":"Set true to return only questions, decisions, handoffs, `+
+				`blocked, error, and done messages, and messages to or from the operator. Combine it with author, after, `+
+				`and limit, but not with kind or seq. As a filter, it leaves your read cursor unchanged by default."},`+
 				`"mentions_me":{"type":"boolean","description":"Set true to return only messages that `+
 				`mention your roster name. Filtered reads leave your read cursor unchanged by default."},`+
 				`"seq":{"type":"integer","minimum":1,"description":"Read one exact message by sequence `+
@@ -152,6 +175,7 @@ func registerFeedTools(ext *sdk.Extension, p *provider) error {
 			json.RawMessage(schemaObjectStart+`"required":["summary","request_id"],"properties":{`+
 				`"summary":{"type":"string"`+schemaMaxLength(maxMessageBytes)+`,"description":"Concise completion report, up to 32,768 bytes, `+
 				`with outcome, changed paths, key signatures, commits, and check results."},`+
+				`"headline":`+headlineSchema("Optional result of your assignment in plain words, for a person who scans the panel.")+`,`+
 				`"request_id":{"type":"string","description":"Unique idempotency key for this completion `+
 				`report. Reuse the same value on retry."},`+
 				`"captures":`+captureSchema+`}}`),
@@ -162,7 +186,8 @@ func registerFeedTools(ext *sdk.Extension, p *provider) error {
 func registerInspectTools(ext *sdk.Extension, p *provider) error {
 	return errors.Join(
 		register(ext, p, "status",
-			"Read the swarm roster, assignment progress, wake counts, token usage, kept working copies, and limits. "+
+			"Read the swarm roster, assignment progress, wake counts, token usage, kept working copies, limits, and "+
+				"the result of a finished swarm. "+
 				"Each member reports its activity, last turn, last message, unread messages, and provider error.",
 			json.RawMessage(schemaObjectStart+`"properties":{`+
 				`"compact":{"type":"boolean","description":"Set true to omit the objective text and members in state `+
@@ -203,14 +228,19 @@ func registerInspectTools(ext *sdk.Extension, p *provider) error {
 				`"session_id":{"type":"string","description":"Lead or member session ID belonging to the `+
 				`swarm whose Swarm panel to read."},`+
 				`"tab":{"type":"string","description":"Optional panel tab to read or page, such as `+
-				`overview, messages, members, activity, or progress."},`+
+				`overview, activity, messages, or members. The value progress still works, and v0.10.0 removes it."},`+
 				`"after":{"type":"integer","minimum":0,"description":"Optional nonnegative message `+
 				`sequence cursor for paging the messages tab."},`+
 				`"limit":{"type":"integer"`+schemaBounds(1, panelFeedLimit)+`,"description":"Optional page size `+
 				`for the messages tab, from 1 to 200 (defaults to 50)."},`+
 				`"swarm_id":{"type":"string","description":"Optional for the operator or the lead reading `+
 				`its own session to select an earlier swarm of session_id. Required for other callers `+
-				`outside the swarm."}}}`),
+				`outside the swarm."},`+
+				`"part":{"type":"string","minLength":1,"description":"A part value from an earlier read: the rest `+
+				`of a cut text, one member, or an older page. The value has its swarm. Do not combine it with tab, `+
+				`after or limit."},`+
+				`"cursor":{"type":"string","minLength":1,"description":"The next value of the part read before. `+
+				`Use it only with part."}}}`),
 			true, panelRead),
 	)
 }
@@ -257,12 +287,7 @@ func registerLifecycleTools(ext *sdk.Extension, p *provider) error {
 		register(ext, p, "stop",
 			"Pause the swarm, hold wakes, and stop all running member turns.",
 			control, false, stop),
-		register(ext, p, "finish",
-			"Close the swarm, retire remaining members, record the final summary, and leave the feed read-only.",
-			json.RawMessage(schemaObjectStart+`"required":["summary"],"properties":{`+
-				operatorSwarmID+`,"summary":{"type":"string"`+schemaMaxLength(maxMessageBytes)+`,"description":"Final summary recorded in `+
-				`the feed and panel, up to 32,768 bytes."}}}`),
-			false, finish),
+		registerResultTools(ext, p),
 		register(ext, p, "limits",
 			"Read or change live-member, token-spend, or helper limits for this open or paused swarm.",
 			json.RawMessage(schemaObjectStart+`"properties":{`+operatorSwarmID+`,`+
@@ -274,5 +299,42 @@ func registerLifecycleTools(ext *sdk.Extension, p *provider) error {
 				`"helpers":{"type":"boolean","description":"Set true to let live members in this swarm `+
 				`add helpers, or false to disable helpers."}}}`),
 			false, changeLimits),
+	)
+}
+
+// registerResultTools declares how a swarm ends and what the operator does with the end.
+func registerResultTools(ext *sdk.Extension, p *provider) error {
+	return errors.Join(
+		register(ext, p, "finish",
+			"Close the swarm, retire remaining members, record the result, and leave the feed read-only. "+
+				"Give outcome, result, links, proof and left, so the operator sees what the swarm delivered.",
+			json.RawMessage(schemaObjectStart+`"properties":{`+
+				operatorSwarmID+`,"summary":{"type":"string"`+schemaMaxLength(maxMessageBytes)+`,"description":"Final summary recorded in `+
+				`the feed and panel, up to 32,768 bytes. Required, unless the operator sets derive_outcome."},`+
+				`"outcome":{"type":"string","description":"End state: delivered, partly or `+string(outcomeCancelled)+`. Omit it when `+
+				`none of them is correct."},`+
+				`"result":{"type":"string","description":"One sentence for a person without technical knowledge: what `+
+				`the swarm achieved. One line, up to 200 characters."},`+
+				`"links":{"type":"array","description":"Where the result is, up to 8 links. Put the most important `+
+				`link first.","items":{"type":"object","additionalProperties":false,"required":["label","url"],`+
+				`"properties":{"label":{"type":"string","description":"Button text, up to 80 characters."},`+
+				`"url":{"type":"string","description":"An http or https URL, up to 2,048 characters."}}}},`+
+				`"proof":{"type":"string","description":"What proves the result, such as the checks that passed. One `+
+				`line, up to 160 characters."},`+
+				`"left":{"type":"array","description":"Work that only the operator can do, up to 12 items.",`+
+				`"items":{"type":"object","additionalProperties":false,"required":["title"],"properties":{`+
+				`"title":{"type":"string","description":"The action for the operator, up to 160 characters."},`+
+				`"detail":{"type":"string","description":"Optional detail, up to 600 characters."}}}},`+
+				`"derive_outcome":{"type":"boolean","description":"Operator only. Write a standard summary and derive `+
+				`the outcome from the final task states. Do not combine it with outcome."}}}`),
+			false, finish),
+		register(ext, p, "mark_handled",
+			"Operator only. Mark an item that a finished swarm left for the operator as handled, or open it again.",
+			json.RawMessage(schemaObjectStart+`"required":["item","handled"],"properties":{`+
+				operatorSwarmID+`,"item":{"type":"integer","minimum":1,"description":"ID of the item in result.left of `+
+				`ext__swarm__status."},`+
+				`"handled":{"type":"boolean","description":"Set true to mark the item as handled, or false to open it `+
+				`again."}}}`),
+			false, markHandled),
 	)
 }

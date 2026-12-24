@@ -28,7 +28,8 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 	}()
 	err = tx.QueryRowContext(ctx, `SELECT title, state, lead_session_id, objective, objective_line,
 		limit_live_members, limit_spend_tokens, helpers_enabled, state = 'open' AND stalled_since IS NOT NULL,
-		COALESCE(pause_cause, ''), created_at, COALESCE(final_summary, ''), COALESCE(stalled_since, ''),
+		COALESCE(pause_cause, ''), created_at, COALESCE(final_summary, ''), COALESCE(finished_at, ''),
+		COALESCE(stalled_since, ''),
 		COALESCE((SELECT time FROM messages WHERE swarm_id = swarms.id ORDER BY seq DESC LIMIT 1), ''),
 		COALESCE((SELECT time FROM messages WHERE swarm_id = swarms.id AND kind = 'system'
 			AND text = ?
@@ -36,7 +37,7 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 		FROM swarms WHERE id = ? AND state <> 'starting'`, spendLimitMessage, id).
 		Scan(&r.Title, &r.State, &r.LeadSessionID, r.Objective, &r.ObjectiveLine,
 			&r.Limits.LiveMembers, &r.Limits.SpendTokens, &r.Limits.Helpers, &r.Stalled, &r.PauseCause,
-			&r.createdAt, &r.finalSummary, &r.stalledSince, &r.lastMessageAt, &r.spendSince)
+			&r.createdAt, &r.finalSummary, &r.finishedAt, &r.stalledSince, &r.lastMessageAt, &r.spendSince)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, swarmNotFound()
 	}
@@ -50,10 +51,17 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 	if err := loadMemberSummaries(ctx, tx, &r); err != nil {
 		return r, err
 	}
+	if r.State == stateFinished {
+		if r.Result, err = loadRunResult(ctx, tx, id); err != nil {
+			return r, err
+		}
+	}
 	if err := loadStoredUsage(ctx, tx, &r, db.readOnly); err != nil {
 		return r, err
 	}
-	loadBlockedOn(r.Members)
+	if err := loadMessageFacts(ctx, tx, &r); err != nil {
+		return r, err
+	}
 	err = tx.QueryRowContext(ctx, `SELECT
 		COUNT(*) FILTER (WHERE state IN ('pending', 'held', 'sending', 'admitted')),
 		COUNT(*) FILTER (WHERE state = 'held'), COUNT(*) FILTER (WHERE state = 'refused'),
@@ -68,7 +76,8 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 }
 
 func loadGroups(ctx context.Context, tx *sql.Tx, id string) (groups []group, err error) {
-	rows, err := tx.QueryContext(ctx, "SELECT name, title FROM groups WHERE swarm_id = ? ORDER BY position", id)
+	rows, err := tx.QueryContext(ctx, `SELECT name, title, COALESCE(kind, '') FROM groups
+		WHERE swarm_id = ? ORDER BY position`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +85,7 @@ func loadGroups(ctx context.Context, tx *sql.Tx, id string) (groups []group, err
 	groups = make([]group, 0)
 	for rows.Next() {
 		var g group
-		if err := rows.Scan(&g.Name, &g.Title); err != nil {
+		if err := rows.Scan(&g.Name, &g.Title, &g.Kind); err != nil {
 			return nil, err
 		}
 		groups = append(groups, g)
@@ -84,39 +93,38 @@ func loadGroups(ctx context.Context, tx *sql.Tx, id string) (groups []group, err
 	return groups, rows.Err()
 }
 
+const memberSummariesSQL = `SELECT m.name, m.kind, m.state, m.group_name, COALESCE(m.session_id, ''),
+	m.assignment_title, m.assignment_state, COALESCE(m.done_summary_seq, 0),
+	COALESCE(m.worktree_path, ''), COALESCE(m.worktree_kept_reason, ''),
+	json_extract(report.post_receipt, '$.worktree.uncommitted'), COALESCE(m.added_by, ''),
+	COALESCE(m.runtime_json, 'null'), COALESCE(m.worktree_id, ''), m.activity, m.operator_stopped,
+	m.pending_questions + m.pending_approvals, COALESCE(m.last_provider_error, ''), m.add_started_ms,
+	COALESCE((SELECT MAX(MAX(COALESCE(t.started_at, ''), COALESCE(t.ended_at, '')))
+		FROM turn_spans t WHERE t.swarm_id = m.swarm_id AND t.member_name = m.name), ''),
+	COALESCE(m.brief_seq, 0), COALESCE(m.branch, ''), json_extract(report.post_receipt, '$.worktree.ahead'),
+	COALESCE(json_extract(report.post_receipt, '$.reported_by'), ''),
+	COALESCE(latest.seq, 0), COALESCE(substr(latest.text, 1, 120), ''), m.retired_at,
+	COALESCE(m.workspace_mode, '') = 'own',
+	CASE WHEN m.group_name <> '' AND json_valid(m.request_json)
+		THEN json_extract(m.request_json, '$.runtime') END,
+	COALESCE(rate.message, ''),
+	CASE WHEN m.state = 'live' THEN (SELECT COUNT(*) FROM messages f WHERE f.swarm_id = m.swarm_id
+		AND f.seq > m.read_seq AND f.author_name <> m.name) ELSE 0 END,
+	CASE WHEN m.state = 'live' THEN ` + unreadMentionsSQL + ` ELSE '[]' END,
+	COALESCE((SELECT CASE WHEN o.state = 'admitted' AND COALESCE(o.queue_entry_id, '') <> ''
+			AND COALESCE(o.turn_id, '') = ''
+		THEN 'queued' ELSE o.state END FROM outbox o WHERE o.id = m.outstanding_wake_id), '')
+	FROM members m LEFT JOIN messages report ON report.swarm_id = m.swarm_id
+		AND report.seq = m.done_summary_seq
+	LEFT JOIN provider_notice_events rate ON rate.swarm_id = m.swarm_id
+		AND rate.event_key = 'rate-limit:' || m.name || ':' || m.latest_turn_id AND m.state = 'live'
+	LEFT JOIN messages latest ON latest.swarm_id = m.swarm_id AND latest.seq = (
+		SELECT f.seq FROM messages f WHERE f.swarm_id = m.swarm_id AND f.author_name = m.name
+		ORDER BY f.seq DESC LIMIT 1)
+	WHERE m.swarm_id = ? ORDER BY m.kind <> 'lead', m.rowid`
+
 func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err error) {
-	rows, err := tx.QueryContext(ctx, `SELECT m.name, m.kind, m.state, m.group_name, COALESCE(m.session_id, ''),
-		m.assignment_title, m.assignment_state, COALESCE(m.worktree_path, ''), COALESCE(m.worktree_kept_reason, ''),
-		json_extract(report.post_receipt, '$.worktree.uncommitted'), COALESCE(m.added_by, ''),
-		COALESCE(m.runtime_json, 'null'), COALESCE(m.worktree_id, ''), m.activity, m.operator_stopped,
-		COALESCE(blocked.text, ''), COALESCE(blocked.seq, 0), COALESCE(blocked.time, ''),
-		m.pending_questions + m.pending_approvals, COALESCE(m.last_provider_error, ''), m.add_started_ms,
-		COALESCE((SELECT MAX(MAX(COALESCE(t.started_at, ''), COALESCE(t.ended_at, '')))
-			FROM turn_spans t WHERE t.swarm_id = m.swarm_id AND t.member_name = m.name), ''),
-		COALESCE(m.brief_seq, 0), COALESCE(m.branch, ''), json_extract(report.post_receipt, '$.worktree.ahead'),
-		COALESCE(json_extract(report.post_receipt, '$.reported_by'), ''),
-		COALESCE(latest.seq, 0), COALESCE(substr(latest.text, 1, 120), ''), m.retired_at,
-		COALESCE(m.workspace_mode, '') = 'own',
-		CASE WHEN m.group_name <> '' AND json_valid(m.request_json)
-			THEN json_extract(m.request_json, '$.runtime') END,
-		COALESCE(rate.message, ''),
-		CASE WHEN m.state = 'live' THEN (SELECT COUNT(*) FROM messages f WHERE f.swarm_id = m.swarm_id
-			AND f.seq > m.read_seq AND f.author_name <> m.name) ELSE 0 END,
-		CASE WHEN m.state = 'live' THEN `+unreadMentionsSQL+` ELSE '[]' END,
-		COALESCE((SELECT CASE WHEN o.state = 'admitted' AND COALESCE(o.queue_entry_id, '') <> ''
-				AND COALESCE(o.turn_id, '') = ''
-			THEN 'queued' ELSE o.state END FROM outbox o WHERE o.id = m.outstanding_wake_id), '')
-		FROM members m LEFT JOIN messages report ON report.swarm_id = m.swarm_id
-			AND report.seq = m.done_summary_seq AND m.assignment_state = 'finished'
-		LEFT JOIN provider_notice_events rate ON rate.swarm_id = m.swarm_id
-			AND rate.event_key = 'rate-limit:' || m.name || ':' || m.latest_turn_id AND m.state = 'live'
-		LEFT JOIN messages blocked ON blocked.swarm_id = m.swarm_id AND blocked.seq = (
-			SELECT f.seq FROM messages f WHERE f.swarm_id = m.swarm_id AND f.author_name = m.name
-				AND f.kind = 'blocked' AND f.seq > COALESCE(m.done_summary_seq, 0) ORDER BY f.seq DESC LIMIT 1)
-		LEFT JOIN messages latest ON latest.swarm_id = m.swarm_id AND latest.seq = (
-			SELECT f.seq FROM messages f WHERE f.swarm_id = m.swarm_id AND f.author_name = m.name
-			ORDER BY f.seq DESC LIMIT 1)
-		WHERE m.swarm_id = ? ORDER BY m.kind <> 'lead', m.rowid`, r.SwarmID)
+	rows, err := tx.QueryContext(ctx, memberSummariesSQL, r.SwarmID)
 	if err != nil {
 		return err
 	}
@@ -126,14 +134,16 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		var member memberSummary
 		var worktree keptWorktree
 		var work assignment
+		var record memberRecord
 		var runtime string
 		var requested []byte
 		var mentions string
 		var ownsWorktree bool
 		if err := rows.Scan(&member.Name, &member.Kind, &member.State, &member.Group, &member.SessionID,
-			&work.Title, &work.State, &worktree.Path, &worktree.Reason, &member.Uncommitted, &member.AddedBy,
-			&runtime, &worktree.worktreeID, &member.Activity, &member.OperatorStopped, &member.blockedText,
-			&member.blockedSeq, &member.blockedAt, &member.pending, &member.ProviderError,
+			&work.Title, &record.assignmentState, &record.doneSummarySeq, &worktree.Path, &worktree.Reason,
+			&member.Uncommitted, &member.AddedBy,
+			&runtime, &worktree.worktreeID, &member.Activity, &member.OperatorStopped,
+			&member.pending, &member.ProviderError,
 			&member.addStartedMS, &member.LastTurnAt,
 			&member.briefSeq, &member.branch, &member.reportedAhead, &work.ReportedBy, &member.LastMessageSeq,
 			&member.lastMessage,
@@ -141,14 +151,21 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 			&member.Unread, &mentions, &member.Wake); err != nil {
 			return err
 		}
-		if err := json.Unmarshal([]byte(mentions), &member.UnreadMentions); err != nil {
-			return err
-		}
-		if err := json.Unmarshal([]byte(runtime), &member.Runtime); err != nil {
+		if err := errors.Join(json.Unmarshal([]byte(mentions), &member.UnreadMentions),
+			json.Unmarshal([]byte(runtime), &member.Runtime)); err != nil {
 			return err
 		}
 		if len(requested) != 0 && member.Runtime != nil && member.State == stateLive {
 			r.projectGroupTitle(member.Group, requested, member.Runtime)
+		}
+		record.name, record.kind, record.state = member.Name, member.Kind, member.State
+		work.State = taskState(record, r.State == stateFinished)
+		if work.State == taskOpen {
+			// The last report does not describe the work that a later mention asked for.
+			work.ReportedBy, member.Uncommitted, member.reportedAhead = "", nil, nil
+		}
+		if work.State == taskFinished {
+			member.reportSeq = record.doneSummarySeq
 		}
 		if member.Kind != roleLead {
 			r.countMember(&member, &work)
@@ -233,8 +250,11 @@ func (r *statusResult) countMember(m *memberSummary, work *assignment) {
 	}
 	if m.State != stateAdding && m.State != stateAddFailed {
 		r.Assignments.Total++
-		if work.State == stateFinished {
+		switch work.State {
+		case taskFinished:
 			r.Assignments.Finished++
+		case taskClosed:
+			r.Assignments.Closed++
 		}
 	}
 }

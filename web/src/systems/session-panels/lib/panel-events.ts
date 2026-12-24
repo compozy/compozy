@@ -13,11 +13,12 @@ const SWARM_BLOCK_HANDLERS = new Set([
   PANEL_REPLAY_HANDLER,
 ]);
 
-/** History selection uses positional filter arguments. Member retries already carry their origin. */
+/** History selection uses positional filter arguments, so it stays as it is. */
 export function swarmBlockArgs(swarmId: string, handler: string, args: readonly unknown[]) {
   if (args.length !== 1 || !SWARM_BLOCK_HANDLERS.has(handler)) return args;
   const payload = args[0];
   if (!payload || typeof payload !== "object" || !("block" in payload)) return args;
+  // A delayed event keeps the Swarm that it names.
   if (typeof payload.block !== "string" || "swarm_id" in payload) return args;
   return [{ ...payload, swarm_id: swarmId }];
 }
@@ -34,9 +35,9 @@ export function panelFocusArgs(blockId: string | undefined, target: PanelFocusTa
   return [{ block: blockId ?? "", ...target }];
 }
 
-/** A roster clear sends an empty member, still bound to the originating Swarm. */
-export function panelMemberFocusArgs(block: string, member: string, swarmId?: string) {
-  return [swarmId ? { block, member, swarm_id: swarmId } : { block, member }];
+/** `focus` arguments of a roster row. An empty member clears the focus. */
+export function panelMemberFocusArgs(block: string, member: string) {
+  return [{ block, member }];
 }
 
 /**

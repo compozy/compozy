@@ -158,6 +158,7 @@ export function SessionListRow({
       session={shown}
       modelAccessory={modelAccessory}
       modelView={modelView}
+      groupText={group?.text}
       preloadHandlers={preloadHandlers}
       rowActions={
         <span className="flex items-center">

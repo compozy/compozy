@@ -22,6 +22,8 @@ func sessionPanelOperations() []OperationSpec {
 				Kind: specIntegerKey, Format: specFormatInt64, Minimum: new(float64(0))},
 			{Name: "limit", In: specParameterInQuery, Description: "Maximum collection items",
 				Kind: specIntegerKey, Format: "int32", Minimum: new(float64(1)), Maximum: new(float64(200))},
+			queryParam("part", "Read one part of the panel", false),
+			queryParam("cursor", "Continue the part from its next value", false),
 		}, nil, sessionpanel.PanelReadResponse{}, 200, []int{400, 404, 503}},
 		{
 			httpMethodPost,

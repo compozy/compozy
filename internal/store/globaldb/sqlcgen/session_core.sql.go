@@ -489,7 +489,8 @@ INSERT INTO sessions (
   acp_session_id, stop_actor, stop_seq, stop_reason, stop_escalated, stop_verification_failed, stop_detail, failure_kind, failure_summary, crash_bundle_path,
   subprocess_pid, subprocess_started_at, last_update_at, stall_state, stall_reason, activity_json,
   transcript_epoch, soul_snapshot_id, soul_digest, parent_soul_digest,
-  annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold, annotation_intent,
+  annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold,
+  annotation_outcome, annotation_left, annotation_intent,
   created_at, updated_at
 ) SELECT
  ?1, ?2,
@@ -513,8 +514,9 @@ INSERT INTO sessions (
   ?55, ?56, ?57,
   ?58, ?59, ?60,
   ?61, ?62, ?63,
-  ?64, ?65, ?66,
-  ?67, ?68
+  ?64, ?65,
+  ?66, ?67, ?68,
+  ?69, ?70
 WHERE ?26 IS NULL
    OR EXISTS (
       SELECT 1
@@ -657,6 +659,8 @@ type UpsertSessionParams struct {
 	AnnotationKind           sql.NullString `json:"annotation_kind"`
 	AnnotationName           sql.NullString `json:"annotation_name"`
 	AnnotationFold           bool           `json:"annotation_fold"`
+	AnnotationOutcome        sql.NullString `json:"annotation_outcome"`
+	AnnotationLeft           int64          `json:"annotation_left"`
 	AnnotationIntent         sql.NullString `json:"annotation_intent"`
 	CreatedAt                string         `json:"created_at"`
 	UpdatedAt                string         `json:"updated_at"`
@@ -729,6 +733,8 @@ func (q *Queries) UpsertSession(ctx context.Context, arg UpsertSessionParams) (i
 		arg.AnnotationKind,
 		arg.AnnotationName,
 		arg.AnnotationFold,
+		arg.AnnotationOutcome,
+		arg.AnnotationLeft,
 		arg.AnnotationIntent,
 		arg.CreatedAt,
 		arg.UpdatedAt,
