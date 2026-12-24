@@ -1231,7 +1231,8 @@ func testPanelRunFacts(t *testing.T) {
 		t.Errorf("usage without a token report = %+v", usage)
 	}
 	if delivery := headerBlock(t, tree, roleDelivery); len(delivery.Spans) != 1 ||
-		delivery.Spans[0].Text != "1 wake issue" || !strings.HasPrefix(delivery.Hint, "1 unconfirmed") {
+		delivery.Spans[0].Text != "1 notification had a problem" ||
+		!strings.HasPrefix(delivery.Hint, "0 not delivered · 1 not confirmed") {
 		t.Errorf("lost notification = %+v", delivery)
 	}
 	if slices.ContainsFunc(
