@@ -66,6 +66,8 @@ def verify_protos():
     if changed == []:
         return
     slugs = set()
+    # The coverage rule below is only for drafts, so component prototypes have their own set.
+    component_slugs = set()
     flows = set()
     files = set(changed or ())
     for rel in files:
@@ -74,6 +76,9 @@ def verify_protos():
             slugs.add(parts[2])
         elif len(parts) >= 2 and parts[0] == 'flows' and rel.endswith('.flow.ts'):
             flows.add(Path(rel).name.removesuffix('.flow.ts'))
+        elif rel.endswith('.proto.tsx'):
+            name = parts[-1].removesuffix('.proto.tsx')
+            component_slugs.add(parts[-2] if name == 'index' else name)
 
     code, report = parse_proto_json(['bun', 'run', 'proto', 'check', '--json'])
     if report.get('error'):
@@ -83,7 +88,7 @@ def verify_protos():
     if changed is not None:
         problems = [
             p for p in problems
-            if p.get('file') in files or p.get('slug') in slugs or p.get('flow') in flows
+            if p.get('file') in files or p.get('slug') in slugs | component_slugs or p.get('flow') in flows
         ]
     if problems or (changed is None and code != 0):
         print(json.dumps({'problems': problems}, indent=2), file=sys.stderr)
