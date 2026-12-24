@@ -81,6 +81,11 @@ A tool with the `operator` visibility is only for a person. In the shell of a ma
 `compozy tool` commands and `compozy extension exec` treat the caller as an agent. A call to
 the tool returns `tool_denied` with the reason `visibility_denied`.
 
+The CLI marks these requests with the header `X-Compozy-Shell-Session`. The header has the session
+ID, or the agent name when the shell has no session ID. The daemon uses it only for this decision:
+it gives no identity and no access. It does not stop a process that hides its environment, so use
+deny lists and approvals to protect a sensitive tool.
+
 ## Approval-gated tools
 
 Some tools may require approval before execution. When a tool requires approval, the descriptor and

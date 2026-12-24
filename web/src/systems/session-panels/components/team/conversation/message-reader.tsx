@@ -97,7 +97,7 @@ function LoadingMessage() {
   const locale = useLocale();
   return (
     <p className="m-0 flex items-center gap-2 text-meta text-muted-foreground" role="status">
-      <Spinner className="size-3.5" />
+      <Spinner aria-hidden="true" className="size-3.5" />
       {m.swarm_conversation_message_loading({}, { locale })}
     </p>
   );

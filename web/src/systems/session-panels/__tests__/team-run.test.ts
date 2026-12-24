@@ -209,6 +209,7 @@ describe("team run selector", () => {
       header: { state: { code: "finished", word: "Finished", tone: "success" } },
       blocks: {
         overview: [
+          teamTasks(0),
           {
             type: "list",
             id: "result-left",
