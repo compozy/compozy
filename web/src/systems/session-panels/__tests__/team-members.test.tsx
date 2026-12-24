@@ -183,7 +183,7 @@ describe("member view [UT-054]", () => {
 
     const view = within(screen.getByTestId("team-member"));
     const needs = view.getByRole("region", { name: "Needs you" });
-    expect(await within(needs).findByText(QUESTION)).toBeVisible();
+    expect(await within(needs).findByRole("heading", { name: QUESTION })).toBeVisible();
     expect(view.getAllByRole("region")[0]).toBe(needs);
     expect(view.getByRole("region", { name: "What s2-native does now" })).toBeVisible();
   });
