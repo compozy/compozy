@@ -2040,6 +2040,40 @@ func requireResolvedHomes(t *testing.T, m *Manager, s SessionScope) {
 
 func TestPagePositionChromium(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep the first streamed page at index zero before and after sleep", func(t *testing.T) {
+		t.Parallel()
+		m, a, db := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+		defer cancel()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if _, err := io.WriteString(w, "<title>First</title>"); err != nil {
+				t.Error(err)
+			}
+		}))
+		defer site.Close()
+		address := site.URL + "/first"
+		opened, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless, URL: address})
+		requireOK(t, err)
+		check := func(view *TabSnapshot) {
+			t.Helper()
+			row, err := db.GetBrowserTab(ctx, a.ProfileID, view.TabID)
+			requireOK(t, err)
+			position := decodePosition(row.PositionJSON, address)
+			if view.CanGoBack || view.URL != address || position == nil || len(position.Entries) != 1 {
+				t.Fatalf("First page = %+v, saved position = %s", view, row.PositionJSON)
+			}
+			_, err = m.Navigate(ctx, a, view.TabID, NavigateRequest{Direction: "back"})
+			requireCode(t, err, ErrorCodeInvalidRequest)
+		}
+		check(&opened)
+		_, err = m.SetControl(ctx, a, opened.TabID, ControlRelease)
+		requireOK(t, err)
+		requireOK(t, m.Sleep(ctx, a, opened.TabID))
+		requireSleepingPage(t, m, a, opened.TabID)
+		restored, err := m.Get(ctx, a, opened.TabID)
+		requireOK(t, err)
+		check(&restored)
+	})
 	t.Run("Should reload a streamed form result with GET and preserve the next GET position", func(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)

@@ -45,6 +45,7 @@ func (t *liveTab) startWorkers(ctx context.Context, cfg *ServiceConfig) error {
 	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	t.cancel = cancel
 	t.watchDone = life.Done()
+	t.initHistory()
 	t.initMedia(life, cfg)
 	source, err := t.driver.SubscribeEvents(life)
 	if err != nil {
