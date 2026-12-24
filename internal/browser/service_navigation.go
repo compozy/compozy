@@ -266,6 +266,7 @@ func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
 type tabNavigation struct {
 	openWait        *openingWait
 	openingID       uint64
+	pendingScroll   *PagePosition
 	paint           *paintFence
 	paintOrder      uint64
 	blankDocument   uint64
@@ -334,7 +335,7 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 		t.nav.retrySince = w.since
 		t.endServerWaitLocked("connected")
 	}
-	t.info.NavigationID++
+	t.nextNavigationLocked()
 	if t.nav.openWait != nil {
 		t.nav.openingID = t.info.NavigationID
 	}
@@ -353,11 +354,16 @@ func (t *liveTab) beginNavigation(ctx context.Context) (uint64, error) {
 	return revision, nil
 }
 
+func (t *liveTab) nextNavigationLocked() {
+	t.info.NavigationID++
+	t.nav.pendingScroll = nil
+}
+
 func (t *liveTab) startFrameLocked() {
 	if !t.nav.awaitingStart && t.pendingNavigationLocked() == nil {
 		t.nav.certificates.challenge = nil
 		t.nav.retrySince = time.Time{}
-		t.info.NavigationID++
+		t.nextNavigationLocked()
 	}
 	t.nav.awaitingStart = false
 	t.info.Loading = true

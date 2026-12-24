@@ -425,7 +425,7 @@ func (t *liveTab) stopNavigation(ctx context.Context, a Actor, r NavigateRequest
 			n.cancel(errReplacedNavigation)
 			t.nav.attempt = nil
 		}
-		t.info.NavigationID++
+		t.nextNavigationLocked()
 		t.nav.documentRequest = ""
 		t.info.Loading = false
 		t.nav.awaitingStart = false

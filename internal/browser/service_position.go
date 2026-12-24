@@ -167,8 +167,30 @@ func (t *liveTab) saveScroll(ctx context.Context) {
 	}
 }
 
+func (t *liveTab) deferOpeningScroll(p *PagePosition) {
+	if p == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.nav.openingID != t.info.NavigationID || t.info.LoadError != nil {
+		return
+	}
+	// The history refresh can consume history.restoring before the last resource loads.
+	t.nav.pendingScroll = p
+	if !t.info.Loading {
+		t.queueMetadata()
+	}
+}
+
 func (t *liveTab) restoreScroll(ctx context.Context, p *PagePosition) {
-	if p == nil || !p.current(t.snapshotForRestore().URL) {
+	if p == nil {
+		return
+	}
+	t.mu.Lock()
+	matches := t.nav.openingID == t.info.NavigationID && t.info.LoadError == nil && p.current(t.info.URL)
+	t.mu.Unlock()
+	if !matches {
 		return
 	}
 	url, err := json.Marshal(p.Entries[p.Index].URL)
@@ -266,6 +288,7 @@ func (t *liveTab) openDocument(ctx context.Context, r OpenRequest) error {
 		}
 		if err != nil {
 			if started && openingWaitEnded(work, err) {
+				t.deferOpeningScroll(r.position)
 				return nil
 			}
 			return err
