@@ -268,6 +268,9 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	t.media.dialogReleases = nil
 	t.media.dialogSession = e.SessionID
 	t.media.authRequest = auth
+	if auth != "" && t.nav.openWait != nil {
+		t.nav.openWait(errOpeningSignIn)
+	}
 	if t.pageDialogLocked() {
 		t.interruptCommandsLocked(dialog)
 	}

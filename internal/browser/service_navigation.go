@@ -183,7 +183,11 @@ func (t *liveTab) navigationResult(
 	err error,
 ) (NavigateResult, error) {
 	blocked := before != t.blockedCount()
-	defer t.finishNavigation(revision, r.Readiness != readinessNone || err != nil || blocked)
+	defer func() {
+		if !errors.Is(context.Cause(ctx), errOpeningSignIn) {
+			t.finishNavigation(revision, r.Readiness != readinessNone || err != nil || blocked)
+		}
+	}()
 	if blocked {
 		return result, navigationBlocked()
 	}
@@ -271,6 +275,7 @@ func (t *liveTab) finishRequestLocked(key string, entry LogEntry) {
 }
 
 type tabNavigation struct {
+	openWait        context.CancelCauseFunc
 	paint           *paintFence
 	blankDocument   uint64
 	certificates    tabCertificates

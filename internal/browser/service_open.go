@@ -403,17 +403,7 @@ func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenReques
 	if err := t.initializeDisplay(ctx, r.Viewport, r.colorScheme); err != nil {
 		return err
 	}
-	if r.position != nil && t.hasNativePosition() {
-		if _, err := t.waitReady(ctx, NavigateRequest{}, t.snapshot().NavigationID); err != nil {
-			return err
-		}
-	} else if r.URL != blankURL {
-		if _, err := t.navigate(ctx, 1, NavigateRequest{URL: r.URL}, m.cfg.Guard); err != nil {
-			return err
-		}
-	}
-	t.restoreScroll(ctx, r.position)
-	return nil
+	return t.openDocument(ctx, r)
 }
 
 func (m *Manager) newLiveTab(a Actor, id string, r OpenRequest) *liveTab {
